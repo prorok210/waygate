@@ -1,0 +1,1373 @@
+{
+  "components": {
+    "ui-telemetrychart": {
+      "id": "ui-telemetrychart",
+      "path": "./src/common/ui/TelemetryChart/TelemetryChart.stories.tsx",
+      "name": "TelemetryChart",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "TelemetryChart",
+        "exportName": "TelemetryChart",
+        "filePath": "src/common/ui/TelemetryChart/index.ts",
+        "props": {
+          "title": {
+            "name": "title",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "headingLevel": {
+            "name": "headingLevel",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"h2\" | \"h3\"",
+              "value": [
+                {
+                  "value": "\"h2\""
+                },
+                {
+                  "value": "\"h3\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'h2'"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "badge": {
+            "name": "badge",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "headerExtra": {
+            "name": "headerExtra",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "points": {
+            "name": "points",
+            "required": true,
+            "type": {
+              "name": "readonly TelemetryPoint[]",
+              "element": {
+                "name": "TelemetryPoint"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "primaryLabel": {
+            "name": "primaryLabel",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "secondaryLabel": {
+            "name": "secondaryLabel",
+            "required": false,
+            "type": {
+              "name": "string | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "primaryColor": {
+            "name": "primaryColor",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"info\" | \"purple\" | \"ok\" | \"accent\" | \"teal\"",
+              "value": [
+                {
+                  "value": "\"info\""
+                },
+                {
+                  "value": "\"purple\""
+                },
+                {
+                  "value": "\"ok\""
+                },
+                {
+                  "value": "\"accent\""
+                },
+                {
+                  "value": "\"teal\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'info'"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "secondaryColor": {
+            "name": "secondaryColor",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"ok\" | \"teal\" | \"purple\"",
+              "value": [
+                {
+                  "value": "\"ok\""
+                },
+                {
+                  "value": "\"teal\""
+                },
+                {
+                  "value": "\"purple\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'ok'"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "unit": {
+            "name": "unit",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "formatValue": {
+            "name": "formatValue",
+            "required": false,
+            "type": {
+              "name": "(val: number) => string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "formatAxisTick": {
+            "name": "formatAxisTick",
+            "required": false,
+            "type": {
+              "name": "(val: number) => string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "formatTotal": {
+            "name": "formatTotal",
+            "required": false,
+            "type": {
+              "name": "(total: number) => string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "yAxisMax": {
+            "name": "yAxisMax",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "range": {
+            "name": "range",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"1h\" | \"6h\" | \"24h\" | \"7d\"",
+              "value": [
+                {
+                  "value": "\"1h\""
+                },
+                {
+                  "value": "\"6h\""
+                },
+                {
+                  "value": "\"24h\""
+                },
+                {
+                  "value": "\"7d\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'1h'"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "onRangeChange": {
+            "name": "onRangeChange",
+            "required": false,
+            "type": {
+              "name": "(next: TelemetryRange) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "rangeOptions": {
+            "name": "rangeOptions",
+            "required": false,
+            "type": {
+              "name": "readonly TelemetryRange[]",
+              "element": {
+                "name": "enum",
+                "raw": "\"1h\" | \"24h\" | \"6h\" | \"7d\"",
+                "value": [
+                  {
+                    "value": "\"1h\""
+                  },
+                  {
+                    "value": "\"24h\""
+                  },
+                  {
+                    "value": "\"6h\""
+                  },
+                  {
+                    "value": "\"7d\""
+                  }
+                ]
+              }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "['1h', '6h', '24h', '7d']"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "tabs": {
+            "name": "tabs",
+            "required": false,
+            "type": {
+              "name": "readonly TabItem<string>[]",
+              "element": {
+                "name": "TabItem<string>"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "activeTab": {
+            "name": "activeTab",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "onTabChange": {
+            "name": "onTabChange",
+            "required": false,
+            "type": {
+              "name": "(next: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "headlineValue": {
+            "name": "headlineValue",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "headlineUnit": {
+            "name": "headlineUnit",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "headlineDelta": {
+            "name": "headlineDelta",
+            "required": false,
+            "type": {
+              "name": "TelemetryChartHeadlineDelta | null | undefined"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "averageLabel": {
+            "name": "averageLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "labels": {
+            "name": "labels",
+            "required": false,
+            "type": {
+              "name": "TelemetryChartLabels"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "drillTo": {
+            "name": "drillTo",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "drillLabel": {
+            "name": "drillLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'Inspect telemetry detail'"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "height": {
+            "name": "height",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "220"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "compact": {
+            "name": "compact",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "loading": {
+            "name": "loading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "error": {
+            "name": "error",
+            "required": false,
+            "type": {
+              "name": "string | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "onRetry": {
+            "name": "onRetry",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "emptyTitle": {
+            "name": "emptyTitle",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'No telemetry points recorded for this window'"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "emptyDescription": {
+            "name": "emptyDescription",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'Samples appear once the collector receives live telemetry.'"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "tableToggleLabels": {
+            "name": "tableToggleLabels",
+            "required": false,
+            "type": {
+              "name": "{ showTable: string; showChart: string; }"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "{ showTable: 'Table View', showChart: 'Chart View' }"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "title": {
+          "name": "title",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "headingLevel": {
+          "name": "headingLevel",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"h2\" | \"h3\"",
+            "name": "enum",
+            "value": [
+              "h2",
+              "h3"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"h2\" | \"h3\""
+            },
+            "defaultValue": {
+              "summary": "'h2'"
+            }
+          }
+        },
+        "badge": {
+          "name": "badge",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "headerExtra": {
+          "name": "headerExtra",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "points": {
+          "name": "points",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly TelemetryPoint[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "TelemetryPoint"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly TelemetryPoint[]"
+            }
+          }
+        },
+        "primaryLabel": {
+          "name": "primaryLabel",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "secondaryLabel": {
+          "name": "secondaryLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "string | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null | undefined"
+            }
+          }
+        },
+        "primaryColor": {
+          "name": "primaryColor",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"info\" | \"purple\" | \"ok\" | \"accent\" | \"teal\"",
+            "name": "enum",
+            "value": [
+              "info",
+              "purple",
+              "ok",
+              "accent",
+              "teal"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"info\" | \"purple\" | \"ok\" | \"accent\" | \"teal\""
+            },
+            "defaultValue": {
+              "summary": "'info'"
+            }
+          }
+        },
+        "secondaryColor": {
+          "name": "secondaryColor",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"ok\" | \"teal\" | \"purple\"",
+            "name": "enum",
+            "value": [
+              "ok",
+              "teal",
+              "purple"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"ok\" | \"teal\" | \"purple\""
+            },
+            "defaultValue": {
+              "summary": "'ok'"
+            }
+          }
+        },
+        "unit": {
+          "name": "unit",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "formatValue": {
+          "name": "formatValue",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(val: number) => string"
+          },
+          "table": {
+            "type": {
+              "summary": "(val: number) => string"
+            }
+          }
+        },
+        "formatAxisTick": {
+          "name": "formatAxisTick",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(val: number) => string"
+          },
+          "table": {
+            "type": {
+              "summary": "(val: number) => string"
+            }
+          }
+        },
+        "formatTotal": {
+          "name": "formatTotal",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(total: number) => string"
+          },
+          "table": {
+            "type": {
+              "summary": "(total: number) => string"
+            }
+          }
+        },
+        "yAxisMax": {
+          "name": "yAxisMax",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        },
+        "range": {
+          "name": "range",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"1h\" | \"6h\" | \"24h\" | \"7d\"",
+            "name": "enum",
+            "value": [
+              "1h",
+              "6h",
+              "24h",
+              "7d"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"1h\" | \"6h\" | \"24h\" | \"7d\""
+            },
+            "defaultValue": {
+              "summary": "'1h'"
+            }
+          }
+        },
+        "onRangeChange": {
+          "name": "onRangeChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(next: TelemetryRange) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(next: TelemetryRange) => void"
+            }
+          }
+        },
+        "rangeOptions": {
+          "name": "rangeOptions",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly TelemetryRange[]",
+            "name": "array",
+            "value": {
+              "raw": "\"1h\" | \"24h\" | \"6h\" | \"7d\"",
+              "name": "enum",
+              "value": [
+                "1h",
+                "24h",
+                "6h",
+                "7d"
+              ]
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly TelemetryRange[]"
+            },
+            "defaultValue": {
+              "summary": "['1h', '6h', '24h', '7d']"
+            }
+          }
+        },
+        "tabs": {
+          "name": "tabs",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly TabItem<string>[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "TabItem<string>"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly TabItem<string>[]"
+            }
+          }
+        },
+        "activeTab": {
+          "name": "activeTab",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onTabChange": {
+          "name": "onTabChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(next: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(next: string) => void"
+            }
+          }
+        },
+        "headlineValue": {
+          "name": "headlineValue",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "headlineUnit": {
+          "name": "headlineUnit",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "headlineDelta": {
+          "name": "headlineDelta",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "TelemetryChartHeadlineDelta | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "TelemetryChartHeadlineDelta | null | undefined"
+            }
+          }
+        },
+        "averageLabel": {
+          "name": "averageLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "labels": {
+          "name": "labels",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "TelemetryChartLabels"
+          },
+          "table": {
+            "type": {
+              "summary": "TelemetryChartLabels"
+            }
+          }
+        },
+        "drillTo": {
+          "name": "drillTo",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "drillLabel": {
+          "name": "drillLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            },
+            "defaultValue": {
+              "summary": "'Inspect telemetry detail'"
+            }
+          }
+        },
+        "height": {
+          "name": "height",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            },
+            "defaultValue": {
+              "summary": "220"
+            }
+          }
+        },
+        "compact": {
+          "name": "compact",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "loading": {
+          "name": "loading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "error": {
+          "name": "error",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "string | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null | undefined"
+            }
+          }
+        },
+        "onRetry": {
+          "name": "onRetry",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "emptyTitle": {
+          "name": "emptyTitle",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            },
+            "defaultValue": {
+              "summary": "'No telemetry points recorded for this window'"
+            }
+          }
+        },
+        "emptyDescription": {
+          "name": "emptyDescription",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            },
+            "defaultValue": {
+              "summary": "'Samples appear once the collector receives live telemetry.'"
+            }
+          }
+        },
+        "tableToggleLabels": {
+          "name": "tableToggleLabels",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ showTable: string; showChart: string; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ showTable: string; showChart: string; }"
+            },
+            "defaultValue": {
+              "summary": "object",
+              "detail": "{\n  showTable: 'Table View',\n  showChart: 'Chart View'\n}"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

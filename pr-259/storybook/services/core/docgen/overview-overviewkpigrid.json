@@ -1,0 +1,151 @@
+{
+  "components": {
+    "overview-overviewkpigrid": {
+      "id": "overview-overviewkpigrid",
+      "path": "./src/modules/overview/ui/OverviewKpiGrid.stories.tsx",
+      "name": "OverviewKpiGrid",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "OverviewKpiGrid",
+        "exportName": "OverviewKpiGrid",
+        "filePath": "src/modules/overview/ui/OverviewKpiGrid.tsx",
+        "props": {
+          "aggregates": {
+            "name": "aggregates",
+            "required": true,
+            "type": {
+              "name": "FleetAggregates"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewKpiGridProps",
+              "fileName": "src/modules/overview/ui/OverviewKpiGrid.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewKpiGridProps",
+                "fileName": "src/modules/overview/ui/OverviewKpiGrid.tsx"
+              }
+            ]
+          },
+          "traffic": {
+            "name": "traffic",
+            "required": true,
+            "type": {
+              "name": "OverviewTrafficSummary"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewKpiGridProps",
+              "fileName": "src/modules/overview/ui/OverviewKpiGrid.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewKpiGridProps",
+                "fileName": "src/modules/overview/ui/OverviewKpiGrid.tsx"
+              }
+            ]
+          },
+          "subscriptions": {
+            "name": "subscriptions",
+            "required": true,
+            "type": {
+              "name": "{ total: number; active: number; limited: number; expiredOrDisabled: number; activeUsers: number; totalUsers: number; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewKpiGridProps",
+              "fileName": "src/modules/overview/ui/OverviewKpiGrid.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewKpiGridProps",
+                "fileName": "src/modules/overview/ui/OverviewKpiGrid.tsx"
+              }
+            ]
+          },
+          "alerts": {
+            "name": "alerts",
+            "required": true,
+            "type": {
+              "name": "{ unmutedFiringCount: number; critical: number; warning: number; resolvedCount: number; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewKpiGridProps",
+              "fileName": "src/modules/overview/ui/OverviewKpiGrid.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewKpiGridProps",
+                "fileName": "src/modules/overview/ui/OverviewKpiGrid.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "aggregates": {
+          "name": "aggregates",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "FleetAggregates"
+          },
+          "table": {
+            "type": {
+              "summary": "FleetAggregates"
+            }
+          }
+        },
+        "traffic": {
+          "name": "traffic",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "OverviewTrafficSummary"
+          },
+          "table": {
+            "type": {
+              "summary": "OverviewTrafficSummary"
+            }
+          }
+        },
+        "subscriptions": {
+          "name": "subscriptions",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ total: number; active: number; limited: number; expiredOrDisabled: number; activeUsers: number; totalUsers: number; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ total: number; active: number; limited: number; expiredOrDisabled: number; activeUsers: number; totalUsers: number; }"
+            }
+          }
+        },
+        "alerts": {
+          "name": "alerts",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ unmutedFiringCount: number; critical: number; warning: number; resolvedCount: number; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ unmutedFiringCount: number; critical: number; warning: number; resolvedCount: number; }"
+            }
+          }
+        }
+      }
+    }
+  }
+}

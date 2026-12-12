@@ -1,0 +1,593 @@
+{
+  "components": {
+    "providers-providerstable": {
+      "id": "providers-providerstable",
+      "path": "./src/modules/providers/ui/ProvidersTable.stories.tsx",
+      "name": "ProvidersTable",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ProvidersTable",
+        "exportName": "ProvidersTable",
+        "filePath": "src/modules/providers/ui/ProvidersTable.tsx",
+        "props": {
+          "providers": {
+            "name": "providers",
+            "required": true,
+            "type": {
+              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]",
+              "element": {
+                "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "descriptorByKind": {
+            "name": "descriptorByKind",
+            "required": true,
+            "type": {
+              "name": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "catalogLoading": {
+            "name": "catalogLoading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "catalogError": {
+            "name": "catalogError",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "boundNodesByProvider": {
+            "name": "boundNodesByProvider",
+            "required": true,
+            "type": {
+              "name": "ReadonlyMap<number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "testingIds": {
+            "name": "testingIds",
+            "required": false,
+            "type": {
+              "name": "ReadonlySet<number>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "testStatesById": {
+            "name": "testStatesById",
+            "required": false,
+            "type": {
+              "name": "Readonly<Record<number, ProviderConnectionTestState>>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "search": {
+            "name": "search",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "onSearchChange": {
+            "name": "onSearchChange",
+            "required": true,
+            "type": {
+              "name": "(next: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "loading": {
+            "name": "loading",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "error": {
+            "name": "error",
+            "required": true,
+            "type": {
+              "name": "string | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "onRetry": {
+            "name": "onRetry",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "onAdd": {
+            "name": "onAdd",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "onSelectNode": {
+            "name": "onSelectNode",
+            "required": false,
+            "type": {
+              "name": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "onTestConnection": {
+            "name": "onTestConnection",
+            "required": true,
+            "type": {
+              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "onEdit": {
+            "name": "onEdit",
+            "required": true,
+            "type": {
+              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "onDelete": {
+            "name": "onDelete",
+            "required": true,
+            "type": {
+              "name": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "providers": {
+          "name": "providers",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]"
+            }
+          }
+        },
+        "descriptorByKind": {
+          "name": "descriptorByKind",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"..."
+          },
+          "table": {
+            "type": {
+              "summary": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"..."
+            }
+          }
+        },
+        "catalogLoading": {
+          "name": "catalogLoading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "catalogError": {
+          "name": "catalogError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "boundNodesByProvider": {
+          "name": "boundNodesByProvider",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ReadonlyMap<number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]>"
+          },
+          "table": {
+            "type": {
+              "summary": "ReadonlyMap<number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]>"
+            }
+          }
+        },
+        "testingIds": {
+          "name": "testingIds",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReadonlySet<number>"
+          },
+          "table": {
+            "type": {
+              "summary": "ReadonlySet<number>"
+            }
+          }
+        },
+        "testStatesById": {
+          "name": "testStatesById",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "Readonly<Record<number, ProviderConnectionTestState>>"
+          },
+          "table": {
+            "type": {
+              "summary": "Readonly<Record<number, ProviderConnectionTestState>>"
+            }
+          }
+        },
+        "search": {
+          "name": "search",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onSearchChange": {
+          "name": "onSearchChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(next: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(next: string) => void"
+            }
+          }
+        },
+        "loading": {
+          "name": "loading",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "error": {
+          "name": "error",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "string | null"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null"
+            }
+          }
+        },
+        "onRetry": {
+          "name": "onRetry",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onAdd": {
+          "name": "onAdd",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onSelectNode": {
+          "name": "onSelectNode",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+            }
+          }
+        },
+        "onTestConnection": {
+          "name": "onTestConnection",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onEdit": {
+          "name": "onEdit",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onDelete": {
+          "name": "onDelete",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(provider: { category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

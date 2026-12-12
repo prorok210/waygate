@@ -1,0 +1,670 @@
+{
+  "components": {
+    "shell-appshell": {
+      "id": "shell-appshell",
+      "path": "./src/modules/shell/ui/AppShell.stories.tsx",
+      "name": "AppShell",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "AppShell",
+        "exportName": "AppShell",
+        "filePath": "src/modules/shell/ui/AppShell.tsx",
+        "props": {
+          "admin": {
+            "name": "admin",
+            "required": true,
+            "type": {
+              "name": "{ id: number; totp_enabled: boolean; username: string; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "sseState": {
+            "name": "sseState",
+            "required": true,
+            "type": {
+              "name": "enum",
+              "raw": "\"connecting\" | \"live\" | \"reconnecting\" | \"paused\" | \"polling\"",
+              "value": [
+                {
+                  "value": "\"connecting\""
+                },
+                {
+                  "value": "\"live\""
+                },
+                {
+                  "value": "\"reconnecting\""
+                },
+                {
+                  "value": "\"paused\""
+                },
+                {
+                  "value": "\"polling\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "ssePaused": {
+            "name": "ssePaused",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "onTogglePauseSSE": {
+            "name": "onTogglePauseSSE",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "onReconnectSSE": {
+            "name": "onReconnectSSE",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "firingAlerts": {
+            "name": "firingAlerts",
+            "required": false,
+            "type": {
+              "name": "{ fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; value: number;...",
+              "element": {
+                "name": "{ fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; value: number; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "activeMutes": {
+            "name": "activeMutes",
+            "required": false,
+            "type": {
+              "name": "{ created_at: string; created_by: string; id: number; mode: \"duration\" | \"until_resolved\"; muted_until: string | null; node_id: number | null; node_name: string; reason: string; rule_id: number | null; rule_name: string; }[]",
+              "element": {
+                "name": "{ created_at: string; created_by: string; id: number; mode: \"duration\" | \"until_resolved\"; muted_until: string | null; node_id: number | null; node_name: string; reason: string; rule_id: number | null; rule_name: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "rotations": {
+            "name": "rotations",
+            "required": false,
+            "type": {
+              "name": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s...",
+              "element": {
+                "name": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "activeRotation": {
+            "name": "activeRotation",
+            "required": false,
+            "type": {
+              "name": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "onMuteAlert1h": {
+            "name": "onMuteAlert1h",
+            "required": false,
+            "type": {
+              "name": "(alertEvent: { fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; v..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "onInspectAlert": {
+            "name": "onInspectAlert",
+            "required": false,
+            "type": {
+              "name": "(alertEvent: { fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; v..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "onSignOut": {
+            "name": "onSignOut",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "commandEntities": {
+            "name": "commandEntities",
+            "required": false,
+            "type": {
+              "name": "CommandPaletteEntity[]",
+              "element": {
+                "name": "CommandPaletteEntity"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "commandActions": {
+            "name": "commandActions",
+            "required": false,
+            "type": {
+              "name": "CommandPaletteAction[]",
+              "element": {
+                "name": "CommandPaletteAction"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "defaultSidebarExpanded": {
+            "name": "defaultSidebarExpanded",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "liveSync": {
+            "name": "liveSync",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "onToast": {
+            "name": "onToast",
+            "required": false,
+            "type": {
+              "name": "(input: ToastInput) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "children": {
+            "name": "children",
+            "required": true,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "admin": {
+          "name": "admin",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ id: number; totp_enabled: boolean; username: string; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ id: number; totp_enabled: boolean; username: string; } | null"
+            }
+          }
+        },
+        "sseState": {
+          "name": "sseState",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "\"connecting\" | \"live\" | \"reconnecting\" | \"paused\" | \"polling\"",
+            "name": "enum",
+            "value": [
+              "connecting",
+              "live",
+              "reconnecting",
+              "paused",
+              "polling"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"connecting\" | \"live\" | \"reconnecting\" | \"paused\" | \"polling\""
+            }
+          }
+        },
+        "ssePaused": {
+          "name": "ssePaused",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onTogglePauseSSE": {
+          "name": "onTogglePauseSSE",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onReconnectSSE": {
+          "name": "onReconnectSSE",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "firingAlerts": {
+          "name": "firingAlerts",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "{ fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; value: number;...",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; value: number; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "{ fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; value: number;..."
+            }
+          }
+        },
+        "activeMutes": {
+          "name": "activeMutes",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "{ created_at: string; created_by: string; id: number; mode: \"duration\" | \"until_resolved\"; muted_until: string | null; node_id: number | null; node_name: string; reason: string; rule_id: number | null; rule_name: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ created_at: string; created_by: string; id: number; mode: \"duration\" | \"until_resolved\"; muted_until: string | null; node_id: number | null; node_name: string; reason: string; rule_id: number | null; rule_name: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "{ created_at: string; created_by: string; id: number; mode: \"duration\" | \"until_resolved\"; muted_until: string | null; node_id: number | null; node_name: string; reason: string; rule_id: number | null; rule_name: string; }[]"
+            }
+          }
+        },
+        "rotations": {
+          "name": "rotations",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s...",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
+            }
+          }
+        },
+        "activeRotation": {
+          "name": "activeRotation",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
+          },
+          "table": {
+            "type": {
+              "summary": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
+            }
+          }
+        },
+        "onMuteAlert1h": {
+          "name": "onMuteAlert1h",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "(alertEvent: { fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; v..."
+          },
+          "table": {
+            "type": {
+              "summary": "(alertEvent: { fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; v..."
+            }
+          }
+        },
+        "onInspectAlert": {
+          "name": "onInspectAlert",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "(alertEvent: { fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; v..."
+          },
+          "table": {
+            "type": {
+              "summary": "(alertEvent: { fired_at: string; id: number; message: string; meta: { [key: string]: string; }; node_id: number | null; node_name: string; resolved_at: string | null; rule_id: number | null; rule_name: string; severity: \"info\" | ... 1 more ... | \"critical\"; source: \"rule\" | \"webhook\"; state: \"resolved\" | \"firing\"; v..."
+            }
+          }
+        },
+        "onSignOut": {
+          "name": "onSignOut",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "commandEntities": {
+          "name": "commandEntities",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "CommandPaletteEntity[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "CommandPaletteEntity"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "CommandPaletteEntity[]"
+            }
+          }
+        },
+        "commandActions": {
+          "name": "commandActions",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "CommandPaletteAction[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "CommandPaletteAction"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "CommandPaletteAction[]"
+            }
+          }
+        },
+        "defaultSidebarExpanded": {
+          "name": "defaultSidebarExpanded",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "liveSync": {
+          "name": "liveSync",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onToast": {
+          "name": "onToast",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(input: ToastInput) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(input: ToastInput) => void"
+            }
+          }
+        },
+        "children": {
+          "name": "children",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        }
+      }
+    }
+  }
+}
