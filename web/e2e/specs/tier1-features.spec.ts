@@ -3393,7 +3393,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     });
   });
 
-  test.describe.serial('S17 — System Settings & SQLite Backup', () => {
+  test.describe.serial('S17 — System Settings & PostgreSQL Status', () => {
     test('S17.1 General & Routing tab saves profile title, update hours, and sub_base_url', async ({
       page,
       startIsolated,
@@ -3494,7 +3494,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S17.5 System & Backup tab displays runtime build metadata and standalone mode', async ({
+    test('S17.5 System tab displays runtime build metadata, standalone mode, and PostgreSQL status', async ({
       page,
       api,
       harness,
@@ -3506,33 +3506,59 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByRole('heading', { name: 'Control Plane Runtime & Build Info' })).toBeVisible();
       await expect(page.getByText('Healthy').first()).toBeVisible();
       await expect(page.getByText('External')).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Database Snapshot Backup' })).toBeVisible();
+      const dbSection = page.locator('section', {
+        has: page.getByRole('heading', { name: 'PostgreSQL Database' }),
+      });
+      await expect(dbSection).toBeVisible();
+      await expect(dbSection.getByText('Healthy')).toBeVisible();
+      await expect(dbSection.getByText('PostgreSQL', { exact: true })).toBeVisible();
+      await expect(dbSection.getByText(/^v\d+$/)).toBeVisible();
+      await expect(dbSection.getByText(/pg_dump/i)).toBeVisible();
+
+      await dbSection.getByRole('button', { name: 'Refresh' }).click();
+      await expect(dbSection.getByText('Healthy')).toBeVisible();
       assertNoErrors();
     });
 
-    test('S17.6 Download Database Snapshot streams non-empty SQLite binary with SQLite format 3 header', async ({
-      page,
+    test('S17.6 Public readiness and system database diagnostics APIs report healthy PostgreSQL without leaking credentials', async ({
       api,
       harness,
     }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
-      await attachAuthenticatedSession(page, api);
+      const readyRes = await fetch(`${harness.adminApiUrl}/api/v1/ready`);
+      expect(readyRes.status).toBe(200);
+      const readyBody = (await readyRes.json()) as { status?: string };
+      expect(readyBody.status).toBe('ready');
 
-      await page.goto(`${harness.baseURL}/settings?tab=system`);
-      const downloadPromise = page.waitForEvent('download');
-      await page.getByRole('button', { name: 'Download Database Snapshot' }).click();
-      const download = await downloadPromise;
+      const dbRes = await api.requestRaw('GET', '/api/v1/system/database');
+      expect(dbRes.status).toBe(200);
+      const rawText = await dbRes.text();
+      expect(rawText).not.toContain('postgres://');
+      expect(rawText).not.toContain('postgresql://');
+      expect(rawText).not.toContain('waygate_test');
 
-      expect(download.suggestedFilename()).toMatch(/\.db$/);
-      const filePath = await download.path();
-      expect(filePath).toBeTruthy();
+      const dbBody = JSON.parse(rawText) as {
+        engine: string;
+        status: string;
+        server_version: string;
+        schema_version: number;
+        pool: {
+          max_conns: number;
+          total_conns: number;
+          idle_conns: number;
+          acquired_conns: number;
+        };
+      };
+      expect(dbBody.engine).toBe('postgresql');
+      expect(dbBody.status).toBe('ok');
+      expect(dbBody.server_version.length).toBeGreaterThan(0);
+      expect(dbBody.schema_version).toBeGreaterThanOrEqual(1);
+      expect(dbBody.pool.max_conns).toBeGreaterThan(0);
+      expect(dbBody.pool.total_conns).toBeGreaterThanOrEqual(0);
+      expect(dbBody.pool.idle_conns).toBeGreaterThanOrEqual(0);
+      expect(dbBody.pool.acquired_conns).toBeGreaterThanOrEqual(0);
 
-      // Verify genuine SQLite snapshot header via API response as well
-      const res = await api.requestRaw('POST', '/api/v1/system/backup', {});
-      expect(res.status).toBe(200);
-      const buf = Buffer.from(await res.arrayBuffer());
-      expect(buf.subarray(0, 15).toString('utf8')).toBe('SQLite format 3');
-      assertNoErrors();
+      const backupRes = await api.requestRaw('POST', '/api/v1/system/backup', {});
+      expect(backupRes.status).toBe(404);
     });
 
     test('S17.7 Subscription mirror URLs flow across General settings, Delivery drawer, and public HTML page', async ({

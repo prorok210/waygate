@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/store/storetest"
 )
 
 func newTestBox(t *testing.T) *crypto.Box {
@@ -45,11 +45,7 @@ func newTestPassword(t *testing.T) string {
 
 func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "data", "test.db")
-	st, err := store.Open(dbPath)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
-	return st
+	return storetest.Open(t)
 }
 
 func newTestManager(t *testing.T, clock *time.Time) (*Manager, *store.Store) {
@@ -541,8 +537,12 @@ func TestAuditRedaction(t *testing.T) {
 	for _, forbidden := range []string{secretPwd, secretTok, secretEnc, secretURI, secretSocks5hURI, secretSocks5hAuthURI, "ABCD-EFGH"} {
 		require.NotContains(t, meta, forbidden)
 	}
-	assert.Contains(t, meta, `"username":"alice"`)
-	assert.Contains(t, meta, `"safe":"ok"`)
+	var parsedMeta map[string]any
+	require.NoError(t, json.Unmarshal([]byte(meta), &parsedMeta))
+	assert.Equal(t, "alice", parsedMeta["username"])
+	nestedMeta, ok := parsedMeta["nested"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "ok", nestedMeta["safe"])
 }
 
 func TestIsSecureRequestAndSecureCookiesPolicy(t *testing.T) {
@@ -1217,7 +1217,7 @@ func TestArgon2DefaultAcquireTimeoutEnforcesErrAuthBusy(t *testing.T) {
 
 func TestPersistentTOTPReplayAcrossRestartAndChallengeRevocation(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "totp", "waygate.db")
+	dsn := storetest.NewSchemaDSN(t)
 	box := newTestBox(t)
 
 	var clockMu sync.Mutex
@@ -1228,7 +1228,7 @@ func TestPersistentTOTPReplayAcrossRestartAndChallengeRevocation(t *testing.T) {
 		return now
 	}
 
-	st1, err := store.Open(dbPath)
+	st1, err := store.Open(ctx, store.OpenOptions{DSN: dsn, MaxConns: 4, MinConns: 0, AutoMigrate: true})
 	require.NoError(t, err)
 	st1Closed := false
 	defer func() {
@@ -1269,8 +1269,8 @@ func TestPersistentTOTPReplayAcrossRestartAndChallengeRevocation(t *testing.T) {
 	st1Closed = true
 	require.NoError(t, st1.Close())
 
-	// Simulate full process restart: reopen SQLite and construct a brand-new Manager (empty in-memory replay map).
-	st2, err := store.Open(dbPath)
+	// Simulate full process restart: reopen PostgreSQL pool and construct a brand-new Manager (empty in-memory replay map).
+	st2, err := store.Open(ctx, store.OpenOptions{DSN: dsn, MaxConns: 4, MinConns: 0, AutoMigrate: true})
 	require.NoError(t, err)
 	defer func() { _ = st2.Close() }()
 	mgr2, err := NewManager(ManagerConfig{
@@ -1667,7 +1667,11 @@ func TestUserAgentPersistenceAndSessionManagement(t *testing.T) {
 	revokeOtherAudits, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "auth.sessions.revoke_others", Limit: 10})
 	require.NoError(t, err)
 	require.Len(t, revokeOtherAudits, 1)
-	require.Contains(t, revokeOtherAudits[0].MetaJSON, `"revoked":2`)
+	var revokeMeta struct {
+		Revoked int64 `json:"revoked"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(revokeOtherAudits[0].MetaJSON), &revokeMeta))
+	require.Equal(t, int64(2), revokeMeta.Revoked)
 
 	// 5. TOTP rotation and completion WithUserAgent variants persist sanitized User-Agent.
 	setup, err := mgr.BeginTOTPSetup(ctx, adminA.ID)

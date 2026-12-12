@@ -2,10 +2,11 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func prepareNewSubscription(sub *Subscription, requireUserID bool) error {
@@ -18,10 +19,16 @@ func prepareNewSubscription(sub *Subscription, requireUserID bool) error {
 	now := nowUTC()
 	if sub.CreatedAt.IsZero() {
 		sub.CreatedAt = now
+	} else {
+		sub.CreatedAt = utcTime(sub.CreatedAt)
 	}
 	if sub.UpdatedAt.IsZero() {
 		sub.UpdatedAt = sub.CreatedAt
+	} else {
+		sub.UpdatedAt = utcTime(sub.UpdatedAt)
 	}
+	sub.LastResetAt = utcPtrTime(sub.LastResetAt)
+	sub.ExpireAt = utcPtrTime(sub.ExpireAt)
 	if sub.Status == "" {
 		sub.Status = "active"
 	}
@@ -31,27 +38,23 @@ func prepareNewSubscription(sub *Subscription, requireUserID bool) error {
 	return nil
 }
 
-func insertSubscriptionTx(ctx context.Context, exec interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, sub *Subscription) (int64, error) {
-	res, err := exec.ExecContext(ctx, `
+func insertSubscriptionTx(ctx context.Context, q rowQuerier, sub *Subscription) (int64, error) {
+	var id int64
+	err := q.QueryRow(ctx, `
 		INSERT INTO subscriptions(
 			user_id, name, xray_email, vless_uuid, sub_token, status,
 			traffic_limit_bytes, traffic_used_bytes, traffic_reset_strategy,
 			last_reset_at, expire_at,
 			note, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		RETURNING id`,
 		sub.UserID, sub.Name, sub.XrayEmail, sub.VLESSUUID, sub.SubToken, sub.Status,
 		sub.TrafficLimitBytes, sub.TrafficUsedBytes, sub.TrafficResetStrategy,
-		formatNullTime(sub.LastResetAt), formatNullTime(sub.ExpireAt),
-		sub.Note, formatTime(sub.CreatedAt), formatTime(sub.UpdatedAt),
-	)
+		sub.LastResetAt, sub.ExpireAt,
+		sub.Note, sub.CreatedAt, sub.UpdatedAt,
+	).Scan(&id)
 	if err != nil {
 		return 0, mapDBError("store: create subscription", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, fmt.Errorf("store: create subscription last insert id: %w", err)
 	}
 	return id, nil
 }
@@ -61,7 +64,7 @@ func (s *Store) CreateSubscription(ctx context.Context, sub *Subscription) error
 	if err := prepareNewSubscription(sub, true); err != nil {
 		return err
 	}
-	id, err := insertSubscriptionTx(ctx, s.db, sub)
+	id, err := insertSubscriptionTx(ctx, s.pool, sub)
 	if err != nil {
 		return err
 	}
@@ -86,43 +89,28 @@ const subscriptionFromJoin = `
 	FROM subscriptions s
 	JOIN users u ON u.id = s.user_id`
 
-func scanSubscription(scanner interface{ Scan(...any) error }) (*Subscription, error) {
-	var (
-		sub         Subscription
-		lastResetNS sql.NullString
-		expireNS    sql.NullString
-		createdRaw  string
-		updatedRaw  string
-	)
+func scanSubscription(scanner pgx.Row) (*Subscription, error) {
+	var sub Subscription
 	if err := scanner.Scan(
 		&sub.ID, &sub.UserID, &sub.Username, &sub.UserDisplayName, &sub.UserStatus,
 		&sub.Name, &sub.XrayEmail, &sub.VLESSUUID, &sub.SubToken, &sub.Status,
 		&sub.TrafficLimitBytes, &sub.TrafficUsedBytes, &sub.TrafficResetStrategy,
-		&lastResetNS, &expireNS,
-		&sub.Note, &createdRaw, &updatedRaw,
+		&sub.LastResetAt, &sub.ExpireAt,
+		&sub.Note, &sub.CreatedAt, &sub.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	if sub.LastResetAt, err = parseNullTime(lastResetNS); err != nil {
-		return nil, err
-	}
-	if sub.ExpireAt, err = parseNullTime(expireNS); err != nil {
-		return nil, err
-	}
-	if sub.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
-	if sub.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-		return nil, err
-	}
+	sub.LastResetAt = utcPtrTime(sub.LastResetAt)
+	sub.ExpireAt = utcPtrTime(sub.ExpireAt)
+	sub.CreatedAt = utcTime(sub.CreatedAt)
+	sub.UpdatedAt = utcTime(sub.UpdatedAt)
 	return &sub, nil
 }
 
 // GetSubscriptionByID fetches a subscription joined with its parent user by ID.
 func (s *Store) GetSubscriptionByID(ctx context.Context, id int64) (*Subscription, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` WHERE s.id = ?`, id)
+	row := s.pool.QueryRow(ctx,
+		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` WHERE s.id = $1`, id)
 	sub, err := scanSubscription(row)
 	if err != nil {
 		return nil, mapDBError("store: get subscription by id", err)
@@ -130,10 +118,10 @@ func (s *Store) GetSubscriptionByID(ctx context.Context, id int64) (*Subscriptio
 	return sub, nil
 }
 
-// GetSubscriptionBySubToken fetches a subscription joined with its parent user via the read pool.
+// GetSubscriptionBySubToken fetches a subscription joined with its parent user.
 func (s *Store) GetSubscriptionBySubToken(ctx context.Context, subToken string) (*Subscription, error) {
-	row := s.reader().QueryRowContext(ctx,
-		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` WHERE s.sub_token = ?`, subToken)
+	row := s.pool.QueryRow(ctx,
+		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` WHERE s.sub_token = $1`, subToken)
 	sub, err := scanSubscription(row)
 	if err != nil {
 		return nil, mapDBError("store: get subscription by sub_token", err)
@@ -143,8 +131,8 @@ func (s *Store) GetSubscriptionBySubToken(ctx context.Context, subToken string) 
 
 // GetSubscriptionByXrayEmail fetches a subscription joined with its parent user by Xray email.
 func (s *Store) GetSubscriptionByXrayEmail(ctx context.Context, xrayEmail string) (*Subscription, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` WHERE s.xray_email = ?`, xrayEmail)
+	row := s.pool.QueryRow(ctx,
+		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` WHERE s.xray_email = $1`, xrayEmail)
 	sub, err := scanSubscription(row)
 	if err != nil {
 		return nil, mapDBError("store: get subscription by xray_email", err)
@@ -158,12 +146,12 @@ func (s *Store) ListSubscriptions(ctx context.Context, filter SubscriptionFilter
 	var where []string
 	var args []any
 	if filter.UserID != nil {
-		where = append(where, "s.user_id = ?")
 		args = append(args, *filter.UserID)
+		where = append(where, fmt.Sprintf("s.user_id = $%d", len(args)))
 	}
 	if filter.Status != "" {
-		where = append(where, "s.status = ?")
 		args = append(args, filter.Status)
+		where = append(where, fmt.Sprintf("s.status = $%d", len(args)))
 	}
 
 	query := `SELECT ` + subscriptionSelectColumns + subscriptionFromJoin
@@ -172,11 +160,11 @@ func (s *Store) ListSubscriptions(ctx context.Context, filter SubscriptionFilter
 	}
 	query += ` ORDER BY u.username ASC, s.name ASC, s.id ASC`
 
-	rows, err := s.reader().QueryContext(ctx, query, args...)
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("store: list subscriptions", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []Subscription
 	for rows.Next() {
@@ -198,23 +186,25 @@ func (s *Store) UpdateSubscription(ctx context.Context, sub *Subscription) error
 		return fmt.Errorf("%w: subscription id, name, xray_email, vless_uuid, and sub_token are required", ErrInvalidInput)
 	}
 	sub.UpdatedAt = nowUTC()
+	sub.LastResetAt = utcPtrTime(sub.LastResetAt)
+	sub.ExpireAt = utcPtrTime(sub.ExpireAt)
 
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE subscriptions SET
-			name = ?, xray_email = ?, vless_uuid = ?, sub_token = ?, status = ?,
-			traffic_limit_bytes = ?, traffic_used_bytes = ?, traffic_reset_strategy = ?,
-			last_reset_at = ?, expire_at = ?,
-			note = ?, updated_at = ?
-		WHERE id = ?`,
+			name = $1, xray_email = $2, vless_uuid = $3, sub_token = $4, status = $5,
+			traffic_limit_bytes = $6, traffic_used_bytes = $7, traffic_reset_strategy = $8,
+			last_reset_at = $9, expire_at = $10,
+			note = $11, updated_at = $12
+		WHERE id = $13`,
 		sub.Name, sub.XrayEmail, sub.VLESSUUID, sub.SubToken, sub.Status,
 		sub.TrafficLimitBytes, sub.TrafficUsedBytes, sub.TrafficResetStrategy,
-		formatNullTime(sub.LastResetAt), formatNullTime(sub.ExpireAt),
-		sub.Note, formatTime(sub.UpdatedAt), sub.ID,
+		sub.LastResetAt, sub.ExpireAt,
+		sub.Note, sub.UpdatedAt, sub.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update subscription", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // AddSubscriptionTraffic atomically increments traffic_used_bytes for a subscription by deltaBytes (>= 0).
@@ -222,15 +212,15 @@ func (s *Store) AddSubscriptionTraffic(ctx context.Context, id int64, deltaBytes
 	if deltaBytes < 0 {
 		return fmt.Errorf("%w: traffic delta must be non-negative", ErrInvalidInput)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE subscriptions
-		SET traffic_used_bytes = traffic_used_bytes + ?, updated_at = ?
-		WHERE id = ?`,
-		deltaBytes, formatTime(nowUTC()), id)
+		SET traffic_used_bytes = traffic_used_bytes + $1, updated_at = $2
+		WHERE id = $3`,
+		deltaBytes, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: add subscription traffic", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // AddSubscriptionTrafficByXrayEmail atomically increments traffic_used_bytes for a subscription
@@ -239,32 +229,33 @@ func (s *Store) AddSubscriptionTrafficByXrayEmail(ctx context.Context, xrayEmail
 	if deltaBytes < 0 {
 		return fmt.Errorf("%w: traffic delta must be non-negative", ErrInvalidInput)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE subscriptions
-		SET traffic_used_bytes = traffic_used_bytes + ?, updated_at = ?
-		WHERE xray_email = ?`,
-		deltaBytes, formatTime(nowUTC()), xrayEmail)
+		SET traffic_used_bytes = traffic_used_bytes + $1, updated_at = $2
+		WHERE xray_email = $3`,
+		deltaBytes, nowUTC(), xrayEmail)
 	if err != nil {
 		return mapDBError("store: add subscription traffic by xray_email", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // ResetSubscriptionTraffic sets traffic_used_bytes to 0 and records last_reset_at.
 func (s *Store) ResetSubscriptionTraffic(ctx context.Context, id int64, resetAt time.Time) error {
 	if resetAt.IsZero() {
 		resetAt = nowUTC()
+	} else {
+		resetAt = utcTime(resetAt)
 	}
-	ts := formatTime(resetAt)
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE subscriptions
-		SET traffic_used_bytes = 0, last_reset_at = ?, updated_at = ?
-		WHERE id = ?`,
-		ts, formatTime(nowUTC()), id)
+		SET traffic_used_bytes = 0, last_reset_at = $1, updated_at = $2
+		WHERE id = $3`,
+		resetAt, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: reset subscription traffic", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // RotateSubscriptionToken replaces a subscription's sub_token independently of its VLESS UUID.
@@ -272,20 +263,20 @@ func (s *Store) RotateSubscriptionToken(ctx context.Context, id int64, newSubTok
 	if newSubToken == "" {
 		return fmt.Errorf("%w: sub_token must not be empty", ErrInvalidInput)
 	}
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE subscriptions SET sub_token = ?, updated_at = ? WHERE id = ?`,
-		newSubToken, formatTime(nowUTC()), id)
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE subscriptions SET sub_token = $1, updated_at = $2 WHERE id = $3`,
+		newSubToken, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: rotate subscription sub_token", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // DeleteSubscription removes a subscription by ID.
 func (s *Store) DeleteSubscription(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM subscriptions WHERE id = ?`, id)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM subscriptions WHERE id = $1`, id)
 	if err != nil {
 		return mapDBError("store: delete subscription", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }

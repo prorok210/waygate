@@ -13,7 +13,7 @@ import type {
   SwitchNodeCoreRequest,
   TimeseriesRange,
 } from '@/api/types';
-import { STORY_NOW } from './fixtures';
+import { MOCK_SYSTEM_DATABASE, STORY_NOW } from './fixtures';
 import { MOCK_SUB_PAGE_PREVIEW_HTML } from './fixturesNodeDetail';
 import {
   MOCK_ADMINS,
@@ -389,15 +389,6 @@ export const opsHandlers = [
     }
     return HttpResponse.json(job.status);
   }),
-  http.post(
-    '/api/v1/system/backup',
-    () =>
-      new HttpResponse(new Uint8Array([0x53, 0x51, 0x4c, 0x69, 0x74, 0x65]), {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'Content-Disposition': 'attachment; filename="waygate-backup-mock.db"',
-        },
-      }),
-  ),
+  http.get('/api/v1/ready', () => HttpResponse.json({ status: 'ready' })),
+  http.get('/api/v1/system/database', () => HttpResponse.json(MOCK_SYSTEM_DATABASE)),
 ];

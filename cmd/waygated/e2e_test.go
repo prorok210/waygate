@@ -3325,7 +3325,7 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 	}, http.StatusOK, nil)
 
 	// =========================================================================
-	// #42: POST /api/v1/notify/test (200 enabled, 503 disabled) & /api/v1/system/backup
+	// #42: POST /api/v1/notify/test (200 enabled, 503 disabled), /api/v1/ready, & /api/v1/system/database
 	// =========================================================================
 	var notifyRes server.NotifyTestResponse
 	clientA.mustJSON(http.MethodPost, "/api/v1/notify/test", map[string]any{}, http.StatusOK, &notifyRes)
@@ -3335,51 +3335,36 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 		return m.ChatID == env.allowedTID && strings.Contains(m.Text, "Test notification")
 	})
 
-	// Seed a node & user before downloading SQLite backup (disabled node avoids live dial to non-running agent).
-	clientA.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
-		"name":                "backup-exit-1",
-		"agent_addr":          "10.250.0.10:9223",
-		"public_ipv4":         "198.51.100.40",
-		"reality_mode":        "self_steal",
-		"reality_sni":         "exit.example.com",
-		"reality_private_key": kp.PrivateKey,
-		"reality_public_key":  kp.PublicKey,
-		"reality_short_id":    kp.ShortID,
-		"enabled":             false,
-	}, http.StatusCreated, nil)
-	clientA.mustJSON(http.MethodPost, "/api/v1/users", map[string]any{
-		"username": "backup-bob",
-		"initial_subscription": map[string]any{
-			"name": "default",
-		},
-	}, http.StatusCreated, nil)
+	// Public readiness probe succeeds without session cookies.
+	readyReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, clientA.baseURL+"/api/v1/ready", nil)
+	require.NoError(t, err)
+	readyResp, err := http.DefaultClient.Do(readyReq)
+	require.NoError(t, err)
+	readyBytes, err := io.ReadAll(readyResp.Body)
+	_ = readyResp.Body.Close()
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, readyResp.StatusCode, "body=%s", string(readyBytes))
+	var readyDTO server.ReadyResponse
+	require.NoError(t, json.Unmarshal(readyBytes, &readyDTO))
+	assert.Equal(t, "ready", readyDTO.Status)
 
-	bkpResp, bkpBytes := clientA.do(http.MethodPost, "/api/v1/system/backup", map[string]any{}, true)
-	require.Equal(t, http.StatusOK, bkpResp.StatusCode, "body=%s", string(bkpBytes))
-	assert.Contains(t, bkpResp.Header.Get("Content-Type"), "application/octet-stream")
-	assert.Contains(t, strings.ToLower(bkpResp.Header.Get("Cache-Control")), "no-store")
-	require.GreaterOrEqual(t, len(bkpBytes), 16)
-	assert.True(t, strings.HasPrefix(string(bkpBytes), "SQLite format 3\x00"), "downloaded backup missing SQLite header")
+	// Authenticated PostgreSQL database status endpoint returns live info without leaking DSN/credentials.
+	var dbDTO server.SystemDatabaseResponse
+	dbResp, dbRaw := clientA.do(http.MethodGet, "/api/v1/system/database", nil, false)
+	require.Equal(t, http.StatusOK, dbResp.StatusCode, "body=%s", string(dbRaw))
+	assert.Contains(t, strings.ToLower(dbResp.Header.Get("Cache-Control")), "no-store")
+	assert.NotContains(t, string(dbRaw), "postgres://")
+	assert.NotContains(t, string(dbRaw), "waygate_test")
+	require.NoError(t, json.Unmarshal(dbRaw, &dbDTO))
+	assert.Equal(t, "postgresql", dbDTO.Engine)
+	assert.Equal(t, "ok", dbDTO.Status)
+	assert.NotEmpty(t, dbDTO.ServerVersion)
+	assert.GreaterOrEqual(t, dbDTO.SchemaVersion, 1)
+	assert.Positive(t, dbDTO.Pool.MaxConns)
 
-	stagedBackupDir := filepath.Join(env.app.cfg.DataDir, "backups")
-	bInfo, sErr := os.Lstat(stagedBackupDir)
-	require.NoError(t, sErr, "wired BackupDir %s must exist", stagedBackupDir)
-	assert.Equal(t, os.FileMode(0o700), bInfo.Mode().Perm())
-	leftovers, rErr := os.ReadDir(stagedBackupDir)
-	require.NoError(t, rErr)
-	assert.Empty(t, leftovers, "expected zero leftover staging files")
-
-	bkpDir := filepath.Join(t.TempDir(), "restored")
-	require.NoError(t, os.MkdirAll(bkpDir, 0o700))
-	bkpFile := filepath.Join(bkpDir, "downloaded.db")
-	require.NoError(t, os.WriteFile(bkpFile, bkpBytes, 0o600))
-	restored, err := store.Open(bkpFile)
-	require.NoError(t, err, "store.Open(downloaded backup)")
-	defer func() { _ = restored.Close() }()
-	_, err = restored.GetNodeByName(context.Background(), "backup-exit-1")
-	require.NoError(t, err, "downloaded backup missing persisted node backup-exit-1")
-	_, err = restored.GetUserByUsername(context.Background(), "backup-bob")
-	require.NoError(t, err, "downloaded backup missing persisted user backup-bob")
+	// Removed SQLite backup route returns 404 JSON.
+	oldBackupResp, _ := clientA.do(http.MethodPost, "/api/v1/system/backup", map[string]any{}, true)
+	assert.Equal(t, http.StatusNotFound, oldBackupResp.StatusCode)
 
 	// Verify POST /api/v1/notify/test returns 503 cleanly when Telegram is disabled (no typed-nil interface!).
 	disabledEnv := startWaveCTestEnv(t, false)

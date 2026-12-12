@@ -46,9 +46,7 @@ func (f *failingReconcilerAgentFactory) ClientForNode(node store.Node) (clusters
 func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 	ctx := context.Background()
 	tmpDir := t.TempDir()
-	st, err := store.Open(filepath.Join(tmpDir, "data", "waygate.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := openTestStore(t)
 
 	key := make([]byte, crypto.KeySize)
 	box, err := crypto.NewBox(key)
@@ -281,9 +279,7 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 	ctx := context.Background()
 	tmpDir := t.TempDir()
-	st, err := store.Open(filepath.Join(tmpDir, "data", "waygate.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := openTestStore(t)
 
 	key := make([]byte, crypto.KeySize)
 	box, err := crypto.NewBox(key)

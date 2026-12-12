@@ -21,14 +21,14 @@
 
 </div>
 
-Lightweight, self-hosted control plane (`waygated`), node agent (`waygate-agent`), and web console (`web/`) for managing VPN and proxy infrastructure — supporting modular proxy cores (`Xray`, `HAProxy`), one-command node enrollment over reverse mTLS/WSS tunnels, universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / Private & Overlay networks), external gateways, multi-format client subscriptions, telemetry, and alerts backed by SQLite (WAL).
+Lightweight, self-hosted control plane (`waygated`), node agent (`waygate-agent`), and web console (`web/`) for managing VPN and proxy infrastructure — supporting modular proxy cores (`Xray`, `HAProxy`), one-command node enrollment over reverse mTLS/WSS tunnels, universal nodes, multi-hop routing chains (`1..16` hops over IPv4 / IPv6 / Private & Overlay networks), external gateways, multi-format client subscriptions, telemetry, and alerts backed by PostgreSQL 16+.
 
 ## Key Features
 
 - **Effortless cluster onboarding:**
   - one-command node enrollment (`waygate-agent join`) with single-use, time-bounded tokens and CA SHA-256 fingerprint pinning — automatically provisions mTLS certificates and connects over an outbound reverse tunnel (`tls://` or `wss://`) with **zero inbound management ports** on the node;
   - agent-first onboarding (`core_type: none`) with live host/IP discovery, dynamic core switching (`none` / `Xray` / `HAProxy`), and unprivileged Xray binary install/upgrade directly from the Web UI (direct download or proxied via the control plane for restricted hosts).
-- **Lightweight & self-contained:** static Go binaries (`waygated` and `waygate-agent`), local SQLite (WAL) persistence, and modular proxy core management (`Xray`, `HAProxy`).
+- **Lightweight binaries & PostgreSQL control plane:** static Go binaries (`waygated` and `waygate-agent` — the agent stays minimal with zero database driver dependencies), PostgreSQL 16+ persistence (`pgxpool`) with advisory-locked migrations, and modular proxy core management (`Xray`, `HAProxy`).
 - **Secure by default:**
   - mutual TLS (TLS 1.3) between `waygated` and `waygate-agent` (direct mTLS or outbound reverse tunnel) with zero-downtime `SIGHUP` certificate hot-reload;
   - isolated Admin/UI listener (default `127.0.0.1:8090`) with Argon2id password hashing, `HttpOnly`/`SameSite=Strict` sessions, session rotation on TOTP changes, CSRF protection (`Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF`), rate limiting, and TOTP 2FA;
@@ -37,7 +37,7 @@ Lightweight, self-hosted control plane (`waygated`), node agent (`waygate-agent`
 - **Unified operations console (EN / RU):**
   - cluster overview, real-time SSE CPU/RAM/network/disk telemetry, threshold alert rules with mutes, inbound security webhooks, and interactive Telegram bot notifications/commands;
   - 1:N user-to-subscription model (user -> devices/subscriptions) with traffic quotas, reset schedules, and expiration dates;
-  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, Xray JSON, customizable HTML portal with QR & mirror URLs, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / Private & Overlay IPs with interactive canvas & stepwise probing), external gateways (`external_gateways` with probe -> attach), admin management, DB backups, and audit logs.
+  - multi-format subscriptions (VLESS, Sing-box 1.12+, Clash/Mihomo, Xray JSON, customizable HTML portal with QR & mirror URLs, and JSON metadata), `xhttp` / `vision` transports, multi-hop chains (`1..16` hops over IPv4 / IPv6 / Private & Overlay IPs with interactive canvas & stepwise probing), external gateways (`external_gateways` with probe -> attach), admin management, PostgreSQL status diagnostics, and audit logs.
 
 ## Installation & Packages
 
@@ -60,7 +60,7 @@ waygated pki status [--config <path>] [--pki-dir <dir>] [--json]
 waygated reality keygen [--json]
 waygated admin init --username <user> [--password-stdin | --password-file <0600-path>] [--config <path>]
 waygated admin reset-password --username <user> [--password-stdin | --password-file <0600-path>] [--config <path>]
-waygated backup [--config <path>] [--db <path>] --out <path>
+waygated migrate [--config <path>]
 waygated serve [--config <path>]
 ```
 
@@ -71,7 +71,7 @@ waygated serve [--config <path>]
 - `pki status` — inspect `ca.crt`, `waygated.crt`, and node certificates (`NotAfter`, serial, days remaining, SANs).
 - `reality keygen` — generate an X25519 REALITY keypair and 16-character hex `short_id`.
 - `admin init` / `admin reset-password` — create an admin account or reset a password while revoking all active sessions (no-echo TTY prompt, `--password-stdin`, or `--password-file` with mode `<= 0600`).
-- `backup` — create an atomic SQLite snapshot via `VACUUM INTO` (`0600`).
+- `migrate` — run pending PostgreSQL schema migrations under a schema-scoped advisory lock and exit cleanly (recommended before rolling out `serve` when `database.auto_migrate` is `false`).
 - `serve` — run separated `admin_listen` and `sub_listen` servers, metrics polling, quota/alert/IP checks, config drift reconciliation, and the Telegram bot; hot-reloads mTLS certificates and CA on `SIGHUP`.
 
 Initial bootstrap example (RFC 1918 / ULA / `example.com`):
@@ -144,6 +144,15 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
 ```json
 {
   "data_dir": "/var/lib/waygate",
+  "database": {
+    "url_file": "/etc/waygate/database.url",
+    "max_conns": 25,
+    "min_conns": 2,
+    "max_conn_lifetime_sec": 3600,
+    "max_conn_idle_sec": 300,
+    "connect_timeout_sec": 5,
+    "auto_migrate": true
+  },
   "providers_dir": "",
   "admin_listen": "127.0.0.1:8090",
   "sub_listen": "127.0.0.1:8091",
@@ -174,7 +183,8 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
 ```
 
 Key constraints:
-- When `db_path`, `master_key_path`, and `pki_dir` are omitted, defaults under `data_dir` are used (`waygate.db`, `master.key`, `pki/`).
+- PostgreSQL 16+ is required for `waygated`. Supply the connection string via `WAYGATE_DATABASE_URL`, `WAYGATE_DATABASE_URL_FILE` (or `database.url_file`, regular file with mode `<= 0600`, no symlinks), `DATABASE_URL`, or `database.url` (not both `url` and `url_file` simultaneously). See [`deploy/docker/docker-compose.yml`](deploy/docker/docker-compose.yml) for a reference deployment stack.
+- When `master_key_path` and `pki_dir` are omitted, defaults under `data_dir` are used (`master.key`, `pki/`).
 - `admin_listen` (default `127.0.0.1:8090`) and `sub_listen` (default `127.0.0.1:8091`) must be distinct and non-overlapping; `:port`, `0.0.0.0:port`, `[::]:port`, and any valid literal private/public IPv4/IPv6 addresses are permitted.
 - `metrics_interval_sec`: `5..300`; `agent_timeout_sec`: `1..60` and `<= metrics_interval_sec`.
 - `secure_cookies`: `auto`, `always`, or `never`.
@@ -223,9 +233,11 @@ make web-check                     # ESLint + Prettier + design tokens + OpenAPI
 npm --prefix web run test:stories  # Storybook stories + axe-core a11y + layout invariants in Chromium
 npm --prefix web run build-storybook # build static Storybook bundle
 npm --prefix web run verify:ui -- --base origin/main # visual & geometry UI diff
-make web-e2e                       # Playwright Chromium E2E tests against built bin/waygated
+make test-db-up                    # start ephemeral local PostgreSQL 17 test container (127.0.0.1:55432)
+make test-db-down                  # stop and remove local PostgreSQL test container
+make web-e2e                       # Playwright Chromium E2E tests against built bin/waygated + PostgreSQL
 make lint                          # golangci-lint across Go packages
-make test                          # gofmt + go vet + go test -race
+make test                          # gofmt + go vet + go test -race (requires local PostgreSQL / WAYGATE_TEST_DATABASE_URL)
 make generate                      # regenerate Go test mocks via mockery
 make generate-check                # verify zero drift in generated mocks
 make coverage                      # Go and Web UI test coverage

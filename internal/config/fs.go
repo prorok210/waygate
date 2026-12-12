@@ -22,6 +22,9 @@ const (
 	// MaxWebhookSecretFileBytes bounds inbound security webhook secret file reads to 4 KiB.
 	MaxWebhookSecretFileBytes int64 = 4096
 
+	// MaxDatabaseURLFileBytes bounds PostgreSQL DSN secret file reads to 4 KiB.
+	MaxDatabaseURLFileBytes int64 = 4096
+
 	// MaxSubPageTemplateBytes bounds custom subscription page HTML template reads to 256 KiB.
 	MaxSubPageTemplateBytes int64 = sub.MaxCustomTemplateBytes
 

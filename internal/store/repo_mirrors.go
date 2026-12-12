@@ -2,9 +2,10 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const mirrorSelectColumns = `
@@ -48,16 +49,21 @@ func (s *Store) CreateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 	if err := validateMirrorModel(m); err != nil {
 		return nil, err
 	}
-	now := formatTime(nowUTC())
+	now := nowUTC()
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, mapDBError("create mirror begin tx", err)
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Serialize mirror limit checks per schema under concurrent PostgreSQL writers.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('waygate:mirrors_limit'), hashtext(current_schema()))`); err != nil {
+		return nil, mapDBError("create mirror lock", err)
+	}
 
 	var nodeExists int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM nodes WHERE id = ?`, m.NodeID).Scan(&nodeExists); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM nodes WHERE id = $1`, m.NodeID).Scan(&nodeExists); err != nil {
 		return nil, mapDBError("create mirror check node", err)
 	}
 	if nodeExists == 0 {
@@ -65,7 +71,7 @@ func (s *Store) CreateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 	}
 
 	var totalCount int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM subscription_mirrors`).Scan(&totalCount); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM subscription_mirrors`).Scan(&totalCount); err != nil {
 		return nil, mapDBError("create mirror count", err)
 	}
 	if totalCount >= MaxSubscriptionMirrors {
@@ -75,7 +81,8 @@ func (s *Store) CreateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 		return nil, err
 	}
 
-	res, err := tx.ExecContext(ctx, `
+	var id int64
+	if err := tx.QueryRow(ctx, `
 		INSERT INTO subscription_mirrors (
 			node_id, domain, listen_mode, listen_port, tls_mode,
 			cert_pem, key_pem_enc, cert_not_after, cert_issuer, cert_fingerprint,
@@ -84,23 +91,19 @@ func (s *Store) CreateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 			dns_provider_id, dns_zone_id, dns_zone_name, auto_dns, dns_proxied,
 			enabled, status, last_check_at, last_latency_ms, consecutive_failures, last_error,
 			created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
+		RETURNING id`,
 		m.NodeID, m.Domain, m.ListenMode, m.ListenPort, m.TLSMode,
-		m.CertPEM, m.KeyPEMEnc, formatNullTime(m.CertNotAfter), m.CertIssuer, m.CertFingerprint,
+		m.CertPEM, m.KeyPEMEnc, utcPtrTime(m.CertNotAfter), m.CertIssuer, m.CertFingerprint,
 		m.ACMEProvider, m.ACMEEmail, m.ACMEDNSProvider, m.ACMEDNSCredsEnc,
-		formatNullTime(m.ACMELastRenewAt), m.ACMELastError,
-		nullInt64(m.DNSProviderID), strings.TrimSpace(m.DNSZoneID), strings.TrimSpace(m.DNSZoneName), boolToInt(m.AutoDNS), boolToInt(m.DNSProxied),
-		boolToInt(m.Enabled), m.Status, formatNullTime(m.LastCheckAt), m.LastLatencyMs, m.ConsecutiveFailures, m.LastError,
+		utcPtrTime(m.ACMELastRenewAt), m.ACMELastError,
+		m.DNSProviderID, strings.TrimSpace(m.DNSZoneID), strings.TrimSpace(m.DNSZoneName), m.AutoDNS, m.DNSProxied,
+		m.Enabled, m.Status, utcPtrTime(m.LastCheckAt), m.LastLatencyMs, m.ConsecutiveFailures, m.LastError,
 		now, now,
-	)
-	if err != nil {
+	).Scan(&id); err != nil {
 		return nil, mapDBError("create mirror insert", err)
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return nil, mapDBError("create mirror last_insert_id", err)
-	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return nil, mapDBError("create mirror commit", err)
 	}
 	return s.GetMirror(ctx, id)
@@ -111,11 +114,11 @@ func (s *Store) GetMirror(ctx context.Context, id int64) (*SubscriptionMirror, e
 	if id <= 0 {
 		return nil, fmt.Errorf("%w: mirror id must be positive", ErrInvalidInput)
 	}
-	row := s.reader().QueryRowContext(ctx, `
+	row := s.pool.QueryRow(ctx, `
 		SELECT `+mirrorSelectColumns+`
 		FROM subscription_mirrors m
 		JOIN nodes n ON n.id = m.node_id
-		WHERE m.id = ?`, id)
+		WHERE m.id = $1`, id)
 	out, err := scanSubscriptionMirror(row)
 	if err != nil {
 		return nil, mapDBError("get mirror", err)
@@ -129,16 +132,16 @@ func (s *Store) ListMirrors(ctx context.Context, filter MirrorFilter) ([]Subscri
 	var args []any
 
 	if filter.NodeID != nil {
-		clauses = append(clauses, "m.node_id = ?")
 		args = append(args, *filter.NodeID)
+		clauses = append(clauses, fmt.Sprintf("m.node_id = $%d", len(args)))
 	}
 	if st := strings.TrimSpace(filter.Status); st != "" {
-		clauses = append(clauses, "m.status = ?")
 		args = append(args, st)
+		clauses = append(clauses, fmt.Sprintf("m.status = $%d", len(args)))
 	}
 	if filter.Enabled != nil {
-		clauses = append(clauses, "m.enabled = ?")
-		args = append(args, boolToInt(*filter.Enabled))
+		args = append(args, *filter.Enabled)
+		clauses = append(clauses, fmt.Sprintf("m.enabled = $%d", len(args)))
 	}
 
 	query := `
@@ -150,11 +153,11 @@ func (s *Store) ListMirrors(ctx context.Context, filter MirrorFilter) ([]Subscri
 	}
 	query += " ORDER BY m.id ASC"
 
-	rows, err := s.reader().QueryContext(ctx, query, args...)
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("list mirrors", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	out := make([]SubscriptionMirror, 0)
 	for rows.Next() {
@@ -178,67 +181,63 @@ func (s *Store) UpdateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 	if err := validateMirrorModel(m); err != nil {
 		return nil, err
 	}
-	now := formatTime(nowUTC())
-	tx, err := s.db.BeginTx(ctx, nil)
+	now := nowUTC()
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, mapDBError("update mirror begin tx", err)
 	}
-	defer func() { _ = tx.Rollback() }()
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	if err := validateNodeProviderBindingTx(ctx, tx, "dns_provider_id", m.DNSProviderID, "dns"); err != nil {
 		return nil, err
 	}
 
-	res, err := tx.ExecContext(ctx, `
+	tag, err := tx.Exec(ctx, `
 		UPDATE subscription_mirrors
-		SET node_id = ?,
-			domain = ?,
-			listen_mode = ?,
-			listen_port = ?,
-			tls_mode = ?,
-			cert_pem = ?,
-			key_pem_enc = ?,
-			cert_not_after = ?,
-			cert_issuer = ?,
-			cert_fingerprint = ?,
-			acme_provider = ?,
-			acme_email = ?,
-			acme_dns_provider = ?,
-			acme_dns_creds_enc = ?,
-			acme_last_renew_at = ?,
-			acme_last_error = ?,
-			dns_provider_id = ?,
-			dns_zone_id = ?,
-			dns_zone_name = ?,
-			auto_dns = ?,
-			dns_proxied = ?,
-			enabled = ?,
-			status = ?,
-			last_check_at = ?,
-			last_latency_ms = ?,
-			consecutive_failures = ?,
-			last_error = ?,
-			updated_at = ?
-		WHERE id = ?`,
+		SET node_id = $1,
+			domain = $2,
+			listen_mode = $3,
+			listen_port = $4,
+			tls_mode = $5,
+			cert_pem = $6,
+			key_pem_enc = $7,
+			cert_not_after = $8,
+			cert_issuer = $9,
+			cert_fingerprint = $10,
+			acme_provider = $11,
+			acme_email = $12,
+			acme_dns_provider = $13,
+			acme_dns_creds_enc = $14,
+			acme_last_renew_at = $15,
+			acme_last_error = $16,
+			dns_provider_id = $17,
+			dns_zone_id = $18,
+			dns_zone_name = $19,
+			auto_dns = $20,
+			dns_proxied = $21,
+			enabled = $22,
+			status = $23,
+			last_check_at = $24,
+			last_latency_ms = $25,
+			consecutive_failures = $26,
+			last_error = $27,
+			updated_at = $28
+		WHERE id = $29`,
 		m.NodeID, m.Domain, m.ListenMode, m.ListenPort, m.TLSMode,
-		m.CertPEM, m.KeyPEMEnc, formatNullTime(m.CertNotAfter), m.CertIssuer, m.CertFingerprint,
+		m.CertPEM, m.KeyPEMEnc, utcPtrTime(m.CertNotAfter), m.CertIssuer, m.CertFingerprint,
 		m.ACMEProvider, m.ACMEEmail, m.ACMEDNSProvider, m.ACMEDNSCredsEnc,
-		formatNullTime(m.ACMELastRenewAt), m.ACMELastError,
-		nullInt64(m.DNSProviderID), strings.TrimSpace(m.DNSZoneID), strings.TrimSpace(m.DNSZoneName), boolToInt(m.AutoDNS), boolToInt(m.DNSProxied),
-		boolToInt(m.Enabled), m.Status, formatNullTime(m.LastCheckAt), m.LastLatencyMs, m.ConsecutiveFailures, m.LastError,
+		utcPtrTime(m.ACMELastRenewAt), m.ACMELastError,
+		m.DNSProviderID, strings.TrimSpace(m.DNSZoneID), strings.TrimSpace(m.DNSZoneName), m.AutoDNS, m.DNSProxied,
+		m.Enabled, m.Status, utcPtrTime(m.LastCheckAt), m.LastLatencyMs, m.ConsecutiveFailures, m.LastError,
 		now, m.ID,
 	)
 	if err != nil {
 		return nil, mapDBError("update mirror", err)
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return nil, mapDBError("update mirror rows affected", err)
+	if err := requireAffected(tag); err != nil {
+		return nil, err
 	}
-	if affected == 0 {
-		return nil, ErrNotFound
-	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return nil, mapDBError("update mirror commit", err)
 	}
 	return s.GetMirror(ctx, m.ID)
@@ -249,34 +248,27 @@ func (s *Store) UpdateMirrorRuntime(ctx context.Context, id int64, u MirrorRunti
 	if id <= 0 || strings.TrimSpace(u.Status) == "" {
 		return fmt.Errorf("%w: invalid mirror runtime update", ErrInvalidInput)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE subscription_mirrors
-		SET status = ?,
-			last_check_at = ?,
-			last_latency_ms = ?,
-			consecutive_failures = ?,
-			last_error = ?,
-			updated_at = ?
-		WHERE id = ?`,
+		SET status = $1,
+			last_check_at = $2,
+			last_latency_ms = $3,
+			consecutive_failures = $4,
+			last_error = $5,
+			updated_at = $6
+		WHERE id = $7`,
 		u.Status,
-		formatNullTime(u.LastCheckAt),
+		utcPtrTime(u.LastCheckAt),
 		u.LastLatencyMs,
 		u.ConsecutiveFailures,
 		u.LastError,
-		formatTime(nowUTC()),
+		nowUTC(),
 		id,
 	)
 	if err != nil {
 		return mapDBError("update mirror runtime", err)
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return mapDBError("update mirror runtime rows affected", err)
-	}
-	if affected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return requireAffected(tag)
 }
 
 // DeleteMirror removes a subscription mirror by ID.
@@ -284,18 +276,11 @@ func (s *Store) DeleteMirror(ctx context.Context, id int64) error {
 	if id <= 0 {
 		return fmt.Errorf("%w: mirror id must be positive", ErrInvalidInput)
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM subscription_mirrors WHERE id = ?`, id)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM subscription_mirrors WHERE id = $1`, id)
 	if err != nil {
 		return mapDBError("delete mirror", err)
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return mapDBError("delete mirror rows affected", err)
-	}
-	if affected == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return requireAffected(tag)
 }
 
 func validateMirrorModel(m *SubscriptionMirror) error {
@@ -323,29 +308,13 @@ func validateMirrorModel(m *SubscriptionMirror) error {
 	return nil
 }
 
-type mirrorScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanSubscriptionMirror(row mirrorScanner) (*SubscriptionMirror, error) {
-	var (
-		out             SubscriptionMirror
-		nodeEnabled     int
-		dnsProviderID   sql.NullInt64
-		autoDNS         int
-		dnsProxied      int
-		enabled         int
-		certNotAfter    sql.NullString
-		acmeLastRenewAt sql.NullString
-		lastCheckAt     sql.NullString
-		createdRaw      string
-		updatedRaw      string
-	)
+func scanSubscriptionMirror(row pgx.Row) (*SubscriptionMirror, error) {
+	var out SubscriptionMirror
 	err := row.Scan(
 		&out.ID,
 		&out.NodeID,
 		&out.NodeName,
-		&nodeEnabled,
+		&out.NodeEnabled,
 		&out.NodeConnectionMode,
 		&out.Domain,
 		&out.ListenMode,
@@ -353,52 +322,36 @@ func scanSubscriptionMirror(row mirrorScanner) (*SubscriptionMirror, error) {
 		&out.TLSMode,
 		&out.CertPEM,
 		&out.KeyPEMEnc,
-		&certNotAfter,
+		&out.CertNotAfter,
 		&out.CertIssuer,
 		&out.CertFingerprint,
 		&out.ACMEProvider,
 		&out.ACMEEmail,
 		&out.ACMEDNSProvider,
 		&out.ACMEDNSCredsEnc,
-		&acmeLastRenewAt,
+		&out.ACMELastRenewAt,
 		&out.ACMELastError,
-		&dnsProviderID,
+		&out.DNSProviderID,
 		&out.DNSZoneID,
 		&out.DNSZoneName,
-		&autoDNS,
-		&dnsProxied,
-		&enabled,
+		&out.AutoDNS,
+		&out.DNSProxied,
+		&out.Enabled,
 		&out.Status,
-		&lastCheckAt,
+		&out.LastCheckAt,
 		&out.LastLatencyMs,
 		&out.ConsecutiveFailures,
 		&out.LastError,
-		&createdRaw,
-		&updatedRaw,
+		&out.CreatedAt,
+		&out.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
-	out.NodeEnabled = intToBool(nodeEnabled)
-	out.DNSProviderID = ptrInt64(dnsProviderID)
-	out.AutoDNS = intToBool(autoDNS)
-	out.DNSProxied = intToBool(dnsProxied)
-	out.Enabled = intToBool(enabled)
-
-	if out.CertNotAfter, err = parseNullTime(certNotAfter); err != nil {
-		return nil, err
-	}
-	if out.ACMELastRenewAt, err = parseNullTime(acmeLastRenewAt); err != nil {
-		return nil, err
-	}
-	if out.LastCheckAt, err = parseNullTime(lastCheckAt); err != nil {
-		return nil, err
-	}
-	if out.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
-	if out.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-		return nil, err
-	}
+	out.CertNotAfter = utcPtrTime(out.CertNotAfter)
+	out.ACMELastRenewAt = utcPtrTime(out.ACMELastRenewAt)
+	out.LastCheckAt = utcPtrTime(out.LastCheckAt)
+	out.CreatedAt = utcTime(out.CreatedAt)
+	out.UpdatedAt = utcTime(out.UpdatedAt)
 	return &out, nil
 }

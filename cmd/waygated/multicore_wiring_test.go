@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -218,11 +216,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 
 func TestSettingsWiringToSubProviderAndClusterSyncer(t *testing.T) {
 	ctx := context.Background()
-	dbDir := filepath.Join(t.TempDir(), "state")
-	require.NoError(t, os.MkdirAll(dbDir, 0o700))
-	st, err := store.Open(filepath.Join(dbDir, "test.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := openTestStore(t)
 
 	boxKey := make([]byte, 32)
 	for i := range boxKey {

@@ -196,11 +196,11 @@ func (w SecurityWebhookConfig) LogValue() slog.Value {
 
 // Config defines all runtime configuration parameters for waygated.
 type Config struct {
-	DataDir       string `json:"data_dir"`
-	DBPath        string `json:"db_path"`
-	MasterKeyPath string `json:"master_key_path"`
-	PKIDir        string `json:"pki_dir"`
-	ProvidersDir  string `json:"providers_dir"`
+	DataDir       string         `json:"data_dir"`
+	Database      DatabaseConfig `json:"database"`
+	MasterKeyPath string         `json:"master_key_path"`
+	PKIDir        string         `json:"pki_dir"`
+	ProvidersDir  string         `json:"providers_dir"`
 
 	AdminListen          string `json:"admin_listen"`
 	SubListen            string `json:"sub_listen"`
@@ -235,11 +235,12 @@ func DefaultTrustedProxies() []string {
 	return []string{"127.0.0.0/8", "::1/128"}
 }
 
-// Default returns a valid Config populated with safe, fail-closed defaults.
+// Default returns a Config populated with safe, fail-closed defaults.
+// Callers must still supply Database.URL (or Database.URLFile) before Validate().
 func Default() Config {
 	return Config{
 		DataDir:              DefaultDataDir,
-		DBPath:               filepath.Join(DefaultDataDir, "waygate.db"),
+		Database:             DefaultDatabaseConfig(),
 		MasterKeyPath:        filepath.Join(DefaultDataDir, "master.key"),
 		PKIDir:               filepath.Join(DefaultDataDir, "pki"),
 		AdminListen:          DefaultAdminListen,
@@ -306,6 +307,9 @@ func (c *Config) Validate() error {
 	if err := c.validatePaths(); err != nil {
 		return err
 	}
+	if err := c.validateDatabase(); err != nil {
+		return err
+	}
 	if err := c.validateListeners(); err != nil {
 		return err
 	}
@@ -330,7 +334,6 @@ func (c *Config) validatePaths() error {
 		val  string
 	}{
 		{"data_dir", c.DataDir},
-		{"db_path", c.DBPath},
 		{"master_key_path", c.MasterKeyPath},
 		{"pki_dir", c.PKIDir},
 	} {
@@ -343,9 +346,6 @@ func (c *Config) validatePaths() error {
 			return err
 		}
 		c.ProvidersDir = filepath.Clean(c.ProvidersDir)
-	}
-	if filepath.Clean(c.DBPath) == filepath.Clean(c.MasterKeyPath) {
-		return fmt.Errorf("%w: db_path and master_key_path must differ", ErrInvalidConfig)
 	}
 	return nil
 }
@@ -573,8 +573,8 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, DBPath:%q, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, Telegram:%s, SecurityWebhook:%s}",
-		c.DataDir, c.DBPath, c.MasterKeyPath, c.PKIDir, c.ProvidersDir,
+		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, Telegram:%s, SecurityWebhook:%s}",
+		c.DataDir, c.Database.String(), c.MasterKeyPath, c.PKIDir, c.ProvidersDir,
 		c.AdminListen, c.SubListen, c.AgentTunnelListen, c.AgentTunnelPublicURL,
 		c.SubBaseURL, c.SubMirrorURLs, subPrefixDisplay,
 		c.ProfileTitle, c.ProfileUpdateHours, c.SubPageTemplateFile,
@@ -598,6 +598,7 @@ func (c Config) LogValue() slog.Value {
 	}
 	return slog.GroupValue(
 		slog.String("data_dir", c.DataDir),
+		slog.Any("database", c.Database),
 		slog.String("providers_dir", c.ProvidersDir),
 		slog.String("admin_listen", c.AdminListen),
 		slog.String("sub_listen", c.SubListen),
@@ -662,7 +663,7 @@ type rawSecurityWebhookConfig struct {
 
 type rawConfig struct {
 	DataDir              *string                   `json:"data_dir"`
-	DBPath               *string                   `json:"db_path"`
+	Database             *rawDatabaseConfig        `json:"database"`
 	MasterKeyPath        *string                   `json:"master_key_path"`
 	PKIDir               *string                   `json:"pki_dir"`
 	ProvidersDir         *string                   `json:"providers_dir"`
@@ -731,6 +732,9 @@ func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error
 		}
 		raw.TrustedProxies = &cidrs
 	}
+	if err := applyDatabaseEnvOverrides(raw, lookup); err != nil {
+		return err
+	}
 	if err := applyTelegramEnvOverrides(raw, lookup); err != nil {
 		return err
 	}
@@ -743,7 +747,6 @@ func applyStringEnvOverrides(raw *rawConfig, lookup func(string) (string, bool))
 		target **string
 	}{
 		{"WAYGATE_DATA_DIR", &raw.DataDir},
-		{"WAYGATE_DB_PATH", &raw.DBPath},
 		{"WAYGATE_MASTER_KEY_PATH", &raw.MasterKeyPath},
 		{"WAYGATE_PKI_DIR", &raw.PKIDir},
 		{"WAYGATE_PROVIDERS_DIR", &raw.ProvidersDir},
@@ -942,11 +945,12 @@ func materializeConfig(raw rawConfig) Config {
 	if raw.DataDir != nil {
 		cfg.DataDir = *raw.DataDir
 		// Re-derive default paths under custom DataDir unless explicitly overridden below.
-		cfg.DBPath = filepath.Join(cfg.DataDir, "waygate.db")
 		cfg.MasterKeyPath = filepath.Join(cfg.DataDir, "master.key")
 		cfg.PKIDir = filepath.Join(cfg.DataDir, "pki")
 	}
-	applyOpt(&cfg.DBPath, raw.DBPath)
+	if raw.Database != nil {
+		applyDatabaseRaw(&cfg.Database, raw.Database)
+	}
 	applyOpt(&cfg.MasterKeyPath, raw.MasterKeyPath)
 	applyOpt(&cfg.PKIDir, raw.PKIDir)
 	applyOpt(&cfg.ProvidersDir, raw.ProvidersDir)

@@ -3,13 +3,10 @@ package store
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +14,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -40,30 +39,25 @@ func testHex(t *testing.T, n int) string {
 	return hex.EncodeToString(b)
 }
 
-func openTestStore(t *testing.T) *Store {
-	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "data", "test.db")
-	s, err := Open(dbPath)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = s.Close() })
-	return s
-}
-
 // StoreSuite exercises Store repository operations against a fresh per-test
-// file-backed WAL SQLite database created under t.TempDir().
+// isolated PostgreSQL schema.
 type StoreSuite struct {
 	suite.Suite
-	ctx     context.Context
-	baseDir string
-	dbPath  string
-	store   *Store
+	ctx   context.Context
+	dsn   string
+	store *Store
 }
 
 func (s *StoreSuite) SetupTest() {
 	s.ctx = context.Background()
-	s.baseDir = s.T().TempDir()
-	s.dbPath = filepath.Join(s.baseDir, "live", "waygate.db")
-	st, err := Open(s.dbPath)
+	s.dsn = newTestSchemaDSN(s.T())
+	st, err := Open(s.ctx, OpenOptions{
+		DSN:            s.dsn,
+		MaxConns:       4,
+		MinConns:       0,
+		ConnectTimeout: 10 * time.Second,
+		AutoMigrate:    true,
+	})
 	s.Require().NoError(err)
 	s.store = st
 }
@@ -79,113 +73,76 @@ func TestStoreSuite(t *testing.T) {
 	suite.Run(t, new(StoreSuite))
 }
 
-func TestOpenFilePermissionsPragmasAndSymlinkRefusal(t *testing.T) {
-	base := t.TempDir()
-	nestedDir := filepath.Join(base, "state", "db")
-	dbPath := filepath.Join(nestedDir, "waygate.db")
+func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
+	ctx := context.Background()
 
-	s, err := Open(dbPath)
-	require.NoError(t, err)
+	// Reject empty, NUL-containing, and malformed DSNs without echoing secrets.
+	_, err := Open(ctx, OpenOptions{DSN: ""})
+	require.ErrorIs(t, err, ErrInvalidInput)
+	_, err = Open(ctx, OpenOptions{DSN: "postgres://user:pass@127.0.0.1:5432/db\x00"})
+	require.ErrorIs(t, err, ErrInvalidInput)
+	_, err = Open(ctx, OpenOptions{DSN: "postgres://user:super-secret-pw@127.0.0.1:badport/db"})
+	require.ErrorIs(t, err, ErrInvalidInput)
+	require.NotContains(t, err.Error(), "super-secret-pw")
 
-	// Verify parent directories created with 0700.
-	for _, dir := range []string{filepath.Join(base, "state"), nestedDir} {
-		fi, err := os.Lstat(dir)
-		require.NoError(t, err)
-		require.Equal(t, os.FileMode(0o700), fi.Mode().Perm())
-	}
+	s := openTestStore(t)
+	require.NoError(t, s.Ping(ctx))
 
-	// Verify DB file created with 0600.
-	fi, err := os.Lstat(dbPath)
-	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
+	info := s.DatabaseInfo(ctx)
+	assert.Equal(t, "postgresql", info.Engine)
+	assert.Equal(t, "ok", info.Status)
+	assert.NotEmpty(t, info.ServerVersion)
+	assert.Equal(t, 1, info.SchemaVersion)
+	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
-	// Verify WAL, foreign_keys, busy_timeout, synchronous PRAGMAs.
-	var journalMode string
-	require.NoError(t, s.db.QueryRow("PRAGMA journal_mode;").Scan(&journalMode))
-	require.Equal(t, "wal", journalMode)
+	// Verify session TimeZone is normalized to UTC.
+	var tz string
+	require.NoError(t, s.pool.QueryRow(ctx, `SHOW TimeZone`).Scan(&tz))
+	assert.Equal(t, "UTC", tz)
 
-	var fk int
-	require.NoError(t, s.db.QueryRow("PRAGMA foreign_keys;").Scan(&fk))
-	require.Equal(t, 1, fk)
-
-	var busyTimeout int
-	require.NoError(t, s.db.QueryRow("PRAGMA busy_timeout;").Scan(&busyTimeout))
-	require.Equal(t, 5000, busyTimeout)
-
-	require.NoError(t, s.Ping(context.Background()))
 	require.NoError(t, s.Close())
-
-	// Refuse symlink as DB path.
-	realTarget := filepath.Join(base, "real.db")
-	require.NoError(t, os.WriteFile(realTarget, nil, 0o600))
-	linkDB := filepath.Join(base, "link.db")
-	require.NoError(t, os.Symlink(realTarget, linkDB))
-	_, err = Open(linkDB)
-	require.ErrorIs(t, err, ErrSymlinkRejected)
-
-	// Refuse symlink as parent directory.
-	realDir := filepath.Join(base, "realdir")
-	require.NoError(t, os.Mkdir(realDir, 0o700))
-	linkDir := filepath.Join(base, "linkdir")
-	require.NoError(t, os.Symlink(realDir, linkDir))
-	_, err = Open(filepath.Join(linkDir, "waygate.db"))
-	require.ErrorIs(t, err, ErrSymlinkRejected)
-	_, err = Open(filepath.Join(linkDir, "sub", "waygate.db"))
-	require.ErrorIs(t, err, ErrSymlinkRejected)
-
-	// Refuse symlink on -wal sidecar file.
-	walTestDir := filepath.Join(base, "walcheck")
-	require.NoError(t, os.Mkdir(walTestDir, 0o700))
-	walDBPath := filepath.Join(walTestDir, "waygate.db")
-	require.NoError(t, os.Symlink(realTarget, walDBPath+"-wal"))
-	_, err = Open(walDBPath)
-	require.ErrorIs(t, err, ErrSymlinkRejected)
-
-	// Refuse empty path, NUL byte, and directory target.
-	_, err = Open("")
-	require.ErrorIs(t, err, ErrInvalidInput)
-	_, err = Open("bad\x00path.db")
-	require.ErrorIs(t, err, ErrInvalidInput)
-	_, err = Open(realDir)
-	require.Error(t, err)
-
-	// Refuse pre-existing leaf secret directory with mode looser than 0700.
-	for _, badMode := range []os.FileMode{0o750, 0o755, 0o777} {
-		looseDir := filepath.Join(base, fmt.Sprintf("loose-%04o", badMode))
-		require.NoError(t, os.Mkdir(looseDir, 0o700))
-		require.NoError(t, os.Chmod(looseDir, badMode))
-		_, err = Open(filepath.Join(looseDir, "waygate.db"))
-		require.ErrorIs(t, err, ErrInsecurePermissions)
-	}
-
-	// Verify WAL/SHM sidecar files (when active) have 0600 permissions and hardenExistingRegularFile rejects symlink ancestors.
-	walPermDir := filepath.Join(base, "walperms")
-	walPermDB := filepath.Join(walPermDir, "waygate.db")
-	ws, err := Open(walPermDB)
-	require.NoError(t, err)
-	require.NoError(t, ws.CreateAdmin(context.Background(), &Admin{Username: "walcheck", PasswordHash: "argon2id$test"}))
-	for _, sidecar := range []string{walPermDB, walPermDB + "-wal", walPermDB + "-shm"} {
-		if sfi, serr := os.Lstat(sidecar); serr == nil {
-			require.Equal(t, os.FileMode(0o600), sfi.Mode().Perm(), "sidecar %s", filepath.Base(sidecar))
-		}
-	}
-	require.NoError(t, ws.Close())
-
-	// hardenExistingRegularFile must reject paths traversing a symlink ancestor.
-	err = hardenExistingRegularFile(filepath.Join(linkDir, "real.db"), false)
-	require.ErrorIs(t, err, ErrSymlinkRejected)
+	degraded := s.DatabaseInfo(ctx)
+	assert.Equal(t, "postgresql", degraded.Engine)
+	assert.Equal(t, "degraded", degraded.Status)
 }
 
-func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
+func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) {
 	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "db", "reopen.db")
+	dsn := newTestSchemaDSN(t)
 
-	s1, err := Open(dbPath)
+	// Opening with AutoMigrate=false against an empty schema fails closed with ErrSchemaOutOfDate.
+	_, err := Open(ctx, OpenOptions{DSN: dsn, MaxConns: 2, AutoMigrate: false})
+	require.ErrorIs(t, err, ErrSchemaOutOfDate)
+
+	// Concurrent startup migrations across 8 instances on the same schema serialize via pg_advisory_lock.
+	const replicas = 8
+	var wg sync.WaitGroup
+	errCh := make(chan error, replicas)
+	for range replicas {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			st, oerr := Open(ctx, OpenOptions{DSN: dsn, MaxConns: 2, AutoMigrate: true})
+			if oerr != nil {
+				errCh <- oerr
+				return
+			}
+			_ = st.Close()
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for oerr := range errCh {
+		require.NoError(t, oerr)
+	}
+
+	// Opening with AutoMigrate=false now succeeds cleanly.
+	s1, err := Open(ctx, OpenOptions{DSN: dsn, MaxConns: 4, AutoMigrate: false})
 	require.NoError(t, err)
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 14, ver)
+	require.Equal(t, 1, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -215,15 +172,15 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	}
 
 	existing := make(map[string]bool)
-	rows, err := s1.db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table'`)
+	rows, err := s1.pool.Query(ctx, `SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()`)
 	require.NoError(t, err)
 	for rows.Next() {
 		var name string
 		require.NoError(t, rows.Scan(&name))
 		existing[name] = true
 	}
+	rows.Close()
 	require.NoError(t, rows.Err())
-	require.NoError(t, rows.Close())
 
 	for _, tbl := range expectedTables {
 		assert.True(t, existing[tbl], "missing expected table %q", tbl)
@@ -238,6 +195,7 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		"idx_sessions_expires_at",
 		"idx_nodes_ip_provider_id",
 		"idx_nodes_dns_provider_id",
+		"idx_nodes_agent_id",
 		"idx_metric_samples_node_ts",
 		"idx_metric_samples_ts",
 		"idx_alert_events_rule_node_state",
@@ -261,25 +219,15 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 		"idx_chain_hops_node_id",
 		"idx_chain_hops_gateway_id",
 		"idx_subscription_chains_chain_id",
+		"idx_node_join_tokens_expires_at",
+		"idx_subscription_mirrors_node",
+		"idx_subscription_mirrors_status",
+		"idx_subscription_mirrors_dns_provider",
 	} {
 		var idxCount int
-		require.NoError(t, s1.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, idxName).Scan(&idxCount))
+		require.NoError(t, s1.pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1`, idxName).Scan(&idxCount))
 		require.Equal(t, 1, idxCount, "index %s missing", idxName)
 	}
-	for _, removedIdx := range []string{
-		"idx_nodes_role_enabled",
-		"idx_subscriptions_assigned_slot",
-		"idx_chains_legacy_slot",
-	} {
-		var idxCount int
-		require.NoError(t, s1.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, removedIdx).Scan(&idxCount))
-		require.Equal(t, 0, idxCount, "legacy index %s should not exist", removedIdx)
-	}
-
-	// Verify WAL journal mode is active.
-	var journalMode string
-	require.NoError(t, s1.db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&journalMode))
-	require.Equal(t, "wal", strings.ToLower(journalMode))
 
 	// Insert a record, close, reopen, verify idempotency and persistence.
 	admin := &Admin{Username: "operator", PasswordHash: "argon2id$test-hash-value"}
@@ -287,94 +235,95 @@ func TestMigrationsSchemaAllTablesAndReopenIdempotency(t *testing.T) {
 	require.Equal(t, int64(-1), admin.TOTPLastStep)
 	require.NoError(t, s1.Close())
 
-	s2, err := Open(dbPath)
+	s2, err := Open(ctx, OpenOptions{DSN: dsn, MaxConns: 4, AutoMigrate: true})
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 14, gotVer)
+	require.Equal(t, 1, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
 	require.Equal(t, int64(-1), gotAdmin.TOTPLastStep)
 
-	// Simulate a future migration version and ensure Open fails closed.
-	_, err = s2.db.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(999, ?)`, formatTime(nowUTC()))
+	// Simulate a future migration version and ensure Open fails closed (both AutoMigrate modes).
+	_, err = s2.pool.Exec(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(999, $1)`, nowUTC())
 	require.NoError(t, err)
 	require.NoError(t, s2.Close())
 
-	_, err = Open(dbPath)
+	_, err = Open(ctx, OpenOptions{DSN: dsn, MaxConns: 2, AutoMigrate: true})
+	require.Error(t, err)
+	_, err = Open(ctx, OpenOptions{DSN: dsn, MaxConns: 2, AutoMigrate: false})
 	require.Error(t, err)
 }
 
-func (s *StoreSuite) TestBackupAtomicVacuumIntoAndSecurity() {
-	u := &User{
-		Username:    "alice",
-		DisplayName: "Alice Example",
-		Status:      "active",
+func (s *StoreSuite) TestConcurrentDeleteAdminIfNotLastAndServerBindingUniqueness() {
+	// 1. Two concurrent DeleteAdminIfNotLast calls on a 2-admin cluster must never leave 0 admins.
+	a1 := &Admin{Username: "race-admin-1", PasswordHash: "argon2id$h1"}
+	a2 := &Admin{Username: "race-admin-2", PasswordHash: "argon2id$h2"}
+	s.Require().NoError(s.store.CreateAdmin(s.ctx, a1))
+	s.Require().NoError(s.store.CreateAdmin(s.ctx, a2))
+
+	var (
+		wg         sync.WaitGroup
+		deletedCnt atomic.Int32
+		lastErrCnt atomic.Int32
+	)
+	for _, id := range []int64{a1.ID, a2.ID} {
+		wg.Add(1)
+		go func(targetID int64) {
+			defer wg.Done()
+			err := s.store.DeleteAdminIfNotLast(s.ctx, targetID)
+			switch {
+			case err == nil:
+				deletedCnt.Add(1)
+			case strings.Contains(err.Error(), ErrLastAdmin.Error()):
+				lastErrCnt.Add(1)
+			default:
+				s.T().Errorf("unexpected error deleting admin %d: %v", targetID, err)
+			}
+		}(id)
 	}
-	sub := &Subscription{
-		Name:      "default",
-		XrayEmail: "alice/default",
-		VLESSUUID: testUUID(s.T()),
-		SubToken:  testHex(s.T(), 16),
-		Status:    "active",
+	wg.Wait()
+	s.Equal(int32(1), deletedCnt.Load())
+	s.Equal(int32(1), lastErrCnt.Load())
+
+	remaining, err := s.store.ListAdmins(s.ctx)
+	s.Require().NoError(err)
+	s.Len(remaining, 1)
+
+	// 2. Concurrent CreateNode binding the same (ip_provider_id, server_id) allows exactly one winner.
+	vm := &Provider{Name: "race-vm", Kind: "hetzner", Category: "vm", ConfigEnc: "v1:cfg"}
+	s.Require().NoError(s.store.CreateProvider(s.ctx, vm))
+
+	var (
+		nodeWG       sync.WaitGroup
+		nodeCreated  atomic.Int32
+		nodeConflict atomic.Int32
+	)
+	for i := range 6 {
+		nodeWG.Add(1)
+		go func(idx int) {
+			defer nodeWG.Done()
+			err := s.store.CreateNode(s.ctx, &Node{
+				Name:               fmt.Sprintf("race-node-%d", idx),
+				AgentAddr:          fmt.Sprintf("10.250.0.%d:9223", 10+idx),
+				IPProviderID:       &vm.ID,
+				IPProviderMetaJSON: `{"server_id":"srv-999"}`,
+				Enabled:            true,
+			})
+			switch {
+			case err == nil:
+				nodeCreated.Add(1)
+			case strings.Contains(err.Error(), "already bound"):
+				nodeConflict.Add(1)
+			default:
+				s.T().Errorf("unexpected create node error: %v", err)
+			}
+		}(i)
 	}
-	s.Require().NoError(s.store.CreateUserWithSubscription(s.ctx, u, sub))
-
-	backupDir := filepath.Join(s.baseDir, "backups", "daily")
-	backupPath := filepath.Join(backupDir, "waygate-snap.db")
-	s.Require().NoError(s.store.Backup(s.ctx, backupPath))
-
-	// Verify backup directory is 0700 and backup file is 0600.
-	dirInfo, err := os.Lstat(backupDir)
-	s.Require().NoError(err)
-	s.Equal(os.FileMode(0o700), dirInfo.Mode().Perm())
-
-	fileInfo, err := os.Lstat(backupPath)
-	s.Require().NoError(err)
-	s.Equal(os.FileMode(0o600), fileInfo.Mode().Perm())
-
-	// Open the backup snapshot independently and verify data integrity.
-	snap, err := Open(backupPath)
-	s.Require().NoError(err)
-	gotSub, err := snap.GetSubscriptionByXrayEmail(s.ctx, "alice/default")
-	s.Require().NoError(err)
-	s.Equal(sub.VLESSUUID, gotSub.VLESSUUID)
-	s.Equal("Alice Example", gotSub.UserDisplayName)
-	s.Require().NoError(snap.Close())
-
-	// Overwrite existing backup atomically after modifying live DB.
-	s.Require().NoError(s.store.AddSubscriptionTraffic(s.ctx, sub.ID, 4096))
-	s.Require().NoError(s.store.Backup(s.ctx, backupPath))
-	snap2, err := Open(backupPath)
-	s.Require().NoError(err)
-	gotSub2, err := snap2.GetSubscriptionByXrayEmail(s.ctx, "alice/default")
-	s.Require().NoError(err)
-	s.Equal(int64(4096), gotSub2.TrafficUsedBytes)
-	s.Require().NoError(snap2.Close())
-
-	// Refuse backup to live DB path or in-memory SQLite targets.
-	s.Require().ErrorIs(s.store.Backup(s.ctx, s.dbPath), ErrInvalidInput)
-	for _, memDest := range []string{":memory:", "file::memory:?cache=shared", "snap.db?mode=memory"} {
-		s.Require().ErrorIs(s.store.Backup(s.ctx, memDest), ErrInvalidInput)
-	}
-
-	// Refuse backup to symlink file or symlink directory.
-	target := filepath.Join(s.baseDir, "victim.db")
-	s.Require().NoError(os.WriteFile(target, []byte("keep"), 0o600))
-	symFile := filepath.Join(s.baseDir, "sym-backup.db")
-	s.Require().NoError(os.Symlink(target, symFile))
-	s.Require().ErrorIs(s.store.Backup(s.ctx, symFile), ErrSymlinkRejected)
-
-	symDir := filepath.Join(s.baseDir, "sym-dir")
-	s.Require().NoError(os.Symlink(backupDir, symDir))
-	s.Require().ErrorIs(s.store.Backup(s.ctx, filepath.Join(symDir, "out.db")), ErrSymlinkRejected)
-
-	// Refuse backup into pre-existing 0755 leaf directory.
-	looseBackupDir := filepath.Join(s.baseDir, "loose-backup")
-	s.Require().NoError(os.Mkdir(looseBackupDir, 0o700))
-	s.Require().NoError(os.Chmod(looseBackupDir, 0o755))
-	s.Require().ErrorIs(s.store.Backup(s.ctx, filepath.Join(looseBackupDir, "out.db")), ErrInsecurePermissions)
+	nodeWG.Wait()
+	s.Equal(int32(1), nodeCreated.Load())
+	s.Equal(int32(5), nodeConflict.Load())
 }
 
 func (s *StoreSuite) TestAdminsAndSessionsCRUD() {
@@ -956,31 +905,32 @@ func (s *StoreSuite) TestListAllIPChecksAndLatestIndexPlan() {
 	s.Equal("ipv6", latest[1].Family)
 	s.Equal("2001:db8::61", latest[1].IP)
 
-	// Verify SQLite query planner uses idx_ip_checks_node_ip_family_time for GetLatestIPChecks.
-	rows, err := s.store.db.QueryContext(s.ctx, `
-		EXPLAIN QUERY PLAN
-		SELECT c.id, c.node_id, c.ip, c.family, c.port, c.ok, c.rtt_ms, c.detail, c.checked_at
+	// Verify PostgreSQL query planner can use idx_ip_checks_node_ip_family_time for GetLatestIPChecks.
+	tx, err := s.store.pool.Begin(s.ctx)
+	s.Require().NoError(err)
+	defer func() { _ = tx.Rollback(s.ctx) }()
+	_, err = tx.Exec(s.ctx, `SET LOCAL enable_seqscan = off`)
+	s.Require().NoError(err)
+	rows, err := tx.Query(s.ctx, `
+		EXPLAIN
+		SELECT id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at
 		FROM (
-			SELECT DISTINCT ip, family FROM ip_checks WHERE node_id = ?
-		) AS keys
-		JOIN ip_checks AS c
-		  ON c.id = (
-			SELECT ic.id FROM ip_checks AS ic
-			WHERE ic.node_id = ? AND ic.ip = keys.ip AND ic.family = keys.family
-			ORDER BY ic.checked_at DESC, ic.id DESC
-			LIMIT 1
-		  )
-		ORDER BY c.family ASC, c.ip ASC`, n1.ID, n1.ID)
+			SELECT DISTINCT ON (ip, family)
+				id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at
+			FROM ip_checks
+			WHERE node_id = $1
+			ORDER BY ip ASC, family ASC, checked_at DESC, id DESC
+		) AS latest
+		ORDER BY family ASC, ip ASC`, n1.ID)
 	s.Require().NoError(err)
 	var planLines []string
 	for rows.Next() {
-		var id, parent, notused int
-		var detail string
-		s.Require().NoError(rows.Scan(&id, &parent, &notused, &detail))
-		planLines = append(planLines, detail)
+		var line string
+		s.Require().NoError(rows.Scan(&line))
+		planLines = append(planLines, line)
 	}
 	s.Require().NoError(rows.Err())
-	s.Require().NoError(rows.Close())
+	rows.Close()
 	joinedPlan := strings.Join(planLines, "\n")
 	s.Contains(joinedPlan, "idx_ip_checks_node_ip_family_time")
 
@@ -998,13 +948,10 @@ func (s *StoreSuite) TestListAllIPChecksAndLatestIndexPlan() {
 	s.Len(allDefault, 5)
 }
 
-func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
+func TestConcurrentReadsAndWritesUnderPostgresPool(t *testing.T) {
 	ctx := context.Background()
 
-	// File-backed WAL store opens a dedicated read-only connection pool.
-	dbPath := filepath.Join(t.TempDir(), "walpool", "waygate.db")
-	s, err := Open(dbPath)
-	require.NoError(t, err)
+	s := openTestStore(t)
 	closed := false
 	defer func() {
 		if !closed {
@@ -1012,16 +959,8 @@ func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 		}
 	}()
 
-	require.NotNil(t, s.readDB)
-	require.NotSame(t, s.db, s.readDB)
-	require.Same(t, s.readDB, s.reader())
-
-	// Attempting any write on readDB must fail closed (mode=ro + query_only=ON).
-	_, err = s.readDB.ExecContext(ctx, `INSERT INTO audit_log(actor, action, target_kind, target_id, meta_json, created_at) VALUES('x','y','','','{}','2026-01-01T00:00:00.000000000Z')`)
-	require.Error(t, err)
-
-	// Seed records through writer and confirm immediate WAL read-after-write visibility through readDB.
-	node := &Node{Name: "node-wal", AgentAddr: "10.250.0.70:9223", PublicIPv4: "198.51.100.70", Enabled: true}
+	// Seed records and confirm immediate read-after-write visibility across pooled connections.
+	node := &Node{Name: "node-pool", AgentAddr: "10.250.0.70:9223", PublicIPv4: "198.51.100.70", Enabled: true}
 	require.NoError(t, s.CreateNode(ctx, node))
 	user := &User{Username: "subreader", Status: "active"}
 	sub := &Subscription{Name: "default", XrayEmail: "subreader/default", VLESSUUID: testUUID(t), SubToken: testHex(t, 16), Status: "active"}
@@ -1029,7 +968,6 @@ func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 	require.NoError(t, s.InsertMetricSample(ctx, &MetricSample{NodeID: node.ID, TS: 3000, CPUPct: 15, XrayUp: true}))
 	require.NoError(t, s.InsertIPCheck(ctx, &IPCheck{NodeID: node.ID, IP: "198.51.100.70", Family: "ipv4", Port: 443, OK: true, RTTMs: 10}))
 
-	// Stress concurrent reads through readDB alongside concurrent writes on db under -race.
 	var wg sync.WaitGroup
 	errCh := make(chan error, 64)
 
@@ -1103,11 +1041,9 @@ func TestWALReadOnlyPoolAndConcurrentSubscriptionReads(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	// Close must cleanly close both readDB and db.
 	closed = true
 	require.NoError(t, s.Close())
 	require.Error(t, s.Ping(ctx))
-	require.Error(t, s.readDB.PingContext(ctx))
 }
 
 func (s *StoreSuite) TestSessionsUserAgentListActiveAndScopedDeletion() {
@@ -1523,7 +1459,7 @@ func (s *StoreSuite) TestNodeMulticoreCRUDAndValidation() {
 	s.Empty(afterReset.ConfigTemplateEnc)
 
 	// DB CHECK constraint also rejects invalid config_mode directly.
-	_, err = s.store.db.ExecContext(s.ctx, `UPDATE nodes SET config_mode = 'yaml' WHERE id = ?`, haNode.ID)
+	_, err = s.store.pool.Exec(s.ctx, `UPDATE nodes SET config_mode = 'yaml' WHERE id = $1`, haNode.ID)
 	s.Require().Error(err)
 }
 
@@ -1889,33 +1825,6 @@ func (s *StoreSuite) TestChangeAdminPasswordAndRotateSessionAtomicity() {
 	s.Require().NoError(err)
 }
 
-func TestOpenRejectsInMemoryDatabases(t *testing.T) {
-	base := t.TempDir()
-	cases := []string{
-		":memory:",
-		":MEMORY:",
-		" :memory: ",
-		"file::memory:",
-		"file::memory:?cache=shared",
-		"FILE::MEMORY:?cache=shared",
-		"file:///:memory:",
-		"file:/:memory:",
-		"foo.db?mode=memory",
-		"foo.db?cache=shared&mode=memory",
-		"foo.db?MODE=MEMORY",
-		"file:memdb1?mode=memory&cache=shared",
-		"foo.db?mode=%6demory",
-		"file:%3Amemory%3A",
-		filepath.Join(base, "data", "foo.db?mode=memory"),
-	}
-	for _, tc := range cases {
-		_, err := Open(tc)
-		require.ErrorIs(t, err, ErrInvalidInput, "Open(%q)", tc)
-	}
-	_, err := os.Stat(filepath.Join(base, "data"))
-	require.ErrorIs(t, err, os.ErrNotExist)
-}
-
 func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	ctx := context.Background()
 
@@ -1927,19 +1836,6 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		name    string
 	}{
 		{1, "0001_init.sql"},
-		{2, "0002_node_transit_transport.sql"},
-		{3, "0003_node_multicore.sql"},
-		{4, "0004_chain_transit_prefer.sql"},
-		{5, "0005_agent_first_nodes.sql"},
-		{6, "0006_reverse_tunnel_enrollment.sql"},
-		{7, "0007_subscription_mirrors.sql"},
-		{8, "0008_mirrors_acme_autodns.sql"},
-		{9, "0009_mirrors_sni_mux_modes.sql"},
-		{10, "0010_provider_connection_status.sql"},
-		{11, "0011_mirrors_dns_zone.sql"},
-		{12, "0012_remove_agent_sni_mux.sql"},
-		{13, "0013_join_token_presets.sql"},
-		{14, "0014_node_traffic_baselines.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1954,7 +1850,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 14, ver)
+	require.Equal(t, 1, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2045,314 +1941,44 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	}
 }
 
-func TestMigration0002UpgradeFromV1(t *testing.T) {
+func TestPostgresSchemaConstraintsAndNodeRuntimeStatus(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	dbDir := filepath.Join(t.TempDir(), "v1db")
-	require.NoError(t, os.MkdirAll(dbDir, 0o700))
-	dbPath := filepath.Join(dbDir, "waygate.db")
+	st := openTestStore(t)
 
-	// Bootstrap a genuine v1 database using only 0001_init.sql.
-	initSQL, err := fs.ReadFile(migrationsFS, "migrations/0001_init.sql")
-	require.NoError(t, err)
+	// DB-level CHECK constraints reject invalid transport, config_mode, and chain transit_family.
+	node := &Node{
+		Name:            "constraint-node",
+		AgentAddr:       "10.250.0.51:9223",
+		PublicIPv4:      "198.51.100.51",
+		ClientTransport: "vision",
+		LastXrayVersion: "25.3.6",
+		Enabled:         true,
+	}
+	require.NoError(t, st.CreateNode(ctx, node))
 
-	rawDB, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, string(initSQL))
-	require.NoError(t, err)
-	now := formatTime(nowUTC())
-	_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?)`, now)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `
-		INSERT INTO nodes(name, agent_addr, public_ipv4, client_transport, created_at, updated_at)
-		VALUES('legacy-node', '10.250.0.50:9223', '198.51.100.50', 'vision', ?, ?)`, now, now)
-	require.NoError(t, err)
-	require.NoError(t, rawDB.Close())
-	require.NoError(t, os.Chmod(dbPath, 0o600))
-
-	// Opening via store.Open must upgrade v1 -> v2 -> v3 -> v4 cleanly and backfill defaults.
-	st, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
-
-	ver, err := st.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 14, ver)
-
-	legacy, err := st.GetNodeByName(ctx, "legacy-node")
-	require.NoError(t, err)
-	require.Equal(t, "vision", legacy.ClientTransport)
-	require.Equal(t, "xhttp", legacy.TransitTransport)
-	require.Equal(t, "xray", legacy.CoreType)
-	require.Equal(t, "{}", legacy.CoreConfigJSON)
-	require.Equal(t, "managed", legacy.ConfigMode)
-
-	// DB-level CHECK constraint rejects invalid transit_transport even on direct SQL writes.
-	_, err = st.db.ExecContext(ctx, `UPDATE nodes SET transit_transport = 'grpc' WHERE id = ?`, legacy.ID)
+	_, err := st.pool.Exec(ctx, `UPDATE nodes SET transit_transport = 'grpc' WHERE id = $1`, node.ID)
 	require.Error(t, err)
-
-	// Store update to "vision" persists cleanly and survives reopen.
-	legacy.TransitTransport = "vision"
-	require.NoError(t, st.UpdateNode(ctx, legacy))
-	require.NoError(t, st.Close())
-
-	st2, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st2.Close() }()
-	ver2, err := st2.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 14, ver2)
-	reloaded, err := st2.GetNodeByName(ctx, "legacy-node")
-	require.NoError(t, err)
-	require.Equal(t, "vision", reloaded.TransitTransport)
-}
-
-func TestMigration0003UpgradeFromV2(t *testing.T) {
-	ctx := context.Background()
-	dbDir := filepath.Join(t.TempDir(), "v2db")
-	require.NoError(t, os.MkdirAll(dbDir, 0o700))
-	dbPath := filepath.Join(dbDir, "waygate.db")
-
-	// Bootstrap a genuine v2 database using only 0001_init.sql + 0002_node_transit_transport.sql.
-	initSQL, err := fs.ReadFile(migrationsFS, "migrations/0001_init.sql")
-	require.NoError(t, err)
-	mig2SQL, err := fs.ReadFile(migrationsFS, "migrations/0002_node_transit_transport.sql")
-	require.NoError(t, err)
-
-	rawDB, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, string(initSQL))
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, string(mig2SQL))
-	require.NoError(t, err)
-	now := formatTime(nowUTC())
-	_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?), (2, ?)`, now, now)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `
-		INSERT INTO nodes(name, agent_addr, public_ipv4, client_transport, transit_transport, last_xray_version, created_at, updated_at)
-		VALUES
-			('v2-with-ver', '10.250.0.51:9223', '198.51.100.51', 'vision', 'vision', '25.3.6', ?, ?),
-			('v2-no-ver', '10.250.0.52:9223', '198.51.100.52', 'xhttp', 'xhttp', '', ?, ?)`,
-		now, now, now, now)
-	require.NoError(t, err)
-	require.NoError(t, rawDB.Close())
-	require.NoError(t, os.Chmod(dbPath, 0o600))
-
-	// Opening via store.Open must upgrade v2 -> v3 -> v4 cleanly, apply defaults, and backfill last_core_version.
-	st, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
-
-	ver, err := st.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 14, ver)
-
-	withVer, err := st.GetNodeByName(ctx, "v2-with-ver")
-	require.NoError(t, err)
-	require.Equal(t, "xray", withVer.CoreType)
-	require.Equal(t, "{}", withVer.CoreConfigJSON)
-	require.Equal(t, "managed", withVer.ConfigMode)
-	require.Empty(t, withVer.ConfigTemplateEnc)
-	require.Equal(t, "25.3.6", withVer.LastXrayVersion)
-	require.Equal(t, "25.3.6", withVer.LastCoreVersion)
-	require.Equal(t, "vision", withVer.TransitTransport)
-
-	noVer, err := st.GetNodeByName(ctx, "v2-no-ver")
-	require.NoError(t, err)
-	require.Equal(t, "xray", noVer.CoreType)
-	require.Equal(t, "{}", noVer.CoreConfigJSON)
-	require.Equal(t, "managed", noVer.ConfigMode)
-	require.Empty(t, noVer.ConfigTemplateEnc)
-	require.Empty(t, noVer.LastXrayVersion)
-	require.Empty(t, noVer.LastCoreVersion)
-
-	// DB-level CHECK constraint rejects invalid config_mode even on direct SQL writes.
 	for _, badMode := range []string{"custom", "MANAGED", " managed ", ""} {
-		_, err = st.db.ExecContext(ctx, `UPDATE nodes SET config_mode = ? WHERE id = ?`, badMode, withVer.ID)
+		_, err = st.pool.Exec(ctx, `UPDATE nodes SET config_mode = $1 WHERE id = $2`, badMode, node.ID)
 		require.Error(t, err, "config_mode=%q should fail CHECK constraint", badMode)
 	}
 
-	// Updating to haproxy + template mode persists cleanly across reopen.
-	withVer.CoreType = "haproxy"
-	withVer.ConfigMode = "template"
-	withVer.CoreConfigJSON = `{"bind_ipv4":true,"default_listen_port":443}`
-	withVer.ConfigTemplateEnc = "v1:opaque-template-cipher"
-	withVer.LastCoreVersion = "3.0.8"
-	withVer.LastXrayVersion = "3.0.8"
-	require.NoError(t, st.UpdateNode(ctx, withVer))
-	require.NoError(t, st.Close())
-
-	st2, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st2.Close() }()
-	ver2, err := st2.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 14, ver2)
-
-	reloaded, err := st2.GetNodeByName(ctx, "v2-with-ver")
+	// Multi-core update persists cleanly.
+	node.CoreType = "haproxy"
+	node.ConfigMode = "template"
+	node.CoreConfigJSON = `{"bind_ipv4":true,"default_listen_port":443}`
+	node.ConfigTemplateEnc = "v1:opaque-template-cipher"
+	node.TransitTransport = "vision"
+	require.NoError(t, st.UpdateNode(ctx, node))
+	reloaded, err := st.GetNodeByID(ctx, node.ID)
 	require.NoError(t, err)
 	require.Equal(t, "haproxy", reloaded.CoreType)
 	require.Equal(t, "template", reloaded.ConfigMode)
 	require.JSONEq(t, `{"bind_ipv4":true,"default_listen_port":443}`, reloaded.CoreConfigJSON)
-	require.Equal(t, "v1:opaque-template-cipher", reloaded.ConfigTemplateEnc)
-	require.Equal(t, "3.0.8", reloaded.LastCoreVersion)
-	require.Equal(t, "3.0.8", reloaded.LastXrayVersion)
-}
+	require.Equal(t, "vision", reloaded.TransitTransport)
 
-func TestMigration0004UpgradeFromV3(t *testing.T) {
-	ctx := context.Background()
-	dbDir := filepath.Join(t.TempDir(), "v3db")
-	require.NoError(t, os.MkdirAll(dbDir, 0o700))
-	dbPath := filepath.Join(dbDir, "waygate.db")
-
-	initSQL, err := fs.ReadFile(migrationsFS, "migrations/0001_init.sql")
-	require.NoError(t, err)
-	mig2SQL, err := fs.ReadFile(migrationsFS, "migrations/0002_node_transit_transport.sql")
-	require.NoError(t, err)
-	mig3SQL, err := fs.ReadFile(migrationsFS, "migrations/0003_node_multicore.sql")
-	require.NoError(t, err)
-
-	rawDB, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `PRAGMA foreign_keys=ON;`)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, string(initSQL))
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, string(mig2SQL))
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, string(mig3SQL))
-	require.NoError(t, err)
-	now := formatTime(nowUTC())
-	_, err = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(1, ?), (2, ?), (3, ?)`, now, now, now)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `
-		INSERT INTO nodes(id, name, agent_addr, public_ipv4, public_ipv6, created_at, updated_at)
-		VALUES
-			(1, 'v3-entry', '10.250.0.61:9223', '198.51.100.61', '2001:db8::61', ?, ?),
-			(2, 'v3-exit', '10.250.0.62:9223', '198.51.100.62', '2001:db8::62', ?, ?)`,
-		now, now, now, now)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `
-		INSERT INTO chains(id, name, label, entry_port, egress_mode, enabled, created_at, updated_at)
-		VALUES(1, 'v3-chain', 'V3', 443, 'direct', 1, ?, ?)`, now, now)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `
-		INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid)
-		VALUES
-			(1, 0, 'node', 1, NULL, 'ipv4', ''),
-			(1, 1, 'node', 2, NULL, 'ipv6', '11111111-1111-4111-8111-111111111111')`)
-	require.NoError(t, err)
-	require.NoError(t, rawDB.Close())
-	require.NoError(t, os.Chmod(dbPath, 0o600))
-
-	st, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
-
-	ver, err := st.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 14, ver)
-
-	existing, err := st.GetChainByID(ctx, 1)
-	require.NoError(t, err)
-	require.Len(t, existing.Hops, 2)
-	require.Equal(t, "ipv6", existing.Hops[1].TransitFamily)
-
-	// Prefer modes persist cleanly via Store API and survive reopen.
-	n1ID, n2ID := int64(1), int64(2)
-	existing.Hops[1].TransitFamily = "ipv6_prefer"
-	require.NoError(t, st.UpdateChain(ctx, existing))
-
-	c2 := &Chain{
-		Name:       "v4-prefer-v4",
-		Label:      "V4P",
-		EntryPort:  8443,
-		EgressMode: "direct",
-		Enabled:    true,
-		Hops: []ChainHop{
-			{HopOrder: 0, Kind: ChainHopKindNode, NodeID: &n1ID, TransitFamily: "ipv4"},
-			{HopOrder: 1, Kind: ChainHopKindNode, NodeID: &n2ID, TransitFamily: "ipv4_prefer", TransitUUID: "22222222-2222-4222-8222-222222222222"},
-		},
-	}
-	require.NoError(t, st.CreateChain(ctx, c2))
-
-	// DB-level CHECK constraint still rejects invalid transit_family and gateway non-auto.
-	_, err = st.db.ExecContext(ctx, `UPDATE chain_hops SET transit_family = 'dual' WHERE chain_id = 1 AND hop_order = 1`)
-	require.Error(t, err)
-
-	// Reopened store preserves prefer hops.
-	require.NoError(t, st.Close())
-	st2, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st2.Close() }()
-
-	reloaded1, err := st2.GetChainByID(ctx, 1)
-	require.NoError(t, err)
-	require.Equal(t, "ipv6_prefer", reloaded1.Hops[1].TransitFamily)
-
-	reloaded2, err := st2.GetChainByID(ctx, c2.ID)
-	require.NoError(t, err)
-	require.Equal(t, "ipv4_prefer", reloaded2.Hops[1].TransitFamily)
-}
-
-func TestMigration0005UpgradeFromV4(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	dbDir := filepath.Join(t.TempDir(), "db")
-	require.NoError(t, os.MkdirAll(dbDir, 0o700))
-	dbPath := filepath.Join(dbDir, "v4-upgrade.db")
-
-	rawDB, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	for v, name := range []string{
-		"migrations/0001_init.sql",
-		"migrations/0002_node_transit_transport.sql",
-		"migrations/0003_node_multicore.sql",
-		"migrations/0004_chain_transit_prefer.sql",
-	} {
-		migSQL, readErr := fs.ReadFile(migrationsFS, name)
-		require.NoError(t, readErr)
-		_, execErr := rawDB.ExecContext(ctx, string(migSQL))
-		require.NoError(t, execErr)
-		if v == 0 {
-			_, execErr = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`)
-			require.NoError(t, execErr)
-		}
-		_, execErr = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, v+1, "2026-12-01T00:00:00Z")
-		require.NoError(t, execErr)
-	}
-	_, err = rawDB.ExecContext(ctx, `
-		INSERT INTO nodes(name, agent_addr, public_ipv4, core_type, enabled, created_at, updated_at)
-		VALUES('v4-node', '10.250.0.10:8445', '198.51.100.10', 'xray', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`)
-	require.NoError(t, err)
-	require.NoError(t, rawDB.Close())
-	require.NoError(t, os.Chmod(dbPath, 0o600))
-
-	st, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
-
-	ver, err := st.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 14, ver)
-
-	existing, err := st.GetNodeByName(ctx, "v4-node")
-	require.NoError(t, err)
-	require.Equal(t, "xray", existing.CoreType)
-	require.Empty(t, existing.AgentVersion)
-	require.Equal(t, "[]", existing.InstalledCoresJSON)
-	require.False(t, existing.CoreRunning)
-
-	// DB-level CHECK constraint rejects invalid core_running values.
-	_, err = st.db.ExecContext(ctx, `UPDATE nodes SET core_running = 2 WHERE id = ?`, existing.ID)
-	require.Error(t, err)
-
-	// Agent-first node with core_type = 'none' persists cleanly.
+	// Agent-first node with core_type = 'none' and UpdateNodeAgentRuntimeStatus.
 	noneNode := &Node{
 		Name:               "agent-first-1",
 		AgentAddr:          "10.250.0.11:8445",
@@ -2363,22 +1989,11 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 		Enabled:            true,
 	}
 	require.NoError(t, st.CreateNode(ctx, noneNode))
-	gotNone, err := st.GetNodeByID(ctx, noneNode.ID)
-	require.NoError(t, err)
-	require.Equal(t, "none", gotNone.CoreType)
-	require.Equal(t, "0.9.0", gotNone.AgentVersion)
-	require.JSONEq(t, `[{"type":"xray","available":true,"version":"25.5.1"}]`, gotNone.InstalledCoresJSON)
-	require.False(t, gotNone.CoreRunning)
-
-	// UpdateNodeAgentRuntimeStatus persists runtime fields without overwriting last_error or admin config.
 	require.NoError(t, st.UpdateNodeLastError(ctx, noneNode.ID, "keep-me"))
 	seenAt := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	require.NoError(t, st.UpdateNodeAgentRuntimeStatus(ctx, noneNode.ID, NodeRuntimeStatus{
 		LastSeenAt:         seenAt,
 		AgentVersion:       "0.9.1",
-		LastXrayVersion:    "",
-		LastCoreVersion:    "",
-		LastConfigHash:     "",
 		InstalledCoresJSON: `[{"type":"xray","available":true},{"type":"haproxy","available":false}]`,
 		HasInstalledCores:  true,
 		CoreRunning:        false,
@@ -2386,10 +2001,8 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 	afterRuntime, err := st.GetNodeByID(ctx, noneNode.ID)
 	require.NoError(t, err)
 	require.Equal(t, "0.9.1", afterRuntime.AgentVersion)
-	require.Equal(t, "none", afterRuntime.CoreType)
 	require.Equal(t, "keep-me", afterRuntime.LastError)
 	require.JSONEq(t, `[{"type":"xray","available":true},{"type":"haproxy","available":false}]`, afterRuntime.InstalledCoresJSON)
-	require.False(t, afterRuntime.CoreRunning)
 	require.NotNil(t, afterRuntime.LastSeenAt)
 	require.True(t, afterRuntime.LastSeenAt.Equal(seenAt))
 
@@ -2398,25 +2011,46 @@ func TestMigration0005UpgradeFromV4(t *testing.T) {
 		InstalledCoresJSON: `{"not":"an-array"}`,
 		HasInstalledCores:  true,
 	}), ErrInvalidInput)
+
+	// Prefer transit families persist cleanly and invalid values fail DB CHECK.
+	n1ID, n2ID := node.ID, noneNode.ID
+	c := &Chain{
+		Name:       "prefer-chain",
+		Label:      "P",
+		EntryPort:  8443,
+		EgressMode: "direct",
+		Enabled:    true,
+		Hops: []ChainHop{
+			{HopOrder: 0, Kind: ChainHopKindNode, NodeID: &n1ID, TransitFamily: "ipv4"},
+			{HopOrder: 1, Kind: ChainHopKindNode, NodeID: &n2ID, TransitFamily: "ipv6_prefer", TransitUUID: "22222222-2222-4222-8222-222222222222"},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, c))
+	_, err = st.pool.Exec(ctx, `UPDATE chain_hops SET transit_family = 'dual' WHERE chain_id = $1 AND hop_order = 1`, c.ID)
+	require.Error(t, err)
 }
 
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	badMig := migration{
-		version: 15,
-		name:    "0015_broken.sql",
-		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID SQLITE SYNTAX;",
+		version: 2,
+		name:    "0002_broken.sql",
+		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID POSTGRES SYNTAX;",
 	}
-	s.Require().Error(s.store.applyMigration(badMig))
+	conn, err := s.store.pool.Acquire(s.ctx)
+	s.Require().NoError(err)
+	defer conn.Release()
+
+	s.Require().Error(applyMigrationOnConn(s.ctx, conn, badMig))
 
 	// Table created by first statement must have been rolled back.
 	var tblCount int
-	s.Require().NoError(s.store.db.QueryRowContext(s.ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'tmp_atomic_rollback'`).Scan(&tblCount))
+	s.Require().NoError(s.store.pool.QueryRow(s.ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 14.
+	// SchemaVersion must remain at 1.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(14, ver)
+	s.Equal(1, ver)
 }
 
 func (s *StoreSuite) TestProviderConnectionStatusPersistence() {
@@ -2480,7 +2114,7 @@ func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {
 	}))
 	gotSetting, err := s.store.GetAppSetting(s.ctx, "telegram")
 	s.Require().NoError(err)
-	s.Equal(`{"enabled":true}`, gotSetting.ValueJSON)
+	s.JSONEq(`{"enabled":true}`, gotSetting.ValueJSON)
 	s.Equal("v1:cipher", gotSetting.SecretEnc)
 	s.Require().NoError(s.store.UpsertAppSetting(s.ctx, &AppSetting{
 		Key:       "telegram",
@@ -2489,7 +2123,7 @@ func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {
 	}))
 	gotSetting, err = s.store.GetAppSetting(s.ctx, "telegram")
 	s.Require().NoError(err)
-	s.Equal(`{"enabled":false}`, gotSetting.ValueJSON)
+	s.JSONEq(`{"enabled":false}`, gotSetting.ValueJSON)
 	s.Empty(gotSetting.SecretEnc)
 	s.Require().NoError(s.store.DeleteAppSetting(s.ctx, "telegram"))
 	s.Require().ErrorIs(s.store.DeleteAppSetting(s.ctx, "telegram"), ErrNotFound)
@@ -2672,10 +2306,9 @@ func (s *StoreSuite) TestDefaultAlertRulesSeedingIdempotencyAndPreservation() {
 	s.Require().NoError(err)
 	s.Require().NoError(s.store.DeleteAlertRule(s.ctx, diskRule.ID))
 
-	dbPath := s.store.dbPath
 	s.Require().NoError(s.store.Close())
 
-	reopened, err := Open(dbPath)
+	reopened, err := Open(s.ctx, OpenOptions{DSN: s.dsn, MaxConns: 4, AutoMigrate: true})
 	s.Require().NoError(err)
 	s.store = reopened
 
@@ -2944,188 +2577,37 @@ func (s *StoreSuite) TestDeleteNodeClearsOrphanedRuleWideUntilResolvedMutes() {
 	s.Require().ErrorIs(err, ErrNotFound)
 }
 
-const envExternalSQLiteReaderDB = "WAYGATE_TEST_EXT_SQLITE_DB"
+func TestMapDBErrorAndSchemaVersionGuards(t *testing.T) {
+	t.Parallel()
 
-// TestHelperExternalSQLiteReader is a subprocess entrypoint invoked by
-// TestOpenPreservesWALPOSIXLocksAcrossExternalProcess to simulate an external
-// process (such as sqlite3 or `waygated backup`) opening and cleanly closing
-// the live WAL database while Store holds it open.
-func TestHelperExternalSQLiteReader(t *testing.T) {
-	dbPath := os.Getenv(envExternalSQLiteReaderDB)
-	if dbPath == "" {
-		return
-	}
-	db, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	var count int
-	require.NoError(t, db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM nodes`).Scan(&count))
-	require.NoError(t, db.Close())
-}
+	require.NoError(t, mapDBError("op", nil))
+	require.NoError(t, mapDeleteDBError("op", nil))
+	require.ErrorIs(t, mapDBError("op", pgx.ErrNoRows), ErrNotFound)
 
-func TestOpenPreservesWALPOSIXLocksAcrossExternalProcess(t *testing.T) {
-	ctx := context.Background()
-	dbPath := filepath.Join(t.TempDir(), "state", "waygate.db")
-
-	s, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = s.Close() }()
-
-	// Seed a node so WAL/SHM sidecars are active and warm connection #1 of readDB.
-	n1 := &Node{Name: "lock-n1", AgentAddr: "10.250.0.81:9223", PublicIPv4: "198.51.100.81", Enabled: true}
-	require.NoError(t, s.CreateNode(ctx, n1))
-	nodes, err := s.ListNodes(ctx, NodeFilter{})
-	require.NoError(t, err)
-	require.Len(t, nodes, 1)
-
-	// Verify sidecars exist with 0600 before external opener runs.
-	for _, sidecar := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
-		fi, statErr := os.Lstat(sidecar)
-		require.NoError(t, statErr, "expected %s to exist", filepath.Base(sidecar))
-		require.Equal(t, os.FileMode(0o600), fi.Mode().Perm(), "sidecar %s mode", filepath.Base(sidecar))
+	for _, tc := range []struct {
+		code string
+		want error
+	}{
+		{"23505", ErrConflict},
+		{"23502", ErrInvalidInput},
+		{"23503", ErrInvalidInput},
+		{"23514", ErrInvalidInput},
+		{"22P02", ErrInvalidInput},
+	} {
+		err := mapDBError("op", &pgconn.PgError{Code: tc.code})
+		require.ErrorIs(t, err, tc.want, "SQLSTATE %s", tc.code)
 	}
 
-	// Simulate an external process opening and cleanly closing the same WAL database.
-	// If Open() accidentally stripped its own POSIX locks on waygate.db-shm (e.g. by
-	// opening/closing the -shm file after sql.Open), the external process thinks it is
-	// the sole connection and unlinks waygate.db-wal and waygate.db-shm on close.
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperExternalSQLiteReader$")
-	cmd.Env = append(os.Environ(), envExternalSQLiteReaderDB+"="+dbPath)
-	out, cmdErr := cmd.CombinedOutput()
-	require.NoError(t, cmdErr, "external sqlite reader failed: %s", string(out))
+	require.ErrorIs(t, mapDeleteDBError("delete op", &pgconn.PgError{Code: "23503"}), ErrConflict)
+	require.ErrorIs(t, mapDeleteDBError("delete op", &pgconn.PgError{Code: "23505"}), ErrConflict)
+	require.ErrorIs(t, mapDeleteDBError("delete op", &pgconn.PgError{Code: "23514"}), ErrInvalidInput)
 
-	// Both -wal and -shm must remain intact on disk while Store is open.
-	_, walStatErr := os.Lstat(dbPath + "-wal")
-	require.NoError(t, walStatErr, "external process must not unlink live waygate.db-wal")
-	_, shmStatErr := os.Lstat(dbPath + "-shm")
-	require.NoError(t, shmStatErr, "external process must not unlink live waygate.db-shm")
+	sentinel := errors.New("driver failure")
+	require.ErrorIs(t, mapDBError("op", sentinel), sentinel)
 
-	// Append fresh uncheckpointed WAL frames through the writer.
-	for i := range 20 {
-		require.NoError(t, s.InsertIPCheck(ctx, &IPCheck{
-			NodeID: n1.ID,
-			IP:     "198.51.100.81",
-			Family: "ipv4",
-			Port:   443,
-			OK:     true,
-			RTTMs:  int64(10 + i),
-		}))
-	}
-
-	// Fan out concurrent reads across all readDB pool connections. If -wal/-shm were
-	// unlinked, newly opened readDB connections open a fresh 0-byte -wal while reading
-	// the deleted in-process -shm WAL index and fail with SQLITE_IOERR_SHORT_READ (522).
-	var wg sync.WaitGroup
-	errCh := make(chan error, 64)
-	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for range 5 {
-				gotNodes, qErr := s.ListNodes(ctx, NodeFilter{})
-				if qErr != nil {
-					errCh <- qErr
-					return
-				}
-				if len(gotNodes) != 1 {
-					errCh <- fmt.Errorf("ListNodes len=%d, want 1", len(gotNodes))
-					return
-				}
-				checks, qErr := s.ListAllIPChecks(ctx, 50)
-				if qErr != nil {
-					errCh <- qErr
-					return
-				}
-				if len(checks) != 20 {
-					errCh <- fmt.Errorf("ListAllIPChecks len=%d, want 20", len(checks))
-					return
-				}
-				if _, qErr := s.ListExternalGateways(ctx); qErr != nil {
-					errCh <- qErr
-					return
-				}
-				if _, qErr := s.ListChains(ctx); qErr != nil {
-					errCh <- qErr
-					return
-				}
-				if _, qErr := s.ListSubscriptions(ctx, SubscriptionFilter{}); qErr != nil {
-					errCh <- qErr
-					return
-				}
-			}
-		}()
-	}
-	wg.Wait()
-	close(errCh)
-	for rErr := range errCh {
-		require.NoError(t, rErr)
-	}
-}
-
-func TestOpenHardensPreExistingLooseSidecarPermissions(t *testing.T) {
-	ctx := context.Background()
-	dbDir := filepath.Join(t.TempDir(), "state")
-	dbPath := filepath.Join(dbDir, "waygate.db")
-
-	s1, err := Open(dbPath)
-	require.NoError(t, err)
-	require.NoError(t, s1.Close())
-
-	// Simulate pre-existing looser sidecar permissions (e.g. from an external copy/crash).
-	require.NoError(t, os.WriteFile(dbPath+"-wal", nil, 0o600))
-	require.NoError(t, os.Chmod(dbPath+"-wal", 0o644))
-	require.NoError(t, os.WriteFile(dbPath+"-shm", nil, 0o600))
-	require.NoError(t, os.Chmod(dbPath+"-shm", 0o644))
-
-	s2, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = s2.Close() }()
-
-	n := &Node{Name: "perm-n1", AgentAddr: "10.250.0.82:9223", PublicIPv4: "198.51.100.82", Enabled: true}
-	require.NoError(t, s2.CreateNode(ctx, n))
-	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
-		fi, statErr := os.Lstat(p)
-		require.NoError(t, statErr)
-		require.Equal(t, os.FileMode(0o600), fi.Mode().Perm(), "file %s must be hardened to 0600", filepath.Base(p))
-	}
-
-	// Confirm POSIX WAL locks are still intact after hardening pre-existing loose sidecars.
-	cmd := exec.Command(os.Args[0], "-test.run=^TestHelperExternalSQLiteReader$")
-	cmd.Env = append(os.Environ(), envExternalSQLiteReaderDB+"="+dbPath)
-	out, cmdErr := cmd.CombinedOutput()
-	require.NoError(t, cmdErr, "external sqlite reader failed: %s", string(out))
-	_, shmStatErr := os.Lstat(dbPath + "-shm")
-	require.NoError(t, shmStatErr, "external process must not unlink waygate.db-shm after sidecar hardening")
-}
-
-func TestVerifyExistingRegularFileMode(t *testing.T) {
-	base := t.TempDir()
-
-	// Missing file is allowed (SQLite may not have created -wal/-shm yet).
-	require.NoError(t, verifyExistingRegularFileMode(filepath.Join(base, "absent.db-wal")))
-
-	// Regular 0600 file passes.
-	okFile := filepath.Join(base, "ok.db-shm")
-	require.NoError(t, os.WriteFile(okFile, nil, 0o600))
-	require.NoError(t, verifyExistingRegularFileMode(okFile))
-
-	// Regular file looser than 0600 fails closed with ErrInsecurePermissions.
-	looseFile := filepath.Join(base, "loose.db-shm")
-	require.NoError(t, os.WriteFile(looseFile, nil, 0o600))
-	require.NoError(t, os.Chmod(looseFile, 0o644))
-	require.ErrorIs(t, verifyExistingRegularFileMode(looseFile), ErrInsecurePermissions)
-
-	// Symlink file fails closed with ErrSymlinkRejected.
-	linkFile := filepath.Join(base, "link.db-shm")
-	require.NoError(t, os.Symlink(okFile, linkFile))
-	require.ErrorIs(t, verifyExistingRegularFileMode(linkFile), ErrSymlinkRejected)
-
-	// Symlink ancestor fails closed with ErrSymlinkRejected.
-	realDir := filepath.Join(base, "realdir")
-	require.NoError(t, os.Mkdir(realDir, 0o700))
-	linkDir := filepath.Join(base, "linkdir")
-	require.NoError(t, os.Symlink(realDir, linkDir))
-	require.ErrorIs(t, verifyExistingRegularFileMode(filepath.Join(linkDir, "sidecar.db-shm")), ErrSymlinkRejected)
-
-	// Directory target fails closed.
-	require.Error(t, verifyExistingRegularFileMode(realDir))
+	var nilStore *Store
+	_, err := nilStore.SchemaVersion(context.Background())
+	require.Error(t, err)
+	_, err = (&Store{}).SchemaVersion(context.Background())
+	require.Error(t, err)
 }

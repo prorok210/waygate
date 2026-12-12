@@ -2,11 +2,8 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,74 +86,43 @@ func padHex12(n int64) string {
 	return string(out[:])
 }
 
-func TestMigration0014UpgradeFromV13SeedsExistingSeenXrayNodesAndCascades(t *testing.T) {
+func TestNodeTrafficCascadeOnNodeDeleteAndConcurrentBatch(t *testing.T) {
 	ctx := context.Background()
-	dbDir := filepath.Join(t.TempDir(), "db")
-	require.NoError(t, os.MkdirAll(dbDir, 0o700))
-	dbPath := filepath.Join(dbDir, "v13-upgrade.db")
+	st := openTestStore(t)
 
-	rawDB, err := sql.Open("sqlite", dbPath)
-	require.NoError(t, err)
-	_, err = rawDB.ExecContext(ctx, `PRAGMA foreign_keys = ON;`)
-	require.NoError(t, err)
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	node, sub := createTrafficTestNodeAndSub(t, st, "xray-live", "alice", "main", 0, "none", now)
 
-	migs, err := loadEmbeddedMigrations()
-	require.NoError(t, err)
-	for _, m := range migs {
-		if m.version >= 14 {
-			break
-		}
-		migSQL, readErr := fs.ReadFile(migrationsFS, "migrations/"+m.name)
-		require.NoError(t, readErr)
-		_, execErr := rawDB.ExecContext(ctx, string(migSQL))
-		require.NoError(t, execErr)
-		if m.version == 1 {
-			_, execErr = rawDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`)
-			require.NoError(t, execErr)
-		}
-		_, execErr = rawDB.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)`, m.version, "2026-12-01T00:00:00Z")
-		require.NoError(t, execErr)
+	// Concurrent batches on the same node must serialize cleanly with exact cumulative totals.
+	var wg sync.WaitGroup
+	errCh := make(chan error, 8)
+	for i := 1; i <= 6; i++ {
+		wg.Add(1)
+		go func(step int64) {
+			defer wg.Done()
+			_, berr := st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{{
+				NodeID:   node.ID,
+				Mode:     NodeTrafficModeLegacy,
+				Counters: []TrafficCounterEntry{{Email: "alice/main", UplinkBytes: 100 * step, DownlinkBytes: 50 * step}},
+			}}, ApplyNodeTrafficBatchOptions{Now: now, ResolveSubscriptionEmail: testResolveChainEmail})
+			if berr != nil {
+				errCh <- berr
+			}
+		}(int64(i))
 	}
-
-	// Seed 4 nodes before migration 0014:
-	// 1) xray node already seen -> MUST get needs_baseline_seed = 1
-	// 2) xray node never seen (last_seen_at NULL) -> MUST NOT get seeded
-	// 3) haproxy node already seen -> MUST NOT get seeded
-	// 4) none node already seen -> MUST NOT get seeded
-	_, err = rawDB.ExecContext(ctx, `
-		INSERT INTO nodes(id, name, agent_addr, public_ipv4, core_type, enabled, last_seen_at, created_at, updated_at) VALUES
-		(1, 'xray-live', '10.250.0.1:9223', '198.51.100.1', 'xray', 1, '2026-12-10T10:00:00.000000000Z', '2026-12-01T00:00:00.000000000Z', '2026-12-10T10:00:00.000000000Z'),
-		(2, 'xray-new',  '10.250.0.2:9223', '198.51.100.2', 'xray', 1, NULL, '2026-12-01T00:00:00.000000000Z', '2026-12-01T00:00:00.000000000Z'),
-		(3, 'ha-live',   '10.250.0.3:9223', '198.51.100.3', 'haproxy', 1, '2026-12-10T10:00:00.000000000Z', '2026-12-01T00:00:00.000000000Z', '2026-12-10T10:00:00.000000000Z'),
-		(4, 'none-live', '10.250.0.4:9223', '198.51.100.4', 'none', 1, '2026-12-10T10:00:00.000000000Z', '2026-12-01T00:00:00.000000000Z', '2026-12-10T10:00:00.000000000Z')`)
-	require.NoError(t, err)
-	require.NoError(t, rawDB.Close())
-	require.NoError(t, os.Chmod(dbPath, 0o600))
-
-	st, err := Open(dbPath)
-	require.NoError(t, err)
-	defer func() { _ = st.Close() }()
-
-	ver, err := st.SchemaVersion(ctx)
-	require.NoError(t, err)
-	require.Equal(t, 14, ver)
-
-	st1, ok1, err := st.GetNodeTrafficState(ctx, 1)
-	require.NoError(t, err)
-	assert.True(t, ok1)
-	assert.True(t, st1.NeedsBaselineSeed)
-	assert.Empty(t, st1.InstanceID)
-
-	for _, id := range []int64{2, 3, 4} {
-		_, ok, gerr := st.GetNodeTrafficState(ctx, id)
-		require.NoError(t, gerr)
-		assert.False(t, ok, "node %d should not have needs_baseline_seed", id)
+	wg.Wait()
+	close(errCh)
+	for berr := range errCh {
+		require.NoError(t, berr)
 	}
+	gotSub, err := st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	// Sum of 1..6 = 21; 21 * 150 = 3150.
+	assert.Equal(t, int64(3150), gotSub.TrafficUsedBytes)
 
 	// Verify ON DELETE CASCADE removes both node_traffic_state and node_traffic_baselines.
-	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
 	_, err = st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{{
-		NodeID:     1,
+		NodeID:     node.ID,
 		Mode:       NodeTrafficModeCumulative,
 		InstanceID: "inv-1",
 		Counters: []TrafficCounterEntry{
@@ -165,16 +131,16 @@ func TestMigration0014UpgradeFromV13SeedsExistingSeenXrayNodesAndCascades(t *tes
 	}}, ApplyNodeTrafficBatchOptions{Now: now, ResolveSubscriptionEmail: testResolveChainEmail})
 	require.NoError(t, err)
 
-	baselines, err := st.ListNodeTrafficBaselines(ctx, 1)
+	baselines, err := st.ListNodeTrafficBaselines(ctx, node.ID)
 	require.NoError(t, err)
 	require.Len(t, baselines, 1)
 
-	require.NoError(t, st.DeleteNode(ctx, 1))
+	require.NoError(t, st.DeleteNode(ctx, node.ID))
 
-	_, okAfter, err := st.GetNodeTrafficState(ctx, 1)
+	_, okAfter, err := st.GetNodeTrafficState(ctx, node.ID)
 	require.NoError(t, err)
 	assert.False(t, okAfter)
-	baselinesAfter, err := st.ListNodeTrafficBaselines(ctx, 1)
+	baselinesAfter, err := st.ListNodeTrafficBaselines(ctx, node.ID)
 	require.NoError(t, err)
 	assert.Empty(t, baselinesAfter)
 }
@@ -532,4 +498,94 @@ func TestApplyNodeTrafficBatchAtomicQuotasStatusDeletedNodeRollbackAndLegacyBoot
 	gotActive, err = st.GetSubscriptionByID(ctx, activeSub.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(825), gotActive.TrafficUsedBytes)
+}
+
+func TestConcurrentCumulativeTrafficBaselineReconciliation(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	t0 := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	nodeA, sub := createTrafficTestNodeAndSub(t, st, "cumul-node-a", "alice", "laptop", 0, "none", t0)
+
+	// 1. Duplicate concurrent cumulative polls for the same node and counter snapshot
+	//    must bill exactly once (idempotent baseline reconciliation under pg_advisory_xact_lock).
+	const dupWorkers = 8
+	startCh := make(chan struct{})
+	errCh := make(chan error, dupWorkers)
+	var wg sync.WaitGroup
+	for range dupWorkers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-startCh
+			_, err := st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{{
+				NodeID:     nodeA.ID,
+				Mode:       NodeTrafficModeCumulative,
+				InstanceID: "inv-race-1",
+				Counters: []TrafficCounterEntry{
+					{Email: "alice/laptop#c1", UplinkBytes: 500, DownlinkBytes: 700},
+				},
+			}}, ApplyNodeTrafficBatchOptions{
+				Now:                      t0.Add(10 * time.Second),
+				ResolveSubscriptionEmail: testResolveChainEmail,
+			})
+			errCh <- err
+		}()
+	}
+	close(startCh)
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		require.NoError(t, err)
+	}
+
+	gotSub, err := st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1200), gotSub.TrafficUsedBytes, "duplicate concurrent cumulative snapshots must bill once")
+
+	// 2. Concurrent cumulative polls across 4 distinct nodes for the same subscription
+	//    must accumulate all deltas atomically without lost updates.
+	extraNodes := make([]*Node, 4)
+	for i := range extraNodes {
+		n := &Node{
+			Name:       "cumul-extra-" + string(rune('a'+i)),
+			AgentAddr:  "10.250.0." + string(rune('2'+i)) + ":9223",
+			PublicIPv4: "198.51.100." + string(rune('2'+i)),
+			Enabled:    true,
+		}
+		require.NoError(t, st.CreateNode(ctx, n))
+		extraNodes[i] = n
+	}
+
+	startCh2 := make(chan struct{})
+	errCh2 := make(chan error, len(extraNodes))
+	for i, n := range extraNodes {
+		wg.Add(1)
+		go func(idx int, nodeID int64) {
+			defer wg.Done()
+			<-startCh2
+			_, err := st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{{
+				NodeID:     nodeID,
+				Mode:       NodeTrafficModeCumulative,
+				InstanceID: "inv-extra",
+				Counters: []TrafficCounterEntry{
+					{Email: "alice/laptop#c1", UplinkBytes: int64(100 + idx*10), DownlinkBytes: int64(200 - idx*10)},
+				},
+			}}, ApplyNodeTrafficBatchOptions{
+				Now:                      t0.Add(20 * time.Second),
+				ResolveSubscriptionEmail: testResolveChainEmail,
+			})
+			errCh2 <- err
+		}(i, n.ID)
+	}
+	close(startCh2)
+	wg.Wait()
+	close(errCh2)
+	for err := range errCh2 {
+		require.NoError(t, err)
+	}
+
+	gotSub, err = st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1200+4*300), gotSub.TrafficUsedBytes)
 }

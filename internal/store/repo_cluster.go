@@ -2,12 +2,13 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func normalizeAndValidateNodeCoreType(coreType string) (string, error) {
@@ -145,7 +146,7 @@ func prepareNodeMutableFields(n *Node) error {
 	return nil
 }
 
-func validateNodeProviderBindingTx(ctx context.Context, tx *sql.Tx, field string, providerID *int64, expectedCategory string) error {
+func validateNodeProviderBindingTx(ctx context.Context, tx pgx.Tx, field string, providerID *int64, expectedCategory string) error {
 	if providerID == nil {
 		return nil
 	}
@@ -153,9 +154,9 @@ func validateNodeProviderBindingTx(ctx context.Context, tx *sql.Tx, field string
 		return fmt.Errorf("%w: %s must be a positive provider id", ErrInvalidInput, field)
 	}
 	var category string
-	err := tx.QueryRowContext(ctx, `SELECT category FROM providers WHERE id = ?`, *providerID).Scan(&category)
+	err := tx.QueryRow(ctx, `SELECT category FROM providers WHERE id = $1 FOR SHARE`, *providerID).Scan(&category)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("%w: %s references unknown provider %d", ErrInvalidInput, field, *providerID)
 		}
 		return mapDBError("store: validate node provider binding", err)
@@ -197,7 +198,7 @@ func ExtractProviderServerID(rawJSON string) string {
 	return strings.TrimSpace(meta["server_id"])
 }
 
-func validateNodeServerBindingUniqueTx(ctx context.Context, tx *sql.Tx, ipProviderID *int64, ipProviderMetaJSON string, excludeNodeID int64) error {
+func validateNodeServerBindingUniqueTx(ctx context.Context, tx pgx.Tx, ipProviderID *int64, ipProviderMetaJSON string, excludeNodeID int64) error {
 	if ipProviderID == nil || *ipProviderID <= 0 {
 		return nil
 	}
@@ -205,16 +206,23 @@ func validateNodeServerBindingUniqueTx(ctx context.Context, tx *sql.Tx, ipProvid
 	if serverID == "" {
 		return nil
 	}
-	rows, err := tx.QueryContext(ctx, `
-		SELECT id, name, ip_provider_meta_json
+
+	// Serialize concurrent bindings of the same (ip_provider_id, server_id) per schema.
+	lockKey := fmt.Sprintf("waygate:node_server:%d:%s", *ipProviderID, serverID)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext(current_schema()))`, lockKey); err != nil {
+		return mapDBError("store: lock provider server binding uniqueness", err)
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT id, name, ip_provider_meta_json::text
 		FROM nodes
-		WHERE ip_provider_id = ? AND id != ?
+		WHERE ip_provider_id = $1 AND id <> $2
 		ORDER BY id ASC`,
 		*ipProviderID, excludeNodeID)
 	if err != nil {
 		return mapDBError("store: check provider server binding uniqueness", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	for rows.Next() {
 		var (
@@ -240,7 +248,7 @@ func validateNodeServerBindingUniqueTx(ctx context.Context, tx *sql.Tx, ipProvid
 	return nil
 }
 
-func validateNodeProviderBindingsTx(ctx context.Context, tx *sql.Tx, n *Node) error {
+func validateNodeProviderBindingsTx(ctx context.Context, tx pgx.Tx, n *Node) error {
 	if err := validateNodeProviderBindingTx(ctx, tx, "ip_provider_id", n.IPProviderID, "vm"); err != nil {
 		return err
 	}
@@ -262,10 +270,15 @@ func prepareNewNode(n *Node) error {
 	now := nowUTC()
 	if n.CreatedAt.IsZero() {
 		n.CreatedAt = now
+	} else {
+		n.CreatedAt = utcTime(n.CreatedAt)
 	}
 	if n.UpdatedAt.IsZero() {
 		n.UpdatedAt = n.CreatedAt
+	} else {
+		n.UpdatedAt = utcTime(n.UpdatedAt)
 	}
+	n.LastSeenAt = utcPtrTime(n.LastSeenAt)
 	if n.RealityMode == "" {
 		n.RealityMode = "self_steal"
 	}
@@ -278,8 +291,9 @@ func prepareNewNode(n *Node) error {
 	return nil
 }
 
-func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
-	res, err := tx.ExecContext(ctx, `
+func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
+	var id int64
+	err := tx.QueryRow(ctx, `
 		INSERT INTO nodes(
 			name, connection_mode, agent_id, agent_addr, public_ipv4, public_ipv6, public_domain,
 			publish_ipv6, wg_ip,
@@ -293,26 +307,35 @@ func insertNodeTx(ctx context.Context, tx *sql.Tx, n *Node) (int64, error) {
 			dns_provider_id, dns_provider_meta_json,
 			enabled, last_seen_at, last_xray_version, last_core_version,
 			last_config_hash, last_error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES(
+			$1, $2, $3, $4, $5, $6, $7,
+			$8, $9,
+			$10, $11::jsonb, $12, $13,
+			$14, $15::jsonb, $16,
+			$17, $18, $19, $20,
+			$21, $22, $23,
+			$24, $25,
+			$26, $27, $28,
+			$29, $30, $31::jsonb,
+			$32, $33::jsonb,
+			$34, $35, $36, $37,
+			$38, $39, $40, $41
+		) RETURNING id`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
-		boolToInt(n.PublishIPv6), n.WGIP,
+		n.PublishIPv6, n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
-		n.AgentVersion, n.InstalledCoresJSON, boolToInt(n.CoreRunning),
+		n.AgentVersion, n.InstalledCoresJSON, n.CoreRunning,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
-		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort,
+		n.ExitSNIMux, n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
-		n.HostLabelBase, nullInt64(n.IPProviderID), n.IPProviderMetaJSON,
-		nullInt64(n.DNSProviderID), n.DNSProviderMetaJSON,
-		boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion, n.LastCoreVersion,
-		n.LastConfigHash, n.LastError, formatTime(n.CreatedAt), formatTime(n.UpdatedAt),
-	)
+		n.HostLabelBase, n.IPProviderID, n.IPProviderMetaJSON,
+		n.DNSProviderID, n.DNSProviderMetaJSON,
+		n.Enabled, n.LastSeenAt, n.LastXrayVersion, n.LastCoreVersion,
+		n.LastConfigHash, n.LastError, n.CreatedAt, n.UpdatedAt,
+	).Scan(&id)
 	if err != nil {
 		return 0, mapDBError("store: create node", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, fmt.Errorf("store: create node last insert id: %w", err)
 	}
 	return id, nil
 }
@@ -323,14 +346,14 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 		return err
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin create node: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
@@ -345,7 +368,7 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 	if err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit create node: %w", err)
 	}
 	committed = true
@@ -356,75 +379,56 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 const nodeSelectColumns = `
 	id, name, connection_mode, agent_id, agent_addr, public_ipv4, public_ipv6, public_domain,
 	publish_ipv6, wg_ip,
-	core_type, core_config_json, config_mode, config_template_enc,
-	agent_version, installed_cores_json, core_running,
+	core_type, core_config_json::text, config_mode, config_template_enc,
+	agent_version, installed_cores_json::text, core_running,
 	reality_mode, reality_sni, reality_dest, cover_tls_port,
 	exit_sni_mux, direct_port, transit_port,
 	client_transport, transit_transport,
 	reality_private_key_enc, reality_public_key, reality_short_id,
-	host_label_base, ip_provider_id, ip_provider_meta_json,
-	dns_provider_id, dns_provider_meta_json,
+	host_label_base, ip_provider_id, ip_provider_meta_json::text,
+	dns_provider_id, dns_provider_meta_json::text,
 	enabled, last_seen_at, last_xray_version, last_core_version,
 	last_config_hash, last_error, created_at, updated_at`
 
-func scanNode(scanner interface{ Scan(...any) error }) (*Node, error) {
-	var (
-		n              Node
-		ipProviderID   sql.NullInt64
-		dnsProviderID  sql.NullInt64
-		pubV6Int       int
-		coreRunningInt int
-		muxInt         int
-		enabledInt     int
-		seenNS         sql.NullString
-		createdRaw     string
-		updatedRaw     string
-	)
+func scanNode(scanner pgx.Row) (*Node, error) {
+	var n Node
 	if err := scanner.Scan(
 		&n.ID, &n.Name, &n.ConnectionMode, &n.AgentID, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6, &n.PublicDomain,
-		&pubV6Int, &n.WGIP,
+		&n.PublishIPv6, &n.WGIP,
 		&n.CoreType, &n.CoreConfigJSON, &n.ConfigMode, &n.ConfigTemplateEnc,
-		&n.AgentVersion, &n.InstalledCoresJSON, &coreRunningInt,
+		&n.AgentVersion, &n.InstalledCoresJSON, &n.CoreRunning,
 		&n.RealityMode, &n.RealitySNI, &n.RealityDest, &n.CoverTLSPort,
-		&muxInt, &n.DirectPort, &n.TransitPort,
+		&n.ExitSNIMux, &n.DirectPort, &n.TransitPort,
 		&n.ClientTransport, &n.TransitTransport,
 		&n.RealityPrivateKeyEnc, &n.RealityPublicKey, &n.RealityShortID,
-		&n.HostLabelBase, &ipProviderID, &n.IPProviderMetaJSON,
-		&dnsProviderID, &n.DNSProviderMetaJSON,
-		&enabledInt, &seenNS, &n.LastXrayVersion, &n.LastCoreVersion,
-		&n.LastConfigHash, &n.LastError, &createdRaw, &updatedRaw,
+		&n.HostLabelBase, &n.IPProviderID, &n.IPProviderMetaJSON,
+		&n.DNSProviderID, &n.DNSProviderMetaJSON,
+		&n.Enabled, &n.LastSeenAt, &n.LastXrayVersion, &n.LastCoreVersion,
+		&n.LastConfigHash, &n.LastError, &n.CreatedAt, &n.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
-	var err error
 	if strings.TrimSpace(n.ConnectionMode) == "" {
 		n.ConnectionMode = NodeConnectionModeDirect
 	}
-	n.IPProviderID = ptrInt64(ipProviderID)
-	n.DNSProviderID = ptrInt64(dnsProviderID)
-	n.PublishIPv6 = intToBool(pubV6Int)
-	n.CoreRunning = intToBool(coreRunningInt)
-	n.ExitSNIMux = intToBool(muxInt)
-	n.Enabled = intToBool(enabledInt)
+	n.CoreConfigJSON = compactJSON(n.CoreConfigJSON)
 	if strings.TrimSpace(n.InstalledCoresJSON) == "" {
 		n.InstalledCoresJSON = "[]"
+	} else {
+		n.InstalledCoresJSON = compactJSON(n.InstalledCoresJSON)
 	}
+	n.IPProviderMetaJSON = compactJSON(n.IPProviderMetaJSON)
+	n.DNSProviderMetaJSON = compactJSON(n.DNSProviderMetaJSON)
 	syncNodeCoreVersionFields(&n)
-	if n.LastSeenAt, err = parseNullTime(seenNS); err != nil {
-		return nil, err
-	}
-	if n.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
-	if n.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-		return nil, err
-	}
+	n.LastSeenAt = utcPtrTime(n.LastSeenAt)
+	n.CreatedAt = utcTime(n.CreatedAt)
+	n.UpdatedAt = utcTime(n.UpdatedAt)
 	return &n, nil
 }
 
 // GetNodeByID fetches a node by ID.
 func (s *Store) GetNodeByID(ctx context.Context, id int64) (*Node, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+nodeSelectColumns+` FROM nodes WHERE id = ?`, id)
+	row := s.pool.QueryRow(ctx, `SELECT `+nodeSelectColumns+` FROM nodes WHERE id = $1`, id)
 	n, err := scanNode(row)
 	if err != nil {
 		return nil, mapDBError("store: get node by id", err)
@@ -434,7 +438,7 @@ func (s *Store) GetNodeByID(ctx context.Context, id int64) (*Node, error) {
 
 // GetNodeByName fetches a node by unique name.
 func (s *Store) GetNodeByName(ctx context.Context, name string) (*Node, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+nodeSelectColumns+` FROM nodes WHERE name = ?`, name)
+	row := s.pool.QueryRow(ctx, `SELECT `+nodeSelectColumns+` FROM nodes WHERE name = $1`, name)
 	n, err := scanNode(row)
 	if err != nil {
 		return nil, mapDBError("store: get node by name", err)
@@ -448,7 +452,7 @@ func (s *Store) GetNodeByAgentID(ctx context.Context, agentID string) (*Node, er
 	if trimmed == "" {
 		return nil, ErrNotFound
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT `+nodeSelectColumns+` FROM nodes WHERE agent_id = ?`, trimmed)
+	row := s.pool.QueryRow(ctx, `SELECT `+nodeSelectColumns+` FROM nodes WHERE agent_id = $1`, trimmed)
 	n, err := scanNode(row)
 	if err != nil {
 		return nil, mapDBError("store: get node by agent_id", err)
@@ -458,23 +462,17 @@ func (s *Store) GetNodeByAgentID(ctx context.Context, agentID string) (*Node, er
 
 // ListNodes returns nodes matching optional filter ordered deterministically by name ASC.
 func (s *Store) ListNodes(ctx context.Context, filter NodeFilter) ([]Node, error) {
-	var where []string
-	var args []any
-	if filter.EnabledOnly {
-		where = append(where, "enabled = 1")
-	}
-
 	query := `SELECT ` + nodeSelectColumns + ` FROM nodes`
-	if len(where) > 0 {
-		query += ` WHERE ` + strings.Join(where, " AND ")
+	if filter.EnabledOnly {
+		query += ` WHERE enabled = TRUE`
 	}
 	query += ` ORDER BY name ASC, id ASC`
 
-	rows, err := s.reader().QueryContext(ctx, query, args...)
+	rows, err := s.pool.Query(ctx, query)
 	if err != nil {
 		return nil, mapDBError("store: list nodes", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []Node
 	for rows.Next() {
@@ -495,20 +493,20 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 	if n == nil || n.ID <= 0 {
 		return fmt.Errorf("%w: node id is required", ErrInvalidInput)
 	}
-
 	if err := prepareNodeMutableFields(n); err != nil {
 		return err
 	}
 	n.UpdatedAt = nowUTC()
+	n.LastSeenAt = utcPtrTime(n.LastSeenAt)
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin update node: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
@@ -519,41 +517,41 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		return err
 	}
 
-	res, err := tx.ExecContext(ctx, `
+	tag, err := tx.Exec(ctx, `
 		UPDATE nodes SET
-			name = ?, connection_mode = ?, agent_id = ?, agent_addr = ?, public_ipv4 = ?, public_ipv6 = ?, public_domain = ?,
-			publish_ipv6 = ?, wg_ip = ?,
-			core_type = ?, core_config_json = ?, config_mode = ?, config_template_enc = ?,
-			agent_version = ?, installed_cores_json = ?, core_running = ?,
-			reality_mode = ?, reality_sni = ?, reality_dest = ?, cover_tls_port = ?,
-			exit_sni_mux = ?, direct_port = ?, transit_port = ?,
-			client_transport = ?, transit_transport = ?,
-			reality_private_key_enc = ?, reality_public_key = ?, reality_short_id = ?,
-			host_label_base = ?, ip_provider_id = ?, ip_provider_meta_json = ?,
-			dns_provider_id = ?, dns_provider_meta_json = ?,
-			enabled = ?, last_seen_at = ?, last_xray_version = ?, last_core_version = ?,
-			last_config_hash = ?, last_error = ?, updated_at = ?
-		WHERE id = ?`,
+			name = $1, connection_mode = $2, agent_id = $3, agent_addr = $4, public_ipv4 = $5, public_ipv6 = $6, public_domain = $7,
+			publish_ipv6 = $8, wg_ip = $9,
+			core_type = $10, core_config_json = $11::jsonb, config_mode = $12, config_template_enc = $13,
+			agent_version = $14, installed_cores_json = $15::jsonb, core_running = $16,
+			reality_mode = $17, reality_sni = $18, reality_dest = $19, cover_tls_port = $20,
+			exit_sni_mux = $21, direct_port = $22, transit_port = $23,
+			client_transport = $24, transit_transport = $25,
+			reality_private_key_enc = $26, reality_public_key = $27, reality_short_id = $28,
+			host_label_base = $29, ip_provider_id = $30, ip_provider_meta_json = $31::jsonb,
+			dns_provider_id = $32, dns_provider_meta_json = $33::jsonb,
+			enabled = $34, last_seen_at = $35, last_xray_version = $36, last_core_version = $37,
+			last_config_hash = $38, last_error = $39, updated_at = $40
+		WHERE id = $41`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
-		boolToInt(n.PublishIPv6), n.WGIP,
+		n.PublishIPv6, n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
-		n.AgentVersion, n.InstalledCoresJSON, boolToInt(n.CoreRunning),
+		n.AgentVersion, n.InstalledCoresJSON, n.CoreRunning,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
-		boolToInt(n.ExitSNIMux), n.DirectPort, n.TransitPort,
+		n.ExitSNIMux, n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
-		n.HostLabelBase, nullInt64(n.IPProviderID), n.IPProviderMetaJSON,
-		nullInt64(n.DNSProviderID), n.DNSProviderMetaJSON,
-		boolToInt(n.Enabled), formatNullTime(n.LastSeenAt), n.LastXrayVersion, n.LastCoreVersion,
-		n.LastConfigHash, n.LastError, formatTime(n.UpdatedAt), n.ID,
+		n.HostLabelBase, n.IPProviderID, n.IPProviderMetaJSON,
+		n.DNSProviderID, n.DNSProviderMetaJSON,
+		n.Enabled, n.LastSeenAt, n.LastXrayVersion, n.LastCoreVersion,
+		n.LastConfigHash, n.LastError, n.UpdatedAt, n.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update node", err)
 	}
-	if err := requireAffected(res); err != nil {
+	if err := requireAffected(tag); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit update node: %w", err)
 	}
 	committed = true
@@ -564,30 +562,32 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 func (s *Store) UpdateNodeStatus(ctx context.Context, id int64, seenAt time.Time, xrayVersion, configHash, lastErr string) error {
 	if seenAt.IsZero() {
 		seenAt = nowUTC()
+	} else {
+		seenAt = utcTime(seenAt)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
-		SET last_seen_at = ?, last_xray_version = ?, last_core_version = ?, last_config_hash = ?, last_error = ?, updated_at = ?
-		WHERE id = ?`,
-		formatTime(seenAt), xrayVersion, xrayVersion, configHash, lastErr, formatTime(nowUTC()), id)
+		SET last_seen_at = $1, last_xray_version = $2, last_core_version = $3, last_config_hash = $4, last_error = $5, updated_at = $6
+		WHERE id = $7`,
+		seenAt, xrayVersion, xrayVersion, configHash, lastErr, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node status", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // UpdateNodeLastError updates only last_error and updated_at for a node without
 // overwriting administrative configuration or runtime status columns.
 func (s *Store) UpdateNodeLastError(ctx context.Context, id int64, lastError string) error {
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
-		SET last_error = ?, updated_at = ?
-		WHERE id = ?`,
-		lastError, formatTime(nowUTC()), id)
+		SET last_error = $1, updated_at = $2
+		WHERE id = $3`,
+		lastError, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node last error", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // UpdateNodeRuntimeStatus updates only last_seen_at, last_xray_version, last_core_version,
@@ -595,16 +595,18 @@ func (s *Store) UpdateNodeLastError(ctx context.Context, id int64, lastError str
 func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenAt time.Time, xrayVersion, configHash string) error {
 	if lastSeenAt.IsZero() {
 		lastSeenAt = nowUTC()
+	} else {
+		lastSeenAt = utcTime(lastSeenAt)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
-		SET last_seen_at = ?, last_xray_version = ?, last_core_version = ?, last_config_hash = ?, updated_at = ?
-		WHERE id = ?`,
-		formatTime(lastSeenAt), xrayVersion, xrayVersion, configHash, formatTime(nowUTC()), id)
+		SET last_seen_at = $1, last_xray_version = $2, last_core_version = $3, last_config_hash = $4, updated_at = $5
+		WHERE id = $6`,
+		lastSeenAt, xrayVersion, xrayVersion, configHash, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node runtime status", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // UpdateNodeAgentRuntimeStatus updates runtime telemetry fields reported by waygate-agent
@@ -614,79 +616,86 @@ func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st N
 	seenAt := st.LastSeenAt
 	if seenAt.IsZero() {
 		seenAt = nowUTC()
+	} else {
+		seenAt = utcTime(seenAt)
 	}
-	installedJSON := ""
+	var installedJSON *string
 	if st.HasInstalledCores || strings.TrimSpace(st.InstalledCoresJSON) != "" {
 		norm, err := normalizeNodeJSONArray("installed_cores_json", st.InstalledCoresJSON)
 		if err != nil {
 			return err
 		}
-		installedJSON = norm
+		installedJSON = &norm
 	}
 	agentVer := strings.TrimSpace(st.AgentVersion)
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
-		SET last_seen_at = ?,
-		    agent_version = CASE WHEN ? != '' THEN ? ELSE agent_version END,
-		    last_xray_version = ?,
-		    last_core_version = ?,
-		    last_config_hash = ?,
-		    installed_cores_json = CASE WHEN ? != '' THEN ? ELSE installed_cores_json END,
-		    core_running = ?,
-		    updated_at = ?
-		WHERE id = ?`,
-		formatTime(seenAt),
-		agentVer, agentVer,
+		SET last_seen_at = $1,
+		    agent_version = CASE WHEN $2 <> '' THEN $2 ELSE agent_version END,
+		    last_xray_version = $3,
+		    last_core_version = $4,
+		    last_config_hash = $5,
+		    installed_cores_json = COALESCE($6::jsonb, installed_cores_json),
+		    core_running = $7,
+		    updated_at = $8
+		WHERE id = $9`,
+		seenAt,
+		agentVer,
 		st.LastXrayVersion,
 		st.LastCoreVersion,
 		st.LastConfigHash,
-		installedJSON, installedJSON,
-		boolToInt(st.CoreRunning),
-		formatTime(nowUTC()),
+		installedJSON,
+		st.CoreRunning,
+		nowUTC(),
 		id,
 	)
 	if err != nil {
 		return mapDBError("store: update node agent runtime status", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // UpdateNodeIPs updates a node's public IPv4 and IPv6 addresses.
 func (s *Store) UpdateNodeIPs(ctx context.Context, id int64, ipv4, ipv6 string) error {
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE nodes SET public_ipv4 = ?, public_ipv6 = ?, updated_at = ? WHERE id = ?`,
-		ipv4, ipv6, formatTime(nowUTC()), id)
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE nodes SET public_ipv4 = $1, public_ipv6 = $2, updated_at = $3 WHERE id = $4`,
+		ipv4, ipv6, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node ips", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // DeleteNode removes a node by ID, returning ErrConflict if referenced by any chain hop.
 func (s *Store) DeleteNode(ctx context.Context, id int64) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin delete node: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
+	var exists int
+	if err := tx.QueryRow(ctx, `SELECT 1 FROM nodes WHERE id = $1 FOR UPDATE`, id).Scan(&exists); err != nil {
+		return mapDBError("store: lock node for delete", err)
+	}
+
 	var hopCount int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM chain_hops WHERE node_id = ?`, id).Scan(&hopCount); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM chain_hops WHERE node_id = $1`, id).Scan(&hopCount); err != nil {
 		return mapDBError("store: check node chain references", err)
 	}
 	if hopCount > 0 {
 		return fmt.Errorf("store: delete node: %w: node is referenced by %d chain hop(s)", ErrConflict, hopCount)
 	}
 
-	rows, err := tx.QueryContext(ctx, `
+	rows, err := tx.Query(ctx, `
 		SELECT DISTINCT rule_id
 		FROM alert_events
-		WHERE node_id = ? AND source = 'rule' AND state = 'firing' AND rule_id IS NOT NULL`, id)
+		WHERE node_id = $1 AND source = 'rule' AND state = 'firing' AND rule_id IS NOT NULL`, id)
 	if err != nil {
 		return mapDBError("store: list node firing alert rules", err)
 	}
@@ -694,40 +703,37 @@ func (s *Store) DeleteNode(ctx context.Context, id int64) error {
 	for rows.Next() {
 		var ruleID int64
 		if err := rows.Scan(&ruleID); err != nil {
-			_ = rows.Close()
+			rows.Close()
 			return mapDBError("store: scan node firing alert rule", err)
 		}
 		affectedRuleIDs = append(affectedRuleIDs, ruleID)
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
-		_ = rows.Close()
 		return mapDBError("store: iterate node firing alert rules", err)
 	}
-	if err := rows.Close(); err != nil {
-		return mapDBError("store: close node firing alert rules", err)
-	}
 
-	res, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE id = ?`, id)
+	tag, err := tx.Exec(ctx, `DELETE FROM nodes WHERE id = $1`, id)
 	if err != nil {
-		return mapDBError("store: delete node", err)
+		return mapDeleteDBError("store: delete node", err)
 	}
-	if err := requireAffected(res); err != nil {
+	if err := requireAffected(tag); err != nil {
 		return err
 	}
 
 	for _, ruleID := range affectedRuleIDs {
-		if _, err := tx.ExecContext(ctx, `
+		if _, err := tx.Exec(ctx, `
 			DELETE FROM alert_mutes
-			WHERE rule_id = ? AND node_id IS NULL AND mode = 'until_resolved'
+			WHERE rule_id = $1 AND node_id IS NULL AND mode = 'until_resolved'
 			  AND NOT EXISTS (
 				SELECT 1 FROM alert_events
-				WHERE rule_id = ? AND source = 'rule' AND state = 'firing'
-			  )`, ruleID, ruleID); err != nil {
+				WHERE rule_id = $1 AND source = 'rule' AND state = 'firing'
+			  )`, ruleID); err != nil {
 			return mapDBError("store: clear orphaned rule until_resolved mutes", err)
 		}
 	}
 
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit delete node: %w", err)
 	}
 	committed = true
@@ -741,9 +747,13 @@ func prepareNewUser(u *User) error {
 	now := nowUTC()
 	if u.CreatedAt.IsZero() {
 		u.CreatedAt = now
+	} else {
+		u.CreatedAt = utcTime(u.CreatedAt)
 	}
 	if u.UpdatedAt.IsZero() {
 		u.UpdatedAt = u.CreatedAt
+	} else {
+		u.UpdatedAt = utcTime(u.UpdatedAt)
 	}
 	if u.Status == "" {
 		u.Status = "active"
@@ -751,22 +761,18 @@ func prepareNewUser(u *User) error {
 	return nil
 }
 
-func insertUserTx(ctx context.Context, exec interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, u *User) (int64, error) {
-	res, err := exec.ExecContext(ctx, `
+func insertUserTx(ctx context.Context, q rowQuerier, u *User) (int64, error) {
+	var id int64
+	err := q.QueryRow(ctx, `
 		INSERT INTO users(
 			username, display_name, telegram_id, status, note, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id`,
 		u.Username, u.DisplayName, u.TelegramID, u.Status, u.Note,
-		formatTime(u.CreatedAt), formatTime(u.UpdatedAt),
-	)
+		u.CreatedAt, u.UpdatedAt,
+	).Scan(&id)
 	if err != nil {
 		return 0, mapDBError("store: create user", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, fmt.Errorf("store: create user last insert id: %w", err)
 	}
 	return id, nil
 }
@@ -776,7 +782,7 @@ func (s *Store) CreateUser(ctx context.Context, u *User) error {
 	if err := prepareNewUser(u); err != nil {
 		return err
 	}
-	id, err := insertUserTx(ctx, s.db, u)
+	id, err := insertUserTx(ctx, s.pool, u)
 	if err != nil {
 		return err
 	}
@@ -785,7 +791,7 @@ func (s *Store) CreateUser(ctx context.Context, u *User) error {
 }
 
 // CreateUserWithSubscription atomically inserts a new User and its initial Subscription
-// inside a single SQLite transaction.
+// inside a single PostgreSQL transaction.
 func (s *Store) CreateUserWithSubscription(ctx context.Context, u *User, sub *Subscription) error {
 	if err := prepareNewUser(u); err != nil {
 		return err
@@ -794,14 +800,14 @@ func (s *Store) CreateUserWithSubscription(ctx context.Context, u *User, sub *Su
 		return err
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin create user with subscription: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
@@ -815,7 +821,7 @@ func (s *Store) CreateUserWithSubscription(ctx context.Context, u *User, sub *Su
 		return err
 	}
 
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit create user with subscription: %w", err)
 	}
 	committed = true
@@ -830,30 +836,21 @@ func (s *Store) CreateUserWithSubscription(ctx context.Context, u *User, sub *Su
 
 const userSelectColumns = `id, username, display_name, telegram_id, status, note, created_at, updated_at`
 
-func scanUser(scanner interface{ Scan(...any) error }) (*User, error) {
-	var (
-		u          User
-		createdRaw string
-		updatedRaw string
-	)
+func scanUser(scanner pgx.Row) (*User, error) {
+	var u User
 	if err := scanner.Scan(
-		&u.ID, &u.Username, &u.DisplayName, &u.TelegramID, &u.Status, &u.Note, &createdRaw, &updatedRaw,
+		&u.ID, &u.Username, &u.DisplayName, &u.TelegramID, &u.Status, &u.Note, &u.CreatedAt, &u.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	if u.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
-	if u.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-		return nil, err
-	}
+	u.CreatedAt = utcTime(u.CreatedAt)
+	u.UpdatedAt = utcTime(u.UpdatedAt)
 	return &u, nil
 }
 
 // GetUserByID fetches a user by ID.
 func (s *Store) GetUserByID(ctx context.Context, id int64) (*User, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+userSelectColumns+` FROM users WHERE id = ?`, id)
+	row := s.pool.QueryRow(ctx, `SELECT `+userSelectColumns+` FROM users WHERE id = $1`, id)
 	u, err := scanUser(row)
 	if err != nil {
 		return nil, mapDBError("store: get user by id", err)
@@ -863,7 +860,7 @@ func (s *Store) GetUserByID(ctx context.Context, id int64) (*User, error) {
 
 // GetUserByUsername fetches a user by unique username.
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+userSelectColumns+` FROM users WHERE username = ?`, username)
+	row := s.pool.QueryRow(ctx, `SELECT `+userSelectColumns+` FROM users WHERE username = $1`, username)
 	u, err := scanUser(row)
 	if err != nil {
 		return nil, mapDBError("store: get user by username", err)
@@ -871,25 +868,16 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, 
 	return u, nil
 }
 
-func scanUserSummary(scanner interface{ Scan(...any) error }) (*UserSummary, error) {
-	var (
-		us         UserSummary
-		createdRaw string
-		updatedRaw string
-	)
+func scanUserSummary(scanner pgx.Row) (*UserSummary, error) {
+	var us UserSummary
 	if err := scanner.Scan(
-		&us.ID, &us.Username, &us.DisplayName, &us.TelegramID, &us.Status, &us.Note, &createdRaw, &updatedRaw,
+		&us.ID, &us.Username, &us.DisplayName, &us.TelegramID, &us.Status, &us.Note, &us.CreatedAt, &us.UpdatedAt,
 		&us.SubscriptionsCount, &us.ActiveSubscriptionsCount, &us.TotalTrafficUsedBytes, &us.TotalTrafficLimitBytes,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	if us.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
-	if us.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-		return nil, err
-	}
+	us.CreatedAt = utcTime(us.CreatedAt)
+	us.UpdatedAt = utcTime(us.UpdatedAt)
 	return &us, nil
 }
 
@@ -899,8 +887,8 @@ func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserSummary
 	var where []string
 	var args []any
 	if filter.Status != "" {
-		where = append(where, "u.status = ?")
 		args = append(args, filter.Status)
+		where = append(where, fmt.Sprintf("u.status = $%d", len(args)))
 	}
 
 	query := `
@@ -908,8 +896,8 @@ func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserSummary
 			u.id, u.username, u.display_name, u.telegram_id, u.status, u.note, u.created_at, u.updated_at,
 			COUNT(s.id) AS subscriptions_count,
 			COALESCE(SUM(CASE WHEN u.status = 'active' AND s.status = 'active' THEN 1 ELSE 0 END), 0) AS active_subscriptions_count,
-			COALESCE(SUM(s.traffic_used_bytes), 0) AS total_traffic_used_bytes,
-			COALESCE(SUM(s.traffic_limit_bytes), 0) AS total_traffic_limit_bytes
+			COALESCE(SUM(s.traffic_used_bytes), 0)::bigint AS total_traffic_used_bytes,
+			COALESCE(SUM(s.traffic_limit_bytes), 0)::bigint AS total_traffic_limit_bytes
 		FROM users u
 		LEFT JOIN subscriptions s ON s.user_id = u.id`
 	if len(where) > 0 {
@@ -917,11 +905,11 @@ func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserSummary
 	}
 	query += ` GROUP BY u.id ORDER BY u.username ASC, u.id ASC`
 
-	rows, err := s.reader().QueryContext(ctx, query, args...)
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("store: list users", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []UserSummary
 	for rows.Next() {
@@ -944,23 +932,23 @@ func (s *Store) UpdateUser(ctx context.Context, u *User) error {
 	}
 	u.UpdatedAt = nowUTC()
 
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE users SET
-			username = ?, display_name = ?, telegram_id = ?, status = ?, note = ?, updated_at = ?
-		WHERE id = ?`,
-		u.Username, u.DisplayName, u.TelegramID, u.Status, u.Note, formatTime(u.UpdatedAt), u.ID,
+			username = $1, display_name = $2, telegram_id = $3, status = $4, note = $5, updated_at = $6
+		WHERE id = $7`,
+		u.Username, u.DisplayName, u.TelegramID, u.Status, u.Note, u.UpdatedAt, u.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update user", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // DeleteUser removes a user by ID (cascading to subscriptions).
 func (s *Store) DeleteUser(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
 	if err != nil {
 		return mapDBError("store: delete user", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }

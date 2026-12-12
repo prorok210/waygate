@@ -225,28 +225,31 @@ describe('apiClient', () => {
     });
   });
 
-  it('downloads SQLite backup via POST /api/v1/system/backup with CSRF and Content-Disposition', async () => {
-    setCsrfToken('csrf-backup');
-    const payload = new Uint8Array([83, 81, 76, 105]);
+  it('fetches PostgreSQL status via GET /api/v1/system/database without CSRF header', async () => {
+    setCsrfToken('csrf-unused-on-get');
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(payload, {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'Content-Disposition': 'attachment; filename="waygate-backup.db"',
-          'Content-Length': '4',
-        },
-      }),
+      new Response(
+        JSON.stringify({
+          engine: 'postgresql',
+          status: 'ok',
+          server_version: '17.4',
+          schema_version: 1,
+          pool: { acquired_conns: 1, idle_conns: 2, total_conns: 3, max_conns: 25 },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
     );
 
-    const res = await apiClient.downloadBlob('/api/v1/system/backup');
-    expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe('POST');
-    expect((fetchSpy.mock.calls[0]?.[1]?.headers as Record<string, string>)['X-Waygate-CSRF']).toBe(
-      'csrf-backup',
+    const res = await apiClient.get<{ engine: string; status: string; schema_version: number }>(
+      '/api/v1/system/database',
     );
-    expect(res.filename).toBe('waygate-backup.db');
-    expect(res.contentLength).toBe(4);
-    expect(res.blob.size).toBe(4);
+    expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe('GET');
+    expect(
+      (fetchSpy.mock.calls[0]?.[1]?.headers as Record<string, string>)['X-Waygate-CSRF'],
+    ).toBeUndefined();
+    expect(res.engine).toBe('postgresql');
+    expect(res.status).toBe('ok');
+    expect(res.schema_version).toBe(1);
   });
 
   it('parseRetryAfter returns null for negative/zero numbers and non-dates, and seconds for positive values', () => {

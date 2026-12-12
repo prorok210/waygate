@@ -37,8 +37,9 @@ export type ErrorEnvelope = Schemas['ErrorEnvelope'];
 export type OKResponse = Schemas['OKResponse'];
 export type EmptyObject = Schemas['EmptyObject'];
 
-// Health & Auth (16)
+// Health & Auth (17)
 export type HealthResponse = Schemas['HealthResponse'];
+export type ReadyResponse = Schemas['ReadyResponse'];
 export type AdminIdentity = Schemas['AdminIdentity'];
 export type LoginRequest = Schemas['LoginRequest'];
 export type LoginResponse = Schemas['LoginResponse'];
@@ -208,10 +209,12 @@ export type IPRotationDTO = Schemas['IPRotationDTO'];
 export type IPRotationListResponse = Schemas['IPRotationListResponse'];
 export type PlanRotationRequest = Schemas['PlanRotationRequest'];
 
-// Audit, Notify & Admins (7)
+// Audit, Notify, System & Admins (9)
 export type AuditDTO = Schemas['AuditDTO'];
 export type AuditListResponse = Schemas['AuditListResponse'];
 export type NotifyTestResponse = Schemas['NotifyTestResponse'];
+export type SystemDatabasePool = Schemas['SystemDatabasePool'];
+export type SystemDatabaseResponse = Schemas['SystemDatabaseResponse'];
 export type AdminDTO = Schemas['AdminDTO'];
 export type AdminListResponse = Schemas['AdminListResponse'];
 export type CreateAdminRequest = Schemas['CreateAdminRequest'];

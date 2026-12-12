@@ -57,16 +57,6 @@ export function formatKiB(bytes: number): string {
   return `${(bytes / 1024).toFixed(1)} KiB`;
 }
 
-export function formatBackupSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
-  }
-  if (bytes >= 1024) {
-    return `${(bytes / 1024).toFixed(1)} KiB`;
-  }
-  return `${bytes} B`;
-}
-
 export function getBudgetTone(bytes: number, maxBytes = MAX_TEMPLATE_BYTES): 'normal' | 'warn' | 'over' {
   if (bytes > maxBytes) return 'over';
   if (bytes >= maxBytes * 0.85) return 'warn';
