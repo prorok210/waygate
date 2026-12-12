@@ -154,7 +154,7 @@ func validateNodeProviderBindingTx(ctx context.Context, tx pgx.Tx, field string,
 		return fmt.Errorf("%w: %s must be a positive provider id", ErrInvalidInput, field)
 	}
 	var category string
-	err := tx.QueryRow(ctx, `SELECT category FROM providers WHERE id = $1`, *providerID).Scan(&category)
+	err := tx.QueryRow(ctx, `SELECT category FROM providers WHERE id = $1 FOR SHARE`, *providerID).Scan(&category)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("%w: %s references unknown provider %d", ErrInvalidInput, field, *providerID)
@@ -679,6 +679,11 @@ func (s *Store) DeleteNode(ctx context.Context, id int64) error {
 		}
 	}()
 
+	var exists int
+	if err := tx.QueryRow(ctx, `SELECT 1 FROM nodes WHERE id = $1 FOR UPDATE`, id).Scan(&exists); err != nil {
+		return mapDBError("store: lock node for delete", err)
+	}
+
 	var hopCount int
 	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM chain_hops WHERE node_id = $1`, id).Scan(&hopCount); err != nil {
 		return mapDBError("store: check node chain references", err)
@@ -710,7 +715,7 @@ func (s *Store) DeleteNode(ctx context.Context, id int64) error {
 
 	tag, err := tx.Exec(ctx, `DELETE FROM nodes WHERE id = $1`, id)
 	if err != nil {
-		return mapDBError("store: delete node", err)
+		return mapDeleteDBError("store: delete node", err)
 	}
 	if err := requireAffected(tag); err != nil {
 		return err

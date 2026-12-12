@@ -154,10 +154,15 @@ func (s *Store) Migrate(ctx context.Context) error {
 	defer func() {
 		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_, _ = conn.Exec(unlockCtx,
+		var unlocked bool
+		unlockErr := conn.QueryRow(unlockCtx,
 			`SELECT pg_advisory_unlock(hashtext($1), hashtext(current_schema()))`,
 			migrationAdvisoryLockNamespace,
-		)
+		).Scan(&unlocked)
+		if unlockErr != nil || !unlocked {
+			// Drop the physical session so pgxpool never reuses a connection holding an advisory lock.
+			_ = conn.Conn().Close(unlockCtx)
+		}
 	}()
 
 	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -278,6 +283,9 @@ func applyMigrationOnConn(ctx context.Context, conn *pgxpool.Conn, m migration) 
 
 // SchemaVersion returns the highest applied migration version (0 if none).
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
+	if s == nil || s.pool == nil {
+		return 0, errors.New("store: postgres store is not initialized")
+	}
 	var v int
 	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&v); err != nil {
 		return 0, fmt.Errorf("store: query schema version: %w", err)

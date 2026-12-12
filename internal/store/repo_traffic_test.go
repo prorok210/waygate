@@ -499,3 +499,93 @@ func TestApplyNodeTrafficBatchAtomicQuotasStatusDeletedNodeRollbackAndLegacyBoot
 	require.NoError(t, err)
 	assert.Equal(t, int64(825), gotActive.TrafficUsedBytes)
 }
+
+func TestConcurrentCumulativeTrafficBaselineReconciliation(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	t0 := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	nodeA, sub := createTrafficTestNodeAndSub(t, st, "cumul-node-a", "alice", "laptop", 0, "none", t0)
+
+	// 1. Duplicate concurrent cumulative polls for the same node and counter snapshot
+	//    must bill exactly once (idempotent baseline reconciliation under pg_advisory_xact_lock).
+	const dupWorkers = 8
+	startCh := make(chan struct{})
+	errCh := make(chan error, dupWorkers)
+	var wg sync.WaitGroup
+	for range dupWorkers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-startCh
+			_, err := st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{{
+				NodeID:     nodeA.ID,
+				Mode:       NodeTrafficModeCumulative,
+				InstanceID: "inv-race-1",
+				Counters: []TrafficCounterEntry{
+					{Email: "alice/laptop#c1", UplinkBytes: 500, DownlinkBytes: 700},
+				},
+			}}, ApplyNodeTrafficBatchOptions{
+				Now:                      t0.Add(10 * time.Second),
+				ResolveSubscriptionEmail: testResolveChainEmail,
+			})
+			errCh <- err
+		}()
+	}
+	close(startCh)
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		require.NoError(t, err)
+	}
+
+	gotSub, err := st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1200), gotSub.TrafficUsedBytes, "duplicate concurrent cumulative snapshots must bill once")
+
+	// 2. Concurrent cumulative polls across 4 distinct nodes for the same subscription
+	//    must accumulate all deltas atomically without lost updates.
+	extraNodes := make([]*Node, 4)
+	for i := range extraNodes {
+		n := &Node{
+			Name:       "cumul-extra-" + string(rune('a'+i)),
+			AgentAddr:  "10.250.0." + string(rune('2'+i)) + ":9223",
+			PublicIPv4: "198.51.100." + string(rune('2'+i)),
+			Enabled:    true,
+		}
+		require.NoError(t, st.CreateNode(ctx, n))
+		extraNodes[i] = n
+	}
+
+	startCh2 := make(chan struct{})
+	errCh2 := make(chan error, len(extraNodes))
+	for i, n := range extraNodes {
+		wg.Add(1)
+		go func(idx int, nodeID int64) {
+			defer wg.Done()
+			<-startCh2
+			_, err := st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{{
+				NodeID:     nodeID,
+				Mode:       NodeTrafficModeCumulative,
+				InstanceID: "inv-extra",
+				Counters: []TrafficCounterEntry{
+					{Email: "alice/laptop#c1", UplinkBytes: int64(100 + idx*10), DownlinkBytes: int64(200 - idx*10)},
+				},
+			}}, ApplyNodeTrafficBatchOptions{
+				Now:                      t0.Add(20 * time.Second),
+				ResolveSubscriptionEmail: testResolveChainEmail,
+			})
+			errCh2 <- err
+		}(i, n.ID)
+	}
+	close(startCh2)
+	wg.Wait()
+	close(errCh2)
+	for err := range errCh2 {
+		require.NoError(t, err)
+	}
+
+	gotSub, err = st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1200+4*300), gotSub.TrafficUsedBytes)
+}

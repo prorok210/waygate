@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -13,6 +14,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -2572,4 +2575,39 @@ func (s *StoreSuite) TestDeleteNodeClearsOrphanedRuleWideUntilResolvedMutes() {
 	s.Require().NoError(s.store.DeleteNode(s.ctx, n3.ID))
 	_, err = s.store.GetAlertMuteByID(s.ctx, r2UntilResolved.ID)
 	s.Require().ErrorIs(err, ErrNotFound)
+}
+
+func TestMapDBErrorAndSchemaVersionGuards(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, mapDBError("op", nil))
+	require.NoError(t, mapDeleteDBError("op", nil))
+	require.ErrorIs(t, mapDBError("op", pgx.ErrNoRows), ErrNotFound)
+
+	for _, tc := range []struct {
+		code string
+		want error
+	}{
+		{"23505", ErrConflict},
+		{"23502", ErrInvalidInput},
+		{"23503", ErrInvalidInput},
+		{"23514", ErrInvalidInput},
+		{"22P02", ErrInvalidInput},
+	} {
+		err := mapDBError("op", &pgconn.PgError{Code: tc.code})
+		require.ErrorIs(t, err, tc.want, "SQLSTATE %s", tc.code)
+	}
+
+	require.ErrorIs(t, mapDeleteDBError("delete op", &pgconn.PgError{Code: "23503"}), ErrConflict)
+	require.ErrorIs(t, mapDeleteDBError("delete op", &pgconn.PgError{Code: "23505"}), ErrConflict)
+	require.ErrorIs(t, mapDeleteDBError("delete op", &pgconn.PgError{Code: "23514"}), ErrInvalidInput)
+
+	sentinel := errors.New("driver failure")
+	require.ErrorIs(t, mapDBError("op", sentinel), sentinel)
+
+	var nilStore *Store
+	_, err := nilStore.SchemaVersion(context.Background())
+	require.Error(t, err)
+	_, err = (&Store{}).SchemaVersion(context.Background())
+	require.Error(t, err)
 }

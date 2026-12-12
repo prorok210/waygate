@@ -252,6 +252,7 @@ export const settingsEn = {
     tileStatus: 'Control Plane Status',
     tileVersion: 'Version',
     tileBuildCommit: 'Build Commit',
+    unknownCommit: 'unknown',
     tileEmbeddedWeb: 'Embedded Web UI',
     embeddedValue: 'Embedded (go:embed)',
     externalValue: 'External',

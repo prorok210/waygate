@@ -261,6 +261,7 @@ export const settingsRu = {
     tileStatus: 'Статус панели управления',
     tileVersion: 'Версия',
     tileBuildCommit: 'Коммит сборки',
+    unknownCommit: 'неизвестен',
     tileEmbeddedWeb: 'Встроенный Web UI',
     embeddedValue: 'Встроен (go:embed)',
     externalValue: 'Внешний',

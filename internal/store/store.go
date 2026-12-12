@@ -95,12 +95,12 @@ func Open(ctx context.Context, opts OpenOptions) (*Store, error) {
 
 	s := &Store{pool: pool}
 	if opts.AutoMigrate {
-		if err := s.Migrate(initCtx); err != nil {
+		if err := s.Migrate(ctx); err != nil {
 			pool.Close()
 			return nil, err
 		}
 	} else {
-		if err := s.verifySchemaCurrent(initCtx); err != nil {
+		if err := s.verifySchemaCurrent(ctx); err != nil {
 			pool.Close()
 			return nil, err
 		}
@@ -293,4 +293,17 @@ func mapDBError(op string, err error) error {
 		}
 	}
 	return fmt.Errorf("%s: %w", op, err)
+}
+
+// mapDeleteDBError maps PostgreSQL ON DELETE RESTRICT violations (23503) to
+// ErrConflict so concurrent reference races on DELETE return 409 instead of 400.
+func mapDeleteDBError(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return fmt.Errorf("%s: %w", op, ErrConflict)
+	}
+	return mapDBError(op, err)
 }

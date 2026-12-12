@@ -51,7 +51,7 @@ export function SystemTab() {
             <InsetMiniTile label={t('settings.system.tileVersion')} value={state.health.version || 'dev'} />
             <InsetMiniTile
               label={t('settings.system.tileBuildCommit')}
-              value={state.health.commit || 'unknown'}
+              value={state.health.commit || t('settings.system.unknownCommit')}
             />
             <InsetMiniTile
               label={t('settings.system.tileEmbeddedWeb')}

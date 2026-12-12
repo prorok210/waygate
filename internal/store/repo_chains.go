@@ -186,6 +186,11 @@ func (s *Store) DeleteExternalGateway(ctx context.Context, id int64) error {
 		}
 	}()
 
+	var exists int
+	if err := tx.QueryRow(ctx, `SELECT 1 FROM external_gateways WHERE id = $1 FOR UPDATE`, id).Scan(&exists); err != nil {
+		return mapDBError("store: lock external gateway for delete", err)
+	}
+
 	var refCount int
 	if err := tx.QueryRow(ctx, `
 		SELECT COUNT(*)
@@ -202,7 +207,7 @@ func (s *Store) DeleteExternalGateway(ctx context.Context, id int64) error {
 
 	tag, err := tx.Exec(ctx, `DELETE FROM external_gateways WHERE id = $1`, id)
 	if err != nil {
-		return mapDBError("store: delete external gateway", err)
+		return mapDeleteDBError("store: delete external gateway", err)
 	}
 	if err := requireAffected(tag); err != nil {
 		return err
@@ -716,7 +721,11 @@ func (s *Store) RestoreChainWithBindings(ctx context.Context, c *Chain, bindings
 		return mapDBError("store: restore chain", err)
 	}
 	if _, err := tx.Exec(ctx, `
-		SELECT setval(pg_get_serial_sequence('chains', 'id'), GREATEST((SELECT COALESCE(MAX(id), 1) FROM chains), $1), true)`,
+		SELECT CASE
+			WHEN COALESCE(pg_sequence_last_value(pg_get_serial_sequence('chains', 'id')::regclass), 0) < $1
+			THEN setval(pg_get_serial_sequence('chains', 'id'), $1, true)
+			ELSE 0
+		END`,
 		c.ID,
 	); err != nil {
 		return mapDBError("store: sync chains identity sequence", err)

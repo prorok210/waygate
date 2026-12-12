@@ -1,4 +1,4 @@
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { expect } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { MOCK_SYSTEM_DATABASE } from '@/app/mocks/fixtures';
@@ -84,5 +84,42 @@ export const RussianLocale = meta.story({
     await expect(await canvas.findByRole('heading', { name: /База данных PostgreSQL/i })).toBeVisible();
     await expect(await canvas.findByText('17.4')).toBeVisible();
     await expect(canvas.getByText('v1')).toBeVisible();
+  },
+});
+
+export const Loading = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get('/api/v1/system/database', async () => {
+        await delay('infinite');
+        return HttpResponse.json(MOCK_SYSTEM_DATABASE);
+      }),
+      ...handlers,
+    );
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('heading', { name: 'PostgreSQL Database' })).toBeVisible();
+    await expect(canvas.queryByText('17.4')).not.toBeInTheDocument();
+  },
+});
+
+export const MobileViewport = meta.story({
+  parameters: {
+    viewport: {
+      options: {
+        mobile390: {
+          name: 'Mobile 390×844',
+          styles: { width: '390px', height: '844px' },
+          type: 'mobile',
+        },
+      },
+    },
+  },
+  globals: {
+    viewport: { value: 'mobile390', isRotated: false },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('PostgreSQL')).toBeVisible();
+    await expect(canvas.getByText('2 / 25')).toBeVisible();
   },
 });
