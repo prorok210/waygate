@@ -130,6 +130,8 @@ export const EditLegacyDescriptorMissing = meta.story({
   },
   play: async () => {
     const dialog = await screen.findByRole('dialog');
+    await expect(within(dialog).getByTestId('provider-bound-nodes-zero')).toHaveTextContent('0');
+    await expect(within(dialog).getByTestId('provider-bound-nodes-zero').className).toContain('waygate-pill');
     await expect(within(dialog).getByText('Provider schema unavailable')).toBeVisible();
     await expect(within(dialog).getByRole('button', { name: /Test Connection/i })).toBeDisabled();
   },

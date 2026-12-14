@@ -43,10 +43,19 @@ describe('ProvidersPage (S13)', () => {
     expect(screen.queryByText('api_token')).not.toBeInTheDocument();
     expect(screen.getByTestId('provider-mobile-card-1')).toBeInTheDocument();
 
-    // Bound nodes shows numeric count and opens popover on interaction without opening Edit dialog
+    // Bound nodes shows numeric count and opens popover on interaction without opening Edit dialog;
+    // zero-node rows render inside a non-interactive muted Pill with matching geometry
     const rows = within(table).getAllByRole('row');
     const boundTrigger = within(rows[1]!).getByTestId('provider-bound-nodes-trigger');
     expect(boundTrigger).toHaveTextContent('1');
+    const boundPill = boundTrigger.querySelector('.waygate-pill');
+    expect(boundPill).not.toBeNull();
+
+    const zeroPill = within(rows[2]!).getByTestId('provider-bound-nodes-zero');
+    expect(zeroPill).toHaveTextContent('0');
+    expect(zeroPill).toHaveClass('waygate-pill', 'h-5', 'px-2.5', 'mono', 'text-fg-muted');
+    expect(within(rows[2]!).queryByTestId('provider-bound-nodes-trigger')).not.toBeInTheDocument();
+
     await user.click(boundTrigger);
     const popover = await screen.findByTestId('provider-bound-nodes-popover');
     expect(within(popover).getByText('edge-eu-01')).toBeInTheDocument();
