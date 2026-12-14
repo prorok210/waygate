@@ -318,7 +318,7 @@ export function NodeCoreTab({
       ) : currentCoreType === 'haproxy' ? (
         <NodeHAProxySpecView node={node} snapshot={snapshot} chains={chains} nodes={nodes} />
       ) : (
-        <NodeXraySpecView node={node} snapshot={snapshot} />
+        <NodeXraySpecView node={node} snapshot={snapshot} nodes={nodes} />
       )}
 
       <Drawer

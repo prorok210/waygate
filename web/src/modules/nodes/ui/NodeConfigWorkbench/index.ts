@@ -8,4 +8,6 @@ export { NodeCoreJsonEditor } from './NodeCoreJsonEditor';
 export type { NodeCoreJsonEditorProps } from './NodeCoreJsonEditor';
 export { NodeConfigDiffView } from './NodeConfigDiffView';
 export type { NodeConfigDiffViewProps } from './NodeConfigDiffView';
+export { NodeConfigPreviewView } from './NodeConfigPreviewView';
+export type { NodeConfigPreviewViewProps } from './NodeConfigPreviewView';
 export { HAProxyActiveRoutesTable } from './HAProxyRoutingSection';

@@ -2,6 +2,7 @@ import type { ChainDTO, NodeConfigMode, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
+  CodeIcon,
   Copy,
   EyeOff,
   EyeOpen,
@@ -37,6 +38,7 @@ export function NodeConfigWorkbench({
   nodeId,
   agentAddr,
   node,
+  nodes,
   initialDriver,
   initialMode,
   onDirtyChange,
@@ -178,6 +180,7 @@ export function NodeConfigWorkbench({
         {wb.draftMode === 'managed' ? (
           <NodeCoreForm
             node={node}
+            nodes={nodes}
             coreType={wb.draftCoreType}
             coreConfig={wb.draftCoreConfig}
             coreSpec={wb.activeCoreSpec}
@@ -240,6 +243,17 @@ export function NodeConfigWorkbench({
             <Button
               variant="secondary"
               size="sm"
+              leftIcon={<CodeIcon size={14} />}
+              data-testid="workbench-preview-btn"
+              title={t('nodes.workbench.previewTooltip')}
+              loading={wb.previewPending && wb.previewOpen}
+              onClick={wb.openPreview}
+            >
+              {t('nodes.workbench.preview')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               title={t('nodes.workbench.validateDryRunTooltip')}
               loading={wb.validatePending}
               onClick={wb.runValidate}
@@ -272,6 +286,7 @@ export function NodeConfigWorkbench({
         savedCoreType={wb.savedCoreType}
         draftCoreType={wb.draftCoreType}
         configFormat={wb.configFormat}
+        renderedFilename={wb.renderedFilename}
         candidateText={wb.candidateText}
         deployedText={wb.deployedText}
         candidateHash={wb.candidateHash}
@@ -282,12 +297,16 @@ export function NodeConfigWorkbench({
         secretsMasked={wb.secretsMasked}
         revealSecrets={wb.revealSecrets}
         diffOpen={wb.diffOpen}
+        previewOpen={wb.previewOpen}
         previewPending={wb.previewPending}
+        subscriptionPreviews={wb.subscriptionPreviews}
         pendingCoreSwitchApply={wb.pendingCoreSwitchApply}
         resetConfirmOpen={wb.resetConfirmOpen}
         savePending={wb.savePending}
         resetPending={wb.resetPending}
         onDiffOpenChange={wb.setDiffOpen}
+        onPreviewOpenChange={wb.setPreviewOpen}
+        onCopyPreview={(text, isConfig) => void wb.handleCopyPreview(text, isConfig)}
         onToggleRevealSecrets={wb.handleToggleRevealSecrets}
         onCloseCoreSwitch={() => wb.setPendingCoreSwitchApply(null)}
         onConfirmCoreSwitch={wb.confirmCoreSwitchSave}

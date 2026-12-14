@@ -1,4 +1,4 @@
-import { FormField, Select, TextInput } from '@/common/ui';
+import { FormField, InlineAlertBanner, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { updateTopConfigField, type XrayResolvedConfig } from '../../model/nodeCoreModel';
 
@@ -65,8 +65,18 @@ export function XrayTransportSection({ values, coreConfig, onChangeConfig }: Xra
           </FormField>
         </div>
 
+        {values.security_mode === 'none' && values.client_transport === 'vision' ? (
+          <InlineAlertBanner severity="error" message={t('cores.xrayForm.noneVisionIncompatibleBanner')} />
+        ) : null}
+
         {showXhttpFields ? (
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div
+            className={
+              values.security_mode === 'reality'
+                ? 'grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-5'
+                : 'grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4'
+            }
+          >
             <FormField id="core-xray-xhttp-path" label={t('cores.xrayForm.xhttpPath')}>
               <TextInput
                 id="core-xray-xhttp-path"
@@ -87,6 +97,15 @@ export function XrayTransportSection({ values, coreConfig, onChangeConfig }: Xra
                 <option value="stream-one">stream-one</option>
               </Select>
             </FormField>
+            <FormField id="core-xray-xhttp-host" label={t('cores.xrayForm.xhttpHost')}>
+              <TextInput
+                id="core-xray-xhttp-host"
+                monospace
+                placeholder={t('cores.xrayForm.xhttpHostPlaceholder')}
+                value={values.xhttp_host}
+                onChange={(e) => update('xhttp_host', e.target.value)}
+              />
+            </FormField>
             <FormField id="core-xray-x-padding" label={t('cores.xrayForm.xPaddingBytes')}>
               <TextInput
                 id="core-xray-x-padding"
@@ -95,14 +114,16 @@ export function XrayTransportSection({ values, coreConfig, onChangeConfig }: Xra
                 onChange={(e) => update('x_padding_bytes', e.target.value)}
               />
             </FormField>
-            <FormField id="core-xray-spider-x" label={t('cores.xrayForm.spiderX')}>
-              <TextInput
-                id="core-xray-spider-x"
-                monospace
-                value={values.spider_x}
-                onChange={(e) => update('spider_x', e.target.value)}
-              />
-            </FormField>
+            {values.security_mode === 'reality' ? (
+              <FormField id="core-xray-spider-x" label={t('cores.xrayForm.spiderX')}>
+                <TextInput
+                  id="core-xray-spider-x"
+                  monospace
+                  value={values.spider_x}
+                  onChange={(e) => update('spider_x', e.target.value)}
+                />
+              </FormField>
+            ) : null}
           </div>
         ) : null}
 

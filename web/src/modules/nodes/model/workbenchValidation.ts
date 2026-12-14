@@ -8,6 +8,7 @@ import {
   formatConfigForDisplay,
   stableJson,
 } from './configSyntax';
+import { findXraySecurityValidationCode } from './xraySecurityModel';
 
 export function buildWorkbenchDiffState(input: {
   snapshot?: NodeConfigSnapshotDTO;
@@ -43,6 +44,9 @@ export function buildWorkbenchDiffState(input: {
 
 export interface WorkbenchValidationInput {
   draftMode: NodeConfigMode;
+  draftCoreType?: string;
+  draftCoreConfig?: Record<string, unknown>;
+  fallbackClientTransport?: string;
   isTemplateEmpty: boolean;
   editorJsonError: string | null;
   templateOverBudget: boolean;
@@ -123,6 +127,24 @@ export function findWorkbenchValidationIssue(
         : t('nodes.workbench.secretsRedactedBuffer'),
       offerRevealSecrets: true,
     };
+  }
+  if (input.draftMode === 'managed' && input.draftCoreType === 'xray' && input.draftCoreConfig) {
+    const xrayCode = findXraySecurityValidationCode(input.draftCoreConfig, input.fallbackClientTransport);
+    if (xrayCode) {
+      const descMap = {
+        tls_cert_required: t('cores.xrayForm.validationTlsCertRequired'),
+        tls_key_required: t('cores.xrayForm.validationTlsKeyRequired'),
+        none_vision_incompatible: t('cores.xrayForm.validationNoneVisionIncompatible'),
+        split_requires_xhttp: t('cores.xrayForm.validationSplitRequiresXhttp'),
+        split_address_required: t('cores.xrayForm.validationSplitAddressRequired'),
+        split_node_required: t('cores.xrayForm.validationSplitNodeRequired'),
+      };
+      return {
+        severity: 'error',
+        title: t('nodes.workbench.validationFailedTitle'),
+        description: descMap[xrayCode],
+      };
+    }
   }
   return null;
 }

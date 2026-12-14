@@ -13,6 +13,7 @@ import {
   buildMockNodeProviderInfo,
   renderMockCoreConfig,
 } from './fixturesNodeDetail';
+import { buildMockNodeSubscriptionPreviews } from './fixturesSubPreview';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 import { clearMockCoreInstallJob } from './handlersOps';
 import {
@@ -199,16 +200,25 @@ export const nodeHandlers = [
             .reduce((acc, ch) => ((acc << 5) - acc + ch.charCodeAt(0)) >>> 0, 2166136261)
             .toString(16)
             .padStart(8, '0');
+    const effectiveMode = body.config_mode ?? cfg.config_mode;
+    const subscriptionPreviews = buildMockNodeSubscriptionPreviews(
+      node,
+      coreType,
+      effectiveMode,
+      nextCoreConfig,
+      listMockNodes(),
+    );
     return HttpResponse.json({
       node_id: cfg.node_id,
       core_type: coreType,
-      config_mode: body.config_mode ?? cfg.config_mode,
+      config_mode: effectiveMode,
       config_format: isHaproxy ? 'haproxy' : 'json',
       core_config: nextCoreConfig,
       rendered_config: rendered,
       rendered_hash: renderedHash,
       structural_hash: renderedHash,
       secrets_masked: true,
+      ...(subscriptionPreviews ? { subscription_previews: subscriptionPreviews } : {}),
     });
   }),
   http.post('/api/v1/nodes/:id/config/validate', ({ params }) => {

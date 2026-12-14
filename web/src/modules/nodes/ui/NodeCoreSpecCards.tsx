@@ -8,7 +8,7 @@ import {
   resolveXrayFormValues,
 } from '../model/nodeCoreModel';
 import { HAProxyActiveRoutesTable } from './NodeConfigWorkbench/HAProxyRoutingSection';
-import { CopyableSpecValue, SpecCard, SpecRow } from './NodeCoreReadOnlyParts';
+import { CopyableSpecValue, SpecCard, SpecRow, XrayTlsNoneSpecRows } from './NodeCoreReadOnlyParts';
 
 function truncateMiddle(value: string, head = 16, tail = 6): string {
   if (value.length <= head + tail + 1) return value;
@@ -18,9 +18,10 @@ function truncateMiddle(value: string, head = 16, tail = 6): string {
 export interface NodeXraySpecViewProps {
   node: NodeDTO;
   snapshot?: NodeConfigSnapshotDTO;
+  nodes?: readonly NodeDTO[];
 }
 
-export function NodeXraySpecView({ node, snapshot }: NodeXraySpecViewProps) {
+export function NodeXraySpecView({ node, snapshot, nodes = [] }: NodeXraySpecViewProps) {
   const { t } = useI18n();
   const values = useMemo(
     () => resolveXrayFormValues(node, snapshot?.core_config ?? node.core_config ?? {}),
@@ -75,6 +76,20 @@ export function NodeXraySpecView({ node, snapshot }: NodeXraySpecViewProps) {
     sockoptFlags.length > 0 ? sockoptFlags.join(' · ') : t('nodes.coreTab.defaultValue');
 
   const shortIdsText = values.short_ids.join(', ');
+  const isReality = values.security_mode === 'reality';
+  const splitTargetLabel = (() => {
+    if (!values.xhttp_download.enabled) return '';
+    if (values.xhttp_download.target_mode === 'node') {
+      const target = nodes.find((n) => n.id === values.xhttp_download.node_id);
+      return t('nodes.coreTab.xhttpSplitNodeValue', {
+        name: target?.name ?? `#${values.xhttp_download.node_id ?? '?'}`,
+      });
+    }
+    return t('nodes.coreTab.xhttpSplitExplicitValue', {
+      address: values.xhttp_download.address || '—',
+      port: values.xhttp_download.port ?? 443,
+    });
+  })();
 
   return (
     <div className="flex flex-col gap-4">
@@ -107,9 +122,21 @@ export function NodeXraySpecView({ node, snapshot }: NodeXraySpecViewProps) {
                     {values.xhttp_mode}
                   </span>
                 </SpecRow>
+                {values.xhttp_host ? (
+                  <SpecRow label={t('cores.xrayForm.xhttpHost')}>
+                    <CopyableSpecValue label={t('cores.xrayForm.xhttpHost')} value={values.xhttp_host} />
+                  </SpecRow>
+                ) : null}
+                {splitTargetLabel ? (
+                  <SpecRow label={t('nodes.coreTab.xhttpSplitLabel')}>
+                    <Pill size="sm" translate="no" className="mono bg-teal-tint text-series-teal">
+                      {splitTargetLabel}
+                    </Pill>
+                  </SpecRow>
+                ) : null}
                 <SpecRow label={t('nodes.coreTab.paddingSpiderLabel')}>
                   <span translate="no" className="type-mono-sm text-fg">
-                    {`${values.x_padding_bytes} · ${values.spider_x}`}
+                    {isReality ? `${values.x_padding_bytes} · ${values.spider_x}` : values.x_padding_bytes}
                   </span>
                 </SpecRow>
               </>
@@ -154,27 +181,37 @@ export function NodeXraySpecView({ node, snapshot }: NodeXraySpecViewProps) {
           </dl>
         </SpecCard>
 
-        <SpecCard title={t('nodes.coreTab.realityPortsTitle')}>
+        <SpecCard
+          title={isReality ? t('nodes.coreTab.realityPortsTitle') : t('nodes.coreTab.securityPortsTitle')}
+        >
           <dl className="flex flex-col">
-            <SpecRow label={t('cores.xrayForm.realityMode')}>
-              <span className="text-[0.8125rem] text-fg">{realityModeLabel}</span>
-            </SpecRow>
-            <SpecRow label={t('cores.xrayForm.realitySni')}>
-              <CopyableSpecValue label={t('cores.xrayForm.realitySni')} value={values.reality_sni} />
-            </SpecRow>
-            <SpecRow label={t('cores.xrayForm.realityDest')}>
-              <CopyableSpecValue label={t('cores.xrayForm.realityDest')} value={targetDest} />
-            </SpecRow>
-            <SpecRow label={t('nodes.coreTab.publicKeyLabel')}>
-              <CopyableSpecValue
-                label={t('nodes.coreTab.publicKeyLabel')}
-                value={node.reality_public_key || ''}
-                display={node.reality_public_key ? truncateMiddle(node.reality_public_key, 16, 6) : undefined}
-              />
-            </SpecRow>
-            <SpecRow label={t('cores.xrayForm.shortIds')}>
-              <CopyableSpecValue label={t('cores.xrayForm.shortIds')} value={shortIdsText} />
-            </SpecRow>
+            {isReality ? (
+              <>
+                <SpecRow label={t('cores.xrayForm.realityMode')}>
+                  <span className="text-[0.8125rem] text-fg">{realityModeLabel}</span>
+                </SpecRow>
+                <SpecRow label={t('cores.xrayForm.realitySni')}>
+                  <CopyableSpecValue label={t('cores.xrayForm.realitySni')} value={values.reality_sni} />
+                </SpecRow>
+                <SpecRow label={t('cores.xrayForm.realityDest')}>
+                  <CopyableSpecValue label={t('cores.xrayForm.realityDest')} value={targetDest} />
+                </SpecRow>
+                <SpecRow label={t('nodes.coreTab.publicKeyLabel')}>
+                  <CopyableSpecValue
+                    label={t('nodes.coreTab.publicKeyLabel')}
+                    value={node.reality_public_key || ''}
+                    display={
+                      node.reality_public_key ? truncateMiddle(node.reality_public_key, 16, 6) : undefined
+                    }
+                  />
+                </SpecRow>
+                <SpecRow label={t('cores.xrayForm.shortIds')}>
+                  <CopyableSpecValue label={t('cores.xrayForm.shortIds')} value={shortIdsText} />
+                </SpecRow>
+              </>
+            ) : (
+              <XrayTlsNoneSpecRows values={values} node={node} />
+            )}
             <SpecRow label={t('nodes.coreTab.portsLabel')}>
               <span translate="no" className="type-mono-sm text-fg">
                 {t('nodes.coreTab.portsSummary', {

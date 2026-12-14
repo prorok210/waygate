@@ -8,14 +8,12 @@ import type {
   NodeConfigValidationDTO,
   NodeDTO,
 } from '@/api/types';
-import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useDirtyGuard } from '@/modules/live';
 import { nodesKeys, nodesQueries } from '../api/nodes.queries';
 import { formatConfigForDisplay, stableJson } from '../model/configSyntax';
 import {
   cloneConfigObject,
-  formatJsonText,
   hasRedactedSecrets,
   isJsonEditorMode,
   parseCoreConfigJsonText,
@@ -30,6 +28,7 @@ import {
   resolveEditorJsonError,
   resolveWorkbenchDriverState,
 } from '../model/workbenchValidation';
+import { useWorkbenchClipboard } from './useWorkbenchClipboard';
 import { useWorkbenchFieldDrafts } from './useWorkbenchFieldDrafts';
 import { useWorkbenchMutations } from './useWorkbenchMutations';
 
@@ -51,11 +50,13 @@ export function useNodeConfigWorkbench({
   onSaveSuccess,
 }: UseNodeConfigWorkbenchOptions) {
   const queryClient = useQueryClient();
-  const { toast, dismiss } = useToast();
   const { t } = useI18n();
+  const { copyTextWithToast, formatJsonWithToast, notifyValidationIssue, notifyRevealToggle } =
+    useWorkbenchClipboard();
 
   const [revealSecrets, setRevealSecrets] = useState(false);
   const [diffOpen, setDiffOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [pendingCoreSwitchApply, setPendingCoreSwitchApply] = useState<boolean | null>(null);
 
@@ -68,7 +69,10 @@ export function useNodeConfigWorkbench({
   } | null>(null);
   const [previewResult, setPreviewResult] = useState<NodeConfigPreviewDTO | null>(null);
   const [validationResult, setValidationResult] = useState<NodeConfigValidationDTO | null>(null);
-  const configQuery = useQuery(nodesQueries.config(nodeId, revealSecrets));
+  const configQuery = useQuery({
+    ...nodesQueries.config(nodeId, revealSecrets),
+    placeholderData: (prev) => (prev?.node_id === nodeId ? prev : undefined),
+  });
   const coresQuery = useQuery(nodesQueries.cores());
   const snapshot: NodeConfigSnapshotDTO | undefined = configQuery.data;
   const cores = useMemo(() => coresQuery.data?.items ?? [], [coresQuery.data]);
@@ -83,10 +87,13 @@ export function useNodeConfigWorkbench({
       overrideMode: activeOverrides?.mode,
       overrideCoreType: activeOverrides?.coreType,
     });
-  const initialDriverConfig = useMemo(() => {
-    if (draftCoreType === savedCoreType) return snapshot?.core_config ?? {};
-    return cloneConfigObject(cores.find((c) => c.type === draftCoreType)?.default_config);
-  }, [cores, draftCoreType, savedCoreType, snapshot?.core_config]);
+  const initialDriverConfig = useMemo(
+    () =>
+      draftCoreType === savedCoreType
+        ? (snapshot?.core_config ?? {})
+        : cloneConfigObject(cores.find((c) => c.type === draftCoreType)?.default_config),
+    [cores, draftCoreType, savedCoreType, snapshot?.core_config],
+  );
   const draftCoreConfig: Record<string, unknown> = useMemo(
     () => activeOverrides?.coreConfig ?? initialDriverConfig,
     [activeOverrides?.coreConfig, initialDriverConfig],
@@ -123,8 +130,12 @@ export function useNodeConfigWorkbench({
     setPreviewResult(null);
     setDraftOverrides((prev) => {
       const base = prev?.nodeId === nodeId ? prev : { nodeId };
-      const currentConfig = base.coreConfig ?? initialDriverConfig;
-      return { ...base, nodeId, coreConfig: updater(currentConfig), template: undefined };
+      return {
+        ...base,
+        nodeId,
+        coreConfig: updater(base.coreConfig ?? initialDriverConfig),
+        template: undefined,
+      };
     });
   };
 
@@ -171,11 +182,7 @@ export function useNodeConfigWorkbench({
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
 
-  const dirtyGuard = useDirtyGuard({
-    isDirty,
-    nodeId,
-    message: t('nodes.workbench.dirtyGuardMessage'),
-  });
+  const dirtyGuard = useDirtyGuard({ isDirty, nodeId, message: t('nodes.workbench.dirtyGuardMessage') });
 
   const { templateBytes, templateOverBudget, totalBodyBytes, bodyOverBudget, anyOverBudget } = useMemo(
     () =>
@@ -213,7 +220,14 @@ export function useNodeConfigWorkbench({
   );
   const { candidateText, secretsMasked } = diffState;
 
-  const handleToggleRevealSecrets = () => {
+  const buildPayload = () => ({
+    config_mode: draftMode,
+    core_type: draftCoreType,
+    core_config: draftCoreConfig,
+    ...(draftMode === 'managed' ? {} : { config_template: draftTemplate }),
+  });
+
+  const applyRevealToggleState = (): boolean => {
     const nextReveal = !revealSecrets;
     setPreviewResult(null);
     if (nextReveal && activeOverrides?.template && hasRedactedSecrets(activeOverrides.template)) {
@@ -225,23 +239,17 @@ export function useNodeConfigWorkbench({
       });
     }
     setRevealSecrets(nextReveal);
-    dismiss('workbench-secrets-masked');
-    if (nextReveal) {
-      toast({
-        id: 'workbench-secrets-revealed',
-        severity: 'warning',
-        title: t('nodes.workbench.secretsRevealedTitle'),
-        description: t('nodes.workbench.secretsRevealedMessage'),
-      });
-    } else {
-      dismiss('workbench-secrets-revealed');
-    }
+    notifyRevealToggle(nextReveal);
+    return nextReveal;
   };
 
   const validateBeforeAction = (): boolean => {
     const issue = findWorkbenchValidationIssue(
       {
         draftMode,
+        draftCoreType,
+        draftCoreConfig,
+        fallbackClientTransport: node?.client_transport,
         isTemplateEmpty,
         editorJsonError,
         templateOverBudget,
@@ -258,14 +266,8 @@ export function useNodeConfigWorkbench({
       t,
     );
     if (!issue) return true;
-    toast({
-      id: issue.offerRevealSecrets ? 'workbench-secrets-masked' : undefined,
-      severity: issue.severity,
-      title: issue.title,
-      description: issue.description,
-      action: issue.offerRevealSecrets
-        ? { label: t('nodes.workbench.revealSecrets'), onClick: handleToggleRevealSecrets }
-        : undefined,
+    notifyValidationIssue(issue, () => {
+      applyRevealToggleState();
     });
     return false;
   };
@@ -276,12 +278,7 @@ export function useNodeConfigWorkbench({
     revealSecrets,
     savedCoreType,
     validateBeforeAction,
-    buildPayload: () => ({
-      config_mode: draftMode,
-      core_type: draftCoreType,
-      core_config: draftCoreConfig,
-      ...(draftMode === 'managed' ? {} : { config_template: draftTemplate }),
-    }),
+    buildPayload,
     onSetPreviewResult: setPreviewResult,
     onSetValidationResult: setValidationResult,
     onResetDraftState: () => {
@@ -297,6 +294,13 @@ export function useNodeConfigWorkbench({
       setDraftCoreConfig((prev) => appendShortIdToConfig(prev, shortId, node?.reality_short_id));
     },
   });
+
+  const handleToggleRevealSecrets = () => {
+    const nextReveal = applyRevealToggleState();
+    if (previewOpen) {
+      mutations.runPreviewSilent(buildPayload(), { showError: true, revealOverride: nextReveal });
+    }
+  };
 
   const setDraftMode = (mode: NodeConfigMode) => {
     if (mode === draftMode) return;
@@ -317,6 +321,12 @@ export function useNodeConfigWorkbench({
     setDraftOverrides((prev) => ({ ...(prev?.nodeId === nodeId ? prev : { nodeId }), nodeId, mode }));
   };
 
+  const openPreview = () => {
+    if (!validateBeforeAction()) return;
+    setPreviewOpen(true);
+    mutations.runPreviewSilent(buildPayload(), { showError: true });
+  };
+
   const openDiff = () => {
     setDiffOpen(true);
     if (draftMode === 'managed' && hasBuilderEdits && !previewResult) {
@@ -328,34 +338,15 @@ export function useNodeConfigWorkbench({
     }
   };
 
-  const handleFormatJson = () => {
-    const result = formatJsonText(draftTemplate);
-    if (!result.ok || result.formatted === undefined) {
-      toast({
-        severity: 'error',
-        title: t('nodes.workbench.invalidJsonTitle'),
-        description: result.error ?? t('nodes.workbench.invalidJson'),
-      });
-      return;
-    }
-    setDraftTemplate(result.formatted);
-  };
-
-  const copyTextWithToast = async (text: string, masked: boolean) => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      toast({
-        severity: masked ? 'warning' : 'success',
-        title: masked ? t('nodes.workbench.copiedMaskedTitle') : t('nodes.workbench.copiedTitle'),
-        description: masked ? t('nodes.workbench.copiedMaskedDescription') : undefined,
-      });
-    } catch {
-      toast({ severity: 'error', title: t('nodes.workbench.clipboardUnavailable') });
-    }
-  };
+  const handleFormatJson = () => formatJsonWithToast(draftTemplate, setDraftTemplate);
 
   const handleCopyCandidate = () => copyTextWithToast(candidateText, secretsMasked);
+  const handleCopyPreview = (text: string, isConfig: boolean) =>
+    copyTextWithToast(
+      text,
+      isConfig ? secretsMasked : false,
+      isConfig ? undefined : t('nodes.workbench.previewSubscriptionCopied'),
+    );
   const handleCopyEditor = () =>
     copyTextWithToast(draftTemplate, hasRedactedSecrets(draftTemplate) || snapshotHasMaskedCustomTemplate);
 
@@ -406,6 +397,10 @@ export function useNodeConfigWorkbench({
     diffOpen,
     setDiffOpen,
     openDiff,
+    previewOpen,
+    setPreviewOpen,
+    openPreview,
+    subscriptionPreviews: previewResult?.subscription_previews ?? null,
     resetConfirmOpen,
     setResetConfirmOpen,
     isDirty,
@@ -426,6 +421,7 @@ export function useNodeConfigWorkbench({
     renderedFilename,
     ...diffState,
     handleCopyCandidate,
+    handleCopyPreview,
     handleCopyEditor,
     ...fieldDrafts,
     ...mutations,

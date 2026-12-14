@@ -1,7 +1,9 @@
+import type { NodeSubscriptionPreviewsDTO } from '@/api/types';
 import { ConfirmDialog, Dialog, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { DiffLine, SideBySideRow } from '../../model/configSyntax';
 import { NodeConfigDiffView } from './NodeConfigDiffView';
+import { NodeConfigPreviewView } from './NodeConfigPreviewView';
 
 export interface NodeConfigWorkbenchDialogsProps {
   nodeId: number;
@@ -10,6 +12,7 @@ export interface NodeConfigWorkbenchDialogsProps {
   savedCoreType: string;
   draftCoreType: string;
   configFormat: string;
+  renderedFilename: string;
   candidateText: string;
   deployedText: string;
   candidateHash: string;
@@ -20,12 +23,16 @@ export interface NodeConfigWorkbenchDialogsProps {
   secretsMasked: boolean;
   revealSecrets: boolean;
   diffOpen: boolean;
+  previewOpen: boolean;
   previewPending: boolean;
+  subscriptionPreviews: NodeSubscriptionPreviewsDTO | null;
   pendingCoreSwitchApply: boolean | null;
   resetConfirmOpen: boolean;
   savePending: boolean;
   resetPending: boolean;
   onDiffOpenChange: (open: boolean) => void;
+  onPreviewOpenChange: (open: boolean) => void;
+  onCopyPreview: (text: string, isConfig: boolean) => void;
   onToggleRevealSecrets: () => void;
   onCloseCoreSwitch: () => void;
   onConfirmCoreSwitch: () => void;
@@ -40,6 +47,7 @@ export function NodeConfigWorkbenchDialogs({
   savedCoreType,
   draftCoreType,
   configFormat,
+  renderedFilename,
   candidateText,
   deployedText,
   candidateHash,
@@ -50,12 +58,16 @@ export function NodeConfigWorkbenchDialogs({
   secretsMasked,
   revealSecrets,
   diffOpen,
+  previewOpen,
   previewPending,
+  subscriptionPreviews,
   pendingCoreSwitchApply,
   resetConfirmOpen,
   savePending,
   resetPending,
   onDiffOpenChange,
+  onPreviewOpenChange,
+  onCopyPreview,
   onToggleRevealSecrets,
   onCloseCoreSwitch,
   onConfirmCoreSwitch,
@@ -73,6 +85,31 @@ export function NodeConfigWorkbenchDialogs({
 
   return (
     <>
+      <Dialog
+        open={previewOpen}
+        onOpenChange={onPreviewOpenChange}
+        size="xl"
+        hideHeader
+        title={t('nodes.workbench.previewDialogTitle')}
+        closeLabel={t('common.dialog.closeAria')}
+        bodyClassName="p-0"
+      >
+        <NodeConfigPreviewView
+          configFormat={configFormat}
+          renderedFilename={renderedFilename}
+          candidateText={candidateText}
+          candidateHash={candidateHash}
+          secretsMasked={secretsMasked}
+          revealSecrets={revealSecrets}
+          previewPending={previewPending}
+          subscriptionPreviews={subscriptionPreviews}
+          onToggleRevealSecrets={onToggleRevealSecrets}
+          onCopy={onCopyPreview}
+          onClose={() => onPreviewOpenChange(false)}
+          closeLabel={t('common.dialog.closeAria')}
+        />
+      </Dialog>
+
       <Dialog
         open={diffOpen}
         onOpenChange={onDiffOpenChange}

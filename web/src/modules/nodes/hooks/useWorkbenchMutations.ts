@@ -93,10 +93,15 @@ export function useWorkbenchMutations({
   };
 
   const previewMutation = useMutation({
-    mutationFn: (opts?: { silent?: boolean; payloadOverride?: WorkbenchConfigPayload }) =>
+    mutationFn: (opts?: {
+      silent?: boolean;
+      showError?: boolean;
+      revealOverride?: boolean;
+      payloadOverride?: WorkbenchConfigPayload;
+    }) =>
       nodesApi.previewConfig(nodeId, {
         ...(opts?.payloadOverride ?? buildPayload()),
-        reveal_secrets: revealSecrets,
+        reveal_secrets: opts?.revealOverride ?? revealSecrets,
       }),
     onSuccess: (res, opts) => {
       onSetPreviewResult(res);
@@ -109,7 +114,7 @@ export function useWorkbenchMutations({
       }
     },
     onError: (err, opts) => {
-      if (!opts?.silent) {
+      if (!opts?.silent || opts?.showError) {
         handleOperationError(err);
       }
     },
@@ -337,8 +342,11 @@ export function useWorkbenchMutations({
       if (!validateBeforeAction()) return;
       previewMutation.mutate({});
     },
-    runPreviewSilent: (payloadOverride?: WorkbenchConfigPayload) => {
-      previewMutation.mutate({ silent: true, payloadOverride });
+    runPreviewSilent: (
+      payloadOverride?: WorkbenchConfigPayload,
+      opts?: { showError?: boolean; revealOverride?: boolean },
+    ) => {
+      previewMutation.mutate({ silent: true, payloadOverride, ...opts });
     },
     runValidate: () => {
       if (!validateBeforeAction()) return;
