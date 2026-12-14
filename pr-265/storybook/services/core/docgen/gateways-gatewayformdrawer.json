@@ -1,0 +1,221 @@
+{
+  "components": {
+    "gateways-gatewayformdrawer": {
+      "id": "gateways-gatewayformdrawer",
+      "path": "./src/modules/gateways/ui/GatewayFormDrawer.stories.tsx",
+      "name": "GatewayFormDrawer",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "GatewayFormDrawer",
+        "exportName": "GatewayFormDrawer",
+        "filePath": "src/modules/gateways/ui/GatewayFormDrawer.tsx",
+        "props": {
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayFormDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayFormDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+              }
+            ]
+          },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": true,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayFormDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayFormDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+              }
+            ]
+          },
+          "editingGateway": {
+            "name": "editingGateway",
+            "required": true,
+            "type": {
+              "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayFormDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayFormDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+              }
+            ]
+          },
+          "enabledNodes": {
+            "name": "enabledNodes",
+            "required": false,
+            "type": {
+              "name": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]",
+              "element": {
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayFormDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayFormDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+              }
+            ]
+          },
+          "nodesReady": {
+            "name": "nodesReady",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayFormDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayFormDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+              }
+            ]
+          },
+          "probeNodeLabel": {
+            "name": "probeNodeLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayFormDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayFormDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayFormDrawer.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "editingGateway": {
+          "name": "editingGateway",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; } | null"
+            }
+          }
+        },
+        "enabledNodes": {
+          "name": "enabledNodes",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]"
+            }
+          }
+        },
+        "nodesReady": {
+          "name": "nodesReady",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "probeNodeLabel": {
+          "name": "probeNodeLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
