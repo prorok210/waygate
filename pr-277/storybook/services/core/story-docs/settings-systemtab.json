@@ -1,0 +1,115 @@
+{
+  "components": {
+    "settings-systemtab": {
+      "id": "settings-systemtab",
+      "name": "SystemTab",
+      "path": "./src/modules/settings/ui/SystemTab.stories.tsx",
+      "import": "import { AuthProvider } from '@/modules/auth';\nimport { SystemTab } from './SystemTab';",
+      "stories": {
+        "settings-systemtab--healthy": {
+          "id": "settings-systemtab--healthy",
+          "name": "Healthy",
+          "snippet": "const Healthy = () => <SystemTab />;",
+          "template": [
+            "const Healthy = () => <SystemTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "settings-systemtab--degraded": {
+          "id": "settings-systemtab--degraded",
+          "name": "Degraded",
+          "snippet": "const Degraded = () => <SystemTab />;",
+          "template": [
+            "const Degraded = () => <SystemTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "settings-systemtab--request-error": {
+          "id": "settings-systemtab--request-error",
+          "name": "Request Error",
+          "snippet": "const RequestError = () => <SystemTab />;",
+          "template": [
+            "const RequestError = () => <SystemTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "settings-systemtab--russian-locale": {
+          "id": "settings-systemtab--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <SystemTab />;",
+          "template": [
+            "const RussianLocale = () => <SystemTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "settings-systemtab--loading": {
+          "id": "settings-systemtab--loading",
+          "name": "Loading",
+          "snippet": "const Loading = () => <SystemTab />;",
+          "template": [
+            "const Loading = () => <SystemTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "settings-systemtab--mobile-viewport": {
+          "id": "settings-systemtab--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => <SystemTab />;",
+          "template": [
+            "const MobileViewport = () => <SystemTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
