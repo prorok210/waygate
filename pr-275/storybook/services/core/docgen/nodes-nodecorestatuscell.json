@@ -1,0 +1,103 @@
+{
+  "components": {
+    "nodes-nodecorestatuscell": {
+      "id": "nodes-nodecorestatuscell",
+      "path": "./src/modules/nodes/ui/NodeCoreStatusCell.stories.tsx",
+      "name": "NodeCoreStatusCell",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeCoreStatusCell",
+        "exportName": "NodeCoreStatusCell",
+        "filePath": "src/modules/nodes/ui/NodeCoreStatusCell.tsx",
+        "props": {
+          "node": {
+            "name": "node",
+            "required": true,
+            "type": {
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeCoreStatusCellProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreStatusCell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreStatusCellProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreStatusCell.tsx"
+              }
+            ]
+          },
+          "layout": {
+            "name": "layout",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"cell\" | \"inline\"",
+              "value": [
+                {
+                  "value": "\"cell\""
+                },
+                {
+                  "value": "\"inline\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'cell'"
+            },
+            "parent": {
+              "name": "NodeCoreStatusCellProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreStatusCell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreStatusCellProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreStatusCell.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "node": {
+          "name": "node",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+            }
+          }
+        },
+        "layout": {
+          "name": "layout",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"cell\" | \"inline\"",
+            "name": "enum",
+            "value": [
+              "cell",
+              "inline"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"cell\" | \"inline\""
+            },
+            "defaultValue": {
+              "summary": "'cell'"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,740 @@
+{
+  "components": {
+    "chains-chaincanvas": {
+      "id": "chains-chaincanvas",
+      "path": "./src/modules/chains/ui/ChainCanvas.stories.tsx",
+      "name": "ChainCanvas",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ChainCanvas",
+        "exportName": "ChainCanvas",
+        "filePath": "src/modules/chains/ui/ChainCanvas.tsx",
+        "props": {
+          "chain": {
+            "name": "chain",
+            "required": false,
+            "type": {
+              "name": "{ created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { gateway_id: number | null; gateway_name: string; ... 6 more ...; transit_uuid: string; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "draft": {
+            "name": "draft",
+            "required": true,
+            "type": {
+              "name": "ChainDraft"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "analysis": {
+            "name": "analysis",
+            "required": true,
+            "type": {
+              "name": "GraphAnalysis"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "nodes": {
+            "name": "nodes",
+            "required": true,
+            "type": {
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]",
+              "element": {
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "gateways": {
+            "name": "gateways",
+            "required": true,
+            "type": {
+              "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
+              "element": {
+                "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "probeResult": {
+            "name": "probeResult",
+            "required": false,
+            "type": {
+              "name": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; hops: { ...; }[]; ok: boolean; status?: \"failed\" | ... 2 more ... | undefined; } | ..."
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "probing": {
+            "name": "probing",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "defaultContainerWidth": {
+            "name": "defaultContainerWidth",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "draggingHopIdx": {
+            "name": "draggingHopIdx",
+            "required": true,
+            "type": {
+              "name": "number | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "isDragging": {
+            "name": "isDragging",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "isPaletteDragging": {
+            "name": "isPaletteDragging",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "disableSlotDroppables": {
+            "name": "disableSlotDroppables",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "dropSlot": {
+            "name": "dropSlot",
+            "required": true,
+            "type": {
+              "name": "{ index: number; state: \"valid\" | \"invalid\"; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "dropCardIdx": {
+            "name": "dropCardIdx",
+            "required": true,
+            "type": {
+              "name": "{ index: number; state: \"valid\" | \"invalid\"; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "onAddHop": {
+            "name": "onAddHop",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "onHopChange": {
+            "name": "onHopChange",
+            "required": true,
+            "type": {
+              "name": "(index: number, next: ChainHopDraft) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "onMoveLeft": {
+            "name": "onMoveLeft",
+            "required": true,
+            "type": {
+              "name": "(index: number) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "onMoveRight": {
+            "name": "onMoveRight",
+            "required": true,
+            "type": {
+              "name": "(index: number) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "onRemoveHop": {
+            "name": "onRemoveHop",
+            "required": true,
+            "type": {
+              "name": "(index: number) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "onZoomScaleChange": {
+            "name": "onZoomScaleChange",
+            "required": false,
+            "type": {
+              "name": "(scale: number) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "onClearProbe": {
+            "name": "onClearProbe",
+            "required": false,
+            "type": {
+              "name": "(chainId: number) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "chain": {
+          "name": "chain",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { gateway_id: number | null; gateway_name: string; ... 6 more ...; transit_uuid: string; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "{ created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { gateway_id: number | null; gateway_name: string; ... 6 more ...; transit_uuid: string; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined"
+            }
+          }
+        },
+        "draft": {
+          "name": "draft",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ChainDraft"
+          },
+          "table": {
+            "type": {
+              "summary": "ChainDraft"
+            }
+          }
+        },
+        "analysis": {
+          "name": "analysis",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "GraphAnalysis"
+          },
+          "table": {
+            "type": {
+              "summary": "GraphAnalysis"
+            }
+          }
+        },
+        "nodes": {
+          "name": "nodes",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]"
+            }
+          }
+        },
+        "gateways": {
+          "name": "gateways",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]"
+            }
+          }
+        },
+        "probeResult": {
+          "name": "probeResult",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; hops: { ...; }[]; ok: boolean; status?: \"failed\" | ... 2 more ... | undefined; } | ..."
+          },
+          "table": {
+            "type": {
+              "summary": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; hops: { ...; }[]; ok: boolean; status?: \"failed\" | ... 2 more ... | undefined; } | ..."
+            }
+          }
+        },
+        "probing": {
+          "name": "probing",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "defaultContainerWidth": {
+          "name": "defaultContainerWidth",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        },
+        "draggingHopIdx": {
+          "name": "draggingHopIdx",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "number | null"
+          },
+          "table": {
+            "type": {
+              "summary": "number | null"
+            }
+          }
+        },
+        "isDragging": {
+          "name": "isDragging",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "isPaletteDragging": {
+          "name": "isPaletteDragging",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "disableSlotDroppables": {
+          "name": "disableSlotDroppables",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "dropSlot": {
+          "name": "dropSlot",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ index: number; state: \"valid\" | \"invalid\"; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ index: number; state: \"valid\" | \"invalid\"; } | null"
+            }
+          }
+        },
+        "dropCardIdx": {
+          "name": "dropCardIdx",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ index: number; state: \"valid\" | \"invalid\"; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ index: number; state: \"valid\" | \"invalid\"; } | null"
+            }
+          }
+        },
+        "onAddHop": {
+          "name": "onAddHop",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onHopChange": {
+          "name": "onHopChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(index: number, next: ChainHopDraft) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(index: number, next: ChainHopDraft) => void"
+            }
+          }
+        },
+        "onMoveLeft": {
+          "name": "onMoveLeft",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(index: number) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(index: number) => void"
+            }
+          }
+        },
+        "onMoveRight": {
+          "name": "onMoveRight",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(index: number) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(index: number) => void"
+            }
+          }
+        },
+        "onRemoveHop": {
+          "name": "onRemoveHop",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(index: number) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(index: number) => void"
+            }
+          }
+        },
+        "onZoomScaleChange": {
+          "name": "onZoomScaleChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(scale: number) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(scale: number) => void"
+            }
+          }
+        },
+        "onClearProbe": {
+          "name": "onClearProbe",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(chainId: number) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(chainId: number) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}
