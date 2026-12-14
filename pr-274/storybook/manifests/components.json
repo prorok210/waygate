@@ -473,6 +473,16 @@
         "$ref": "../services/core/story-docs/nodes-nodeoverviewtab.json#/components/nodes-nodeoverviewtab"
       }
     },
+    "nodes-nodeproviderscard": {
+      "id": "nodes-nodeproviderscard",
+      "name": "NodeProvidersCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodeproviderscard.json#/components/nodes-nodeproviderscard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodeproviderscard.json#/components/nodes-nodeproviderscard"
+      }
+    },
     "nodes-nodetelemetrytab": {
       "id": "nodes-nodetelemetrytab",
       "name": "NodeTelemetryTab",

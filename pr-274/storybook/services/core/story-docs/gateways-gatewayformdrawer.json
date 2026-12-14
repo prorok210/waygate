@@ -486,6 +486,67 @@
             "\n  />\n);"
           ]
         },
+        "gateways-gatewayformdrawer--edit-i-pv-6-gateway": {
+          "id": "gateways-gatewayformdrawer--edit-i-pv-6-gateway",
+          "name": "Edit I Pv 6 Gateway",
+          "snippet": "const EditIPv6Gateway = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={{\n      ...MOCK_GATEWAYS[0]!,\n      id: 99,\n      name: 'gw-v6-edge-01',\n      summary: {\n        ...MOCK_GATEWAYS[0]!.summary,\n        host: '2001:db8::55',\n        port: 443,\n      },\n    }}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const EditIPv6Gateway = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={{\n      ...MOCK_GATEWAYS[0]!,\n      id: 99,\n      name: 'gw-v6-edge-01',\n      summary: {\n        ...MOCK_GATEWAYS[0]!.summary,\n        host: '2001:db8::55',\n        port: 443,\n      },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_GATEWAYS[0]!` could not be resolved statically."
+        },
         "gateways-gatewayformdrawer--mobile-viewport": {
           "id": "gateways-gatewayformdrawer--mobile-viewport",
           "name": "Mobile Viewport",

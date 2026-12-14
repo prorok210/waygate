@@ -31,6 +31,58 @@
             " />\n);"
           ]
         },
+        "nodes-nodeipandproviderstab--health-checks-healthy-rows": {
+          "id": "nodes-nodeipandproviderstab--health-checks-healthy-rows",
+          "name": "Health Checks Healthy Rows",
+          "snippet": "const HealthChecksHealthyRows = () => (\n  <NodeIPAndProvidersTab detail={{ ...detail1, latest_ip_checks: HEALTHY_CHECKS }} />\n);",
+          "template": [
+            "const HealthChecksHealthyRows = () => (\n  <NodeIPAndProvidersTab",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": " detail={{ ...detail1, latest_ip_checks: HEALTHY_CHECKS }}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ],
+          "warning": "Incomplete snippet: `...detail1`, `detail1`, `HEALTHY_CHECKS` could not be resolved statically."
+        },
+        "nodes-nodeipandproviderstab--health-checks-long-error-detail": {
+          "id": "nodes-nodeipandproviderstab--health-checks-long-error-detail",
+          "name": "Health Checks Long Error Detail",
+          "snippet": "const HealthChecksLongErrorDetail = () => (\n  <NodeIPAndProvidersTab detail={{ ...detail1, latest_ip_checks: MIXED_LONG_ERROR_CHECKS }} />\n);",
+          "template": [
+            "const HealthChecksLongErrorDetail = () => (\n  <NodeIPAndProvidersTab",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": " detail={{ ...detail1, latest_ip_checks: MIXED_LONG_ERROR_CHECKS }}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ],
+          "warning": "Incomplete snippet: `...detail1`, `detail1`, `MIXED_LONG_ERROR_CHECKS` could not be resolved statically."
+        },
         "nodes-nodeipandproviderstab--active-rotation-and-failing-probe": {
           "id": "nodes-nodeipandproviderstab--active-rotation-and-failing-probe",
           "name": "Active Rotation And Failing Probe",
@@ -109,13 +161,13 @@
         "nodes-nodeipandproviderstab--russian-locale": {
           "id": "nodes-nodeipandproviderstab--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <NodeIPAndProvidersTab detail={buildMockNodeDetail(1)} />\n);",
+          "snippet": "const RussianLocale = () => (\n  <NodeIPAndProvidersTab detail={{ ...detail1, latest_ip_checks: MIXED_LONG_ERROR_CHECKS }} />\n);",
           "template": [
             "const RussianLocale = () => (\n  <NodeIPAndProvidersTab",
             {
               "kind": "attr",
               "arg": "detail",
-              "text": " detail={buildMockNodeDetail(1)}",
+              "text": " detail={{ ...detail1, latest_ip_checks: MIXED_LONG_ERROR_CHECKS }}",
               "space": " "
             },
             {
@@ -129,7 +181,8 @@
               "space": " "
             },
             " />\n);"
-          ]
+          ],
+          "warning": "Incomplete snippet: `...detail1`, `detail1`, `MIXED_LONG_ERROR_CHECKS` could not be resolved statically."
         }
       }
     }

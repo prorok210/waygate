@@ -705,6 +705,123 @@
           ],
           "warning": "Incomplete snippet: `...makeStoryGateway(8, 'vless', 'healthy')`, `makeStoryGateway` could not be resolved statically."
         },
+        "gateways-gatewaystable--i-pv-6-endpoints": {
+          "id": "gateways-gatewaystable--i-pv-6-endpoints",
+          "name": "I Pv 6 Endpoints",
+          "snippet": "const IPv6Endpoints = () => (\n  <GatewaysTable\n    gateways={[{\n      ...makeStoryGateway(11, 'vless', 'healthy'),\n      name: 'gw-v6-primary-01',\n      summary: {\n        protocol: 'vless',\n        host: '2001:db8::55',\n        port: 443,\n        transport: 'xhttp',\n        security: 'reality',\n        sni: 'up.example.com',\n      },\n      last_probe_egress_ip: '2001:db8::55',\n    }, {\n      ...makeStoryGateway(12, 'socks', 'unprobed'),\n      name: 'gw-v6-compressed-02',\n      summary: {\n        protocol: 'socks',\n        host: '2001:db8::',\n        port: 1080,\n        transport: 'tcp',\n        security: 'none',\n      },\n    }]}\n    totalCount={2}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "template": [
+            "const IPv6Endpoints = () => (\n  <GatewaysTable",
+            {
+              "kind": "attr",
+              "arg": "gateways",
+              "text": "\n    gateways={[{\n      ...makeStoryGateway(11, 'vless', 'healthy'),\n      name: 'gw-v6-primary-01',\n      summary: {\n        protocol: 'vless',\n        host: '2001:db8::55',\n        port: 443,\n        transport: 'xhttp',\n        security: 'reality',\n        sni: 'up.example.com',\n      },\n      last_probe_egress_ip: '2001:db8::55',\n    }, {\n      ...makeStoryGateway(12, 'socks', 'unprobed'),\n      name: 'gw-v6-compressed-02',\n      summary: {\n        protocol: 'socks',\n        host: '2001:db8::',\n        port: 1080,\n        transport: 'tcp',\n        security: 'none',\n      },\n    }]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "totalCount",
+              "text": "\n    totalCount={2}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "protocolFilter",
+              "text": "\n    protocolFilter=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onProtocolFilterChange",
+              "text": "\n    onProtocolFilterChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "search",
+              "text": "\n    search=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSearchChange",
+              "text": "\n    onSearchChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onAdd",
+              "text": "\n    onAdd={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onProbe",
+              "text": "\n    onProbe={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDelete",
+              "text": "\n    onDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "gateways",
+                "totalCount",
+                "loading",
+                "error",
+                "onRetry",
+                "protocolFilter",
+                "onProtocolFilterChange",
+                "search",
+                "onSearchChange",
+                "probeNodeLabel",
+                "onAdd",
+                "onProbe",
+                "onEdit",
+                "onDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...makeStoryGateway(11, 'vless', 'healthy')`, `...makeStoryGateway(12, 'socks', 'unprobed')`, `makeStoryGateway` could not be resolved statically."
+        },
         "gateways-gatewaystable--mobile-viewport": {
           "id": "gateways-gatewaystable--mobile-viewport",
           "name": "Mobile Viewport",
