@@ -1,0 +1,124 @@
+{
+  "components": {
+    "providers-providerboundnodescell": {
+      "id": "providers-providerboundnodescell",
+      "path": "./src/modules/providers/ui/ProviderBoundNodesCell.stories.tsx",
+      "name": "ProviderBoundNodesCell",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ProviderBoundNodesCell",
+        "exportName": "ProviderBoundNodesCell",
+        "filePath": "src/modules/providers/ui/ProviderBoundNodesCell.tsx",
+        "props": {
+          "nodes": {
+            "name": "nodes",
+            "required": true,
+            "type": {
+              "name": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]",
+              "element": {
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderBoundNodesCellProps",
+              "fileName": "src/modules/providers/ui/ProviderBoundNodesCell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderBoundNodesCellProps",
+                "fileName": "src/modules/providers/ui/ProviderBoundNodesCell.tsx"
+              }
+            ]
+          },
+          "onSelectNode": {
+            "name": "onSelectNode",
+            "required": false,
+            "type": {
+              "name": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderBoundNodesCellProps",
+              "fileName": "src/modules/providers/ui/ProviderBoundNodesCell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderBoundNodesCellProps",
+                "fileName": "src/modules/providers/ui/ProviderBoundNodesCell.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderBoundNodesCellProps",
+              "fileName": "src/modules/providers/ui/ProviderBoundNodesCell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderBoundNodesCellProps",
+                "fileName": "src/modules/providers/ui/ProviderBoundNodesCell.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "nodes": {
+          "name": "nodes",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]"
+            }
+          }
+        },
+        "onSelectNode": {
+          "name": "onSelectNode",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }) => void"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
