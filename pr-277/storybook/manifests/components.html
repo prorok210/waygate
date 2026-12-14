@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/74 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">72/74 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/74 without API description</a><span class="filter-pill ok" aria-disabled="true">377 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">140/377 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/74 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">72/74 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/74 without API description</a><span class="filter-pill ok" aria-disabled="true">381 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">143/381 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -2721,7 +2721,7 @@ status: { core_type?: string | undefined; error?: string | undefined; finished_a
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> DataTable</h2>
       <div class="badges">
-        <label for="c-8-ui-datatable-props" class="badge ok as-toggle">21 prop types</label>
+        <label for="c-8-ui-datatable-props" class="badge ok as-toggle">23 prop types</label>
         <label for="c-8-ui-datatable-info" class="badge info as-toggle">1 info</label>
         <label for="c-8-ui-datatable-stories" class="badge ok as-toggle">2 stories</label>
         
@@ -2757,7 +2757,7 @@ status: { core_type?: string | undefined; error?: string | undefined; finished_a
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">21 prop types</span>
+              <span class="badge ok">23 prop types</span>
             </div>
             <pre><code>Component: src/common/ui/index.ts::DataTable</code></pre>
             <pre><code>Props:</code></pre>
@@ -2796,6 +2796,10 @@ rows: DemoNodeRow[]
 selectedRowKey?: string | number | null | undefined
 
 sort?: DataTableSort
+
+tableClassName?: string
+
+tableLayout?: &quot;auto&quot; | &quot;fixed&quot; = &#39;auto&#39;
 
 title?: string
 
@@ -7815,7 +7819,7 @@ import { fn } from 'storybook/test';</code></pre>
   no-error
   has-info
   no-story-error
-  no-story-warning
+  has-story-warning
   
   no-doc-error"
   role="listitem"
@@ -7826,7 +7830,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-34-nodes-nodeipandproviderstab-props" class="badge ok as-toggle">4 prop types</label>
         <label for="c-34-nodes-nodeipandproviderstab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-34-nodes-nodeipandproviderstab-stories" class="badge ok as-toggle">5 stories</label>
+        <label for="c-34-nodes-nodeipandproviderstab-stories" class="badge ok as-toggle">7 stories · 3 incomplete</label>
         
         
       </div>
@@ -7901,6 +7905,30 @@ import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';</code></pr
             </div>
             <div class="note ok">
               <div class="row">
+                <span class="ex-name">Health Checks Healthy Rows</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const HealthChecksHealthyRows = () =&gt; (
+  &lt;NodeIPAndProvidersTab detail={{ ...detail1, latest_ip_checks: HEALTHY_CHECKS }} /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...detail1`, `detail1`, `HEALTHY_CHECKS` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Health Checks Long Error Detail</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const HealthChecksLongErrorDetail = () =&gt; (
+  &lt;NodeIPAndProvidersTab detail={{ ...detail1, latest_ip_checks: MIXED_LONG_ERROR_CHECKS }} /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...detail1`, `detail1`, `MIXED_LONG_ERROR_CHECKS` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
                 <span class="ex-name">Active Rotation And Failing Probe</span>
                 <span class="badge ok">story ok</span>
               </div>
@@ -7938,14 +7966,14 @@ import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';</code></pr
             <div class="note ok">
               <div class="row">
                 <span class="ex-name">Russian Locale</span>
-                <span class="badge ok">story ok</span>
+                <span class="badge info">incomplete example</span>
               </div>
               
               
               <pre><code>const RussianLocale = () =&gt; (
-  &lt;NodeIPAndProvidersTab detail={buildMockNodeDetail(1)} /&gt;
+  &lt;NodeIPAndProvidersTab detail={{ ...detail1, latest_ip_checks: MIXED_LONG_ERROR_CHECKS }} /&gt;
 );</code></pre>
-              
+              <div class="snippet-warning">Incomplete snippet: `...detail1`, `detail1`, `MIXED_LONG_ERROR_CHECKS` could not be resolved statically.</div>
             </div>
         </div>
     
@@ -11436,7 +11464,7 @@ import { Pill, PillLabel } from './Pill';</code></pre>
       <div class="badges">
         <label for="c-46-providers-providerboundnodescell-props" class="badge ok as-toggle">3 prop types</label>
         <label for="c-46-providers-providerboundnodescell-info" class="badge info as-toggle">1 info</label>
-        <label for="c-46-providers-providerboundnodescell-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-46-providers-providerboundnodescell-stories" class="badge ok as-toggle">4 stories</label>
         
         
       </div>
@@ -11505,6 +11533,23 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
               
               <pre><code>const ZeroNodes = () =&gt; (
   &lt;ProviderBoundNodesCell nodes={[]} onSelectNode={fn()} /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Alignment Comparison</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const AlignmentComparison = () =&gt; (
+  &lt;div className=&quot;inline-flex flex-col items-start gap-2 rounded-md border border-line-hairline bg-surface p-3&quot;&gt;
+    &lt;ProviderBoundNodesCell nodes={[]} /&gt;
+    &lt;ProviderBoundNodesCell nodes={MOCK_NODES.slice(0, 1)} /&gt;
+    &lt;ProviderBoundNodesCell nodes={MOCK_NODES.slice(0, 3)} /&gt;
+    &lt;ProviderBoundNodesCell nodes={MANY_NODES} /&gt;
+  &lt;/div&gt;
 );</code></pre>
               
             </div>
@@ -12683,7 +12728,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-52-providers-providerstable-props" class="badge ok as-toggle">17 prop types</label>
         <label for="c-52-providers-providerstable-info" class="badge info as-toggle">1 info</label>
-        <label for="c-52-providers-providerstable-stories" class="badge ok as-toggle">5 stories · 1 incomplete</label>
+        <label for="c-52-providers-providerstable-stories" class="badge ok as-toggle">6 stories · 1 incomplete</label>
         
         
       </div>
@@ -12779,6 +12824,74 @@ import { fn } from 'storybook/test';</code></pre>
               
               
               <pre><code>const PopulatedWithPublicConfig = () =&gt; (
+  &lt;ProvidersTable
+    providers={[
+      {
+        id: 1,
+        name: &#39;hetzner-eu-primary&#39;,
+        kind: &#39;hetzner&#39;,
+        category: &#39;vm&#39;,
+        configured_keys: [&#39;api_token&#39;],
+        public_config: {},
+        last_test_ok: true,
+        last_test_at: &#39;2026-12-01T12:00:00Z&#39;,
+        last_test_detail: &#39;Hetzner Cloud API reachable&#39;,
+        created_at: &#39;2026-11-10T08:00:00Z&#39;,
+        updated_at: &#39;2026-12-01T12:00:00Z&#39;,
+      },
+      {
+        id: 2,
+        name: &#39;sprintbox-spb&#39;,
+        kind: &#39;sprintbox&#39;,
+        category: &#39;vm&#39;,
+        configured_keys: [&#39;auth_key&#39;, &#39;auth_login&#39;, &#39;base_url&#39;],
+        public_config: {
+          auth_login: &#39;a123456&#39;,
+          base_url: &#39;https://api.from.sh/sprintbox&#39;,
+        },
+        last_test_ok: false,
+        last_test_at: &#39;2026-12-01T12:00:00Z&#39;,
+        last_test_detail: &#39;sprintbox API error HTTP 400 (40003): Access denies&#39;,
+        created_at: &#39;2026-11-12T08:00:00Z&#39;,
+        updated_at: &#39;2026-12-01T12:00:00Z&#39;,
+      },
+      {
+        id: 3,
+        name: &#39;cf-edge-dns&#39;,
+        kind: &#39;cloudflare&#39;,
+        category: &#39;dns&#39;,
+        configured_keys: [&#39;api_token&#39;, &#39;zone_id&#39;],
+        public_config: { zone_id: &#39;zone-example-001&#39; },
+        last_test_ok: null,
+        last_test_at: null,
+        last_test_detail: &#39;&#39;,
+        created_at: &#39;2026-11-15T08:00:00Z&#39;,
+        updated_at: &#39;2026-12-01T12:05:00Z&#39;,
+      },
+    ]}
+    descriptorByKind={new Map(MOCK_PROVIDER_CATALOG.map((d) =&gt; [d.kind, d]))}
+    boundNodesByProvider={new Map([[1, MOCK_NODES.slice(0, 2)]])}
+    search=&quot;&quot;
+    onSearchChange={fn()}
+    loading={false}
+    error={null}
+    onRetry={fn()}
+    onAdd={fn()}
+    onTestConnection={fn()}
+    onEdit={fn()}
+    onDelete={fn()}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; (
   &lt;ProvidersTable
     providers={[
       {
