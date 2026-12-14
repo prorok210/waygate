@@ -223,83 +223,6 @@ async function executeRequest<T>(
   return parsed;
 }
 
-export interface DownloadBlobOptions {
-  method?: 'GET' | 'POST';
-  signal?: AbortSignal;
-  defaultFilename?: string;
-}
-
-export interface DownloadBlobResult {
-  blob: Blob;
-  filename: string;
-  contentLength: number | null;
-}
-
-function parseFilenameFromContentDisposition(headerValue: string | null, fallback: string): string {
-  if (!headerValue) return fallback;
-  const extMatch = /filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\s]+)/i.exec(headerValue);
-  if (extMatch?.[1]) {
-    try {
-      return decodeURIComponent(extMatch[1]);
-    } catch {
-      return extMatch[1];
-    }
-  }
-  const quotedMatch = /filename="([^"]+)"/i.exec(headerValue);
-  if (quotedMatch?.[1]) return quotedMatch[1];
-  const bareMatch = /filename=([^;\s]+)/i.exec(headerValue);
-  if (bareMatch?.[1]) return bareMatch[1];
-  return fallback;
-}
-
-async function executeDownloadBlob(
-  path: string,
-  options: DownloadBlobOptions = {},
-  isRetry = false,
-): Promise<DownloadBlobResult> {
-  const method = options.method ?? 'POST';
-  const headers: Record<string, string> = {};
-  if (isUnsafeMethod(method) && csrfTokenMemory) {
-    headers['X-Waygate-CSRF'] = csrfTokenMemory;
-  }
-
-  const res = await fetch(path, {
-    method,
-    credentials: 'same-origin',
-    headers,
-    signal: options.signal,
-  });
-
-  if (!res.ok) {
-    const apiErr = await parseErrorEnvelope(res);
-    if (res.status === 401) {
-      clearCsrfToken();
-      clientCallbacks.onUnauthorized?.();
-      throw apiErr;
-    }
-    if (res.status === 403 && apiErr.code === 'csrf_failed' && !isRetry) {
-      await refreshCsrfToken();
-      return executeDownloadBlob(path, options, true);
-    }
-    throw apiErr;
-  }
-
-  const blob = await res.blob();
-  const filename = parseFilenameFromContentDisposition(
-    res.headers.get('Content-Disposition'),
-    options.defaultFilename ?? 'waygate-backup.db',
-  );
-  const rawLength = res.headers.get('Content-Length');
-  const parsedLength = rawLength ? Number.parseInt(rawLength, 10) : Number.NaN;
-  const contentLength = Number.isFinite(parsedLength) ? parsedLength : null;
-
-  return {
-    blob,
-    filename,
-    contentLength,
-  };
-}
-
 export const apiClient = {
   get<T>(path: string, options?: RequestOptions): Promise<T> {
     return executeRequest<T>('GET', path, undefined, options);
@@ -315,9 +238,6 @@ export const apiClient = {
   },
   delete<T>(path: string, options?: RequestOptions): Promise<T> {
     return executeRequest<T>('DELETE', path, undefined, options);
-  },
-  downloadBlob(path: string, options?: DownloadBlobOptions): Promise<DownloadBlobResult> {
-    return executeDownloadBlob(path, options);
   },
   registerSyncWarningHandler,
 };

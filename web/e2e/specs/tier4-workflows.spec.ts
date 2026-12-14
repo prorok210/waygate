@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import type {
   AlertEventListResponse,
@@ -726,7 +725,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     }
   });
 
-  test('T4-09: System Settings, Sandboxed Sub-Page XSS Isolation & SQLite Backup (S17)', async ({
+  test('T4-09: System Settings, Sandboxed Sub-Page XSS Isolation & PostgreSQL Status (S17)', async ({
     startIsolated,
     page,
   }) => {
@@ -772,17 +771,18 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Reset to Defaults' }).click();
     await expect(page.getByText('Subscription page reset')).toBeVisible();
 
-    // System backup download & SQLite format 3 header check
+    // System PostgreSQL diagnostics & manual refresh check
     await page.locator('#settings-tab-system').click();
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button', { name: 'Download Database Snapshot' }).click(),
-    ]);
-    expect(download.suggestedFilename()).toContain('waygate-backup');
-    const filePath = await download.path();
-    expect(filePath).toBeTruthy();
-    const magic = fs.readFileSync(filePath!).subarray(0, 16).toString('utf8');
-    expect(magic).toBe('SQLite format 3\0');
+    const dbSection = page.locator('section', {
+      has: page.getByRole('heading', { name: 'PostgreSQL Database' }),
+    });
+    await expect(dbSection).toBeVisible();
+    await expect(dbSection.getByText('Healthy')).toBeVisible();
+    await expect(dbSection.getByText('PostgreSQL', { exact: true })).toBeVisible();
+    await expect(dbSection.getByText(/^v\d+$/)).toBeVisible();
+    await expect(dbSection.getByText(/pg_dump/i)).toBeVisible();
+    await dbSection.getByRole('button', { name: 'Refresh' }).click();
+    await expect(dbSection.getByText('Healthy')).toBeVisible();
   });
 
   test('T4-10: Control Plane Outage (S00 Unreachable -> Retry) & SSE 503 Polling Fallback -> Reconnect', async ({

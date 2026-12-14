@@ -2,11 +2,12 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ErrInvalidJoinToken indicates a join token is unknown, expired, revoked, or already consumed.
@@ -16,48 +17,30 @@ var ErrInvalidJoinToken = errors.New("store: invalid or expired join token")
 const nodeJoinTokenColumns = `
 	id, token_hash, node_name,
 	host_label_base, public_domain, public_ipv4, public_ipv6, enabled,
-	ip_provider_id, ip_provider_meta_json, dns_provider_id, dns_provider_meta_json,
+	ip_provider_id, ip_provider_meta_json::text, dns_provider_id, dns_provider_meta_json::text,
 	created_by, expires_at, used_at, used_node_id, revoked_at, created_at`
 
-func scanNodeJoinToken(scanner interface{ Scan(...any) error }) (*NodeJoinToken, error) {
+func scanNodeJoinToken(scanner pgx.Row) (*NodeJoinToken, error) {
 	var (
-		t             NodeJoinToken
-		enabledInt    int
-		ipProviderID  sql.NullInt64
-		dnsProviderID sql.NullInt64
-		expiresRaw    string
-		usedNS        sql.NullString
-		usedNodeID    sql.NullInt64
-		revokedNS     sql.NullString
-		createdRaw    string
+		t          NodeJoinToken
+		enabledVal bool
 	)
 	if err := scanner.Scan(
 		&t.ID, &t.TokenHash, &t.NodeName,
-		&t.HostLabelBase, &t.PublicDomain, &t.PublicIPv4, &t.PublicIPv6, &enabledInt,
-		&ipProviderID, &t.IPProviderMetaJSON, &dnsProviderID, &t.DNSProviderMetaJSON,
-		&t.CreatedBy, &expiresRaw,
-		&usedNS, &usedNodeID, &revokedNS, &createdRaw,
+		&t.HostLabelBase, &t.PublicDomain, &t.PublicIPv4, &t.PublicIPv6, &enabledVal,
+		&t.IPProviderID, &t.IPProviderMetaJSON, &t.DNSProviderID, &t.DNSProviderMetaJSON,
+		&t.CreatedBy, &t.ExpiresAt,
+		&t.UsedAt, &t.UsedNodeID, &t.RevokedAt, &t.CreatedAt,
 	); err != nil {
 		return nil, err
 	}
-	enabledVal := intToBool(enabledInt)
+	t.IPProviderMetaJSON = compactJSON(t.IPProviderMetaJSON)
+	t.DNSProviderMetaJSON = compactJSON(t.DNSProviderMetaJSON)
 	t.Enabled = &enabledVal
-	t.IPProviderID = ptrInt64(ipProviderID)
-	t.DNSProviderID = ptrInt64(dnsProviderID)
-	var err error
-	if t.ExpiresAt, err = parseTime(expiresRaw); err != nil {
-		return nil, err
-	}
-	if t.UsedAt, err = parseNullTime(usedNS); err != nil {
-		return nil, err
-	}
-	t.UsedNodeID = ptrInt64(usedNodeID)
-	if t.RevokedAt, err = parseNullTime(revokedNS); err != nil {
-		return nil, err
-	}
-	if t.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
+	t.ExpiresAt = utcTime(t.ExpiresAt)
+	t.UsedAt = utcPtrTime(t.UsedAt)
+	t.RevokedAt = utcPtrTime(t.RevokedAt)
+	t.CreatedAt = utcTime(t.CreatedAt)
 	return &t, nil
 }
 
@@ -78,7 +61,10 @@ func prepareNodeJoinToken(tok *NodeJoinToken) (ipMeta, dnsMeta string, enabledVa
 	}
 	if tok.CreatedAt.IsZero() {
 		tok.CreatedAt = nowUTC()
+	} else {
+		tok.CreatedAt = utcTime(tok.CreatedAt)
 	}
+	tok.ExpiresAt = utcTime(tok.ExpiresAt)
 	return ipMeta, dnsMeta, tok.EffectiveEnabled(), nil
 }
 
@@ -89,14 +75,14 @@ func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) err
 		return err
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin create node join token: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
@@ -110,36 +96,33 @@ func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) err
 		return err
 	}
 
-	res, err := tx.ExecContext(ctx, `
+	var id int64
+	if err := tx.QueryRow(ctx, `
 		INSERT INTO node_join_tokens(
 			token_hash, node_name,
 			host_label_base, public_domain, public_ipv4, public_ipv6, enabled,
 			ip_provider_id, ip_provider_meta_json, dns_provider_id, dns_provider_meta_json,
 			created_by, expires_at, used_at, used_node_id, revoked_at, created_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)`,
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $13, NULL, NULL, NULL, $14)
+		RETURNING id`,
 		strings.TrimSpace(tok.TokenHash),
 		strings.TrimSpace(tok.NodeName),
 		strings.TrimSpace(tok.HostLabelBase),
 		strings.TrimSpace(tok.PublicDomain),
 		strings.TrimSpace(tok.PublicIPv4),
 		strings.TrimSpace(tok.PublicIPv6),
-		boolToInt(enabledVal),
-		nullInt64(tok.IPProviderID),
+		enabledVal,
+		tok.IPProviderID,
 		ipMeta,
-		nullInt64(tok.DNSProviderID),
+		tok.DNSProviderID,
 		dnsMeta,
 		strings.TrimSpace(tok.CreatedBy),
-		formatTime(tok.ExpiresAt.UTC()),
-		formatTime(tok.CreatedAt.UTC()),
-	)
-	if err != nil {
+		tok.ExpiresAt,
+		tok.CreatedAt,
+	).Scan(&id); err != nil {
 		return mapDBError("store: create node join token", err)
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: create node join token last insert id: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit create node join token: %w", err)
 	}
 	committed = true
@@ -152,7 +135,7 @@ func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) err
 
 // GetNodeJoinTokenByID fetches a join token metadata record by ID.
 func (s *Store) GetNodeJoinTokenByID(ctx context.Context, id int64) (*NodeJoinToken, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT `+nodeJoinTokenColumns+` FROM node_join_tokens WHERE id = ?`, id)
+	row := s.pool.QueryRow(ctx, `SELECT `+nodeJoinTokenColumns+` FROM node_join_tokens WHERE id = $1`, id)
 	tok, err := scanNodeJoinToken(row)
 	if err != nil {
 		return nil, mapDBError("store: get node join token", err)
@@ -165,15 +148,15 @@ func (s *Store) ListNodeJoinTokens(ctx context.Context, limit int) ([]NodeJoinTo
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows, err := s.reader().QueryContext(ctx, `
+	rows, err := s.pool.Query(ctx, `
 		SELECT `+nodeJoinTokenColumns+`
 		FROM node_join_tokens
 		ORDER BY created_at DESC, id DESC
-		LIMIT ?`, limit)
+		LIMIT $1`, limit)
 	if err != nil {
 		return nil, mapDBError("store: list node join tokens", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []NodeJoinToken
 	for rows.Next() {
@@ -193,20 +176,18 @@ func (s *Store) ListNodeJoinTokens(ctx context.Context, limit int) ([]NodeJoinTo
 func (s *Store) RevokeNodeJoinToken(ctx context.Context, id int64, now time.Time) error {
 	if now.IsZero() {
 		now = nowUTC()
+	} else {
+		now = utcTime(now)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE node_join_tokens
-		SET revoked_at = ?
-		WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL`,
-		formatTime(now.UTC()), id)
+		SET revoked_at = $1
+		WHERE id = $2 AND used_at IS NULL AND revoked_at IS NULL`,
+		now, id)
 	if err != nil {
 		return mapDBError("store: revoke node join token", err)
 	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("store: revoke node join token affected rows: %w", err)
-	}
-	if affected == 1 {
+	if tag.RowsAffected() == 1 {
 		return nil
 	}
 	// Distinguish 404 vs 409 (already used or revoked).
@@ -216,37 +197,29 @@ func (s *Store) RevokeNodeJoinToken(ctx context.Context, id int64, now time.Time
 	return fmt.Errorf("store: join token already used or revoked: %w", ErrConflict)
 }
 
-func claimJoinTokenTx(ctx context.Context, tx *sql.Tx, trimmedHash, nowFormatted string) (*NodeJoinToken, error) {
-	// Atomic single-statement consume prevents TOCTOU double-use under concurrency.
-	res, err := tx.ExecContext(ctx, `
+func claimJoinTokenTx(ctx context.Context, tx pgx.Tx, trimmedHash string, now time.Time) (*NodeJoinToken, error) {
+	// Atomic single-statement UPDATE ... RETURNING prevents TOCTOU double-use under MVCC concurrency.
+	row := tx.QueryRow(ctx, `
 		UPDATE node_join_tokens
-		SET used_at = ?
-		WHERE token_hash = ?
+		SET used_at = $1
+		WHERE token_hash = $2
 		  AND used_at IS NULL
 		  AND revoked_at IS NULL
-		  AND expires_at > ?`,
-		nowFormatted, trimmedHash, nowFormatted)
-	if err != nil {
-		return nil, mapDBError("store: consume join token", err)
-	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return nil, fmt.Errorf("store: consume join token affected rows: %w", err)
-	}
-	if affected != 1 {
-		return nil, ErrInvalidJoinToken
-	}
-	row := tx.QueryRowContext(ctx, `SELECT `+nodeJoinTokenColumns+` FROM node_join_tokens WHERE token_hash = ?`, trimmedHash)
+		  AND expires_at > $1
+		RETURNING `+nodeJoinTokenColumns,
+		now, trimmedHash)
 	tok, err := scanNodeJoinToken(row)
 	if err != nil {
-		return nil, mapDBError("store: reload consumed join token", err)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrInvalidJoinToken
+		}
+		return nil, mapDBError("store: consume join token", err)
 	}
 	return tok, nil
 }
 
 // ConsumeNodeJoinTokenAndCreateNode atomically validates and burns a single-use join token
-// and inserts the newly enrolled reverse-tunnel node inside a single SQLite write transaction.
-// resolveNode builds the node to insert from the locked token's metadata (e.g. bound node_name).
+// and inserts the newly enrolled reverse-tunnel node inside a single PostgreSQL transaction.
 func (s *Store) ConsumeNodeJoinTokenAndCreateNode(
 	ctx context.Context,
 	tokenHash string,
@@ -259,20 +232,22 @@ func (s *Store) ConsumeNodeJoinTokenAndCreateNode(
 	}
 	if now.IsZero() {
 		now = nowUTC()
+	} else {
+		now = utcTime(now)
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("store: begin consume join token: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
-	tok, err := claimJoinTokenTx(ctx, tx, trimmedHash, formatTime(now.UTC()))
+	tok, err := claimJoinTokenTx(ctx, tx, trimmedHash, now)
 	if err != nil {
 		return nil, err
 	}
@@ -296,10 +271,10 @@ func (s *Store) ConsumeNodeJoinTokenAndCreateNode(
 	}
 	node.ID = nodeID
 
-	if _, err := tx.ExecContext(ctx, `UPDATE node_join_tokens SET used_node_id = ? WHERE id = ?`, nodeID, tok.ID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE node_join_tokens SET used_node_id = $1 WHERE id = $2`, nodeID, tok.ID); err != nil {
 		return nil, mapDBError("store: link join token to node", err)
 	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("store: commit consume join token: %w", err)
 	}
 	committed = true
@@ -310,14 +285,12 @@ func (s *Store) ConsumeNodeJoinTokenAndCreateNode(
 func (s *Store) PruneExpiredNodeJoinTokens(ctx context.Context, cutoff time.Time) (int64, error) {
 	if cutoff.IsZero() {
 		cutoff = nowUTC().Add(-24 * time.Hour)
+	} else {
+		cutoff = utcTime(cutoff)
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM node_join_tokens WHERE expires_at < ?`, formatTime(cutoff.UTC()))
+	tag, err := s.pool.Exec(ctx, `DELETE FROM node_join_tokens WHERE expires_at < $1`, cutoff)
 	if err != nil {
 		return 0, mapDBError("store: prune expired join tokens", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("store: prune expired join tokens affected: %w", err)
-	}
-	return n, nil
+	return tag.RowsAffected(), nil
 }

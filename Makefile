@@ -1,10 +1,13 @@
-.PHONY: help web-install web-build web-check web-e2e test lint generate generate-check coverage build build-linux gitleaks check hooks clean
+.PHONY: help web-install web-build web-check web-e2e test-db-up test-db-down test lint generate generate-check coverage build build-linux gitleaks check hooks clean
 
 GO ?= go
 NPM ?= npm
+DOCKER ?= docker
 GOARCH ?= amd64
 WEB_TEST_SCRIPT ?= test
 GO_COVERPROFILE ?=
+WAYGATE_TEST_DATABASE_URL ?= postgres://waygate:waygate@127.0.0.1:55432/waygate_test?sslmode=disable
+export WAYGATE_TEST_DATABASE_URL
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo none)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -31,6 +34,12 @@ web-check: ## Run Web UI lint, format check, design-token check, OpenAPI drift c
 	$(NPM) --prefix web run typecheck
 	$(NPM) --prefix web run $(WEB_TEST_SCRIPT)
 	$(NPM) --prefix web run build
+
+test-db-up: ## Start local ephemeral PostgreSQL 17 test container (127.0.0.1:55432)
+	$(DOCKER) compose -f deploy/docker/docker-compose.test.yml up -d --wait
+
+test-db-down: ## Stop and remove local PostgreSQL test container
+	$(DOCKER) compose -f deploy/docker/docker-compose.test.yml down -v
 
 web-e2e: build ## Run Playwright Chromium UI/UX E2E tests against live waygated
 	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi

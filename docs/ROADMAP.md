@@ -4,7 +4,7 @@ High-level overview of implemented capabilities and upcoming work.
 
 ## Implemented
 
-- **Control Plane & Node Agent (`waygated`, `waygate-agent`):** static Go binaries (`CGO_ENABLED=0`), SQLite WAL storage with versioned migrations, internal ECDSA P-256 PKI with mTLS, one-command reverse-tunnel node enrollment (`waygate-agent join`, zero inbound management ports), `SIGHUP` certificate hot-reload, and AES-256-GCM encryption at rest.
+- **Control Plane & Node Agent (`waygated`, `waygate-agent`):** static Go binaries (`CGO_ENABLED=0`), PostgreSQL 16+ storage (`pgxpool`) with advisory-locked versioned migrations, internal ECDSA P-256 PKI with mTLS, one-command reverse-tunnel node enrollment (`waygate-agent join`, zero inbound management ports), `SIGHUP` certificate hot-reload, and AES-256-GCM encryption at rest.
 - **Modular Proxy Cores:** dynamic `CoreController` supporting agent-first (`none`), `Xray` (with unprivileged managed binary installer, gRPC live user sync, and stats), and `HAProxy` (L4 SNI/TCP passthrough with graceful reload and rollback).
 - **Universal Nodes, Gateways & Multi-Hop Chains:** `1..16` hop polymorphic chains combining managed nodes and external gateways (`dialerProxy`), `ipv4` / `ipv6` / `ipv6_prefer` / `ipv4_prefer` / `wg0` transit with native failover and `DEGRADED` status reporting, stepwise route probing, and single-count entry-hop traffic accounting.
 - **Users & Multi-Format Subscriptions:** 1:N user-to-subscription model, traffic quotas and reset schedules, isolated read-only subscription listener with mirror URL support, VLESS, Sing-box 1.12+, Clash/Mihomo, Xray JSON, JSON metadata, and customizable HTML portal with QR codes.

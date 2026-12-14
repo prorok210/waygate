@@ -277,6 +277,18 @@ func (c *Collector) flushTrafficOnShutdown(ctx context.Context, snapshots []Node
 	if c.traffic == nil {
 		return nil
 	}
+	if nth, ok := c.traffic.(NodeTrafficHandler); ok {
+		nodePayloads := collectNodeTrafficSnapshots(snapshots)
+		if !hasPendingShutdownNodeTraffic(snapshots, nodePayloads) {
+			return nil
+		}
+		flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultShutdownTrafficFlushTimeout)
+		defer cancel()
+		if ferr := nth.ApplyNodeTraffic(flushCtx, nowUnix, nodePayloads); ferr != nil {
+			return fmt.Errorf("flush node traffic on shutdown: %w", ferr)
+		}
+		return nil
+	}
 	aggregated := aggregateTrafficDeltas(snapshots)
 	if len(aggregated) == 0 {
 		return nil
@@ -315,6 +327,9 @@ func (c *Collector) applyTrafficDeltas(ctx context.Context, snapshots []NodeSnap
 	if c.traffic == nil {
 		return nil
 	}
+	if nth, ok := c.traffic.(NodeTrafficHandler); ok {
+		return c.applyNodeTraffic(ctx, nth, snapshots, nowUnix)
+	}
 	aggregated := aggregateTrafficDeltas(snapshots)
 	trafficCtx := ctx
 	var cancelTraffic context.CancelFunc
@@ -331,6 +346,80 @@ func (c *Collector) applyTrafficDeltas(ctx context.Context, snapshots []NodeSnap
 		return fmt.Errorf("apply traffic deltas: %w", err)
 	}
 	return nil
+}
+
+func (c *Collector) applyNodeTraffic(
+	ctx context.Context,
+	nth NodeTrafficHandler,
+	snapshots []NodeSnapshot,
+	nowUnix int64,
+) error {
+	nodePayloads := collectNodeTrafficSnapshots(snapshots)
+	trafficCtx := ctx
+	var cancelTraffic context.CancelFunc
+	if trafficCtx.Err() != nil && hasPendingShutdownNodeTraffic(snapshots, nodePayloads) {
+		trafficCtx, cancelTraffic = context.WithTimeout(context.WithoutCancel(ctx), defaultShutdownTrafficFlushTimeout)
+	}
+	if cancelTraffic != nil {
+		defer cancelTraffic()
+	}
+	if trafficCtx.Err() != nil {
+		return nil
+	}
+	if err := nth.ApplyNodeTraffic(trafficCtx, nowUnix, nodePayloads); err != nil {
+		return fmt.Errorf("apply node traffic: %w", err)
+	}
+	return nil
+}
+
+func collectNodeTrafficSnapshots(snapshots []NodeSnapshot) []NodeTrafficSnapshot {
+	out := make([]NodeTrafficSnapshot, 0, len(snapshots))
+	for _, snap := range snapshots {
+		if !snap.Reachable {
+			continue
+		}
+		if snap.TrafficSnapshot != nil {
+			item := *snap.TrafficSnapshot
+			if item.NodeID == 0 {
+				item.NodeID = snap.NodeID
+			}
+			item.Counters = slices.Clone(item.Counters)
+			out = append(out, item)
+			continue
+		}
+		if len(snap.UserTraffic) > 0 {
+			out = append(out, NodeTrafficSnapshot{
+				NodeID:   snap.NodeID,
+				Mode:     TrafficAccountingModeLegacy,
+				Counters: slices.Clone(snap.UserTraffic),
+			})
+		}
+	}
+	return out
+}
+
+func hasPendingShutdownNodeTraffic(snapshots []NodeSnapshot, payloads []NodeTrafficSnapshot) bool {
+	if len(payloads) == 0 {
+		return false
+	}
+	if len(aggregateTrafficDeltas(snapshots)) > 0 {
+		return true
+	}
+	for _, p := range payloads {
+		if p.Mode == TrafficAccountingModeLegacy && hasPositiveTrafficCounter(p.Counters) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPositiveTrafficCounter(counters []TrafficDelta) bool {
+	for _, c := range counters {
+		if c.Username != "" && (c.UploadBytes > 0 || c.DownloadBytes > 0) {
+			return true
+		}
+	}
+	return false
 }
 
 func aggregateTrafficDeltas(snapshots []NodeSnapshot) []TrafficDelta {

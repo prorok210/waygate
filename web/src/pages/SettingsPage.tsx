@@ -8,7 +8,7 @@ import {
   CoreSettingsTab,
   GeneralSettingsTab,
   SubPageSettingsTab,
-  SystemBackupTab,
+  SystemTab,
   TelegramSettingsTab,
   resolveSettingsTab,
 } from '@/modules/settings';
@@ -90,7 +90,7 @@ export function SettingsPage() {
             id: 'settings-tab-system',
             value: 'system',
             label: t('settings.tabs.system'),
-            content: <SystemBackupTab />,
+            content: <SystemTab />,
           },
         ]}
       />

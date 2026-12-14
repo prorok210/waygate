@@ -219,10 +219,15 @@ func (c *AgentClient) Health(ctx context.Context) (*HealthResponse, error) {
 	return &resp, nil
 }
 
-// Metrics calls GET /agent/v1/metrics.
+// Metrics calls GET /agent/v1/metrics with X-Waygate-Traffic-Mode: cumulative so
+// compatible agents return stateless raw cumulative counters while legacy agents
+// ignore the header and continue returning incremental deltas in UserTraffic.
 func (c *AgentClient) Metrics(ctx context.Context) (*MetricsResponse, error) {
 	var resp MetricsResponse
-	if err := c.doJSON(ctx, http.MethodGet, PathMetrics, nil, &resp); err != nil {
+	headers := map[string]string{
+		HeaderTrafficMode: TrafficAccountingModeCumulative,
+	}
+	if err := c.doJSONWithHeaders(ctx, http.MethodGet, PathMetrics, nil, headers, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -731,6 +736,16 @@ func validateInstallCoreUploadParams(params InstallCoreUploadParams, body io.Rea
 }
 
 func (c *AgentClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {
+	return c.doJSONWithHeaders(ctx, method, path, reqBody, nil, dst)
+}
+
+func (c *AgentClient) doJSONWithHeaders(
+	ctx context.Context,
+	method, path string,
+	reqBody any,
+	headers map[string]string,
+	dst any,
+) error {
 	if c == nil || c.httpClient == nil {
 		return ErrInvalidClientConfig
 	}
@@ -754,6 +769,9 @@ func (c *AgentClient) doJSON(ctx context.Context, method, path string, reqBody, 
 	httpReq.Header.Set("Accept", "application/json")
 	if reqBody != nil {
 		httpReq.Header.Set("Content-Type", "application/json; charset=utf-8")
+	}
+	for k, v := range headers {
+		httpReq.Header.Set(k, v)
 	}
 
 	return c.executeRequest(c.httpClient, httpReq, path, dst)

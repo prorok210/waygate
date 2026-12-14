@@ -169,12 +169,10 @@ func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, a
 
 func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFactory, mu *sync.Mutex) (*store.Store, *crypto.Box, *gatewayServiceAdapter, *chainServiceAdapter) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "data", "waygate.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := openTestStore(t)
 
 	key := make([]byte, crypto.KeySize)
-	_, err = rand.Read(key)
+	_, err := rand.Read(key)
 	require.NoError(t, err)
 	box, err := crypto.NewBox(key)
 	require.NoError(t, err)
@@ -404,7 +402,7 @@ func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
 	dataDir := filepath.Join(dir, "data")
 	cfg := config.Default()
 	cfg.DataDir = dataDir
-	cfg.DBPath = filepath.Join(dataDir, "waygate.db")
+	setTestDatabase(t, &cfg)
 	cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
 	cfg.PKIDir = filepath.Join(dataDir, "pki")
 

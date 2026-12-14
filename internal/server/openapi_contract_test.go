@@ -372,6 +372,14 @@ func TestOpenAPISecurityRequirements(t *testing.T) {
 	requireSchemes("/api/v1/events/stream", http.MethodGet, "sessionCookie")
 	requireSchemes("/api/v1/nodes/{id}/core/install", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/core/install/status", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/system/database", http.MethodGet, "sessionCookie")
+
+	readyItem := doc.Paths.Find("/api/v1/ready")
+	require.NotNil(t, readyItem, "missing path /api/v1/ready")
+	readyOp := readyItem.GetOperation(http.MethodGet)
+	require.NotNil(t, readyOp, "missing GET /api/v1/ready")
+	require.NotNil(t, readyOp.Security)
+	assert.Empty(t, *readyOp.Security, "GET /api/v1/ready must be public (security: [])")
 }
 
 func testOpenAPIHealthAndAuth(t *testing.T, h *contractHarness) {
@@ -383,6 +391,12 @@ func testOpenAPIHealthAndAuth(t *testing.T, h *contractHarness) {
 	var health HealthResponse
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &health))
 	assert.Equal(t, "ok", health.Status)
+
+	// GET /api/v1/ready
+	readyRec := h.do(env, http.MethodGet, "/api/v1/ready", nil, nil, http.StatusOK)
+	var ready ReadyResponse
+	require.NoError(t, json.Unmarshal(readyRec.Body.Bytes(), &ready))
+	assert.Equal(t, "ready", ready.Status)
 
 	// POST /api/v1/auth/login (real Argon2id verification)
 	loginRec := h.do(env, http.MethodPost, "/api/v1/auth/login", map[string]any{
@@ -1537,10 +1551,8 @@ func testOpenAPIOpsAuditAndErrors(t *testing.T, h *contractHarness) {
 
 	// 2. POST /api/v1/notify/test -> 200 when configured
 	mockNotify := NewMockNotifyTester(t)
-	backupDir := filepath.Join(t.TempDir(), "contract-backups")
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Notify = mockNotify
-		cfg.BackupDir = backupDir
 	})
 	sess := env.fastLogin(t)
 
@@ -1551,12 +1563,14 @@ func testOpenAPIOpsAuditAndErrors(t *testing.T, h *contractHarness) {
 	assert.True(t, notifyResp.OK)
 	assert.Equal(t, 2, notifyResp.SentTo)
 
-	// 3. POST /api/v1/system/backup -> 200 application/octet-stream SQLite binary
-	bkpRec := h.doWithHeaders(env, http.MethodPost, "/api/v1/system/backup", nil, sess, map[string]string{
-		"Accept": "application/octet-stream, application/json",
-	}, http.StatusOK)
-	assert.Equal(t, "application/octet-stream", bkpRec.Header().Get("Content-Type"))
-	assert.True(t, bytes.HasPrefix(bkpRec.Body.Bytes(), []byte("SQLite format 3\x00")))
+	// 3. GET /api/v1/system/database -> 200 PostgreSQL status & pool stats
+	dbRec := h.do(env, http.MethodGet, "/api/v1/system/database", nil, sess, http.StatusOK)
+	var dbResp SystemDatabaseResponse
+	require.NoError(t, json.Unmarshal(dbRec.Body.Bytes(), &dbResp))
+	assert.Equal(t, "postgresql", dbResp.Engine)
+	assert.Equal(t, "ok", dbResp.Status)
+	assert.NotEmpty(t, dbResp.ServerVersion)
+	assert.GreaterOrEqual(t, dbResp.SchemaVersion, 1)
 
 	// 4. GET /api/v1/audit
 	h.do(env, http.MethodGet, "/api/v1/audit?actor=admin&limit=20&offset=0", nil, sess, http.StatusOK)

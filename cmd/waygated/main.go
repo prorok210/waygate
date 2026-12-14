@@ -62,10 +62,10 @@ func run(
 	case "admin":
 		return runAdmin(args[1:], stdin, stdout, stderr, lookupEnv)
 
-	case "backup":
+	case "migrate":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
-		return handleSubcommandError(stderr, "waygated backup", runBackup(ctx, args[1:], stdout, stderr, lookupEnv))
+		return handleSubcommandError(stderr, "waygated migrate", runMigrate(ctx, args[1:], stdout, stderr, lookupEnv))
 
 	case "serve":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -83,7 +83,7 @@ func run(
 }
 
 func printRootUsage(w io.Writer) {
-	writeLine(w, "usage: waygated <version|pki|reality|admin|backup|serve>")
+	writeLine(w, "usage: waygated <version|pki|reality|admin|migrate|serve>")
 }
 
 func writeLine(w io.Writer, msg string) {
@@ -224,7 +224,7 @@ func resolvePKIDir(cfgFlag string, cfgFlagSet bool, pkiDirFlag string, pkiDirSet
 	}
 
 	cfgPath := resolveConfigPath(cfgFlag, cfgFlagSet, lookupEnv)
-	if cfgPath != "" || !pkiDirSet {
+	if cfgPath != "" {
 		cfg, err := config.LoadWithEnv(cfgPath, lookupEnv)
 		if err != nil {
 			return "", err
@@ -237,6 +237,17 @@ func resolvePKIDir(cfgFlag string, cfgFlagSet bool, pkiDirFlag string, pkiDirSet
 			return clean, nil
 		}
 		return cfg.PKIDir, nil
+	}
+	if !pkiDirSet {
+		if lookupEnv != nil {
+			if pkiEnv, ok := lookupEnv("WAYGATE_PKI_DIR"); ok && strings.TrimSpace(pkiEnv) != "" {
+				return strings.TrimSpace(pkiEnv), nil
+			}
+			if dataEnv, ok := lookupEnv("WAYGATE_DATA_DIR"); ok && strings.TrimSpace(dataEnv) != "" {
+				return filepath.Join(strings.TrimSpace(dataEnv), "pki"), nil
+			}
+		}
+		return filepath.Join(config.DefaultDataDir, "pki"), nil
 	}
 	return strings.TrimSpace(pkiDirFlag), nil
 }
@@ -955,7 +966,7 @@ func readAdminPassword(v adminFlagValues, stdin io.Reader, stderr io.Writer) (st
 	return pwd1, nil
 }
 
-func openAuthManagerForCLI(cfg *config.Config) (*store.Store, *auth.Manager, error) {
+func openAuthManagerForCLI(ctx context.Context, cfg *config.Config) (*store.Store, *auth.Manager, error) {
 	key, err := crypto.LoadOrCreateKey(cfg.MasterKeyPath)
 	if err != nil {
 		return nil, nil, fmt.Errorf("load master key: %w", err)
@@ -966,7 +977,7 @@ func openAuthManagerForCLI(cfg *config.Config) (*store.Store, *auth.Manager, err
 		return nil, nil, fmt.Errorf("init crypto box: %w", err)
 	}
 
-	st, err := store.Open(cfg.DBPath)
+	st, err := openStoreFromConfig(ctx, cfg, cfg.Database.AutoMigrate)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open database: %w", err)
 	}
@@ -1001,13 +1012,14 @@ func runAdminInit(args []string, stdin io.Reader, stdout, stderr io.Writer, look
 		return err
 	}
 
-	st, mgr, err := openAuthManagerForCLI(cfg)
+	ctx := context.Background()
+	st, mgr, err := openAuthManagerForCLI(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = st.Close() }()
 
-	admin, err := mgr.CreateAdmin(context.Background(), v.username, password)
+	admin, err := mgr.CreateAdmin(ctx, v.username, password)
 	if err != nil {
 		return err
 	}
@@ -1033,13 +1045,13 @@ func runAdminResetPassword(args []string, stdin io.Reader, stdout, stderr io.Wri
 		return err
 	}
 
-	st, mgr, err := openAuthManagerForCLI(cfg)
+	ctx := context.Background()
+	st, mgr, err := openAuthManagerForCLI(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = st.Close() }()
 
-	ctx := context.Background()
 	cleanUser, err := auth.ValidateAdminUsername(v.username)
 	if err != nil {
 		return err
@@ -1055,132 +1067,27 @@ func runAdminResetPassword(args []string, stdin io.Reader, stdout, stderr io.Wri
 	return nil
 }
 
-func resolveBackupDBPath(cfgFlag string, cfgFlagSet bool, dbFlag string, dbFlagSet bool, lookupEnv func(string) (string, bool)) (string, error) {
-	if dbFlagSet && !cfgFlagSet {
-		clean := strings.TrimSpace(dbFlag)
-		if clean == "" {
-			return "", usageError{errors.New("--db must not be empty")}
-		}
-		return clean, nil
-	}
-
-	cfgPath := resolveConfigPath(cfgFlag, cfgFlagSet, lookupEnv)
-	if cfgPath != "" || !dbFlagSet {
-		cfg, err := config.LoadWithEnv(cfgPath, lookupEnv)
-		if err != nil {
-			return "", err
-		}
-		if dbFlagSet {
-			clean := strings.TrimSpace(dbFlag)
-			if clean == "" {
-				return "", usageError{errors.New("--db must not be empty")}
-			}
-			return clean, nil
-		}
-		return cfg.DBPath, nil
-	}
-	return strings.TrimSpace(dbFlag), nil
-}
-
-type backupFlags struct {
-	configPath string
-	dbPathFlag string
-	outPath    string
-	setFlags   map[string]bool
-}
-
-func parseBackupFlags(args []string, stderr io.Writer) (backupFlags, error) {
-	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
+func runMigrate(ctx context.Context, args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
+	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	var v backupFlags
-	fs.StringVar(&v.configPath, "config", "", "Path to waygated JSON config file")
-	fs.StringVar(&v.dbPathFlag, "db", "", "Path to SQLite database file (overrides db_path from config)")
-	fs.StringVar(&v.outPath, "out", "", "Destination file path for atomic SQLite backup snapshot")
+	var configPath string
+	fs.StringVar(&configPath, "config", "", "Path to waygated JSON config file")
 
 	if err := fs.Parse(args); err != nil {
-		return backupFlags{}, usageError{err}
+		return usageError{err}
 	}
 	if fs.NArg() > 0 {
-		return backupFlags{}, usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
+		return usageError{fmt.Errorf("unexpected positional arguments: %v", fs.Args())}
 	}
-	if strings.TrimSpace(v.outPath) == "" {
-		return backupFlags{}, usageError{errors.New("--out is required")}
-	}
-	if strings.TrimSpace(v.outPath) == ":memory:" {
-		return backupFlags{}, usageError{errors.New("--out must be a file path")}
-	}
-	v.setFlags = collectSetFlags(fs)
-	return v, nil
-}
-
-func validateBackupSourceDB(dbPath string) (string, error) {
-	if strings.TrimSpace(dbPath) == ":memory:" {
-		return "", usageError{errors.New("--db must be a file path")}
-	}
-	cleanDB, err := validateRegularFilePath(dbPath)
-	if err != nil {
-		return "", fmt.Errorf("source database path: %w", err)
-	}
-	absDB, err := filepath.Abs(cleanDB)
-	if err != nil {
-		return "", fmt.Errorf("resolve source database path: %w", err)
-	}
-	absDB = filepath.Clean(absDB)
-	if err := checkNoSymlinkComponents(absDB, false); err != nil {
-		return "", fmt.Errorf("source database: %w", err)
-	}
-	dbInfo, err := os.Lstat(absDB)
-	if err != nil {
-		return "", fmt.Errorf("stat source database: %w", err)
-	}
-	if dbInfo.Mode()&os.ModeSymlink != 0 {
-		return "", fmt.Errorf("source database: %w: %s", errSymlinkPath, filepath.Base(absDB))
-	}
-	if !dbInfo.Mode().IsRegular() {
-		return "", fmt.Errorf("source database %s is not a regular file", filepath.Base(absDB))
-	}
-	return absDB, nil
-}
-
-func validateBackupDestination(outPath, absDB string) (string, string, error) {
-	cleanOut, err := validateRegularFilePath(outPath)
-	if err != nil {
-		return "", "", fmt.Errorf("backup destination path: %w", err)
-	}
-	absOut, err := filepath.Abs(cleanOut)
-	if err != nil {
-		return "", "", fmt.Errorf("resolve backup destination path: %w", err)
-	}
-	absOut = filepath.Clean(absOut)
-	if absOut == absDB {
-		return "", "", errors.New("backup destination must differ from source database path")
-	}
-	if err := checkNoSymlinkComponents(absOut, true); err != nil {
-		return "", "", fmt.Errorf("backup destination: %w", err)
-	}
-	return cleanOut, absOut, nil
-}
-
-func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) error {
-	v, err := parseBackupFlags(args, stderr)
-	if err != nil {
-		return err
-	}
-	dbPath, err := resolveBackupDBPath(v.configPath, v.setFlags["config"], v.dbPathFlag, v.setFlags["db"], lookupEnv)
-	if err != nil {
-		return err
-	}
-	absDB, err := validateBackupSourceDB(dbPath)
-	if err != nil {
-		return err
-	}
-	cleanOut, absOut, err := validateBackupDestination(v.outPath, absDB)
+	setFlags := collectSetFlags(fs)
+	cfgPath := resolveConfigPath(configPath, setFlags["config"], lookupEnv)
+	cfg, err := config.LoadWithEnv(cfgPath, lookupEnv)
 	if err != nil {
 		return err
 	}
 
-	st, err := store.Open(absDB)
+	st, err := openStoreFromConfig(ctx, cfg, true)
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
@@ -1190,15 +1097,9 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer, loo
 		}
 	}()
 
-	if err := st.Backup(ctx, absOut); err != nil {
-		return err
-	}
-	outInfo, err := os.Lstat(absOut)
+	ver, err := st.SchemaVersion(ctx)
 	if err != nil {
-		return fmt.Errorf("stat backup output: %w", err)
-	}
-	if outInfo.Mode()&os.ModeSymlink != 0 || !outInfo.Mode().IsRegular() {
-		return errors.New("backup destination is not a regular file")
+		return fmt.Errorf("read schema version: %w", err)
 	}
 
 	closeErr := st.Close()
@@ -1207,7 +1108,7 @@ func runBackup(ctx context.Context, args []string, stdout, stderr io.Writer, loo
 		return fmt.Errorf("close database: %w", closeErr)
 	}
 
-	writef(stdout, "backed up database to %s (%d bytes)\n", cleanOut, outInfo.Size())
+	writef(stdout, "database migrated (schema_version=%d)\n", ver)
 	return nil
 }
 

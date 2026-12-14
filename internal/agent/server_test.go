@@ -367,12 +367,14 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 	assert.Equal(t, "exit", health.Role)
 	assert.Len(t, health.ActiveInbounds, 2)
 
-	// 3. GET /agent/v1/metrics
+	// 3. GET /agent/v1/metrics (AgentClient negotiates stateless cumulative traffic mode)
 	metricsResp, err := client.Metrics(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, now.Unix(), metricsResp.Timestamp)
 	assert.Equal(t, uint64(4096), metricsResp.System.NetRxBytes)
-	assert.Len(t, metricsResp.UserTraffic, 1)
+	assert.Equal(t, proto.TrafficAccountingModeCumulative, metricsResp.TrafficAccountingMode)
+	assert.Empty(t, metricsResp.UserTraffic)
+	assert.Len(t, metricsResp.UserTrafficTotals, 1)
 
 	mockGRPC.mu.Lock()
 	usedReset := mockGRPC.lastQueryReset

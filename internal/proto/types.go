@@ -52,6 +52,12 @@ const (
 	HeaderCoreReinstall = "X-Waygate-Core-Reinstall"
 )
 
+// HTTP headers and mode values for stateless cumulative traffic accounting on PathMetrics.
+const (
+	HeaderTrafficMode               = "X-Waygate-Traffic-Mode"
+	TrafficAccountingModeCumulative = "cumulative"
+)
+
 // Artifact format values accepted for core binary installation.
 const (
 	CoreInstallFormatBinary = "binary"
@@ -313,11 +319,14 @@ type InstallCoreStatusResponse struct {
 
 // MetricsResponse is returned by GET /agent/v1/metrics.
 type MetricsResponse struct {
-	Timestamp     int64              `json:"timestamp"`
-	System        SystemMetrics      `json:"system"`
-	UserTraffic   []UserTrafficDelta `json:"user_traffic"`
-	UserOnlineIPs []UserOnlineIP     `json:"user_online_ips,omitempty"`
-	TrafficError  string             `json:"traffic_error,omitempty"`
+	Timestamp             int64              `json:"timestamp"`
+	System                SystemMetrics      `json:"system"`
+	UserTraffic           []UserTrafficDelta `json:"user_traffic"`
+	UserOnlineIPs         []UserOnlineIP     `json:"user_online_ips,omitempty"`
+	TrafficError          string             `json:"traffic_error,omitempty"`
+	TrafficAccountingMode string             `json:"traffic_accounting_mode,omitempty"`
+	CoreInstanceID        string             `json:"core_instance_id,omitempty"`
+	UserTrafficTotals     []UserTrafficDelta `json:"user_traffic_totals,omitempty"`
 }
 
 // UserOnlineIP holds the most recently observed active client IP for an Xray user email.

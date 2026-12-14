@@ -1,27 +1,25 @@
 package store
 
 import (
+	"bytes"
 	"context"
-	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
-	// Register pure-Go SQLite database/sql driver.
-	_ "modernc.org/sqlite"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
-	// timeFormat stores UTC timestamps with fixed-width nanoseconds so SQLite
-	// string comparisons and ORDER BY match chronological order exactly.
-	timeFormat = "2006-01-02T15:04:05.000000000Z"
-
-	// readPoolMaxOpenConns bounds the dedicated read-only WAL SQLite connection pool.
-	readPoolMaxOpenConns = 4
+	defaultMaxConns        = 25
+	defaultMinConns        = 2
+	defaultMaxConnLifetime = 30 * time.Minute
+	defaultMaxConnIdleTime = 5 * time.Minute
+	defaultConnectTimeout  = 10 * time.Second
 )
 
 var (
@@ -33,453 +31,279 @@ var (
 	ErrInvalidInput = errors.New("store: invalid input")
 	// ErrLastAdmin is returned when attempting to delete the sole remaining admin account.
 	ErrLastAdmin = errors.New("store: cannot delete last admin")
+	// ErrSchemaOutOfDate is returned when AutoMigrate is false and pending migrations exist.
+	ErrSchemaOutOfDate = errors.New("store: database schema is out of date; run 'waygated migrate'")
 )
 
-// Store wraps a file-backed SQLite database configured with WAL mode, foreign keys,
-// a dedicated read-only WAL connection pool, and versioned schema migrations.
+// OpenOptions configures a PostgreSQL-backed Store.
+type OpenOptions struct {
+	DSN             string
+	MaxConns        int32
+	MinConns        int32
+	MaxConnLifetime time.Duration
+	MaxConnIdleTime time.Duration
+	ConnectTimeout  time.Duration
+	AutoMigrate     bool
+}
+
+// PoolStats describes current pgxpool connection counts.
+type PoolStats struct {
+	AcquiredConns int32
+	IdleConns     int32
+	TotalConns    int32
+	MaxConns      int32
+}
+
+// DatabaseInfo summarizes runtime PostgreSQL health, version, schema, and pool state.
+type DatabaseInfo struct {
+	Engine        string
+	Status        string
+	ServerVersion string
+	SchemaVersion int
+	Pool          PoolStats
+}
+
+// Store wraps a PostgreSQL pgxpool connection pool and versioned schema migrations.
 type Store struct {
-	db     *sql.DB
-	readDB *sql.DB
-	dbPath string
+	pool *pgxpool.Pool
 }
 
-func isInMemoryDBPath(raw string) bool {
-	trimmed := strings.TrimSpace(raw)
-	lower := strings.ToLower(trimmed)
-	if lower == ":memory:" || strings.HasPrefix(lower, "file::memory:") || strings.Contains(lower, "mode=memory") {
-		return true
+// Open initializes a PostgreSQL connection pool, verifies connectivity, and either
+// applies pending schema migrations (when opts.AutoMigrate is true) or verifies
+// that the schema matches the binary's expected migration version.
+func Open(ctx context.Context, opts OpenOptions) (*Store, error) {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	u, err := url.Parse(trimmed)
-	if err != nil {
-		return false
-	}
-	return isMemoryFileURI(u) || hasMemoryModeQuery(u.Query())
-}
-
-func isMemoryFileURI(u *url.URL) bool {
-	if !strings.EqualFold(u.Scheme, "file") {
-		return false
-	}
-	trimmedPath := strings.TrimPrefix(u.Path, "/")
-	if strings.EqualFold(u.Opaque, ":memory:") || strings.EqualFold(u.Path, ":memory:") || strings.EqualFold(trimmedPath, ":memory:") {
-		return true
-	}
-	unesc, err := url.PathUnescape(u.Opaque)
-	return err == nil && strings.EqualFold(strings.TrimPrefix(unesc, "/"), ":memory:")
-}
-
-func hasMemoryModeQuery(q url.Values) bool {
-	for k, vals := range q {
-		if !strings.EqualFold(k, "mode") {
-			continue
-		}
-		for _, v := range vals {
-			if strings.EqualFold(v, "memory") {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func prepareDBPath(dbPath string) (string, error) {
-	if strings.TrimSpace(dbPath) == "" {
-		return "", fmt.Errorf("%w: db path must not be empty", ErrInvalidInput)
-	}
-	if strings.ContainsRune(dbPath, '\x00') {
-		return "", fmt.Errorf("%w: db path contains NUL byte", ErrInvalidInput)
-	}
-	if isInMemoryDBPath(dbPath) {
-		return "", fmt.Errorf("%w: in-memory sqlite database is not supported", ErrInvalidInput)
-	}
-
-	absPath, err := filepath.Abs(dbPath)
-	if err != nil {
-		return "", fmt.Errorf("store: resolve db path: %w", err)
-	}
-	cleanPath := filepath.Clean(absPath)
-
-	// Reject symlinks on ancestors, the SQLite file, and its WAL/SHM sidecar paths before opening.
-	if err := checkNoSymlinkAncestors(cleanPath); err != nil {
-		return "", err
-	}
-	for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
-		if err := rejectIfSymlinkOrNonRegular(p); err != nil {
-			return "", err
-		}
-	}
-	if err := ensureSecureParentDir(filepath.Dir(cleanPath)); err != nil {
-		return "", err
-	}
-	if err := ensureSecureFile(cleanPath); err != nil {
-		return "", err
-	}
-	// Harden any pre-existing WAL/SHM sidecar files BEFORE SQLite opens the database and
-	// acquires POSIX fcntl record locks (closing any fd after sql.Open clears those locks).
-	for _, p := range []string{cleanPath + "-wal", cleanPath + "-shm"} {
-		if err := hardenExistingRegularFile(p, false); err != nil {
-			return "", err
-		}
-	}
-	return cleanPath, nil
-}
-
-// Open initializes a file-backed SQLite store at dbPath, enforces 0700 parent
-// directories and 0600 file permissions while rejecting symlinks, configures
-// required PRAGMAs, and applies all pending schema migrations.
-func Open(dbPath string) (*Store, error) {
-	cleanPath, err := prepareDBPath(dbPath)
+	poolCfg, connectTimeout, err := buildPoolConfig(opts)
 	if err != nil {
 		return nil, err
 	}
 
-	db, err := sql.Open("sqlite", cleanPath)
+	initCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+
+	pool, err := pgxpool.NewWithConfig(initCtx, poolCfg)
 	if err != nil {
-		return nil, fmt.Errorf("store: open sqlite: %w", err)
+		return nil, errors.New("store: initialize postgres pool failed")
 	}
 
-	// Single writer connection guarantees consistent PRAGMA state (foreign_keys, busy_timeout)
-	// and prevents SQLITE_BUSY write contention.
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
-
-	s := &Store{
-		db:     db,
-		dbPath: cleanPath,
+	if err := pool.Ping(initCtx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("store: ping postgres: %w", err)
 	}
 
-	if err := withStrictUmask(func() error { return s.initSchema(cleanPath) }); err != nil {
-		_ = db.Close()
-		return nil, err
+	s := &Store{pool: pool}
+	if opts.AutoMigrate {
+		if err := s.Migrate(ctx); err != nil {
+			pool.Close()
+			return nil, err
+		}
+	} else {
+		if err := s.verifySchemaCurrent(ctx); err != nil {
+			pool.Close()
+			return nil, err
+		}
 	}
-	var readDB *sql.DB
-	if err := withStrictUmask(func() error {
-		var openErr error
-		readDB, openErr = openReadPool(cleanPath)
-		return openErr
-	}); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	s.readDB = readDB
-
 	return s, nil
 }
 
-func (s *Store) initSchema(cleanPath string) error {
-	if err := s.configurePragmas(); err != nil {
-		return err
+func buildPoolConfig(opts OpenOptions) (*pgxpool.Config, time.Duration, error) {
+	dsn := strings.TrimSpace(opts.DSN)
+	if dsn == "" {
+		return nil, 0, fmt.Errorf("%w: postgres DSN must not be empty", ErrInvalidInput)
 	}
-	if err := s.migrate(); err != nil {
-		return err
+	if strings.ContainsRune(dsn, '\x00') {
+		return nil, 0, fmt.Errorf("%w: postgres DSN contains NUL byte", ErrInvalidInput)
 	}
-	if err := s.seedDefaultAlertRules(context.Background()); err != nil {
-		return err
-	}
-	// Verify DB and WAL/SHM sidecars created under umask 0077 have <= 0600 permissions
-	// using lstat only. Never open/close these paths after sql.Open: on Unix/Linux,
-	// closing any fd on waygate.db-shm strips SQLite's POSIX WAL DMS lock, allowing
-	// another process closing the DB to unlink -wal/-shm and trigger SQLITE_IOERR_SHORT_READ (522).
-	for _, p := range []string{cleanPath, cleanPath + "-wal", cleanPath + "-shm"} {
-		if err := verifyExistingRegularFileMode(p); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
-func readOnlyWALDSN(cleanPath string) string {
-	u := url.URL{
-		Scheme:   "file",
-		Path:     cleanPath,
-		RawQuery: "mode=ro&_pragma=query_only(ON)&_pragma=busy_timeout(5000)",
-	}
-	return u.String()
-}
-
-func openReadPool(cleanPath string) (*sql.DB, error) {
-	readDB, err := sql.Open("sqlite", readOnlyWALDSN(cleanPath))
+	poolCfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("store: open sqlite read pool: %w", err)
-	}
-	readDB.SetMaxOpenConns(readPoolMaxOpenConns)
-	readDB.SetMaxIdleConns(readPoolMaxOpenConns)
-
-	ctx := context.Background()
-	var queryOnly int
-	if err := readDB.QueryRowContext(ctx, "PRAGMA query_only;").Scan(&queryOnly); err != nil {
-		_ = readDB.Close()
-		return nil, fmt.Errorf("store: verify read pool query_only pragma: %w", err)
-	}
-	if queryOnly != 1 {
-		_ = readDB.Close()
-		return nil, errors.New("store: read pool query_only pragma failed to enable")
+		// Never leak raw DSN credentials in parse errors.
+		return nil, 0, fmt.Errorf("%w: invalid postgres DSN", ErrInvalidInput)
 	}
 
-	var busyTimeout int
-	if err := readDB.QueryRowContext(ctx, "PRAGMA busy_timeout;").Scan(&busyTimeout); err != nil {
-		_ = readDB.Close()
-		return nil, fmt.Errorf("store: verify read pool busy_timeout pragma: %w", err)
+	maxConns := opts.MaxConns
+	if maxConns <= 0 {
+		maxConns = defaultMaxConns
 	}
-	if busyTimeout != 5000 {
-		_ = readDB.Close()
-		return nil, fmt.Errorf("store: expected read pool busy_timeout=5000, got %d", busyTimeout)
+	minConns := opts.MinConns
+	if minConns < 0 {
+		minConns = defaultMinConns
+	}
+	if minConns > maxConns {
+		minConns = maxConns
+	}
+	maxLifetime := opts.MaxConnLifetime
+	if maxLifetime <= 0 {
+		maxLifetime = defaultMaxConnLifetime
+	}
+	maxIdle := opts.MaxConnIdleTime
+	if maxIdle <= 0 {
+		maxIdle = defaultMaxConnIdleTime
+	}
+	connectTimeout := opts.ConnectTimeout
+	if connectTimeout <= 0 {
+		connectTimeout = defaultConnectTimeout
 	}
 
-	// Verify the read pool can actually read WAL database pages at startup rather than
-	// relying solely on connection-local PRAGMAs.
-	var migrationCount int
-	if err := readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations`).Scan(&migrationCount); err != nil {
-		_ = readDB.Close()
-		return nil, fmt.Errorf("store: verify read pool table access: %w", err)
+	poolCfg.MaxConns = maxConns
+	poolCfg.MinConns = minConns
+	poolCfg.MaxConnLifetime = maxLifetime
+	poolCfg.MaxConnIdleTime = maxIdle
+	if poolCfg.ConnConfig.RuntimeParams == nil {
+		poolCfg.ConnConfig.RuntimeParams = make(map[string]string)
 	}
-	return readDB, nil
+	poolCfg.ConnConfig.RuntimeParams["TimeZone"] = "UTC"
+	if poolCfg.ConnConfig.ConnectTimeout <= 0 || opts.ConnectTimeout > 0 {
+		poolCfg.ConnConfig.ConnectTimeout = connectTimeout
+	}
+	return poolCfg, connectTimeout, nil
 }
 
-// reader returns the dedicated read-only WAL connection pool.
-func (s *Store) reader() *sql.DB {
-	if s.readDB != nil {
-		return s.readDB
-	}
-	return s.db
-}
-
-func (s *Store) configurePragmas() error {
-	ctx := context.Background()
-	pragmas := []string{
-		"PRAGMA journal_mode=WAL;",
-		"PRAGMA foreign_keys=ON;",
-		"PRAGMA busy_timeout=5000;",
-		"PRAGMA synchronous=NORMAL;",
-	}
-	for _, stmt := range pragmas {
-		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("store: apply pragma %q: %w", stmt, err)
-		}
-	}
-
-	var fk int
-	if err := s.db.QueryRowContext(ctx, "PRAGMA foreign_keys;").Scan(&fk); err != nil {
-		return fmt.Errorf("store: verify foreign_keys pragma: %w", err)
-	}
-	if fk != 1 {
-		return errors.New("store: foreign_keys pragma failed to enable")
-	}
-
-	var mode string
-	if err := s.db.QueryRowContext(ctx, "PRAGMA journal_mode;").Scan(&mode); err != nil {
-		return fmt.Errorf("store: verify journal_mode pragma: %w", err)
-	}
-	if !strings.EqualFold(mode, "wal") {
-		return fmt.Errorf("store: expected journal_mode=wal, got %q", mode)
-	}
-	return nil
-}
-
-// Close closes the underlying SQLite read pool and primary database connection.
+// Close closes the underlying PostgreSQL connection pool.
 func (s *Store) Close() error {
-	if s == nil {
+	if s == nil || s.pool == nil {
 		return nil
 	}
-	var readErr, dbErr error
-	if s.readDB != nil && s.readDB != s.db {
-		readErr = s.readDB.Close()
-	}
-	if s.db != nil {
-		dbErr = s.db.Close()
-	}
-	return errors.Join(readErr, dbErr)
+	s.pool.Close()
+	return nil
 }
 
-// Ping verifies database connectivity for both the primary writer and read pool (if configured).
+// Ping verifies PostgreSQL connectivity.
 func (s *Store) Ping(ctx context.Context) error {
-	if s == nil || s.db == nil {
+	if s == nil || s.pool == nil {
 		return errors.New("store: database is closed")
 	}
-	if err := s.db.PingContext(ctx); err != nil {
-		return err
-	}
-	if s.readDB != nil && s.readDB != s.db {
-		return s.readDB.PingContext(ctx)
-	}
-	return nil
+	return s.pool.Ping(ctx)
 }
 
-func (s *Store) validateBackupDest(destPath string) (string, error) {
-	if s == nil || s.db == nil {
-		return "", errors.New("store: database is closed")
+// PoolStats returns a snapshot of the pgxpool connection statistics.
+func (s *Store) PoolStats() PoolStats {
+	if s == nil || s.pool == nil {
+		return PoolStats{}
 	}
-	if strings.TrimSpace(destPath) == "" || isInMemoryDBPath(destPath) {
-		return "", fmt.Errorf("%w: backup destination must be a file path", ErrInvalidInput)
+	st := s.pool.Stat()
+	return PoolStats{
+		AcquiredConns: st.AcquiredConns(),
+		IdleConns:     st.IdleConns(),
+		TotalConns:    st.TotalConns(),
+		MaxConns:      st.MaxConns(),
 	}
-	if strings.ContainsRune(destPath, '\x00') {
-		return "", fmt.Errorf("%w: backup path contains NUL byte", ErrInvalidInput)
-	}
-
-	absDest, err := filepath.Abs(destPath)
-	if err != nil {
-		return "", fmt.Errorf("store: resolve backup path: %w", err)
-	}
-	cleanDest := filepath.Clean(absDest)
-	if cleanDest == s.dbPath {
-		return "", fmt.Errorf("%w: backup destination must differ from live db path", ErrInvalidInput)
-	}
-	if err := verifyBackupDestNoSymlinks(cleanDest); err != nil {
-		return "", err
-	}
-	if err := ensureSecureParentDir(filepath.Dir(cleanDest)); err != nil {
-		return "", err
-	}
-	return cleanDest, nil
 }
 
-func verifyBackupDestNoSymlinks(cleanDest string) error {
-	if err := checkNoSymlinkAncestors(cleanDest); err != nil {
-		return err
+// DatabaseInfo queries live PostgreSQL status, server version, schema version, and pool stats.
+// When the database is unreachable or queries fail, it returns Status="degraded" without
+// exposing raw database errors.
+func (s *Store) DatabaseInfo(ctx context.Context) DatabaseInfo {
+	info := DatabaseInfo{
+		Engine: "postgresql",
+		Status: "degraded",
+		Pool:   s.PoolStats(),
 	}
-	return rejectIfSymlinkOrNonRegular(cleanDest)
+	if s == nil || s.pool == nil {
+		return info
+	}
+	if err := s.pool.Ping(ctx); err != nil {
+		return info
+	}
+
+	var serverVersion string
+	if err := s.pool.QueryRow(ctx, `SELECT current_setting('server_version')`).Scan(&serverVersion); err != nil {
+		return info
+	}
+	schemaVersion, err := s.SchemaVersion(ctx)
+	if err != nil {
+		return info
+	}
+
+	info.Status = "ok"
+	info.ServerVersion = normalizeServerVersion(serverVersion)
+	info.SchemaVersion = schemaVersion
+	info.Pool = s.PoolStats()
+	return info
 }
 
-// Backup writes a consistent snapshot of the SQLite database to destPath using
-// VACUUM INTO a temporary file in the destination directory (0700), refuses symlinks,
-// sets mode 0600, fsyncs, and atomically renames it into place.
-func (s *Store) Backup(ctx context.Context, destPath string) error {
-	cleanDest, err := s.validateBackupDest(destPath)
-	if err != nil {
-		return err
+func normalizeServerVersion(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if idx := strings.IndexByte(trimmed, ' '); idx > 0 {
+		return trimmed[:idx]
 	}
-	destDir := filepath.Dir(cleanDest)
-
-	stageDir, err := os.MkdirTemp(destDir, ".waygate-backup-*")
-	if err != nil {
-		return fmt.Errorf("store: create backup staging dir: %w", err)
-	}
-	defer func() {
-		_ = os.RemoveAll(stageDir)
-	}()
-	if err := chmodDirNoFollow(stageDir, dirMode); err != nil {
-		return err
-	}
-
-	tmpPath := filepath.Join(stageDir, "snapshot.db")
-	if err := withStrictUmask(func() error {
-		_, err := s.db.ExecContext(ctx, "VACUUM INTO ?", tmpPath)
-		return err
-	}); err != nil {
-		return fmt.Errorf("store: vacuum into backup: %w", err)
-	}
-
-	if err := hardenExistingRegularFile(tmpPath, true); err != nil {
-		return err
-	}
-	// Re-check destination immediately before atomic rename.
-	if err := verifyBackupDestNoSymlinks(cleanDest); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, cleanDest); err != nil {
-		return fmt.Errorf("store: atomic rename backup: %w", err)
-	}
-
-	_ = syncDir(destDir)
-	return nil
+	return trimmed
 }
 
 func nowUTC() time.Time {
-	return time.Now().UTC()
+	return time.Now().UTC().Truncate(time.Microsecond)
 }
 
-func formatTime(t time.Time) string {
-	return t.UTC().Format(timeFormat)
+func utcTime(t time.Time) time.Time {
+	return t.UTC().Truncate(time.Microsecond)
 }
 
-func formatNullTime(t *time.Time) sql.NullString {
+func utcPtrTime(t *time.Time) *time.Time {
 	if t == nil {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: formatTime(*t), Valid: true}
-}
-
-func parseTime(raw string) (time.Time, error) {
-	if raw == "" {
-		return time.Time{}, nil
-	}
-	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
-		return t.UTC(), nil
-	}
-	t, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("store: parse timestamp: %w", err)
-	}
-	return t.UTC(), nil
-}
-
-func parseNullTime(ns sql.NullString) (*time.Time, error) {
-	if !ns.Valid || ns.String == "" {
-		return nil, nil
-	}
-	t, err := parseTime(ns.String)
-	if err != nil {
-		return nil, err
-	}
-	return &t, nil
-}
-
-func boolToInt(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-func intToBool(v int) bool {
-	return v != 0
-}
-
-func nullInt64(v *int64) sql.NullInt64 {
-	if v == nil {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: *v, Valid: true}
-}
-
-func ptrInt64(v sql.NullInt64) *int64 {
-	if !v.Valid {
 		return nil
 	}
-	out := v.Int64
-	return &out
+	v := t.UTC().Truncate(time.Microsecond)
+	return &v
 }
 
-func nullBoolToInt(v *bool) sql.NullInt64 {
-	if v == nil {
-		return sql.NullInt64{}
+// compactJSON removes insignificant whitespace inserted by PostgreSQL JSONB::text
+// so scanned JSON strings stay compact and consistent with encoding/json.Marshal.
+func compactJSON(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" || trimmed == "[]" {
+		return trimmed
 	}
-	return sql.NullInt64{Int64: int64(boolToInt(*v)), Valid: true}
-}
-
-func ptrBoolFromNullInt(v sql.NullInt64) *bool {
-	if !v.Valid {
-		return nil
+	var buf bytes.Buffer
+	buf.Grow(len(trimmed))
+	if err := json.Compact(&buf, []byte(trimmed)); err != nil {
+		return trimmed
 	}
-	out := v.Int64 != 0
-	return &out
+	return buf.String()
 }
 
-// mapDBError converts SQLite driver errors into stable sentinel errors without
-// leaking sensitive column values.
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func requireAffected(tag pgconn.CommandTag) error {
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// mapDBError converts pgx/PostgreSQL errors into stable sentinel errors without
+// leaking sensitive column values or raw SQL details.
 func mapDBError(op string, err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	msg := err.Error()
-	if strings.Contains(msg, "UNIQUE constraint failed") {
-		return fmt.Errorf("%s: %w", op, ErrConflict)
-	}
-	if strings.Contains(msg, "CHECK constraint failed") || strings.Contains(msg, "FOREIGN KEY constraint failed") || strings.Contains(msg, "NOT NULL constraint failed") {
-		return fmt.Errorf("%s: %w", op, ErrInvalidInput)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "23505": // unique_violation
+			return fmt.Errorf("%s: %w", op, ErrConflict)
+		case "23502", "23503", "23514", "22P02": // not_null, foreign_key, check, invalid_text_representation
+			return fmt.Errorf("%s: %w", op, ErrInvalidInput)
+		}
 	}
 	return fmt.Errorf("%s: %w", op, err)
+}
+
+// mapDeleteDBError maps PostgreSQL ON DELETE RESTRICT violations (23503) to
+// ErrConflict so concurrent reference races on DELETE return 409 instead of 400.
+func mapDeleteDBError(op string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return fmt.Errorf("%s: %w", op, ErrConflict)
+	}
+	return mapDBError(op, err)
 }

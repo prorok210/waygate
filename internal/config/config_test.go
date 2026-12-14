@@ -15,12 +15,44 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDefaultConfigValid(t *testing.T) {
+const testValidPostgresDSN = "postgres://waygate:test-pass@127.0.0.1:5432/waygate?sslmode=disable"
+
+func defaultValidConfig() Config {
 	cfg := Default()
-	require.NoError(t, cfg.Validate(), "Default().Validate()")
+	cfg.Database.SetURL(testValidPostgresDSN)
+	return cfg
+}
+
+func envWithTestDB(extra map[string]string) func(string) (string, bool) {
+	return func(k string) (string, bool) {
+		if extra != nil {
+			if v, ok := extra[k]; ok {
+				return v, true
+			}
+		}
+		if k == "WAYGATE_DATABASE_URL" {
+			return testValidPostgresDSN, true
+		}
+		return "", false
+	}
+}
+
+func TestDefaultConfigValid(t *testing.T) {
+	// Default() without Database.URL or URLFile fails closed.
+	rawDefault := Default()
+	require.ErrorIs(t, rawDefault.Validate(), ErrInvalidConfig, "Default() without DB URL must fail closed")
+
+	cfg := defaultValidConfig()
+	require.NoError(t, cfg.Validate(), "Default() with DB URL Validate()")
 
 	assert.Equal(t, DefaultDataDir, cfg.DataDir)
-	assert.Equal(t, filepath.Join(DefaultDataDir, "waygate.db"), cfg.DBPath)
+	assert.Equal(t, testValidPostgresDSN, cfg.Database.URL())
+	assert.Equal(t, DefaultDBMaxConns, cfg.Database.MaxConns)
+	assert.Equal(t, DefaultDBMinConns, cfg.Database.MinConns)
+	assert.Equal(t, DefaultDBMaxConnLifetimeSec, cfg.Database.MaxConnLifetimeSec)
+	assert.Equal(t, DefaultDBMaxConnIdleSec, cfg.Database.MaxConnIdleSec)
+	assert.Equal(t, DefaultDBConnectTimeoutSec, cfg.Database.ConnectTimeoutSec)
+	assert.True(t, cfg.Database.AutoMigrate)
 	assert.Equal(t, filepath.Join(DefaultDataDir, "master.key"), cfg.MasterKeyPath)
 	assert.Equal(t, filepath.Join(DefaultDataDir, "pki"), cfg.PKIDir)
 	assert.Equal(t, "127.0.0.1:8090", cfg.AdminListen)
@@ -38,11 +70,16 @@ func TestDefaultConfigValid(t *testing.T) {
 	assert.Equal(t, "https://api.telegram.org", cfg.Telegram.APIBaseURL)
 	assert.Empty(t, cfg.Telegram.BotToken())
 
-	// Load with empty path and empty env returns valid defaults.
-	loaded, err := LoadWithEnv("", func(string) (string, bool) { return "", false })
-	require.NoError(t, err, "LoadWithEnv empty")
+	// Load with empty path and empty env fails closed because database config is missing.
+	_, err := LoadWithEnv("", func(string) (string, bool) { return "", false })
+	require.ErrorIs(t, err, ErrInvalidConfig, "LoadWithEnv without DB URL")
+
+	// Load with empty path and WAYGATE_DATABASE_URL returns valid defaults.
+	loaded, err := LoadWithEnv("", envWithTestDB(nil))
+	require.NoError(t, err, "LoadWithEnv with WAYGATE_DATABASE_URL")
 	assert.Equal(t, DefaultAdminListen, loaded.AdminListen)
 	assert.Equal(t, DefaultSubListen, loaded.SubListen)
+	assert.Equal(t, testValidPostgresDSN, loaded.Database.URL())
 }
 
 func TestLoadStrictJSONAndUnknownFieldsRejected(t *testing.T) {
@@ -71,9 +108,9 @@ func TestLoadStrictJSONAndUnknownFieldsRejected(t *testing.T) {
 	}`, customDataDir)
 	require.NoError(t, os.WriteFile(validPath, []byte(validJSON), 0o600), "write config")
 
-	cfg, err := LoadWithEnv(validPath, noEnv)
+	cfg, err := LoadWithEnv(validPath, envWithTestDB(nil))
 	require.NoError(t, err, "LoadWithEnv valid JSON")
-	assert.Equal(t, filepath.Join(customDataDir, "waygate.db"), cfg.DBPath)
+	assert.Equal(t, testValidPostgresDSN, cfg.Database.URL())
 	assert.Equal(t, filepath.Join(customDataDir, "master.key"), cfg.MasterKeyPath)
 	assert.Equal(t, filepath.Join(customDataDir, "pki"), cfg.PKIDir)
 	assert.Equal(t, "https://sub.example.com", cfg.SubBaseURL)
@@ -139,7 +176,7 @@ func TestSymlinkAndBotTokenPermissionEnforcement(t *testing.T) {
 	tokenPath := filepath.Join(dir, "tg.token")
 	require.NoError(t, os.WriteFile(tokenPath, []byte(secretToken+"\n"), 0o600), "write token")
 
-	cfg := Default()
+	cfg := defaultValidConfig()
 	cfg.SubPrefix = "super-secret-sub-prefix"
 	cfg.Telegram.Enabled = true
 	cfg.Telegram.BotTokenFile = tokenPath
@@ -170,7 +207,7 @@ func TestSymlinkAndBotTokenPermissionEnforcement(t *testing.T) {
 	// 4. Mode 0400 bot token file is allowed (<= 0600).
 	token0400 := filepath.Join(dir, "tg-0400.token")
 	require.NoError(t, os.WriteFile(token0400, []byte(secretToken), 0o400), "write 0400 token")
-	cfg0400 := Default()
+	cfg0400 := defaultValidConfig()
 	cfg0400.Telegram.Enabled = true
 	cfg0400.Telegram.BotTokenFile = token0400
 	cfg0400.Telegram.AllowedChatIDs = []int64{42}
@@ -181,7 +218,7 @@ func TestSymlinkAndBotTokenPermissionEnforcement(t *testing.T) {
 		badPermPath := filepath.Join(dir, fmt.Sprintf("tg-%04o.token", perm))
 		require.NoError(t, os.WriteFile(badPermPath, []byte(secretToken), 0o600), "write token")
 		require.NoErrorf(t, os.Chmod(badPermPath, perm), "chmod %04o", perm)
-		c := Default()
+		c := defaultValidConfig()
 		c.Telegram.Enabled = true
 		c.Telegram.BotTokenFile = badPermPath
 		c.Telegram.AllowedChatIDs = []int64{42}
@@ -193,7 +230,7 @@ func TestSymlinkAndBotTokenPermissionEnforcement(t *testing.T) {
 	// 6. Symlink bot token file rejected.
 	symToken := filepath.Join(dir, "sym-tg.token")
 	require.NoError(t, os.Symlink(tokenPath, symToken), "symlink token")
-	cSym := Default()
+	cSym := defaultValidConfig()
 	cSym.Telegram.Enabled = true
 	cSym.Telegram.BotTokenFile = symToken
 	cSym.Telegram.AllowedChatIDs = []int64{42}
@@ -203,7 +240,7 @@ func TestSymlinkAndBotTokenPermissionEnforcement(t *testing.T) {
 	badTokenVal := "test-bad/token?secret"
 	badTokenFile := filepath.Join(dir, "bad-token.txt")
 	require.NoError(t, os.WriteFile(badTokenFile, []byte(badTokenVal), 0o600), "write bad token")
-	cBad := Default()
+	cBad := defaultValidConfig()
 	cBad.Telegram.Enabled = true
 	cBad.Telegram.BotTokenFile = badTokenFile
 	cBad.Telegram.AllowedChatIDs = []int64{42}
@@ -213,17 +250,17 @@ func TestSymlinkAndBotTokenPermissionEnforcement(t *testing.T) {
 	assert.NotContains(t, err.Error(), "secret", "validation error leaked token content")
 
 	// 8. Telegram enabled without bot_token_file or allowed_chat_ids fails closed.
-	cNoChats := Default()
+	cNoChats := defaultValidConfig()
 	cNoChats.Telegram.Enabled = true
 	cNoChats.Telegram.BotTokenFile = tokenPath
 	require.ErrorIs(t, cNoChats.Validate(), ErrInvalidConfig, "allowed_chat_ids empty")
 
-	cNoFile := Default()
+	cNoFile := defaultValidConfig()
 	cNoFile.Telegram.Enabled = true
 	cNoFile.Telegram.AllowedChatIDs = []int64{42}
 	require.ErrorIs(t, cNoFile.Validate(), ErrInvalidConfig, "bot_token_file empty")
 
-	cZeroChat := Default()
+	cZeroChat := defaultValidConfig()
 	cZeroChat.Telegram.Enabled = true
 	cZeroChat.Telegram.BotTokenFile = tokenPath
 	cZeroChat.Telegram.AllowedChatIDs = []int64{0}
@@ -277,10 +314,10 @@ func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
 	}
 	for _, addr := range rejected {
 		require.ErrorIsf(t, ValidateListenAddr(addr), ErrInvalidListenAddr, "ValidateListenAddr(%q)", addr)
-		c1 := Default()
+		c1 := defaultValidConfig()
 		c1.AdminListen = addr
 		require.ErrorIsf(t, c1.Validate(), ErrInvalidListenAddr, "AdminListen=%q", addr)
-		c2 := Default()
+		c2 := defaultValidConfig()
 		c2.SubListen = addr
 		require.ErrorIsf(t, c2.Validate(), ErrInvalidListenAddr, "SubListen=%q", addr)
 	}
@@ -301,7 +338,7 @@ func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
 		{"0.0.0.0:8090", "127.0.0.1:8090"},
 	}
 	for _, pair := range equalPairs {
-		c := Default()
+		c := defaultValidConfig()
 		c.AdminListen = pair[0]
 		c.SubListen = pair[1]
 		require.ErrorIsf(t, c.Validate(), ErrInvalidListenAddr, "conflicting listeners (%q, %q)", pair[0], pair[1])
@@ -316,7 +353,7 @@ func TestListenAddrValidationAndListenerIsolation(t *testing.T) {
 		{"127.0.0.1:8090", "10.250.0.1:8090"},
 	}
 	for _, pair := range distinctPairs {
-		c := Default()
+		c := defaultValidConfig()
 		c.AdminListen = pair[0]
 		c.SubListen = pair[1]
 		require.NoErrorf(t, c.Validate(), "distinct listeners (%q, %q)", pair[0], pair[1])
@@ -327,7 +364,7 @@ func TestTrustedProxiesValidationAndEnv(t *testing.T) {
 	dir := t.TempDir()
 
 	// Default config includes loopback CIDRs.
-	defCfg := Default()
+	defCfg := defaultValidConfig()
 	require.NoError(t, defCfg.Validate())
 	assert.Equal(t, []string{"127.0.0.0/8", "::1/128"}, defCfg.TrustedProxies)
 	defPrefixes, err := defCfg.ParsedTrustedProxies()
@@ -340,7 +377,7 @@ func TestTrustedProxiesValidationAndEnv(t *testing.T) {
 		"trust_proxy_client": true,
 		"trusted_proxies": ["10.250.0.0/24", "fd00:db8::/48", "198.51.100.10/32"]
 	}`), 0o600))
-	cfg, err := LoadWithEnv(customPath, nil)
+	cfg, err := LoadWithEnv(customPath, envWithTestDB(nil))
 	require.NoError(t, err)
 	assert.True(t, cfg.TrustProxyClient)
 	assert.Equal(t, []string{"10.250.0.0/24", "fd00:db8::/48", "198.51.100.10/32"}, cfg.TrustedProxies)
@@ -356,7 +393,7 @@ func TestTrustedProxiesValidationAndEnv(t *testing.T) {
 		"trust_proxy_client": true,
 		"trusted_proxies": []
 	}`), 0o600))
-	emptyCfg, err := LoadWithEnv(emptyPath, nil)
+	emptyCfg, err := LoadWithEnv(emptyPath, envWithTestDB(nil))
 	require.NoError(t, err)
 	require.NotNil(t, emptyCfg.TrustedProxies)
 	assert.Empty(t, emptyCfg.TrustedProxies)
@@ -366,22 +403,16 @@ func TestTrustedProxiesValidationAndEnv(t *testing.T) {
 	assert.Empty(t, emptyPrefixes)
 
 	// WAYGATE_TRUSTED_PROXIES overrides JSON file.
-	envCfg, err := LoadWithEnv(customPath, func(k string) (string, bool) {
-		if k == "WAYGATE_TRUSTED_PROXIES" {
-			return "172.28.240.0/28, 2001:db8::/32", true
-		}
-		return "", false
-	})
+	envCfg, err := LoadWithEnv(customPath, envWithTestDB(map[string]string{
+		"WAYGATE_TRUSTED_PROXIES": "172.28.240.0/28, 2001:db8::/32",
+	}))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"172.28.240.0/28", "2001:db8::/32"}, envCfg.TrustedProxies)
 
 	// Empty WAYGATE_TRUSTED_PROXIES clears defaults to non-nil empty slice.
-	envEmptyCfg, err := LoadWithEnv(customPath, func(k string) (string, bool) {
-		if k == "WAYGATE_TRUSTED_PROXIES" {
-			return "   ", true
-		}
-		return "", false
-	})
+	envEmptyCfg, err := LoadWithEnv(customPath, envWithTestDB(map[string]string{
+		"WAYGATE_TRUSTED_PROXIES": "   ",
+	}))
 	require.NoError(t, err)
 	require.NotNil(t, envEmptyCfg.TrustedProxies)
 	assert.Empty(t, envEmptyCfg.TrustedProxies)
@@ -404,7 +435,7 @@ func TestTrustedProxiesValidationAndEnv(t *testing.T) {
 		"fe80::1%eth0/64",
 	}
 	for _, bad := range badCIDRs {
-		c := Default()
+		c := defaultValidConfig()
 		c.TrustedProxies = []string{bad}
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "TrustedProxies=%q", bad)
 	}
@@ -421,12 +452,9 @@ func TestTrustedProxiesValidationAndEnv(t *testing.T) {
 		"\u0085",
 		"\u00a010.250.0.0/24",
 	} {
-		_, err = LoadWithEnv("", func(k string) (string, bool) {
-			if k == "WAYGATE_TRUSTED_PROXIES" {
-				return badEnv, true
-			}
-			return "", false
-		})
+		_, err = LoadWithEnv("", envWithTestDB(map[string]string{
+			"WAYGATE_TRUSTED_PROXIES": badEnv,
+		}))
 		require.ErrorIsf(t, err, ErrInvalidConfig, "WAYGATE_TRUSTED_PROXIES=%q", badEnv)
 	}
 }
@@ -434,7 +462,7 @@ func TestTrustedProxiesValidationAndEnv(t *testing.T) {
 func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 	// Valid SubPrefix values.
 	for _, p := range []string{"", "sub-secret-01", "/sub-secret-01", "v1/sub_secret"} {
-		c := Default()
+		c := defaultValidConfig()
 		c.SubPrefix = p
 		require.NoErrorf(t, c.Validate(), "SubPrefix=%q", p)
 	}
@@ -452,7 +480,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		"bad\nprefix",
 		"bad prefix",
 	} {
-		c := Default()
+		c := defaultValidConfig()
 		c.SubPrefix = p
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "SubPrefix=%q", p)
 	}
@@ -465,7 +493,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		"https://198.51.100.10/ip",
 		"https://[2001:db8::10]/ip",
 	} {
-		c := Default()
+		c := defaultValidConfig()
 		c.ProbeURL = u
 		require.NoErrorf(t, c.Validate(), "ProbeURL=%q", u)
 	}
@@ -504,7 +532,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		"https://probe.example.com/../secret",
 		"https://probe.example.com/%2e%2e/secret",
 	} {
-		c := Default()
+		c := defaultValidConfig()
 		c.ProbeURL = u
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "ProbeURL=%q", u)
 	}
@@ -522,7 +550,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		"https://sub.example.com.",
 		"https://[2001:db8::10]:",
 	} {
-		c := Default()
+		c := defaultValidConfig()
 		c.SubBaseURL = bad
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "SubBaseURL=%q", bad)
 	}
@@ -535,7 +563,7 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		"https://api.telegram.org/bot/../x",
 		"https://api.telegram.org?x=1",
 	} {
-		c := Default()
+		c := defaultValidConfig()
 		c.Telegram.APIBaseURL = bad
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "Telegram.APIBaseURL=%q", bad)
 	}
@@ -559,17 +587,17 @@ func TestSubPrefixProbeURLAndOtherFieldValidation(t *testing.T) {
 		{"session_ttl_high", func(c *Config) { c.SessionTTLHours = 721 }},
 		{"profile_update_low", func(c *Config) { c.ProfileUpdateHours = 0 }},
 		{"secure_cookies_invalid", func(c *Config) { c.SecureCookies = "lax" }},
-		{"db_equals_master_key", func(c *Config) { c.DBPath = c.MasterKeyPath }},
+		{"db_url_file_equals_master_key", func(c *Config) { c.Database.SetURL(""); c.Database.URLFile = c.MasterKeyPath }},
 	}
 	for _, tc := range invalidMutators {
-		c := Default()
+		c := defaultValidConfig()
 		tc.mutate(&c)
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "case %s", tc.name)
 	}
 
 	// Valid aligned boundary combinations for metrics_interval_sec (5..300) and agent_timeout_sec (<= metrics_interval_sec).
 	for _, pair := range [][2]int{{5, 5}, {15, 15}, {60, 15}, {300, 60}} {
-		c := Default()
+		c := defaultValidConfig()
 		c.MetricsIntervalSec = pair[0]
 		c.AgentTimeoutSec = pair[1]
 		require.NoErrorf(t, c.Validate(), "valid timing pair (metrics=%d, timeout=%d)", pair[0], pair[1])
@@ -590,6 +618,13 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 	envDataDir := filepath.Join(dir, "env-data")
 	env := map[string]string{
 		"WAYGATE_DATA_DIR":                  envDataDir,
+		"WAYGATE_DATABASE_URL":              testValidPostgresDSN,
+		"WAYGATE_DB_MAX_CONNS":              "40",
+		"WAYGATE_DB_MIN_CONNS":              "5",
+		"WAYGATE_DB_MAX_CONN_LIFETIME_SEC":  "900",
+		"WAYGATE_DB_MAX_CONN_IDLE_SEC":      "120",
+		"WAYGATE_DB_CONNECT_TIMEOUT_SEC":    "15",
+		"WAYGATE_DB_AUTO_MIGRATE":           "false",
 		"WAYGATE_ADMIN_LISTEN":              "10.250.0.10:9090",
 		"WAYGATE_SUB_LISTEN":                "10.250.0.10:9091",
 		"WAYGATE_SUB_BASE_URL":              "https://sub.example.com",
@@ -617,7 +652,13 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 	cfg, err := LoadWithEnv(cfgPath, lookup)
 	require.NoError(t, err, "LoadWithEnv with overrides")
 	assert.Equal(t, envDataDir, cfg.DataDir)
-	assert.Equal(t, filepath.Join(envDataDir, "waygate.db"), cfg.DBPath)
+	assert.Equal(t, testValidPostgresDSN, cfg.Database.URL())
+	assert.Equal(t, 40, cfg.Database.MaxConns)
+	assert.Equal(t, 5, cfg.Database.MinConns)
+	assert.Equal(t, 900, cfg.Database.MaxConnLifetimeSec)
+	assert.Equal(t, 120, cfg.Database.MaxConnIdleSec)
+	assert.Equal(t, 15, cfg.Database.ConnectTimeoutSec)
+	assert.False(t, cfg.Database.AutoMigrate)
 	assert.Equal(t, filepath.Join(envDataDir, "master.key"), cfg.MasterKeyPath)
 	assert.Equal(t, filepath.Join(envDataDir, "pki"), cfg.PKIDir)
 	assert.Equal(t, "10.250.0.10:9090", cfg.AdminListen)
@@ -642,12 +683,9 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 	// Verify env WAYGATE_TRUST_PROXY_CLIENT=false overrides JSON trust_proxy_client=true and formatting includes field.
 	jsonTruePath := filepath.Join(dir, "trust-proxy-true.json")
 	require.NoError(t, os.WriteFile(jsonTruePath, []byte(`{"trust_proxy_client": true}`), 0o600), "write trust-proxy-true.json")
-	overrideFalse, err := LoadWithEnv(jsonTruePath, func(k string) (string, bool) {
-		if k == "WAYGATE_TRUST_PROXY_CLIENT" {
-			return "false", true
-		}
-		return "", false
-	})
+	overrideFalse, err := LoadWithEnv(jsonTruePath, envWithTestDB(map[string]string{
+		"WAYGATE_TRUST_PROXY_CLIENT": "false",
+	}))
 	require.NoError(t, err, "LoadWithEnv trust_proxy_client=false override")
 	assert.False(t, overrideFalse.TrustProxyClient, "expected WAYGATE_TRUST_PROXY_CLIENT=false to override JSON true")
 	assert.Contains(t, cfg.String(), "TrustProxyClient:true")
@@ -665,13 +703,7 @@ func TestEnvironmentVariableOverrides(t *testing.T) {
 		"WAYGATE_TRUSTED_PROXIES":           "not-a-cidr",
 		"WAYGATE_ADMIN_LISTEN":              "example.com:8090",
 	} {
-		badLookup := func(k string) (string, bool) {
-			if k == key {
-				return badVal, true
-			}
-			return "", false
-		}
-		_, err := LoadWithEnv("", badLookup)
+		_, err := LoadWithEnv("", envWithTestDB(map[string]string{key: badVal}))
 		require.Errorf(t, err, "expected error for invalid %s=%q", key, badVal)
 	}
 }
@@ -680,7 +712,7 @@ func TestSubPageTemplateFileValidationAndLoading(t *testing.T) {
 	dir := t.TempDir()
 
 	// Empty SubPageTemplateFile succeeds and LoadSubPageTemplate returns empty.
-	emptyCfg := Default()
+	emptyCfg := defaultValidConfig()
 	tpl, err := emptyCfg.LoadSubPageTemplate()
 	require.NoError(t, err)
 	assert.Empty(t, tpl)
@@ -690,12 +722,9 @@ func TestSubPageTemplateFileValidationAndLoading(t *testing.T) {
 	tplPath := filepath.Join(dir, "sub-page.html")
 	require.NoError(t, os.WriteFile(tplPath, []byte(validTpl), 0o600))
 
-	cfg, err := LoadWithEnv("", func(k string) (string, bool) {
-		if k == "WAYGATE_SUB_PAGE_TEMPLATE_FILE" {
-			return tplPath, true
-		}
-		return "", false
-	})
+	cfg, err := LoadWithEnv("", envWithTestDB(map[string]string{
+		"WAYGATE_SUB_PAGE_TEMPLATE_FILE": tplPath,
+	}))
 	require.NoError(t, err)
 	assert.Equal(t, tplPath, cfg.SubPageTemplateFile)
 	loaded, err := cfg.LoadSubPageTemplate()
@@ -705,27 +734,27 @@ func TestSubPageTemplateFileValidationAndLoading(t *testing.T) {
 	// Symlink template file rejected fail-closed.
 	symPath := filepath.Join(dir, "sym-sub-page.html")
 	require.NoError(t, os.Symlink(tplPath, symPath))
-	symCfg := Default()
+	symCfg := defaultValidConfig()
 	symCfg.SubPageTemplateFile = symPath
 	require.ErrorIs(t, symCfg.Validate(), ErrSymlink)
 
 	// Oversized template file (> 256 KiB) rejected fail-closed.
 	hugePath := filepath.Join(dir, "huge-sub-page.html")
 	require.NoError(t, os.WriteFile(hugePath, bytes.Repeat([]byte("a"), int(MaxSubPageTemplateBytes)+1), 0o600))
-	hugeCfg := Default()
+	hugeCfg := defaultValidConfig()
 	hugeCfg.SubPageTemplateFile = hugePath
 	require.ErrorIs(t, hugeCfg.Validate(), ErrFileTooLarge)
 
 	// Invalid Go html/template rejected fail-closed.
 	badTplPath := filepath.Join(dir, "bad-sub-page.html")
 	require.NoError(t, os.WriteFile(badTplPath, []byte("<html>{{.UnknownField}}</html>"), 0o600))
-	badTplCfg := Default()
+	badTplCfg := defaultValidConfig()
 	badTplCfg.SubPageTemplateFile = badTplPath
 	require.ErrorIs(t, badTplCfg.Validate(), ErrInvalidConfig)
 
 	// Control characters / NUL in path rejected fail-closed.
 	for _, badPath := range []string{"/tmp/bad\x00.html", "/tmp/bad\n.html", " /tmp/leadingspace.html"} {
-		c := Default()
+		c := defaultValidConfig()
 		c.SubPageTemplateFile = badPath
 		require.ErrorIs(t, c.Validate(), ErrInvalidConfig)
 	}
@@ -735,12 +764,9 @@ func TestProvidersDirValidationAndEnvOverride(t *testing.T) {
 	dir := t.TempDir()
 	providersPath := filepath.Join(dir, "providers.d")
 
-	cfg, err := LoadWithEnv("", func(k string) (string, bool) {
-		if k == "WAYGATE_PROVIDERS_DIR" {
-			return providersPath + "/", true
-		}
-		return "", false
-	})
+	cfg, err := LoadWithEnv("", envWithTestDB(map[string]string{
+		"WAYGATE_PROVIDERS_DIR": providersPath + "/",
+	}))
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Clean(providersPath), cfg.ProvidersDir)
 	assert.Contains(t, cfg.String(), "ProvidersDir:")
@@ -751,12 +777,12 @@ func TestProvidersDirValidationAndEnvOverride(t *testing.T) {
 
 	jsonCfgPath := filepath.Join(dir, "providers-dir.json")
 	require.NoError(t, os.WriteFile(jsonCfgPath, []byte(fmt.Sprintf(`{"providers_dir": %q}`, providersPath)), 0o600))
-	fromJSON, err := LoadWithEnv(jsonCfgPath, func(string) (string, bool) { return "", false })
+	fromJSON, err := LoadWithEnv(jsonCfgPath, envWithTestDB(nil))
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Clean(providersPath), fromJSON.ProvidersDir)
 
 	for _, bad := range []string{"/tmp/bad\x00dir", "/tmp/bad\ndir", " /tmp/leading-space", "/tmp/trailing-space "} {
-		c := Default()
+		c := defaultValidConfig()
 		c.ProvidersDir = bad
 		require.ErrorIs(t, c.Validate(), ErrInvalidConfig, "bad providers_dir=%q", bad)
 	}
@@ -767,20 +793,20 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 	require.NoError(t, os.Chmod(dir, 0o700))
 
 	// 1. Default config has security_webhook disabled with rate_limit_per_min = 30.
-	def := Default()
+	def := defaultValidConfig()
 	assert.False(t, def.SecurityWebhook.Enabled)
 	assert.Equal(t, DefaultSecurityWebhookRateLimitPerMin, def.SecurityWebhook.RateLimitPerMin)
 	assert.Empty(t, def.SecurityWebhook.Secret())
 	require.NoError(t, def.Validate())
 
 	// Even if secret was set while disabled, Validate clears it.
-	disabledWithInline := Default()
+	disabledWithInline := defaultValidConfig()
 	disabledWithInline.SecurityWebhook.SetSecret("super-secret-value-123456")
 	require.NoError(t, disabledWithInline.Validate())
 	assert.Empty(t, disabledWithInline.SecurityWebhook.Secret())
 
 	// 2. Enabled with neither secret_file nor inline secret fails.
-	cNoSecret := Default()
+	cNoSecret := defaultValidConfig()
 	cNoSecret.SecurityWebhook.Enabled = true
 	require.ErrorIs(t, cNoSecret.Validate(), ErrInvalidConfig)
 
@@ -798,7 +824,7 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 		}
 	}`, secretPath)), 0o600))
 
-	cfg, err := LoadWithEnv(jsonCfgPath, func(string) (string, bool) { return "", false })
+	cfg, err := LoadWithEnv(jsonCfgPath, envWithTestDB(nil))
 	require.NoError(t, err)
 	assert.True(t, cfg.SecurityWebhook.Enabled)
 	assert.Equal(t, 60, cfg.SecurityWebhook.RateLimitPerMin)
@@ -822,12 +848,9 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 	assert.Empty(t, cfgClearedFile.SecurityWebhook.Secret())
 
 	// Simultaneous JSON secret_file + WAYGATE_SECURITY_WEBHOOK_SECRET env override must fail.
-	_, err = LoadWithEnv(jsonCfgPath, func(k string) (string, bool) {
-		if k == "WAYGATE_SECURITY_WEBHOOK_SECRET" {
-			return "env-inline-webhook-secret", true
-		}
-		return "", false
-	})
+	_, err = LoadWithEnv(jsonCfgPath, envWithTestDB(map[string]string{
+		"WAYGATE_SECURITY_WEBHOOK_SECRET": "env-inline-webhook-secret",
+	}))
 	require.ErrorIs(t, err, ErrInvalidConfig)
 
 	// JSON marshaling must never emit the secret.
@@ -847,7 +870,7 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 	// 4. Reject mode > 0600 on secret_file.
 	loosePath := filepath.Join(dir, "loose.secret")
 	require.NoError(t, os.WriteFile(loosePath, []byte(testSecret), 0o644))
-	cLoose := Default()
+	cLoose := defaultValidConfig()
 	cLoose.SecurityWebhook.Enabled = true
 	cLoose.SecurityWebhook.SecretFile = loosePath
 	require.ErrorIs(t, cLoose.Validate(), ErrInsecurePermissions)
@@ -855,13 +878,13 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 	// 5. Reject symlink secret_file.
 	linkPath := filepath.Join(dir, "link.secret")
 	require.NoError(t, os.Symlink(secretPath, linkPath))
-	cLink := Default()
+	cLink := defaultValidConfig()
 	cLink.SecurityWebhook.Enabled = true
 	cLink.SecurityWebhook.SecretFile = linkPath
 	require.ErrorIs(t, cLink.Validate(), ErrSymlink)
 
 	// 6. Reject mutually exclusive secret_file + inline secret.
-	cBoth := Default()
+	cBoth := defaultValidConfig()
 	cBoth.SecurityWebhook.Enabled = true
 	cBoth.SecurityWebhook.SecretFile = secretPath
 	cBoth.SecurityWebhook.SetSecret(testSecret)
@@ -877,7 +900,7 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 	} {
 		badFile := filepath.Join(dir, "bad.secret")
 		require.NoError(t, os.WriteFile(badFile, []byte(badSecret), 0o600))
-		cBad := Default()
+		cBad := defaultValidConfig()
 		cBad.SecurityWebhook.Enabled = true
 		cBad.SecurityWebhook.SecretFile = badFile
 		err := cBad.Validate()
@@ -887,7 +910,7 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 
 	// 8. Rate limit bounds [1, 600].
 	for _, badRL := range []int{0, -1, 601} {
-		cRL := Default()
+		cRL := defaultValidConfig()
 		cRL.SecurityWebhook.RateLimitPerMin = badRL
 		require.ErrorIs(t, cRL.Validate(), ErrInvalidConfig)
 	}
@@ -895,23 +918,16 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 	// 9. Reject unknown fields inside security_webhook JSON.
 	badJSONPath := filepath.Join(dir, "bad-unknown.json")
 	require.NoError(t, os.WriteFile(badJSONPath, []byte(`{"security_webhook":{"enabled":false,"extra_field":1}}`), 0o600))
-	_, err = LoadWithEnv(badJSONPath, func(string) (string, bool) { return "", false })
+	_, err = LoadWithEnv(badJSONPath, envWithTestDB(nil))
 	require.ErrorIs(t, err, ErrInvalidConfig)
 
 	// 10. WAYGATE_SECURITY_WEBHOOK_* environment overrides.
 	envSecret := "env-webhook-secret-value-12345"
-	envCfg, err := LoadWithEnv("", func(k string) (string, bool) {
-		switch k {
-		case "WAYGATE_SECURITY_WEBHOOK_ENABLED":
-			return "true", true
-		case "WAYGATE_SECURITY_WEBHOOK_SECRET":
-			return envSecret, true
-		case "WAYGATE_SECURITY_WEBHOOK_RATE_LIMIT_PER_MIN":
-			return "120", true
-		default:
-			return "", false
-		}
-	})
+	envCfg, err := LoadWithEnv("", envWithTestDB(map[string]string{
+		"WAYGATE_SECURITY_WEBHOOK_ENABLED":            "true",
+		"WAYGATE_SECURITY_WEBHOOK_SECRET":             envSecret,
+		"WAYGATE_SECURITY_WEBHOOK_RATE_LIMIT_PER_MIN": "120",
+	}))
 	require.NoError(t, err)
 	assert.True(t, envCfg.SecurityWebhook.Enabled)
 	assert.Equal(t, envSecret, envCfg.SecurityWebhook.Secret())
@@ -919,20 +935,14 @@ func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 	assert.NotContains(t, envCfg.String(), envSecret)
 
 	// Invalid env bool / int rejected.
-	_, err = LoadWithEnv("", func(k string) (string, bool) {
-		if k == "WAYGATE_SECURITY_WEBHOOK_ENABLED" {
-			return "not-a-bool", true
-		}
-		return "", false
-	})
+	_, err = LoadWithEnv("", envWithTestDB(map[string]string{
+		"WAYGATE_SECURITY_WEBHOOK_ENABLED": "not-a-bool",
+	}))
 	require.ErrorIs(t, err, ErrInvalidConfig)
 
-	_, err = LoadWithEnv("", func(k string) (string, bool) {
-		if k == "WAYGATE_SECURITY_WEBHOOK_RATE_LIMIT_PER_MIN" {
-			return "abc", true
-		}
-		return "", false
-	})
+	_, err = LoadWithEnv("", envWithTestDB(map[string]string{
+		"WAYGATE_SECURITY_WEBHOOK_RATE_LIMIT_PER_MIN": "abc",
+	}))
 	require.ErrorIs(t, err, ErrInvalidConfig)
 }
 
@@ -947,7 +957,7 @@ func TestSubMirrorURLsAndTrustedProxiesConfig(t *testing.T) {
 	}`
 	require.NoError(t, os.WriteFile(cfgPath, []byte(raw), 0o600))
 
-	cfg, err := LoadWithEnv(cfgPath, nil)
+	cfg, err := LoadWithEnv(cfgPath, envWithTestDB(nil))
 	require.NoError(t, err)
 	assert.Equal(t, "https://sub.example.com", cfg.SubBaseURL)
 	assert.Equal(t, []string{"https://sub-ru.example.com", "https://sub-eu.example.com:8443"}, cfg.SubMirrorURLs)
@@ -959,27 +969,19 @@ func TestSubMirrorURLsAndTrustedProxiesConfig(t *testing.T) {
 	assert.Contains(t, cfg.String(), "10.250.0.0/24")
 
 	// Env overrides for WAYGATE_SUB_MIRROR_URLS and WAYGATE_TRUSTED_PROXIES.
-	envCfg, err := LoadWithEnv(cfgPath, func(k string) (string, bool) {
-		switch k {
-		case "WAYGATE_SUB_MIRROR_URLS":
-			return "https://m1.example.com/, https://m2.example.com", true
-		case "WAYGATE_TRUSTED_PROXIES":
-			return "10.250.0.0/24,fd00:db8::/48", true
-		default:
-			return "", false
-		}
-	})
+	envCfg, err := LoadWithEnv(cfgPath, envWithTestDB(map[string]string{
+		"WAYGATE_SUB_MIRROR_URLS": "https://m1.example.com/, https://m2.example.com",
+		"WAYGATE_TRUSTED_PROXIES": "10.250.0.0/24,fd00:db8::/48",
+	}))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"https://m1.example.com", "https://m2.example.com"}, envCfg.SubMirrorURLs)
 	assert.Equal(t, []string{"10.250.0.0/24", "fd00:db8::/48"}, envCfg.TrustedProxies)
 
 	// Empty env string clears both lists explicitly.
-	clearedCfg, err := LoadWithEnv(cfgPath, func(k string) (string, bool) {
-		if k == "WAYGATE_SUB_MIRROR_URLS" || k == "WAYGATE_TRUSTED_PROXIES" {
-			return "", true
-		}
-		return "", false
-	})
+	clearedCfg, err := LoadWithEnv(cfgPath, envWithTestDB(map[string]string{
+		"WAYGATE_SUB_MIRROR_URLS": "",
+		"WAYGATE_TRUSTED_PROXIES": "",
+	}))
 	require.NoError(t, err)
 	assert.Empty(t, clearedCfg.SubMirrorURLs)
 	assert.Empty(t, clearedCfg.TrustedProxies)
@@ -1000,14 +1002,14 @@ func TestSubMirrorURLsAndTrustedProxiesConfig(t *testing.T) {
 		{"https://m1.example.com", "https://m1.example.com:443"},
 		{""},
 	} {
-		c := Default()
+		c := defaultValidConfig()
 		c.SubBaseURL = "https://sub.example.com"
 		c.SubMirrorURLs = badMirrors
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad mirrors %v", badMirrors)
 	}
 
 	// Default :443 port canonicalizes to bare HTTPS origin.
-	cPort443 := Default()
+	cPort443 := defaultValidConfig()
 	cPort443.SubBaseURL = "https://sub.example.com:443/"
 	cPort443.SubMirrorURLs = []string{"https://sub-ru.example.com:443/"}
 	require.NoError(t, cPort443.Validate())
@@ -1019,7 +1021,7 @@ func TestSubMirrorURLsAndTrustedProxiesConfig(t *testing.T) {
 	for i := range tooMany {
 		tooMany[i] = "https://m" + string(rune('a'+i)) + ".example.com"
 	}
-	cTooMany := Default()
+	cTooMany := defaultValidConfig()
 	cTooMany.SubMirrorURLs = tooMany
 	require.ErrorIs(t, cTooMany.Validate(), ErrInvalidConfig)
 
@@ -1031,7 +1033,7 @@ func TestSubMirrorURLsAndTrustedProxiesConfig(t *testing.T) {
 		{"::ffff:10.250.0.0/120"},
 		{"fe80::1%eth0/64"},
 	} {
-		c := Default()
+		c := defaultValidConfig()
 		c.TrustedProxies = badCIDRs
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad trusted_proxies %v", badCIDRs)
 	}
@@ -1054,7 +1056,7 @@ func TestAgentTunnelConfigValidationAndEnv(t *testing.T) {
 		{"listen_without_public_url", "0.0.0.0:9443", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := Default()
+			c := defaultValidConfig()
 			c.AgentTunnelListen = tc.listen
 			c.AgentTunnelPublicURL = tc.publicURL
 			require.NoError(t, c.Validate())
@@ -1068,16 +1070,10 @@ func TestAgentTunnelConfigValidationAndEnv(t *testing.T) {
 		"agent_tunnel_listen": "127.0.0.1:9443",
 		"agent_tunnel_public_url": "tls://old.example.com:9443"
 	}`), 0o600))
-	envCfg, err := LoadWithEnv(cfgPath, func(k string) (string, bool) {
-		switch k {
-		case "WAYGATE_AGENT_TUNNEL_LISTEN":
-			return "0.0.0.0:9444", true
-		case "WAYGATE_AGENT_TUNNEL_PUBLIC_URL":
-			return "wss://new.example.com/agent/tunnel", true
-		default:
-			return "", false
-		}
-	})
+	envCfg, err := LoadWithEnv(cfgPath, envWithTestDB(map[string]string{
+		"WAYGATE_AGENT_TUNNEL_LISTEN":     "0.0.0.0:9444",
+		"WAYGATE_AGENT_TUNNEL_PUBLIC_URL": "wss://new.example.com/agent/tunnel",
+	}))
 	require.NoError(t, err)
 	assert.Equal(t, "0.0.0.0:9444", envCfg.AgentTunnelListen)
 	assert.Equal(t, "wss://new.example.com/agent/tunnel", envCfg.AgentTunnelPublicURL)
@@ -1094,7 +1090,7 @@ func TestAgentTunnelConfigValidationAndEnv(t *testing.T) {
 		{"127.0.0.1:8090", "127.0.0.1:8091", "127.0.0.1:8091"},
 		{"127.0.0.1:8090", "127.0.0.1:8091", ":8091"},
 	} {
-		c := Default()
+		c := defaultValidConfig()
 		c.AdminListen = collide.admin
 		c.SubListen = collide.sub
 		c.AgentTunnelListen = collide.tunnel
@@ -1103,7 +1099,7 @@ func TestAgentTunnelConfigValidationAndEnv(t *testing.T) {
 
 	// Malformed agent_tunnel_listen fails closed.
 	for _, badListen := range []string{"example.com:9443", "169.254.169.254:9443", "127.0.0.1:0"} {
-		c := Default()
+		c := defaultValidConfig()
 		c.AgentTunnelListen = badListen
 		require.ErrorIsf(t, c.Validate(), ErrInvalidListenAddr, "bad AgentTunnelListen=%q", badListen)
 	}
@@ -1123,7 +1119,7 @@ func TestAgentTunnelConfigValidationAndEnv(t *testing.T) {
 		"tls://localhost:9443",
 		" tls://tunnel.example.com:9443",
 	} {
-		c := Default()
+		c := defaultValidConfig()
 		c.AgentTunnelListen = "0.0.0.0:9443"
 		c.AgentTunnelPublicURL = badURL
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad AgentTunnelPublicURL=%q", badURL)

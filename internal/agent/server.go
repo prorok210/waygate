@@ -498,6 +498,13 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if wantsCumulativeTrafficMode(r) {
+		if collector, ok := s.core.(CumulativeTrafficCollector); ok {
+			s.handleCumulativeMetrics(w, r, sys, collector)
+			return
+		}
+	}
+
 	collector, ok := s.core.(TrafficCollector)
 	if !ok {
 		s.writeEmptyTrafficMetrics(w, sys, "")
@@ -515,6 +522,42 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.writeCommittedMetrics(w, r, sys, tm)
+}
+
+func wantsCumulativeTrafficMode(r *http.Request) bool {
+	return strings.EqualFold(
+		strings.TrimSpace(r.Header.Get(proto.HeaderTrafficMode)),
+		proto.TrafficAccountingModeCumulative,
+	)
+}
+
+func (s *Server) handleCumulativeMetrics(
+	w http.ResponseWriter,
+	r *http.Request,
+	sys proto.SystemMetrics,
+	collector CumulativeTrafficCollector,
+) {
+	cm, terr := collector.CollectCumulativeTraffic(r.Context())
+	if terr != nil {
+		sanitized := SanitizeError(terr)
+		s.errorLog.Printf("metrics: cumulative traffic collect failed: %s", sanitized)
+		s.writeEmptyTrafficMetrics(w, sys, sanitized)
+		return
+	}
+	if !cm.Supported {
+		s.writeEmptyTrafficMetrics(w, sys, "")
+		return
+	}
+
+	proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+		Timestamp:             s.clock().UTC().Unix(),
+		System:                sys,
+		UserTraffic:           []proto.UserTrafficDelta{},
+		UserOnlineIPs:         cm.UserOnlineIPs,
+		TrafficAccountingMode: proto.TrafficAccountingModeCumulative,
+		CoreInstanceID:        cm.CoreInstanceID,
+		UserTrafficTotals:     cm.UserTrafficTotals,
+	})
 }
 
 func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {

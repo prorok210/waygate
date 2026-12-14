@@ -35,6 +35,7 @@ import (
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/store/storetest"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
@@ -81,11 +82,7 @@ func testCryptoBox(t *testing.T) *crypto.Box {
 
 func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "data", "test.db")
-	st, err := store.Open(dbPath)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
-	return st
+	return storetest.Open(t)
 }
 
 // recordingXrayRunner implements agent.XrayRunner while recording cross-node apply ordering.

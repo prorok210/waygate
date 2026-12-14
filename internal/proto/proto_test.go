@@ -1623,3 +1623,82 @@ func TestAgentClientMirrorACMEChallenge(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalidRequest)
 	}
 }
+
+func TestAgentClientMetricsNegotiatesCumulativeHeaderAndLegacyCompatibility(t *testing.T) {
+	var (
+		mu             sync.Mutex
+		legacyMode     bool
+		receivedHeader string
+	)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc(PathMetrics, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		receivedHeader = r.Header.Get(HeaderTrafficMode)
+		isLegacy := legacyMode
+		mu.Unlock()
+
+		if isLegacy {
+			WriteJSON(w, http.StatusOK, MetricsResponse{
+				Timestamp:   1732500100,
+				UserTraffic: []UserTrafficDelta{{Email: "alice/main#c1", UplinkBytes: 100, DownlinkBytes: 200}},
+			})
+			return
+		}
+		WriteJSON(w, http.StatusOK, MetricsResponse{
+			Timestamp:             1732500200,
+			UserTraffic:           []UserTrafficDelta{},
+			UserOnlineIPs:         []UserOnlineIP{{Email: "alice/main#c1", IP: "198.51.100.12", LastSeen: 1732500200}},
+			TrafficAccountingMode: TrafficAccountingModeCumulative,
+			CoreInstanceID:        "inv-abc:42:999",
+			UserTrafficTotals: []UserTrafficDelta{
+				{Email: "alice/main#c1", UplinkBytes: 5000, DownlinkBytes: 9000},
+			},
+		})
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+
+	// 1. New waygated + new agent: sends X-Waygate-Traffic-Mode: cumulative and receives raw totals.
+	cumResp, err := client.Metrics(ctx)
+	require.NoError(t, err)
+	mu.Lock()
+	assert.Equal(t, TrafficAccountingModeCumulative, receivedHeader)
+	mu.Unlock()
+	assert.Equal(t, TrafficAccountingModeCumulative, cumResp.TrafficAccountingMode)
+	assert.Equal(t, "inv-abc:42:999", cumResp.CoreInstanceID)
+	assert.Empty(t, cumResp.UserTraffic)
+	require.Len(t, cumResp.UserTrafficTotals, 1)
+	assert.Equal(t, int64(5000), cumResp.UserTrafficTotals[0].UplinkBytes)
+	require.Len(t, cumResp.UserOnlineIPs, 1)
+
+	// 2. New waygated + old agent: ignores header and decodes legacy deltas cleanly.
+	mu.Lock()
+	legacyMode = true
+	mu.Unlock()
+
+	legResp, err := client.Metrics(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, legResp.TrafficAccountingMode)
+	assert.Empty(t, legResp.CoreInstanceID)
+	assert.Empty(t, legResp.UserTrafficTotals)
+	require.Len(t, legResp.UserTraffic, 1)
+	assert.Equal(t, int64(100), legResp.UserTraffic[0].UplinkBytes)
+
+	// 3. Omitting new fields on legacy response keeps JSON strictly compatible with older DecodeStrict.
+	encoded, err := json.Marshal(MetricsResponse{
+		Timestamp:   1732500100,
+		UserTraffic: []UserTrafficDelta{{Email: "alice/main", UplinkBytes: 10}},
+	})
+	require.NoError(t, err)
+	var keys map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(encoded, &keys))
+	assert.NotContains(t, keys, "traffic_accounting_mode")
+	assert.NotContains(t, keys, "core_instance_id")
+	assert.NotContains(t, keys, "user_traffic_totals")
+}

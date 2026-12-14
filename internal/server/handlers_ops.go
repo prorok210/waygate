@@ -5,16 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
 	"log/slog"
 	"maps"
 	"math"
 	"net/http"
 	"net/url"
-	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -2055,290 +2050,33 @@ func (s *Server) routeNotifyTest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) createBackupStagingDir() (string, string, error) {
-	baseDir := ""
-	if s.backupDir != "" {
-		var err error
-		baseDir, err = ensureBackupBaseDir(s.backupDir)
-		if err != nil {
-			return "", "failed to prepare backup directory", err
-		}
-	}
-	tmpDir, err := os.MkdirTemp(baseDir, "waygate-backup-*")
-	if err != nil {
-		return "", "failed to create temporary backup directory", err
-	}
-	if err := checkNoSymlinkAncestors(tmpDir); err != nil {
-		_ = os.RemoveAll(tmpDir)
-		return "", "unsafe backup staging directory", err
-	}
-	if err := chmodDirNoFollow(tmpDir, 0o700); err != nil {
-		_ = os.RemoveAll(tmpDir)
-		return "", "failed to secure temporary backup directory", err
-	}
-	return tmpDir, "", nil
-}
+const systemDatabaseQueryTimeout = 2 * time.Second
 
-func (s *Server) routeSystemBackup(w http.ResponseWriter, r *http.Request) {
-	ac, ok := s.requireAuth(w, r)
-	if !ok {
+func (s *Server) routeSystemDatabase(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAuth(w, r); !ok {
 		return
 	}
-	if r.Method != http.MethodPost {
-		writeMethodNotAllowed(w, http.MethodPost)
-		return
-	}
-	if _, ok := s.checkAuthRateLimit(w, r); !ok {
-		return
-	}
-	var empty struct{}
-	if err := decodeStrictJSON(w, r, &empty, true); err != nil {
-		handleDecodeError(w, err)
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
 		return
 	}
 
-	tmpDir, errMsg, err := s.createBackupStagingDir()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", errMsg)
-		return
-	}
-	var stagingCleaned bool
-	cleanupStaging := func() {
-		if stagingCleaned {
-			return
-		}
-		if removeErr := os.RemoveAll(tmpDir); removeErr == nil {
-			stagingCleaned = true
-		}
-	}
-	defer cleanupStaging()
+	ctx, cancel := context.WithTimeout(r.Context(), systemDatabaseQueryTimeout)
+	defer cancel()
 
-	backupPath := filepath.Join(tmpDir, "waygate-backup.db")
-	if err := s.store.Backup(r.Context(), backupPath); err != nil {
-		cleanupStaging()
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to create database backup")
-		return
-	}
-
-	f, size, err := openBackupFileNoFollow(backupPath)
-	if err != nil {
-		cleanupStaging()
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to open database backup")
-		return
-	}
-	defer func() { _ = f.Close() }()
-
-	// Remove the staging directory before writing response headers/body so
-	// clients reading Content-Length over TCP never observe leftover temp dirs
-	// while the handler finishes returning. The open fd continues streaming.
-	cleanupStaging()
-
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "system.backup", "system", "sqlite", map[string]any{
-		"bytes": size,
+	info := s.store.DatabaseInfo(ctx)
+	writeJSON(w, http.StatusOK, SystemDatabaseResponse{
+		Engine:        info.Engine,
+		Status:        info.Status,
+		ServerVersion: info.ServerVersion,
+		SchemaVersion: info.SchemaVersion,
+		Pool: SystemDatabasePoolDTO{
+			AcquiredConns: info.Pool.AcquiredConns,
+			IdleConns:     info.Pool.IdleConns,
+			TotalConns:    info.Pool.TotalConns,
+			MaxConns:      info.Pool.MaxConns,
+		},
 	})
-
-	setAPISecurityHeaders(w.Header())
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", `attachment; filename="waygate-backup.db"`)
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
-	w.WriteHeader(http.StatusOK)
-
-	if _, copyErr := io.Copy(w, f); copyErr != nil {
-		slog.WarnContext(r.Context(), "failed to stream database backup", slog.String("error", copyErr.Error()))
-	}
-}
-
-func isDarwinSystemRootSymlink(path string) bool {
-	if runtime.GOOS != "darwin" {
-		return false
-	}
-	var expected string
-	switch path {
-	case "/var":
-		expected = "private/var"
-	case "/tmp":
-		expected = "private/tmp"
-	case "/etc":
-		expected = "private/etc"
-	default:
-		return false
-	}
-	target, err := os.Readlink(path)
-	if err != nil {
-		return false
-	}
-	return target == expected || target == "/"+expected
-}
-
-func checkNoSymlinkAncestors(path string) error {
-	if strings.ContainsRune(path, '\x00') {
-		return errors.New("path contains NUL byte")
-	}
-	absPath, err := filepath.Abs(path)
-	if err != nil {
-		return fmt.Errorf("resolve path: %w", err)
-	}
-	cleaned := filepath.Clean(absPath)
-	parts := strings.Split(strings.TrimPrefix(cleaned, string(filepath.Separator)), string(filepath.Separator))
-
-	cur := string(filepath.Separator)
-	for _, part := range parts {
-		if part == "" {
-			continue
-		}
-		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil
-			}
-			return fmt.Errorf("stat path component: %w", err)
-		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			if isDarwinSystemRootSymlink(cur) {
-				continue
-			}
-			return errors.New("symlink path is not permitted")
-		}
-	}
-	return nil
-}
-
-func chmodDirNoFollow(path string, mode fs.FileMode) error {
-	f, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0) //nolint:gosec // G304: path is an internal backup staging dir verified by checkNoSymlinkAncestors and opened with O_NOFOLLOW
-	if err != nil {
-		if isSymlinkOpenErr(err) {
-			return errors.New("symlink directory is not permitted")
-		}
-		return err
-	}
-	defer func() { _ = f.Close() }()
-
-	fi, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !fi.IsDir() {
-		return errors.New("target path is not a directory")
-	}
-	if err := f.Chmod(mode); err != nil {
-		return err
-	}
-	fi, err = f.Stat()
-	if err != nil {
-		return err
-	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		return errors.New("directory permissions exceed 0700")
-	}
-	return nil
-}
-
-func ensureBackupDirComponent(cur string) error {
-	fi, err := os.Lstat(cur)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if mkErr := os.Mkdir(cur, 0o700); mkErr != nil {
-			if !errors.Is(mkErr, os.ErrExist) {
-				return mkErr
-			}
-		} else if chErr := chmodDirNoFollow(cur, 0o700); chErr != nil {
-			return chErr
-		}
-		fi, err = os.Lstat(cur)
-		if err != nil {
-			return err
-		}
-	}
-	if fi.Mode()&os.ModeSymlink != 0 {
-		if isDarwinSystemRootSymlink(cur) {
-			return nil
-		}
-		return errors.New("symlink path is not permitted")
-	}
-	if !fi.IsDir() {
-		return errors.New("backup parent path is not a directory")
-	}
-	return nil
-}
-
-func ensureBackupBaseDir(dir string) (string, error) {
-	if strings.TrimSpace(dir) == "" || strings.ContainsRune(dir, '\x00') {
-		return "", errors.New("invalid backup directory")
-	}
-	absDir, err := filepath.Abs(dir)
-	if err != nil {
-		return "", err
-	}
-	cleaned := filepath.Clean(absDir)
-	if err := checkNoSymlinkAncestors(cleaned); err != nil {
-		return "", err
-	}
-
-	parts := strings.Split(strings.TrimPrefix(cleaned, string(filepath.Separator)), string(filepath.Separator))
-	cur := string(filepath.Separator)
-	for _, part := range parts {
-		if part == "" {
-			continue
-		}
-		cur = filepath.Join(cur, part)
-		if err := ensureBackupDirComponent(cur); err != nil {
-			return "", err
-		}
-	}
-
-	leafInfo, err := os.Lstat(cleaned)
-	if err != nil {
-		return "", err
-	}
-	if leafInfo.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("backup directory must not be a symlink")
-	}
-	if !leafInfo.IsDir() {
-		return "", errors.New("backup path is not a directory")
-	}
-	if leafInfo.Mode().Perm()&0o077 != 0 {
-		return "", errors.New("backup directory permissions exceed 0700")
-	}
-	return cleaned, nil
-}
-
-func openBackupFileNoFollow(path string) (*os.File, int64, error) {
-	if err := checkNoSymlinkAncestors(path); err != nil {
-		return nil, 0, err
-	}
-	lfi, err := os.Lstat(path)
-	if err != nil {
-		return nil, 0, err
-	}
-	if lfi.Mode()&os.ModeSymlink != 0 || !lfi.Mode().IsRegular() {
-		return nil, 0, errors.New("backup file must be a regular non-symlink file")
-	}
-	f, err := os.OpenFile(path, os.O_RDONLY|openNoFollow, 0) //nolint:gosec // G304: path is an internal SQLite backup file inside a 0700 staging dir verified by checkNoSymlinkAncestors and O_NOFOLLOW
-	if err != nil {
-		if isSymlinkOpenErr(err) {
-			return nil, 0, errors.New("symlink backup file is not permitted")
-		}
-		return nil, 0, err
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return nil, 0, err
-	}
-	if !fi.Mode().IsRegular() || fi.Size() <= 0 {
-		_ = f.Close()
-		return nil, 0, errors.New("backup file is invalid or empty")
-	}
-	if fi.Mode().Perm()&0o077 != 0 {
-		_ = f.Close()
-		return nil, 0, errors.New("backup file permissions exceed 0600")
-	}
-	return f, fi.Size(), nil
 }
 
 func (s *Server) nodeNameMap(ctx context.Context) map[int64]string {

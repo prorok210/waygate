@@ -7,6 +7,7 @@ import type {
   NotifyTestResponse,
   SubscriptionPagePreviewResponse,
   SubscriptionPageSettingsDTO,
+  SystemDatabaseResponse,
   TelegramSettingsDTO,
   UpdateCoreSettingsRequest,
   UpdateGeneralSettingsRequest,
@@ -23,6 +24,7 @@ export const settingsKeys = {
   general: () => keys.of('general'),
   telegram: () => keys.of('telegram'),
   subscriptionPage: () => keys.of('subscription-page'),
+  database: () => keys.of('system-database'),
 };
 
 export const settingsApi = {
@@ -69,11 +71,8 @@ export const settingsApi = {
 };
 
 export const systemApi = {
-  backup: () =>
-    apiClient.downloadBlob('/api/v1/system/backup', {
-      method: 'POST',
-      defaultFilename: 'waygate-backup.db',
-    }),
+  getDatabase: (options?: RequestOptions) =>
+    apiClient.get<SystemDatabaseResponse>('/api/v1/system/database', options),
 };
 
 export const settingsQueries = {
@@ -97,5 +96,10 @@ export const settingsQueries = {
     queryOptions({
       queryKey: settingsKeys.subscriptionPage(),
       queryFn: ({ signal }) => settingsApi.getSubPage({ signal }),
+    }),
+  database: () =>
+    queryOptions({
+      queryKey: settingsKeys.database(),
+      queryFn: ({ signal }) => systemApi.getDatabase({ signal }),
     }),
 };

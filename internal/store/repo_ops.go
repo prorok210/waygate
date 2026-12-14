@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
-	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // InsertMetricSample persists a single node metric snapshot.
@@ -13,20 +15,18 @@ func (s *Store) InsertMetricSample(ctx context.Context, m *MetricSample) error {
 	if m == nil || m.NodeID <= 0 || m.TS <= 0 {
 		return fmt.Errorf("%w: metric sample node_id and ts > 0 are required", ErrInvalidInput)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	var id int64
+	err := s.pool.QueryRow(ctx, `
 		INSERT INTO metric_samples(
 			node_id, ts, cpu_pct, mem_used_bytes, mem_total_bytes,
 			net_rx_bps, net_tx_bps, disk_used_pct, load1, xray_up, active_users
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		RETURNING id`,
 		m.NodeID, m.TS, m.CPUPct, m.MemUsedBytes, m.MemTotalBytes,
-		m.NetRxBps, m.NetTxBps, m.DiskUsedPct, m.Load1, boolToInt(m.XrayUp), m.ActiveUsers,
-	)
+		m.NetRxBps, m.NetTxBps, m.DiskUsedPct, m.Load1, m.XrayUp, m.ActiveUsers,
+	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: insert metric sample", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: insert metric sample last insert id: %w", err)
 	}
 	m.ID = id
 	return nil
@@ -37,31 +37,27 @@ func (s *Store) ListMetricSamples(ctx context.Context, nodeID int64, fromTS, toT
 	if toTS < fromTS {
 		return nil, fmt.Errorf("%w: toTS must be >= fromTS", ErrInvalidInput)
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.pool.Query(ctx, `
 		SELECT id, node_id, ts, cpu_pct, mem_used_bytes, mem_total_bytes,
 		       net_rx_bps, net_tx_bps, disk_used_pct, load1, xray_up, active_users
 		FROM metric_samples
-		WHERE node_id = ? AND ts >= ? AND ts <= ?
+		WHERE node_id = $1 AND ts >= $2 AND ts <= $3
 		ORDER BY ts ASC, id ASC`,
 		nodeID, fromTS, toTS)
 	if err != nil {
 		return nil, mapDBError("store: list metric samples", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []MetricSample
 	for rows.Next() {
-		var (
-			m         MetricSample
-			xrayUpInt int
-		)
+		var m MetricSample
 		if err := rows.Scan(
 			&m.ID, &m.NodeID, &m.TS, &m.CPUPct, &m.MemUsedBytes, &m.MemTotalBytes,
-			&m.NetRxBps, &m.NetTxBps, &m.DiskUsedPct, &m.Load1, &xrayUpInt, &m.ActiveUsers,
+			&m.NetRxBps, &m.NetTxBps, &m.DiskUsedPct, &m.Load1, &m.XrayUp, &m.ActiveUsers,
 		); err != nil {
 			return nil, fmt.Errorf("store: scan metric sample: %w", err)
 		}
-		m.XrayUp = intToBool(xrayUpInt)
 		out = append(out, m)
 	}
 	if err := rows.Err(); err != nil {
@@ -73,24 +69,20 @@ func (s *Store) ListMetricSamples(ctx context.Context, nodeID int64, fromTS, toT
 // GetLatestMetricSample returns the single most recent metric sample for a node
 // ordered by (ts DESC, id DESC), or ErrNotFound when no samples exist.
 func (s *Store) GetLatestMetricSample(ctx context.Context, nodeID int64) (*MetricSample, error) {
-	var (
-		m         MetricSample
-		xrayUpInt int
-	)
-	err := s.reader().QueryRowContext(ctx, `
+	var m MetricSample
+	err := s.pool.QueryRow(ctx, `
 		SELECT id, node_id, ts, cpu_pct, mem_used_bytes, mem_total_bytes,
 		       net_rx_bps, net_tx_bps, disk_used_pct, load1, xray_up, active_users
 		FROM metric_samples
-		WHERE node_id = ?
+		WHERE node_id = $1
 		ORDER BY ts DESC, id DESC
 		LIMIT 1`, nodeID).Scan(
 		&m.ID, &m.NodeID, &m.TS, &m.CPUPct, &m.MemUsedBytes, &m.MemTotalBytes,
-		&m.NetRxBps, &m.NetTxBps, &m.DiskUsedPct, &m.Load1, &xrayUpInt, &m.ActiveUsers,
+		&m.NetRxBps, &m.NetTxBps, &m.DiskUsedPct, &m.Load1, &m.XrayUp, &m.ActiveUsers,
 	)
 	if err != nil {
 		return nil, mapDBError("store: get latest metric sample", err)
 	}
-	m.XrayUp = intToBool(xrayUpInt)
 	return &m, nil
 }
 
@@ -103,30 +95,30 @@ func (s *Store) QueryAggregatedMetrics(ctx context.Context, nodeID int64, fromTS
 	if toTS < fromTS {
 		return nil, fmt.Errorf("%w: toTS must be >= fromTS", ErrInvalidInput)
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.pool.Query(ctx, `
 		SELECT
 			node_id,
-			(ts / ?) * ? AS bucket_ts,
+			(ts / $1::bigint) * $1::bigint AS bucket_ts,
 			COUNT(*) AS sample_count,
 			AVG(cpu_pct) AS avg_cpu_pct,
 			MAX(cpu_pct) AS max_cpu_pct,
-			CAST(ROUND(AVG(mem_used_bytes)) AS INTEGER) AS avg_mem_used_bytes,
+			CAST(ROUND(AVG(mem_used_bytes)) AS BIGINT) AS avg_mem_used_bytes,
 			MAX(mem_total_bytes) AS max_mem_total_bytes,
-			CAST(ROUND(AVG(net_rx_bps)) AS INTEGER) AS avg_net_rx_bps,
-			CAST(ROUND(AVG(net_tx_bps)) AS INTEGER) AS avg_net_tx_bps,
+			CAST(ROUND(AVG(net_rx_bps)) AS BIGINT) AS avg_net_rx_bps,
+			CAST(ROUND(AVG(net_tx_bps)) AS BIGINT) AS avg_net_tx_bps,
 			AVG(disk_used_pct) AS avg_disk_used_pct,
 			AVG(load1) AS avg_load1,
-			AVG(xray_up) AS xray_up_ratio,
+			AVG(CASE WHEN xray_up THEN 1.0 ELSE 0.0 END)::double precision AS xray_up_ratio,
 			MAX(active_users) AS max_active_users
 		FROM metric_samples
-		WHERE node_id = ? AND ts >= ? AND ts <= ?
-		GROUP BY node_id, bucket_ts
+		WHERE node_id = $2 AND ts >= $3 AND ts <= $4
+		GROUP BY node_id, (ts / $1::bigint) * $1::bigint
 		ORDER BY bucket_ts ASC`,
-		bucketSec, bucketSec, nodeID, fromTS, toTS)
+		bucketSec, nodeID, fromTS, toTS)
 	if err != nil {
 		return nil, mapDBError("store: query aggregated metrics", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []AggregatedMetricBucket
 	for rows.Next() {
@@ -151,11 +143,25 @@ func (s *Store) QueryAggregatedMetrics(ctx context.Context, nodeID int64, fromTS
 
 // PruneMetricSamples deletes samples with ts < beforeTS and returns the number removed.
 func (s *Store) PruneMetricSamples(ctx context.Context, beforeTS int64) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM metric_samples WHERE ts < ?`, beforeTS)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM metric_samples WHERE ts < $1`, beforeTS)
 	if err != nil {
 		return 0, mapDBError("store: prune metric samples", err)
 	}
-	return res.RowsAffected()
+	return tag.RowsAffected(), nil
+}
+
+func ptrNonEmptyString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func ptrPositiveInt64(v int64) *int64 {
+	if v <= 0 {
+		return nil
+	}
+	return &v
 }
 
 // CreateAlertRule inserts a new alert rule.
@@ -166,56 +172,49 @@ func (s *Store) CreateAlertRule(ctx context.Context, r *AlertRule) error {
 	if r.Severity == "" {
 		r.Severity = "warning"
 	}
+	r.MutedUntil = utcPtrTime(r.MutedUntil)
 
-	res, err := s.db.ExecContext(ctx, `
+	var id int64
+	err := s.pool.QueryRow(ctx, `
 		INSERT INTO alert_rules(
 			name, metric, operator, threshold, duration_sec, severity,
 			enabled, is_builtin, builtin_key, muted_until
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING id`,
 		r.Name, r.Metric, r.Operator, r.Threshold, r.DurationSec, r.Severity,
-		boolToInt(r.Enabled), boolToInt(r.IsBuiltin), nullString(r.BuiltinKey), formatNullTime(r.MutedUntil),
-	)
+		r.Enabled, r.IsBuiltin, ptrNonEmptyString(r.BuiltinKey), r.MutedUntil,
+	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: create alert rule", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: create alert rule last insert id: %w", err)
 	}
 	r.ID = id
 	return nil
 }
 
-func scanAlertRule(scanner interface{ Scan(...any) error }) (*AlertRule, error) {
+func scanAlertRule(scanner pgx.Row) (*AlertRule, error) {
 	var (
-		r            AlertRule
-		enabledInt   int
-		isBuiltinInt int
-		builtinKeyNS sql.NullString
-		mutedNS      sql.NullString
+		r          AlertRule
+		builtinKey *string
 	)
 	if err := scanner.Scan(
 		&r.ID, &r.Name, &r.Metric, &r.Operator, &r.Threshold,
-		&r.DurationSec, &r.Severity, &enabledInt, &isBuiltinInt, &builtinKeyNS, &mutedNS,
+		&r.DurationSec, &r.Severity, &r.Enabled, &r.IsBuiltin, &builtinKey, &r.MutedUntil,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	r.Enabled = intToBool(enabledInt)
-	r.IsBuiltin = intToBool(isBuiltinInt)
-	r.BuiltinKey = builtinKeyNS.String
-	if r.MutedUntil, err = parseNullTime(mutedNS); err != nil {
-		return nil, err
+	if builtinKey != nil {
+		r.BuiltinKey = *builtinKey
 	}
+	r.MutedUntil = utcPtrTime(r.MutedUntil)
 	return &r, nil
 }
 
 // GetAlertRuleByID fetches an alert rule by ID.
 func (s *Store) GetAlertRuleByID(ctx context.Context, id int64) (*AlertRule, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.pool.QueryRow(ctx, `
 		SELECT id, name, metric, operator, threshold, duration_sec, severity,
 		       enabled, is_builtin, builtin_key, muted_until
-		FROM alert_rules WHERE id = ?`, id)
+		FROM alert_rules WHERE id = $1`, id)
 	r, err := scanAlertRule(row)
 	if err != nil {
 		return nil, mapDBError("store: get alert rule by id", err)
@@ -225,10 +224,10 @@ func (s *Store) GetAlertRuleByID(ctx context.Context, id int64) (*AlertRule, err
 
 // GetAlertRuleByName fetches an alert rule by unique name.
 func (s *Store) GetAlertRuleByName(ctx context.Context, name string) (*AlertRule, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.pool.QueryRow(ctx, `
 		SELECT id, name, metric, operator, threshold, duration_sec, severity,
 		       enabled, is_builtin, builtin_key, muted_until
-		FROM alert_rules WHERE name = ?`, name)
+		FROM alert_rules WHERE name = $1`, name)
 	r, err := scanAlertRule(row)
 	if err != nil {
 		return nil, mapDBError("store: get alert rule by name", err)
@@ -241,10 +240,10 @@ func (s *Store) GetAlertRuleByBuiltinKey(ctx context.Context, key string) (*Aler
 	if strings.TrimSpace(key) == "" {
 		return nil, fmt.Errorf("%w: builtin_key is required", ErrInvalidInput)
 	}
-	row := s.db.QueryRowContext(ctx, `
+	row := s.pool.QueryRow(ctx, `
 		SELECT id, name, metric, operator, threshold, duration_sec, severity,
 		       enabled, is_builtin, builtin_key, muted_until
-		FROM alert_rules WHERE builtin_key = ?`, key)
+		FROM alert_rules WHERE builtin_key = $1`, key)
 	r, err := scanAlertRule(row)
 	if err != nil {
 		return nil, mapDBError("store: get alert rule by builtin key", err)
@@ -256,15 +255,15 @@ func (s *Store) GetAlertRuleByBuiltinKey(ctx context.Context, key string) (*Aler
 func (s *Store) ListAlertRules(ctx context.Context, enabledOnly bool) ([]AlertRule, error) {
 	query := `SELECT id, name, metric, operator, threshold, duration_sec, severity, enabled, is_builtin, builtin_key, muted_until FROM alert_rules`
 	if enabledOnly {
-		query += ` WHERE enabled = 1`
+		query += ` WHERE enabled = TRUE`
 	}
 	query += ` ORDER BY id ASC`
 
-	rows, err := s.db.QueryContext(ctx, query)
+	rows, err := s.pool.Query(ctx, query)
 	if err != nil {
 		return nil, mapDBError("store: list alert rules", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []AlertRule
 	for rows.Next() {
@@ -285,50 +284,37 @@ func (s *Store) UpdateAlertRule(ctx context.Context, r *AlertRule) error {
 	if r == nil || r.ID <= 0 {
 		return fmt.Errorf("%w: alert rule id is required", ErrInvalidInput)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	r.MutedUntil = utcPtrTime(r.MutedUntil)
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE alert_rules SET
-			name = ?, metric = ?, operator = ?, threshold = ?,
-			duration_sec = ?, severity = ?, enabled = ?, muted_until = ?
-		WHERE id = ?`,
+			name = $1, metric = $2, operator = $3, threshold = $4,
+			duration_sec = $5, severity = $6, enabled = $7, muted_until = $8
+		WHERE id = $9`,
 		r.Name, r.Metric, r.Operator, r.Threshold,
-		r.DurationSec, r.Severity, boolToInt(r.Enabled), formatNullTime(r.MutedUntil), r.ID,
+		r.DurationSec, r.Severity, r.Enabled, r.MutedUntil, r.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update alert rule", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // SetAlertRuleMute sets or clears muted_until on an alert rule.
 func (s *Store) SetAlertRuleMute(ctx context.Context, id int64, mutedUntil *time.Time) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE alert_rules SET muted_until = ? WHERE id = ?`, formatNullTime(mutedUntil), id)
+	tag, err := s.pool.Exec(ctx, `UPDATE alert_rules SET muted_until = $1 WHERE id = $2`, utcPtrTime(mutedUntil), id)
 	if err != nil {
 		return mapDBError("store: mute alert rule", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // DeleteAlertRule deletes an alert rule by ID (cascading to alert_events).
 func (s *Store) DeleteAlertRule(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM alert_rules WHERE id = ?`, id)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM alert_rules WHERE id = $1`, id)
 	if err != nil {
 		return mapDBError("store: delete alert rule", err)
 	}
-	return requireAffected(res)
-}
-
-func nullString(s string) sql.NullString {
-	if s == "" {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: s, Valid: true}
-}
-
-func nullPositiveInt64(v int64) sql.NullInt64 {
-	if v <= 0 {
-		return sql.NullInt64{}
-	}
-	return sql.NullInt64{Int64: v, Valid: true}
+	return requireAffected(tag)
 }
 
 // CreateAlertEvent inserts a new alert event.
@@ -353,60 +339,53 @@ func (s *Store) CreateAlertEvent(ctx context.Context, e *AlertEvent) error {
 	}
 	if e.FiredAt.IsZero() {
 		e.FiredAt = nowUTC()
+	} else {
+		e.FiredAt = utcTime(e.FiredAt)
 	}
+	e.ResolvedAt = utcPtrTime(e.ResolvedAt)
 
-	res, err := s.db.ExecContext(ctx, `
+	var id int64
+	err := s.pool.QueryRow(ctx, `
 		INSERT INTO alert_events(
 			rule_id, node_id, source, rule_name, severity, state,
 			value, message, meta_json, fired_at, resolved_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		nullPositiveInt64(e.RuleID), nullInt64(e.NodeID), e.Source, e.RuleName, e.Severity, e.State,
-		e.Value, e.Message, e.MetaJSON, formatTime(e.FiredAt), formatNullTime(e.ResolvedAt),
-	)
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
+		RETURNING id`,
+		ptrPositiveInt64(e.RuleID), e.NodeID, e.Source, e.RuleName, e.Severity, e.State,
+		e.Value, e.Message, e.MetaJSON, e.FiredAt, e.ResolvedAt,
+	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: create alert event", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: create alert event last insert id: %w", err)
 	}
 	e.ID = id
 	return nil
 }
 
-func scanAlertEvent(scanner interface{ Scan(...any) error }) (*AlertEvent, error) {
+const alertEventSelectColumns = `id, rule_id, node_id, source, rule_name, severity, state, value, message, meta_json::text, fired_at, resolved_at`
+
+func scanAlertEvent(scanner pgx.Row) (*AlertEvent, error) {
 	var (
-		e          AlertEvent
-		ruleID     sql.NullInt64
-		nodeID     sql.NullInt64
-		firedRaw   string
-		resolvedNS sql.NullString
+		e      AlertEvent
+		ruleID *int64
 	)
 	if err := scanner.Scan(
-		&e.ID, &ruleID, &nodeID, &e.Source, &e.RuleName, &e.Severity,
-		&e.State, &e.Value, &e.Message, &e.MetaJSON, &firedRaw, &resolvedNS,
+		&e.ID, &ruleID, &e.NodeID, &e.Source, &e.RuleName, &e.Severity,
+		&e.State, &e.Value, &e.Message, &e.MetaJSON, &e.FiredAt, &e.ResolvedAt,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	if ruleID.Valid {
-		e.RuleID = ruleID.Int64
+	if ruleID != nil {
+		e.RuleID = *ruleID
 	}
-	e.NodeID = ptrInt64(nodeID)
-	if e.FiredAt, err = parseTime(firedRaw); err != nil {
-		return nil, err
-	}
-	if e.ResolvedAt, err = parseNullTime(resolvedNS); err != nil {
-		return nil, err
-	}
+	e.MetaJSON = compactJSON(e.MetaJSON)
+	e.FiredAt = utcTime(e.FiredAt)
+	e.ResolvedAt = utcPtrTime(e.ResolvedAt)
 	return &e, nil
 }
 
 // GetAlertEventByID fetches an alert event by ID.
 func (s *Store) GetAlertEventByID(ctx context.Context, id int64) (*AlertEvent, error) {
-	row := s.db.QueryRowContext(ctx, `
-		SELECT id, rule_id, node_id, source, rule_name, severity, state, value, message, meta_json, fired_at, resolved_at
-		FROM alert_events WHERE id = ?`, id)
+	row := s.pool.QueryRow(ctx, `SELECT `+alertEventSelectColumns+` FROM alert_events WHERE id = $1`, id)
 	e, err := scanAlertEvent(row)
 	if err != nil {
 		return nil, mapDBError("store: get alert event by id", err)
@@ -416,18 +395,18 @@ func (s *Store) GetAlertEventByID(ctx context.Context, id int64) (*AlertEvent, e
 
 // GetFiringAlertEvent returns the active firing event for (ruleID, nodeID), if any.
 func (s *Store) GetFiringAlertEvent(ctx context.Context, ruleID int64, nodeID *int64) (*AlertEvent, error) {
-	var row *sql.Row
+	var row pgx.Row
 	if nodeID == nil {
-		row = s.db.QueryRowContext(ctx, `
-			SELECT id, rule_id, node_id, source, rule_name, severity, state, value, message, meta_json, fired_at, resolved_at
+		row = s.pool.QueryRow(ctx, `
+			SELECT `+alertEventSelectColumns+`
 			FROM alert_events
-			WHERE rule_id = ? AND node_id IS NULL AND source = 'rule' AND state = 'firing'
+			WHERE rule_id = $1 AND node_id IS NULL AND source = 'rule' AND state = 'firing'
 			ORDER BY fired_at DESC, id DESC LIMIT 1`, ruleID)
 	} else {
-		row = s.db.QueryRowContext(ctx, `
-			SELECT id, rule_id, node_id, source, rule_name, severity, state, value, message, meta_json, fired_at, resolved_at
+		row = s.pool.QueryRow(ctx, `
+			SELECT `+alertEventSelectColumns+`
 			FROM alert_events
-			WHERE rule_id = ? AND node_id = ? AND source = 'rule' AND state = 'firing'
+			WHERE rule_id = $1 AND node_id = $2 AND source = 'rule' AND state = 'firing'
 			ORDER BY fired_at DESC, id DESC LIMIT 1`, ruleID, *nodeID)
 	}
 	e, err := scanAlertEvent(row)
@@ -457,31 +436,31 @@ func (s *Store) ListAlertEventsFiltered(ctx context.Context, state, source strin
 		args     []any
 		hasWhere bool
 	)
-	b.WriteString(`SELECT id, rule_id, node_id, source, rule_name, severity, state, value, message, meta_json, fired_at, resolved_at FROM alert_events`)
-	addClause := func(clause string, val any) {
+	b.WriteString(`SELECT ` + alertEventSelectColumns + ` FROM alert_events`)
+	addClause := func(col string, val any) {
 		if hasWhere {
 			b.WriteString(` AND `)
 		} else {
 			b.WriteString(` WHERE `)
 			hasWhere = true
 		}
-		b.WriteString(clause)
 		args = append(args, val)
+		fmt.Fprintf(&b, `%s = $%d`, col, len(args))
 	}
 	if state != "" {
-		addClause(`state = ?`, state)
+		addClause("state", state)
 	}
 	if source != "" {
-		addClause(`source = ?`, source)
+		addClause("source", source)
 	}
-	b.WriteString(` ORDER BY fired_at DESC, id DESC LIMIT ?`)
 	args = append(args, limit)
+	fmt.Fprintf(&b, ` ORDER BY fired_at DESC, id DESC LIMIT $%d`, len(args))
 
-	rows, err := s.db.QueryContext(ctx, b.String(), args...)
+	rows, err := s.pool.Query(ctx, b.String(), args...)
 	if err != nil {
 		return nil, mapDBError("store: list alert events", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []AlertEvent
 	for rows.Next() {
@@ -501,14 +480,16 @@ func (s *Store) ListAlertEventsFiltered(ctx context.Context, state, source strin
 func (s *Store) ResolveAlertEvent(ctx context.Context, id int64, resolvedAt time.Time) error {
 	if resolvedAt.IsZero() {
 		resolvedAt = nowUTC()
+	} else {
+		resolvedAt = utcTime(resolvedAt)
 	}
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE alert_events SET state = 'resolved', resolved_at = ? WHERE id = ?`,
-		formatTime(resolvedAt), id)
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE alert_events SET state = 'resolved', resolved_at = $1 WHERE id = $2`,
+		resolvedAt, id)
 	if err != nil {
 		return mapDBError("store: resolve alert event", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 func validateAlertMute(m *AlertMute) error {
@@ -543,55 +524,43 @@ func (s *Store) CreateAlertMute(ctx context.Context, m *AlertMute) error {
 	}
 	if m.CreatedAt.IsZero() {
 		m.CreatedAt = nowUTC()
+	} else {
+		m.CreatedAt = utcTime(m.CreatedAt)
 	}
+	m.MutedUntil = utcPtrTime(m.MutedUntil)
 
-	res, err := s.db.ExecContext(ctx, `
+	var id int64
+	err := s.pool.QueryRow(ctx, `
 		INSERT INTO alert_mutes(rule_id, node_id, mode, muted_until, reason, created_by, created_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?)`,
-		nullInt64(m.RuleID), nullInt64(m.NodeID), m.Mode, formatNullTime(m.MutedUntil),
-		m.Reason, m.CreatedBy, formatTime(m.CreatedAt),
-	)
+		VALUES($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id`,
+		m.RuleID, m.NodeID, m.Mode, m.MutedUntil,
+		m.Reason, m.CreatedBy, m.CreatedAt,
+	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: create alert mute", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: create alert mute last insert id: %w", err)
 	}
 	m.ID = id
 	return nil
 }
 
-func scanAlertMute(scanner interface{ Scan(...any) error }) (*AlertMute, error) {
-	var (
-		m          AlertMute
-		ruleID     sql.NullInt64
-		nodeID     sql.NullInt64
-		mutedNS    sql.NullString
-		createdRaw string
-	)
+func scanAlertMute(scanner pgx.Row) (*AlertMute, error) {
+	var m AlertMute
 	if err := scanner.Scan(
-		&m.ID, &ruleID, &nodeID, &m.Mode, &mutedNS, &m.Reason, &m.CreatedBy, &createdRaw,
+		&m.ID, &m.RuleID, &m.NodeID, &m.Mode, &m.MutedUntil, &m.Reason, &m.CreatedBy, &m.CreatedAt,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	m.RuleID = ptrInt64(ruleID)
-	m.NodeID = ptrInt64(nodeID)
-	if m.MutedUntil, err = parseNullTime(mutedNS); err != nil {
-		return nil, err
-	}
-	if m.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
+	m.MutedUntil = utcPtrTime(m.MutedUntil)
+	m.CreatedAt = utcTime(m.CreatedAt)
 	return &m, nil
 }
 
 // GetAlertMuteByID fetches an alert mute by ID.
 func (s *Store) GetAlertMuteByID(ctx context.Context, id int64) (*AlertMute, error) {
-	row := s.db.QueryRowContext(ctx, `
+	row := s.pool.QueryRow(ctx, `
 		SELECT id, rule_id, node_id, mode, muted_until, reason, created_by, created_at
-		FROM alert_mutes WHERE id = ?`, id)
+		FROM alert_mutes WHERE id = $1`, id)
 	m, err := scanAlertMute(row)
 	if err != nil {
 		return nil, mapDBError("store: get alert mute by id", err)
@@ -603,20 +572,22 @@ func (s *Store) GetAlertMuteByID(ctx context.Context, id int64) (*AlertMute, err
 func (s *Store) ListAlertMutes(ctx context.Context, activeOnly bool, now time.Time) ([]AlertMute, error) {
 	if now.IsZero() {
 		now = nowUTC()
+	} else {
+		now = utcTime(now)
 	}
 	query := `SELECT id, rule_id, node_id, mode, muted_until, reason, created_by, created_at FROM alert_mutes`
 	var args []any
 	if activeOnly {
-		query += ` WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > ?))`
-		args = append(args, formatTime(now))
+		query += ` WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > $1))`
+		args = append(args, now)
 	}
 	query += ` ORDER BY created_at DESC, id DESC`
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("store: list alert mutes", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []AlertMute
 	for rows.Next() {
@@ -634,11 +605,11 @@ func (s *Store) ListAlertMutes(ctx context.Context, activeOnly bool, now time.Ti
 
 // DeleteAlertMute deletes an alert mute by ID.
 func (s *Store) DeleteAlertMute(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM alert_mutes WHERE id = ?`, id)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM alert_mutes WHERE id = $1`, id)
 	if err != nil {
 		return mapDBError("store: delete alert mute", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // DeleteRuleWideAlertMutes removes all rule-wide (node_id IS NULL) alert_mutes rows for ruleID.
@@ -646,7 +617,7 @@ func (s *Store) DeleteRuleWideAlertMutes(ctx context.Context, ruleID int64) erro
 	if ruleID <= 0 {
 		return fmt.Errorf("%w: rule_id must be > 0", ErrInvalidInput)
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM alert_mutes WHERE rule_id = ? AND node_id IS NULL`, ruleID); err != nil {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM alert_mutes WHERE rule_id = $1 AND node_id IS NULL`, ruleID); err != nil {
 		return mapDBError("store: delete rule-wide alert mutes", err)
 	}
 	return nil
@@ -657,23 +628,24 @@ func (s *Store) DeleteRuleWideAlertMutes(ctx context.Context, ruleID int64) erro
 func (s *Store) IsAlertMuted(ctx context.Context, ruleID *int64, nodeID *int64, now time.Time) (bool, error) {
 	if now.IsZero() {
 		now = nowUTC()
+	} else {
+		now = utcTime(now)
 	}
 	if ruleID == nil && nodeID == nil {
 		return false, nil
 	}
-	nowStr := formatTime(now)
 
 	if ruleID != nil {
 		var ruleMuted int
-		err := s.db.QueryRowContext(ctx, `
+		err := s.pool.QueryRow(ctx, `
 			SELECT 1 FROM alert_rules
-			WHERE id = ? AND muted_until IS NOT NULL AND muted_until > ?
-			LIMIT 1`, *ruleID, nowStr,
+			WHERE id = $1 AND muted_until IS NOT NULL AND muted_until > $2
+			LIMIT 1`, *ruleID, now,
 		).Scan(&ruleMuted)
 		if err == nil {
 			return true, nil
 		}
-		if err != sql.ErrNoRows {
+		if !errors.Is(err, pgx.ErrNoRows) {
 			return false, mapDBError("store: check alert rule mute", err)
 		}
 	}
@@ -686,111 +658,96 @@ func (s *Store) IsAlertMuted(ctx context.Context, ruleID *int64, nodeID *int64, 
 	case ruleID != nil && nodeID != nil:
 		query = `
 			SELECT 1 FROM alert_mutes
-			WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > ?))
-			  AND ((rule_id = ? AND node_id IS NULL) OR (rule_id IS NULL AND node_id = ?) OR (rule_id = ? AND node_id = ?))
+			WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > $1))
+			  AND ((rule_id = $2 AND node_id IS NULL) OR (rule_id IS NULL AND node_id = $3) OR (rule_id = $2 AND node_id = $3))
 			LIMIT 1`
-		args = []any{nowStr, *ruleID, *nodeID, *ruleID, *nodeID}
+		args = []any{now, *ruleID, *nodeID}
 	case ruleID != nil:
 		query = `
 			SELECT 1 FROM alert_mutes
-			WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > ?))
-			  AND rule_id = ? AND node_id IS NULL
+			WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > $1))
+			  AND rule_id = $2 AND node_id IS NULL
 			LIMIT 1`
-		args = []any{nowStr, *ruleID}
+		args = []any{now, *ruleID}
 	default:
 		query = `
 			SELECT 1 FROM alert_mutes
-			WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > ?))
-			  AND rule_id IS NULL AND node_id = ?
+			WHERE (mode = 'until_resolved' OR (mode = 'duration' AND muted_until > $1))
+			  AND rule_id IS NULL AND node_id = $2
 			LIMIT 1`
-		args = []any{nowStr, *nodeID}
+		args = []any{now, *nodeID}
 	}
 
 	var muted int
-	err := s.db.QueryRowContext(ctx, query, args...).Scan(&muted)
+	err := s.pool.QueryRow(ctx, query, args...).Scan(&muted)
 	if err == nil {
 		return true, nil
 	}
-	if err == sql.ErrNoRows {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
 	return false, mapDBError("store: check alert mutes", err)
 }
 
 // ClearUntilResolvedMutes removes mode='until_resolved' mutes cleared by an incident resolution.
-// Exact (ruleID, nodeID) mutes are removed immediately; rule-wide (ruleID, nil) mutes are
-// removed only when no firing rule events remain for ruleID; node-wide (nil, nodeID) mutes
-// are removed only when no firing rule events remain for nodeID.
 func (s *Store) ClearUntilResolvedMutes(ctx context.Context, ruleID int64, nodeID *int64) (int64, error) {
 	if ruleID <= 0 {
 		return 0, fmt.Errorf("%w: rule_id must be > 0", ErrInvalidInput)
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("store: begin clear until_resolved mutes: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
 	var total int64
 	if nodeID != nil {
-		res, err := tx.ExecContext(ctx, `
+		tag, err := tx.Exec(ctx, `
 			DELETE FROM alert_mutes
-			WHERE mode = 'until_resolved' AND rule_id = ? AND node_id = ?`,
+			WHERE mode = 'until_resolved' AND rule_id = $1 AND node_id = $2`,
 			ruleID, *nodeID,
 		)
 		if err != nil {
 			return 0, mapDBError("store: clear exact until_resolved mute", err)
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return 0, fmt.Errorf("store: clear exact until_resolved mute rows: %w", err)
-		}
-		total += n
+		total += tag.RowsAffected()
 
-		res, err = tx.ExecContext(ctx, `
+		tag, err = tx.Exec(ctx, `
 			DELETE FROM alert_mutes
-			WHERE mode = 'until_resolved' AND rule_id IS NULL AND node_id = ?
+			WHERE mode = 'until_resolved' AND rule_id IS NULL AND node_id = $1
 			  AND NOT EXISTS (
 				SELECT 1 FROM alert_events
-				WHERE node_id = ? AND source = 'rule' AND state = 'firing'
+				WHERE node_id = $1 AND source = 'rule' AND state = 'firing'
 			  )`,
-			*nodeID, *nodeID,
+			*nodeID,
 		)
 		if err != nil {
 			return 0, mapDBError("store: clear node until_resolved mute", err)
 		}
-		n, err = res.RowsAffected()
-		if err != nil {
-			return 0, fmt.Errorf("store: clear node until_resolved mute rows: %w", err)
-		}
-		total += n
+		total += tag.RowsAffected()
 	}
 
-	res, err := tx.ExecContext(ctx, `
+	tag, err := tx.Exec(ctx, `
 		DELETE FROM alert_mutes
-		WHERE mode = 'until_resolved' AND rule_id = ? AND node_id IS NULL
+		WHERE mode = 'until_resolved' AND rule_id = $1 AND node_id IS NULL
 		  AND NOT EXISTS (
 			SELECT 1 FROM alert_events
-			WHERE rule_id = ? AND source = 'rule' AND state = 'firing'
+			WHERE rule_id = $1 AND source = 'rule' AND state = 'firing'
 		  )`,
-		ruleID, ruleID,
+		ruleID,
 	)
 	if err != nil {
 		return 0, mapDBError("store: clear rule until_resolved mute", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, fmt.Errorf("store: clear rule until_resolved mute rows: %w", err)
-	}
-	total += n
+	total += tag.RowsAffected()
 
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("store: commit clear until_resolved mutes: %w", err)
 	}
 	committed = true
@@ -804,41 +761,33 @@ func (s *Store) InsertIPCheck(ctx context.Context, c *IPCheck) error {
 	}
 	if c.CheckedAt.IsZero() {
 		c.CheckedAt = nowUTC()
+	} else {
+		c.CheckedAt = utcTime(c.CheckedAt)
 	}
 
-	res, err := s.db.ExecContext(ctx, `
+	var id int64
+	err := s.pool.QueryRow(ctx, `
 		INSERT INTO ip_checks(node_id, ip, family, port, ok, rtt_ms, detail, checked_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.NodeID, c.IP, c.Family, c.Port, boolToInt(c.OK),
-		c.RTTMs, c.Detail, formatTime(c.CheckedAt),
-	)
+		VALUES($1, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING id`,
+		c.NodeID, c.IP, c.Family, c.Port, c.OK,
+		c.RTTMs, c.Detail, c.CheckedAt,
+	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: insert ip check", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: insert ip check last insert id: %w", err)
 	}
 	c.ID = id
 	return nil
 }
 
-func scanIPCheck(scanner interface{ Scan(...any) error }) (*IPCheck, error) {
-	var (
-		c          IPCheck
-		okInt      int
-		checkedRaw string
-	)
+func scanIPCheck(scanner pgx.Row) (*IPCheck, error) {
+	var c IPCheck
 	if err := scanner.Scan(
-		&c.ID, &c.NodeID, &c.IP, &c.Family, &c.Port, &okInt, &c.RTTMs, &c.Detail, &checkedRaw,
+		&c.ID, &c.NodeID, &c.IP, &c.Family, &c.Port, &c.OK, &c.RTTMs, &c.Detail, &c.CheckedAt,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	c.OK = intToBool(okInt)
-	if c.CheckedAt, err = parseTime(checkedRaw); err != nil {
-		return nil, err
-	}
+	c.CheckedAt = utcTime(c.CheckedAt)
 	return &c, nil
 }
 
@@ -847,16 +796,16 @@ func (s *Store) ListIPChecks(ctx context.Context, nodeID int64, limit int) ([]IP
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := s.db.QueryContext(ctx, `
+	rows, err := s.pool.Query(ctx, `
 		SELECT id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at
 		FROM ip_checks
-		WHERE node_id = ?
+		WHERE node_id = $1
 		ORDER BY checked_at DESC, id DESC
-		LIMIT ?`, nodeID, limit)
+		LIMIT $2`, nodeID, limit)
 	if err != nil {
 		return nil, mapDBError("store: list ip checks", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []IPCheck
 	for rows.Next() {
@@ -877,15 +826,15 @@ func (s *Store) ListAllIPChecks(ctx context.Context, limit int) ([]IPCheck, erro
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := s.reader().QueryContext(ctx, `
+	rows, err := s.pool.Query(ctx, `
 		SELECT id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at
 		FROM ip_checks
 		ORDER BY checked_at DESC, id DESC
-		LIMIT ?`, limit)
+		LIMIT $1`, limit)
 	if err != nil {
 		return nil, mapDBError("store: list all ip checks", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []IPCheck
 	for rows.Next() {
@@ -901,29 +850,22 @@ func (s *Store) ListAllIPChecks(ctx context.Context, limit int) ([]IPCheck, erro
 	return out, nil
 }
 
-// GetLatestIPChecks returns the single most recent check per (ip, family) for a node,
-// leveraging idx_ip_checks_node_ip_family_time for indexed per-key seeks.
+// GetLatestIPChecks returns the single most recent check per (ip, family) for a node.
 func (s *Store) GetLatestIPChecks(ctx context.Context, nodeID int64) ([]IPCheck, error) {
-	rows, err := s.reader().QueryContext(ctx, `
-		SELECT c.id, c.node_id, c.ip, c.family, c.port, c.ok, c.rtt_ms, c.detail, c.checked_at
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at
 		FROM (
-			SELECT DISTINCT ip, family
+			SELECT DISTINCT ON (ip, family)
+				id, node_id, ip, family, port, ok, rtt_ms, detail, checked_at
 			FROM ip_checks
-			WHERE node_id = ?
-		) AS keys
-		JOIN ip_checks AS c
-		  ON c.id = (
-			SELECT ic.id
-			FROM ip_checks AS ic
-			WHERE ic.node_id = ? AND ic.ip = keys.ip AND ic.family = keys.family
-			ORDER BY ic.checked_at DESC, ic.id DESC
-			LIMIT 1
-		  )
-		ORDER BY c.family ASC, c.ip ASC`, nodeID, nodeID)
+			WHERE node_id = $1
+			ORDER BY ip ASC, family ASC, checked_at DESC, id DESC
+		) AS latest
+		ORDER BY family ASC, ip ASC`, nodeID)
 	if err != nil {
 		return nil, mapDBError("store: get latest ip checks", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []IPCheck
 	for rows.Next() {
@@ -941,11 +883,11 @@ func (s *Store) GetLatestIPChecks(ctx context.Context, nodeID int64) ([]IPCheck,
 
 // PruneIPChecks removes IP check records older than before.
 func (s *Store) PruneIPChecks(ctx context.Context, before time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM ip_checks WHERE checked_at < ?`, formatTime(before))
+	tag, err := s.pool.Exec(ctx, `DELETE FROM ip_checks WHERE checked_at < $1`, utcTime(before))
 	if err != nil {
 		return 0, mapDBError("store: prune ip checks", err)
 	}
-	return res.RowsAffected()
+	return tag.RowsAffected(), nil
 }
 
 func normalizeProviderCategory(kind, category string) (string, error) {
@@ -976,22 +918,24 @@ func (s *Store) CreateProvider(ctx context.Context, p *Provider) error {
 	now := nowUTC()
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = now
+	} else {
+		p.CreatedAt = utcTime(p.CreatedAt)
 	}
 	if p.UpdatedAt.IsZero() {
 		p.UpdatedAt = p.CreatedAt
+	} else {
+		p.UpdatedAt = utcTime(p.UpdatedAt)
 	}
 
-	res, err := s.db.ExecContext(ctx, `
+	var id int64
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO providers(name, kind, category, config_enc, created_at, updated_at)
-		VALUES(?, ?, ?, ?, ?, ?)`,
-		p.Name, p.Kind, p.Category, p.ConfigEnc, formatTime(p.CreatedAt), formatTime(p.UpdatedAt),
-	)
+		VALUES($1, $2, $3, $4, $5, $6)
+		RETURNING id`,
+		p.Name, p.Kind, p.Category, p.ConfigEnc, p.CreatedAt, p.UpdatedAt,
+	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: create provider", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: create provider last insert id: %w", err)
 	}
 	p.ID = id
 	return nil
@@ -1000,38 +944,24 @@ func (s *Store) CreateProvider(ctx context.Context, p *Provider) error {
 const providerSelectColumns = `
 	id, name, kind, category, config_enc, last_test_ok, last_test_at, last_test_detail, created_at, updated_at`
 
-func scanProvider(scanner interface{ Scan(...any) error }) (*Provider, error) {
-	var (
-		p          Provider
-		testOK     sql.NullInt64
-		testAtNS   sql.NullString
-		createdRaw string
-		updatedRaw string
-	)
+func scanProvider(scanner pgx.Row) (*Provider, error) {
+	var p Provider
 	if err := scanner.Scan(
 		&p.ID, &p.Name, &p.Kind, &p.Category, &p.ConfigEnc,
-		&testOK, &testAtNS, &p.LastTestDetail, &createdRaw, &updatedRaw,
+		&p.LastTestOK, &p.LastTestAt, &p.LastTestDetail, &p.CreatedAt, &p.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	p.LastTestOK = ptrBoolFromNullInt(testOK)
-	if p.LastTestAt, err = parseNullTime(testAtNS); err != nil {
-		return nil, err
-	}
-	if p.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
-	if p.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-		return nil, err
-	}
+	p.LastTestAt = utcPtrTime(p.LastTestAt)
+	p.CreatedAt = utcTime(p.CreatedAt)
+	p.UpdatedAt = utcTime(p.UpdatedAt)
 	return &p, nil
 }
 
 // GetProviderByID fetches a provider by ID.
 func (s *Store) GetProviderByID(ctx context.Context, id int64) (*Provider, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+providerSelectColumns+` FROM providers WHERE id = ?`, id)
+	row := s.pool.QueryRow(ctx,
+		`SELECT `+providerSelectColumns+` FROM providers WHERE id = $1`, id)
 	p, err := scanProvider(row)
 	if err != nil {
 		return nil, mapDBError("store: get provider by id", err)
@@ -1041,8 +971,8 @@ func (s *Store) GetProviderByID(ctx context.Context, id int64) (*Provider, error
 
 // GetProviderByName fetches a provider by unique name.
 func (s *Store) GetProviderByName(ctx context.Context, name string) (*Provider, error) {
-	row := s.db.QueryRowContext(ctx,
-		`SELECT `+providerSelectColumns+` FROM providers WHERE name = ?`, name)
+	row := s.pool.QueryRow(ctx,
+		`SELECT `+providerSelectColumns+` FROM providers WHERE name = $1`, name)
 	p, err := scanProvider(row)
 	if err != nil {
 		return nil, mapDBError("store: get provider by name", err)
@@ -1052,12 +982,12 @@ func (s *Store) GetProviderByName(ctx context.Context, name string) (*Provider, 
 
 // ListProviders returns all providers ordered by name ASC.
 func (s *Store) ListProviders(ctx context.Context) ([]Provider, error) {
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := s.pool.Query(ctx,
 		`SELECT `+providerSelectColumns+` FROM providers ORDER BY name ASC, id ASC`)
 	if err != nil {
 		return nil, mapDBError("store: list providers", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []Provider
 	for rows.Next() {
@@ -1085,31 +1015,32 @@ func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 	}
 	p.Category = category
 	p.UpdatedAt = nowUTC()
+	p.LastTestAt = utcPtrTime(p.LastTestAt)
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin update provider: %w", err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
 	var existingCategory string
-	if err := tx.QueryRowContext(ctx, `SELECT category FROM providers WHERE id = ?`, p.ID).Scan(&existingCategory); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT category FROM providers WHERE id = $1 FOR UPDATE`, p.ID).Scan(&existingCategory); err != nil {
 		return mapDBError("store: update provider lookup", err)
 	}
 	if existingCategory != p.Category {
 		var refCount int
-		if err := tx.QueryRowContext(
+		if err := tx.QueryRow(
 			ctx,
 			`SELECT (
-				(SELECT COUNT(*) FROM nodes WHERE ip_provider_id = ? OR dns_provider_id = ?) +
-				(SELECT COUNT(*) FROM subscription_mirrors WHERE dns_provider_id = ?)
+				(SELECT COUNT(*) FROM nodes WHERE ip_provider_id = $1 OR dns_provider_id = $1) +
+				(SELECT COUNT(*) FROM subscription_mirrors WHERE dns_provider_id = $1)
 			)`,
-			p.ID, p.ID, p.ID,
+			p.ID,
 		).Scan(&refCount); err != nil {
 			return mapDBError("store: update provider ref check", err)
 		}
@@ -1124,21 +1055,21 @@ func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 		}
 	}
 
-	res, err := tx.ExecContext(ctx, `
+	tag, err := tx.Exec(ctx, `
 		UPDATE providers
-		SET name = ?, kind = ?, category = ?, config_enc = ?,
-		    last_test_ok = ?, last_test_at = ?, last_test_detail = ?, updated_at = ?
-		WHERE id = ?`,
+		SET name = $1, kind = $2, category = $3, config_enc = $4,
+		    last_test_ok = $5, last_test_at = $6, last_test_detail = $7, updated_at = $8
+		WHERE id = $9`,
 		p.Name, p.Kind, p.Category, p.ConfigEnc,
-		nullBoolToInt(p.LastTestOK), formatNullTime(p.LastTestAt), p.LastTestDetail,
-		formatTime(p.UpdatedAt), p.ID)
+		p.LastTestOK, p.LastTestAt, p.LastTestDetail,
+		p.UpdatedAt, p.ID)
 	if err != nil {
 		return mapDBError("store: update provider", err)
 	}
-	if err := requireAffected(res); err != nil {
+	if err := requireAffected(tag); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit update provider: %w", err)
 	}
 	committed = true
@@ -1159,26 +1090,28 @@ func (s *Store) UpdateProviderConnectionStatus(
 	}
 	if testedAt.IsZero() {
 		testedAt = nowUTC()
+	} else {
+		testedAt = utcTime(testedAt)
 	}
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE providers
-		SET last_test_ok = ?, last_test_at = ?, last_test_detail = ?
-		WHERE id = ?`,
-		boolToInt(ok), formatTime(testedAt), detail, id,
+		SET last_test_ok = $1, last_test_at = $2, last_test_detail = $3
+		WHERE id = $4`,
+		ok, testedAt, detail, id,
 	)
 	if err != nil {
 		return mapDBError("store: update provider connection status", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // DeleteProvider deletes a provider by ID.
 func (s *Store) DeleteProvider(ctx context.Context, id int64) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM providers WHERE id = ?`, id)
+	tag, err := s.pool.Exec(ctx, `DELETE FROM providers WHERE id = $1`, id)
 	if err != nil {
 		return mapDBError("store: delete provider", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // CreateIPRotation inserts a new IP rotation state machine record.
@@ -1189,9 +1122,13 @@ func (s *Store) CreateIPRotation(ctx context.Context, r *IPRotation) error {
 	now := nowUTC()
 	if r.CreatedAt.IsZero() {
 		r.CreatedAt = now
+	} else {
+		r.CreatedAt = utcTime(r.CreatedAt)
 	}
 	if r.UpdatedAt.IsZero() {
 		r.UpdatedAt = r.CreatedAt
+	} else {
+		r.UpdatedAt = utcTime(r.UpdatedAt)
 	}
 	if r.PlanJSON == "" {
 		r.PlanJSON = "{}"
@@ -1200,55 +1137,45 @@ func (s *Store) CreateIPRotation(ctx context.Context, r *IPRotation) error {
 		r.RollbackJSON = "{}"
 	}
 
-	res, err := s.db.ExecContext(ctx, `
+	var id int64
+	err := s.pool.QueryRow(ctx, `
 		INSERT INTO ip_rotations(
 			node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
 			plan_json, rollback_json, error, created_at, updated_at
-		) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.NodeID, nullInt64(r.ProviderID), r.State, r.OldIPv4, r.NewIPv4, r.OldIPv6, r.NewIPv6,
-		r.PlanJSON, r.RollbackJSON, r.Error, formatTime(r.CreatedAt), formatTime(r.UpdatedAt),
-	)
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12)
+		RETURNING id`,
+		r.NodeID, r.ProviderID, r.State, r.OldIPv4, r.NewIPv4, r.OldIPv6, r.NewIPv6,
+		r.PlanJSON, r.RollbackJSON, r.Error, r.CreatedAt, r.UpdatedAt,
+	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: create ip rotation", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: create ip rotation last insert id: %w", err)
 	}
 	r.ID = id
 	return nil
 }
 
-func scanIPRotation(scanner interface{ Scan(...any) error }) (*IPRotation, error) {
-	var (
-		r          IPRotation
-		provID     sql.NullInt64
-		createdRaw string
-		updatedRaw string
-	)
+const ipRotationSelectColumns = `
+	id, node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
+	plan_json::text, rollback_json::text, error, created_at, updated_at`
+
+func scanIPRotation(scanner pgx.Row) (*IPRotation, error) {
+	var r IPRotation
 	if err := scanner.Scan(
-		&r.ID, &r.NodeID, &provID, &r.State, &r.OldIPv4, &r.NewIPv4, &r.OldIPv6, &r.NewIPv6,
-		&r.PlanJSON, &r.RollbackJSON, &r.Error, &createdRaw, &updatedRaw,
+		&r.ID, &r.NodeID, &r.ProviderID, &r.State, &r.OldIPv4, &r.NewIPv4, &r.OldIPv6, &r.NewIPv6,
+		&r.PlanJSON, &r.RollbackJSON, &r.Error, &r.CreatedAt, &r.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
-	var err error
-	r.ProviderID = ptrInt64(provID)
-	if r.CreatedAt, err = parseTime(createdRaw); err != nil {
-		return nil, err
-	}
-	if r.UpdatedAt, err = parseTime(updatedRaw); err != nil {
-		return nil, err
-	}
+	r.PlanJSON = compactJSON(r.PlanJSON)
+	r.RollbackJSON = compactJSON(r.RollbackJSON)
+	r.CreatedAt = utcTime(r.CreatedAt)
+	r.UpdatedAt = utcTime(r.UpdatedAt)
 	return &r, nil
 }
 
 // GetIPRotationByID fetches an IP rotation record by ID.
 func (s *Store) GetIPRotationByID(ctx context.Context, id int64) (*IPRotation, error) {
-	row := s.db.QueryRowContext(ctx, `
-		SELECT id, node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
-		       plan_json, rollback_json, error, created_at, updated_at
-		FROM ip_rotations WHERE id = ?`, id)
+	row := s.pool.QueryRow(ctx, `SELECT `+ipRotationSelectColumns+` FROM ip_rotations WHERE id = $1`, id)
 	r, err := scanIPRotation(row)
 	if err != nil {
 		return nil, mapDBError("store: get ip rotation by id", err)
@@ -1261,23 +1188,20 @@ func (s *Store) ListIPRotations(ctx context.Context, nodeID *int64, limit int) (
 	if limit <= 0 {
 		limit = 50
 	}
-	query := `
-		SELECT id, node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
-		       plan_json, rollback_json, error, created_at, updated_at
-		FROM ip_rotations`
+	query := `SELECT ` + ipRotationSelectColumns + ` FROM ip_rotations`
 	var args []any
 	if nodeID != nil {
-		query += ` WHERE node_id = ?`
 		args = append(args, *nodeID)
+		query += fmt.Sprintf(` WHERE node_id = $%d`, len(args))
 	}
-	query += ` ORDER BY created_at DESC, id DESC LIMIT ?`
 	args = append(args, limit)
+	query += fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d`, len(args))
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("store: list ip rotations", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []IPRotation
 	for rows.Next() {
@@ -1306,18 +1230,18 @@ func (s *Store) UpdateIPRotation(ctx context.Context, r *IPRotation) error {
 	}
 	r.UpdatedAt = nowUTC()
 
-	res, err := s.db.ExecContext(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE ip_rotations SET
-			provider_id = ?, state = ?, old_ipv4 = ?, new_ipv4 = ?, old_ipv6 = ?, new_ipv6 = ?,
-			plan_json = ?, rollback_json = ?, error = ?, updated_at = ?
-		WHERE id = ?`,
-		nullInt64(r.ProviderID), r.State, r.OldIPv4, r.NewIPv4, r.OldIPv6, r.NewIPv6,
-		r.PlanJSON, r.RollbackJSON, r.Error, formatTime(r.UpdatedAt), r.ID,
+			provider_id = $1, state = $2, old_ipv4 = $3, new_ipv4 = $4, old_ipv6 = $5, new_ipv6 = $6,
+			plan_json = $7::jsonb, rollback_json = $8::jsonb, error = $9, updated_at = $10
+		WHERE id = $11`,
+		r.ProviderID, r.State, r.OldIPv4, r.NewIPv4, r.OldIPv6, r.NewIPv6,
+		r.PlanJSON, r.RollbackJSON, r.Error, r.UpdatedAt, r.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update ip rotation", err)
 	}
-	return requireAffected(res)
+	return requireAffected(tag)
 }
 
 // AppendAuditLog inserts an immutable audit log entry.
@@ -1327,22 +1251,22 @@ func (s *Store) AppendAuditLog(ctx context.Context, a *AuditLog) error {
 	}
 	if a.CreatedAt.IsZero() {
 		a.CreatedAt = nowUTC()
+	} else {
+		a.CreatedAt = utcTime(a.CreatedAt)
 	}
 	if a.MetaJSON == "" {
 		a.MetaJSON = "{}"
 	}
 
-	res, err := s.db.ExecContext(ctx, `
+	var id int64
+	err := s.pool.QueryRow(ctx, `
 		INSERT INTO audit_log(actor, action, target_kind, target_id, meta_json, created_at)
-		VALUES(?, ?, ?, ?, ?, ?)`,
-		a.Actor, a.Action, a.TargetKind, a.TargetID, a.MetaJSON, formatTime(a.CreatedAt),
-	)
+		VALUES($1, $2, $3, $4, $5::jsonb, $6)
+		RETURNING id`,
+		a.Actor, a.Action, a.TargetKind, a.TargetID, a.MetaJSON, a.CreatedAt,
+	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: append audit log", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return fmt.Errorf("store: append audit log last insert id: %w", err)
 	}
 	a.ID = id
 	return nil
@@ -1353,9 +1277,9 @@ func buildAuditLogQuery(filter AuditLogFilter, limit, offset int) (string, []any
 		b    strings.Builder
 		args []any
 	)
-	b.WriteString(`SELECT id, actor, action, target_kind, target_id, meta_json, created_at FROM audit_log`)
+	b.WriteString(`SELECT id, actor, action, target_kind, target_id, meta_json::text, created_at FROM audit_log`)
 	hasWhere := false
-	addFilter := func(clause string, val string) {
+	addFilter := func(col string, val string) {
 		if val == "" {
 			return
 		}
@@ -1365,15 +1289,15 @@ func buildAuditLogQuery(filter AuditLogFilter, limit, offset int) (string, []any
 			b.WriteString(` WHERE `)
 			hasWhere = true
 		}
-		b.WriteString(clause)
 		args = append(args, val)
+		fmt.Fprintf(&b, `%s = $%d`, col, len(args))
 	}
-	addFilter("actor = ?", filter.Actor)
-	addFilter("action = ?", filter.Action)
-	addFilter("target_kind = ?", filter.TargetKind)
-	addFilter("target_id = ?", filter.TargetID)
-	b.WriteString(` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`)
+	addFilter("actor", filter.Actor)
+	addFilter("action", filter.Action)
+	addFilter("target_kind", filter.TargetKind)
+	addFilter("target_id", filter.TargetID)
 	args = append(args, limit, offset)
+	fmt.Fprintf(&b, ` ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args))
 	return b.String(), args
 }
 
@@ -1390,25 +1314,20 @@ func (s *Store) ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]Aud
 
 	query, args := buildAuditLogQuery(filter, limit, offset)
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, mapDBError("store: list audit logs", err)
 	}
-	defer func() { _ = rows.Close() }()
+	defer rows.Close()
 
 	var out []AuditLog
 	for rows.Next() {
-		var (
-			a          AuditLog
-			createdRaw string
-		)
-		if err := rows.Scan(&a.ID, &a.Actor, &a.Action, &a.TargetKind, &a.TargetID, &a.MetaJSON, &createdRaw); err != nil {
+		var a AuditLog
+		if err := rows.Scan(&a.ID, &a.Actor, &a.Action, &a.TargetKind, &a.TargetID, &a.MetaJSON, &a.CreatedAt); err != nil {
 			return nil, fmt.Errorf("store: scan audit log: %w", err)
 		}
-		var err error
-		if a.CreatedAt, err = parseTime(createdRaw); err != nil {
-			return nil, err
-		}
+		a.MetaJSON = compactJSON(a.MetaJSON)
+		a.CreatedAt = utcTime(a.CreatedAt)
 		out = append(out, a)
 	}
 	if err := rows.Err(); err != nil {

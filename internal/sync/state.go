@@ -645,7 +645,7 @@ func computeNodeStructuralSigWithMirrors(
 	writeField("enabled", strconv.FormatBool(node.Enabled))
 	writeField("core_type", normalizeNodeCoreType(node.CoreType))
 	writeField("config_mode", normalizeNodeConfigMode(node.ConfigMode))
-	writeField("core_config_json", strings.TrimSpace(node.CoreConfigJSON))
+	writeField("core_config_json", canonicalJSONForHash(node.CoreConfigJSON))
 	writeField("config_template_sha256", hex.EncodeToString(tmplDigest[:]))
 	writeField("client_transport", transport)
 	writeField("transit_transport", transitTransport)
@@ -714,7 +714,7 @@ func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64
 						peer.Enabled,
 						normalizeNodeCoreType(peer.CoreType),
 						peer.DirectPort,
-						strings.TrimSpace(peer.CoreConfigJSON),
+						canonicalJSONForHash(peer.CoreConfigJSON),
 						strings.TrimSpace(peer.PublicIPv4),
 						strings.TrimSpace(peer.PublicIPv6),
 						strings.TrimSpace(peer.WGIP),
@@ -738,4 +738,20 @@ func chainTouchesNode(c xray.ChainConfig, nodeID int64) bool {
 		}
 	}
 	return false
+}
+
+func canonicalJSONForHash(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "{}"
+	}
+	var v any
+	if err := json.Unmarshal([]byte(trimmed), &v); err != nil {
+		return trimmed
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return trimmed
+	}
+	return string(b)
 }

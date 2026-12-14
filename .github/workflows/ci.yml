@@ -63,6 +63,23 @@ jobs:
     name: Check Go & gitleaks
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: waygate
+          POSTGRES_PASSWORD: waygate
+          POSTGRES_DB: waygate_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U waygate -d waygate_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+          --tmpfs /var/lib/postgresql/data
+    env:
+      WAYGATE_TEST_DATABASE_URL: postgres://waygate:waygate@127.0.0.1:5432/waygate_test?sslmode=disable
     outputs:
       go_statements: ${{ steps.coverage.outputs.statements }}
     steps:
@@ -108,13 +125,18 @@ jobs:
       - name: Verify production binary dependency hygiene
         run: |
           set -euo pipefail
-          forbidden='testify|objx|kin-openapi|gorilla/mux|jsonschema|mockery|golangci'
+          forbidden='testify|objx|kin-openapi|gorilla/mux|jsonschema|mockery|golangci|sqlite'
           if go list -deps ./cmd/waygated ./cmd/waygate-agent | grep -E "${forbidden}"; then
-            echo "Forbidden test/dev dependency found in production binary dependency graph" >&2
+            echo "Forbidden test/dev/sqlite dependency found in production binary dependency graph" >&2
             exit 1
           fi
           if go list -tags embedweb -deps ./cmd/waygated | grep -E "${forbidden}"; then
-            echo "Forbidden test/dev dependency found in embedweb production binary dependency graph" >&2
+            echo "Forbidden test/dev/sqlite dependency found in embedweb production binary dependency graph" >&2
+            exit 1
+          fi
+          agent_forbidden='internal/store|internal/auth|jackc/pgx|sqlite'
+          if go list -deps ./cmd/waygate-agent | grep -E "${agent_forbidden}"; then
+            echo "Forbidden control-plane/database dependency found in waygate-agent dependency graph" >&2
             exit 1
           fi
 
@@ -202,6 +224,23 @@ jobs:
     name: Web UI E2E (Shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: waygate
+          POSTGRES_PASSWORD: waygate
+          POSTGRES_DB: waygate_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U waygate -d waygate_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+          --tmpfs /var/lib/postgresql/data
+    env:
+      WAYGATE_TEST_DATABASE_URL: postgres://waygate:waygate@127.0.0.1:5432/waygate_test?sslmode=disable
     strategy:
       fail-fast: false
       matrix:

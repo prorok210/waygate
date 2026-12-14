@@ -13,7 +13,7 @@ Waygate is a lightweight, self-hosted management system for VPN and proxy infras
 - **Node Agent (`waygate-agent`)** — lightweight per-node daemon accepting commands over mTLS or reverse-tunnel enrollment, validating and applying modular proxy core configurations (Xray, HAProxy), running route probes, and collecting host metrics.
 - **Web UI (`web/`)** — administrative SPA console (EN / RU) for cluster operations, users, chains, gateways, providers, alerts, settings, and audit logging.
 
-**Tech Stack:** Go 1.27, SQLite (WAL), gRPC/Protobuf, OpenAPI 3.0.3, React 19, TypeScript 5.9, Vite, Tailwind CSS v4, TanStack (Router, Query, Table, Form), Vitest, Storybook 11, Playwright.
+**Tech Stack:** Go 1.27, PostgreSQL 16+ (`pgx/v5`), gRPC/Protobuf, OpenAPI 3.0.3, React 19, TypeScript 5.9, Vite, Tailwind CSS v4, TanStack (Router, Query, Table, Form), Vitest, Storybook 11, Playwright.
 
 ## Architecture
 
@@ -63,9 +63,10 @@ Run commands from the project root via `Makefile`:
 
 Core local verification gate and domain checks:
 
+- `make test-db-up` / `make test-db-down` — start or stop the ephemeral local PostgreSQL 17 test container (`127.0.0.1:55432`, `tmpfs`) used by `make test` and `make web-e2e`.
 - `make check` — full baseline gate (`web-check` + `lint` + `test` + `gitleaks`).
 - `make lint` — run `golangci-lint` across all Go packages.
-- `make test` — run `gofmt` check, `go vet`, and `go test -race ./...` (offline, no external network calls).
+- `make test` — run `gofmt` check, `go vet`, and `go test -race ./...` against local PostgreSQL (`WAYGATE_TEST_DATABASE_URL`, zero external network calls).
 - `make generate-check` — verify zero uncommitted drift in `mockery`-generated mocks.
 - `make web-check` — ESLint, Prettier, design-token checks, OpenAPI drift check, `tsc`, Vitest unit tests, and production frontend build.
 - `make web-e2e` — Playwright Chromium UI/UX E2E tests against the built `bin/waygated`.

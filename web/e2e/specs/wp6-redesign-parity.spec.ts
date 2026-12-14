@@ -106,7 +106,7 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     await waitForNodeMetrics(api, xrayNode.id);
     await waitForNodeMetrics(api, haproxyNode.id);
 
-    // C1: Trigger a real agent apply error so node.last_error is persisted in SQLite
+    // C1: Trigger a real agent apply error so node.last_error is persisted in PostgreSQL
     await mockAgent.setOptions({ failApply: true });
     const failedSync = await api.requestRaw('POST', `/api/v1/nodes/${xrayNode.id}/sync`);
     expect(failedSync.status).toBeGreaterThanOrEqual(400);

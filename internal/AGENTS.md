@@ -6,21 +6,22 @@ Backend supplement to the root [`AGENTS.md`](../AGENTS.md) for all Go work under
 
 The Waygate backend implements:
 
-- **`waygated`** — lightweight control plane with isolated Admin/UI and Subscription HTTP listeners, SQLite (WAL) persistence, mTLS agent client, Xray/HAProxy configuration compiler, metrics collector, alert engine, Telegram bot, and IP rotation / provider manager.
+- **`waygated`** — lightweight control plane with isolated Admin/UI and Subscription HTTP listeners, PostgreSQL persistence (`pgxpool`), mTLS agent client, Xray/HAProxy configuration compiler, metrics collector, alert engine, Telegram bot, and IP rotation / provider manager.
 - **`waygate-agent`** — lightweight node daemon exposing an mTLS HTTP/JSON API, dynamic core lifecycle management (`none` agent-first mode, `xray` with gRPC API, and `haproxy`), `/proc`/`/sys` host metrics collection, and isolated route probing.
 - **`waygate-provider-example`** — reference implementation of an external VM/DNS provider plugin over JSON-over-stdio.
 
-**Tech Stack:** Go 1.27 (`CGO_ENABLED=0`), `modernc.org/sqlite` (WAL), gRPC/Protobuf, `golang.org/x/crypto` (Argon2id), OpenAPI 3.0.3 (`kin-openapi` in tests only), `testify` + `mockery` (tests only), `golangci-lint`.
+**Tech Stack:** Go 1.27 (`CGO_ENABLED=0`), PostgreSQL 16+ (`github.com/jackc/pgx/v5`), gRPC/Protobuf, `golang.org/x/crypto` (Argon2id), OpenAPI 3.0.3 (`kin-openapi` in tests only), `testify` + `mockery` (tests only), `golangci-lint`.
 
 ## Architecture
 
-- `cmd/waygated/` — CLI subcommands (`serve`, `pki`, `reality`, `admin`, `backup`, `version`), composition root (`app.go`), service adapters (`adapters*.go`), SSE, and Telegram integration.
+- `cmd/waygated/` — CLI subcommands (`serve`, `migrate`, `pki`, `reality`, `admin`, `version`), composition root (`app.go`), service adapters (`adapters*.go`), SSE, and Telegram integration.
 - `cmd/waygate-agent/` — node agent CLI and daemon startup (`serve`, `version`).
 - `cmd/waygate-provider-example/` — reference external provider plugin.
 - `internal/server/` — Admin/UI HTTP API (`/api/v1/*`), middleware, service interfaces (`interfaces.go`), listeners.
 - `internal/sub/` — isolated read-only Subscription HTTP listener, subscription format renderers, and per-IP rate limiting.
 - `internal/auth/` — Argon2id hashing, session lifecycle, CSRF protection, TOTP 2FA, auth rate limiting.
-- `internal/store/` — SQLite WAL (separate RW and RO pools), versioned SQL migrations, CRUD repositories.
+- `internal/ratelimit/` — stdlib-only sliding-window IP rate limiter shared by auth and tunnel enrollment.
+- `internal/store/` — PostgreSQL (`pgxpool`), advisory-locked versioned SQL migrations, CRUD repositories.
 - `internal/crypto/` — AES-256-GCM encryption for sensitive columns (`*_enc`) using `master.key`.
 - `internal/pki/` — internal ECDSA P-256 CA and mTLS certificate issuance, rotation, and status inspection.
 - `internal/config/` — configuration loading and strict validation (JSON + `WAYGATE_*` env vars; CLI flag precedence is applied in `cmd/`).
@@ -60,8 +61,8 @@ The Waygate backend implements:
 
 ## Engineering Rules
 
-- **Production binary dependency hygiene:** dev/test packages (`testify`, `objx`, `kin-openapi`, `gorilla/mux`, `jsonschema`, `mockery`, `golangci`) must never enter the dependency graph of `cmd/waygated` or `cmd/waygate-agent`.
-- **SQLite WAL:** preserve the split between the single-writer RW pool and read-only WAL pool (`query_only=ON`) with `foreign_keys=ON`; express schema changes as new versioned SQL migrations without modifying already-applied migrations.
+- **Production binary dependency hygiene:** dev/test packages (`testify`, `objx`, `kin-openapi`, `gorilla/mux`, `jsonschema`, `mockery`, `golangci`, `sqlite`) must never enter the dependency graph of `cmd/waygated` or `cmd/waygate-agent`; additionally, `cmd/waygate-agent` must never import `internal/store`, `internal/auth`, or `jackc/pgx`.
+- **PostgreSQL & migrations:** use parameterized `$1..$N` queries through `*pgxpool.Pool` with `TimeZone=UTC`, explicit row-level locking (`FOR UPDATE`) or atomic conditional SQL for concurrent mutations, and express schema changes as new versioned SQL migrations without modifying already-applied migrations.
 - **Encryption & secrets:** store sensitive DB fields in `*_enc` columns (AES-256-GCM), hash admin passwords with Argon2id, and store session tokens as SHA-256 hashes only.
 - **Network security:**
   - mTLS between `waygated` and `waygate-agent` enforces TLS 1.3, `RequireAndVerifyClientCert`, CN/SAN verification, and `SIGHUP` hot-reload.

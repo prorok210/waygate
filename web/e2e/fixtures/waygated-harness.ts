@@ -6,6 +6,7 @@ import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test as base, type BrowserContext, type Page, type Request } from '@playwright/test';
+import { Client as PgClient } from 'pg';
 import { ApiTestClient, ApiTestError, apiSeed, loginViaAPI, loginViaUI, resetTestState } from './auth';
 import {
   createMockAgentClient,
@@ -53,6 +54,7 @@ export interface RuntimeMetadata {
   runDir: string;
   dataDir: string;
   pkiDir: string;
+  dbSchema: string;
   baseURL: string;
   adminApiUrl: string;
   subUrl: string;
@@ -122,6 +124,89 @@ export type HarnessContext = HarnessInstance;
 function appendBoundedLog(current: string, chunk: Buffer | string, maxChars = 24_000): string {
   const next = current + chunk.toString();
   return next.length > maxChars ? next.slice(next.length - maxChars) : next;
+}
+
+const PG_SCHEMA_IDENT_RE = /^[a-z][a-z0-9_]{0,62}$/;
+
+function getTestDatabaseUrl(): string {
+  const raw = process.env.WAYGATE_TEST_DATABASE_URL?.trim();
+  if (!raw) {
+    throw new Error(
+      'WAYGATE_TEST_DATABASE_URL is required for E2E tests (run `make test-db-up` or set WAYGATE_TEST_DATABASE_URL).',
+    );
+  }
+  return raw;
+}
+
+function buildSchemaName(runId: string): string {
+  const sanitized = runId
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 28);
+  const suffix = crypto.randomBytes(4).toString('hex');
+  const name = `e2e_${sanitized || 'run'}_${suffix}`;
+  if (!PG_SCHEMA_IDENT_RE.test(name)) {
+    throw new Error(`Invalid generated PostgreSQL schema name: ${name}`);
+  }
+  return name;
+}
+
+function withSearchPath(baseUrl: string, schema: string): string {
+  if (!PG_SCHEMA_IDENT_RE.test(schema)) {
+    throw new Error(`Invalid PostgreSQL schema name: ${schema}`);
+  }
+  const parsed = new URL(baseUrl);
+  parsed.searchParams.set('search_path', schema);
+  return parsed.toString();
+}
+
+async function withPgClient<T>(baseUrl: string, fn: (client: PgClient) => Promise<T>): Promise<T> {
+  const client = new PgClient({ connectionString: baseUrl });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}
+
+async function createIsolatedSchema(baseUrl: string, schema: string): Promise<void> {
+  if (!PG_SCHEMA_IDENT_RE.test(schema)) {
+    throw new Error(`Invalid PostgreSQL schema name: ${schema}`);
+  }
+  await withPgClient(baseUrl, async (client) => {
+    await client.query(`CREATE SCHEMA "${schema}"`);
+  });
+}
+
+async function recreateIsolatedSchema(baseUrl: string, schema: string): Promise<void> {
+  if (!PG_SCHEMA_IDENT_RE.test(schema)) {
+    throw new Error(`Invalid PostgreSQL schema name: ${schema}`);
+  }
+  await withPgClient(baseUrl, async (client) => {
+    await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await client.query(`CREATE SCHEMA "${schema}"`);
+  });
+}
+
+async function dropIsolatedSchema(baseUrl: string | undefined, schema: string | undefined): Promise<void> {
+  if (!baseUrl || !schema || !PG_SCHEMA_IDENT_RE.test(schema)) {
+    return;
+  }
+  await withPgClient(baseUrl, async (client) => {
+    await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+  });
+}
+
+function buildWaygatedEnv(overrides: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.WAYGATE_DATABASE_URL_FILE;
+  delete env.DATABASE_URL;
+  return {
+    ...env,
+    ...overrides,
+  };
 }
 
 export async function allocateDistinctPorts(count: number): Promise<number[]> {
@@ -378,6 +463,9 @@ export async function cleanupRuntimeFile(runtimeFile: string, fallbackRunId?: st
       const meta = JSON.parse(fs.readFileSync(runtimeFile, 'utf8')) as Partial<RuntimeMetadata>;
       await terminatePid(meta.vitePid);
       await terminatePid(meta.waygatedPid);
+      await dropIsolatedSchema(process.env.WAYGATE_TEST_DATABASE_URL?.trim(), meta.dbSchema).catch(
+        () => undefined,
+      );
       if (meta.runDir && fs.existsSync(meta.runDir)) {
         fs.rmSync(meta.runDir, { recursive: true, force: true });
       }
@@ -396,8 +484,11 @@ export async function cleanupRuntimeFile(runtimeFile: string, fallbackRunId?: st
 }
 
 export async function startHarness(options: StartHarnessOptions = {}): Promise<HarnessInstance> {
+  const baseDatabaseUrl = getTestDatabaseUrl();
   const binPath = await ensureWaygatedBinary();
   const runId = options.runId ?? `run-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
+  const dbSchema = buildSchemaName(runId);
+  const databaseUrl = withSearchPath(baseDatabaseUrl, dbSchema);
   const runDir = path.join(SCRATCH_TMP_DIR, runId);
   const dataDir = path.join(runDir, 'data');
   const pkiDir = path.join(runDir, 'pki');
@@ -411,6 +502,7 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dataDir, 0o700);
   assertNoSymlinksOnPath(runDir);
+  await createIsolatedSchema(baseDatabaseUrl, dbSchema);
 
   const withVite = options.withVite ?? true;
   const withReverseTunnel = options.withReverseTunnel ?? false;
@@ -481,11 +573,13 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
 
   const bootstrapWaygatedStorage = async (): Promise<void> => {
     if (runtimeState.waygatedBootstrapped) return;
-    const baseEnv: NodeJS.ProcessEnv = {
-      ...process.env,
+    const baseEnv = buildWaygatedEnv({
       WAYGATE_DATA_DIR: dataDir,
       WAYGATE_PKI_DIR: pkiDir,
-    };
+      WAYGATE_DATABASE_URL: databaseUrl,
+      WAYGATE_DB_MAX_CONNS: '4',
+      WAYGATE_DB_MIN_CONNS: '0',
+    });
 
     await runWaygatedCli(binPath, ['pki', 'init', '--pki-dir', pkiDir], baseEnv);
     fs.chmodSync(pkiDir, 0o700);
@@ -524,10 +618,12 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
   const spawnWaygatedServe = async (): Promise<void> => {
     await bootstrapWaygatedStorage();
 
-    const serveEnv: NodeJS.ProcessEnv = {
-      ...process.env,
+    const serveEnv = buildWaygatedEnv({
       WAYGATE_DATA_DIR: dataDir,
       WAYGATE_PKI_DIR: pkiDir,
+      WAYGATE_DATABASE_URL: databaseUrl,
+      WAYGATE_DB_MAX_CONNS: '4',
+      WAYGATE_DB_MIN_CONNS: '0',
       WAYGATE_ADMIN_LISTEN: `127.0.0.1:${adminPort}`,
       WAYGATE_SUB_LISTEN: `127.0.0.1:${subPort}`,
       WAYGATE_SECURE_COOKIES: 'never',
@@ -543,7 +639,7 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
             WAYGATE_AGENT_TUNNEL_PUBLIC_URL: tunnelUrl,
           }
         : {}),
-    };
+    });
 
     runtimeState.waygatedLog = '';
     const child = spawn(binPath, ['serve'], {
@@ -667,6 +763,7 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
     }
     await secondaryMockAgentServer.stop();
     await mockAgentServer.stop();
+    await dropIsolatedSchema(baseDatabaseUrl, dbSchema).catch(() => undefined);
     if (!options.keepRunDirOnStop) {
       fs.rmSync(runDir, { recursive: true, force: true });
     }
@@ -680,6 +777,7 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
     runDir,
     dataDir,
     pkiDir,
+    dbSchema,
     baseURL,
     adminApiUrl,
     subUrl,
@@ -801,6 +899,7 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       }
       await secondaryMockAgentServer.stop();
       await mockAgentServer.stop();
+      await dropIsolatedSchema(baseDatabaseUrl, dbSchema).catch(() => undefined);
       if (!options.keepRunDirOnStop) {
         fs.rmSync(runDir, { recursive: true, force: true });
       }
@@ -1056,6 +1155,10 @@ async function recycleSharedWaygated(
 
   await terminatePid(metadata.waygatedPid);
 
+  const baseDatabaseUrl = getTestDatabaseUrl();
+  const databaseUrl = withSearchPath(baseDatabaseUrl, metadata.dbSchema);
+  await recreateIsolatedSchema(baseDatabaseUrl, metadata.dbSchema);
+
   fs.rmSync(metadata.dataDir, { recursive: true, force: true });
   fs.mkdirSync(metadata.dataDir, { recursive: true, mode: 0o700 });
   fs.chmodSync(metadata.dataDir, 0o700);
@@ -1065,11 +1168,13 @@ async function recycleSharedWaygated(
   await runWaygatedCli(
     binPath,
     ['admin', 'init', '--username', metadata.adminUsername, '--password-stdin'],
-    {
-      ...process.env,
+    buildWaygatedEnv({
       WAYGATE_DATA_DIR: metadata.dataDir,
       WAYGATE_PKI_DIR: metadata.pkiDir,
-    },
+      WAYGATE_DATABASE_URL: databaseUrl,
+      WAYGATE_DB_MAX_CONNS: '4',
+      WAYGATE_DB_MIN_CONNS: '0',
+    }),
     `${metadata.adminPassword}\n`,
   );
 
@@ -1077,17 +1182,19 @@ async function recycleSharedWaygated(
     cwd: REPO_ROOT,
     detached: true,
     stdio: 'ignore',
-    env: {
-      ...process.env,
+    env: buildWaygatedEnv({
       WAYGATE_DATA_DIR: metadata.dataDir,
       WAYGATE_PKI_DIR: metadata.pkiDir,
+      WAYGATE_DATABASE_URL: databaseUrl,
+      WAYGATE_DB_MAX_CONNS: '4',
+      WAYGATE_DB_MIN_CONNS: '0',
       WAYGATE_ADMIN_LISTEN: `127.0.0.1:${metadata.adminPort}`,
       WAYGATE_SUB_LISTEN: `127.0.0.1:${metadata.subPort}`,
       WAYGATE_SECURE_COOKIES: 'never',
       WAYGATE_METRICS_INTERVAL_SEC: '5',
       WAYGATE_AGENT_TIMEOUT_SEC: '5',
       WAYGATE_PROBE_URL: RFC_PROBE_URL,
-    },
+    }),
   });
   child.unref();
 

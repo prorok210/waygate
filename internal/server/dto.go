@@ -25,6 +25,28 @@ type HealthResponse struct {
 	WebEmbedded bool   `json:"web_embedded"`
 }
 
+// ReadyResponse is returned by GET /api/v1/ready.
+type ReadyResponse struct {
+	Status string `json:"status"`
+}
+
+// SystemDatabasePoolDTO reports live PostgreSQL pool statistics.
+type SystemDatabasePoolDTO struct {
+	AcquiredConns int32 `json:"acquired_conns"`
+	IdleConns     int32 `json:"idle_conns"`
+	TotalConns    int32 `json:"total_conns"`
+	MaxConns      int32 `json:"max_conns"`
+}
+
+// SystemDatabaseResponse is returned by GET /api/v1/system/database.
+type SystemDatabaseResponse struct {
+	Engine        string                `json:"engine"`
+	Status        string                `json:"status"`
+	ServerVersion string                `json:"server_version"`
+	SchemaVersion int                   `json:"schema_version"`
+	Pool          SystemDatabasePoolDTO `json:"pool"`
+}
+
 // LoginResponse is returned by POST /api/v1/auth/login and POST /api/v1/auth/totp.
 type LoginResponse struct {
 	Authenticated  bool                `json:"authenticated"`

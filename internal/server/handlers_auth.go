@@ -1,12 +1,14 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"math"
 	"mime"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/version"
@@ -48,6 +50,22 @@ func (s *Server) routeHealth(w http.ResponseWriter, r *http.Request) {
 		Commit:      version.Commit,
 		WebEmbedded: s.webEmbedded,
 	})
+}
+
+const readinessPingTimeout = 2 * time.Second
+
+func (s *Server) routeReady(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), readinessPingTimeout)
+	defer cancel()
+	if err := s.store.Ping(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, ReadyResponse{Status: "unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, ReadyResponse{Status: "ready"})
 }
 
 func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {

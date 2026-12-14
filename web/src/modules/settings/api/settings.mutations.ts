@@ -5,7 +5,7 @@ import type {
   UpdateSubscriptionPageSettingsRequest,
   UpdateTelegramSettingsRequest,
 } from '@/api/types';
-import { settingsApi, systemApi } from './settings.queries';
+import { settingsApi } from './settings.queries';
 
 export const settingsMutations = {
   updateCore: () =>
@@ -35,9 +35,5 @@ export const settingsMutations = {
   resetSubPage: () =>
     mutationOptions({
       mutationFn: () => settingsApi.resetSubPage(),
-    }),
-  backup: () =>
-    mutationOptions({
-      mutationFn: () => systemApi.backup(),
     }),
 };

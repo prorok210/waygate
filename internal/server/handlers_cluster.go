@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -651,9 +652,31 @@ func (s *Server) notifyMirrorsAfterNodePatch(ctx context.Context, prevNode, curN
 		prevNode.ExitSNIMux != curNode.ExitSNIMux ||
 		prevNode.DirectPort != curNode.DirectPort ||
 		prevNode.RealitySNI != curNode.RealitySNI ||
-		prevNode.CoreConfigJSON != curNode.CoreConfigJSON {
+		!jsonStringsEqual(prevNode.CoreConfigJSON, curNode.CoreConfigJSON) {
 		s.mirrors.OnNodeChanged(ctx, curNode.ID)
 	}
+}
+
+func jsonStringsEqual(a, b string) bool {
+	ta := strings.TrimSpace(a)
+	tb := strings.TrimSpace(b)
+	if ta == tb {
+		return true
+	}
+	if ta == "" {
+		ta = "{}"
+	}
+	if tb == "" {
+		tb = "{}"
+	}
+	var va, vb any
+	if err := json.Unmarshal([]byte(ta), &va); err != nil {
+		return false
+	}
+	if err := json.Unmarshal([]byte(tb), &vb); err != nil {
+		return false
+	}
+	return reflect.DeepEqual(va, vb)
 }
 
 func (s *Server) notifyNodePostUpdate(prevConnMode, prevAgentAddr, prevIPv4, prevIPv6 string, node *store.Node) {
@@ -846,7 +869,7 @@ func nodeTransitConfigChanged(prev, cur store.Node) bool {
 	if prevCore != curCore {
 		return true
 	}
-	if prevCore != core.CoreTypeXray && strings.TrimSpace(prev.CoreConfigJSON) != strings.TrimSpace(cur.CoreConfigJSON) {
+	if prevCore != core.CoreTypeXray && !jsonStringsEqual(prev.CoreConfigJSON, cur.CoreConfigJSON) {
 		return true
 	}
 	if prevCore == core.CoreTypeXray && xrayCoreTransitFieldsChanged(prev.CoreConfigJSON, cur.CoreConfigJSON) {
@@ -886,7 +909,7 @@ func xrayCoreTransitFieldsChanged(prevJSON, curJSON string) bool {
 
 func nodeLocalConfigChanged(prev, cur store.Node) bool {
 	return normalizeConfigModeForDiff(prev.ConfigMode) != normalizeConfigModeForDiff(cur.ConfigMode) ||
-		strings.TrimSpace(prev.CoreConfigJSON) != strings.TrimSpace(cur.CoreConfigJSON) ||
+		!jsonStringsEqual(prev.CoreConfigJSON, cur.CoreConfigJSON) ||
 		normalizeNodeTransportForDiff(prev.ClientTransport) != normalizeNodeTransportForDiff(cur.ClientTransport) ||
 		normalizeRealityModeForDiff(prev.RealityMode) != normalizeRealityModeForDiff(cur.RealityMode) ||
 		strings.TrimSpace(prev.RealityDest) != strings.TrimSpace(cur.RealityDest) ||

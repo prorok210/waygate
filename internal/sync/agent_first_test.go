@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +16,7 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/store/storetest"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -144,11 +143,7 @@ func (a *addrAgentFactory) Evict(addr string) {
 
 func openAgentFirstTestStoreAndBox(t *testing.T) (*store.Store, *crypto.Box) {
 	t.Helper()
-	dbDir := filepath.Join(t.TempDir(), "db")
-	require.NoError(t, os.MkdirAll(dbDir, 0o700))
-	st, err := store.Open(filepath.Join(dbDir, "waygate.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = st.Close() })
+	st := storetest.Open(t)
 
 	key := make([]byte, 32)
 	for i := range key {
@@ -462,7 +457,10 @@ func TestSwitchNodeCoreFailClosedAndPersistence(t *testing.T) {
 	assert.Empty(t, reloaded.ConfigTemplateEnc)
 	assert.False(t, reloaded.CoreRunning)
 	assert.Equal(t, "25.5.1", reloaded.LastCoreVersion)
-	assert.Contains(t, reloaded.InstalledCoresJSON, `"type":"xray"`)
+	var reloadedCores []proto.InstalledCoreInfo
+	require.NoError(t, json.Unmarshal([]byte(reloaded.InstalledCoresJSON), &reloadedCores))
+	require.NotEmpty(t, reloadedCores)
+	assert.Equal(t, proto.CoreTypeXray, reloadedCores[0].Type)
 	_, hasCached := syncer.getAppliedConfig(node.ID)
 	assert.False(t, hasCached)
 	require.Len(t, statusUpdates, 1)
@@ -588,7 +586,10 @@ func TestFetchNodeSnapshotNoneAndTrafficErrorAndSelectProbeNode(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "0.4.0", storedNone.AgentVersion)
 	assert.False(t, storedNone.CoreRunning)
-	assert.Contains(t, storedNone.InstalledCoresJSON, `"type":"xray"`)
+	var storedNoneCores []proto.InstalledCoreInfo
+	require.NoError(t, json.Unmarshal([]byte(storedNone.InstalledCoresJSON), &storedNoneCores))
+	require.Len(t, storedNoneCores, 1)
+	assert.Equal(t, proto.CoreTypeXray, storedNoneCores[0].Type)
 
 	// 2. FetchNodeSnapshot with TrafficError succeeds cleanly without failing snapshot.
 	snapXray, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: xrayNode.ID, Name: xrayNode.Name, Enabled: true})

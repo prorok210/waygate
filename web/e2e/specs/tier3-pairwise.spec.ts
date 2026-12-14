@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import type {
   AlertEventListResponse,
@@ -1098,7 +1097,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       }
     });
 
-    test('T3-20: Settings Telegram (write-only token) & System SQLite Snapshot (S17) -> Audit (S14)', async ({
+    test('T3-20: Settings Telegram (write-only token) & System PostgreSQL Status (S17) -> Audit (S14)', async ({
       startIsolated,
       page,
     }) => {
@@ -1127,17 +1126,18 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       expect(domSnapshot).not.toContain(syntheticToken);
 
       await page.locator('#settings-tab-system').click();
-      const [download] = await Promise.all([
-        page.waitForEvent('download'),
-        page.getByRole('button', { name: 'Download Database Snapshot' }).click(),
-      ]);
-      const downloadPath = await download.path();
-      expect(downloadPath).toBeTruthy();
-      const header = fs.readFileSync(downloadPath!).subarray(0, 16).toString('utf8');
-      expect(header).toBe('SQLite format 3\0');
+      const dbSection = page.locator('section', {
+        has: page.getByRole('heading', { name: 'PostgreSQL Database' }),
+      });
+      await expect(dbSection).toBeVisible();
+      await expect(dbSection.getByText('Healthy')).toBeVisible();
+      await expect(dbSection.getByText('PostgreSQL', { exact: true })).toBeVisible();
+      await expect(dbSection.getByText(/^v\d+$/)).toBeVisible();
+      await dbSection.getByRole('button', { name: 'Refresh' }).click();
+      await expect(dbSection.getByText('Healthy')).toBeVisible();
 
       await page.goto(`${isolated.baseURL}/audit`);
-      await expect(page.getByText('system.backup').first()).toBeVisible();
+      await expect(page.getByText('settings.telegram.update').first()).toBeVisible();
     });
   });
 

@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -119,73 +121,72 @@ var defaultAlertRulesV2 = []defaultAlertRuleSeed{
 	},
 }
 
-func (s *Store) seedDefaultAlertRules(ctx context.Context) error {
-	if err := s.seedAlertRuleBatch(ctx, defaultAlertRulesV1SeededKey, 1, defaultAlertRulesV1); err != nil {
+func (s *Store) seedDefaultAlertRulesOnConn(ctx context.Context, conn *pgxpool.Conn) error {
+	if err := seedAlertRuleBatch(ctx, conn, defaultAlertRulesV1SeededKey, 1, defaultAlertRulesV1); err != nil {
 		return err
 	}
-	return s.seedAlertRuleBatch(ctx, defaultAlertRulesV2SeededKey, 2, defaultAlertRulesV2)
+	return seedAlertRuleBatch(ctx, conn, defaultAlertRulesV2SeededKey, 2, defaultAlertRulesV2)
 }
 
-func (s *Store) seedAlertRuleBatch(
+func seedAlertRuleBatch(
 	ctx context.Context,
+	conn *pgxpool.Conn,
 	seededKey string,
 	version int,
 	rules []defaultAlertRuleSeed,
 ) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("store: begin seed default alert rules v%d: %w", version, err)
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback()
+			_ = tx.Rollback(ctx)
 		}
 	}()
 
 	var marker int
-	err = tx.QueryRowContext(
-		ctx,
-		`SELECT 1 FROM app_settings WHERE key = ?`,
-		seededKey,
-	).Scan(&marker)
+	err = tx.QueryRow(ctx, `SELECT 1 FROM app_settings WHERE key = $1`, seededKey).Scan(&marker)
 	if err == nil {
 		return nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("store: check default alert rules v%d seed marker: %w", version, err)
 	}
 
 	for _, rule := range rules {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT OR IGNORE INTO alert_rules(
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO alert_rules(
 				name, metric, operator, threshold, duration_sec, severity,
 				enabled, is_builtin, builtin_key, muted_until
-			) VALUES(?, ?, ?, ?, ?, ?, ?, 1, ?, NULL)`,
+			) VALUES($1, $2, $3, $4, $5, $6, $7, TRUE, $8, NULL)
+			ON CONFLICT DO NOTHING`,
 			rule.name,
 			rule.metric,
 			rule.operator,
 			rule.threshold,
 			rule.durationSec,
 			rule.severity,
-			boolToInt(rule.enabled),
+			rule.enabled,
 			rule.builtinKey,
 		); err != nil {
 			return mapDBError("store: seed default alert rule", err)
 		}
 	}
 
-	if _, err := tx.ExecContext(ctx, `
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO app_settings(key, value_json, secret_enc, updated_at)
-		VALUES(?, ?, '', ?)`,
+		VALUES($1, $2::jsonb, '', $3)
+		ON CONFLICT (key) DO NOTHING`,
 		seededKey,
 		fmt.Sprintf(`{"version":%d}`, version),
-		formatTime(nowUTC()),
+		nowUTC(),
 	); err != nil {
 		return mapDBError("store: record default alert rules seed marker", err)
 	}
 
-	if err := tx.Commit(); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit seed default alert rules v%d: %w", version, err)
 	}
 	committed = true

@@ -666,3 +666,134 @@ func TestSanitizeSnapshotErrorURLUserinfoBoundaries(t *testing.T) {
 	pathEmail := "GET https://example.com/users/admin@example.com returned 404"
 	assert.Equal(t, pathEmail, sanitizeSnapshotError(pathEmail))
 }
+
+type recordingNodeTrafficHandler struct {
+	mu           sync.Mutex
+	legacyCalls  int
+	nodeCalls    []nodeTrafficCall
+	onNodeCalled func(ctx context.Context, ts int64, nodes []NodeTrafficSnapshot)
+}
+
+type nodeTrafficCall struct {
+	ts    int64
+	nodes []NodeTrafficSnapshot
+}
+
+func (h *recordingNodeTrafficHandler) ApplyTrafficDeltas(_ context.Context, _ int64, _ int64, _ []TrafficDelta) error {
+	h.mu.Lock()
+	h.legacyCalls++
+	h.mu.Unlock()
+	return nil
+}
+
+func (h *recordingNodeTrafficHandler) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []NodeTrafficSnapshot) error {
+	h.mu.Lock()
+	h.nodeCalls = append(h.nodeCalls, nodeTrafficCall{ts: ts, nodes: append([]NodeTrafficSnapshot(nil), nodes...)})
+	fn := h.onNodeCalled
+	h.mu.Unlock()
+	if fn != nil {
+		fn(ctx, ts, nodes)
+	}
+	return nil
+}
+
+func TestCollectorNodeTrafficHandlerNormalEmptyAndShutdownFlush(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+
+	t.Run("normal cycle forwards per-node cumulative snapshots and skips legacy ApplyTrafficDeltas", func(t *testing.T) {
+		t.Parallel()
+		handler := &recordingNodeTrafficHandler{}
+		fetcher := &fakeFetcher{
+			nodes: []NodeTarget{{ID: 7, Name: "exit-7", Enabled: true}},
+			fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
+				return NodeSnapshot{
+					NodeID:      node.ID,
+					NodeName:    node.Name,
+					Timestamp:   now.Unix(),
+					Reachable:   true,
+					XrayUp:      true,
+					ActiveUsers: 1,
+					UserTraffic: []TrafficDelta{{Username: "alice/main#c1", UploadBytes: 50, DownloadBytes: 75}},
+					TrafficSnapshot: &NodeTrafficSnapshot{
+						NodeID:         node.ID,
+						Mode:           TrafficAccountingModeCumulative,
+						CoreInstanceID: "inv-7",
+						Counters:       []TrafficDelta{{Username: "alice/main#c1", UploadBytes: 550, DownloadBytes: 1075}},
+					},
+				}, nil
+			},
+		}
+
+		col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, &memSampleStore{}, handler, nil)
+		require.NoError(t, err)
+		_, err = col.CollectOnce(context.Background())
+		require.NoError(t, err)
+
+		assert.Zero(t, handler.legacyCalls, "NodeTrafficHandler must be preferred over legacy ApplyTrafficDeltas")
+		require.Len(t, handler.nodeCalls, 1)
+		require.Len(t, handler.nodeCalls[0].nodes, 1)
+		assert.Equal(t, TrafficAccountingModeCumulative, handler.nodeCalls[0].nodes[0].Mode)
+		assert.Equal(t, "inv-7", handler.nodeCalls[0].nodes[0].CoreInstanceID)
+	})
+
+	t.Run("empty node list still invokes NodeTrafficHandler for scheduled UTC quota resets", func(t *testing.T) {
+		t.Parallel()
+		handler := &recordingNodeTrafficHandler{}
+		fetcher := &fakeFetcher{nodes: nil}
+		col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, &memSampleStore{}, handler, nil)
+		require.NoError(t, err)
+
+		_, err = col.CollectOnce(context.Background())
+		require.NoError(t, err)
+		assert.Zero(t, handler.legacyCalls)
+		require.Len(t, handler.nodeCalls, 1)
+		assert.Empty(t, handler.nodeCalls[0].nodes)
+	})
+
+	t.Run("shutdown flush uses NodeTrafficHandler with bounded non-canceled context instead of legacy deltas", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(context.Background())
+		var flushCtxErr error
+		var flushHasDeadline bool
+
+		handler := &recordingNodeTrafficHandler{
+			onNodeCalled: func(fctx context.Context, _ int64, _ []NodeTrafficSnapshot) {
+				flushCtxErr = fctx.Err()
+				_, flushHasDeadline = fctx.Deadline()
+			},
+		}
+		fetcher := &fakeFetcher{
+			nodes: []NodeTarget{{ID: 9, Name: "exit-9", Enabled: true}},
+			fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
+				cancel()
+				return NodeSnapshot{
+					NodeID:      node.ID,
+					NodeName:    node.Name,
+					Timestamp:   now.Unix(),
+					Reachable:   true,
+					XrayUp:      true,
+					ActiveUsers: 1,
+					UserTraffic: []TrafficDelta{{Username: "alice/main#c1", UploadBytes: 100, DownloadBytes: 200}},
+					TrafficSnapshot: &NodeTrafficSnapshot{
+						NodeID:         node.ID,
+						Mode:           TrafficAccountingModeCumulative,
+						CoreInstanceID: "inv-9",
+						Counters:       []TrafficDelta{{Username: "alice/main#c1", UploadBytes: 1100, DownloadBytes: 2200}},
+					},
+				}, nil
+			},
+		}
+
+		col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, &memSampleStore{}, handler, nil)
+		require.NoError(t, err)
+		_, err = col.CollectOnce(ctx)
+		require.ErrorIs(t, err, context.Canceled)
+
+		assert.Zero(t, handler.legacyCalls, "shutdown flush must never bypass baseline updates via ApplyTrafficDeltas")
+		require.Len(t, handler.nodeCalls, 1)
+		require.NoError(t, flushCtxErr)
+		assert.True(t, flushHasDeadline)
+	})
+}

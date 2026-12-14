@@ -86,6 +86,20 @@ describe('SettingsPage (S17)', () => {
           web_embedded: true,
         });
       }
+      if (url.endsWith('/api/v1/system/database')) {
+        return jsonResponse({
+          status: 'ok',
+          engine: 'postgresql',
+          server_version: 'PostgreSQL 17.4',
+          schema_version: 1,
+          pool: {
+            max_conns: 20,
+            total_conns: 4,
+            idle_conns: 3,
+            acquired_conns: 1,
+          },
+        });
+      }
       return jsonResponse({});
     });
 
@@ -96,7 +110,7 @@ describe('SettingsPage (S17)', () => {
 
     const generalTab = screen.getByRole('tab', { name: 'General & Routing' });
     const coreTab = screen.getByRole('tab', { name: 'Core & Templates' });
-    const systemTab = screen.getByRole('tab', { name: 'System & Backup' });
+    const systemTab = screen.getByRole('tab', { name: 'System' });
 
     expect(generalTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel')).toBeInTheDocument();
@@ -443,64 +457,78 @@ describe('SettingsPage (S17)', () => {
     });
   });
 
-  it('displays health build info tiles and downloads SQLite backup Blob', async () => {
+  it('displays health build info tiles and PostgreSQL status card with refresh and degraded state', async () => {
     const user = userEvent.setup();
-    const createObjectUrlSpy = vi.fn().mockReturnValue('blob:sqlite-backup');
-    const revokeObjectUrlSpy = vi.fn();
-    const origCreate = URL.createObjectURL;
-    const origRevoke = URL.revokeObjectURL;
-    URL.createObjectURL = createObjectUrlSpy;
-    URL.revokeObjectURL = revokeObjectUrlSpy;
-    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    let dbCallCount = 0;
 
-    try {
-      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-        const url = typeof input === 'string' ? input : input.toString();
-        if (url.endsWith('/api/v1/health')) {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/health')) {
+        return jsonResponse({
+          status: 'ok',
+          version: 'v2.4.0',
+          commit: 'abc1234',
+          web_embedded: true,
+        });
+      }
+      if (url.endsWith('/api/v1/system/database')) {
+        dbCallCount += 1;
+        if (dbCallCount === 1) {
           return jsonResponse({
+            engine: 'postgresql',
             status: 'ok',
-            version: 'v2.4.0',
-            commit: 'abc1234',
-            web_embedded: true,
-          });
-        }
-        if (url.endsWith('/api/v1/system/backup')) {
-          return new Response('SQLite format 3!', {
-            status: 200,
-            headers: {
-              'Content-Type': 'application/octet-stream',
-              'Content-Disposition': 'attachment; filename="waygate-backup.db"',
-              'Content-Length': '16',
+            server_version: '17.4',
+            schema_version: 1,
+            pool: {
+              acquired_conns: 2,
+              idle_conns: 4,
+              total_conns: 6,
+              max_conns: 25,
             },
           });
         }
-        return jsonResponse({});
-      });
+        return jsonResponse({
+          engine: 'postgresql',
+          status: 'degraded',
+          server_version: '',
+          schema_version: 0,
+          pool: {
+            acquired_conns: 0,
+            idle_conns: 0,
+            total_conns: 0,
+            max_conns: 25,
+          },
+        });
+      }
+      return jsonResponse({});
+    });
 
-      renderSettingsPage('/settings?tab=system');
+    renderSettingsPage('/settings?tab=system');
 
-      expect(await screen.findByText('v2.4.0')).toBeInTheDocument();
-      expect(screen.getByText('abc1234')).toBeInTheDocument();
-      expect(screen.getByText('Embedded (go:embed)')).toBeInTheDocument();
+    expect(await screen.findByText('v2.4.0')).toBeInTheDocument();
+    expect(screen.getByText('abc1234')).toBeInTheDocument();
+    expect(screen.getByText('Embedded (go:embed)')).toBeInTheDocument();
 
-      await user.click(screen.getByRole('button', { name: 'Download Database Snapshot' }));
+    expect(await screen.findByText('PostgreSQL')).toBeInTheDocument();
+    expect(screen.getByText('17.4')).toBeInTheDocument();
+    expect(screen.getByText('v1')).toBeInTheDocument();
+    expect(screen.getByText('2 / 25')).toBeInTheDocument();
+    expect(screen.getByText('4 idle · 6 total')).toBeInTheDocument();
+    expect(screen.getByText(/pg_dump/i)).toBeInTheDocument();
 
-      await waitFor(() => {
-        expect(fetchSpy).toHaveBeenCalledWith(
-          '/api/v1/system/backup',
-          expect.objectContaining({ method: 'POST' }),
-        );
-        expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
-        expect(anchorClickSpy).toHaveBeenCalledTimes(1);
-        expect(revokeObjectUrlSpy).toHaveBeenCalledWith('blob:sqlite-backup');
-      });
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
 
-      expect(await screen.findByText('Database snapshot downloaded')).toBeInTheDocument();
-      expect((await screen.findAllByText(/waygate-backup\.db \(16 B\)/)).length).toBeGreaterThan(0);
-    } finally {
-      URL.createObjectURL = origCreate;
-      URL.revokeObjectURL = origRevoke;
-    }
+    await waitFor(() => {
+      expect(
+        fetchSpy.mock.calls.filter(([input]) =>
+          (typeof input === 'string' ? input : input.toString()).endsWith('/api/v1/system/database'),
+        ),
+      ).toHaveLength(2);
+    });
+
+    expect(await screen.findByText('Degraded')).toBeInTheDocument();
+    expect(screen.getByText(/reported a degraded state/i)).toBeInTheDocument();
+    expect(screen.getByText('0 / 25')).toBeInTheDocument();
   });
 
   it('configures default probe node and URL on General & Routing tab with validation and dirty guard', async () => {

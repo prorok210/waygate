@@ -44,7 +44,6 @@ type Server struct {
 	alertNotifier        AlertNotifier
 	securityWebhook      config.SecurityWebhookConfig
 	webhookLimiter       *auth.RateLimiter
-	backupDir            string
 	subPreviewer         SubPreviewer
 	settings             SettingsService
 	catalog              ProviderCatalog
@@ -118,7 +117,6 @@ func New(cfg Config) (*Server, error) {
 		alertNotifier:        cfg.AlertNotifier,
 		securityWebhook:      cfg.SecurityWebhook,
 		webhookLimiter:       newSecurityWebhookLimiter(cfg.SecurityWebhook, nowFn),
-		backupDir:            strings.TrimSpace(cfg.BackupDir),
 		subPreviewer:         subPrev,
 		settings:             settingsSvc,
 		catalog:              catalog,
@@ -350,6 +348,7 @@ func (s *Server) registerEventRoutes(m *http.ServeMux) {
 
 func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/health", s.routeHealth)
+	m.HandleFunc("/api/v1/ready", s.routeReady)
 	m.HandleFunc("/api/v1/auth/login", s.routeLogin)
 	m.HandleFunc("/api/v1/auth/totp", s.routeTOTPVerify)
 	m.HandleFunc("/api/v1/auth/logout", s.routeLogout)
@@ -448,7 +447,7 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 
 	m.HandleFunc("/api/v1/audit", s.routeAudit)
 	m.HandleFunc("/api/v1/notify/test", s.routeNotifyTest)
-	m.HandleFunc("/api/v1/system/backup", s.routeSystemBackup)
+	m.HandleFunc("/api/v1/system/database", s.routeSystemDatabase)
 }
 
 func (s *Server) handleAPINotFound(w http.ResponseWriter, _ *http.Request) {

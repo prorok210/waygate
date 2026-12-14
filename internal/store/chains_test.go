@@ -633,27 +633,27 @@ func (s *StoreSuite) TestChainHopsSQLiteConstraintsAndPartialIndexes() {
 	s.Require().NoError(s.store.CreateChain(s.ctx, c))
 
 	// Multiple NULL node_id (gateway hops) and multiple NULL gateway_id (node hops) succeed under partial unique indexes.
-	_, err := s.store.db.ExecContext(s.ctx,
-		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 2, 'gateway', NULL, ?, 'auto', '')`,
+	_, err := s.store.pool.Exec(s.ctx,
+		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES($1, 2, 'gateway', NULL, $2, 'auto', '')`,
 		c.ID, gw2.ID)
 	s.Require().NoError(err)
-	_, err = s.store.db.ExecContext(s.ctx,
-		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 3, 'node', ?, NULL, 'ipv4', 'uuid-3')`,
+	_, err = s.store.pool.Exec(s.ctx,
+		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES($1, 3, 'node', $2, NULL, 'ipv4', 'uuid-3')`,
 		c.ID, n2.ID)
 	s.Require().NoError(err)
 
 	// Duplicate non-NULL node_id and gateway_id in same chain violate partial unique indexes (ErrConflict).
-	_, err = s.store.db.ExecContext(s.ctx,
-		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 4, 'node', ?, NULL, 'ipv4', 'uuid-4')`,
+	_, err = s.store.pool.Exec(s.ctx,
+		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES($1, 4, 'node', $2, NULL, 'ipv4', 'uuid-4')`,
 		c.ID, n1.ID)
 	s.Require().ErrorIs(mapDBError("sql dup node", err), ErrConflict)
 
-	_, err = s.store.db.ExecContext(s.ctx,
-		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 5, 'gateway', NULL, ?, 'auto', '')`,
+	_, err = s.store.pool.Exec(s.ctx,
+		`INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES($1, 5, 'gateway', NULL, $2, 'auto', '')`,
 		c.ID, gw1.ID)
 	s.Require().ErrorIs(mapDBError("sql dup gw", err), ErrConflict)
 
-	// CHECK constraints enforced directly in SQLite.
+	// CHECK constraints enforced directly in PostgreSQL.
 	checkViolations := []struct {
 		name string
 		sql  string
@@ -661,43 +661,43 @@ func (s *StoreSuite) TestChainHopsSQLiteConstraintsAndPartialIndexes() {
 	}{
 		{
 			name: "hop0-gateway",
-			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 0, 'gateway', NULL, ?, 'auto', '')`,
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES($1, 0, 'gateway', NULL, $2, 'auto', '')`,
 			args: []any{c.ID, gw2.ID},
 		},
 		{
 			name: "hop-order-16",
-			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 16, 'gateway', NULL, ?, 'auto', '')`,
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES($1, 16, 'gateway', NULL, $2, 'auto', '')`,
 			args: []any{c.ID, gw2.ID},
 		},
 		{
 			name: "xor-both-set",
-			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 6, 'node', ?, ?, 'ipv4', 'u')`,
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES($1, 6, 'node', $2, $3, 'ipv4', 'u')`,
 			args: []any{c.ID, n1.ID, gw1.ID},
 		},
 		{
 			name: "xor-node-null",
-			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 6, 'node', NULL, NULL, 'ipv4', 'u')`,
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES($1, 6, 'node', NULL, NULL, 'ipv4', 'u')`,
 			args: []any{c.ID},
 		},
 		{
 			name: "node-auto-family",
-			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 6, 'node', ?, NULL, 'auto', 'u')`,
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES($1, 6, 'node', $2, NULL, 'auto', 'u')`,
 			args: []any{c.ID, n1.ID},
 		},
 		{
 			name: "gw-ipv4-family",
-			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES(?, 6, 'gateway', NULL, ?, 'ipv4', '')`,
+			sql:  `INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid) VALUES($1, 6, 'gateway', NULL, $2, 'ipv4', '')`,
 			args: []any{c.ID, gw1.ID},
 		},
 	}
 	for _, tc := range checkViolations {
-		_, execErr := s.store.db.ExecContext(s.ctx, tc.sql, tc.args...)
+		_, execErr := s.store.pool.Exec(s.ctx, tc.sql, tc.args...)
 		s.Require().ErrorIs(mapDBError(tc.name, execErr), ErrInvalidInput, "constraint %s", tc.name)
 	}
 
-	// ON DELETE RESTRICT enforced directly at SQLite level for both node_id and gateway_id.
-	_, err = s.store.db.ExecContext(s.ctx, `DELETE FROM nodes WHERE id = ?`, n1.ID)
+	// ON DELETE RESTRICT enforced directly at PostgreSQL level for both node_id and gateway_id.
+	_, err = s.store.pool.Exec(s.ctx, `DELETE FROM nodes WHERE id = $1`, n1.ID)
 	s.Require().ErrorIs(mapDBError("restrict node", err), ErrInvalidInput)
-	_, err = s.store.db.ExecContext(s.ctx, `DELETE FROM external_gateways WHERE id = ?`, gw1.ID)
+	_, err = s.store.pool.Exec(s.ctx, `DELETE FROM external_gateways WHERE id = $1`, gw1.ID)
 	s.Require().ErrorIs(mapDBError("restrict gw", err), ErrInvalidInput)
 }
