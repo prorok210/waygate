@@ -89,6 +89,36 @@
               }
             ]
           },
+          "variant": {
+            "name": "variant",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"pill\" | \"underline\"",
+              "value": [
+                {
+                  "value": "\"pill\""
+                },
+                {
+                  "value": "\"underline\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'pill'"
+            },
+            "parent": {
+              "name": "SegmentedControlProps",
+              "fileName": "src/common/ui/SegmentedControl.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SegmentedControlProps",
+                "fileName": "src/common/ui/SegmentedControl.tsx"
+              }
+            ]
+          },
           "size": {
             "name": "size",
             "required": false,
@@ -217,6 +247,27 @@
           "table": {
             "type": {
               "summary": "string"
+            }
+          }
+        },
+        "variant": {
+          "name": "variant",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"pill\" | \"underline\"",
+            "name": "enum",
+            "value": [
+              "pill",
+              "underline"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"pill\" | \"underline\""
+            },
+            "defaultValue": {
+              "summary": "'pill'"
             }
           }
         },

@@ -59,6 +59,14 @@
           "template": [
             "const MixedCaseAndLowercase = () => (\n  <SegmentedControlDemo\n    aria-label=\"Sniffing protocol\"\n    value=\"http\"\n    onValueChange={fn()}\n    size=\"sm\"\n    options={[\n      { value: 'http', label: 'http' },\n      { value: 'tls', label: 'tls' },\n      { value: 'Auto', label: 'Auto' },\n    ]}\n  />\n);"
           ]
+        },
+        "ui-segmentedcontrol--underline": {
+          "id": "ui-segmentedcontrol--underline",
+          "name": "Underline",
+          "snippet": "const Underline = () => (\n  <div className=\"border-b border-line-divider\">\n    <SegmentedControlDemo\n      variant=\"underline\"\n      aria-label=\"Configuration mode\"\n      value=\"managed\"\n      onValueChange={fn()}\n      options={[\n        { value: 'managed', label: 'Builder' },\n        { value: 'raw', label: 'Raw' },\n      ]}\n    />\n  </div>\n);",
+          "template": [
+            "const Underline = () => (\n  <div className=\"border-b border-line-divider\">\n    <SegmentedControlDemo\n      variant=\"underline\"\n      aria-label=\"Configuration mode\"\n      value=\"managed\"\n      onValueChange={fn()}\n      options={[\n        { value: 'managed', label: 'Builder' },\n        { value: 'raw', label: 'Raw' },\n      ]}\n    />\n  </div>\n);"
+          ]
         }
       }
     }

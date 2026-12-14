@@ -353,6 +353,36 @@
         "$ref": "../services/core/story-docs/nodes-editnodedrawer.json#/components/nodes-editnodedrawer"
       }
     },
+    "nodes-nodeconfigpreviewview": {
+      "id": "nodes-nodeconfigpreviewview",
+      "name": "NodeConfigPreviewView",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodeconfigpreviewview.json#/components/nodes-nodeconfigpreviewview"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodeconfigpreviewview.json#/components/nodes-nodeconfigpreviewview"
+      }
+    },
+    "nodes-nodeconfigworkbench": {
+      "id": "nodes-nodeconfigworkbench",
+      "name": "NodeConfigWorkbench",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodeconfigworkbench.json#/components/nodes-nodeconfigworkbench"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodeconfigworkbench.json#/components/nodes-nodeconfigworkbench"
+      }
+    },
+    "nodes-optioncardgroup": {
+      "id": "nodes-optioncardgroup",
+      "name": "OptionCardGroup",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-optioncardgroup.json#/components/nodes-optioncardgroup"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-optioncardgroup.json#/components/nodes-optioncardgroup"
+      }
+    },
     "nodes-nodecoreavailabilitystrip": {
       "id": "nodes-nodecoreavailabilitystrip",
       "name": "NodeCoreAvailabilityStrip",
