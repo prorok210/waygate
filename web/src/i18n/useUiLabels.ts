@@ -57,6 +57,7 @@ export function useTelemetryChartLabels() {
   return useMemo(
     () => ({
       peak: t('common.chart.peak'),
+      avgShort: t('common.chart.avgShort'),
       vsAvg: t('common.chart.vsAvg'),
       vsPrefix: t('common.chart.vsPrefix'),
       noSample: t('common.chart.noSample'),

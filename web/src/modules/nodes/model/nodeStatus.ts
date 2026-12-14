@@ -252,3 +252,53 @@ export function findBlockingChainsForNode(
   }
   return matches;
 }
+
+export interface NodeCoreMetaLabels {
+  modeRawConfig: string;
+  realitySelfSteal: string;
+  realityExternal: string;
+  sniMux: string;
+  formatSniMode: (mode: string) => string;
+  proxyV2: string;
+}
+
+export function buildNodeCoreMetaParts(
+  node: NodeDTO,
+  coreType: string,
+  labels: NodeCoreMetaLabels,
+): string[] {
+  const parts: string[] = [];
+  if (coreType === 'xray') {
+    if (node.behind_sni_mux) parts.push(labels.sniMux);
+    if (node.reality_mode === 'external') {
+      parts.push(labels.realityExternal);
+      const sni = node.reality_sni?.trim();
+      if (sni) parts.push(sni);
+    } else if (node.reality_mode === 'self_steal') {
+      parts.push(labels.realitySelfSteal);
+    }
+  } else if (coreType === 'haproxy') {
+    const cfg = node.core_config ?? {};
+    const sniMode =
+      typeof cfg.sni_routing_mode === 'string' && cfg.sni_routing_mode ? cfg.sni_routing_mode : null;
+    if (sniMode) parts.push(labels.formatSniMode(sniMode));
+    if (cfg.send_proxy_v2 === true) parts.push(labels.proxyV2);
+    if (cfg.tcpka === true) parts.push('TCPKA');
+    if (cfg.splice_auto === true) parts.push('Splice');
+  }
+  if (node.config_mode === 'raw') {
+    parts.push(labels.modeRawConfig);
+  }
+  return parts;
+}
+
+export function formatInstalledCoresSummary(node: NodeDTO): string {
+  return (node.installed_cores ?? [])
+    .filter((core) => core.available)
+    .map((core) => {
+      const name = core.type === 'xray' ? 'Xray' : core.type === 'haproxy' ? 'HAProxy' : core.type;
+      const ver = core.version ? ` v${core.version.replace(/^v/i, '')}` : '';
+      return `${name}${ver}`;
+    })
+    .join(', ');
+}

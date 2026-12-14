@@ -3,7 +3,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import type { ChainDTO, CoreSpecDTO, NodeConfigSnapshotDTO } from '@/api/types';
 import { hasDirtyGuardForNode } from '@/modules/live';
-import { NodeConfigWorkbench, nodesApi, stableJson } from '@/modules/nodes';
+import {
+  HAProxyActiveRoutesTable,
+  NodeConfigWorkbench,
+  computeActiveHAProxyRoutes,
+  nodesApi,
+  stableJson,
+} from '@/modules/nodes';
 import { selectRadixOption } from '@/test/testUtils';
 import { SAMPLE_CORES, makeNode, renderWithProviders } from './testHelpers';
 
@@ -24,13 +30,13 @@ function makeSnapshot(overrides: Partial<NodeConfigSnapshotDTO> = {}): NodeConfi
   };
 }
 
-describe('NodeConfigWorkbench (S05?tab=config)', () => {
+describe('NodeConfigWorkbench', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
   });
 
-  it('renders syntax-highlighted tokens, [REDACTED] pill, Drifted badge, and Reveal Secrets warning', async () => {
+  it('renders syntax-highlighted editor, conditional Reveal Secrets button, and reveals secrets with toast warning', async () => {
     const user = userEvent.setup();
     const getConfigSpy = vi
       .spyOn(nodesApi, 'getConfig')
@@ -38,6 +44,7 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
       .mockResolvedValueOnce(
         makeSnapshot({
           secrets_masked: false,
+          config_template: '{"inbounds":[{"port":8443,"privateKey":"example-unmasked-key"}]}',
           rendered_config: '{\n  "port": 8443,\n  "privateKey": "example-unmasked-key"\n}',
         }),
       );
@@ -45,10 +52,9 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    expect(await screen.findByText('Drifted')).toBeInTheDocument();
-    expect(screen.getAllByText('[REDACTED]').length).toBeGreaterThan(0);
+    expect(await screen.findByTestId('config-code-highlight')).toHaveTextContent('[REDACTED]');
 
-    await user.click(screen.getAllByRole('button', { name: 'Reveal Secrets' })[0]!);
+    await user.click(screen.getByRole('button', { name: 'Reveal Secrets' }));
     await waitFor(() =>
       expect(getConfigSpy).toHaveBeenCalledWith(
         1,
@@ -56,29 +62,29 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       ),
     );
-    expect(await screen.findByText(/SECRETS_REVEALED/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Secrets revealed for this session/i)).toBeInTheDocument();
   });
 
-  it('enforces 256 KiB byte budget on config_template before calling API', async () => {
+  it('enforces 256 KiB byte budget on config_template via toast before calling API', async () => {
     const user = userEvent.setup();
-    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(makeSnapshot());
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
+      makeSnapshot({ secrets_masked: false, config_template: '{"inbounds":[]}' }),
+    );
     const updateSpy = vi.spyOn(nodesApi, 'updateConfig');
 
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    const textarea = (await screen.findByLabelText(/Config Template Buffer/i)) as HTMLTextAreaElement;
-    const huge = 'x'.repeat(262_200);
-    await user.clear(textarea);
-    await user.click(textarea);
-    await user.paste(huge);
+    const textarea = (await screen.findByLabelText(/Template/i)) as HTMLTextAreaElement;
+    const huge = `{"pad":"${'x'.repeat(262_200)}"}`;
+    fireEvent.change(textarea, { target: { value: huge } });
 
-    expect(await screen.findByText(/BYTE_BUDGET_EXCEEDED/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    expect(await screen.findByText(/Size limit exceeded/i)).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
-  it('surfaces warning banner with Retry Sync (no success toast) when PUT /config returns 200 applied:false', async () => {
+  it('surfaces warning toast with Retry Sync (no success toast) when PUT /config returns 200 applied:false', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
@@ -106,8 +112,7 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
 
     await user.click(await screen.findByRole('button', { name: /Save & Apply/i }));
 
-    expect(await screen.findByText(/APPLY_DEFERRED/i)).toBeInTheDocument();
-    expect(screen.getByText(/agent connection refused/i)).toBeInTheDocument();
+    expect(await screen.findByText(/agent connection refused/i)).toBeInTheDocument();
     expect(screen.queryByText(/Configuration saved & applied/i)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Retry Sync' }));
@@ -121,16 +126,15 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    const textarea = await screen.findByLabelText(/Config Template Buffer/i);
+    const textarea = await screen.findByLabelText(/Template/i);
     await user.type(textarea, ' // local edit');
-
-    expect(screen.getByText('Unsaved Draft')).toBeInTheDocument();
 
     act(() => {
       hasDirtyGuardForNode(1);
     });
 
-    expect(await screen.findByText(/REMOTE_UPDATE/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Node status updated on the control plane/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reload Latest' })).toBeInTheDocument();
     expect(textarea).toHaveValue('{"inbounds":[{"port":8443,"privateKey":"[REDACTED]"}]} // local edit');
   });
 
@@ -148,7 +152,7 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: 'Validate (Dry-Run)' }));
+    await user.click(await screen.findByRole('button', { name: 'Validate' }));
     await waitFor(() => expect(validateSpy).toHaveBeenCalledTimes(1));
     expect(validateSpy).toHaveBeenCalledWith(
       1,
@@ -159,84 +163,48 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
       }),
       true,
     );
+    expect(await screen.findByText('Validation passed')).toBeInTheDocument();
   });
 
-  it('validates object Core Fields as JSON and supports comma/space entry in string_array fields', async () => {
+  it('renders Builder -> Raw live preview sync and omits legacy Template option on managed nodes', async () => {
     const user = userEvent.setup();
-    const richCores: CoreSpecDTO[] = [
-      {
-        ...SAMPLE_CORES[0]!,
-        fields: [
-          ...SAMPLE_CORES[0]!.fields,
-          { name: 'sockopt', label: 'Socket Options', type: 'object' },
-          { name: 'short_ids', label: 'Extra Short IDs', type: 'string_array' },
-        ],
-      },
-      SAMPLE_CORES[1]!,
-    ];
-    vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: richCores });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
+        core_type: 'xray',
         config_mode: 'managed',
-        core_config: { client_transport: 'xhttp', sockopt: { accept_proxy_protocol: false } },
+        config_template: '',
+        core_config: { client_transport: 'xhttp', reality_mode: 'self_steal' },
+        rendered_config: '{\n  "initial": true\n}',
       }),
     );
-    const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
-      applied: true,
-      config_mode: 'managed',
+    const previewSpy = vi.spyOn(nodesApi, 'previewConfig').mockResolvedValue({
+      node_id: 1,
       core_type: 'xray',
-      core_config: {
-        client_transport: 'xhttp',
-        sockopt: { accept_proxy_protocol: true },
-        short_ids: ['a1b2', 'deadbeef'],
-      },
-      node: makeNode(),
-      rendered_hash: 'beef1234',
+      config_mode: 'managed',
+      core_config: { client_transport: 'vision', reality_mode: 'self_steal' },
+      rendered_config: '{\n  "previewed": "vision"\n}',
+      rendered_hash: '11223344',
+      structural_hash: '11223344',
+      config_format: 'json',
+      secrets_masked: false,
     });
 
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: /Core Fields/i }));
+    expect(await screen.findByRole('radio', { name: 'Builder' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('radio', { name: /Template/i })).not.toBeInTheDocument();
 
-    expect(screen.queryByText('Unsaved Draft')).not.toBeInTheDocument();
-    expect(stableJson({ a: { x: 1, y: 2 } })).not.toEqual(stableJson({ a: { x: 1, y: 3 } }));
-
-    const sockoptInput = screen.getByLabelText('Socket Options');
-    fireEvent.change(sockoptInput, { target: { value: '{invalid' } });
-    expect(await screen.findByText(/Invalid JSON object syntax/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Validate (Dry-Run)' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save Only' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
-
-    fireEvent.change(sockoptInput, { target: { value: '[1, 2]' } });
-    expect(await screen.findByText(/Must be a valid JSON object/i)).toBeInTheDocument();
-
-    fireEvent.change(sockoptInput, { target: { value: '{"accept_proxy_protocol":true}' } });
-    expect(screen.queryByText(/INVALID_CORE_FIELD_JSON/i)).not.toBeInTheDocument();
+    // Edit Builder field -> switching to Raw silently renders live preview into the Raw editor
+    await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'vision');
     expect(screen.getByText('Unsaved Draft')).toBeInTheDocument();
 
-    const shortIdsInput = screen.getByLabelText('Extra Short IDs');
-    await user.type(shortIdsInput, 'a1b2, ');
-    expect(shortIdsInput).toHaveValue('a1b2, ');
-    await user.type(shortIdsInput, 'deadbeef');
-    expect(shortIdsInput).toHaveValue('a1b2, deadbeef');
-
-    await user.click(screen.getByRole('button', { name: 'Save Only' }));
-    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
-    expect(updateSpy).toHaveBeenCalledWith(
-      1,
-      expect.objectContaining({
-        core_config: expect.objectContaining({
-          sockopt: { accept_proxy_protocol: true },
-          short_ids: ['a1b2', 'deadbeef'],
-        }),
-      }),
-    );
+    await user.click(screen.getByRole('radio', { name: 'Raw' }));
+    await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(1));
+    expect(await screen.findByLabelText('Raw')).toHaveValue('{\n  "previewed": "vision"\n}');
   });
 
-  it('clears incompatible core_config keys on xray <-> haproxy switch and clears stale previewResult on edits', async () => {
+  it('confirms core driver switch on Save & Apply and clears incompatible core_config keys (xray -> haproxy & haproxy -> xray)', async () => {
     const user = userEvent.setup();
     const coresWithDefaults: CoreSpecDTO[] = [
       SAMPLE_CORES[0]!,
@@ -252,22 +220,20 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
         config_mode: 'managed',
         config_template: '',
         core_config: { client_transport: 'xhttp', reality_mode: 'self_steal' },
-        rendered_config: '{\n  "initial": true\n}',
       }),
     );
-    vi.spyOn(nodesApi, 'previewConfig').mockResolvedValue({
+    const switchCoreSpy = vi.spyOn(nodesApi, 'switchCore').mockResolvedValue({
+      ok: true,
       node_id: 1,
-      core_type: 'xray',
-      config_mode: 'managed',
-      core_config: { client_transport: 'xhttp', reality_mode: 'self_steal' },
-      rendered_config: '{\n  "previewed": true\n}',
-      rendered_hash: '11223344',
-      structural_hash: '11223344',
-      config_format: 'json',
-      secrets_masked: true,
+      previous_core_type: 'xray',
+      core_type: 'haproxy',
+      stopped_previous: true,
+      active: true,
+      installed_cores: [],
+      node: makeNode({ core_type: 'haproxy' }),
     });
     const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
-      applied: false,
+      applied: true,
       config_mode: 'managed',
       core_type: 'haproxy',
       core_config: { sni_routing_mode: 'auto', bind_ipv4: true },
@@ -275,29 +241,32 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
       rendered_hash: '55667788',
     });
 
-    const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
-    render(wrapper);
+    const { wrapper } = renderWithProviders(
+      <NodeConfigWorkbench
+        nodeId={1}
+        node={makeNode()}
+        initialDriver="haproxy"
+        agentAddr="10.250.0.11:9223"
+      />,
+    );
+    const { unmount } = render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: 'Preview' }));
-    expect((await screen.findAllByText(/"previewed"/)).length).toBeGreaterThan(0);
+    await user.click(await screen.findByRole('button', { name: /Save & Apply/i }));
+    const confirmDialog = await screen.findByRole('alertdialog');
+    await user.click(within(confirmDialog).getByRole('button', { name: /Switch & Apply/i }));
 
-    expect(screen.queryByRole('radio', { name: /Template/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: 'Raw' }));
-    expect(screen.queryAllByText(/"previewed"/)).toHaveLength(0);
-    await user.click(screen.getByRole('radio', { name: 'Builder' }));
-
-    await user.click(screen.getByRole('radio', { name: 'HAProxy' }));
-    await user.click(screen.getByRole('button', { name: 'Save Only' }));
+    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'haproxy'));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     const firstPayload = updateSpy.mock.calls[0]![1];
     expect(firstPayload.core_type).toBe('haproxy');
     expect(firstPayload.core_config).toEqual({ sni_routing_mode: 'auto', bind_ipv4: true });
     expect(firstPayload.core_config).not.toHaveProperty('client_transport');
     expect(firstPayload.core_config).not.toHaveProperty('reality_mode');
-  });
+    unmount();
 
-  it('clears incompatible HAProxy core_config keys when switching haproxy -> xray', async () => {
-    const user = userEvent.setup();
+    // Reverse direction: haproxy -> xray
+    switchCoreSpy.mockClear();
+    updateSpy.mockClear();
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
         core_type: 'haproxy',
@@ -305,8 +274,18 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
         core_config: { sni_routing_mode: 'always', bind_ipv4: false },
       }),
     );
-    const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
-      applied: false,
+    switchCoreSpy.mockResolvedValue({
+      ok: true,
+      node_id: 1,
+      previous_core_type: 'haproxy',
+      core_type: 'xray',
+      stopped_previous: true,
+      active: true,
+      installed_cores: [],
+      node: makeNode({ core_type: 'xray' }),
+    });
+    updateSpy.mockResolvedValue({
+      applied: true,
       config_mode: 'managed',
       core_type: 'xray',
       core_config: { client_transport: 'xhttp' },
@@ -314,11 +293,22 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
       rendered_hash: '99aabbcc',
     });
 
-    const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
-    render(wrapper);
+    render(
+      renderWithProviders(
+        <NodeConfigWorkbench
+          nodeId={1}
+          node={makeNode({ core_type: 'haproxy' })}
+          initialDriver="xray"
+          agentAddr="10.250.0.11:9223"
+        />,
+      ).wrapper,
+    );
 
-    await user.click(await screen.findByRole('radio', { name: 'Xray' }));
-    await user.click(screen.getByRole('button', { name: 'Save Only' }));
+    await user.click(await screen.findByRole('button', { name: /Save & Apply/i }));
+    const confirmDialog2 = await screen.findByRole('alertdialog');
+    await user.click(within(confirmDialog2).getByRole('button', { name: /Switch & Apply/i }));
+
+    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'xray'));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     const payload = updateSpy.mock.calls[0]![1];
     expect(payload.core_type).toBe('xray');
@@ -327,7 +317,7 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     expect(payload.core_config).not.toHaveProperty('bind_ipv4');
   });
 
-  it('updates candidate diff and blocks actions with EMPTY_CONFIG_TEMPLATE when raw or template buffer is cleared', async () => {
+  it('blocks Validate and Save & Apply with toast when raw buffer is cleared and restores cleanly once refilled', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
@@ -338,46 +328,42 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
         secrets_masked: false,
       }),
     );
-    const updateSpy = vi.spyOn(nodesApi, 'updateConfig');
-    const previewSpy = vi.spyOn(nodesApi, 'previewConfig');
+    const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
+      applied: true,
+      config_mode: 'raw',
+      core_type: 'xray',
+      core_config: {},
+      node: makeNode(),
+      rendered_hash: '11223344',
+    });
     const validateSpy = vi.spyOn(nodesApi, 'validateConfig');
 
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    const textarea = (await screen.findByLabelText(/Raw Core Config Buffer/i)) as HTMLTextAreaElement;
-    expect(screen.getAllByText(/api-candidate/).length).toBeGreaterThan(0);
+    const textarea = (await screen.findByLabelText('Raw')) as HTMLTextAreaElement;
+    expect(textarea).toHaveValue('{"inbounds":[{"tag":"api-candidate"}]}');
 
     await user.clear(textarea);
     expect(textarea).toHaveValue('');
+    expect(screen.getByTestId('node-core-json-status')).toHaveAttribute('aria-label', 'Invalid JSON');
 
-    expect(screen.queryAllByText(/api-candidate/)).toHaveLength(0);
-    expect(screen.getByText(/EMPTY_CONFIG_TEMPLATE/i)).toBeInTheDocument();
-    expect(textarea).toHaveAttribute('aria-invalid', 'true');
-
-    expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Validate (Dry-Run)' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save Only' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Reset to Builder' })).toBeEnabled();
-
-    await user.type(textarea, '   ');
-    expect(screen.getByText(/EMPTY_CONFIG_TEMPLATE/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
-
-    expect(updateSpy).not.toHaveBeenCalled();
-    expect(previewSpy).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Validate' }));
+    expect(await screen.findByText('Empty configuration')).toBeInTheDocument();
     expect(validateSpy).not.toHaveBeenCalled();
 
-    await user.clear(textarea);
-    await user.click(textarea);
-    await user.paste('{"inbounds":[{"tag":"fresh-candidate"}]}');
-    expect(screen.queryByText(/EMPTY_CONFIG_TEMPLATE/i)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/fresh-candidate/).length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Reset to Defaults' })).toBeEnabled();
+
+    fireEvent.change(textarea, { target: { value: '{"inbounds":[{"tag":"fresh-candidate"}]}' } });
+    expect(screen.getByTestId('node-core-json-status')).toHaveAttribute('aria-label', 'Valid JSON');
+
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
   });
 
-  it('normalizes compact single-line JSON rendered_config to match pretty-printed deployed_config when In Sync', async () => {
+  it('opens Diff modal with zero add/del lines when compact rendered JSON matches pretty-printed deployed config', async () => {
     const user = userEvent.setup();
     const deployedPretty =
       '{\n  "api": {\n    "tag": "api"\n  },\n  "inbounds": [\n    {\n      "port": 8443\n    }\n  ]\n}';
@@ -396,15 +382,15 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     );
 
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
-    const { container } = render(wrapper);
+    render(wrapper);
 
-    expect(await screen.findByText('In Sync')).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: /^Diff/i }));
-    expect(container.querySelectorAll('[data-diff-type="add"]')).toHaveLength(0);
-    expect(container.querySelectorAll('[data-diff-type="del"]')).toHaveLength(0);
+    await user.click(await screen.findByTestId('workbench-diff-btn'));
+    const diffDialog = await screen.findByRole('dialog');
+    expect(diffDialog.querySelectorAll('[data-diff-type="add"]')).toHaveLength(0);
+    expect(diffDialog.querySelectorAll('[data-diff-type="del"]')).toHaveLength(0);
   });
 
-  it('blocks Validate, Save Only, and Save & Apply on masked haproxy raw config until Reveal Secrets is clicked (H-01)', async () => {
+  it('blocks Validate and Save & Apply on masked haproxy raw config until Reveal Secrets is clicked (H-01)', async () => {
     const user = userEvent.setup();
     const getConfigSpy = vi
       .spyOn(nodesApi, 'getConfig')
@@ -437,19 +423,16 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
       rendered_hash: 'aa11bb22',
     });
     const validateSpy = vi.spyOn(nodesApi, 'validateConfig');
-    const previewSpy = vi.spyOn(nodesApi, 'previewConfig');
 
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    expect(await screen.findByText(/SECRETS_REDACTED/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Preview' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Validate (Dry-Run)' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save Only' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
-    expect(updateSpy).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole('button', { name: 'Validate' }));
+    expect(await screen.findByText('Secrets are masked')).toBeInTheDocument();
     expect(validateSpy).not.toHaveBeenCalled();
-    expect(previewSpy).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    expect(updateSpy).not.toHaveBeenCalled();
 
     await user.click(screen.getAllByRole('button', { name: 'Reveal Secrets' })[0]!);
     await waitFor(() =>
@@ -460,14 +443,9 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
       ),
     );
 
-    expect(await screen.findByText(/SECRETS_REVEALED/i)).toBeInTheDocument();
-    expect(screen.queryByText(/SECRETS_REDACTED/i)).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Raw Core Config Buffer/i)).toHaveValue(
+    expect(await screen.findByLabelText('Raw')).toHaveValue(
       'frontend wg_in\n  bind *:443\n  default_backend wg_out\n',
     );
-    expect(screen.getByRole('button', { name: 'Validate (Dry-Run)' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Save Only' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeEnabled();
 
     await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
@@ -514,14 +492,18 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    expect(await screen.findByText(/SECRETS_REDACTED/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
+    await user.click(await screen.findByRole('button', { name: /Save & Apply/i }));
+    expect(await screen.findByText('Secrets are masked')).toBeInTheDocument();
+    expect(updateSpy).not.toHaveBeenCalled();
 
     await user.click(screen.getAllByRole('button', { name: 'Reveal Secrets' })[0]!);
-    const saveApplyBtn = await screen.findByRole('button', { name: /Save & Apply/i });
-    expect(saveApplyBtn).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Template/i)).toHaveValue(
+        '{"inbounds":[{"port":8443,"privateKey":"real-x25519-test-key"}]}',
+      ),
+    );
 
-    await user.click(saveApplyBtn);
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(updateSpy).toHaveBeenCalledWith(
       1,
@@ -532,14 +514,30 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     );
   });
 
-  it('allows authoring new template/raw from managed mode without [REDACTED] and blocks literal [REDACTED] (H-01)', async () => {
+  it('allows authoring new raw config from managed mode without [REDACTED] and blocks literal [REDACTED] (H-01)', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
-      makeSnapshot({ config_mode: 'managed', config_template: '', secrets_masked: true }),
+      makeSnapshot({
+        config_mode: 'managed',
+        config_template: '',
+        rendered_config: '',
+        secrets_masked: true,
+      }),
     );
+    vi.spyOn(nodesApi, 'previewConfig').mockResolvedValue({
+      node_id: 1,
+      core_type: 'xray',
+      config_mode: 'managed',
+      core_config: { client_transport: 'xhttp' },
+      rendered_config: '{}',
+      rendered_hash: '12345678',
+      structural_hash: '12345678',
+      config_format: 'json',
+      secrets_masked: false,
+    });
     const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
-      applied: false,
-      config_mode: 'template',
+      applied: true,
+      config_mode: 'raw',
       core_type: 'xray',
       core_config: { client_transport: 'xhttp' },
       node: makeNode(),
@@ -550,89 +548,138 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     render(wrapper);
 
     await user.click(await screen.findByRole('radio', { name: 'Raw' }));
-    const editor = screen.getByLabelText(/Raw Core Config Buffer/i);
-    await user.click(editor);
-    await user.paste('{"log":{"loglevel":"warning"}}');
+    const editor = await screen.findByLabelText('Raw');
 
-    expect(screen.queryByText(/SECRETS_REDACTED/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save Only' })).toBeEnabled();
+    // Literal [REDACTED] is rejected via toast without calling API
+    fireEvent.change(editor, { target: { value: '{"privateKey":"[REDACTED]"}' } });
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    expect(await screen.findByText('Secrets are masked')).toBeInTheDocument();
+    expect(updateSpy).not.toHaveBeenCalled();
 
-    await user.clear(editor);
-    await user.click(editor);
-    await user.paste('{"privateKey":"[REDACTED]"}');
-    expect(screen.getByText(/SECRETS_REDACTED/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save Only' })).toBeDisabled();
-
-    await user.clear(editor);
-    await user.click(editor);
-    await user.paste('{"log":{"loglevel":"info"}}');
-    expect(screen.queryByText(/SECRETS_REDACTED/i)).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save Only' }));
+    // Replacing [REDACTED] allows saving cleanly
+    fireEvent.change(editor, { target: { value: '{"log":{"loglevel":"info"}}' } });
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
   });
 
-  it('rejects 1e3, decimals, and cleared empty input on integer Core Fields without truncating or coercing to 0 (M-01)', async () => {
+  it('validates object, string_array, and integer fields in GenericCoreFieldsSection without coercing 1e3 or decimals (M-01)', async () => {
     const user = userEvent.setup();
-    vi.spyOn(nodesApi, 'listCores').mockResolvedValue({
-      items: [
+    const customCore: CoreSpecDTO = {
+      type: 'singbox',
+      display_name: 'sing-box',
+      config_format: 'json',
+      template_format: 'json',
+      default_config: { log_level: 'warn', enable_dns: true, grpc_window: 1024 },
+      capabilities: {
+        supports_client_termination: true,
+        supports_graceful_reload: true,
+        supports_l4_passthrough: false,
+        supports_live_user_sync: false,
+        supports_raw_template: true,
+        supports_traffic_stats: false,
+      },
+      fields: [
         {
-          ...SAMPLE_CORES[0]!,
-          fields: [{ name: 'grpc_window', label: 'gRPC Window', type: 'integer', default: 1024 }],
+          name: 'log_level',
+          label: 'Log Level',
+          type: 'string',
+          default: 'warn',
+          options: [
+            { label: 'warn', value: 'warn' },
+            { label: 'info', value: 'info' },
+          ],
         },
+        { name: 'enable_dns', label: 'Enable DNS', type: 'boolean', default: true },
+        { name: 'sockopt', label: 'Socket Options', type: 'object' },
+        { name: 'short_ids', label: 'Extra Short IDs', type: 'string_array' },
+        { name: 'grpc_window', label: 'gRPC Window', type: 'integer', default: 1024 },
       ],
-    });
+    };
+
+    vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: [...SAMPLE_CORES, customCore] });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
-      makeSnapshot({ config_mode: 'managed', config_template: '', core_config: { grpc_window: 1024 } }),
+      makeSnapshot({
+        core_type: 'singbox',
+        config_mode: 'managed',
+        config_template: '',
+        core_config: {
+          log_level: 'warn',
+          enable_dns: true,
+          grpc_window: 1024,
+          sockopt: { accept_proxy_protocol: false },
+        },
+      }),
     );
-    const previewSpy = vi.spyOn(nodesApi, 'previewConfig');
     const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
       applied: true,
       config_mode: 'managed',
-      core_type: 'xray',
-      core_config: { grpc_window: 2048 },
-      node: makeNode(),
-      rendered_hash: '11223344',
+      core_type: 'singbox',
+      core_config: {
+        log_level: 'info',
+        enable_dns: true,
+        grpc_window: 2048,
+        sockopt: { accept_proxy_protocol: true },
+        short_ids: ['a1b2', 'deadbeef'],
+      },
+      node: makeNode({ core_type: 'singbox' }),
+      rendered_hash: 'ff00ee11',
     });
 
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: /Core Fields/i }));
-    const input = await screen.findByLabelText(/gRPC Window/i);
+    expect(await screen.findByText('Core Configuration Fields')).toBeInTheDocument();
+    expect(stableJson({ a: { x: 1, y: 2 } })).not.toEqual(stableJson({ a: { x: 1, y: 3 } }));
 
-    fireEvent.change(input, { target: { value: '1e3' } });
-    expect(input).toHaveValue('1e3');
-    expect(screen.getByText(/INVALID_CORE_FIELD_INTEGER/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Preview$/i })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Validate (Dry-Run)' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Save Only' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
+    // Object JSON validation
+    const sockoptInput = screen.getByLabelText('Socket Options');
+    fireEvent.change(sockoptInput, { target: { value: '{invalid' } });
+    expect(await screen.findByText(/Invalid JSON object syntax/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    expect(updateSpy).not.toHaveBeenCalled();
 
-    fireEvent.change(input, { target: { value: '1.5' } });
-    expect(screen.getByText(/INVALID_CORE_FIELD_INTEGER/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save Only' })).toBeDisabled();
+    fireEvent.change(sockoptInput, { target: { value: '[1, 2]' } });
+    expect(await screen.findByText(/Must be a valid JSON object/i)).toBeInTheDocument();
 
-    fireEvent.change(input, { target: { value: '' } });
-    expect(input).toHaveValue('');
+    fireEvent.change(sockoptInput, { target: { value: '{"accept_proxy_protocol":true}' } });
+
+    // Integer strict validation (1e3, 1.5, empty)
+    const intInput = screen.getByLabelText(/gRPC Window/i);
+    fireEvent.change(intInput, { target: { value: '1e3' } });
+    expect(intInput).toHaveValue('1e3');
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(intInput, { target: { value: '1.5' } });
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(intInput, { target: { value: '' } });
     expect(screen.getByText(/gRPC Window must be a whole integer/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save Only' })).toBeDisabled();
-    expect(previewSpy).not.toHaveBeenCalled();
+    fireEvent.change(intInput, { target: { value: '2048' } });
 
-    fireEvent.change(input, { target: { value: '2048' } });
-    expect(screen.queryByText(/INVALID_CORE_FIELD_INTEGER/i)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save Only' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Save Only' }));
+    // String array entry + select change
+    const shortIdsInput = screen.getByLabelText('Extra Short IDs');
+    await user.type(shortIdsInput, 'a1b2, deadbeef');
+    await selectRadixOption(user, screen.getByLabelText('Log Level'), 'info');
 
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(updateSpy).toHaveBeenCalledWith(
       1,
       expect.objectContaining({
-        core_config: expect.objectContaining({ grpc_window: 2048 }),
+        core_type: 'singbox',
+        core_config: expect.objectContaining({
+          log_level: 'info',
+          grpc_window: 2048,
+          sockopt: { accept_proxy_protocol: true },
+          short_ids: ['a1b2', 'deadbeef'],
+        }),
       }),
     );
   });
 
-  it('supports specialized Xray form: Chrome warning, inline REALITY keygen + Apply keys to node, XMux & Sniffing', async () => {
+  it('supports specialized Xray form without Chrome warning banner: inline REALITY keygen + Apply keys to node & Sniffing chips', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
@@ -655,11 +702,9 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     );
     render(wrapper);
 
-    expect(await screen.findByText(/Xray \(VLESS\) · Specialized Core Form/i)).toBeInTheDocument();
-
-    // Selecting chrome fingerprint displays DPI/SNI warning banner
-    await selectRadixOption(user, screen.getByLabelText(/uTLS Fingerprint/i), 'chrome');
-    expect(await screen.findByText(/Chrome fingerprint DPI \/ SNI fragmentation risk/i)).toBeInTheDocument();
+    // Selecting chrome fingerprint must NOT show hardcoded DPI/SNI warning banner
+    await selectRadixOption(user, await screen.findByLabelText(/uTLS Fingerprint/i), 'chrome');
+    expect(screen.queryByText(/Chrome fingerprint DPI/i)).not.toBeInTheDocument();
 
     // Inline REALITY keypair generation + one-click Apply keys to node
     await user.click(screen.getByRole('button', { name: 'Generate REALITY Keypair' }));
@@ -677,13 +722,12 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
       }),
     );
 
-    // Sniffing destOverride chips toggle cleanly
     const tlsChip = screen.getByLabelText('tls');
     await user.click(tlsChip);
     expect(tlsChip).toBeChecked();
   });
 
-  it('supports specialized HAProxy form: bind mutual-off warning and HAProxyActiveRoutesTable derived from chains & nodes', async () => {
+  it('supports specialized HAProxy form mutual-off bind warning and HAProxyActiveRoutesTable derivation', async () => {
     const user = userEvent.setup();
     const haproxyNode = makeNode({
       id: 2,
@@ -747,20 +791,13 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
       }),
     );
 
-    const { wrapper } = renderWithProviders(
-      <NodeConfigWorkbench
-        nodeId={2}
-        node={haproxyNode}
-        chains={[chain]}
-        nodes={[haproxyNode, exitNode]}
-        agentAddr="10.250.0.10:9223"
-      />,
-    );
-    render(wrapper);
-
-    expect(await screen.findByText(/HAProxy · Specialized Core Form/i)).toBeInTheDocument();
-
-    // Active SNI routes table shows derived downstream SNI & upstream hop
+    const routes = computeActiveHAProxyRoutes({
+      nodeId: 2,
+      chains: [chain],
+      defaultListenPort: 443,
+      nodes: [haproxyNode, exitNode],
+    });
+    const { unmount } = render(renderWithProviders(<HAProxyActiveRoutesTable routes={routes} />).wrapper);
     const routesTable = screen.getByTestId('haproxy-active-routes-table');
     expect(within(routesTable).getByText('cdn.example.com')).toBeInTheDocument();
     expect(within(routesTable).getByText(':443')).toBeInTheDocument();
@@ -769,136 +806,50 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
       'href',
       '/chains?chain=20',
     );
+    unmount();
 
-    // Disabling both IPv4 and IPv6 triggers mutual-off warning
-    await user.click(screen.getByLabelText(/Bind IPv4/i));
+    const { wrapper } = renderWithProviders(
+      <NodeConfigWorkbench nodeId={2} node={haproxyNode} agentAddr="10.250.0.10:9223" />,
+    );
+    render(wrapper);
+
+    await user.click(await screen.findByLabelText(/Bind IPv4/i));
     await user.click(screen.getByLabelText(/Bind IPv6/i));
     expect(
       await screen.findByText(/At least one of IPv4 or IPv6 bind must remain enabled/i),
     ).toBeInTheDocument();
   });
 
-  it('supports JSON view Format JSON button, live JSON syntax status pill, and single-level Form | JSON | Diff Tabs', async () => {
+  it('supports Format button and icon-only JSON syntax status indicator in Raw mode', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
-        config_mode: 'managed',
-        config_template: '',
-        core_config: { client_transport: 'xhttp' },
-      }),
-    );
-
-    const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
-    render(wrapper);
-
-    // Single-level Form | JSON | Diff tabs
-    const tablist = await screen.findByRole('tablist', { name: 'Core configuration views' });
-    expect(within(tablist).getAllByRole('tab')).toHaveLength(3);
-
-    await user.click(within(tablist).getByRole('tab', { name: 'JSON' }));
-    const editor = await screen.findByLabelText(/Structured core_config \(JSON\)/i);
-
-    // Compact JSON formats cleanly on Format JSON click
-    fireEvent.change(editor, { target: { value: '{"client_transport":"vision","xhttp_mode":"auto"}' } });
-    expect(within(screen.getByTestId('node-core-json-status')).getByText('Valid JSON')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Format JSON' }));
-    expect(editor).toHaveValue('{\n  "client_transport": "vision",\n  "xhttp_mode": "auto"\n}');
-
-    // Broken JSON shows Invalid JSON pill and disables Save & Apply
-    fireEvent.change(editor, { target: { value: '{"client_transport":' } });
-    expect(within(screen.getByTestId('node-core-json-status')).getByText('Invalid JSON')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Save & Apply/i })).toBeDisabled();
-  });
-
-  it('supports Load Rendered in JSON editor to seed template buffer from rendered config', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
-      makeSnapshot({
-        config_mode: 'template',
-        config_template: '{}',
-        rendered_config: '{\n  "inbounds": [\n    { "port": 8443 }\n  ]\n}',
+        config_mode: 'raw',
+        config_template: '{"client_transport":"vision","xhttp_mode":"auto"}',
+        rendered_config: '{"client_transport":"vision","xhttp_mode":"auto"}',
         secrets_masked: false,
       }),
     );
+    const updateSpy = vi.spyOn(nodesApi, 'updateConfig');
 
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    const editor = await screen.findByLabelText(/Config Template Buffer/i);
-    expect(editor).toHaveValue('{}');
+    const editor = await screen.findByLabelText('Raw');
+    expect(screen.getByTestId('node-core-json-status')).toHaveAttribute('aria-label', 'Valid JSON');
 
-    await user.click(screen.getByRole('button', { name: 'Load Rendered' }));
-    expect(editor).toHaveValue('{\n  "inbounds": [\n    {\n      "port": 8443\n    }\n  ]\n}');
+    await user.click(screen.getByRole('button', { name: 'Format' }));
+    expect(editor).toHaveValue('{\n  "client_transport": "vision",\n  "xhttp_mode": "auto"\n}');
+
+    fireEvent.change(editor, { target: { value: '{"client_transport":' } });
+    expect(screen.getByTestId('node-core-json-status')).not.toHaveAttribute('aria-label', 'Valid JSON');
+
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    expect(await screen.findByText('Invalid JSON')).toBeInTheDocument();
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 
-  it('falls back to GenericCoreFieldsSection for unknown/future core types using CoreSpec.fields', async () => {
-    const user = userEvent.setup();
-    const customCore: CoreSpecDTO = {
-      type: 'singbox',
-      display_name: 'sing-box',
-      config_format: 'json',
-      template_format: 'json',
-      default_config: { log_level: 'warn', enable_dns: true },
-      capabilities: {
-        supports_client_termination: true,
-        supports_graceful_reload: true,
-        supports_l4_passthrough: false,
-        supports_live_user_sync: false,
-        supports_raw_template: true,
-        supports_traffic_stats: false,
-      },
-      fields: [
-        {
-          name: 'log_level',
-          label: 'Log Level',
-          type: 'string',
-          default: 'warn',
-          options: [
-            { label: 'warn', value: 'warn' },
-            { label: 'info', value: 'info' },
-          ],
-        },
-        { name: 'enable_dns', label: 'Enable DNS', type: 'boolean', default: true },
-      ],
-    };
-
-    vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: [...SAMPLE_CORES, customCore] });
-    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
-      makeSnapshot({
-        core_type: 'singbox',
-        config_mode: 'managed',
-        config_template: '',
-        core_config: { log_level: 'warn', enable_dns: true },
-      }),
-    );
-    const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
-      applied: true,
-      config_mode: 'managed',
-      core_type: 'singbox',
-      core_config: { log_level: 'info', enable_dns: true },
-      node: makeNode({ core_type: 'singbox' }),
-      rendered_hash: 'ff00ee11',
-    });
-
-    const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
-    render(wrapper);
-
-    expect(await screen.findByText('Core Configuration Fields')).toBeInTheDocument();
-    await selectRadixOption(user, screen.getByLabelText('Log Level'), 'info');
-    await user.click(screen.getByRole('button', { name: 'Save Only' }));
-
-    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
-    expect(updateSpy).toHaveBeenCalledWith(
-      1,
-      expect.objectContaining({
-        core_type: 'singbox',
-        core_config: expect.objectContaining({ log_level: 'info', enable_dns: true }),
-      }),
-    );
-  });
-
-  it('shows Validation Failed badge and humanizes Go validation errors without raw BAD_REQUEST pill', async () => {
+  it('humanizes Go validation errors into toast without raw BAD_REQUEST pill', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
@@ -919,16 +870,11 @@ describe('NodeConfigWorkbench (S05?tab=config)', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: 'Validate (Dry-Run)' }));
+    await user.click(await screen.findByRole('button', { name: 'Validate' }));
 
-    await waitFor(() => {
-      expect(screen.getAllByText('Validation Failed')).toHaveLength(2);
-    });
-    expect(screen.queryByText('Control-Plane Checked')).not.toBeInTheDocument();
-    expect(screen.queryByText('VALIDATION_FAILED')).not.toBeInTheDocument();
-    expect(screen.queryByText('BAD_REQUEST')).not.toBeInTheDocument();
     expect(
-      screen.getByText('Raw Xray JSON config is missing the required "inbounds" array.'),
+      await screen.findByText('Raw Xray JSON config is missing the required "inbounds" array.'),
     ).toBeInTheDocument();
+    expect(screen.queryByText('BAD_REQUEST')).not.toBeInTheDocument();
   });
 });

@@ -491,14 +491,16 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.reload();
 
-      // Node overview card on reverse node lists the bound mirror, runs inline check, and preserves 5-tab invariant
+      // Node overview Associations card on reverse node lists the bound mirror, opens edit drawer on click, and preserves 4-tab invariant
       await page.goto(`${isolated.baseURL}/nodes/${reverseNodeId}`);
       await expect(page.getByRole('tab', { name: /Mirrors/i })).toHaveCount(0);
       const nodeMirrorsCard = page.getByTestId('node-mirrors-card');
       await expect(nodeMirrorsCard).toBeVisible();
-      await expect(nodeMirrorsCard).toContainText(updatedOrigin);
-      await nodeMirrorsCard.getByRole('button', { name: 'Check' }).first().click();
-      await expect(page.getByText(/Healthcheck completed/i)).toBeVisible({ timeout: 10_000 });
+      await expect(nodeMirrorsCard).toContainText(mirrorDomain);
+      await nodeMirrorsCard.getByRole('button', { name: mirrorDomain }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.locator('#mirror-listen-port')).toHaveValue(String(editPort));
+      await page.keyboard.press('Escape');
 
       // Provision a real Cloudflare DNS provider via API and bind a DNS zone in Settings -> Mirrors
       await api.post('/api/v1/providers', {

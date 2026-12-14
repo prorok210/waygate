@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { SSEClient, hasDirtyGuardForNode, type SSEConnectionState } from '@/api/sseClient';
 import type {
   MetricsSummaryResponse,
+  NodeDetailDTO,
   SSEAlertTransitionEvent,
   SSEEventMap,
   SSEEventType,
@@ -57,6 +58,40 @@ export function SSEProvider({
                   }
                 : undefined,
             );
+            if (Array.isArray(tick.nodes)) {
+              for (const m of tick.nodes) {
+                queryClient.setQueryData<NodeDetailDTO | undefined>(
+                  ['nodes', 'detail', m.node_id],
+                  (prev) => {
+                    if (!prev) return undefined;
+                    return {
+                      ...prev,
+                      latest_metrics: {
+                        ts:
+                          typeof tick.ts === 'number' && Number.isFinite(tick.ts)
+                            ? tick.ts
+                            : (prev.latest_metrics?.ts ?? Math.floor(Date.now() / 1000)),
+                        cpu_pct: m.cpu_pct,
+                        mem_used_bytes: m.mem_used_bytes,
+                        mem_total_bytes: m.mem_total_bytes,
+                        disk_used_pct: m.disk_used_pct,
+                        net_rx_bps: m.net_rx_bps,
+                        net_tx_bps: m.net_tx_bps,
+                        load1: m.load1,
+                        active_users: m.active_users,
+                        xray_up: m.xray_up,
+                      },
+                      xray_status: {
+                        ...prev.xray_status,
+                        xray_up: m.xray_up,
+                        active_users: m.active_users,
+                        last_seen_at: m.last_seen_at ?? prev.xray_status.last_seen_at,
+                      },
+                    };
+                  },
+                );
+              }
+            }
           } else if (eventType === 'node_status') {
             const ev = payload as SSENodeStatusEvent;
             if (!hasDirtyGuardForNode(ev.node_id)) {

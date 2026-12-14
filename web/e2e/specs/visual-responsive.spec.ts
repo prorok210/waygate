@@ -81,11 +81,25 @@ function buildRouteMatrix(seeded: SeededIds): RouteSpec[] {
       readyText: seeded.xrayNodeName,
     },
     {
-      key: 'node-detail-config',
-      path: `/nodes/${seeded.xrayNodeId}?tab=config`,
+      key: 'node-detail-telemetry',
+      path: `/nodes/${seeded.xrayNodeId}?tab=telemetry`,
       authenticated: true,
       readySelector: 'main#main-content h1',
       readyText: seeded.xrayNodeName,
+    },
+    {
+      key: 'node-detail-config',
+      path: `/nodes/${seeded.xrayNodeId}?tab=core`,
+      authenticated: true,
+      readySelector: 'main#main-content h1',
+      readyText: seeded.xrayNodeName,
+    },
+    {
+      key: 'node-core-edit',
+      path: `/nodes/${seeded.xrayNodeId}/core/edit`,
+      authenticated: true,
+      readySelector: 'main#main-content h1',
+      readyText: 'Configure Xray',
     },
     {
       key: 'gateways',
@@ -194,7 +208,10 @@ async function waitForRouteSettled(page: Page, route: RouteSpec): Promise<void> 
     await expect(ready).toContainText(route.readyText);
   }
   if (route.key === 'node-detail-config') {
-    await page.getByText('Hash Parity:').waitFor({ state: 'visible', timeout: 10_000 });
+    await page.getByTestId('core-runtime-card').waitFor({ state: 'visible', timeout: 10_000 });
+  }
+  if (route.key === 'node-core-edit') {
+    await page.getByRole('button', { name: 'Save & Apply' }).waitFor({ state: 'visible', timeout: 10_000 });
   }
   await page
     .locator('[aria-busy="true"]')

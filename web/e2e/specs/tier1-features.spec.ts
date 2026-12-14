@@ -189,8 +189,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByRole('heading', { name: 'Control plane unreachable' })).toBeVisible();
       await expect(page.getByText('Health Probe Failed')).toBeVisible();
 
-      await page.getByRole('button', { name: 'Check wg0' }).click();
-      await expect(page.getByText('wg show wg0')).toBeVisible();
+      await page.getByRole('button', { name: 'Check Private Network' }).click();
+      await expect(page.getByText(/confirm private\/overlay network connectivity/i)).toBeVisible();
       await expect(page.getByText('systemctl status waygated')).toBeVisible();
 
       await isolated.recoverFromUnreachable();
@@ -884,23 +884,23 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page).toHaveURL(/\/nodes\/\d+/);
       await expect(page.getByTestId('node-core-status')).toContainText('Not configured');
       await expect(page.getByRole('button', { name: 'Sync', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Restart Core' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Restart', exact: true })).toHaveCount(0);
 
       await page.locator('#node-tab-core').click();
       await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
       await page.getByTestId('activate-core-xray').click();
 
-      // Workbench opens immediately for Xray; generate REALITY keypair, apply keys, and Save & Apply
-      await expect(
-        page.getByRole('heading', { level: 3, name: 'Xray (VLESS) · Specialized Core Form' }),
-      ).toBeVisible();
+      // Core Edit page opens for Xray setup; generate REALITY keypair, apply keys, and Activate & Apply
+      await expect(page).toHaveURL(/\/nodes\/\d+\/core\/edit\?driver=xray/);
+      await expect(page.getByRole('heading', { level: 1, name: 'Configure Xray' })).toBeVisible();
       await page.getByRole('button', { name: /Generate REALITY Keypair/i }).click();
       await expect(page.getByTestId('xray-keygen-result')).toBeVisible();
       await page.getByRole('button', { name: /Apply Keys/i }).click();
       await page.locator('#core-xray-reality-sni').fill(RFC_NODES.alpha.reality_sni);
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
-      await expect(page.getByTestId('node-core-status')).toContainText('Xray (VLESS)');
-      await expect(page.getByTestId('node-core-status')).toContainText('Running');
+      await page.getByRole('button', { name: 'Activate & Apply' }).click();
+      await expect(page).toHaveURL(/\/nodes\/\d+\?tab=core/);
+      await expect(page.getByTestId('core-runtime-card')).toContainText('Xray');
+      await expect(page.getByTestId('core-runtime-card')).toContainText('Running');
       await expect(page.getByTestId('core-runtime-card').getByRole('button', { name: 'Sync' })).toBeEnabled();
       assertNoErrors();
     });
@@ -939,9 +939,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#node-tab-core').click();
       await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
       await page.getByTestId('activate-core-haproxy').click();
-      await expect(
-        page.getByRole('heading', { level: 3, name: 'HAProxy · Specialized Core Form' }),
-      ).toBeVisible();
+      await expect(page).toHaveURL(/\/nodes\/\d+\/core\/edit\?driver=haproxy/);
+      await expect(page.getByRole('heading', { level: 1, name: 'Configure HAProxy' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 3, name: 'Frontends & Binding' })).toBeVisible();
+      await page.getByRole('button', { name: 'Activate & Apply' }).click();
+      await expect(page).toHaveURL(/\/nodes\/\d+\?tab=core/);
+      await expect(page.getByTestId('core-runtime-card')).toContainText('HAProxy');
       assertNoErrors();
     });
 
@@ -996,7 +999,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await resetState();
     });
 
-    test('S05.1 Overview tab displays node status, mTLS cert badge, and telemetry charts', async ({
+    test('S05.1 Overview tab displays identity strip, vitals, Telemetry charts, and Core runtime controls', async ({
       page,
       api,
       harness,
@@ -1008,31 +1011,31 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/nodes/${node.id}`);
       await expect(page.getByRole('heading', { name: node.name })).toBeVisible();
       await expect(page.getByTestId('node-detail-header')).toBeVisible();
-      await expect(page.getByTestId('node-core-status')).toContainText('Xray (VLESS)');
+      await expect(page.getByTestId('node-core-status')).toContainText('Xray');
+      await expect(page.getByTestId('node-overview-vitals')).toBeVisible();
+
+      await page.locator('#node-tab-telemetry').click();
       await expect(page.getByText('CPU Utilization')).toBeVisible();
       await expect(page.getByText('Memory Usage')).toBeVisible();
+
       await page.locator('#node-tab-core').click();
       await expect(
         page.getByTestId('core-runtime-card').getByRole('button', { name: 'Sync', exact: true }),
       ).toBeVisible();
       await expect(
-        page.getByTestId('core-runtime-card').getByRole('button', { name: 'Restart Core' }),
+        page.getByTestId('core-runtime-card').getByRole('button', { name: 'Restart', exact: true }),
       ).toBeVisible();
       assertNoErrors();
     });
 
-    test('S05.2 Host Diagnostics tab fetches live mTLS hostinfo from MockAgentServer', async ({
-      page,
-      api,
-      harness,
-    }) => {
+    test('S05.2 Overview fetches live mTLS hostinfo from MockAgentServer', async ({ page, api, harness }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node = await apiSeed.createNode(api, harness.agentAddr);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=host`);
-      await expect(page.getByText('mock-node-1.example.com')).toBeVisible();
-      await expect(page.getByText('4 vCPU')).toBeVisible();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}`);
+      await expect(page.getByTestId('node-os-badge')).toBeVisible();
+      await expect(page.getByText('4 vCPU').first()).toBeVisible();
       await expect(page.getByText('6.1.0-25-amd64')).toBeVisible();
       await expect(
         page.locator('table').filter({ hasText: 'Interface' }).getByText('eth0', { exact: true }),
@@ -1040,25 +1043,28 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S05.3 CodeDiffWorkbench renders [REDACTED] mask and toggles Reveal Secrets', async ({
+    test('S05.3 Core Edit Diff modal renders [REDACTED] mask and toggles Reveal Secrets', async ({
       page,
       api,
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      await expect(page.getByText('[REDACTED]').first()).toBeVisible();
+      await page.goto(`${harness.baseURL}/nodes/${seeded.node.id}/core/edit`);
+      await page.getByTestId('workbench-diff-btn').click();
+      const diffDialog = page.getByRole('dialog');
+      await expect(diffDialog.getByText('[REDACTED]').first()).toBeVisible();
 
-      await page.getByRole('button', { name: 'Reveal Secrets' }).click();
-      await expect(page.getByText('SECRETS_REVEALED')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Mask Secrets' })).toBeVisible();
+      await diffDialog.getByRole('button', { name: 'Reveal Secrets' }).click();
+      await expect(page.getByText('Secrets revealed for this session')).toBeVisible();
+      await expect(diffDialog.getByRole('button', { name: 'Mask Secrets' })).toBeVisible();
+      await expect(diffDialog.getByText('[REDACTED]')).toHaveCount(0);
       assertNoErrors();
     });
 
-    test('S05.4 CodeDiffWorkbench Preview and Validate (Dry-Run) succeed against mTLS agent', async ({
+    test('S05.4 Core Edit Validate and Diff succeed against mTLS agent', async ({
       page,
       api,
       harness,
@@ -1069,15 +1075,15 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await mockAgent.clearRequests();
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      await page.getByRole('button', { name: 'Preview', exact: true }).click();
-      await expect(page.getByText('Preview rendered')).toBeVisible();
-
-      await page.getByRole('button', { name: 'Validate (Dry-Run)' }).click();
-      await expect(page.getByText('Agent Dry-Run: Checked')).toBeVisible();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
+      await page.getByRole('button', { name: 'Validate', exact: true }).click();
+      await expect(page.getByText('Validation passed')).toBeVisible();
 
       const reqs = await mockAgent.getRequests();
       expect(reqs.some((r) => r.path === '/agent/v1/core/validate' && r.method === 'POST')).toBe(true);
+
+      await page.getByTestId('workbench-diff-btn').click();
+      await expect(page.getByRole('dialog').getByText(/Rendered · sha256:/)).toBeVisible();
       assertNoErrors();
     });
 
@@ -1092,9 +1098,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await mockAgent.clearRequests();
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      const transportGroup = page.getByRole('radiogroup', { name: 'Client transport' });
-      await transportGroup.getByRole('radio', { name: 'vision' }).click();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
+      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
       await expect(page.getByText('Unsaved Draft')).toBeVisible();
 
       await page.getByRole('button', { name: 'Save & Apply' }).click();
@@ -1105,7 +1110,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S05.6 raw mode edits and Reset to Builder restores builder mode', async ({
+    test('S05.6 raw mode edits and Reset to Defaults restores builder mode', async ({
       page,
       api,
       harness,
@@ -1114,7 +1119,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
+      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
       const modeGroup = page.getByRole('radiogroup', { name: 'Configuration mode' });
       await expect(modeGroup.getByRole('radio', { name: /Template/i })).toHaveCount(0);
       await modeGroup.getByRole('radio', { name: 'Raw' }).click();
@@ -1143,17 +1148,21 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         2,
       );
       await page.locator('#workbench-template-editor').fill(validRaw);
-      await page.getByRole('button', { name: 'Save Only' }).click();
-      await expect(page.getByText('Configuration saved (pending sync)')).toBeVisible();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText('Configuration saved & applied')).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
+      await expect(page.getByRole('heading', { level: 3, name: 'Raw Configuration' })).toBeVisible();
 
-      await page.getByRole('button', { name: 'Reset to Builder' }).click();
-      await page.getByRole('button', { name: 'Reset & Apply' }).click();
+      await page.getByTestId('core-edit-config-btn').click();
+      await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit`));
+      await page.getByRole('button', { name: 'Reset to Defaults' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Reset & Apply' }).click();
       await expect(page.getByText('Reset to Builder configuration')).toBeVisible();
       await expect(modeGroup.getByRole('radio', { name: 'Builder' })).toHaveAttribute('aria-checked', 'true');
       assertNoErrors();
     });
 
-    test('S05.7 Referencing Chains, IP & Providers tabs, and Sync/Restart actions work', async ({
+    test('S05.7 Associations, Edit Drawer, Providers tab, and Core Sync action work', async ({
       page,
       api,
       harness,
@@ -1166,15 +1175,18 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByTestId('core-runtime-card').getByRole('button', { name: 'Sync', exact: true }).click();
       await expect(page.getByText('Node synced')).toBeVisible();
 
-      await page.getByRole('tab', { name: /Chains \(1\)/ }).click();
-      await expect(page.locator('table').getByText(seeded.chain.name)).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Host & Network Settings' })).toBeVisible();
+      await page.locator('#node-tab-overview').click();
+      await expect(page.getByTestId('node-header-routing')).toContainText(seeded.chain.name);
+      await page.getByTestId('node-edit-button').click();
+      await expect(page.getByTestId('node-host-network-settings')).toBeVisible();
       await expect(page.getByLabel(/Direct Port/i)).toHaveCount(0);
+      await page.keyboard.press('Escape');
 
-      await page.getByRole('tab', { name: 'IP & Providers' }).click();
-      await expect(page.getByRole('heading', { name: 'Provider Bindings & Metadata' })).toBeVisible();
+      await page.locator('#node-tab-ip').click();
+      await expect(page.getByTestId('node-providers-card')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'IP Health & Rotations' })).toBeVisible();
       await expect(page.getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Reboot VM' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Reboot', exact: true })).toHaveCount(0);
       assertNoErrors();
     });
   });
@@ -1845,12 +1857,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
-      await selectRadixOption(page, page.locator('#node-ip-provider'), String(hz.id));
+      await page.getByTestId('node-providers-edit-btn').click();
+      await page.getByTestId('node-detail-providers-bind-provider-btn').click();
+      await page.getByRole('menuitem', { name: new RegExp(hz.name) }).click();
       await page.getByRole('button', { name: /Manual server parameters/i }).click();
-      await page.locator('#node-ip-meta-server_id').waitFor({ state: 'visible' });
-      await page.locator('#node-ip-meta-server_id').fill('123456');
-      await selectRadixOption(page, page.locator('#node-ip-meta-ip_type'), 'floating');
-      await page.getByRole('button', { name: 'Save Bindings' }).click();
+      await page.locator('#node-detail-providers-ip-meta-server_id').waitFor({ state: 'visible' });
+      await page.locator('#node-detail-providers-ip-meta-server_id').fill('123456');
+      await selectRadixOption(page, page.locator('#node-detail-providers-ip-meta-ip_type'), 'floating');
+      await page.getByTestId('node-providers-save-btn').click();
 
       await expect(page.getByText('Provider bindings updated')).toBeVisible();
       await expect(page.getByText('Auto-allocate', { exact: true })).toBeVisible();

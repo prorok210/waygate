@@ -21,6 +21,7 @@ export interface DrawerProps {
   width?: DrawerWidth;
   title: string;
   subtitle?: string;
+  hideHeader?: boolean;
   ariaLabel?: string;
   dirty?: boolean;
   dirtyMessage?: string;
@@ -30,6 +31,7 @@ export interface DrawerProps {
   footer?: ReactNode | ((controls: { requestClose: () => void }) => ReactNode);
   children: ReactNode;
   className?: string;
+  bodyClassName?: string;
 }
 
 const WIDTH_CLASSES: Record<DrawerWidth, string> = {
@@ -106,6 +108,7 @@ export function Drawer({
   width = 480,
   title,
   subtitle,
+  hideHeader = false,
   ariaLabel,
   dirty = false,
   dirtyMessage = 'You have unsaved changes. Discard them?',
@@ -115,6 +118,7 @@ export function Drawer({
   footer,
   children,
   className,
+  bodyClassName,
 }: DrawerProps) {
   const { confirmDiscardOpen, setConfirmDiscardOpen } = useDiscardConfirm(open, dirty);
 
@@ -150,7 +154,7 @@ export function Drawer({
         const firstFocusable = el.querySelector<HTMLElement>(
           'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
         );
-        (firstFocusable ?? el).focus();
+        (firstFocusable ?? el).focus({ preventScroll: true });
       }
       return () => {
         restoreOutside();
@@ -161,7 +165,7 @@ export function Drawer({
             document.activeElement === document.body ||
             el.contains(document.activeElement))
         ) {
-          previousActive.focus();
+          previousActive.focus({ preventScroll: true });
         }
       };
     },
@@ -205,19 +209,31 @@ export function Drawer({
           className,
         )}
       >
-        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line-hairline px-6 py-4">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <DrawerTitle className="type-heading-display truncate text-fg">{title}</DrawerTitle>
-            {subtitle ? (
-              <DrawerDescription className="type-meta truncate text-fg-secondary">
-                {subtitle}
-              </DrawerDescription>
-            ) : (
-              <DrawerDescription className="sr-only">{title}</DrawerDescription>
+        {hideHeader ? (
+          <>
+            <DrawerTitle className="sr-only">{title}</DrawerTitle>
+            <DrawerDescription className="sr-only">{subtitle ?? title}</DrawerDescription>
+          </>
+        ) : (
+          <header
+            className={cn(
+              'flex shrink-0 justify-between gap-3 border-b border-line-hairline px-6 py-4',
+              subtitle ? 'items-start' : 'items-center',
             )}
-          </div>
-          <CloseButton aria-label={closeLabel} onClick={attemptClose} />
-        </header>
+          >
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <DrawerTitle className="type-heading-display truncate text-fg">{title}</DrawerTitle>
+              {subtitle ? (
+                <DrawerDescription className="type-meta truncate text-fg-secondary">
+                  {subtitle}
+                </DrawerDescription>
+              ) : (
+                <DrawerDescription className="sr-only">{title}</DrawerDescription>
+              )}
+            </div>
+            <CloseButton aria-label={closeLabel} onClick={attemptClose} />
+          </header>
+        )}
 
         {showDiscardConfirm ? (
           <div
@@ -236,7 +252,7 @@ export function Drawer({
           </div>
         ) : null}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 py-5', bodyClassName)}>{children}</div>
 
         {footer ? (
           <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line-hairline px-6 py-4">

@@ -36,6 +36,9 @@ const NodesPage = lazy(() => import('@/pages/NodesPage').then((m) => ({ default:
 const NodeDetailPage = lazy(() =>
   import('@/pages/NodeDetailPage').then((m) => ({ default: m.NodeDetailPage })),
 );
+const NodeCoreEditPage = lazy(() =>
+  import('@/pages/NodeCoreEditPage').then((m) => ({ default: m.NodeCoreEditPage })),
+);
 const GatewaysPage = lazy(() => import('@/pages/GatewaysPage').then((m) => ({ default: m.GatewaysPage })));
 const ProvidersPage = lazy(() => import('@/pages/ProvidersPage').then((m) => ({ default: m.ProvidersPage })));
 const AddProviderPage = lazy(() =>
@@ -151,6 +154,10 @@ export function NodesInventoryRoute() {
 
 export function NodeDetailRouteView() {
   return <NodeDetailPage />;
+}
+
+export function NodeCoreEditRouteView() {
+  return <NodeCoreEditPage />;
 }
 
 export function CoresRedirectRoute() {

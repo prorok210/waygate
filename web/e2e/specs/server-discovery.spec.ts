@@ -1,5 +1,4 @@
 import type { Page } from '@playwright/test';
-import { selectRadixOption } from '../fixtures/radix-select';
 import { RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
 import { ApiTestClient, expect, loginViaAPI, test } from '../fixtures/waygated-harness';
 
@@ -161,15 +160,18 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       await expect(cloudCard.getByText('Running')).toBeVisible();
       await expect(cloudCard.getByText('Node public IP differs from provider VM')).toHaveCount(0);
 
-      // 4. Switch bound server to ex-srv-2 (off, 203.0.113.200) -> save -> drift banner appears -> Sync IP clears drift.
-      const tabPicker = page.getByTestId('node-ip-tab-server-discovery');
+      // 4. Enter Providers edit mode -> switch bound server to ex-srv-2 (off, 203.0.113.200) -> save -> drift banner appears -> Sync IP clears drift.
+      await page.getByTestId('node-providers-edit-btn').click();
+      const tabPicker = page.getByTestId('node-detail-providers-server-discovery');
       await expect(tabPicker).toBeVisible();
-      await tabPicker.locator('#node-ip-tab-server-picker').click();
+      await tabPicker.locator('#node-detail-providers-server-picker').click();
       await page.locator('[role="option"][data-option-value="ex-srv-2"]').click();
-      await expect(tabPicker.getByTestId('node-ip-tab-selected-server-summary')).toContainText('#ex-srv-2');
+      await expect(tabPicker.getByTestId('node-detail-providers-selected-server-summary')).toContainText(
+        '#ex-srv-2',
+      );
       await tabPicker.getByRole('button', { name: /Manual server parameters/i }).click();
-      await expect(page.locator('#node-ip-meta-server_id')).toHaveValue('ex-srv-2');
-      await page.getByRole('button', { name: 'Save Bindings' }).click();
+      await expect(page.locator('#node-detail-providers-ip-meta-server_id')).toHaveValue('ex-srv-2');
+      await page.getByTestId('node-providers-save-btn').click();
 
       await expect(cloudCard.getByText('example-us-edge-2')).toBeVisible();
       await expect(cloudCard.getByText('Off')).toBeVisible();
@@ -184,20 +186,23 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
 
       await expect(cloudCard.getByText('Node public IP differs from provider VM')).toHaveCount(0);
 
-      // 5. Unbinding VM provider hides Cloud card and stops calling /provider-info.
+      // 5. Unbinding VM provider hides Cloud strip and stops calling /provider-info.
       let providerInfoCalls = 0;
       const listener = (req: { url: () => string }) => {
         if (req.url().endsWith(`/api/v1/nodes/${createdNode.id}/provider-info`)) {
           providerInfoCalls++;
         }
       };
-      await selectRadixOption(page, page.locator('#node-ip-provider'), '');
-      await page.getByRole('button', { name: 'Save Bindings' }).click();
+      await page.getByTestId('node-providers-edit-btn').click();
+      await page.getByTestId('node-detail-providers-unbind-vm-provider').click();
+      await page.getByTestId('node-providers-save-btn').click();
+      await expect(page.getByText('Provider bindings updated')).toBeVisible();
+      await expect(page.getByTestId('node-providers-edit-btn')).toBeVisible();
       await expect(cloudCard).toHaveCount(0);
 
       page.on('request', listener);
       await page.reload();
-      await page.locator('#node-ip-provider').waitFor({ state: 'visible' });
+      await page.getByTestId('node-providers-card').waitFor({ state: 'visible' });
       expect(providerInfoCalls).toBe(0);
       page.off('request', listener);
     } finally {
@@ -359,10 +364,10 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       await expect(cloudCard.getByText('box32_2gb_1core')).toBeVisible();
       await expect(cloudCard.getByText('Running')).toBeVisible();
 
-      await page.getByRole('button', { name: 'Reboot VM' }).click();
+      await page.getByRole('button', { name: 'Reboot', exact: true }).click();
       const rebootDialog = page.getByRole('alertdialog');
       await expect(rebootDialog).toBeVisible();
-      await rebootDialog.getByRole('button', { name: 'Reboot VM' }).click();
+      await rebootDialog.getByRole('button', { name: 'Reboot', exact: true }).click();
       await expect(rebootDialog).toBeHidden();
       expect(rebootRequests).toBe(1);
 

@@ -277,8 +277,10 @@ export const mirrorsEn = {
   },
   nodeCard: {
     heading: 'Subscription Mirrors',
+    shortHeading: 'Mirrors',
     subtitle: 'Managed HTTPS endpoints deployed on this node.',
     empty: 'No subscription mirrors are deployed on this node yet.',
+    requiresReverse: 'Reverse-tunnel nodes only',
     manageAll: 'All Mirrors',
   },
   external: {

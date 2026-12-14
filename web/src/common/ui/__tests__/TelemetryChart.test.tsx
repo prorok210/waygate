@@ -394,4 +394,31 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(tooltip.className).not.toContain('shadow-overlay');
     expect(container.querySelector('section')?.className).toContain('p-3.5');
   });
+
+  it('renders variant="clean" with minimal header, muted average line, and working chart/table toggle', () => {
+    render(
+      <TestMemoryRouter>
+        <TelemetryChart
+          variant="clean"
+          title="CPU"
+          points={POINTS_1H}
+          range="1h"
+          primaryLabel="CPU %"
+          headlineValue="24.5"
+          headlineUnit="%"
+          tableToggleLabels={{ showTable: 'View Data Table', showChart: 'View Chart' }}
+        />
+      </TestMemoryRouter>,
+    );
+
+    expect(screen.getByText('24.5')).toBeInTheDocument();
+    expect(screen.getByTestId('telemetry-plot-surface')).toBeInTheDocument();
+    expect(screen.queryByTestId('telemetry-chart-average')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: /time range/i })).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole('button', { name: 'View Data Table' });
+    fireEvent.click(toggle);
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View Chart' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });

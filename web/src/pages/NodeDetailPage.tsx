@@ -3,24 +3,33 @@ import { useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { InstallNodeCoreRequest, MirrorDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import { ConfirmDialog, EmptyState, NavNodes, Skeleton, SubHeaderStrip, Tabs } from '@/common/ui';
+import {
+  ConfirmDialog,
+  EmptyState,
+  NavNodes,
+  Skeleton,
+  StatusBadge,
+  SubHeaderStrip,
+  Tabs,
+} from '@/common/ui';
 import type { TabItem } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
-import { MirrorFormDrawer, NodeMirrorsCard } from '@/modules/mirrors';
+import { MirrorFormDrawer, NodeMirrorsCompactList } from '@/modules/mirrors';
 import {
-  NodeChainsAndTopologyTab,
+  EditNodeDrawer,
   NodeCoreTab,
   NodeDetailActions,
-  NodeDetailHeader,
-  NodeHostDiagnosticsTab,
+  NodeDetailNotices,
   NodeIPAndProvidersTab,
   NodeOverviewTab,
+  NodeTelemetryTab,
   XrayInstallDialog,
   nodesQueries,
   resolveInstalledXrayInfo,
   useNodeCoreInstall,
   useNodeDetail,
+  useNodeHostDiagnostics,
 } from '@/modules/nodes';
 import type { NodeDetailTab } from '@/modules/nodes';
 import { metricsQueries } from '@/modules/overview';
@@ -29,15 +38,17 @@ export function NodeDetailPage() {
   const { id } = useParams({ strict: false });
   const { t } = useI18n();
   const state = useNodeDetail(id);
+  const [editOpen, setEditOpen] = useState(false);
   const [xrayInstallOpen, setXrayInstallOpen] = useState(false);
   const [mirrorDrawerOpen, setMirrorDrawerOpen] = useState(false);
   const [editingMirror, setEditingMirror] = useState<MirrorDTO | null>(null);
 
   const coreInstall = useNodeCoreInstall(state.validNodeId, Boolean(state.detailQuery.data));
+  const hostInfo = useNodeHostDiagnostics(state.validNodeId ?? 0, Boolean(state.detailQuery.data));
 
   const timeseriesQuery = useQuery({
     ...metricsQueries.timeseries(state.validNodeId ?? 0, state.chartRange),
-    enabled: state.validNodeId !== null && state.activeTab === 'overview',
+    enabled: state.validNodeId !== null && state.activeTab === 'telemetry',
   });
 
   const allChainsQuery = useQuery({
@@ -122,6 +133,7 @@ export function NodeDetailPage() {
   const activeCoreLabel = state.formatCoreDriverLabel(node.core_type || 'none');
 
   const openCoreTab = () => state.handleTabSelect('core');
+  const openProvidersTab = () => state.handleTabSelect('ip');
 
   const openXrayInstallDialog = () => {
     coreInstall.installMutation.reset();
@@ -137,6 +149,20 @@ export function NodeDetailPage() {
     }
   };
 
+  const mirrorsSlot = (
+    <NodeMirrorsCompactList
+      node={node}
+      onAddMirror={() => {
+        setEditingMirror(null);
+        setMirrorDrawerOpen(true);
+      }}
+      onEditMirror={(mirror) => {
+        setEditingMirror(mirror);
+        setMirrorDrawerOpen(true);
+      }}
+    />
+  );
+
   const tabItems: TabItem<NodeDetailTab>[] = [
     {
       id: 'node-tab-overview',
@@ -144,32 +170,36 @@ export function NodeDetailPage() {
       value: 'overview',
       label: t('nodes.tabs.overview'),
       content: (
-        <div className="flex flex-col gap-5">
-          <NodeOverviewTab
-            key={node.id}
-            detail={detail}
-            points={timeseriesQuery.data?.points ?? []}
-            range={state.chartRange}
-            onRangeChange={state.setChartRange}
-            loading={timeseriesQuery.isLoading}
-            error={timeseriesQuery.error instanceof Error ? timeseriesQuery.error.message : null}
-            onRetry={() => void timeseriesQuery.refetch()}
-            onOpenCoreTab={openCoreTab}
-          />
-          {isReverseNode ? (
-            <NodeMirrorsCard
-              node={node}
-              onAddMirror={() => {
-                setEditingMirror(null);
-                setMirrorDrawerOpen(true);
-              }}
-              onEditMirror={(mirror) => {
-                setEditingMirror(mirror);
-                setMirrorDrawerOpen(true);
-              }}
-            />
-          ) : null}
-        </div>
+        <NodeOverviewTab
+          key={node.id}
+          detail={detail}
+          mirrorsSlot={mirrorsSlot}
+          onOpenCoreTab={openCoreTab}
+          onOpenProvidersTab={openProvidersTab}
+          hostInfo={hostInfo.info}
+          hostInfoLoading={hostInfo.isLoading}
+          hostInfoFetching={hostInfo.isFetching}
+          hostInfoError={hostInfo.errorInfo}
+          onRefreshHostInfo={hostInfo.refetch}
+        />
+      ),
+    },
+    {
+      id: 'node-tab-telemetry',
+      panelId: 'node-tabpanel-telemetry',
+      value: 'telemetry',
+      label: t('nodes.tabs.telemetry'),
+      content: (
+        <NodeTelemetryTab
+          key={node.id}
+          detail={detail}
+          points={timeseriesQuery.data?.points ?? []}
+          range={state.chartRange}
+          onRangeChange={state.setChartRange}
+          loading={timeseriesQuery.isLoading}
+          error={timeseriesQuery.error instanceof Error ? timeseriesQuery.error.message : null}
+          onRetry={() => void timeseriesQuery.refetch()}
+        />
       ),
     },
     {
@@ -197,22 +227,6 @@ export function NodeDetailPage() {
           onDismissCoreInstall={coreInstall.dismissBanner}
           onDirtyChange={state.setConfigDirty}
         />
-      ),
-    },
-    {
-      id: 'node-tab-host',
-      panelId: 'node-tabpanel-host',
-      value: 'host',
-      label: t('nodes.tabs.diagnostics'),
-      content: <NodeHostDiagnosticsTab key={node.id} nodeId={node.id} />,
-    },
-    {
-      id: 'node-tab-chains',
-      panelId: 'node-tabpanel-chains',
-      value: 'chains',
-      label: t('nodes.tabs.chainsWithCount', { count: chains.length }),
-      content: (
-        <NodeChainsAndTopologyTab key={node.id} node={node} chains={chains} onOpenCoreTab={openCoreTab} />
       ),
     },
     {
@@ -244,24 +258,33 @@ export function NodeDetailPage() {
           { label: activeTabLabel },
         ]}
         title={node.name}
+        titleExtra={
+          !node.enabled ? (
+            <StatusBadge variant="disabled" label={t('nodes.decommissionedBadge')} size="sm" />
+          ) : null
+        }
         freshness={t('nodes.detail.freshness', {
           updated: formatUtcTimestamp(node.updated_at),
         })}
         actions={
           <NodeDetailActions
             canRebootVm={canRebootVm}
-            canMakeMirror={isReverseNode}
-            onMakeMirror={() => {
-              setEditingMirror(null);
-              setMirrorDrawerOpen(true);
+            refreshing={state.detailQuery.isFetching || hostInfo.isFetching || timeseriesQuery.isFetching}
+            onRefresh={() => {
+              void state.detailQuery.refetch();
+              hostInfo.refetch();
+              if (state.activeTab === 'telemetry') {
+                void timeseriesQuery.refetch();
+              }
             }}
+            onEdit={() => setEditOpen(true)}
             onReboot={() => state.setRebootOpen(true)}
             onDelete={() => state.setDeleteOpen(true)}
           />
         }
       />
 
-      <NodeDetailHeader
+      <NodeDetailNotices
         detail={detail}
         coreInstallStatus={coreInstall.visibleStatus}
         showInstallNotice={coreInstall.isActive && state.activeTab !== 'core'}
@@ -269,11 +292,14 @@ export function NodeDetailPage() {
       />
 
       <Tabs<NodeDetailTab>
+        variant="underline"
         aria-label={t('nodes.tabs.ariaLabel')}
         value={state.activeTab}
         onValueChange={state.handleTabSelect}
         items={tabItems}
       />
+
+      <EditNodeDrawer open={editOpen} onOpenChange={setEditOpen} node={node} />
 
       <ConfirmDialog
         open={state.pendingTabSwitch !== null}
@@ -366,6 +392,7 @@ export function NodeDetailPage() {
         confirmLabel={t('nodes.dialogs.close')}
         closeLabel={t('common.dialog.closeAria')}
       />
+
       {isReverseNode ? (
         <MirrorFormDrawer
           open={mirrorDrawerOpen}

@@ -420,15 +420,10 @@
     box-shadow: none;
   }
 
-  .waygate-composite-input:has(input:focus) {
-    border-color: var(--focus-ring);
-  }
-
+  .waygate-composite-input:has(input:focus),
   .waygate-composite-input:has(input:focus-visible) {
     border-color: var(--focus-ring);
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 0;
-    box-shadow: var(--shadow-focus-halo);
+    outline: none;
   }
 
   .waygate-touch-target {

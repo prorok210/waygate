@@ -1,3 +1,5 @@
+export { ConfigCodeEditor } from './ConfigCodeEditor';
+export type { ConfigCodeEditorProps } from './ConfigCodeEditor';
 export { NodeConfigWorkbench } from './NodeConfigWorkbench';
 export type { NodeConfigWorkbenchProps } from './NodeConfigWorkbench';
 export { NodeCoreForm } from './NodeCoreForm';

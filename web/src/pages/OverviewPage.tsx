@@ -61,11 +61,9 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             ))}
           </div>
           <Skeleton variant="chart" className="col-span-1 md:col-span-8 xl:col-span-12" />
-          <Skeleton variant="row" className="col-span-1 h-64 md:col-span-8 xl:col-span-7" />
-          <div className="col-span-1 grid grid-cols-1 gap-4 md:col-span-8 md:grid-cols-2 xl:col-span-5 xl:flex xl:flex-col">
-            <Skeleton variant="row" className="h-44" />
-            <Skeleton variant="row" className="h-44" />
-          </div>
+          <Skeleton variant="row" className="col-span-1 h-64 md:col-span-8 xl:col-span-4" />
+          <Skeleton variant="row" className="col-span-1 h-64 md:col-span-4 xl:col-span-4" />
+          <Skeleton variant="row" className="col-span-1 h-64 md:col-span-4 xl:col-span-4" />
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-8 xl:grid-cols-12">
@@ -113,7 +111,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
           />
 
           <LiveFleetList
-            className="col-span-1 self-start md:col-span-8 xl:col-span-7"
+            className="col-span-1 md:col-span-8 xl:col-span-4"
             rows={state.visibleFleetRows}
             totalNodesCount={state.nodes.length}
             enabledNodesCount={state.fleetAggregates.enabledCount}
@@ -127,30 +125,28 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             onRequestRestart={state.setRestartTarget}
           />
 
-          <div className="col-span-1 grid grid-cols-1 items-start gap-4 md:col-span-8 md:grid-cols-2 xl:col-span-5 xl:flex xl:flex-col">
-            <RecentAlertsCard
-              className="w-full"
-              firingEvents={state.alertSummary.firing}
-              resolvedEvents={state.alertSummary.resolved}
-              activeMutes={state.activeMutes}
-              mutedAlertIds={state.mutedAlertIds}
-              mutingAlertId={state.mutingAlertId}
-              washedAlertIds={state.washedAlertIds}
-              reducedMotion={state.reducedMotion}
-              totalNodesCount={state.nodes.length}
-              needsAttentionCount={state.fleetAggregates.needsAttentionCount}
-              unmutedFiringCount={state.alertSummary.unmutedFiringCount}
-              onMuteAlert1h={state.muteAlert1h}
-            />
+          <RecentAlertsCard
+            className="col-span-1 md:col-span-4 xl:col-span-4"
+            firingEvents={state.alertSummary.firing}
+            resolvedEvents={state.alertSummary.resolved}
+            activeMutes={state.activeMutes}
+            mutedAlertIds={state.mutedAlertIds}
+            mutingAlertId={state.mutingAlertId}
+            washedAlertIds={state.washedAlertIds}
+            reducedMotion={state.reducedMotion}
+            totalNodesCount={state.nodes.length}
+            needsAttentionCount={state.fleetAggregates.needsAttentionCount}
+            unmutedFiringCount={state.alertSummary.unmutedFiringCount}
+            onMuteAlert1h={state.muteAlert1h}
+          />
 
-            <RecentAuditCard
-              className="w-full"
-              entries={state.recentAudit}
-              loading={state.auditLoading}
-              error={state.auditError}
-              onRetry={state.refetchAudit}
-            />
-          </div>
+          <RecentAuditCard
+            className="col-span-1 md:col-span-4 xl:col-span-4"
+            entries={state.recentAudit}
+            loading={state.auditLoading}
+            error={state.auditError}
+            onRetry={state.refetchAudit}
+          />
         </div>
       )}
 

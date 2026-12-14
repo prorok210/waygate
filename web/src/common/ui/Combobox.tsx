@@ -119,10 +119,11 @@ export function Combobox({
     >
       <div
         className={cn(
-          'group relative flex h-11 w-full items-center rounded-md border bg-input text-fg transition-[border-color,background-color] duration-150 ease-out md:h-9',
-          'hover:border-line-control-hover focus-within:border-focus-ring focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-focus-ring',
+          'group relative flex h-11 w-full items-center rounded-md border bg-input text-fg transition-[border-color,background-color,box-shadow] duration-150 ease-out md:h-9',
           disabled && 'cursor-not-allowed opacity-50',
-          hasError ? 'border-crit hover:border-crit' : 'border-line-control',
+          hasError
+            ? 'border-crit hover:border-crit focus-within:border-crit focus-within:ring-1 focus-within:ring-crit/35'
+            : 'border-line-control hover:border-line-control-hover focus-within:border-focus-ring focus-within:ring-1 focus-within:ring-focus-ring/35',
           className,
         )}
       >
@@ -130,7 +131,7 @@ export function Combobox({
           id={id}
           aria-label={resolvedAriaLabel}
           placeholder={placeholder}
-          className="h-full min-w-0 flex-1 bg-transparent pr-14 pl-3 text-[1rem] text-fg placeholder:text-fg-muted focus:outline-none md:text-[0.875rem]"
+          className="waygate-input-inner h-full min-w-0 flex-1 bg-transparent pr-14 pl-3 text-[1rem] text-fg placeholder:text-fg-muted focus:outline-none focus-visible:outline-none md:text-[0.875rem]"
         />
         <div className="absolute right-1.5 flex items-center gap-0.5">
           {selectedOption || (normalizedValue && selectedLabel) || query.trim().length > 0 ? (

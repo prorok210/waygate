@@ -166,7 +166,7 @@ describe('NodeIPAndProvidersTab', () => {
     });
   });
 
-  it('allows manual staged Change IP without VM provider, omits duplicated Reboot VM, and triggers Run IP Check', async () => {
+  it('allows manual staged Change IP without VM provider, omits duplicated Reboot, and triggers Run IP Check', async () => {
     const user = userEvent.setup();
     const runChecksSpy = vi
       .spyOn(ipApi, 'runChecks')
@@ -192,10 +192,10 @@ describe('NodeIPAndProvidersTab', () => {
     const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={makeNodeDetail()} />);
     render(wrapper);
 
-    expect(screen.getByText(/No VM \/ IP provider bound to this node/i)).toBeInTheDocument();
+    expect(screen.getByText(/No providers bound to this node yet/i)).toBeInTheDocument();
     expect(screen.getByText(/No IP health checks recorded yet/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change IP' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Reboot VM' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reboot' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Run IP Check' }));
     expect(await screen.findByText('IP check failed')).toBeInTheDocument();
@@ -219,7 +219,7 @@ describe('NodeIPAndProvidersTab', () => {
     );
   });
 
-  it('supports automatic provider rotate in ChangeNodeIPDrawer, IP checks table, and tri-state null bindings without duplicate Reboot VM', async () => {
+  it('supports automatic provider rotate in ChangeNodeIPDrawer, IP checks table, and unbinding providers to null', async () => {
     const user = userEvent.setup();
     const detailWithProvider = makeNodeDetail({
       node: makeNode({ ip_provider_id: 5, dns_provider_id: 8 }),
@@ -261,7 +261,9 @@ describe('NodeIPAndProvidersTab', () => {
     const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={detailWithProvider} />);
     render(wrapper);
 
-    expect(screen.queryByRole('button', { name: 'Reboot VM' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reboot' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('bound-provider-summary-5')).toHaveTextContent('hetzner-eu');
+    expect(screen.getByTestId('bound-provider-summary-8')).toHaveTextContent('cf-dns');
 
     const checksSection = screen.getByRole('region', { name: 'Latest IP Health Checks' });
     const checksTable = await within(checksSection).findByRole('table');
@@ -278,12 +280,14 @@ describe('NodeIPAndProvidersTab', () => {
     expect(await screen.findByText('IP rotation complete')).toBeInTheDocument();
     await user.click(within(drawer).getByRole('button', { name: 'Done' }));
 
-    await selectRadixOption(user, screen.getByLabelText('VM / IP Provider'), '');
-    await selectRadixOption(user, screen.getByLabelText('DNS Provider'), '');
-    await user.click(screen.getByRole('button', { name: 'Save Bindings' }));
-    expect(await screen.findByText('bad_request: invalid meta')).toBeInTheDocument();
+    // Enter inline Providers edit mode and unbind both providers -> sends tri-state null
+    await user.click(screen.getByTestId('node-providers-edit-btn'));
+    await user.click(screen.getByTestId('node-detail-providers-unbind-vm-provider'));
+    await user.click(screen.getByTestId('node-detail-providers-unbind-dns-provider'));
+    await user.click(screen.getByTestId('node-providers-save-btn'));
+    expect(await screen.findByText('invalid meta')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Save Bindings' }));
+    await user.click(screen.getByTestId('node-providers-save-btn'));
     await waitFor(() =>
       expect(patchSpy).toHaveBeenLastCalledWith(1, {
         ip_provider_id: null,
@@ -342,8 +346,8 @@ describe('NodeIPAndProvidersTab', () => {
     expect(await screen.findByText(/Staged rotation #14 is currently active/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Change IP' })).toBeDisabled();
 
-    // Select historical completed rotation #12 to inspect its diff snapshot
-    const historySection = screen.getByRole('region', { name: 'Node IP rotations history' });
+    // Rotations history tab is auto-selected when rotations exist
+    const historySection = await screen.findByRole('region', { name: 'Node IP rotations history' });
     const historyTable = await within(historySection).findByRole('table');
     const row12 = within(historyTable).getByText('#12').closest('tr')!;
     await user.click(within(row12).getByRole('button', { name: 'Inspect' }));
@@ -354,7 +358,7 @@ describe('NodeIPAndProvidersTab', () => {
     await waitFor(() => expect(verifySpy).toHaveBeenCalledWith(14));
   });
 
-  it('renders typed node_fields with collapsible Advanced section and saves updated metadata', async () => {
+  it('binds a provider via AddNodeProvidersSection, renders typed node_fields + Manual server parameters, and saves metadata', async () => {
     const user = userEvent.setup();
     const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(
       makeNode({
@@ -366,7 +370,9 @@ describe('NodeIPAndProvidersTab', () => {
     const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={makeNodeDetail()} />);
     render(wrapper);
 
-    await selectRadixOption(user, screen.getByLabelText('VM / IP Provider'), '5');
+    await user.click(screen.getByTestId('node-providers-edit-btn'));
+    await user.click(await screen.findByTestId('node-detail-providers-bind-provider-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: /hetzner-eu/i }));
 
     // Primary configurable field (IP Type) is visible; derived server fields are tucked under Manual server parameters
     // and Custom metadata is hidden for built-in providers.
@@ -380,7 +386,7 @@ describe('NodeIPAndProvidersTab', () => {
     await user.type(screen.getByLabelText(/Server ID/i), '555');
     await user.type(screen.getByLabelText(/Datacenter/i), 'fsn1-dc14');
 
-    await user.click(screen.getByRole('button', { name: 'Save Bindings' }));
+    await user.click(screen.getByTestId('node-providers-save-btn'));
     await waitFor(() =>
       expect(patchSpy).toHaveBeenCalledWith(1, {
         ip_provider_id: 5,
@@ -395,7 +401,7 @@ describe('NodeIPAndProvidersTab', () => {
     );
   });
 
-  it('renders live Cloud VM status card with IP drift warning and one-click IP sync, plus Find by IP server picker', async () => {
+  it('embeds live Cloud VM status strip with IP drift warning & Sync IP inside Providers card, plus Find by IP in edit mode', async () => {
     const user = userEvent.setup();
     const serversSpy = vi.spyOn(providersApi, 'servers').mockResolvedValue({
       items: [
@@ -478,15 +484,16 @@ describe('NodeIPAndProvidersTab', () => {
       }),
     );
 
-    // Server picker does not eagerly hit /servers on page mount; Find by IP lazy-loads and selects 100202.
+    // Server picker does not eagerly hit /servers on page mount; entering edit mode loads and Find by IP selects 100202.
     expect(serversSpy).not.toHaveBeenCalled();
-    const picker = await screen.findByTestId('node-ip-tab-server-discovery');
+    await user.click(screen.getByTestId('node-providers-edit-btn'));
+    const picker = await screen.findByTestId('node-detail-providers-server-discovery');
     const findBtn = await within(picker).findByRole('button', { name: 'Find by IP' });
     await user.click(findBtn);
     await waitFor(() => expect(serversSpy).toHaveBeenCalledWith(5, false, expect.anything()));
-    expect(await within(picker).findByTestId('node-ip-tab-selected-server-summary')).toHaveTextContent(
-      'match-edge-202',
-    );
+    expect(
+      await within(picker).findByTestId('node-detail-providers-selected-server-summary'),
+    ).toHaveTextContent('match-edge-202');
     await user.click(screen.getByRole('button', { name: /Manual server parameters/i }));
     expect(screen.getByLabelText(/Server ID/i)).toHaveValue('100202');
   });
@@ -500,7 +507,7 @@ describe('NodeIPAndProvidersTab', () => {
     expect(providerInfoSpy).not.toHaveBeenCalled();
   });
 
-  it('respects fresh backend bound_node_id during lazy Find by IP so occupied VMs are never matched', async () => {
+  it('respects fresh backend bound_node_id during Find by IP so occupied VMs are never matched', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'servers').mockResolvedValue({
@@ -515,6 +522,15 @@ describe('NodeIPAndProvidersTab', () => {
           public_ipv4: '198.51.100.11',
           bound_node_id: 99,
           bound_node_name: 'other-node-99',
+        },
+        {
+          id: '100203',
+          name: 'free-other-ip-vm',
+          status: 'running',
+          datacenter: 'hel1-dc2',
+          location: 'hel1',
+          server_type: 'cpx11',
+          public_ipv4: '203.0.113.200',
         },
       ],
     });
@@ -534,10 +550,13 @@ describe('NodeIPAndProvidersTab', () => {
     );
     render(wrapper);
 
-    const picker = await screen.findByTestId('node-ip-tab-server-discovery');
-    await user.click(within(picker).getByRole('button', { name: 'Find by IP' }));
+    await user.click(screen.getByTestId('node-providers-edit-btn'));
+    const picker = await screen.findByTestId('node-detail-providers-server-discovery');
+    await user.click(await within(picker).findByRole('button', { name: 'Find by IP' }));
 
     expect(await within(picker).findByText(/No cloud VM matched IP 198\.51\.100\.11/i)).toBeInTheDocument();
-    expect(within(picker).queryByTestId('node-ip-tab-selected-server-summary')).not.toBeInTheDocument();
+    expect(
+      within(picker).queryByTestId('node-detail-providers-selected-server-summary'),
+    ).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,233 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
+import {
+  Button,
+  Chevron,
+  ConfirmDialog,
+  CoreHaproxy,
+  CoreXray,
+  EmptyState,
+  NavNodes,
+  Skeleton,
+  StatusBadge,
+} from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { chainsQueries } from '@/modules/chains';
+import { NodeConfigWorkbench, isNodeCoreConfigured, nodesQueries } from '@/modules/nodes';
+
+export function NodeCoreEditPage() {
+  const { id } = useParams({ strict: false });
+  const navigate = useNavigate();
+  const [searchParams] = useSyncedSearchParams();
+  const { t } = useI18n();
+
+  const [isDirty, setIsDirty] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+
+  const trimmedId = (id ?? '').trim();
+  const parsedId = /^\d+$/.test(trimmedId) ? Number.parseInt(trimmedId, 10) : Number.NaN;
+  const validNodeId = Number.isSafeInteger(parsedId) && parsedId > 0 ? parsedId : null;
+
+  const rawDriver = searchParams.get('driver');
+  const initialDriver = rawDriver === 'xray' || rawDriver === 'haproxy' ? rawDriver : undefined;
+  const rawMode = searchParams.get('mode');
+  const initialMode = rawMode === 'raw' || rawMode === 'managed' ? rawMode : undefined;
+
+  const detailQuery = useQuery({
+    ...nodesQueries.detail(validNodeId ?? 0),
+    enabled: validNodeId !== null,
+    retry: false,
+  });
+
+  const allChainsQuery = useQuery({
+    ...chainsQueries.list(),
+    enabled: validNodeId !== null,
+  });
+
+  const allNodesQuery = useQuery({
+    ...nodesQueries.list(undefined),
+    enabled: validNodeId !== null,
+  });
+
+  const goBackToCoreTab = () => {
+    if (validNodeId === null) {
+      void navigate({ to: '/nodes' });
+      return;
+    }
+    void navigate({
+      to: '/nodes/$id',
+      params: { id: String(validNodeId) },
+      search: { tab: 'core' },
+    });
+  };
+
+  const requestBack = () => {
+    const configured = detailQuery.data ? isNodeCoreConfigured(detailQuery.data.node) : true;
+    if (isDirty && configured) {
+      setDiscardOpen(true);
+      return;
+    }
+    goBackToCoreTab();
+  };
+
+  if (validNodeId === null) {
+    return (
+      <EmptyState
+        icon={<NavNodes size={20} />}
+        title={t('nodes.detail.invalidIdTitle')}
+        description={t('nodes.detail.invalidIdDescription')}
+        primaryAction={{
+          label: t('nodes.detail.backToNodes'),
+          onClick: () => void navigate({ to: '/nodes' }),
+        }}
+      />
+    );
+  }
+
+  if (detailQuery.isLoading) {
+    return (
+      <div className="flex flex-col gap-5">
+        <Skeleton variant="text" className="h-7 w-72" />
+        <Skeleton variant="card" className="h-96" />
+      </div>
+    );
+  }
+
+  if (detailQuery.isError) {
+    const errObj = detailQuery.error as { status?: number } | null;
+    const isNotFound = Boolean(errObj && typeof errObj === 'object' && errObj.status === 404);
+    return (
+      <EmptyState
+        icon={<NavNodes size={20} />}
+        title={isNotFound ? t('nodes.detail.notFoundHeading') : t('nodes.detail.loadFailedTitle')}
+        description={
+          isNotFound
+            ? t('nodes.detail.notFoundDescription', { id: validNodeId })
+            : detailQuery.error instanceof Error
+              ? detailQuery.error.message
+              : t('nodes.detail.loadFailedFallback')
+        }
+        primaryAction={{
+          label: isNotFound ? t('nodes.detail.backToNodes') : t('nodes.detail.retry'),
+          onClick: isNotFound ? () => void navigate({ to: '/nodes' }) : () => void detailQuery.refetch(),
+        }}
+      />
+    );
+  }
+
+  const detail = detailQuery.data;
+  if (!detail) return null;
+
+  const { node, chains } = detail;
+  const isInitialSetup = !isNodeCoreConfigured(node);
+  const effectiveDriver = isInitialSetup ? (initialDriver ?? 'xray') : (initialDriver ?? node.core_type);
+  const isXray = effectiveDriver === 'xray';
+  const isHaproxy = effectiveDriver === 'haproxy';
+  const targetCoreMissingOnHost = (() => {
+    if ((!isXray && !isHaproxy) || !Array.isArray(node.installed_cores)) return false;
+    const match = node.installed_cores.find((c) => c.type.trim().toLowerCase() === effectiveDriver);
+    if (match) return !match.available;
+    return node.installed_cores.length > 0 || node.last_seen_at !== null;
+  })();
+  const pageTitle = isXray
+    ? t('nodes.coreTab.configureXrayTitle')
+    : isHaproxy
+      ? t('nodes.coreTab.configureHaproxyTitle')
+      : isInitialSetup
+        ? t('nodes.coreTab.setupPageTitle')
+        : t('nodes.coreTab.editPageTitle');
+
+  return (
+    <div data-testid="node-core-edit-page" className="flex flex-col gap-5">
+      <header className="flex flex-col gap-2">
+        <nav aria-label="Breadcrumb" className="type-meta flex flex-wrap items-center gap-1.5 text-fg-muted">
+          <Link to="/nodes" className="transition-colors hover:text-fg">
+            {t('nodes.title')}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link
+            to="/nodes/$id"
+            params={{ id: String(node.id) }}
+            search={{ tab: 'core' }}
+            className="transition-colors hover:text-fg"
+          >
+            {node.name}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link
+            to="/nodes/$id"
+            params={{ id: String(node.id) }}
+            search={{ tab: 'core' }}
+            className="transition-colors hover:text-fg"
+          >
+            {t('nodes.tabs.core')}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span className="text-fg-secondary">
+            {isInitialSetup ? t('nodes.coreTab.setupPageBreadcrumb') : t('nodes.coreTab.editPageBreadcrumb')}
+          </span>
+        </nav>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Chevron direction="left" size={14} />}
+              data-testid="core-edit-back-btn"
+              onClick={requestBack}
+            >
+              {node.name}
+            </Button>
+            <h1 className="type-title flex items-center gap-2 text-fg">
+              {isXray ? (
+                <CoreXray size={18} className="shrink-0 text-series-teal" aria-hidden="true" />
+              ) : isHaproxy ? (
+                <CoreHaproxy size={18} className="shrink-0 text-series-orchid" aria-hidden="true" />
+              ) : null}
+              <span>{pageTitle}</span>
+            </h1>
+            {targetCoreMissingOnHost ? (
+              <StatusBadge tone="warn" size="sm" label={t('nodes.coreSetup.notInstalledBadge')} />
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={requestBack}>
+              {t('common.cancel')}
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <NodeConfigWorkbench
+        key={`${node.id}-${initialDriver ?? node.core_type}-${initialMode ?? 'default'}`}
+        nodeId={node.id}
+        agentAddr={node.agent_addr || node.tunnel?.remote_addr || node.agent_id || node.name}
+        node={node}
+        chains={allChainsQuery.data?.items ?? chains}
+        nodes={allNodesQuery.data?.items ?? [node]}
+        initialDriver={initialDriver}
+        initialMode={initialMode}
+        onDirtyChange={setIsDirty}
+        onSaveSuccess={goBackToCoreTab}
+      />
+
+      <ConfirmDialog
+        open={discardOpen}
+        onOpenChange={setDiscardOpen}
+        variant="destructive"
+        title={t('nodes.coreTab.discardEditTitle')}
+        description={t('nodes.coreTab.discardEditDescription')}
+        confirmLabel={t('nodes.coreTab.discardAndLeave')}
+        cancelLabel={t('common.keepEditing')}
+        onConfirm={() => {
+          setDiscardOpen(false);
+          goBackToCoreTab();
+        }}
+      />
+    </div>
+  );
+}

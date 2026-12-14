@@ -59,7 +59,7 @@ export function RecentAlertsCard({
       )}
     >
       <div className="flex flex-col">
-        <div className="flex items-center justify-between gap-2 border-b border-line-divider px-5 py-3.5">
+        <div className="flex items-center justify-between gap-2 border-b border-line-divider px-4 py-3">
           <h2 className="type-heading text-fg">
             <Link
               to="/alerts"
@@ -127,7 +127,7 @@ export function RecentAlertsCard({
                   data-testid={`alert-row-${ev.id}`}
                   data-state={ev.state}
                   className={cn(
-                    'relative flex flex-wrap items-center justify-between gap-2.5 px-5 py-2.5 transition-colors duration-150 hover:bg-elevated/40',
+                    'relative flex items-center justify-between gap-2 px-4 py-2.5 transition-colors duration-150 hover:bg-elevated/40',
                     !reducedMotion && washedAlertIds.has(ev.id) && 'animate-row-wash',
                   )}
                 >
@@ -214,7 +214,7 @@ export function RecentAlertsCard({
         )}
       </div>
 
-      <p className="type-meta border-t border-line-divider bg-capsule/40 px-5 py-2.5 text-fg-muted tabular-nums">
+      <p className="type-meta border-t border-line-divider bg-capsule/40 px-4 py-2.5 text-fg-muted tabular-nums">
         {t('overview.recentAlerts.footerSummary', {
           firing: unmutedFiringCount,
           resolved: resolvedEvents.length,

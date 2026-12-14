@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatUptime, formatUtcTimestamp } from '@/common/format';
@@ -12,6 +13,8 @@ import {
 
 export interface NodeAgentStatusCellProps {
   node: NodeDTO;
+  showStatusDot?: boolean;
+  middleSlot?: ReactNode;
 }
 
 function resolveLinkDot(status: NodeAgentLinkStatus): { tone: LiveDotTone; live: boolean } {
@@ -36,7 +39,7 @@ function resolveLinkLabelClass(status: NodeAgentLinkStatus): string {
   }
 }
 
-export function NodeAgentStatusCell({ node }: NodeAgentStatusCellProps) {
+export function NodeAgentStatusCell({ node, showStatusDot = true, middleSlot }: NodeAgentStatusCellProps) {
   const { t } = useI18n();
   const linkStatus = getNodeAgentLinkStatus(node);
   const dotSpec = resolveLinkDot(linkStatus);
@@ -66,15 +69,18 @@ export function NodeAgentStatusCell({ node }: NodeAgentStatusCellProps) {
   const metaSuffix = reverse ? uptimeLabel : node.agent_addr || null;
 
   return (
-    <div className="flex flex-col items-start gap-0.5">
+    <div className="flex flex-col items-start gap-1">
       <div
         data-testid={`node-conn-mode-${node.id}`}
         className="flex min-h-5 flex-wrap items-center gap-1.5 text-[0.75rem] leading-tight whitespace-nowrap"
       >
         <span
-          className={cn('inline-flex items-center gap-1.5 font-medium', resolveLinkLabelClass(linkStatus))}
+          className={cn(
+            'inline-flex items-center gap-1.5 font-medium',
+            showStatusDot ? resolveLinkLabelClass(linkStatus) : 'text-fg-secondary',
+          )}
         >
-          <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" />
+          {showStatusDot ? <LiveDot tone={dotSpec.tone} live={dotSpec.live} size="sm" /> : null}
           <span className="sr-only">{statusLabel} · </span>
           <span translate="no">{modeLabel}</span>
         </span>
@@ -88,6 +94,8 @@ export function NodeAgentStatusCell({ node }: NodeAgentStatusCellProps) {
           </span>
         ) : null}
       </div>
+
+      {middleSlot}
 
       {node.last_seen_at ? (
         <span className="inline-flex min-h-4 items-center gap-1 text-[0.6875rem] leading-tight whitespace-nowrap text-fg-muted tabular-nums">

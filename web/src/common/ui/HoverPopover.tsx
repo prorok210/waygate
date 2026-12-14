@@ -48,7 +48,7 @@ export function HoverPopover({
   const contentRef = useCallback(
     (el: HTMLDivElement | null) => {
       if (el && isOpen && !hoverOpened && !el.contains(document.activeElement)) {
-        el.focus();
+        el.focus({ preventScroll: true });
       }
     },
     [isOpen, hoverOpened],

@@ -1,4 +1,5 @@
-import { Button, Copy, StatusBadge } from '@/common/ui';
+import { cn } from '@/common/cn';
+import { Button, CloseButton, Copy, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { tokenizeConfigLine } from '../../model/configSyntax';
 import { renderSyntaxTokens } from './syntaxHighlight';
@@ -6,56 +7,61 @@ import { renderSyntaxTokens } from './syntaxHighlight';
 export interface RenderedConfigPreviewProps {
   text: string;
   configFormat: string;
-  filename: string;
-  secretsMasked: boolean;
+  filename?: string;
+  secretsMasked?: boolean;
+  revealSecrets?: boolean;
   hasSyntaxError?: boolean;
+  previewPending?: boolean;
+  fullHeight?: boolean;
+  onRefreshPreview?: () => void;
+  onToggleRevealSecrets?: () => void;
   onCopy: () => void;
+  onClose?: () => void;
+  closeLabel?: string;
 }
 
 export function RenderedConfigPreview({
   text,
   configFormat,
-  filename,
-  secretsMasked,
-  hasSyntaxError = false,
+  previewPending = false,
+  fullHeight = false,
   onCopy,
+  onClose,
+  closeLabel = 'Close inspector',
 }: RenderedConfigPreviewProps) {
   const { t } = useI18n();
-  const isJson = configFormat === 'json';
   const lines = text ? text.split('\n') : [];
 
+  if (previewPending && !text) {
+    return (
+      <div className={fullHeight ? 'p-5' : undefined}>
+        <Skeleton variant="card" className="h-64" />
+      </div>
+    );
+  }
+
   return (
-    <div className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-line-hairline bg-input">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-divider bg-surface px-4 py-2.5">
-        <span className="type-table text-fg">
-          {isJson
-            ? t('nodes.workbench.renderedPreviewJsonTitle')
-            : t('nodes.workbench.renderedPreviewCfgTitle', { filename })}
-        </span>
-        <div className="flex items-center gap-2">
-          {secretsMasked ? (
-            <span className="type-mono-sm rounded-sm bg-diff-redact px-2 py-0.5 text-warn">[REDACTED]</span>
-          ) : null}
-          <StatusBadge
-            tone={hasSyntaxError ? 'crit' : 'ok'}
-            label={
-              hasSyntaxError
-                ? t('nodes.workbench.invalidJson')
-                : isJson
-                  ? t('nodes.workbench.validJson')
-                  : t('nodes.workbench.validCfg')
-            }
-            size="sm"
-          />
-          <Button variant="secondary" size="sm" leftIcon={<Copy size={13} />} onClick={onCopy}>
-            {isJson ? t('nodes.workbench.copyJson') : t('nodes.workbench.copyCfg')}
-          </Button>
-        </div>
+    <div
+      className={cn(
+        'relative overflow-hidden bg-input',
+        fullHeight ? 'h-full' : 'rounded-md border border-line-hairline',
+      )}
+    >
+      <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5 rounded-md bg-input/85 p-0.5 backdrop-blur-xs">
+        <Button variant="secondary" size="sm" leftIcon={<Copy size={13} />} disabled={!text} onClick={onCopy}>
+          {t('nodes.workbench.copy')}
+        </Button>
+        {onClose ? <CloseButton aria-label={closeLabel} onClick={onClose} /> : null}
       </div>
 
-      <div className="max-h-[540px] flex-1 overflow-auto py-3 font-mono text-[0.8125rem] leading-6">
+      <div
+        className={cn(
+          'overflow-auto py-4 pr-28 font-mono text-[0.8125rem] leading-6',
+          fullHeight ? 'h-full' : 'max-h-[calc(100vh-10rem)]',
+        )}
+      >
         {lines.map((line, idx) => (
-          <div key={idx} className="flex min-w-max items-baseline px-3">
+          <div key={idx} className="flex min-w-max items-baseline px-4">
             <span className="w-8 shrink-0 pr-3 text-right text-fg-muted select-none">
               {String(idx + 1).padStart(2, '0')}
             </span>
@@ -64,10 +70,6 @@ export function RenderedConfigPreview({
             </pre>
           </div>
         ))}
-      </div>
-
-      <div className="border-t border-line-divider bg-surface/60 px-4 py-2">
-        <span className="type-meta text-fg-muted">{t('nodes.workbench.renderedPreviewHint')}</span>
       </div>
     </div>
   );

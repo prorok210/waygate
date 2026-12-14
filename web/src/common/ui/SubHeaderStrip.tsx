@@ -11,6 +11,8 @@ export interface BreadcrumbSegment {
 export interface SubHeaderStripProps {
   breadcrumbs?: BreadcrumbSegment[];
   title: string;
+  leading?: ReactNode;
+  titleExtra?: ReactNode;
   freshness?: string;
   actions?: ReactNode;
   className?: string;
@@ -19,6 +21,8 @@ export interface SubHeaderStripProps {
 export function SubHeaderStrip({
   breadcrumbs = [],
   title,
+  leading,
+  titleExtra,
   freshness,
   actions,
   className,
@@ -47,9 +51,15 @@ export function SubHeaderStrip({
       ) : null}
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="type-display text-fg">{title}</h1>
-          {freshness ? <span className="type-meta text-fg-muted">{freshness}</span> : null}
+        <div className="flex min-w-0 items-center gap-3">
+          {leading ? <div className="shrink-0">{leading}</div> : null}
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="type-display text-fg">{title}</h1>
+              {titleExtra}
+            </div>
+            {freshness ? <span className="type-meta text-fg-muted">{freshness}</span> : null}
+          </div>
         </div>
 
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
