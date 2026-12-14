@@ -30,31 +30,35 @@ import (
 // TestWaygateAgentExampleConfig cross-checks every field name, type, and JSON
 // tag against cmd/waygate-agent/main.go via go/ast so schema drift fails tests.
 type agentExampleConfig struct {
-	Mode               string `json:"mode"`
-	ControlPlaneAddr   string `json:"control_plane_addr"`
-	TunnelKeepaliveSec int    `json:"tunnel_keepalive_sec"`
-	ListenAddr         string `json:"listen_addr"`
-	Role               string `json:"role"`
-	CoreType           string `json:"core_type"`
-	StatePath          string `json:"state_path"`
-	CoresDir           string `json:"cores_dir"`
-	CACertPath         string `json:"ca_cert_path"`
-	MirrorListenHost   string `json:"mirror_listen_host"`
-	ServerCertPath     string `json:"server_cert_path"`
-	ServerKeyPath      string `json:"server_key_path"`
-	AllowedClientCN    string `json:"allowed_client_cn"`
-	XrayConfigPath     string `json:"xray_config_path"`
-	XrayLastGoodPath   string `json:"xray_last_good_path"`
-	XrayGroupReadable  bool   `json:"xray_group_readable"`
-	XrayBin            string `json:"xray_bin"`
-	XrayService        string `json:"xray_service"`
-	XrayGRPCAddr       string `json:"xray_grpc_addr"`
-	HAProxyBin         string `json:"haproxy_bin"`
-	HAProxyConfigPath  string `json:"haproxy_config_path"`
-	HAProxyServiceName string `json:"haproxy_service_name"`
-	ProcRoot           string `json:"proc_root"`
-	DiskPath           string `json:"disk_path"`
-	ProbeDefaultURL    string `json:"probe_default_url"`
+	Mode                   string `json:"mode"`
+	ControlPlaneAddr       string `json:"control_plane_addr"`
+	TunnelKeepaliveSec     int    `json:"tunnel_keepalive_sec"`
+	ListenAddr             string `json:"listen_addr"`
+	Role                   string `json:"role"`
+	CoreType               string `json:"core_type"`
+	StatePath              string `json:"state_path"`
+	CoresDir               string `json:"cores_dir"`
+	CACertPath             string `json:"ca_cert_path"`
+	MirrorListenHost       string `json:"mirror_listen_host"`
+	MirrorCacheEnabled     bool   `json:"mirror_cache_enabled"`
+	MirrorCacheStaleTTLSec int    `json:"mirror_cache_stale_ttl_sec"`
+	MirrorCacheMaxEntries  int    `json:"mirror_cache_max_entries"`
+	MirrorCacheMaxBytes    int    `json:"mirror_cache_max_bytes"`
+	ServerCertPath         string `json:"server_cert_path"`
+	ServerKeyPath          string `json:"server_key_path"`
+	AllowedClientCN        string `json:"allowed_client_cn"`
+	XrayConfigPath         string `json:"xray_config_path"`
+	XrayLastGoodPath       string `json:"xray_last_good_path"`
+	XrayGroupReadable      bool   `json:"xray_group_readable"`
+	XrayBin                string `json:"xray_bin"`
+	XrayService            string `json:"xray_service"`
+	XrayGRPCAddr           string `json:"xray_grpc_addr"`
+	HAProxyBin             string `json:"haproxy_bin"`
+	HAProxyConfigPath      string `json:"haproxy_config_path"`
+	HAProxyServiceName     string `json:"haproxy_service_name"`
+	ProcRoot               string `json:"proc_root"`
+	DiskPath               string `json:"disk_path"`
+	ProbeDefaultURL        string `json:"probe_default_url"`
 }
 
 func TestWaygatedExampleConfig(t *testing.T) {
@@ -157,6 +161,10 @@ func TestWaygateAgentExampleConfig(t *testing.T) {
 	assert.Equal(t, "node", cfg.Role, "Role must be node")
 	assert.Equal(t, agent.CoreTypeXray, cfg.CoreType, "CoreType must default to xray in example config")
 	assert.True(t, cfg.XrayGroupReadable, "XrayGroupReadable must be true to match waygate-agent.service Group=xray separation")
+	assert.True(t, cfg.MirrorCacheEnabled, "MirrorCacheEnabled must default to true in example config")
+	assert.Equal(t, 86400, cfg.MirrorCacheStaleTTLSec, "MirrorCacheStaleTTLSec must default to 24h")
+	assert.Equal(t, agent.DefaultMirrorCacheMaxEntries, cfg.MirrorCacheMaxEntries)
+	assert.Equal(t, int(agent.DefaultMirrorCacheMaxBytes), cfg.MirrorCacheMaxBytes)
 	for name, val := range map[string]string{
 		"state_path":           cfg.StatePath,
 		"cores_dir":            cfg.CoresDir,

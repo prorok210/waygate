@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -27,52 +28,60 @@ const maxConfigFileBytes = 256 << 10 // 256 KiB
 // AgentConfig defines the runtime configuration for `waygate-agent serve`.
 // Decoded strictly with DisallowUnknownFields when loaded from JSON.
 type AgentConfig struct {
-	Mode               string `json:"mode"`
-	ControlPlaneAddr   string `json:"control_plane_addr"`
-	TunnelKeepaliveSec int    `json:"tunnel_keepalive_sec"`
-	ListenAddr         string `json:"listen_addr"`
-	Role               string `json:"role"`
-	CoreType           string `json:"core_type"`
-	StatePath          string `json:"state_path"`
-	CoresDir           string `json:"cores_dir"`
-	CACertPath         string `json:"ca_cert_path"`
-	MirrorListenHost   string `json:"mirror_listen_host,omitempty"`
-	ServerCertPath     string `json:"server_cert_path"`
-	ServerKeyPath      string `json:"server_key_path"`
-	AllowedClientCN    string `json:"allowed_client_cn"`
-	XrayConfigPath     string `json:"xray_config_path"`
-	XrayLastGoodPath   string `json:"xray_last_good_path"`
-	XrayGroupReadable  bool   `json:"xray_group_readable"`
-	XrayBin            string `json:"xray_bin"`
-	XrayService        string `json:"xray_service"`
-	XrayGRPCAddr       string `json:"xray_grpc_addr"`
-	HAProxyBin         string `json:"haproxy_bin"`
-	HAProxyConfigPath  string `json:"haproxy_config_path"`
-	HAProxyServiceName string `json:"haproxy_service_name"`
-	ProcRoot           string `json:"proc_root"`
-	DiskPath           string `json:"disk_path"`
-	ProbeDefaultURL    string `json:"probe_default_url"`
+	Mode                   string `json:"mode"`
+	ControlPlaneAddr       string `json:"control_plane_addr"`
+	TunnelKeepaliveSec     int    `json:"tunnel_keepalive_sec"`
+	ListenAddr             string `json:"listen_addr"`
+	Role                   string `json:"role"`
+	CoreType               string `json:"core_type"`
+	StatePath              string `json:"state_path"`
+	CoresDir               string `json:"cores_dir"`
+	CACertPath             string `json:"ca_cert_path"`
+	MirrorListenHost       string `json:"mirror_listen_host,omitempty"`
+	MirrorCacheEnabled     bool   `json:"mirror_cache_enabled"`
+	MirrorCacheStaleTTLSec int    `json:"mirror_cache_stale_ttl_sec"`
+	MirrorCacheMaxEntries  int    `json:"mirror_cache_max_entries"`
+	MirrorCacheMaxBytes    int    `json:"mirror_cache_max_bytes"`
+	ServerCertPath         string `json:"server_cert_path"`
+	ServerKeyPath          string `json:"server_key_path"`
+	AllowedClientCN        string `json:"allowed_client_cn"`
+	XrayConfigPath         string `json:"xray_config_path"`
+	XrayLastGoodPath       string `json:"xray_last_good_path"`
+	XrayGroupReadable      bool   `json:"xray_group_readable"`
+	XrayBin                string `json:"xray_bin"`
+	XrayService            string `json:"xray_service"`
+	XrayGRPCAddr           string `json:"xray_grpc_addr"`
+	HAProxyBin             string `json:"haproxy_bin"`
+	HAProxyConfigPath      string `json:"haproxy_config_path"`
+	HAProxyServiceName     string `json:"haproxy_service_name"`
+	ProcRoot               string `json:"proc_root"`
+	DiskPath               string `json:"disk_path"`
+	ProbeDefaultURL        string `json:"probe_default_url"`
 }
 
 func defaultConfig() AgentConfig {
 	return AgentConfig{
-		Mode:               agentModeListen,
-		ListenAddr:         agent.DefaultListenAddr,
-		Role:               "node",
-		CoreType:           "",
-		StatePath:          agent.DefaultAgentStatePath,
-		CoresDir:           agent.DefaultCoresDir,
-		AllowedClientCN:    pki.DefaultClientCN,
-		XrayConfigPath:     "/etc/xray/config.json",
-		XrayBin:            "xray",
-		XrayService:        "xray",
-		XrayGRPCAddr:       agent.DefaultXrayGRPCAddr,
-		HAProxyBin:         "haproxy",
-		HAProxyConfigPath:  "/etc/haproxy/haproxy.cfg",
-		HAProxyServiceName: "haproxy",
-		ProcRoot:           "/proc",
-		DiskPath:           "/",
-		ProbeDefaultURL:    agent.DefaultProbeURL,
+		Mode:                   agentModeListen,
+		ListenAddr:             agent.DefaultListenAddr,
+		Role:                   "node",
+		CoreType:               "",
+		StatePath:              agent.DefaultAgentStatePath,
+		CoresDir:               agent.DefaultCoresDir,
+		MirrorCacheEnabled:     true,
+		MirrorCacheStaleTTLSec: int(agent.DefaultMirrorCacheStaleTTL / time.Second),
+		MirrorCacheMaxEntries:  agent.DefaultMirrorCacheMaxEntries,
+		MirrorCacheMaxBytes:    int(agent.DefaultMirrorCacheMaxBytes),
+		AllowedClientCN:        pki.DefaultClientCN,
+		XrayConfigPath:         "/etc/xray/config.json",
+		XrayBin:                "xray",
+		XrayService:            "xray",
+		XrayGRPCAddr:           agent.DefaultXrayGRPCAddr,
+		HAProxyBin:             "haproxy",
+		HAProxyConfigPath:      "/etc/haproxy/haproxy.cfg",
+		HAProxyServiceName:     "haproxy",
+		ProcRoot:               "/proc",
+		DiskPath:               "/",
+		ProbeDefaultURL:        agent.DefaultProbeURL,
 	}
 }
 
@@ -186,6 +195,10 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	fs.StringVar(&vals.StatePath, "state-path", "", "Path to persisted agent core state JSON (0600)")
 	fs.StringVar(&vals.CoresDir, "cores-dir", "", "Directory for agent-managed core binaries (e.g. Xray)")
 	fs.StringVar(&vals.CACertPath, "ca-cert", "", "Path to internal CA certificate PEM")
+	fs.BoolVar(&vals.MirrorCacheEnabled, "mirror-cache-enabled", true, "Enable bounded stale-if-error subscription cache in mirror listeners")
+	fs.IntVar(&vals.MirrorCacheStaleTTLSec, "mirror-cache-stale-ttl-sec", 0, "Max stale age in seconds for cached mirror subscriptions (1..604800)")
+	fs.IntVar(&vals.MirrorCacheMaxEntries, "mirror-cache-max-entries", 0, "Max LRU entries in mirror stale subscription cache (1..65536)")
+	fs.IntVar(&vals.MirrorCacheMaxBytes, "mirror-cache-max-bytes", 0, "Max total memory in bytes for mirror stale subscription cache (1024..134217728)")
 	fs.StringVar(&vals.ServerCertPath, "cert", "", "Path to agent server certificate PEM")
 	fs.StringVar(&vals.ServerKeyPath, "key", "", "Path to agent server private key PEM (0600)")
 	fs.StringVar(&vals.AllowedClientCN, "allowed-client-cn", "", "Expected mTLS client CN/SAN (default: waygated)")
@@ -272,6 +285,34 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 		}
 		cfg.TunnelKeepaliveSec = parsed
 	}
+	return applyMirrorCacheEnv(cfg, getenv)
+}
+
+func applyMirrorCacheEnv(cfg *AgentConfig, getenv func(string) string) error {
+	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_MIRROR_CACHE_ENABLED")); v != "" {
+		parsed, err := strconv.ParseBool(v)
+		if err != nil {
+			return errors.New("WAYGATE_AGENT_MIRROR_CACHE_ENABLED must be a valid boolean")
+		}
+		cfg.MirrorCacheEnabled = parsed
+	}
+	intMappings := []struct {
+		key string
+		dst *int
+	}{
+		{"WAYGATE_AGENT_MIRROR_CACHE_STALE_TTL_SEC", &cfg.MirrorCacheStaleTTLSec},
+		{"WAYGATE_AGENT_MIRROR_CACHE_MAX_ENTRIES", &cfg.MirrorCacheMaxEntries},
+		{"WAYGATE_AGENT_MIRROR_CACHE_MAX_BYTES", &cfg.MirrorCacheMaxBytes},
+	}
+	for _, m := range intMappings {
+		if v := strings.TrimSpace(getenv(m.key)); v != "" {
+			parsed, err := strconv.Atoi(v)
+			if err != nil {
+				return fmt.Errorf("%s must be a valid integer", m.key)
+			}
+			*m.dst = parsed
+		}
+	}
 	return nil
 }
 
@@ -323,6 +364,22 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 	if setFlags["tunnel-keepalive-sec"] {
 		cfg.TunnelKeepaliveSec = vals.TunnelKeepaliveSec
 	}
+	applyMirrorCacheFlags(cfg, vals, setFlags)
+}
+
+func applyMirrorCacheFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]bool) {
+	if setFlags["mirror-cache-enabled"] {
+		cfg.MirrorCacheEnabled = vals.MirrorCacheEnabled
+	}
+	if setFlags["mirror-cache-stale-ttl-sec"] {
+		cfg.MirrorCacheStaleTTLSec = vals.MirrorCacheStaleTTLSec
+	}
+	if setFlags["mirror-cache-max-entries"] {
+		cfg.MirrorCacheMaxEntries = vals.MirrorCacheMaxEntries
+	}
+	if setFlags["mirror-cache-max-bytes"] {
+		cfg.MirrorCacheMaxBytes = vals.MirrorCacheMaxBytes
+	}
 }
 
 func loadConfigFile(path string, dst *AgentConfig, explicit *explicitConfigFields) error {
@@ -334,6 +391,10 @@ func loadConfigFile(path string, dst *AgentConfig, explicit *explicitConfigField
 	if err := proto.DecodeStrict(bytes.NewReader(data), &parsed, maxConfigFileBytes); err != nil {
 		return fmt.Errorf("parse config file: %w", err)
 	}
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(data, &present); err != nil {
+		return fmt.Errorf("parse config file: %w", err)
+	}
 	if strings.TrimSpace(parsed.CoreType) != "" {
 		explicit.coreType = true
 	}
@@ -343,11 +404,28 @@ func loadConfigFile(path string, dst *AgentConfig, explicit *explicitConfigField
 	if strings.TrimSpace(parsed.HAProxyConfigPath) != "" {
 		explicit.haproxyConf = true
 	}
-	mergeConfig(dst, parsed)
+	mergeConfig(dst, parsed, present)
 	return nil
 }
 
-func mergeConfig(dst *AgentConfig, src AgentConfig) {
+func hasNonNullJSONField(present map[string]json.RawMessage, key string) bool {
+	if raw, ok := present[key]; ok {
+		return isNonNullJSONRaw(raw)
+	}
+	for k, raw := range present {
+		if strings.EqualFold(k, key) {
+			return isNonNullJSONRaw(raw)
+		}
+	}
+	return false
+}
+
+func isNonNullJSONRaw(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
+}
+
+func mergeConfig(dst *AgentConfig, src AgentConfig, present map[string]json.RawMessage) {
 	fields := []struct {
 		dst *string
 		src string
@@ -386,6 +464,22 @@ func mergeConfig(dst *AgentConfig, src AgentConfig) {
 	if src.TunnelKeepaliveSec != 0 {
 		dst.TunnelKeepaliveSec = src.TunnelKeepaliveSec
 	}
+	mergeMirrorCacheConfig(dst, src, present)
+}
+
+func mergeMirrorCacheConfig(dst *AgentConfig, src AgentConfig, present map[string]json.RawMessage) {
+	if hasNonNullJSONField(present, "mirror_cache_enabled") {
+		dst.MirrorCacheEnabled = src.MirrorCacheEnabled
+	}
+	if hasNonNullJSONField(present, "mirror_cache_stale_ttl_sec") {
+		dst.MirrorCacheStaleTTLSec = src.MirrorCacheStaleTTLSec
+	}
+	if hasNonNullJSONField(present, "mirror_cache_max_entries") {
+		dst.MirrorCacheMaxEntries = src.MirrorCacheMaxEntries
+	}
+	if hasNonNullJSONField(present, "mirror_cache_max_bytes") {
+		dst.MirrorCacheMaxBytes = src.MirrorCacheMaxBytes
+	}
 }
 
 func validateAgentConfig(cfg *AgentConfig) error {
@@ -422,7 +516,40 @@ func validateAgentConfig(cfg *AgentConfig) error {
 	if err := validateAgentCoreConfigPath(cfg, coreType); err != nil {
 		return err
 	}
+	if err := validateAgentMirrorCacheConfig(cfg); err != nil {
+		return err
+	}
 	cfg.CoreType = coreType
+	return nil
+}
+
+func validateAgentMirrorCacheConfig(cfg *AgentConfig) error {
+	minTTLSec := int(agent.MinMirrorCacheStaleTTL / time.Second)
+	maxTTLSec := int(agent.MaxMirrorCacheStaleTTL / time.Second)
+	minBytes := int(agent.MinMirrorCacheMaxBytes)
+	maxBytes := int(agent.MaxMirrorCacheMaxBytes)
+
+	if !cfg.MirrorCacheEnabled {
+		if cfg.MirrorCacheStaleTTLSec < 0 || cfg.MirrorCacheStaleTTLSec > maxTTLSec {
+			return fmt.Errorf("mirror_cache_stale_ttl_sec must be between 0 and %d when mirror cache is disabled", maxTTLSec)
+		}
+		if cfg.MirrorCacheMaxEntries < 0 || cfg.MirrorCacheMaxEntries > agent.MaxMirrorCacheMaxEntries {
+			return fmt.Errorf("mirror_cache_max_entries must be between 0 and %d when mirror cache is disabled", agent.MaxMirrorCacheMaxEntries)
+		}
+		if cfg.MirrorCacheMaxBytes < 0 || cfg.MirrorCacheMaxBytes > maxBytes {
+			return fmt.Errorf("mirror_cache_max_bytes must be between 0 and %d when mirror cache is disabled", maxBytes)
+		}
+		return nil
+	}
+	if cfg.MirrorCacheStaleTTLSec < minTTLSec || cfg.MirrorCacheStaleTTLSec > maxTTLSec {
+		return fmt.Errorf("mirror_cache_stale_ttl_sec must be between %d and %d", minTTLSec, maxTTLSec)
+	}
+	if cfg.MirrorCacheMaxEntries < 1 || cfg.MirrorCacheMaxEntries > agent.MaxMirrorCacheMaxEntries {
+		return fmt.Errorf("mirror_cache_max_entries must be between 1 and %d", agent.MaxMirrorCacheMaxEntries)
+	}
+	if cfg.MirrorCacheMaxBytes < minBytes || cfg.MirrorCacheMaxBytes > maxBytes {
+		return fmt.Errorf("mirror_cache_max_bytes must be between %d and %d", minBytes, maxBytes)
+	}
 	return nil
 }
 
