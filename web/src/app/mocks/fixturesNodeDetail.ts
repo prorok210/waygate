@@ -1,4 +1,10 @@
-import type { NodeConfigSnapshotDTO, NodeDetailDTO, NodeHostInfoDTO, NodeProviderInfoDTO } from '@/api/types';
+import type {
+  NodeConfigSnapshotDTO,
+  NodeDTO,
+  NodeDetailDTO,
+  NodeHostInfoDTO,
+  NodeProviderInfoDTO,
+} from '@/api/types';
 import { MOCK_CHAINS, MOCK_PROVIDER_CATALOG, STORY_NOW_UNIX } from './fixtures';
 import { MOCK_CLOUD_SERVERS, MOCK_CLOUD_SERVERS_BY_KIND } from './fixturesProviders';
 import { listMockIpChecks } from './ipStore';
@@ -139,19 +145,29 @@ export function buildMockNodeProviderInfo(nodeId: number): NodeProviderInfoDTO |
   };
 }
 
+const MOCK_DISTRO_PROFILES = [
+  { distro: 'Debian GNU/Linux 12 (bookworm)', distro_id: 'debian', kernel: '6.1.0-26-amd64' },
+  { distro: 'Ubuntu 24.04.1 LTS', distro_id: 'ubuntu', kernel: '6.8.0-49-generic' },
+  { distro: 'Alpine Linux v3.20', distro_id: 'alpine', kernel: '6.6.63-0-lts' },
+  { distro: 'Rocky Linux 9.4 (Blue Onyx)', distro_id: 'rocky', kernel: '5.14.0-427.el9.x86_64' },
+  { distro: 'Arch Linux', distro_id: 'arch', kernel: '6.12.4-arch1-1' },
+] as const;
+
 export function buildMockNodeHostInfo(nodeId: number): NodeHostInfoDTO | null {
   const node = getMockNode(nodeId);
   if (!node) return null;
   const metric = buildMockNodeMetricSummary(node);
   const macSuffix = (nodeId % 254 || 1).toString(16).padStart(2, '0');
+  const osProfile =
+    MOCK_DISTRO_PROFILES[(nodeId - 1) % MOCK_DISTRO_PROFILES.length] ?? MOCK_DISTRO_PROFILES[0];
   return {
     node_id: node.id,
     hostname: `${node.name}.example.com`,
     os: 'linux',
     arch: 'amd64',
-    distro: 'Debian GNU/Linux 12 (bookworm)',
-    distro_id: 'debian',
-    kernel: '6.1.0-26-amd64',
+    distro: osProfile.distro,
+    distro_id: osProfile.distro_id,
+    kernel: osProfile.kernel,
     tcp_congestion: 'bbr',
     uptime_sec: 1_842_900 + nodeId * 3600,
     timestamp: STORY_NOW_UNIX,
@@ -201,6 +217,96 @@ export function buildMockNodeHostInfo(nodeId: number): NodeHostInfoDTO | null {
   };
 }
 
+export function renderMockCoreConfig(
+  node: NodeDTO,
+  coreType: string,
+  coreConfig: Record<string, unknown> = {},
+): string {
+  if (coreType === 'haproxy') {
+    const maxconn = typeof coreConfig.maxconn === 'number' ? coreConfig.maxconn : 4096;
+    const listenPort =
+      typeof coreConfig.default_listen_port === 'number' ? coreConfig.default_listen_port : 443;
+    const sniMode = typeof coreConfig.sni_routing_mode === 'string' ? coreConfig.sni_routing_mode : 'auto';
+    const sendProxy = coreConfig.send_proxy_v2 === true ? ' send-proxy-v2' : '';
+    return [
+      'global',
+      `  maxconn ${maxconn}`,
+      '',
+      'defaults',
+      '  mode tcp',
+      '  timeout connect 5s',
+      '  timeout client 60s',
+      '  timeout server 60s',
+      '',
+      'frontend sni_in',
+      '  mode tcp',
+      `  bind *:${listenPort}`,
+      `  # sni_routing_mode: ${sniMode}`,
+      '  default_backend core_de_02',
+      '',
+      'backend core_de_02',
+      '  mode tcp',
+      `  server hop1 198.51.100.20:8444${sendProxy} check`,
+      '',
+    ].join('\n');
+  }
+
+  const clientTransport =
+    typeof coreConfig.client_transport === 'string'
+      ? coreConfig.client_transport
+      : node.client_transport || 'xhttp';
+  const transitTransport =
+    typeof coreConfig.transit_transport === 'string'
+      ? coreConfig.transit_transport
+      : node.transit_transport || 'xhttp';
+  const directPort =
+    typeof coreConfig.direct_port === 'number' ? coreConfig.direct_port : node.direct_port || 8443;
+  const transitPort =
+    typeof coreConfig.transit_port === 'number' ? coreConfig.transit_port : node.transit_port || 8444;
+  const xhttpPath = typeof coreConfig.xhttp_path === 'string' ? coreConfig.xhttp_path : '/xhttp';
+  const xhttpMode = typeof coreConfig.xhttp_mode === 'string' ? coreConfig.xhttp_mode : 'auto';
+  const fingerprint =
+    typeof coreConfig.client_fingerprint === 'string' ? coreConfig.client_fingerprint : 'firefox';
+  const realitySni =
+    typeof coreConfig.reality_sni === 'string' && coreConfig.reality_sni
+      ? coreConfig.reality_sni
+      : node.reality_sni || 'edge.example.com';
+
+  return JSON.stringify(
+    {
+      log: { loglevel: 'warning' },
+      inbounds: [
+        {
+          tag: 'client-in',
+          port: directPort,
+          protocol: 'vless',
+          streamSettings: {
+            network: clientTransport,
+            security: 'reality',
+            realitySettings: {
+              serverNames: [realitySni],
+              fingerprint,
+            },
+            ...(clientTransport === 'xhttp' ? { xhttpSettings: { path: xhttpPath, mode: xhttpMode } } : {}),
+          },
+        },
+        {
+          tag: 'transit-in',
+          port: transitPort,
+          protocol: 'vless',
+          streamSettings: {
+            network: transitTransport,
+            security: 'reality',
+          },
+        },
+      ],
+      outbounds: [{ tag: 'direct', protocol: 'freedom' }],
+    },
+    null,
+    2,
+  );
+}
+
 export function buildMockNodeConfig(nodeId: number): NodeConfigSnapshotDTO | null {
   const node = getMockNode(nodeId);
   if (!node) return null;
@@ -219,21 +325,11 @@ export function buildMockNodeConfig(nodeId: number): NodeConfigSnapshotDTO | nul
       secrets_masked: true,
     };
   }
-  const rendered =
-    node.core_type === 'haproxy'
-      ? `global\n  maxconn 4096\nfrontend sni_in\n  mode tcp\n  bind *:443\n  default_backend core_de_02\n`
-      : JSON.stringify(
-          {
-            log: { loglevel: 'warning' },
-            inbounds: [{ tag: 'client-in', port: node.direct_port, protocol: 'vless' }],
-            outbounds: [{ tag: 'direct', protocol: 'freedom' }],
-          },
-          null,
-          2,
-        );
+  const coreType = node.core_type ?? 'xray';
+  const rendered = renderMockCoreConfig(node, coreType, node.core_config ?? {});
   return {
     node_id: node.id,
-    core_type: node.core_type ?? 'xray',
+    core_type: coreType,
     config_mode: node.config_mode ?? 'managed',
     config_template: node.config_mode === 'template' ? rendered : '',
     core_config: node.core_config ?? {},

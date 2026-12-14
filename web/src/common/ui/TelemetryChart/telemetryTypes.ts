@@ -4,9 +4,11 @@ import type { TelemetryRange, TelemetrySeriesPoint } from './telemetryMath';
 
 export type TelemetryPrimaryColor = 'info' | 'purple' | 'ok' | 'accent' | 'teal';
 export type TelemetrySecondaryColor = 'ok' | 'teal' | 'purple';
+export type TelemetryChartVariant = 'default' | 'clean';
 
 export interface TelemetryChartLabels {
   peak?: string;
+  avgShort?: string;
   vsAvg?: string;
   vsPrefix?: string;
   noSample?: string;
@@ -20,6 +22,7 @@ export interface TelemetryChartLabels {
 
 export const DEFAULT_TELEMETRY_CHART_LABELS: Required<TelemetryChartLabels> = {
   peak: 'Peak',
+  avgShort: 'Avg',
   vsAvg: 'vs avg',
   vsPrefix: 'vs',
   noSample: 'No sample',
@@ -66,6 +69,7 @@ export interface TelemetryChartProps {
   drillLabel?: string;
   height?: number;
   compact?: boolean;
+  variant?: TelemetryChartVariant;
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;

@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Code2 as LucideCode,
   Copy as LucideCopy,
   Download as LucideDownload,
   EllipsisVertical,
@@ -19,11 +20,14 @@ import {
   Menu as LucideMenu,
   PanelLeft as LucidePanelLeft,
   Pause,
+  Pencil as LucidePencil,
   Play,
   Plus as LucidePlus,
   RefreshCw,
   RotateCcw,
   Search as LucideSearch,
+  Server as LucideServer,
+  SlidersHorizontal as LucideSliders,
   SquareTerminal,
   Star as LucideStar,
   Trash2 as LucideTrash,
@@ -158,4 +162,20 @@ export function Star(props: IconProps) {
 
 export function Mirror(props: IconProps) {
   return renderActionIcon(LucideMirror, props);
+}
+
+export function EditIcon(props: IconProps) {
+  return renderActionIcon(LucidePencil, props);
+}
+
+export function CodeIcon(props: IconProps) {
+  return renderActionIcon(LucideCode, props);
+}
+
+export function ServerIcon(props: IconProps) {
+  return renderActionIcon(LucideServer, props);
+}
+
+export function SlidersIcon(props: IconProps) {
+  return renderActionIcon(LucideSliders, props);
 }

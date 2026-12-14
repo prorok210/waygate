@@ -21,6 +21,7 @@ import {
   GatewaysRouteView,
   IPLifecycleRedirectRoute,
   LoginRouteView,
+  NodeCoreEditRouteView,
   NodeDetailRouteView,
   NodesInventoryRoute,
   NotFoundRouteView,
@@ -58,6 +59,12 @@ const nodeDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/nodes/$id',
   component: NodeDetailRouteView,
+});
+
+const nodeCoreEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/nodes/$id/core/edit',
+  component: NodeCoreEditRouteView,
 });
 
 const coresRoute = createRoute({
@@ -184,6 +191,7 @@ const routeTree = rootRoute.addChildren([
   overviewRoute,
   nodesRoute,
   nodeDetailRoute,
+  nodeCoreEditRoute,
   coresRoute,
   gatewaysRoute,
   providersRoute,

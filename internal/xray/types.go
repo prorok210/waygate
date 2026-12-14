@@ -375,7 +375,7 @@ type RealityClientSettings struct {
 	SpiderX     string `json:"spiderX"`
 }
 
-// XHTTPSettings configures Xray's XHTTP transport matching vpn-stack.
+// XHTTPSettings configures Xray's XHTTP transport options.
 type XHTTPSettings struct {
 	Mode          string             `json:"mode"`
 	Path          string             `json:"path"`

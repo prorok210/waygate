@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { CloudServerDTO, ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
 import {
   Button,
@@ -11,20 +12,28 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ProviderLogo } from '@/modules/providers';
-import { providerHasDnsCapabilities, providerHasServerCapabilities } from '../hooks/useNodeProviderBindings';
-import type { BoundServerInfo } from '../model/serverDiscovery';
+import {
+  type LoadedProviderServersResult,
+  providerHasDnsCapabilities,
+  providerHasServerCapabilities,
+} from '../hooks/useNodeProviderBindings';
+import { DERIVED_VM_META_KEY_SET, type BoundServerInfo } from '../model/serverDiscovery';
 import { NodeDnsProviderEditor } from './NodeDnsProviderEditor';
 import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
 import { ProviderServerPicker } from './ProviderServerPicker';
 
 export interface NodeServerDiscoveryState {
   supported: boolean;
+  hasRequested?: boolean;
   servers: CloudServerDTO[];
   boundServers?: ReadonlyMap<string, BoundServerInfo>;
+  selectedServerFallback?: CloudServerDTO | null;
   isLoading: boolean;
   isFetching: boolean;
   error: string | null;
   fillingIps?: boolean;
+  requestLoad?: () => void;
+  loadServers?: () => Promise<LoadedProviderServersResult | null>;
   refresh: () => void;
   onSelectServer: (server: CloudServerDTO) => void;
   onClearServer?: () => void;
@@ -33,16 +42,22 @@ export interface NodeServerDiscoveryState {
 
 export interface NodeDnsZonesState {
   supported: boolean;
+  hasRequested?: boolean;
   zones: readonly ProviderZoneDTO[];
   isLoading: boolean;
   isFetching: boolean;
   error: string | null;
+  requestLoad?: () => void;
   refresh: () => void;
 }
 
 export interface AddNodeProvidersSectionProps {
   idPrefix?: string;
   disabled?: boolean;
+  embedded?: boolean;
+  headerActions?: ReactNode;
+  showIpMatchActions?: boolean;
+  showManualOverride?: boolean;
   allProviders: ProviderDTO[];
   descriptorByKind: ReadonlyMap<string, ProviderDescriptorDTO>;
   ipProviderId: string;
@@ -126,6 +141,10 @@ function UnbindProviderButton({
 export function AddNodeProvidersSection({
   idPrefix = 'add-node',
   disabled = false,
+  embedded = false,
+  headerActions,
+  showIpMatchActions = false,
+  showManualOverride = false,
   allProviders,
   descriptorByKind,
   ipProviderId,
@@ -217,13 +236,17 @@ export function AddNodeProvidersSection({
   return (
     <section
       aria-label={t('nodes.addDrawer.providersHeading')}
-      className="flex flex-col gap-3 rounded-lg border border-line-rim bg-surface/60 p-4"
+      className={
+        embedded
+          ? 'flex flex-col gap-3'
+          : 'flex flex-col gap-3 rounded-lg border border-line-rim bg-surface/60 p-4'
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
-          <NavProviders size={16} className="mt-0.5 shrink-0 text-accent-signal" />
+          {!embedded ? <NavProviders size={16} className="mt-0.5 shrink-0 text-accent-signal" /> : null}
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-[0.875rem] font-medium text-fg">
+            <span className={embedded ? 'type-heading text-fg' : 'text-[0.875rem] font-medium text-fg'}>
               {t('nodes.addDrawer.providersHeading')}
             </span>
             {!hasAnyBound ? (
@@ -236,58 +259,61 @@ export function AddNodeProvidersSection({
           </div>
         </div>
 
-        {canBindMore ? (
-          <DropdownMenuRoot>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                data-testid={`${idPrefix}-bind-provider-btn`}
-                leftIcon={<Plus size={13} />}
-              >
-                {t('nodes.addDrawer.bindProviderButton')}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-[256px]">
-              {availableProviders.map((p) => {
-                const desc = descriptorByKind.get(p.kind);
-                return (
-                  <DropdownMenuItem
-                    key={p.id}
-                    value={String(p.id)}
-                    data-provider-id={String(p.id)}
-                    icon={
-                      <ProviderLogo kind={p.kind} category={p.category} source={desc?.source} size="xs" />
-                    }
-                    onSelect={() => handleBindProvider(p)}
-                  >
-                    <span className="flex items-center justify-between gap-3">
-                      <span translate="no" className="truncate font-medium text-fg">
-                        {p.name}
+        <div className="flex flex-wrap items-center gap-2">
+          {canBindMore ? (
+            <DropdownMenuRoot>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  data-testid={`${idPrefix}-bind-provider-btn`}
+                  leftIcon={<Plus size={13} />}
+                >
+                  {t('nodes.addDrawer.bindProviderButton')}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[256px]">
+                {availableProviders.map((p) => {
+                  const desc = descriptorByKind.get(p.kind);
+                  return (
+                    <DropdownMenuItem
+                      key={p.id}
+                      value={String(p.id)}
+                      data-provider-id={String(p.id)}
+                      icon={
+                        <ProviderLogo kind={p.kind} category={p.category} source={desc?.source} size="xs" />
+                      }
+                      onSelect={() => handleBindProvider(p)}
+                    >
+                      <span className="flex items-center justify-between gap-3">
+                        <span translate="no" className="truncate font-medium text-fg">
+                          {p.name}
+                        </span>
+                        <span translate="no" className="type-mono-sm shrink-0 text-fg-muted">
+                          {desc?.display_name ?? p.kind}
+                        </span>
                       </span>
-                      <span translate="no" className="type-mono-sm shrink-0 text-fg-muted">
-                        {desc?.display_name ?? p.kind}
-                      </span>
-                    </span>
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenuRoot>
-        ) : (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled
-            title={bindDisabledHint}
-            data-testid={`${idPrefix}-bind-provider-btn`}
-            leftIcon={<Plus size={13} />}
-          >
-            {t('nodes.addDrawer.bindProviderButton')}
-          </Button>
-        )}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenuRoot>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled
+              title={bindDisabledHint}
+              data-testid={`${idPrefix}-bind-provider-btn`}
+              leftIcon={<Plus size={13} />}
+            >
+              {t('nodes.addDrawer.bindProviderButton')}
+            </Button>
+          )}
+          {headerActions}
+        </div>
       </div>
 
       {hasAnyBound ? (
@@ -299,23 +325,58 @@ export function AddNodeProvidersSection({
                   key={`add-ip-picker-${ipProviderId}`}
                   idPrefix={idPrefix}
                   variant="embedded"
-                  showIpMatchActions={false}
+                  showIpMatchActions={showIpMatchActions}
                   headerLeft={vmHeaderLeft}
                   headerTrailingAction={vmUnbindButton}
                   servers={serverDiscovery.servers}
                   boundServers={serverDiscovery.boundServers}
                   selectedServerId={ipProviderMeta.server_id ?? ''}
+                  selectedServerFallback={serverDiscovery.selectedServerFallback}
+                  hasRequested={serverDiscovery.hasRequested}
                   nodePublicIpv4={nodePublicIpv4}
                   nodePublicIpv6={nodePublicIpv6}
                   loading={serverDiscovery.isLoading}
                   refreshing={serverDiscovery.isFetching}
                   error={serverDiscovery.error}
                   fillingIps={serverDiscovery.fillingIps}
+                  onRequestLoad={serverDiscovery.requestLoad}
+                  onLoadServers={serverDiscovery.loadServers}
                   onRefresh={serverDiscovery.refresh}
                   onSelectServer={serverDiscovery.onSelectServer}
                   onClearServer={serverDiscovery.onClearServer}
                   onFillNodeIps={serverDiscovery.onFillNodeIps}
-                />
+                  inlineOption={
+                    selectedIpDescriptor?.node_fields?.some((f) => !DERIVED_VM_META_KEY_SET.has(f.key)) ? (
+                      <ProviderMetaFieldsEditor
+                        key={`${idPrefix}-ip-primary-${ipProviderId}`}
+                        idPrefix={`${idPrefix}-ip-meta`}
+                        label={t('nodes.addDrawer.ipProviderMeta')}
+                        provider={selectedIpProvider}
+                        descriptor={selectedIpDescriptor}
+                        entries={ipProviderMeta}
+                        hideDerivedServerFields
+                        embedded
+                        section="primary"
+                        onChange={onIpMetaChange}
+                      />
+                    ) : undefined
+                  }
+                >
+                  {showManualOverride ? (
+                    <ProviderMetaFieldsEditor
+                      key={`${idPrefix}-ip-override-${ipProviderId}`}
+                      idPrefix={`${idPrefix}-ip-meta`}
+                      label={t('nodes.addDrawer.ipProviderMeta')}
+                      provider={selectedIpProvider}
+                      descriptor={selectedIpDescriptor}
+                      entries={ipProviderMeta}
+                      hideDerivedServerFields
+                      embedded
+                      section="override"
+                      onChange={onIpMetaChange}
+                    />
+                  ) : null}
+                </ProviderServerPicker>
               ) : (
                 <div className="flex flex-col gap-3 p-3.5">
                   <div className="flex items-center justify-between gap-2">
@@ -349,12 +410,14 @@ export function AddNodeProvidersSection({
                   provider={selectedDnsProvider}
                   descriptor={selectedDnsDescriptor}
                   zones={dnsZones.zones}
+                  hasRequestedZones={dnsZones.hasRequested}
                   loadingZones={dnsZones.isLoading}
                   refreshingZones={dnsZones.isFetching}
                   zonesError={dnsZones.error}
                   entries={dnsProviderMeta}
                   publicDomain={nodePublicDomain}
                   nodeNameHint={nodeNameHint}
+                  onOpenZones={dnsZones.requestLoad}
                   onRefreshZones={dnsZones.refresh}
                   onChange={onDnsMetaChange}
                 />

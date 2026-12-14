@@ -26,7 +26,10 @@ export interface NodeTransportBadgesProps {
   node: Pick<
     NodeDTO,
     'core_type' | 'core_configured' | 'client_transport' | 'transit_transport' | 'config_mode'
-  >;
+  > &
+    Partial<Pick<NodeDTO, 'direct_port' | 'transit_port' | 'core_config'>>;
+  inline?: boolean;
+  showPorts?: boolean;
   className?: string;
 }
 
@@ -94,7 +97,12 @@ function L4PassthroughIcon() {
   );
 }
 
-export function NodeTransportBadges({ node, className }: NodeTransportBadgesProps) {
+export function NodeTransportBadges({
+  node,
+  inline = false,
+  showPorts = false,
+  className,
+}: NodeTransportBadgesProps) {
   const { t } = useI18n();
   const coreConfigured = isNodeCoreConfigured(node);
   const isHaproxy = node.core_type === 'haproxy';
@@ -127,6 +135,7 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
       title: `${t('nodes.addDrawer.clientTransport')}: ${client}`,
       label: t('nodes.transport.client'),
       value: client,
+      port: showPorts && node.direct_port && node.direct_port > 0 ? node.direct_port : null,
       icon: <ClientIngressIcon />,
       toneClass: clientToneClass,
     },
@@ -136,21 +145,41 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
       title: `${t('nodes.addDrawer.transitTransport')}: ${transit}`,
       label: t('nodes.transport.transit'),
       value: transit,
+      port: showPorts && node.transit_port && node.transit_port > 0 ? node.transit_port : null,
       icon: <TransitRelayIcon />,
       toneClass: transitToneClass,
     },
   ] as const;
 
+  const rawHaproxyPort = node.core_config?.default_listen_port;
+  const haproxyListenPort =
+    typeof rawHaproxyPort === 'number' && Number.isFinite(rawHaproxyPort) && rawHaproxyPort > 0
+      ? Math.trunc(rawHaproxyPort)
+      : 443;
+
   return (
-    <div data-testid="node-transport-badges" className={cn('flex flex-col items-start gap-1', className)}>
+    <div
+      data-testid="node-transport-badges"
+      className={cn(
+        inline ? 'flex flex-wrap items-center gap-x-3 gap-y-1' : 'flex flex-col items-start gap-1',
+        className,
+      )}
+    >
       {isHaproxy ? (
-        <span
-          data-testid="node-transport-l4"
-          translate="no"
-          className="mono inline-flex h-5 items-center gap-1.5 rounded-sm bg-capsule px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary"
-        >
-          <L4PassthroughIcon />
-          <PillLabel>{t('nodes.transport.l4Passthrough')}</PillLabel>
+        <span className="inline-flex min-h-5 items-center gap-1.5 whitespace-nowrap">
+          <span
+            data-testid="node-transport-l4"
+            translate="no"
+            className="mono inline-flex h-5 items-center gap-1.5 rounded-sm bg-capsule px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary"
+          >
+            <L4PassthroughIcon />
+            <PillLabel>{t('nodes.transport.l4Passthrough')}</PillLabel>
+          </span>
+          {showPorts ? (
+            <span translate="no" className="type-mono-sm text-fg-muted tabular-nums">
+              :{haproxyListenPort}
+            </span>
+          ) : null}
         </span>
       ) : (
         xrayRows.map((row) => (
@@ -158,9 +187,14 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
             key={row.testId}
             data-testid={row.testId}
             title={row.title}
-            className="inline-flex min-h-5 items-center gap-2 whitespace-nowrap"
+            className="inline-flex min-h-5 items-center gap-1.5 whitespace-nowrap"
           >
-            <span className="inline-flex min-w-[4.25rem] items-center gap-1.5 text-[0.75rem] leading-none font-medium text-fg-secondary">
+            <span
+              className={cn(
+                'inline-flex items-center gap-1 text-[0.75rem] leading-none font-medium text-fg-secondary',
+                !inline && 'min-w-[4.25rem]',
+              )}
+            >
               {row.icon}
               <span>{row.label}</span>
             </span>
@@ -177,6 +211,11 @@ export function NodeTransportBadges({ node, className }: NodeTransportBadgesProp
                 {row.value}
               </PillLabel>
             </span>
+            {row.port ? (
+              <span translate="no" className="type-mono-sm text-fg-muted tabular-nums">
+                :{row.port}
+              </span>
+            ) : null}
           </span>
         ))
       )}

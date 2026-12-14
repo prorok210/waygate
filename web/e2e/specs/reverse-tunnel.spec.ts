@@ -218,14 +218,16 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
       await expect(page.getByTestId(`node-conn-mode-${reverseNodeId}`)).toContainText('Reverse · mTLS');
       await expect(page.getByTestId(`node-tunnel-uptime-${reverseNodeId}`)).toBeVisible();
 
-      // Edit the reverse-tunnel node in Chains & Topology tab (agent_addr is empty; must save cleanly!).
-      await page.getByRole('tab', { name: /Chains|Topology/i }).click();
-      await page.locator('#topo-ipv4').fill(RFC_NODES.beta.public_ipv4);
-      await page.getByRole('button', { name: /Save Settings/i }).click();
-      await expect(page.getByText(/Settings saved/i)).toBeVisible({ timeout: 10_000 });
+      // Edit the reverse-tunnel node via EditNodeDrawer (agent_addr is empty; must save cleanly!).
+      await page.getByTestId('node-edit-button').click();
+      await expect(page.getByTestId('node-host-network-settings')).toBeVisible();
+      await page.locator('#edit-node-ipv4').fill(RFC_NODES.beta.public_ipv4);
+      await page.getByTestId('edit-node-save-btn').click();
+      await expect(page.getByText(/settings saved/i)).toBeVisible({ timeout: 10_000 });
       await page.reload();
-      await page.getByRole('tab', { name: /Chains|Topology/i }).click();
-      await expect(page.locator('#topo-ipv4')).toHaveValue(RFC_NODES.beta.public_ipv4);
+      await page.getByTestId('node-edit-button').click();
+      await expect(page.locator('#edit-node-ipv4')).toHaveValue(RFC_NODES.beta.public_ipv4);
+      await page.keyboard.press('Escape');
 
       // Verify Russian locale + narrow mobile viewport (390x844) has zero horizontal overflow
       // on NodeDetailHeader and AddNodeDrawer (both Reverse Tunnel and Direct tabs).
@@ -270,7 +272,8 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
       await page.setViewportSize({ width: 1280, height: 800 });
 
       await page.goto(`${isolated.baseURL}/nodes/${directNode.id}`);
-      await expect(page.getByTestId(`node-conn-mode-${directNode.id}`)).toContainText('Direct');
+      await expect(page.getByTestId(`node-conn-mode-${directNode.id}`)).toContainText('mTLS');
+      await expect(page.getByTestId(`node-conn-mode-${directNode.id}`)).toContainText(isolated.agentAddr);
     } finally {
       if (agentChild && agentChild.exitCode === null) {
         agentChild.kill('SIGTERM');

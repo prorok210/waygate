@@ -6,8 +6,8 @@ export const nodesCoreInstallRu = {
   upgradeReinstallXray: 'Обновить / Переустановить Xray',
   managedByAgent: 'Управляется агентом',
   agentOwnedBadge: 'waygate-agent',
-  haproxySystemPackage: 'Управляется системным пакетом (vpn-stack)',
-  haproxySystemPackageShort: 'Системный пакет (vpn-stack)',
+  haproxySystemPackage: 'Управляется системным пакетом ОС',
+  haproxySystemPackageShort: 'Системный пакет',
   dialog: {
     installTitle: 'Установка Xray на {{name}}',
     upgradeTitle: 'Обновление / переустановка Xray на {{name}}',

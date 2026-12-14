@@ -264,9 +264,9 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await expect(page.getByRole('button', { name: 'Add Subscription', exact: true })).toBeVisible();
     await assertZeroDoublePlusButtons(page, '/users');
 
-    // Node IP Center
+    // Node Providers & IP Health
     await page.goto(`/nodes/${node.id}?tab=ip`);
-    await expect(page.getByRole('heading', { name: 'Node IP Center & Providers' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'IP Health & Rotations' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Change IP', exact: true })).toBeVisible();
     await assertZeroDoublePlusButtons(page, `/nodes/${node.id}?tab=ip`);
 
@@ -767,30 +767,25 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     await expect(readout).toContainText(/GiB.*\/.*GiB/);
     await expect(readout).not.toContainText('% vs avg');
 
-    // Navigate to Node Detail Overview and verify real units across Memory, Network, Active Users, Load1
-    await page.goto(`/nodes/${node1.id}`);
-    const memoryChart = page.locator('section', {
-      has: page.getByRole('heading', { level: 3, name: 'Memory Usage' }),
-    });
+    // Navigate to Node Detail Telemetry tab and verify real units across Memory, Network, Active Users, Load Average
+    await page.goto(`/nodes/${node1.id}?tab=telemetry`);
+    const memoryChart = page.getByRole('region', { name: 'Memory Usage' });
+    await expect(memoryChart.getByTestId('telemetry-chart-summary')).toContainText(/GiB/);
+    await expect(memoryChart.getByTestId('telemetry-chart-summary')).not.toContainText('% vs avg');
+    await memoryChart.locator('[role="img"]').focus();
+    await page.keyboard.press('Home');
     await expect(memoryChart.getByTestId('telemetry-chart-tooltip')).toContainText(/GiB\s*\/\s*4\.0 GiB/);
-    await expect(memoryChart.getByTestId('telemetry-chart-tooltip')).not.toContainText('% vs avg');
 
-    const networkChart = page.locator('section', {
-      has: page.getByRole('heading', { level: 3, name: 'Network Throughput' }),
-    });
-    await expect(networkChart.getByTestId('telemetry-chart-tooltip')).toContainText(/Mbps/);
+    const networkChart = page.getByRole('region', { name: 'Network Throughput' });
+    await expect(networkChart.getByTestId('telemetry-chart-summary')).toContainText(/Mbps/);
 
-    const usersChart = page.locator('section', {
-      has: page.getByRole('heading', { level: 3, name: 'Active Users' }),
-    });
-    await expect(usersChart.getByTestId('telemetry-chart-tooltip')).toContainText(/users/);
-    await expect(usersChart.getByTestId('telemetry-chart-tooltip')).not.toContainText('% vs avg');
+    const usersChart = page.getByRole('region', { name: 'Active Users' });
+    await expect(usersChart.getByTestId('telemetry-chart-summary')).toContainText(/users/);
+    await expect(usersChart.getByTestId('telemetry-chart-summary')).not.toContainText('% vs avg');
 
-    const load1Chart = page.locator('section', {
-      has: page.getByRole('heading', { level: 3, name: 'System Load (Load1)' }),
-    });
-    await expect(load1Chart.getByTestId('telemetry-chart-tooltip')).toContainText(/load1/);
-    await expect(load1Chart.getByTestId('telemetry-chart-tooltip')).not.toContainText('% vs avg');
+    const load1Chart = page.getByRole('region', { name: 'Load Average (1m)' });
+    await expect(load1Chart.getByTestId('telemetry-chart-summary')).toContainText(/\d+\.\d{2}/);
+    await expect(load1Chart.getByTestId('telemetry-chart-summary')).not.toContainText('% vs avg');
 
     assertNoErrors();
   });

@@ -1,9 +1,10 @@
 import preview from '../../../../.storybook/preview';
-import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';
-import { NodeDetailHeader } from './NodeDetailHeader';
+import { buildMockNodeDetail, buildMockNodeHostInfo } from '@/app/mocks/fixturesNodeDetail';
+import { NodeDetailHeader, NodeDetailNotices } from './NodeDetailHeader';
 
 const xrayDetail = buildMockNodeDetail(1)!;
 const haproxyDetail = buildMockNodeDetail(2)!;
+const defaultHostInfo = buildMockNodeHostInfo(1)!;
 
 const meta = preview.meta({
   title: 'Nodes/NodeDetailHeader',
@@ -22,6 +23,7 @@ const meta = preview.meta({
         core_running: true,
       },
     },
+    hostInfo: defaultHostInfo,
   },
 });
 
@@ -78,18 +80,24 @@ export const AgentOnlyNotConfigured = meta.story({
 });
 
 export const ActiveInstallNotice = meta.story({
-  args: {
-    showInstallNotice: true,
-    coreInstallStatus: {
-      job_id: 'inst-story-hdr-1',
-      core_type: 'xray',
-      state: 'downloading',
-      version: 'v25.6.0',
-      previous_version: 'v25.5.1',
-      progress_pct: 48,
-    },
-    onOpenCoreTab: () => {},
-  },
+  render: (args) => (
+    <div className="flex flex-col gap-3">
+      <NodeDetailNotices
+        detail={args.detail}
+        showInstallNotice
+        coreInstallStatus={{
+          job_id: 'inst-story-hdr-1',
+          core_type: 'xray',
+          state: 'downloading',
+          version: 'v25.6.0',
+          previous_version: 'v25.5.1',
+          progress_pct: 48,
+        }}
+        onOpenCoreTab={() => {}}
+      />
+      <NodeDetailHeader {...args} />
+    </div>
+  ),
 });
 
 export const ReverseTunnelConnected = meta.story({

@@ -12,9 +12,8 @@ import {
 } from 'recharts';
 import { AveragePillLabel, ObsidianReadoutCard, XAxisTick, YAxisTick } from './TelemetryPlotParts';
 import type { ActiveTelemetryPoint, RefLineLabelViewBox } from './TelemetryPlotParts';
-import { interpolateSeriesAtTs } from './telemetryMath';
 import type { BuiltPlotSeries, PlotSeriesDatum, SeriesStats, TelemetryRange } from './telemetryMath';
-import type { TelemetryPrimaryColor, TelemetrySecondaryColor } from './telemetryTypes';
+import type { TelemetryChartVariant, TelemetryPrimaryColor, TelemetrySecondaryColor } from './telemetryTypes';
 
 export const DEFAULT_CHART_WIDTH = 640;
 export type { ActiveTelemetryPoint };
@@ -87,6 +86,8 @@ function makeIsolatedDotRenderer(
 }
 
 export interface TelemetryRechartsPlotProps {
+  variant?: TelemetryChartVariant;
+  hasSecondaryData?: boolean;
   builtSeries: BuiltPlotSeries;
   range: TelemetryRange;
   svgHeight: number;
@@ -96,7 +97,9 @@ export interface TelemetryRechartsPlotProps {
   xAxisTicks: readonly number[];
   stats: SeriesStats | null;
   windowAvg: number;
-  activePoint: ActiveTelemetryPoint | null;
+  displayedPoint: ActiveTelemetryPoint | null;
+  isInspecting: boolean;
+  onHoverTsChange: (ts: number | null) => void;
   primaryLabel: string;
   secondaryLabel: string | null;
   primaryColor?: TelemetryPrimaryColor;
@@ -118,6 +121,8 @@ export interface TelemetryRechartsPlotProps {
 }
 
 export function TelemetryRechartsPlot({
+  variant = 'default',
+  hasSecondaryData = false,
   builtSeries,
   range,
   svgHeight,
@@ -127,7 +132,9 @@ export function TelemetryRechartsPlot({
   xAxisTicks,
   stats,
   windowAvg,
-  activePoint,
+  displayedPoint,
+  isInspecting,
+  onHoverTsChange,
   primaryLabel,
   secondaryLabel,
   primaryColor = 'info',
@@ -150,8 +157,8 @@ export function TelemetryRechartsPlot({
   const uid = useId().replace(/:/g, '');
   const primaryGradId = `wg-tc-primary-${uid}`;
   const secondaryGradId = `wg-tc-secondary-${uid}`;
-  const [hoverTs, setHoverTs] = useState<number | null>(null);
   const [hasLayoutBox, setHasLayoutBox] = useState(false);
+  const isClean = variant === 'clean';
 
   const measureHostRef = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
@@ -180,7 +187,7 @@ export function TelemetryRechartsPlot({
     (event: PointerEvent<HTMLDivElement>) => {
       if (sourcePoints.length === 0) return;
       if (maxTs <= minTs) {
-        setHoverTs(minTs);
+        onHoverTsChange(minTs);
         return;
       }
       const host = event.currentTarget;
@@ -199,34 +206,16 @@ export function TelemetryRechartsPlot({
       }
       const ratio = Math.max(0, Math.min(1, (event.clientX - plotLeft) / plotWidth));
       const nextTs = minTs + ratio * (maxTs - minTs);
-      setHoverTs(nextTs);
+      onHoverTsChange(nextTs);
     },
-    [maxTs, minTs, sourcePoints.length, yAxisWidth],
+    [maxTs, minTs, onHoverTsChange, sourcePoints.length, yAxisWidth],
   );
-
-  const displayedPoint = useMemo<ActiveTelemetryPoint | null>(() => {
-    if (hoverTs === null) return activePoint;
-    const sample = interpolateSeriesAtTs(builtSeries, hoverTs);
-    if (!sample) return activePoint;
-    const nearPeak =
-      Boolean(stats) &&
-      !sample.inGap &&
-      sample.snappedSourceIndex !== null &&
-      sample.snappedSourceIndex === stats!.peakIndex;
-    return {
-      ts: sample.ts,
-      val: sample.val,
-      secVal: sample.secVal,
-      total: sample.total,
-      delta: sample.val !== null && stats ? sample.val - windowAvg : null,
-      isPeak: nearPeak,
-      inGap: sample.inGap,
-    };
-  }, [activePoint, builtSeries, hoverTs, stats, windowAvg]);
 
   const alignAverageRight = Boolean(
     displayedPoint && maxTs > minTs && displayedPoint.ts < minTs + (maxTs - minTs) * 0.45,
   );
+  const showCrosshair = Boolean(displayedPoint) && (!isClean || isInspecting);
+  const showAvgRefLine = Boolean(stats) && (!isClean || !hasSecondaryData);
 
   const renderPrimaryDot = useMemo(
     () => makeIsolatedDotRenderer(plotPoints, 'primary', primaryStroke),
@@ -243,12 +232,12 @@ export function TelemetryRechartsPlot({
       tabIndex={0}
       aria-label={summaryAriaLabel}
       onKeyDown={(event) => {
-        setHoverTs(null);
+        onHoverTsChange(null);
         onKeyDown(event);
       }}
       className="relative w-full rounded-md select-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
     >
-      {displayedPoint ? (
+      {!isClean && displayedPoint ? (
         <div className="mb-2 flex min-h-[36px] items-center justify-end">
           <ObsidianReadoutCard
             point={displayedPoint}
@@ -269,7 +258,7 @@ export function TelemetryRechartsPlot({
         data-testid="telemetry-plot-surface"
         onPointerMove={updatePointerTs}
         onPointerDown={updatePointerTs}
-        onPointerLeave={() => setHoverTs(null)}
+        onPointerLeave={() => onHoverTsChange(null)}
         className="w-full min-w-0 cursor-crosshair touch-pan-y"
         style={{ height: `${svgHeight}px` }}
       >
@@ -308,28 +297,33 @@ export function TelemetryRechartsPlot({
             <YAxis
               domain={[0, yMax]}
               ticks={[...yTicks]}
+              interval={0}
               width={yAxisWidth}
               tickLine={false}
               axisLine={false}
               tick={(tickProps) => <YAxisTick {...tickProps} axisFormatter={axisFormatter} />}
             />
 
-            {stats ? (
+            {showAvgRefLine ? (
               <ReferenceLine
                 y={windowAvg}
                 stroke="var(--color-fg-muted)"
-                strokeOpacity={0.6}
+                strokeOpacity={isClean ? 0.35 : 0.6}
                 strokeWidth={1}
                 strokeDasharray="4 4"
                 ifOverflow="extendDomain"
-                label={(labelProps) => (
-                  <AveragePillLabel
-                    viewBox={labelProps.viewBox as RefLineLabelViewBox | undefined}
-                    text={averageText}
-                    pillWidth={averagePillWidth}
-                    alignRight={alignAverageRight}
-                  />
-                )}
+                label={
+                  isClean
+                    ? undefined
+                    : (labelProps) => (
+                        <AveragePillLabel
+                          viewBox={labelProps.viewBox as RefLineLabelViewBox | undefined}
+                          text={averageText}
+                          pillWidth={averagePillWidth}
+                          alignRight={alignAverageRight}
+                        />
+                      )
+                }
               />
             ) : null}
 
@@ -370,7 +364,7 @@ export function TelemetryRechartsPlot({
               />
             ) : null}
 
-            {displayedPoint ? (
+            {showCrosshair && displayedPoint ? (
               <ReferenceLine
                 x={displayedPoint.ts}
                 stroke="var(--color-focus-ring)"
@@ -380,7 +374,8 @@ export function TelemetryRechartsPlot({
               />
             ) : null}
 
-            {displayedPoint &&
+            {showCrosshair &&
+            displayedPoint &&
             !displayedPoint.inGap &&
             displayedPoint.secVal !== null &&
             effectiveShowSecondary ? (
@@ -394,7 +389,8 @@ export function TelemetryRechartsPlot({
               />
             ) : null}
 
-            {displayedPoint &&
+            {showCrosshair &&
+            displayedPoint &&
             !displayedPoint.inGap &&
             displayedPoint.val !== null &&
             effectiveShowPrimary ? (

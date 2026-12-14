@@ -233,7 +233,8 @@ describe('common/ui Overlays & Controls', () => {
     expect(trigger).toHaveTextContent('All nodes');
     expect(trigger).toHaveAttribute('data-value', '');
     expect(trigger).toHaveAttribute('aria-describedby', 'node-filter-helper');
-    expect(trigger.className).toContain('focus-visible:outline-focus-ring');
+    expect(trigger.className).toContain('focus:border-focus-ring');
+    expect(trigger.className).toContain('focus:ring-focus-ring/35');
     expect(document.querySelector('select')).toBeNull();
 
     await user.click(trigger);

@@ -1,0 +1,259 @@
+import type { NodeConfigMode, NodeConfigPreviewDTO, NodeConfigSnapshotDTO } from '@/api/types';
+import type { TranslateFn } from '@/i18n';
+import {
+  buildSideBySideRows,
+  computeLineDiff,
+  countDiffChanges,
+  formatByteBudget,
+  formatConfigForDisplay,
+  stableJson,
+} from './configSyntax';
+
+export function buildWorkbenchDiffState(input: {
+  snapshot?: NodeConfigSnapshotDTO;
+  previewResult: NodeConfigPreviewDTO | null;
+  draftMode: NodeConfigMode;
+  draftTemplate: string;
+  hasTemplateOverride: boolean;
+  isDirty: boolean;
+  configFormat: string;
+}) {
+  const { snapshot, previewResult, draftMode, draftTemplate, hasTemplateOverride, isDirty, configFormat } =
+    input;
+  const rawCandidate = previewResult
+    ? previewResult.rendered_config
+    : (draftMode === 'raw' || draftMode === 'template') && (isDirty || hasTemplateOverride)
+      ? draftTemplate
+      : (snapshot?.rendered_config ?? '');
+  const shouldFormat = draftMode === 'managed' || Boolean(previewResult) || !isDirty;
+  const candidateText = shouldFormat ? formatConfigForDisplay(rawCandidate, configFormat) : rawCandidate;
+  const deployedText = formatConfigForDisplay(snapshot?.deployed_config ?? '', configFormat);
+  const diffLines = computeLineDiff(candidateText, deployedText);
+  return {
+    candidateText,
+    deployedText,
+    candidateHash: previewResult?.rendered_hash ?? snapshot?.rendered_hash ?? '',
+    deployedHash: snapshot?.deployed_hash ?? '',
+    secretsMasked: previewResult ? previewResult.secrets_masked : (snapshot?.secrets_masked ?? true),
+    diffLines,
+    diffCounts: countDiffChanges(diffLines),
+    sideBySideRows: buildSideBySideRows(diffLines),
+  };
+}
+
+export interface WorkbenchValidationInput {
+  draftMode: NodeConfigMode;
+  isTemplateEmpty: boolean;
+  editorJsonError: string | null;
+  templateOverBudget: boolean;
+  bodyOverBudget: boolean;
+  templateBytes: number;
+  maxTemplateBytes: number;
+  totalBodyBytes: number;
+  maxBodyBytes: number;
+  objectFieldErrors: Record<string, string>;
+  integerFieldErrors: Record<string, string>;
+  hasRedactedTemplateLock: boolean;
+  snapshotHasMaskedCustomTemplate: boolean;
+}
+
+export interface WorkbenchValidationIssue {
+  severity: 'error' | 'warning';
+  title: string;
+  description: string;
+  offerRevealSecrets?: boolean;
+}
+
+export function findWorkbenchValidationIssue(
+  input: WorkbenchValidationInput,
+  t: TranslateFn,
+): WorkbenchValidationIssue | null {
+  if (input.isTemplateEmpty) {
+    return {
+      severity: 'error',
+      title: t('nodes.workbench.emptyBufferTitle'),
+      description: t('nodes.workbench.emptyTemplateError', {
+        kind: input.draftMode === 'raw' ? 'content' : 'template',
+        mode: input.draftMode,
+      }),
+    };
+  }
+  if (input.editorJsonError) {
+    return {
+      severity: 'error',
+      title: t('nodes.workbench.invalidJsonTitle'),
+      description: input.editorJsonError,
+    };
+  }
+  if (input.templateOverBudget || input.bodyOverBudget) {
+    return {
+      severity: 'error',
+      title: t('nodes.workbench.budgetExceededTitle'),
+      description: input.templateOverBudget
+        ? t('nodes.workbench.templateOverBudget', {
+            budget: formatByteBudget(input.templateBytes, input.maxTemplateBytes),
+          })
+        : t('nodes.workbench.bodyOverBudget', {
+            budget: formatByteBudget(input.totalBodyBytes, input.maxBodyBytes),
+          }),
+    };
+  }
+  const objectErrKeys = Object.keys(input.objectFieldErrors);
+  if (objectErrKeys.length > 0) {
+    return {
+      severity: 'error',
+      title: t('nodes.workbench.invalidJsonTitle'),
+      description: t('nodes.workbench.invalidCoreFieldJson', { fields: objectErrKeys.join(', ') }),
+    };
+  }
+  const intErrKeys = Object.keys(input.integerFieldErrors);
+  if (intErrKeys.length > 0) {
+    return {
+      severity: 'error',
+      title: t('nodes.workbench.validationFailedTitle'),
+      description: t('nodes.workbench.invalidCoreFieldInt', { fields: intErrKeys.join(', ') }),
+    };
+  }
+  if (input.hasRedactedTemplateLock) {
+    return {
+      severity: 'warning',
+      title: t('nodes.workbench.secretsRedactedTitle'),
+      description: input.snapshotHasMaskedCustomTemplate
+        ? t('nodes.workbench.secretsRedactedSnapshot')
+        : t('nodes.workbench.secretsRedactedBuffer'),
+      offerRevealSecrets: true,
+    };
+  }
+  return null;
+}
+
+export function computeWorkbenchBudgets(params: {
+  draftMode: NodeConfigMode;
+  draftCoreType: string;
+  draftCoreConfig: Record<string, unknown>;
+  draftTemplate: string;
+  maxTemplateBytes: number;
+  maxBodyBytes: number;
+  getByteLength: (val: unknown) => number;
+}) {
+  const {
+    draftMode,
+    draftCoreType,
+    draftCoreConfig,
+    draftTemplate,
+    maxTemplateBytes,
+    maxBodyBytes,
+    getByteLength,
+  } = params;
+  const templateBytes = draftMode === 'template' || draftMode === 'raw' ? getByteLength(draftTemplate) : 0;
+  const templateOverBudget = templateBytes > maxTemplateBytes;
+  const coreConfigBytes = getByteLength(draftCoreConfig);
+  const totalBodyBytes = getByteLength({
+    config_mode: draftMode,
+    core_type: draftCoreType,
+    core_config: draftCoreConfig,
+    config_template: draftMode === 'managed' ? undefined : draftTemplate,
+  });
+  const bodyOverBudget = totalBodyBytes > maxBodyBytes || coreConfigBytes > maxBodyBytes;
+  return {
+    templateBytes,
+    templateOverBudget,
+    totalBodyBytes,
+    bodyOverBudget,
+    anyOverBudget: templateOverBudget || bodyOverBudget,
+  };
+}
+
+export function resolveEditorJsonError(params: {
+  draftMode: NodeConfigMode;
+  managedJsonText: string | null;
+  draftTemplate: string;
+  isJsonEditor: boolean;
+  parseJson: (text: string) => { ok: boolean; error?: string };
+}): { managedJsonError: string | null; editorJsonError: string | null } {
+  const { draftMode, managedJsonText, draftTemplate, isJsonEditor, parseJson } = params;
+  const managedJsonParse =
+    draftMode === 'managed' && managedJsonText !== null ? parseJson(managedJsonText) : { ok: true };
+  const managedJsonError =
+    draftMode === 'managed' && !managedJsonParse.ok ? (managedJsonParse.error ?? 'Invalid JSON') : null;
+  const templateJsonParse =
+    draftMode === 'managed' || !isJsonEditor || !draftTemplate.trim()
+      ? { ok: true }
+      : parseJson(draftTemplate);
+  const editorJsonError =
+    draftMode === 'managed'
+      ? managedJsonError
+      : isJsonEditor && !templateJsonParse.ok
+        ? (templateJsonParse.error ?? 'Invalid JSON')
+        : null;
+  return { managedJsonError, editorJsonError };
+}
+
+export function computeWorkbenchDirty(params: {
+  snapshot?: NodeConfigSnapshotDTO;
+  isInitialSetup: boolean;
+  draftMode: NodeConfigMode;
+  draftCoreType: string;
+  draftTemplate: string;
+  managedJsonError: string | null;
+  draftCoreConfig: Record<string, unknown>;
+}): boolean {
+  const {
+    snapshot,
+    isInitialSetup,
+    draftMode,
+    draftCoreType,
+    draftTemplate,
+    managedJsonError,
+    draftCoreConfig,
+  } = params;
+  if (!snapshot) return false;
+  if (isInitialSetup) return true;
+  if (draftMode !== snapshot.config_mode) return true;
+  if (draftCoreType !== snapshot.core_type) return true;
+  if (draftTemplate !== (snapshot.config_template ?? '')) return true;
+  if (managedJsonError !== null) return true;
+  return stableJson(draftCoreConfig) !== stableJson(snapshot.core_config);
+}
+
+export function appendShortIdToConfig(
+  prev: Record<string, unknown>,
+  shortId: string,
+  fallbackShortId?: string,
+): Record<string, unknown> {
+  const existing = Array.isArray(prev.short_ids)
+    ? prev.short_ids.filter((item): item is string => typeof item === 'string')
+    : fallbackShortId
+      ? [fallbackShortId]
+      : [];
+  const nextIds = existing.includes(shortId) ? existing : [...existing, shortId];
+  return { ...prev, short_ids: nextIds };
+}
+
+export function resolveWorkbenchDriverState(params: {
+  snapshot?: NodeConfigSnapshotDTO;
+  nodeCoreType?: string;
+  initialDriver?: 'xray' | 'haproxy';
+  initialMode?: 'managed' | 'raw';
+  overrideMode?: NodeConfigMode;
+  overrideCoreType?: string;
+}): {
+  savedCoreType: string;
+  isInitialSetup: boolean;
+  draftMode: NodeConfigMode;
+  draftCoreType: string;
+  isCoreChanging: boolean;
+} {
+  const { snapshot, nodeCoreType, initialDriver, initialMode, overrideMode, overrideCoreType } = params;
+  const savedCoreType = snapshot?.core_type ?? nodeCoreType ?? 'xray';
+  const isInitialSetup = savedCoreType === 'none' || savedCoreType === '';
+  const defaultCoreType = isInitialSetup ? (initialDriver ?? 'xray') : (initialDriver ?? savedCoreType);
+  const draftMode: NodeConfigMode =
+    overrideMode ??
+    (initialMode === 'raw' ? 'raw' : initialMode === 'managed' ? 'managed' : undefined) ??
+    snapshot?.config_mode ??
+    'managed';
+  const draftCoreType = overrideCoreType ?? defaultCoreType;
+  const isCoreChanging = Boolean(snapshot && !isInitialSetup && draftCoreType !== savedCoreType);
+  return { savedCoreType, isInitialSetup, draftMode, draftCoreType, isCoreChanging };
+}

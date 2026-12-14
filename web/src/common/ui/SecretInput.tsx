@@ -91,7 +91,9 @@ export function SecretInput({
       className={cn(
         'waygate-composite-input flex min-h-11 items-center gap-2 rounded-md border bg-input px-3 md:min-h-9',
         'transition-[border-color,box-shadow] duration-150 ease-out',
-        hasError ? 'border-crit hover:border-crit' : 'border-line-control hover:border-line-control-hover',
+        hasError
+          ? 'border-crit hover:border-crit focus-within:border-crit focus-within:ring-1 focus-within:ring-crit/35'
+          : 'border-line-control hover:border-line-control-hover focus-within:border-focus-ring focus-within:ring-1 focus-within:ring-focus-ring/35',
         className,
       )}
     >

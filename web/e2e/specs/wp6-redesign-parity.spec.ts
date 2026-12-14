@@ -117,9 +117,9 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     const fleetRow = page.getByTestId(`fleet-node-row-${xrayNode.id}`);
     await expect(fleetRow).toBeVisible();
     await expect(fleetRow).toHaveAttribute('data-attention', 'true');
-    const errorBox = page.getByTestId(`node-error-box-${xrayNode.id}`);
-    await expect(errorBox).toBeVisible();
-    await expect(errorBox).toContainText('simulated agent apply failure');
+    const errorBadge = fleetRow.getByText('Apply Error');
+    await expect(errorBadge).toBeVisible();
+    await expect(fleetRow.locator('[title*="simulated agent apply failure"]')).toBeVisible();
 
     // Suppress "All clear · No alerts firing" when a node requires attention
     await expect(page.getByText('All clear · No alerts firing')).toHaveCount(0);
@@ -168,7 +168,7 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
 
     await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: 'Cluster Overview' })).toBeVisible();
-    await expect(page.getByTestId(`node-error-box-${xrayNode.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`fleet-node-row-${xrayNode.id}`).getByText('Apply Error')).toHaveCount(0);
 
     const recentAlertsSection = page.locator('section[aria-label="Recent Alert Transitions"]');
     const resolvedRow = recentAlertsSection
@@ -260,70 +260,71 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
 
     await expect(page.getByRole('heading', { level: 1, name: xrayNode.name })).toBeVisible();
 
-    // C2: Dedicated Disk Utilization chart (% unit), Memory in MiB/GiB, separate Active Users chart, and separate System Load (Load1) chart
-    const memoryChart = page.locator('section', {
-      has: page.getByRole('heading', { level: 3, name: 'Memory Usage' }),
-    });
-    await expect(memoryChart).toBeVisible();
-    await expect(memoryChart.getByTestId('telemetry-chart-tooltip')).toContainText(/MiB|GiB/);
-    await expect(memoryChart.getByTestId('telemetry-chart-tooltip')).not.toContainText('% vs avg');
-
-    const diskChart = page.locator('section', {
-      has: page.getByRole('heading', { level: 3, name: 'Disk Utilization' }),
-    });
-    await expect(diskChart).toBeVisible();
-    await expect(diskChart.getByText('Disk %')).toBeVisible();
-    await expect(diskChart.getByText('RX Mbps')).toHaveCount(0);
-
-    const activeUsersChart = page.locator('section', {
-      has: page.getByRole('heading', { level: 3, name: 'Active Users' }),
-    });
-    await expect(activeUsersChart).toBeVisible();
-    await expect(activeUsersChart.getByTestId('telemetry-chart-tooltip')).toContainText(/users/);
-
-    const load1Chart = page.locator('section', {
-      has: page.getByRole('heading', { level: 3, name: 'System Load (Load1)' }),
-    });
-    await expect(load1Chart).toBeVisible();
-    await expect(load1Chart.getByTestId('telemetry-chart-tooltip')).toContainText(/load1/);
-
     await maybeCaptureScreenshot(page, 'node-detail-1440.png');
 
-    // Specialized Xray NodeCoreForm
+    // C2: Dedicated Telemetry tab with Core Availability strip, Disk Utilization (% unit), Memory in MiB/GiB, Active Users, and Load Average (1m)
+    await page.locator('#node-tab-telemetry').click();
+    await expect(page.getByTestId('node-core-availability-strip')).toBeVisible();
+
+    const memoryChart = page.getByRole('region', { name: 'Memory Usage' });
+    await expect(memoryChart).toBeVisible();
+    await expect(memoryChart.getByTestId('telemetry-chart-summary')).toContainText(/MiB|GiB/);
+    await expect(memoryChart.getByTestId('telemetry-chart-summary')).not.toContainText('% vs avg');
+
+    const diskChart = page.getByRole('region', { name: 'Disk Utilization' });
+    await expect(diskChart).toBeVisible();
+    await expect(diskChart.getByTestId('telemetry-chart-summary')).toContainText(/%/);
+    await expect(diskChart.getByText('RX Mbps')).toHaveCount(0);
+
+    const activeUsersChart = page.getByRole('region', { name: 'Active Users' });
+    await expect(activeUsersChart).toBeVisible();
+    await expect(activeUsersChart.getByTestId('telemetry-chart-summary')).toContainText(/users/);
+
+    const load1Chart = page.getByRole('region', { name: 'Load Average (1m)' });
+    await expect(load1Chart).toBeVisible();
+    await expect(load1Chart.getByTestId('telemetry-chart-summary')).toContainText(/\d+\.\d{2}/);
+
+    // Read-only Core tab specs + dedicated Core Edit page with Builder form & Raw Format JSON
     await page.locator('#node-tab-core').click();
-    await expect(
-      page.getByRole('heading', { level: 3, name: 'Xray (VLESS) · Specialized Core Form' }),
-    ).toBeVisible();
-    await expect(page.getByText('1. Transport & XHTTP Tuning')).toBeVisible();
-    await expect(page.getByText('2. REALITY & Inline X25519 Keygen')).toBeVisible();
-    await expect(page.getByText('3. Keepalive (XMux / Sockopt)')).toBeVisible();
-    await expect(page.getByText('4. Routing & Sniffing')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Transport & Protocol' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'REALITY & Inbound Ports' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Advanced Tuning' })).toBeVisible();
 
-    // Switch to JSON editor tab and test Format JSON
+    await page.getByTestId('core-edit-config-btn').click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${xrayNode.id}/core/edit`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Configure Xray' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Transport & XHTTP Tuning' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'REALITY & X25519 Keys' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Keepalive (XMux / Sockopt)' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Routing & Sniffing' })).toBeVisible();
+
+    // Switch to Raw mode and test Format JSON
     await page
-      .getByRole('tablist', { name: 'Core configuration views' })
-      .getByRole('tab', { name: 'JSON', exact: true })
+      .getByRole('radiogroup', { name: 'Configuration mode' })
+      .getByRole('radio', { name: 'Raw' })
       .click();
-    const jsonEditor = page.locator('#workbench-json-editor');
-    await expect(jsonEditor).toBeVisible();
-    await jsonEditor.fill('{"client_transport":"xhttp","sniffing_enabled":true}');
-    await page.getByRole('button', { name: 'Format JSON' }).click();
-    await expect(jsonEditor).toHaveValue('{\n  "client_transport": "xhttp",\n  "sniffing_enabled": true\n}');
-    await expect(page.getByTestId('node-core-json-status').getByText('Valid JSON')).toBeVisible();
+    const rawEditor = page.locator('#workbench-template-editor');
+    await expect(rawEditor).toBeVisible();
+    await rawEditor.fill('{"client_transport":"xhttp","sniffing_enabled":true}');
+    await page.getByRole('button', { name: 'Format', exact: true }).click();
+    await expect(rawEditor).toHaveValue('{\n  "client_transport": "xhttp",\n  "sniffing_enabled": true\n}');
+    await expect(page.getByTestId('node-core-json-status')).toHaveAttribute('aria-label', 'Valid JSON');
 
-    // Specialized HAProxy NodeCoreForm + derived Active SNI Routes
-    await page.goto(`/nodes/${haproxyNode.id}?tab=config`);
-    await expect(
-      page.getByRole('heading', { level: 3, name: 'HAProxy · Specialized Core Form' }),
-    ).toBeVisible();
-    await expect(page.getByText('1. Frontends & Binding')).toBeVisible();
-    await expect(page.getByText('2. Routing, Protocol & Active SNI Routes')).toBeVisible();
-    await expect(page.getByText('3. Limits & Timeouts')).toBeVisible();
+    // Read-only HAProxy Core tab + derived Active Routes table + HAProxy Edit form
+    await page.goto(`/nodes/${haproxyNode.id}?tab=core`);
+    await expect(page.getByRole('heading', { level: 3, name: 'Frontends & Routing' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Limits & Timeouts' })).toBeVisible();
     const activeRoutesTable = page.getByTestId('haproxy-active-routes-table');
     await expect(activeRoutesTable).toBeVisible();
     await expect(activeRoutesTable.getByRole('link', { name: 'SNI Relay Path' })).toBeVisible();
     await expect(activeRoutesTable.getByText(':8443')).toBeVisible();
     await expect(activeRoutesTable.getByText(xrayNode.name)).toBeVisible();
+
+    await page.getByTestId('core-edit-config-btn').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Configure HAProxy' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Frontends & Binding' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Limits & Timeouts' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Routing & SNI' })).toBeVisible();
 
     assertNoErrors();
   });

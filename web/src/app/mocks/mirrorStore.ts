@@ -13,71 +13,11 @@ import {
   isValidMirrorDomain,
 } from '@/modules/mirrors';
 import { STORY_NOW } from './fixtures';
+import { MOCK_MIRRORS } from './fixturesMirrors';
 import { resetMockMirrorSettingsStore } from './mirrorSettingsStore';
 import { getMockNode } from './nodeStore';
 
-export const MOCK_MIRRORS: MirrorRecordDTO[] = [
-  {
-    id: 1,
-    node_id: 4,
-    node_name: 'standby-fi-04',
-    node_connection_mode: 'reverse',
-    domain: 'sub-fi.example.com',
-    url: 'https://sub-fi.example.com',
-    listen_mode: 'dedicated_port',
-    listen_port: 443,
-    tls_mode: 'custom_pem',
-    cert_not_after: '2027-06-01T00:00:00Z',
-    cert_issuer: 'Cloudflare Origin CA',
-    cert_fingerprint: 'a1b2c3d4e5f60708901234567890abcd',
-    has_cert: true,
-    dns_provider_id: 2,
-    dns_zone_id: 'zone-example-001',
-    dns_zone_name: 'example.com',
-    auto_dns: true,
-    dns_proxied: true,
-    enabled: true,
-    status: 'active',
-    last_check_at: STORY_NOW,
-    last_latency_ms: 21,
-    consecutive_failures: 0,
-    last_error: '',
-    created_at: '2026-12-01T12:00:00Z',
-    updated_at: STORY_NOW,
-  },
-  {
-    id: 2,
-    node_id: 4,
-    node_name: 'standby-fi-04',
-    node_connection_mode: 'reverse',
-    domain: 'backup-fi.example.com',
-    url: 'https://backup-fi.example.com',
-    listen_mode: 'dedicated_port',
-    listen_port: 443,
-    tls_mode: 'acme_dns01',
-    acme_provider: 'letsencrypt_staging',
-    acme_email: 'ops@example.com',
-    acme_dns_provider: 'cloudflare',
-    acme_last_renew_at: STORY_NOW,
-    dns_provider_id: 2,
-    dns_zone_id: 'zone-example-001',
-    dns_zone_name: 'example.com',
-    auto_dns: true,
-    dns_proxied: false,
-    cert_not_after: '2027-04-15T00:00:00Z',
-    cert_issuer: "Let's Encrypt Staging",
-    cert_fingerprint: '00112233445566778899aabbccddeeff',
-    has_cert: true,
-    enabled: true,
-    status: 'degraded',
-    last_check_at: STORY_NOW,
-    last_latency_ms: 482,
-    consecutive_failures: 3,
-    last_error: 'healthcheck returned HTTP 502',
-    created_at: '2026-12-01T14:00:00Z',
-    updated_at: STORY_NOW,
-  },
-];
+export { MOCK_MIRRORS };
 
 let mirrorsState: MirrorRecordDTO[] = MOCK_MIRRORS.map((m) => ({ ...m }));
 let nextMirrorId = 100;

@@ -110,14 +110,13 @@ test.describe('Xray Binary Installer Lifecycle (#180)', () => {
     await expect(setupView).toBeVisible();
 
     const xrayCard = setupView.getByTestId('core-setup-card-xray');
-    await expect(xrayCard).toContainText(/Not installed on host|Not detected yet/);
+    await expect(xrayCard).toContainText(/Not installed|Not detected yet/);
     await expect(xrayCard.getByTestId('open-xray-install-btn')).toHaveText('Install Xray');
 
-    // HAProxy card displays system package badge and NO binary install button
+    // HAProxy card displays system package capability and NO binary install button
     const haproxyCard = setupView.getByTestId('core-setup-card-haproxy');
-    await expect(haproxyCard.getByTestId('haproxy-system-package-badge')).toContainText(
-      'Managed via system package (vpn-stack)',
-    );
+    await expect(haproxyCard).toContainText('System Package');
+    await expect(haproxyCard).not.toContainText('vpn-stack');
     await expect(haproxyCard.getByRole('button', { name: /Install/i })).toHaveCount(0);
 
     // 2. Open XrayInstallDialog, verify client-side validation, then install v25.6.0
@@ -142,14 +141,14 @@ test.describe('Xray Binary Installer Lifecycle (#180)', () => {
     await expect(banner).toHaveAttribute('data-install-state', 'succeeded', { timeout: 15_000 });
     await expect(banner).toContainText('v25.6.0');
 
-    // Node detail refreshes automatically to show installed + managed Xray
+    // Node detail refreshes automatically to show installed Xray
     await expect(xrayCard).toContainText('25.6.0', { timeout: 15_000 });
-    await expect(xrayCard.getByTestId('setup-xray-managed-badge')).toContainText('Managed by agent');
 
-    // 3. Activate Xray, then test 409 version_already_installed & Reinstall from Core Runtime card
+    // 3. Configure & Activate Xray on /nodes/:id/core/edit, then test 409 version_already_installed & Reinstall
     await setupView.getByTestId('activate-core-xray').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Configure Xray' })).toBeVisible();
+    await page.getByRole('button', { name: 'Activate & Apply' }).click();
     await expect(page.getByTestId('core-xray-install-btn')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId('core-xray-managed-badge')).toContainText('Managed by agent');
 
     await page.getByTestId('core-xray-install-btn').click();
     const upgradeDialog = page.getByRole('dialog');
@@ -192,11 +191,10 @@ test.describe('Xray Binary Installer Lifecycle (#180)', () => {
     await expect(rollbackBanner).toContainText('v25.6.0');
     await expect(rollbackBanner).toContainText('candidate xray -test failed with exit status 23');
 
-    // 5. Inspect HAProxy node Core tab -> System package badge and NO binary install button
+    // 5. Inspect HAProxy node Core tab -> HAProxy runtime card and NO binary install button
     await page.goto(`${isolated.baseURL}/nodes/${haproxyNode.id}?tab=core`);
-    await expect(page.getByTestId('core-haproxy-system-package-badge')).toContainText(
-      'System package (vpn-stack)',
-    );
+    await expect(page.getByTestId('core-runtime-card')).toContainText('HAProxy');
+    await expect(page.getByTestId('core-runtime-card')).not.toContainText('vpn-stack');
     await expect(page.getByTestId('core-xray-install-btn')).toHaveCount(0);
     await expect(page.getByTestId('header-xray-install-btn')).toHaveCount(0);
 

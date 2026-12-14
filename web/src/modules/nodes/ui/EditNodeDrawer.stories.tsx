@@ -1,0 +1,36 @@
+import { fn } from 'storybook/test';
+import preview from '../../../../.storybook/preview';
+import { MOCK_NODES } from '@/app/mocks/fixtures';
+import { handlers } from '@/app/mocks/handlers';
+import { EditNodeDrawer } from './EditNodeDrawer';
+
+const directNode = MOCK_NODES[0]!;
+const reverseNode = MOCK_NODES[3]!;
+
+const meta = preview.meta({
+  title: 'Nodes/EditNodeDrawer',
+  component: EditNodeDrawer,
+  parameters: { layout: 'fullscreen' },
+  beforeEach({ msw }) {
+    msw.use(...handlers);
+  },
+  args: {
+    open: true,
+    onOpenChange: fn(),
+    node: directNode,
+  },
+});
+
+export const DirectNodeWithProviders = meta.story({});
+
+export const ReverseTunnelNode = meta.story({
+  args: {
+    node: reverseNode,
+  },
+});
+
+export const RussianLocale = meta.story({
+  globals: {
+    locale: 'ru',
+  },
+});

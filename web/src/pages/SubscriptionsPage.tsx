@@ -22,7 +22,7 @@ import {
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
-import { MirrorsSettingsTab, mirrorsQueries } from '@/modules/mirrors';
+import { MirrorsSettingsTab } from '@/modules/mirrors';
 import { nodesQueries } from '@/modules/nodes';
 import { ExternalMirrorUrlsCard, settingsQueries } from '@/modules/settings';
 import {
@@ -47,13 +47,11 @@ export function SubscriptionsPage() {
   const [mirrorCreateOpen, setMirrorCreateOpen] = useState(false);
 
   const usersQuery = useQuery(usersQueries.list());
-  const mirrorsQuery = useQuery({ ...mirrorsQueries.list(), retry: false });
   const generalSettingsQuery = useQuery({
     ...settingsQueries.general(),
     enabled: page.activeTab === 'mirrors',
     retry: false,
   });
-  const activeMirrorsCount = (mirrorsQuery.data?.items ?? []).filter((m) => m.status === 'active').length;
   const manualUrlsCount = (generalSettingsQuery.data?.sub_mirror_urls ?? []).length;
 
   const chainsQuery = useQuery({
@@ -263,10 +261,7 @@ export function SubscriptionsPage() {
       ? t('subscriptions.shownCountOne')
       : t('subscriptions.shownCountMany', { count: page.filteredSubs.length });
 
-  const mirrorsTabLabel =
-    activeMirrorsCount > 0
-      ? t('mirrors.mirrorsTabWithCount', { count: activeMirrorsCount })
-      : t('mirrors.mirrorsTab');
+  const mirrorsTabLabel = t('mirrors.mirrorsTab');
 
   return (
     <div className="flex flex-col gap-5">

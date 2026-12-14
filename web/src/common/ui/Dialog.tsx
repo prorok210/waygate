@@ -147,7 +147,7 @@ export function Dialog({
         const firstFocusable = el.querySelector<HTMLElement>(
           'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
         );
-        (firstFocusable ?? el).focus();
+        (firstFocusable ?? el).focus({ preventScroll: true });
       }
       return () => {
         restoreOutside();
@@ -158,7 +158,7 @@ export function Dialog({
             document.activeElement === document.body ||
             el.contains(document.activeElement))
         ) {
-          previousActive.focus();
+          previousActive.focus({ preventScroll: true });
         }
       };
     },
@@ -204,7 +204,12 @@ export function Dialog({
             <DialogDescription className="sr-only">{description ?? title}</DialogDescription>
           </>
         ) : (
-          <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line-hairline px-6 py-4">
+          <header
+            className={cn(
+              'flex shrink-0 justify-between gap-3 border-b border-line-hairline px-6 py-4',
+              description ? 'items-start' : 'items-center',
+            )}
+          >
             <div className="flex min-w-0 flex-col gap-0.5">
               <DialogTitle className="type-heading-display truncate text-fg">{title}</DialogTitle>
               {description ? (

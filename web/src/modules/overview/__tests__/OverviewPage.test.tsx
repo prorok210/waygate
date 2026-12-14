@@ -565,17 +565,16 @@ describe('OverviewPage (S03)', () => {
     // Audit feed queried with limit=5
     expect(fetchSpy).toHaveBeenCalledWith('/api/v1/audit?limit=5', expect.anything());
 
-    // C1: exit-us-03 (xray_up=true + last_error) sorts FIRST in Live Fleet Health with verbatim error box
+    // C1: exit-us-03 (xray_up=true + last_error) sorts FIRST in Live Fleet Health with Apply Error badge tooltip
     const liveFleet = screen.getByRole('region', { name: 'Live Fleet Health' });
     const rows = within(liveFleet).getAllByTestId(/^fleet-node-row-/);
     expect(rows[0]).toHaveAttribute('data-testid', 'fleet-node-row-3');
-    expect(
-      within(screen.getByTestId('node-error-box-3')).getByText('agent health timed out'),
-    ).toBeInTheDocument();
+    const applyErrorBadge = within(screen.getByTestId('fleet-node-row-3')).getByText('Apply Error');
+    expect(applyErrorBadge.closest('[title]')).toHaveAttribute('title', 'agent health timed out');
+    expect(screen.queryByTestId('node-error-box-3')).not.toBeInTheDocument();
     // Round-3: suppress default "managed" config_mode noise while preserving "template" override and apply_error
     expect(within(liveFleet).queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
     expect(within(screen.getByTestId('fleet-node-row-1')).getByText('template')).toBeInTheDocument();
-    expect(within(screen.getByTestId('fleet-node-row-3')).getByText('Apply Error')).toBeInTheDocument();
     expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
     // Healthy/up node green LiveDot pulses while degraded node dot does not pulse
     const upNodeDot = screen.getByTestId('fleet-node-row-2').querySelector('.wg-live-dot');
@@ -875,13 +874,13 @@ describe('OverviewPage (S03)', () => {
       '.waygate-card',
     )! as HTMLElement;
     await waitFor(() => {
-      expect(within(alertsCard).getByText('0 firing')).toBeInTheDocument();
+      const firingValue = within(alertsCard).getByText('firing').previousElementSibling!;
+      expect(firingValue).toHaveTextContent('0');
     });
+    expect(within(alertsCard).queryByText('0 firing')).not.toBeInTheDocument();
     expect(within(alertsCard).queryByText('1 critical')).not.toBeInTheDocument();
     const critRow = within(alertsCard).getByText('Critical').parentElement!;
     expect(within(critRow).getByText('0')).toBeInTheDocument();
-    const firingValue = within(alertsCard).getByText('firing').previousElementSibling!;
-    expect(firingValue).toHaveTextContent('0');
   });
 
   it('handles Sync (in-flight lock + 502 error), Restart ConfirmDialog, and Alert Mute 1h payload', async () => {
@@ -1469,7 +1468,7 @@ describe('OverviewPage (S03)', () => {
     expect(within(standbyRow).queryByText(/^Up$/i)).not.toBeInTheDocument();
     expect(within(standbyRow).queryByTitle('Xray')).not.toBeInTheDocument();
     expect(within(standbyRow).queryByTitle('HAProxy')).not.toBeInTheDocument();
-    expect(within(standbyRow).getByText('Not configured')).toBeInTheDocument();
+    expect(within(standbyRow).queryByText('Not configured')).not.toBeInTheDocument();
     expect(within(standbyRow).getByRole('button', { name: 'Configure Core' })).toBeInTheDocument();
     expect(within(standbyRow).queryByRole('button', { name: /Sync standby-fi-04/i })).not.toBeInTheDocument();
     expect(

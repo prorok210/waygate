@@ -304,13 +304,14 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
           render={(props) => <button {...props} aria-describedby={dedupeIdList(props['aria-describedby'])} />}
           className={cn(
             'group inline-flex w-full items-center justify-between gap-2 rounded-md border bg-input text-left text-fg',
-            'transition-[border-color,background-color] duration-150 ease-out',
-            'hover:border-line-control-hover data-[open]:border-focus-ring',
-            'focus-visible:border-focus-ring focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring',
+            'transition-[border-color,background-color,box-shadow] duration-150 ease-out',
+            'focus:outline-none focus-visible:outline-none',
             'disabled:cursor-not-allowed disabled:opacity-50',
             'data-[placeholder]:text-fg-muted',
             size === 'sm' ? 'h-8 px-2.5 text-[0.75rem]' : 'h-11 px-3 text-[1rem] md:h-9 md:text-[0.875rem]',
-            isInvalid ? 'border-crit hover:border-crit' : 'border-line-control',
+            isInvalid
+              ? 'border-crit hover:border-crit focus:border-crit focus:ring-1 focus:ring-crit/35 data-[open]:border-crit data-[open]:ring-1 data-[open]:ring-crit/35'
+              : 'border-line-control hover:border-line-control-hover focus:border-focus-ring focus:ring-1 focus:ring-focus-ring/35 data-[open]:border-focus-ring data-[open]:ring-1 data-[open]:ring-focus-ring/35',
             className,
           )}
         >

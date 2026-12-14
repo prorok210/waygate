@@ -5,11 +5,12 @@ import { useI18n } from '@/i18n';
 export interface NodeIPStatusCardProps {
   node: NodeDTO;
   ipProvider: NodeBoundProviderDTO | null;
-  dnsProvider: NodeBoundProviderDTO | null;
+  dnsProvider?: NodeBoundProviderDTO | null;
   latestIpv4Check: IPCheckDTO | null;
   latestIpv6Check: IPCheckDTO | null;
   activeRotation: IPRotationDTO | null;
   runCheckPending: boolean;
+  embedded?: boolean;
   onRunCheck: () => void;
   onOpenChangeIp: () => void;
 }
@@ -17,16 +18,15 @@ export interface NodeIPStatusCardProps {
 export function NodeIPStatusCard({
   node,
   ipProvider,
-  dnsProvider,
   latestIpv4Check,
   latestIpv6Check,
   activeRotation,
   runCheckPending,
+  embedded = false,
   onRunCheck,
   onOpenChangeIp,
 }: NodeIPStatusCardProps) {
   const { t } = useI18n();
-  const domainValue = (node.dns_provider_meta?.record_name || node.public_domain || '').trim();
 
   const renderCheckPill = (check: IPCheckDTO | null) => {
     if (!check) {
@@ -43,29 +43,34 @@ export function NodeIPStatusCard({
     );
   };
 
+  const automationBadge = ipProvider?.capabilities.can_rotate_ip ? (
+    <StatusBadge variant="in_sync" label={t('nodes.ipTab.capAutoRotate')} size="sm" />
+  ) : ipProvider?.capabilities.can_allocate_ip ? (
+    <StatusBadge variant="in_sync" label={t('nodes.ipTab.capAutoAllocate')} size="sm" />
+  ) : (
+    <StatusBadge variant="muted" label={t('nodes.ipTab.capManualStaged')} size="sm" />
+  );
+
   return (
     <section
-      aria-label={t('nodes.ipTab.title')}
-      className="waygate-card flex flex-col gap-4 rounded-xl border border-line-rim bg-surface p-5"
+      aria-label={t('nodes.ipTab.ipEndpointsTitle')}
+      className={
+        embedded
+          ? 'flex flex-col gap-4 p-5'
+          : 'waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5'
+      }
     >
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h3 className="type-heading text-fg">{t('nodes.ipTab.title')}</h3>
-          <p className="type-meta text-fg-secondary">
-            {ipProvider
-              ? t('nodes.ipTab.boundIpProvider', { name: ipProvider.name, kind: ipProvider.kind })
-              : t('nodes.ipTab.noIpProvider')}
-            {dnsProvider
-              ? t('nodes.ipTab.boundDnsSuffix', { name: dnsProvider.name, kind: dnsProvider.kind })
-              : ''}
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h3 className="type-heading text-fg">{t('nodes.ipTab.ipEndpointsTitle')}</h3>
+          {automationBadge}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="secondary"
-            size="md"
-            leftIcon={<Probe size={15} />}
+            size="sm"
+            leftIcon={<Probe size={14} />}
             loading={runCheckPending}
             onClick={onRunCheck}
           >
@@ -73,8 +78,8 @@ export function NodeIPStatusCard({
           </Button>
           <Button
             variant="primary"
-            size="md"
-            leftIcon={<Refresh size={15} />}
+            size="sm"
+            leftIcon={<Refresh size={14} />}
             disabled={Boolean(activeRotation)}
             title={
               activeRotation ? t('nodes.ipTab.changeIpLockedHint', { id: activeRotation.id }) : undefined
@@ -86,44 +91,25 @@ export function NodeIPStatusCard({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <div className="flex flex-col gap-1.5 rounded-md border border-line-hairline bg-input p-3">
-          <div className="flex items-center justify-between gap-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="flex items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/60 px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-col gap-0.5">
             <span className="type-header text-fg-muted">{t('nodes.header.ipv4Label')}</span>
-            {renderCheckPill(latestIpv4Check)}
-          </div>
-          <span translate="no" className="type-mono-sm truncate text-fg">
-            {node.public_ipv4 || '—'}
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-1.5 rounded-md border border-line-hairline bg-input p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="type-header text-fg-muted">
-              {t('nodes.header.ipv6Label')}
-              {node.publish_ipv6 ? ` · ${t('nodes.header.ipv6Published')}` : ''}
+            <span translate="no" className="type-mono-sm truncate text-fg">
+              {node.public_ipv4 || '—'}
             </span>
-            {renderCheckPill(latestIpv6Check)}
           </div>
-          <span translate="no" className="type-mono-sm truncate text-fg">
-            {node.public_ipv6 || '—'}
-          </span>
+          {renderCheckPill(latestIpv4Check)}
         </div>
 
-        <div className="flex flex-col gap-1.5 rounded-md border border-line-hairline bg-input p-3">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="type-header text-fg-muted">{t('nodes.ipTab.domainAndCaps')}</span>
-            {ipProvider?.capabilities.can_rotate_ip ? (
-              <StatusBadge variant="in_sync" label={t('nodes.ipTab.capAutoRotate')} size="sm" />
-            ) : ipProvider?.capabilities.can_allocate_ip ? (
-              <StatusBadge variant="in_sync" label={t('nodes.ipTab.capAutoAllocate')} size="sm" />
-            ) : (
-              <StatusBadge variant="muted" label={t('nodes.ipTab.capManualStaged')} size="sm" />
-            )}
+        <div className="flex items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/60 px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="type-header text-fg-muted">{t('nodes.header.ipv6Label')}</span>
+            <span translate="no" className="type-mono-sm truncate text-fg">
+              {node.public_ipv6 || '—'}
+            </span>
           </div>
-          <span translate="no" className="type-mono-sm truncate text-fg">
-            {domainValue || '—'}
-          </span>
+          {renderCheckPill(latestIpv6Check)}
         </div>
       </div>
 

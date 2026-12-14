@@ -4,43 +4,37 @@ import { cn } from '@/common/cn';
 import { formatPercentAxisTick, formatSignedUnitDelta } from '@/common/format';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { finiteOrNull } from '@/common/numbers';
-import { BentoDrillButton } from '../BentoDrillButton';
-import { Button } from '../Button';
 import { InlineAlertBanner } from '../InlineAlertBanner';
-import { Pill, PillLabel } from '../Pill';
-import { SegmentedControl } from '../SegmentedControl';
 import { Skeleton } from '../Skeleton';
-import { Tabs } from '../Tabs';
+import { TelemetryChartHeader } from './TelemetryChartHeader';
 import type { ActiveTelemetryPoint } from './TelemetryPlotParts';
 import { DEFAULT_CHART_WIDTH, TelemetryRechartsPlot } from './TelemetryRechartsPlot';
 import { TelemetryTable } from './TelemetryTable';
-import { buildPlotSeries, computeSeriesStats, selectXAxisTickTimestamps } from './telemetryMath';
+import {
+  buildPlotSeries,
+  computeSeriesStats,
+  interpolateSeriesAtTs,
+  selectXAxisTickTimestamps,
+} from './telemetryMath';
 import type { TelemetryRange } from './telemetryMath';
 import { DEFAULT_TELEMETRY_CHART_LABELS } from './telemetryTypes';
 import type {
   TelemetryChartLabels,
   TelemetryChartProps,
+  TelemetryChartVariant,
   TelemetryPrimaryColor,
   TelemetrySecondaryColor,
 } from './telemetryTypes';
 
-export type { TelemetryChartLabels, TelemetryChartProps, TelemetryPrimaryColor, TelemetrySecondaryColor };
+export type {
+  TelemetryChartLabels,
+  TelemetryChartProps,
+  TelemetryChartVariant,
+  TelemetryPrimaryColor,
+  TelemetrySecondaryColor,
+};
 
 const DEFAULT_RANGES: readonly TelemetryRange[] = ['1h', '6h', '24h', '7d'];
-
-const PRIMARY_LEGEND_DOT: Record<TelemetryPrimaryColor, string> = {
-  info: 'bg-info',
-  purple: 'bg-series-violet',
-  ok: 'bg-ok',
-  accent: 'bg-accent',
-  teal: 'bg-series-teal',
-};
-
-const SECONDARY_LEGEND_DOT: Record<TelemetrySecondaryColor, string> = {
-  ok: 'bg-ok',
-  teal: 'bg-series-teal',
-  purple: 'bg-series-violet',
-};
 
 export function TelemetryChart({
   title,
@@ -72,6 +66,7 @@ export function TelemetryChart({
   drillLabel = 'Inspect telemetry detail',
   height = 220,
   compact = false,
+  variant = 'default',
   loading = false,
   error = null,
   onRetry,
@@ -87,6 +82,7 @@ export function TelemetryChart({
   const [showPrimary, setShowPrimary] = useState(true);
   const [showSecondary, setShowSecondary] = useState(true);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
+  const [hoverTs, setHoverTs] = useState<number | null>(null);
   const [showTable, setShowTable] = useState(false);
 
   const builtSeries = useMemo(() => buildPlotSeries(points), [points]);
@@ -122,6 +118,14 @@ export function TelemetryChart({
 
   const primaryValues = useMemo(() => sourcePoints.map((pt) => pt.primary), [sourcePoints]);
   const stats = useMemo(() => computeSeriesStats(primaryValues), [primaryValues]);
+  const secondaryValues = useMemo(
+    () => (hasSecondaryData ? sourcePoints.map((pt) => pt.secondary ?? Number.NaN) : []),
+    [hasSecondaryData, sourcePoints],
+  );
+  const secondaryStats = useMemo(
+    () => (hasSecondaryData ? computeSeriesStats(secondaryValues) : null),
+    [hasSecondaryData, secondaryValues],
+  );
   const windowAvg = stats?.avg ?? 0;
 
   const svgHeight = Math.max(compact ? 130 : 160, height);
@@ -134,7 +138,7 @@ export function TelemetryChart({
       const s = effectiveShowSecondary ? finiteOrNull(pt.secondary) : null;
       if (s !== null && s > maxVal) maxVal = s;
     }
-    if (windowAvg > maxVal) {
+    if (windowAvg > maxVal && (variant === 'default' || !hasSecondaryData)) {
       maxVal = windowAvg;
     }
     if (yAxisMax !== undefined && Number.isFinite(yAxisMax)) {
@@ -145,7 +149,15 @@ export function TelemetryChart({
     }
     if (maxVal <= 0) return 10;
     return maxVal * 1.18;
-  }, [effectiveShowPrimary, effectiveShowSecondary, sourcePoints, windowAvg, yAxisMax]);
+  }, [
+    effectiveShowPrimary,
+    effectiveShowSecondary,
+    hasSecondaryData,
+    sourcePoints,
+    variant,
+    windowAvg,
+    yAxisMax,
+  ]);
 
   const axisFormatter = useMemo(
     () =>
@@ -188,6 +200,28 @@ export function TelemetryChart({
     };
   }, [activeIndex, effectiveShowSecondary, sourcePoints, stats, windowAvg]);
 
+  const displayedPoint = useMemo<ActiveTelemetryPoint | null>(() => {
+    if (hoverTs === null) return activePoint;
+    const sample = interpolateSeriesAtTs(builtSeries, hoverTs);
+    if (!sample) return activePoint;
+    const nearPeak =
+      Boolean(stats) &&
+      !sample.inGap &&
+      sample.snappedSourceIndex !== null &&
+      sample.snappedSourceIndex === stats!.peakIndex;
+    return {
+      ts: sample.ts,
+      val: sample.val,
+      secVal: sample.secVal,
+      total: sample.total,
+      delta: sample.val !== null && stats ? sample.val - windowAvg : null,
+      isPeak: nearPeak,
+      inGap: sample.inGap,
+    };
+  }, [activePoint, builtSeries, hoverTs, stats, windowAvg]);
+
+  const isInspecting = hoverTs !== null || scrubIndex !== null;
+
   const handleToggleSeries = (which: 'primary' | 'secondary') => {
     if (!hasSecondaryData) return;
     if (which === 'primary') {
@@ -200,6 +234,7 @@ export function TelemetryChart({
   };
 
   const handlePlotKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    setHoverTs(null);
     const n = sourcePoints.length;
     if (n === 0) return;
     const current = activeIndex ?? 0;
@@ -248,7 +283,15 @@ export function TelemetryChart({
     return { value: diff, formatted: deltaFormatter(diff) };
   }, [deltaFormatter, headlineDelta, stats, windowAvg]);
 
-  const HeadingTag = headingLevel;
+  const handleTabChange = onTabChange
+    ? (next: string) => {
+        setScrubIndex(null);
+        setHoverTs(null);
+        setShowPrimary(true);
+        setShowSecondary(true);
+        onTabChange(next);
+      }
+    : undefined;
 
   return (
     <section
@@ -259,116 +302,48 @@ export function TelemetryChart({
         className,
       )}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <HeadingTag className="type-heading text-fg">{title}</HeadingTag>
-          {badge ? (
-            <Pill size="md" translate="no" className="mono border-line-hairline bg-input text-fg-secondary">
-              {badge}
-            </Pill>
-          ) : null}
-          {headerExtra}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {onRangeChange ? (
-            <SegmentedControl
-              aria-label={`${title} ${resolvedLabels.timeRange}`}
-              value={range}
-              onValueChange={onRangeChange}
-              options={rangeOptions.map((opt) => ({ value: opt, label: opt }))}
-              size="sm"
-            />
-          ) : null}
-
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={showTable}
-            onClick={() => setShowTable((prev) => !prev)}
-          >
-            {showTable ? tableToggleLabels.showChart : tableToggleLabels.showTable}
-          </Button>
-
-          {drillTo ? <BentoDrillButton to={drillTo} aria-label={drillLabel} /> : null}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {headlineValue ? (
-          <div className="flex flex-wrap items-baseline gap-2">
-            <span className="type-kpi num text-fg">{headlineValue}</span>
-            {headlineUnit ? <span className="type-kpi-unit text-fg-muted">{headlineUnit}</span> : null}
-            {resolvedHeadlineDelta ? (
-              <Pill
-                size="md"
-                className={cn(
-                  'mono px-2',
-                  resolvedHeadlineDelta.value >= 0
-                    ? 'border-transparent bg-ok-tint text-ok'
-                    : 'border-transparent bg-info-tint text-info',
-                )}
-              >
-                {`${resolvedHeadlineDelta.formatted} ${resolvedLabels.vsAvg}`}
-              </Pill>
-            ) : null}
-          </div>
-        ) : tabs && tabs.length > 1 && onTabChange ? (
-          <Tabs
-            aria-label={`${title} ${resolvedLabels.metric}`}
-            value={activeTab}
-            onValueChange={(next) => {
-              setScrubIndex(null);
-              setShowPrimary(true);
-              setShowSecondary(true);
-              onTabChange(next);
-            }}
-            items={tabs}
-          />
-        ) : (
-          <span className="type-meta text-fg-secondary">{primaryLabel}</span>
-        )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={effectiveShowPrimary}
-            onClick={() => handleToggleSeries('primary')}
-            className={cn(
-              'waygate-touch-target waygate-pill inline-flex h-7 items-center gap-1.5 rounded-sm border px-2.5 text-[0.75rem] leading-none transition-[opacity,border-color,background-color] duration-150 ease-out',
-              effectiveShowPrimary
-                ? 'border-line-hairline bg-elevated text-fg hover:border-line-rim'
-                : 'border-transparent bg-input text-fg-muted opacity-60 hover:opacity-85',
-            )}
-          >
-            <span
-              className={cn('size-2 rounded-full', PRIMARY_LEGEND_DOT[primaryColor])}
-              aria-hidden="true"
-            />
-            <PillLabel>{primaryLabel}</PillLabel>
-          </button>
-
-          {secondaryLabel && hasSecondaryData ? (
-            <button
-              type="button"
-              aria-pressed={effectiveShowSecondary}
-              onClick={() => handleToggleSeries('secondary')}
-              className={cn(
-                'waygate-touch-target waygate-pill inline-flex h-7 items-center gap-1.5 rounded-sm border px-2.5 text-[0.75rem] leading-none transition-[opacity,border-color,background-color] duration-150 ease-out',
-                effectiveShowSecondary
-                  ? 'border-line-hairline bg-elevated text-fg hover:border-line-rim'
-                  : 'border-transparent bg-input text-fg-muted opacity-60 hover:opacity-85',
-              )}
-            >
-              <span
-                className={cn('size-2 rounded-full', SECONDARY_LEGEND_DOT[secondaryColor])}
-                aria-hidden="true"
-              />
-              <PillLabel>{secondaryLabel}</PillLabel>
-            </button>
-          ) : null}
-        </div>
-      </div>
+      <TelemetryChartHeader
+        title={title}
+        headingLevel={headingLevel}
+        badge={badge}
+        headerExtra={headerExtra}
+        variant={variant}
+        primaryLabel={primaryLabel}
+        secondaryLabel={hasSecondaryData ? secondaryLabel : null}
+        primaryColor={primaryColor}
+        secondaryColor={secondaryColor}
+        hasSecondaryData={hasSecondaryData}
+        effectiveShowPrimary={effectiveShowPrimary}
+        effectiveShowSecondary={effectiveShowSecondary}
+        onToggleSeries={handleToggleSeries}
+        range={range}
+        onRangeChange={onRangeChange}
+        rangeOptions={rangeOptions}
+        tabs={tabs}
+        activeTab={activeTab}
+        onTabChange={handleTabChange}
+        headlineValue={headlineValue}
+        headlineUnit={headlineUnit}
+        resolvedHeadlineDelta={resolvedHeadlineDelta}
+        resolvedLabels={resolvedLabels}
+        showTable={showTable}
+        onToggleTable={() => {
+          setHoverTs(null);
+          setShowTable((prev) => !prev);
+        }}
+        tableToggleLabels={tableToggleLabels}
+        drillTo={drillTo}
+        drillLabel={drillLabel}
+        hasData={sourcePoints.length > 0}
+        loading={loading}
+        error={error}
+        stats={stats}
+        secondaryStats={secondaryStats}
+        displayedPoint={displayedPoint}
+        isInspecting={isInspecting}
+        valueFormatter={valueFormatter}
+        totalFormatter={totalFormatter}
+      />
 
       {loading ? (
         <Skeleton variant="chart" height={`${svgHeight}px`} />
@@ -405,6 +380,8 @@ export function TelemetryChart({
         />
       ) : (
         <TelemetryRechartsPlot
+          variant={variant}
+          hasSecondaryData={hasSecondaryData}
           builtSeries={builtSeries}
           range={range}
           svgHeight={svgHeight}
@@ -414,7 +391,9 @@ export function TelemetryChart({
           xAxisTicks={xAxisTicks}
           stats={stats}
           windowAvg={windowAvg}
-          activePoint={activePoint}
+          displayedPoint={displayedPoint}
+          isInspecting={isInspecting}
+          onHoverTsChange={setHoverTs}
           primaryLabel={primaryLabel}
           secondaryLabel={hasSecondaryData ? secondaryLabel : null}
           primaryColor={primaryColor}

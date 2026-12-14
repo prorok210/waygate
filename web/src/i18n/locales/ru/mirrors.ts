@@ -250,7 +250,7 @@ export const mirrorsRu = {
     preflightNodeCore: 'Ядро: {{core}}',
     preflightCapDropInTitle: 'Выдайте CAP_NET_BIND_SERVICE через systemd drop-in',
     preflightCapDropInBody:
-      'Для нод без ядра (core_type=none) при порте < 1024 сохраните файл /etc/systemd/system/waygate-agent.service.d/cap-net-bind.conf и выполните systemctl daemon-reload && systemctl restart waygate-agent:',
+      'Для нод без ядра при порте < 1024 сохраните файл /etc/systemd/system/waygate-agent.service.d/cap-net-bind.conf и выполните systemctl daemon-reload && systemctl restart waygate-agent:',
     preflightCopySnippet: 'Копировать сниппет',
     preflightSnippetCopied: 'Сниппет скопирован',
     preflightResolved: 'DNS-записи: {{ips}}',
@@ -280,8 +280,10 @@ export const mirrorsRu = {
   },
   nodeCard: {
     heading: 'Зеркала подписок',
+    shortHeading: 'Зеркала',
     subtitle: 'Управляемые HTTPS-эндпоинты, развёрнутые на этой ноде.',
     empty: 'На этой ноде пока не развёрнуты зеркала подписок.',
+    requiresReverse: 'Только для reverse-нод',
     manageAll: 'Все зеркала',
   },
   external: {

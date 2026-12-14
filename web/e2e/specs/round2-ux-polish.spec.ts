@@ -557,7 +557,7 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
 
     // Header is strictly read-only (NO Core Driver switcher) and shows IPv6 in Endpoints
     await expect(page.getByRole('radiogroup', { name: /core driver/i })).toHaveCount(0);
-    await expect(page.getByTestId('node-core-status')).toContainText('Xray (VLESS)');
+    await expect(page.getByTestId('node-core-status')).toContainText('Xray');
     await expect(page.getByTestId('header-endpoint-ipv6')).toContainText('2001:db8::51');
     await maybeCaptureR2Screenshot(page, 'node-detail-1440.png');
 
@@ -586,10 +586,9 @@ test.describe('Round-2 UX Polish — Shell, Radix Select, Overview, Node Core Sw
     await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
     await page.getByTestId('activate-core-haproxy').click();
 
-    await expect(
-      page.getByRole('heading', { level: 3, name: 'HAProxy · Specialized Core Form' }),
-    ).toBeVisible();
-    await expect(page.getByTestId('node-core-status')).toContainText('HAProxy (L4)');
+    await expect(page.getByRole('heading', { level: 1, name: 'Configure HAProxy' })).toBeVisible();
+    await page.getByRole('button', { name: 'Activate & Apply' }).click();
+    await expect(page.getByTestId('core-runtime-card')).toContainText('HAProxy');
     assertNoErrors();
   });
 

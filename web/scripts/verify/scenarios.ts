@@ -88,7 +88,20 @@ export const scenarios: Scenario[] = [
     },
   },
   { name: 'node-detail', path: '/nodes/1', viewports: ['desktop'] },
+  { name: 'node-detail-telemetry', path: '/nodes/1?tab=telemetry', viewports: ['desktop', 'mobile'] },
   { name: 'node-detail-core', path: '/nodes/1?tab=core', viewports: ['desktop', 'mobile'] },
+  { name: 'node-core-edit', path: '/nodes/1/core/edit', viewports: ['desktop', 'mobile'] },
+  {
+    name: 'node-edit-drawer',
+    path: '/nodes/1',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const btn = page.getByTestId('node-edit-button');
+      await btn.waitFor({ state: 'visible' });
+      await btn.click();
+      await page.getByTestId('node-host-network-settings').waitFor({ state: 'visible' });
+    },
+  },
   { name: 'node-detail-ip', path: '/nodes/1?tab=ip', viewports: ['desktop', 'mobile'] },
   {
     name: 'xray-install-dialog',

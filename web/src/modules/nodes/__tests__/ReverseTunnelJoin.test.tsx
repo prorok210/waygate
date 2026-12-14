@@ -3,9 +3,9 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   AddNodeDrawer,
-  NodeChainsAndTopologyTab,
+  EditNodeDrawer,
   NodeConnectionBadge,
-  NodeDetailHeader,
+  NodeDetailNotices,
   NodesTable,
   ReverseTunnelJoinSection,
   getNodeAgentStatus,
@@ -262,8 +262,9 @@ describe('Reverse tunnel UI & onboarding', () => {
     expect(nodeNeedsAttention(connectedRev)).toBe(false);
   });
 
-  it('allows editing and saving a reverse-tunnel node with empty agent_addr in NodeChainsAndTopologyTab', async () => {
+  it('allows editing and saving a reverse-tunnel node with empty agent_addr in EditNodeDrawer', async () => {
     const user = userEvent.setup();
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: [] });
     const revNode = makeNode({
       id: 21,
       name: 'rev-edge-edit',
@@ -278,21 +279,23 @@ describe('Reverse tunnel UI & onboarding', () => {
       public_ipv4: '198.51.100.21',
     });
 
-    const { wrapper } = renderWithProviders(<NodeChainsAndTopologyTab node={revNode} chains={[]} />);
+    const { wrapper } = renderWithProviders(<EditNodeDrawer open onOpenChange={() => {}} node={revNode} />);
     render(wrapper);
 
     // Reverse nodes show read-only agent_id rather than requiring agent_addr.
     expect(screen.getByDisplayValue('agent-0123456789abcdef')).toBeDisabled();
 
     await user.type(screen.getByLabelText(/Public IPv4/i), '198.51.100.21');
-    await user.click(screen.getByRole('button', { name: /Save Settings/i }));
+    await user.click(screen.getByTestId('edit-node-save-btn'));
 
-    expect(patchSpy).toHaveBeenCalledWith(
-      21,
-      expect.objectContaining({
-        name: 'rev-edge-edit',
-        public_ipv4: '198.51.100.21',
-      }),
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(
+        21,
+        expect.objectContaining({
+          name: 'rev-edge-edit',
+          public_ipv4: '198.51.100.21',
+        }),
+      ),
     );
     expect(patchSpy.mock.calls[0]?.[1]).not.toHaveProperty('agent_addr');
   });
@@ -406,18 +409,18 @@ describe('Reverse tunnel UI & onboarding', () => {
 
     unmount();
 
-    // NodeDetailHeader (EN): renders InlineAlertBanner with localized fallback instead of empty message.
+    // NodeDetailNotices (EN): renders InlineAlertBanner with localized fallback instead of empty message.
     const { wrapper: headerWrapper } = renderWithProviders(
-      <NodeDetailHeader detail={makeNodeDetail({ node: disconnectedNoErr })} />,
+      <NodeDetailNotices detail={makeNodeDetail({ node: disconnectedNoErr })} />,
     );
     const { unmount: unmountHeader } = render(headerWrapper);
     const alertBanner = screen.getByRole('alert');
     expect(alertBanner).toHaveTextContent('Tunnel Disconnected');
     unmountHeader();
 
-    // NodeDetailHeader (RU): renders localized Russian fallback message.
+    // NodeDetailNotices (RU): renders localized Russian fallback message.
     const { wrapper: ruHeaderWrapper } = renderWithProviders(
-      <NodeDetailHeader detail={makeNodeDetail({ node: disconnectedNoErr })} />,
+      <NodeDetailNotices detail={makeNodeDetail({ node: disconnectedNoErr })} />,
       { lang: 'ru' },
     );
     const { unmount: unmountRuHeader } = render(ruHeaderWrapper);
@@ -436,7 +439,7 @@ describe('Reverse tunnel UI & onboarding', () => {
     expect(nodeNeedsAttention(directWhitespaceErr)).toBe(false);
     expect(getNodeAttentionMessage(directWhitespaceErr, 'Tunnel Disconnected')).toBe('');
     const { wrapper: directHeaderWrapper } = renderWithProviders(
-      <NodeDetailHeader detail={makeNodeDetail({ node: directWhitespaceErr })} />,
+      <NodeDetailNotices detail={makeNodeDetail({ node: directWhitespaceErr })} />,
     );
     render(directHeaderWrapper);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

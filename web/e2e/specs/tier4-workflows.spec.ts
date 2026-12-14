@@ -121,26 +121,25 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.locator('#node-tab-core').click();
     await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
     await page.getByTestId('activate-core-haproxy').click();
-    await expect(
-      page.getByRole('heading', { level: 3, name: 'HAProxy · Specialized Core Form' }),
-    ).toBeVisible();
+    await expect(page).toHaveURL(/\/nodes\/\d+\/core\/edit\?driver=haproxy/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Configure HAProxy' })).toBeVisible();
+    await page.getByRole('button', { name: 'Activate & Apply' }).click();
+    await expect(page).toHaveURL(/\/nodes\/\d+\?tab=core/);
+    await expect(page.getByTestId('core-runtime-card')).toContainText('HAProxy');
 
-    // 2. Verify S05 mTLS health, Host Diagnostics, and activate Xray + REALITY on exit node
+    // 2. Verify S05 mTLS health, live Overview host info, and activate Xray + REALITY on exit node
     await page.getByRole('link', { name: 'Nodes' }).first().click();
     await page.getByRole('link', { name: exitName }).first().click();
     await expect(page).toHaveURL(/\/nodes\/\d+/);
-    await page.locator('#node-tab-host').click();
-    await expect(page.getByText('4 vCPU')).toBeVisible();
-    await expect(page.getByText('6.1.0-25-amd64')).toBeVisible();
-    await expect(page.getByText('CC: bbr')).toBeVisible();
+    await expect(page.getByText('4 vCPU').first()).toBeVisible();
+    await expect(page.getByText(/6\.1\.0-25-amd64.*\(bbr\)/)).toBeVisible();
     await expect(page.getByText(/Debian GNU\/Linux 12/)).toBeVisible();
 
     await page.locator('#node-tab-core').click();
     await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
     await page.getByTestId('activate-core-xray').click();
-    await expect(
-      page.getByRole('heading', { level: 3, name: 'Xray (VLESS) · Specialized Core Form' }),
-    ).toBeVisible();
+    await expect(page).toHaveURL(/\/nodes\/\d+\/core\/edit\?driver=xray/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Configure Xray' })).toBeVisible();
     const [keygenRes] = await Promise.all([
       page.waitForResponse(
         (res) => res.url().includes('/api/v1/nodes/reality-keygen') && res.request().method() === 'POST',
@@ -151,9 +150,10 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await expect(page.getByTestId('xray-keygen-result')).toBeVisible();
     await page.getByRole('button', { name: /Apply Keys/i }).click();
     await page.locator('#core-xray-reality-sni').fill(RFC_NODES.alpha.reality_sni);
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
-    await expect(page.getByTestId('node-core-status')).toContainText('Xray (VLESS)');
-    await expect(page.getByTestId('node-core-status')).toContainText('Running');
+    await page.getByRole('button', { name: 'Activate & Apply' }).click();
+    await expect(page).toHaveURL(/\/nodes\/\d+\?tab=core/);
+    await expect(page.getByTestId('core-runtime-card')).toContainText('Xray');
+    await expect(page.getByTestId('core-runtime-card')).toContainText('Running');
 
     // 3. Create SOCKS5 External Gateway (S07)
     const gwName = uniqueSuffix('boot-socks');
@@ -244,22 +244,20 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await mockAgent.setOptions({ failApply: true });
 
     await injectSessionCookies(page, api);
-    await page.goto(`/nodes/${node.id}?tab=config`);
+    await page.goto(`/nodes/${node.id}/core/edit`);
 
-    await page
-      .getByRole('radiogroup', { name: 'Client transport' })
-      .getByRole('radio', { name: 'vision' })
-      .click();
+    await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
     await page.getByRole('button', { name: 'Save & Apply' }).click();
 
-    await expect(page.getByText('APPLY_DEFERRED')).toBeVisible();
-    await expect(page.getByText('simulated agent apply failure', { exact: true })).toBeVisible();
+    await expect(page.getByText('Saved Without Live Apply')).toBeVisible();
+    await expect(page.getByText(/simulated agent apply failure/i)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry Sync' })).toBeVisible();
 
     await mockAgent.setOptions({ failApply: false });
     await page.getByRole('button', { name: 'Retry Sync' }).click();
     await expect(page.getByText('Node synced cleanly')).toBeVisible();
-    await expect(page.getByText('In Sync')).toBeVisible();
+    await page.goto(`/nodes/${node.id}?tab=core`);
+    await expect(page.getByTestId('core-runtime-card').getByText('In Sync')).toBeVisible();
 
     const requests = await mockAgent.getRequests();
     expect(
@@ -798,7 +796,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await expect(page.getByRole('heading', { name: 'Control plane unreachable' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry Connection' })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Check wg0' }).click();
+    await page.getByRole('button', { name: 'Check Private Network' }).click();
     await expect(page.locator('#boot-wg-checklist')).toBeVisible();
 
     await isolated.recoverFromUnreachable();
@@ -863,10 +861,11 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     // 3. Operate Node Detail tablist strictly with ArrowRight + Enter
     await page.locator('#node-tab-overview').focus();
     await page.keyboard.press('ArrowRight');
+    await expect(page.locator('#node-tab-telemetry')).toBeFocused();
+    await expect(page.locator('#node-tabpanel-telemetry')).toBeVisible();
+    await page.keyboard.press('ArrowRight');
     await expect(page.locator('#node-tab-core')).toBeFocused();
     await expect(page.locator('#node-tabpanel-core')).toBeVisible();
-    await page.keyboard.press('ArrowRight');
-    await expect(page.locator('#node-tab-host')).toBeFocused();
 
     // 4. Open AddNodeDrawer on /nodes via keyboard, dirty form, Escape -> Discard Changes
     await page.goto('/nodes');

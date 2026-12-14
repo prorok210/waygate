@@ -35,6 +35,25 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
   const [ipMeta, setIpMeta] = useState<Record<string, string>>(node.ip_provider_meta ?? {});
   const [dnsMeta, setDnsMeta] = useState<Record<string, string>>(node.dns_provider_meta ?? {});
   const [bindingError, setBindingError] = useState<string | null>(null);
+  const [editingProviders, setEditingProviders] = useState<boolean>(false);
+
+  const resetBindingsDraft = () => {
+    setIpProviderId(node.ip_provider_id !== null ? String(node.ip_provider_id) : '');
+    setDnsProviderId(node.dns_provider_id !== null ? String(node.dns_provider_id) : '');
+    setIpMeta(node.ip_provider_meta ?? {});
+    setDnsMeta(node.dns_provider_meta ?? {});
+    setBindingError(null);
+  };
+
+  const startEditingProviders = () => {
+    resetBindingsDraft();
+    setEditingProviders(true);
+  };
+
+  const cancelEditingProviders = () => {
+    resetBindingsDraft();
+    setEditingProviders(false);
+  };
 
   const [changeIpOpen, setChangeIpOpen] = useState<boolean>(initialChangeIpOpen);
   const [prevInitialChangeIpOpen, setPrevInitialChangeIpOpen] = useState<boolean>(initialChangeIpOpen);
@@ -219,24 +238,38 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
         dns_provider_meta: cleanedDnsMeta,
       });
     },
-    onSuccess: () => {
+    onSuccess: (updatedNode) => {
       setBindingError(null);
+      setEditingProviders(false);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.providerInfo(node.id) });
+      if (updatedNode.ip_provider_id !== null) {
+        void queryClient.invalidateQueries({ queryKey: nodesKeys.providerInfo(node.id) });
+      } else {
+        queryClient.removeQueries({ queryKey: nodesKeys.providerInfo(node.id) });
+      }
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       toast({ severity: 'success', title: t('nodes.ipTab.bindingsUpdated') });
     },
     onError: (err) => {
-      if (err instanceof ApiError) {
-        setBindingError(`${err.code}: ${err.error}`);
-      } else {
-        setBindingError(err instanceof Error ? err.message : t('nodes.ipTab.bindingsSaveFailed'));
-      }
+      const description =
+        err instanceof ApiError
+          ? err.error
+          : err instanceof Error
+            ? err.message
+            : t('nodes.ipTab.bindingsSaveFailed');
+      setBindingError(description);
+      toast({
+        severity: 'error',
+        title: t('nodes.ipTab.bindingsSaveFailed'),
+        description,
+      });
     },
   });
 
   return {
+    allProviders: bindings.allProviders,
+    descriptorByKind: bindings.descriptorByKind,
     vmProviders: bindings.vmProviders,
     dnsProviders: bindings.dnsProviders,
     capableDnsProviders: bindings.capableDnsProviders,
@@ -244,6 +277,9 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
     selectedDnsProvider: bindings.selectedDnsProvider,
     selectedIpDescriptor: bindings.selectedIpDescriptor,
     selectedDnsDescriptor: bindings.selectedDnsDescriptor,
+    editingProviders,
+    startEditingProviders,
+    cancelEditingProviders,
     ipProviderId,
     setIpProviderId: (nextId: string) => {
       setIpProviderId(nextId);

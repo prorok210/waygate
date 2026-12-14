@@ -1,12 +1,29 @@
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
+import type { NodeHostInfoDTO } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { nodesQueries } from '../api/nodes.queries';
 
-export function useNodeHostDiagnostics(nodeId: number) {
+function isValidHostInfo(raw: unknown): raw is NodeHostInfoDTO {
+  if (!raw || typeof raw !== 'object') return false;
+  const candidate = raw as Partial<NodeHostInfoDTO>;
+  return Boolean(
+    candidate.cpu &&
+    typeof candidate.cpu === 'object' &&
+    candidate.memory &&
+    typeof candidate.memory === 'object' &&
+    candidate.connections &&
+    typeof candidate.connections === 'object' &&
+    Array.isArray(candidate.disks) &&
+    Array.isArray(candidate.interfaces),
+  );
+}
+
+export function useNodeHostDiagnostics(nodeId: number, enabled = true) {
   const { t } = useI18n();
   const hostQuery = useQuery({
     ...nodesQueries.hostinfo(nodeId),
+    enabled: enabled && nodeId > 0,
     retry: false,
   });
 
@@ -24,7 +41,7 @@ export function useNodeHostDiagnostics(nodeId: number) {
   }
 
   return {
-    info: hostQuery.data,
+    info: isValidHostInfo(hostQuery.data) ? hostQuery.data : undefined,
     isLoading: hostQuery.isLoading,
     isFetching: hostQuery.isFetching,
     errorInfo,

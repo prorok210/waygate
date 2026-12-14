@@ -92,6 +92,7 @@ export const overviewEn = {
   liveFleetEnabled: 'Enabled ({{count}})',
   liveFleetEmptyFiltered: 'No enabled nodes available',
   liveFleetResetScope: 'Show All Nodes',
+  liveFleetViewAll: 'All nodes',
   liveFleetPendingPoll: 'Pending Poll',
   liveFleetAgentOnlyTag: 'agent only',
   liveFleetNotConfigured: 'Not configured',

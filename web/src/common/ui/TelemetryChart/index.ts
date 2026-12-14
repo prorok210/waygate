@@ -2,6 +2,7 @@ export { TelemetryChart } from './TelemetryChart';
 export type {
   TelemetryChartLabels,
   TelemetryChartProps,
+  TelemetryChartVariant,
   TelemetryPrimaryColor,
   TelemetrySecondaryColor,
 } from './TelemetryChart';

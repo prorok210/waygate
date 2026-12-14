@@ -37,6 +37,49 @@ const DEFAULT_CONFIG_SNAPSHOT = {
   secrets_masked: true,
 };
 
+const DEFAULT_HOST_INFO = {
+  node_id: 1,
+  timestamp: 1700003600,
+  hostname: 'edge-eu-01.example.com',
+  os: 'linux',
+  distro: 'Debian GNU/Linux 12 (bookworm)',
+  distro_id: 'debian',
+  kernel: '6.1.0-28-amd64',
+  arch: 'amd64',
+  uptime_sec: 1843200,
+  tcp_congestion: 'bbr',
+  cpu: { cores: 4, model: 'AMD EPYC', usage_pct: 18.4, load1: 0.42, load5: 0.38, load15: 0.31 },
+  memory: {
+    ram_total_bytes: 2 * 1024 ** 3,
+    ram_used_bytes: 512 * 1024 ** 2,
+    ram_avail_bytes: 1536 * 1024 ** 2,
+    swap_total_bytes: 1024 ** 3,
+    swap_used_bytes: 64 * 1024 ** 2,
+    swap_avail_bytes: 960 * 1024 ** 2,
+  },
+  connections: { total: 184, tcp: 160, udp: 24, tcp_time_wait: 19 },
+  disks: [
+    {
+      device: '/dev/vda1',
+      mountpoint: '/',
+      fs_type: 'ext4',
+      total_bytes: 40 * 1024 ** 3,
+      used_bytes: 12.5 * 1024 ** 3,
+      avail_bytes: 27.5 * 1024 ** 3,
+      used_pct: 31.2,
+    },
+  ],
+  interfaces: [
+    {
+      name: 'eth0',
+      state: 'UP',
+      mtu: 1500,
+      ipv4: ['198.51.100.11/24'],
+      ipv6: ['2001:db8::11/64'],
+    },
+  ],
+};
+
 describe('NodeDetailPage (S05)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -48,6 +91,7 @@ describe('NodeDetailPage (S05)', () => {
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(DEFAULT_CONFIG_SNAPSHOT);
     vi.spyOn(nodesApi, 'getCoreInstallStatus').mockResolvedValue({ state: 'idle', progress_pct: 0 });
+    vi.spyOn(nodesApi, 'hostinfo').mockResolvedValue(DEFAULT_HOST_INFO);
     vi.spyOn(nodesApi, 'providerInfo').mockResolvedValue({
       node_id: 1,
       supported: false,
@@ -64,8 +108,8 @@ describe('NodeDetailPage (S05)', () => {
           cpu_pct: 15,
           disk_used_pct: 31.2,
           load1: 0.42,
-          mem_total_bytes: 2048,
-          mem_used_bytes: 512,
+          mem_total_bytes: 2 * 1024 ** 3,
+          mem_used_bytes: 512 * 1024 ** 2,
           net_rx_bps: 100000,
           net_tx_bps: 200000,
           active_users: 14,
@@ -76,8 +120,8 @@ describe('NodeDetailPage (S05)', () => {
           cpu_pct: 22,
           disk_used_pct: 31.8,
           load1: 0.55,
-          mem_total_bytes: 2048,
-          mem_used_bytes: 768,
+          mem_total_bytes: 2 * 1024 ** 3,
+          mem_used_bytes: 768 * 1024 ** 2,
           net_rx_bps: 150000,
           net_tx_bps: 250000,
           active_users: 16,
@@ -87,7 +131,7 @@ describe('NodeDetailPage (S05)', () => {
     });
   });
 
-  it('renders read-only 4-column header with IPv6 and single mTLS addr, host-only SubHeaderStrip actions, and roving tab order', async () => {
+  it('renders 3-column Identity header (OS | Agent | Core), Endpoints & Associations, host-only SubHeaderStrip actions, and 4-tab roving order', async () => {
     const user = userEvent.setup();
     const detailSpy = vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
@@ -108,60 +152,58 @@ describe('NodeDetailPage (S05)', () => {
     expect(await screen.findByRole('heading', { name: 'edge-eu-01' })).toBeInTheDocument();
     expect(detailSpy).toHaveBeenCalledWith(1, expect.objectContaining({ signal: expect.any(AbortSignal) }));
 
-    // Read-only header: NO Core Driver switcher, NO installed-cores strip, NO Xray install button
+    // Read-only header: NO Core Driver switcher, NO Xray install button
     expect(screen.queryByRole('radiogroup', { name: /core driver/i })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('node-installed-cores')).not.toBeInTheDocument();
     expect(screen.queryByTestId('header-xray-install-btn')).not.toBeInTheDocument();
 
-    // 4-column summary strip shows Agent, read-only Core + Running + version, Endpoints (IPv4 + IPv6 + Private + mTLS once), Transport
+    // 3-column Identity strip: OS (with distro icon), Agent, Core
+    expect(await screen.findByTestId('node-os-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('node-header-host')).toHaveTextContent('Debian GNU/Linux 12 (bookworm)');
     expect(screen.getByTestId('node-agent-status')).toHaveTextContent('Online');
     expect(screen.getByTestId('node-agent-status')).toHaveTextContent('v0.5.0');
-    const agentDot = screen.getByTestId('node-agent-status').querySelector('.wg-live-dot');
-    expect(agentDot).toHaveAttribute('data-tone', 'ok');
-    expect(agentDot).toHaveAttribute('data-live', 'true');
-    expect(agentDot).toHaveClass('wg-live-dot-pulse');
-    expect(screen.getByTestId('node-core-status')).toHaveTextContent('Xray (VLESS)');
+    expect(screen.getByTestId('node-core-status')).toHaveTextContent('Xray');
     expect(screen.getByTestId('node-core-status')).toHaveTextContent('Running');
     expect(screen.getByTestId('node-core-status')).toHaveTextContent('v25.1.1');
-    const coreDot = screen.getByTestId('node-core-status').querySelector('.wg-live-dot');
-    expect(coreDot).toHaveAttribute('data-tone', 'ok');
-    expect(coreDot).toHaveAttribute('data-live', 'true');
-    expect(coreDot).toHaveClass('wg-live-dot-pulse');
-    expect(screen.getByTestId('header-endpoint-ipv6')).toHaveTextContent('2001:db8::11');
-    expect(screen.getByTestId('header-endpoint-ipv6-mode')).toHaveTextContent('published');
-    expect(screen.getByTestId('node-header-endpoints')).toHaveTextContent('Private');
-    expect(screen.getByTestId('node-header-endpoints')).not.toHaveTextContent('wg0');
-    expect(screen.getAllByText('10.250.0.11:9223')).toHaveLength(1);
     expect(screen.getByTestId('node-transport-client')).toHaveTextContent('xhttp');
     expect(screen.getByTestId('node-transport-transit')).toHaveTextContent('xhttp');
 
-    // SubHeaderStrip keeps ONLY host actions (no Sync/Restart Core on Overview)
+    // Symmetric Endpoints card + Associations card
+    const endpoints = screen.getByTestId('node-header-endpoints');
+    expect(endpoints).toHaveTextContent('198.51.100.11');
+    expect(endpoints).toHaveTextContent('2001:db8::11');
+    expect(endpoints).toHaveTextContent('Private');
+    expect(endpoints).not.toHaveTextContent('wg0');
+    expect(screen.getAllByText('10.250.0.11:9223')).toHaveLength(1);
+
+    const relations = screen.getByTestId('node-header-routing');
+    expect(within(relations).getByRole('link', { name: 'eu-transit-01' })).toHaveAttribute(
+      'href',
+      '/chains?chain=10',
+    );
+
+    // SubHeaderStrip keeps host actions only (Refresh, Edit, Delete; no Sync/Restart on Overview)
     expect(screen.queryByRole('button', { name: 'Sync' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Restart Core' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restart' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('node-refresh-button')).toBeInTheDocument();
+    expect(screen.getByTestId('node-edit-button')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
 
-    // 5-tab IA order: Overview -> Core -> Host Diagnostics -> Chains (1) -> IP & Providers
+    // 4-tab IA order: Overview -> Telemetry -> Core -> Providers
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual([
-      'Overview',
-      'Core',
-      'Host Diagnostics',
-      'Chains (1)',
-      'IP & Providers',
-    ]);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Telemetry', 'Core', 'Providers']);
 
     const overviewTab = screen.getByRole('tab', { name: 'Overview' });
     overviewTab.focus();
     await user.keyboard('{ArrowRight}');
 
-    const coreTab = screen.getByRole('tab', { name: 'Core' });
+    const telemetryTab = screen.getByRole('tab', { name: 'Telemetry' });
     await waitFor(() => {
-      expect(coreTab).toHaveFocus();
-      expect(coreTab).toHaveAttribute('aria-selected', 'true');
+      expect(telemetryTab).toHaveFocus();
+      expect(telemetryTab).toHaveAttribute('aria-selected', 'true');
     });
   });
 
-  it('renders crisp 4-tile live vitals without Config Hash/Core version noise and hides Active Users chart on HAProxy/agent-only nodes', async () => {
+  it('renders RingGauge vitals + sockets/users strip on Overview and 6 vs 5 clean charts + core availability strip on Telemetry', async () => {
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         latest_metrics: {
@@ -179,69 +221,84 @@ describe('NodeDetailPage (S05)', () => {
       }),
     );
 
-    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
+    // 1. Overview vitals & host resource tables
+    const { wrapper: overviewWrapper } = renderWithProviders(<NodeDetailPage />, {
       initialEntries: ['/nodes/1'],
       routePath: '/nodes/:id',
     });
-    const { unmount } = render(wrapper);
+    const { unmount: unmountOverview } = render(overviewWrapper);
 
     expect(await screen.findByRole('heading', { name: 'edge-eu-01' })).toBeInTheDocument();
-
     const vitals = screen.getByTestId('node-overview-vitals');
-    expect(within(vitals).getByText('CPU & Load1')).toBeInTheDocument();
-    expect(within(vitals).getByText('Memory')).toBeInTheDocument();
+    expect(within(vitals).getByText('18.4%')).toBeInTheDocument();
+    expect(within(vitals).getByText('25.0%')).toBeInTheDocument();
+    expect(within(vitals).getByText('31.2%')).toBeInTheDocument();
     expect(within(vitals).getByText('Network')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(vitals).getByTestId('overview-active-sockets')).toHaveTextContent('184'),
+    );
     expect(within(vitals).getByText('Active Users')).toBeInTheDocument();
-    expect(within(vitals).queryByText('Config Hash')).not.toBeInTheDocument();
-    expect(within(vitals).queryByText(/Core 25\.1\.1/i)).not.toBeInTheDocument();
+    expect((await screen.findAllByText(/\/dev\/vda1/)).length).toBeGreaterThan(0);
+    expect(screen.getByTestId('node-host-resources-section')).toHaveTextContent('eth0');
+    unmountOverview();
 
-    // Memory Usage chart renders real bytes + capacity (MiB / GiB) instead of %
+    // 2. Telemetry tab for Xray node (Availability Strip + 6 clean charts + single global range selector)
+    const { wrapper: telemetryWrapper } = renderWithProviders(<NodeDetailPage />, {
+      initialEntries: ['/nodes/1?tab=telemetry'],
+      routePath: '/nodes/:id',
+    });
+    const { unmount: unmountTelemetry } = render(telemetryWrapper);
+
+    expect(await screen.findByTestId('node-telemetry-tab')).toBeInTheDocument();
+    expect(await screen.findByTestId('node-core-availability-strip')).toBeInTheDocument();
+    expect(screen.getByTestId('node-core-availability-pct')).toHaveTextContent('100%');
+
+    expect(screen.getByRole('region', { name: 'CPU Utilization' })).toBeInTheDocument();
     const memRegion = screen.getByRole('region', { name: 'Memory Usage' });
     expect(within(memRegion).getByText('512')).toBeInTheDocument();
     expect(within(memRegion).getByText('MiB / 2.0 GiB')).toBeInTheDocument();
-    expect(within(memRegion).getByTestId('telemetry-chart-tooltip')).not.toHaveTextContent('% vs avg');
 
-    // Dedicated Disk Utilization chart plots real disk_used_pct
     const diskRegion = screen.getByRole('region', { name: 'Disk Utilization' });
     expect(within(diskRegion).getByText('31.2')).toBeInTheDocument();
-    expect(within(diskRegion).getByText('Disk %')).toBeInTheDocument();
 
-    // Network Throughput chart renders auto-scaled headline from latest_metrics ((1.25M + 2.5M) * 8 / 1e6 = 30.0 Mbps)
     const netRegion = screen.getByRole('region', { name: 'Network Throughput' });
     expect(within(netRegion).getByText('30.0')).toBeInTheDocument();
     expect(within(netRegion).getByText('Mbps')).toBeInTheDocument();
 
-    // Active Users and System Load (Load1) are TWO separate charts for Xray (6 charts total) with explicit units and zero % vs avg
-    const usersRegion = screen.getByRole('region', { name: 'Active Users' });
-    const loadRegion = screen.getByRole('region', { name: 'System Load (Load1)' });
-    expect(within(usersRegion).getByText('14')).toBeInTheDocument();
-    expect(within(usersRegion).getByTestId('telemetry-chart-tooltip')).not.toHaveTextContent('% vs avg');
-    expect(within(loadRegion).getByText('0.42')).toBeInTheDocument();
-    expect(within(loadRegion).getByTestId('telemetry-chart-tooltip')).not.toHaveTextContent('% vs avg');
-    expect(screen.getAllByRole('radiogroup', { name: /time range$/i })).toHaveLength(6);
-    expect(screen.getAllByText(/Window avg/i).length).toBeGreaterThanOrEqual(6);
-    expect(screen.queryByText(/24h baseline/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
-    unmount();
+    expect(screen.getByRole('region', { name: 'Active Users' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Load Average (1m)' })).toBeInTheDocument();
+    // Single shared time range selector at top of Telemetry tab
+    expect(screen.getAllByRole('radiogroup', { name: /time range$/i })).toHaveLength(1);
+    unmountTelemetry();
 
-    // HAProxy node: 4th tile is Disk (not Active Users), and Active Users chart is hidden (5 charts total)
+    // 3. HAProxy node hides Active Users KPI on Overview and Active Users chart on Telemetry (5 charts)
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         node: makeNode({ id: 2, name: 'relay-ha-02', core_type: 'haproxy' }),
       }),
     );
-    render(
+    const { unmount: unmountHaOverview } = render(
       renderWithProviders(<NodeDetailPage />, {
         initialEntries: ['/nodes/2'],
         routePath: '/nodes/:id',
       }).wrapper,
     );
     expect(await screen.findByRole('heading', { name: 'relay-ha-02' })).toBeInTheDocument();
-    const haVitals = screen.getByTestId('node-overview-vitals');
-    expect(within(haVitals).getByText('Disk')).toBeInTheDocument();
-    expect(within(haVitals).queryByText('Active Users')).not.toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('node-overview-vitals')).queryByText('Active Users'),
+    ).not.toBeInTheDocument();
+    unmountHaOverview();
+
+    render(
+      renderWithProviders(<NodeDetailPage />, {
+        initialEntries: ['/nodes/2?tab=telemetry'],
+        routePath: '/nodes/:id',
+      }).wrapper,
+    );
+    expect(await screen.findByTestId('node-telemetry-tab')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Active Users' })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('radiogroup', { name: /time range$/i })).toHaveLength(5);
+    expect(screen.getByRole('region', { name: 'Network Throughput' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'CPU Utilization' })).toBeInTheDocument();
   });
 
   it('renders 404 fallback when node does not exist', async () => {
@@ -259,7 +316,7 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.getByRole('button', { name: 'Back to Nodes' })).toBeInTheDocument();
   });
 
-  it('degrades host tab gracefully on 502 with Retry Host Info while keeping other tabs working', async () => {
+  it('degrades host info section gracefully on 502 with Retry Host Info while keeping other tabs working', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     const hostSpy = vi.spyOn(nodesApi, 'hostinfo').mockRejectedValueOnce(
@@ -271,7 +328,7 @@ describe('NodeDetailPage (S05)', () => {
     );
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
-      initialEntries: ['/nodes/1?tab=host'],
+      initialEntries: ['/nodes/1'],
       routePath: '/nodes/:id',
     });
     render(wrapper);
@@ -279,12 +336,13 @@ describe('NodeDetailPage (S05)', () => {
     expect(await screen.findByText(/node_hostinfo_failed/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry Host Info' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /Chains \(1\)/i }));
-    expect((await screen.findAllByText('eu-transit-01')).length).toBeGreaterThan(0);
+    // Other tabs remain fully usable
+    await user.click(screen.getByRole('tab', { name: 'Core' }));
+    expect(await screen.findByTestId('core-runtime-card')).toBeInTheDocument();
     expect(hostSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('shows Reboot VM solely in SubHeaderStrip when provider supports it and triggers IP check + rotate-ip on IP tab', async () => {
+  it('shows Reboot solely in SubHeaderStrip when provider supports it and triggers IP check + rotate-ip on Providers tab', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
@@ -328,9 +386,8 @@ describe('NodeDetailPage (S05)', () => {
     });
     render(wrapper);
 
-    // Without can_reboot_server capability, Reboot VM is not shown anywhere
     expect(await screen.findByRole('button', { name: 'Run IP Check' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reboot VM' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reboot' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Run IP Check' }));
     await waitFor(() => expect(runChecksSpy).toHaveBeenCalledWith({ node_id: 1 }));
@@ -343,7 +400,7 @@ describe('NodeDetailPage (S05)', () => {
     await waitFor(() => expect(rotateIpSpy).toHaveBeenCalledWith(1, { family: 'ipv4' }));
   });
 
-  it('renders a single Reboot VM button solely in SubHeaderStrip when can_reboot_server is true and gates reboot behind ConfirmDialog', async () => {
+  it('renders a single Reboot button solely in SubHeaderStrip when can_reboot_server is true and gates reboot behind ConfirmDialog', async () => {
     const user = userEvent.setup();
     vi.spyOn(ipApi, 'listChecks').mockResolvedValue({ items: [] });
     vi.spyOn(ipApi, 'listRotations').mockResolvedValue({ items: [] });
@@ -383,29 +440,26 @@ describe('NodeDetailPage (S05)', () => {
 
     expect(await screen.findByRole('button', { name: 'Run IP Check' })).toBeInTheDocument();
 
-    // Exactly ONE Reboot VM button on the entire page, located in SubHeaderStrip (not inside the IP tabpanel)
-    const rebootButtons = screen.getAllByRole('button', { name: 'Reboot VM' });
+    const rebootButtons = screen.getAllByRole('button', { name: 'Reboot' });
     expect(rebootButtons).toHaveLength(1);
     const ipTabPanel = screen.getByRole('tabpanel');
-    expect(within(ipTabPanel).queryByRole('button', { name: 'Reboot VM' })).not.toBeInTheDocument();
+    expect(within(ipTabPanel).queryByRole('button', { name: 'Reboot' })).not.toBeInTheDocument();
 
-    // Opening and canceling ConfirmDialog must not call reboot API
     await user.click(rebootButtons[0]!);
     expect(rebootSpy).not.toHaveBeenCalled();
     const cancelDialog = await screen.findByRole('alertdialog');
-    expect(within(cancelDialog).getByText('Reboot VM for edge-eu-01?')).toBeInTheDocument();
+    expect(within(cancelDialog).getByText('Reboot edge-eu-01?')).toBeInTheDocument();
     await user.click(within(cancelDialog).getByRole('button', { name: 'Cancel' }));
     expect(rebootSpy).not.toHaveBeenCalled();
 
-    // Confirming calls nodesApi.reboot(1) and shows success toast
     await user.click(rebootButtons[0]!);
     const confirmDialog = await screen.findByRole('alertdialog');
-    await user.click(within(confirmDialog).getByRole('button', { name: 'Reboot VM' }));
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Reboot' }));
     await waitFor(() => expect(rebootSpy).toHaveBeenCalledWith(1));
     expect(await screen.findByText('VM reboot triggered')).toBeInTheDocument();
   });
 
-  it('uses /chains?chain= deep links in Chains tab and 409 delete conflict dialog', async () => {
+  it('uses /chains?chain= deep links in Associations card and 409 delete conflict dialog', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     vi.spyOn(nodesApi, 'remove').mockRejectedValue(
@@ -413,16 +467,14 @@ describe('NodeDetailPage (S05)', () => {
     );
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
-      initialEntries: ['/nodes/1?tab=chains'],
+      initialEntries: ['/nodes/1'],
       routePath: '/nodes/:id',
     });
     render(wrapper);
 
-    const tabLinks = await screen.findAllByRole('link', { name: 'eu-transit-01' });
-    expect(tabLinks.length).toBeGreaterThan(0);
-    for (const link of tabLinks) {
-      expect(link).toHaveAttribute('href', '/chains?chain=10');
-    }
+    const relations = await screen.findByTestId('node-header-routing');
+    const chainLink = within(relations).getByRole('link', { name: 'eu-transit-01' });
+    expect(chainLink).toHaveAttribute('href', '/chains?chain=10');
 
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('alertdialog');
@@ -433,7 +485,7 @@ describe('NodeDetailPage (S05)', () => {
     expect(conflictLink).toHaveAttribute('href', '/chains?chain=10');
   });
 
-  it('hosts Sync and Restart Core inside the Core tab and gates Restart Core behind ConfirmDialog', async () => {
+  it('hosts Sync, Restart (behind ConfirmDialog), Preview drawer, and Edit Configuration link inside Core tab', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     const syncSpy = vi.spyOn(nodesApi, 'sync').mockResolvedValue({
@@ -454,12 +506,17 @@ describe('NodeDetailPage (S05)', () => {
     render(wrapper);
 
     const runtimeCard = await screen.findByTestId('core-runtime-card');
+    expect(within(runtimeCard).getByTestId('core-edit-config-btn')).toHaveAttribute(
+      'href',
+      '/nodes/1/core/edit',
+    );
+
     const syncBtn = within(runtimeCard).getByRole('button', { name: 'Sync' });
     expect(syncBtn).toHaveAttribute('data-variant', 'secondary');
     await user.click(syncBtn);
     await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(1));
 
-    await user.click(within(runtimeCard).getByRole('button', { name: 'Restart Core' }));
+    await user.click(within(runtimeCard).getByRole('button', { name: 'Restart' }));
     expect(restartSpy).not.toHaveBeenCalled();
 
     const dialog = await screen.findByRole('alertdialog');
@@ -468,15 +525,20 @@ describe('NodeDetailPage (S05)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(restartSpy).not.toHaveBeenCalled();
 
-    await user.click(within(runtimeCard).getByRole('button', { name: 'Restart Core' }));
+    await user.click(within(runtimeCard).getByRole('button', { name: 'Restart' }));
     const confirmDialog = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog).getByRole('button', { name: 'Restart Core' }));
 
     await waitFor(() => expect(restartSpy).toHaveBeenCalledTimes(1));
     expect(restartSpy).toHaveBeenCalledWith(1);
+
+    // Preview button opens borderless code drawer
+    await user.click(within(runtimeCard).getByTestId('core-preview-config-btn'));
+    const previewDialog = await screen.findByRole('dialog');
+    expect(within(previewDialog).getByText(/"inbounds"/)).toBeInTheDocument();
   });
 
-  it('re-initializes stateful node tab state when navigating directly between cached nodes', async () => {
+  it('re-initializes EditNodeDrawer fields when navigating directly between cached nodes', async () => {
     const user = userEvent.setup();
     const detail1 = makeNodeDetail({
       node: makeNode({ id: 1, name: 'edge-eu-01', host_label_base: 'DE Edge', public_ipv4: '198.51.100.11' }),
@@ -502,10 +564,10 @@ describe('NodeDetailPage (S05)', () => {
           <SSEProvider enabled={false}>
             <ToastProvider>
               <TestMemoryRouter
-                initialEntries={['/nodes/1?tab=chains']}
+                initialEntries={['/nodes/1']}
                 routes={[{ path: '/nodes/$id', element: <NodeDetailPage /> }]}
               >
-                <Link to="/nodes/$id" params={{ id: '2' }} search={{ tab: 'chains' }}>
+                <Link to="/nodes/$id" params={{ id: '2' }}>
                   Switch to Node 2
                 </Link>
               </TestMemoryRouter>
@@ -515,13 +577,16 @@ describe('NodeDetailPage (S05)', () => {
       </QueryClientProvider>,
     );
 
+    await user.click(await screen.findByTestId('node-edit-button'));
     expect(await screen.findByLabelText(/Host Label/i)).toHaveValue('DE Edge');
     expect(screen.getByLabelText(/Public IPv4/i)).toHaveValue('198.51.100.11');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     await user.click(screen.getByRole('link', { name: 'Switch to Node 2' }));
-
     expect(await screen.findByRole('heading', { name: 'edge-us-02' })).toBeInTheDocument();
-    expect(screen.getByLabelText(/Host Label/i)).toHaveValue('US Edge');
+
+    await user.click(screen.getByTestId('node-edit-button'));
+    expect(await screen.findByLabelText(/Host Label/i)).toHaveValue('US Edge');
     expect(screen.getByLabelText(/Public IPv4/i)).toHaveValue('198.51.100.22');
   });
 
@@ -538,7 +603,7 @@ describe('NodeDetailPage (S05)', () => {
     expect(detailSpy).not.toHaveBeenCalled();
   });
 
-  it('resets Overview telemetry chart view mode when switching directly between cached nodes', async () => {
+  it('resets Telemetry chart data table view mode when switching directly between cached nodes', async () => {
     const user = userEvent.setup();
     const detail1 = makeNodeDetail({ node: makeNode({ id: 1, name: 'edge-eu-01' }) });
     const detail2 = makeNodeDetail({
@@ -557,11 +622,11 @@ describe('NodeDetailPage (S05)', () => {
           <SSEProvider enabled={false}>
             <ToastProvider>
               <TestMemoryRouter
-                initialEntries={['/nodes/1']}
+                initialEntries={['/nodes/1?tab=telemetry']}
                 routes={[{ path: '/nodes/$id', element: <NodeDetailPage /> }]}
               >
-                <Link to="/nodes/$id" params={{ id: '2' }}>
-                  Switch to Node 2 Overview
+                <Link to="/nodes/$id" params={{ id: '2' }} search={{ tab: 'telemetry' }}>
+                  Switch to Node 2 Telemetry
                 </Link>
               </TestMemoryRouter>
             </ToastProvider>
@@ -571,19 +636,19 @@ describe('NodeDetailPage (S05)', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'edge-eu-01' })).toBeInTheDocument();
-    const dataTableButtons = screen.getAllByRole('button', { name: 'View Data Table' });
+    const dataTableButtons = await screen.findAllByRole('button', { name: 'View Data Table' });
     expect(dataTableButtons.length).toBeGreaterThan(0);
 
     await user.click(dataTableButtons[0]!);
     expect(screen.getByRole('button', { name: 'View Chart' })).toHaveAttribute('aria-pressed', 'true');
 
-    await user.click(screen.getByRole('link', { name: 'Switch to Node 2 Overview' }));
+    await user.click(screen.getByRole('link', { name: 'Switch to Node 2 Telemetry' }));
 
     expect(await screen.findByRole('heading', { name: 'edge-us-02' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View Chart' })).not.toBeInTheDocument();
   });
 
-  it('supports backward-compatible ?tab=config alias, shows zero core switchers, and displays Core Runtime & Lifecycle card', async () => {
+  it('supports backward-compatible ?tab=config alias and displays read-only Core spec cards + runtime hero', async () => {
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         node: makeNode({
@@ -601,21 +666,21 @@ describe('NodeDetailPage (S05)', () => {
     });
     render(wrapper);
 
-    expect(await screen.findByRole('radiogroup', { name: 'Configuration mode' })).toBeInTheDocument();
+    expect(await screen.findByTestId('core-runtime-card')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Core' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('radiogroup', { name: /core driver/i })).not.toBeInTheDocument();
 
     const runtimeCard = screen.getByTestId('core-runtime-card');
-    expect(within(runtimeCard).getByText('Xray (VLESS)')).toBeInTheDocument();
+    expect(within(runtimeCard).getByText('Xray')).toBeInTheDocument();
     expect(within(runtimeCard).getByText('Running')).toBeInTheDocument();
-    expect(within(runtimeCard).getByTestId('core-xray-managed-badge')).toHaveTextContent('Managed by agent');
-    expect(within(runtimeCard).getByTestId('core-config-hash')).toHaveTextContent('e4b2c109');
-    expect(within(runtimeCard).getByTestId('core-installed-binary-xray')).toHaveTextContent('Xray 25.5.1');
-    expect(within(runtimeCard).getByTestId('core-installed-binary-haproxy')).toHaveTextContent(
-      'HAProxy · not installed',
-    );
-    expect(within(runtimeCard).getByTestId('core-xray-install-btn')).toBeInTheDocument();
+    expect(within(runtimeCard).getByText('In Sync')).toBeInTheDocument();
+    expect(within(runtimeCard).getByTestId('core-xray-install-btn')).toHaveTextContent('Update');
     expect(within(runtimeCard).getByTestId('deactivate-core-btn')).toBeInTheDocument();
+
+    // Read-only Xray specification cards rendered cleanly
+    expect(await screen.findByText('Transport & Protocol')).toBeInTheDocument();
+    expect(screen.getByText('REALITY & Inbound Ports')).toBeInTheDocument();
+    expect(screen.getByText('Advanced Tuning')).toBeInTheDocument();
   });
 
   it('deactivates active core via ConfirmDialog and surfaces localized 409 Conflict dialog with blocking chain links', async () => {
@@ -666,7 +731,6 @@ describe('NodeDetailPage (S05)', () => {
     expect(chainLink).toHaveAttribute('href', '/chains?chain=10');
     await user.click(within(conflictDialog).getByRole('button', { name: 'Закрыть' }));
 
-    // Second confirmation succeeds and switches to core_type="none"
     await user.click(deactivateBtn);
     const confirmDialog2 = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog2).getByRole('button', { name: 'Деактивировать ядро' }));
@@ -735,7 +799,7 @@ describe('NodeDetailPage (S05)', () => {
     );
   });
 
-  it('shows Core Setup on core_type="none" node and activates Xray into Core Runtime & Workbench', async () => {
+  it('shows Core Setup on core_type="none" node with links to dedicated /nodes/$id/core/edit?driver=... pages', async () => {
     const user = userEvent.setup();
     const unconfiguredNode = makeNode({
       id: 1,
@@ -749,47 +813,21 @@ describe('NodeDetailPage (S05)', () => {
         { type: 'haproxy', available: false, service_active: false, managed: false },
       ],
     });
-    const configuredXrayNode = makeNode({
-      id: 1,
-      name: 'agent-only-01',
-      core_type: 'xray',
-      core_configured: true,
-      core_running: true,
-      agent_version: '0.5.0',
-      installed_cores: [
-        { type: 'xray', available: true, version: '25.5.1', service_active: true, managed: true },
-        { type: 'haproxy', available: false, service_active: false, managed: false },
-      ],
-    });
 
-    vi.spyOn(nodesApi, 'detail')
-      .mockResolvedValueOnce(
-        makeNodeDetail({
-          node: unconfiguredNode,
-          chains: [],
-          xray_status: {
-            xray_up: false,
-            active_users: 0,
-            last_config_hash: '',
-            last_error: '',
-            last_seen_at: '2026-12-01T00:10:00Z',
-            last_xray_version: '',
-          },
-        }),
-      )
-      .mockResolvedValue(makeNodeDetail({ node: configuredXrayNode, chains: [] }));
-
-    const switchCoreSpy = vi.spyOn(nodesApi, 'switchCore').mockResolvedValue({
-      ok: true,
-      node_id: 1,
-      previous_core_type: 'none',
-      core_type: 'xray',
-      stopped_previous: false,
-      active: true,
-      core_version: '25.5.1',
-      installed_cores: configuredXrayNode.installed_cores!,
-      node: configuredXrayNode,
-    });
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
+      makeNodeDetail({
+        node: unconfiguredNode,
+        chains: [],
+        xray_status: {
+          xray_up: false,
+          active_users: 0,
+          last_config_hash: '',
+          last_error: '',
+          last_seen_at: '2026-12-01T00:10:00Z',
+          last_xray_version: '',
+        },
+      }),
+    );
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
       initialEntries: ['/nodes/1'],
@@ -801,26 +839,25 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.getByTestId('node-agent-status')).toHaveTextContent('Online');
     expect(screen.getByTestId('node-agent-status')).toHaveTextContent('v0.5.0');
     expect(screen.getByTestId('node-core-status')).toHaveTextContent('Not configured');
-    expect(screen.queryByTestId('core-actions-disabled-hint')).not.toBeInTheDocument();
     expect(screen.getByTestId('agent-only-overview-banner')).toBeInTheDocument();
 
     // Jump from Overview banner to Core tab -> Core Setup screen renders
     await user.click(screen.getByRole('button', { name: 'Configure Core' }));
     const setupView = await screen.findByTestId('node-core-setup-view');
     expect(within(setupView).getByTestId('core-setup-card-xray')).toHaveTextContent('Installed · 25.5.1');
-    expect(within(setupView).getByTestId('core-setup-card-haproxy')).toHaveTextContent(
-      'Not installed on host',
-    );
+    expect(within(setupView).getByTestId('core-setup-card-haproxy')).toHaveTextContent('Not installed');
 
-    // Click Activate & Configure on Xray -> calls switchCore(1, 'xray') and renders Core Runtime + Workbench
-    await user.click(within(setupView).getByTestId('activate-core-xray'));
-    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'xray'));
-    expect(await screen.findByTestId('core-runtime-card')).toBeInTheDocument();
-    expect(await screen.findByRole('radiogroup', { name: 'Configuration mode' })).toBeInTheDocument();
-    expect(screen.queryByTestId('node-core-setup-view')).not.toBeInTheDocument();
+    expect(within(setupView).getByTestId('activate-core-xray')).toHaveAttribute(
+      'href',
+      '/nodes/1/core/edit?driver=xray',
+    );
+    expect(within(setupView).getByTestId('activate-core-haproxy')).toHaveAttribute(
+      'href',
+      '/nodes/1/core/edit?driver=haproxy',
+    );
   });
 
-  it('shows clickable active install notice in header when viewing Overview and switches to Core tab on click', async () => {
+  it('shows clickable active install notice when viewing Overview and switches to Core tab on click', async () => {
     const user = userEvent.setup();
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     vi.spyOn(nodesApi, 'getCoreInstallStatus').mockResolvedValue({
@@ -846,46 +883,7 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.queryByTestId('header-install-active-notice')).not.toBeInTheDocument();
   });
 
-  it('stays fail-closed on 409 core_unavailable when activating xray on core_type="none" node without mutating REALITY keys', async () => {
-    const user = userEvent.setup();
-    const freshNoneNode = makeNode({
-      id: 1,
-      name: 'agent-fresh-01',
-      core_type: 'none',
-      core_configured: false,
-      core_running: false,
-      reality_sni: '',
-      reality_public_key: '',
-      reality_short_id: '',
-    });
-    vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail({ node: freshNoneNode, chains: [] }));
-    const switchCoreSpy = vi.spyOn(nodesApi, 'switchCore').mockRejectedValue(
-      new ApiError({
-        status: 409,
-        code: 'core_unavailable',
-        error: 'xray binary not installed on host',
-      }),
-    );
-    const keygenSpy = vi.spyOn(nodesApi, 'realityKeygen');
-    const patchSpy = vi.spyOn(nodesApi, 'patch');
-
-    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
-      initialEntries: ['/nodes/1?tab=core'],
-      routePath: '/nodes/:id',
-    });
-    render(wrapper);
-
-    const setupView = await screen.findByTestId('node-core-setup-view');
-    await user.click(within(setupView).getByTestId('activate-core-xray'));
-
-    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(1, 'xray'));
-    const conflictDialog = await screen.findByRole('alertdialog');
-    expect(within(conflictDialog).getByText(/xray binary not installed on host/i)).toBeInTheDocument();
-    expect(keygenSpy).not.toHaveBeenCalled();
-    expect(patchSpy).not.toHaveBeenCalled();
-  });
-
-  it('keeps 5 clean tabs on reverse-tunnel nodes and exposes Make Subscription Mirror action in header', async () => {
+  it('keeps 4 clean tabs on reverse-tunnel nodes and opens Deploy Subscription Mirror drawer from Associations card', async () => {
     const user = userEvent.setup();
     const reverseNode = makeNode({
       id: 4,
@@ -908,18 +906,11 @@ describe('NodeDetailPage (S05)', () => {
 
     expect(await screen.findByRole('heading', { name: 'standby-fi-04' })).toBeInTheDocument();
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual([
-      'Overview',
-      'Core',
-      'Host Diagnostics',
-      'Chains (0)',
-      'IP & Providers',
-    ]);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Telemetry', 'Core', 'Providers']);
 
-    const makeMirrorBtn = screen.getByTestId('node-make-mirror-button');
-    expect(makeMirrorBtn).toHaveTextContent('Make Subscription Mirror');
-    expect(await screen.findByTestId('node-mirrors-card')).toBeInTheDocument();
-    await user.click(makeMirrorBtn);
+    const relations = screen.getByTestId('node-header-routing');
+    const addMirrorBtn = await within(relations).findByTestId('node-make-mirror-button');
+    await user.click(addMirrorBtn);
     expect(await screen.findByRole('heading', { name: 'Deploy Subscription Mirror' })).toBeInTheDocument();
   });
 });

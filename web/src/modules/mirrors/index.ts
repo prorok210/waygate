@@ -71,3 +71,4 @@ export {
   type MirrorDefaultsSettingsTabProps,
 } from './ui/MirrorDefaultsSettingsTab';
 export { NodeMirrorsCard, type NodeMirrorsCardProps } from './ui/NodeMirrorsCard';
+export { NodeMirrorsCompactList, type NodeMirrorsCompactListProps } from './ui/NodeMirrorsCompactList';
