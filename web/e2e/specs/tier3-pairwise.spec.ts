@@ -873,7 +873,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
               },
               {
                 tag: 'client',
-                listen: '0.0.0.0',
+                listen: '127.0.0.1',
                 port: 8443,
                 protocol: 'vless',
                 settings: { clients: [], decryption: 'none' },

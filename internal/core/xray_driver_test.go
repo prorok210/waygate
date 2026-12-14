@@ -278,7 +278,7 @@ func TestXrayDriverTemplateAndRawModes(t *testing.T) {
 	rawNode.ConfigTemplate = `{
 		"inbounds": [
 			{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door"},
-			{"tag": "client", "listen": "0.0.0.0", "port": 443, "protocol": "vless", "settings": {"clients": [{"id": "` + clientUUID + `", "email": "alice#c1"}]}, "streamSettings": {"realitySettings": {"privateKey": "secret-priv-key"}}}
+			{"tag": "client", "listen": "0.0.0.0", "port": 443, "protocol": "vless", "settings": {"clients": [{"id": "` + clientUUID + `", "email": "alice#c1"}]}, "streamSettings": {"security": "reality", "realitySettings": {"privateKey": "secret-priv-key"}}}
 		],
 		"outbounds": [{"tag": "direct", "protocol": "freedom"}]
 	}`

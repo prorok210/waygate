@@ -176,26 +176,33 @@ func buildAPIInbound(apiPort int) InboundConfig {
 }
 
 type vlessInboundOptions struct {
-	tag             string
-	listen          string
-	port            int
-	clients         []VLESSClient
-	transport       string
-	dest            string
-	sni             string
-	privateKey      string
-	shortIDs        []string
-	xhttpMode       string
-	xhttpPath       string
-	xPadding        string
-	xmux            *XHTTPXMuxSettings
-	wsPath          string
-	wsHost          string
-	grpcServiceName string
-	httpUpgradePath string
-	httpUpgradeHost string
-	sockopt         *SockoptSettings
-	sniffing        *SniffingConfig
+	tag                 string
+	listen              string
+	port                int
+	clients             []VLESSClient
+	transport           string
+	securityMode        string
+	dest                string
+	sni                 string
+	privateKey          string
+	shortIDs            []string
+	tlsCertFile         string
+	tlsKeyFile          string
+	tlsSNI              string
+	tlsALPN             []string
+	tlsRejectUnknownSNI bool
+	xhttpMode           string
+	xhttpPath           string
+	xhttpHost           string
+	xPadding            string
+	xmux                *XHTTPXMuxSettings
+	wsPath              string
+	wsHost              string
+	grpcServiceName     string
+	httpUpgradePath     string
+	httpUpgradeHost     string
+	sockopt             *SockoptSettings
+	sniffing            *SniffingConfig
 }
 
 func buildVLESSInboundWithOptions(opts vlessInboundOptions) InboundConfig {
@@ -203,25 +210,72 @@ func buildVLESSInboundWithOptions(opts vlessInboundOptions) InboundConfig {
 	if clients == nil {
 		clients = []VLESSClient{}
 	}
-	shortIDs := opts.shortIDs
-	if len(shortIDs) == 0 {
-		shortIDs = []string{""}
-	} else {
-		shortIDs = append([]string(nil), shortIDs...)
+	stream := buildVLESSInboundStreamSettings(opts)
+	return InboundConfig{
+		Tag:      opts.tag,
+		Listen:   opts.listen,
+		Port:     opts.port,
+		Protocol: "vless",
+		Settings: VLESSInboundSettings{
+			Clients:    clients,
+			Decryption: "none",
+		},
+		StreamSettings: stream,
+		Sniffing:       cloneSniffingConfig(opts.sniffing),
+	}
+}
+
+func buildVLESSInboundStreamSettings(opts vlessInboundOptions) *StreamSettings {
+	secMode := opts.securityMode
+	if secMode == "" {
+		secMode = SecurityModeReality
 	}
 	stream := &StreamSettings{
 		Network:  "xhttp",
-		Security: "reality",
-		RealitySettings: &RealityServerSettings{
+		Security: secMode,
+		Sockopt:  opts.sockopt,
+	}
+	switch secMode {
+	case SecurityModeTLS:
+		tlsCfg := &TLSServerSettings{
+			ServerName:       opts.tlsSNI,
+			MinVersion:       "1.3",
+			RejectUnknownSNI: opts.tlsRejectUnknownSNI,
+			Certificates: []TLSCertificate{
+				{
+					CertificateFile: opts.tlsCertFile,
+					KeyFile:         opts.tlsKeyFile,
+				},
+			},
+		}
+		if len(opts.tlsALPN) > 0 {
+			tlsCfg.ALPN = append([]string(nil), opts.tlsALPN...)
+		}
+		stream.TLSSettings = tlsCfg
+	case SecurityModeNone:
+		// Plaintext loopback inbound behind external reverse proxy / CDN TLS terminator.
+	default:
+		shortIDs := opts.shortIDs
+		if len(shortIDs) == 0 {
+			shortIDs = []string{""}
+		} else {
+			shortIDs = append([]string(nil), shortIDs...)
+		}
+		stream.Security = SecurityModeReality
+		stream.RealitySettings = &RealityServerSettings{
 			Show:        false,
 			Dest:        opts.dest,
 			Xver:        0,
 			ServerNames: []string{opts.sni},
 			PrivateKey:  opts.privateKey,
 			ShortIDs:    shortIDs,
-		},
-		Sockopt: opts.sockopt,
+		}
 	}
+	applyVLESSInboundTransport(stream, opts)
+	return stream
+}
+
+func applyVLESSInboundTransport(stream *StreamSettings, opts vlessInboundOptions) {
 	switch opts.transport {
 	case ClientTransportVision:
 		stream.Network = "tcp"
@@ -248,23 +302,12 @@ func buildVLESSInboundWithOptions(opts vlessInboundOptions) InboundConfig {
 		stream.HTTPUpgradeSettings = &HTTPUpgradeSettings{Path: hp, Host: opts.httpUpgradeHost}
 	default:
 		stream.XHTTPSettings = &XHTTPSettings{
+			Host:          opts.xhttpHost,
 			Mode:          opts.xhttpMode,
 			Path:          opts.xhttpPath,
 			XPaddingBytes: opts.xPadding,
 			XMux:          cloneXHTTPXMux(opts.xmux),
 		}
-	}
-	return InboundConfig{
-		Tag:      opts.tag,
-		Listen:   opts.listen,
-		Port:     opts.port,
-		Protocol: "vless",
-		Settings: VLESSInboundSettings{
-			Clients:    clients,
-			Decryption: "none",
-		},
-		StreamSettings: stream,
-		Sniffing:       cloneSniffingConfig(opts.sniffing),
 	}
 }
 

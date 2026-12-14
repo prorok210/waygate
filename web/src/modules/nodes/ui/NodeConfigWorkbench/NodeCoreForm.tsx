@@ -10,10 +10,12 @@ import { HAProxyRoutingSection } from './HAProxyRoutingSection';
 import { XrayKeepaliveSection } from './XrayKeepaliveSection';
 import { XrayRealitySection } from './XrayRealitySection';
 import { XrayRoutingSniffingSection } from './XrayRoutingSniffingSection';
+import { XraySplitDownloadSection } from './XraySplitDownloadSection';
 import { XrayTransportSection } from './XrayTransportSection';
 
 export interface NodeCoreFormProps {
   node?: NodeDTO;
+  nodes?: readonly NodeDTO[];
   coreType: string;
   coreConfig: Record<string, unknown>;
   coreSpec?: CoreSpecDTO;
@@ -37,6 +39,7 @@ export interface NodeCoreFormProps {
 
 export function NodeCoreForm({
   node,
+  nodes,
   coreType,
   coreConfig,
   coreSpec,
@@ -75,8 +78,17 @@ export function NodeCoreForm({
       {isXray ? (
         <>
           <XrayTransportSection values={xrayValues} coreConfig={coreConfig} onChangeConfig={onChangeConfig} />
+          {xrayValues.client_transport === 'xhttp' || xrayValues.xhttp_download.enabled ? (
+            <XraySplitDownloadSection
+              values={xrayValues}
+              nodes={nodes}
+              coreConfig={coreConfig}
+              onChangeConfig={onChangeConfig}
+            />
+          ) : null}
           <XrayRealitySection
             values={xrayValues}
+            nodePublicDomain={node?.public_domain}
             coreConfig={coreConfig}
             onChangeConfig={onChangeConfig}
             generatedKeypair={generatedKeypair}

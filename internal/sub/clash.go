@@ -521,6 +521,17 @@ func (y *yamlBuilder) writeSeqItem(level int, item any) error {
 			}
 		}
 		return nil
+	case []string:
+		y.indent(level)
+		if len(v) == 0 {
+			y.b.WriteString("- []\n")
+			return nil
+		}
+		y.b.WriteString("-\n")
+		for _, s := range v {
+			y.seqStr(level+1, s)
+		}
+		return nil
 	default:
 		return fmt.Errorf("unsupported YAML sequence item type %T", item)
 	}
@@ -611,6 +622,17 @@ func (y *yamlBuilder) writeMapEntryNoIndent(childLevel int, formattedKey string,
 			if err := y.writeSeqItem(childLevel, item); err != nil {
 				return err
 			}
+		}
+	case []string:
+		if len(v) == 0 {
+			y.b.WriteString(formattedKey)
+			y.b.WriteString(": []\n")
+			return nil
+		}
+		y.b.WriteString(formattedKey)
+		y.b.WriteString(":\n")
+		for _, s := range v {
+			y.seqStr(childLevel, s)
 		}
 	case map[string]any:
 		if len(v) == 0 {

@@ -1,7 +1,8 @@
+import { http, HttpResponse } from 'msw';
 import { fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { MOCK_CHAINS, MOCK_NODES } from '@/app/mocks/fixtures';
-import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';
+import { buildMockNodeConfig, buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';
 import { handlers } from '@/app/mocks/handlers';
 import { NodeCoreTab } from './NodeCoreTab';
 
@@ -103,5 +104,94 @@ export const UnconfiguredCoreSetup = meta.story({
 export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',
+  },
+});
+
+const tlsSplitCoreConfig: Record<string, unknown> = {
+  client_transport: 'xhttp',
+  transit_transport: 'xhttp',
+  security_mode: 'tls',
+  tls_cert_file: '/etc/ssl/certs/waygate.pem',
+  tls_key_file: '/etc/ssl/private/waygate.key',
+  tls_sni: 'origin.example.com',
+  tls_alpn: ['h2', 'http/1.1'],
+  tls_reject_unknown_sni: true,
+  cdn_host: 'edge-cdn.example.com',
+  cdn_port: 443,
+  xhttp_host: 'cdn.example.com',
+  xhttp_download: {
+    enabled: true,
+    target_mode: 'explicit',
+    address: 'dl-cdn.example.com',
+    port: 443,
+    security: 'tls',
+    sni: 'dl-cdn.example.com',
+    alpn: ['h2'],
+  },
+};
+
+export const ActiveXrayTlsCdnSplit = meta.story({
+  beforeEach({ msw }) {
+    const snap = buildMockNodeConfig(1)!;
+    msw.use(
+      ...handlers,
+      http.get('/api/v1/nodes/1/config', () =>
+        HttpResponse.json({ ...snap, core_config: tlsSplitCoreConfig }),
+      ),
+    );
+  },
+  args: {
+    detail: {
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        core_type: 'xray',
+        core_configured: true,
+        core_running: true,
+        last_core_version: '25.5.1',
+        core_config: tlsSplitCoreConfig,
+      },
+    },
+  },
+});
+
+const noneLoopbackCoreConfig: Record<string, unknown> = {
+  client_transport: 'xhttp',
+  transit_transport: 'xhttp',
+  security_mode: 'none',
+  none_listen_addr: '127.0.0.1',
+  tls_sni: 'tunnel.example.com',
+  tls_alpn: ['h2'],
+  cdn_host: 'edge-tunnel.example.com',
+  cdn_port: 443,
+  xhttp_download: {
+    enabled: true,
+    target_mode: 'node',
+    node_id: 2,
+  },
+};
+
+export const ActiveXrayNoneLoopback = meta.story({
+  beforeEach({ msw }) {
+    const snap = buildMockNodeConfig(1)!;
+    msw.use(
+      ...handlers,
+      http.get('/api/v1/nodes/1/config', () =>
+        HttpResponse.json({ ...snap, core_config: noneLoopbackCoreConfig }),
+      ),
+    );
+  },
+  args: {
+    detail: {
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        core_type: 'xray',
+        core_configured: true,
+        core_running: true,
+        last_core_version: '25.5.1',
+        core_config: noneLoopbackCoreConfig,
+      },
+    },
   },
 });

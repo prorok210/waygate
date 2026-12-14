@@ -251,6 +251,10 @@ export function renderMockCoreConfig(
     ].join('\n');
   }
 
+  const securityMode =
+    coreConfig.security_mode === 'tls' || coreConfig.security_mode === 'none'
+      ? coreConfig.security_mode
+      : 'reality';
   const clientTransport =
     typeof coreConfig.client_transport === 'string'
       ? coreConfig.client_transport
@@ -265,12 +269,64 @@ export function renderMockCoreConfig(
     typeof coreConfig.transit_port === 'number' ? coreConfig.transit_port : node.transit_port || 8444;
   const xhttpPath = typeof coreConfig.xhttp_path === 'string' ? coreConfig.xhttp_path : '/xhttp';
   const xhttpMode = typeof coreConfig.xhttp_mode === 'string' ? coreConfig.xhttp_mode : 'auto';
+  const xhttpHost = typeof coreConfig.xhttp_host === 'string' ? coreConfig.xhttp_host : '';
   const fingerprint =
     typeof coreConfig.client_fingerprint === 'string' ? coreConfig.client_fingerprint : 'firefox';
   const realitySni =
     typeof coreConfig.reality_sni === 'string' && coreConfig.reality_sni
       ? coreConfig.reality_sni
       : node.reality_sni || 'edge.example.com';
+  const tlsSni =
+    typeof coreConfig.tls_sni === 'string' && coreConfig.tls_sni
+      ? coreConfig.tls_sni
+      : node.public_domain || 'origin.example.com';
+  const tlsAlpn = Array.isArray(coreConfig.tls_alpn)
+    ? coreConfig.tls_alpn.filter((a): a is string => typeof a === 'string')
+    : [];
+  const noneListen = coreConfig.none_listen_addr === '::1' ? '::1' : '127.0.0.1';
+
+  const clientStreamSettings: Record<string, unknown> = {
+    network: clientTransport === 'vision' ? 'tcp' : clientTransport,
+    security: securityMode,
+    ...(securityMode === 'reality'
+      ? {
+          realitySettings: {
+            serverNames: [realitySni],
+            fingerprint,
+          },
+        }
+      : securityMode === 'tls'
+        ? {
+            tlsSettings: {
+              serverName: tlsSni,
+              minVersion: '1.3',
+              ...(tlsAlpn.length > 0 ? { alpn: tlsAlpn } : {}),
+              ...(coreConfig.tls_reject_unknown_sni === true ? { rejectUnknownSni: true } : {}),
+              certificates: [
+                {
+                  certificateFile:
+                    typeof coreConfig.tls_cert_file === 'string'
+                      ? coreConfig.tls_cert_file
+                      : '/etc/ssl/certs/waygate.pem',
+                  keyFile:
+                    typeof coreConfig.tls_key_file === 'string'
+                      ? coreConfig.tls_key_file
+                      : '/etc/ssl/private/waygate.key',
+                },
+              ],
+            },
+          }
+        : {}),
+    ...(clientTransport === 'xhttp'
+      ? {
+          xhttpSettings: {
+            ...(xhttpHost ? { host: xhttpHost } : {}),
+            path: xhttpPath,
+            mode: xhttpMode,
+          },
+        }
+      : {}),
+  };
 
   return JSON.stringify(
     {
@@ -278,17 +334,10 @@ export function renderMockCoreConfig(
       inbounds: [
         {
           tag: 'client-in',
+          ...(securityMode === 'none' ? { listen: noneListen } : {}),
           port: directPort,
           protocol: 'vless',
-          streamSettings: {
-            network: clientTransport,
-            security: 'reality',
-            realitySettings: {
-              serverNames: [realitySni],
-              fingerprint,
-            },
-            ...(clientTransport === 'xhttp' ? { xhttpSettings: { path: xhttpPath, mode: xhttpMode } } : {}),
-          },
+          streamSettings: clientStreamSettings,
         },
         {
           tag: 'transit-in',

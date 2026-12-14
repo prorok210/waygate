@@ -237,6 +237,7 @@ type validatedNode struct {
 	hints                parsedNodeHints
 	hasV4                bool
 	hasV6                bool
+	securityMode         string
 	clientTransport      string
 	transitTransport     string
 	fingerprint          string
@@ -322,6 +323,17 @@ func validateXrayNodeFields(vn validatedNode) (validatedNode, error) {
 	if hints.spiderX != "" {
 		spx = hints.spiderX
 	}
+	secMode := hints.securityMode
+	if secMode == "" {
+		secMode = SecurityModeReality
+	}
+	if secMode == SecurityModeNone && ct == ClientTransportVision {
+		return validatedNode{}, fmt.Errorf("xray: node %q cannot use client_transport %q with security_mode %q", n.Name, ct, secMode)
+	}
+	if hints.xhttpDownload != nil && hints.xhttpDownload.enabled && ct != ClientTransportXHTTP {
+		return validatedNode{}, fmt.Errorf("xray: node %q xhttp_download requires client_transport %q (got %q)", n.Name, ClientTransportXHTTP, ct)
+	}
+	vn.securityMode = secMode
 	vn.clientTransport = ct
 	vn.transitTransport = tt
 	vn.fingerprint = fp
@@ -532,6 +544,9 @@ func validateL4ChainHop(chainID int64, idx, terminatingIdx int, h ChainHopConfig
 		return nil
 	}
 	if idx == terminatingIdx && idx > 0 {
+		if vn.securityMode == SecurityModeNone {
+			return fmt.Errorf("xray: chain %d cannot route L4 passthrough to terminating node %q with security_mode %q", chainID, vn.cfg.Name, SecurityModeNone)
+		}
 		prevVN := nodesByID[hops[idx-1].NodeID]
 		return validateL4ToXrayProxyProtocol(chainID, prevVN, vn)
 	}
@@ -698,15 +713,22 @@ func validateChainNodeHop(
 	h.TransitFamily = tf
 
 	if h.HopOrder == 0 {
-		if strings.TrimSpace(h.TransitUUID) != "" {
-			return fmt.Errorf("xray: chain %d hop 0 must not specify transit_uuid", chainID)
-		}
-		if !vn.hasV4 && !vn.hasV6 {
-			return fmt.Errorf("xray: chain %d hop 0 node %q must have at least one public IPv4 or IPv6 address", chainID, vn.cfg.Name)
-		}
-		return nil
+		return validateEntryNodeHop(chainID, h, vn)
 	}
 	return validateChainNodeHopTransit(chainID, prevHop, *h, vn.cfg, nodesByID)
+}
+
+func validateEntryNodeHop(chainID int64, h *ChainHopConfig, vn validatedNode) error {
+	if strings.TrimSpace(h.TransitUUID) != "" {
+		return fmt.Errorf("xray: chain %d hop 0 must not specify transit_uuid", chainID)
+	}
+	if !vn.hasV4 && !vn.hasV6 {
+		hasNoneExternalHost := vn.securityMode == SecurityModeNone && (vn.hints.cdnHost != "" || strings.TrimSpace(vn.cfg.PublicDomain) != "")
+		if !hasNoneExternalHost {
+			return fmt.Errorf("xray: chain %d hop 0 node %q must have at least one public IPv4 or IPv6 address", chainID, vn.cfg.Name)
+		}
+	}
+	return nil
 }
 
 func validateChainNodeHopTransit(
@@ -987,6 +1009,9 @@ type inboundListenerSpec struct {
 
 func resolveClientPortListeners(vn validatedNode, portKey int) ([]inboundListenerSpec, int, error) {
 	portKey = normalizeDirectClientPortKey(portKey)
+	if vn.securityMode == SecurityModeNone {
+		return resolveLoopbackNoneClientListeners(vn, portKey)
+	}
 	if isSNIMuxClientPort(vn.cfg, portKey) {
 		p, err := effectiveDirectPort(vn.cfg)
 		if err != nil {
@@ -1080,6 +1105,9 @@ func buildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserL
 	vn := compiled.nodesByID[node.ID]
 	if vn.coreType != CoreTypeXray {
 		return nil, fmt.Errorf("xray: node %q uses core_type %q (not xray)", vn.cfg.Name, vn.coreType)
+	}
+	if err := validateNodeXHTTPDownload(vn, compiled.nodesByID, compiled.defaults); err != nil {
+		return nil, err
 	}
 	flow := clientFlowForTransport(vn.clientTransport)
 
@@ -1193,6 +1221,9 @@ func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) 
 	if vn.coreType != CoreTypeXray {
 		return nil, fmt.Errorf("xray: node %q uses core_type %q (not xray)", vn.cfg.Name, vn.coreType)
 	}
+	if err := validateNodeXHTTPDownload(vn, compiled.nodesByID, compiled.defaults); err != nil {
+		return nil, err
+	}
 
 	clientGroups, err := resolveNodeClientGroups(vn, compiled.chains, compiled.nodesByID)
 	if err != nil {
@@ -1293,12 +1324,13 @@ func (b *graphNodeBuilder) build() (*Config, error) {
 	}
 
 	needV4Transit, needV6Transit, needWG0Transit := inspectTransitFamilies(b.transitEdges)
-	realityDest, err := b.prepareRealityAndTransitPorts(transitPort, needV4Transit, needV6Transit)
+	needReality := (len(b.clientGroups) > 0 && b.vn.securityMode == SecurityModeReality) || needV4Transit || needV6Transit
+	realityDest, err := b.prepareRealityAndTransitPorts(transitPort, needV4Transit, needV6Transit, needReality)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := b.appendClientSections(realityDest, transitPort); err != nil {
+	if err := b.appendClientSections(realityDest, transitPort, needReality); err != nil {
 		return nil, err
 	}
 	if err := b.appendTransitSections(realityDest, transitPort, needV4Transit, needV6Transit, needWG0Transit); err != nil {
@@ -1348,9 +1380,9 @@ func buildObservatoryConfig(rawSubjects []string) *ObservatoryConfig {
 	}
 }
 
-func (b *graphNodeBuilder) prepareRealityAndTransitPorts(transitPort int, needV4Transit, needV6Transit bool) (string, error) {
+func (b *graphNodeBuilder) prepareRealityAndTransitPorts(transitPort int, needV4Transit, needV6Transit, needReality bool) (string, error) {
 	var realityDest string
-	if len(b.clientGroups) > 0 || needV4Transit || needV6Transit {
+	if needReality {
 		var err error
 		realityDest, err = resolveRealityDest(b.vn.cfg, CollectClusterIPs(b.state.Nodes))
 		if err != nil {
@@ -1411,17 +1443,20 @@ func (b *graphNodeBuilder) resolvedClientXHTTPParams() (shortIDs []string, mode,
 	return shortIDs, mode, path, padding
 }
 
-func (b *graphNodeBuilder) appendClientSections(realityDest string, transitPort int) error {
+func (b *graphNodeBuilder) appendClientSections(realityDest string, transitPort int, needReality bool) error {
 	flow := clientFlowForTransport(b.vn.clientTransport)
 	hints := b.vn.hints
 	shortIDs, xhttpMode, xhttpPath, xPadding := b.resolvedClientXHTTPParams()
+	tlsSNI := firstSubNonEmpty(hints.tlsSNI, strings.ToLower(strings.TrimSpace(b.vn.cfg.PublicDomain)))
 
 	for _, g := range b.clientGroups {
 		if g.listenPort == transitPort {
 			return fmt.Errorf("xray: node %q client port %d collides with transit_port (%d)", b.vn.cfg.Name, g.listenPort, transitPort)
 		}
-		if err := b.checkSelfStealCoverPort(g.listenPort, fmt.Sprintf("client port %d", g.listenPort)); err != nil {
-			return err
+		if needReality {
+			if err := b.checkSelfStealCoverPort(g.listenPort, fmt.Sprintf("client port %d", g.listenPort)); err != nil {
+				return err
+			}
 		}
 		for _, spec := range g.specs {
 			v6Only := spec.sockopt != nil && spec.sockopt.V6Only
@@ -1438,26 +1473,33 @@ func (b *graphNodeBuilder) appendClientSections(realityDest string, transitPort 
 		clientTags := make([]string, 0, len(g.specs))
 		for _, spec := range g.specs {
 			b.inbounds = append(b.inbounds, buildVLESSInboundWithOptions(vlessInboundOptions{
-				tag:             spec.tag,
-				listen:          spec.listen,
-				port:            spec.port,
-				clients:         clients,
-				transport:       b.vn.clientTransport,
-				dest:            realityDest,
-				sni:             b.vn.cfg.RealitySNI,
-				privateKey:      b.vn.cfg.RealityPrivateKey,
-				shortIDs:        shortIDs,
-				xhttpMode:       xhttpMode,
-				xhttpPath:       xhttpPath,
-				xPadding:        xPadding,
-				xmux:            hints.clientXMux,
-				wsPath:          hints.wsPath,
-				wsHost:          hints.wsHost,
-				grpcServiceName: hints.grpcServiceName,
-				httpUpgradePath: hints.httpUpgradePath,
-				httpUpgradeHost: hints.httpUpgradeHost,
-				sockopt:         spec.sockopt,
-				sniffing:        b.sniffing,
+				tag:                 spec.tag,
+				listen:              spec.listen,
+				port:                spec.port,
+				clients:             clients,
+				transport:           b.vn.clientTransport,
+				securityMode:        b.vn.securityMode,
+				dest:                realityDest,
+				sni:                 b.vn.cfg.RealitySNI,
+				privateKey:          b.vn.cfg.RealityPrivateKey,
+				shortIDs:            shortIDs,
+				tlsCertFile:         hints.tlsCertFile,
+				tlsKeyFile:          hints.tlsKeyFile,
+				tlsSNI:              tlsSNI,
+				tlsALPN:             hints.tlsALPN,
+				tlsRejectUnknownSNI: hints.tlsRejectUnknownSNI,
+				xhttpMode:           xhttpMode,
+				xhttpPath:           xhttpPath,
+				xhttpHost:           hints.xhttpHost,
+				xPadding:            xPadding,
+				xmux:                hints.clientXMux,
+				wsPath:              hints.wsPath,
+				wsHost:              hints.wsHost,
+				grpcServiceName:     hints.grpcServiceName,
+				httpUpgradePath:     hints.httpUpgradePath,
+				httpUpgradeHost:     hints.httpUpgradeHost,
+				sockopt:             spec.sockopt,
+				sniffing:            b.sniffing,
 			}))
 			clientTags = append(clientTags, spec.tag)
 		}

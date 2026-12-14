@@ -30,6 +30,15 @@ const (
 	RealityModeSelfSteal = "self_steal"
 	RealityModeExternal  = "external"
 
+	SecurityModeReality = "reality"
+	SecurityModeTLS     = "tls"
+	SecurityModeNone    = "none"
+
+	DefaultNoneListenAddr = "127.0.0.1"
+
+	XHTTPDownloadTargetExplicit = "explicit"
+	XHTTPDownloadTargetNode     = "node"
+
 	ClientTransportXHTTP       = "xhttp"
 	ClientTransportVision      = "vision"
 	ClientTransportWS          = "ws"
@@ -196,29 +205,38 @@ type ClusterState struct {
 	TransitTCPKeepAliveInterval *int
 }
 
+// SubscriptionXHTTPExtra carries structured XHTTP extra parameters for published subscriptions.
+type SubscriptionXHTTPExtra struct {
+	DownloadSettings map[string]any `json:"download_settings,omitempty"`
+}
+
 // SubscriptionEndpoint represents a single public proxy endpoint published in user subscriptions.
 type SubscriptionEndpoint struct {
-	Label          string             `json:"label"`
-	NodeName       string             `json:"node_name"`
-	Host           string             `json:"host"`
-	Port           int                `json:"port"`
-	SNI            string             `json:"sni"`
-	PublicKey      string             `json:"public_key"`
-	ShortID        string             `json:"short_id"`
-	Fingerprint    string             `json:"fingerprint"`
-	SpiderX        string             `json:"spider_x,omitempty"`
-	Transport      string             `json:"transport,omitempty"`
-	Flow           string             `json:"flow,omitempty"`
-	XHTTPPath      string             `json:"xhttp_path"`
-	XHTTPMode      string             `json:"xhttp_mode"`
-	XPaddingBytes  string             `json:"x_padding_bytes"`
-	XMux           *XHTTPXMuxSettings `json:"xmux,omitempty"`
-	Family         string             `json:"family"` // "ipv4" | "ipv6"
-	ClientUUID     string             `json:"client_uuid,omitempty"`
-	ChainID        int64              `json:"chain_id,omitempty"`
-	ChainLabel     string             `json:"chain_label,omitempty"`
-	SourceCoreType string             `json:"source_core_type,omitempty"`
-	EntryCoreType  string             `json:"entry_core_type,omitempty"`
+	Label          string                  `json:"label"`
+	NodeName       string                  `json:"node_name"`
+	Host           string                  `json:"host"`
+	Port           int                     `json:"port"`
+	Security       string                  `json:"security,omitempty"`
+	SNI            string                  `json:"sni"`
+	ALPN           []string                `json:"alpn,omitempty"`
+	PublicKey      string                  `json:"public_key"`
+	ShortID        string                  `json:"short_id"`
+	Fingerprint    string                  `json:"fingerprint"`
+	SpiderX        string                  `json:"spider_x,omitempty"`
+	Transport      string                  `json:"transport,omitempty"`
+	HTTPHost       string                  `json:"http_host,omitempty"`
+	Flow           string                  `json:"flow,omitempty"`
+	XHTTPPath      string                  `json:"xhttp_path"`
+	XHTTPMode      string                  `json:"xhttp_mode"`
+	XPaddingBytes  string                  `json:"x_padding_bytes"`
+	XMux           *XHTTPXMuxSettings      `json:"xmux,omitempty"`
+	XHTTPExtra     *SubscriptionXHTTPExtra `json:"xhttp_extra,omitempty"`
+	Family         string                  `json:"family"` // "ipv4" | "ipv6"
+	ClientUUID     string                  `json:"client_uuid,omitempty"`
+	ChainID        int64                   `json:"chain_id,omitempty"`
+	ChainLabel     string                  `json:"chain_label,omitempty"`
+	SourceCoreType string                  `json:"source_core_type,omitempty"`
+	EntryCoreType  string                  `json:"entry_core_type,omitempty"`
 }
 
 // InboundUser describes a single VLESS client entry for live Xray gRPC HandlerService sync.
@@ -317,16 +335,32 @@ type VLESSClient struct {
 	Flow  string `json:"flow,omitempty"`
 }
 
-// StreamSettings configures XHTTP/WS/gRPC/HTTPUpgrade + REALITY transport and socket options.
+// StreamSettings configures XHTTP/WS/gRPC/HTTPUpgrade + REALITY/TLS/none transport and socket options.
 type StreamSettings struct {
 	Network             string                 `json:"network"`
 	Security            string                 `json:"security"`
 	RealitySettings     *RealityServerSettings `json:"realitySettings,omitempty"`
+	TLSSettings         *TLSServerSettings     `json:"tlsSettings,omitempty"`
 	XHTTPSettings       *XHTTPSettings         `json:"xhttpSettings,omitempty"`
 	WSSettings          *WSSettings            `json:"wsSettings,omitempty"`
 	GRPCSettings        *GRPCSettings          `json:"grpcSettings,omitempty"`
 	HTTPUpgradeSettings *HTTPUpgradeSettings   `json:"httpupgradeSettings,omitempty"`
 	Sockopt             *SockoptSettings       `json:"sockopt,omitempty"`
+}
+
+// TLSCertificate configures an Xray inbound TLS certificate/key file pair.
+type TLSCertificate struct {
+	CertificateFile string `json:"certificateFile"`
+	KeyFile         string `json:"keyFile"`
+}
+
+// TLSServerSettings configures inbound TLS 1.3 parameters for Xray client listeners.
+type TLSServerSettings struct {
+	ServerName       string           `json:"serverName,omitempty"`
+	MinVersion       string           `json:"minVersion,omitempty"`
+	ALPN             []string         `json:"alpn,omitempty"`
+	RejectUnknownSNI bool             `json:"rejectUnknownSni,omitempty"`
+	Certificates     []TLSCertificate `json:"certificates"`
 }
 
 // WSSettings configures Xray WebSocket transport.
@@ -377,6 +411,7 @@ type RealityClientSettings struct {
 
 // XHTTPSettings configures Xray's XHTTP transport options.
 type XHTTPSettings struct {
+	Host          string             `json:"host,omitempty"`
 	Mode          string             `json:"mode"`
 	Path          string             `json:"path"`
 	XPaddingBytes string             `json:"xPaddingBytes"`

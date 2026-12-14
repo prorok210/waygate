@@ -177,18 +177,49 @@ func resolveDirectGroupSpecs(vn validatedNode, portKey int, wg0Ports map[int]net
 	if err != nil {
 		return nil, 0, err
 	}
-	if wgAddr, hasWG0 := wg0Ports[listenPort]; hasWG0 && !isSNIMuxClientPort(vn.cfg, portKey) {
-		specs, err = narrowDirectSpecsForWG0(vn, listenPort, portKey, wgAddr)
-		if err != nil {
-			return nil, 0, err
+	if vn.securityMode != SecurityModeNone {
+		if wgAddr, hasWG0 := wg0Ports[listenPort]; hasWG0 && !isSNIMuxClientPort(vn.cfg, portKey) {
+			specs, err = narrowDirectSpecsForWG0(vn, listenPort, portKey, wgAddr)
+			if err != nil {
+				return nil, 0, err
+			}
 		}
 	}
-	if !isSNIMuxClientPort(vn.cfg, portKey) {
+	if vn.securityMode == SecurityModeNone || !isSNIMuxClientPort(vn.cfg, portKey) {
 		for i := range specs {
 			specs[i].sockopt = mergeClientSockopt(specs[i].sockopt, vn.hints)
 		}
 	}
 	return specs, listenPort, nil
+}
+
+func resolveLoopbackNoneClientListeners(vn validatedNode, portKey int) ([]inboundListenerSpec, int, error) {
+	port := portKey
+	baseTag := fmt.Sprintf("client-p%d", portKey)
+	if portKey == 0 {
+		p, err := effectiveDirectPort(vn.cfg)
+		if err != nil {
+			return nil, 0, err
+		}
+		port = p
+		baseTag = "client"
+	}
+	listen := vn.hints.noneListenAddr
+	if listen == "" {
+		listen = DefaultNoneListenAddr
+	}
+	var sock *SockoptSettings
+	if listen == "::1" {
+		sock = &SockoptSettings{V6Only: true}
+	}
+	return []inboundListenerSpec{
+		{
+			tag:     baseTag,
+			listen:  listen,
+			port:    port,
+			sockopt: sock,
+		},
+	}, port, nil
 }
 
 func narrowDirectSpecsForWG0(vn validatedNode, port, portKey int, wgAddr netip.Addr) ([]inboundListenerSpec, error) {

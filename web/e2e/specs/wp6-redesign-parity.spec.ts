@@ -294,7 +294,10 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
     await expect(page).toHaveURL(new RegExp(`/nodes/${xrayNode.id}/core/edit`));
     await expect(page.getByRole('heading', { level: 1, name: 'Configure Xray' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Transport & XHTTP Tuning' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 3, name: 'REALITY & X25519 Keys' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 3, name: 'XHTTP Split (downloadSettings)' }),
+    ).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Client Security & CDN' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Keepalive (XMux / Sockopt)' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Routing & Sniffing' })).toBeVisible();
 

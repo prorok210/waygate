@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
+import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import { Button, Check, Copy, EditIcon, EyeOff, EyeOpen, Pill, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { tokenizeConfigLine } from '../model/configSyntax';
+import type { XrayResolvedConfig } from '../model/nodeCoreModel';
 import { renderSyntaxTokens } from './NodeConfigWorkbench/syntaxHighlight';
 
 export interface SpecCardProps {
@@ -165,5 +167,75 @@ export function NodeRawConfigReadOnlyCard({
         </pre>
       </div>
     </SpecCard>
+  );
+}
+
+function isDomainHostname(host: string): boolean {
+  const trimmed = host.trim();
+  if (!trimmed || trimmed.includes(':')) return false;
+  return !/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed);
+}
+
+function formatHostPort(host: string, port?: number): string {
+  const trimmed = host.trim();
+  if (!trimmed) return '';
+  if (!port) return trimmed;
+  const wrapped = trimmed.includes(':') && !trimmed.startsWith('[') ? `[${trimmed}]` : trimmed;
+  return `${wrapped}:${port}`;
+}
+
+export function XrayTlsNoneSpecRows({ values, node }: { values: XrayResolvedConfig; node: NodeDTO }) {
+  const { t } = useI18n();
+  const isNone = values.security_mode === 'none';
+  const cdnDomainFallback = isDomainHostname(values.cdn_host) ? values.cdn_host.trim() : '';
+  const effectiveSni = values.tls_sni.trim() || node.public_domain?.trim() || cdnDomainFallback;
+  const externalHost = values.cdn_host.trim() || (isNone ? node.public_domain?.trim() || '' : '');
+  const externalPort = isNone ? (values.cdn_port ?? 443) : values.cdn_port;
+  const externalEndpoint = formatHostPort(externalHost, externalPort);
+  const loopbackEndpoint = formatHostPort(values.none_listen_addr, values.direct_port);
+  const alpnText = values.tls_alpn.join(', ');
+
+  return (
+    <>
+      <SpecRow label={t('cores.xrayForm.securityModeLabel')}>
+        <Pill size="sm" className={isNone ? 'bg-warn-tint text-warn' : 'bg-teal-tint text-series-teal'}>
+          {isNone ? t('cores.xrayForm.securityModeNone') : t('cores.xrayForm.securityModeTls')}
+        </Pill>
+      </SpecRow>
+
+      {isNone ? (
+        <SpecRow label={t('nodes.coreTab.loopbackListenLabel')}>
+          <CopyableSpecValue label={t('nodes.coreTab.loopbackListenLabel')} value={loopbackEndpoint} />
+        </SpecRow>
+      ) : (
+        <SpecRow label={t('cores.xrayForm.tlsCertFile')}>
+          <CopyableSpecValue label={t('cores.xrayForm.tlsCertFile')} value={values.tls_cert_file} />
+        </SpecRow>
+      )}
+
+      <SpecRow label={t('cores.xrayForm.tlsSni')}>
+        <CopyableSpecValue label={t('cores.xrayForm.tlsSni')} value={effectiveSni} />
+      </SpecRow>
+
+      <SpecRow label={t('cores.xrayForm.tlsAlpn')}>
+        <span translate="no" className="type-mono-sm text-fg">
+          {alpnText || '—'}
+        </span>
+      </SpecRow>
+
+      {!isNone && values.tls_reject_unknown_sni ? (
+        <SpecRow label={t('cores.xrayForm.tlsRejectUnknownSni')}>
+          <Pill size="sm" className="bg-ok-tint text-ok">
+            {t('common.enabled')}
+          </Pill>
+        </SpecRow>
+      ) : null}
+
+      {externalEndpoint || isNone ? (
+        <SpecRow label={t('nodes.coreTab.externalHostLabel')}>
+          <CopyableSpecValue label={t('nodes.coreTab.externalHostLabel')} value={externalEndpoint} />
+        </SpecRow>
+      ) : null}
+    </>
   );
 }

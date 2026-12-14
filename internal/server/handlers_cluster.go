@@ -894,16 +894,27 @@ func xrayCoreTransitFieldsChanged(prevJSON, curJSON string) bool {
 	var prevCfg, curCfg core.XrayCoreConfig
 	_ = json.Unmarshal([]byte(prevJSON), &prevCfg)
 	_ = json.Unmarshal([]byte(curJSON), &curCfg)
+	normSec := func(s string) string {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s == "" {
+			return xray.SecurityModeReality
+		}
+		return s
+	}
 	prevProject, _ := json.Marshal(struct {
-		ShortIDs    []string                `json:"short_ids,omitempty"`
-		TransitXMux *core.XrayXMuxConfig    `json:"transit_xmux,omitempty"`
-		Sockopt     *core.XraySockoptConfig `json:"sockopt,omitempty"`
-	}{prevCfg.ShortIDs, prevCfg.TransitXMux, prevCfg.Sockopt})
+		SecurityMode string                  `json:"security_mode"`
+		TLSSNI       string                  `json:"tls_sni,omitempty"`
+		ShortIDs     []string                `json:"short_ids,omitempty"`
+		TransitXMux  *core.XrayXMuxConfig    `json:"transit_xmux,omitempty"`
+		Sockopt      *core.XraySockoptConfig `json:"sockopt,omitempty"`
+	}{normSec(prevCfg.SecurityMode), strings.ToLower(strings.TrimSpace(prevCfg.TLSSNI)), prevCfg.ShortIDs, prevCfg.TransitXMux, prevCfg.Sockopt})
 	curProject, _ := json.Marshal(struct {
-		ShortIDs    []string                `json:"short_ids,omitempty"`
-		TransitXMux *core.XrayXMuxConfig    `json:"transit_xmux,omitempty"`
-		Sockopt     *core.XraySockoptConfig `json:"sockopt,omitempty"`
-	}{curCfg.ShortIDs, curCfg.TransitXMux, curCfg.Sockopt})
+		SecurityMode string                  `json:"security_mode"`
+		TLSSNI       string                  `json:"tls_sni,omitempty"`
+		ShortIDs     []string                `json:"short_ids,omitempty"`
+		TransitXMux  *core.XrayXMuxConfig    `json:"transit_xmux,omitempty"`
+		Sockopt      *core.XraySockoptConfig `json:"sockopt,omitempty"`
+	}{normSec(curCfg.SecurityMode), strings.ToLower(strings.TrimSpace(curCfg.TLSSNI)), curCfg.ShortIDs, curCfg.TransitXMux, curCfg.Sockopt})
 	return string(prevProject) != string(curProject)
 }
 
@@ -1153,9 +1164,27 @@ func checkNodeOutgoingHopAddressConflict(node *store.Node, chainName string, hop
 	return ""
 }
 
+func nodeAllowsLoopbackOnlyHop0(node *store.Node) bool {
+	if node == nil {
+		return false
+	}
+	coreType := strings.ToLower(strings.TrimSpace(node.CoreType))
+	if coreType != "" && coreType != core.CoreTypeXray {
+		return false
+	}
+	var cfg core.XrayCoreConfig
+	if strings.TrimSpace(node.CoreConfigJSON) != "" {
+		_ = json.Unmarshal([]byte(node.CoreConfigJSON), &cfg)
+	}
+	if !strings.EqualFold(strings.TrimSpace(cfg.SecurityMode), xray.SecurityModeNone) {
+		return false
+	}
+	return strings.TrimSpace(cfg.CDNHost) != "" || strings.TrimSpace(node.PublicDomain) != ""
+}
+
 func checkNodeHopAddressConflict(node *store.Node, chainName string, h store.ChainHop) string {
 	if h.HopOrder == 0 {
-		if node.PublicIPv4 == "" && node.PublicIPv6 == "" {
+		if node.PublicIPv4 == "" && node.PublicIPv6 == "" && !nodeAllowsLoopbackOnlyHop0(node) {
 			return fmt.Sprintf("cannot remove all public IPs while node is entry hop of enabled chain %q", chainName)
 		}
 		return ""

@@ -233,6 +233,12 @@ func resolveSingleGraphChain(
 	if err := validateResolvedChainTopology(c.ID, resolvedHops, termIdx); err != nil {
 		return ResolvedChain{}, err
 	}
+	if termIdx > 0 && resolvedHops[termIdx].Node != nil && resolvedHops[termIdx].Node.EffectiveCoreType() == CoreTypeXray {
+		if xCfg, err := XrayCoreConfigFromNode(resolvedHops[termIdx].Node.NormalizedNode()); err == nil &&
+			xCfg.SecurityMode == xray.SecurityModeNone {
+			return ResolvedChain{}, fmt.Errorf("core: chain %d cannot route L4 passthrough to terminating node %q with security_mode %q", c.ID, resolvedHops[termIdx].Node.Node.Name, xray.SecurityModeNone)
+		}
+	}
 	if termIdx == 0 && resolvedHops[0].Node != nil {
 		if err := validateGraphSNIMuxEntryPort(c.ID, c.EntryPort, *resolvedHops[0].Node); err != nil {
 			return ResolvedChain{}, err
@@ -355,7 +361,7 @@ func validateResolvedChainTopology(chainID int64, hops []ResolvedHop, termIdx in
 			}
 		}
 		if i == 0 {
-			if strings.TrimSpace(rh.Node.Node.PublicIPv4) == "" && strings.TrimSpace(rh.Node.Node.PublicIPv6) == "" {
+			if strings.TrimSpace(rh.Node.Node.PublicIPv4) == "" && strings.TrimSpace(rh.Node.Node.PublicIPv6) == "" && !nodeAllowsLoopbackOnlyHop0(rh.Node) {
 				return fmt.Errorf("core: chain %d hop 0 node %q requires public IPv4 or IPv6", chainID, rh.Node.Node.Name)
 			}
 			continue
@@ -365,6 +371,20 @@ func validateResolvedChainTopology(chainID int64, hops []ResolvedHop, termIdx in
 		}
 	}
 	return nil
+}
+
+func nodeAllowsLoopbackOnlyHop0(rn *NodeContext) bool {
+	if rn == nil || rn.EffectiveCoreType() != CoreTypeXray {
+		return false
+	}
+	cfg, err := XrayCoreConfigFromNode(rn.Node)
+	if err != nil {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(cfg.SecurityMode), xray.SecurityModeNone) {
+		return false
+	}
+	return strings.TrimSpace(cfg.CDNHost) != "" || strings.TrimSpace(rn.Node.PublicDomain) != ""
 }
 
 func validateGraphEdge(chainID int64, prev, cur ResolvedHop, requireTransitUUID bool) error {
@@ -495,13 +515,15 @@ func buildSingleHAProxyEdge(rc ResolvedChain, hopIdx int, termSNI string) HAProx
 }
 
 func effectiveNodeSNI(nc NodeContext) string {
-	if sni := strings.TrimSpace(nc.Node.RealitySNI); sni != "" {
-		return sni
-	}
 	if xCfg, err := XrayCoreConfigFromNode(nc.NormalizedNode()); err == nil {
-		return strings.TrimSpace(xCfg.RealitySNI)
+		if xCfg.SecurityMode == xray.SecurityModeTLS {
+			return firstNonEmpty(strings.TrimSpace(xCfg.TLSSNI), strings.TrimSpace(nc.Node.PublicDomain))
+		}
+		if sni := strings.TrimSpace(xCfg.RealitySNI); sni != "" {
+			return sni
+		}
 	}
-	return ""
+	return strings.TrimSpace(nc.Node.RealitySNI)
 }
 
 func edgeTargetAddr(nc NodeContext, family string) string {

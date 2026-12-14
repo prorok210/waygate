@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -363,7 +362,15 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscr
 	}
 	xrayOpts := p.resolveXrayOptions()
 	xrayEps := xray.BuildSubscriptionEndpointsFromChains(nodeConfigs, chainConfigs, bindings, xrayOpts)
+	return buildSubEndpointsFromXray(xrayEps, chainConfigs, nodeConfigs, xrayOpts), nil
+}
 
+func buildSubEndpointsFromXray(
+	xrayEps []xray.SubscriptionEndpoint,
+	chainConfigs []xray.ChainConfig,
+	nodeConfigs []xray.NodeConfig,
+	xrayOpts xray.SubscriptionOptions,
+) []sub.Endpoint {
 	chainByID := make(map[int64]xray.ChainConfig, len(chainConfigs))
 	for _, cc := range chainConfigs {
 		chainByID[cc.ID] = cc
@@ -375,24 +382,35 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscr
 
 	eps := make([]sub.Endpoint, 0, len(xrayEps))
 	for _, ep := range xrayEps {
+		sec := ep.Security
+		if sec == "" {
+			sec = sub.SecurityReality
+		}
+		var alpn []string
+		if len(ep.ALPN) > 0 {
+			alpn = append([]string(nil), ep.ALPN...)
+		}
 		subEP := sub.Endpoint{
 			Protocol:       sub.ProtocolVLESS,
 			Label:          ep.Label,
 			Host:           ep.Host,
 			Port:           ep.Port,
 			SNI:            ep.SNI,
+			ALPN:           alpn,
 			PublicKey:      ep.PublicKey,
 			ShortID:        ep.ShortID,
 			Fingerprint:    ep.Fingerprint,
 			SpiderX:        ep.SpiderX,
 			Transport:      ep.Transport,
+			HTTPHost:       ep.HTTPHost,
 			Encryption:     "none",
 			Flow:           ep.Flow,
-			Security:       sub.SecurityReality,
+			Security:       sec,
 			XHTTPPath:      ep.XHTTPPath,
 			XHTTPMode:      ep.XHTTPMode,
 			XPaddingBytes:  ep.XPaddingBytes,
 			XMux:           mapXrayXMuxToSub(ep.XMux),
+			XHTTPExtra:     mapXrayXHTTPExtraToSub(ep.XHTTPExtra),
 			Family:         ep.Family,
 			ClientUUID:     ep.ClientUUID,
 			SourceCoreType: ep.SourceCoreType,
@@ -401,7 +419,16 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscr
 		enrichEndpointFromTerminatingCore(&subEP, chainByID[ep.ChainID], nodeCfgByID, xrayOpts)
 		eps = append(eps, subEP)
 	}
-	return eps, nil
+	return eps
+}
+
+func mapXrayXHTTPExtraToSub(src *xray.SubscriptionXHTTPExtra) *sub.XHTTPExtra {
+	if src == nil || len(src.DownloadSettings) == 0 {
+		return nil
+	}
+	return &sub.XHTTPExtra{
+		DownloadSettings: src.DownloadSettings,
+	}
 }
 
 func enrichEndpointFromTerminatingCore(
@@ -413,47 +440,32 @@ func enrichEndpointFromTerminatingCore(
 	if subEP == nil {
 		return
 	}
-	hops := make([]xray.ChainHopConfig, len(chain.Hops))
-	copy(hops, chain.Hops)
-	sort.Slice(hops, func(i, j int) bool {
-		return hops[i].HopOrder < hops[j].HopOrder
-	})
-
-	var termNode *xray.NodeConfig
-	for _, h := range hops {
-		if h.Kind == xray.ChainHopKindGateway || h.NodeID <= 0 {
-			continue
-		}
-		nc, ok := nodeCfgByID[h.NodeID]
-		if !ok {
-			continue
-		}
-		if normalizeNodeCoreType(nc.CoreType) != core.CoreTypeHAProxy {
-			copied := nc
-			termNode = &copied
-			break
-		}
-	}
-	if termNode == nil {
+	termID := findTerminatingNodeID(chain, nodeCfgByID)
+	if termID <= 0 {
 		return
 	}
+	nc, ok := nodeCfgByID[termID]
+	if !ok {
+		return
+	}
+	termNode := &nc
 
 	xCfg, err := core.XrayCoreConfigFromNode(*termNode)
 	if err != nil {
 		return
 	}
-	if subEP.SpiderX == "" {
+	if subEP.Security == sub.SecurityReality && subEP.SpiderX == "" {
 		subEP.SpiderX = firstNonEmpty(xCfg.SpiderX, opts.SpiderX)
 	}
 	switch strings.ToLower(strings.TrimSpace(subEP.Transport)) {
 	case xray.ClientTransportWS:
 		subEP.XHTTPPath = firstNonEmpty(xCfg.WSPath, xray.DefaultWSPath)
-		subEP.HTTPHost = xCfg.WSHost
+		subEP.HTTPHost = firstNonEmpty(xCfg.WSHost, subEP.HTTPHost)
 	case xray.ClientTransportGRPC:
 		subEP.XHTTPPath = firstNonEmpty(xCfg.GRPCServiceName, xray.DefaultGRPCServiceName)
 	case xray.ClientTransportHTTPUpgrade:
 		subEP.XHTTPPath = firstNonEmpty(xCfg.HTTPUpgradePath, xray.DefaultHTTPUpgradePath)
-		subEP.HTTPHost = xCfg.HTTPUpgradeHost
+		subEP.HTTPHost = firstNonEmpty(xCfg.HTTPUpgradeHost, subEP.HTTPHost)
 	}
 	if sock := mapCoreSockoptToSub(xCfg); sock != nil {
 		subEP.Sockopt = sock

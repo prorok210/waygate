@@ -58,15 +58,16 @@ type NodeConfigSnapshot struct {
 
 // NodeConfigPreview holds candidate rendered config output without persisting changes.
 type NodeConfigPreview struct {
-	NodeID         int64           `json:"node_id"`
-	CoreType       string          `json:"core_type"`
-	ConfigMode     string          `json:"config_mode"`
-	CoreConfig     json.RawMessage `json:"core_config"`
-	RenderedConfig string          `json:"rendered_config"`
-	RenderedHash   string          `json:"rendered_hash"`
-	StructuralHash string          `json:"structural_hash"`
-	ConfigFormat   string          `json:"config_format"`
-	SecretsMasked  bool            `json:"secrets_masked"`
+	NodeID               int64                     `json:"node_id"`
+	CoreType             string                    `json:"core_type"`
+	ConfigMode           string                    `json:"config_mode"`
+	CoreConfig           json.RawMessage           `json:"core_config"`
+	RenderedConfig       string                    `json:"rendered_config"`
+	RenderedHash         string                    `json:"rendered_hash"`
+	StructuralHash       string                    `json:"structural_hash"`
+	ConfigFormat         string                    `json:"config_format"`
+	SecretsMasked        bool                      `json:"secrets_masked"`
+	SubscriptionPreviews *NodeSubscriptionPreviews `json:"subscription_previews,omitempty"`
 }
 
 // NodeConfigValidation reports local + optional agent dry-run validation results.
@@ -203,15 +204,16 @@ func (s *ClusterSyncer) PreviewNodeConfig(ctx context.Context, nodeID int64, can
 	}
 
 	return &NodeConfigPreview{
-		NodeID:         node.ID,
-		CoreType:       prep.coreType,
-		ConfigMode:     prep.configMode,
-		CoreConfig:     prep.coreConfigRaw,
-		RenderedConfig: renderedText,
-		RenderedHash:   prep.rendered.FullHash,
-		StructuralHash: prep.rendered.StructuralHash,
-		ConfigFormat:   prep.spec.ConfigFormat,
-		SecretsMasked:  secretsMasked,
+		NodeID:               node.ID,
+		CoreType:             prep.coreType,
+		ConfigMode:           prep.configMode,
+		CoreConfig:           prep.coreConfigRaw,
+		RenderedConfig:       renderedText,
+		RenderedHash:         prep.rendered.FullHash,
+		StructuralHash:       prep.rendered.StructuralHash,
+		ConfigFormat:         prep.spec.ConfigFormat,
+		SecretsMasked:        secretsMasked,
+		SubscriptionPreviews: buildNodeSubscriptionPreviews(prep),
 	}, nil
 }
 

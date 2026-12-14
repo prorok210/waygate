@@ -3308,6 +3308,7 @@ export type components = {
             rendered_hash: string;
             secrets_masked: boolean;
             structural_hash: string;
+            subscription_previews?: components["schemas"]["NodeSubscriptionPreviewsDTO"];
         };
         NodeConfigPreviewRequest: {
             config_mode?: components["schemas"]["NodeConfigMode"];
@@ -3441,10 +3442,10 @@ export type components = {
             config_mode?: components["schemas"]["NodeConfigMode"];
             connection_mode?: components["schemas"]["NodeConnectionMode"];
             /**
-             * @description Structured per-core configuration object synchronized bidirectionally with legacy Xray fields on `xray` nodes.
+             * @description Structured per-core configuration object (`XrayCoreConfig` on `xray` nodes, `HAProxyCoreConfig` on `haproxy` nodes) synchronized bidirectionally with legacy Xray fields.
              * @example {}
              */
-            core_config?: {
+            core_config?: components["schemas"]["XrayCoreConfig"] | {
                 [key: string]: unknown;
             };
             /**
@@ -3811,6 +3812,19 @@ export type components = {
             reconcile_error?: string;
             reconciled: boolean;
             steps_completed: string[];
+        };
+        NodeSubscriptionPreviewsDTO: {
+            /** @description Sample Clash/Mihomo YAML client configuration. */
+            clash: string;
+            endpoints_count: number;
+            /** @description Sample sing-box 1.12+ JSON client configuration. */
+            singbox: string;
+            /** @description True when preview endpoints were synthesized from a sample 1-hop chain because no active chains terminate on this node yet. */
+            synthetic: boolean;
+            /** @description Newline-separated sample `vless://` client URIs rendered with a deterministic non-secret sample UUID. */
+            vless: string;
+            /** @description Sample Xray-core JSON client configuration. */
+            xray: string;
         };
         NodeSyncResponse: {
             /** @example e3b0c44298fc1c149afbf4c8996fb924 */
@@ -4902,6 +4916,64 @@ export type components = {
         };
         /** @enum {string} */
         UserStatus: "active" | "disabled";
+        /** @description Structured configuration schema for `xray` core nodes (`core_config`). Omitted fields fall back to safe defaults (`security_mode: "reality"`). */
+        XrayCoreConfig: {
+            cdn_host?: string;
+            cdn_port?: number;
+            client_fingerprint?: string;
+            /** @enum {string} */
+            client_transport?: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
+            /** @enum {string} */
+            none_listen_addr?: "127.0.0.1" | "::1";
+            security_mode?: components["schemas"]["XraySecurityMode"];
+            tls_alpn?: ("h2" | "http/1.1" | "h3")[];
+            /** @description Absolute path to PEM certificate chain on the node host (required when `security_mode` is `tls`). */
+            tls_cert_file?: string;
+            /** @description Absolute path to PEM private key on the node host (required when `security_mode` is `tls`). */
+            tls_key_file?: string;
+            tls_reject_unknown_sni?: boolean;
+            tls_sni?: string;
+            /** @enum {string} */
+            transit_transport?: "xhttp" | "vision";
+            xhttp_download?: components["schemas"]["XrayXHTTPDownloadConfig"];
+            xhttp_host?: string;
+            /** @enum {string} */
+            xhttp_mode?: "auto" | "packet-up" | "stream-up" | "stream-one";
+            xhttp_path?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * @description Client inbound security mode for Xray nodes (`reality` default, native `tls` 1.3 with cert/key file paths, or loopback-only plaintext `none` behind a local TLS reverse proxy/CDN).
+         * @enum {string}
+         */
+        XraySecurityMode: "reality" | "tls" | "none";
+        XrayXHTTPDownloadConfig: {
+            /** @description Public hostname or unicast IP literal (used when `target_mode` is `explicit`; loopback, RFC 1918, ULA, CGNAT, and internal domains are rejected fail-closed). */
+            address?: string;
+            alpn?: ("h2" | "http/1.1" | "h3")[];
+            enabled: boolean;
+            fingerprint?: string;
+            /** Format: int64 */
+            node_id?: number;
+            port?: number;
+            reality_public_key?: string;
+            reality_short_id?: string;
+            reality_spider_x?: string;
+            /** @enum {string} */
+            security?: "tls" | "reality";
+            sni?: string;
+            target_mode?: components["schemas"]["XrayXHTTPDownloadTargetMode"];
+            xhttp_host?: string;
+            /** @enum {string} */
+            xhttp_mode?: "auto" | "packet-up" | "stream-up" | "stream-one";
+            xhttp_path?: string;
+        };
+        /**
+         * @description XHTTP Split download target source (`explicit` allowlisted public endpoint or `node` managed cluster node reference).
+         * @enum {string}
+         */
+        XrayXHTTPDownloadTargetMode: "explicit" | "node";
     };
     responses: {
         /** @description Upstream agent, cluster reconcile, notification, or cloud provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`). */

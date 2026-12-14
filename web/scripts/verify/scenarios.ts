@@ -92,6 +92,36 @@ export const scenarios: Scenario[] = [
   { name: 'node-detail-core', path: '/nodes/1?tab=core', viewports: ['desktop', 'mobile'] },
   { name: 'node-core-edit', path: '/nodes/1/core/edit', viewports: ['desktop', 'mobile'] },
   {
+    name: 'node-core-edit-tls-split',
+    path: '/nodes/1/core/edit',
+    viewports: ['desktop', 'mobile'],
+    steps: async (page) => {
+      const tlsRadio = page.getByRole('radio', { name: 'TLS 1.3' });
+      await tlsRadio.waitFor({ state: 'visible' });
+      await tlsRadio.click();
+      const splitSwitch = page.getByRole('switch', { name: /Enable XHTTP Split/i });
+      await splitSwitch.waitFor({ state: 'visible' });
+      await splitSwitch.click();
+      await page.getByTestId('xray-split-download-panel').waitFor({ state: 'visible' });
+    },
+  },
+  {
+    name: 'node-core-preview-dialog',
+    path: '/nodes/1/core/edit',
+    viewports: ['desktop', 'mobile'],
+    steps: async (page) => {
+      const previewBtn = page.getByTestId('workbench-preview-btn');
+      await previewBtn.waitFor({ state: 'visible' });
+      await previewBtn.click();
+      const previewView = page.getByTestId('node-config-preview-view');
+      await previewView.waitFor({ state: 'visible' });
+      const vlessTab = previewView.getByRole('tab', { name: 'VLESS' });
+      await vlessTab.waitFor({ state: 'visible' });
+      await vlessTab.click();
+      await previewView.getByTestId('node-config-preview-code').waitFor({ state: 'visible' });
+    },
+  },
+  {
     name: 'node-edit-drawer',
     path: '/nodes/1',
     viewports: ['desktop'],

@@ -1,4 +1,22 @@
 import type { ChainDTO, CoreSpecDTO, NodeConfigMode, NodeDTO } from '@/api/types';
+import { resolveXraySecurityValues, type XraySecurityResolvedConfig } from './xraySecurityModel';
+
+export {
+  XRAY_ALPN_OPTIONS,
+  findXraySecurityValidationCode,
+  normalizeXraySecurityMode,
+  resolveXraySecurityValues,
+  setXhttpDownloadEnabledConfig,
+  setXhttpDownloadTargetModeConfig,
+  setXraySecurityModeConfig,
+  toggleAlpnList,
+  updateXhttpDownloadFieldConfig,
+  type XrayAlpnToken,
+  type XrayDownloadSecurityOption,
+  type XraySecurityResolvedConfig,
+  type XraySecurityValidationCode,
+  type XraySplitDownloadValues,
+} from './xraySecurityModel';
 
 export interface JsonParseResult {
   ok: boolean;
@@ -40,7 +58,7 @@ export interface HAProxyResolvedConfig {
   timeout_tunnel_sec: number;
 }
 
-export interface XrayResolvedConfig {
+export interface XrayResolvedConfig extends XraySecurityResolvedConfig {
   client_transport: string;
   transit_transport: string;
   client_fingerprint: string;
@@ -197,6 +215,7 @@ export function resolveXrayFormValues(
     rawShortIds.length > 0 ? rawShortIds : node?.reality_short_id ? [node.reality_short_id] : [];
 
   return {
+    ...resolveXraySecurityValues(coreConfig),
     client_transport: asString(coreConfig.client_transport, node?.client_transport || 'xhttp'),
     transit_transport: asString(coreConfig.transit_transport, node?.transit_transport || 'xhttp'),
     client_fingerprint: asString(coreConfig.client_fingerprint, 'firefox') || 'firefox',

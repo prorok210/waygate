@@ -742,12 +742,20 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		NodeID:         node1.ID,
 		CoreType:       core.CoreTypeXray,
 		ConfigMode:     core.ConfigModeTemplate,
-		CoreConfig:     json.RawMessage(`{}`),
+		CoreConfig:     json.RawMessage(`{"security_mode":"tls","tls_cert_file":"/etc/ssl/a.crt","tls_key_file":"/etc/ssl/a.key"}`),
 		RenderedConfig: `{"log":{"loglevel":"info"}}`,
 		RenderedHash:   "def",
 		StructuralHash: "ghi",
 		ConfigFormat:   core.FormatJSON,
 		SecretsMasked:  true,
+		SubscriptionPreviews: &clustersync.NodeSubscriptionPreviews{
+			VLESS:          "vless://00000000-0000-4000-8000-000000000001@198.51.100.10:443?encryption=none&security=tls&sni=exit.example.com&type=xhttp#node-1",
+			Clash:          "proxies:\n  - name: node-1\n",
+			SingBox:        `{"outbounds":[]}`,
+			Xray:           `{"outbounds":[]}`,
+			EndpointsCount: 1,
+			Synthetic:      true,
+		},
 	}, nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/config/preview", map[string]any{
 		"config_mode":     "template",
