@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { NodeDTO } from '@/api/types';
+import { formatHostPort } from '@/common/format';
 import { Button, ConfirmDialog, Plus, StatusBadge, SubHeaderStrip } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
@@ -124,7 +125,7 @@ export function NodesPage() {
           const details = summary.failingChecks
             .map(
               (c) =>
-                `${c.family.toUpperCase()} ${c.ip}:${c.port} — ${c.detail || t('ip.checks.statusFailed')}`,
+                `${c.family.toUpperCase()} ${formatHostPort(c.ip, c.port) || '—'} — ${c.detail || t('ip.checks.statusFailed')}`,
             )
             .join('\n');
           return [

@@ -554,4 +554,62 @@ describe('AppShell live wiring', () => {
     expect(within(dialog).queryByText('Muted 1h')).not.toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Mute 1h' })).toBeEnabled();
   });
+
+  it('brackets IPv6 gateway host:port subtitles inside CommandPalette results', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/gateways') {
+        return jsonResponse({
+          items: [
+            {
+              id: 77,
+              name: 'gw-v6-palette',
+              protocol: 'vless',
+              summary: { host: '2001:db8::55', port: 443 },
+              last_probe_ok: true,
+              last_probe_egress_ip: '2001:db8::55',
+              last_probe_error: '',
+              last_probe_at: null,
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+          ],
+        });
+      }
+      if (url === '/api/v1/metrics/summary') {
+        return jsonResponse({
+          nodes: [],
+          active_alerts_count: 0,
+          active_subscriptions_count: 0,
+          collected_at: new Date().toISOString(),
+        });
+      }
+      return jsonResponse({ items: [] });
+    });
+
+    const qc = makeQueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <I18nProvider initialLang="en">
+          <TestMemoryRouter initialEntries={['/']}>
+            <AppShell
+              admin={{ id: 1, username: 'ops-admin', totp_enabled: false }}
+              sseState="live"
+              onReconnectSSE={vi.fn()}
+              onSignOut={vi.fn()}
+            >
+              <div>Body</div>
+            </AppShell>
+          </TestMemoryRouter>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.keyboard('{Control>}k{/Control}');
+    const combo = await screen.findByRole('combobox');
+    await user.type(combo, 'gw-v6-palette');
+    const option = await screen.findByRole('option', { name: /gw-v6-palette/ });
+    expect(option).toHaveTextContent('vless · [2001:db8::55]:443');
+  });
 });

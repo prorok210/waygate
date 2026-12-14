@@ -25,6 +25,25 @@ export const MOCK_GATEWAYS: GatewayDTO[] = [
     created_at: '2026-11-15T11:00:00Z',
     updated_at: '2026-12-02T14:55:00Z',
   },
+  {
+    id: 2,
+    name: 'gw-ipv6-egress-02',
+    protocol: 'socks',
+    summary: {
+      protocol: 'socks',
+      host: '2001:db8::55',
+      port: 1080,
+      transport: 'tcp',
+      security: 'none',
+    },
+    last_probe_ok: true,
+    last_probe_rtt_ms: 34,
+    last_probe_egress_ip: '2001:db8::55',
+    last_probe_error: '',
+    last_probe_at: '2026-12-02T14:56:00Z',
+    created_at: '2026-11-16T11:00:00Z',
+    updated_at: '2026-12-02T14:56:00Z',
+  },
 ];
 
 export const MOCK_CHAINS: ChainDTO[] = [

@@ -91,4 +91,18 @@ export const nodesDetailIpTabRu = {
   checkFailedFallback: 'Не удалось проверить доступность IP.',
   bindingsUpdated: 'Привязки провайдеров обновлены',
   bindingsSaveFailed: 'Не удалось сохранить привязки провайдеров.',
+  metaLabels: {
+    zone_id: 'ID зоны',
+    zone_name: 'Имя зоны',
+    record_name: 'DNS-запись',
+    proxied: 'Проксирование',
+    ttl: 'TTL (сек)',
+    server_id: 'ID сервера',
+    ip_type: 'Тип IP',
+    datacenter: 'Дата-центр',
+    home_location: 'Локация',
+    location: 'Локация',
+    primary_ip_id_ipv4: 'ID основного IPv4',
+    primary_ip_id_ipv6: 'ID основного IPv6',
+  },
 } as const satisfies DeepStringify<typeof nodesDetailIpTabEn>;

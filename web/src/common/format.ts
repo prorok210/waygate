@@ -238,3 +238,38 @@ export function formatRelativeTime(
   const diffDays = Math.floor(diffHr / 24);
   return `${diffDays}d ago`;
 }
+
+/**
+ * Formats a host and optional port following RFC 3986 / Go `net.JoinHostPort` semantics.
+ * Bare IPv6 literals (containing `:` and not already wrapped in `[...]`) are enclosed in
+ * square brackets when a port is present; IPv4 addresses and hostnames remain unbracketed.
+ */
+export function formatHostPort(
+  host: string | null | undefined,
+  port?: number | string | null | undefined,
+): string {
+  const trimmedHost = (host ?? '').trim();
+  if (!trimmedHost) return '';
+
+  const rawPort =
+    typeof port === 'number'
+      ? Number.isInteger(port) && port > 0 && port <= 65535
+        ? String(port)
+        : ''
+      : typeof port === 'string'
+        ? (() => {
+            const trimmedPort = port.trim();
+            if (!/^[1-9]\d{0,4}$/.test(trimmedPort)) return '';
+            const parsed = Number(trimmedPort);
+            return parsed >= 1 && parsed <= 65535 ? trimmedPort : '';
+          })()
+        : '';
+
+  if (!rawPort) {
+    return trimmedHost;
+  }
+
+  const alreadyBracketed = trimmedHost.startsWith('[') && trimmedHost.endsWith(']');
+  const formattedHost = trimmedHost.includes(':') && !alreadyBracketed ? `[${trimmedHost}]` : trimmedHost;
+  return `${formattedHost}:${rawPort}`;
+}

@@ -482,4 +482,43 @@ describe('GatewaysPage (S07)', () => {
       }),
     );
   });
+
+  it('formats IPv6 gateway endpoints with RFC 3986 brackets in table, mobile card, edit drawer, and update toast', async () => {
+    const user = userEvent.setup();
+    const ipv6Gateway = makeGateway(9, 'vless', {
+      name: 'gw-ipv6-edge',
+      summary: {
+        host: '2001:db8::55',
+        port: 443,
+        protocol: 'vless',
+        security: 'reality',
+        transport: 'tcp',
+        sni: 'edge.example.com',
+      },
+    });
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [ipv6Gateway] });
+    vi.spyOn(gatewaysApi, 'patch').mockResolvedValue({
+      ...ipv6Gateway,
+      name: 'gw-ipv6-renamed',
+    });
+
+    renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('[2001:db8::55]:443')).toBeInTheDocument();
+
+    const mobileCard = screen.getByTestId('gateway-mobile-card-9');
+    expect(within(mobileCard).getByText('[2001:db8::55]:443')).toBeInTheDocument();
+
+    await user.click(within(table).getByText('gw-ipv6-edge'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('[2001:db8::55]:443')).toBeInTheDocument();
+
+    const nameInput = within(dialog).getByLabelText(/Display Name/i);
+    await user.clear(nameInput);
+    await user.type(nameInput, 'gw-ipv6-renamed');
+    await user.click(within(dialog).getByRole('button', { name: /Save/i }));
+
+    expect(await screen.findByText('VLESS · [2001:db8::55]:443')).toBeInTheDocument();
+  });
 });
