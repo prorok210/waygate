@@ -53,7 +53,7 @@ func ParseFormat(raw string) (Format, error) {
 // Explicit ?format=... takes priority; an invalid or repeated ?format parameter
 // fails closed with ErrInvalidFormat.
 func ResolveFormat(r *http.Request) (Format, error) {
-	format, _, err := resolveFormatWithExplicit(r)
+	format, _, err := ResolveFormatWithExplicit(r)
 	return format, err
 }
 
@@ -63,7 +63,7 @@ func ResolveFormat(r *http.Request) (Format, error) {
 // for a profile containing XHTTP endpoints, it falls back to FormatVLESS because
 // upstream sing-box does not natively support Xray's XHTTP wire protocol.
 func ResolveFormatForProfile(r *http.Request, p *Profile) (Format, error) {
-	format, explicit, err := resolveFormatWithExplicit(r)
+	format, explicit, err := ResolveFormatWithExplicit(r)
 	if err != nil {
 		return "", err
 	}
@@ -73,7 +73,9 @@ func ResolveFormatForProfile(r *http.Request, p *Profile) (Format, error) {
 	return format, nil
 }
 
-func resolveFormatWithExplicit(r *http.Request) (Format, bool, error) {
+// ResolveFormatWithExplicit resolves the subscription format for an HTTP request
+// and reports whether it came from an explicit ?format=... query parameter.
+func ResolveFormatWithExplicit(r *http.Request) (Format, bool, error) {
 	if r != nil && r.URL != nil && r.URL.RawQuery != "" {
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {

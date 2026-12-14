@@ -35,6 +35,12 @@ func newReverseMirrorServer(cfg AgentConfig, bridge *tunnelSubProxyBridge, errLo
 		ListenHost:   cfg.MirrorListenHost,
 		DialSubProxy: bridge.Dial,
 		ErrorLog:     errLog,
+		StaleCache: &agent.MirrorStaleCacheConfig{
+			Enabled:    cfg.MirrorCacheEnabled,
+			StaleTTL:   time.Duration(cfg.MirrorCacheStaleTTLSec) * time.Second,
+			MaxEntries: cfg.MirrorCacheMaxEntries,
+			MaxBytes:   int64(cfg.MirrorCacheMaxBytes),
+		},
 	})
 }
 
