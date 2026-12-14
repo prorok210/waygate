@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/sub"
 )
 
 const (
@@ -343,10 +344,7 @@ func (m *MirrorServer) applyLocked(ctx context.Context, req proto.SyncMirrorsReq
 		}
 	}
 
-	staleServers, invalidatedMirrors := m.swapListenersAndConfig(compiled, byPort, plan, bound)
-	for _, mirrorID := range invalidatedMirrors {
-		m.cache.DeleteMirror(mirrorID)
-	}
+	staleServers := m.swapListenersAndConfig(compiled, byPort, plan, bound)
 	shutdownPortServers(staleServers)
 	return m.Statuses(), nil
 }
@@ -681,6 +679,7 @@ func (m *MirrorServer) Close(ctx context.Context) {
 	m.mirrorsByPort = make(map[int]map[string]*compiledMirror)
 	m.acmeChallenges = make(map[string]acmeChallengeEntry)
 	m.orderedMirrors = nil
+	m.cache.Clear()
 	m.mu.Unlock()
 
 	if ctx == nil {
@@ -689,7 +688,6 @@ func (m *MirrorServer) Close(ctx context.Context) {
 	for _, ps := range toStop {
 		_ = ps.httpSrv.Shutdown(ctx)
 	}
-	m.cache.Clear()
 	m.CloseUpstreamIdleConnections()
 }
 
@@ -705,7 +703,7 @@ func (m *MirrorServer) swapListenersAndConfig(
 	byPort map[int]map[string]*compiledMirror,
 	plan mirrorBindPlan,
 	bound *preBoundMirrors,
-) ([]*mirrorPortServer, []int64) {
+) []*mirrorPortServer {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -728,6 +726,9 @@ func (m *MirrorServer) swapListenersAndConfig(
 
 	m.orderedMirrors = compiled
 	m.mirrorsByPort = byPort
+	for _, mirrorID := range invalidatedMirrors {
+		m.cache.DeleteMirror(mirrorID)
+	}
 
 	if bound != nil {
 		for port, ln := range bound.dedicated {
@@ -738,7 +739,7 @@ func (m *MirrorServer) swapListenersAndConfig(
 			m.startHAProxyLoopbackLocked(bound.haProxyPort, bound.haProxyLoopbackLn)
 		}
 	}
-	return stale, invalidatedMirrors
+	return stale
 }
 
 func (m *MirrorServer) startPortServerLocked(port int, ln net.Listener) *mirrorPortServer {
@@ -853,7 +854,7 @@ func (m *MirrorServer) servePortHTTP(port int, w http.ResponseWriter, r *http.Re
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !isAllowedMirrorPath(r.URL.Path, cm.item.SubPrefix) {
+	if sub.HasUnsafePath(r.URL) || !isAllowedMirrorPath(r.URL.Path, cm.item.SubPrefix) {
 		http.NotFound(w, r)
 		return
 	}
@@ -905,7 +906,7 @@ func (m *MirrorServer) forwardOverTunnel(w http.ResponseWriter, r *http.Request,
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	m.handleUpstreamResponse(w, r, resp, lookup)
+	m.handleUpstreamResponse(w, r, cm, resp, lookup)
 }
 
 func (m *MirrorServer) handleUpstreamError(w http.ResponseWriter, r *http.Request, lookup mirrorCacheLookup) {
@@ -918,12 +919,13 @@ func (m *MirrorServer) handleUpstreamError(w http.ResponseWriter, r *http.Reques
 func (m *MirrorServer) handleUpstreamResponse(
 	w http.ResponseWriter,
 	r *http.Request,
+	cm *compiledMirror,
 	resp *http.Response,
 	lookup mirrorCacheLookup,
 ) {
 	if m.cache != nil && lookup.hasToken {
 		if isMirrorCacheInvalidatingStatus(resp.StatusCode) {
-			m.cache.InvalidateToken(lookup.mirrorID, lookup.tokenHash)
+			m.cache.InvalidateToken(lookup.tokenHash)
 			writeLiveMirrorResponse(w, r, resp)
 			return
 		}
@@ -932,7 +934,7 @@ func (m *MirrorServer) handleUpstreamResponse(
 			return
 		}
 		if resp.StatusCode == http.StatusOK && lookup.canCache && r.Method == http.MethodGet {
-			m.handleCacheableOKResponse(w, r, resp, lookup)
+			m.handleCacheableOKResponse(w, r, cm, resp, lookup)
 			return
 		}
 	}
@@ -942,6 +944,7 @@ func (m *MirrorServer) handleUpstreamResponse(
 func (m *MirrorServer) handleCacheableOKResponse(
 	w http.ResponseWriter,
 	r *http.Request,
+	cm *compiledMirror,
 	resp *http.Response,
 	lookup mirrorCacheLookup,
 ) {
@@ -965,10 +968,34 @@ func (m *MirrorServer) handleCacheableOKResponse(
 		return
 	}
 
-	m.cache.Put(lookup.key, resp.Header, buf, m.clock())
+	m.putCachedResponse(cm, lookup.key, resp.Header, buf)
 	copyLiveMirrorResponseHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(buf)
+}
+
+func (m *MirrorServer) putCachedResponse(cm *compiledMirror, key mirrorCacheKey, headers http.Header, body []byte) {
+	if m.cache == nil || cm == nil {
+		return
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.closed || !m.isMirrorConfigCurrentLocked(cm) {
+		return
+	}
+	m.cache.Put(key, headers, body, m.clock())
+}
+
+func (m *MirrorServer) isMirrorConfigCurrentLocked(cm *compiledMirror) bool {
+	portMap, ok := m.mirrorsByPort[cm.item.ListenPort]
+	if !ok {
+		return false
+	}
+	cur, ok := portMap[cm.item.Domain]
+	if !ok || cur == nil {
+		return false
+	}
+	return cur.item.ID == cm.item.ID && cur.item.SubPrefix == cm.item.SubPrefix
 }
 
 func (m *MirrorServer) serveStaleIfAvailable(w http.ResponseWriter, r *http.Request, lookup mirrorCacheLookup) bool {

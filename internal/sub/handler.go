@@ -656,7 +656,7 @@ func extractOrigin(rawURL string) string {
 }
 
 func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r == nil || r.URL == nil || hasUnsafePath(r.URL) {
+	if r == nil || r.URL == nil || HasUnsafePath(r.URL) {
 		writePlainError(w, r, http.StatusNotFound, "not found\n")
 		return
 	}
@@ -916,7 +916,12 @@ func isReadMethod(method string) bool {
 	return method == http.MethodGet || method == http.MethodHead
 }
 
-func hasUnsafePath(u *url.URL) bool {
+// HasUnsafePath reports whether u contains traversal, duplicate slashes,
+// backslashes, NUL bytes, or encoded path separator/dot segments in Path/RawPath.
+func HasUnsafePath(u *url.URL) bool {
+	if u == nil {
+		return true
+	}
 	p := u.Path
 	if p == "" || !strings.HasPrefix(p, "/") {
 		return true

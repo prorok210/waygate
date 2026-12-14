@@ -780,7 +780,9 @@ func formatTransportBadge(tr string) string {
 	}
 }
 
-func resolvePageLang(acceptLanguage, fallbackLang string) string {
+// NegotiatePageLang returns the supported page language ("en" or "ru") selected
+// from Accept-Language, or "" when no supported language is explicitly requested.
+func NegotiatePageLang(acceptLanguage string) string {
 	bestLang := ""
 	bestQ := -1.0
 	for _, part := range strings.Split(acceptLanguage, ",") {
@@ -801,7 +803,11 @@ func resolvePageLang(acceptLanguage, fallbackLang string) string {
 			bestLang = mapped
 		}
 	}
-	if bestLang != "" {
+	return bestLang
+}
+
+func resolvePageLang(acceptLanguage, fallbackLang string) string {
+	if bestLang := NegotiatePageLang(acceptLanguage); bestLang != "" {
 		return bestLang
 	}
 	if fallbackLang == LangRU {

@@ -4,7 +4,6 @@ import (
 	"container/list"
 	"crypto/sha256"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,22 +107,15 @@ type mirrorCacheKey struct {
 	format    string
 }
 
-type mirrorTokenKey struct {
-	mirrorID  int64
-	tokenHash [sha256.Size]byte
-}
-
 type mirrorCacheEntry struct {
 	key       mirrorCacheKey
 	headers   http.Header
 	body      []byte
 	sizeBytes int64
-	storedAt  time.Time
 	expiresAt time.Time
 }
 
 type mirrorCacheLookup struct {
-	mirrorID  int64
 	tokenHash [sha256.Size]byte
 	hasToken  bool
 	key       mirrorCacheKey
@@ -140,7 +132,7 @@ type mirrorStaleCache struct {
 	totalBytes int64
 	lru        *list.List
 	entries    map[mirrorCacheKey]*list.Element
-	byToken    map[mirrorTokenKey]map[string]struct{}
+	byToken    map[[sha256.Size]byte]map[mirrorCacheKey]struct{}
 	byMirror   map[int64]map[mirrorCacheKey]struct{}
 }
 
@@ -156,7 +148,7 @@ func newMirrorStaleCache(cfg *MirrorStaleCacheConfig) *mirrorStaleCache {
 		maxEntryBytes: norm.MaxEntryBytes,
 		lru:           list.New(),
 		entries:       make(map[mirrorCacheKey]*list.Element),
-		byToken:       make(map[mirrorTokenKey]map[string]struct{}),
+		byToken:       make(map[[sha256.Size]byte]map[mirrorCacheKey]struct{}),
 		byMirror:      make(map[int64]map[mirrorCacheKey]struct{}),
 	}
 }
@@ -238,20 +230,18 @@ func (c *mirrorStaleCache) Put(key mirrorCacheKey, headers http.Header, body []b
 		headers:   clonedHeaders,
 		body:      bodyCopy,
 		sizeBytes: sizeBytes,
-		storedAt:  nowUTC,
 		expiresAt: nowUTC.Add(c.staleTTL),
 	}
 	elem := c.lru.PushFront(entry)
 	c.entries[key] = elem
 	c.totalBytes += sizeBytes
 
-	tokKey := mirrorTokenKey{mirrorID: key.mirrorID, tokenHash: key.tokenHash}
-	formats := c.byToken[tokKey]
-	if formats == nil {
-		formats = make(map[string]struct{})
-		c.byToken[tokKey] = formats
+	tokenKeys := c.byToken[key.tokenHash]
+	if tokenKeys == nil {
+		tokenKeys = make(map[mirrorCacheKey]struct{})
+		c.byToken[key.tokenHash] = tokenKeys
 	}
-	formats[key.format] = struct{}{}
+	tokenKeys[key] = struct{}{}
 
 	mirrorKeys := c.byMirror[key.mirrorID]
 	if mirrorKeys == nil {
@@ -273,25 +263,22 @@ func (c *mirrorStaleCache) DeleteKey(key mirrorCacheKey) {
 	}
 }
 
-func (c *mirrorStaleCache) InvalidateToken(mirrorID int64, tokenHash [sha256.Size]byte) {
+// InvalidateToken removes every cached format across all mirrors hosted by this agent
+// for the given SHA-256 subscription token hash.
+func (c *mirrorStaleCache) InvalidateToken(tokenHash [sha256.Size]byte) {
 	if c == nil {
 		return
 	}
-	tokKey := mirrorTokenKey{mirrorID: mirrorID, tokenHash: tokenHash}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	formats, ok := c.byToken[tokKey]
+	tokenKeys, ok := c.byToken[tokenHash]
 	if !ok {
 		return
 	}
-	keys := make([]mirrorCacheKey, 0, len(formats))
-	for format := range formats {
-		keys = append(keys, mirrorCacheKey{
-			mirrorID:  mirrorID,
-			tokenHash: tokenHash,
-			format:    format,
-		})
+	keys := make([]mirrorCacheKey, 0, len(tokenKeys))
+	for key := range tokenKeys {
+		keys = append(keys, key)
 	}
 	for _, key := range keys {
 		if elem, exists := c.entries[key]; exists {
@@ -330,7 +317,7 @@ func (c *mirrorStaleCache) Clear() {
 	defer c.mu.Unlock()
 	c.lru.Init()
 	c.entries = make(map[mirrorCacheKey]*list.Element)
-	c.byToken = make(map[mirrorTokenKey]map[string]struct{})
+	c.byToken = make(map[[sha256.Size]byte]map[mirrorCacheKey]struct{})
 	c.byMirror = make(map[int64]map[mirrorCacheKey]struct{})
 	c.totalBytes = 0
 }
@@ -368,11 +355,10 @@ func (c *mirrorStaleCache) removeElementLocked(elem *list.Element) {
 		c.totalBytes = 0
 	}
 
-	tokKey := mirrorTokenKey{mirrorID: entry.key.mirrorID, tokenHash: entry.key.tokenHash}
-	if formats, exists := c.byToken[tokKey]; exists {
-		delete(formats, entry.key.format)
-		if len(formats) == 0 {
-			delete(c.byToken, tokKey)
+	if tokenKeys, exists := c.byToken[entry.key.tokenHash]; exists {
+		delete(tokenKeys, entry.key)
+		if len(tokenKeys) == 0 {
+			delete(c.byToken, entry.key.tokenHash)
 		}
 	}
 	if mirrorKeys, exists := c.byMirror[entry.key.mirrorID]; exists {
@@ -384,7 +370,7 @@ func (c *mirrorStaleCache) removeElementLocked(elem *list.Element) {
 }
 
 func buildMirrorCacheLookup(r *http.Request, cm *compiledMirror) mirrorCacheLookup {
-	if r == nil || r.URL == nil || cm == nil {
+	if r == nil || r.URL == nil || cm == nil || sub.HasUnsafePath(r.URL) {
 		return mirrorCacheLookup{}
 	}
 	token, ok := extractMirrorSubToken(r.URL.Path, cm.item.SubPrefix)
@@ -393,7 +379,6 @@ func buildMirrorCacheLookup(r *http.Request, cm *compiledMirror) mirrorCacheLook
 	}
 	tokenHash := sha256.Sum256([]byte(token))
 	lookup := mirrorCacheLookup{
-		mirrorID:  cm.item.ID,
 		tokenHash: tokenHash,
 		hasToken:  true,
 	}
@@ -429,29 +414,21 @@ func normalizeMirrorCacheFormat(r *http.Request) (string, bool) {
 	if r == nil || r.URL == nil {
 		return "", false
 	}
-	if r.URL.RawQuery != "" {
-		q, err := url.ParseQuery(r.URL.RawQuery)
-		if err != nil {
-			return "", false
-		}
-		if vals, ok := q["format"]; ok {
-			if len(vals) != 1 {
-				return "", false
-			}
-			parsed, perr := sub.ParseFormat(vals[0])
-			if perr != nil {
-				return "", false
-			}
-			return string(parsed), true
-		}
+	format, explicit, err := sub.ResolveFormatWithExplicit(r)
+	if err != nil {
+		return "", false
 	}
-	detected := sub.DetectFormat(r.Header.Get("User-Agent"), r.Header.Get("Accept"))
-	if detected == sub.FormatSingBox {
+	if !explicit && format == sub.FormatSingBox {
 		// Auto-detected sing-box can fall back to VLESS on waygated when a profile
 		// contains XHTTP endpoints, whereas explicit ?format=singbox forces sing-box JSON.
-		return string(detected) + ":auto", true
+		return string(format) + ":auto", true
 	}
-	return string(detected), true
+	if format == sub.FormatHTML {
+		if lang := sub.NegotiatePageLang(r.Header.Get("Accept-Language")); lang != "" {
+			return string(format) + ":" + lang, true
+		}
+	}
+	return string(format), true
 }
 
 func cloneCacheableHeaders(src http.Header) http.Header {

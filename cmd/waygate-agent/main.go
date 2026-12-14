@@ -409,10 +409,18 @@ func loadConfigFile(path string, dst *AgentConfig, explicit *explicitConfigField
 }
 
 func hasNonNullJSONField(present map[string]json.RawMessage, key string) bool {
-	raw, ok := present[key]
-	if !ok {
-		return false
+	if raw, ok := present[key]; ok {
+		return isNonNullJSONRaw(raw)
 	}
+	for k, raw := range present {
+		if strings.EqualFold(k, key) {
+			return isNonNullJSONRaw(raw)
+		}
+	}
+	return false
+}
+
+func isNonNullJSONRaw(raw json.RawMessage) bool {
 	trimmed := bytes.TrimSpace(raw)
 	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
 }

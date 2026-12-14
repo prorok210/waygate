@@ -1588,6 +1588,20 @@ func TestParseServeConfigMirrorCacheSettingsAndWiring(t *testing.T) {
 	_, err = parseServeConfig([]string{"--config", disabledCfgFile, "--mirror-cache-max-entries", "-1"}, noEnv, &errBuf)
 	require.Error(t, err)
 
+	// Case-insensitive JSON field key matches encoding/json DecodeStrict behavior.
+	mixedCaseFile := filepath.Join(dir, "mixed-case.json")
+	require.NoError(t, os.WriteFile(mixedCaseFile, []byte(`{
+		"mode": "reverse",
+		"control_plane_addr": "tls://tunnel.example.com:9443",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key",
+		"Mirror_Cache_Enabled": false
+	}`), 0o600))
+	cfgMixedCase, err := parseServeConfig([]string{"--config", mixedCaseFile}, noEnv, &errBuf)
+	require.NoError(t, err)
+	assert.False(t, cfgMixedCase.MirrorCacheEnabled)
+
 	// Explicit zero TTL in JSON with cache enabled fails closed.
 	zeroTTLFile := filepath.Join(dir, "zero-ttl.json")
 	require.NoError(t, os.WriteFile(zeroTTLFile, []byte(`{
