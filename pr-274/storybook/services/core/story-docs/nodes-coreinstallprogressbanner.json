@@ -1,0 +1,191 @@
+{
+  "components": {
+    "nodes-coreinstallprogressbanner": {
+      "id": "nodes-coreinstallprogressbanner",
+      "name": "CoreInstallProgressBanner",
+      "path": "./src/modules/nodes/ui/CoreInstallProgressBanner.stories.tsx",
+      "import": "import { CoreInstallProgressBanner } from './CoreInstallProgressBanner';",
+      "stories": {
+        "nodes-coreinstallprogressbanner--active-verifying": {
+          "id": "nodes-coreinstallprogressbanner--active-verifying",
+          "name": "Active Verifying",
+          "snippet": "const ActiveVerifying = () => (\n  <CoreInstallProgressBanner\n    status={{\n      job_id: 'inst-story-01',\n      core_type: 'xray',\n      state: 'verifying',\n      version: 'v25.5.1',\n      previous_version: 'v25.4.0',\n      progress_pct: 55,\n    }}\n  />\n);",
+          "template": [
+            "const ActiveVerifying = () => (\n  <CoreInstallProgressBanner",
+            {
+              "kind": "attr",
+              "arg": "status",
+              "text": "\n    status={{\n      job_id: 'inst-story-01',\n      core_type: 'xray',\n      state: 'verifying',\n      version: 'v25.5.1',\n      previous_version: 'v25.4.0',\n      progress_pct: 55,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "status"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-coreinstallprogressbanner--active-restarting-reinstall": {
+          "id": "nodes-coreinstallprogressbanner--active-restarting-reinstall",
+          "name": "Active Restarting Reinstall",
+          "snippet": "const ActiveRestartingReinstall = () => (\n  <CoreInstallProgressBanner\n    status={{\n      job_id: 'inst-story-02',\n      core_type: 'xray',\n      state: 'restarting',\n      version: 'v25.5.1',\n      previous_version: 'v25.5.1',\n      reinstall: true,\n      progress_pct: 92,\n    }}\n  />\n);",
+          "template": [
+            "const ActiveRestartingReinstall = () => (\n  <CoreInstallProgressBanner",
+            {
+              "kind": "attr",
+              "arg": "status",
+              "text": "\n    status={{\n      job_id: 'inst-story-02',\n      core_type: 'xray',\n      state: 'restarting',\n      version: 'v25.5.1',\n      previous_version: 'v25.5.1',\n      reinstall: true,\n      progress_pct: 92,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "status"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-coreinstallprogressbanner--succeeded-upgrade": {
+          "id": "nodes-coreinstallprogressbanner--succeeded-upgrade",
+          "name": "Succeeded Upgrade",
+          "snippet": "const SucceededUpgrade = () => (\n  <CoreInstallProgressBanner\n    status={{\n      job_id: 'inst-story-03',\n      core_type: 'xray',\n      state: 'succeeded',\n      version: 'v25.5.1',\n      previous_version: 'v25.4.0',\n      progress_pct: 100,\n    }}\n    onDismiss={() => {}}\n  />\n);",
+          "template": [
+            "const SucceededUpgrade = () => (\n  <CoreInstallProgressBanner",
+            {
+              "kind": "attr",
+              "arg": "status",
+              "text": "\n    status={{\n      job_id: 'inst-story-03',\n      core_type: 'xray',\n      state: 'succeeded',\n      version: 'v25.5.1',\n      previous_version: 'v25.4.0',\n      progress_pct: 100,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDismiss",
+              "text": "\n    onDismiss={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "status",
+                "onDismiss"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-coreinstallprogressbanner--rolled-back": {
+          "id": "nodes-coreinstallprogressbanner--rolled-back",
+          "name": "Rolled Back",
+          "snippet": "const RolledBack = () => (\n  <CoreInstallProgressBanner\n    status={{\n      job_id: 'inst-story-04',\n      core_type: 'xray',\n      state: 'rolled_back',\n      version: 'v25.5.1',\n      previous_version: 'v25.4.0',\n      progress_pct: 100,\n      error: 'candidate xray -test validation failed: exit status 23',\n    }}\n    onDismiss={() => {}}\n  />\n);",
+          "template": [
+            "const RolledBack = () => (\n  <CoreInstallProgressBanner",
+            {
+              "kind": "attr",
+              "arg": "status",
+              "text": "\n    status={{\n      job_id: 'inst-story-04',\n      core_type: 'xray',\n      state: 'rolled_back',\n      version: 'v25.5.1',\n      previous_version: 'v25.4.0',\n      progress_pct: 100,\n      error: 'candidate xray -test validation failed: exit status 23',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDismiss",
+              "text": "\n    onDismiss={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "status",
+                "onDismiss"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-coreinstallprogressbanner--failed": {
+          "id": "nodes-coreinstallprogressbanner--failed",
+          "name": "Failed",
+          "snippet": "const Failed = () => (\n  <CoreInstallProgressBanner\n    status={{\n      job_id: 'inst-story-05',\n      core_type: 'xray',\n      state: 'failed',\n      version: 'v25.5.1',\n      progress_pct: 35,\n      error: 'download failed: unexpected HTTP 404 from release asset URL',\n    }}\n    onDismiss={() => {}}\n  />\n);",
+          "template": [
+            "const Failed = () => (\n  <CoreInstallProgressBanner",
+            {
+              "kind": "attr",
+              "arg": "status",
+              "text": "\n    status={{\n      job_id: 'inst-story-05',\n      core_type: 'xray',\n      state: 'failed',\n      version: 'v25.5.1',\n      progress_pct: 35,\n      error: 'download failed: unexpected HTTP 404 from release asset URL',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDismiss",
+              "text": "\n    onDismiss={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "status",
+                "onDismiss"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-coreinstallprogressbanner--russian-rolled-back": {
+          "id": "nodes-coreinstallprogressbanner--russian-rolled-back",
+          "name": "Russian Rolled Back",
+          "snippet": "const RussianRolledBack = () => (\n  <CoreInstallProgressBanner\n    status={{\n      job_id: 'inst-story-06',\n      core_type: 'xray',\n      state: 'rolled_back',\n      version: 'v25.5.1',\n      previous_version: 'v25.4.0',\n      progress_pct: 100,\n      error: 'candidate xray -test validation failed: exit status 23',\n    }}\n    onDismiss={() => {}}\n  />\n);",
+          "template": [
+            "const RussianRolledBack = () => (\n  <CoreInstallProgressBanner",
+            {
+              "kind": "attr",
+              "arg": "status",
+              "text": "\n    status={{\n      job_id: 'inst-story-06',\n      core_type: 'xray',\n      state: 'rolled_back',\n      version: 'v25.5.1',\n      previous_version: 'v25.4.0',\n      progress_pct: 100,\n      error: 'candidate xray -test validation failed: exit status 23',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDismiss",
+              "text": "\n    onDismiss={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "status",
+                "onDismiss"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

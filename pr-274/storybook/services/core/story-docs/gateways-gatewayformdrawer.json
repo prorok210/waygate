@@ -1,0 +1,674 @@
+{
+  "components": {
+    "gateways-gatewayformdrawer": {
+      "id": "gateways-gatewayformdrawer",
+      "name": "GatewayFormDrawer",
+      "path": "./src/modules/gateways/ui/GatewayFormDrawer.stories.tsx",
+      "import": "import { GatewayFormDrawer } from './GatewayFormDrawer';\nimport { fn } from 'storybook/test';\nimport { MOCK_NODES, MOCK_GATEWAYS } from '@/app/mocks/fixtures';",
+      "stories": {
+        "gateways-gatewayformdrawer--create-default-uri-mode": {
+          "id": "gateways-gatewayformdrawer--create-default-uri-mode",
+          "name": "Create Default Uri Mode",
+          "snippet": "const CreateDefaultUriMode = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={null}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const CreateDefaultUriMode = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewayformdrawer--create-probe-succeeded": {
+          "id": "gateways-gatewayformdrawer--create-probe-succeeded",
+          "name": "Create Probe Succeeded",
+          "snippet": "const CreateProbeSucceeded = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={null}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const CreateProbeSucceeded = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewayformdrawer--create-probing-loading": {
+          "id": "gateways-gatewayformdrawer--create-probing-loading",
+          "name": "Create Probing Loading",
+          "snippet": "const CreateProbingLoading = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={null}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const CreateProbingLoading = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewayformdrawer--create-probe-failed": {
+          "id": "gateways-gatewayformdrawer--create-probe-failed",
+          "name": "Create Probe Failed",
+          "snippet": "const CreateProbeFailed = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={null}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const CreateProbeFailed = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewayformdrawer--create-probe-validation-error": {
+          "id": "gateways-gatewayformdrawer--create-probe-validation-error",
+          "name": "Create Probe Validation Error",
+          "snippet": "const CreateProbeValidationError = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={null}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const CreateProbeValidationError = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewayformdrawer--create-save-api-error": {
+          "id": "gateways-gatewayformdrawer--create-save-api-error",
+          "name": "Create Save Api Error",
+          "snippet": "const CreateSaveApiError = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={null}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const CreateSaveApiError = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewayformdrawer--create-manual-config-mode": {
+          "id": "gateways-gatewayformdrawer--create-manual-config-mode",
+          "name": "Create Manual Config Mode",
+          "snippet": "const CreateManualConfigMode = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={null}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const CreateManualConfigMode = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewayformdrawer--edit-gateway-with-probe": {
+          "id": "gateways-gatewayformdrawer--edit-gateway-with-probe",
+          "name": "Edit Gateway With Probe",
+          "snippet": "const EditGatewayWithProbe = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={MOCK_GATEWAYS[0]}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const EditGatewayWithProbe = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={MOCK_GATEWAYS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewayformdrawer--mobile-viewport": {
+          "id": "gateways-gatewayformdrawer--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={null}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const MobileViewport = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewayformdrawer--long-name-and-uri-overflow": {
+          "id": "gateways-gatewayformdrawer--long-name-and-uri-overflow",
+          "name": "Long Name And Uri Overflow",
+          "snippet": "const LongNameAndUriOverflow = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={{\n      ...MOCK_GATEWAYS[0]!,\n      name: 'very-long-external-upstream-gateway-identifier-eu-central-frankfurt-primary-01',\n      summary: {\n        ...MOCK_GATEWAYS[0]!.summary,\n        sni: 'very-long-upstream-origin-subdomain.eu-central.example.com',\n      },\n    }}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const LongNameAndUriOverflow = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={{\n      ...MOCK_GATEWAYS[0]!,\n      name: 'very-long-external-upstream-gateway-identifier-eu-central-frankfurt-primary-01',\n      summary: {\n        ...MOCK_GATEWAYS[0]!.summary,\n        sni: 'very-long-upstream-origin-subdomain.eu-central.example.com',\n      },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_GATEWAYS[0]!` could not be resolved statically."
+        },
+        "gateways-gatewayformdrawer--russian-locale": {
+          "id": "gateways-gatewayformdrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <GatewayFormDrawer\n    open\n    onOpenChange={fn()}\n    editingGateway={null}\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}\n    nodesReady\n    probeNodeLabel=\"core-de-02\"\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <GatewayFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "editingGateway",
+              "text": "\n    editingGateway={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodes",
+              "text": "\n    enabledNodes={MOCK_NODES.filter((n) => n.enabled)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodesReady",
+              "text": "\n    nodesReady",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeNodeLabel",
+              "text": "\n    probeNodeLabel=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "editingGateway",
+                "enabledNodes",
+                "nodesReady",
+                "probeNodeLabel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

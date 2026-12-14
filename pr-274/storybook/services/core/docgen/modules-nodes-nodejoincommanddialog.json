@@ -1,0 +1,388 @@
+{
+  "components": {
+    "modules-nodes-nodejoincommanddialog": {
+      "id": "modules-nodes-nodejoincommanddialog",
+      "path": "./src/modules/nodes/ui/NodeJoinCommandDialog.stories.tsx",
+      "name": "NodeJoinCommandDialog",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeJoinCommandDialog",
+        "exportName": "NodeJoinCommandDialog",
+        "filePath": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx",
+        "props": {
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": true,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          },
+          "generated": {
+            "name": "generated",
+            "required": true,
+            "type": {
+              "name": "{ ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          },
+          "appliedPresetTags": {
+            "name": "appliedPresetTags",
+            "required": false,
+            "type": {
+              "name": "readonly string[]",
+              "element": {
+                "name": "string"
+              }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "[]"
+            },
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          },
+          "remainingSec": {
+            "name": "remainingSec",
+            "required": true,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          },
+          "isExpired": {
+            "name": "isExpired",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          },
+          "copied": {
+            "name": "copied",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          },
+          "error": {
+            "name": "error",
+            "required": true,
+            "type": {
+              "name": "string | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          },
+          "isRevoking": {
+            "name": "isRevoking",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          },
+          "onCopy": {
+            "name": "onCopy",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          },
+          "onRevoke": {
+            "name": "onRevoke",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeJoinCommandDialogProps",
+              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeJoinCommandDialogProps",
+                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "generated": {
+          "name": "generated",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null"
+            }
+          }
+        },
+        "appliedPresetTags": {
+          "name": "appliedPresetTags",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly string[]",
+            "name": "array",
+            "value": {
+              "name": "string"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly string[]"
+            },
+            "defaultValue": {
+              "summary": "[]"
+            }
+          }
+        },
+        "remainingSec": {
+          "name": "remainingSec",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        },
+        "isExpired": {
+          "name": "isExpired",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "copied": {
+          "name": "copied",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "error": {
+          "name": "error",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "string | null"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null"
+            }
+          }
+        },
+        "isRevoking": {
+          "name": "isRevoking",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onCopy": {
+          "name": "onCopy",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onRevoke": {
+          "name": "onRevoke",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}
