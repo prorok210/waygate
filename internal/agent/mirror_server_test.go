@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -607,4 +608,738 @@ func TestMirrorServer_TLSALPN01ChallengeLifecycleAndMemoryOnly(t *testing.T) {
 	badChallRec := httptest.NewRecorder()
 	agentSrv.Handler().ServeHTTP(badChallRec, badChallReq)
 	assert.Equal(t, http.StatusBadRequest, badChallRec.Code)
+}
+
+func TestMirrorServerStaleCacheFallbackAndHeaders(t *testing.T) {
+	t.Parallel()
+
+	var (
+		modeMu          sync.Mutex
+		upstreamMode    = "ok"
+		upstreamPayload = "vless-snapshot-v1"
+		dialFail        atomic.Bool
+		upstreamCalls   atomic.Int32
+	)
+	setUpstreamMode := func(mode, payload string) {
+		modeMu.Lock()
+		defer modeMu.Unlock()
+		upstreamMode = mode
+		if payload != "" {
+			upstreamPayload = payload
+		}
+	}
+
+	rawDial := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls.Add(1)
+		if r.URL.Path == "/healthz" {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			_, _ = io.WriteString(w, `{"status":"ok"}`)
+			return
+		}
+		modeMu.Lock()
+		mode := upstreamMode
+		payload := upstreamPayload
+		modeMu.Unlock()
+
+		switch mode {
+		case "ok":
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Subscription-Userinfo", "upload=0; download=42; total=100; expire=0")
+			w.Header().Set("Profile-Title", "base64:V2F5Z2F0ZQ==")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Set-Cookie", "should_not_be_cached=1")
+			w.Header().Set(HeaderMirrorCache, "SPOOFED")
+			w.WriteHeader(http.StatusOK)
+			if r.Method != http.MethodHead {
+				_, _ = io.WriteString(w, payload)
+			}
+		case "timeout":
+			select {
+			case <-time.After(400 * time.Millisecond):
+			case <-r.Context().Done():
+			}
+		case "502":
+			http.Error(w, "bad gateway", http.StatusBadGateway)
+		case "503":
+			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+		case "504":
+			http.Error(w, "gateway timeout", http.StatusGatewayTimeout)
+		case "500":
+			http.Error(w, "internal error", http.StatusInternalServerError)
+		case "400":
+			http.Error(w, "bad request", http.StatusBadRequest)
+		case "429":
+			http.Error(w, "rate limited", http.StatusTooManyRequests)
+		case "truncated":
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				http.Error(w, "no hijack", http.StatusInternalServerError)
+				return
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				return
+			}
+			_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 100\r\n\r\npartial")
+			_ = rw.Flush()
+			_ = conn.Close()
+		}
+	}))
+
+	dialFn := func(ctx context.Context) (net.Conn, error) {
+		if dialFail.Load() {
+			return nil, errors.New("reverse tunnel offline")
+		}
+		return rawDial(ctx)
+	}
+
+	ms := NewMirrorServer(MirrorServerConfig{
+		ListenHost:   "127.0.0.1",
+		DialSubProxy: dialFn,
+		ProxyTimeout: 120 * time.Millisecond,
+	})
+	defer ms.Close(context.Background())
+
+	exp := time.Now().UTC().Add(24 * time.Hour)
+	cert, key, pool := generateTestLeafCertPEM(t, "cache.example.com", exp)
+	port := reserveFreeTCPPort(t)
+	_, err := ms.Apply(context.Background(), []proto.MirrorSyncItem{
+		{ID: 1, Domain: "cache.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "s"},
+	})
+	require.NoError(t, err)
+
+	cli := newMirrorHTTPClient(t, pool, "cache.example.com", ms.BoundAddr(port))
+	defer cli.CloseIdleConnections()
+	subURL := "https://cache.example.com:" + strconv.Itoa(port) + "/s/token-alpha-12345678?format=vless"
+	healthURL := "https://cache.example.com:" + strconv.Itoa(port) + "/healthz"
+
+	// 1. Live 200 OK populates cache, does not emit X-Waygate-Mirror-Cache (even if upstream tried to spoof it).
+	resp, err := cli.Get(subURL)
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "vless-snapshot-v1", string(body))
+	assert.Empty(t, resp.Header.Get(HeaderMirrorCache))
+	assert.Equal(t, 1, ms.CacheStats().Entries)
+
+	// Live HEAD 200 OK must NOT overwrite cached GET payload with empty body.
+	headResp, err := cli.Head(subURL)
+	require.NoError(t, err)
+	_ = headResp.Body.Close()
+	assert.Equal(t, http.StatusOK, headResp.StatusCode)
+	assert.Empty(t, headResp.Header.Get(HeaderMirrorCache))
+
+	// Warm /healthz live to verify it is NEVER cached.
+	hResp, err := cli.Get(healthURL)
+	require.NoError(t, err)
+	_ = hResp.Body.Close()
+	assert.Equal(t, http.StatusOK, hResp.StatusCode)
+
+	// 2. Reverse tunnel dial failure -> serves stale 200 OK with X-Waygate-Mirror-Cache: STALE and preserved headers.
+	dialFail.Store(true)
+	ms.CloseUpstreamIdleConnections()
+
+	staleResp, err := cli.Get(subURL)
+	require.NoError(t, err)
+	staleBody, err := io.ReadAll(staleResp.Body)
+	_ = staleResp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, staleResp.StatusCode)
+	assert.Equal(t, "vless-snapshot-v1", string(staleBody))
+	assert.Equal(t, MirrorCacheStatusStale, staleResp.Header.Get(HeaderMirrorCache))
+	assert.Equal(t, "upload=0; download=42; total=100; expire=0", staleResp.Header.Get("Subscription-Userinfo"))
+	assert.Equal(t, "base64:V2F5Z2F0ZQ==", staleResp.Header.Get("Profile-Title"))
+	assert.Empty(t, staleResp.Header.Get("Set-Cookie"), "Set-Cookie must never be cached")
+
+	// Stale HEAD returns 200 + STALE + Content-Length and empty body.
+	staleHead, err := cli.Head(subURL)
+	require.NoError(t, err)
+	staleHeadBody, err := io.ReadAll(staleHead.Body)
+	_ = staleHead.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, staleHead.StatusCode)
+	assert.Equal(t, MirrorCacheStatusStale, staleHead.Header.Get(HeaderMirrorCache))
+	assert.Equal(t, strconv.Itoa(len("vless-snapshot-v1")), staleHead.Header.Get("Content-Length"))
+	assert.Empty(t, staleHeadBody)
+
+	// /healthz MUST NOT serve stale during outage.
+	healthDown, err := cli.Get(healthURL)
+	require.NoError(t, err)
+	_ = healthDown.Body.Close()
+	assert.Equal(t, http.StatusBadGateway, healthDown.StatusCode)
+	assert.Empty(t, healthDown.Header.Get(HeaderMirrorCache))
+
+	// 3. Upstream timeout, mid-body truncation, and 502/503/504 all fall back to stale.
+	dialFail.Store(false)
+	for _, failMode := range []string{"timeout", "truncated", "502", "503", "504"} {
+		t.Run("fallback_"+failMode, func(t *testing.T) {
+			setUpstreamMode(failMode, "")
+			r, rerr := cli.Get(subURL)
+			require.NoError(t, rerr)
+			b, berr := io.ReadAll(r.Body)
+			_ = r.Body.Close()
+			require.NoError(t, berr)
+			assert.Equal(t, http.StatusOK, r.StatusCode)
+			assert.Equal(t, "vless-snapshot-v1", string(b))
+			assert.Equal(t, MirrorCacheStatusStale, r.Header.Get(HeaderMirrorCache))
+		})
+	}
+
+	// 4. Non-outage statuses (500, 400, 429) pass through without serving stale.
+	for _, tc := range []struct {
+		mode string
+		want int
+	}{
+		{"500", http.StatusInternalServerError},
+		{"400", http.StatusBadRequest},
+		{"429", http.StatusTooManyRequests},
+	} {
+		t.Run("passthrough_"+tc.mode, func(t *testing.T) {
+			setUpstreamMode(tc.mode, "")
+			r, rerr := cli.Get(subURL)
+			require.NoError(t, rerr)
+			_ = r.Body.Close()
+			assert.Equal(t, tc.want, r.StatusCode)
+			assert.Empty(t, r.Header.Get(HeaderMirrorCache))
+		})
+	}
+
+	// 5. Recovery refreshes cached snapshot.
+	setUpstreamMode("ok", "vless-snapshot-v2")
+	freshResp, err := cli.Get(subURL)
+	require.NoError(t, err)
+	freshBody, err := io.ReadAll(freshResp.Body)
+	_ = freshResp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, freshResp.StatusCode)
+	assert.Equal(t, "vless-snapshot-v2", string(freshBody))
+	assert.Empty(t, freshResp.Header.Get(HeaderMirrorCache))
+
+	dialFail.Store(true)
+	ms.CloseUpstreamIdleConnections()
+	staleV2, err := cli.Get(subURL)
+	require.NoError(t, err)
+	staleV2Body, err := io.ReadAll(staleV2.Body)
+	_ = staleV2.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, staleV2.StatusCode)
+	assert.Equal(t, "vless-snapshot-v2", string(staleV2Body))
+	assert.Equal(t, MirrorCacheStatusStale, staleV2.Header.Get(HeaderMirrorCache))
+
+	// 6. Disabled cache never stores or serves stale.
+	msDisabled := NewMirrorServer(MirrorServerConfig{
+		ListenHost:   "127.0.0.1",
+		DialSubProxy: dialFn,
+		StaleCache:   &MirrorStaleCacheConfig{Enabled: false},
+	})
+	defer msDisabled.Close(context.Background())
+	assert.False(t, msDisabled.CacheStats().Enabled)
+
+	portDisabled := reserveFreeTCPPort(t)
+	_, err = msDisabled.Apply(context.Background(), []proto.MirrorSyncItem{
+		{ID: 2, Domain: "cache.example.com", ListenPort: portDisabled, CertPEM: cert, KeyPEM: key, SubPrefix: "s"},
+	})
+	require.NoError(t, err)
+	dialFail.Store(false)
+	cliDisabled := newMirrorHTTPClient(t, pool, "cache.example.com", msDisabled.BoundAddr(portDisabled))
+	defer cliDisabled.CloseIdleConnections()
+	disURL := "https://cache.example.com:" + strconv.Itoa(portDisabled) + "/s/token-alpha-12345678?format=vless"
+	okDis, err := cliDisabled.Get(disURL)
+	require.NoError(t, err)
+	_ = okDis.Body.Close()
+	assert.Equal(t, http.StatusOK, okDis.StatusCode)
+
+	dialFail.Store(true)
+	msDisabled.CloseUpstreamIdleConnections()
+	downDis, err := cliDisabled.Get(disURL)
+	require.NoError(t, err)
+	_ = downDis.Body.Close()
+	assert.Equal(t, http.StatusBadGateway, downDis.StatusCode)
+	assert.Empty(t, downDis.Header.Get(HeaderMirrorCache))
+	assert.Positive(t, upstreamCalls.Load())
+}
+
+func TestMirrorServerStaleCacheKeyIsolationAndFormatNormalization(t *testing.T) {
+	t.Parallel()
+
+	var dialFail atomic.Bool
+	rawDial := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("X-Waygate-Mirror-Origin")
+		qFmt := r.URL.Query().Get("format")
+		ua := r.Header.Get("User-Agent")
+		accept := r.Header.Get("Accept")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, origin+"|"+r.URL.Path+"|q="+qFmt+"|ua="+ua+"|accept="+accept)
+	}))
+	dialFn := func(ctx context.Context) (net.Conn, error) {
+		if dialFail.Load() {
+			return nil, errors.New("tunnel down")
+		}
+		return rawDial(ctx)
+	}
+
+	ms := NewMirrorServer(MirrorServerConfig{
+		ListenHost:   "127.0.0.1",
+		DialSubProxy: dialFn,
+	})
+	defer ms.Close(context.Background())
+
+	exp := time.Now().UTC().Add(24 * time.Hour)
+	cert1, key1, pool1 := generateTestLeafCertPEM(t, "m1.example.com", exp)
+	cert1Rotated, key1Rotated, pool1Rotated := generateTestLeafCertPEM(t, "m1.example.com", exp.Add(24*time.Hour))
+	cert2, key2, pool2 := generateTestLeafCertPEM(t, "m2.example.com", exp)
+	port := reserveFreeTCPPort(t)
+
+	_, err := ms.Apply(context.Background(), []proto.MirrorSyncItem{
+		{ID: 11, Domain: "m1.example.com", ListenPort: port, CertPEM: cert1, KeyPEM: key1, SubPrefix: "s"},
+		{ID: 22, Domain: "m2.example.com", ListenPort: port, CertPEM: cert2, KeyPEM: key2, SubPrefix: "s"},
+	})
+	require.NoError(t, err)
+
+	c1 := newMirrorHTTPClient(t, pool1, "m1.example.com", ms.BoundAddr(port))
+	defer c1.CloseIdleConnections()
+	c2 := newMirrorHTTPClient(t, pool2, "m2.example.com", ms.BoundAddr(port))
+	defer c2.CloseIdleConnections()
+	const rawToken = "secret_sub_token_isolation_0001"
+	m1Base := "https://m1.example.com:" + strconv.Itoa(port) + "/s/" + rawToken
+	m2Base := "https://m2.example.com:" + strconv.Itoa(port) + "/s/" + rawToken
+
+	doReq := func(cli *http.Client, rawURL, ua, accept string) (int, string, string) {
+		t.Helper()
+		req, rerr := http.NewRequest(http.MethodGet, rawURL, nil)
+		require.NoError(t, rerr)
+		if ua != "" {
+			req.Header.Set("User-Agent", ua)
+		}
+		if accept != "" {
+			req.Header.Set("Accept", accept)
+		}
+		resp, derr := cli.Do(req)
+		require.NoError(t, derr)
+		body, berr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.NoError(t, berr)
+		return resp.StatusCode, string(body), resp.Header.Get(HeaderMirrorCache)
+	}
+
+	// Warm mirror 1 across explicit & auto formats and mirror 2 with same token.
+	code, m1Vless, _ := doReq(c1, m1Base+"?format=vless", "v2rayNG/1.8", "")
+	require.Equal(t, http.StatusOK, code)
+	code, m2Vless, _ := doReq(c2, m2Base+"?format=vless", "v2rayNG/1.8", "")
+	require.Equal(t, http.StatusOK, code)
+	code, m1Clash, _ := doReq(c1, m1Base, "ClashMeta/1.18", "")
+	require.Equal(t, http.StatusOK, code)
+	code, m1SingExplicit, _ := doReq(c1, m1Base+"?format=singbox", "curl/8.0", "")
+	require.Equal(t, http.StatusOK, code)
+	code, m1SingAuto, _ := doReq(c1, m1Base, "sing-box/1.12", "")
+	require.Equal(t, http.StatusOK, code)
+	code, m1Xray, _ := doReq(c1, m1Base+"?format=xray-json", "curl/8.0", "")
+	require.Equal(t, http.StatusOK, code)
+	code, m1HTMLBody, _ := doReq(c1, m1Base, "Mozilla/5.0", "text/html,application/xhtml+xml")
+	require.Equal(t, http.StatusOK, code)
+	code, m1APIBody, _ := doReq(c1, m1Base, "curl/8.0", "application/json")
+	require.Equal(t, http.StatusOK, code)
+
+	// Verify cache keys store SHA-256(sub_token) and never the raw token.
+	wantHash := sha256.Sum256([]byte(rawToken))
+	ms.cache.mu.Lock()
+	require.NotEmpty(t, ms.cache.entries)
+	for k := range ms.cache.entries {
+		assert.Equal(t, wantHash, k.tokenHash)
+	}
+	ms.cache.mu.Unlock()
+
+	// Drop upstream: verify mirror_id isolation and normalized format hits.
+	dialFail.Store(true)
+	ms.CloseUpstreamIdleConnections()
+
+	// Same token on different mirrors returns mirror-specific responses.
+	code, body, hdr := doReq(c1, m1Base, "Happ/2.0", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, m1Vless, body)
+	assert.Equal(t, MirrorCacheStatusStale, hdr)
+
+	code, body, hdr = doReq(c2, m2Base, "Happ/2.0", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, m2Vless, body)
+	assert.Equal(t, MirrorCacheStatusStale, hdr)
+	assert.NotEqual(t, m1Vless, m2Vless)
+
+	// Explicit ?format=clash matches auto-detected ClashMeta/mihomo entry.
+	code, body, hdr = doReq(c1, m1Base+"?format=clash", "curl/8.0", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, m1Clash, body)
+	assert.Equal(t, MirrorCacheStatusStale, hdr)
+
+	// Explicit ?format=singbox and auto sing-box UA remain isolated.
+	code, body, hdr = doReq(c1, m1Base+"?format=singbox", "curl/8.0", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, m1SingExplicit, body)
+	assert.Equal(t, MirrorCacheStatusStale, hdr)
+
+	code, body, hdr = doReq(c1, m1Base, "sing-box/1.12", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, m1SingAuto, body)
+	assert.Equal(t, MirrorCacheStatusStale, hdr)
+	assert.NotEqual(t, m1SingExplicit, m1SingAuto)
+
+	// ?format=xray normalizes identically to ?format=xray-json.
+	code, body, hdr = doReq(c1, m1Base+"?format=xray", "curl/8.0", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, m1Xray, body)
+	assert.Equal(t, MirrorCacheStatusStale, hdr)
+
+	// HTML and JSON auto-detection hit their respective entries.
+	code, body, hdr = doReq(c1, m1Base+"?format=html", "curl/8.0", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, m1HTMLBody, body)
+	assert.Equal(t, MirrorCacheStatusStale, hdr)
+
+	code, body, hdr = doReq(c1, m1Base+"?format=json", "curl/8.0", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, m1APIBody, body)
+	assert.Equal(t, MirrorCacheStatusStale, hdr)
+
+	// Invalid ?format is never served stale.
+	code, _, hdr = doReq(c1, m1Base+"?format=invalid", "curl/8.0", "")
+	assert.Equal(t, http.StatusBadGateway, code)
+	assert.Empty(t, hdr)
+
+	// Rotating TLS cert on mirror 1 keeps mirror 1's cache, while removing mirror 2 purges mirror 2's cache.
+	beforeEntries := ms.CacheStats().Entries
+	_, err = ms.Apply(context.Background(), []proto.MirrorSyncItem{
+		{ID: 11, Domain: "m1.example.com", ListenPort: port, CertPEM: cert1Rotated, KeyPEM: key1Rotated, SubPrefix: "s"},
+	})
+	require.NoError(t, err)
+	assert.Less(t, ms.CacheStats().Entries, beforeEntries)
+
+	c1Rotated := newMirrorHTTPClient(t, pool1Rotated, "m1.example.com", ms.BoundAddr(port))
+	defer c1Rotated.CloseIdleConnections()
+	code, body, hdr = doReq(c1Rotated, m1Base+"?format=vless", "v2rayNG/1.8", "")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, m1Vless, body)
+	assert.Equal(t, MirrorCacheStatusStale, hdr)
+}
+
+func TestMirrorServerStaleCacheInvalidationOnAuthAndNotFoundStatuses(t *testing.T) {
+	t.Parallel()
+
+	statuses := []int{
+		http.StatusUnauthorized,
+		http.StatusForbidden,
+		http.StatusNotFound,
+		http.StatusGone,
+	}
+
+	for _, invalidStatus := range statuses {
+		t.Run("status_"+strconv.Itoa(invalidStatus), func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				dialFail   atomic.Bool
+				revokeTok1 atomic.Bool
+				revokeCode = invalidStatus
+			)
+			rawDial := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/revoked-token-1234") && revokeTok1.Load() {
+					http.Error(w, "revoked", revokeCode)
+					return
+				}
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				_, _ = io.WriteString(w, "payload:"+r.URL.Path+"?"+r.URL.RawQuery)
+			}))
+			dialFn := func(ctx context.Context) (net.Conn, error) {
+				if dialFail.Load() {
+					return nil, errors.New("tunnel disconnected")
+				}
+				return rawDial(ctx)
+			}
+
+			ms := NewMirrorServer(MirrorServerConfig{
+				ListenHost:   "127.0.0.1",
+				DialSubProxy: dialFn,
+			})
+			defer ms.Close(context.Background())
+
+			exp := time.Now().UTC().Add(24 * time.Hour)
+			cert, key, pool := generateTestLeafCertPEM(t, "inv.example.com", exp)
+			port := reserveFreeTCPPort(t)
+			_, err := ms.Apply(context.Background(), []proto.MirrorSyncItem{
+				{ID: 1, Domain: "inv.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "sub"},
+			})
+			require.NoError(t, err)
+
+			cli := newMirrorHTTPClient(t, pool, "inv.example.com", ms.BoundAddr(port))
+			defer cli.CloseIdleConnections()
+			tok1Vless := "https://inv.example.com:" + strconv.Itoa(port) + "/sub/revoked-token-1234?format=vless"
+			tok1Clash := "https://inv.example.com:" + strconv.Itoa(port) + "/sub/revoked-token-1234?format=clash"
+			tok2Vless := "https://inv.example.com:" + strconv.Itoa(port) + "/sub/active-token-5678?format=vless"
+
+			// Warm two formats for tok1 and one for tok2.
+			for _, u := range []string{tok1Vless, tok1Clash, tok2Vless} {
+				r, rerr := cli.Get(u)
+				require.NoError(t, rerr)
+				_ = r.Body.Close()
+				require.Equal(t, http.StatusOK, r.StatusCode)
+			}
+			assert.Equal(t, 3, ms.CacheStats().Entries)
+
+			// Upstream returns 401/403/404/410 -> must NEVER serve stale and must invalidate ALL formats of tok1.
+			revokeTok1.Store(true)
+			var invResp *http.Response
+			if invalidStatus == http.StatusGone {
+				invResp, err = cli.Head(tok1Vless)
+			} else {
+				invResp, err = cli.Get(tok1Vless)
+			}
+			require.NoError(t, err)
+			_ = invResp.Body.Close()
+			assert.Equal(t, invalidStatus, invResp.StatusCode)
+			assert.Empty(t, invResp.Header.Get(HeaderMirrorCache))
+			assert.Equal(t, 1, ms.CacheStats().Entries, "all formats for revoked token must be evicted immediately")
+
+			// Subsequent tunnel outage: neither format of tok1 may serve stale, while tok2 still serves 200 STALE.
+			dialFail.Store(true)
+			ms.CloseUpstreamIdleConnections()
+
+			for _, u := range []string{tok1Vless, tok1Clash} {
+				r, rerr := cli.Get(u)
+				require.NoError(t, rerr)
+				_ = r.Body.Close()
+				assert.Equal(t, http.StatusBadGateway, r.StatusCode)
+				assert.Empty(t, r.Header.Get(HeaderMirrorCache))
+			}
+
+			r2, err := cli.Get(tok2Vless)
+			require.NoError(t, err)
+			_ = r2.Body.Close()
+			assert.Equal(t, http.StatusOK, r2.StatusCode)
+			assert.Equal(t, MirrorCacheStatusStale, r2.Header.Get(HeaderMirrorCache))
+		})
+	}
+}
+
+func TestMirrorServerStaleCacheTTLAndLRUBounds(t *testing.T) {
+	t.Parallel()
+
+	var (
+		nowMu    sync.Mutex
+		now      = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+		dialFail atomic.Bool
+		bodySize atomic.Int64
+	)
+	bodySize.Store(200)
+	advanceClock := func(d time.Duration) {
+		nowMu.Lock()
+		now = now.Add(d)
+		nowMu.Unlock()
+	}
+
+	rawDial := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sz := int(bodySize.Load())
+		payload := r.URL.Path + ":"
+		if sz > len(payload) {
+			payload += strings.Repeat("x", sz-len(payload))
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, payload)
+	}))
+	dialFn := func(ctx context.Context) (net.Conn, error) {
+		if dialFail.Load() {
+			return nil, errors.New("tunnel down")
+		}
+		return rawDial(ctx)
+	}
+
+	// 1. Entry count LRU eviction and stale_ttl enforcement.
+	ms := NewMirrorServer(MirrorServerConfig{
+		ListenHost:   "127.0.0.1",
+		DialSubProxy: dialFn,
+		Clock: func() time.Time {
+			nowMu.Lock()
+			defer nowMu.Unlock()
+			return now
+		},
+		StaleCache: &MirrorStaleCacheConfig{
+			Enabled:       true,
+			StaleTTL:      time.Hour,
+			MaxEntries:    2,
+			MaxBytes:      1024,
+			MaxEntryBytes: 512,
+		},
+	})
+	defer ms.Close(context.Background())
+
+	exp := time.Now().UTC().Add(24 * time.Hour)
+	cert, key, pool := generateTestLeafCertPEM(t, "bounds.example.com", exp)
+	port := reserveFreeTCPPort(t)
+	_, err := ms.Apply(context.Background(), []proto.MirrorSyncItem{
+		{ID: 1, Domain: "bounds.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "sub"},
+	})
+	require.NoError(t, err)
+
+	cli := newMirrorHTTPClient(t, pool, "bounds.example.com", ms.BoundAddr(port))
+	defer cli.CloseIdleConnections()
+	base := "https://bounds.example.com:" + strconv.Itoa(port) + "/sub/"
+	tokA := base + "token-aaaa-11111111?format=vless"
+	tokB := base + "token-bbbb-22222222?format=vless"
+	tokC := base + "token-cccc-33333333?format=vless"
+
+	// Populate tokA and tokB (cache at capacity 2).
+	for _, u := range []string{tokA, tokB} {
+		r, rerr := cli.Get(u)
+		require.NoError(t, rerr)
+		_ = r.Body.Close()
+		require.Equal(t, http.StatusOK, r.StatusCode)
+	}
+	assert.Equal(t, 2, ms.CacheStats().Entries)
+
+	// Access tokA during outage so tokA becomes MRU and tokB becomes LRU.
+	dialFail.Store(true)
+	ms.CloseUpstreamIdleConnections()
+	rA, err := cli.Get(tokA)
+	require.NoError(t, err)
+	_ = rA.Body.Close()
+	require.Equal(t, http.StatusOK, rA.StatusCode)
+	assert.Equal(t, MirrorCacheStatusStale, rA.Header.Get(HeaderMirrorCache))
+
+	// Restore upstream and populate tokC -> must evict tokB (LRU), keeping tokA and tokC.
+	dialFail.Store(false)
+	rC, err := cli.Get(tokC)
+	require.NoError(t, err)
+	_ = rC.Body.Close()
+	require.Equal(t, http.StatusOK, rC.StatusCode)
+	assert.Equal(t, 2, ms.CacheStats().Entries)
+
+	dialFail.Store(true)
+	ms.CloseUpstreamIdleConnections()
+
+	rA2, err := cli.Get(tokA)
+	require.NoError(t, err)
+	_ = rA2.Body.Close()
+	assert.Equal(t, http.StatusOK, rA2.StatusCode)
+	assert.Equal(t, MirrorCacheStatusStale, rA2.Header.Get(HeaderMirrorCache))
+
+	rB, err := cli.Get(tokB)
+	require.NoError(t, err)
+	_ = rB.Body.Close()
+	assert.Equal(t, http.StatusBadGateway, rB.StatusCode, "LRU entry tokB must have been evicted")
+
+	// Stale TTL: valid at 59m59s, expired at 60m00s.
+	advanceClock(59*time.Minute + 59*time.Second)
+	rBeforeExp, err := cli.Get(tokC)
+	require.NoError(t, err)
+	_ = rBeforeExp.Body.Close()
+	assert.Equal(t, http.StatusOK, rBeforeExp.StatusCode)
+	assert.Equal(t, MirrorCacheStatusStale, rBeforeExp.Header.Get(HeaderMirrorCache))
+
+	advanceClock(time.Second)
+	rExpired, err := cli.Get(tokC)
+	require.NoError(t, err)
+	_ = rExpired.Body.Close()
+	assert.Equal(t, http.StatusBadGateway, rExpired.StatusCode)
+	assert.Empty(t, rExpired.Header.Get(HeaderMirrorCache))
+
+	// 2. Byte budget & MaxEntryBytes enforcement: oversized body streams live, is never cached, and removes older entry.
+	dialFail.Store(false)
+	bodySize.Store(300)
+	rSmall, err := cli.Get(tokA)
+	require.NoError(t, err)
+	_ = rSmall.Body.Close()
+	require.Equal(t, http.StatusOK, rSmall.StatusCode)
+	assert.LessOrEqual(t, ms.CacheStats().Bytes, int64(1024))
+
+	// Grow response beyond MaxEntryBytes (512): live request still succeeds with full 700-byte payload,
+	// older smaller entry for tokA is deleted, and subsequent outage returns 502.
+	bodySize.Store(700)
+	rBig, err := cli.Get(tokA)
+	require.NoError(t, err)
+	bigBody, err := io.ReadAll(rBig.Body)
+	_ = rBig.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, rBig.StatusCode)
+	assert.Len(t, bigBody, 700)
+
+	dialFail.Store(true)
+	ms.CloseUpstreamIdleConnections()
+	rBigDown, err := cli.Get(tokA)
+	require.NoError(t, err)
+	_ = rBigDown.Body.Close()
+	assert.Equal(t, http.StatusBadGateway, rBigDown.StatusCode)
+	assert.LessOrEqual(t, ms.CacheStats().Bytes, int64(1024))
+}
+
+func TestMirrorServerStaleCacheByteBudgetEvictionAndConcurrency(t *testing.T) {
+	t.Parallel()
+
+	var dialFail atomic.Bool
+	rawDial := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, r.URL.Path+":"+strings.Repeat("a", 350))
+	}))
+	dialFn := func(ctx context.Context) (net.Conn, error) {
+		if dialFail.Load() {
+			return nil, errors.New("tunnel offline")
+		}
+		return rawDial(ctx)
+	}
+
+	const maxBytes int64 = 900
+	ms := NewMirrorServer(MirrorServerConfig{
+		ListenHost:   "127.0.0.1",
+		DialSubProxy: dialFn,
+		StaleCache: &MirrorStaleCacheConfig{
+			Enabled:       true,
+			StaleTTL:      time.Hour,
+			MaxEntries:    100,
+			MaxBytes:      maxBytes,
+			MaxEntryBytes: 512,
+		},
+	})
+	defer ms.Close(context.Background())
+
+	exp := time.Now().UTC().Add(24 * time.Hour)
+	cert, key, pool := generateTestLeafCertPEM(t, "mem.example.com", exp)
+	port := reserveFreeTCPPort(t)
+	_, err := ms.Apply(context.Background(), []proto.MirrorSyncItem{
+		{ID: 1, Domain: "mem.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "sub"},
+	})
+	require.NoError(t, err)
+
+	cli := newMirrorHTTPClient(t, pool, "mem.example.com", ms.BoundAddr(port))
+	defer cli.CloseIdleConnections()
+	base := "https://mem.example.com:" + strconv.Itoa(port) + "/sub/"
+
+	// Insert 6 distinct ~400-byte entries into a 900-byte budget -> total bytes strictly bounded, older entries evicted.
+	for i := range 6 {
+		r, rerr := cli.Get(base + "token-mem-" + strconv.Itoa(i) + "-123456?format=vless")
+		require.NoError(t, rerr)
+		_ = r.Body.Close()
+		require.Equal(t, http.StatusOK, r.StatusCode)
+		st := ms.CacheStats()
+		assert.LessOrEqual(t, st.Bytes, maxBytes)
+		assert.LessOrEqual(t, st.Entries, 2)
+	}
+
+	// Concurrent reads during outage + live traffic under race detector.
+	var wg sync.WaitGroup
+	for g := range 6 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			u := base + "token-mem-" + strconv.Itoa(4+id%2) + "-123456?format=vless"
+			for iter := range 10 {
+				dialFail.Store(iter%2 == 1)
+				resp, rerr := cli.Get(u)
+				if rerr == nil {
+					_, _ = io.Copy(io.Discard, resp.Body)
+					_ = resp.Body.Close()
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+	assert.LessOrEqual(t, ms.CacheStats().Bytes, maxBytes)
 }

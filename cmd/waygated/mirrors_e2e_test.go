@@ -1457,3 +1457,390 @@ func TestManagedMirrorsBindConflictPreservedAcrossHealthLoopE2E(t *testing.T) {
 	}, 5*time.Second, 50*time.Millisecond)
 	assert.Positive(t, probeDialCalls.Load())
 }
+
+func TestManagedMirrorsStaleCacheTunnelOutageRevocationAndLimitsE2E(t *testing.T) {
+	rootDir := filepath.Join(t.TempDir(), "wg-stale-cache")
+	pkiDir := filepath.Join(rootDir, "pki")
+	require.NoError(t, pki.EnsureDir(pkiDir))
+
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	clientCK, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+	require.NoError(t, pki.SaveCA(filepath.Join(pkiDir, "ca.crt"), filepath.Join(pkiDir, "ca.key"), ca))
+	require.NoError(t, pki.SaveCertKey(filepath.Join(pkiDir, "waygated.crt"), filepath.Join(pkiDir, "waygated.key"), clientCK))
+
+	var lc net.ListenConfig
+	adminLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	subLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	tunnelLn, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	probeDialFn := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		_, port, serr := net.SplitHostPort(addr)
+		if serr != nil {
+			port = "443"
+		}
+		var d net.Dialer
+		return d.DialContext(ctx, network, net.JoinHostPort("127.0.0.1", port))
+	}
+
+	cfg := config.Default()
+	cfg.DataDir = rootDir
+	setTestDatabase(t, &cfg)
+	cfg.MasterKeyPath = filepath.Join(rootDir, "master.key")
+	cfg.PKIDir = pkiDir
+	cfg.SecureCookies = "never"
+	cfg.AgentTunnelListen = tunnelLn.Addr().String()
+	cfg.SubBaseURL = "https://primary.example.com"
+
+	app, err := NewApp(&cfg,
+		WithListeners(adminLn, subLn),
+		WithTunnelListener(tunnelLn),
+		WithMirrorHealthTestOptions(true, 100*time.Millisecond, probeDialFn),
+	)
+	require.NoError(t, err)
+	_, err = app.authMgr.CreateAdmin(context.Background(), "admin", "SuperSecret123!")
+	require.NoError(t, err)
+	require.NoError(t, app.Start(context.Background()))
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	baseURL := "http://" + app.AdminAddr()
+
+	loginResp := doAdminJSON(t, hc, "", http.MethodPost, baseURL+"/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": "SuperSecret123!",
+	})
+	defer func() { _ = loginResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, loginResp.StatusCode)
+	var loginPayload server.LoginResponse
+	require.NoError(t, json.NewDecoder(loginResp.Body).Decode(&loginPayload))
+	csrf := loginPayload.CSRFToken
+
+	tokResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
+		"node_name":   "mirror-cache-edge",
+		"ttl_minutes": 15,
+	})
+	defer func() { _ = tokResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, tokResp.StatusCode)
+	var createdTok server.CreateNodeJoinTokenResponse
+	require.NoError(t, json.NewDecoder(tokResp.Body).Decode(&createdTok))
+
+	enrolled, err := tunnel.Enroll(context.Background(), tunnel.EnrollClientConfig{
+		ServerAddr:   "tls://" + app.TunnelAddr(),
+		Token:        createdTok.Token,
+		CASHA256:     createdTok.CASHA256,
+		AgentVersion: "1.0.0-mirror-cache-e2e",
+	})
+	require.NoError(t, err)
+
+	var (
+		clockMu sync.Mutex
+		now     = time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
+	)
+	advanceClock := func(d time.Duration) {
+		clockMu.Lock()
+		now = now.Add(d)
+		clockMu.Unlock()
+	}
+
+	const cacheMaxBytes int64 = 16 << 10 // 16 KiB budget for E2E memory bound verification
+	bridge := &agentMirrorDialBridge{}
+	agentMirrorSrv := agent.NewMirrorServer(agent.MirrorServerConfig{
+		StateDir:     filepath.Join(t.TempDir(), "mirrors-cache"),
+		ListenHost:   "127.0.0.1",
+		DialSubProxy: bridge.dial,
+		Clock: func() time.Time {
+			clockMu.Lock()
+			defer clockMu.Unlock()
+			return now
+		},
+		StaleCache: &agent.MirrorStaleCacheConfig{
+			Enabled:       true,
+			StaleTTL:      time.Hour,
+			MaxEntries:    3,
+			MaxBytes:      cacheMaxBytes,
+			MaxEntryBytes: 8 << 10,
+		},
+	})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		agentMirrorSrv.Close(ctx)
+	})
+
+	revAgentSrv, err := agent.NewServer(agent.ServerConfig{
+		TunnelOnly:   true,
+		Role:         "node",
+		AgentVersion: "1.0.0-mirror-cache-e2e",
+		CoreManager:  agent.NewNoneCoreManager(),
+		MirrorServer: agentMirrorSrv,
+	})
+	require.NoError(t, err)
+
+	startReverseTunnel := func() func() {
+		t.Helper()
+		cli, cerr := tunnel.NewClient(tunnel.ClientConfig{
+			ServerAddr: "tls://" + app.TunnelAddr(),
+			TLSProvider: func(serverName string) (*tls.Config, error) {
+				return pki.ClientTLSConfig(enrolled.CACertPEM, enrolled.NodeCertPEM, enrolled.NodeKeyPEM, serverName)
+			},
+			KeepAliveInterval: 5 * time.Second,
+			InitialBackoff:    50 * time.Millisecond,
+			OnConnected:       func(string) { agentMirrorSrv.CloseUpstreamIdleConnections() },
+			OnDisconnected:    func(error) { agentMirrorSrv.CloseUpstreamIdleConnections() },
+		})
+		require.NoError(t, cerr)
+		bridge.set(cli)
+
+		revCtx, cancelRev := context.WithCancel(context.Background())
+		revDone := make(chan struct{})
+		go func() {
+			defer close(revDone)
+			_ = cli.Run(revCtx, revAgentSrv.ServeTunnel)
+		}()
+		require.Eventually(t, func() bool {
+			info, ok := app.TunnelRegistry().GetSessionInfo(enrolled.NodeID)
+			return ok && info.Connected
+		}, 5*time.Second, 20*time.Millisecond)
+
+		var once sync.Once
+		return func() {
+			once.Do(func() {
+				cancelRev()
+				<-revDone
+				bridge.set(nil)
+				agentMirrorSrv.CloseUpstreamIdleConnections()
+				require.Eventually(t, func() bool {
+					info, ok := app.TunnelRegistry().GetSessionInfo(enrolled.NodeID)
+					return !ok || !info.Connected
+				}, 5*time.Second, 20*time.Millisecond)
+			})
+		}
+	}
+
+	stopTunnel := startReverseTunnel()
+	t.Cleanup(func() { stopTunnel() })
+
+	// Seed active chain + two active subscriptions.
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	entryNode := &store.Node{
+		Name: "entry-cache-e2e", AgentAddr: "10.250.0.101:9223", PublicIPv4: "198.51.100.101",
+		CoreType: "xray", ConfigMode: "managed", CoreConfigJSON: "{}", Enabled: true,
+		RealityMode: "self_steal", RealitySNI: "www.example.com", RealityDest: "www.example.com:443",
+		CoverTLSPort: 443, DirectPort: 8443, TransitPort: 9443, ClientTransport: "vision", TransitTransport: "vision",
+		RealityPrivateKeyEnc: "enc", RealityPublicKey: kp.PublicKey, RealityShortID: "01234567", HostLabelBase: "cache1",
+	}
+	require.NoError(t, app.store.CreateNode(context.Background(), entryNode))
+	chain := &store.Chain{
+		Name: "c-cache-e2e", Label: "CacheE2E", EntryPort: 8443, EgressMode: "direct", Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: "ipv4"}},
+	}
+	require.NoError(t, app.store.CreateChain(context.Background(), chain))
+	usr := &store.User{Username: "cacheuser", Status: "active"}
+	require.NoError(t, app.store.CreateUser(context.Background(), usr))
+
+	sub1 := &store.Subscription{
+		UserID: usr.ID, Name: "dev1", XrayEmail: "cacheuser@dev1.waygate.local",
+		VLESSUUID: "33333333-3333-4333-8333-333333333331", SubToken: "cccc111122223333cccc111122223333",
+		Status: "active", TrafficResetStrategy: "none",
+	}
+	require.NoError(t, app.store.CreateSubscription(context.Background(), sub1))
+	require.NoError(t, app.store.SetSubscriptionChains(context.Background(), sub1.ID, []store.SubscriptionChain{
+		{ChainID: chain.ID, ClientUUID: sub1.VLESSUUID},
+	}))
+
+	sub2 := &store.Subscription{
+		UserID: usr.ID, Name: "dev2", XrayEmail: "cacheuser@dev2.waygate.local",
+		VLESSUUID: "33333333-3333-4333-8333-333333333332", SubToken: "dddd111122223333dddd111122223333",
+		Status: "active", TrafficResetStrategy: "none",
+	}
+	require.NoError(t, app.store.CreateSubscription(context.Background(), sub2))
+	require.NoError(t, app.store.SetSubscriptionChains(context.Background(), sub2.ID, []store.SubscriptionChain{
+		{ChainID: chain.ID, ClientUUID: sub2.VLESSUUID},
+	}))
+
+	// Provision and activate mirror on the enrolled node.
+	mirrorPort := reserveE2EPort(t)
+	certPEM, keyPEM, mirrorCertPool := generateE2EMirrorCert(t, "stale.example.com")
+	createResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/mirrors", map[string]any{
+		"node_id":     enrolled.NodeID,
+		"domain":      "stale.example.com",
+		"listen_mode": "dedicated_port",
+		"listen_port": mirrorPort,
+		"tls_mode":    "custom_pem",
+		"cert_pem":    certPEM,
+		"key_pem":     keyPEM,
+	})
+	defer func() { _ = createResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, createResp.StatusCode)
+	var mirrorDTO server.MirrorDTO
+	require.NoError(t, json.NewDecoder(createResp.Body).Decode(&mirrorDTO))
+	expectedOrigin := "https://stale.example.com:" + strconv.Itoa(mirrorPort)
+
+	require.Eventually(t, func() bool {
+		gResp := doAdminJSON(t, hc, "", http.MethodGet, baseURL+"/api/v1/mirrors/"+strconv.FormatInt(mirrorDTO.ID, 10), nil)
+		defer func() { _ = gResp.Body.Close() }()
+		var cur server.MirrorDTO
+		return json.NewDecoder(gResp.Body).Decode(&cur) == nil && cur.Status == store.MirrorStatusActive
+	}, 5*time.Second, 25*time.Millisecond)
+
+	mirrorClient := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				MinVersion: tls.VersionTLS12,
+				ServerName: "stale.example.com",
+				RootCAs:    mirrorCertPool,
+			},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				var d net.Dialer
+				return d.DialContext(ctx, network, net.JoinHostPort("127.0.0.1", strconv.Itoa(mirrorPort)))
+			},
+		},
+	}
+	defer mirrorClient.CloseIdleConnections()
+
+	fetch := func(rawURL, ua string) (int, string, string) {
+		t.Helper()
+		req, rerr := http.NewRequest(http.MethodGet, rawURL, nil)
+		require.NoError(t, rerr)
+		if ua != "" {
+			req.Header.Set("User-Agent", ua)
+		}
+		resp, derr := mirrorClient.Do(req)
+		require.NoError(t, derr)
+		body, berr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.NoError(t, berr)
+		return resp.StatusCode, string(body), resp.Header.Get(agent.HeaderMirrorCache)
+	}
+
+	sub1VLESSURL := expectedOrigin + "/sub/" + sub1.SubToken + "?format=vless"
+	sub1AutoURL := expectedOrigin + "/sub/" + sub1.SubToken
+	sub2VLESSURL := expectedOrigin + "/sub/" + sub2.SubToken + "?format=vless"
+	sub2JSONURL := expectedOrigin + "/sub/" + sub2.SubToken + "?format=json"
+
+	// 1. Fresh responses over active reverse tunnel populate cache cleanly without STALE header.
+	// Warm 4 distinct entries into MaxEntries=3 so sub2?format=json (oldest) is evicted by LRU.
+	code, _, cacheHdr := fetch(sub2JSONURL, "curl/8.0")
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, cacheHdr)
+
+	code, liveVLESS, cacheHdr := fetch(sub1VLESSURL, "v2rayNG/1.8")
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, cacheHdr)
+	decodedVLESS, decErr := base64.StdEncoding.DecodeString(liveVLESS)
+	require.NoError(t, decErr)
+	assert.Contains(t, string(decodedVLESS), "vless://")
+
+	code, liveClash, cacheHdr := fetch(sub1AutoURL, "ClashMeta/1.18")
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, cacheHdr)
+	assert.Contains(t, liveClash, "proxies:")
+
+	code, liveSub2, cacheHdr := fetch(sub2VLESSURL, "Happ/2.0")
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, cacheHdr)
+
+	stats := agentMirrorSrv.CacheStats()
+	assert.True(t, stats.Enabled)
+	assert.Equal(t, 3, stats.Entries)
+	assert.Positive(t, stats.Bytes)
+	assert.LessOrEqual(t, stats.Bytes, cacheMaxBytes)
+
+	// 2. Break reverse tunnel -> 3 MRU subscriptions return 200 STALE; evicted LRU entry & /healthz return 502.
+	stopTunnel()
+
+	code, staleVLESS, cacheHdr := fetch(sub1VLESSURL, "v2rayNG/1.8")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, liveVLESS, staleVLESS)
+	assert.Equal(t, agent.MirrorCacheStatusStale, cacheHdr)
+
+	code, staleClash, cacheHdr := fetch(sub1AutoURL, "ClashMeta/1.18")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, liveClash, staleClash)
+	assert.Equal(t, agent.MirrorCacheStatusStale, cacheHdr)
+
+	code, staleSub2, cacheHdr := fetch(sub2VLESSURL, "Happ/2.0")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, liveSub2, staleSub2)
+	assert.Equal(t, agent.MirrorCacheStatusStale, cacheHdr)
+
+	code, _, cacheHdr = fetch(sub2JSONURL, "curl/8.0")
+	assert.Equal(t, http.StatusBadGateway, code, "LRU-evicted entry must not serve stale")
+	assert.Empty(t, cacheHdr)
+
+	code, _, cacheHdr = fetch(expectedOrigin+"/healthz", "waygate-probe")
+	assert.Equal(t, http.StatusBadGateway, code)
+	assert.Empty(t, cacheHdr)
+
+	// 3. Stale TTL enforcement: valid at 59m, rejected with 502 at 1h.
+	advanceClock(59 * time.Minute)
+	code, _, cacheHdr = fetch(sub2VLESSURL, "Happ/2.0")
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, agent.MirrorCacheStatusStale, cacheHdr)
+
+	advanceClock(time.Minute)
+	code, _, cacheHdr = fetch(sub2VLESSURL, "Happ/2.0")
+	assert.Equal(t, http.StatusBadGateway, code)
+	assert.Empty(t, cacheHdr)
+
+	// 4. Reconnect reverse tunnel and re-warm sub1 (2 formats) + sub2 within cache bounds.
+	stopTunnel2 := startReverseTunnel()
+	t.Cleanup(func() { stopTunnel2() })
+
+	code, _, cacheHdr = fetch(sub1VLESSURL, "v2rayNG/1.8")
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, cacheHdr)
+	code, _, _ = fetch(sub1AutoURL, "ClashMeta/1.18")
+	require.Equal(t, http.StatusOK, code)
+	code, _, _ = fetch(sub2VLESSURL, "Happ/2.0")
+	require.Equal(t, http.StatusOK, code)
+
+	stats = agentMirrorSrv.CacheStats()
+	assert.Equal(t, 3, stats.Entries)
+	assert.LessOrEqual(t, stats.Bytes, cacheMaxBytes)
+
+	// 5. Revoke sub1 token via Admin API (404) & disable sub2 (403) -> immediate invalidation, never stale.
+	rotResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/subscriptions/"+strconv.FormatInt(sub1.ID, 10)+"/rotate-token", nil)
+	defer func() { _ = rotResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, rotResp.StatusCode)
+
+	code, _, cacheHdr = fetch(sub1VLESSURL, "v2rayNG/1.8")
+	assert.Equal(t, http.StatusNotFound, code)
+	assert.Empty(t, cacheHdr)
+
+	disableResp := doAdminJSON(t, hc, csrf, http.MethodPatch, baseURL+"/api/v1/subscriptions/"+strconv.FormatInt(sub2.ID, 10), map[string]any{
+		"status": "disabled",
+	})
+	defer func() { _ = disableResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, disableResp.StatusCode)
+
+	code, _, cacheHdr = fetch(sub2VLESSURL, "Happ/2.0")
+	assert.Equal(t, http.StatusForbidden, code)
+	assert.Empty(t, cacheHdr)
+
+	// Drop tunnel again: neither revoked sub1 (both vless and clash!) nor disabled sub2 may serve stale.
+	stopTunnel2()
+	for _, tc := range []struct {
+		url string
+		ua  string
+	}{
+		{sub1VLESSURL, "v2rayNG/1.8"},
+		{sub1AutoURL, "ClashMeta/1.18"},
+		{sub2VLESSURL, "Happ/2.0"},
+	} {
+		code, _, cacheHdr = fetch(tc.url, tc.ua)
+		assert.Equal(t, http.StatusBadGateway, code, "revoked/disabled %s must not serve stale", tc.url)
+		assert.Empty(t, cacheHdr)
+	}
+	assert.Equal(t, 0, agentMirrorSrv.CacheStats().Entries)
+	assert.Equal(t, int64(0), agentMirrorSrv.CacheStats().Bytes)
+}

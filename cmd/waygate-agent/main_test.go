@@ -1431,6 +1431,10 @@ func TestRunJoinSplitConfigAndDataDirsAndNextSteps(t *testing.T) {
 	assert.Equal(t, "reverse", parsed.Mode)
 	assert.Equal(t, 20, parsed.TunnelKeepaliveSec)
 	assert.True(t, parsed.XrayGroupReadable)
+	assert.True(t, parsed.MirrorCacheEnabled)
+	assert.Equal(t, int(agent.DefaultMirrorCacheStaleTTL/time.Second), parsed.MirrorCacheStaleTTLSec)
+	assert.Equal(t, agent.DefaultMirrorCacheMaxEntries, parsed.MirrorCacheMaxEntries)
+	assert.Equal(t, int(agent.DefaultMirrorCacheMaxBytes), parsed.MirrorCacheMaxBytes)
 	assert.Equal(t, filepath.Join(dataDir, "state.json"), parsed.StatePath)
 	assert.Equal(t, filepath.Join(dataDir, "cores"), parsed.CoresDir)
 	assert.Equal(t, filepath.Join(dataDir, "xray-last-good.json"), parsed.XrayLastGoodPath)
@@ -1482,4 +1486,119 @@ func TestServeHelpOmitsYamuxJargon(t *testing.T) {
 	assert.Contains(t, help, "-tunnel-keepalive-sec")
 	assert.Contains(t, help, "Reverse-tunnel keepalive interval in seconds (5..120)")
 	assert.NotContains(t, strings.ToLower(help), "yamux")
+}
+
+func TestParseServeConfigMirrorCacheSettingsAndWiring(t *testing.T) {
+	dir := t.TempDir()
+	var errBuf bytes.Buffer
+	noEnv := func(string) string { return "" }
+
+	// 1. Omitted mirror_cache_* fields use safe defaults (enabled, 24h, 1024 entries, 16 MiB).
+	baseCfgFile := filepath.Join(dir, "base.json")
+	require.NoError(t, os.WriteFile(baseCfgFile, []byte(`{
+		"mode": "reverse",
+		"control_plane_addr": "tls://tunnel.example.com:9443",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key"
+	}`), 0o600))
+
+	cfgDefault, err := parseServeConfig([]string{"--config", baseCfgFile}, noEnv, &errBuf)
+	require.NoError(t, err)
+	assert.True(t, cfgDefault.MirrorCacheEnabled)
+	assert.Equal(t, 86400, cfgDefault.MirrorCacheStaleTTLSec)
+	assert.Equal(t, agent.DefaultMirrorCacheMaxEntries, cfgDefault.MirrorCacheMaxEntries)
+	assert.Equal(t, int(agent.DefaultMirrorCacheMaxBytes), cfgDefault.MirrorCacheMaxBytes)
+
+	// 2. Explicit JSON disable overrides default true; env overrides JSON; CLI overrides env.
+	disabledCfgFile := filepath.Join(dir, "disabled.json")
+	require.NoError(t, os.WriteFile(disabledCfgFile, []byte(`{
+		"mode": "reverse",
+		"control_plane_addr": "tls://tunnel.example.com:9443",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key",
+		"mirror_cache_enabled": false,
+		"mirror_cache_stale_ttl_sec": 3600,
+		"mirror_cache_max_entries": 256,
+		"mirror_cache_max_bytes": 4194304
+	}`), 0o600))
+
+	cfgDisabled, err := parseServeConfig([]string{"--config", disabledCfgFile}, noEnv, &errBuf)
+	require.NoError(t, err)
+	assert.False(t, cfgDisabled.MirrorCacheEnabled)
+	assert.Equal(t, 3600, cfgDisabled.MirrorCacheStaleTTLSec)
+	assert.Equal(t, 256, cfgDisabled.MirrorCacheMaxEntries)
+	assert.Equal(t, 4194304, cfgDisabled.MirrorCacheMaxBytes)
+
+	msDisabled := newReverseMirrorServer(cfgDisabled, &tunnelSubProxyBridge{}, nil)
+	assert.False(t, msDisabled.CacheStats().Enabled)
+	msDisabled.Close(context.Background())
+
+	envMap := map[string]string{
+		"WAYGATE_AGENT_MIRROR_CACHE_ENABLED":       "true",
+		"WAYGATE_AGENT_MIRROR_CACHE_STALE_TTL_SEC": "7200",
+		"WAYGATE_AGENT_MIRROR_CACHE_MAX_ENTRIES":   "512",
+		"WAYGATE_AGENT_MIRROR_CACHE_MAX_BYTES":     "8388608",
+	}
+	cfgEnv, err := parseServeConfig([]string{"--config", disabledCfgFile}, func(k string) string { return envMap[k] }, &errBuf)
+	require.NoError(t, err)
+	assert.True(t, cfgEnv.MirrorCacheEnabled)
+	assert.Equal(t, 7200, cfgEnv.MirrorCacheStaleTTLSec)
+	assert.Equal(t, 512, cfgEnv.MirrorCacheMaxEntries)
+	assert.Equal(t, 8388608, cfgEnv.MirrorCacheMaxBytes)
+
+	msEnabled := newReverseMirrorServer(cfgEnv, &tunnelSubProxyBridge{}, nil)
+	st := msEnabled.CacheStats()
+	assert.True(t, st.Enabled)
+	assert.Equal(t, 512, st.MaxEntries)
+	assert.Equal(t, int64(8388608), st.MaxBytes)
+	msEnabled.Close(context.Background())
+
+	cfgCLI, err := parseServeConfig([]string{
+		"--config", disabledCfgFile,
+		"--mirror-cache-enabled=false",
+		"--mirror-cache-stale-ttl-sec", "1800",
+		"--mirror-cache-max-entries", "128",
+		"--mirror-cache-max-bytes", "2097152",
+	}, func(k string) string { return envMap[k] }, &errBuf)
+	require.NoError(t, err)
+	assert.False(t, cfgCLI.MirrorCacheEnabled)
+	assert.Equal(t, 1800, cfgCLI.MirrorCacheStaleTTLSec)
+	assert.Equal(t, 128, cfgCLI.MirrorCacheMaxEntries)
+	assert.Equal(t, 2097152, cfgCLI.MirrorCacheMaxBytes)
+
+	// 3. Invalid env and out-of-range values fail closed.
+	invalidEnvs := []map[string]string{
+		{"WAYGATE_AGENT_MIRROR_CACHE_ENABLED": "not-bool"},
+		{"WAYGATE_AGENT_MIRROR_CACHE_STALE_TTL_SEC": "abc"},
+		{"WAYGATE_AGENT_MIRROR_CACHE_STALE_TTL_SEC": "0"},
+		{"WAYGATE_AGENT_MIRROR_CACHE_STALE_TTL_SEC": "604801"},
+		{"WAYGATE_AGENT_MIRROR_CACHE_MAX_ENTRIES": "0"},
+		{"WAYGATE_AGENT_MIRROR_CACHE_MAX_ENTRIES": "65537"},
+		{"WAYGATE_AGENT_MIRROR_CACHE_MAX_BYTES": "512"},
+		{"WAYGATE_AGENT_MIRROR_CACHE_MAX_BYTES": "134217729"},
+	}
+	for _, bad := range invalidEnvs {
+		_, err = parseServeConfig([]string{"--config", baseCfgFile}, func(k string) string { return bad[k] }, &errBuf)
+		require.Errorf(t, err, "expected invalid mirror cache env %v to fail", bad)
+	}
+
+	// Negative limits fail closed even when mirror cache is disabled.
+	_, err = parseServeConfig([]string{"--config", disabledCfgFile, "--mirror-cache-max-entries", "-1"}, noEnv, &errBuf)
+	require.Error(t, err)
+
+	// Explicit zero TTL in JSON with cache enabled fails closed.
+	zeroTTLFile := filepath.Join(dir, "zero-ttl.json")
+	require.NoError(t, os.WriteFile(zeroTTLFile, []byte(`{
+		"mode": "reverse",
+		"control_plane_addr": "tls://tunnel.example.com:9443",
+		"ca_cert_path": "/tmp/ca.crt",
+		"server_cert_path": "/tmp/node.crt",
+		"server_key_path": "/tmp/node.key",
+		"mirror_cache_enabled": true,
+		"mirror_cache_stale_ttl_sec": 0
+	}`), 0o600))
+	_, err = parseServeConfig([]string{"--config", zeroTTLFile}, noEnv, &errBuf)
+	require.Error(t, err)
 }

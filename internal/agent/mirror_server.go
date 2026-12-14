@@ -57,6 +57,7 @@ type MirrorServerConfig struct {
 	RateLimitRPS      float64
 	RateLimitBurst    float64
 	ProxyTimeout      time.Duration
+	StaleCache        *MirrorStaleCacheConfig
 }
 
 type compiledMirror struct {
@@ -98,6 +99,7 @@ type MirrorServer struct {
 	transport  *http.Transport
 	httpClient *http.Client
 	limiter    *mirrorIPRateLimiter
+	cache      *mirrorStaleCache
 
 	applyMu sync.Mutex
 
@@ -183,6 +185,7 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 		transport:          tr,
 		httpClient:         &http.Client{Transport: tr},
 		limiter:            newMirrorIPRateLimiter(rps, burst),
+		cache:              newMirrorStaleCache(cfg.StaleCache),
 		mirrorsByPort:      make(map[int]map[string]*compiledMirror),
 		acmeChallenges:     make(map[string]acmeChallengeEntry),
 		listeners:          make(map[int]*mirrorPortServer),
@@ -340,7 +343,10 @@ func (m *MirrorServer) applyLocked(ctx context.Context, req proto.SyncMirrorsReq
 		}
 	}
 
-	staleServers := m.swapListenersAndConfig(compiled, byPort, plan, bound)
+	staleServers, invalidatedMirrors := m.swapListenersAndConfig(compiled, byPort, plan, bound)
+	for _, mirrorID := range invalidatedMirrors {
+		m.cache.DeleteMirror(mirrorID)
+	}
 	shutdownPortServers(staleServers)
 	return m.Statuses(), nil
 }
@@ -637,6 +643,14 @@ func (m *MirrorServer) HAProxyLoopbackAddr() string {
 	return m.haProxySrv.rawLn.Addr().String()
 }
 
+// CacheStats returns current occupancy and limits of MirrorServer's bounded stale-if-error cache.
+func (m *MirrorServer) CacheStats() MirrorStaleCacheStats {
+	if m == nil {
+		return MirrorStaleCacheStats{}
+	}
+	return m.cache.Stats()
+}
+
 // CloseUpstreamIdleConnections closes cached reverse-proxy HTTP connections over yamux,
 // ensuring stale sockets are dropped immediately when the tunnel session reconnects.
 func (m *MirrorServer) CloseUpstreamIdleConnections() {
@@ -675,6 +689,7 @@ func (m *MirrorServer) Close(ctx context.Context) {
 	for _, ps := range toStop {
 		_ = ps.httpSrv.Shutdown(ctx)
 	}
+	m.cache.Clear()
 	m.CloseUpstreamIdleConnections()
 }
 
@@ -690,10 +705,11 @@ func (m *MirrorServer) swapListenersAndConfig(
 	byPort map[int]map[string]*compiledMirror,
 	plan mirrorBindPlan,
 	bound *preBoundMirrors,
-) []*mirrorPortServer {
+) ([]*mirrorPortServer, []int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	invalidatedMirrors := diffInvalidatedMirrorIDs(m.orderedMirrors, compiled)
 	var stale []*mirrorPortServer
 	m.pruneExpiredChallengesLocked(m.clock().UTC())
 	for port, ps := range m.listeners {
@@ -722,7 +738,7 @@ func (m *MirrorServer) swapListenersAndConfig(
 			m.startHAProxyLoopbackLocked(bound.haProxyPort, bound.haProxyLoopbackLn)
 		}
 	}
-	return stale
+	return stale, invalidatedMirrors
 }
 
 func (m *MirrorServer) startPortServerLocked(port int, ln net.Listener) *mirrorPortServer {
@@ -877,18 +893,107 @@ func (m *MirrorServer) forwardOverTunnel(w http.ResponseWriter, r *http.Request,
 		upReq.Header.Set("X-Forwarded-For", clientIP)
 	}
 
+	lookup := mirrorCacheLookup{}
+	if m.cache != nil {
+		lookup = buildMirrorCacheLookup(r, cm)
+	}
+
 	resp, err := m.httpClient.Do(upReq) // #nosec G704 -- httpClient.Transport uses dialSubProxy over yamux rather than arbitrary outbound hosts
 	if err != nil {
-		http.Error(w, "mirror upstream unavailable", http.StatusBadGateway)
+		m.handleUpstreamError(w, r, lookup)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	copyMirrorResponseHeaders(w.Header(), resp.Header)
+	m.handleUpstreamResponse(w, r, resp, lookup)
+}
+
+func (m *MirrorServer) handleUpstreamError(w http.ResponseWriter, r *http.Request, lookup mirrorCacheLookup) {
+	if r.Context().Err() == nil && m.serveStaleIfAvailable(w, r, lookup) {
+		return
+	}
+	http.Error(w, "mirror upstream unavailable", http.StatusBadGateway)
+}
+
+func (m *MirrorServer) handleUpstreamResponse(
+	w http.ResponseWriter,
+	r *http.Request,
+	resp *http.Response,
+	lookup mirrorCacheLookup,
+) {
+	if m.cache != nil && lookup.hasToken {
+		if isMirrorCacheInvalidatingStatus(resp.StatusCode) {
+			m.cache.InvalidateToken(lookup.mirrorID, lookup.tokenHash)
+			writeLiveMirrorResponse(w, r, resp)
+			return
+		}
+		if isMirrorStaleFallbackStatus(resp.StatusCode) && r.Context().Err() == nil && m.serveStaleIfAvailable(w, r, lookup) {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+			return
+		}
+		if resp.StatusCode == http.StatusOK && lookup.canCache && r.Method == http.MethodGet {
+			m.handleCacheableOKResponse(w, r, resp, lookup)
+			return
+		}
+	}
+	writeLiveMirrorResponse(w, r, resp)
+}
+
+func (m *MirrorServer) handleCacheableOKResponse(
+	w http.ResponseWriter,
+	r *http.Request,
+	resp *http.Response,
+	lookup mirrorCacheLookup,
+) {
+	if strings.TrimSpace(resp.Header.Get("Content-Encoding")) != "" {
+		m.cache.DeleteKey(lookup.key)
+		writeLiveMirrorResponse(w, r, resp)
+		return
+	}
+	maxEntryBytes := m.cache.MaxEntryBytes()
+	buf, err := io.ReadAll(io.LimitReader(resp.Body, maxEntryBytes+1))
+	if err != nil {
+		m.handleUpstreamError(w, r, lookup)
+		return
+	}
+	if int64(len(buf)) > maxEntryBytes {
+		m.cache.DeleteKey(lookup.key)
+		copyLiveMirrorResponseHeaders(w.Header(), resp.Header)
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(buf)
+		_, _ = io.Copy(w, resp.Body)
+		return
+	}
+
+	m.cache.Put(lookup.key, resp.Header, buf, m.clock())
+	copyLiveMirrorResponseHeaders(w.Header(), resp.Header)
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(buf)
+}
+
+func (m *MirrorServer) serveStaleIfAvailable(w http.ResponseWriter, r *http.Request, lookup mirrorCacheLookup) bool {
+	if m.cache == nil || !lookup.canCache {
+		return false
+	}
+	headers, body, ok := m.cache.Get(lookup.key, m.clock())
+	if !ok {
+		return false
+	}
+	writeStaleMirrorResponse(w, r, headers, body)
+	return true
+}
+
+func writeLiveMirrorResponse(w http.ResponseWriter, r *http.Request, resp *http.Response) {
+	copyLiveMirrorResponseHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	if r.Method != http.MethodHead {
 		_, _ = io.Copy(w, resp.Body)
 	}
+}
+
+func copyLiveMirrorResponseHeaders(dst, src http.Header) {
+	copyMirrorResponseHeaders(dst, src)
+	dst.Del(HeaderMirrorCache)
 }
 
 func compileMirrorsStrict(items []proto.MirrorSyncItem) ([]*compiledMirror, map[int]map[string]*compiledMirror, error) {
