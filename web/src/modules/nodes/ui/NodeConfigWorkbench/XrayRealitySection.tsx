@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { RealityKeypairDTO, XraySecurityMode } from '@/api/types';
-import { Button, FormField, Key, SegmentedControl, Select, Switch, TextInput } from '@/common/ui';
+import { Button, FormField, Key, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   parseOptionalInt,
@@ -9,6 +9,7 @@ import {
   updateTopConfigField,
   type XrayResolvedConfig,
 } from '../../model/nodeCoreModel';
+import { OptionCardGroup } from './OptionCardGroup';
 import { XrayTlsCdnSection } from './XrayTlsCdnSection';
 
 export interface XrayRealitySectionProps {
@@ -44,22 +45,34 @@ export function XrayRealitySection({
   return (
     <>
       <section id="sec-reality" className="flex flex-col gap-4 px-6 py-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-col gap-0.5">
-            <h3 className="type-heading text-fg">{t('cores.xrayForm.securityTitle')}</h3>
-            <p className="type-meta text-fg-secondary">{t('cores.xrayForm.securitySubtitle')}</p>
-          </div>
-          <SegmentedControl<XraySecurityMode>
-            aria-label={t('cores.xrayForm.securityModeAria')}
-            value={values.security_mode}
-            onValueChange={(mode) => onChangeConfig(setXraySecurityModeConfig(coreConfig, mode))}
-            options={[
-              { value: 'reality', label: t('cores.xrayForm.securityModeReality') },
-              { value: 'tls', label: t('cores.xrayForm.securityModeTls') },
-              { value: 'none', label: t('cores.xrayForm.securityModeNone') },
-            ]}
-          />
+        <div className="flex flex-col gap-0.5">
+          <h3 className="type-heading text-fg">{t('cores.xrayForm.securityTitle')}</h3>
+          <p className="type-meta text-fg-secondary">{t('cores.xrayForm.securitySubtitle')}</p>
         </div>
+
+        <OptionCardGroup<XraySecurityMode>
+          aria-label={t('cores.xrayForm.securityModeAria')}
+          value={values.security_mode}
+          onValueChange={(mode) => onChangeConfig(setXraySecurityModeConfig(coreConfig, mode))}
+          columns={3}
+          options={[
+            {
+              value: 'reality',
+              label: t('cores.xrayForm.securityModeReality'),
+              description: t('cores.xrayForm.securityModeRealityDesc'),
+            },
+            {
+              value: 'tls',
+              label: t('cores.xrayForm.securityModeTls'),
+              description: t('cores.xrayForm.securityModeTlsDesc'),
+            },
+            {
+              value: 'none',
+              label: t('cores.xrayForm.securityModeNone'),
+              description: t('cores.xrayForm.securityModeNoneDesc'),
+            },
+          ]}
+        />
 
         {isReality ? (
           <>

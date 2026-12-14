@@ -105,15 +105,16 @@ export function NodeConfigWorkbench({
       />
 
       <div className="waygate-card overflow-hidden rounded-lg border border-line-hairline bg-surface">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-divider bg-elevated/45 px-5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-divider bg-elevated/45 px-5">
           <SegmentedControl<NodeConfigMode>
+            variant="underline"
             aria-label={t('nodes.configModes.ariaLabel')}
             value={wb.draftMode}
             onValueChange={wb.setDraftMode}
             options={modeOptions}
           />
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 py-1.5">
             {isRawLikeMode ? (
               <>
                 {wb.isJsonEditor ? (

@@ -97,34 +97,39 @@ export function NodeConfigPreviewView({
 
   return (
     <div data-testid="node-config-preview-view" className="flex flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line-divider bg-rail px-4 py-2.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line-divider bg-rail px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto">
           <Tabs<PreviewPaneTab>
+            variant="underline"
             aria-label={t('nodes.workbench.previewTabsAria')}
             value={effectiveTab}
             onValueChange={setActiveTab}
+            listClassName="border-b-0 flex-nowrap gap-4"
             items={tabItems}
           />
           {!isSubTab && candidateHash ? (
-            <span translate="no" className="type-mono-sm text-fg-muted">
+            <span
+              translate="no"
+              className="type-mono-sm shrink-0 border-l border-line-divider pl-3 text-fg-muted"
+            >
               sha256:{candidateHash.slice(0, 8)}
             </span>
           ) : null}
           {isSubTab && subscriptionPreviews ? (
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-2 border-l border-line-divider pl-3">
               {subscriptionPreviews.synthetic ? (
                 <Pill size="sm" className="border-transparent bg-info-tint text-info">
                   {t('nodes.workbench.previewSyntheticBadge')}
                 </Pill>
               ) : null}
-              <Pill size="sm" className="mono border-line-hairline bg-input text-fg-secondary">
+              <span className="type-mono-sm whitespace-nowrap text-fg-muted">
                 {t('nodes.workbench.previewEndpointsCount', { count: subscriptionPreviews.endpoints_count })}
-              </Pill>
+              </span>
             </div>
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5 py-1.5">
           {showRevealToggle && onToggleRevealSecrets ? (
             <Button
               variant="ghost"

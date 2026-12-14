@@ -1,6 +1,6 @@
 import type { NodeDTO, XrayXHTTPDownloadTargetMode } from '@/api/types';
 import { cn } from '@/common/cn';
-import { FormField, SegmentedControl, Select, Switch, TextInput } from '@/common/ui';
+import { FormField, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   XRAY_ALPN_OPTIONS,
@@ -12,6 +12,7 @@ import {
   type XrayAlpnToken,
   type XrayResolvedConfig,
 } from '../../model/nodeCoreModel';
+import { OptionCardGroup } from './OptionCardGroup';
 
 export interface XraySplitDownloadSectionProps {
   values: XrayResolvedConfig;
@@ -61,17 +62,24 @@ export function XraySplitDownloadSection({
           data-testid="xray-split-download-panel"
           className="flex flex-col gap-4 rounded-md border border-line-hairline bg-input/40 p-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <SegmentedControl<XrayXHTTPDownloadTargetMode>
-              aria-label={t('cores.xrayForm.splitTargetModeAria')}
-              value={dl.target_mode}
-              onValueChange={(mode) => onChangeConfig(setXhttpDownloadTargetModeConfig(coreConfig, mode))}
-              options={[
-                { value: 'explicit', label: t('cores.xrayForm.splitTargetExplicit') },
-                { value: 'node', label: t('cores.xrayForm.splitTargetNode') },
-              ]}
-            />
-          </div>
+          <OptionCardGroup<XrayXHTTPDownloadTargetMode>
+            aria-label={t('cores.xrayForm.splitTargetModeAria')}
+            value={dl.target_mode}
+            onValueChange={(mode) => onChangeConfig(setXhttpDownloadTargetModeConfig(coreConfig, mode))}
+            columns={2}
+            options={[
+              {
+                value: 'explicit',
+                label: t('cores.xrayForm.splitTargetExplicit'),
+                description: t('cores.xrayForm.splitTargetExplicitDesc'),
+              },
+              {
+                value: 'node',
+                label: t('cores.xrayForm.splitTargetNode'),
+                description: t('cores.xrayForm.splitTargetNodeDesc'),
+              },
+            ]}
+          />
 
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             {dl.target_mode === 'node' ? (

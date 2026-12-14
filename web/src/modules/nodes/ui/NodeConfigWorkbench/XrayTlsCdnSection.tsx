@@ -47,25 +47,28 @@ export function XrayTlsCdnSection({
       ) : null}
 
       {mode === 'tls' ? (
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-          <FormField id="core-xray-tls-cert-file" label={t('cores.xrayForm.tlsCertFile')} required>
-            <TextInput
-              id="core-xray-tls-cert-file"
-              monospace
-              placeholder={t('cores.xrayForm.tlsCertFilePlaceholder')}
-              value={values.tls_cert_file}
-              onChange={(e) => update('tls_cert_file', e.target.value)}
-            />
-          </FormField>
-          <FormField id="core-xray-tls-key-file" label={t('cores.xrayForm.tlsKeyFile')} required>
-            <TextInput
-              id="core-xray-tls-key-file"
-              monospace
-              placeholder={t('cores.xrayForm.tlsKeyFilePlaceholder')}
-              value={values.tls_key_file}
-              onChange={(e) => update('tls_key_file', e.target.value)}
-            />
-          </FormField>
+        <div className="flex flex-col gap-1.5">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <FormField id="core-xray-tls-cert-file" label={t('cores.xrayForm.tlsCertFile')} required>
+              <TextInput
+                id="core-xray-tls-cert-file"
+                monospace
+                placeholder={t('cores.xrayForm.tlsCertFilePlaceholder')}
+                value={values.tls_cert_file}
+                onChange={(e) => update('tls_cert_file', e.target.value)}
+              />
+            </FormField>
+            <FormField id="core-xray-tls-key-file" label={t('cores.xrayForm.tlsKeyFile')} required>
+              <TextInput
+                id="core-xray-tls-key-file"
+                monospace
+                placeholder={t('cores.xrayForm.tlsKeyFilePlaceholder')}
+                value={values.tls_key_file}
+                onChange={(e) => update('tls_key_file', e.target.value)}
+              />
+            </FormField>
+          </div>
+          <p className="type-meta text-fg-muted">{t('cores.xrayForm.tlsPathsHint')}</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
