@@ -104,6 +104,8 @@ export function DataTable<T>({
   rows,
   getRowKey,
   variant = 'dense',
+  tableLayout = 'auto',
+  tableClassName,
   loading = false,
   toolbar,
   emptyState,
@@ -244,7 +246,9 @@ export function DataTable<T>({
             <table
               className={cn(
                 'w-full text-left',
+                tableLayout === 'fixed' && 'table-fixed',
                 isPillList ? 'border-separate border-spacing-y-2 px-5 pb-2' : 'border-collapse',
+                tableClassName,
               )}
             >
               <thead>

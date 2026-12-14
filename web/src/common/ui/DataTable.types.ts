@@ -76,6 +76,8 @@ export interface DataTableProps<T> {
   rows: T[];
   getRowKey: (row: T) => string | number;
   variant?: 'dense' | 'pill-list';
+  tableLayout?: 'auto' | 'fixed';
+  tableClassName?: string;
   loading?: boolean;
   toolbar?: ReactNode;
   emptyState?: ReactNode;
