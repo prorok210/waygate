@@ -895,22 +895,33 @@ func (m *MirrorServer) forwardOverTunnel(w http.ResponseWriter, r *http.Request,
 	}
 
 	lookup := mirrorCacheLookup{}
+	var lease mirrorTokenLease
 	if m.cache != nil {
 		lookup = buildMirrorCacheLookup(r, cm)
+		if lookup.hasToken {
+			lease = m.cache.BeginInFlight(lookup.tokenHash)
+			defer lease.Release()
+		}
 	}
 
 	resp, err := m.httpClient.Do(upReq) // #nosec G704 -- httpClient.Transport uses dialSubProxy over yamux rather than arbitrary outbound hosts
 	if err != nil {
-		m.handleUpstreamError(w, r, lookup)
+		m.handleUpstreamError(w, r, cm, lookup, lease)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	m.handleUpstreamResponse(w, r, cm, resp, lookup)
+	m.handleUpstreamResponse(w, r, cm, resp, lookup, lease)
 }
 
-func (m *MirrorServer) handleUpstreamError(w http.ResponseWriter, r *http.Request, lookup mirrorCacheLookup) {
-	if r.Context().Err() == nil && m.serveStaleIfAvailable(w, r, lookup) {
+func (m *MirrorServer) handleUpstreamError(
+	w http.ResponseWriter,
+	r *http.Request,
+	cm *compiledMirror,
+	lookup mirrorCacheLookup,
+	lease mirrorTokenLease,
+) {
+	if r.Context().Err() == nil && m.serveStaleIfAvailable(w, r, cm, lookup, lease) {
 		return
 	}
 	http.Error(w, "mirror upstream unavailable", http.StatusBadGateway)
@@ -922,6 +933,7 @@ func (m *MirrorServer) handleUpstreamResponse(
 	cm *compiledMirror,
 	resp *http.Response,
 	lookup mirrorCacheLookup,
+	lease mirrorTokenLease,
 ) {
 	if m.cache != nil && lookup.hasToken {
 		if isMirrorCacheInvalidatingStatus(resp.StatusCode) {
@@ -929,12 +941,12 @@ func (m *MirrorServer) handleUpstreamResponse(
 			writeLiveMirrorResponse(w, r, resp)
 			return
 		}
-		if isMirrorStaleFallbackStatus(resp.StatusCode) && r.Context().Err() == nil && m.serveStaleIfAvailable(w, r, lookup) {
+		if isMirrorStaleFallbackStatus(resp.StatusCode) && r.Context().Err() == nil && m.serveStaleIfAvailable(w, r, cm, lookup, lease) {
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 			return
 		}
 		if resp.StatusCode == http.StatusOK && lookup.canCache && r.Method == http.MethodGet {
-			m.handleCacheableOKResponse(w, r, cm, resp, lookup)
+			m.handleCacheableOKResponse(w, r, cm, resp, lookup, lease)
 			return
 		}
 	}
@@ -947,6 +959,7 @@ func (m *MirrorServer) handleCacheableOKResponse(
 	cm *compiledMirror,
 	resp *http.Response,
 	lookup mirrorCacheLookup,
+	lease mirrorTokenLease,
 ) {
 	if strings.TrimSpace(resp.Header.Get("Content-Encoding")) != "" {
 		m.cache.DeleteKey(lookup.key)
@@ -956,7 +969,7 @@ func (m *MirrorServer) handleCacheableOKResponse(
 	maxEntryBytes := m.cache.MaxEntryBytes()
 	buf, err := io.ReadAll(io.LimitReader(resp.Body, maxEntryBytes+1))
 	if err != nil {
-		m.handleUpstreamError(w, r, lookup)
+		m.handleUpstreamError(w, r, cm, lookup, lease)
 		return
 	}
 	if int64(len(buf)) > maxEntryBytes {
@@ -968,13 +981,19 @@ func (m *MirrorServer) handleCacheableOKResponse(
 		return
 	}
 
-	m.putCachedResponse(cm, lookup.key, resp.Header, buf)
+	m.putCachedResponse(cm, lookup.key, resp.Header, buf, lease)
 	copyLiveMirrorResponseHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = w.Write(buf)
 }
 
-func (m *MirrorServer) putCachedResponse(cm *compiledMirror, key mirrorCacheKey, headers http.Header, body []byte) {
+func (m *MirrorServer) putCachedResponse(
+	cm *compiledMirror,
+	key mirrorCacheKey,
+	headers http.Header,
+	body []byte,
+	lease mirrorTokenLease,
+) {
 	if m.cache == nil || cm == nil {
 		return
 	}
@@ -983,7 +1002,23 @@ func (m *MirrorServer) putCachedResponse(cm *compiledMirror, key mirrorCacheKey,
 	if m.closed || !m.isMirrorConfigCurrentLocked(cm) {
 		return
 	}
-	m.cache.Put(key, headers, body, m.clock())
+	m.cache.PutIfValid(key, headers, body, m.clock(), lease)
+}
+
+func (m *MirrorServer) getCachedResponse(
+	cm *compiledMirror,
+	key mirrorCacheKey,
+	lease mirrorTokenLease,
+) (http.Header, []byte, bool) {
+	if m.cache == nil || cm == nil {
+		return nil, nil, false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.closed || !m.isMirrorConfigCurrentLocked(cm) {
+		return nil, nil, false
+	}
+	return m.cache.GetIfValid(key, m.clock(), lease)
 }
 
 func (m *MirrorServer) isMirrorConfigCurrentLocked(cm *compiledMirror) bool {
@@ -998,11 +1033,17 @@ func (m *MirrorServer) isMirrorConfigCurrentLocked(cm *compiledMirror) bool {
 	return cur.item.ID == cm.item.ID && cur.item.SubPrefix == cm.item.SubPrefix
 }
 
-func (m *MirrorServer) serveStaleIfAvailable(w http.ResponseWriter, r *http.Request, lookup mirrorCacheLookup) bool {
+func (m *MirrorServer) serveStaleIfAvailable(
+	w http.ResponseWriter,
+	r *http.Request,
+	cm *compiledMirror,
+	lookup mirrorCacheLookup,
+	lease mirrorTokenLease,
+) bool {
 	if m.cache == nil || !lookup.canCache {
 		return false
 	}
-	headers, body, ok := m.cache.Get(lookup.key, m.clock())
+	headers, body, ok := m.getCachedResponse(cm, lookup.key, lease)
 	if !ok {
 		return false
 	}

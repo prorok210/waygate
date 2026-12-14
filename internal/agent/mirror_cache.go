@@ -122,6 +122,26 @@ type mirrorCacheLookup struct {
 	canCache  bool
 }
 
+type inFlightTokenGroup struct {
+	refs int
+	gen  uint64
+}
+
+type mirrorTokenLease struct {
+	cache     *mirrorStaleCache
+	tokenHash [sha256.Size]byte
+	gen       uint64
+	active    bool
+}
+
+func (l *mirrorTokenLease) Release() {
+	if l == nil || !l.active || l.cache == nil {
+		return
+	}
+	l.active = false
+	l.cache.releaseInFlight(l.tokenHash)
+}
+
 type mirrorStaleCache struct {
 	mu            sync.Mutex
 	staleTTL      time.Duration
@@ -134,6 +154,7 @@ type mirrorStaleCache struct {
 	entries    map[mirrorCacheKey]*list.Element
 	byToken    map[[sha256.Size]byte]map[mirrorCacheKey]struct{}
 	byMirror   map[int64]map[mirrorCacheKey]struct{}
+	inFlight   map[[sha256.Size]byte]*inFlightTokenGroup
 }
 
 func newMirrorStaleCache(cfg *MirrorStaleCacheConfig) *mirrorStaleCache {
@@ -150,6 +171,7 @@ func newMirrorStaleCache(cfg *MirrorStaleCacheConfig) *mirrorStaleCache {
 		entries:       make(map[mirrorCacheKey]*list.Element),
 		byToken:       make(map[[sha256.Size]byte]map[mirrorCacheKey]struct{}),
 		byMirror:      make(map[int64]map[mirrorCacheKey]struct{}),
+		inFlight:      make(map[[sha256.Size]byte]*inFlightTokenGroup),
 	}
 }
 
@@ -175,7 +197,55 @@ func (c *mirrorStaleCache) Stats() MirrorStaleCacheStats {
 	}
 }
 
-func (c *mirrorStaleCache) Get(key mirrorCacheKey, now time.Time) (http.Header, []byte, bool) {
+// BeginInFlight registers an active request for tokenHash and snapshots its invalidation generation.
+// Callers must pair every BeginInFlight call with Release() via defer.
+func (c *mirrorStaleCache) BeginInFlight(tokenHash [sha256.Size]byte) mirrorTokenLease {
+	if c == nil {
+		return mirrorTokenLease{}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	g := c.inFlight[tokenHash]
+	if g == nil {
+		g = &inFlightTokenGroup{}
+		c.inFlight[tokenHash] = g
+	}
+	g.refs++
+	return mirrorTokenLease{
+		cache:     c,
+		tokenHash: tokenHash,
+		gen:       g.gen,
+		active:    true,
+	}
+}
+
+func (c *mirrorStaleCache) releaseInFlight(tokenHash [sha256.Size]byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	g, ok := c.inFlight[tokenHash]
+	if !ok {
+		return
+	}
+	g.refs--
+	if g.refs <= 0 {
+		delete(c.inFlight, tokenHash)
+	}
+}
+
+func (c *mirrorStaleCache) isLeaseValidLocked(tokenHash [sha256.Size]byte, lease mirrorTokenLease) bool {
+	if !lease.active {
+		return true
+	}
+	g, ok := c.inFlight[tokenHash]
+	return ok && g.gen == lease.gen
+}
+
+func (c *mirrorStaleCache) GetIfValid(
+	key mirrorCacheKey,
+	now time.Time,
+	lease mirrorTokenLease,
+) (http.Header, []byte, bool) {
 	if c == nil {
 		return nil, nil, false
 	}
@@ -184,6 +254,9 @@ func (c *mirrorStaleCache) Get(key mirrorCacheKey, now time.Time) (http.Header, 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if !c.isLeaseValidLocked(key.tokenHash, lease) {
+		return nil, nil, false
+	}
 	elem, ok := c.entries[key]
 	if !ok {
 		return nil, nil, false
@@ -200,7 +273,13 @@ func (c *mirrorStaleCache) Get(key mirrorCacheKey, now time.Time) (http.Header, 
 	return entry.headers, entry.body, true
 }
 
-func (c *mirrorStaleCache) Put(key mirrorCacheKey, headers http.Header, body []byte, now time.Time) bool {
+func (c *mirrorStaleCache) PutIfValid(
+	key mirrorCacheKey,
+	headers http.Header,
+	body []byte,
+	now time.Time,
+	lease mirrorTokenLease,
+) bool {
 	if c == nil {
 		return false
 	}
@@ -213,6 +292,9 @@ func (c *mirrorStaleCache) Put(key mirrorCacheKey, headers http.Header, body []b
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if !c.isLeaseValidLocked(key.tokenHash, lease) {
+		return false
+	}
 	if existing, ok := c.entries[key]; ok {
 		c.removeElementLocked(existing)
 	}
@@ -264,7 +346,8 @@ func (c *mirrorStaleCache) DeleteKey(key mirrorCacheKey) {
 }
 
 // InvalidateToken removes every cached format across all mirrors hosted by this agent
-// for the given SHA-256 subscription token hash.
+// for the given SHA-256 subscription token hash and bumps its in-flight generation so
+// concurrent pre-revocation responses cannot repopulate the cache.
 func (c *mirrorStaleCache) InvalidateToken(tokenHash [sha256.Size]byte) {
 	if c == nil {
 		return
@@ -272,19 +355,10 @@ func (c *mirrorStaleCache) InvalidateToken(tokenHash [sha256.Size]byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	tokenKeys, ok := c.byToken[tokenHash]
-	if !ok {
-		return
+	if g, ok := c.inFlight[tokenHash]; ok {
+		g.gen++
 	}
-	keys := make([]mirrorCacheKey, 0, len(tokenKeys))
-	for key := range tokenKeys {
-		keys = append(keys, key)
-	}
-	for _, key := range keys {
-		if elem, exists := c.entries[key]; exists {
-			c.removeElementLocked(elem)
-		}
-	}
+	c.removeKeySetLocked(c.byToken[tokenHash])
 }
 
 func (c *mirrorStaleCache) DeleteMirror(mirrorID int64) {
@@ -294,19 +368,7 @@ func (c *mirrorStaleCache) DeleteMirror(mirrorID int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	mirrorKeys, ok := c.byMirror[mirrorID]
-	if !ok {
-		return
-	}
-	keys := make([]mirrorCacheKey, 0, len(mirrorKeys))
-	for key := range mirrorKeys {
-		keys = append(keys, key)
-	}
-	for _, key := range keys {
-		if elem, exists := c.entries[key]; exists {
-			c.removeElementLocked(elem)
-		}
-	}
+	c.removeKeySetLocked(c.byMirror[mirrorID])
 }
 
 func (c *mirrorStaleCache) Clear() {
@@ -315,11 +377,29 @@ func (c *mirrorStaleCache) Clear() {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	for _, g := range c.inFlight {
+		g.gen++
+	}
 	c.lru.Init()
 	c.entries = make(map[mirrorCacheKey]*list.Element)
 	c.byToken = make(map[[sha256.Size]byte]map[mirrorCacheKey]struct{})
 	c.byMirror = make(map[int64]map[mirrorCacheKey]struct{})
 	c.totalBytes = 0
+}
+
+func (c *mirrorStaleCache) removeKeySetLocked(keySet map[mirrorCacheKey]struct{}) {
+	if len(keySet) == 0 {
+		return
+	}
+	keys := make([]mirrorCacheKey, 0, len(keySet))
+	for key := range keySet {
+		keys = append(keys, key)
+	}
+	for _, key := range keys {
+		if elem, exists := c.entries[key]; exists {
+			c.removeElementLocked(elem)
+		}
+	}
 }
 
 func (c *mirrorStaleCache) evictForSpaceLocked(now time.Time, neededBytes int64) {

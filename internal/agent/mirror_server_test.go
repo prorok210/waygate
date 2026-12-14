@@ -653,6 +653,11 @@ func TestMirrorServerStaleCacheFallbackAndHeaders(t *testing.T) {
 			if r.Method != http.MethodHead {
 				_, _ = io.WriteString(w, payload)
 			}
+		case "encoded":
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Content-Encoding", "gzip")
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, "compressed-bytes")
 		case "502":
 			http.Error(w, "bad gateway", http.StatusBadGateway)
 		case "503":
@@ -873,6 +878,31 @@ func TestMirrorServerStaleCacheFallbackAndHeaders(t *testing.T) {
 	assert.Equal(t, http.StatusOK, staleV2.StatusCode)
 	assert.Equal(t, "vless-snapshot-v2", string(staleV2Body))
 	assert.Equal(t, MirrorCacheStatusStale, staleV2.Header.Get(HeaderMirrorCache))
+
+	// Content-Encoding responses pass through live without caching and evict prior entry for that key.
+	dialFail.Store(false)
+	setUpstreamMode("encoded", "")
+	encReq, err := http.NewRequest(http.MethodGet, subURL, nil)
+	require.NoError(t, err)
+	encReq.Header.Set("Accept-Encoding", "gzip")
+	encResp, err := cli.Do(encReq)
+	require.NoError(t, err)
+	encBody, err := io.ReadAll(encResp.Body)
+	_ = encResp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, encResp.StatusCode)
+	assert.Equal(t, "gzip", encResp.Header.Get("Content-Encoding"))
+	assert.Equal(t, "compressed-bytes", string(encBody))
+	assert.Equal(t, 0, ms.CacheStats().Entries)
+
+	dialFail.Store(true)
+	ms.CloseUpstreamIdleConnections()
+	afterEncDown, err := cli.Get(subURL)
+	require.NoError(t, err)
+	_ = afterEncDown.Body.Close()
+	assert.Equal(t, http.StatusBadGateway, afterEncDown.StatusCode)
+	assert.Empty(t, afterEncDown.Header.Get(HeaderMirrorCache))
+	setUpstreamMode("ok", "vless-snapshot-v2")
 
 	// 6. Disabled cache never stores or serves stale.
 	msDisabled := NewMirrorServer(MirrorServerConfig{
@@ -1448,9 +1478,16 @@ func TestMirrorServerStaleCacheInFlightPutDoesNotRepopulateAfterApply(t *testing
 
 	started := make(chan struct{})
 	release := make(chan struct{})
-	dialFn := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	var releaseOnce sync.Once
+	unlockUpstream := func() { releaseOnce.Do(func() { close(release) }) }
+
+	dialFn := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
-		<-release
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "old-prefix-payload")
 	}))
@@ -1460,6 +1497,7 @@ func TestMirrorServerStaleCacheInFlightPutDoesNotRepopulateAfterApply(t *testing
 		DialSubProxy: dialFn,
 	})
 	defer ms.Close(context.Background())
+	defer unlockUpstream()
 
 	exp := time.Now().UTC().Add(24 * time.Hour)
 	cert, key, pool := generateTestLeafCertPEM(t, "race.example.com", exp)
@@ -1491,10 +1529,178 @@ func TestMirrorServerStaleCacheInFlightPutDoesNotRepopulateAfterApply(t *testing
 	})
 	require.NoError(t, err)
 
-	close(release)
+	unlockUpstream()
 	require.NoError(t, <-reqDone)
 
 	// In-flight GET holding outdated SubPrefix must NOT repopulate cache after Apply invalidated mirror 55.
 	assert.Equal(t, 0, ms.CacheStats().Entries)
 	assert.Equal(t, int64(0), ms.CacheStats().Bytes)
+}
+
+func TestMirrorServerStaleCacheInFlightRacesAgainstRevocationAndApplyReads(t *testing.T) {
+	t.Parallel()
+
+	t.Run("in_flight_ok_does_not_repopulate_after_invalidation", func(t *testing.T) {
+		t.Parallel()
+
+		startedA := make(chan struct{})
+		releaseA := make(chan struct{})
+		var releaseOnce sync.Once
+		unlockA := func() { releaseOnce.Do(func() { close(releaseA) }) }
+
+		var dialFail atomic.Bool
+		var reqNum atomic.Int32
+		rawDial := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if reqNum.Add(1) == 1 {
+				// Request A: started pre-revocation, blocks before returning 200 OK.
+				close(startedA)
+				select {
+				case <-releaseA:
+				case <-r.Context().Done():
+					return
+				}
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				_, _ = io.WriteString(w, "pre-revocation-payload")
+				return
+			}
+			// Request B: arrives after revocation -> 404 triggers InvalidateToken.
+			http.Error(w, "not found", http.StatusNotFound)
+		}))
+		dialFn := func(ctx context.Context) (net.Conn, error) {
+			if dialFail.Load() {
+				return nil, errors.New("tunnel down")
+			}
+			return rawDial(ctx)
+		}
+
+		ms := NewMirrorServer(MirrorServerConfig{
+			ListenHost:   "127.0.0.1",
+			DialSubProxy: dialFn,
+		})
+		defer ms.Close(context.Background())
+		defer unlockA()
+
+		exp := time.Now().UTC().Add(24 * time.Hour)
+		cert, key, pool := generateTestLeafCertPEM(t, "revrace.example.com", exp)
+		port := reserveFreeTCPPort(t)
+		_, err := ms.Apply(context.Background(), []proto.MirrorSyncItem{
+			{ID: 66, Domain: "revrace.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "sub"},
+		})
+		require.NoError(t, err)
+
+		cli := newMirrorHTTPClient(t, pool, "revrace.example.com", ms.BoundAddr(port))
+		defer cli.CloseIdleConnections()
+		subURL := "https://revrace.example.com:" + strconv.Itoa(port) + "/sub/token-revrace-123456?format=vless"
+
+		doneA := make(chan error, 1)
+		go func() {
+			r, rerr := cli.Get(subURL)
+			if rerr != nil {
+				doneA <- rerr
+				return
+			}
+			_, _ = io.Copy(io.Discard, r.Body)
+			_ = r.Body.Close()
+			doneA <- nil
+		}()
+
+		<-startedA
+		respB, err := cli.Get(subURL)
+		require.NoError(t, err)
+		_ = respB.Body.Close()
+		require.Equal(t, http.StatusNotFound, respB.StatusCode)
+
+		unlockA()
+		require.NoError(t, <-doneA)
+
+		// Pre-revocation Request A must NOT repopulate cache; outage must return 502.
+		assert.Equal(t, 0, ms.CacheStats().Entries)
+		dialFail.Store(true)
+		ms.CloseUpstreamIdleConnections()
+
+		downResp, err := cli.Get(subURL)
+		require.NoError(t, err)
+		_ = downResp.Body.Close()
+		assert.Equal(t, http.StatusBadGateway, downResp.StatusCode)
+		assert.Empty(t, downResp.Header.Get(HeaderMirrorCache))
+	})
+
+	t.Run("in_flight_stale_read_does_not_serve_after_apply_prefix_change", func(t *testing.T) {
+		t.Parallel()
+
+		startedOld := make(chan struct{})
+		releaseOld := make(chan struct{})
+		var releaseOnce sync.Once
+		unlockOld := func() { releaseOnce.Do(func() { close(releaseOld) }) }
+
+		dialFn := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/old/") {
+				close(startedOld)
+				select {
+				case <-releaseOld:
+				case <-r.Context().Done():
+					return
+				}
+				http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = io.WriteString(w, "new-prefix-payload")
+		}))
+
+		ms := NewMirrorServer(MirrorServerConfig{
+			ListenHost:   "127.0.0.1",
+			DialSubProxy: dialFn,
+		})
+		defer ms.Close(context.Background())
+		defer unlockOld()
+
+		exp := time.Now().UTC().Add(24 * time.Hour)
+		cert, key, pool := generateTestLeafCertPEM(t, "readrace.example.com", exp)
+		port := reserveFreeTCPPort(t)
+		_, err := ms.Apply(context.Background(), []proto.MirrorSyncItem{
+			{ID: 77, Domain: "readrace.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "old"},
+		})
+		require.NoError(t, err)
+
+		cli := newMirrorHTTPClient(t, pool, "readrace.example.com", ms.BoundAddr(port))
+		defer cli.CloseIdleConnections()
+
+		type oldResult struct {
+			code int
+			hdr  string
+			err  error
+		}
+		oldCh := make(chan oldResult, 1)
+		go func() {
+			r, rerr := cli.Get("https://readrace.example.com:" + strconv.Itoa(port) + "/old/token-readrace-123456?format=vless")
+			if rerr != nil {
+				oldCh <- oldResult{err: rerr}
+				return
+			}
+			_, _ = io.Copy(io.Discard, r.Body)
+			_ = r.Body.Close()
+			oldCh <- oldResult{code: r.StatusCode, hdr: r.Header.Get(HeaderMirrorCache)}
+		}()
+
+		<-startedOld
+		// Update mirror 77 to new prefix and warm the cache under the new prefix while /old/ request is still blocked.
+		_, err = ms.Apply(context.Background(), []proto.MirrorSyncItem{
+			{ID: 77, Domain: "readrace.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "new"},
+		})
+		require.NoError(t, err)
+
+		warmNew, err := cli.Get("https://readrace.example.com:" + strconv.Itoa(port) + "/new/token-readrace-123456?format=vless")
+		require.NoError(t, err)
+		_ = warmNew.Body.Close()
+		require.Equal(t, http.StatusOK, warmNew.StatusCode)
+		require.Equal(t, 1, ms.CacheStats().Entries)
+
+		// Unblock /old/ request -> upstream returns 503; stale lookup MUST refuse to serve /new/'s snapshot!
+		unlockOld()
+		res := <-oldCh
+		require.NoError(t, res.err)
+		assert.Equal(t, http.StatusServiceUnavailable, res.code)
+		assert.Empty(t, res.hdr)
+	})
 }
