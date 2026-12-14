@@ -31,12 +31,14 @@
           },
           "activatingCore": {
             "name": "activatingCore",
-            "required": true,
+            "required": false,
             "type": {
-              "name": "string | null"
+              "name": "string | null | undefined"
             },
             "description": "",
-            "defaultValue": null,
+            "defaultValue": {
+              "value": "null"
+            },
             "parent": {
               "name": "NodeCoreSetupViewProps",
               "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
@@ -50,7 +52,7 @@
           },
           "onActivateCore": {
             "name": "onActivateCore",
-            "required": true,
+            "required": false,
             "type": {
               "name": "(coreType: \"xray\" | \"haproxy\") => void"
             },
@@ -128,13 +130,13 @@
           "name": "activatingCore",
           "description": "",
           "type": {
-            "required": true,
+            "required": false,
             "name": "other",
-            "value": "string | null"
+            "value": "string | null | undefined"
           },
           "table": {
             "type": {
-              "summary": "string | null"
+              "summary": "string | null | undefined"
             }
           }
         },
@@ -142,7 +144,7 @@
           "name": "onActivateCore",
           "description": "",
           "type": {
-            "required": true,
+            "required": false,
             "name": "function",
             "value": "(coreType: \"xray\" | \"haproxy\") => void"
           },

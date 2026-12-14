@@ -343,14 +343,24 @@
         "$ref": "../services/core/story-docs/nodes-coreinstallprogressbanner.json#/components/nodes-coreinstallprogressbanner"
       }
     },
-    "nodes-nodecloudstatuscard": {
-      "id": "nodes-nodecloudstatuscard",
-      "name": "NodeCloudStatusCard",
+    "nodes-editnodedrawer": {
+      "id": "nodes-editnodedrawer",
+      "name": "EditNodeDrawer",
       "docgen": {
-        "$ref": "../services/core/docgen/nodes-nodecloudstatuscard.json#/components/nodes-nodecloudstatuscard"
+        "$ref": "../services/core/docgen/nodes-editnodedrawer.json#/components/nodes-editnodedrawer"
       },
       "stories": {
-        "$ref": "../services/core/story-docs/nodes-nodecloudstatuscard.json#/components/nodes-nodecloudstatuscard"
+        "$ref": "../services/core/story-docs/nodes-editnodedrawer.json#/components/nodes-editnodedrawer"
+      }
+    },
+    "nodes-nodecoreavailabilitystrip": {
+      "id": "nodes-nodecoreavailabilitystrip",
+      "name": "NodeCoreAvailabilityStrip",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodecoreavailabilitystrip.json#/components/nodes-nodecoreavailabilitystrip"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodecoreavailabilitystrip.json#/components/nodes-nodecoreavailabilitystrip"
       }
     },
     "nodes-nodecoresetupview": {
@@ -431,6 +441,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/nodes-nodeoverviewtab.json#/components/nodes-nodeoverviewtab"
+      }
+    },
+    "nodes-nodetelemetrytab": {
+      "id": "nodes-nodetelemetrytab",
+      "name": "NodeTelemetryTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodetelemetrytab.json#/components/nodes-nodetelemetrytab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodetelemetrytab.json#/components/nodes-nodetelemetrytab"
       }
     },
     "nodes-nodetransportbadges": {

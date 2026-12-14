@@ -657,6 +657,36 @@
               }
             ]
           },
+          "variant": {
+            "name": "variant",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"default\" | \"clean\"",
+              "value": [
+                {
+                  "value": "\"default\""
+                },
+                {
+                  "value": "\"clean\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'default'"
+            },
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
           "loading": {
             "name": "loading",
             "required": false,
@@ -1257,6 +1287,27 @@
             },
             "defaultValue": {
               "summary": "false"
+            }
+          }
+        },
+        "variant": {
+          "name": "variant",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"default\" | \"clean\"",
+            "name": "enum",
+            "value": [
+              "default",
+              "clean"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"default\" | \"clean\""
+            },
+            "defaultValue": {
+              "summary": "'default'"
             }
           }
         },

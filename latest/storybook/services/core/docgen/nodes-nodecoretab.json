@@ -303,7 +303,7 @@
           },
           "onDirtyChange": {
             "name": "onDirtyChange",
-            "required": true,
+            "required": false,
             "type": {
               "name": "(dirty: boolean) => void"
             },
@@ -541,7 +541,7 @@
           "name": "onDirtyChange",
           "description": "",
           "type": {
-            "required": true,
+            "required": false,
             "name": "function",
             "value": "(dirty: boolean) => void"
           },

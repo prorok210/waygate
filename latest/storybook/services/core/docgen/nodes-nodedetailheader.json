@@ -29,16 +29,14 @@
               }
             ]
           },
-          "coreInstallStatus": {
-            "name": "coreInstallStatus",
+          "hostInfo": {
+            "name": "hostInfo",
             "required": false,
             "type": {
-              "name": "{ core_type?: string | undefined; error?: string | undefined; finished_at?: string | undefined; job_id?: string | undefined; previous_version?: string | undefined; progress_pct: number; reinstall?: boolean | undefined; started_at?: string | undefined; state: \"failed\" | ... 7 more ... | \"succeeded\"; version?: string ..."
+              "name": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; disks: { avail_bytes: number; device: string; fs_type: string; mountpoint: string; total_bytes: number; used_bytes: number; used_pct: number; }[]; ... 10 more ...; up..."
             },
             "description": "",
-            "defaultValue": {
-              "value": "null"
-            },
+            "defaultValue": null,
             "parent": {
               "name": "NodeDetailHeaderProps",
               "fileName": "src/modules/nodes/ui/NodeDetailHeader.tsx"
@@ -50,8 +48,8 @@
               }
             ]
           },
-          "showInstallNotice": {
-            "name": "showInstallNotice",
+          "hostInfoLoading": {
+            "name": "hostInfoLoading",
             "required": false,
             "type": {
               "name": "boolean"
@@ -71,8 +69,86 @@
               }
             ]
           },
+          "hostInfoError": {
+            "name": "hostInfoError",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeDetailHeaderProps",
+              "fileName": "src/modules/nodes/ui/NodeDetailHeader.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDetailHeaderProps",
+                "fileName": "src/modules/nodes/ui/NodeDetailHeader.tsx"
+              }
+            ]
+          },
+          "onRetryHostInfo": {
+            "name": "onRetryHostInfo",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDetailHeaderProps",
+              "fileName": "src/modules/nodes/ui/NodeDetailHeader.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDetailHeaderProps",
+                "fileName": "src/modules/nodes/ui/NodeDetailHeader.tsx"
+              }
+            ]
+          },
+          "mirrorsSlot": {
+            "name": "mirrorsSlot",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDetailHeaderProps",
+              "fileName": "src/modules/nodes/ui/NodeDetailHeader.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDetailHeaderProps",
+                "fileName": "src/modules/nodes/ui/NodeDetailHeader.tsx"
+              }
+            ]
+          },
           "onOpenCoreTab": {
             "name": "onOpenCoreTab",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDetailHeaderProps",
+              "fileName": "src/modules/nodes/ui/NodeDetailHeader.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDetailHeaderProps",
+                "fileName": "src/modules/nodes/ui/NodeDetailHeader.tsx"
+              }
+            ]
+          },
+          "onOpenProvidersTab": {
+            "name": "onOpenProvidersTab",
             "required": false,
             "type": {
               "name": "() => void"
@@ -107,22 +183,22 @@
             }
           }
         },
-        "coreInstallStatus": {
-          "name": "coreInstallStatus",
+        "hostInfo": {
+          "name": "hostInfo",
           "description": "",
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ core_type?: string | undefined; error?: string | undefined; finished_at?: string | undefined; job_id?: string | undefined; previous_version?: string | undefined; progress_pct: number; reinstall?: boolean | undefined; started_at?: string | undefined; state: \"failed\" | ... 7 more ... | \"succeeded\"; version?: string ..."
+            "value": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; disks: { avail_bytes: number; device: string; fs_type: string; mountpoint: string; total_bytes: number; used_bytes: number; used_pct: number; }[]; ... 10 more ...; up..."
           },
           "table": {
             "type": {
-              "summary": "{ core_type?: string | undefined; error?: string | undefined; finished_at?: string | undefined; job_id?: string | undefined; previous_version?: string | undefined; progress_pct: number; reinstall?: boolean | undefined; started_at?: string | undefined; state: \"failed\" | ... 7 more ... | \"succeeded\"; version?: string ..."
+              "summary": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; disks: { avail_bytes: number; device: string; fs_type: string; mountpoint: string; total_bytes: number; used_bytes: number; used_pct: number; }[]; ... 10 more ...; up..."
             }
           }
         },
-        "showInstallNotice": {
-          "name": "showInstallNotice",
+        "hostInfoLoading": {
+          "name": "hostInfoLoading",
           "description": "",
           "type": {
             "required": false,
@@ -137,8 +213,66 @@
             }
           }
         },
+        "hostInfoError": {
+          "name": "hostInfoError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "onRetryHostInfo": {
+          "name": "onRetryHostInfo",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "mirrorsSlot": {
+          "name": "mirrorsSlot",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
         "onOpenCoreTab": {
           "name": "onOpenCoreTab",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onOpenProvidersTab": {
+          "name": "onOpenProvidersTab",
           "description": "",
           "type": {
             "required": false,

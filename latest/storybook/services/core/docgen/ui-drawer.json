@@ -152,6 +152,27 @@
               }
             ]
           },
+          "hideHeader": {
+            "name": "hideHeader",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "DrawerProps",
+              "fileName": "src/common/ui/Drawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "DrawerProps",
+                "fileName": "src/common/ui/Drawer.tsx"
+              }
+            ]
+          },
           "ariaLabel": {
             "name": "ariaLabel",
             "required": false,
@@ -332,6 +353,25 @@
                 "fileName": "src/common/ui/Drawer.tsx"
               }
             ]
+          },
+          "bodyClassName": {
+            "name": "bodyClassName",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "DrawerProps",
+              "fileName": "src/common/ui/Drawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "DrawerProps",
+                "fileName": "src/common/ui/Drawer.tsx"
+              }
+            ]
           }
         }
       },
@@ -430,6 +470,22 @@
           "table": {
             "type": {
               "summary": "string"
+            }
+          }
+        },
+        "hideHeader": {
+          "name": "hideHeader",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
             }
           }
         },
@@ -556,6 +612,19 @@
         },
         "className": {
           "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "bodyClassName": {
+          "name": "bodyClassName",
           "description": "",
           "type": {
             "required": false,
