@@ -199,9 +199,9 @@ func (c *mirrorStaleCache) Stats() MirrorStaleCacheStats {
 
 // BeginInFlight registers an active request for tokenHash and snapshots its invalidation generation.
 // Callers must pair every BeginInFlight call with Release() via defer.
-func (c *mirrorStaleCache) BeginInFlight(tokenHash [sha256.Size]byte) mirrorTokenLease {
+func (c *mirrorStaleCache) BeginInFlight(tokenHash [sha256.Size]byte) *mirrorTokenLease {
 	if c == nil {
-		return mirrorTokenLease{}
+		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -212,7 +212,7 @@ func (c *mirrorStaleCache) BeginInFlight(tokenHash [sha256.Size]byte) mirrorToke
 		c.inFlight[tokenHash] = g
 	}
 	g.refs++
-	return mirrorTokenLease{
+	return &mirrorTokenLease{
 		cache:     c,
 		tokenHash: tokenHash,
 		gen:       g.gen,
@@ -233,9 +233,9 @@ func (c *mirrorStaleCache) releaseInFlight(tokenHash [sha256.Size]byte) {
 	}
 }
 
-func (c *mirrorStaleCache) isLeaseValidLocked(tokenHash [sha256.Size]byte, lease mirrorTokenLease) bool {
-	if !lease.active {
-		return true
+func (c *mirrorStaleCache) isLeaseValidLocked(tokenHash [sha256.Size]byte, lease *mirrorTokenLease) bool {
+	if lease == nil || !lease.active || lease.cache != c || lease.tokenHash != tokenHash {
+		return false
 	}
 	g, ok := c.inFlight[tokenHash]
 	return ok && g.gen == lease.gen
@@ -244,7 +244,7 @@ func (c *mirrorStaleCache) isLeaseValidLocked(tokenHash [sha256.Size]byte, lease
 func (c *mirrorStaleCache) GetIfValid(
 	key mirrorCacheKey,
 	now time.Time,
-	lease mirrorTokenLease,
+	lease *mirrorTokenLease,
 ) (http.Header, []byte, bool) {
 	if c == nil {
 		return nil, nil, false
@@ -278,7 +278,7 @@ func (c *mirrorStaleCache) PutIfValid(
 	headers http.Header,
 	body []byte,
 	now time.Time,
-	lease mirrorTokenLease,
+	lease *mirrorTokenLease,
 ) bool {
 	if c == nil {
 		return false

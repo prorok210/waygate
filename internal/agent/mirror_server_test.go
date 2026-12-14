@@ -1703,4 +1703,37 @@ func TestMirrorServerStaleCacheInFlightRacesAgainstRevocationAndApplyReads(t *te
 		assert.Equal(t, http.StatusServiceUnavailable, res.code)
 		assert.Empty(t, res.hdr)
 	})
+
+	t.Run("lease_checks_fail_closed", func(t *testing.T) {
+		t.Parallel()
+
+		cache := newMirrorStaleCache(nil)
+		tokA := sha256.Sum256([]byte("token-a"))
+		tokB := sha256.Sum256([]byte("token-b"))
+		keyA := mirrorCacheKey{mirrorID: 1, tokenHash: tokA, format: "vless"}
+		now := time.Date(2026, 12, 14, 16, 0, 0, 0, time.UTC)
+
+		// Nil lease, wrong-token lease, and released lease must all fail closed.
+		assert.False(t, cache.PutIfValid(keyA, http.Header{}, []byte("body"), now, nil))
+		leaseB := cache.BeginInFlight(tokB)
+		defer leaseB.Release()
+		assert.False(t, cache.PutIfValid(keyA, http.Header{}, []byte("body"), now, leaseB))
+
+		leaseA := cache.BeginInFlight(tokA)
+		assert.True(t, cache.PutIfValid(keyA, http.Header{}, []byte("body"), now, leaseA))
+		leaseA.Release()
+
+		_, _, okNil := cache.GetIfValid(keyA, now, nil)
+		assert.False(t, okNil)
+		_, _, okReleased := cache.GetIfValid(keyA, now, leaseA)
+		assert.False(t, okReleased)
+		_, _, okWrongTok := cache.GetIfValid(keyA, now, leaseB)
+		assert.False(t, okWrongTok)
+
+		leaseA2 := cache.BeginInFlight(tokA)
+		defer leaseA2.Release()
+		_, body, okValid := cache.GetIfValid(keyA, now, leaseA2)
+		assert.True(t, okValid)
+		assert.Equal(t, "body", string(body))
+	})
 }
