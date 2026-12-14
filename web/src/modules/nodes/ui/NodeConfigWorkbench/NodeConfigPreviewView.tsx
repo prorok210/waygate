@@ -98,13 +98,13 @@ export function NodeConfigPreviewView({
   return (
     <div data-testid="node-config-preview-view" className="flex flex-col">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line-divider bg-rail px-4">
-        <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto">
+        <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <Tabs<PreviewPaneTab>
             variant="underline"
             aria-label={t('nodes.workbench.previewTabsAria')}
             value={effectiveTab}
             onValueChange={setActiveTab}
-            listClassName="border-b-0 flex-nowrap gap-4"
+            listClassName="border-b-0 flex-nowrap gap-4 pb-px"
             items={tabItems}
           />
           {!isSubTab && candidateHash ? (
@@ -142,7 +142,7 @@ export function NodeConfigPreviewView({
             </Button>
           ) : null}
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
             leftIcon={<Copy size={13} />}
             disabled={!activeText}
