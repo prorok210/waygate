@@ -290,6 +290,197 @@
             },
             "\n  />\n);"
           ]
+        },
+        "nodes-nodeconfigpreviewview--loading-state": {
+          "id": "nodes-nodeconfigpreviewview--loading-state",
+          "name": "Loading State",
+          "snippet": "const LoadingState = () => (\n  <NodeConfigPreviewView\n    configFormat=\"json\"\n    renderedFilename=\"config.json\"\n    candidateText=\"\"\n    candidateHash=\"\"\n    secretsMasked={false}\n    revealSecrets={false}\n    previewPending\n    subscriptionPreviews={null}\n    onToggleRevealSecrets={fn()}\n    onCopy={fn()}\n    onClose={fn()}\n  />\n);",
+          "template": [
+            "const LoadingState = () => (\n  <NodeConfigPreviewView",
+            {
+              "kind": "attr",
+              "arg": "configFormat",
+              "text": "\n    configFormat=\"json\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "renderedFilename",
+              "text": "\n    renderedFilename=\"config.json\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "candidateText",
+              "text": "\n    candidateText=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "candidateHash",
+              "text": "\n    candidateHash=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "secretsMasked",
+              "text": "\n    secretsMasked={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "revealSecrets",
+              "text": "\n    revealSecrets={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "previewPending",
+              "text": "\n    previewPending",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "subscriptionPreviews",
+              "text": "\n    subscriptionPreviews={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onToggleRevealSecrets",
+              "text": "\n    onToggleRevealSecrets={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "configFormat",
+                "renderedFilename",
+                "candidateText",
+                "candidateHash",
+                "secretsMasked",
+                "revealSecrets",
+                "previewPending",
+                "subscriptionPreviews",
+                "onToggleRevealSecrets",
+                "onCopy",
+                "onClose"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-nodeconfigpreviewview--long-lines-overflow": {
+          "id": "nodes-nodeconfigpreviewview--long-lines-overflow",
+          "name": "Long Lines Overflow",
+          "snippet": "const LongLinesOverflow = () => (\n  <NodeConfigPreviewView\n    configFormat=\"json\"\n    renderedFilename=\"config.json\"\n    candidateText={JSON.stringify(\n      {\n        inbounds: [\n          {\n            tag: 'vless-in-client',\n            listen: '0.0.0.0',\n            port: 8443,\n            protocol: 'vless',\n            streamSettings: {\n              network: 'xhttp',\n              security: 'tls',\n              xhttpSettings: { path: '/wg-xhttp', mode: 'auto', host: 'cdn.example.com' },\n              tlsSettings: {\n                serverName: 'origin.example.com',\n                alpn: ['h2', 'http/1.1'],\n                rejectUnknownSni: true,\n                certificates: [\n                  {\n                    certificateFile: '/etc/ssl/certs/waygate.pem',\n                    keyFile: '/etc/ssl/private/waygate.key',\n                  },\n                ],\n              },\n            },\n          },\n        ],\n      },\n      null,\n      2,\n    )}\n    candidateHash=\"e4b2c109deadbeef\"\n    secretsMasked={false}\n    revealSecrets={false}\n    previewPending={false}\n    subscriptionPreviews={{\n      vless:\n        'vless://00000000-0000-4000-8000-000000000001@very-long-edge-cdn-hostname-eu-central-01.example.com:443?encryption=none&security=tls&sni=origin-eu-central-01.example.com&fp=firefox&alpn=h2%2Chttp%2F1.1&type=xhttp&host=cdn-edge.example.com&path=%2Fwg-xhttp-very-long-custom-path&mode=packet-up&extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%2C%22downloadSettings%22%3A%7B%22address%22%3A%22dl-cdn-eu-central-01.example.com%22%2C%22port%22%3A443%2C%22network%22%3A%22xhttp%22%2C%22security%22%3A%22tls%22%7D%7D#Waygate-EU-CDN-Split',\n      clash: sampleSubPreviews?.clash ?? '',\n      singbox: sampleSubPreviews?.singbox ?? '',\n      xray: sampleSubPreviews?.xray ?? '',\n      endpoints_count: 1,\n      synthetic: false,\n    }}\n    onToggleRevealSecrets={fn()}\n    onCopy={fn()}\n    onClose={fn()}\n  />\n);",
+          "template": [
+            "const LongLinesOverflow = () => (\n  <NodeConfigPreviewView",
+            {
+              "kind": "attr",
+              "arg": "configFormat",
+              "text": "\n    configFormat=\"json\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "renderedFilename",
+              "text": "\n    renderedFilename=\"config.json\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "candidateText",
+              "text": "\n    candidateText={JSON.stringify(\n      {\n        inbounds: [\n          {\n            tag: 'vless-in-client',\n            listen: '0.0.0.0',\n            port: 8443,\n            protocol: 'vless',\n            streamSettings: {\n              network: 'xhttp',\n              security: 'tls',\n              xhttpSettings: { path: '/wg-xhttp', mode: 'auto', host: 'cdn.example.com' },\n              tlsSettings: {\n                serverName: 'origin.example.com',\n                alpn: ['h2', 'http/1.1'],\n                rejectUnknownSni: true,\n                certificates: [\n                  {\n                    certificateFile: '/etc/ssl/certs/waygate.pem',\n                    keyFile: '/etc/ssl/private/waygate.key',\n                  },\n                ],\n              },\n            },\n          },\n        ],\n      },\n      null,\n      2,\n    )}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "candidateHash",
+              "text": "\n    candidateHash=\"e4b2c109deadbeef\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "secretsMasked",
+              "text": "\n    secretsMasked={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "revealSecrets",
+              "text": "\n    revealSecrets={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "previewPending",
+              "text": "\n    previewPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "subscriptionPreviews",
+              "text": "\n    subscriptionPreviews={{\n      vless:\n        'vless://00000000-0000-4000-8000-000000000001@very-long-edge-cdn-hostname-eu-central-01.example.com:443?encryption=none&security=tls&sni=origin-eu-central-01.example.com&fp=firefox&alpn=h2%2Chttp%2F1.1&type=xhttp&host=cdn-edge.example.com&path=%2Fwg-xhttp-very-long-custom-path&mode=packet-up&extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%2C%22downloadSettings%22%3A%7B%22address%22%3A%22dl-cdn-eu-central-01.example.com%22%2C%22port%22%3A443%2C%22network%22%3A%22xhttp%22%2C%22security%22%3A%22tls%22%7D%7D#Waygate-EU-CDN-Split',\n      clash: sampleSubPreviews?.clash ?? '',\n      singbox: sampleSubPreviews?.singbox ?? '',\n      xray: sampleSubPreviews?.xray ?? '',\n      endpoints_count: 1,\n      synthetic: false,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onToggleRevealSecrets",
+              "text": "\n    onToggleRevealSecrets={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCopy",
+              "text": "\n    onCopy={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "configFormat",
+                "renderedFilename",
+                "candidateText",
+                "candidateHash",
+                "secretsMasked",
+                "revealSecrets",
+                "previewPending",
+                "subscriptionPreviews",
+                "onToggleRevealSecrets",
+                "onCopy",
+                "onClose"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `sampleSubPreviews` could not be resolved statically."
         }
       }
     }

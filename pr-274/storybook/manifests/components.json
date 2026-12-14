@@ -373,6 +373,16 @@
         "$ref": "../services/core/story-docs/nodes-nodeconfigworkbench.json#/components/nodes-nodeconfigworkbench"
       }
     },
+    "nodes-optioncardgroup": {
+      "id": "nodes-optioncardgroup",
+      "name": "OptionCardGroup",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-optioncardgroup.json#/components/nodes-optioncardgroup"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-optioncardgroup.json#/components/nodes-optioncardgroup"
+      }
+    },
     "nodes-nodecoreavailabilitystrip": {
       "id": "nodes-nodecoreavailabilitystrip",
       "name": "NodeCoreAvailabilityStrip",

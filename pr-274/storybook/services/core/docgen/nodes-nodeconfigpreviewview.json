@@ -230,9 +230,7 @@
               "name": "string"
             },
             "description": "",
-            "defaultValue": {
-              "value": "'Close dialog'"
-            },
+            "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
               "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
@@ -410,9 +408,6 @@
           "table": {
             "type": {
               "summary": "string"
-            },
-            "defaultValue": {
-              "summary": "'Close dialog'"
             }
           }
         }
