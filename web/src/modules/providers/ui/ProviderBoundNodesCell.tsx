@@ -25,9 +25,15 @@ export function ProviderBoundNodesCell({ nodes, onSelectNode, className }: Provi
 
   if (nodes.length === 0) {
     return (
-      <span data-testid="provider-bound-nodes-zero" className={cn('type-mono-sm text-fg-muted', className)}>
-        {t('providers.boundNodesZero')}
-      </span>
+      <div className={cn('inline-flex items-center', className)}>
+        <Pill
+          size="sm"
+          data-testid="provider-bound-nodes-zero"
+          className="mono border-line-hairline bg-input px-2.5 text-fg-muted"
+        >
+          <PillLabel translate="no">{t('providers.boundNodesZero')}</PillLabel>
+        </Pill>
+      </div>
     );
   }
 

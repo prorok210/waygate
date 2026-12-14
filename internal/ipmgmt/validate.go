@@ -554,7 +554,19 @@ func decodeExternalJSON(data []byte, dst any) error {
 
 // normalizeProviderIP parses a provider-returned IP or CIDR (such as Hetzner's
 // IPv6 /64 allocation string) and validates it as a public IP of expectedFamily.
+// Routed IPv6 allocations with prefix length <= 64 ending in :: are normalized
+// to the ::1 host address.
 func normalizeProviderIP(raw, expectedFamily string) (string, error) {
+	return normalizeProviderIPWithHostPolicy(raw, expectedFamily, true)
+}
+
+// normalizeProviderIPPreserveAddr parses a provider-returned IP or CIDR and
+// validates it as a public IP of expectedFamily without rewriting :: to ::1.
+func normalizeProviderIPPreserveAddr(raw, expectedFamily string) (string, error) {
+	return normalizeProviderIPWithHostPolicy(raw, expectedFamily, false)
+}
+
+func normalizeProviderIPWithHostPolicy(raw, expectedFamily string, pickFirstHostInRoutedV6 bool) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", fmt.Errorf("%w: empty IP from provider", ErrInvalidIP)
@@ -565,7 +577,7 @@ func normalizeProviderIP(raw, expectedFamily string) (string, error) {
 			return "", fmt.Errorf("%w: invalid CIDR from provider", ErrInvalidIP)
 		}
 		addr := prefix.Addr()
-		if addr.Is6() && prefix.Bits() <= 64 {
+		if pickFirstHostInRoutedV6 && addr.Is6() && prefix.Bits() <= 64 {
 			// For routed IPv6 /64 allocations (e.g. "2001:db8::/64"), pick ::1 host address.
 			b := addr.As16()
 			if b[15] == 0 {

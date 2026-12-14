@@ -918,6 +918,21 @@ func TestSprintboxHTTPServersProviderInfoTestAndReboot(t *testing.T) {
 				}`))
 				return
 			}
+			if r.FormValue("box_name") == "box-4870" {
+				_, _ = w.Write([]byte(`{
+					"data": {
+						"name": "box-4870",
+						"description": "spb-edge-v6",
+						"state_description": "running",
+						"ipv4": ["198.51.100.119"],
+						"ipv6": ["2001:db8:a:1ffd::/64"],
+						"vnc_password": "` + sbVNCPass + `",
+						"services": [{"name": "box32_2gb_1core", "count": 1}]
+					},
+					"error": null
+				}`))
+				return
+			}
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"data":null,"error":{"code":41006,"description":"Box not found"}}`))
 		default:
@@ -1011,6 +1026,27 @@ func TestSprintboxHTTPServersProviderInfoTestAndReboot(t *testing.T) {
 	assert.True(t, missDTO.Supported)
 	assert.Nil(t, missDTO.Server)
 	assert.Equal(t, "server_not_found", missDTO.ErrorCode)
+
+	// 3b. Sprintbox /64 prefix ending in :: preserves :: without rewriting to ::1 (no false IPv6 drift).
+	v6Node := &store.Node{
+		Name:               "sb-edge-v6",
+		AgentAddr:          "10.250.0.43:9223",
+		PublicIPv4:         "198.51.100.119",
+		PublicIPv6:         "2001:db8:a:1ffd::",
+		IPProviderID:       &sbProv.ID,
+		IPProviderMetaJSON: `{"server_id":"box-4870"}`,
+		Enabled:            true,
+	}
+	require.NoError(t, env.st.CreateNode(t.Context(), v6Node))
+	v6Rec := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(v6Node.ID, 10)+"/provider-info", nil, sess)
+	require.Equal(t, http.StatusOK, v6Rec.Code)
+	var v6DTO NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(v6Rec.Body.Bytes(), &v6DTO))
+	assert.True(t, v6DTO.Supported)
+	assert.False(t, v6DTO.IPv4Drift)
+	assert.False(t, v6DTO.IPv6Drift)
+	require.NotNil(t, v6DTO.Server)
+	assert.Equal(t, "2001:db8:a:1ffd::", v6DTO.Server.PublicIPv6)
 
 	// 4. POST /api/v1/nodes/{id}/reboot triggers Sprintbox reboot cleanly.
 	ipSvc.EXPECT().RebootNode(mock.Anything, mock.Anything, node.ID).Return(&NodeRebootResponse{

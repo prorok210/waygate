@@ -783,4 +783,80 @@ describe('NodeIPAndProvidersTab', () => {
     expect(emptyStrip).toHaveClass('rounded-md', 'border', 'border-line-hairline', 'bg-input/60');
     expect(emptyStrip).toHaveTextContent('No metadata configured');
   });
+
+  it('uses stable fixed column widths and wrap-safe detail cells for healthy and long-error IP health checks', async () => {
+    const healthyChecks = [
+      {
+        id: 101,
+        node_id: 1,
+        node_name: 'edge-eu-01',
+        family: 'ipv4' as const,
+        ip: '198.51.100.11',
+        port: 443,
+        ok: true,
+        rtt_ms: 14,
+        detail: 'tls 1.3 ok (sni=edge.example.com)',
+        checked_at: '2026-12-01T00:10:00Z',
+      },
+    ];
+    const longErrorChecks = [
+      ...healthyChecks,
+      {
+        id: 102,
+        node_id: 1,
+        node_name: 'edge-eu-01',
+        family: 'ipv6' as const,
+        ip: '2001:db8:a:1ffd::1',
+        port: 443,
+        ok: false,
+        rtt_ms: 0,
+        detail: 'tcp connect failed: dial tcp6 [2001:db8:a:1ffd::1]:443: connect: no route to host',
+        checked_at: '2026-12-01T00:10:05Z',
+      },
+    ];
+
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValueOnce({ items: healthyChecks });
+    const { wrapper: healthyWrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab detail={makeNodeDetail({ latest_ip_checks: healthyChecks })} />,
+    );
+    const { unmount } = render(healthyWrapper);
+
+    const healthyRegion = screen.getByRole('region', { name: 'Latest IP Health Checks' });
+    const healthyTable = await within(healthyRegion).findByRole('table');
+    expect(healthyTable.className).toContain('table-fixed');
+    expect(healthyTable.className).toContain('min-w-[880px]');
+    const healthyHeaderClasses = within(healthyTable)
+      .getAllByRole('columnheader')
+      .map((th) => th.className);
+    unmount();
+
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValueOnce({ items: longErrorChecks });
+    const { wrapper: errorWrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab detail={makeNodeDetail({ latest_ip_checks: longErrorChecks })} />,
+    );
+    render(errorWrapper);
+
+    const errorRegion = screen.getByRole('region', { name: 'Latest IP Health Checks' });
+    const errorTable = await within(errorRegion).findByRole('table');
+    expect(errorTable.className).toContain('table-fixed');
+    expect(errorTable.className).toContain('min-w-[880px]');
+
+    const errorHeaderClasses = within(errorTable)
+      .getAllByRole('columnheader')
+      .map((th) => th.className);
+    expect(errorHeaderClasses).toEqual(healthyHeaderClasses);
+
+    const desktopDetailText = within(errorTable).getByText(
+      'tcp connect failed: dial tcp6 [2001:db8:a:1ffd::1]:443: connect: no route to host',
+    );
+    expect(desktopDetailText.className).toContain('break-words');
+    expect(desktopDetailText.className).toContain('[overflow-wrap:anywhere]');
+
+    const mobileCards = within(errorRegion).getByTestId('datatable-mobile-cards');
+    const mobileDetailText = within(mobileCards).getByText(
+      'tcp connect failed: dial tcp6 [2001:db8:a:1ffd::1]:443: connect: no route to host',
+    );
+    expect(mobileDetailText.className).toContain('break-words');
+    expect(mobileDetailText.className).toContain('[overflow-wrap:anywhere]');
+  });
 });

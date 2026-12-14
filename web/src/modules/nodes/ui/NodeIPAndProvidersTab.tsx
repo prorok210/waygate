@@ -45,20 +45,25 @@ export function NodeIPAndProvidersTab({
     {
       key: 'checked_at',
       header: t('nodes.ipTab.colCheckedAt'),
+      className: 'w-[200px] xl:w-[216px]',
       renderCell: (c) => (
-        <span className="type-mono-sm text-fg-secondary">{formatUtcTimestamp(c.checked_at)}</span>
+        <span className="type-mono-sm whitespace-nowrap text-fg-secondary">
+          {formatUtcTimestamp(c.checked_at)}
+        </span>
       ),
     },
     {
       key: 'family',
       header: t('nodes.ipTab.colFamily'),
+      className: 'w-[96px] xl:w-[104px]',
       renderCell: (c) => <span className="type-mono-sm text-fg uppercase">{c.family}</span>,
     },
     {
       key: 'endpoint',
       header: t('nodes.ipTab.colEndpoint'),
+      className: 'w-[172px] xl:w-[216px]',
       renderCell: (c) => (
-        <span translate="no" className="type-mono-sm text-fg">
+        <span translate="no" className="type-mono-sm block break-words [overflow-wrap:anywhere] text-fg">
           {formatHostPort(c.ip, c.port) || '—'}
         </span>
       ),
@@ -66,6 +71,7 @@ export function NodeIPAndProvidersTab({
     {
       key: 'status',
       header: t('nodes.ipTab.colResult'),
+      className: 'w-[112px] xl:w-[120px]',
       renderCell: (c) => (
         <StatusBadge
           variant={c.ok ? 'up' : 'failed'}
@@ -78,12 +84,17 @@ export function NodeIPAndProvidersTab({
       key: 'rtt',
       header: t('nodes.ipTab.colRtt'),
       align: 'right',
-      renderCell: (c) => <span className="type-mono-sm text-fg">{c.rtt_ms} ms</span>,
+      className: 'w-[76px] xl:w-[84px]',
+      renderCell: (c) => <span className="type-mono-sm whitespace-nowrap text-fg">{c.rtt_ms} ms</span>,
     },
     {
       key: 'detail',
       header: t('nodes.ipTab.colDetail'),
-      renderCell: (c) => <span className="type-meta text-fg-secondary">{c.detail || '—'}</span>,
+      renderCell: (c) => (
+        <span className="type-meta block break-words [overflow-wrap:anywhere] text-fg-secondary">
+          {c.detail || '—'}
+        </span>
+      ),
     },
   ];
 
@@ -167,6 +178,8 @@ export function NodeIPAndProvidersTab({
           <section aria-label={t('nodes.ipTab.latestChecksTitle')}>
             <DataTable
               className="rounded-none border-0 shadow-none"
+              tableLayout="fixed"
+              tableClassName="min-w-[880px]"
               variant="dense"
               columns={checkColumns}
               rows={state.checks}
@@ -175,22 +188,27 @@ export function NodeIPAndProvidersTab({
               renderMobileCard={(c) => (
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span translate="no" className="type-mono-sm truncate text-fg">
+                    <span translate="no" className="type-mono-sm min-w-0 truncate text-fg">
                       {formatHostPort(c.ip, c.port) || '—'}
                     </span>
                     <StatusBadge
                       variant={c.ok ? 'up' : 'failed'}
                       label={c.ok ? t('nodes.health.up') : t('ip.checks.statusFailed')}
                       size="sm"
+                      className="shrink-0"
                     />
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[0.75rem] text-fg-secondary">
                     <span className="type-mono-sm">
                       <span className="uppercase">{c.family}</span> · {formatUtcTimestamp(c.checked_at)}
                     </span>
-                    <span className="type-mono-sm text-fg">{c.rtt_ms} ms</span>
+                    <span className="type-mono-sm shrink-0 text-fg">{c.rtt_ms} ms</span>
                   </div>
-                  {c.detail ? <p className="type-meta text-fg-secondary">{c.detail}</p> : null}
+                  {c.detail ? (
+                    <p className="type-meta break-words [overflow-wrap:anywhere] text-fg-secondary">
+                      {c.detail}
+                    </p>
+                  ) : null}
                 </div>
               )}
               emptyState={<p className="type-body text-fg-muted">{t('nodes.ipTab.checksEmpty')}</p>}

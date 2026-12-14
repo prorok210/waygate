@@ -712,4 +712,37 @@ describe('Icons & UI Primitives', () => {
     expect(customBadge.closest('.waygate-pill')).not.toBeNull();
     expect(document.body.textContent).not.toContain('[object Object]');
   });
+
+  it('supports tableLayout="fixed" and tableClassName on DataTable without affecting default auto layout', () => {
+    const rows = [
+      {
+        id: 1,
+        name: 'edge-eu-01',
+        detail: 'tcp connect failed: dial tcp6 [2001:db8:a:1ffd::1]:443: connect: no route to host',
+      },
+    ];
+    const columns = [
+      { key: 'name', header: 'Name', className: 'w-[180px]', renderCell: (r: (typeof rows)[0]) => r.name },
+      { key: 'detail', header: 'Detail', renderCell: (r: (typeof rows)[0]) => r.detail },
+    ];
+
+    const { rerender } = render(<DataTable rows={rows} columns={columns} getRowKey={(r) => r.id} />);
+    const defaultTable = screen.getByRole('table');
+    expect(defaultTable.className).not.toContain('table-fixed');
+
+    rerender(
+      <DataTable
+        rows={rows}
+        columns={columns}
+        getRowKey={(r) => r.id}
+        tableLayout="fixed"
+        tableClassName="min-w-[880px]"
+      />,
+    );
+    const fixedTable = screen.getByRole('table');
+    expect(fixedTable.className).toContain('table-fixed');
+    expect(fixedTable.className).toContain('min-w-[880px]');
+    expect(screen.getByRole('columnheader', { name: 'Name' }).className).toContain('w-[180px]');
+    expect(screen.getByRole('cell', { name: 'edge-eu-01' }).className).toContain('w-[180px]');
+  });
 });

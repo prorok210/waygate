@@ -461,3 +461,139 @@ func TestSprintboxProvider_ConfigValidation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ProviderKindSprintbox, prov.Kind())
 }
+
+func TestSprintboxProvider_IPv6CIDRPreservesHostAddress(t *testing.T) {
+	t.Parallel()
+
+	const (
+		testLogin = "a123456"
+		testKey   = "sb-secret-ipv6-cidr"
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, testLogin, r.Header.Get("AUTH-LOGIN"))
+		assert.Equal(t, testKey, r.Header.Get("AUTH-KEY"))
+		assert.NoError(t, r.ParseForm())
+		w.Header().Set("Content-Type", "application/json")
+
+		switch r.URL.Path {
+		case "/boxes/list":
+			_, _ = w.Write([]byte(`{
+				"data": {
+					"box-100": {
+						"name": "box-100",
+						"description": "edge-v6-prefix-host",
+						"state_description": "running",
+						"ipv4": ["198.51.100.10/24"],
+						"ipv6": ["fd00:db8::/64", "::/64", "2001:db8:a:1ffd::/64"]
+					},
+					"box-200": {
+						"name": "box-200",
+						"description": "edge-v6-explicit-64",
+						"state_description": "running",
+						"ipv4": ["198.51.100.20"],
+						"ipv6": ["2001:db8::4:30/64"]
+					},
+					"box-300": {
+						"name": "box-300",
+						"description": "edge-v6-zero-last-byte-host",
+						"state_description": "running",
+						"ipv4": ["198.51.100.30"],
+						"ipv6": ["2001:db8:a:1ffd::100/64"]
+					},
+					"box-400": {
+						"name": "box-400",
+						"description": "edge-v6-128",
+						"state_description": "running",
+						"ipv4": ["198.51.100.40"],
+						"ipv6": ["2001:db8::4:30/128"]
+					}
+				},
+				"error": null
+			}`))
+		case "/box/show":
+			switch r.FormValue("box_name") {
+			case "box-100":
+				_, _ = w.Write([]byte(`{
+					"data": {
+						"name": "box-100",
+						"description": "edge-v6-prefix-host",
+						"state_description": "running",
+						"ipv4": ["198.51.100.10/24"],
+						"ipv6": ["2001:db8:a:1ffd::/64"]
+					},
+					"error": null
+				}`))
+			case "box-200":
+				_, _ = w.Write([]byte(`{
+					"data": {
+						"name": "box-200",
+						"description": "edge-v6-explicit-64",
+						"state_description": "running",
+						"ipv4": ["198.51.100.20"],
+						"ipv6": ["2001:db8::4:30/64"]
+					},
+					"error": null
+				}`))
+			case "box-400":
+				_, _ = w.Write([]byte(`{
+					"data": {
+						"name": "box-400",
+						"description": "edge-v6-128",
+						"state_description": "running",
+						"ipv4": ["198.51.100.40"],
+						"ipv6": ["2001:db8::4:30/128"]
+					},
+					"error": null
+				}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prov, err := NewProvider(ProviderKindSprintbox, map[string]string{
+		"auth_login": testLogin,
+		"auth_key":   testKey,
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+
+	disc, ok := prov.(ServerDiscoverer)
+	require.True(t, ok)
+
+	servers, err := disc.ListServers(context.Background())
+	require.NoError(t, err)
+	require.Len(t, servers, 4)
+
+	assert.Equal(t, "box-100", servers[0].ID)
+	assert.Equal(t, "198.51.100.10", servers[0].PublicIPv4)
+	assert.Equal(t, "2001:db8:a:1ffd::", servers[0].PublicIPv6)
+
+	assert.Equal(t, "box-200", servers[1].ID)
+	assert.Equal(t, "2001:db8::4:30", servers[1].PublicIPv6)
+
+	assert.Equal(t, "box-300", servers[2].ID)
+	assert.Equal(t, "2001:db8:a:1ffd::100", servers[2].PublicIPv6)
+
+	assert.Equal(t, "box-400", servers[3].ID)
+	assert.Equal(t, "2001:db8::4:30", servers[3].PublicIPv6)
+
+	for _, tc := range []struct {
+		boxID    string
+		wantIPv4 string
+		wantIPv6 string
+	}{
+		{"box-100", "198.51.100.10", "2001:db8:a:1ffd::"},
+		{"box-200", "198.51.100.20", "2001:db8::4:30"},
+		{"box-400", "198.51.100.40", "2001:db8::4:30"},
+	} {
+		one, err := disc.GetServer(context.Background(), tc.boxID)
+		require.NoError(t, err)
+		assert.Equal(t, tc.wantIPv4, one.PublicIPv4)
+		assert.Equal(t, tc.wantIPv6, one.PublicIPv6)
+	}
+}
