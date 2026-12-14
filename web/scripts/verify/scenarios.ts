@@ -261,7 +261,7 @@ export const scenarios: Scenario[] = [
   },
   { name: 'alerts', path: '/alerts', viewports: ['desktop'] },
   { name: 'alerts-rules', path: '/alerts?tab=rules', viewports: ['desktop'] },
-  { name: 'gateways', path: '/gateways', viewports: ['desktop'] },
+  { name: 'gateways', path: '/gateways', viewports: ['desktop', 'mobile'] },
   {
     name: 'gateway-form-dialog',
     path: '/gateways',
@@ -272,7 +272,7 @@ export const scenarios: Scenario[] = [
       await page.getByRole('dialog').waitFor({ state: 'visible' });
     },
   },
-  { name: 'providers', path: '/providers', viewports: ['desktop'] },
+  { name: 'providers', path: '/providers', viewports: ['desktop', 'mobile'] },
   { name: 'providers-new', path: '/providers/new', viewports: ['desktop', 'mobile'] },
   {
     name: 'add-provider-dialog',

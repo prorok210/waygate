@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO, IPRotationState } from '@/api/types';
+import { formatHostPort } from '@/common/format';
 import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { alertsApi, alertsKeys, alertsQueries } from '@/modules/alerts';
@@ -231,9 +232,8 @@ export function useShellLiveData({
     }
 
     for (const gw of gatewaysQuery.data?.items ?? []) {
-      const hostPort = gw.summary?.host
-        ? `${gw.summary.host}${gw.summary.port ? `:${gw.summary.port}` : ''}`
-        : gw.last_probe_egress_ip || 'gateway';
+      const hostPort =
+        formatHostPort(gw.summary?.host, gw.summary?.port) || gw.last_probe_egress_ip || 'gateway';
       entities.push({
         id: `gateway-${gw.id}`,
         group: 'Gateways',

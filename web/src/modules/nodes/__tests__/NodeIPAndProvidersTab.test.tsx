@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
 import type { IPRotationDTO, NodeDetailDTO, ProviderDescriptorDTO, ProviderDTO } from '@/api/types';
 import { ipApi } from '@/modules/ip';
-import { NodeIPAndProvidersTab, nodesApi } from '@/modules/nodes';
+import { NodeIPAndProvidersTab, NodeProvidersCard, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { selectRadixOption } from '@/test/testUtils';
 import { makeNode, makeNodeDetail, renderWithProviders } from './testHelpers';
@@ -238,6 +238,18 @@ describe('NodeIPAndProvidersTab', () => {
           detail: 'connection timed out',
           checked_at: '2026-12-01T00:10:00Z',
         },
+        {
+          id: 2,
+          node_id: 1,
+          node_name: 'edge-eu-01',
+          family: 'ipv6',
+          ip: '2001:db8::10',
+          port: 443,
+          ok: true,
+          rtt_ms: 19,
+          detail: '',
+          checked_at: '2026-12-01T00:10:01Z',
+        },
       ],
     });
 
@@ -268,7 +280,11 @@ describe('NodeIPAndProvidersTab', () => {
     const checksSection = screen.getByRole('region', { name: 'Latest IP Health Checks' });
     const checksTable = await within(checksSection).findByRole('table');
     expect(within(checksTable).getByText('198.51.100.11:443')).toBeInTheDocument();
+    expect(within(checksTable).getByText('[2001:db8::10]:443')).toBeInTheDocument();
     expect(within(checksTable).getByText('connection timed out')).toBeInTheDocument();
+    const checksMobile = within(checksSection).getByTestId('datatable-mobile-cards');
+    expect(within(checksMobile).getByText('198.51.100.11:443')).toBeInTheDocument();
+    expect(within(checksMobile).getByText('[2001:db8::10]:443')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Change IP' }));
     const drawer = await screen.findByRole('dialog', { name: /Change IP · edge-eu-01/ });
@@ -558,5 +574,289 @@ describe('NodeIPAndProvidersTab', () => {
     expect(
       within(picker).queryByTestId('node-detail-providers-selected-server-summary'),
     ).not.toBeInTheDocument();
+  });
+
+  it('unifies DNS and non-VM provider binding metadata inside inset strips with humanized labels and zone names', async () => {
+    const detail = makeNodeDetail({
+      node: makeNode({
+        ip_provider_id: 5,
+        dns_provider_id: 8,
+        ip_provider_meta: { server_id: '100201', ip_type: 'primary' },
+        dns_provider_meta: {
+          zone_id: 'zone-example-001',
+          zone_name: 'example.com',
+          record_name: 'edge-eu-01.example.com',
+          proxied: 'false',
+          ttl: '60',
+          pool_id: 'pool-7',
+        },
+      }),
+      ip_provider: BOUND_IP_PROVIDER,
+      dns_provider: {
+        ...BOUND_DNS_PROVIDER,
+        meta: {
+          zone_id: 'zone-example-001',
+          zone_name: 'example.com',
+          record_name: 'edge-eu-01.example.com',
+          proxied: 'false',
+          ttl: '60',
+          pool_id: 'pool-7',
+        },
+      },
+      latest_ip_checks: [
+        {
+          id: 9,
+          node_id: 1,
+          node_name: 'edge-eu-01',
+          family: 'ipv6',
+          ip: '2001:db8::',
+          port: 8443,
+          ok: true,
+          rtt_ms: 11,
+          detail: '',
+          checked_at: '2026-12-01T00:12:00Z',
+        },
+      ],
+    });
+
+    vi.spyOn(nodesApi, 'providerInfo').mockResolvedValue({
+      node_id: 1,
+      supported: true,
+      server: {
+        id: '100201',
+        name: 'edge-eu-01',
+        status: 'running',
+        datacenter: 'fsn1-dc14',
+        location: 'fsn1',
+        server_type: 'cx22',
+        public_ipv4: '198.51.100.11',
+      },
+      ipv4_drift: false,
+      ipv6_drift: false,
+    });
+
+    const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={detail} />);
+    render(wrapper);
+
+    await screen.findByTestId('node-cloud-status-card');
+
+    const dnsMetaStrip = screen.getByTestId('bound-provider-meta-8');
+    expect(dnsMetaStrip).toHaveClass('rounded-md', 'border', 'border-line-hairline', 'bg-input/60');
+    expect(dnsMetaStrip).toHaveTextContent('Zone ID:');
+    expect(dnsMetaStrip).toHaveTextContent('example.com');
+    expect(dnsMetaStrip).toHaveTextContent('(zone-example-001)');
+    expect(dnsMetaStrip).toHaveTextContent('Record Name:');
+    expect(dnsMetaStrip).toHaveTextContent('edge-eu-01.example.com');
+    expect(dnsMetaStrip).toHaveTextContent('Proxied:');
+    expect(dnsMetaStrip).toHaveTextContent('TTL (seconds):');
+    expect(dnsMetaStrip).toHaveTextContent('Pool ID:');
+    expect(dnsMetaStrip.textContent).not.toMatch(/\bzone_id:|record_name:|pool_id:/);
+
+    const checksSection = screen.getByRole('region', { name: 'Latest IP Health Checks' });
+    const checksTable = await within(checksSection).findByRole('table');
+    expect(within(checksTable).getByText('[2001:db8::]:8443')).toBeInTheDocument();
+    expect(
+      within(within(checksSection).getByTestId('datatable-mobile-cards')).getByText('[2001:db8::]:8443'),
+    ).toBeInTheDocument();
+  });
+
+  it('renders empty-meta inset strip, combined IP+DNS provider metadata, and resolved dnsZones names', () => {
+    const combinedDescriptor = {
+      ...CATALOG[0]!,
+      kind: 'combined_cloud',
+      display_name: 'Combined Cloud & DNS',
+      category: 'vm' as const,
+      capabilities: {
+        ...BOUND_IP_PROVIDER.capabilities,
+        can_manage_dns: true,
+        can_discover_servers: false,
+      },
+    };
+    const combinedProvider = {
+      ...BOUND_IP_PROVIDER,
+      id: 12,
+      name: 'combined-main',
+      kind: 'combined_cloud',
+      category: 'vm' as const,
+      capabilities: combinedDescriptor.capabilities,
+    };
+
+    const descriptorByKind = new Map(CATALOG.map((item) => [item.kind, item]));
+    descriptorByKind.set('combined_cloud', combinedDescriptor);
+
+    const { wrapper } = renderWithProviders(
+      <div className="flex flex-col gap-4">
+        <NodeProvidersCard
+          node={makeNode({
+            ip_provider_id: 12,
+            dns_provider_id: 12,
+            ip_provider_meta: { server_id: 'srv-12' },
+            dns_provider_meta: { zone_id: 'zone-example-001', record_name: 'node12.example.com' },
+          })}
+          boundIpProvider={combinedProvider}
+          boundDnsProvider={combinedProvider}
+          editing={false}
+          saving={false}
+          allProviders={[]}
+          descriptorByKind={descriptorByKind}
+          ipProviderId="12"
+          dnsProviderId="12"
+          ipMeta={{}}
+          dnsMeta={{}}
+          serverDiscovery={{
+            supported: false,
+            servers: [],
+            isLoading: false,
+            isFetching: false,
+            error: null,
+            refresh: vi.fn(),
+            onSelectServer: vi.fn(),
+          }}
+          dnsZones={{
+            supported: true,
+            zones: [{ id: 'zone-example-001', name: 'example.com', status: 'active' }],
+            isLoading: false,
+            isFetching: false,
+            error: null,
+            refresh: vi.fn(),
+          }}
+          onStartEdit={vi.fn()}
+          onCancelEdit={vi.fn()}
+          onSave={vi.fn()}
+          onIpProviderChange={vi.fn()}
+          onDnsProviderChange={vi.fn()}
+          onIpMetaChange={vi.fn()}
+          onDnsMetaChange={vi.fn()}
+        />
+        <NodeProvidersCard
+          node={makeNode({ ip_provider_id: null, dns_provider_id: 8, dns_provider_meta: {} })}
+          boundIpProvider={null}
+          boundDnsProvider={{ ...BOUND_DNS_PROVIDER, meta: {} }}
+          editing={false}
+          saving={false}
+          allProviders={[]}
+          descriptorByKind={descriptorByKind}
+          ipProviderId=""
+          dnsProviderId="8"
+          ipMeta={{}}
+          dnsMeta={{}}
+          serverDiscovery={{
+            supported: false,
+            servers: [],
+            isLoading: false,
+            isFetching: false,
+            error: null,
+            refresh: vi.fn(),
+            onSelectServer: vi.fn(),
+          }}
+          dnsZones={{
+            supported: true,
+            zones: [],
+            isLoading: false,
+            isFetching: false,
+            error: null,
+            refresh: vi.fn(),
+          }}
+          onStartEdit={vi.fn()}
+          onCancelEdit={vi.fn()}
+          onSave={vi.fn()}
+          onIpProviderChange={vi.fn()}
+          onDnsProviderChange={vi.fn()}
+          onIpMetaChange={vi.fn()}
+          onDnsMetaChange={vi.fn()}
+        />
+      </div>,
+    );
+    render(wrapper);
+
+    const combinedStrip = screen.getByTestId('bound-provider-meta-12');
+    expect(combinedStrip).toHaveClass('rounded-md', 'bg-input/60');
+    expect(combinedStrip).toHaveTextContent('Server ID:');
+    expect(combinedStrip).toHaveTextContent('srv-12');
+    expect(combinedStrip).toHaveTextContent('Zone ID:');
+    expect(combinedStrip).toHaveTextContent('example.com');
+    expect(combinedStrip).toHaveTextContent('(zone-example-001)');
+    expect(combinedStrip).toHaveTextContent('Record Name:');
+    expect(combinedStrip).toHaveTextContent('node12.example.com');
+
+    const emptyStrip = screen.getByTestId('bound-provider-meta-8');
+    expect(emptyStrip).toHaveClass('rounded-md', 'border', 'border-line-hairline', 'bg-input/60');
+    expect(emptyStrip).toHaveTextContent('No metadata configured');
+  });
+
+  it('uses stable fixed column widths and wrap-safe detail cells for healthy and long-error IP health checks', async () => {
+    const healthyChecks = [
+      {
+        id: 101,
+        node_id: 1,
+        node_name: 'edge-eu-01',
+        family: 'ipv4' as const,
+        ip: '198.51.100.11',
+        port: 443,
+        ok: true,
+        rtt_ms: 14,
+        detail: 'tls 1.3 ok (sni=edge.example.com)',
+        checked_at: '2026-12-01T00:10:00Z',
+      },
+    ];
+    const longErrorChecks = [
+      ...healthyChecks,
+      {
+        id: 102,
+        node_id: 1,
+        node_name: 'edge-eu-01',
+        family: 'ipv6' as const,
+        ip: '2001:db8:a:1ffd::1',
+        port: 443,
+        ok: false,
+        rtt_ms: 0,
+        detail: 'tcp connect failed: dial tcp6 [2001:db8:a:1ffd::1]:443: connect: no route to host',
+        checked_at: '2026-12-01T00:10:05Z',
+      },
+    ];
+
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValueOnce({ items: healthyChecks });
+    const { wrapper: healthyWrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab detail={makeNodeDetail({ latest_ip_checks: healthyChecks })} />,
+    );
+    const { unmount } = render(healthyWrapper);
+
+    const healthyRegion = screen.getByRole('region', { name: 'Latest IP Health Checks' });
+    const healthyTable = await within(healthyRegion).findByRole('table');
+    expect(healthyTable.className).toContain('table-fixed');
+    expect(healthyTable.className).toContain('min-w-[880px]');
+    const healthyHeaderClasses = within(healthyTable)
+      .getAllByRole('columnheader')
+      .map((th) => th.className);
+    unmount();
+
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValueOnce({ items: longErrorChecks });
+    const { wrapper: errorWrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab detail={makeNodeDetail({ latest_ip_checks: longErrorChecks })} />,
+    );
+    render(errorWrapper);
+
+    const errorRegion = screen.getByRole('region', { name: 'Latest IP Health Checks' });
+    const errorTable = await within(errorRegion).findByRole('table');
+    expect(errorTable.className).toContain('table-fixed');
+    expect(errorTable.className).toContain('min-w-[880px]');
+
+    const errorHeaderClasses = within(errorTable)
+      .getAllByRole('columnheader')
+      .map((th) => th.className);
+    expect(errorHeaderClasses).toEqual(healthyHeaderClasses);
+
+    const desktopDetailText = within(errorTable).getByText(
+      'tcp connect failed: dial tcp6 [2001:db8:a:1ffd::1]:443: connect: no route to host',
+    );
+    expect(desktopDetailText.className).toContain('break-words');
+    expect(desktopDetailText.className).toContain('[overflow-wrap:anywhere]');
+
+    const mobileCards = within(errorRegion).getByTestId('datatable-mobile-cards');
+    const mobileDetailText = within(mobileCards).getByText(
+      'tcp connect failed: dial tcp6 [2001:db8:a:1ffd::1]:443: connect: no route to host',
+    );
+    expect(mobileDetailText.className).toContain('break-words');
+    expect(mobileDetailText.className).toContain('[overflow-wrap:anywhere]');
   });
 });

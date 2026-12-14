@@ -6,6 +6,7 @@ import {
   formatBytesAxisTick,
   formatBytesGiB,
   formatBytesParts,
+  formatHostPort,
   formatRelativeTime,
   formatSignedUnitDelta,
   formatThroughputAxisTick,
@@ -89,6 +90,24 @@ describe('common/format', () => {
     expect(formatRelativeTime('2026-12-01T11:45:00Z', now)).toBe('15m ago');
     expect(formatRelativeTime('2026-12-01T09:00:00Z', now)).toBe('3h ago');
     expect(formatRelativeTime('2026-11-29T12:00:00Z', now)).toBe('2d ago');
+  });
+
+  it('formats host and port pairs per RFC 3986 without double-bracketing IPv6', () => {
+    expect(formatHostPort('2001:db8::1', 443)).toBe('[2001:db8::1]:443');
+    expect(formatHostPort('2001:db8::', 443)).toBe('[2001:db8::]:443');
+    expect(formatHostPort('::1', 8080)).toBe('[::1]:8080');
+    expect(formatHostPort(' [2001:db8::1] ', 443)).toBe('[2001:db8::1]:443');
+    expect(formatHostPort('198.51.100.11', 443)).toBe('198.51.100.11:443');
+    expect(formatHostPort('edge.example.com', 8443)).toBe('edge.example.com:8443');
+    expect(formatHostPort('2001:db8::2', '8443')).toBe('[2001:db8::2]:8443');
+    expect(formatHostPort('2001:db8::2', '')).toBe('2001:db8::2');
+    expect(formatHostPort('2001:db8::2', null)).toBe('2001:db8::2');
+    expect(formatHostPort('2001:db8::2', 0)).toBe('2001:db8::2');
+    expect(formatHostPort('198.51.100.11', undefined)).toBe('198.51.100.11');
+    expect(formatHostPort('', 443)).toBe('');
+    expect(formatHostPort('   ', 443)).toBe('');
+    expect(formatHostPort(null, 443)).toBe('');
+    expect(formatHostPort(undefined, undefined)).toBe('');
   });
 });
 

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { ChainDTO, NodeConfigSnapshotDTO, NodeDTO } from '@/api/types';
+import { formatHostPort } from '@/common/format';
 import { Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -31,7 +32,7 @@ export function NodeXraySpecView({ node, snapshot, nodes = [] }: NodeXraySpecVie
   const showXhttp = values.client_transport === 'xhttp' || values.transit_transport === 'xhttp';
   const targetDest =
     values.reality_dest.trim() ||
-    (values.reality_mode === 'self_steal' ? `127.0.0.1:${values.cover_tls_port}` : '—');
+    (values.reality_mode === 'self_steal' ? formatHostPort('127.0.0.1', values.cover_tls_port) : '—');
   const realityModeLabel =
     values.reality_mode === 'external'
       ? t('cores.xrayForm.realityExternal')

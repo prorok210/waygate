@@ -1,4 +1,5 @@
 import type { GatewayDTO, NodeDTO } from '@/api/types';
+import { formatHostPort } from '@/common/format';
 import {
   Button,
   Dialog,
@@ -144,7 +145,7 @@ function GatewayFormDrawerBody({
           <div className="flex flex-wrap items-center gap-2 rounded-md border border-line-hairline bg-surface px-3.5 py-2.5">
             <IngressProtocolBadge protocol={editingGateway.protocol} />
             <span translate="no" className="type-mono-sm text-fg">
-              {editingGateway.summary?.host ?? '—'}:{editingGateway.summary?.port ?? '—'}
+              {formatHostPort(editingGateway.summary?.host, editingGateway.summary?.port) || '—'}
             </span>
             {editingGateway.summary?.sni ? (
               <span translate="no" className="type-mono-sm text-fg-muted">

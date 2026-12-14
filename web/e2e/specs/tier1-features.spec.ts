@@ -2928,6 +2928,131 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
+    test('S12.2b Health Checks table keeps column positions stable across healthy and long-error rows', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const node = await apiSeed.createNode(api, harness.agentAddr, {
+        public_ipv4: '198.51.100.10',
+        public_ipv6: '2001:db8:a:1ffd::',
+        publish_ipv6: true,
+      });
+      await attachAuthenticatedSession(page, api);
+
+      const healthyDetail = 'tls 1.3 ok (sni=edge.example.com)';
+      const longErrorDetail =
+        'tcp connect failed: dial tcp6 [2001:db8:a:1ffd::1]:443: connect: no route to host';
+      let mode: 'healthy' | 'error' = 'healthy';
+
+      await page.route(`**/api/v1/ip/checks*`, async (route) => {
+        if (route.request().method() !== 'GET') {
+          await route.continue();
+          return;
+        }
+        const items =
+          mode === 'healthy'
+            ? [
+                {
+                  id: 1001,
+                  node_id: node.id,
+                  node_name: node.name,
+                  family: 'ipv4',
+                  ip: '198.51.100.10',
+                  port: 443,
+                  ok: true,
+                  rtt_ms: 14,
+                  detail: healthyDetail,
+                  checked_at: '2026-12-02T14:58:00Z',
+                },
+              ]
+            : [
+                {
+                  id: 1002,
+                  node_id: node.id,
+                  node_name: node.name,
+                  family: 'ipv6',
+                  ip: '2001:db8:a:1ffd::1',
+                  port: 443,
+                  ok: false,
+                  rtt_ms: 0,
+                  detail: longErrorDetail,
+                  checked_at: '2026-12-02T14:58:05Z',
+                },
+                {
+                  id: 1001,
+                  node_id: node.id,
+                  node_name: node.name,
+                  family: 'ipv4',
+                  ip: '198.51.100.10',
+                  port: 443,
+                  ok: true,
+                  rtt_ms: 14,
+                  detail: healthyDetail,
+                  checked_at: '2026-12-02T14:58:00Z',
+                },
+              ];
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ items }),
+        });
+      });
+
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
+
+      const checksSection = page.getByRole('region', { name: 'Latest IP Health Checks' });
+      const checksTable = checksSection.getByRole('table');
+      await expect(checksTable.getByText(healthyDetail)).toBeVisible();
+      await expect(checksTable).toHaveCSS('table-layout', 'fixed');
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+
+      const measureHeaders = async () =>
+        checksTable.locator('thead th').evaluateAll((ths) =>
+          ths.map((th) => {
+            const r = th.getBoundingClientRect();
+            return { x: Math.round(r.x), width: Math.round(r.width) };
+          }),
+        );
+
+      const healthyBoxes = await measureHeaders();
+      expect(healthyBoxes).toHaveLength(6);
+
+      mode = 'error';
+      await page.reload();
+      await expect(checksTable.getByText(longErrorDetail)).toBeVisible();
+      await expect(checksTable).toHaveCSS('table-layout', 'fixed');
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+
+      const errorBoxes = await measureHeaders();
+      expect(errorBoxes).toHaveLength(6);
+      for (let i = 0; i < healthyBoxes.length; i += 1) {
+        expect(Math.abs(errorBoxes[i]!.x - healthyBoxes[i]!.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(errorBoxes[i]!.width - healthyBoxes[i]!.width)).toBeLessThanOrEqual(1);
+      }
+
+      const desktopOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+      );
+      expect(desktopOverflow).toBe(false);
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      const mobileCards = checksSection.getByTestId('datatable-mobile-cards');
+      await expect(mobileCards.getByText(longErrorDetail)).toBeVisible();
+      const mobileOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+      );
+      expect(mobileOverflow).toBe(false);
+
+      assertNoErrors();
+    });
+
     test('S12.3 Change IP plans manual staged rotation with 198.51.100.20 without manual provider', async ({
       page,
       api,

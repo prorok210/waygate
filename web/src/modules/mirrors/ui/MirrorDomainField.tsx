@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router';
+import { formatHostPort } from '@/common/format';
 import { Button, Refresh, Select, type SelectOption, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { type BoundMirrorZoneDTO, zoneSelectionKey } from '../model/mirrorSettings';
@@ -22,7 +23,7 @@ function buildPreviewUrl(domain: string, listenPort: string): string {
   if (!Number.isFinite(port) || port <= 0 || port === 443) {
     return `https://${clean}`;
   }
-  return `https://${clean}:${port}`;
+  return `https://${formatHostPort(clean, port)}`;
 }
 
 export function MirrorDomainField({

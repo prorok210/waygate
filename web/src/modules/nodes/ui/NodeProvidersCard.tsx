@@ -4,11 +4,13 @@ import type {
   ProviderCapabilitiesDTO,
   ProviderDTO,
   ProviderDescriptorDTO,
+  ProviderZoneDTO,
 } from '@/api/types';
 import { Button, EditIcon, InlineAlertBanner, Plus, Refresh, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ProviderCapabilityBadges, ProviderLogo } from '@/modules/providers';
 import type { UseNodeCloudProviderInfoResult } from '../hooks/useNodeCloudProviderInfo';
+import { resolveProviderMetaDisplayItems } from '../model/providerMetaDisplay';
 import {
   DERIVED_VM_META_KEY_SET,
   formatCloudVmStatusLabel,
@@ -155,6 +157,69 @@ function InlineCloudVmStrip({ cloudInfo }: { cloudInfo: UseNodeCloudProviderInfo
           }}
         />
       ) : null}
+    </div>
+  );
+}
+
+function ProviderMetaStrip({
+  providerId,
+  pairs,
+  descriptor,
+  dnsZones,
+  showEmpty,
+}: {
+  providerId: number;
+  pairs: ReadonlyArray<{ key: string; value: string }>;
+  descriptor?: ProviderDescriptorDTO;
+  dnsZones: readonly ProviderZoneDTO[];
+  showEmpty: boolean;
+}) {
+  const { t, lang } = useI18n();
+  const items = resolveProviderMetaDisplayItems({
+    pairs,
+    descriptor,
+    dnsZones,
+    t,
+    lang,
+  });
+
+  if (items.length === 0) {
+    if (!showEmpty) return null;
+    return (
+      <div
+        data-testid={`bound-provider-meta-${providerId}`}
+        className="flex items-center rounded-md border border-line-hairline bg-input/60 px-3 py-2"
+      >
+        <span className="type-meta text-fg-muted">{t('nodes.ipTab.noProviderMeta')}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-testid={`bound-provider-meta-${providerId}`}
+      className="rounded-md border border-line-hairline bg-input/60 px-3 py-2"
+    >
+      <dl className="m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 text-[0.8125rem]">
+        {items.map((item) => (
+          <div
+            key={item.key}
+            className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"
+          >
+            <dt className="type-meta shrink-0 text-fg-muted">{item.label}:</dt>
+            <dd className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <span translate="no" className="type-mono-sm wrap-anywhere font-medium text-fg">
+                {item.primaryValue}
+              </span>
+              {item.secondaryValue ? (
+                <span translate="no" className="type-mono-sm wrap-anywhere text-fg-muted">
+                  ({item.secondaryValue})
+                </span>
+              ) : null}
+            </dd>
+          </div>
+        ))}
+      </dl>
     </div>
   );
 }
@@ -310,7 +375,12 @@ export function NodeProvidersCard({
       ) : (
         <div className="divide-y divide-line-divider rounded-md border border-line-hairline bg-canvas/35">
           {unifiedProviders.map(({ provider, descriptor, capabilities, metaPairs, isCloudVmRow }) => {
-            const visibleMetaPairs = isCloudVmRow
+            const hasCloudStrip = Boolean(
+              isCloudVmRow &&
+              cloudInfo &&
+              (cloudInfo.isLoading || Boolean(cloudInfo.error) || Boolean(cloudInfo.data?.server)),
+            );
+            const visibleMetaPairs = hasCloudStrip
               ? metaPairs.filter((pair) => !DERIVED_VM_META_KEY_SET.has(pair.key))
               : metaPairs;
             return (
@@ -320,7 +390,7 @@ export function NodeProvidersCard({
                 className="flex flex-col gap-2.5 px-4 py-3.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                     <ProviderLogo
                       kind={provider.kind}
                       category={provider.category}
@@ -328,10 +398,10 @@ export function NodeProvidersCard({
                       size="sm"
                       className="shrink-0"
                     />
-                    <span translate="no" className="type-table font-semibold text-fg">
+                    <span translate="no" className="type-table wrap-anywhere font-semibold text-fg">
                       {provider.name}
                     </span>
-                    <span translate="no" className="type-mono-sm text-fg-muted">
+                    <span translate="no" className="type-mono-sm wrap-anywhere text-fg-muted">
                       {descriptor?.display_name ?? provider.kind}
                     </span>
                   </div>
@@ -341,20 +411,13 @@ export function NodeProvidersCard({
 
                 {isCloudVmRow && cloudInfo ? <InlineCloudVmStrip cloudInfo={cloudInfo} /> : null}
 
-                {visibleMetaPairs.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    {visibleMetaPairs.map((pair) => (
-                      <span key={pair.key} className="type-mono-sm text-fg-secondary">
-                        <span className="text-fg-muted">{pair.key}:</span>{' '}
-                        <span translate="no" className="text-fg">
-                          {pair.value}
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-                ) : !isCloudVmRow ? (
-                  <span className="type-meta text-fg-muted">{t('nodes.ipTab.noProviderMeta')}</span>
-                ) : null}
+                <ProviderMetaStrip
+                  providerId={provider.id}
+                  pairs={visibleMetaPairs}
+                  descriptor={descriptor}
+                  dnsZones={dnsZones.zones}
+                  showEmpty={!hasCloudStrip}
+                />
               </div>
             );
           })}

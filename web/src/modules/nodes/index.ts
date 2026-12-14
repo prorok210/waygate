@@ -153,6 +153,12 @@ export { NodeDnsProviderEditor } from './ui/NodeDnsProviderEditor';
 export type { NodeDnsProviderEditorProps } from './ui/NodeDnsProviderEditor';
 export { NodeProvidersCard } from './ui/NodeProvidersCard';
 export type { NodeProvidersCardProps } from './ui/NodeProvidersCard';
+export {
+  humanizeMetaKey,
+  resolveMetaFieldLabel,
+  resolveProviderMetaDisplayItems,
+} from './model/providerMetaDisplay';
+export type { ProviderMetaDisplayItem, ProviderMetaPair } from './model/providerMetaDisplay';
 export { NodeDetailActions, NodeDetailHeader, NodeDetailNotices } from './ui/NodeDetailHeader';
 export type {
   NodeDetailActionsProps,

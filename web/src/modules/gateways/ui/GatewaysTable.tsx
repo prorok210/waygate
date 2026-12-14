@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type { GatewayDTO, UpstreamProtocol } from '@/api/types';
-import { formatUtcTimestamp } from '@/common/format';
+import { formatHostPort, formatUtcTimestamp } from '@/common/format';
 import {
   Button,
   DataTable,
@@ -99,7 +99,7 @@ export function GatewaysTable({
       renderCell: (gw) => (
         <TwoLineEntityCell
           title={gw.name}
-          subtitle={`${gw.summary?.host ?? '—'}:${gw.summary?.port ?? '—'}`}
+          subtitle={formatHostPort(gw.summary?.host, gw.summary?.port) || '—'}
         />
       ),
     },
@@ -221,8 +221,8 @@ export function GatewaysTable({
           </div>
         </div>
 
-        <p translate="no" className="type-mono-sm truncate text-fg-secondary">
-          {gw.summary?.host ?? '—'}:{gw.summary?.port ?? '—'}
+        <p translate="no" className="type-mono-sm wrap-anywhere text-fg-secondary">
+          {formatHostPort(gw.summary?.host, gw.summary?.port) || '—'}
           {gw.last_probe_at !== null
             ? ` · ${gw.last_probe_rtt_ms} ms${gw.last_probe_egress_ip ? ` · ${gw.last_probe_egress_ip}` : ''}`
             : ''}

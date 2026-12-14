@@ -88,4 +88,18 @@ export const nodesDetailIpTabEn = {
   checkFailedFallback: 'Unable to probe node IP.',
   bindingsUpdated: 'Provider bindings updated',
   bindingsSaveFailed: 'Failed to save provider bindings.',
+  metaLabels: {
+    zone_id: 'Zone ID',
+    zone_name: 'Zone Name',
+    record_name: 'Record Name',
+    proxied: 'Proxied',
+    ttl: 'TTL (seconds)',
+    server_id: 'Server ID',
+    ip_type: 'IP Type',
+    datacenter: 'Datacenter',
+    home_location: 'Home Location',
+    location: 'Location',
+    primary_ip_id_ipv4: 'Primary IPv4 ID',
+    primary_ip_id_ipv6: 'Primary IPv6 ID',
+  },
 } as const;

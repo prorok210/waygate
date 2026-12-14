@@ -986,4 +986,37 @@ describe('NodesPage (S04)', () => {
       }),
     );
   });
+
+  it('formats failing IPv6 probe endpoints with RFC 3986 brackets in node error details', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({
+      items: [makeNode({ id: 1, name: 'edge-v6-01', public_ipv6: '2001:db8::10' })],
+    });
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValue({
+      items: [
+        {
+          id: 91,
+          node_id: 1,
+          node_name: 'edge-v6-01',
+          family: 'ipv6',
+          ip: '2001:db8::10',
+          port: 443,
+          ok: false,
+          rtt_ms: 0,
+          detail: 'connection refused',
+          checked_at: '2026-12-01T00:10:00Z',
+        },
+      ],
+    });
+
+    const { wrapper } = renderWithProviders(<NodesPage />);
+    render(wrapper);
+
+    const row = (await screen.findAllByText('edge-v6-01'))[0]!.closest('tr')!;
+    const inspectBtn = within(row).getByRole('button', { name: /Error|Issue|Fail|Attention/i });
+    await user.click(inspectBtn);
+
+    const matches = await screen.findAllByText(/IPV6 \[2001:db8::10\]:443 — connection refused/i);
+    expect(matches.length).toBeGreaterThanOrEqual(1);
+  });
 });
