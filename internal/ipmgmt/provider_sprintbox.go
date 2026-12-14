@@ -449,7 +449,9 @@ func toSprintboxCloudServer(fallbackID string, box *sprintboxBox) CloudServer {
 
 func firstPublicSprintboxIP(addrs []string, family string) string {
 	for _, raw := range addrs {
-		norm, err := normalizeProviderIP(raw, family)
+		// Sprintbox assigns prefix::/128 directly to the VM interface, so keep the
+		// returned IPv6 host address verbatim instead of rewriting :: to ::1.
+		norm, err := normalizeProviderIPPreserveAddr(raw, family)
 		if err == nil && norm != "" {
 			return norm
 		}
