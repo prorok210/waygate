@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { NodeConfigSnapshotDTO } from '@/api/types';
 import { NodeConfigWorkbench, nodesApi } from '@/modules/nodes';
@@ -60,18 +60,30 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     ).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
 
-    await user.type(screen.getByLabelText(/TLS Certificate Path/i), '/etc/ssl/certs/waygate.pem');
+    fireEvent.change(screen.getByLabelText(/TLS Certificate Path/i), {
+      target: { value: '/etc/ssl/certs/waygate.pem' },
+    });
     await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
     expect(
       await screen.findByText(/TLS Private Key Path is required when security mode is TLS 1\.3/i),
     ).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
 
-    await user.type(screen.getByLabelText(/TLS Private Key Path/i), '/etc/ssl/private/waygate.key');
-    await user.type(screen.getByLabelText(/CDN \/ Public Host/i), 'edge.example.com');
-    await user.type(screen.getByLabelText(/External Port/i), '443');
-    await user.type(screen.getByLabelText(/TLS SNI/i), 'origin.example.com');
-    await user.type(screen.getByLabelText(/XHTTP Host/i), 'cdn.example.com');
+    fireEvent.change(screen.getByLabelText(/TLS Private Key Path/i), {
+      target: { value: '/etc/ssl/private/waygate.key' },
+    });
+    fireEvent.change(screen.getByLabelText(/CDN \/ Public Host/i), {
+      target: { value: 'edge.example.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/External Port/i), {
+      target: { value: '443' },
+    });
+    fireEvent.change(screen.getByLabelText(/TLS SNI/i), {
+      target: { value: 'origin.example.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/XHTTP Host/i), {
+      target: { value: 'cdn.example.com' },
+    });
     await user.click(screen.getByTestId('tls-alpn-h2'));
     await user.click(screen.getByTestId('tls-alpn-http/1.1'));
     await user.click(screen.getByRole('switch', { name: /Reject Unknown SNI/i }));
@@ -128,7 +140,9 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     // Switching back to XHTTP, choosing ::1 loopback and CDN host lets save succeed
     await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'xhttp');
     await selectRadixOption(user, screen.getByLabelText(/Loopback Listen Address/i), '::1');
-    await user.type(screen.getByLabelText(/CDN \/ Public Host/i), 'cf-edge.example.com');
+    fireEvent.change(screen.getByLabelText(/CDN \/ Public Host/i), {
+      target: { value: 'cf-edge.example.com' },
+    });
     await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
@@ -179,7 +193,9 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     expect(updateSpy).not.toHaveBeenCalled();
 
     // Fill explicit endpoint + REALITY toggle
-    await user.type(screen.getByLabelText(/Download Address/i), 'dl-cdn.example.com');
+    fireEvent.change(screen.getByLabelText(/Download Address/i), {
+      target: { value: 'dl-cdn.example.com' },
+    });
     await user.click(screen.getByTestId('split-alpn-h2'));
     await selectRadixOption(user, screen.getByLabelText(/Download Security/i), 'reality');
     expect(screen.getByLabelText(/Download REALITY Public Key/i)).toBeInTheDocument();
