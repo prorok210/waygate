@@ -38,6 +38,14 @@
             " />\n);"
           ]
         },
+        "providers-providerboundnodescell--alignment-comparison": {
+          "id": "providers-providerboundnodescell--alignment-comparison",
+          "name": "Alignment Comparison",
+          "snippet": "const AlignmentComparison = () => (\n  <div className=\"inline-flex flex-col items-start gap-2 rounded-md border border-line-hairline bg-surface p-3\">\n    <ProviderBoundNodesCell nodes={[]} />\n    <ProviderBoundNodesCell nodes={MOCK_NODES.slice(0, 1)} />\n    <ProviderBoundNodesCell nodes={MOCK_NODES.slice(0, 3)} />\n    <ProviderBoundNodesCell nodes={MANY_NODES} />\n  </div>\n);",
+          "template": [
+            "const AlignmentComparison = () => (\n  <div className=\"inline-flex flex-col items-start gap-2 rounded-md border border-line-hairline bg-surface p-3\">\n    <ProviderBoundNodesCell nodes={[]} />\n    <ProviderBoundNodesCell nodes={MOCK_NODES.slice(0, 1)} />\n    <ProviderBoundNodesCell nodes={MOCK_NODES.slice(0, 3)} />\n    <ProviderBoundNodesCell nodes={MANY_NODES} />\n  </div>\n);"
+          ]
+        },
         "providers-providerboundnodescell--few-nodes-hover-popover": {
           "id": "providers-providerboundnodescell--few-nodes-hover-popover",
           "name": "Few Nodes Hover Popover",
