@@ -43,6 +43,8 @@ export const commonRu = {
   unknown: 'Неизвестно',
   noData: 'Нет данных',
   search: 'Поиск',
+  showMoreCount: '+{{count}} ещё',
+  showLess: 'Свернуть',
   moreActions: 'Дополнительные действия',
   langSwitcher: 'Язык интерфейса',
   optional: 'Необязательно',
@@ -107,6 +109,7 @@ export const commonRu = {
   },
   chart: {
     peak: 'Пик',
+    avgShort: 'Сред.',
     vsAvg: 'к сред.',
     vsPrefix: 'к',
     noSample: 'Нет данных',

@@ -1,7 +1,12 @@
 import type { SyntaxToken } from '../../model/configSyntax';
 
-export function renderSyntaxTokens(tokens: readonly SyntaxToken[]) {
+export interface RenderSyntaxOptions {
+  disableItalic?: boolean;
+}
+
+export function renderSyntaxTokens(tokens: readonly SyntaxToken[], options?: RenderSyntaxOptions) {
   if (tokens.length === 0) return ' ';
+  const mutedClass = options?.disableItalic ? 'text-fg-muted' : 'text-fg-muted italic';
   return tokens.map((tok, idx) => {
     switch (tok.kind) {
       case 'key':
@@ -36,16 +41,13 @@ export function renderSyntaxTokens(tokens: readonly SyntaxToken[]) {
         );
       case 'comment':
         return (
-          <span key={idx} className="text-fg-muted italic">
+          <span key={idx} className={mutedClass}>
             {tok.text}
           </span>
         );
       case 'redacted':
         return (
-          <span
-            key={idx}
-            className="mx-0.5 inline-block rounded-sm bg-diff-redact px-1.5 py-0.5 text-[0.75rem] font-semibold text-warn"
-          >
+          <span key={idx} className={mutedClass}>
             {tok.text}
           </span>
         );

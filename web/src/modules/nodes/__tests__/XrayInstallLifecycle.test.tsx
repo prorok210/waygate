@@ -220,7 +220,7 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
     expect(screen.getByText(/sha256 mismatch on archive/i)).toBeInTheDocument();
   });
 
-  it('shows HAProxy system-package badge with no install button on NodeCoreSetupView and NodeDetailPage', async () => {
+  it('shows HAProxy system-package capability with no install button on NodeCoreSetupView and NodeDetailPage', async () => {
     const setupNode = makeNode({
       id: 2,
       core_type: 'none',
@@ -247,13 +247,12 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
     expect(within(xrayCard).getByTestId('open-xray-install-btn')).toHaveTextContent('Install Xray');
 
     const haproxyCard = screen.getByTestId('core-setup-card-haproxy');
-    expect(within(haproxyCard).getByTestId('haproxy-system-package-badge')).toHaveTextContent(
-      'Managed via system package (vpn-stack)',
-    );
+    expect(within(haproxyCard).getByText('System Package')).toBeInTheDocument();
+    expect(within(haproxyCard).queryByText(/vpn-stack/i)).not.toBeInTheDocument();
     expect(within(haproxyCard).queryByRole('button', { name: /Install/i })).not.toBeInTheDocument();
     unmount();
 
-    // NodeDetailPage with core_type="haproxy" on Core tab -> shows System package badge and NO Xray install button
+    // NodeDetailPage with core_type="haproxy" on Core tab -> renders HAProxy spec view and NO Xray install button
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
@@ -294,9 +293,9 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'relay-haproxy-01' })).toBeInTheDocument();
-    expect(screen.getByTestId('core-haproxy-system-package-badge')).toHaveTextContent(
-      'System package (vpn-stack)',
-    );
+    const runtimeCard = await screen.findByTestId('core-runtime-card');
+    expect(within(runtimeCard).getByText('HAProxy')).toBeInTheDocument();
+    expect(within(runtimeCard).queryByText(/vpn-stack/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId('core-xray-install-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('header-xray-install-btn')).not.toBeInTheDocument();
   });

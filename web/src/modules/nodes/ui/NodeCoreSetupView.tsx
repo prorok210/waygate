@@ -1,33 +1,15 @@
+import { Link } from '@tanstack/react-router';
 import type { InstalledCoreInfoDTO, NodeDTO } from '@/api/types';
-import { Button, CoreHaproxy, CoreXray, Download, StatusBadge } from '@/common/ui';
+import { Button, CoreHaproxy, CoreXray, Download, Pill, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface NodeCoreSetupViewProps {
   node: NodeDTO;
-  activatingCore: string | null;
-  onActivateCore: (coreType: 'xray' | 'haproxy') => void;
+  activatingCore?: string | null;
+  onActivateCore?: (coreType: 'xray' | 'haproxy') => void;
   installActive?: boolean;
   onOpenXrayInstall?: () => void;
 }
-
-interface CoreCardSpec {
-  type: 'xray' | 'haproxy';
-  titleKey: 'nodes.coreSetup.xrayTitle' | 'nodes.coreSetup.haproxyTitle';
-  summaryKey: 'nodes.coreSetup.xraySummary' | 'nodes.coreSetup.haproxySummary';
-}
-
-const CORE_CARDS: ReadonlyArray<CoreCardSpec> = [
-  {
-    type: 'xray',
-    titleKey: 'nodes.coreSetup.xrayTitle',
-    summaryKey: 'nodes.coreSetup.xraySummary',
-  },
-  {
-    type: 'haproxy',
-    titleKey: 'nodes.coreSetup.haproxyTitle',
-    summaryKey: 'nodes.coreSetup.haproxySummary',
-  },
-];
 
 function resolveInstallInfo(
   node: NodeDTO,
@@ -48,19 +30,44 @@ function resolveInstallInfo(
 
 export function NodeCoreSetupView({
   node,
-  activatingCore,
-  onActivateCore,
+  activatingCore = null,
   installActive = false,
   onOpenXrayInstall,
 }: NodeCoreSetupViewProps) {
   const { t } = useI18n();
   const anyActivating = activatingCore !== null;
 
+  const cards = [
+    {
+      type: 'xray' as const,
+      title: t('nodes.coreSetup.xrayTitle'),
+      summary: t('nodes.coreSetup.xraySummary'),
+      configureLabel: t('nodes.coreSetup.configureXray'),
+      caps: [
+        t('nodes.coreSetup.xrayCaps.clientIngress'),
+        t('nodes.coreSetup.xrayCaps.multiHop'),
+        t('nodes.coreSetup.xrayCaps.reality'),
+        t('nodes.coreSetup.xrayCaps.userStats'),
+      ],
+    },
+    {
+      type: 'haproxy' as const,
+      title: t('nodes.coreSetup.haproxyTitle'),
+      summary: t('nodes.coreSetup.haproxySummary'),
+      configureLabel: t('nodes.coreSetup.configureHaproxy'),
+      caps: [
+        t('nodes.coreSetup.haproxyCaps.l4Passthrough'),
+        t('nodes.coreSetup.haproxyCaps.sniRouting'),
+        t('nodes.coreSetup.haproxyCaps.systemPackage'),
+      ],
+    },
+  ];
+
   return (
     <section
       data-testid="node-core-setup-view"
       aria-labelledby="core-setup-heading"
-      className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-6"
+      className="flex flex-col gap-5"
     >
       <div className="flex flex-col gap-1">
         <h2 id="core-setup-heading" className="type-title text-fg">
@@ -70,10 +77,8 @@ export function NodeCoreSetupView({
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {CORE_CARDS.map((card) => {
+        {cards.map((card) => {
           const info = resolveInstallInfo(node, card.type);
-          const isActivatingThis = activatingCore === card.type;
-
           const badgeTone =
             info.state === 'installed' ? 'ok' : info.state === 'not_installed' ? 'warn' : 'muted';
           const badgeLabel =
@@ -85,11 +90,13 @@ export function NodeCoreSetupView({
                 ? t('nodes.coreSetup.notInstalledBadge')
                 : t('nodes.coreSetup.unknownBadge');
 
+          const isPrimaryConfigure = card.type === 'haproxy' || info.state === 'installed';
+
           return (
             <div
               key={card.type}
               data-testid={`core-setup-card-${card.type}`}
-              className="flex flex-col justify-between gap-4 rounded-lg border border-line-hairline bg-elevated p-5"
+              className="waygate-card flex flex-col justify-between gap-5 rounded-lg border border-line-hairline bg-surface p-5"
             >
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -97,40 +104,29 @@ export function NodeCoreSetupView({
                     <span className={card.type === 'xray' ? 'text-series-teal' : 'text-series-orchid'}>
                       {card.type === 'xray' ? <CoreXray size={22} /> : <CoreHaproxy size={22} />}
                     </span>
-                    <h3 className="type-table text-[0.9375rem] font-semibold text-fg">{t(card.titleKey)}</h3>
+                    <h3 className="type-heading text-fg">{card.title}</h3>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <StatusBadge tone={badgeTone} label={badgeLabel} size="sm" />
-                    {card.type === 'xray' && info.entry?.managed ? (
-                      <span data-testid="setup-xray-managed-badge">
-                        <StatusBadge tone="info" size="sm" label={t('nodes.coreInstall.managedByAgent')} />
-                      </span>
-                    ) : null}
-                  </div>
+                  <StatusBadge tone={badgeTone} label={badgeLabel} size="sm" />
                 </div>
 
-                <p className="type-meta leading-relaxed text-fg-secondary">{t(card.summaryKey)}</p>
+                <p className="type-meta leading-relaxed text-fg-secondary">{card.summary}</p>
 
-                {card.type === 'haproxy' ? (
-                  <div data-testid="haproxy-system-package-badge" className="flex items-center">
-                    <StatusBadge tone="muted" size="sm" label={t('nodes.coreInstall.haproxySystemPackage')} />
-                  </div>
-                ) : null}
-
-                {info.state === 'not_installed' ? (
-                  <p className="type-meta rounded-md border border-warn/35 bg-warn-tint/35 px-3 py-2 text-warn">
-                    {t('nodes.coreSetup.notInstalledHint')}
-                  </p>
-                ) : null}
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {card.caps.map((cap) => (
+                    <Pill key={cap} size="xs" className="border-line-hairline bg-input text-fg-secondary">
+                      {cap}
+                    </Pill>
+                  ))}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 {card.type === 'xray' && onOpenXrayInstall ? (
                   <Button
                     variant={info.state === 'not_installed' ? 'primary' : 'secondary'}
                     size="md"
-                    leftIcon={<Download size={15} />}
+                    leftIcon={<Download size={14} />}
                     data-testid="open-xray-install-btn"
                     disabled={anyActivating || installActive || !node.enabled}
                     onClick={onOpenXrayInstall}
@@ -140,18 +136,21 @@ export function NodeCoreSetupView({
                       : t('nodes.coreInstall.installXray')}
                   </Button>
                 ) : null}
-                <Button
-                  variant={info.state === 'not_installed' ? 'secondary' : 'primary'}
-                  size="md"
+
+                <Link
+                  to="/nodes/$id/core/edit"
+                  params={{ id: String(node.id) }}
+                  search={{ driver: card.type }}
                   data-testid={`activate-core-${card.type}`}
-                  loading={isActivatingThis}
-                  disabled={anyActivating || (card.type === 'xray' && installActive)}
-                  onClick={() => onActivateCore(card.type)}
+                  className={
+                    isPrimaryConfigure
+                      ? 'inline-flex h-9 items-center gap-1.5 rounded-md bg-accent-action px-4 text-[0.8125rem] font-medium text-btn-primary-text transition-colors hover:bg-accent-action-hover focus-visible:outline-2 focus-visible:outline-focus-ring'
+                      : 'inline-flex h-9 items-center gap-1.5 rounded-md border border-line-rim bg-elevated px-4 text-[0.8125rem] font-medium text-fg transition-colors hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-focus-ring'
+                  }
                 >
-                  {isActivatingThis
-                    ? t('nodes.coreSetup.activating')
-                    : t('nodes.coreSetup.activateAndConfigure')}
-                </Button>
+                  <span>{card.configureLabel}</span>
+                  <span aria-hidden="true">→</span>
+                </Link>
               </div>
             </div>
           );

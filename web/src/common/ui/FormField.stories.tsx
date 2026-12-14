@@ -60,7 +60,7 @@ export const SecretInputFocused = meta.story({
     await expect(wrapper).not.toBeNull();
     const wrapperStyle = getComputedStyle(wrapper!);
     await expect(wrapperStyle.borderRadius).toBe('8px');
-    await expect(wrapperStyle.outlineStyle).toBe('solid');
+    await expect(wrapperStyle.outlineStyle).toBe('none');
     await expect(wrapperStyle.boxShadow).not.toBe('none');
   },
 });

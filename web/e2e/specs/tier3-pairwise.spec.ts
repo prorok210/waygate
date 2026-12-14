@@ -376,7 +376,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       expect(bodyHtml).not.toContain(rotatedSecret);
 
       await page.goto(`/nodes/${node.id}?tab=ip`);
-      await expect(page.locator('#node-ip-provider')).toContainText(updatedProvName);
+      await expect(page.getByTestId('node-providers-card')).toContainText(updatedProvName);
     });
 
     test('T3-07: IP Check on S12 -> S05 Node IP tab -> S03 clean header & Command Palette consistency', async ({
@@ -504,12 +504,15 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
 
       await page.goto(`/nodes/${node.id}?tab=ip`);
-      await selectRadixOption(page, page.locator('#node-ip-provider'), '');
-      await page.getByRole('button', { name: 'Save Bindings' }).click();
+      await page.getByTestId('node-providers-edit-btn').click();
+      await page.getByTestId('node-detail-providers-unbind-vm-provider').click();
+      await page.getByTestId('node-providers-save-btn').click();
       await expect(page.getByText('Provider bindings updated')).toBeVisible();
 
       await page.reload();
-      await expectRadixSelectValue(page.locator('#node-ip-provider'), '');
+      await expect(page.getByTestId('node-providers-card')).toContainText(
+        'No providers bound to this node yet.',
+      );
 
       await page.goto('/providers');
       const unboundRow = page.locator('tr', { hasText: provider.name });
@@ -727,7 +730,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await resetState();
     });
 
-    test('T3-14: S05 Validate & Save Only -> S03 Live Fleet Sync -> mockAgent PUT -> S14 Audit meta', async ({
+    test('T3-14: S05 Validate & Save & Apply -> S03 Live Fleet Sync -> mockAgent PUT -> S14 Audit meta', async ({
       api,
       harness,
       mockAgent,
@@ -739,17 +742,14 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await mockAgent.clearRequests();
 
       await injectSessionCookies(page, api);
-      await page.goto(`/nodes/${node.id}?tab=config`);
+      await page.goto(`/nodes/${node.id}/core/edit`);
 
-      await page
-        .getByRole('radiogroup', { name: 'Client transport' })
-        .getByRole('radio', { name: 'vision' })
-        .click();
-      await page.getByRole('button', { name: 'Validate (Dry-Run)' }).click();
-      await expect(page.getByText('Configuration validated cleanly')).toBeVisible();
+      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
+      await page.getByRole('button', { name: 'Validate', exact: true }).click();
+      await expect(page.getByText('Validation passed')).toBeVisible();
 
-      await page.getByRole('button', { name: 'Save Only' }).click();
-      await expect(page.getByText('Configuration saved (pending sync)')).toBeVisible();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText('Configuration saved & applied')).toBeVisible();
 
       await page.goto('/');
       const fleetRow = page.locator(`[data-testid="fleet-node-row-${node.id}"]`);
@@ -772,7 +772,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.getByRole('button', { name: 'Copy Meta JSON' })).toBeVisible();
     });
 
-    test('T3-15: failApply -> S05 APPLY_DEFERRED Retry Sync -> S03 Restart Core', async ({
+    test('T3-15: failApply -> S05 Saved Without Live Apply Retry Sync -> S03 Restart Core', async ({
       api,
       harness,
       mockAgent,
@@ -784,15 +784,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await mockAgent.setOptions({ failApply: true });
 
       await injectSessionCookies(page, api);
-      await page.goto(`/nodes/${node.id}?tab=config`);
+      await page.goto(`/nodes/${node.id}/core/edit`);
 
-      await page
-        .getByRole('radiogroup', { name: 'Client transport' })
-        .getByRole('radio', { name: 'vision' })
-        .click();
+      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
       await page.getByRole('button', { name: 'Save & Apply' }).click();
 
-      await expect(page.getByText('APPLY_DEFERRED')).toBeVisible();
+      await expect(page.getByText('Saved Without Live Apply')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Retry Sync' })).toBeVisible();
 
       await mockAgent.setOptions({ failApply: false });
@@ -806,7 +803,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.getByText('Node core restarted')).toBeVisible();
     });
 
-    test('T3-16: S05 concurrent REMOTE_UPDATE banner + Reset to Managed + AddNodeDrawer dirty discard guard', async ({
+    test('T3-16: S05 concurrent Remote Status Updated banner + Reset to Defaults + AddNodeDrawer dirty discard guard', async ({
       api,
       harness,
       page,
@@ -827,7 +824,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByRole('button', { name: 'Discard Changes' }).click();
       await expect(page.getByRole('dialog')).toBeHidden();
 
-      await page.goto(`/nodes/${node.id}?tab=config`);
+      await page.goto(`/nodes/${node.id}/core/edit`);
       await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible();
       await page
         .getByRole('radiogroup', { name: 'Configuration mode' })
@@ -837,12 +834,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       // Mutate node in background to trigger SSE node_update while dirty
       await api.patch(`/api/v1/nodes/${node.id}`, { host_label_base: 'Updated-BG' });
-      await expect(page.getByText('REMOTE_UPDATE')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText('Remote Status Updated')).toBeVisible({ timeout: 15_000 });
 
       await page.getByRole('button', { name: 'Reload Latest' }).click();
-      await expect(page.getByText('REMOTE_UPDATE')).toBeHidden();
+      await expect(page.getByText('Remote Status Updated')).toBeHidden();
 
-      // Switch to raw mode, save valid raw config, and Reset to Builder
+      // Switch to raw mode, save valid raw config, and Reset to Defaults
       await page
         .getByRole('radiogroup', { name: 'Configuration mode' })
         .getByRole('radio', { name: 'Raw' })
@@ -873,10 +870,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
           2,
         ),
       );
-      await page.getByRole('button', { name: 'Save Only' }).click();
-      await expect(page.getByText('Configuration saved (pending sync)')).toBeVisible();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText('Configuration saved & applied')).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
 
-      await page.getByRole('button', { name: 'Reset to Builder' }).click();
+      await page.getByTestId('core-edit-config-btn').click();
+      await page.getByRole('button', { name: 'Reset to Defaults' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Reset & Apply' }).click();
       await expect(page.getByText('Reset to Builder configuration')).toBeVisible();
     });

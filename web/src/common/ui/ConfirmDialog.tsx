@@ -242,7 +242,7 @@ export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProp
           : null;
       const restoreOutside = hideModalOutside(el);
       if (!el.contains(document.activeElement)) {
-        (cancelRef.current ?? titleRef.current ?? el).focus();
+        (cancelRef.current ?? titleRef.current ?? el).focus({ preventScroll: true });
       }
       return () => {
         restoreOutside();
@@ -253,7 +253,7 @@ export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProp
             document.activeElement === document.body ||
             el.contains(document.activeElement))
         ) {
-          previousActive.focus();
+          previousActive.focus({ preventScroll: true });
         }
       };
     },

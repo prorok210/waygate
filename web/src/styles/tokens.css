@@ -154,6 +154,18 @@
   --brand-provider-hetzner: #d50c2d;
   --brand-provider-cloudflare: #f38020;
   --brand-provider-sprintbox: #00c5aa;
+  --brand-os-debian: #f43f6e;
+  --brand-os-ubuntu: #e95420;
+  --brand-os-alpine: #29a8df;
+  --brand-os-rocky: #10b981;
+  --brand-os-alma: #3b9eff;
+  --brand-os-centos: #b85cd6;
+  --brand-os-fedora: #51a2da;
+  --brand-os-arch: #1793d1;
+  --brand-os-opensuse: #73ba25;
+  --brand-os-nixos: #7ebae4;
+  --brand-os-freebsd: #eb4d4b;
+  --brand-os-redhat: #f04438;
 
   /* Telemetry Accents & Focus */
   --accent-primary: #14b8a6;

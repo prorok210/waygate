@@ -3,5 +3,7 @@ export * from './BrandMark';
 export * from './NavIcons';
 export * from './ProtocolIcons';
 export * from './ProviderIcons';
+export * from './hostOs';
+export * from './OsIcons';
 export * from './StatusCoreIcons';
 export * from './ActionIcons';

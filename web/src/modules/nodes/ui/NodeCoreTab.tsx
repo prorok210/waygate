@@ -1,28 +1,33 @@
-import type {
-  ChainDTO,
-  CoreInstallStatusDTO,
-  InstalledCoreInfoDTO,
-  NodeDTO,
-  NodeDetailDTO,
-} from '@/api/types';
-import { cn } from '@/common/cn';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import type { ChainDTO, CoreInstallStatusDTO, NodeDTO, NodeDetailDTO } from '@/api/types';
 import {
   Button,
+  CodeIcon,
   CoreHaproxy,
   CoreXray,
   Download,
+  Drawer,
+  EditIcon,
+  InlineAlertBanner,
   Pill,
-  PillLabel,
   Refresh,
   Skeleton,
   StatusBadge,
+  useToast,
 } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, useStatusLabel } from '@/i18n';
+import { nodesQueries } from '../api/nodes.queries';
+import { formatConfigForDisplay } from '../model/configSyntax';
 import { resolveInstalledXrayInfo } from '../model/coreInstall';
+import { resolveRenderedFilename } from '../model/nodeCoreModel';
 import { getNodeCoreStatus, isNodeCoreConfigured, resolveActiveCoreVersion } from '../model/nodeValidation';
 import { CoreInstallProgressBanner } from './CoreInstallProgressBanner';
-import { NodeConfigWorkbench } from './NodeConfigWorkbench';
+import { RenderedConfigPreview } from './NodeConfigWorkbench/RenderedConfigPreview';
+import { NodeRawConfigReadOnlyCard } from './NodeCoreReadOnlyParts';
 import { NodeCoreSetupView } from './NodeCoreSetupView';
+import { NodeHAProxySpecView, NodeXraySpecView } from './NodeCoreSpecCards';
 
 export interface NodeCoreTabProps {
   detail: NodeDetailDTO;
@@ -40,44 +45,7 @@ export interface NodeCoreTabProps {
   onRestart: () => void;
   onOpenXrayInstall: () => void;
   onDismissCoreInstall: () => void;
-  onDirtyChange: (dirty: boolean) => void;
-}
-
-function HostBinaryPill({ core }: { core: InstalledCoreInfoDTO }) {
-  const { t } = useI18n();
-  const displayName = core.type === 'xray' ? 'Xray' : core.type === 'haproxy' ? 'HAProxy' : core.type;
-  const label = core.available
-    ? core.version
-      ? t('nodes.installedCores.installedWithVersion', { core: displayName, version: core.version })
-      : t('nodes.installedCores.installed', { core: displayName })
-    : t('nodes.installedCores.notInstalled', { core: displayName });
-
-  return (
-    <Pill
-      size="md"
-      data-testid={`core-installed-binary-${core.type}`}
-      icon={core.type === 'haproxy' ? <CoreHaproxy size={12} /> : <CoreXray size={12} />}
-      className={cn(
-        'mono',
-        core.available
-          ? core.type === 'haproxy'
-            ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
-            : 'border-series-teal/35 bg-teal-tint text-series-teal'
-          : 'border-line-hairline bg-input text-fg-muted',
-      )}
-    >
-      <PillLabel>{label}</PillLabel>
-      {core.managed ? (
-        <span
-          data-testid={core.type === 'xray' ? 'core-xray-agent-owned-tag' : undefined}
-          title={t('nodes.coreInstall.managedByAgent')}
-          className="rounded-sm bg-elevated px-1 text-[0.6875rem] text-fg-secondary"
-        >
-          {t('nodes.coreInstall.agentOwnedBadge')}
-        </span>
-      ) : null}
-    </Pill>
-  );
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export function NodeCoreTab({
@@ -96,12 +64,25 @@ export function NodeCoreTab({
   onRestart,
   onOpenXrayInstall,
   onDismissCoreInstall,
-  onDirtyChange,
 }: NodeCoreTabProps) {
   const { t } = useI18n();
+  const statusLabel = useStatusLabel();
+  const { toast } = useToast();
   const { node, xray_status } = detail;
   const coreConfigured = isNodeCoreConfigured(node);
   const showInstallBanner = Boolean(coreInstallStatus && coreInstallStatus.state !== 'idle');
+
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [revealSecrets, setRevealSecrets] = useState(false);
+
+  const configQuery = useQuery({
+    ...nodesQueries.config(node.id, revealSecrets),
+    enabled: coreConfigured,
+  });
+  const coresQuery = useQuery({
+    ...nodesQueries.cores(),
+    enabled: coreConfigured,
+  });
 
   if (!coreConfigured || activatingCore !== null) {
     return (
@@ -121,162 +102,250 @@ export function NodeCoreTab({
     );
   }
 
+  const snapshot = configQuery.data;
+  const cores = coresQuery.data?.items ?? [];
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
-  const coreVersion = resolveActiveCoreVersion(node, xray_status.last_xray_version);
   const currentCoreType = coreStatus.coreType;
+  const coreVersion = resolveActiveCoreVersion(node, xray_status.last_xray_version);
   const xrayInfo = resolveInstalledXrayInfo(node);
-  const installedCores = node.installed_cores ?? [];
-  const configHashShort = node.last_config_hash
-    ? node.last_config_hash.slice(0, 8)
-    : t('nodes.overview.pending');
 
   const coreName =
     currentCoreType === 'xray'
-      ? t('nodes.coreStatus.xrayName')
+      ? t('nodes.coreStatus.xrayShort')
       : currentCoreType === 'haproxy'
-        ? t('nodes.coreStatus.haproxyName')
+        ? t('nodes.coreStatus.haproxyShort')
         : currentCoreType;
 
   const coreIcon =
     currentCoreType === 'haproxy' ? (
-      <CoreHaproxy size={18} className="shrink-0 text-series-orchid" aria-hidden="true" />
+      <CoreHaproxy size={20} className="shrink-0 text-series-orchid" aria-hidden="true" />
     ) : (
-      <CoreXray size={18} className="shrink-0 text-series-teal" aria-hidden="true" />
+      <CoreXray size={20} className="shrink-0 text-series-teal" aria-hidden="true" />
     );
+
+  const coreStateLabel = !node.enabled
+    ? t('nodes.agentStatus.disabled')
+    : coreStatus.running
+      ? t('nodes.coreStatus.running')
+      : t('nodes.coreStatus.down');
+
+  const coreStateTone = !node.enabled
+    ? 'muted'
+    : coreStatus.running
+      ? 'ok'
+      : coreStatus.tone === 'warn'
+        ? 'warn'
+        : 'crit';
+
+  const configMode = snapshot?.config_mode ?? node.config_mode ?? 'managed';
+  const showNonManagedModePill = configMode === 'raw' || configMode === 'template';
+  const nonManagedModeLabel =
+    configMode === 'raw' ? t('nodes.coreTab.rawModeMeta') : t('nodes.coreTab.templateModeMeta');
+
+  const syncHash = (snapshot?.rendered_hash || node.last_config_hash || '').slice(0, 8);
+  const syncVariant = snapshot ? (snapshot.in_sync ? 'in_sync' : 'drifted') : 'in_sync';
+
+  const configFormat =
+    cores.find((c) => c.type === currentCoreType)?.config_format ??
+    (currentCoreType === 'haproxy' ? 'haproxy' : 'json');
+  const renderedFilename = resolveRenderedFilename(currentCoreType, cores);
+  const renderedText = formatConfigForDisplay(
+    snapshot?.rendered_config || snapshot?.config_template || '',
+    configFormat,
+  );
+  const rawDisplayText = formatConfigForDisplay(
+    snapshot?.config_template || snapshot?.rendered_config || '',
+    configFormat,
+  );
 
   const actionsDisabled = !node.enabled || coreInstallActive || coreSwitchPending;
 
+  const handleToggleRevealSecrets = () => {
+    const next = !revealSecrets;
+    setRevealSecrets(next);
+    if (next) {
+      toast({
+        severity: 'warning',
+        title: t('nodes.workbench.secretsRevealedTitle'),
+        description: t('nodes.workbench.secretsRevealedMessage'),
+      });
+    }
+  };
+
+  const handleCopyConfig = async (text: string) => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      const masked = snapshot?.secrets_masked ?? !revealSecrets;
+      toast({
+        severity: masked ? 'warning' : 'success',
+        title: masked ? t('nodes.workbench.copiedMaskedTitle') : t('nodes.workbench.copiedTitle'),
+        description: masked ? t('nodes.workbench.copiedMaskedDescription') : undefined,
+      });
+    } catch {
+      toast({ severity: 'error', title: t('nodes.workbench.clipboardUnavailable') });
+    }
+  };
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       <section
         data-testid="core-runtime-card"
         aria-label={coreName}
-        className="waygate-card flex flex-col gap-3.5 rounded-lg border border-line-hairline bg-surface p-5"
+        className="waygate-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-surface px-5 py-3.5"
       >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2.5">
-              {coreIcon}
-              <h2 className="type-title text-fg">{coreName}</h2>
-              <StatusBadge
-                tone={coreStatus.running ? 'ok' : coreStatus.tone}
-                label={coreStatus.running ? t('nodes.coreStatus.running') : t('nodes.coreStatus.down')}
-                size="sm"
-              />
-              {coreVersion ? (
-                <span translate="no" className="type-mono-sm text-fg-secondary">
-                  {coreVersion}
-                </span>
-              ) : null}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {currentCoreType === 'xray' && xrayInfo.managed ? (
-                <span data-testid="core-xray-managed-badge">
-                  <StatusBadge tone="info" size="sm" label={t('nodes.coreInstall.managedByAgent')} />
-                </span>
-              ) : null}
-              {currentCoreType === 'haproxy' ? (
-                <span data-testid="core-haproxy-system-package-badge">
-                  <StatusBadge
-                    tone="muted"
-                    size="sm"
-                    label={t('nodes.coreInstall.haproxySystemPackageShort')}
-                  />
-                </span>
-              ) : null}
-              <span
-                data-testid="core-config-hash"
-                className="type-mono-sm inline-flex items-center gap-1.5 rounded-sm border border-line-hairline bg-input px-2 py-0.5 text-fg-secondary"
-              >
-                <span>{t('nodes.coreTab.configHashLabel')}:</span>
-                <span translate="no" className="text-fg">
-                  {configHashShort}
-                </span>
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<Refresh size={14} />}
-              loading={syncPending}
-              disabled={actionsDisabled}
-              onClick={onSync}
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          {coreIcon}
+          <h2 className="type-heading text-fg">{coreName}</h2>
+          {coreVersion ? (
+            <span translate="no" className="type-mono-sm text-fg-muted">
+              {coreVersion}
+            </span>
+          ) : null}
+          <StatusBadge tone={coreStateTone} size="sm" label={coreStateLabel} />
+          {snapshot || syncHash ? (
+            <span
+              title={syncHash ? t('nodes.coreTab.configHashTooltip', { hash: syncHash }) : undefined}
+              className="inline-flex"
             >
-              {t('nodes.sync')}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={restartPending}
-              disabled={actionsDisabled}
-              onClick={onRestart}
-            >
-              {t('nodes.restartCore')}
-            </Button>
-            {currentCoreType === 'xray' ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={<Download size={14} />}
-                data-testid="core-xray-install-btn"
-                disabled={actionsDisabled}
-                onClick={onOpenXrayInstall}
-              >
-                {xrayInfo.state === 'not_installed'
-                  ? t('nodes.coreInstall.installXray')
-                  : t('nodes.coreInstall.upgradeReinstallXray')}
-              </Button>
-            ) : null}
-            <Button
-              variant="danger-outline"
-              size="sm"
-              data-testid="deactivate-core-btn"
-              disabled={coreInstallActive || coreSwitchPending}
-              onClick={onDeactivateCore}
-            >
-              {t('nodes.coreTab.deactivateCore')}
-            </Button>
-          </div>
+              <StatusBadge variant={syncVariant} size="sm" label={statusLabel(syncVariant)} />
+            </span>
+          ) : null}
+          {showNonManagedModePill ? (
+            <Pill size="sm" className="border-line-hairline bg-input text-fg-secondary">
+              {nonManagedModeLabel}
+            </Pill>
+          ) : null}
         </div>
 
-        {installedCores.length > 0 ? (
-          <div
-            data-testid="core-installed-binaries"
-            className="flex flex-wrap items-center gap-2 border-t border-line-divider pt-3"
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/nodes/$id/core/edit"
+            params={{ id: String(node.id) }}
+            data-testid="core-edit-config-btn"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent-action px-3 text-[0.75rem] font-medium text-btn-primary-text transition-colors hover:bg-accent-action-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
           >
-            <span className="type-meta text-fg-muted">{t('nodes.coreTab.hostBinariesLabel')}:</span>
-            {installedCores.map((core) => (
-              <HostBinaryPill key={core.type} core={core} />
-            ))}
-          </div>
-        ) : null}
+            <EditIcon size={14} aria-hidden="true" />
+            <span>{t('nodes.coreTab.editConfiguration')}</span>
+          </Link>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Refresh size={14} />}
+            loading={syncPending}
+            disabled={actionsDisabled}
+            onClick={onSync}
+          >
+            {t('nodes.sync')}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={restartPending}
+            disabled={actionsDisabled}
+            onClick={onRestart}
+          >
+            {t('nodes.coreTab.restartShort')}
+          </Button>
+          {currentCoreType === 'xray' ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Download size={14} />}
+              data-testid="core-xray-install-btn"
+              disabled={actionsDisabled}
+              onClick={onOpenXrayInstall}
+            >
+              {xrayInfo.state === 'not_installed'
+                ? t('nodes.coreTab.installXrayShort')
+                : t('nodes.coreTab.updateXrayShort')}
+            </Button>
+          ) : null}
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<CodeIcon size={14} />}
+            data-testid="core-preview-config-btn"
+            onClick={() => setPreviewOpen(true)}
+          >
+            {t('nodes.workbench.inspectRendered')}
+          </Button>
+
+          <span aria-hidden="true" className="mx-0.5 hidden h-5 w-px bg-line-divider sm:inline-block" />
+
+          <Button
+            variant="danger-outline"
+            size="sm"
+            data-testid="deactivate-core-btn"
+            disabled={coreInstallActive || coreSwitchPending}
+            onClick={onDeactivateCore}
+          >
+            {t('nodes.coreTab.deactivateShort')}
+          </Button>
+        </div>
       </section>
 
       {showInstallBanner && coreInstallStatus ? (
         <CoreInstallProgressBanner status={coreInstallStatus} onDismiss={onDismissCoreInstall} />
       ) : null}
 
-      {coreSwitchPending ? (
-        <div className="flex flex-col gap-4">
-          <Skeleton variant="card" />
-          <Skeleton variant="card" />
-        </div>
-      ) : (
-        <NodeConfigWorkbench
-          key={`${node.id}-${node.core_type}`}
-          nodeId={node.id}
-          agentAddr={node.agent_addr || node.tunnel?.remote_addr || node.agent_id || node.name}
-          node={node}
-          chains={chains}
-          nodes={nodes}
-          hideCoreSwitcher
-          onDirtyChange={onDirtyChange}
+      {configQuery.isError ? (
+        <InlineAlertBanner
+          severity="error"
+          message={
+            configQuery.error instanceof Error
+              ? configQuery.error.message
+              : t('nodes.workbench.loadConfigFailed')
+          }
+          action={{ label: t('nodes.detail.retry'), onClick: () => void configQuery.refetch() }}
         />
+      ) : configQuery.isLoading || coreSwitchPending ? (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Skeleton variant="card" className="h-64" />
+          <Skeleton variant="card" className="h-64" />
+        </div>
+      ) : configMode === 'raw' || configMode === 'template' ? (
+        <NodeRawConfigReadOnlyCard
+          nodeId={node.id}
+          filename={renderedFilename}
+          configFormat={configFormat}
+          content={rawDisplayText}
+          revealSecrets={revealSecrets}
+          onToggleRevealSecrets={handleToggleRevealSecrets}
+          onCopy={() => void handleCopyConfig(rawDisplayText)}
+        />
+      ) : currentCoreType === 'haproxy' ? (
+        <NodeHAProxySpecView node={node} snapshot={snapshot} chains={chains} nodes={nodes} />
+      ) : (
+        <NodeXraySpecView node={node} snapshot={snapshot} />
       )}
+
+      <Drawer
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        width={560}
+        hideHeader
+        title={t('nodes.coreTab.configPreviewTitle')}
+        closeLabel={t('common.dialog.closeAria')}
+        bodyClassName="overflow-hidden p-0"
+      >
+        <RenderedConfigPreview
+          text={renderedText}
+          configFormat={configFormat}
+          filename={renderedFilename}
+          secretsMasked={snapshot?.secrets_masked ?? !revealSecrets}
+          revealSecrets={revealSecrets}
+          hasSyntaxError={false}
+          previewPending={configQuery.isFetching}
+          fullHeight
+          onRefreshPreview={() => void configQuery.refetch()}
+          onToggleRevealSecrets={handleToggleRevealSecrets}
+          onCopy={() => void handleCopyConfig(renderedText)}
+          onClose={() => setPreviewOpen(false)}
+          closeLabel={t('common.dialog.closeAria')}
+        />
+      </Drawer>
     </div>
   );
 }

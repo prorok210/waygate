@@ -11,6 +11,7 @@ import {
   buildMockNodeDetail,
   buildMockNodeHostInfo,
   buildMockNodeProviderInfo,
+  renderMockCoreConfig,
 } from './fixturesNodeDetail';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 import { clearMockCoreInstallJob } from './handlersOps';
@@ -159,18 +160,54 @@ export const nodeHandlers = [
     const cfg = buildMockNodeConfig(parseId(params.id));
     return cfg ? HttpResponse.json(cfg) : notFound('node');
   }),
-  http.post('/api/v1/nodes/:id/config/preview', ({ params }) => {
-    const cfg = buildMockNodeConfig(parseId(params.id));
-    if (!cfg) return notFound('node');
+  http.post('/api/v1/nodes/:id/core/switch', async ({ params, request }) => {
+    const id = parseId(params.id);
+    const existing = getMockNode(id);
+    if (!existing) return notFound('node');
+    const body = (await request.json().catch(() => ({}))) as { core_type?: string };
+    const nextCore = (body.core_type ?? 'none').trim().toLowerCase();
+    const updated = patchMockNode(id, {
+      core_type: nextCore,
+      last_core_version: nextCore === 'haproxy' ? '3.0.6' : nextCore === 'xray' ? '25.1.1' : '',
+      core_running: nextCore !== 'none',
+    });
+    if (!updated) return notFound('node');
+    return HttpResponse.json({
+      node: updated,
+      core_type: nextCore,
+      core_running: nextCore !== 'none',
+      core_version: updated.last_core_version,
+    });
+  }),
+  http.post('/api/v1/nodes/:id/config/preview', async ({ params, request }) => {
+    const id = parseId(params.id);
+    const node = getMockNode(id);
+    const cfg = buildMockNodeConfig(id);
+    if (!cfg || !node) return notFound('node');
+    const body = (await request.json().catch(() => ({}))) as Partial<NodeConfigUpdateRequest>;
+    const coreType = body.core_type || cfg.core_type || 'xray';
+    const isHaproxy = coreType === 'haproxy';
+    const nextCoreConfig = (body.core_config as Record<string, unknown> | undefined) ?? cfg.core_config;
+    const rendered =
+      body.config_mode === 'raw' && body.config_template
+        ? body.config_template
+        : renderMockCoreConfig(node, coreType, nextCoreConfig);
+    const renderedHash =
+      rendered === cfg.rendered_config
+        ? cfg.rendered_hash || 'draft001'
+        : Array.from(rendered)
+            .reduce((acc, ch) => ((acc << 5) - acc + ch.charCodeAt(0)) >>> 0, 2166136261)
+            .toString(16)
+            .padStart(8, '0');
     return HttpResponse.json({
       node_id: cfg.node_id,
-      core_type: cfg.core_type,
-      config_mode: cfg.config_mode,
-      config_format: cfg.core_type === 'haproxy' ? 'haproxy' : 'json',
-      core_config: cfg.core_config,
-      rendered_config: cfg.rendered_config,
-      rendered_hash: cfg.rendered_hash,
-      structural_hash: cfg.rendered_hash,
+      core_type: coreType,
+      config_mode: body.config_mode ?? cfg.config_mode,
+      config_format: isHaproxy ? 'haproxy' : 'json',
+      core_config: nextCoreConfig,
+      rendered_config: rendered,
+      rendered_hash: renderedHash,
+      structural_hash: renderedHash,
       secrets_masked: true,
     });
   }),

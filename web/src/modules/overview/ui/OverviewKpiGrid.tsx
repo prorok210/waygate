@@ -97,7 +97,7 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
             label: t('overview.kpiNodeErrBadge', { count: aggregates.needsAttentionCount }),
             tone: 'crit' as const,
           }
-        : { label: t('overview.kpiNoFiringBadge'), tone: 'ok' as const };
+        : undefined;
 
   return (
     <div

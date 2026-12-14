@@ -491,6 +491,7 @@ describe('AppRoot & routes integration', () => {
     { path: '/', expectedTitle: 'waygate · Cluster Overview', expectedText: /Cluster Overview/i },
     { path: '/nodes', expectedTitle: 'waygate · Nodes', expectedText: /Cluster Nodes/i },
     { path: '/nodes/2', expectedTitle: 'waygate · Node Detail', expectedText: /edge-eu-02/i },
+    { path: '/nodes/2/core/edit', expectedTitle: 'waygate · Node Detail', expectedText: /Configure Xray/i },
     { path: '/cores', expectedTitle: 'waygate · System Settings', expectedText: /Core & Templates/i },
     { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
     { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /Cloud & DNS Providers/i },
@@ -514,7 +515,7 @@ describe('AppRoot & routes integration', () => {
     {
       path: '/ip-lifecycle?node_id=2&rotation=14',
       expectedTitle: 'waygate · Node Detail',
-      expectedText: /Node IP Center & Providers/i,
+      expectedText: /IP Health & Rotations/i,
     },
     { path: '/audit', expectedTitle: 'waygate · Audit Log', expectedText: /Audit Log/i },
     { path: '/account', expectedTitle: 'waygate · Account Security', expectedText: /Account Security/i },

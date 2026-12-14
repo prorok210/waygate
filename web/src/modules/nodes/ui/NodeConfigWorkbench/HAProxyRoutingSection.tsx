@@ -1,11 +1,8 @@
-import { useMemo } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { ChainDTO, NodeDTO } from '@/api/types';
-import { FormField, Select, StatusBadge } from '@/common/ui';
+import { FormField, Select, StatusBadge, Switch } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { formatTransitFamilyLabel } from '@/modules/chains';
 import {
-  computeActiveHAProxyRoutes,
   updateTopConfigField,
   type ActiveHAProxyRoute,
   type HAProxyResolvedConfig,
@@ -13,23 +10,28 @@ import {
 
 export interface HAProxyActiveRoutesTableProps {
   routes: readonly ActiveHAProxyRoute[];
+  hideHeader?: boolean;
 }
 
-export function HAProxyActiveRoutesTable({ routes }: HAProxyActiveRoutesTableProps) {
+export function HAProxyActiveRoutesTable({ routes, hideHeader = false }: HAProxyActiveRoutesTableProps) {
   const { t } = useI18n();
 
   return (
-    <div className="flex flex-col gap-2 pt-1">
-      <span className="type-header text-series-teal">{t('cores.haproxyForm.activeRoutesTitle')}</span>
+    <div className={hideHeader ? 'flex flex-col gap-2' : 'flex flex-col gap-2 pt-1'}>
+      {!hideHeader ? (
+        <span className="type-meta font-semibold text-fg-secondary">
+          {t('cores.haproxyForm.activeRoutesTitle')}
+        </span>
+      ) : null}
       {routes.length === 0 ? (
-        <div className="rounded-md border border-line-divider bg-surface px-3.5 py-3 text-[0.8125rem] text-fg-muted">
+        <div className="rounded-md border border-line-divider bg-input/50 px-3.5 py-2.5 text-[0.8125rem] text-fg-muted">
           {t('cores.haproxyForm.activeRoutesEmpty')}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-md border border-line-hairline bg-surface">
+        <div className="overflow-x-auto rounded-md border border-line-hairline bg-input/40">
           <table className="w-full border-collapse text-left" data-testid="haproxy-active-routes-table">
             <thead>
-              <tr className="h-9 border-b border-line-divider bg-elevated">
+              <tr className="h-9 border-b border-line-divider bg-elevated/60">
                 <th className="type-header px-3 text-fg-secondary">
                   {t('cores.haproxyForm.colDownstreamSni')}
                 </th>
@@ -84,102 +86,86 @@ export function HAProxyActiveRoutesTable({ routes }: HAProxyActiveRoutesTablePro
 }
 
 export interface HAProxyRoutingSectionProps {
-  nodeId: number;
   values: HAProxyResolvedConfig;
   coreConfig: Record<string, unknown>;
-  chains: readonly ChainDTO[];
-  nodes?: readonly NodeDTO[];
-  renderedConfig?: string;
   onChangeConfig: (next: Record<string, unknown>) => void;
 }
 
-export function HAProxyRoutingSection({
-  nodeId,
-  values,
-  coreConfig,
-  chains,
-  nodes,
-  renderedConfig,
-  onChangeConfig,
-}: HAProxyRoutingSectionProps) {
+export function HAProxyRoutingSection({ values, coreConfig, onChangeConfig }: HAProxyRoutingSectionProps) {
   const { t } = useI18n();
   const update = (key: string, val: unknown) => onChangeConfig(updateTopConfigField(coreConfig, key, val));
 
-  const routes = useMemo(
-    () =>
-      computeActiveHAProxyRoutes({
-        nodeId,
-        chains,
-        defaultListenPort: values.default_listen_port,
-        renderedConfig,
-        nodes,
-      }),
-    [chains, nodeId, nodes, renderedConfig, values.default_listen_port],
-  );
-
   return (
-    <section className="flex flex-col gap-3 rounded-md border border-line-divider bg-input/60 p-4">
+    <section id="sec-routing" className="flex flex-col gap-4 px-6 py-5">
       <div className="flex flex-col gap-0.5">
-        <h4 className="type-header text-fg-secondary">{t('cores.haproxyForm.routingTitle')}</h4>
-        <span className="type-meta text-fg-muted">{t('cores.haproxyForm.routingSubtitle')}</span>
+        <h3 className="type-heading text-fg">{t('cores.haproxyForm.routingTitle')}</h3>
+        <p className="type-meta text-fg-secondary">{t('cores.haproxyForm.routingSubtitle')}</p>
       </div>
 
-      <FormField id="core-ha-sni-mode" label={t('cores.haproxyForm.sniRoutingMode')}>
-        <Select
-          id="core-ha-sni-mode"
-          value={values.sni_routing_mode}
-          onChange={(e) => update('sni_routing_mode', e.target.value)}
-        >
-          <option value="auto">{t('cores.haproxyForm.sniAuto')}</option>
-          <option value="always">{t('cores.haproxyForm.sniAlways')}</option>
-          <option value="off">{t('cores.haproxyForm.sniOff')}</option>
-        </Select>
-      </FormField>
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="max-w-xs">
+          <FormField id="core-ha-sni-mode" label={t('cores.haproxyForm.sniRoutingMode')}>
+            <Select
+              id="core-ha-sni-mode"
+              value={values.sni_routing_mode}
+              onChange={(e) => update('sni_routing_mode', e.target.value)}
+            >
+              <option value="auto">{t('cores.haproxyForm.sniAuto')}</option>
+              <option value="always">{t('cores.haproxyForm.sniAlways')}</option>
+              <option value="off">{t('cores.haproxyForm.sniOff')}</option>
+            </Select>
+          </FormField>
+        </div>
 
-      <div className="flex flex-wrap gap-4 pt-1">
-        {(
-          [
-            {
-              id: 'core-ha-proxy-v2',
-              key: 'send_proxy_v2',
-              checked: values.send_proxy_v2,
-              label: t('cores.haproxyForm.sendProxyV2'),
-            },
-            { id: 'core-ha-tcpka', key: 'tcpka', checked: values.tcpka, label: t('cores.haproxyForm.tcpka') },
-            {
-              id: 'core-ha-splice',
-              key: 'splice_auto',
-              checked: values.splice_auto,
-              label: t('cores.haproxyForm.spliceAuto'),
-            },
-            {
-              id: 'core-ha-dontlognull',
-              key: 'dontlognull',
-              checked: values.dontlognull,
-              label: t('cores.haproxyForm.dontlognull'),
-            },
-            {
-              id: 'core-ha-tcplog',
-              key: 'tcplog',
-              checked: values.tcplog,
-              label: t('cores.haproxyForm.tcplog'),
-            },
-          ] as const
-        ).map((item) => (
-          <label key={item.key} className="flex cursor-pointer items-center gap-2 text-[0.8125rem] text-fg">
-            <input
-              id={item.id}
-              type="checkbox"
-              checked={item.checked}
-              onChange={(e) => update(item.key, e.target.checked)}
-              className="size-4 accent-accent"
-            />
-            <span>{item.label}</span>
-          </label>
-        ))}
+        <div className="flex flex-wrap gap-x-6 gap-y-3">
+          {(
+            [
+              {
+                id: 'core-ha-proxy-v2',
+                key: 'send_proxy_v2',
+                checked: values.send_proxy_v2,
+                label: t('cores.haproxyForm.sendProxyV2'),
+              },
+              {
+                id: 'core-ha-tcpka',
+                key: 'tcpka',
+                checked: values.tcpka,
+                label: t('cores.haproxyForm.tcpka'),
+              },
+              {
+                id: 'core-ha-splice',
+                key: 'splice_auto',
+                checked: values.splice_auto,
+                label: t('cores.haproxyForm.spliceAuto'),
+              },
+              {
+                id: 'core-ha-dontlognull',
+                key: 'dontlognull',
+                checked: values.dontlognull,
+                label: t('cores.haproxyForm.dontlognull'),
+              },
+              {
+                id: 'core-ha-tcplog',
+                key: 'tcplog',
+                checked: values.tcplog,
+                label: t('cores.haproxyForm.tcplog'),
+              },
+            ] as const
+          ).map((item) => (
+            <div key={item.key} className="flex items-center gap-2">
+              <Switch
+                id={item.id}
+                aria-label={item.label}
+                checked={item.checked}
+                onCheckedChange={(checked) => update(item.key, checked)}
+              />
+              <label htmlFor={item.id} className="cursor-pointer text-[0.8125rem] text-fg">
+                {item.label}
+              </label>
+            </div>
+          ))}
+        </div>
       </div>
-
-      <HAProxyActiveRoutesTable routes={routes} />
     </section>
   );
 }

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { UIEvent } from 'react';
 import { cn } from '@/common/cn';
-import { InlineAlertBanner, SegmentedControl, Tabs } from '@/common/ui';
+import { Button, CloseButton, EyeOff, EyeOpen, InlineAlertBanner, SegmentedControl, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { tokenizeConfigLine } from '../../model/configSyntax';
 import type { DiffLine, SideBySideRow } from '../../model/configSyntax';
@@ -18,6 +18,10 @@ export interface NodeConfigDiffViewProps {
   candidateHash: string;
   deployedHash: string;
   secretsMasked: boolean;
+  revealSecrets?: boolean;
+  onToggleRevealSecrets?: () => void;
+  onClose?: () => void;
+  closeLabel?: string;
   deployedFetchError?: string;
   diffLines: readonly DiffLine[];
   sideBySideRows: readonly SideBySideRow[];
@@ -31,6 +35,10 @@ export function NodeConfigDiffView({
   candidateHash,
   deployedHash,
   secretsMasked,
+  revealSecrets = false,
+  onToggleRevealSecrets,
+  onClose,
+  closeLabel = 'Close dialog',
   deployedFetchError,
   diffLines,
   sideBySideRows,
@@ -38,6 +46,13 @@ export function NodeConfigDiffView({
   const { t } = useI18n();
   const [desktopLayout, setDesktopLayout] = useState<DesktopDiffLayout>('split');
   const [mobilePane, setMobilePane] = useState<MobilePaneTab>('candidate');
+  const showRevealToggle = Boolean(
+    onToggleRevealSecrets &&
+    (revealSecrets ||
+      secretsMasked ||
+      candidateText.includes('[REDACTED]') ||
+      deployedText.includes('[REDACTED]')),
+  );
 
   const leftPaneRef = useRef<HTMLDivElement | null>(null);
   const rightPaneRef = useRef<HTMLDivElement | null>(null);
@@ -99,23 +114,37 @@ export function NodeConfigDiffView({
   return (
     <div className="flex flex-col">
       {/* Desktop Layout Toggle */}
-      <div className="hidden items-center justify-end border-b border-line-divider bg-rail px-4 py-2 xl:flex">
-        <SegmentedControl
-          aria-label={t('nodes.workbench.diffModeAria')}
-          value={desktopLayout}
-          onValueChange={setDesktopLayout}
-          options={[
-            { value: 'split', label: t('nodes.workbench.diffSplit') },
-            { value: 'unified', label: t('nodes.workbench.diffUnified') },
-          ]}
-        />
+      <div className="hidden items-center justify-between gap-3 border-b border-line-divider bg-rail px-4 py-2.5 xl:flex">
+        <div className="flex items-center gap-2.5">
+          <SegmentedControl
+            aria-label={t('nodes.workbench.diffModeAria')}
+            value={desktopLayout}
+            onValueChange={setDesktopLayout}
+            options={[
+              { value: 'split', label: t('nodes.workbench.diffSplit') },
+              { value: 'unified', label: t('nodes.workbench.diffUnified') },
+            ]}
+          />
+          {showRevealToggle && onToggleRevealSecrets ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={revealSecrets ? <EyeOff size={13} /> : <EyeOpen size={13} />}
+              aria-pressed={revealSecrets}
+              onClick={onToggleRevealSecrets}
+            >
+              {revealSecrets ? t('nodes.workbench.maskSecrets') : t('nodes.workbench.revealSecrets')}
+            </Button>
+          ) : null}
+        </div>
+        {onClose ? <CloseButton aria-label={closeLabel} onClick={onClose} /> : null}
       </div>
 
       {/* Desktop View (>= 1280px) */}
       <div className="hidden p-4 xl:block">
         {desktopLayout === 'unified' ? (
           <div className="overflow-hidden rounded-md border border-line-hairline bg-input">
-            <div className="max-h-[460px] overflow-auto py-2 font-mono text-[0.8125rem] leading-6">
+            <div className="max-h-[540px] overflow-auto py-2 font-mono text-[0.8125rem] leading-6">
               {renderUnifiedLines()}
             </div>
           </div>
@@ -128,16 +157,11 @@ export function NodeConfigDiffView({
                     hash: candidateHash ? candidateHash.slice(0, 8) : 'pending',
                   })}
                 </span>
-                {secretsMasked ? (
-                  <span className="type-mono-sm rounded-sm bg-diff-redact px-2 py-0.5 text-warn">
-                    [REDACTED]
-                  </span>
-                ) : null}
               </div>
               <div
                 ref={leftPaneRef}
                 onScroll={handleLeftScroll}
-                className="max-h-[420px] overflow-auto py-2 font-mono text-[0.8125rem] leading-6"
+                className="max-h-[500px] overflow-auto py-2 font-mono text-[0.8125rem] leading-6"
               >
                 {sideBySideRows.map((row, idx) => (
                   <div
@@ -190,7 +214,7 @@ export function NodeConfigDiffView({
                 <div
                   ref={rightPaneRef}
                   onScroll={handleRightScroll}
-                  className="max-h-[420px] overflow-auto py-2 font-mono text-[0.8125rem] leading-6"
+                  className="max-h-[500px] overflow-auto py-2 font-mono text-[0.8125rem] leading-6"
                 >
                   {sideBySideRows.map((row, idx) => (
                     <div
@@ -228,16 +252,32 @@ export function NodeConfigDiffView({
 
       {/* Tablet / Mobile Tabbed View (< 1280px) */}
       <div className="flex flex-col gap-3 p-4 xl:hidden">
-        <Tabs
-          aria-label={t('nodes.workbench.diffModeAria')}
-          value={mobilePane}
-          onValueChange={setMobilePane}
-          items={[
-            { value: 'candidate', label: t('nodes.workbench.diffMobileCandidate') },
-            { value: 'deployed', label: t('nodes.workbench.diffMobileDeployed') },
-            { value: 'unified', label: t('nodes.workbench.diffMobileUnified') },
-          ]}
-        />
+        <div className="flex items-center justify-between gap-2">
+          <Tabs
+            aria-label={t('nodes.workbench.diffModeAria')}
+            value={mobilePane}
+            onValueChange={setMobilePane}
+            items={[
+              { value: 'candidate', label: t('nodes.workbench.diffMobileCandidate') },
+              { value: 'deployed', label: t('nodes.workbench.diffMobileDeployed') },
+              { value: 'unified', label: t('nodes.workbench.diffMobileUnified') },
+            ]}
+          />
+          <div className="flex items-center gap-1.5">
+            {showRevealToggle && onToggleRevealSecrets ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={revealSecrets ? <EyeOff size={13} /> : <EyeOpen size={13} />}
+                aria-pressed={revealSecrets}
+                onClick={onToggleRevealSecrets}
+              >
+                {revealSecrets ? t('nodes.workbench.maskSecrets') : t('nodes.workbench.revealSecrets')}
+              </Button>
+            ) : null}
+            {onClose ? <CloseButton aria-label={closeLabel} onClick={onClose} /> : null}
+          </div>
+        </div>
 
         <div className="overflow-hidden rounded-md border border-line-hairline bg-input">
           {mobilePane === 'deployed' && deployedFetchError ? (

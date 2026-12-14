@@ -10,14 +10,17 @@ import { useI18n } from '@/i18n';
 import { providersKeys } from '@/modules/providers';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
 
-export type NodeDetailTab = 'overview' | 'core' | 'host' | 'chains' | 'ip';
+export type NodeDetailTab = 'overview' | 'telemetry' | 'core' | 'ip';
 
 export function parseNodeDetailTab(raw: string | null): NodeDetailTab {
+  if (raw === 'telemetry') {
+    return 'telemetry';
+  }
   if (raw === 'core' || raw === 'config') {
     return 'core';
   }
-  if (raw === 'host' || raw === 'chains' || raw === 'ip') {
-    return raw;
+  if (raw === 'ip') {
+    return 'ip';
   }
   return 'overview';
 }

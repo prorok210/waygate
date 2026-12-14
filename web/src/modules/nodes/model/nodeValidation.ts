@@ -303,7 +303,9 @@ export function validateProviderMetaEntry(key: string, value: string): string | 
 }
 
 export {
+  buildNodeCoreMetaParts,
   findBlockingChainsForNode,
+  formatInstalledCoresSummary,
   getMTLSCertBadgeSpec,
   getNodeAgentLinkStatus,
   getNodeAgentStatus,

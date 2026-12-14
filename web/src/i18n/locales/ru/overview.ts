@@ -95,6 +95,7 @@ export const overviewRu = {
   liveFleetEnabled: 'Включённые ({{count}})',
   liveFleetEmptyFiltered: 'Нет включённых узлов',
   liveFleetResetScope: 'Показать все узлы',
+  liveFleetViewAll: 'Все узлы',
   liveFleetPendingPoll: 'Ожидание опроса',
   liveFleetAgentOnlyTag: 'только агент',
   liveFleetNotConfigured: 'Не настроено',

@@ -9,6 +9,7 @@ export interface NodeIPRotationsSectionProps {
   rotations: readonly IPRotationDTO[];
   activeRotation: IPRotationDTO | null;
   selectedHistoryRotation: IPRotationDTO | null;
+  embedded?: boolean;
   onSelectRotation: (id: number | null) => void;
   onMutated: () => void;
 }
@@ -17,6 +18,7 @@ export function NodeIPRotationsSection({
   rotations,
   activeRotation,
   selectedHistoryRotation,
+  embedded = false,
   onSelectRotation,
   onMutated,
 }: NodeIPRotationsSectionProps) {
@@ -96,7 +98,8 @@ export function NodeIPRotationsSection({
   return (
     <section aria-label={t('nodes.ipTab.rotationsTableAria')} className="flex flex-col gap-4">
       <DataTable
-        title={t('nodes.ipTab.rotationsTitle', { count: rotations.length })}
+        title={embedded ? undefined : t('nodes.ipTab.rotationsTitle', { count: rotations.length })}
+        className={embedded ? 'rounded-none border-0 shadow-none' : undefined}
         variant="dense"
         columns={columns}
         rows={[...rotations]}
@@ -131,7 +134,11 @@ export function NodeIPRotationsSection({
       />
 
       {selectedHistoryRotation ? (
-        <div className="flex flex-col gap-2">
+        <div
+          className={
+            embedded ? 'flex flex-col gap-2 border-t border-line-divider p-5' : 'flex flex-col gap-2'
+          }
+        >
           <div className="flex items-center justify-end">
             <Button size="sm" variant="ghost" onClick={() => onSelectRotation(null)}>
               {t('nodes.ipTab.closeHistoryDetail')}

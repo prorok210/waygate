@@ -1,42 +1,51 @@
-import type { CoreInstallStatusDTO, NodeDetailDTO } from '@/api/types';
+import type { ReactNode } from 'react';
+import type { CoreInstallStatusDTO, NodeDetailDTO, NodeHostInfoDTO } from '@/api/types';
 import { cn } from '@/common/cn';
+import { formatBytes, formatUptime, formatUtcTimestamp } from '@/common/format';
 import {
   Button,
   CoreHaproxy,
   CoreXray,
+  EditIcon,
+  HostOsIcon,
   InlineAlertBanner,
   LiveDot,
-  Mirror,
+  Refresh,
+  Skeleton,
   StatusBadge,
   StatusMuted,
+  Trash,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { isCoreInstallActive } from '../model/coreInstall';
 import {
   type NodeAgentStatus,
+  buildNodeCoreMetaParts,
+  formatInstalledCoresSummary,
   getMTLSCertBadgeSpec,
   getNodeAgentStatus,
   getNodeAttentionMessage,
   getNodeCoreStatus,
-  isReverseTunnelNode,
   nodeNeedsAttention,
   resolveActiveCoreVersion,
 } from '../model/nodeValidation';
-import { NodeConnectionBadge } from './NodeConnectionBadge';
+import { NodeAgentStatusCell } from './NodeAgentStatusCell';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodeDetailActionsProps {
   canRebootVm: boolean;
-  canMakeMirror?: boolean;
-  onMakeMirror?: () => void;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+  onEdit: () => void;
   onReboot: () => void;
   onDelete: () => void;
 }
 
 export function NodeDetailActions({
   canRebootVm,
-  canMakeMirror = false,
-  onMakeMirror,
+  refreshing = false,
+  onRefresh,
+  onEdit,
   onReboot,
   onDelete,
 }: NodeDetailActionsProps) {
@@ -44,44 +53,114 @@ export function NodeDetailActions({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {canMakeMirror && onMakeMirror ? (
+      {onRefresh ? (
         <Button
-          variant="secondary"
+          variant="ghost"
           size="md"
-          leftIcon={<Mirror size={15} />}
-          data-testid="node-make-mirror-button"
-          onClick={onMakeMirror}
+          leftIcon={<Refresh size={14} />}
+          loading={refreshing}
+          data-testid="node-refresh-button"
+          onClick={onRefresh}
         >
-          {t('nodes.makeSubscriptionMirror')}
+          {t('common.refresh')}
         </Button>
       ) : null}
+      <Button
+        variant="secondary"
+        size="md"
+        leftIcon={<EditIcon size={14} />}
+        data-testid="node-edit-button"
+        onClick={onEdit}
+      >
+        {t('common.edit')}
+      </Button>
       {canRebootVm ? (
         <Button variant="secondary" size="md" onClick={onReboot}>
           {t('nodes.rebootVm')}
         </Button>
       ) : null}
-      <Button variant="danger-ghost" size="md" onClick={onDelete}>
+      <Button variant="danger-outline" size="md" leftIcon={<Trash size={14} />} onClick={onDelete}>
         {t('nodes.delete')}
       </Button>
     </div>
   );
 }
 
-export interface NodeDetailHeaderProps {
+export interface NodeDetailNoticesProps {
   detail: NodeDetailDTO;
   coreInstallStatus?: CoreInstallStatusDTO | null;
   showInstallNotice?: boolean;
   onOpenCoreTab?: () => void;
 }
 
-export function NodeDetailHeader({
+export function NodeDetailNotices({
   detail,
   coreInstallStatus = null,
   showInstallNotice = false,
   onOpenCoreTab,
+}: NodeDetailNoticesProps) {
+  const { t } = useI18n();
+  const { node } = detail;
+
+  const activeInstallPct =
+    showInstallNotice && coreInstallStatus && isCoreInstallActive(coreInstallStatus.state)
+      ? Math.max(0, Math.min(100, Math.round(coreInstallStatus.progress_pct || 0)))
+      : null;
+
+  const needsAttention = nodeNeedsAttention(node);
+  if (activeInstallPct === null && !needsAttention) return null;
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      {activeInstallPct !== null && onOpenCoreTab ? (
+        <button
+          type="button"
+          data-testid="header-install-active-notice"
+          onClick={onOpenCoreTab}
+          className="flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg border border-info/35 bg-info-tint/35 px-5 py-2.5 text-left transition-colors hover:bg-info-tint/55"
+        >
+          <span className="inline-flex items-center gap-2">
+            <LiveDot tone="info" live size="sm" />
+            <span className="type-table font-medium text-fg">
+              {t('nodes.header.installRunningNotice', { pct: activeInstallPct })}
+            </span>
+          </span>
+          <span className="type-meta font-semibold text-accent-signal">{t('nodes.header.viewProgress')}</span>
+        </button>
+      ) : null}
+
+      {needsAttention ? (
+        <InlineAlertBanner
+          severity="error"
+          code={t('nodes.overview.nodeErrorTitle')}
+          message={getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'))}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+export interface NodeDetailHeaderProps {
+  detail: NodeDetailDTO;
+  hostInfo?: NodeHostInfoDTO;
+  hostInfoLoading?: boolean;
+  hostInfoError?: boolean;
+  onRetryHostInfo?: () => void;
+  mirrorsSlot?: ReactNode;
+  onOpenCoreTab?: () => void;
+  onOpenProvidersTab?: () => void;
+}
+
+export function NodeDetailHeader({
+  detail,
+  hostInfo,
+  hostInfoLoading = false,
+  hostInfoError = false,
+  onRetryHostInfo,
+  onOpenCoreTab,
 }: NodeDetailHeaderProps) {
   const { t } = useI18n();
-  const { node, mtls_cert, xray_status } = detail;
+  const { node, mtls_cert, xray_status, latest_metrics } = detail;
   const agent = getNodeAgentStatus(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
   const coreVersion = resolveActiveCoreVersion(node, xray_status.last_xray_version);
@@ -94,25 +173,27 @@ export function NodeDetailHeader({
     online: t('nodes.agentStatus.online'),
   };
 
-  const mtlsLabel =
+  const certLabel =
     mtlsSpec.status === 'valid'
       ? mtlsSpec.daysLeft !== undefined
-        ? t('nodes.mtls.validDays', { days: mtlsSpec.daysLeft })
-        : t('nodes.mtls.valid')
+        ? t('nodes.header.certValidDays', { days: mtlsSpec.daysLeft })
+        : t('nodes.header.certValid')
       : mtlsSpec.status === 'expiring_soon'
         ? mtlsSpec.daysLeft !== undefined
-          ? t('nodes.mtls.expiringDays', { days: mtlsSpec.daysLeft })
-          : t('nodes.mtls.expiringSoon')
+          ? t('nodes.header.certExpiringDays', { days: mtlsSpec.daysLeft })
+          : t('nodes.header.certExpiringSoon')
         : mtlsSpec.status === 'expired'
-          ? t('nodes.mtls.expired')
-          : t('nodes.mtls.unavailable');
+          ? t('nodes.header.certExpired')
+          : t('nodes.header.certUnavailable');
+
+  const agentVersionLabel = node.agent_version ? `v${node.agent_version.replace(/^v/i, '')}` : null;
 
   const coreName = !coreStatus.configured
     ? t('nodes.coreStatus.noneName')
     : coreStatus.coreType === 'xray'
-      ? t('nodes.coreStatus.xrayName')
+      ? t('nodes.coreStatus.xrayShort')
       : coreStatus.coreType === 'haproxy'
-        ? t('nodes.coreStatus.haproxyName')
+        ? t('nodes.coreStatus.haproxyShort')
         : coreStatus.coreType;
 
   const coreIcon = !coreStatus.configured ? (
@@ -123,250 +204,229 @@ export function NodeDetailHeader({
     <CoreXray size={15} className="shrink-0 text-series-teal" aria-hidden="true" />
   );
 
-  const coreStateBadgeLabel = !coreStatus.configured
+  const coreStateLabel = !coreStatus.configured
     ? t('nodes.coreStatus.notConfigured')
     : coreStatus.running
       ? t('nodes.coreStatus.running')
       : t('nodes.coreStatus.down');
 
-  const activeInstallPct =
-    showInstallNotice && coreInstallStatus && isCoreInstallActive(coreInstallStatus.state)
-      ? Math.max(0, Math.min(100, Math.round(coreInstallStatus.progress_pct || 0)))
-      : null;
-
-  const agentDotTone =
-    agent.tone === 'ok'
-      ? 'ok'
-      : agent.tone === 'warn'
-        ? 'warn'
-        : agent.tone === 'crit'
-          ? 'crit'
-          : agent.tone === 'info'
-            ? 'info'
-            : 'muted';
-  const agentTextClass =
-    agent.tone === 'ok'
-      ? 'text-ok'
-      : agent.tone === 'warn'
-        ? 'text-warn'
-        : agent.tone === 'crit'
-          ? 'text-crit'
-          : agent.tone === 'info'
-            ? 'text-info'
-            : 'text-fg-muted';
-
-  const coreStateDotTone = !coreStatus.configured
+  const coreStateTone = !coreStatus.configured
     ? 'muted'
     : coreStatus.running
       ? 'ok'
       : coreStatus.tone === 'warn'
         ? 'warn'
-        : coreStatus.tone === 'crit'
-          ? 'crit'
-          : 'muted';
-  const coreStateTextClass = !coreStatus.configured
-    ? 'text-fg-muted'
-    : coreStatus.running
-      ? 'text-ok'
-      : coreStatus.tone === 'warn'
+        : 'crit';
+
+  const mtlsTextClass =
+    mtlsSpec.status === 'expired'
+      ? 'text-crit'
+      : mtlsSpec.status === 'expiring_soon'
         ? 'text-warn'
-        : 'text-crit';
+        : 'text-fg-secondary';
+
+  const mtlsTooltip = [
+    mtls_cert.subject_cn,
+    mtls_cert.not_after ? formatUtcTimestamp(mtls_cert.not_after) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const coreMetaParts = coreStatus.configured
+    ? buildNodeCoreMetaParts(node, coreStatus.coreType, {
+        modeRawConfig: t('nodes.header.modeRawConfig'),
+        realitySelfSteal: t('nodes.header.realitySelfStealShort'),
+        realityExternal: t('nodes.header.realityExternalShort'),
+        sniMux: t('nodes.header.sniMuxShort'),
+        formatSniMode: (mode) => t('nodes.header.sniModeShort', { mode }),
+        proxyV2: t('nodes.header.proxyV2Short'),
+      })
+    : [];
+
+  const detectedCoresLabel = !coreStatus.configured ? formatInstalledCoresSummary(node) : '';
 
   return (
-    <div className="flex flex-col gap-3">
-      <div
-        data-testid="node-detail-header"
-        className="waygate-card overflow-hidden rounded-lg border border-line-hairline bg-surface"
-      >
-        <div className="grid grid-cols-1 divide-y divide-line-divider sm:grid-cols-2 lg:grid-cols-4 lg:divide-x lg:divide-y-0">
-          {/* 1. Agent */}
-          <div
-            data-testid="node-agent-status"
-            className="flex min-w-0 flex-col gap-2 px-5 py-3.5 sm:border-r sm:border-line-divider lg:border-r-0"
-          >
-            <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
-              {t('nodes.header.agentColumn')}
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5">
-                <LiveDot tone={agentDotTone} live={agentDotTone === 'ok'} size="sm" />
-                <span className={cn('type-table font-semibold', agentTextClass)}>
-                  {agentLabelMap[agent.status]}
-                </span>
-              </span>
-              {node.agent_version ? (
-                <span translate="no" className="type-mono-sm text-fg-muted">
-                  v{node.agent_version.replace(/^v/i, '')}
-                </span>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <NodeConnectionBadge node={node} />
-              <StatusBadge tone={mtlsSpec.tone} label={mtlsLabel} size="sm" />
-            </div>
-          </div>
+    <section
+      data-testid="node-detail-header"
+      className="waygate-card grid min-w-0 grid-cols-1 divide-y divide-line-divider rounded-lg border border-line-hairline bg-surface lg:grid-cols-3 lg:divide-x lg:divide-y-0"
+    >
+      {/* 1. Host OS Section */}
+      <div data-testid="node-header-host" className="flex min-w-0 flex-col gap-2.5 p-5">
+        <div className="flex min-h-6 items-center justify-between gap-2">
+          <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
+            {t('nodes.header.osColumn')}
+          </span>
+          {!hostInfo && !hostInfoLoading && hostInfoError && onRetryHostInfo ? (
+            <button
+              type="button"
+              onClick={onRetryHostInfo}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[0.75rem] font-medium text-accent-signal hover:underline"
+            >
+              <Refresh size={12} aria-hidden="true" />
+              <span>{t('nodes.detail.retry')}</span>
+            </button>
+          ) : null}
+        </div>
 
-          {/* 2. Core (read-only) */}
-          <div data-testid="node-core-status" className="flex min-w-0 flex-col gap-2 px-5 py-3.5">
-            <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
-              {t('nodes.header.coreColumn')}
+        {hostInfo ? (
+          <div className="flex min-w-0 items-center gap-4">
+            <span
+              data-testid="node-os-badge"
+              className="inline-flex shrink-0 items-center justify-center"
+              title={hostInfo.distro || hostInfo.os}
+            >
+              <HostOsIcon
+                distroId={hostInfo.distro_id}
+                distro={hostInfo.distro}
+                os={hostInfo.os}
+                size={56}
+                aria-hidden="true"
+              />
             </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {coreIcon}
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
               <span
-                className={cn(
-                  'type-table font-semibold',
-                  coreStatus.configured ? 'text-fg' : 'text-fg-muted',
-                )}
+                translate="no"
+                className="type-table truncate font-semibold text-fg"
+                title={hostInfo.distro || hostInfo.os}
               >
-                {coreName}
+                {hostInfo.distro || hostInfo.os}
               </span>
-              {coreVersion ? (
-                <span translate="no" className="type-mono-sm text-fg-muted">
-                  {coreVersion}
+              <span className="type-mono-sm truncate text-fg-secondary tabular-nums">
+                {[
+                  hostInfo.arch,
+                  t('nodes.host.vcpu', { cores: hostInfo.cpu.cores }),
+                  formatBytes(hostInfo.memory.ram_total_bytes),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+              <span
+                translate="no"
+                className="type-mono-sm truncate text-fg-muted tabular-nums"
+                title={`${hostInfo.kernel} ${hostInfo.tcp_congestion || ''}`.trim()}
+              >
+                {hostInfo.kernel}
+                {hostInfo.tcp_congestion ? ` (${hostInfo.tcp_congestion})` : ''}
+              </span>
+              <span className="type-mono-sm truncate text-fg-muted tabular-nums">
+                {t('nodes.host.upDuration', { uptime: formatUptime(hostInfo.uptime_sec) })}
+              </span>
+            </div>
+          </div>
+        ) : hostInfoLoading ? (
+          <div className="flex items-center gap-4">
+            <Skeleton className="size-14 shrink-0 rounded-full" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <Skeleton className="h-4 w-4/5" />
+              <Skeleton className="h-3.5 w-3/5" />
+              <Skeleton className="h-3.5 w-2/3" />
+              <Skeleton className="h-3.5 w-1/3" />
+            </div>
+          </div>
+        ) : (
+          <div className="flex min-w-0 items-center gap-4">
+            <span className="inline-flex shrink-0 items-center justify-center">
+              <HostOsIcon size={44} aria-hidden="true" />
+            </span>
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="type-meta truncate text-fg-muted">{t('nodes.header.hostUnavailable')}</span>
+              {latest_metrics?.mem_total_bytes ? (
+                <span className="type-mono-sm text-fg-secondary tabular-nums">
+                  RAM {formatBytes(latest_metrics.mem_total_bytes)}
                 </span>
               ) : null}
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1.5">
-                {coreStatus.configured ? (
-                  <LiveDot tone={coreStateDotTone} live={coreStateDotTone === 'ok'} size="sm" />
-                ) : (
-                  <StatusMuted size={13} className="shrink-0 text-fg-muted" aria-hidden="true" />
-                )}
-                <span className={cn('text-[0.75rem] font-medium', coreStateTextClass)}>
-                  {coreStateBadgeLabel}
-                </span>
+          </div>
+        )}
+      </div>
+
+      {/* 2. Agent Section */}
+      <div data-testid="node-agent-status" className="flex min-w-0 flex-col gap-2.5 p-5">
+        <div className="flex min-h-6 items-center justify-between gap-2">
+          <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
+            {t('nodes.header.agentColumn')}
+          </span>
+          <StatusBadge tone={agent.tone} label={agentLabelMap[agent.status]} size="sm" />
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-1">
+          <span translate="no" className="type-table truncate font-semibold text-fg">
+            waygate-agent{' '}
+            {agentVersionLabel ? (
+              <span className="type-mono-sm font-normal text-fg-secondary">{agentVersionLabel}</span>
+            ) : null}
+          </span>
+          <NodeAgentStatusCell
+            node={node}
+            showStatusDot={false}
+            middleSlot={
+              <span className={cn('type-mono-sm truncate', mtlsTextClass)} title={mtlsTooltip || undefined}>
+                {certLabel}
               </span>
-            </div>
-          </div>
-
-          {/* 3. Endpoints */}
-          <div
-            data-testid="node-header-endpoints"
-            className="flex min-w-0 flex-col gap-1.5 px-5 py-3.5 sm:border-r sm:border-line-divider lg:border-r-0"
-          >
-            <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
-              {t('nodes.header.endpointsColumn')}
-            </span>
-            <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1">
-              <dt className="type-meta text-fg-muted">{t('nodes.header.ipv4Label')}</dt>
-              <dd className="m-0 min-w-0">
-                <span
-                  translate="no"
-                  className={cn(
-                    'type-mono-sm block truncate',
-                    node.public_ipv4 ? 'text-fg' : 'text-fg-muted',
-                  )}
-                  title={node.public_ipv4 || undefined}
-                >
-                  {node.public_ipv4 || '—'}
-                </span>
-              </dd>
-
-              <dt className="type-meta text-fg-muted">{t('nodes.header.ipv6Label')}</dt>
-              <dd className="m-0 min-w-0">
-                {node.public_ipv6 ? (
-                  <span className="inline-flex max-w-full min-w-0 items-center gap-1.5">
-                    <span
-                      translate="no"
-                      data-testid="header-endpoint-ipv6"
-                      className="type-mono-sm truncate text-fg"
-                      title={node.public_ipv6}
-                    >
-                      {node.public_ipv6}
-                    </span>
-                    <span
-                      data-testid="header-endpoint-ipv6-mode"
-                      className={cn(
-                        'shrink-0 rounded-sm px-1.5 py-px text-[0.625rem] leading-tight font-medium whitespace-nowrap',
-                        node.publish_ipv6 ? 'bg-info-tint text-info' : 'bg-muted-tint text-fg-muted',
-                      )}
-                    >
-                      {node.publish_ipv6 ? t('nodes.header.ipv6Published') : t('nodes.header.ipv6Transit')}
-                    </span>
-                  </span>
-                ) : (
-                  <span className="type-mono-sm text-fg-muted">—</span>
-                )}
-              </dd>
-
-              {node.wg_ip ? (
-                <>
-                  <dt className="type-meta text-fg-muted" title={t('nodes.addDrawer.wgIp')}>
-                    {t('nodes.header.wg0Label')}
-                  </dt>
-                  <dd className="m-0 min-w-0">
-                    <span
-                      translate="no"
-                      className="type-mono-sm block truncate text-fg-secondary"
-                      title={node.wg_ip}
-                    >
-                      {node.wg_ip}
-                    </span>
-                  </dd>
-                </>
-              ) : null}
-
-              <dt className="type-meta text-fg-muted">
-                {isReverseTunnelNode(node) ? t('nodes.tunnel.headerLabel') : t('nodes.header.mtlsLabel')}
-              </dt>
-              <dd className="m-0 min-w-0">
-                <span
-                  translate="no"
-                  data-testid="header-endpoint-mtls"
-                  className="type-mono-sm block truncate text-fg-secondary"
-                  title={
-                    isReverseTunnelNode(node)
-                      ? node.tunnel?.remote_addr || t('nodes.tunnel.peerDisconnected')
-                      : node.agent_addr
-                  }
-                >
-                  {isReverseTunnelNode(node)
-                    ? node.tunnel?.connected
-                      ? `${node.tunnel.transport === 'wss' ? 'WSS' : 'mTLS'} · ${node.tunnel.remote_addr || 'connected'}`
-                      : t('nodes.tunnel.peerDisconnected')
-                    : node.agent_addr}
-                </span>
-              </dd>
-            </dl>
-          </div>
-
-          {/* 4. Transport / Mode */}
-          <div className="flex min-w-0 flex-col gap-2 px-5 py-3.5">
-            <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
-              {t('nodes.header.transportColumn')}
-            </span>
-            <NodeTransportBadges node={node} />
-          </div>
+            }
+          />
         </div>
       </div>
 
-      {activeInstallPct !== null && onOpenCoreTab ? (
-        <button
-          type="button"
-          data-testid="header-install-active-notice"
-          onClick={onOpenCoreTab}
-          className="relative flex w-full cursor-pointer flex-wrap items-center justify-between gap-2 overflow-hidden rounded-lg border border-line-hairline bg-info-tint/35 px-5 py-2.5 text-left transition-colors hover:bg-info-tint/55"
-        >
-          <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 w-0.5 bg-info" />
-          <span className="inline-flex items-center gap-2">
-            <LiveDot tone="info" live size="sm" />
-            <span className="type-table font-medium text-fg">
-              {t('nodes.header.installRunningNotice', { pct: activeInstallPct })}
-            </span>
+      {/* 3. Core Section */}
+      <div data-testid="node-core-status" className="flex min-w-0 flex-col gap-2.5 p-5">
+        <div className="flex min-h-6 items-center justify-between gap-2">
+          <span className="text-[0.6875rem] font-semibold tracking-[0.06em] text-fg-muted uppercase">
+            {t('nodes.header.coreColumn')}
           </span>
-          <span className="type-meta font-semibold text-accent-signal">{t('nodes.header.viewProgress')}</span>
-        </button>
-      ) : null}
+          <StatusBadge tone={coreStateTone} label={coreStateLabel} size="sm" />
+        </div>
 
-      {nodeNeedsAttention(node) ? (
-        <InlineAlertBanner
-          severity="error"
-          code={t('nodes.overview.nodeErrorTitle')}
-          message={getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'))}
-        />
-      ) : null}
-    </div>
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex items-center gap-1.5">
+            {coreIcon}
+            <span
+              className={cn(
+                'type-table truncate font-semibold',
+                coreStatus.configured ? 'text-fg' : 'text-fg-muted',
+              )}
+            >
+              {coreName}
+            </span>
+            {coreVersion ? (
+              <span translate="no" className="type-mono-sm shrink-0 text-fg-secondary">
+                {coreVersion}
+              </span>
+            ) : null}
+          </div>
+
+          {coreStatus.configured ? (
+            <>
+              <NodeTransportBadges node={node} showPorts />
+              {coreMetaParts.length > 0 ? (
+                <span
+                  className="type-mono-sm truncate text-fg-muted tabular-nums"
+                  title={coreMetaParts.join(' · ')}
+                >
+                  {coreMetaParts.join(' · ')}
+                </span>
+              ) : null}
+            </>
+          ) : (
+            <>
+              {detectedCoresLabel ? (
+                <span className="type-mono-sm truncate text-fg-muted">
+                  {t('nodes.header.installedCores', { cores: detectedCoresLabel })}
+                </span>
+              ) : null}
+              {onOpenCoreTab ? (
+                <button
+                  type="button"
+                  onClick={onOpenCoreTab}
+                  className="type-meta w-fit cursor-pointer font-medium text-accent-signal hover:underline"
+                >
+                  {t('nodes.overview.configureCoreCta')} →
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }

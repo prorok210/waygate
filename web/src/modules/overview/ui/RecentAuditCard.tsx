@@ -35,7 +35,7 @@ export function RecentAuditCard({
       )}
     >
       <div className="flex flex-col">
-        <div className="flex items-center justify-between gap-2 border-b border-line-divider px-5 py-3.5">
+        <div className="flex items-center justify-between gap-2 border-b border-line-divider px-4 py-3">
           <h2 className="type-heading text-fg">
             <Link
               to="/audit"
@@ -78,7 +78,7 @@ export function RecentAuditCard({
                 <li
                   key={entry.id}
                   data-testid={`audit-activity-row-${entry.id}`}
-                  className="flex flex-col gap-1 px-5 py-2.5 transition-colors duration-150 hover:bg-elevated/40"
+                  className="flex flex-col gap-1 px-4 py-2.5 transition-colors duration-150 hover:bg-elevated/40"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <StatusBadge tone={tone} label={entry.action} size="sm" className="max-w-full" />
@@ -103,7 +103,7 @@ export function RecentAuditCard({
         )}
       </div>
 
-      <div className="border-t border-line-divider bg-capsule/40 px-5 py-2.5">
+      <div className="border-t border-line-divider bg-capsule/40 px-4 py-2.5">
         <Link
           to="/audit"
           onClick={(event) => event.stopPropagation()}

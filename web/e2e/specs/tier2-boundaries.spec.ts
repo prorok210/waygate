@@ -143,12 +143,12 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       const node = await apiSeed.createNode(api, harness.agentAddr);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
+      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
       const modeGroup = page.getByRole('radiogroup', { name: 'Configuration mode' });
       await modeGroup.getByRole('radio', { name: 'Raw' }).click();
       const draftMarker = '{"inbounds":[{"tag":"local-unsaved-draft"}]}';
       await page.locator('#workbench-template-editor').fill(draftMarker);
-      await expect(page.getByText('Unsaved Draft')).toBeVisible();
+      await expect(page.getByTestId('node-core-json-status')).toHaveAttribute('aria-label', 'Valid JSON');
 
       // Trigger real backend node sync while local draft is dirty
       await api.post(`/api/v1/nodes/${node.id}/sync`);
@@ -188,10 +188,13 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page.locator('#boot-error-title')).toHaveText('Control plane unreachable');
     });
 
-    test('S00.B4 Check wg0 expands connectivity guidance without errors', async ({ page, startIsolated }) => {
+    test('S00.B4 Check Private Network expands connectivity guidance without errors', async ({
+      page,
+      startIsolated,
+    }) => {
       const isolated = await startIsolated({ unreachableApi: true });
       await page.goto(`${isolated.baseURL}/`);
-      await page.getByRole('button', { name: 'Check wg0' }).click();
+      await page.getByRole('button', { name: 'Check Private Network' }).click();
       await expect(page.locator('#boot-wg-checklist')).toBeVisible();
       await expect(page.getByText('ssh -N -L 8090:127.0.0.1:8090 host')).toBeVisible();
     });
@@ -686,7 +689,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await resetState();
     });
 
-    test('S05.B1 PUT /config HTTP 200 applied:false surfaces APPLY_DEFERRED and Retry Sync', async ({
+    test('S05.B1 PUT /config HTTP 200 applied:false surfaces Saved Without Live Apply toast and Retry Sync', async ({
       page,
       api,
       harness,
@@ -696,18 +699,15 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await mockAgent.setOptions({ failApply: true });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      await page
-        .getByRole('radiogroup', { name: 'Client transport' })
-        .getByRole('radio', { name: 'vision' })
-        .click();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
+      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
       await page.getByRole('button', { name: 'Save & Apply' }).click();
 
-      await expect(page.getByText('APPLY_DEFERRED')).toBeVisible();
+      await expect(page.getByText('Saved Without Live Apply')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Retry Sync' })).toBeVisible();
     });
 
-    test('S05.B2 clearing failApply and clicking Retry Sync restores In Sync state', async ({
+    test('S05.B2 clearing failApply and clicking Retry Sync restores synced state', async ({
       page,
       api,
       harness,
@@ -717,11 +717,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await mockAgent.setOptions({ failApply: true });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      await page
-        .getByRole('radiogroup', { name: 'Client transport' })
-        .getByRole('radio', { name: 'vision' })
-        .click();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
+      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
       await page.getByRole('button', { name: 'Save & Apply' }).click();
       await expect(page.getByRole('button', { name: 'Retry Sync' })).toBeVisible();
 
@@ -730,7 +727,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page.getByText('Node synced cleanly')).toBeVisible();
     });
 
-    test('S05.B3 failValidate:true surfaces agent_valid:false failure on Validate (Dry-Run)', async ({
+    test('S05.B3 failValidate:true surfaces agent_valid:false failure toast on Validate', async ({
       page,
       api,
       harness,
@@ -740,35 +737,38 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await mockAgent.setOptions({ failValidate: true });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      await page.getByRole('button', { name: 'Validate (Dry-Run)' }).click();
-      await expect(page.getByText('Agent Dry-Run: Failed')).toBeVisible();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
+      await page.getByRole('button', { name: 'Validate', exact: true }).click();
+      await expect(page.getByText('Validation Failed')).toBeVisible();
       await expect(page.getByText(/simulated agent validation failure/)).toBeVisible();
     });
 
-    test('S05.B4 template exceeding 256 KiB triggers BYTE_BUDGET_EXCEEDED and disables actions', async ({
+    test('S05.B4 template exceeding 256 KiB triggers Size limit exceeded toast and blocks API mutation', async ({
       page,
       api,
       harness,
+      mockAgent,
     }) => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
+      await mockAgent.clearRequests();
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
+      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
       await page
         .getByRole('radiogroup', { name: 'Configuration mode' })
         .getByRole('radio', { name: 'Raw' })
         .click();
-      await page.locator('#workbench-template-editor').fill('x'.repeat(262_200));
+      const bigJson = JSON.stringify({ pad: 'x'.repeat(262_200) });
+      await page.locator('#workbench-template-editor').fill(bigJson);
 
-      await expect(page.getByText('BYTE_BUDGET_EXCEEDED')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Validate (Dry-Run)' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Save Only' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText('Size limit exceeded')).toBeVisible();
+
+      const reqs = await mockAgent.getRequests();
+      expect(reqs.some((r) => r.path === '/agent/v1/core/config' && r.method === 'PUT')).toBe(false);
     });
 
-    test('S05.B5 unreachable agent on Host Diagnostics surfaces 502 and Retry Host Info recovers', async ({
+    test('S05.B5 unreachable agent on Overview surfaces hostinfo 502 and Retry Host Info recovers', async ({
       page,
       api,
       harness,
@@ -778,14 +778,14 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await mockAgent.setOptions({ unreachable: true });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=host`);
+      await page.goto(`${harness.baseURL}/nodes/${node.id}`);
       await expect(page.getByText(/Agent hostinfo probe failed \(502\)/)).toBeVisible();
       const retryBtn = page.getByRole('button', { name: 'Retry Host Info' });
       await expect(retryBtn).toBeVisible();
 
       await mockAgent.setOptions({ unreachable: false });
       await retryBtn.click();
-      await expect(page.getByText('mock-node-1.example.com')).toBeVisible();
+      await expect(page.getByText('6.1.0-25-amd64')).toBeVisible();
     });
 
     test('S05.B6 Reveal Secrets emits node.config.reveal_secrets audit entry', async ({
@@ -796,15 +796,16 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       const node = await apiSeed.createNode(api, harness.agentAddr);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      await page.getByRole('button', { name: 'Reveal Secrets' }).click();
-      await expect(page.getByText('SECRETS_REVEALED')).toBeVisible();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
+      await page.getByTestId('workbench-diff-btn').click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Reveal Secrets' }).click();
+      await expect(page.getByText('Secrets revealed for this session')).toBeVisible();
 
       const audit = await api.get<AuditListResponse>(`/api/v1/audit?target_kind=node&target_id=${node.id}`);
       expect(audit.items.some((entry) => entry.action.includes('reveal'))).toBe(true);
     });
 
-    test('S05.B7 unsaved config edit triggers Discard unsaved configuration edits guard on tab switch', async ({
+    test('S05.B7 unsaved config edit triggers Discard unsaved core changes guard on Back navigation', async ({
       page,
       api,
       harness,
@@ -812,20 +813,18 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       const node = await apiSeed.createNode(api, harness.agentAddr);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=config`);
-      await page
-        .getByRole('radiogroup', { name: 'Client transport' })
-        .getByRole('radio', { name: 'vision' })
-        .click();
-      await page.getByRole('tab', { name: 'Overview' }).click();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
+      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
+      await page.getByTestId('core-edit-back-btn').click();
 
-      await expect(page.getByRole('heading', { name: 'Discard unsaved configuration edits?' })).toBeVisible();
-      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Discard unsaved core changes?' })).toBeVisible();
+      await page.getByRole('button', { name: 'Keep Editing', exact: true }).click();
       await expect(page.getByText('Unsaved Draft')).toBeVisible();
 
-      await page.getByRole('tab', { name: 'Overview' }).click();
-      await page.getByRole('button', { name: 'Discard & Switch' }).click();
-      await expect(page.getByRole('heading', { name: 'CPU Utilization' })).toBeVisible();
+      await page.getByTestId('core-edit-back-btn').click();
+      await page.getByRole('button', { name: 'Discard & Leave' }).click();
+      await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
+      await expect(page.getByTestId('core-runtime-card')).toBeVisible();
     });
 
     test('S05.B8 saving masked template/raw config is blocked until Reveal Secrets and preserves real secrets in DB', async ({
@@ -879,21 +878,18 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await attachAuthenticatedSession(page, api);
 
-      // Verify Xray template mode blocks Save & Apply / Save Only / Validate while secrets_masked=true
-      await page.goto(`${harness.baseURL}/nodes/${xrayNode.id}?tab=config`);
-      await expect(page.getByText('SECRETS_REDACTED')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Validate (Dry-Run)' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Save Only' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+      // Verify Xray template mode blocks Save & Apply while secrets_masked=true via toast
+      await page.goto(`${harness.baseURL}/nodes/${xrayNode.id}/core/edit`);
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText('Secrets are masked', { exact: true })).toBeVisible();
 
-      // Click Reveal Secrets -> unmasked template loads and Save Only preserves real secrets
-      await page.getByRole('button', { name: 'Reveal Secrets' }).click();
-      await expect(page.getByText('SECRETS_REVEALED')).toBeVisible();
-      await expect(page.getByText('SECRETS_REDACTED')).toBeHidden();
+      // Click Reveal Secrets -> unmasked template loads and Save & Apply preserves real secrets
+      await page.getByRole('button', { name: 'Reveal Secrets' }).first().click();
+      await expect(page.getByText('Secrets revealed for this session')).toBeVisible();
+      await page.getByRole('button', { name: 'Dismiss notification' }).first().click();
       await expect(page.locator('#workbench-template-editor')).not.toHaveValue(/\[REDACTED\]/);
-      await expect(page.getByRole('button', { name: 'Save Only' })).toBeEnabled();
-      await page.getByRole('button', { name: 'Save Only' }).click();
-      await expect(page.getByText('Configuration saved (pending sync)')).toBeVisible();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText('Configuration saved & applied')).toBeVisible();
 
       const afterXray = await api.get<NodeConfigSnapshotDTO>(
         `/api/v1/nodes/${xrayNode.id}/config?reveal_secrets=true`,
@@ -902,17 +898,17 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(afterXray.config_template).not.toContain('[REDACTED]');
 
       // Verify HAProxy raw mode also blocks masked [REDACTED] overwrite until Reveal Secrets
-      await page.goto(`${harness.baseURL}/nodes/${haproxyNode.id}?tab=config`);
-      await expect(page.getByText('SECRETS_REDACTED')).toBeVisible();
+      await page.goto(`${harness.baseURL}/nodes/${haproxyNode.id}/core/edit`);
       await expect(page.locator('#workbench-template-editor')).toHaveValue('[REDACTED]');
-      await expect(page.getByRole('button', { name: 'Save Only' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText('Secrets are masked', { exact: true }).first()).toBeVisible();
 
-      await page.getByRole('button', { name: 'Reveal Secrets' }).click();
-      await expect(page.getByText('SECRETS_REVEALED')).toBeVisible();
+      await page.getByRole('button', { name: 'Reveal Secrets' }).first().click();
+      await expect(page.getByText('Secrets revealed for this session')).toBeVisible();
+      await page.getByRole('button', { name: 'Dismiss notification' }).first().click();
       await expect(page.locator('#workbench-template-editor')).toHaveValue(validHaproxyRaw);
-      await page.getByRole('button', { name: 'Save Only' }).click();
-      await expect(page.getByText('Configuration saved (pending sync)')).toBeVisible();
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page.getByText('Configuration saved & applied').first()).toBeVisible();
 
       const afterHaproxy = await api.get<NodeConfigSnapshotDTO>(
         `/api/v1/nodes/${haproxyNode.id}/config?reveal_secrets=true`,

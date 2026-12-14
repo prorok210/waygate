@@ -150,11 +150,11 @@ describe('Auth screens (S00, S01, S02)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Health check failed: 503 ECONNREFUSED');
     expect(screen.getByRole('alert')).not.toHaveTextContent('/api/v1/');
 
-    const wgBtn = screen.getByRole('button', { name: 'Check wg0' });
+    const wgBtn = screen.getByRole('button', { name: 'Check Private Network' });
     expect(wgBtn).toHaveAttribute('aria-expanded', 'false');
     await user.click(wgBtn);
     expect(wgBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText(/wg show wg0/)).toBeInTheDocument();
+    expect(screen.getByText(/confirm private\/overlay network connectivity is active/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Retry Connection/i }));
     await waitFor(() => {

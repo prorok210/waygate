@@ -351,7 +351,7 @@ describe('SubscriptionsPage', () => {
     expect(await screen.findByText('User Detail Target')).toBeInTheDocument();
   });
 
-  it('opens ?tab=mirrors, displays active mirror count badge, renders managed mirrors and saves manual mirror URLs', async () => {
+  it('opens ?tab=mirrors, renders managed mirrors and saves manual mirror URLs', async () => {
     const user = userEvent.setup();
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
     vi.spyOn(mirrorsApi, 'list').mockResolvedValue({
@@ -402,7 +402,7 @@ describe('SubscriptionsPage', () => {
 
     renderPage('/subscriptions?tab=mirrors');
 
-    const mirrorsTab = await screen.findByRole('tab', { name: 'Mirrors (1)' });
+    const mirrorsTab = await screen.findByRole('tab', { name: 'Mirrors' });
     expect(mirrorsTab).toHaveAttribute('aria-selected', 'true');
     const table = await screen.findByRole('table');
     expect(within(table).getByText('https://fi-sub.example.com:2096')).toBeInTheDocument();

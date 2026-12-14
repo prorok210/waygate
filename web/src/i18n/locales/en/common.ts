@@ -40,6 +40,8 @@ export const commonEn = {
   unknown: 'Unknown',
   noData: 'No data',
   search: 'Search',
+  showMoreCount: '+{{count}} more',
+  showLess: 'Show less',
   moreActions: 'More actions',
   langSwitcher: 'Language',
   optional: 'Optional',
@@ -104,6 +106,7 @@ export const commonEn = {
   },
   chart: {
     peak: 'Peak',
+    avgShort: 'Avg',
     vsAvg: 'vs avg',
     vsPrefix: 'vs',
     noSample: 'No sample',

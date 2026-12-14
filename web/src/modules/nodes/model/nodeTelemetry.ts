@@ -79,6 +79,69 @@ export function classifyDiskUsage(metrics: NodeLatestMetricsDTO | null | undefin
   return { value, level: 'healthy', tone: 'default' };
 }
 
+export type CoreAvailabilityState = 'up' | 'degraded' | 'down';
+
+export interface CoreAvailabilityBucket {
+  ts: number;
+  ratio: number;
+  pct: number;
+  state: CoreAvailabilityState;
+}
+
+export interface CoreUptimeSummary {
+  pct: number;
+  value: string;
+  tone: 'ok' | 'warn' | 'crit';
+  downCount: number;
+  degradedCount: number;
+  totalCount: number;
+}
+
+export function buildCoreAvailabilityBuckets(points: readonly MetricPointDTO[]): CoreAvailabilityBucket[] {
+  const sorted = [...points].filter((p) => Number.isFinite(p.ts)).sort((a, b) => a.ts - b.ts);
+  const buckets: CoreAvailabilityBucket[] = [];
+  for (const p of sorted) {
+    const raw = finiteOrNull(p.xray_up_ratio);
+    if (raw === null) continue;
+    const ratio = Math.max(0, Math.min(1, raw));
+    const pct = clampPercent(ratio * 100);
+    const state: CoreAvailabilityState = ratio >= 0.995 ? 'up' : ratio > 0 ? 'degraded' : 'down';
+    buckets.push({ ts: p.ts, ratio, pct, state });
+  }
+  return buckets;
+}
+
+export function computeCoreUptimePct(points: readonly MetricPointDTO[]): number | null {
+  const buckets = buildCoreAvailabilityBuckets(points);
+  if (buckets.length === 0) return null;
+  const sum = buckets.reduce((acc, b) => acc + b.ratio, 0);
+  return clampPercent((sum / buckets.length) * 100);
+}
+
+export function classifyCoreUptime(
+  pct: number | null,
+  buckets: readonly CoreAvailabilityBucket[] = [],
+): CoreUptimeSummary | null {
+  if (pct === null || !Number.isFinite(pct)) return null;
+  const clamped = clampPercent(pct);
+  const value = clamped >= 99.95 ? '100%' : `${clamped.toFixed(1)}%`;
+  const tone: CoreUptimeSummary['tone'] = clamped >= 99.5 ? 'ok' : clamped >= 95 ? 'warn' : 'crit';
+  let downCount = 0;
+  let degradedCount = 0;
+  for (const b of buckets) {
+    if (b.state === 'down') downCount += 1;
+    else if (b.state === 'degraded') degradedCount += 1;
+  }
+  return {
+    pct: clamped,
+    value,
+    tone,
+    downCount,
+    degradedCount,
+    totalCount: buckets.length,
+  };
+}
+
 export interface NodeTelemetryScales {
   cpu: TelemetryAxisScale;
   memory: TelemetryAxisScale;
@@ -97,6 +160,9 @@ export interface NodeTelemetryViewModel {
   netTxBps: number | null;
   netTotalParts: FormattedBitsPerSec | null;
   netHeadlineDelta: { value: number; formatted: string } | null;
+  coreAvailability: CoreAvailabilityBucket[];
+  coreUptimePct: number | null;
+  coreUptime: CoreUptimeSummary | null;
 }
 
 export function buildNodeTelemetryViewModel(
@@ -114,7 +180,7 @@ export function buildNodeTelemetryViewModel(
     network: resolveTelemetryAxisScale('throughput', series.network),
     disk: resolveTelemetryAxisScale('percent', series.disk, { fixedYAxisMax: 100 }),
     activeUsers: resolveTelemetryAxisScale('integer', series.activeUsers, { unitLabel: usersUnit }),
-    load1: resolveTelemetryAxisScale('decimal', series.load1, { unitLabel: 'load1', decimals: 2 }),
+    load1: resolveTelemetryAxisScale('decimal', series.load1, { decimals: 2 }),
   };
 
   const memParts = latestMetrics ? formatBytesParts(safeNonNegative(latestMetrics.mem_used_bytes)) : null;
@@ -151,6 +217,13 @@ export function buildNodeTelemetryViewModel(
         }
       : null;
 
+  const coreAvailability = buildCoreAvailabilityBuckets(points);
+  const coreUptimePct =
+    coreAvailability.length > 0
+      ? clampPercent((coreAvailability.reduce((acc, b) => acc + b.ratio, 0) / coreAvailability.length) * 100)
+      : null;
+  const coreUptime = classifyCoreUptime(coreUptimePct, coreAvailability);
+
   return {
     series,
     scales,
@@ -160,5 +233,8 @@ export function buildNodeTelemetryViewModel(
     netTxBps: hasNetworkMetrics ? netTxBps : null,
     netTotalParts,
     netHeadlineDelta,
+    coreAvailability,
+    coreUptimePct,
+    coreUptime,
   };
 }
