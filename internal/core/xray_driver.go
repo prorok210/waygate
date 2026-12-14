@@ -40,32 +40,43 @@ type XraySniffingConfig struct {
 
 // XrayCoreConfig represents the structured JSON configuration schema for Xray nodes.
 type XrayCoreConfig struct {
-	ClientTransport   string              `json:"client_transport,omitempty"`
-	TransitTransport  string              `json:"transit_transport,omitempty"`
-	RealityMode       string              `json:"reality_mode,omitempty"`
-	RealitySNI        string              `json:"reality_sni,omitempty"`
-	RealityDest       string              `json:"reality_dest,omitempty"`
-	CoverTLSPort      int                 `json:"cover_tls_port,omitempty"`
-	ExitSNIMux        *bool               `json:"exit_sni_mux,omitempty"`
-	DirectPort        int                 `json:"direct_port,omitempty"`
-	TransitPort       int                 `json:"transit_port,omitempty"`
-	ShortIDs          []string            `json:"short_ids,omitempty"`
-	ClientFingerprint string              `json:"client_fingerprint,omitempty"`
-	SpiderX           string              `json:"spider_x,omitempty"`
-	XHTTPPath         string              `json:"xhttp_path,omitempty"`
-	XHTTPMode         string              `json:"xhttp_mode,omitempty"`
-	XPaddingBytes     string              `json:"x_padding_bytes,omitempty"`
-	XMux              *XrayXMuxConfig     `json:"xmux,omitempty"`
-	TransitXMux       *XrayXMuxConfig     `json:"transit_xmux,omitempty"`
-	Sockopt           *XraySockoptConfig  `json:"sockopt,omitempty"`
-	DomainStrategy    string              `json:"domain_strategy,omitempty"`
-	Sniffing          *XraySniffingConfig `json:"sniffing,omitempty"`
-	BlockPrivateIPs   string              `json:"block_private_ips,omitempty"`
-	WSPath            string              `json:"ws_path,omitempty"`
-	WSHost            string              `json:"ws_host,omitempty"`
-	GRPCServiceName   string              `json:"grpc_service_name,omitempty"`
-	HTTPUpgradePath   string              `json:"httpupgrade_path,omitempty"`
-	HTTPUpgradeHost   string              `json:"httpupgrade_host,omitempty"`
+	ClientTransport     string                   `json:"client_transport,omitempty"`
+	TransitTransport    string                   `json:"transit_transport,omitempty"`
+	SecurityMode        string                   `json:"security_mode,omitempty"`
+	TLSCertFile         string                   `json:"tls_cert_file,omitempty"`
+	TLSKeyFile          string                   `json:"tls_key_file,omitempty"`
+	TLSSNI              string                   `json:"tls_sni,omitempty"`
+	TLSALPN             []string                 `json:"tls_alpn,omitempty"`
+	TLSRejectUnknownSNI *bool                    `json:"tls_reject_unknown_sni,omitempty"`
+	NoneListenAddr      string                   `json:"none_listen_addr,omitempty"`
+	CDNHost             string                   `json:"cdn_host,omitempty"`
+	CDNPort             int                      `json:"cdn_port,omitempty"`
+	RealityMode         string                   `json:"reality_mode,omitempty"`
+	RealitySNI          string                   `json:"reality_sni,omitempty"`
+	RealityDest         string                   `json:"reality_dest,omitempty"`
+	CoverTLSPort        int                      `json:"cover_tls_port,omitempty"`
+	ExitSNIMux          *bool                    `json:"exit_sni_mux,omitempty"`
+	DirectPort          int                      `json:"direct_port,omitempty"`
+	TransitPort         int                      `json:"transit_port,omitempty"`
+	ShortIDs            []string                 `json:"short_ids,omitempty"`
+	ClientFingerprint   string                   `json:"client_fingerprint,omitempty"`
+	SpiderX             string                   `json:"spider_x,omitempty"`
+	XHTTPPath           string                   `json:"xhttp_path,omitempty"`
+	XHTTPMode           string                   `json:"xhttp_mode,omitempty"`
+	XHTTPHost           string                   `json:"xhttp_host,omitempty"`
+	XPaddingBytes       string                   `json:"x_padding_bytes,omitempty"`
+	XHTTPDownload       *XrayXHTTPDownloadConfig `json:"xhttp_download,omitempty"`
+	XMux                *XrayXMuxConfig          `json:"xmux,omitempty"`
+	TransitXMux         *XrayXMuxConfig          `json:"transit_xmux,omitempty"`
+	Sockopt             *XraySockoptConfig       `json:"sockopt,omitempty"`
+	DomainStrategy      string                   `json:"domain_strategy,omitempty"`
+	Sniffing            *XraySniffingConfig      `json:"sniffing,omitempty"`
+	BlockPrivateIPs     string                   `json:"block_private_ips,omitempty"`
+	WSPath              string                   `json:"ws_path,omitempty"`
+	WSHost              string                   `json:"ws_host,omitempty"`
+	GRPCServiceName     string                   `json:"grpc_service_name,omitempty"`
+	HTTPUpgradePath     string                   `json:"httpupgrade_path,omitempty"`
+	HTTPUpgradeHost     string                   `json:"httpupgrade_host,omitempty"`
 }
 
 // XrayDriver implements CoreDriver for Xray-core VLESS/REALITY nodes.
@@ -283,6 +294,9 @@ func syncCoreTransportsAndReality(cfg *XrayCoreConfig, n xray.NodeConfig) error 
 		}
 	}
 	cfg.TransitTransport = firstNonEmpty(cfg.TransitTransport, n.TransitTransport, xray.TransitTransportXHTTP)
+	if err := syncCoreSecurityDefaults(cfg); err != nil {
+		return err
+	}
 	cfg.RealityMode = firstNonEmpty(cfg.RealityMode, n.RealityMode, xray.RealityModeSelfSteal)
 	cfg.RealitySNI = firstNonEmpty(cfg.RealitySNI, n.RealitySNI, "")
 	cfg.RealityDest = firstNonEmpty(cfg.RealityDest, n.RealityDest, "")
@@ -482,6 +496,9 @@ func parseAndValidateXrayCoreConfig(rawJSON string) (XrayCoreConfig, error) {
 
 func validateXrayCoreConfig(cfg *XrayCoreConfig) error {
 	if err := validateXrayCoreTransportAndReality(cfg); err != nil {
+		return err
+	}
+	if err := validateXrayCoreSecurityAndDownload(cfg); err != nil {
 		return err
 	}
 	return validateXrayCoreTuning(cfg)
@@ -712,6 +729,11 @@ func renderXrayTemplateMode(managed *xray.Config, templateText string) ([]byte, 
 	}
 
 	merged := mergeXrayTemplateObjects(tmplObj, managedObj, managed)
+	for _, inb := range sliceOfMaps(merged["inbounds"]) {
+		if err := validatePlaintextVLESSInboundLoopback(inb, false, ErrInvalidTemplate); err != nil {
+			return nil, "", err
+		}
+	}
 	if err := validateMergedOutboundsGraph(merged); err != nil {
 		return nil, "", err
 	}
@@ -886,6 +908,9 @@ func validateTemplateInbounds(inbList []any, managed *xray.Config) error {
 			}
 			foundAPI = true
 			continue
+		}
+		if err := validatePlaintextVLESSInboundLoopback(m, false, ErrInvalidTemplate); err != nil {
+			return err
 		}
 		if managedInb, isManaged := managedByTag[tag]; isManaged {
 			if err := validateManagedInboundAccountsPreserved(m, managedInb); err != nil {
@@ -1128,6 +1153,13 @@ func validateMergedOutboundsGraph(merged map[string]any) error {
 }
 
 func validateRawXrayStructure(obj map[string]any) error {
+	if err := validateRawXrayInbounds(obj); err != nil {
+		return err
+	}
+	return validateRawXrayOutbounds(obj)
+}
+
+func validateRawXrayInbounds(obj map[string]any) error {
 	inbVal, hasInb := obj["inbounds"]
 	if !hasInb {
 		return fmt.Errorf("%w: missing inbounds array", ErrInvalidRawConfig)
@@ -1147,27 +1179,37 @@ func validateRawXrayStructure(obj map[string]any) error {
 				return err
 			}
 			foundAPI = true
+			continue
+		}
+		if err := validatePlaintextVLESSInboundLoopback(m, true, ErrInvalidRawConfig); err != nil {
+			return err
 		}
 	}
 	if !foundAPI {
 		return fmt.Errorf("%w: missing required \"api\" inbound", ErrInvalidRawConfig)
 	}
-	if obsVal, hasObs := obj["outbounds"]; hasObs {
-		obsList, ok := obsVal.([]any)
-		if !ok {
-			return fmt.Errorf("%w: outbounds must be an array", ErrInvalidRawConfig)
-		}
-		rawObs := make([]json.RawMessage, 0, len(obsList))
-		for _, item := range obsList {
-			b, err := json.Marshal(item)
-			if err != nil {
-				return fmt.Errorf("%w: %w", ErrInvalidRawConfig, err)
-			}
-			rawObs = append(rawObs, b)
-		}
-		if err := xray.ValidateDialerProxyGraph(rawObs); err != nil {
+	return nil
+}
+
+func validateRawXrayOutbounds(obj map[string]any) error {
+	obsVal, hasObs := obj["outbounds"]
+	if !hasObs {
+		return nil
+	}
+	obsList, ok := obsVal.([]any)
+	if !ok {
+		return fmt.Errorf("%w: outbounds must be an array", ErrInvalidRawConfig)
+	}
+	rawObs := make([]json.RawMessage, 0, len(obsList))
+	for _, item := range obsList {
+		b, err := json.Marshal(item)
+		if err != nil {
 			return fmt.Errorf("%w: %w", ErrInvalidRawConfig, err)
 		}
+		rawObs = append(rawObs, b)
+	}
+	if err := xray.ValidateDialerProxyGraph(rawObs); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidRawConfig, err)
 	}
 	return nil
 }
@@ -1253,6 +1295,20 @@ func redactXrayMap(cur map[string]any, parentKey string) {
 			if s, ok := val.(string); ok && s != "" {
 				cur[k] = redactedSecretValue
 				continue
+			}
+		}
+		if parentKey == "certificates" && lower == "key" {
+			switch kv := val.(type) {
+			case string:
+				if kv != "" {
+					cur[k] = redactedSecretValue
+					continue
+				}
+			case []any:
+				if len(kv) > 0 {
+					cur[k] = []any{redactedSecretValue}
+					continue
+				}
 			}
 		}
 		redactXrayValue(val, lower)

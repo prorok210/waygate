@@ -1,0 +1,176 @@
+package core
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/xray"
+)
+
+func TestXrayDriverSecurityModesAndDownloadValidation(t *testing.T) {
+	drv := NewXrayDriver()
+
+	// 1. Valid TLS + CDN + explicit XHTTP Split config normalizes cleanly.
+	rawTLS := `{
+		"security_mode": "TLS",
+		"tls_cert_file": "/etc/ssl/certs/node.pem",
+		"tls_key_file": "/etc/ssl/private/node.key",
+		"tls_sni": "Origin.Example.COM",
+		"tls_alpn": ["H2", "http/1.1", "h2"],
+		"tls_reject_unknown_sni": true,
+		"cdn_host": "Edge.Example.COM",
+		"cdn_port": 443,
+		"xhttp_host": "Origin.Example.COM",
+		"xhttp_download": {
+			"enabled": true,
+			"target_mode": "explicit",
+			"address": "DL.Example.COM",
+			"port": 443,
+			"security": "tls",
+			"alpn": ["h2"]
+		}
+	}`
+	norm, err := drv.NormalizeCoreConfig(rawTLS)
+	require.NoError(t, err)
+	var parsed XrayCoreConfig
+	require.NoError(t, json.Unmarshal([]byte(norm), &parsed))
+	assert.Equal(t, xray.SecurityModeTLS, parsed.SecurityMode)
+	assert.Equal(t, "origin.example.com", parsed.TLSSNI)
+	assert.Equal(t, []string{"h2", "http/1.1"}, parsed.TLSALPN)
+	assert.Equal(t, "edge.example.com", parsed.CDNHost)
+	assert.Equal(t, "origin.example.com", parsed.XHTTPHost)
+	require.NotNil(t, parsed.XHTTPDownload)
+	assert.Equal(t, "dl.example.com", parsed.XHTTPDownload.Address)
+
+	// 2. Valid security_mode: "none" defaults none_listen_addr to 127.0.0.1.
+	normNone, err := drv.NormalizeCoreConfig(`{"security_mode":"none","cdn_host":"edge.example.com"}`)
+	require.NoError(t, err)
+	var parsedNone XrayCoreConfig
+	require.NoError(t, json.Unmarshal([]byte(normNone), &parsedNone))
+	assert.Equal(t, xray.DefaultNoneListenAddr, parsedNone.NoneListenAddr)
+
+	// 3. Invalid configs fail closed.
+	bad := []string{
+		`{"security_mode":"tls"}`,
+		`{"security_mode":"tls","tls_cert_file":"relative.pem","tls_key_file":"/etc/a.key"}`,
+		`{"security_mode":"none","none_listen_addr":"0.0.0.0"}`,
+		`{"security_mode":"none","client_transport":"vision"}`,
+		`{"cdn_host":"10.250.0.1"}`,
+		`{"cdn_host":"100.64.0.1"}`,
+		`{"cdn_host":"fd00:db8::1"}`,
+		`{"client_transport":"ws","xhttp_download":{"enabled":true,"address":"dl.example.com","port":443,"security":"tls"}}`,
+		`{"xhttp_download":{"enabled":true,"address":"127.0.0.1","port":443,"security":"tls","sni":"dl.example.com"}}`,
+		`{"xhttp_download":{"enabled":true,"target_mode":"node","node_id":0}}`,
+		`{"xhttp_download":{"enabled":true,"target_mode":"node","node_id":2,"address":"dl.example.com"}}`,
+	}
+	for _, cfg := range bad {
+		_, normErr := drv.NormalizeCoreConfig(cfg)
+		require.Errorf(t, normErr, "expected failure for %s", cfg)
+	}
+}
+
+func TestXrayDriverPlaintextLoopbackAndInlineKeyRedaction(t *testing.T) {
+	drv := NewXrayDriver()
+
+	// Public plaintext VLESS inbound (explicit security: "none") fails closed in raw mode.
+	badRawPublicNone := `{
+		"inbounds": [
+			{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door"},
+			{"tag": "client", "listen": "0.0.0.0", "port": 80, "protocol": "vless", "streamSettings": {"network": "ws", "security": "none"}}
+		]
+	}`
+	require.ErrorIs(t, drv.ValidateWireConfig([]byte(badRawPublicNone)), ErrInvalidRawConfig)
+
+	// Raw VLESS inbound without security/tlsSettings/realitySettings on public bind also fails closed.
+	badRawOmittedSec := `{
+		"inbounds": [
+			{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door"},
+			{"tag": "client", "listen": "0.0.0.0", "port": 8080, "protocol": "vless"}
+		]
+	}`
+	require.ErrorIs(t, drv.ValidateWireConfig([]byte(badRawOmittedSec)), ErrInvalidRawConfig)
+
+	// Loopback plaintext VLESS inbound and WireGuard transit-wg are allowed.
+	goodRaw := `{
+		"inbounds": [
+			{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door"},
+			{"tag": "client", "listen": "127.0.0.1", "port": 8443, "protocol": "vless", "streamSettings": {"network": "xhttp", "security": "none"}},
+			{"tag": "transit-wg", "listen": "10.250.0.2", "port": 8444, "protocol": "vless", "streamSettings": {"network": "xhttp", "security": "none"}}
+		]
+	}`
+	require.NoError(t, drv.ValidateWireConfig([]byte(goodRaw)))
+
+	// Inline TLS private key PEM lines are redacted while file paths stay readable.
+	withInlineKey := `{
+		"inbounds": [{
+			"tag": "client",
+			"streamSettings": {
+				"security": "tls",
+				"tlsSettings": {
+					"certificates": [
+						{"certificateFile": "/etc/ssl/a.crt", "keyFile": "/etc/ssl/a.key"},
+						{"certificate": ["-----BEGIN CERTIFICATE-----"], "key": ["-----BEGIN PRIVATE KEY-----", "TOPSECRETKEYDATA"]}
+					]
+				}
+			}
+		}]
+	}`
+	redacted, err := RedactXrayConfig([]byte(withInlineKey))
+	require.NoError(t, err)
+	assert.Contains(t, string(redacted), "/etc/ssl/a.key")
+	assert.NotContains(t, string(redacted), "TOPSECRETKEYDATA")
+	assert.Contains(t, string(redacted), redactedSecretValue)
+}
+
+func TestResolveChainGraphHAProxyToTLSAndNone(t *testing.T) {
+	reg := DefaultRegistry()
+
+	haNode := xray.NodeConfig{
+		ID:         1,
+		Name:       "ha-edge",
+		CoreType:   CoreTypeHAProxy,
+		PublicIPv4: "198.51.100.1",
+		Enabled:    true,
+	}
+	tlsNode := xray.NodeConfig{
+		ID:             2,
+		Name:           "xray-tls",
+		CoreType:       CoreTypeXray,
+		PublicIPv4:     "198.51.100.2",
+		PublicDomain:   "fallback.example.com",
+		CoreConfigJSON: `{"security_mode":"tls","tls_cert_file":"/etc/ssl/a.crt","tls_key_file":"/etc/ssl/a.key","tls_sni":"tls-sni.example.com"}`,
+		Enabled:        true,
+	}
+	state := xray.ClusterState{
+		Nodes: []xray.NodeConfig{haNode, tlsNode},
+		Chains: []xray.ChainConfig{
+			{
+				ID:         1,
+				Name:       "ha-tls",
+				EgressMode: xray.ChainModeDirect,
+				Enabled:    true,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4},
+				},
+			},
+		},
+	}
+
+	g, err := ResolveChainGraph(reg, state)
+	require.NoError(t, err)
+	edges := g.HAProxyEdgesByNodeID[1]
+	require.Len(t, edges, 1)
+	assert.Equal(t, "tls-sni.example.com", edges[0].DownstreamSNI)
+
+	// HAProxy -> security_mode: "none" is rejected fail-closed.
+	noneNode := tlsNode
+	noneNode.CoreConfigJSON = `{"security_mode":"none"}`
+	state.Nodes[1] = noneNode
+	_, err = ResolveChainGraph(reg, state)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `security_mode "none"`)
+}

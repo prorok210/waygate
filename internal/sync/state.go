@@ -411,7 +411,7 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, o
 	coreType := normalizeNodeCoreType(n.CoreType)
 	configMode := normalizeNodeConfigMode(n.ConfigMode)
 	if n.RealityPrivateKeyEnc == "" {
-		if coreType == core.CoreTypeXray && configMode != core.ConfigModeRaw {
+		if coreType == core.CoreTypeXray && configMode != core.ConfigModeRaw && nodeRequiresRealityPrivateKey(n.CoreConfigJSON) {
 			return "", fmt.Errorf("sync: node %q missing encrypted reality private key", n.Name)
 		}
 		return "", nil
@@ -421,6 +421,21 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, o
 		return "", fmt.Errorf("sync: decrypt reality private key for node %q failed", n.Name)
 	}
 	return plainKey, nil
+}
+
+func nodeRequiresRealityPrivateKey(coreConfigJSON string) bool {
+	trimmed := strings.TrimSpace(coreConfigJSON)
+	if trimmed == "" || trimmed == "{}" {
+		return true
+	}
+	var peek struct {
+		SecurityMode string `json:"security_mode"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &peek); err != nil {
+		return true
+	}
+	secMode := strings.ToLower(strings.TrimSpace(peek.SecurityMode))
+	return secMode != xray.SecurityModeTLS && secMode != xray.SecurityModeNone
 }
 
 func (s *ClusterSyncer) maybeDecryptNodeTemplate(n store.Node, decryptSecrets bool, onlyNodeID int64) (string, bool, error) {

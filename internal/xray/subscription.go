@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"net/netip"
 	"sort"
 	"strings"
 )
@@ -63,7 +64,7 @@ func BuildSubscriptionEndpointsFromChains(
 		}
 		entry := nodesByID[vc.hops[0].NodeID]
 		term := nodesByID[vc.hops[vc.terminatingIdx].NodeID]
-		endpoints = append(endpoints, buildChainNodeEndpoints(entry, term, vc.cfg, b.ClientUUID, resolvedOpts)...)
+		endpoints = append(endpoints, buildChainNodeEndpoints(entry, term, vc.cfg, b.ClientUUID, nodesByID, resolvedOpts)...)
 	}
 	return endpoints
 }
@@ -99,8 +100,11 @@ func indexActiveChainsForSub(chains []ChainConfig, nodesByID map[int64]validated
 		if err != nil {
 			continue
 		}
-		entry := nodesByID[vc.hops[0].NodeID].cfg
-		if entry.PublicIPv4 == "" && entry.PublicIPv6 == "" && strings.TrimSpace(entry.PublicDomain) == "" {
+		entryVN := nodesByID[vc.hops[0].NodeID]
+		termVN := nodesByID[vc.hops[vc.terminatingIdx].NodeID]
+		entry := entryVN.cfg
+		if entry.PublicIPv4 == "" && entry.PublicIPv6 == "" && strings.TrimSpace(entry.PublicDomain) == "" &&
+			entryVN.hints.cdnHost == "" && termVN.hints.cdnHost == "" {
 			continue
 		}
 		activeChainsByID[c.ID] = vc
@@ -113,10 +117,33 @@ func buildChainNodeEndpoints(
 	termVN validatedNode,
 	chain ChainConfig,
 	clientUUID string,
+	nodesByID map[int64]validatedNode,
 	opts SubscriptionOptions,
 ) []SubscriptionEndpoint {
 	entry := entryVN.cfg
-	base, label := buildBaseSubscriptionEndpoint(entryVN, termVN, chain, clientUUID, opts)
+	base, label, ok := buildBaseSubscriptionEndpoint(entryVN, termVN, chain, clientUUID, nodesByID, opts)
+	if !ok {
+		return nil
+	}
+
+	cdnHost := firstSubNonEmpty(termVN.hints.cdnHost, entryVN.hints.cdnHost)
+	if termVN.securityMode == SecurityModeNone {
+		dialHost := firstSubNonEmpty(cdnHost, strings.TrimSpace(entry.PublicDomain))
+		if dialHost == "" {
+			return nil
+		}
+		ep := base
+		ep.Host = dialHost
+		ep.Family = detectEndpointIPFamily(dialHost)
+		return []SubscriptionEndpoint{ep}
+	}
+
+	if cdnHost != "" {
+		ep := base
+		ep.Host = cdnHost
+		ep.Family = detectEndpointIPFamily(cdnHost)
+		return []SubscriptionEndpoint{ep}
+	}
 
 	if domain := strings.TrimSpace(entry.PublicDomain); domain != "" {
 		ep := base
@@ -150,20 +177,13 @@ func buildBaseSubscriptionEndpoint(
 	termVN validatedNode,
 	chain ChainConfig,
 	clientUUID string,
+	nodesByID map[int64]validatedNode,
 	opts SubscriptionOptions,
-) (SubscriptionEndpoint, string) {
+) (SubscriptionEndpoint, string, bool) {
 	entry, term := entryVN.cfg, termVN.cfg
 	label := firstSubNonEmpty(strings.TrimSpace(chain.Label), strings.TrimSpace(chain.Name), entry.Name)
 
-	port := chain.EntryPort
-	if port == 0 {
-		if entryVN.coreType == CoreTypeHAProxy && entryVN.hints.haDefaultPort > 0 {
-			port = entryVN.hints.haDefaultPort
-		} else {
-			port = DefaultPublicPort
-		}
-	}
-
+	port := resolvePublishedSubscriptionPort(entryVN, termVN, chain)
 	fp := firstSubNonEmpty(strings.ToLower(termVN.fingerprint), opts.Fingerprint)
 	spx := firstSubNonEmpty(termVN.spiderX, opts.SpiderX)
 	shortID := term.RealityShortID
@@ -175,6 +195,7 @@ func buildBaseSubscriptionEndpoint(
 		Label:          label,
 		NodeName:       entry.Name,
 		Port:           port,
+		Security:       SecurityModeReality,
 		SNI:            term.RealitySNI,
 		PublicKey:      term.RealityPublicKey,
 		ShortID:        shortID,
@@ -191,15 +212,103 @@ func buildBaseSubscriptionEndpoint(
 		SourceCoreType: termVN.coreType,
 		EntryCoreType:  entryVN.coreType,
 	}
+
+	cdnHost := firstSubNonEmpty(termVN.hints.cdnHost, entryVN.hints.cdnHost)
+	applySubscriptionSecurityFields(&base, entryVN, termVN, cdnHost)
+	applySubscriptionTransportFields(&base, termVN, cdnHost)
+
+	if termVN.clientTransport == ClientTransportXHTTP && termVN.hints.xhttpDownload != nil && termVN.hints.xhttpDownload.enabled {
+		ds, err := resolveXHTTPDownloadSettings(termVN, nodesByID, opts)
+		if err != nil {
+			return SubscriptionEndpoint{}, "", false
+		}
+		if len(ds) > 0 {
+			base.XHTTPExtra = &SubscriptionXHTTPExtra{DownloadSettings: ds}
+		}
+	}
+	return base, label, true
+}
+
+func resolvePublishedSubscriptionPort(entryVN, termVN validatedNode, chain ChainConfig) int {
+	if cdnPort := firstPositiveInt(termVN.hints.cdnPort, entryVN.hints.cdnPort); cdnPort > 0 {
+		return cdnPort
+	}
+	if termVN.securityMode == SecurityModeNone {
+		return DefaultPublicPort
+	}
+	if chain.EntryPort > 0 {
+		return chain.EntryPort
+	}
+	if entryVN.coreType == CoreTypeHAProxy && entryVN.hints.haDefaultPort > 0 {
+		return entryVN.hints.haDefaultPort
+	}
+	return DefaultPublicPort
+}
+
+func applySubscriptionSecurityFields(base *SubscriptionEndpoint, entryVN, termVN validatedNode, cdnHost string) {
+	if termVN.securityMode != SecurityModeTLS && termVN.securityMode != SecurityModeNone {
+		return
+	}
+	base.Security = SecurityModeTLS
+	base.PublicKey = ""
+	base.ShortID = ""
+	base.SpiderX = ""
+	cdnDomain := ""
+	if cdnHost != "" && !IsPublicEndpointIP(cdnHost) {
+		cdnDomain = cdnHost
+	}
+	base.SNI = firstSubNonEmpty(
+		termVN.hints.tlsSNI,
+		strings.ToLower(strings.TrimSpace(entryVN.cfg.PublicDomain)),
+		cdnDomain,
+	)
+	if len(termVN.hints.tlsALPN) > 0 {
+		base.ALPN = append([]string(nil), termVN.hints.tlsALPN...)
+	}
+}
+
+func applySubscriptionTransportFields(base *SubscriptionEndpoint, termVN validatedNode, cdnHost string) {
+	cdnHostFallback := ""
+	if cdnHost != "" && base.SNI != "" && !strings.EqualFold(cdnHost, base.SNI) {
+		cdnHostFallback = base.SNI
+	}
 	switch termVN.clientTransport {
 	case ClientTransportVision:
 		base.Transport = "tcp"
 		base.Flow = VLESSFlowVision
 		base.XHTTPPath, base.XHTTPMode, base.XPaddingBytes, base.XMux = "", "", "", nil
-	case ClientTransportWS, ClientTransportGRPC, ClientTransportHTTPUpgrade:
+	case ClientTransportWS:
+		base.HTTPHost = firstSubNonEmpty(termVN.hints.wsHost, cdnHostFallback)
 		base.XHTTPPath, base.XHTTPMode, base.XPaddingBytes, base.XMux = "", "", "", nil
+	case ClientTransportGRPC:
+		base.HTTPHost = cdnHostFallback
+		base.XHTTPPath, base.XHTTPMode, base.XPaddingBytes, base.XMux = "", "", "", nil
+	case ClientTransportHTTPUpgrade:
+		base.HTTPHost = firstSubNonEmpty(termVN.hints.httpUpgradeHost, cdnHostFallback)
+		base.XHTTPPath, base.XHTTPMode, base.XPaddingBytes, base.XMux = "", "", "", nil
+	default:
+		base.HTTPHost = firstSubNonEmpty(termVN.hints.xhttpHost, cdnHostFallback)
 	}
-	return base, label
+}
+
+func firstPositiveInt(vals ...int) int {
+	for _, v := range vals {
+		if v > 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+func detectEndpointIPFamily(host string) string {
+	addr, err := netip.ParseAddr(strings.TrimSpace(host))
+	if err != nil {
+		return ""
+	}
+	if addr.Unmap().Is4() {
+		return "ipv4"
+	}
+	return "ipv6"
 }
 
 func firstSubNonEmpty(vals ...string) string {

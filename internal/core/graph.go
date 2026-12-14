@@ -233,6 +233,12 @@ func resolveSingleGraphChain(
 	if err := validateResolvedChainTopology(c.ID, resolvedHops, termIdx); err != nil {
 		return ResolvedChain{}, err
 	}
+	if termIdx > 0 && resolvedHops[termIdx].Node != nil && resolvedHops[termIdx].Node.EffectiveCoreType() == CoreTypeXray {
+		if xCfg, err := XrayCoreConfigFromNode(resolvedHops[termIdx].Node.NormalizedNode()); err == nil &&
+			xCfg.SecurityMode == xray.SecurityModeNone {
+			return ResolvedChain{}, fmt.Errorf("core: chain %d cannot route L4 passthrough to terminating node %q with security_mode %q", c.ID, resolvedHops[termIdx].Node.Node.Name, xray.SecurityModeNone)
+		}
+	}
 	if termIdx == 0 && resolvedHops[0].Node != nil {
 		if err := validateGraphSNIMuxEntryPort(c.ID, c.EntryPort, *resolvedHops[0].Node); err != nil {
 			return ResolvedChain{}, err
@@ -495,13 +501,15 @@ func buildSingleHAProxyEdge(rc ResolvedChain, hopIdx int, termSNI string) HAProx
 }
 
 func effectiveNodeSNI(nc NodeContext) string {
-	if sni := strings.TrimSpace(nc.Node.RealitySNI); sni != "" {
-		return sni
-	}
 	if xCfg, err := XrayCoreConfigFromNode(nc.NormalizedNode()); err == nil {
-		return strings.TrimSpace(xCfg.RealitySNI)
+		if xCfg.SecurityMode == xray.SecurityModeTLS {
+			return firstNonEmpty(strings.TrimSpace(xCfg.TLSSNI), strings.TrimSpace(nc.Node.PublicDomain))
+		}
+		if sni := strings.TrimSpace(xCfg.RealitySNI); sni != "" {
+			return sni
+		}
 	}
-	return ""
+	return strings.TrimSpace(nc.Node.RealitySNI)
 }
 
 func edgeTargetAddr(nc NodeContext, family string) string {
