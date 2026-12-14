@@ -18,6 +18,23 @@ jobs:
     name: Verify before release
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: waygate
+          POSTGRES_PASSWORD: waygate
+          POSTGRES_DB: waygate_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U waygate -d waygate_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+          --tmpfs /var/lib/postgresql/data
+    env:
+      WAYGATE_TEST_DATABASE_URL: postgres://waygate:waygate@127.0.0.1:5432/waygate_test?sslmode=disable
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
