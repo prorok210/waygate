@@ -122,6 +122,55 @@
               }
             ]
           },
+          "tableLayout": {
+            "name": "tableLayout",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"auto\" | \"fixed\"",
+              "value": [
+                {
+                  "value": "\"auto\""
+                },
+                {
+                  "value": "\"fixed\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'auto'"
+            },
+            "parent": {
+              "name": "DataTableProps",
+              "fileName": "src/common/ui/DataTable.types.ts"
+            },
+            "declarations": [
+              {
+                "name": "DataTableProps",
+                "fileName": "src/common/ui/DataTable.types.ts"
+              }
+            ]
+          },
+          "tableClassName": {
+            "name": "tableClassName",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "DataTableProps",
+              "fileName": "src/common/ui/DataTable.types.ts"
+            },
+            "declarations": [
+              {
+                "name": "DataTableProps",
+                "fileName": "src/common/ui/DataTable.types.ts"
+              }
+            ]
+          },
           "loading": {
             "name": "loading",
             "required": false,
@@ -514,6 +563,40 @@
             },
             "defaultValue": {
               "summary": "'dense'"
+            }
+          }
+        },
+        "tableLayout": {
+          "name": "tableLayout",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"auto\" | \"fixed\"",
+            "name": "enum",
+            "value": [
+              "auto",
+              "fixed"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"auto\" | \"fixed\""
+            },
+            "defaultValue": {
+              "summary": "'auto'"
+            }
+          }
+        },
+        "tableClassName": {
+          "name": "tableClassName",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
             }
           }
         },

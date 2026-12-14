@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/73 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">71/73 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/73 without API description</a><span class="filter-pill ok" aria-disabled="true">372 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">133/372 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/73 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">71/73 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/73 without API description</a><span class="filter-pill ok" aria-disabled="true">374 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">136/374 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -2721,7 +2721,7 @@ status: { core_type?: string | undefined; error?: string | undefined; finished_a
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> DataTable</h2>
       <div class="badges">
-        <label for="c-8-ui-datatable-props" class="badge ok as-toggle">21 prop types</label>
+        <label for="c-8-ui-datatable-props" class="badge ok as-toggle">23 prop types</label>
         <label for="c-8-ui-datatable-info" class="badge info as-toggle">1 info</label>
         <label for="c-8-ui-datatable-stories" class="badge ok as-toggle">2 stories</label>
         
@@ -2757,7 +2757,7 @@ status: { core_type?: string | undefined; error?: string | undefined; finished_a
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">21 prop types</span>
+              <span class="badge ok">23 prop types</span>
             </div>
             <pre><code>Component: src/common/ui/index.ts::DataTable</code></pre>
             <pre><code>Props:</code></pre>
@@ -2796,6 +2796,10 @@ rows: DemoNodeRow[]
 selectedRowKey?: string | number | null | undefined
 
 sort?: DataTableSort
+
+tableClassName?: string
+
+tableLayout?: &quot;auto&quot; | &quot;fixed&quot; = &#39;auto&#39;
 
 title?: string
 
@@ -7738,7 +7742,7 @@ import { fn } from 'storybook/test';</code></pre>
   no-error
   has-info
   no-story-error
-  no-story-warning
+  has-story-warning
   
   no-doc-error"
   role="listitem"
@@ -7749,7 +7753,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-34-nodes-nodeipandproviderstab-props" class="badge ok as-toggle">4 prop types</label>
         <label for="c-34-nodes-nodeipandproviderstab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-34-nodes-nodeipandproviderstab-stories" class="badge ok as-toggle">5 stories</label>
+        <label for="c-34-nodes-nodeipandproviderstab-stories" class="badge ok as-toggle">7 stories · 3 incomplete</label>
         
         
       </div>
@@ -7824,6 +7828,30 @@ import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';</code></pr
             </div>
             <div class="note ok">
               <div class="row">
+                <span class="ex-name">Health Checks Healthy Rows</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const HealthChecksHealthyRows = () =&gt; (
+  &lt;NodeIPAndProvidersTab detail={{ ...detail1, latest_ip_checks: HEALTHY_CHECKS }} /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...detail1`, `detail1`, `HEALTHY_CHECKS` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Health Checks Long Error Detail</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const HealthChecksLongErrorDetail = () =&gt; (
+  &lt;NodeIPAndProvidersTab detail={{ ...detail1, latest_ip_checks: MIXED_LONG_ERROR_CHECKS }} /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...detail1`, `detail1`, `MIXED_LONG_ERROR_CHECKS` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
                 <span class="ex-name">Active Rotation And Failing Probe</span>
                 <span class="badge ok">story ok</span>
               </div>
@@ -7861,14 +7889,14 @@ import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';</code></pr
             <div class="note ok">
               <div class="row">
                 <span class="ex-name">Russian Locale</span>
-                <span class="badge ok">story ok</span>
+                <span class="badge info">incomplete example</span>
               </div>
               
               
               <pre><code>const RussianLocale = () =&gt; (
-  &lt;NodeIPAndProvidersTab detail={buildMockNodeDetail(1)} /&gt;
+  &lt;NodeIPAndProvidersTab detail={{ ...detail1, latest_ip_checks: MIXED_LONG_ERROR_CHECKS }} /&gt;
 );</code></pre>
-              
+              <div class="snippet-warning">Incomplete snippet: `...detail1`, `detail1`, `MIXED_LONG_ERROR_CHECKS` could not be resolved statically.</div>
             </div>
         </div>
     
