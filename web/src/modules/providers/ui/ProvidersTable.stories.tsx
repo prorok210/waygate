@@ -78,6 +78,35 @@ export const PopulatedWithPublicConfig = meta.story({
     await expect(canvas.getAllByText('Failed to connect').length).toBeGreaterThan(0);
     await expect(canvas.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     await expect(canvas.queryByText(/\d+\s*ms/i)).not.toBeInTheDocument();
+
+    const table = canvas.queryByRole('table');
+    if (table) {
+      const nonZeroTrigger = within(table).getByTestId('provider-bound-nodes-trigger');
+      const zeroPill = within(table).getAllByTestId('provider-bound-nodes-zero')[0]!;
+      const nonZeroPill = nonZeroTrigger.querySelector('.waygate-pill');
+      await expect(nonZeroPill).not.toBeNull();
+      const zeroRect = zeroPill.getBoundingClientRect();
+      const nonZeroRect = nonZeroPill!.getBoundingClientRect();
+      const zeroLabel = zeroPill.querySelector('.waygate-pill-label')!;
+      const nonZeroLabel = nonZeroPill!.querySelector('.waygate-pill-label')!;
+      await expect(Math.abs(zeroRect.height - nonZeroRect.height)).toBeLessThanOrEqual(0.5);
+      await expect(Math.abs(zeroRect.left - nonZeroRect.left)).toBeLessThanOrEqual(0.5);
+      await expect(
+        Math.abs(zeroLabel.getBoundingClientRect().left - nonZeroLabel.getBoundingClientRect().left),
+      ).toBeLessThanOrEqual(0.5);
+    }
+  },
+});
+
+export const MobileViewport = meta.story({
+  globals: {
+    viewport: { value: 'mobile2', isRotated: false },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const zeroBadges = canvas.getAllByTestId('provider-bound-nodes-zero');
+    await expect(zeroBadges.length).toBeGreaterThan(0);
+    await expect(zeroBadges[0]!.className).toContain('waygate-pill');
   },
 });
 
