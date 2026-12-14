@@ -1,4 +1,5 @@
 import type { UpstreamProtocol } from '@/api/types';
+import { formatHostPort } from '@/common/format';
 import { parseStrictPort } from '@/common/parsePort';
 
 export interface IngressBuilderState {
@@ -92,14 +93,6 @@ function encodeBase64Utf8(str: string): string {
   return btoa(binary);
 }
 
-function formatHostForUri(host: string): string {
-  const trimmed = host.trim();
-  if (trimmed.includes(':') && !trimmed.startsWith('[')) {
-    return `[${trimmed}]`;
-  }
-  return trimmed;
-}
-
 export function serializeIngressConfig(state: IngressBuilderState): { raw: string; error: string | null } {
   const host = state.host.trim();
   const portCheck = parseStrictPort(state.port, { label: 'Port', allowZero: false });
@@ -108,7 +101,7 @@ export function serializeIngressConfig(state: IngressBuilderState): { raw: strin
     return { raw: '', error: 'Port must be between 1 and 65535.' };
   }
   const portNum = portCheck.value;
-  const uriHost = `${formatHostForUri(host)}:${portNum}`;
+  const uriHost = formatHostPort(host, portNum);
 
   switch (state.protocol) {
     case 'vless': {

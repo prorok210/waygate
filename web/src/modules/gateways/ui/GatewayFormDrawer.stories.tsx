@@ -157,6 +157,25 @@ export const EditGatewayWithProbe = meta.story({
   },
 });
 
+export const EditIPv6Gateway = meta.story({
+  args: {
+    editingGateway: {
+      ...MOCK_GATEWAYS[0]!,
+      id: 99,
+      name: 'gw-v6-edge-01',
+      summary: {
+        ...MOCK_GATEWAYS[0]!.summary,
+        host: '2001:db8::55',
+        port: 443,
+      },
+    },
+  },
+  play: async () => {
+    const dialog = await screen.findByRole('dialog');
+    await expect(within(dialog).getByText('[2001:db8::55]:443')).toBeVisible();
+  },
+});
+
 export const MobileViewport = meta.story({
   parameters: {
     viewport: {

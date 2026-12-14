@@ -231,7 +231,7 @@ export const scenarios: Scenario[] = [
   },
   { name: 'alerts', path: '/alerts', viewports: ['desktop'] },
   { name: 'alerts-rules', path: '/alerts?tab=rules', viewports: ['desktop'] },
-  { name: 'gateways', path: '/gateways', viewports: ['desktop'] },
+  { name: 'gateways', path: '/gateways', viewports: ['desktop', 'mobile'] },
   {
     name: 'gateway-form-dialog',
     path: '/gateways',

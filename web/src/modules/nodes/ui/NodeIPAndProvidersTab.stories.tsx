@@ -36,6 +36,8 @@ export const DefaultBoundNode = meta.story({
     await expect(await canvas.findByRole('button', { name: 'Change IP' })).toBeEnabled();
     await expect(canvas.getByRole('button', { name: 'Run IP Check' })).toBeEnabled();
     await canvas.findByTestId('node-cloud-status-card');
+    await expect(canvas.getByTestId('bound-provider-meta-2')).toHaveTextContent('Zone ID:');
+    await expect(canvas.getAllByText('[2001:db8::10]:443').length).toBeGreaterThan(0);
     await waitForButtonsSettled(canvasElement);
   },
 });

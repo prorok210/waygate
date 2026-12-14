@@ -132,6 +132,42 @@ export const LongGatewayAndHostOverflow = meta.story({
   },
 });
 
+export const IPv6Endpoints = meta.story({
+  args: {
+    gateways: [
+      {
+        ...makeStoryGateway(11, 'vless', 'healthy'),
+        name: 'gw-v6-primary-01',
+        summary: {
+          protocol: 'vless',
+          host: '2001:db8::55',
+          port: 443,
+          transport: 'xhttp',
+          security: 'reality',
+          sni: 'up.example.com',
+        },
+        last_probe_egress_ip: '2001:db8::55',
+      },
+      {
+        ...makeStoryGateway(12, 'socks', 'unprobed'),
+        name: 'gw-v6-compressed-02',
+        summary: {
+          protocol: 'socks',
+          host: '2001:db8::',
+          port: 1080,
+          transport: 'tcp',
+          security: 'none',
+        },
+      },
+    ],
+    totalCount: 2,
+  },
+  play: async ({ canvasElement }) => {
+    await expect(canvasElement.textContent).toContain('[2001:db8::55]:443');
+    await expect(canvasElement.textContent).toContain('[2001:db8::]:1080');
+  },
+});
+
 export const MobileViewport = meta.story({
   parameters: {
     viewport: {

@@ -1,5 +1,6 @@
 import type { ChainEgressMode, GatewayDTO } from '@/api/types';
 import { cn } from '@/common/cn';
+import { formatHostPort } from '@/common/format';
 import { FormField, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainDraft } from '../model/chainDraft';
@@ -186,7 +187,8 @@ export function ChainMetadataForm({
               <option value="">{t('chains.selectEgressGatewayPlaceholder')}</option>
               {gateways.map((gw) => (
                 <option key={gw.id} value={String(gw.id)}>
-                  {gw.name} ({gw.protocol} · {gw.summary?.host ?? '—'}:{gw.summary?.port ?? 443})
+                  {gw.name} ({gw.protocol} ·{' '}
+                  {formatHostPort(gw.summary?.host, gw.summary?.port ?? 443) || '—'})
                 </option>
               ))}
             </Select>

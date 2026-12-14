@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { IPCheckDTO, NodeDetailDTO } from '@/api/types';
-import { formatUtcTimestamp } from '@/common/format';
+import { formatHostPort, formatUtcTimestamp } from '@/common/format';
 import { DataTable, StatusBadge, Tabs } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
@@ -59,7 +59,7 @@ export function NodeIPAndProvidersTab({
       header: t('nodes.ipTab.colEndpoint'),
       renderCell: (c) => (
         <span translate="no" className="type-mono-sm text-fg">
-          {c.ip}:{c.port}
+          {formatHostPort(c.ip, c.port) || '—'}
         </span>
       ),
     },
@@ -176,7 +176,7 @@ export function NodeIPAndProvidersTab({
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <span translate="no" className="type-mono-sm truncate text-fg">
-                      {c.ip}:{c.port}
+                      {formatHostPort(c.ip, c.port) || '—'}
                     </span>
                     <StatusBadge
                       variant={c.ok ? 'up' : 'failed'}

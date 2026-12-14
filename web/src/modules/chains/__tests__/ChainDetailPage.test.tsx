@@ -952,4 +952,24 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(entryNode).toHaveTextContent('Clients :443');
     expect(entryNode).toHaveTextContent('default');
   });
+
+  it('brackets IPv6 gateway endpoints in the egress gateway selector', async () => {
+    const user = userEvent.setup();
+    const ipv6Gw = makeGateway({
+      id: 19,
+      name: 'gw-ipv6-egress',
+      protocol: 'vless',
+      summary: { host: '2001:db8::55', port: 443, protocol: 'vless' },
+    });
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [...SAMPLE_GATEWAYS, ipv6Gw] });
+
+    renderChainDetail('/chains/new');
+    await screen.findByRole('heading', { name: 'Create Chain' });
+
+    await user.click(screen.getByRole('button', { name: 'Gateway' }));
+    const gwSelect = document.querySelector('#chain-egress-gateway-select') as HTMLElement;
+    const opts = await getRadixSelectOptions(user, gwSelect);
+    const v6Opt = opts.find((o) => o.value === '19');
+    expect(v6Opt?.text).toContain('gw-ipv6-egress (vless · [2001:db8::55]:443)');
+  });
 });

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import type { GatewayDTO, NodeDTO, ProbeResultDTO, UpstreamProtocol } from '@/api/types';
+import { formatHostPort } from '@/common/format';
 import { buildProbeRequestBody } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -77,12 +78,13 @@ export function useGatewayForm({
 
   const saveMutation = useSaveGatewayMutation({
     onSuccess: (gw) => {
+      const endpoint = formatHostPort(gw.summary?.host, gw.summary?.port);
       toast({
         severity: 'success',
         title: isEdit
           ? t('gateways.toastUpdated', { name: gw.name })
           : t('gateways.toastCreated', { name: gw.name }),
-        description: `${gw.protocol.toUpperCase()} · ${gw.summary?.host ?? ''}:${gw.summary?.port ?? ''}`,
+        description: endpoint ? `${gw.protocol.toUpperCase()} · ${endpoint}` : gw.protocol.toUpperCase(),
       });
       onOpenChange(false);
     },

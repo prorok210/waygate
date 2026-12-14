@@ -1,4 +1,5 @@
 import type { ChainDTO, ChainHopProbeResultDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
+import { formatHostPort } from '@/common/format';
 import { getNodeCoreType } from './chainDraft';
 import { DEFAULT_PUBLIC_PORT, resolveHopDisplayPort } from './chainEntryPort';
 import { resolveTerminatingHopIdx } from './graphValidation';
@@ -225,7 +226,7 @@ export function buildProbeRows(
   } else if (sortedHops.length === 1 && !probeResult.gateway_probe) {
     const singleHop = sortedHops[0];
     const node = singleHop && singleHop.node_id !== null ? nodesById.get(singleHop.node_id) : undefined;
-    const host = node ? node.public_ipv4 || node.public_ipv6 || '—' : '—';
+    const host = node ? node.public_ipv4 || node.public_ipv6 || '' : '';
     const port = node
       ? resolveHopDisplayPort({ node, hopIndex: 0, entryPort: chain.entry_port }).port
       : chain.entry_port > 0
@@ -236,7 +237,7 @@ export function buildProbeRows(
       hopLabel: 'Hop 0',
       isTerminating: terminatingHopIdx === 0,
       entityName: node?.name ?? singleHop?.node_name ?? 'Hop 0',
-      entitySubtitle: `${host}:${port} · ${getNodeCoreType(node)}`,
+      entitySubtitle: `${formatHostPort(host, port) || '—'} · ${getNodeCoreType(node)}`,
       roleAndTransit: chain.egress_mode === 'blackhole' ? labels.roleBlackhole : labels.roleDirectTermination,
       rttDisplay: probeResult.ok ? '0 ms' : labels.timeout,
       rttTone: probeResult.ok ? 'ok' : 'crit',
@@ -248,7 +249,7 @@ export function buildProbeRows(
   if (probeResult.gateway_probe) {
     const gwProbe = probeResult.gateway_probe;
     const gw = chain.gateway_id !== null ? gatewaysById.get(chain.gateway_id) : undefined;
-    const gwHost = gw?.summary?.host ?? gwProbe.egress_ip ?? '—';
+    const gwHost = gw?.summary?.host || gwProbe.egress_ip || '';
     const gwPort = gw?.summary?.port ?? DEFAULT_PUBLIC_PORT;
     const gwProto = gw?.protocol ?? 'gateway';
     const hopIdx = Math.max(0, sortedHops.length - 1);
@@ -258,7 +259,7 @@ export function buildProbeRows(
       hopLabel: probeResult.hops.length > 0 ? `Hop ${hopIdx}` : labels.roleGatewayEgress,
       isTerminating: false,
       entityName: gw?.name ?? labels.egressGatewayFallback,
-      entitySubtitle: `${gwHost}:${gwPort} · ${gwProto}`,
+      entitySubtitle: `${formatHostPort(gwHost, gwPort) || '—'} · ${gwProto}`,
       roleAndTransit: labels.roleGatewayEgress,
       rttDisplay: gwProbe.ok ? `${gwProbe.rtt_ms} ms` : labels.timeout,
       rttTone: gwProbe.ok ? (gwProbe.rtt_ms >= CHAIN_HIGH_LATENCY_MS ? 'warn' : 'ok') : 'crit',

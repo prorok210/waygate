@@ -288,4 +288,62 @@ describe('ChainProbeTable', () => {
     );
     expect(screen.getByText('192.0.2.32:9443 · xray')).toBeInTheDocument();
   });
+
+  it('brackets IPv6-only node and IPv6 gateway endpoints per RFC 3986', () => {
+    const ipv6Node = makeNode({
+      id: 31,
+      name: 'edge-v6-only',
+      core_type: 'xray',
+      public_ipv4: '',
+      public_ipv6: '2001:db8::10',
+      direct_port: 8443,
+      exit_sni_mux: false,
+      behind_sni_mux: false,
+    });
+    const ipv6Gw = makeGateway({
+      id: 19,
+      name: 'gw-ipv6-exit',
+      protocol: 'socks',
+      summary: { host: '2001:db8::55', port: 1080, protocol: 'socks' },
+    });
+    const directIpv6Chain: ChainDTO = {
+      ...MULTI_CHAIN,
+      id: 31,
+      entry_port: 443,
+      egress_mode: 'direct',
+      gateway_id: null,
+      hops: [{ ...MULTI_CHAIN.hops[0]!, node_id: 31, node_name: 'edge-v6-only' }],
+    };
+    const gwIpv6Chain: ChainDTO = {
+      ...directIpv6Chain,
+      id: 32,
+      egress_mode: 'gateway',
+      gateway_id: 19,
+    };
+
+    const { rerender } = renderWithProviders(
+      <ChainProbeTable
+        chain={directIpv6Chain}
+        nodes={[ipv6Node]}
+        gateways={[]}
+        probeResult={{ chain_id: 31, ok: true, hops: [] }}
+      />,
+    );
+    expect(screen.getByText('[2001:db8::10]:443 · xray')).toBeInTheDocument();
+
+    rerender(
+      <ChainProbeTable
+        chain={gwIpv6Chain}
+        nodes={[ipv6Node]}
+        gateways={[ipv6Gw]}
+        probeResult={{
+          chain_id: 32,
+          ok: true,
+          hops: [],
+          gateway_probe: { ok: true, rtt_ms: 21, egress_ip: '2001:db8::55' },
+        }}
+      />,
+    );
+    expect(screen.getByText('[2001:db8::55]:1080 · socks')).toBeInTheDocument();
+  });
 });
