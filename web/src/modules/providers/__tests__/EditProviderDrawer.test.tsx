@@ -111,6 +111,9 @@ describe('EditProviderDrawer', () => {
     );
 
     const dialog = await screen.findByRole('dialog');
+    const zeroPill = within(dialog).getByTestId('provider-bound-nodes-zero');
+    expect(zeroPill).toHaveTextContent('0');
+    expect(zeroPill).toHaveClass('waygate-pill', 'h-5', 'px-2.5', 'mono');
     await user.click(within(dialog).getByRole('button', { name: 'Replace API Token' }));
 
     const secretInput = within(dialog).getByLabelText(/API Token/i);

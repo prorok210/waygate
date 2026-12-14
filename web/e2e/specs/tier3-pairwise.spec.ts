@@ -498,7 +498,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.goto('/providers');
 
       const row = page.locator('tr', { hasText: provider.name });
-      await expect(row.getByTestId('provider-bound-nodes-trigger')).toHaveText('1');
+      const nonZeroTrigger = row.getByTestId('provider-bound-nodes-trigger');
+      await expect(nonZeroTrigger).toHaveText('1');
+      const nonZeroPillBox = await nonZeroTrigger.locator('.waygate-pill').boundingBox();
+      expect(nonZeroPillBox).not.toBeNull();
       await row.getByRole('button', { name: 'Delete' }).click();
       await expect(page.getByRole('alertdialog')).toContainText(node.name);
       await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
@@ -516,7 +519,19 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       await page.goto('/providers');
       const unboundRow = page.locator('tr', { hasText: provider.name });
-      await expect(unboundRow.getByTestId('provider-bound-nodes-zero')).toHaveText('0');
+      const zeroPill = unboundRow.getByTestId('provider-bound-nodes-zero');
+      await expect(zeroPill).toHaveText('0');
+      await expect(zeroPill).toHaveClass(/waygate-pill/);
+      await expect(zeroPill).toHaveClass(/mono/);
+      const zeroMeta = await zeroPill.evaluate((el) => ({ tag: el.tagName, cls: el.className }));
+      expect(zeroMeta.tag).toBe('SPAN');
+      expect(zeroMeta.cls).not.toContain('cursor-pointer');
+      const zeroPillBox = await zeroPill.boundingBox();
+      expect(zeroPillBox).not.toBeNull();
+      expect(Math.abs(zeroPillBox!.x - nonZeroPillBox!.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(zeroPillBox!.height - nonZeroPillBox!.height)).toBeLessThanOrEqual(1);
+      await expect(unboundRow.getByTestId('provider-bound-nodes-trigger')).toHaveCount(0);
+      await expect(page.getByTestId('provider-bound-nodes-popover')).toHaveCount(0);
       await unboundRow.getByRole('button', { name: 'Delete' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Provider' }).click();
       await expect(page.getByText(`Provider ${provider.name} deleted`)).toBeVisible();

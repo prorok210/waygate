@@ -242,7 +242,7 @@ export const scenarios: Scenario[] = [
       await page.getByRole('dialog').waitFor({ state: 'visible' });
     },
   },
-  { name: 'providers', path: '/providers', viewports: ['desktop'] },
+  { name: 'providers', path: '/providers', viewports: ['desktop', 'mobile'] },
   { name: 'providers-new', path: '/providers/new', viewports: ['desktop', 'mobile'] },
   {
     name: 'add-provider-dialog',
