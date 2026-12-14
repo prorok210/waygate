@@ -5124,9 +5124,11 @@ components:
           items:
             $ref: "#/components/schemas/InstalledCoreInfoDTO"
         core_config:
-          type: object
-          additionalProperties: true
-          description: Structured per-core configuration object synchronized bidirectionally with legacy Xray fields on `xray` nodes.
+          anyOf:
+            - $ref: "#/components/schemas/XrayCoreConfig"
+            - type: object
+              additionalProperties: true
+          description: Structured per-core configuration object (`XrayCoreConfig` on `xray` nodes, `HAProxyCoreConfig` on `haproxy` nodes) synchronized bidirectionally with legacy Xray fields.
           example: {}
         config_mode:
           $ref: "#/components/schemas/NodeConfigMode"
@@ -8972,6 +8974,55 @@ components:
         xhttp_mode:
           type: string
           enum: [auto, packet-up, stream-up, stream-one]
+
+    XrayCoreConfig:
+      type: object
+      additionalProperties: true
+      description: 'Structured configuration schema for `xray` core nodes (`core_config`). Omitted fields fall back to safe defaults (`security_mode: "reality"`).'
+      properties:
+        client_transport:
+          type: string
+          enum: [xhttp, vision, ws, grpc, httpupgrade]
+        transit_transport:
+          type: string
+          enum: [xhttp, vision]
+        client_fingerprint:
+          type: string
+        xhttp_host:
+          type: string
+        xhttp_path:
+          type: string
+        xhttp_mode:
+          type: string
+          enum: [auto, packet-up, stream-up, stream-one]
+        security_mode:
+          $ref: "#/components/schemas/XraySecurityMode"
+        tls_cert_file:
+          type: string
+          description: Absolute path to PEM certificate chain on the node host (required when `security_mode` is `tls`).
+        tls_key_file:
+          type: string
+          description: Absolute path to PEM private key on the node host (required when `security_mode` is `tls`).
+        tls_sni:
+          type: string
+        tls_alpn:
+          type: array
+          items:
+            type: string
+            enum: [h2, "http/1.1", h3]
+        tls_reject_unknown_sni:
+          type: boolean
+        none_listen_addr:
+          type: string
+          enum: ["127.0.0.1", "::1"]
+        cdn_host:
+          type: string
+        cdn_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        xhttp_download:
+          $ref: "#/components/schemas/XrayXHTTPDownloadConfig"
 
     NodeSubscriptionPreviewsDTO:
       type: object

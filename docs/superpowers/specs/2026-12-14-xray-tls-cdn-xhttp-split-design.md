@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-14  
 **Issue:** #260  
-**Status:** Approved — Phase 1 (Backend & OpenAPI) in progress; Phase 2 (Web UI) deferred until `refactor/node-detail-ui` merges into `main`  
+**Status:** Implemented (Phase 1 Backend/OpenAPI + Phase 2 Web UI, PR #274)  
 **Branch:** `feat/260-xray-tls-cdn-xhttp-split`
 
 ## 1. Context & Goals
@@ -21,8 +21,8 @@ To support deployment behind L7 reverse proxies / CDNs (Cloudflare, nginx, Caddy
 
 ## 2. Delivery Phases
 
-- **Phase 1 (implemented first):** Full Go backend (`internal/core`, `internal/xray`, `internal/sub`, `internal/sync`, `internal/server`), OpenAPI 3.0.3 (`docs/openapi.yaml`, `docs/API_CONTRACT.md`), regenerated TypeScript API schema (`web/src/api/schema.generated.ts`), and comprehensive Go unit/integration/contract tests. Zero PostgreSQL schema migrations required.
-- **Phase 2 (deferred until `refactor/node-detail-ui` merges):** Web UI form sections (`XraySecuritySection`, `XraySplitDownloadSection`, updated `XrayTransportSection`, and tabbed `RenderedConfigPreview` for `config.json` + subscription formats), EN/RU translations, MSW mocks, Storybook stories, `verify:ui`, Playwright E2E tests, and local preview stand for visual review.
+- **Phase 1 (implemented):** Full Go backend (`internal/core`, `internal/xray`, `internal/sub`, `internal/sync`, `internal/server`), OpenAPI 3.0.3 (`docs/openapi.yaml`, `docs/API_CONTRACT.md`), regenerated TypeScript API schema (`web/src/api/schema.generated.ts`), and comprehensive Go unit/integration/contract tests. Zero PostgreSQL schema migrations required.
+- **Phase 2 (implemented after PR #265 merged):** Web UI form sections (`XrayRealitySection`/`XrayTlsCdnSection`, `XraySplitDownloadSection`, `OptionCardGroup`, updated `XrayTransportSection`, read-only `NodeCoreSpecCards`/`NodeCoreReadOnlyParts`, and tabbed `NodeConfigPreviewView` for `config.json` + subscription formats), EN/RU translations, MSW mocks, Storybook stories, `verify:ui`, and Playwright E2E tests.
 
 ## 3. Data Model (`XrayCoreConfig` in `core_config_json`)
 

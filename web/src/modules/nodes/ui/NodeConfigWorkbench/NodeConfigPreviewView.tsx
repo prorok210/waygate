@@ -44,9 +44,10 @@ export function NodeConfigPreviewView({
   onToggleRevealSecrets,
   onCopy,
   onClose,
-  closeLabel = 'Close dialog',
+  closeLabel,
 }: NodeConfigPreviewViewProps) {
   const { t } = useI18n();
+  const resolvedCloseLabel = closeLabel ?? t('common.close');
   const [activeTab, setActiveTab] = useState<PreviewPaneTab>('config');
 
   const hasSubTabs = Boolean(subscriptionPreviews);
@@ -150,7 +151,7 @@ export function NodeConfigPreviewView({
           >
             {t('nodes.workbench.copy')}
           </Button>
-          {onClose ? <CloseButton aria-label={closeLabel} onClick={onClose} /> : null}
+          {onClose ? <CloseButton aria-label={resolvedCloseLabel} onClick={onClose} /> : null}
         </div>
       </div>
 

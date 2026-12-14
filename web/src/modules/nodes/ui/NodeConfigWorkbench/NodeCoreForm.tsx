@@ -78,7 +78,7 @@ export function NodeCoreForm({
       {isXray ? (
         <>
           <XrayTransportSection values={xrayValues} coreConfig={coreConfig} onChangeConfig={onChangeConfig} />
-          {xrayValues.client_transport === 'xhttp' ? (
+          {xrayValues.client_transport === 'xhttp' || xrayValues.xhttp_download.enabled ? (
             <XraySplitDownloadSection
               values={xrayValues}
               nodes={nodes}

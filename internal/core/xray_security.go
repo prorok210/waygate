@@ -254,7 +254,7 @@ func validateXHTTPDownloadTargetFields(dl *XrayXHTTPDownloadConfig) error {
 	return nil
 }
 
-func validatePlaintextVLESSInboundLoopback(inb map[string]any, isRaw bool, sentinel error) error {
+func validatePlaintextVLESSInboundLoopback(inb map[string]any, requireExplicitSecurity bool, sentinel error) error {
 	proto, _ := inb["protocol"].(string)
 	if !strings.EqualFold(strings.TrimSpace(proto), "vless") {
 		return nil
@@ -265,16 +265,12 @@ func validatePlaintextVLESSInboundLoopback(inb map[string]any, isRaw bool, senti
 	}
 	ss, _ := inb["streamSettings"].(map[string]any)
 	sec := ""
-	hasProtectedSettings := false
 	if ss != nil {
 		if rawSec, ok := ss["security"].(string); ok {
 			sec = strings.ToLower(strings.TrimSpace(rawSec))
 		}
-		if ss["realitySettings"] != nil || ss["tlsSettings"] != nil {
-			hasProtectedSettings = true
-		}
 	}
-	isPlaintext := sec == xray.SecurityModeNone || (isRaw && sec == "" && !hasProtectedSettings)
+	isPlaintext := sec == xray.SecurityModeNone || (requireExplicitSecurity && sec != xray.SecurityModeTLS && sec != xray.SecurityModeReality)
 	if !isPlaintext {
 		return nil
 	}

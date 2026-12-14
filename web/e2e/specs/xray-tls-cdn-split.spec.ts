@@ -240,7 +240,7 @@ test.describe('Xray TLS/CDN Security Modes & XHTTP Split (#260)', () => {
     await page.getByRole('button', { name: 'Save & Apply' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
     await expect(page.getByText('None (Loopback)')).toBeVisible();
-    await expect(page.getByText('::1:8443')).toBeVisible();
+    await expect(page.getByText('[::1]:8443')).toBeVisible();
     await expect(page.getByText('edge-proxy.example.com:443')).toBeVisible();
 
     assertNoErrors();

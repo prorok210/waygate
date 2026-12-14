@@ -84,7 +84,7 @@ func TestXrayDriverPlaintextLoopbackAndInlineKeyRedaction(t *testing.T) {
 	}`
 	require.ErrorIs(t, drv.ValidateWireConfig([]byte(badRawPublicNone)), ErrInvalidRawConfig)
 
-	// Raw VLESS inbound without security/tlsSettings/realitySettings on public bind also fails closed.
+	// Raw VLESS inbound without security on public bind fails closed even when empty tlsSettings is present.
 	badRawOmittedSec := `{
 		"inbounds": [
 			{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door"},
@@ -92,6 +92,43 @@ func TestXrayDriverPlaintextLoopbackAndInlineKeyRedaction(t *testing.T) {
 		]
 	}`
 	require.ErrorIs(t, drv.ValidateWireConfig([]byte(badRawOmittedSec)), ErrInvalidRawConfig)
+
+	badRawEmptyTLSSettings := `{
+		"inbounds": [
+			{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door"},
+			{"tag": "client", "listen": "0.0.0.0", "port": 8080, "protocol": "vless", "streamSettings": {"tlsSettings": {}}}
+		]
+	}`
+	require.ErrorIs(t, drv.ValidateWireConfig([]byte(badRawEmptyTLSSettings)), ErrInvalidRawConfig)
+
+	// Template mode adding an unencrypted VLESS inbound on 0.0.0.0 without explicit security fails closed after merge.
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	tmplNode := xray.NodeConfig{
+		ID:                1,
+		Name:              "tmpl-guard",
+		PublicIPv4:        "198.51.100.55",
+		RealityMode:       xray.RealityModeSelfSteal,
+		RealitySNI:        "tmpl.example.com",
+		CoverTLSPort:      9443,
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		CoreType:          CoreTypeXray,
+		ConfigMode:        ConfigModeTemplate,
+		ConfigTemplate: `{
+			"inbounds": [
+				{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}},
+				{"tag": "extra-plain", "listen": "0.0.0.0", "port": 8080, "protocol": "vless", "settings": {"clients": [], "decryption": "none"}}
+			]
+		}`,
+		Enabled: true,
+	}
+	_, tmplErr := drv.Render(RenderContext{
+		State:    xray.ClusterState{Nodes: []xray.NodeConfig{tmplNode}},
+		NodeName: tmplNode.Name,
+	})
+	require.ErrorIs(t, tmplErr, ErrInvalidTemplate)
 
 	// Loopback plaintext VLESS inbound and WireGuard transit-wg are allowed.
 	goodRaw := `{

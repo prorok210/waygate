@@ -107,6 +107,8 @@ export const coresRu = {
     noneLoopbackBannerBody:
       'Xray слушает только loopback на Direct Port (по умолчанию 8443) для локальной TLS-терминации (nginx, Caddy, Cloudflare Tunnel). В подписках клиентов публикуется внешний TLS по CDN / публичному хосту или домену узла.',
     noneListenAddr: 'Loopback-адрес прослушивания',
+    noneListenIpv4: '127.0.0.1 (локальный IPv4)',
+    noneListenIpv6: '::1 (локальный IPv6)',
     noneExternalHostMissingWarn:
       'Укажите CDN / публичный хост ниже или Public Domain в карточке узла, чтобы подписки могли публиковать внешний TLS-адрес.',
     noneVisionIncompatibleBanner:

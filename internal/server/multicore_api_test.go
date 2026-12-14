@@ -434,3 +434,111 @@ func TestPatchNodeSNICollisionWithPeerChainReturns409(t *testing.T) {
 	}, sess)
 	require.Equal(t, http.StatusOK, recOK.Code, recOK.Body.String())
 }
+
+func TestXrayTLSCDNAndXHTTPSplitConfigAndPreviewAPI(t *testing.T) {
+	nc := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	// Create a loopback-only "none" node with public_domain and NO public IPs, plus a chain on hop 0.
+	noneNode := &store.Node{
+		Name:             "cf-loopback-api",
+		AgentAddr:        "10.250.0.61:9223",
+		CoreType:         core.CoreTypeXray,
+		ConfigMode:       core.ConfigModeManaged,
+		PublicDomain:     "cf-api.example.com",
+		CoreConfigJSON:   `{"security_mode":"none","none_listen_addr":"127.0.0.1","cdn_host":"edge-api.example.com","cdn_port":443,"tls_sni":"cf-api.example.com","tls_alpn":["h2"],"client_transport":"xhttp"}`,
+		ClientTransport:  xray.ClientTransportXHTTP,
+		TransitTransport: xray.TransitTransportXHTTP,
+		DirectPort:       8443,
+		TransitPort:      8444,
+		CoverTLSPort:     9443,
+		Enabled:          true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, noneNode))
+	require.NoError(t, env.st.CreateChain(ctx, &store.Chain{
+		Name:       "cf-loopback-chain",
+		Label:      "CF Edge",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &noneNode.ID}},
+	}))
+
+	// 1. PATCH on hop-0 loopback "none" node without public IPs succeeds (consistent with chains.go and core/graph.go).
+	nc.EXPECT().SyncNode(mock.Anything, noneNode.ID).Return("sha256:cf-synced", nil).Maybe()
+	patchRec := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", noneNode.ID), map[string]any{
+		"host_label_base": "CF Updated",
+	}, sess)
+	require.Equal(t, http.StatusOK, patchRec.Code, patchRec.Body.String())
+
+	// 2. POST /config/preview returns rendered config + subscription_previews for TLS + XHTTP Split.
+	nc.EXPECT().PreviewNodeConfig(mock.Anything, noneNode.ID, mock.Anything).RunAndReturn(
+		func(_ context.Context, _ int64, req clustersync.NodeConfigCandidate) (*clustersync.NodeConfigPreview, error) {
+			require.NotNil(t, req.CoreType)
+			require.NotNil(t, req.ConfigMode)
+			require.NotNil(t, req.CoreConfig)
+			return &clustersync.NodeConfigPreview{
+				NodeID:         noneNode.ID,
+				CoreType:       *req.CoreType,
+				ConfigMode:     *req.ConfigMode,
+				CoreConfig:     *req.CoreConfig,
+				RenderedConfig: `{"inbounds":[{"listen":"0.0.0.0","port":8443,"protocol":"vless","streamSettings":{"security":"tls"}}]}`,
+				RenderedHash:   "deadbeef1234",
+				StructuralHash: "deadbeef1234",
+				ConfigFormat:   "json",
+				SubscriptionPreviews: &clustersync.NodeSubscriptionPreviews{
+					VLESS:          "vless://00000000-0000-4000-8000-000000000001@edge-api.example.com:443?security=tls",
+					Clash:          "proxies:\n  - type: vless\n    tls: true",
+					SingBox:        `{"outbounds":[{"type":"vless"}]}`,
+					Xray:           `{"outbounds":[{"protocol":"vless"}]}`,
+					EndpointsCount: 1,
+					Synthetic:      false,
+				},
+			}, nil
+		},
+	).Once()
+
+	prevRec := env.doReq(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/config/preview", noneNode.ID), map[string]any{
+		"core_type":   "xray",
+		"config_mode": "managed",
+		"core_config": map[string]any{
+			"security_mode": "tls",
+			"tls_cert_file": "/etc/ssl/certs/waygate.pem",
+			"tls_key_file":  "/etc/ssl/private/waygate.key",
+			"cdn_host":      "edge-api.example.com",
+			"xhttp_download": map[string]any{
+				"enabled":     true,
+				"target_mode": "explicit",
+				"address":     "dl-api.example.com",
+				"port":        443,
+				"security":    "tls",
+			},
+		},
+	}, sess)
+	require.Equal(t, http.StatusOK, prevRec.Code, prevRec.Body.String())
+	var prevDTO struct {
+		SubscriptionPreviews *clustersync.NodeSubscriptionPreviews `json:"subscription_previews"`
+	}
+	require.NoError(t, json.Unmarshal(prevRec.Body.Bytes(), &prevDTO))
+	require.NotNil(t, prevDTO.SubscriptionPreviews)
+	assert.Contains(t, prevDTO.SubscriptionPreviews.VLESS, "edge-api.example.com:443?security=tls")
+	assert.Equal(t, 1, prevDTO.SubscriptionPreviews.EndpointsCount)
+
+	// 3. xrayCoreTransitFieldsChanged tracks security_mode and tls_sni for HAProxy SNI reconciliation.
+	assert.True(t, xrayCoreTransitFieldsChanged(
+		`{"security_mode":"reality"}`,
+		`{"security_mode":"tls","tls_sni":"edge.example.com"}`,
+	))
+	assert.True(t, xrayCoreTransitFieldsChanged(
+		`{"security_mode":"tls","tls_sni":"a.example.com"}`,
+		`{"security_mode":"tls","tls_sni":"b.example.com"}`,
+	))
+	assert.False(t, xrayCoreTransitFieldsChanged(
+		`{}`,
+		`{"security_mode":"reality"}`,
+	))
+}

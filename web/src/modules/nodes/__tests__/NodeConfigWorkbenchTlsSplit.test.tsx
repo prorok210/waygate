@@ -202,9 +202,15 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
       },
     });
 
-    // Switching transport away from XHTTP hides the split section
+    // Switching transport away from XHTTP clears xhttp_download so Save does not deadlock
     await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'ws');
     expect(screen.queryByRole('switch', { name: /Enable XHTTP Split/i })).not.toBeInTheDocument();
+
+    updateSpy.mockClear();
+    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
+    expect(updateSpy.mock.calls[0]![1].core_config).not.toHaveProperty('xhttp_download');
+    expect(updateSpy.mock.calls[0]![1].core_config).toMatchObject({ client_transport: 'ws' });
   });
 
   it('opens tabbed Preview dialog across config.json and subscription formats, supports Reveal Secrets, and shows empty-endpoints warning', async () => {

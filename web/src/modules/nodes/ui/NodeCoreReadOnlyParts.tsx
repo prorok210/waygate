@@ -170,13 +170,29 @@ export function NodeRawConfigReadOnlyCard({
   );
 }
 
+function isDomainHostname(host: string): boolean {
+  const trimmed = host.trim();
+  if (!trimmed || trimmed.includes(':')) return false;
+  return !/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed);
+}
+
+function formatHostPort(host: string, port?: number): string {
+  const trimmed = host.trim();
+  if (!trimmed) return '';
+  if (!port) return trimmed;
+  const wrapped = trimmed.includes(':') && !trimmed.startsWith('[') ? `[${trimmed}]` : trimmed;
+  return `${wrapped}:${port}`;
+}
+
 export function XrayTlsNoneSpecRows({ values, node }: { values: XrayResolvedConfig; node: NodeDTO }) {
   const { t } = useI18n();
   const isNone = values.security_mode === 'none';
-  const effectiveSni = values.tls_sni.trim() || node.public_domain?.trim() || '';
+  const cdnDomainFallback = isDomainHostname(values.cdn_host) ? values.cdn_host.trim() : '';
+  const effectiveSni = values.tls_sni.trim() || node.public_domain?.trim() || cdnDomainFallback;
   const externalHost = values.cdn_host.trim() || (isNone ? node.public_domain?.trim() || '' : '');
-  const externalPort = values.cdn_port ?? (isNone ? 443 : values.direct_port);
-  const externalEndpoint = externalHost ? `${externalHost}:${externalPort}` : '';
+  const externalPort = isNone ? (values.cdn_port ?? 443) : values.cdn_port;
+  const externalEndpoint = formatHostPort(externalHost, externalPort);
+  const loopbackEndpoint = formatHostPort(values.none_listen_addr, values.direct_port);
   const alpnText = values.tls_alpn.join(', ');
 
   return (
@@ -189,10 +205,7 @@ export function XrayTlsNoneSpecRows({ values, node }: { values: XrayResolvedConf
 
       {isNone ? (
         <SpecRow label={t('nodes.coreTab.loopbackListenLabel')}>
-          <CopyableSpecValue
-            label={t('nodes.coreTab.loopbackListenLabel')}
-            value={`${values.none_listen_addr}:${values.direct_port}`}
-          />
+          <CopyableSpecValue label={t('nodes.coreTab.loopbackListenLabel')} value={loopbackEndpoint} />
         </SpecRow>
       ) : (
         <SpecRow label={t('cores.xrayForm.tlsCertFile')}>

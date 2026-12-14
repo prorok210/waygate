@@ -103,11 +103,18 @@ func resolveExplicitDownloadTarget(
 		return out, nil
 	}
 
-	// REALITY download target.
-	out.sni = firstSubNonEmpty(dl.sni, termVN.cfg.RealitySNI)
-	out.pubKey = firstSubNonEmpty(dl.realityPublicKey, termVN.cfg.RealityPublicKey)
-	out.shortID = firstSubNonEmpty(dl.realityShortID, termVN.cfg.RealityShortID, firstSliceElem(termVN.hints.shortIDs))
-	out.spiderX = firstSubNonEmpty(dl.realitySpiderX, termVN.spiderX, opts.SpiderX, DefaultSpiderX)
+	// REALITY download target: only inherit terminating node's REALITY keys when terminating node itself runs REALITY.
+	if termVN.securityMode == SecurityModeReality {
+		out.sni = firstSubNonEmpty(dl.sni, termVN.cfg.RealitySNI)
+		out.pubKey = firstSubNonEmpty(dl.realityPublicKey, termVN.cfg.RealityPublicKey)
+		out.shortID = firstSubNonEmpty(dl.realityShortID, termVN.cfg.RealityShortID, firstSliceElem(termVN.hints.shortIDs))
+		out.spiderX = firstSubNonEmpty(dl.realitySpiderX, termVN.spiderX, opts.SpiderX, DefaultSpiderX)
+	} else {
+		out.sni = dl.sni
+		out.pubKey = dl.realityPublicKey
+		out.shortID = dl.realityShortID
+		out.spiderX = firstSubNonEmpty(dl.realitySpiderX, opts.SpiderX, DefaultSpiderX)
+	}
 	if out.sni == "" {
 		return resolvedDownloadTarget{}, fmt.Errorf("xray: node %q xhttp_download reality mode requires sni", termVN.cfg.Name)
 	}
@@ -195,12 +202,16 @@ func populateNodeDownloadTLS(
 	dl *parsedXHTTPDownload,
 	out resolvedDownloadTarget,
 ) (resolvedDownloadTarget, error) {
-	sni := firstSubNonEmpty(
+	isHAProxyTarget := targetVN.coreType == CoreTypeHAProxy
+	sniCandidates := []string{
 		dl.sni,
 		targetVN.hints.tlsSNI,
 		strings.ToLower(strings.TrimSpace(targetVN.cfg.PublicDomain)),
-		termVN.hints.tlsSNI,
-	)
+	}
+	if isHAProxyTarget {
+		sniCandidates = append(sniCandidates, termVN.hints.tlsSNI, strings.ToLower(strings.TrimSpace(termVN.cfg.PublicDomain)))
+	}
+	sni := firstSubNonEmpty(sniCandidates...)
 	if sni == "" && !out.isIP {
 		sni = out.address
 	}
@@ -216,7 +227,7 @@ func populateNodeDownloadTLS(
 		out.alpn = append([]string(nil), dl.alpn...)
 	case len(targetVN.hints.tlsALPN) > 0:
 		out.alpn = append([]string(nil), targetVN.hints.tlsALPN...)
-	case len(termVN.hints.tlsALPN) > 0:
+	case isHAProxyTarget && len(termVN.hints.tlsALPN) > 0:
 		out.alpn = append([]string(nil), termVN.hints.tlsALPN...)
 	}
 	return out, nil
@@ -230,18 +241,20 @@ func populateNodeDownloadReality(
 ) (resolvedDownloadTarget, error) {
 	keySource := targetVN
 	if targetVN.coreType == CoreTypeHAProxy {
-		keySource = termVN
+		if termVN.securityMode == SecurityModeReality {
+			keySource = termVN
+		} else {
+			keySource = validatedNode{}
+		}
 	}
-	out.sni = firstSubNonEmpty(dl.sni, keySource.cfg.RealitySNI, termVN.cfg.RealitySNI)
-	out.pubKey = firstSubNonEmpty(dl.realityPublicKey, keySource.cfg.RealityPublicKey, termVN.cfg.RealityPublicKey)
+	out.sni = firstSubNonEmpty(dl.sni, keySource.cfg.RealitySNI)
+	out.pubKey = firstSubNonEmpty(dl.realityPublicKey, keySource.cfg.RealityPublicKey)
 	out.shortID = firstSubNonEmpty(
 		dl.realityShortID,
 		keySource.cfg.RealityShortID,
 		firstSliceElem(keySource.hints.shortIDs),
-		termVN.cfg.RealityShortID,
-		firstSliceElem(termVN.hints.shortIDs),
 	)
-	out.spiderX = firstSubNonEmpty(dl.realitySpiderX, keySource.spiderX, termVN.spiderX, opts.SpiderX, DefaultSpiderX)
+	out.spiderX = firstSubNonEmpty(dl.realitySpiderX, keySource.spiderX, opts.SpiderX, DefaultSpiderX)
 	if out.sni == "" {
 		return resolvedDownloadTarget{}, fmt.Errorf("xray: node %q xhttp_download reality target node %q missing reality_sni", termVN.cfg.Name, targetVN.cfg.Name)
 	}

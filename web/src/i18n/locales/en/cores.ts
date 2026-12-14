@@ -104,6 +104,8 @@ export const coresEn = {
     noneLoopbackBannerBody:
       'Xray binds strictly to loopback on Direct Port (default 8443) for local TLS termination (nginx, Caddy, Cloudflare Tunnel). Client subscriptions publish external TLS using CDN / Public Host or Public Domain.',
     noneListenAddr: 'Loopback Listen Address',
+    noneListenIpv4: '127.0.0.1 (IPv4 loopback)',
+    noneListenIpv6: '::1 (IPv6 loopback)',
     noneExternalHostMissingWarn:
       'Set CDN / Public Host below or Public Domain on the node so client subscriptions have an external TLS address to publish.',
     noneVisionIncompatibleBanner:

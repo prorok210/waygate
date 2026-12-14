@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -441,30 +440,15 @@ func enrichEndpointFromTerminatingCore(
 	if subEP == nil {
 		return
 	}
-	hops := make([]xray.ChainHopConfig, len(chain.Hops))
-	copy(hops, chain.Hops)
-	sort.Slice(hops, func(i, j int) bool {
-		return hops[i].HopOrder < hops[j].HopOrder
-	})
-
-	var termNode *xray.NodeConfig
-	for _, h := range hops {
-		if h.Kind == xray.ChainHopKindGateway || h.NodeID <= 0 {
-			continue
-		}
-		nc, ok := nodeCfgByID[h.NodeID]
-		if !ok {
-			continue
-		}
-		if normalizeNodeCoreType(nc.CoreType) != core.CoreTypeHAProxy {
-			copied := nc
-			termNode = &copied
-			break
-		}
-	}
-	if termNode == nil {
+	termID := findTerminatingNodeID(chain, nodeCfgByID)
+	if termID <= 0 {
 		return
 	}
+	nc, ok := nodeCfgByID[termID]
+	if !ok {
+		return
+	}
+	termNode := &nc
 
 	xCfg, err := core.XrayCoreConfigFromNode(*termNode)
 	if err != nil {

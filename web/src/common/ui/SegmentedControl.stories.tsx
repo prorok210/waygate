@@ -11,7 +11,7 @@ const RANGES = [
 ] as const;
 
 function SegmentedControlDemo(args: SegmentedControlProps<string>) {
-  const [value, setValue] = useState<string>('1h');
+  const [value, setValue] = useState<string>(args.value);
   return (
     <SegmentedControl
       {...args}
@@ -61,5 +61,27 @@ export const MixedCaseAndLowercase = meta.story({
   play: async ({ canvasElement }) => {
     const httpRadio = canvasElement.querySelector('.waygate-pill-label-lower');
     await expect(httpRadio).not.toBeNull();
+  },
+});
+
+export const Underline = meta.story({
+  render: () => (
+    <div className="border-b border-line-divider">
+      <SegmentedControlDemo
+        variant="underline"
+        aria-label="Configuration mode"
+        value="managed"
+        onValueChange={fn()}
+        options={[
+          { value: 'managed', label: 'Builder' },
+          { value: 'raw', label: 'Raw' },
+        ]}
+      />
+    </div>
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const rawRadio = canvas.getByRole('radio', { name: 'Raw' });
+    await userEvent.click(rawRadio);
+    await expect(rawRadio).toHaveAttribute('aria-checked', 'true');
   },
 });

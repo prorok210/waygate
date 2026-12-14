@@ -78,8 +78,8 @@ export function XrayTlsCdnSection({
               value={values.none_listen_addr}
               onChange={(e) => update('none_listen_addr', e.target.value)}
             >
-              <option value="127.0.0.1">127.0.0.1 (IPv4 loopback)</option>
-              <option value="::1">::1 (IPv6 loopback)</option>
+              <option value="127.0.0.1">{t('cores.xrayForm.noneListenIpv4')}</option>
+              <option value="::1">{t('cores.xrayForm.noneListenIpv6')}</option>
             </Select>
           </FormField>
         </div>

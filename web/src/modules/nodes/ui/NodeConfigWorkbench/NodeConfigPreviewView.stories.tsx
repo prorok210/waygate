@@ -113,3 +113,31 @@ export const RussianLocale = meta.story({
     locale: 'ru',
   },
 });
+
+export const LoadingState = meta.story({
+  args: {
+    candidateText: '',
+    candidateHash: '',
+    previewPending: true,
+    subscriptionPreviews: null,
+  },
+});
+
+export const LongLinesOverflow = meta.story({
+  args: {
+    subscriptionPreviews: {
+      vless:
+        'vless://00000000-0000-4000-8000-000000000001@very-long-edge-cdn-hostname-eu-central-01.example.com:443?encryption=none&security=tls&sni=origin-eu-central-01.example.com&fp=firefox&alpn=h2%2Chttp%2F1.1&type=xhttp&host=cdn-edge.example.com&path=%2Fwg-xhttp-very-long-custom-path&mode=packet-up&extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%2C%22downloadSettings%22%3A%7B%22address%22%3A%22dl-cdn-eu-central-01.example.com%22%2C%22port%22%3A443%2C%22network%22%3A%22xhttp%22%2C%22security%22%3A%22tls%22%7D%7D#Waygate-EU-CDN-Split',
+      clash: sampleSubPreviews?.clash ?? '',
+      singbox: sampleSubPreviews?.singbox ?? '',
+      xray: sampleSubPreviews?.xray ?? '',
+      endpoints_count: 1,
+      synthetic: false,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('tab', { name: 'VLESS' }));
+    await expect(canvas.getByTestId('node-config-preview-code')).toHaveTextContent('dl-cdn-eu-central-01');
+  },
+});

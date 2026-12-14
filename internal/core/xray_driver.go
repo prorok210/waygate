@@ -730,7 +730,7 @@ func renderXrayTemplateMode(managed *xray.Config, templateText string) ([]byte, 
 
 	merged := mergeXrayTemplateObjects(tmplObj, managedObj, managed)
 	for _, inb := range sliceOfMaps(merged["inbounds"]) {
-		if err := validatePlaintextVLESSInboundLoopback(inb, false, ErrInvalidTemplate); err != nil {
+		if err := validatePlaintextVLESSInboundLoopback(inb, true, ErrInvalidTemplate); err != nil {
 			return nil, "", err
 		}
 	}

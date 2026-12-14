@@ -3442,10 +3442,10 @@ export type components = {
             config_mode?: components["schemas"]["NodeConfigMode"];
             connection_mode?: components["schemas"]["NodeConnectionMode"];
             /**
-             * @description Structured per-core configuration object synchronized bidirectionally with legacy Xray fields on `xray` nodes.
+             * @description Structured per-core configuration object (`XrayCoreConfig` on `xray` nodes, `HAProxyCoreConfig` on `haproxy` nodes) synchronized bidirectionally with legacy Xray fields.
              * @example {}
              */
-            core_config?: {
+            core_config?: components["schemas"]["XrayCoreConfig"] | {
                 [key: string]: unknown;
             };
             /**
@@ -4916,6 +4916,33 @@ export type components = {
         };
         /** @enum {string} */
         UserStatus: "active" | "disabled";
+        /** @description Structured configuration schema for `xray` core nodes (`core_config`). Omitted fields fall back to safe defaults (`security_mode: "reality"`). */
+        XrayCoreConfig: {
+            cdn_host?: string;
+            cdn_port?: number;
+            client_fingerprint?: string;
+            /** @enum {string} */
+            client_transport?: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
+            /** @enum {string} */
+            none_listen_addr?: "127.0.0.1" | "::1";
+            security_mode?: components["schemas"]["XraySecurityMode"];
+            tls_alpn?: ("h2" | "http/1.1" | "h3")[];
+            /** @description Absolute path to PEM certificate chain on the node host (required when `security_mode` is `tls`). */
+            tls_cert_file?: string;
+            /** @description Absolute path to PEM private key on the node host (required when `security_mode` is `tls`). */
+            tls_key_file?: string;
+            tls_reject_unknown_sni?: boolean;
+            tls_sni?: string;
+            /** @enum {string} */
+            transit_transport?: "xhttp" | "vision";
+            xhttp_download?: components["schemas"]["XrayXHTTPDownloadConfig"];
+            xhttp_host?: string;
+            /** @enum {string} */
+            xhttp_mode?: "auto" | "packet-up" | "stream-up" | "stream-one";
+            xhttp_path?: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * @description Client inbound security mode for Xray nodes (`reality` default, native `tls` 1.3 with cert/key file paths, or loopback-only plaintext `none` behind a local TLS reverse proxy/CDN).
          * @enum {string}

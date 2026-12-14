@@ -382,6 +382,47 @@ func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
 	epsRotated := BuildSubscriptionEndpointsFromChains(nodes, chains, bindings, SubscriptionOptions{})
 	require.Len(t, epsRotated, 3)
 	assert.Equal(t, "203.0.113.99", epsRotated[2].XHTTPExtra.DownloadSettings["address"])
+
+	// Non-REALITY terminating node with explicit reality xhttp_download must NOT inherit stale RealityPublicKey/SNI.
+	tlsNodeWithStaleReality := NodeConfig{
+		ID:               10,
+		Name:             "tls-stale-real",
+		PublicIPv4:       "198.51.100.88",
+		PublicDomain:     "tls-stale.example.com",
+		RealitySNI:       "stale.example.com",
+		RealityPublicKey: kp.PublicKey,
+		RealityShortID:   kp.ShortID,
+		CoreType:         CoreTypeXray,
+		CoreConfigJSON:   `{"security_mode":"tls","tls_cert_file":"/etc/ssl/a.crt","tls_key_file":"/etc/ssl/a.key","xhttp_download":{"enabled":true,"target_mode":"explicit","address":"dl-real.example.com","port":443,"security":"reality"}}`,
+		Enabled:          true,
+	}
+	_, staleErr := BuildNodeConfig(ClusterState{Nodes: []NodeConfig{tlsNodeWithStaleReality}}, tlsNodeWithStaleReality.Name)
+	require.Error(t, staleErr)
+
+	// Managed Xray target node missing its own REALITY keys must NOT silently inherit terminating node's REALITY keys.
+	targetNoKeys := NodeConfig{
+		ID:         11,
+		Name:       "dl-xray-nokeys",
+		PublicIPv4: "203.0.113.77",
+		CoreType:   CoreTypeXray,
+		Enabled:    true,
+	}
+	termWithTarget := NodeConfig{
+		ID:                12,
+		Name:              "term-real",
+		PublicIPv4:        "198.51.100.77",
+		RealityMode:       RealityModeSelfSteal,
+		RealitySNI:        "term.example.com",
+		CoverTLSPort:      9443,
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		CoreType:          CoreTypeXray,
+		CoreConfigJSON:    `{"xhttp_download":{"enabled":true,"target_mode":"node","node_id":11,"security":"reality"}}`,
+		Enabled:           true,
+	}
+	_, inheritErr := BuildNodeConfig(ClusterState{Nodes: []NodeConfig{termWithTarget, targetNoKeys}}, termWithTarget.Name)
+	require.Error(t, inheritErr)
 }
 
 func findInboundByTag(t *testing.T, inbounds []InboundConfig, tag string) InboundConfig {

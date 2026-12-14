@@ -1,6 +1,10 @@
 import { FormField, InlineAlertBanner, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { updateTopConfigField, type XrayResolvedConfig } from '../../model/nodeCoreModel';
+import {
+  setXhttpDownloadEnabledConfig,
+  updateTopConfigField,
+  type XrayResolvedConfig,
+} from '../../model/nodeCoreModel';
 
 export interface XrayTransportSectionProps {
   values: XrayResolvedConfig;
@@ -26,7 +30,15 @@ export function XrayTransportSection({ values, coreConfig, onChangeConfig }: Xra
             <Select
               id="core-xray-client-transport"
               value={values.client_transport}
-              onChange={(e) => update('client_transport', e.target.value)}
+              onChange={(e) => {
+                const nextTransport = e.target.value;
+                const withTransport = updateTopConfigField(coreConfig, 'client_transport', nextTransport);
+                onChangeConfig(
+                  nextTransport !== 'xhttp' && values.xhttp_download.enabled
+                    ? setXhttpDownloadEnabledConfig(withTransport, false)
+                    : withTransport,
+                );
+              }}
             >
               <option value="xhttp">XHTTP</option>
               <option value="vision">VLESS Vision (TCP)</option>

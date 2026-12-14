@@ -73,8 +73,29 @@ describe('NodeXraySpecView TLS / None / XHTTP Split read-only cards', () => {
     render(wrapper);
 
     expect(screen.getByText('None (Loopback)')).toBeInTheDocument();
-    expect(screen.getByText('::1:8443')).toBeInTheDocument();
+    expect(screen.getByText('[::1]:8443')).toBeInTheDocument();
     expect(screen.getByText('tunnel.example.com:443')).toBeInTheDocument();
     expect(screen.getByText('Node dl-edge-de-02')).toBeInTheDocument();
+  });
+
+  it('falls back tls_sni to domain cdn_host and omits direct_port when cdn_port is unset in TLS mode', () => {
+    const node = makeNode({
+      id: 3,
+      public_domain: '',
+      direct_port: 8443,
+      core_config: {
+        client_transport: 'xhttp',
+        security_mode: 'tls',
+        tls_cert_file: '/etc/ssl/certs/waygate.pem',
+        tls_key_file: '/etc/ssl/private/waygate.key',
+        cdn_host: 'cdn-only.example.com',
+      },
+    });
+
+    const { wrapper } = renderWithProviders(<NodeXraySpecView node={node} nodes={[node]} />);
+    render(wrapper);
+
+    expect(screen.getAllByText('cdn-only.example.com')).toHaveLength(2);
+    expect(screen.queryByText('cdn-only.example.com:8443')).not.toBeInTheDocument();
   });
 });
