@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/78 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">76/78 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/78 without API description</a><span class="filter-pill ok" aria-disabled="true">404 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">156/404 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/78 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">76/78 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/78 without API description</a><span class="filter-pill ok" aria-disabled="true">405 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">156/405 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -10892,7 +10892,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-43-nodes-nodetransportbadges-props" class="badge ok as-toggle">5 prop types</label>
         <label for="c-43-nodes-nodetransportbadges-info" class="badge info as-toggle">1 info</label>
-        <label for="c-43-nodes-nodetransportbadges-stories" class="badge ok as-toggle">8 stories · 2 incomplete</label>
+        <label for="c-43-nodes-nodetransportbadges-stories" class="badge ok as-toggle">9 stories · 2 incomplete</label>
         
         
       </div>
@@ -11078,6 +11078,18 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
       &lt;/div&gt;
     ))}
   &lt;/div&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Compact Table Multi Inbound</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const CompactTableMultiInbound = () =&gt; (
+  &lt;NodeTransportBadges node={MOCK_NODES[0]} compact /&gt;
 );</code></pre>
               
             </div>
