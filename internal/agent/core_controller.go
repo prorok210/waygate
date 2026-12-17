@@ -65,11 +65,22 @@ type CoreControllerConfig struct {
 	HAProxyHealthCheckInterval time.Duration
 	HAProxyManager             *HAProxyManager
 
+	SingboxRunner              SingboxRunner
+	SingboxBin                 string
+	SingboxConfigPath          string
+	SingboxLastGoodPath        string
+	SingboxTempBaseDir         string
+	SingboxAllowGroupRead      bool
+	SingboxReadinessCheck      func(ctx context.Context) error
+	SingboxHealthCheckAttempts int
+	SingboxHealthCheckInterval time.Duration
+	SingboxManager             *SingboxManager
+
 	// LookPathFn overrides exec.LookPath for deterministic binary detection in tests.
 	LookPathFn func(file string) (string, error)
 }
 
-// CoreController manages runtime core selection ("none", "xray", "haproxy"),
+// CoreController manages runtime core selection ("none", "xray", "haproxy", "singbox"),
 // installed-core detection, serialized switching/stopping, and atomic state persistence.
 type CoreController struct {
 	cfg          CoreControllerConfig
@@ -83,6 +94,7 @@ type CoreController struct {
 	noneMgr         *NoneCoreManager
 	xrayMgr         *XrayManager
 	haproxyMgr      *HAProxyManager
+	singboxMgr      *SingboxManager
 	ownedGRPCClient io.Closer
 }
 
@@ -130,6 +142,7 @@ func NewCoreController(cfg CoreControllerConfig) (*CoreController, error) {
 		noneMgr:      noneMgr,
 		xrayMgr:      cfg.XrayManager,
 		haproxyMgr:   cfg.HAProxyManager,
+		singboxMgr:   cfg.SingboxManager,
 	}
 
 	if initialType != CoreTypeNone {
@@ -318,7 +331,7 @@ func (c *CoreController) CollectCumulativeTraffic(ctx context.Context) (Cumulati
 	return collector.CollectCumulativeTraffic(ctx)
 }
 
-// InstalledCores probes the host for supported cores (xray, haproxy) without mutating state.
+// InstalledCores probes the host for supported cores (xray, haproxy, singbox) without mutating state.
 func (c *CoreController) InstalledCores(ctx context.Context) []proto.InstalledCoreInfo {
 	c.opMu.RLock()
 	defer c.opMu.RUnlock()
@@ -329,6 +342,7 @@ func (c *CoreController) installedCoresLocked(ctx context.Context) []proto.Insta
 	return []proto.InstalledCoreInfo{
 		c.probeCoreLocked(ctx, CoreTypeXray, c.activeType),
 		c.probeCoreLocked(ctx, CoreTypeHAProxy, c.activeType),
+		c.probeCoreLocked(ctx, CoreTypeSingbox, c.activeType),
 	}
 }
 
@@ -426,10 +440,25 @@ type coreControllerSwapCtx struct {
 }
 
 func (s *coreControllerSwapCtx) IsXrayActiveAndRunning(ctx context.Context) bool {
-	return s.ctrl.activeType == CoreTypeXray && s.ctrl.isCoreRunningLocked(ctx, CoreTypeXray)
+	return s.IsCoreActiveAndRunning(ctx, CoreTypeXray)
 }
 
 func (s *coreControllerSwapCtx) RestartAndVerifyXray(ctx context.Context) error {
+	return s.RestartAndVerifyCore(ctx, CoreTypeXray)
+}
+
+func (s *coreControllerSwapCtx) RestartXrayOnly(ctx context.Context) error {
+	return s.RestartCoreOnly(ctx, CoreTypeXray)
+}
+
+func (s *coreControllerSwapCtx) IsCoreActiveAndRunning(ctx context.Context, coreType string) bool {
+	return s.ctrl.activeType == coreType && s.ctrl.isCoreRunningLocked(ctx, coreType)
+}
+
+func (s *coreControllerSwapCtx) RestartAndVerifyCore(ctx context.Context, coreType string) error {
+	if coreType == CoreTypeSingbox {
+		return s.restartSingbox(ctx, true)
+	}
 	if s.ctrl.xrayMgr != nil {
 		resp, err := s.ctrl.xrayMgr.Restart(ctx, proto.RestartCoreRequest{})
 		if err != nil {
@@ -460,7 +489,10 @@ func (s *coreControllerSwapCtx) RestartAndVerifyXray(ctx context.Context) error 
 	return nil
 }
 
-func (s *coreControllerSwapCtx) RestartXrayOnly(ctx context.Context) error {
+func (s *coreControllerSwapCtx) RestartCoreOnly(ctx context.Context, coreType string) error {
+	if coreType == CoreTypeSingbox {
+		return s.restartSingbox(ctx, false)
+	}
 	if s.ctrl.xrayMgr != nil {
 		resp, err := s.ctrl.xrayMgr.Restart(ctx, proto.RestartCoreRequest{})
 		if err != nil {
@@ -479,6 +511,43 @@ func (s *coreControllerSwapCtx) RestartXrayOnly(ctx context.Context) error {
 		return nil
 	}
 	return runner.Restart(ctx)
+}
+
+func (s *coreControllerSwapCtx) restartSingbox(ctx context.Context, verify bool) error {
+	if s.ctrl.singboxMgr != nil {
+		resp, err := s.ctrl.singboxMgr.Restart(ctx, proto.RestartCoreRequest{})
+		if err != nil {
+			return err
+		}
+		if !resp.Restarted {
+			if resp.Error != "" {
+				return errors.New(resp.Error)
+			}
+			return errors.New("singbox restart failed")
+		}
+		return nil
+	}
+	runner := s.ctrl.effectiveSingboxRunnerLocked()
+	if runner == nil {
+		if !verify {
+			return nil
+		}
+		return ErrCoreUnavailable
+	}
+	if err := runner.Restart(ctx); err != nil {
+		return err
+	}
+	if !verify {
+		return nil
+	}
+	running, err := runner.IsRunning(ctx)
+	if err != nil {
+		return err
+	}
+	if !running {
+		return errors.New("singbox service is not active after restart")
+	}
+	return nil
 }
 
 func (c *CoreController) buildActivateResponseLocked(
@@ -542,6 +611,10 @@ func (c *CoreController) managerForTypeLocked(coreType string) CoreManager {
 		if c.haproxyMgr != nil {
 			return c.haproxyMgr
 		}
+	case CoreTypeSingbox:
+		if c.singboxMgr != nil {
+			return c.singboxMgr
+		}
 	case CoreTypeNone:
 		return c.noneMgr
 	}
@@ -562,6 +635,13 @@ func (c *CoreController) isCoreRunningLocked(ctx context.Context, coreType strin
 		return err == nil && running
 	case CoreTypeHAProxy:
 		runner := c.effectiveHAProxyRunnerLocked()
+		if runner == nil {
+			return false
+		}
+		running, err := runner.IsRunning(probeCtx)
+		return err == nil && running
+	case CoreTypeSingbox:
+		runner := c.effectiveSingboxRunnerLocked()
 		if runner == nil {
 			return false
 		}
@@ -592,6 +672,14 @@ func (c *CoreController) stopCoreLocked(ctx context.Context, coreType string) er
 			return stopper.Stop(ctx)
 		}
 		return fmt.Errorf("%w: haproxy runner does not support stop", ErrUnsupportedCoreOperation)
+	case CoreTypeSingbox:
+		if c.singboxMgr != nil {
+			return c.singboxMgr.Stop(ctx)
+		}
+		if stopper, ok := c.cfg.SingboxRunner.(ServiceStopper); ok {
+			return stopper.Stop(ctx)
+		}
+		return fmt.Errorf("%w: singbox runner does not support stop", ErrUnsupportedCoreOperation)
 	default:
 		return fmt.Errorf("%w: %s", ErrInvalidCoreType, coreType)
 	}
@@ -605,6 +693,8 @@ func (c *CoreController) ensureManagerLocked(coreType string) (CoreManager, erro
 		return c.ensureXrayManagerLocked()
 	case CoreTypeHAProxy:
 		return c.ensureHAProxyManagerLocked()
+	case CoreTypeSingbox:
+		return c.ensureSingboxManagerLocked()
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrInvalidCoreType, coreType)
 	}
@@ -699,12 +789,48 @@ func (c *CoreController) effectiveHAProxyRunnerLocked() HAProxyRunner {
 	return c.cfg.HAProxyRunner
 }
 
+func (c *CoreController) ensureSingboxManagerLocked() (*SingboxManager, error) {
+	if c.singboxMgr != nil {
+		return c.singboxMgr, nil
+	}
+	if c.cfg.SingboxRunner == nil {
+		return nil, fmt.Errorf("%w: singbox runner is not configured", ErrCoreUnavailable)
+	}
+	mgr, err := NewSingboxManager(SingboxManagerConfig{
+		ConfigPath:          c.cfg.SingboxConfigPath,
+		LastGoodPath:        c.cfg.SingboxLastGoodPath,
+		TempBaseDir:         c.cfg.SingboxTempBaseDir,
+		AllowGroupRead:      c.cfg.SingboxAllowGroupRead,
+		Runner:              c.cfg.SingboxRunner,
+		ReadinessCheck:      c.cfg.SingboxReadinessCheck,
+		HealthCheckAttempts: c.cfg.SingboxHealthCheckAttempts,
+		HealthCheckInterval: c.cfg.SingboxHealthCheckInterval,
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.singboxMgr = mgr
+	return mgr, nil
+}
+
+func (c *CoreController) effectiveSingboxRunnerLocked() SingboxRunner {
+	if c.singboxMgr != nil && c.singboxMgr.runner != nil {
+		return c.singboxMgr.runner
+	}
+	return c.cfg.SingboxRunner
+}
+
 type coreProbeDeps struct {
 	coreType    string
 	binToken    string
 	isExec      bool
 	isRunningFn func(context.Context) (bool, error)
 	versionFn   func(context.Context) (string, error)
+}
+
+type coreProbeRunner interface {
+	IsRunning(context.Context) (bool, error)
+	Version(context.Context) (string, error)
 }
 
 func (c *CoreController) probeDepsLocked(coreType string) (coreProbeDeps, bool) {
@@ -714,13 +840,51 @@ func (c *CoreController) probeDepsLocked(coreType string) (coreProbeDeps, bool) 
 		if runner == nil {
 			return coreProbeDeps{}, false
 		}
-		bin := strings.TrimSpace(c.cfg.XrayBin)
-		if bp, ok := runner.(BinaryPathProvider); ok && strings.TrimSpace(bp.BinaryPath()) != "" {
-			bin = strings.TrimSpace(bp.BinaryPath())
-		}
 		_, isExec := runner.(*ExecXrayRunner)
-		versionFn := runner.Version
-		if managedBin, ok := ResolveManagedXrayBinary(c.cfg.CoresDir); ok {
+		return buildCoreProbeDeps(
+			CoreTypeXray, c.cfg.XrayBin, runner, isExec, c.cfg.CoresDir,
+			ResolveManagedXrayBinary, parseXrayVersionOutput,
+		), true
+	case CoreTypeHAProxy:
+		runner := c.effectiveHAProxyRunnerLocked()
+		if runner == nil {
+			return coreProbeDeps{}, false
+		}
+		_, isExec := runner.(*ExecHAProxyRunner)
+		return buildCoreProbeDeps(
+			CoreTypeHAProxy, c.cfg.HAProxyBin, runner, isExec, "",
+			nil, nil,
+		), true
+	case CoreTypeSingbox:
+		runner := c.effectiveSingboxRunnerLocked()
+		if runner == nil {
+			return coreProbeDeps{}, false
+		}
+		_, isExec := runner.(*ExecSingboxRunner)
+		return buildCoreProbeDeps(
+			CoreTypeSingbox, c.cfg.SingboxBin, runner, isExec, c.cfg.CoresDir,
+			ResolveManagedSingboxBinary, parseSingboxVersionOutput,
+		), true
+	default:
+		return coreProbeDeps{}, false
+	}
+}
+
+func buildCoreProbeDeps(
+	coreType, cfgBin string,
+	runner coreProbeRunner,
+	isExec bool,
+	coresDir string,
+	resolveManagedFn func(string) (string, bool),
+	parseVerFn func(string) string,
+) coreProbeDeps {
+	bin := strings.TrimSpace(cfgBin)
+	if bp, ok := runner.(BinaryPathProvider); ok && strings.TrimSpace(bp.BinaryPath()) != "" {
+		bin = strings.TrimSpace(bp.BinaryPath())
+	}
+	versionFn := runner.Version
+	if resolveManagedFn != nil {
+		if managedBin, ok := resolveManagedFn(coresDir); ok {
 			bin = managedBin
 			if isExec {
 				versionFn = func(vctx context.Context) (string, error) {
@@ -728,43 +892,27 @@ func (c *CoreController) probeDepsLocked(coreType string) (coreProbeDeps, bool) 
 					if err != nil {
 						return "", err
 					}
-					return parseXrayVersionOutput(out), nil
+					return parseVerFn(out), nil
 				}
 			}
 		}
-		return coreProbeDeps{
-			coreType:    CoreTypeXray,
-			binToken:    bin,
-			isExec:      isExec,
-			isRunningFn: runner.IsRunning,
-			versionFn:   versionFn,
-		}, true
-	case CoreTypeHAProxy:
-		runner := c.effectiveHAProxyRunnerLocked()
-		if runner == nil {
-			return coreProbeDeps{}, false
-		}
-		bin := strings.TrimSpace(c.cfg.HAProxyBin)
-		if bp, ok := runner.(BinaryPathProvider); ok && strings.TrimSpace(bp.BinaryPath()) != "" {
-			bin = strings.TrimSpace(bp.BinaryPath())
-		}
-		_, isExec := runner.(*ExecHAProxyRunner)
-		return coreProbeDeps{
-			coreType:    CoreTypeHAProxy,
-			binToken:    bin,
-			isExec:      isExec,
-			isRunningFn: runner.IsRunning,
-			versionFn:   runner.Version,
-		}, true
-	default:
-		return coreProbeDeps{}, false
+	}
+	return coreProbeDeps{
+		coreType:    coreType,
+		binToken:    bin,
+		isExec:      isExec,
+		isRunningFn: runner.IsRunning,
+		versionFn:   versionFn,
 	}
 }
 
 func (c *CoreController) probeCoreLocked(ctx context.Context, coreType, activeType string) proto.InstalledCoreInfo {
 	hasManagedBinary := false
-	if coreType == CoreTypeXray {
+	switch coreType {
+	case CoreTypeXray:
 		_, hasManagedBinary = ResolveManagedXrayBinary(c.cfg.CoresDir)
+	case CoreTypeSingbox:
+		_, hasManagedBinary = ResolveManagedSingboxBinary(c.cfg.CoresDir)
 	}
 	info := proto.InstalledCoreInfo{
 		Type:    coreType,

@@ -1,0 +1,707 @@
+package xray
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/netip"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	SingboxDefaultLogLevel         = "warn"
+	SingboxDefaultTransitWSPath    = "/transit-ws"
+	SingboxDefaultTransitGRPC      = "transit-grpc"
+	SingboxDefaultCongestionCtrl   = "bbr"
+	SingboxDomainStrategyAuto      = "auto"
+	SingboxDomainStrategyPreferV4  = "prefer_ipv4"
+	SingboxDomainStrategyPreferV6  = "prefer_ipv6"
+	SingboxDomainStrategyIPv4Only  = "ipv4_only"
+	SingboxDomainStrategyIPv6Only  = "ipv6_only"
+	maxSingboxBandwidthMbps        = 100000
+	maxSingboxPaddingSchemeEntries = 64
+)
+
+// SingboxCoreConfig represents the structured JSON configuration schema for sing-box nodes.
+type SingboxCoreConfig struct {
+	LogLevel               string                 `json:"log_level,omitempty"`
+	TransitPort            int                    `json:"transit_port,omitempty"`
+	TransitTransport       string                 `json:"transit_transport,omitempty"`
+	TransitWSPath          string                 `json:"transit_ws_path,omitempty"`
+	TransitGRPCServiceName string                 `json:"transit_grpc_service_name,omitempty"`
+	DomainStrategy         string                 `json:"domain_strategy,omitempty"`
+	BlockPrivateIPs        string                 `json:"block_private_ips,omitempty"`
+	Sniff                  *bool                  `json:"sniff,omitempty"`
+	ClientInbounds         []SingboxInboundConfig `json:"client_inbounds,omitempty"`
+}
+
+// SingboxInboundConfig configures a single client-facing sing-box inbound listener.
+type SingboxInboundConfig struct {
+	Tag                      string   `json:"tag"`
+	Label                    string   `json:"label,omitempty"`
+	Enabled                  *bool    `json:"enabled,omitempty"`
+	Protocol                 string   `json:"protocol"`
+	Port                     int      `json:"port"`
+	Listen                   string   `json:"listen,omitempty"`
+	SecurityMode             string   `json:"security_mode,omitempty"`
+	TLSCertFile              string   `json:"tls_cert_file,omitempty"`
+	TLSKeyFile               string   `json:"tls_key_file,omitempty"`
+	TLSSNI                   string   `json:"tls_sni,omitempty"`
+	TLSALPN                  []string `json:"tls_alpn,omitempty"`
+	TLSInsecure              bool     `json:"tls_insecure,omitempty"`
+	RealityMode              string   `json:"reality_mode,omitempty"`
+	RealitySNI               string   `json:"reality_sni,omitempty"`
+	RealityDest              string   `json:"reality_dest,omitempty"`
+	CoverTLSPort             int      `json:"cover_tls_port,omitempty"`
+	ShortIDs                 []string `json:"short_ids,omitempty"`
+	ClientFingerprint        string   `json:"client_fingerprint,omitempty"`
+	Transport                string   `json:"transport,omitempty"`
+	WSPath                   string   `json:"ws_path,omitempty"`
+	WSHost                   string   `json:"ws_host,omitempty"`
+	GRPCServiceName          string   `json:"grpc_service_name,omitempty"`
+	AcceptProxyProtocol      *bool    `json:"accept_proxy_protocol,omitempty"`
+	CDNHost                  string   `json:"cdn_host,omitempty"`
+	CDNPort                  int      `json:"cdn_port,omitempty"`
+	Masquerade               string   `json:"masquerade,omitempty"`
+	Obfs                     string   `json:"obfs,omitempty"`
+	ObfsPassword             string   `json:"obfs_password,omitempty"`
+	PortHopping              string   `json:"port_hopping,omitempty"`
+	UpMbps                   int      `json:"up_mbps,omitempty"`
+	DownMbps                 int      `json:"down_mbps,omitempty"`
+	IgnoreClientBandwidth    bool     `json:"ignore_client_bandwidth,omitempty"`
+	CongestionControl        string   `json:"congestion_control,omitempty"`
+	AuthTimeout              string   `json:"auth_timeout,omitempty"`
+	ZeroRTTHandshake         bool     `json:"zero_rtt_handshake,omitempty"`
+	Heartbeat                string   `json:"heartbeat,omitempty"`
+	PaddingScheme            []string `json:"padding_scheme,omitempty"`
+	IdleSessionCheckInterval string   `json:"idle_session_check_interval,omitempty"`
+	IdleSessionTimeout       string   `json:"idle_session_timeout,omitempty"`
+	MinIdleSession           int      `json:"min_idle_session,omitempty"`
+}
+
+// EffectiveEnabled reports whether the inbound is enabled (nil defaults to true).
+func (c SingboxInboundConfig) EffectiveEnabled() bool {
+	return c.Enabled == nil || *c.Enabled
+}
+
+// EffectiveSniff reports whether route-level protocol sniffing is enabled (nil defaults to true).
+func (c SingboxCoreConfig) EffectiveSniff() bool {
+	return c.Sniff == nil || *c.Sniff
+}
+
+// EffectiveLogLevel returns the normalized sing-box log level.
+func (c SingboxCoreConfig) EffectiveLogLevel() string {
+	if c.LogLevel != "" {
+		return c.LogLevel
+	}
+	return SingboxDefaultLogLevel
+}
+
+// EffectiveTransitPort returns the configured transit port or DefaultTransitPort.
+func (c SingboxCoreConfig) EffectiveTransitPort() int {
+	if c.TransitPort > 0 {
+		return c.TransitPort
+	}
+	return DefaultTransitPort
+}
+
+// EffectiveTransitTransport returns the normalized sing-box transit transport ("vision" default).
+func (c SingboxCoreConfig) EffectiveTransitTransport() string {
+	if c.TransitTransport != "" {
+		return c.TransitTransport
+	}
+	return TransitTransportVision
+}
+
+// SingboxInboundNetwork returns "udp" for QUIC protocols (hysteria2, tuic) and "tcp" otherwise.
+func SingboxInboundNetwork(protocol string) string {
+	switch strings.ToLower(strings.TrimSpace(protocol)) {
+	case ClientProtocolHysteria2, ClientProtocolTUIC:
+		return "udp"
+	default:
+		return "tcp"
+	}
+}
+
+// ParseSingboxCoreConfig strictly decodes, normalizes, and validates SingboxCoreConfig JSON.
+func ParseSingboxCoreConfig(rawJSON string) (SingboxCoreConfig, error) {
+	trimmed := strings.TrimSpace(rawJSON)
+	if trimmed == "" || trimmed == "{}" {
+		return SingboxCoreConfig{}, nil
+	}
+	var cfg SingboxCoreConfig
+	if err := decodeStrictSingboxJSON(trimmed, &cfg); err != nil {
+		return SingboxCoreConfig{}, err
+	}
+	if err := normalizeAndValidateSingboxConfig(&cfg); err != nil {
+		return SingboxCoreConfig{}, err
+	}
+	return cfg, nil
+}
+
+func decodeStrictSingboxJSON(raw string, dst any) error {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("xray: invalid singbox core_config_json: %w", err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return errors.New("xray: singbox core_config_json must contain a single JSON object")
+	}
+	return nil
+}
+
+func normalizeAndValidateSingboxConfig(cfg *SingboxCoreConfig) error {
+	if err := normalizeSingboxNodeSettings(cfg); err != nil {
+		return err
+	}
+	return validateSingboxClientInbounds(cfg)
+}
+
+func normalizeSingboxNodeSettings(cfg *SingboxCoreConfig) error {
+	if cfg.LogLevel != "" {
+		lvl, err := normalizeSingboxLogLevel(cfg.LogLevel)
+		if err != nil {
+			return err
+		}
+		cfg.LogLevel = lvl
+	}
+	if err := normalizeSingboxTransitSettings(cfg); err != nil {
+		return err
+	}
+	if cfg.DomainStrategy != "" {
+		ds, err := normalizeSingboxDomainStrategy(cfg.DomainStrategy)
+		if err != nil {
+			return err
+		}
+		cfg.DomainStrategy = ds
+	}
+	if cfg.BlockPrivateIPs != "" {
+		bpi, err := NormalizeBlockPrivateIPs(cfg.BlockPrivateIPs)
+		if err != nil {
+			return err
+		}
+		cfg.BlockPrivateIPs = bpi
+	}
+	return nil
+}
+
+func normalizeSingboxTransitSettings(cfg *SingboxCoreConfig) error {
+	if err := ValidateExplicitPort(cfg.TransitPort, "transit_port"); err != nil {
+		return err
+	}
+	if cfg.TransitTransport != "" {
+		tt, err := NormalizeSingboxTransitTransport(cfg.TransitTransport)
+		if err != nil {
+			return err
+		}
+		cfg.TransitTransport = tt
+	}
+	if cfg.TransitWSPath != "" {
+		if err := ValidateXHTTPPath(cfg.TransitWSPath, "transit_ws_path"); err != nil {
+			return err
+		}
+	}
+	if cfg.TransitGRPCServiceName != "" {
+		name := strings.TrimSpace(cfg.TransitGRPCServiceName)
+		if name == "" || containsAnyControl(name) || strings.ContainsAny(name, " \t") {
+			return errors.New("xray: invalid singbox transit_grpc_service_name")
+		}
+		cfg.TransitGRPCServiceName = name
+	}
+	return nil
+}
+
+func normalizeSingboxLogLevel(lvl string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(lvl)) {
+	case "trace", "debug", "info", "warn", "error", "fatal", "panic":
+		return strings.ToLower(strings.TrimSpace(lvl)), nil
+	default:
+		return "", fmt.Errorf("xray: unsupported singbox log_level %q", lvl)
+	}
+}
+
+func normalizeSingboxDomainStrategy(ds string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(ds)) {
+	case SingboxDomainStrategyAuto, SingboxDomainStrategyPreferV4, SingboxDomainStrategyPreferV6, SingboxDomainStrategyIPv4Only, SingboxDomainStrategyIPv6Only:
+		return strings.ToLower(strings.TrimSpace(ds)), nil
+	default:
+		return "", fmt.Errorf("xray: unsupported singbox domain_strategy %q", ds)
+	}
+}
+
+type portRange struct {
+	start int
+	end   int
+	tag   string
+}
+
+func validateSingboxClientInbounds(cfg *SingboxCoreConfig) error {
+	if len(cfg.ClientInbounds) == 0 {
+		cfg.ClientInbounds = nil
+		return nil
+	}
+	if len(cfg.ClientInbounds) > MaxClientInboundsPerNode {
+		return fmt.Errorf("xray: singbox client_inbounds may define at most %d entries (got %d)", MaxClientInboundsPerNode, len(cfg.ClientInbounds))
+	}
+	seenTags := make(map[string]struct{}, len(cfg.ClientInbounds))
+	seenPorts := make(map[string]string, len(cfg.ClientInbounds))
+	var udpHopRanges []portRange
+	transitPort := cfg.EffectiveTransitPort()
+
+	for i := range cfg.ClientInbounds {
+		inb := &cfg.ClientInbounds[i]
+		if err := normalizeAndValidateSingboxInbound(inb, i); err != nil {
+			return err
+		}
+		if _, dup := seenTags[inb.Tag]; dup {
+			return fmt.Errorf("xray: duplicate singbox client_inbounds tag %q", inb.Tag)
+		}
+		seenTags[inb.Tag] = struct{}{}
+
+		netName := SingboxInboundNetwork(inb.Protocol)
+		key := fmt.Sprintf("%s:%d", netName, inb.Port)
+		if prev, dup := seenPorts[key]; dup {
+			return fmt.Errorf("xray: singbox client_inbounds %q and %q share %s port %d", prev, inb.Tag, netName, inb.Port)
+		}
+		seenPorts[key] = inb.Tag
+
+		if inb.EffectiveEnabled() && netName == "tcp" && inb.Port == transitPort {
+			return fmt.Errorf("xray: singbox client_inbound %q tcp port %d collides with transit_port (%d)", inb.Tag, inb.Port, transitPort)
+		}
+		if netName == "udp" {
+			for _, prev := range udpHopRanges {
+				if inb.Port >= prev.start && inb.Port <= prev.end {
+					return fmt.Errorf("xray: singbox client_inbound %q udp port %d overlaps port_hopping of %q (%d-%d)", inb.Tag, inb.Port, prev.tag, prev.start, prev.end)
+				}
+			}
+		}
+		if err := checkSingboxPortHoppingRange(inb, seenPorts, &udpHopRanges); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkSingboxPortHoppingRange(inb *SingboxInboundConfig, seenPorts map[string]string, ranges *[]portRange) error {
+	if inb.PortHopping == "" {
+		return nil
+	}
+	start, end, err := parsePortRange(inb.PortHopping)
+	if err != nil {
+		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+	}
+	if inb.Port >= start && inb.Port <= end {
+		return fmt.Errorf("xray: singbox client_inbound %q listen port %d overlaps port_hopping range %s", inb.Tag, inb.Port, inb.PortHopping)
+	}
+	for k, tag := range seenPorts {
+		if !strings.HasPrefix(k, "udp:") {
+			continue
+		}
+		p, _ := strconv.Atoi(strings.TrimPrefix(k, "udp:"))
+		if p >= start && p <= end && tag != inb.Tag {
+			return fmt.Errorf("xray: singbox client_inbound %q port_hopping range %s overlaps udp port %d of %q", inb.Tag, inb.PortHopping, p, tag)
+		}
+	}
+	for _, prev := range *ranges {
+		if start <= prev.end && prev.start <= end {
+			return fmt.Errorf("xray: singbox client_inbound %q port_hopping %s overlaps %q (%d-%d)", inb.Tag, inb.PortHopping, prev.tag, prev.start, prev.end)
+		}
+	}
+	*ranges = append(*ranges, portRange{start: start, end: end, tag: inb.Tag})
+	return nil
+}
+
+func normalizeAndValidateSingboxInbound(inb *SingboxInboundConfig, idx int) error {
+	tag, err := ValidateClientInboundTag(inb.Tag)
+	if err != nil {
+		return fmt.Errorf("xray: singbox client_inbounds[%d]: %w", idx, err)
+	}
+	inb.Tag = tag
+	inb.Label = strings.TrimSpace(inb.Label)
+	if len(inb.Label) > 64 || containsAnyControl(inb.Label) {
+		return fmt.Errorf("xray: singbox client_inbound %q has invalid label", inb.Tag)
+	}
+	if inb.Port < 1 || inb.Port > 65535 {
+		return fmt.Errorf("xray: singbox client_inbound %q has invalid port %d", inb.Tag, inb.Port)
+	}
+	proto, err := normalizeSingboxInboundProtocol(inb.Protocol)
+	if err != nil {
+		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+	}
+	inb.Protocol = proto
+	if err := validateSingboxInboundListen(inb); err != nil {
+		return err
+	}
+	if err := validateSingboxInboundSecurity(inb); err != nil {
+		return err
+	}
+	return validateSingboxInboundProtocolFields(inb)
+}
+
+func normalizeSingboxInboundProtocol(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case ClientProtocolHysteria2:
+		return ClientProtocolHysteria2, nil
+	case ClientProtocolTUIC:
+		return ClientProtocolTUIC, nil
+	case ClientProtocolAnyTLS:
+		return ClientProtocolAnyTLS, nil
+	case ClientProtocolVLESS:
+		return ClientProtocolVLESS, nil
+	default:
+		return "", fmt.Errorf("unsupported singbox protocol %q (allowed: hysteria2, tuic, anytls, vless)", raw)
+	}
+}
+
+func validateSingboxInboundListen(inb *SingboxInboundConfig) error {
+	if inb.Listen == "" {
+		return nil
+	}
+	listen := strings.TrimSpace(inb.Listen)
+	addr, err := netip.ParseAddr(listen)
+	if err != nil || !addr.IsValid() || addr.Zone() != "" {
+		return fmt.Errorf("xray: singbox client_inbound %q invalid listen address %q", inb.Tag, inb.Listen)
+	}
+	inb.Listen = addr.Unmap().String()
+	return nil
+}
+
+func validateSingboxInboundSecurity(inb *SingboxInboundConfig) error {
+	sec, err := normalizeSingboxInboundSecurityMode(inb.Protocol, inb.SecurityMode)
+	if err != nil {
+		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+	}
+	inb.SecurityMode = sec
+
+	if err := validateSingboxInboundTLSSettings(inb, sec); err != nil {
+		return err
+	}
+	if err := validateSingboxInboundRealitySettings(inb, sec); err != nil {
+		return err
+	}
+	if sec == SecurityModeNone {
+		listen := strings.TrimSpace(inb.Listen)
+		if listen == "" {
+			inb.Listen = DefaultNoneListenAddr
+		} else if listen != "127.0.0.1" && listen != "::1" {
+			return fmt.Errorf("xray: singbox client_inbound %q with security_mode %q requires loopback listen (127.0.0.1 or ::1)", inb.Tag, SecurityModeNone)
+		}
+	}
+	return validateSingboxInboundCDN(inb)
+}
+
+func normalizeSingboxInboundSecurityMode(proto, rawSec string) (string, error) {
+	sec := strings.ToLower(strings.TrimSpace(rawSec))
+	if proto != ClientProtocolVLESS {
+		if sec != "" && sec != SecurityModeTLS {
+			return "", fmt.Errorf("protocol %q requires security_mode %q (got %q)", proto, SecurityModeTLS, rawSec)
+		}
+		return SecurityModeTLS, nil
+	}
+	switch sec {
+	case "", SecurityModeReality:
+		return SecurityModeReality, nil
+	case SecurityModeTLS:
+		return SecurityModeTLS, nil
+	case SecurityModeNone:
+		return SecurityModeNone, nil
+	default:
+		return "", fmt.Errorf("unsupported security_mode %q for singbox vless", rawSec)
+	}
+}
+
+func validateSingboxInboundTLSSettings(inb *SingboxInboundConfig, sec string) error {
+	if inb.TLSSNI != "" {
+		if err := ValidateTLSSNI(inb.TLSSNI, "tls_sni"); err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		inb.TLSSNI = strings.ToLower(strings.TrimSpace(inb.TLSSNI))
+	}
+	if len(inb.TLSALPN) > 0 {
+		alpn, err := NormalizeTLSALPN(inb.TLSALPN)
+		if err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		inb.TLSALPN = alpn
+	}
+	if sec == SecurityModeTLS {
+		if err := ValidateLocalFilePath(inb.TLSCertFile, "tls_cert_file"); err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		if err := ValidateLocalFilePath(inb.TLSKeyFile, "tls_key_file"); err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		return nil
+	}
+	if inb.TLSCertFile != "" || inb.TLSKeyFile != "" {
+		return fmt.Errorf("xray: singbox client_inbound %q tls_cert_file/tls_key_file require security_mode %q", inb.Tag, SecurityModeTLS)
+	}
+	return nil
+}
+
+func validateSingboxInboundRealitySettings(inb *SingboxInboundConfig, sec string) error {
+	if sec != SecurityModeReality {
+		if hasRealityFields(inb) {
+			return fmt.Errorf("xray: singbox client_inbound %q reality fields are only allowed with vless security_mode %q", inb.Tag, SecurityModeReality)
+		}
+	}
+	if inb.RealityMode != "" && inb.RealityMode != RealityModeSelfSteal && inb.RealityMode != RealityModeExternal {
+		return fmt.Errorf("xray: singbox client_inbound %q invalid reality_mode %q", inb.Tag, inb.RealityMode)
+	}
+	if inb.RealitySNI != "" {
+		if err := ValidateSNI(inb.RealitySNI); err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		inb.RealitySNI = strings.TrimSpace(inb.RealitySNI)
+	}
+	inb.RealityDest = strings.TrimSpace(inb.RealityDest)
+	return validateSingboxRealityPeerSettings(inb)
+}
+
+func hasRealityFields(inb *SingboxInboundConfig) bool {
+	return inb.RealityMode != "" || inb.RealitySNI != "" || inb.RealityDest != "" ||
+		inb.CoverTLSPort != 0 || len(inb.ShortIDs) > 0
+}
+
+func validateSingboxRealityPeerSettings(inb *SingboxInboundConfig) error {
+	if err := ValidateExplicitPort(inb.CoverTLSPort, "cover_tls_port"); err != nil {
+		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+	}
+	for _, sid := range inb.ShortIDs {
+		if err := validateShortID(sid); err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+	}
+	if inb.ClientFingerprint != "" {
+		fp, err := NormalizeFingerprint(inb.ClientFingerprint)
+		if err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		inb.ClientFingerprint = fp
+	}
+	return nil
+}
+
+func validateSingboxInboundCDN(inb *SingboxInboundConfig) error {
+	if inb.CDNHost != "" {
+		addr, _, err := ValidatePublicEndpointAddress(inb.CDNHost, "cdn_host")
+		if err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		inb.CDNHost = addr
+	}
+	if err := ValidateExplicitPort(inb.CDNPort, "cdn_port"); err != nil {
+		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+	}
+	return nil
+}
+
+func validateSingboxInboundProtocolFields(inb *SingboxInboundConfig) error {
+	if inb.Protocol != ClientProtocolHysteria2 && hasHysteria2Fields(inb) {
+		return fmt.Errorf("xray: singbox client_inbound %q hysteria2 fields are only valid for protocol hysteria2", inb.Tag)
+	}
+	if inb.Protocol != ClientProtocolTUIC && hasTUICFields(inb) {
+		return fmt.Errorf("xray: singbox client_inbound %q tuic fields are only valid for protocol tuic", inb.Tag)
+	}
+	if inb.Protocol != ClientProtocolAnyTLS && hasAnyTLSFields(inb) {
+		return fmt.Errorf("xray: singbox client_inbound %q anytls fields are only valid for protocol anytls", inb.Tag)
+	}
+	switch inb.Protocol {
+	case ClientProtocolVLESS:
+		return validateSingboxVLESSFields(inb)
+	case ClientProtocolHysteria2:
+		return validateSingboxHysteria2Fields(inb)
+	case ClientProtocolTUIC:
+		return validateSingboxTUICFields(inb)
+	case ClientProtocolAnyTLS:
+		return validateSingboxAnyTLSFields(inb)
+	}
+	return nil
+}
+
+func hasHysteria2Fields(inb *SingboxInboundConfig) bool {
+	return inb.Masquerade != "" || inb.Obfs != "" || inb.ObfsPassword != "" ||
+		inb.PortHopping != "" || inb.UpMbps != 0 || inb.DownMbps != 0 || inb.IgnoreClientBandwidth
+}
+
+func hasTUICFields(inb *SingboxInboundConfig) bool {
+	return inb.CongestionControl != "" || inb.AuthTimeout != "" || inb.ZeroRTTHandshake || inb.Heartbeat != ""
+}
+
+func hasAnyTLSFields(inb *SingboxInboundConfig) bool {
+	return len(inb.PaddingScheme) > 0 || inb.IdleSessionCheckInterval != "" ||
+		inb.IdleSessionTimeout != "" || inb.MinIdleSession != 0
+}
+
+func validateSingboxVLESSFields(inb *SingboxInboundConfig) error {
+	tr := strings.ToLower(strings.TrimSpace(inb.Transport))
+	switch tr {
+	case "", ClientTransportVision:
+		inb.Transport = ClientTransportVision
+	case ClientTransportWS, ClientTransportGRPC:
+		inb.Transport = tr
+	default:
+		return fmt.Errorf("xray: singbox client_inbound %q unsupported vless transport %q (allowed: vision, ws, grpc)", inb.Tag, inb.Transport)
+	}
+	if inb.SecurityMode == SecurityModeNone && inb.Transport == ClientTransportVision {
+		return fmt.Errorf("xray: singbox client_inbound %q transport %q is incompatible with security_mode %q", inb.Tag, ClientTransportVision, SecurityModeNone)
+	}
+	if inb.WSPath != "" {
+		if err := ValidateXHTTPPath(inb.WSPath, "ws_path"); err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+	}
+	if inb.WSHost != "" {
+		if err := ValidateHTTPHostHeader(inb.WSHost, "ws_host"); err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		inb.WSHost = strings.ToLower(strings.TrimSpace(inb.WSHost))
+	}
+	if inb.GRPCServiceName != "" {
+		svc := strings.TrimSpace(inb.GRPCServiceName)
+		if containsAnyControl(svc) || strings.ContainsAny(svc, " \t") {
+			return fmt.Errorf("xray: singbox client_inbound %q invalid grpc_service_name", inb.Tag)
+		}
+		inb.GRPCServiceName = svc
+	}
+	return nil
+}
+
+func validateSingboxHysteria2Fields(inb *SingboxInboundConfig) error {
+	if inb.Transport != "" {
+		return fmt.Errorf("xray: singbox client_inbound %q transport must be empty for protocol hysteria2", inb.Tag)
+	}
+	if err := validateSingboxMasquerade(inb); err != nil {
+		return err
+	}
+	if err := validateSingboxHysteria2Obfs(inb); err != nil {
+		return err
+	}
+	if inb.PortHopping != "" {
+		start, end, err := parsePortRange(inb.PortHopping)
+		if err != nil {
+			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		inb.PortHopping = fmt.Sprintf("%d-%d", start, end)
+	}
+	if inb.UpMbps < 0 || inb.UpMbps > maxSingboxBandwidthMbps {
+		return fmt.Errorf("xray: singbox client_inbound %q invalid up_mbps %d", inb.Tag, inb.UpMbps)
+	}
+	if inb.DownMbps < 0 || inb.DownMbps > maxSingboxBandwidthMbps {
+		return fmt.Errorf("xray: singbox client_inbound %q invalid down_mbps %d", inb.Tag, inb.DownMbps)
+	}
+	return nil
+}
+
+func validateSingboxMasquerade(inb *SingboxInboundConfig) error {
+	inb.Masquerade = strings.TrimSpace(inb.Masquerade)
+	if inb.Masquerade == "" {
+		return nil
+	}
+	if containsAnyControl(inb.Masquerade) {
+		return fmt.Errorf("xray: singbox client_inbound %q invalid masquerade URL", inb.Tag)
+	}
+	u, err := url.Parse(inb.Masquerade)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || strings.TrimSpace(u.Host) == "" {
+		return fmt.Errorf("xray: singbox client_inbound %q masquerade must be a valid http:// or https:// URL", inb.Tag)
+	}
+	return nil
+}
+
+func validateSingboxHysteria2Obfs(inb *SingboxInboundConfig) error {
+	inb.Obfs = strings.ToLower(strings.TrimSpace(inb.Obfs))
+	switch inb.Obfs {
+	case "":
+		if inb.ObfsPassword != "" {
+			return fmt.Errorf("xray: singbox client_inbound %q obfs_password requires obfs=\"salamander\"", inb.Tag)
+		}
+	case "salamander":
+		if strings.TrimSpace(inb.ObfsPassword) == "" || containsAnyControl(inb.ObfsPassword) {
+			return fmt.Errorf("xray: singbox client_inbound %q obfs=\"salamander\" requires non-empty obfs_password without control characters", inb.Tag)
+		}
+	default:
+		return fmt.Errorf("xray: singbox client_inbound %q unsupported obfs %q (allowed: salamander)", inb.Tag, inb.Obfs)
+	}
+	return nil
+}
+
+func parsePortRange(raw string) (int, int, error) {
+	s := strings.TrimSpace(raw)
+	sep := "-"
+	if strings.Contains(s, ":") && !strings.Contains(s, "-") {
+		sep = ":"
+	}
+	parts := strings.Split(s, sep)
+	if len(parts) != 2 {
+		return 0, 0, fmt.Errorf("invalid port_hopping %q (expected start-end)", raw)
+	}
+	start, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
+	end, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err1 != nil || err2 != nil || start < 1 || end > 65535 || start >= end {
+		return 0, 0, fmt.Errorf("invalid port_hopping %q (expected 1 <= start < end <= 65535)", raw)
+	}
+	return start, end, nil
+}
+
+func validateSingboxTUICFields(inb *SingboxInboundConfig) error {
+	if inb.Transport != "" {
+		return fmt.Errorf("xray: singbox client_inbound %q transport must be empty for protocol tuic", inb.Tag)
+	}
+	cc := strings.ToLower(strings.TrimSpace(inb.CongestionControl))
+	switch cc {
+	case "", "bbr", "cubic", "new_reno":
+		inb.CongestionControl = cc
+	default:
+		return fmt.Errorf("xray: singbox client_inbound %q unsupported congestion_control %q (allowed: bbr, cubic, new_reno)", inb.Tag, inb.CongestionControl)
+	}
+	if err := validatePositiveDuration("auth_timeout", &inb.AuthTimeout, inb.Tag); err != nil {
+		return err
+	}
+	return validatePositiveDuration("heartbeat", &inb.Heartbeat, inb.Tag)
+}
+
+func validateSingboxAnyTLSFields(inb *SingboxInboundConfig) error {
+	if inb.Transport != "" {
+		return fmt.Errorf("xray: singbox client_inbound %q transport must be empty for protocol anytls", inb.Tag)
+	}
+	if len(inb.PaddingScheme) > maxSingboxPaddingSchemeEntries {
+		return fmt.Errorf("xray: singbox client_inbound %q padding_scheme exceeds %d entries", inb.Tag, maxSingboxPaddingSchemeEntries)
+	}
+	for i := range inb.PaddingScheme {
+		line := strings.TrimSpace(inb.PaddingScheme[i])
+		if line == "" || containsAnyControl(line) {
+			return fmt.Errorf("xray: singbox client_inbound %q padding_scheme[%d] must be non-empty without control characters", inb.Tag, i)
+		}
+		inb.PaddingScheme[i] = line
+	}
+	if err := validatePositiveDuration("idle_session_check_interval", &inb.IdleSessionCheckInterval, inb.Tag); err != nil {
+		return err
+	}
+	if err := validatePositiveDuration("idle_session_timeout", &inb.IdleSessionTimeout, inb.Tag); err != nil {
+		return err
+	}
+	if inb.MinIdleSession < 0 || inb.MinIdleSession > 1024 {
+		return fmt.Errorf("xray: singbox client_inbound %q invalid min_idle_session %d", inb.Tag, inb.MinIdleSession)
+	}
+	return nil
+}
+
+func validatePositiveDuration(field string, val *string, tag string) error {
+	trimmed := strings.TrimSpace(*val)
+	if trimmed == "" {
+		*val = ""
+		return nil
+	}
+	d, err := time.ParseDuration(trimmed)
+	if err != nil || d <= 0 {
+		return fmt.Errorf("xray: singbox client_inbound %q invalid %s %q", tag, field, *val)
+	}
+	*val = trimmed
+	return nil
+}

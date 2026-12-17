@@ -35,7 +35,7 @@ import { useWorkbenchMutations } from './useWorkbenchMutations';
 export interface UseNodeConfigWorkbenchOptions {
   nodeId: number;
   node?: NodeDTO;
-  initialDriver?: 'xray' | 'haproxy';
+  initialDriver?: 'xray' | 'haproxy' | 'singbox';
   initialMode?: 'managed' | 'raw';
   onDirtyChange?: (dirty: boolean) => void;
   onSaveSuccess?: (applied: boolean) => void;

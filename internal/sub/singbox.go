@@ -3,6 +3,7 @@ package sub
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -172,7 +173,7 @@ func buildSingBoxOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []st
 			if uuid == "" {
 				uuid = vlessUUID
 			}
-			outbounds = append(outbounds, buildSingBoxVLESSOutbound(tags[i], uuid, ep))
+			outbounds = append(outbounds, buildSingBoxEndpointOutbound(tags[i], uuid, ep))
 		}
 	} else {
 		outbounds = append(outbounds, singBoxMap{
@@ -188,6 +189,108 @@ func buildSingBoxOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []st
 		"tag":  singBoxDirectTag,
 	})
 	return outbounds
+}
+
+func buildSingBoxEndpointOutbound(tag, vlessUUID string, ep normalizedEndpoint) singBoxMap {
+	switch ep.protocol {
+	case ProtocolHysteria2:
+		return buildSingBoxHysteria2Outbound(tag, vlessUUID, ep)
+	case ProtocolTUIC:
+		return buildSingBoxTUICOutbound(tag, vlessUUID, ep)
+	case ProtocolAnyTLS:
+		return buildSingBoxAnyTLSOutbound(tag, vlessUUID, ep)
+	default:
+		return buildSingBoxVLESSOutbound(tag, vlessUUID, ep)
+	}
+}
+
+func buildSingBoxHysteria2Outbound(tag, fallbackSecret string, ep normalizedEndpoint) singBoxMap {
+	secret := ep.password
+	if secret == "" {
+		secret = fallbackSecret
+	}
+	ob := singBoxMap{
+		"type":     ProtocolHysteria2,
+		"tag":      tag,
+		"server":   ep.host,
+		"password": secret,
+	}
+	if ep.portHopping != "" {
+		ob["server_ports"] = []string{strings.ReplaceAll(ep.portHopping, "-", ":")}
+	} else {
+		ob["server_port"] = ep.port
+	}
+	if ep.upMbps > 0 {
+		ob["up_mbps"] = ep.upMbps
+	}
+	if ep.downMbps > 0 {
+		ob["down_mbps"] = ep.downMbps
+	}
+	if ep.obfs == "salamander" && ep.obfsPassword != "" {
+		ob["obfs"] = singBoxMap{
+			"type":     "salamander",
+			"password": ep.obfsPassword,
+		}
+	}
+	if tlsObj := buildSingBoxTLS(ep); tlsObj != nil {
+		ob["tls"] = tlsObj
+	}
+	return ob
+}
+
+func buildSingBoxTUICOutbound(tag, vlessUUID string, ep normalizedEndpoint) singBoxMap {
+	secret := ep.password
+	if secret == "" {
+		secret = vlessUUID
+	}
+	ob := singBoxMap{
+		"type":        ProtocolTUIC,
+		"tag":         tag,
+		"server":      ep.host,
+		"server_port": ep.port,
+		"uuid":        vlessUUID,
+		"password":    secret,
+	}
+	if ep.congestionControl != "" {
+		ob["congestion_control"] = ep.congestionControl
+	}
+	if ep.udpRelayMode != "" {
+		ob["udp_relay_mode"] = ep.udpRelayMode
+	}
+	if ep.zeroRTTHandshake {
+		ob["zero_rtt_handshake"] = true
+	}
+	if tlsObj := buildSingBoxTLS(ep); tlsObj != nil {
+		ob["tls"] = tlsObj
+	}
+	return ob
+}
+
+func buildSingBoxAnyTLSOutbound(tag, fallbackSecret string, ep normalizedEndpoint) singBoxMap {
+	secret := ep.password
+	if secret == "" {
+		secret = fallbackSecret
+	}
+	ob := singBoxMap{
+		"type":        ProtocolAnyTLS,
+		"tag":         tag,
+		"server":      ep.host,
+		"server_port": ep.port,
+		"password":    secret,
+	}
+	if ep.idleSessionCheckInterval != "" {
+		ob["idle_session_check_interval"] = ep.idleSessionCheckInterval
+	}
+	if ep.idleSessionTimeout != "" {
+		ob["idle_session_timeout"] = ep.idleSessionTimeout
+	}
+	if ep.minIdleSession > 0 {
+		ob["min_idle_session"] = ep.minIdleSession
+	}
+	if tlsObj := buildSingBoxTLS(ep); tlsObj != nil {
+		ob["tls"] = tlsObj
+	}
+	return ob
 }
 
 func buildSingBoxVLESSOutbound(tag, vlessUUID string, ep normalizedEndpoint) singBoxMap {
@@ -231,6 +334,9 @@ func buildSingBoxTLS(ep normalizedEndpoint) singBoxMap {
 		}
 		if len(ep.alpn) > 0 {
 			tls["alpn"] = ep.alpn
+		}
+		if ep.tlsInsecure {
+			tls["insecure"] = true
 		}
 		return tls
 	default:

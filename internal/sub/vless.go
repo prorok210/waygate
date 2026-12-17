@@ -67,10 +67,21 @@ func BuildVLESSURI(vlessUUID string, ep Endpoint) (string, error) {
 		}
 		uuid = vlessUUID
 	}
+	if ne.password == "" {
+		ne.password = uuid
+	}
 	return buildNormalizedVLESSURI(uuid, ne)
 }
 
 func buildNormalizedVLESSURI(vlessUUID string, ep normalizedEndpoint) (string, error) {
+	switch ep.protocol {
+	case ProtocolHysteria2:
+		return buildHysteria2URI(vlessUUID, ep), nil
+	case ProtocolTUIC:
+		return buildTUICURI(vlessUUID, ep), nil
+	case ProtocolAnyTLS:
+		return buildAnyTLSURI(vlessUUID, ep), nil
+	}
 	hostPort := net.JoinHostPort(ep.host, strconv.Itoa(ep.port))
 
 	var b strings.Builder
@@ -92,6 +103,109 @@ func buildNormalizedVLESSURI(vlessUUID string, ep normalizedEndpoint) (string, e
 	b.WriteByte('#')
 	b.WriteString(url.PathEscape(ep.label))
 	return b.String(), nil
+}
+
+func buildHysteria2URI(fallbackSecret string, ep normalizedEndpoint) string {
+	secret := ep.password
+	if secret == "" {
+		secret = fallbackSecret
+	}
+	hostPort := net.JoinHostPort(ep.host, strconv.Itoa(ep.port))
+	q := url.Values{}
+	if ep.sni != "" {
+		q.Set("sni", ep.sni)
+	}
+	if len(ep.alpn) > 0 {
+		q.Set("alpn", strings.Join(ep.alpn, ","))
+	}
+	if ep.tlsInsecure {
+		q.Set("insecure", "1")
+	}
+	if ep.obfs == "salamander" && ep.obfsPassword != "" {
+		q.Set("obfs", "salamander")
+		q.Set("obfs-password", ep.obfsPassword)
+	}
+	if ep.portHopping != "" {
+		q.Set("mport", ep.portHopping)
+	}
+	var b strings.Builder
+	b.WriteString("hysteria2://")
+	b.WriteString(url.User(secret).String())
+	b.WriteByte('@')
+	b.WriteString(hostPort)
+	if encoded := q.Encode(); encoded != "" {
+		b.WriteByte('?')
+		b.WriteString(encoded)
+	}
+	b.WriteByte('#')
+	b.WriteString(url.PathEscape(ep.label))
+	return b.String()
+}
+
+func buildTUICURI(vlessUUID string, ep normalizedEndpoint) string {
+	secret := ep.password
+	if secret == "" {
+		secret = vlessUUID
+	}
+	hostPort := net.JoinHostPort(ep.host, strconv.Itoa(ep.port))
+	q := url.Values{}
+	if ep.sni != "" {
+		q.Set("sni", ep.sni)
+	}
+	if len(ep.alpn) > 0 {
+		q.Set("alpn", strings.Join(ep.alpn, ","))
+	}
+	if ep.congestionControl != "" {
+		q.Set("congestion_control", ep.congestionControl)
+	}
+	if ep.udpRelayMode != "" {
+		q.Set("udp_relay_mode", ep.udpRelayMode)
+	}
+	if ep.tlsInsecure {
+		q.Set("allow_insecure", "1")
+	}
+	var b strings.Builder
+	b.WriteString("tuic://")
+	b.WriteString(url.UserPassword(vlessUUID, secret).String())
+	b.WriteByte('@')
+	b.WriteString(hostPort)
+	if encoded := q.Encode(); encoded != "" {
+		b.WriteByte('?')
+		b.WriteString(encoded)
+	}
+	b.WriteByte('#')
+	b.WriteString(url.PathEscape(ep.label))
+	return b.String()
+}
+
+func buildAnyTLSURI(fallbackSecret string, ep normalizedEndpoint) string {
+	secret := ep.password
+	if secret == "" {
+		secret = fallbackSecret
+	}
+	hostPort := net.JoinHostPort(ep.host, strconv.Itoa(ep.port))
+	q := url.Values{}
+	if ep.sni != "" {
+		q.Set("sni", ep.sni)
+	}
+	if len(ep.alpn) > 0 {
+		q.Set("alpn", strings.Join(ep.alpn, ","))
+	}
+	if ep.tlsInsecure {
+		q.Set("insecure", "1")
+	}
+	var b strings.Builder
+	b.WriteString("anytls://")
+	b.WriteString(url.User(secret).String())
+	b.WriteByte('@')
+	b.WriteString(hostPort)
+	if encoded := q.Encode(); encoded != "" {
+		b.WriteByte('?')
+		b.WriteString(encoded)
+	}
+	b.WriteByte('#')
+	b.WriteString(url.PathEscape(ep.label))
+	return b.String()
 }
 
 func writeVLESSQuerySecurity(b *strings.Builder, ep normalizedEndpoint) {

@@ -79,9 +79,11 @@ export function NodeConfigWorkbenchDialogs({
   const formatCoreName = (coreType: string) =>
     coreType === 'haproxy'
       ? t('nodes.coreDriver.haproxyOption')
-      : coreType === 'xray'
-        ? t('nodes.coreDriver.xrayOption')
-        : coreType;
+      : coreType === 'singbox'
+        ? t('nodes.coreDriver.singboxOption')
+        : coreType === 'xray'
+          ? t('nodes.coreDriver.xrayOption')
+          : coreType;
 
   return (
     <>

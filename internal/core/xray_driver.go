@@ -1359,6 +1359,7 @@ func stripLiveClientsInMap(obj map[string]any) {
 	}
 }
 
+//nolint:unparam // Callers pass distinct semantic limit constants (MaxTemplateBytes vs MaxRawConfigBytes).
 func parseJSONObjectStrict(raw string, maxBytes int, sentinel error) (map[string]any, error) {
 	if len(raw) > maxBytes {
 		return nil, fmt.Errorf("%w: %d bytes > limit %d", ErrConfigTooLarge, len(raw), maxBytes)

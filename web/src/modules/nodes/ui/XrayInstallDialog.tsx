@@ -1,30 +1,23 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { CoreInstallDelivery, InstallNodeCoreRequest } from '@/api/types';
-import {
-  Button,
-  Dialog,
-  Download,
-  FormField,
-  InlineAlertBanner,
-  SegmentedControl,
-  StatusBadge,
-  TextInput,
-} from '@/common/ui';
+import { Button, Dialog, Download, FormField, SegmentedControl, StatusBadge, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
+  type InstallableCoreType,
   buildInstallNodeCoreRequest,
-  classifyCoreInstallError,
   validateCoreInstallSha256,
   validateCoreInstallSourceUrl,
   validateCoreInstallVersion,
   versionsMatch,
 } from '../model/coreInstall';
+import { CoreInstallErrorBanner } from './CoreInstallErrorBanner';
 
 export interface XrayInstallDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   nodeName: string;
+  coreType?: InstallableCoreType;
   installedVersion?: string;
   managed?: boolean;
   submitting?: boolean;
@@ -34,6 +27,7 @@ export interface XrayInstallDialogProps {
 }
 
 interface XrayInstallFormBodyProps {
+  coreType: InstallableCoreType;
   installedVersion?: string;
   managed: boolean;
   submitting: boolean;
@@ -45,6 +39,7 @@ interface XrayInstallFormBodyProps {
 }
 
 function XrayInstallFormBody({
+  coreType,
   installedVersion,
   managed,
   submitting,
@@ -81,7 +76,7 @@ function XrayInstallFormBody({
 
   const versionErrCode = validateCoreInstallVersion(version);
   const sha256ErrCode = validateCoreInstallSha256(sha256);
-  const sourceUrlErrCode = validateCoreInstallSourceUrl(sourceUrl);
+  const sourceUrlErrCode = validateCoreInstallSourceUrl(sourceUrl, coreType);
 
   const showVersionError = submittedOnce || touched.version;
   const showSha256Error = submittedOnce || touched.sha256;
@@ -104,7 +99,11 @@ function XrayInstallFormBody({
       : undefined;
 
   const sourceUrlError =
-    showSourceUrlError && sourceUrlErrCode ? t('nodes.coreInstall.validation.sourceUrlInvalid') : undefined;
+    showSourceUrlError && sourceUrlErrCode
+      ? coreType === 'singbox'
+        ? t('nodes.coreInstall.validation.singboxSourceUrlInvalid')
+        : t('nodes.coreInstall.validation.sourceUrlInvalid')
+      : undefined;
 
   const matchesInstalledVersion = Boolean(installedVersion && versionsMatch(version, installedVersion));
 
@@ -115,6 +114,7 @@ function XrayInstallFormBody({
       return;
     }
     const payload = buildInstallNodeCoreRequest({
+      coreType,
       version,
       sha256,
       delivery,
@@ -124,91 +124,13 @@ function XrayInstallFormBody({
     void onSubmit(payload);
   };
 
-  const renderSubmitError = () => {
-    const classified = classifyCoreInstallError(submitError);
-    if (!classified) return null;
-
-    if (classified.kind === 'install_in_progress') {
-      return (
-        <InlineAlertBanner
-          severity="warning"
-          code="install_in_progress"
-          title={t('nodes.coreInstall.errors.installInProgressTitle')}
-          message={t('nodes.coreInstall.errors.installInProgressMessage')}
-        />
-      );
-    }
-
-    if (classified.kind === 'version_already_installed') {
-      return (
-        <InlineAlertBanner
-          severity="warning"
-          code="version_already_installed"
-          title={t('nodes.coreInstall.errors.versionAlreadyInstalledTitle')}
-          message={t('nodes.coreInstall.errors.versionAlreadyInstalledMessage')}
-          action={
-            !reinstall
-              ? {
-                  label: t('nodes.coreInstall.dialog.enableReinstallAction'),
-                  onClick: () => {
-                    setReinstall(true);
-                    markDirty(version, sha256, sourceUrl, true, delivery);
-                    onClearError?.();
-                  },
-                }
-              : undefined
-          }
-        />
-      );
-    }
-
-    if (classified.kind === 'sha256_mismatch') {
-      return (
-        <InlineAlertBanner
-          severity="error"
-          code="sha256_mismatch"
-          title={t('nodes.coreInstall.errors.sha256MismatchTitle')}
-          message={t('nodes.coreInstall.errors.sha256MismatchMessage')}
-        />
-      );
-    }
-
-    if (classified.kind === 'unsupported_operation') {
-      return (
-        <InlineAlertBanner
-          severity="error"
-          code="unsupported_operation"
-          title={t('nodes.coreInstall.errors.unsupportedTitle')}
-          message={t('nodes.coreInstall.errors.unsupportedMessage')}
-        />
-      );
-    }
-
-    if (classified.kind === 'payload_too_large') {
-      return (
-        <InlineAlertBanner
-          severity="error"
-          code="payload_too_large"
-          title={t('nodes.coreInstall.errors.payloadTooLargeTitle')}
-          message={t('nodes.coreInstall.errors.payloadTooLargeMessage')}
-        />
-      );
-    }
-
-    return (
-      <InlineAlertBanner
-        severity="error"
-        code={classified.code}
-        title={t('nodes.coreInstall.errors.genericTitle')}
-        message={classified.message || t('nodes.coreInstall.errors.genericFallback')}
-      />
-    );
-  };
-
   const deliveryOptions: ReadonlyArray<{ value: CoreInstallDelivery; label: string }> = [
     { value: 'direct', label: t('nodes.coreInstall.dialog.deliveryDirect') },
     { value: 'proxy_via_cp', label: t('nodes.coreInstall.dialog.deliveryProxyViaCp') },
   ];
+
+  const isSingbox = coreType === 'singbox';
+  const coreLabel = isSingbox ? 'sing-box' : 'Xray';
 
   return (
     <form id="xray-install-form" onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
@@ -218,7 +140,11 @@ function XrayInstallFormBody({
         </span>
         <div className="flex flex-wrap items-center gap-2">
           {installedVersion ? (
-            <StatusBadge tone="teal" size="sm" label={`Xray ${installedVersion}`} />
+            <StatusBadge
+              tone={isSingbox ? 'violet' : 'teal'}
+              size="sm"
+              label={`${coreLabel} ${installedVersion}`}
+            />
           ) : (
             <StatusBadge tone="warn" size="sm" label={t('nodes.coreInstall.dialog.notInstalledValue')} />
           )}
@@ -228,13 +154,29 @@ function XrayInstallFormBody({
         </div>
       </div>
 
-      {renderSubmitError()}
+      <CoreInstallErrorBanner
+        submitError={submitError}
+        reinstall={reinstall}
+        onEnableReinstall={() => {
+          setReinstall(true);
+          markDirty(version, sha256, sourceUrl, true, delivery);
+          onClearError?.();
+        }}
+      />
 
       <FormField
         id="xray-install-version"
-        label={t('nodes.coreInstall.dialog.versionLabel')}
+        label={
+          isSingbox
+            ? t('nodes.coreInstall.dialog.singboxVersionLabel')
+            : t('nodes.coreInstall.dialog.versionLabel')
+        }
         required
-        helperText={t('nodes.coreInstall.dialog.versionHelper')}
+        helperText={
+          isSingbox
+            ? t('nodes.coreInstall.dialog.singboxVersionHelper')
+            : t('nodes.coreInstall.dialog.versionHelper')
+        }
         error={versionError}
       >
         <TextInput
@@ -242,7 +184,11 @@ function XrayInstallFormBody({
           name="version"
           monospace
           autoComplete="off"
-          placeholder={t('nodes.coreInstall.dialog.versionPlaceholder')}
+          placeholder={
+            isSingbox
+              ? t('nodes.coreInstall.dialog.singboxVersionPlaceholder')
+              : t('nodes.coreInstall.dialog.versionPlaceholder')
+          }
           value={version}
           hasError={Boolean(versionError)}
           disabled={submitting}
@@ -308,7 +254,11 @@ function XrayInstallFormBody({
         label={t('nodes.coreInstall.dialog.sourceUrlLabel')}
         optional
         optionalLabel={t('nodes.coreInstall.dialog.sourceUrlOptional')}
-        helperText={t('nodes.coreInstall.dialog.sourceUrlHelper')}
+        helperText={
+          isSingbox
+            ? t('nodes.coreInstall.dialog.singboxSourceUrlHelper')
+            : t('nodes.coreInstall.dialog.sourceUrlHelper')
+        }
         error={sourceUrlError}
       >
         <TextInput
@@ -317,7 +267,11 @@ function XrayInstallFormBody({
           type="url"
           monospace
           autoComplete="off"
-          placeholder={t('nodes.coreInstall.dialog.sourceUrlPlaceholder')}
+          placeholder={
+            isSingbox
+              ? t('nodes.coreInstall.dialog.singboxSourceUrlPlaceholder')
+              : t('nodes.coreInstall.dialog.sourceUrlPlaceholder')
+          }
           value={sourceUrl}
           hasError={Boolean(sourceUrlError)}
           disabled={submitting}
@@ -386,6 +340,7 @@ export function XrayInstallDialog({
   open,
   onOpenChange,
   nodeName,
+  coreType = 'xray',
   installedVersion,
   managed = false,
   submitting = false,
@@ -413,16 +368,25 @@ export function XrayInstallDialog({
     onOpenChange(nextOpen);
   };
 
-  const title = installedVersion
-    ? t('nodes.coreInstall.dialog.upgradeTitle', { name: nodeName })
-    : t('nodes.coreInstall.dialog.installTitle', { name: nodeName });
+  const title =
+    coreType === 'singbox'
+      ? installedVersion
+        ? t('nodes.coreInstall.dialog.singboxUpgradeTitle', { name: nodeName })
+        : t('nodes.coreInstall.dialog.singboxInstallTitle', { name: nodeName })
+      : installedVersion
+        ? t('nodes.coreInstall.dialog.upgradeTitle', { name: nodeName })
+        : t('nodes.coreInstall.dialog.installTitle', { name: nodeName });
 
   return (
     <Dialog
       open={open}
       onOpenChange={handleOpenChange}
       title={title}
-      description={t('nodes.coreInstall.dialog.description')}
+      description={
+        coreType === 'singbox'
+          ? t('nodes.coreInstall.dialog.singboxDescription')
+          : t('nodes.coreInstall.dialog.description')
+      }
       size="md"
       dirty={dirty && !submitting}
       dirtyMessage={t('common.unsavedChanges')}
@@ -432,6 +396,7 @@ export function XrayInstallDialog({
     >
       {open ? (
         <XrayInstallFormBody
+          coreType={coreType}
           installedVersion={installedVersion}
           managed={managed}
           submitting={submitting}

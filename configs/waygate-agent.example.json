@@ -25,6 +25,11 @@
   "haproxy_bin": "/usr/sbin/haproxy",
   "haproxy_config_path": "/etc/haproxy/haproxy.cfg",
   "haproxy_service_name": "haproxy",
+  "singbox_bin": "/usr/local/bin/sing-box",
+  "singbox_config_path": "/etc/sing-box/config.json",
+  "singbox_last_good_path": "/var/lib/waygate-agent/singbox-last-good.json",
+  "singbox_group_readable": true,
+  "singbox_service": "sing-box",
   "proc_root": "/proc",
   "disk_path": "/",
   "probe_default_url": "https://api.ipify.org"

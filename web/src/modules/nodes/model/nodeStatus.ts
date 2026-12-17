@@ -21,7 +21,15 @@ export interface NodeAgentStatusDisplay {
 }
 
 export type NodeCoreStatusKind =
-  'none' | 'xray_running' | 'xray_down' | 'haproxy_running' | 'haproxy_down' | 'other_running' | 'other_down';
+  | 'none'
+  | 'xray_running'
+  | 'xray_down'
+  | 'haproxy_running'
+  | 'haproxy_down'
+  | 'singbox_running'
+  | 'singbox_down'
+  | 'other_running'
+  | 'other_down';
 
 export interface NodeCoreStatusDisplay {
   coreType: string;
@@ -143,6 +151,15 @@ export function getNodeCoreStatus(node: NodeDTO, coreRunningOverride?: boolean):
       running,
       kind: running ? 'haproxy_running' : 'haproxy_down',
       tone: running ? 'orchid' : downTone,
+    };
+  }
+  if (coreType === 'singbox') {
+    return {
+      coreType,
+      configured: true,
+      running,
+      kind: running ? 'singbox_running' : 'singbox_down',
+      tone: running ? 'violet' : downTone,
     };
   }
   return {

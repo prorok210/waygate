@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { cn } from '@/common/cn';
 import {
   CoreHaproxy,
+  CoreSingbox,
   CoreXray,
   Refresh,
   Rollback,
@@ -41,7 +42,8 @@ export type StatusVariant =
   | 'rolled_back'
   | 'failed'
   | 'xray'
-  | 'haproxy';
+  | 'haproxy'
+  | 'singbox';
 
 interface VariantSpec {
   tone: StatusTone;
@@ -76,6 +78,7 @@ const VARIANT_MAP: Record<StatusVariant, VariantSpec> = {
   failed: { tone: 'crit', label: 'Failed', icon: <StatusCrit size={14} /> },
   xray: { tone: 'teal', label: 'Xray (VLESS)', icon: <CoreXray size={14} /> },
   haproxy: { tone: 'orchid', label: 'HAProxy', icon: <CoreHaproxy size={14} /> },
+  singbox: { tone: 'violet', label: 'sing-box', icon: <CoreSingbox size={14} /> },
 };
 
 const TONE_CLASSES: Record<StatusTone, string> = {

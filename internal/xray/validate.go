@@ -407,7 +407,7 @@ func ValidateWGIP(raw string) error {
 }
 
 // NormalizeCoreType validates and normalizes a node's core_type.
-// Empty string defaults to CoreTypeXray ("xray"); "none", "xray", and "haproxy" are accepted.
+// Empty string defaults to CoreTypeXray ("xray"); "none", "xray", "haproxy", and "singbox" are accepted.
 func NormalizeCoreType(coreType string) (string, error) {
 	switch coreType {
 	case "", CoreTypeXray:
@@ -416,14 +416,16 @@ func NormalizeCoreType(coreType string) (string, error) {
 		return CoreTypeNone, nil
 	case CoreTypeHAProxy:
 		return CoreTypeHAProxy, nil
+	case CoreTypeSingbox:
+		return CoreTypeSingbox, nil
 	default:
-		return "", fmt.Errorf("xray: unsupported core_type %q (allowed: %q, %q, %q)", coreType, CoreTypeNone, CoreTypeXray, CoreTypeHAProxy)
+		return "", fmt.Errorf("xray: unsupported core_type %q (allowed: %q, %q, %q, %q)", coreType, CoreTypeNone, CoreTypeXray, CoreTypeHAProxy, CoreTypeSingbox)
 	}
 }
 
 // CoreSupportsClientTermination reports whether the given core type can terminate client proxy protocols.
 func CoreSupportsClientTermination(coreType string) bool {
-	return coreType == "" || coreType == CoreTypeXray
+	return coreType == "" || coreType == CoreTypeXray || coreType == CoreTypeSingbox
 }
 
 // CoreSupportsL4Passthrough reports whether the given core type acts as an L4 passthrough relay.
@@ -484,6 +486,22 @@ func NormalizeTransitTransport(transport string) (string, error) {
 		return TransitTransportVision, nil
 	default:
 		return "", fmt.Errorf("xray: unsupported transit_transport %q (allowed: %q, %q)", transport, TransitTransportXHTTP, TransitTransportVision)
+	}
+}
+
+// NormalizeSingboxTransitTransport validates and normalizes a sing-box node's transit_transport mode.
+// Empty string defaults to TransitTransportVision ("vision"); "vision", "ws", and "grpc" are allowed,
+// and "xhttp" is rejected fail-closed.
+func NormalizeSingboxTransitTransport(transport string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(transport)) {
+	case "", TransitTransportVision:
+		return TransitTransportVision, nil
+	case TransitTransportWS:
+		return TransitTransportWS, nil
+	case TransitTransportGRPC:
+		return TransitTransportGRPC, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported singbox transit_transport %q (allowed: %q, %q, %q)", transport, TransitTransportVision, TransitTransportWS, TransitTransportGRPC)
 	}
 }
 

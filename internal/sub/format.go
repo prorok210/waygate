@@ -27,6 +27,10 @@ const (
 	// WarningSingBoxXHTTPUnsupported is emitted in HeaderFormatWarning when a
 	// sing-box response is requested for a profile containing Xray XHTTP endpoints.
 	WarningSingBoxXHTTPUnsupported = "xhttp-transport-unsupported-by-upstream-sing-box"
+
+	// WarningXrayUnsupportedProtocols is emitted in HeaderFormatWarning when an
+	// Xray JSON response skips non-Xray protocols (such as Hysteria2, TUIC, or AnyTLS).
+	WarningXrayUnsupportedProtocols = "non-xray-protocols-skipped"
 )
 
 // ParseFormat strictly validates an explicit format query value.

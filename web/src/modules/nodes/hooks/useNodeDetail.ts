@@ -170,9 +170,11 @@ export function useNodeDetail(rawId: string | undefined) {
       ? t('nodes.coreDriver.noneOption')
       : coreType === 'haproxy'
         ? t('nodes.coreDriver.haproxyOption')
-        : coreType === 'xray'
-          ? t('nodes.coreDriver.xrayOption')
-          : coreType;
+        : coreType === 'singbox'
+          ? t('nodes.coreDriver.singboxOption')
+          : coreType === 'xray'
+            ? t('nodes.coreDriver.xrayOption')
+            : coreType;
 
   const commitTabChange = (next: NodeDetailTab) => {
     setConfigDirty(false);
@@ -305,7 +307,7 @@ export function useNodeDetail(rawId: string | undefined) {
     commitTabChange(next);
   };
 
-  const activateCoreAndConfigure = (coreType: 'xray' | 'haproxy') => {
+  const activateCoreAndConfigure = (coreType: 'xray' | 'haproxy' | 'singbox') => {
     setActivatingCoreType(coreType);
     switchCoreMutation.mutate({ coreType, openCoreOnSuccess: true });
   };

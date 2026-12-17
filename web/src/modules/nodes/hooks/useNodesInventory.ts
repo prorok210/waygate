@@ -11,7 +11,7 @@ import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
 import { findBlockingChainsForNode, getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
 
 export type NodeEnabledFilter = 'all' | 'up' | 'attention' | 'disabled';
-export type NodeCoreFilter = 'all' | 'none' | 'xray' | 'haproxy';
+export type NodeCoreFilter = 'all' | 'none' | 'xray' | 'haproxy' | 'singbox';
 
 export interface NodeConflictDialogState {
   title: string;

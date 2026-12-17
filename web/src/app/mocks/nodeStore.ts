@@ -10,11 +10,12 @@ import { projectMockNodeClientInbounds } from './clientInboundsProjection';
 import { MOCK_NODES, STORY_NOW } from './fixtures';
 import { MOCK_METRICS_SUMMARY } from './fixturesOps';
 
-export type MockCoreType = 'none' | 'xray' | 'haproxy';
+export type MockCoreType = 'none' | 'xray' | 'haproxy' | 'singbox';
 
 export const DEFAULT_MOCK_CORE_VERSIONS = {
   xray: '25.5.1',
   haproxy: '2.8.5',
+  singbox: '1.12.0',
 } as const;
 
 export interface SwitchMockCoreResult {
@@ -32,6 +33,7 @@ export function normalizeMockCoreType(raw?: string | null): MockCoreType {
   const normalized = (raw ?? '').trim().toLowerCase();
   if (normalized === 'none') return 'none';
   if (normalized === 'haproxy') return 'haproxy';
+  if (normalized === 'singbox') return 'singbox';
   return 'xray';
 }
 
@@ -77,6 +79,13 @@ function defaultInstalledCores(coreType: MockCoreType, running: boolean): Instal
       service_active: running && coreType === 'haproxy',
       managed: false,
     },
+    {
+      type: 'singbox',
+      available: true,
+      version: DEFAULT_MOCK_CORE_VERSIONS.singbox,
+      service_active: running && coreType === 'singbox',
+      managed: true,
+    },
   ];
 }
 
@@ -97,6 +106,17 @@ function defaultCoreConfig(node: NodeDTO, coreType: MockCoreType): Record<string
       splice_auto: true,
     };
   }
+  if (coreType === 'singbox') {
+    return {
+      log_level: 'warn',
+      transit_port: node.transit_port || 8444,
+      transit_transport: 'vision',
+      domain_strategy: 'auto',
+      block_private_ips: 'auto',
+      sniff: true,
+      client_inbounds: [],
+    };
+  }
   return {};
 }
 
@@ -109,7 +129,7 @@ function applyCoreTransition(current: NodeDTO, target: MockCoreType): SwitchMock
     ? current.installed_cores.map((c) => ({ ...c }))
     : defaultInstalledCores(previousCoreType, Boolean(current.core_running));
 
-  const ensureCoreEntry = (type: 'xray' | 'haproxy', defaultManaged: boolean) => {
+  const ensureCoreEntry = (type: 'xray' | 'haproxy' | 'singbox', defaultManaged: boolean) => {
     const existing = baseCores.find((c) => c.type === type);
     if (existing) return existing;
     const added: InstalledCoreInfoDTO = {
@@ -133,6 +153,11 @@ function applyCoreTransition(current: NodeDTO, target: MockCoreType): SwitchMock
     const entry = ensureCoreEntry('haproxy', false);
     entry.available = true;
     entry.version = normalizeMockVersion(entry.version) || DEFAULT_MOCK_CORE_VERSIONS.haproxy;
+    coreVersion = entry.version;
+  } else if (target === 'singbox') {
+    const entry = ensureCoreEntry('singbox', true);
+    entry.available = true;
+    entry.version = normalizeMockVersion(entry.version) || DEFAULT_MOCK_CORE_VERSIONS.singbox;
     coreVersion = entry.version;
   }
 
@@ -194,7 +219,9 @@ export function createMockNode(body: Partial<CreateNodeRequest>): NodeDTO {
       ? DEFAULT_MOCK_CORE_VERSIONS.xray
       : coreType === 'haproxy'
         ? DEFAULT_MOCK_CORE_VERSIONS.haproxy
-        : '';
+        : coreType === 'singbox'
+          ? DEFAULT_MOCK_CORE_VERSIONS.singbox
+          : '';
   const created: NodeDTO = {
     id,
     name: body.name?.trim() || `node-${id}`,

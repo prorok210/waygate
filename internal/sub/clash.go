@@ -253,10 +253,106 @@ func writeClashProxy(y *yamlBuilder, name, vlessUUID string, ep normalizedEndpoi
 	y.kvStr(2, "type", ep.protocol)
 	y.kvStr(2, "server", ep.host)
 	y.kvInt(2, "port", ep.port)
+	switch ep.protocol {
+	case ProtocolHysteria2:
+		writeClashHysteria2Opts(y, vlessUUID, ep)
+	case ProtocolTUIC:
+		writeClashTUICOpts(y, vlessUUID, ep)
+	case ProtocolAnyTLS:
+		writeClashAnyTLSOpts(y, vlessUUID, ep)
+	default:
+		y.kvStr(2, "uuid", vlessUUID)
+		writeClashNetworkHeader(y, ep)
+		writeClashSecurityOpts(y, ep)
+		writeClashTransportOpts(y, ep)
+	}
+}
+
+func writeClashHysteria2Opts(y *yamlBuilder, vlessUUID string, ep normalizedEndpoint) {
+	y.kvStr(2, "password", ep.effectivePassword(vlessUUID))
+	if ep.portHopping != "" {
+		y.kvStr(2, "ports", ep.portHopping)
+	}
+	if ep.upMbps > 0 {
+		y.kvStr(2, "up", strconv.Itoa(ep.upMbps)+" Mbps")
+	}
+	if ep.downMbps > 0 {
+		y.kvStr(2, "down", strconv.Itoa(ep.downMbps)+" Mbps")
+	}
+	if ep.obfs != "" {
+		y.kvStr(2, "obfs", ep.obfs)
+		if ep.obfsPassword != "" {
+			y.kvStr(2, "obfs-password", ep.obfsPassword)
+		}
+	}
+	writeClashCommonTLSFields(y, ep, true)
+}
+
+func writeClashTUICOpts(y *yamlBuilder, vlessUUID string, ep normalizedEndpoint) {
 	y.kvStr(2, "uuid", vlessUUID)
-	writeClashNetworkHeader(y, ep)
-	writeClashSecurityOpts(y, ep)
-	writeClashTransportOpts(y, ep)
+	y.kvStr(2, "password", ep.effectivePassword(vlessUUID))
+	if ep.congestionControl != "" {
+		y.kvStr(2, "congestion-controller", ep.congestionControl)
+	}
+	if ep.udpRelayMode != "" {
+		y.kvStr(2, "udp-relay-mode", ep.udpRelayMode)
+	}
+	if ep.zeroRTTHandshake {
+		y.kvBool(2, "reduce-rtt", true)
+	}
+	writeClashCommonTLSFields(y, ep, false)
+	y.kvBool(2, "udp", true)
+}
+
+func writeClashAnyTLSOpts(y *yamlBuilder, vlessUUID string, ep normalizedEndpoint) {
+	y.kvStr(2, "password", ep.effectivePassword(vlessUUID))
+	if sec, ok := parseDurationSeconds(ep.idleSessionCheckInterval); ok {
+		y.kvInt(2, "idle-session-check-interval", sec)
+	}
+	if sec, ok := parseDurationSeconds(ep.idleSessionTimeout); ok {
+		y.kvInt(2, "idle-session-timeout", sec)
+	}
+	if ep.minIdleSession > 0 {
+		y.kvInt(2, "min-idle-session", ep.minIdleSession)
+	}
+	writeClashCommonTLSFields(y, ep, false)
+	if ep.fingerprint != "" {
+		y.kvStr(2, "client-fingerprint", ep.fingerprint)
+	}
+	y.kvBool(2, "udp", true)
+}
+
+func writeClashCommonTLSFields(y *yamlBuilder, ep normalizedEndpoint, includeFingerprint bool) {
+	if ep.sni != "" {
+		y.kvStr(2, "sni", ep.sni)
+	}
+	if ep.tlsInsecure {
+		y.kvBool(2, "skip-cert-verify", true)
+	}
+	if includeFingerprint && ep.fingerprint != "" {
+		y.kvStr(2, "fingerprint", ep.fingerprint)
+	}
+	if len(ep.alpn) > 0 {
+		y.section(2, "alpn")
+		for _, a := range ep.alpn {
+			y.seqStr(3, a)
+		}
+	}
+}
+
+func parseDurationSeconds(raw string) (int, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, false
+	}
+	if d, err := time.ParseDuration(raw); err == nil {
+		sec := int(d.Seconds())
+		return sec, sec > 0
+	}
+	if sec, err := strconv.Atoi(raw); err == nil && sec > 0 {
+		return sec, true
+	}
+	return 0, false
 }
 
 func writeClashSecurityOpts(y *yamlBuilder, ep normalizedEndpoint) {
@@ -269,6 +365,9 @@ func writeClashSecurityOpts(y *yamlBuilder, ep normalizedEndpoint) {
 	y.kvBool(2, "udp", true)
 	if ep.sni != "" || ep.security == SecurityReality {
 		y.kvStr(2, "servername", ep.sni)
+	}
+	if ep.tlsInsecure {
+		y.kvBool(2, "skip-cert-verify", true)
 	}
 	y.kvStr(2, "client-fingerprint", ep.fingerprint)
 	if len(ep.alpn) > 0 {

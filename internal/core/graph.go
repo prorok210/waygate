@@ -346,8 +346,15 @@ func validateDirectChainInboundPort(
 	if c.EntryPort <= 0 {
 		return nil
 	}
+	entryNet := InboundNetworkTCP
+	if inb != nil && inb.Network != "" {
+		entryNet = inb.Network
+	}
 	for _, extra := range allInbounds {
-		if !extra.IsDefault && extra.Enabled && extra.Network != InboundNetworkUDP && extra.ListenPort == c.EntryPort {
+		if extra.IsDefault && entryNode.EffectiveCoreType() == CoreTypeSingbox && c.EntryPort == extra.ListenPort {
+			continue
+		}
+		if !extra.IsDefault && extra.Enabled && extra.Network == entryNet && extra.ListenPort == c.EntryPort {
 			return fmt.Errorf("core: chain %d entry_port %d collides with named client_inbound %q on node %q", c.ID, c.EntryPort, extra.Tag, entryNode.Node.Name)
 		}
 	}
@@ -569,7 +576,31 @@ func validateGraphEdge(chainID int64, prev, cur ResolvedHop, requireTransitUUID 
 	if requireTransitUUID && strings.TrimSpace(cur.Hop.TransitUUID) == "" {
 		return fmt.Errorf("core: chain %d hop %d missing transit_uuid", chainID, cur.Hop.HopOrder)
 	}
+	if err := validateCrossCoreGraphEdge(chainID, prev, cur, requireTransitUUID); err != nil {
+		return err
+	}
 	return validateGraphEdgeTransitFamily(chainID, prev, cur)
+}
+
+func validateCrossCoreGraphEdge(chainID int64, prev, cur ResolvedHop, isTransit bool) error {
+	if !isTransit || prev.Node == nil || cur.Node == nil {
+		return nil
+	}
+	if prev.Node.EffectiveCoreType() == CoreTypeSingbox &&
+		cur.Node.EffectiveCoreType() == CoreTypeXray &&
+		cur.Hop.TransitFamily != xray.TransitFamilyWG0 {
+		xCfg, err := XrayCoreConfigFromNode(cur.Node.NormalizedNode())
+		if err != nil {
+			return err
+		}
+		if xCfg.TransitTransport != xray.TransitTransportVision {
+			return fmt.Errorf(
+				"core: chain %d hop %d from singbox node %q to xray node %q requires transit_transport %q (got %q) or %s",
+				chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, xray.TransitTransportVision, xCfg.TransitTransport, xray.TransitFamilyWG0,
+			)
+		}
+	}
+	return nil
 }
 
 func validateGraphEdgeTransitFamily(chainID int64, prev, cur ResolvedHop) error {
@@ -729,7 +760,7 @@ func edgeTargetPort(rc ResolvedChain, nextNC NodeContext) int {
 		haCfg, _ := parseHAProxyCoreConfig(nextNC.EffectiveCoreConfigJSON())
 		return haCfg.EffectiveDefaultListenPort()
 	}
-	if rc.Chain.ClientInboundTag != "" && rc.ResolvedInbound != nil && rc.ResolvedInbound.ListenPort > 0 {
+	if rc.ResolvedInbound != nil && rc.ResolvedInbound.ListenPort > 0 && (rc.Chain.ClientInboundTag != "" || nextNC.EffectiveCoreType() == CoreTypeSingbox) {
 		return rc.ResolvedInbound.ListenPort
 	}
 	if entryPort > 0 {

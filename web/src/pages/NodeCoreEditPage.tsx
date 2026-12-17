@@ -7,6 +7,7 @@ import {
   Chevron,
   ConfirmDialog,
   CoreHaproxy,
+  CoreSingbox,
   CoreXray,
   EmptyState,
   NavNodes,
@@ -32,7 +33,8 @@ export function NodeCoreEditPage() {
   const validNodeId = Number.isSafeInteger(parsedId) && parsedId > 0 ? parsedId : null;
 
   const rawDriver = searchParams.get('driver');
-  const initialDriver = rawDriver === 'xray' || rawDriver === 'haproxy' ? rawDriver : undefined;
+  const initialDriver =
+    rawDriver === 'xray' || rawDriver === 'haproxy' || rawDriver === 'singbox' ? rawDriver : undefined;
   const rawMode = searchParams.get('mode');
   const initialMode = rawMode === 'raw' || rawMode === 'managed' ? rawMode : undefined;
 
@@ -135,8 +137,9 @@ export function NodeCoreEditPage() {
   const effectiveDriver = isInitialSetup ? (initialDriver ?? 'xray') : (initialDriver ?? node.core_type);
   const isXray = effectiveDriver === 'xray';
   const isHaproxy = effectiveDriver === 'haproxy';
+  const isSingbox = effectiveDriver === 'singbox';
   const targetCoreMissingOnHost = (() => {
-    if ((!isXray && !isHaproxy) || !Array.isArray(node.installed_cores)) return false;
+    if ((!isXray && !isHaproxy && !isSingbox) || !Array.isArray(node.installed_cores)) return false;
     const match = node.installed_cores.find((c) => c.type.trim().toLowerCase() === effectiveDriver);
     if (match) return !match.available;
     return node.installed_cores.length > 0 || node.last_seen_at !== null;
@@ -145,9 +148,11 @@ export function NodeCoreEditPage() {
     ? t('nodes.coreTab.configureXrayTitle')
     : isHaproxy
       ? t('nodes.coreTab.configureHaproxyTitle')
-      : isInitialSetup
-        ? t('nodes.coreTab.setupPageTitle')
-        : t('nodes.coreTab.editPageTitle');
+      : isSingbox
+        ? t('nodes.coreTab.configureSingboxTitle')
+        : isInitialSetup
+          ? t('nodes.coreTab.setupPageTitle')
+          : t('nodes.coreTab.editPageTitle');
 
   return (
     <div data-testid="node-core-edit-page" className="flex flex-col gap-5">
@@ -194,6 +199,8 @@ export function NodeCoreEditPage() {
             <h1 className="type-title flex items-center gap-2 text-fg">
               {isXray ? (
                 <CoreXray size={18} className="shrink-0 text-series-teal" aria-hidden="true" />
+              ) : isSingbox ? (
+                <CoreSingbox size={18} className="shrink-0 text-series-violet" aria-hidden="true" />
               ) : isHaproxy ? (
                 <CoreHaproxy size={18} className="shrink-0 text-series-orchid" aria-hidden="true" />
               ) : null}

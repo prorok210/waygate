@@ -260,7 +260,7 @@ func validatePlaintextVLESSInboundLoopback(inb map[string]any, requireExplicitSe
 		return nil
 	}
 	tag, _ := inb["tag"].(string)
-	if strings.EqualFold(strings.TrimSpace(tag), "transit-wg") {
+	if strings.EqualFold(strings.TrimSpace(tag), "transit-wg") || strings.EqualFold(strings.TrimSpace(tag), "transit-wg-tcp") {
 		return nil
 	}
 	ss, _ := inb["streamSettings"].(map[string]any)

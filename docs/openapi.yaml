@@ -5104,7 +5104,7 @@ components:
           example: 10.250.0.1:9223
         core_type:
           type: string
-          description: Active proxy/relay core identifier (`none`, `xray`, `haproxy`).
+          description: Active proxy/relay core identifier (`none`, `xray`, `haproxy`, `singbox`).
           example: xray
         core_configured:
           type: boolean
@@ -5126,13 +5126,14 @@ components:
         core_config:
           anyOf:
             - $ref: "#/components/schemas/XrayCoreConfig"
+            - $ref: "#/components/schemas/SingboxCoreConfig"
             - type: object
               additionalProperties: true
-          description: Structured per-core configuration object (`XrayCoreConfig` on `xray` nodes, `HAProxyCoreConfig` on `haproxy` nodes) synchronized bidirectionally with legacy Xray fields.
+          description: Structured per-core configuration object (`XrayCoreConfig` on `xray` nodes, `SingboxCoreConfig` on `singbox` nodes, `HAProxyCoreConfig` on `haproxy` nodes) synchronized bidirectionally with legacy Xray fields.
           example: {}
         client_inbounds:
           type: array
-          description: 'Core-agnostic projection of client-facing inbound listeners available on this node (primary default inbound `tag: ""` followed by named `core_config.client_inbounds[]` on Xray nodes; empty array on `haproxy` and `none` nodes).'
+          description: 'Core-agnostic projection of client-facing inbound listeners available on this node (primary default inbound `tag: ""` followed by named `core_config.client_inbounds[]` on Xray nodes, `core_config.client_inbounds[]` on sing-box nodes; empty array on `haproxy` and `none` nodes).'
           items:
             $ref: "#/components/schemas/ClientInboundDescriptor"
         config_mode:
@@ -5282,13 +5283,13 @@ components:
           example: 10.250.0.1:9223
         core_type:
           type: string
-          description: Core type (`xray` default when omitted, `none` for agent-first unconfigured nodes, or `haproxy`).
+          description: Core type (`xray` default when omitted, `none` for agent-first unconfigured nodes, `haproxy`, or `singbox`).
           example: xray
         core_config:
           type: object
           additionalProperties: true
           nullable: true
-          description: Optional per-core configuration object (`XrayCoreConfig` or `HAProxyCoreConfig`).
+          description: Optional per-core configuration object (`XrayCoreConfig`, `SingboxCoreConfig`, or `HAProxyCoreConfig`).
           example: {}
         config_mode:
           $ref: "#/components/schemas/NodeConfigMode"
@@ -5409,7 +5410,7 @@ components:
           description: Canonical `host:port` without scheme — literal IPv4/IPv6 or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
         core_type:
           type: string
-          description: Optional new core type (`none`, `xray`, `haproxy`). Coordinates with agent `ActivateCore` when wired and fails with `409` if switching breaks enabled chains.
+          description: Optional new core type (`none`, `xray`, `haproxy`, `singbox`). Coordinates with agent `ActivateCore` when wired and fails with `409` if switching breaks enabled chains.
         core_config:
           type: object
           additionalProperties: true
@@ -5662,7 +5663,7 @@ components:
       properties:
         core_type:
           type: string
-          description: Target core type (`none`, `xray`, `haproxy`).
+          description: Target core type (`none`, `xray`, `haproxy`, `singbox`).
           example: xray
 
     NodeCoreSwitchResponse:
@@ -5716,21 +5717,21 @@ components:
       properties:
         core_type:
           type: string
-          enum: [xray]
-          description: Core binary to install (strictly `xray`).
+          enum: [xray, singbox]
+          description: Core binary to install (`xray` or `singbox`).
           example: xray
         version:
           type: string
           maxLength: 64
           pattern: "^v?[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z]+)*$"
-          description: Target semver version (e.g. `v25.5.1`).
+          description: Target semver version (e.g. `v25.5.1` for xray, `1.12.0` for singbox).
           example: v25.5.1
         sha256:
           type: string
           minLength: 64
           maxLength: 64
           pattern: "^[0-9a-fA-F]{64}$"
-          description: Mandatory 64-character hex SHA-256 digest of the release zip/binary artifact.
+          description: Mandatory 64-character hex SHA-256 digest of the release archive/binary artifact.
           example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         delivery:
           type: string
@@ -5741,7 +5742,7 @@ components:
         source_url:
           type: string
           maxLength: 2048
-          description: Optional release URL override strictly matching `https://github.com/XTLS/Xray-core/releases/download/...`. When omitted, derived from `version` and node architecture (`amd64`/`arm64`).
+          description: Optional release URL override strictly matching `https://github.com/XTLS/Xray-core/releases/download/...` (xray) or `https://github.com/SagerNet/sing-box/releases/download/...` (singbox). When omitted, derived from `version` and node architecture (`amd64`/`arm64`).
           example: https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip
         reinstall:
           type: boolean
@@ -5763,7 +5764,7 @@ components:
           example: inst-0123456789abcdef
         core_type:
           type: string
-          enum: [xray]
+          enum: [xray, singbox]
           example: xray
         version:
           type: string
@@ -9235,6 +9236,157 @@ components:
         httpupgrade_host:
           type: string
 
+    SingboxCoreConfig:
+      type: object
+      additionalProperties: true
+      description: 'Structured configuration schema for `singbox` core nodes (`core_config`).'
+      properties:
+        log_level:
+          type: string
+          enum: [debug, info, warn, error, fatal, panic]
+        transit_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        transit_transport:
+          type: string
+          enum: [vision, ws, grpc]
+        transit_ws_path:
+          type: string
+        transit_grpc_service_name:
+          type: string
+        domain_strategy:
+          type: string
+          enum: [auto, prefer_ipv4, prefer_ipv6, ipv4_only, ipv6_only]
+        block_private_ips:
+          type: string
+          enum: [auto, "true", "false"]
+        sniff:
+          type: boolean
+        client_inbounds:
+          type: array
+          maxItems: 16
+          description: Client-facing inbound listeners hosted on this sing-box node (`hysteria2`, `tuic`, `anytls`, `vless`).
+          items:
+            $ref: "#/components/schemas/SingboxInboundConfig"
+
+    SingboxInboundConfig:
+      type: object
+      required:
+        - tag
+        - protocol
+        - port
+      properties:
+        tag:
+          type: string
+          minLength: 1
+          maxLength: 32
+          pattern: "^[a-z0-9](?:[a-z0-9_]|-[a-z0-9_])*$"
+          example: hy2-8443
+        label:
+          type: string
+          maxLength: 64
+        enabled:
+          type: boolean
+          default: true
+        protocol:
+          type: string
+          enum: [hysteria2, tuic, anytls, vless]
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 8443
+        listen:
+          type: string
+        security_mode:
+          $ref: "#/components/schemas/XraySecurityMode"
+        tls_cert_file:
+          type: string
+        tls_key_file:
+          type: string
+        tls_sni:
+          type: string
+        tls_alpn:
+          type: array
+          items:
+            type: string
+            enum: [h2, "http/1.1", h3]
+        tls_insecure:
+          type: boolean
+        reality_mode:
+          $ref: "#/components/schemas/RealityMode"
+        reality_sni:
+          type: string
+        reality_dest:
+          type: string
+        cover_tls_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        short_ids:
+          type: array
+          items:
+            type: string
+        client_fingerprint:
+          type: string
+        transport:
+          type: string
+          enum: [vision, ws, grpc]
+        ws_path:
+          type: string
+        ws_host:
+          type: string
+        grpc_service_name:
+          type: string
+        accept_proxy_protocol:
+          type: boolean
+        cdn_host:
+          type: string
+        cdn_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        masquerade:
+          type: string
+        obfs:
+          type: string
+          enum: ["", salamander]
+        obfs_password:
+          type: string
+        port_hopping:
+          type: string
+        up_mbps:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        down_mbps:
+          type: integer
+          minimum: 0
+          maximum: 100000
+        ignore_client_bandwidth:
+          type: boolean
+        congestion_control:
+          type: string
+          enum: [bbr, cubic, new_reno]
+        auth_timeout:
+          type: string
+        zero_rtt_handshake:
+          type: boolean
+        heartbeat:
+          type: string
+        padding_scheme:
+          type: array
+          items:
+            type: string
+        idle_session_check_interval:
+          type: string
+        idle_session_timeout:
+          type: string
+        min_idle_session:
+          type: integer
+          minimum: 0
+
     NodeSubscriptionPreviewsDTO:
       type: object
       required:
@@ -9247,7 +9399,7 @@ components:
       properties:
         vless:
           type: string
-          description: Newline-separated sample `vless://` client URIs rendered with a deterministic non-secret sample UUID.
+          description: Newline-separated sample multiprotocol (`vless://`, `hysteria2://`, `tuic://`, `anytls://`) client URIs rendered with a deterministic non-secret sample UUID.
         clash:
           type: string
           description: Sample Clash/Mihomo YAML client configuration.
@@ -9256,7 +9408,7 @@ components:
           description: Sample sing-box 1.12+ JSON client configuration.
         xray:
           type: string
-          description: Sample Xray-core JSON client configuration.
+          description: Sample Xray-core JSON client configuration (non-Xray protocols are skipped).
         endpoints_count:
           type: integer
           minimum: 0
@@ -9683,7 +9835,7 @@ components:
           type: boolean
         node_core_type:
           type: string
-          enum: [none, xray, haproxy]
+          enum: [none, xray, haproxy, singbox]
         exit_sni_mux:
           type: boolean
         mirror_supported:

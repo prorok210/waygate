@@ -54,6 +54,11 @@ type AgentConfig struct {
 	HAProxyBin             string `json:"haproxy_bin"`
 	HAProxyConfigPath      string `json:"haproxy_config_path"`
 	HAProxyServiceName     string `json:"haproxy_service_name"`
+	SingboxBin             string `json:"singbox_bin"`
+	SingboxConfigPath      string `json:"singbox_config_path"`
+	SingboxLastGoodPath    string `json:"singbox_last_good_path"`
+	SingboxGroupReadable   bool   `json:"singbox_group_readable"`
+	SingboxService         string `json:"singbox_service"`
 	ProcRoot               string `json:"proc_root"`
 	DiskPath               string `json:"disk_path"`
 	ProbeDefaultURL        string `json:"probe_default_url"`
@@ -79,6 +84,9 @@ func defaultConfig() AgentConfig {
 		HAProxyBin:             "haproxy",
 		HAProxyConfigPath:      "/etc/haproxy/haproxy.cfg",
 		HAProxyServiceName:     "haproxy",
+		SingboxBin:             "sing-box",
+		SingboxConfigPath:      "/etc/sing-box/config.json",
+		SingboxService:         "sing-box",
 		ProcRoot:               "/proc",
 		DiskPath:               "/",
 		ProbeDefaultURL:        agent.DefaultProbeURL,
@@ -125,6 +133,7 @@ type explicitConfigFields struct {
 	coreType    bool
 	xrayConfig  bool
 	haproxyConf bool
+	singboxConf bool
 }
 
 func parseServeConfig(args []string, getenv func(string) string, stderr io.Writer) (AgentConfig, error) {
@@ -163,7 +172,7 @@ func parseServeConfig(args []string, getenv func(string) string, stderr io.Write
 	//   defaults to "xray" for seamless backward compatibility on existing nodes.
 	// - Clean agent-first configs default to "none".
 	if !explicit.coreType && strings.TrimSpace(cfg.CoreType) == "" {
-		if explicit.xrayConfig && !explicit.haproxyConf {
+		if explicit.xrayConfig && !explicit.haproxyConf && !explicit.singboxConf {
 			cfg.CoreType = agent.CoreTypeXray
 		} else {
 			cfg.CoreType = agent.CoreTypeNone
@@ -191,7 +200,7 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	fs.IntVar(&vals.TunnelKeepaliveSec, "tunnel-keepalive-sec", 0, "Reverse-tunnel keepalive interval in seconds (5..120)")
 	fs.StringVar(&vals.ListenAddr, "listen", "", "mTLS listen address (ip:port or :port; default 127.0.0.1:9223)")
 	fs.StringVar(&vals.Role, "role", "", "Node role (must be node)")
-	fs.StringVar(&vals.CoreType, "core-type", "", "Managed core type (none, xray, or haproxy)")
+	fs.StringVar(&vals.CoreType, "core-type", "", "Managed core type (none, xray, haproxy, or singbox)")
 	fs.StringVar(&vals.StatePath, "state-path", "", "Path to persisted agent core state JSON (0600)")
 	fs.StringVar(&vals.CoresDir, "cores-dir", "", "Directory for agent-managed core binaries (e.g. Xray)")
 	fs.StringVar(&vals.CACertPath, "ca-cert", "", "Path to internal CA certificate PEM")
@@ -211,6 +220,11 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	fs.StringVar(&vals.HAProxyBin, "haproxy-bin", "", "Path to haproxy binary")
 	fs.StringVar(&vals.HAProxyConfigPath, "haproxy-config-path", "", "Path to active HAProxy config file")
 	fs.StringVar(&vals.HAProxyServiceName, "haproxy-service-name", "", "Systemd service name for haproxy")
+	fs.StringVar(&vals.SingboxBin, "singbox-bin", "", "Path to sing-box binary")
+	fs.StringVar(&vals.SingboxConfigPath, "singbox-config", "", "Path to active sing-box config JSON")
+	fs.StringVar(&vals.SingboxLastGoodPath, "singbox-last-good", "", "Path to last-good sing-box config snapshot")
+	fs.BoolVar(&vals.SingboxGroupReadable, "singbox-group-readable", false, "Allow group-readable 0750/0640 permissions for sing-box config paths")
+	fs.StringVar(&vals.SingboxService, "singbox-service", "", "Systemd service name for sing-box")
 	fs.StringVar(&vals.ProcRoot, "proc-root", "", "Host /proc mount path")
 	fs.StringVar(&vals.DiskPath, "disk-path", "", "Filesystem path for disk usage reporting")
 	fs.StringVar(&vals.ProbeDefaultURL, "probe-default-url", "", "Default HTTP(S) target URL for upstream probes")
@@ -254,6 +268,10 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 		{"WAYGATE_AGENT_HAPROXY_BIN", &cfg.HAProxyBin},
 		{"WAYGATE_AGENT_HAPROXY_CONFIG_PATH", &cfg.HAProxyConfigPath},
 		{"WAYGATE_AGENT_HAPROXY_SERVICE_NAME", &cfg.HAProxyServiceName},
+		{"WAYGATE_AGENT_SINGBOX_BIN", &cfg.SingboxBin},
+		{"WAYGATE_AGENT_SINGBOX_CONFIG", &cfg.SingboxConfigPath},
+		{"WAYGATE_AGENT_SINGBOX_LAST_GOOD", &cfg.SingboxLastGoodPath},
+		{"WAYGATE_AGENT_SINGBOX_SERVICE", &cfg.SingboxService},
 		{"WAYGATE_AGENT_PROC_ROOT", &cfg.ProcRoot},
 		{"WAYGATE_AGENT_DISK_PATH", &cfg.DiskPath},
 		{"WAYGATE_AGENT_PROBE_DEFAULT_URL", &cfg.ProbeDefaultURL},
@@ -268,6 +286,8 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 				explicit.xrayConfig = true
 			case "WAYGATE_AGENT_HAPROXY_CONFIG_PATH":
 				explicit.haproxyConf = true
+			case "WAYGATE_AGENT_SINGBOX_CONFIG":
+				explicit.singboxConf = true
 			}
 		}
 	}
@@ -277,6 +297,13 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 			return errors.New("WAYGATE_AGENT_XRAY_GROUP_READABLE must be a valid boolean")
 		}
 		cfg.XrayGroupReadable = parsed
+	}
+	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_SINGBOX_GROUP_READABLE")); v != "" {
+		parsed, err := strconv.ParseBool(v)
+		if err != nil {
+			return errors.New("WAYGATE_AGENT_SINGBOX_GROUP_READABLE must be a valid boolean")
+		}
+		cfg.SingboxGroupReadable = parsed
 	}
 	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_TUNNEL_KEEPALIVE_SEC")); v != "" {
 		parsed, err := strconv.Atoi(v)
@@ -341,6 +368,10 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 		{"haproxy-bin", &cfg.HAProxyBin, vals.HAProxyBin},
 		{"haproxy-config-path", &cfg.HAProxyConfigPath, vals.HAProxyConfigPath},
 		{"haproxy-service-name", &cfg.HAProxyServiceName, vals.HAProxyServiceName},
+		{"singbox-bin", &cfg.SingboxBin, vals.SingboxBin},
+		{"singbox-config", &cfg.SingboxConfigPath, vals.SingboxConfigPath},
+		{"singbox-last-good", &cfg.SingboxLastGoodPath, vals.SingboxLastGoodPath},
+		{"singbox-service", &cfg.SingboxService, vals.SingboxService},
 		{"proc-root", &cfg.ProcRoot, vals.ProcRoot},
 		{"disk-path", &cfg.DiskPath, vals.DiskPath},
 		{"probe-default-url", &cfg.ProbeDefaultURL, vals.ProbeDefaultURL},
@@ -355,11 +386,16 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 				explicit.xrayConfig = true
 			case "haproxy-config-path":
 				explicit.haproxyConf = true
+			case "singbox-config":
+				explicit.singboxConf = true
 			}
 		}
 	}
 	if setFlags["xray-group-readable"] {
 		cfg.XrayGroupReadable = vals.XrayGroupReadable
+	}
+	if setFlags["singbox-group-readable"] {
+		cfg.SingboxGroupReadable = vals.SingboxGroupReadable
 	}
 	if setFlags["tunnel-keepalive-sec"] {
 		cfg.TunnelKeepaliveSec = vals.TunnelKeepaliveSec
@@ -403,6 +439,9 @@ func loadConfigFile(path string, dst *AgentConfig, explicit *explicitConfigField
 	}
 	if strings.TrimSpace(parsed.HAProxyConfigPath) != "" {
 		explicit.haproxyConf = true
+	}
+	if strings.TrimSpace(parsed.SingboxConfigPath) != "" {
+		explicit.singboxConf = true
 	}
 	mergeConfig(dst, parsed, present)
 	return nil
@@ -449,6 +488,10 @@ func mergeConfig(dst *AgentConfig, src AgentConfig, present map[string]json.RawM
 		{&dst.HAProxyBin, src.HAProxyBin},
 		{&dst.HAProxyConfigPath, src.HAProxyConfigPath},
 		{&dst.HAProxyServiceName, src.HAProxyServiceName},
+		{&dst.SingboxBin, src.SingboxBin},
+		{&dst.SingboxConfigPath, src.SingboxConfigPath},
+		{&dst.SingboxLastGoodPath, src.SingboxLastGoodPath},
+		{&dst.SingboxService, src.SingboxService},
 		{&dst.ProcRoot, src.ProcRoot},
 		{&dst.DiskPath, src.DiskPath},
 		{&dst.ProbeDefaultURL, src.ProbeDefaultURL},
@@ -460,6 +503,9 @@ func mergeConfig(dst *AgentConfig, src AgentConfig, present map[string]json.RawM
 	}
 	if src.XrayGroupReadable {
 		dst.XrayGroupReadable = true
+	}
+	if src.SingboxGroupReadable {
+		dst.SingboxGroupReadable = true
 	}
 	if src.TunnelKeepaliveSec != 0 {
 		dst.TunnelKeepaliveSec = src.TunnelKeepaliveSec
@@ -495,7 +541,7 @@ func validateAgentConfig(cfg *AgentConfig) error {
 
 	coreType, err := agent.NormalizeCoreType(cfg.CoreType)
 	if err != nil {
-		return errors.New("core_type must be none, xray, or haproxy")
+		return errors.New("core_type must be none, xray, haproxy, or singbox")
 	}
 	if err := agent.ValidateLoopbackAddr(cfg.XrayGRPCAddr); err != nil {
 		return err
@@ -510,6 +556,13 @@ func validateAgentConfig(cfg *AgentConfig) error {
 	if _, err := agent.NewExecHAProxyRunner(agent.ExecHAProxyRunnerConfig{
 		HAProxyBin:  cfg.HAProxyBin,
 		ServiceName: cfg.HAProxyServiceName,
+	}); err != nil {
+		return err
+	}
+	if _, err := agent.NewExecSingboxRunner(agent.ExecSingboxRunnerConfig{
+		SingboxBin:  cfg.SingboxBin,
+		CoresDir:    cfg.CoresDir,
+		ServiceName: cfg.SingboxService,
 	}); err != nil {
 		return err
 	}
@@ -584,6 +637,10 @@ func validateAgentCoreConfigPath(cfg *AgentConfig, coreType string) error {
 		if strings.TrimSpace(cfg.HAProxyConfigPath) == "" {
 			return errors.New("haproxy_config_path is required")
 		}
+	case agent.CoreTypeSingbox:
+		if strings.TrimSpace(cfg.SingboxConfigPath) == "" {
+			return errors.New("singbox_config_path is required")
+		}
 	}
 	return nil
 }
@@ -604,30 +661,44 @@ func buildCoreRuntime(cfg AgentConfig, errLog *log.Logger) (*agent.CoreControlle
 	if err != nil {
 		return nil, nil, err
 	}
+	sbRunner, err := agent.NewExecSingboxRunner(agent.ExecSingboxRunnerConfig{
+		SingboxBin:  cfg.SingboxBin,
+		CoresDir:    cfg.CoresDir,
+		ServiceName: cfg.SingboxService,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
 
 	coreCtrl, err := agent.NewCoreController(agent.CoreControllerConfig{
-		InitialCoreType:    cfg.CoreType,
-		StatePath:          cfg.StatePath,
-		CoresDir:           cfg.CoresDir,
-		XrayRunner:         xrayRunner,
-		XrayBin:            cfg.XrayBin,
-		XrayConfigPath:     cfg.XrayConfigPath,
-		XrayLastGoodPath:   cfg.XrayLastGoodPath,
-		XrayAllowGroupRead: cfg.XrayGroupReadable,
-		XrayGRPCAddr:       cfg.XrayGRPCAddr,
-		HAProxyRunner:      hpRunner,
-		HAProxyBin:         cfg.HAProxyBin,
-		HAProxyConfigPath:  cfg.HAProxyConfigPath,
+		InitialCoreType:       cfg.CoreType,
+		StatePath:             cfg.StatePath,
+		CoresDir:              cfg.CoresDir,
+		XrayRunner:            xrayRunner,
+		XrayBin:               cfg.XrayBin,
+		XrayConfigPath:        cfg.XrayConfigPath,
+		XrayLastGoodPath:      cfg.XrayLastGoodPath,
+		XrayAllowGroupRead:    cfg.XrayGroupReadable,
+		XrayGRPCAddr:          cfg.XrayGRPCAddr,
+		HAProxyRunner:         hpRunner,
+		HAProxyBin:            cfg.HAProxyBin,
+		HAProxyConfigPath:     cfg.HAProxyConfigPath,
+		SingboxRunner:         sbRunner,
+		SingboxBin:            cfg.SingboxBin,
+		SingboxConfigPath:     cfg.SingboxConfigPath,
+		SingboxLastGoodPath:   cfg.SingboxLastGoodPath,
+		SingboxAllowGroupRead: cfg.SingboxGroupReadable,
 	})
 	if err != nil {
 		return nil, nil, err
 	}
 
 	coreInstaller, err := agent.NewCoreInstaller(agent.CoreInstallerConfig{
-		CoresDir:       cfg.CoresDir,
-		XrayConfigPath: cfg.XrayConfigPath,
-		SwapHooks:      coreCtrl,
-		ErrorLog:       errLog,
+		CoresDir:          cfg.CoresDir,
+		XrayConfigPath:    cfg.XrayConfigPath,
+		SingboxConfigPath: cfg.SingboxConfigPath,
+		SwapHooks:         coreCtrl,
+		ErrorLog:          errLog,
 	})
 	if err != nil {
 		_ = coreCtrl.Close()

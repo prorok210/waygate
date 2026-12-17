@@ -22,6 +22,7 @@ const meta = preview.meta({
     installActive: false,
     onActivateCore: () => {},
     onOpenXrayInstall: () => {},
+    onOpenSingboxInstall: () => {},
   },
 });
 
@@ -37,6 +38,7 @@ export const XrayInstalledManaged = meta.story({
       installed_cores: [
         { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },
         { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },
+        { type: 'singbox', available: true, version: '1.12.0', service_active: false, managed: true },
       ],
     },
   },

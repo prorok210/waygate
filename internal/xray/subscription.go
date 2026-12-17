@@ -206,6 +206,7 @@ func buildBaseSubscriptionEndpoint(
 	base := SubscriptionEndpoint{
 		Label:          label,
 		NodeName:       entry.Name,
+		Protocol:       inb.protocol,
 		Port:           port,
 		Security:       SecurityModeReality,
 		SNI:            inb.realitySNI,
@@ -228,6 +229,9 @@ func buildBaseSubscriptionEndpoint(
 	cdnHost := inb.cdnHost
 	if cdnHost == "" && inb.tag == "" {
 		cdnHost = entryVN.hints.cdnHost
+	}
+	if applySingboxNonVLESSFields(&base, entryVN, inb, clientUUID) {
+		return base, label, true
 	}
 	applySubscriptionSecurityFields(&base, entryVN, inb, cdnHost)
 	applySubscriptionTransportFields(&base, inb, cdnHost)
@@ -268,6 +272,9 @@ func resolvePublishedSubscriptionPort(entryVN, termVN validatedNode, vc validate
 	if entryVN.coreType == CoreTypeHAProxy && entryVN.hints.haDefaultPort > 0 {
 		return entryVN.hints.haDefaultPort
 	}
+	if vc.terminatingIdx == 0 && termVN.coreType == CoreTypeSingbox && inb.port > 0 {
+		return inb.port
+	}
 	_ = termVN
 	return DefaultPublicPort
 }
@@ -305,12 +312,16 @@ func applySubscriptionTransportFields(base *SubscriptionEndpoint, inb resolvedCl
 		base.Flow = VLESSFlowVision
 		base.XHTTPPath, base.XHTTPMode, base.XPaddingBytes, base.XMux = "", "", "", nil
 	case ClientTransportWS:
+		wsPath := firstSubNonEmpty(inb.wsPath, DefaultWSPath)
 		base.HTTPHost = firstSubNonEmpty(inb.wsHost, cdnHostFallback)
-		base.XHTTPPath = firstSubNonEmpty(inb.wsPath, DefaultWSPath)
+		base.XHTTPPath = wsPath
+		base.WSPath = wsPath
 		base.XHTTPMode, base.XPaddingBytes, base.XMux = "", "", nil
 	case ClientTransportGRPC:
+		svc := firstSubNonEmpty(inb.grpcServiceName, DefaultGRPCServiceName)
 		base.HTTPHost = cdnHostFallback
-		base.XHTTPPath = firstSubNonEmpty(inb.grpcServiceName, DefaultGRPCServiceName)
+		base.XHTTPPath = svc
+		base.GRPCServiceName = svc
 		base.XHTTPMode, base.XPaddingBytes, base.XMux = "", "", nil
 	case ClientTransportHTTPUpgrade:
 		base.HTTPHost = firstSubNonEmpty(inb.httpUpgradeHost, cdnHostFallback)
@@ -319,6 +330,47 @@ func applySubscriptionTransportFields(base *SubscriptionEndpoint, inb resolvedCl
 	default:
 		base.HTTPHost = firstSubNonEmpty(inb.xhttpHost, cdnHostFallback)
 	}
+}
+
+func applySingboxNonVLESSFields(base *SubscriptionEndpoint, entryVN validatedNode, inb resolvedClientInbound, clientUUID string) bool {
+	if inb.protocol == "" || inb.protocol == ClientProtocolVLESS {
+		return false
+	}
+	base.Protocol = inb.protocol
+	base.Security = SecurityModeTLS
+	base.PublicKey = ""
+	base.ShortID = ""
+	base.SpiderX = ""
+	base.Transport = ""
+	base.Flow = ""
+	base.XHTTPPath = ""
+	base.XHTTPMode = ""
+	base.XPaddingBytes = ""
+	base.XMux = nil
+	base.XHTTPExtra = nil
+	base.Password = clientUUID
+	base.SNI = firstSubNonEmpty(inb.tlsSNI, strings.ToLower(strings.TrimSpace(entryVN.cfg.PublicDomain)))
+	if len(inb.tlsALPN) > 0 {
+		base.ALPN = append([]string(nil), inb.tlsALPN...)
+	}
+	base.TLSInsecure = inb.tlsInsecure
+	switch inb.protocol {
+	case ClientProtocolHysteria2:
+		base.PortHopping = inb.portHopping
+		base.Obfs = inb.obfs
+		base.ObfsPassword = inb.obfsPassword
+		base.UpMbps = inb.upMbps
+		base.DownMbps = inb.downMbps
+	case ClientProtocolTUIC:
+		base.CongestionControl = firstSubNonEmpty(inb.congestionControl, SingboxDefaultCongestionCtrl)
+		base.UDPRelayMode = "native"
+		base.ZeroRTTHandshake = inb.zeroRTTHandshake
+	case ClientProtocolAnyTLS:
+		base.IdleSessionCheckInterval = inb.idleSessionCheckInterval
+		base.IdleSessionTimeout = inb.idleSessionTimeout
+		base.MinIdleSession = inb.minIdleSession
+	}
+	return true
 }
 
 func detectEndpointIPFamily(host string) string {

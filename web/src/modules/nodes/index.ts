@@ -89,6 +89,7 @@ export {
   CORE_INSTALL_ACTIVE_STAGES,
   CORE_INSTALL_SHA256_RE,
   CORE_INSTALL_VERSION_RE,
+  GITHUB_SINGBOX_RELEASES_PREFIX,
   GITHUB_XRAY_RELEASES_PREFIX,
   buildInstallNodeCoreRequest,
   classifyCoreInstallError,
@@ -96,6 +97,7 @@ export {
   isCoreInstallActive,
   isCoreInstallTerminal,
   normalizeVersionForCompare,
+  resolveInstalledCoreInfo,
   resolveInstalledXrayInfo,
   sanitizeInstallErrorMessage,
   validateCoreInstallSha256,
@@ -107,11 +109,22 @@ export type {
   ClassifiedCoreInstallError,
   CoreInstallActiveStage,
   CoreInstallFormInput,
+  InstallableCoreType,
   InstalledXrayInfo,
   Sha256ValidationError,
   SourceUrlValidationError,
   VersionValidationError,
 } from './model/coreInstall';
+
+export {
+  createDefaultSingboxInbound,
+  isSingboxInboundUDP,
+  parseSingboxClientInbounds,
+  resolveSingboxGlobalValues,
+  updateSingboxClientInbounds,
+  validateSingboxConfig,
+} from './model/singboxModel';
+export type { SingboxProtocol, SingboxResolvedGlobal } from './model/singboxModel';
 
 export { useNodesInventory } from './hooks/useNodesInventory';
 export type { NodeConflictDialogState, NodeCoreFilter, NodeEnabledFilter } from './hooks/useNodesInventory';
@@ -169,6 +182,8 @@ export { NodeCoreSetupView } from './ui/NodeCoreSetupView';
 export type { NodeCoreSetupViewProps } from './ui/NodeCoreSetupView';
 export { NodeCoreTab } from './ui/NodeCoreTab';
 export type { NodeCoreTabProps } from './ui/NodeCoreTab';
+export { NodeSingboxSpecView } from './ui/NodeSingboxSpecView';
+export type { NodeSingboxSpecViewProps } from './ui/NodeSingboxSpecView';
 export { CoreInstallProgressBanner } from './ui/CoreInstallProgressBanner';
 export type { CoreInstallProgressBannerProps } from './ui/CoreInstallProgressBanner';
 export { XrayInstallDialog } from './ui/XrayInstallDialog';

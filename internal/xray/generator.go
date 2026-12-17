@@ -571,7 +571,7 @@ func marshalBlackholeOutbound(tag string) (json.RawMessage, error) {
 	return json.Marshal(obj)
 }
 
-func marshalTransitOutbound(
+func marshalTransitOutboundWithPaths(
 	tag, address string,
 	port int,
 	transitUUID, transitTransport, fp, spx, sni, publicKey, shortID string,
@@ -579,6 +579,7 @@ func marshalTransitOutbound(
 	xmux *XHTTPXMuxSettings,
 	dialerTag string,
 	tcpKeepAlive int,
+	wsPath, grpcServiceName string,
 ) (json.RawMessage, error) {
 	type vnextUser struct {
 		ID         string `json:"id"`
@@ -593,34 +594,11 @@ func marshalTransitOutbound(
 	type vlessOutboundSettings struct {
 		Vnext []vnextEntry `json:"vnext"`
 	}
-	if spx == "" {
-		spx = DefaultSpiderX
-	}
-	stream := &OutboundStreamSettings{
-		Network:  "xhttp",
-		Security: "reality",
-		RealitySettings: &RealityClientSettings{
-			Show:        false,
-			Fingerprint: fp,
-			ServerName:  sni,
-			PublicKey:   publicKey,
-			ShortID:     shortID,
-			SpiderX:     spx,
-		},
-	}
-	flow := clientFlowForTransport(transitTransport)
-	if transitTransport == TransitTransportVision {
-		stream.Network = "tcp"
-		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, 0)
-	} else {
-		stream.XHTTPSettings = &XHTTPSettings{
-			Mode:          xhttpMode,
-			Path:          xhttpPath,
-			XPaddingBytes: xPadding,
-			XMux:          cloneXHTTPXMux(xmux),
-		}
-		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, tcpKeepAlive)
-	}
+	stream, flow := buildTransitOutboundStream(
+		transitTransport, fp, spx, sni, publicKey, shortID,
+		xhttpMode, xhttpPath, xPadding, xmux, dialerTag, tcpKeepAlive,
+		wsPath, grpcServiceName,
+	)
 	obj := struct {
 		Tag            string                  `json:"tag"`
 		Protocol       string                  `json:"protocol"`
@@ -647,6 +625,55 @@ func marshalTransitOutbound(
 		StreamSettings: stream,
 	}
 	return json.Marshal(obj)
+}
+
+func buildTransitOutboundStream(
+	transitTransport, fp, spx, sni, publicKey, shortID string,
+	xhttpMode, xhttpPath, xPadding string,
+	xmux *XHTTPXMuxSettings,
+	dialerTag string,
+	tcpKeepAlive int,
+	wsPath, grpcServiceName string,
+) (*OutboundStreamSettings, string) {
+	if spx == "" {
+		spx = DefaultSpiderX
+	}
+	stream := &OutboundStreamSettings{
+		Network:  "xhttp",
+		Security: "reality",
+		RealitySettings: &RealityClientSettings{
+			Show:        false,
+			Fingerprint: fp,
+			ServerName:  sni,
+			PublicKey:   publicKey,
+			ShortID:     shortID,
+			SpiderX:     spx,
+		},
+	}
+	flow := ""
+	switch transitTransport {
+	case TransitTransportVision:
+		flow = VLESSFlowVision
+		stream.Network = "tcp"
+		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, 0)
+	case TransitTransportWS:
+		stream.Network = "ws"
+		stream.WSSettings = &WSSettings{Path: firstSubNonEmpty(wsPath, DefaultWSPath)}
+		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, tcpKeepAlive)
+	case TransitTransportGRPC:
+		stream.Network = "grpc"
+		stream.GRPCSettings = &GRPCSettings{ServiceName: firstSubNonEmpty(grpcServiceName, DefaultGRPCServiceName)}
+		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, tcpKeepAlive)
+	default:
+		stream.XHTTPSettings = &XHTTPSettings{
+			Mode:          xhttpMode,
+			Path:          xhttpPath,
+			XPaddingBytes: xPadding,
+			XMux:          cloneXHTTPXMux(xmux),
+		}
+		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, tcpKeepAlive)
+	}
+	return stream, flow
 }
 
 func parseCanonicalOutboundMap(raw json.RawMessage) (map[string]any, error) {

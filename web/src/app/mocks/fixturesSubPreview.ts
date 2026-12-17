@@ -99,7 +99,52 @@ export function buildMockNodeSubscriptionPreviews(
   allNodes: readonly NodeDTO[],
   chains: readonly ChainDTO[] = [],
 ): NodeSubscriptionPreviewsDTO | undefined {
-  if (coreType !== 'xray' || configMode === 'raw') return undefined;
+  if (configMode === 'raw') return undefined;
+  if (coreType === 'singbox') {
+    const inbounds = Array.isArray(coreConfig.client_inbounds) ? coreConfig.client_inbounds : [];
+    const host = node.public_domain || node.public_ipv4 || node.public_ipv6 || '198.51.100.10';
+    const uris: string[] = [];
+    const outbounds: Record<string, unknown>[] = [];
+    const clashLines: string[] = ['proxies:'];
+    for (const rawIb of inbounds) {
+      if (typeof rawIb !== 'object' || rawIb === null) continue;
+      const ib = rawIb as Record<string, unknown>;
+      if (ib.enabled === false) continue;
+      const proto = asStr(ib.protocol, 'hysteria2');
+      const port = asPosInt(ib.port, 8443);
+      const sni = asStr(ib.tls_sni) || asStr(ib.reality_sni) || host;
+      const tag = asStr(ib.tag, proto);
+      if (proto === 'hysteria2') {
+        uris.push(`hysteria2://${SAMPLE_PREVIEW_UUID}@${host}:${port}?sni=${sni}#${encodeURIComponent(tag)}`);
+      } else if (proto === 'tuic') {
+        uris.push(
+          `tuic://${SAMPLE_PREVIEW_UUID}:${SAMPLE_PREVIEW_UUID}@${host}:${port}?sni=${sni}#${encodeURIComponent(tag)}`,
+        );
+      } else if (proto === 'anytls') {
+        uris.push(`anytls://${SAMPLE_PREVIEW_UUID}@${host}:${port}?sni=${sni}#${encodeURIComponent(tag)}`);
+      } else {
+        uris.push(
+          `vless://${SAMPLE_PREVIEW_UUID}@${host}:${port}?security=reality&sni=${sni}#${encodeURIComponent(tag)}`,
+        );
+      }
+      outbounds.push({ type: proto, tag, server: host, server_port: port });
+      clashLines.push(
+        `  - name: "${tag}"`,
+        `    type: "${proto}"`,
+        `    server: "${host}"`,
+        `    port: ${port}`,
+      );
+    }
+    return {
+      vless: uris.join('\n'),
+      clash: uris.length > 0 ? clashLines.join('\n') : '',
+      singbox: uris.length > 0 ? JSON.stringify({ outbounds }, null, 2) : '',
+      xray: '',
+      endpoints_count: uris.length,
+      synthetic: true,
+    };
+  }
+  if (coreType !== 'xray') return undefined;
 
   const secMode = asStr(coreConfig.security_mode, 'reality');
   const transport = asStr(coreConfig.client_transport, node.client_transport || 'xhttp');

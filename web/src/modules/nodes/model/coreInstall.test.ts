@@ -83,6 +83,37 @@ describe('coreInstall model', () => {
     expect(validateCoreInstallSourceUrl('https://github.com/XTLS/Xray-core/releases/download/')).toBe(
       'invalid_url',
     );
+    expect(
+      validateCoreInstallSourceUrl(
+        'https://github.com/SagerNet/sing-box/releases/download/v1.12.0/sing-box-1.12.0-linux-amd64.tar.gz',
+        'singbox',
+      ),
+    ).toBeNull();
+    expect(
+      validateCoreInstallSourceUrl(
+        'https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip',
+        'singbox',
+      ),
+    ).toBe('invalid_url');
+  });
+
+  it('builds singbox install requests cleanly', () => {
+    expect(
+      buildInstallNodeCoreRequest({
+        coreType: 'singbox',
+        version: '1.12.0',
+        sha256: VALID_SHA,
+        delivery: 'direct',
+        sourceUrl: '',
+        reinstall: false,
+      }),
+    ).toEqual({
+      core_type: 'singbox',
+      version: '1.12.0',
+      sha256: VALID_SHA,
+      delivery: 'direct',
+      reinstall: false,
+    });
   });
 
   it('compares versions ignoring leading v and builds normalized InstallNodeCoreRequest', () => {

@@ -2555,14 +2555,14 @@ export type components = {
             config_mode?: components["schemas"]["NodeConfigMode"];
             connection_mode?: components["schemas"]["NodeConnectionMode"];
             /**
-             * @description Optional per-core configuration object (`XrayCoreConfig` or `HAProxyCoreConfig`).
+             * @description Optional per-core configuration object (`XrayCoreConfig`, `SingboxCoreConfig`, or `HAProxyCoreConfig`).
              * @example {}
              */
             core_config?: {
                 [key: string]: unknown;
             } | null;
             /**
-             * @description Core type (`xray` default when omitted, `none` for agent-first unconfigured nodes, or `haproxy`).
+             * @description Core type (`xray` default when omitted, `none` for agent-first unconfigured nodes, `haproxy`, or `singbox`).
              * @example xray
              */
             core_type?: string;
@@ -2908,11 +2908,11 @@ export type components = {
         };
         InstallNodeCoreRequest: {
             /**
-             * @description Core binary to install (strictly `xray`).
+             * @description Core binary to install (`xray` or `singbox`).
              * @example xray
              * @enum {string}
              */
-            core_type: "xray";
+            core_type: "xray" | "singbox";
             /**
              * @description Artifact delivery mode (`direct` agent HTTPS download or `proxy_via_cp` control-plane download + mTLS upload).
              * @default direct
@@ -2927,17 +2927,17 @@ export type components = {
              */
             reinstall: boolean;
             /**
-             * @description Mandatory 64-character hex SHA-256 digest of the release zip/binary artifact.
+             * @description Mandatory 64-character hex SHA-256 digest of the release archive/binary artifact.
              * @example 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
              */
             sha256: string;
             /**
-             * @description Optional release URL override strictly matching `https://github.com/XTLS/Xray-core/releases/download/...`. When omitted, derived from `version` and node architecture (`amd64`/`arm64`).
+             * @description Optional release URL override strictly matching `https://github.com/XTLS/Xray-core/releases/download/...` (xray) or `https://github.com/SagerNet/sing-box/releases/download/...` (singbox). When omitted, derived from `version` and node architecture (`amd64`/`arm64`).
              * @example https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip
              */
             source_url?: string;
             /**
-             * @description Target semver version (e.g. `v25.5.1`).
+             * @description Target semver version (e.g. `v25.5.1` for xray, `1.12.0` for singbox).
              * @example v25.5.1
              */
             version: string;
@@ -2947,7 +2947,7 @@ export type components = {
              * @example xray
              * @enum {string}
              */
-            core_type: "xray";
+            core_type: "xray" | "singbox";
             /**
              * @example direct
              * @enum {string}
@@ -3311,7 +3311,7 @@ export type components = {
             hints?: components["schemas"]["MirrorPreflightHint"][];
             mirror_supported: boolean;
             /** @enum {string} */
-            node_core_type?: "none" | "xray" | "haproxy";
+            node_core_type?: "none" | "xray" | "haproxy" | "singbox";
             node_online: boolean;
             ok: boolean;
             port_conflict: boolean;
@@ -3491,16 +3491,16 @@ export type components = {
              * @example true
              */
             behind_sni_mux: boolean;
-            /** @description Core-agnostic projection of client-facing inbound listeners available on this node (primary default inbound `tag: ""` followed by named `core_config.client_inbounds[]` on Xray nodes; empty array on `haproxy` and `none` nodes). */
+            /** @description Core-agnostic projection of client-facing inbound listeners available on this node (primary default inbound `tag: ""` followed by named `core_config.client_inbounds[]` on Xray nodes, `core_config.client_inbounds[]` on sing-box nodes; empty array on `haproxy` and `none` nodes). */
             client_inbounds?: components["schemas"]["ClientInboundDescriptor"][];
             client_transport: components["schemas"]["ClientTransport"];
             config_mode?: components["schemas"]["NodeConfigMode"];
             connection_mode?: components["schemas"]["NodeConnectionMode"];
             /**
-             * @description Structured per-core configuration object (`XrayCoreConfig` on `xray` nodes, `HAProxyCoreConfig` on `haproxy` nodes) synchronized bidirectionally with legacy Xray fields.
+             * @description Structured per-core configuration object (`XrayCoreConfig` on `xray` nodes, `SingboxCoreConfig` on `singbox` nodes, `HAProxyCoreConfig` on `haproxy` nodes) synchronized bidirectionally with legacy Xray fields.
              * @example {}
              */
-            core_config?: components["schemas"]["XrayCoreConfig"] | {
+            core_config?: components["schemas"]["XrayCoreConfig"] | components["schemas"]["SingboxCoreConfig"] | {
                 [key: string]: unknown;
             };
             /**
@@ -3514,7 +3514,7 @@ export type components = {
              */
             core_running?: boolean;
             /**
-             * @description Active proxy/relay core identifier (`none`, `xray`, `haproxy`).
+             * @description Active proxy/relay core identifier (`none`, `xray`, `haproxy`, `singbox`).
              * @example xray
              */
             core_type?: string;
@@ -3878,9 +3878,9 @@ export type components = {
             synthetic: boolean;
             /** @description Inbound tags whose preview endpoints were synthesized (`""` represents the primary inbound). */
             synthetic_inbounds?: string[];
-            /** @description Newline-separated sample `vless://` client URIs rendered with a deterministic non-secret sample UUID. */
+            /** @description Newline-separated sample multiprotocol (`vless://`, `hysteria2://`, `tuic://`, `anytls://`) client URIs rendered with a deterministic non-secret sample UUID. */
             vless: string;
-            /** @description Sample Xray-core JSON client configuration. */
+            /** @description Sample Xray-core JSON client configuration (non-Xray protocols are skipped). */
             xray: string;
         };
         NodeSyncResponse: {
@@ -3986,7 +3986,7 @@ export type components = {
             core_config?: {
                 [key: string]: unknown;
             } | null;
-            /** @description Optional new core type (`none`, `xray`, `haproxy`). Coordinates with agent `ActivateCore` when wired and fails with `409` if switching breaks enabled chains. */
+            /** @description Optional new core type (`none`, `xray`, `haproxy`, `singbox`). Coordinates with agent `ActivateCore` when wired and fails with `409` if switching breaks enabled chains. */
             core_type?: string;
             /** @description Local cover-site TLS port for `self_steal` mode (default `9443`). */
             cover_tls_port?: number;
@@ -4457,6 +4457,74 @@ export type components = {
         SessionListResponse: {
             items: components["schemas"]["SessionInfoDTO"][];
         };
+        /** @description Structured configuration schema for `singbox` core nodes (`core_config`). */
+        SingboxCoreConfig: {
+            /** @enum {string} */
+            block_private_ips?: "auto" | "true" | "false";
+            /** @description Client-facing inbound listeners hosted on this sing-box node (`hysteria2`, `tuic`, `anytls`, `vless`). */
+            client_inbounds?: components["schemas"]["SingboxInboundConfig"][];
+            /** @enum {string} */
+            domain_strategy?: "auto" | "prefer_ipv4" | "prefer_ipv6" | "ipv4_only" | "ipv6_only";
+            /** @enum {string} */
+            log_level?: "debug" | "info" | "warn" | "error" | "fatal" | "panic";
+            sniff?: boolean;
+            transit_grpc_service_name?: string;
+            transit_port?: number;
+            /** @enum {string} */
+            transit_transport?: "vision" | "ws" | "grpc";
+            transit_ws_path?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        SingboxInboundConfig: {
+            accept_proxy_protocol?: boolean;
+            auth_timeout?: string;
+            cdn_host?: string;
+            cdn_port?: number;
+            client_fingerprint?: string;
+            /** @enum {string} */
+            congestion_control?: "bbr" | "cubic" | "new_reno";
+            cover_tls_port?: number;
+            down_mbps?: number;
+            /** @default true */
+            enabled: boolean;
+            grpc_service_name?: string;
+            heartbeat?: string;
+            idle_session_check_interval?: string;
+            idle_session_timeout?: string;
+            ignore_client_bandwidth?: boolean;
+            label?: string;
+            listen?: string;
+            masquerade?: string;
+            min_idle_session?: number;
+            /** @enum {string} */
+            obfs?: "" | "salamander";
+            obfs_password?: string;
+            padding_scheme?: string[];
+            /** @example 8443 */
+            port: number;
+            port_hopping?: string;
+            /** @enum {string} */
+            protocol: "hysteria2" | "tuic" | "anytls" | "vless";
+            reality_dest?: string;
+            reality_mode?: components["schemas"]["RealityMode"];
+            reality_sni?: string;
+            security_mode?: components["schemas"]["XraySecurityMode"];
+            short_ids?: string[];
+            /** @example hy2-8443 */
+            tag: string;
+            tls_alpn?: ("h2" | "http/1.1" | "h3")[];
+            tls_cert_file?: string;
+            tls_insecure?: boolean;
+            tls_key_file?: string;
+            tls_sni?: string;
+            /** @enum {string} */
+            transport?: "vision" | "ws" | "grpc";
+            up_mbps?: number;
+            ws_host?: string;
+            ws_path?: string;
+            zero_rtt_handshake?: boolean;
+        };
         SSEAlertTransitionEvent: {
             /** @example 2 */
             active_alerts_count: number;
@@ -4665,7 +4733,7 @@ export type components = {
         SubscriptionStatus: "active" | "disabled" | "expired" | "limited";
         SwitchNodeCoreRequest: {
             /**
-             * @description Target core type (`none`, `xray`, `haproxy`).
+             * @description Target core type (`none`, `xray`, `haproxy`, `singbox`).
              * @example xray
              */
             core_type: string;

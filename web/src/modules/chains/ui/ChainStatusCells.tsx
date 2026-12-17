@@ -1,5 +1,5 @@
 import type { ChainDTO, ChainProbeResultDTO, NodeDTO } from '@/api/types';
-import { CoreHaproxy, CoreXray, GatewayHex, Pill, StatusBadge } from '@/common/ui';
+import { CoreHaproxy, CoreSingbox, CoreXray, GatewayHex, Pill, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
 import { summarizeProbeFailure } from '../model/canvasProbeView';
@@ -31,6 +31,17 @@ export function ChainCoreBadges({
         }
         if (kind === 'xray') {
           return <StatusBadge key="xray" tone="teal" icon={<CoreXray size={14} />} label="xray" size="sm" />;
+        }
+        if (kind === 'singbox') {
+          return (
+            <StatusBadge
+              key="singbox"
+              tone="violet"
+              icon={<CoreSingbox size={14} />}
+              label="sing-box"
+              size="sm"
+            />
+          );
         }
         return (
           <StatusBadge

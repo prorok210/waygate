@@ -83,9 +83,11 @@ export function isNodeCoreConfiguredForChain(node: NodeDTO | null | undefined): 
   return (node.core_type ?? '').trim().toLowerCase() !== 'none';
 }
 
-export function getNodeCoreType(node: NodeDTO | null | undefined): 'xray' | 'haproxy' {
+export function getNodeCoreType(node: NodeDTO | null | undefined): 'xray' | 'haproxy' | 'singbox' {
   const raw = (node?.core_type ?? 'xray').trim().toLowerCase();
-  return raw === 'haproxy' ? 'haproxy' : 'xray';
+  if (raw === 'haproxy') return 'haproxy';
+  if (raw === 'singbox') return 'singbox';
+  return 'xray';
 }
 
 export function parseHAProxyCoreConfig(node: NodeDTO | null | undefined): HAProxyCoreConfigView {
@@ -252,8 +254,8 @@ export function buildPatchChainPayload(draft: ChainDraft, initialChain: ChainDTO
 export function getChainCoreBadges(
   chain: ChainDTO,
   nodesById: ReadonlyMap<number, NodeDTO>,
-): Array<'haproxy' | 'xray' | 'gateway'> {
-  const seen = new Set<'haproxy' | 'xray' | 'gateway'>();
+): Array<'haproxy' | 'xray' | 'singbox' | 'gateway'> {
+  const seen = new Set<'haproxy' | 'xray' | 'singbox' | 'gateway'>();
   const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
 
   for (const hop of sorted) {

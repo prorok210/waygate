@@ -25,7 +25,9 @@ type NodeSubscriptionPreviews struct {
 }
 
 func buildNodeSubscriptionPreviews(prep *preparedCandidate) *NodeSubscriptionPreviews {
-	if prep == nil || prep.loaded == nil || prep.coreType != core.CoreTypeXray || prep.configMode == core.ConfigModeRaw {
+	if prep == nil || prep.loaded == nil ||
+		(prep.coreType != core.CoreTypeXray && prep.coreType != core.CoreTypeSingbox) ||
+		prep.configMode == core.ConfigModeRaw {
 		return nil
 	}
 

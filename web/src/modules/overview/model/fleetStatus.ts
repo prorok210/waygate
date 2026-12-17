@@ -6,7 +6,7 @@ export type NodeWithOptionalApplyError = NodeDTO & {
   apply_error?: string | null;
 };
 
-export type NodeCoreType = 'xray' | 'haproxy' | 'none';
+export type NodeCoreType = 'xray' | 'haproxy' | 'singbox' | 'none';
 export type NodeHealthState = 'up' | 'degraded' | 'unreachable' | 'pending' | 'disabled';
 
 export interface FleetNodeStatus {
@@ -44,6 +44,7 @@ export function getNodeCoreType(node: Pick<NodeDTO, 'core_type' | 'core_configur
   const raw = (node.core_type ?? '').trim().toLowerCase();
   if (raw === 'none') return 'none';
   if (raw === 'haproxy') return 'haproxy';
+  if (raw === 'singbox') return 'singbox';
   return 'xray';
 }
 

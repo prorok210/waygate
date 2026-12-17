@@ -390,31 +390,48 @@ func buildSubEndpointsFromXray(
 		if len(ep.ALPN) > 0 {
 			alpn = append([]string(nil), ep.ALPN...)
 		}
+		proto := ep.Protocol
+		if proto == "" {
+			proto = sub.ProtocolVLESS
+		}
 		subEP := sub.Endpoint{
-			Protocol:       sub.ProtocolVLESS,
-			Label:          ep.Label,
-			Host:           ep.Host,
-			Port:           ep.Port,
-			SNI:            ep.SNI,
-			ALPN:           alpn,
-			PublicKey:      ep.PublicKey,
-			ShortID:        ep.ShortID,
-			Fingerprint:    ep.Fingerprint,
-			SpiderX:        ep.SpiderX,
-			Transport:      ep.Transport,
-			HTTPHost:       ep.HTTPHost,
-			Encryption:     "none",
-			Flow:           ep.Flow,
-			Security:       sec,
-			XHTTPPath:      ep.XHTTPPath,
-			XHTTPMode:      ep.XHTTPMode,
-			XPaddingBytes:  ep.XPaddingBytes,
-			XMux:           mapXrayXMuxToSub(ep.XMux),
-			XHTTPExtra:     mapXrayXHTTPExtraToSub(ep.XHTTPExtra),
-			Family:         ep.Family,
-			ClientUUID:     ep.ClientUUID,
-			SourceCoreType: ep.SourceCoreType,
-			EntryCoreType:  ep.EntryCoreType,
+			Protocol:                 proto,
+			Label:                    ep.Label,
+			Host:                     ep.Host,
+			Port:                     ep.Port,
+			SNI:                      ep.SNI,
+			ALPN:                     alpn,
+			PublicKey:                ep.PublicKey,
+			ShortID:                  ep.ShortID,
+			Fingerprint:              ep.Fingerprint,
+			SpiderX:                  ep.SpiderX,
+			Transport:                ep.Transport,
+			HTTPHost:                 ep.HTTPHost,
+			Encryption:               "none",
+			Flow:                     ep.Flow,
+			Security:                 sec,
+			XHTTPPath:                ep.XHTTPPath,
+			XHTTPMode:                ep.XHTTPMode,
+			XPaddingBytes:            ep.XPaddingBytes,
+			XMux:                     mapXrayXMuxToSub(ep.XMux),
+			XHTTPExtra:               mapXrayXHTTPExtraToSub(ep.XHTTPExtra),
+			Family:                   ep.Family,
+			ClientUUID:               ep.ClientUUID,
+			Password:                 ep.Password,
+			TLSInsecure:              ep.TLSInsecure,
+			PortHopping:              ep.PortHopping,
+			Obfs:                     ep.Obfs,
+			ObfsPassword:             ep.ObfsPassword,
+			UpMbps:                   ep.UpMbps,
+			DownMbps:                 ep.DownMbps,
+			CongestionControl:        ep.CongestionControl,
+			UDPRelayMode:             ep.UDPRelayMode,
+			ZeroRTTHandshake:         ep.ZeroRTTHandshake,
+			IdleSessionCheckInterval: ep.IdleSessionCheckInterval,
+			IdleSessionTimeout:       ep.IdleSessionTimeout,
+			MinIdleSession:           ep.MinIdleSession,
+			SourceCoreType:           ep.SourceCoreType,
+			EntryCoreType:            ep.EntryCoreType,
 		}
 		enrichEndpointFromTerminatingCore(&subEP, chainByID[ep.ChainID], nodeCfgByID, xrayOpts)
 		eps = append(eps, subEP)
@@ -437,7 +454,7 @@ func enrichEndpointFromTerminatingCore(
 	nodeCfgByID map[int64]xray.NodeConfig,
 	opts xray.SubscriptionOptions,
 ) {
-	if subEP == nil {
+	if subEP == nil || subEP.Protocol != sub.ProtocolVLESS {
 		return
 	}
 	termID := findTerminatingNodeID(chain, nodeCfgByID)
@@ -445,7 +462,7 @@ func enrichEndpointFromTerminatingCore(
 		return
 	}
 	nc, ok := nodeCfgByID[termID]
-	if !ok {
+	if !ok || normalizeNodeCoreType(nc.CoreType) != core.CoreTypeXray {
 		return
 	}
 	termNode := &nc

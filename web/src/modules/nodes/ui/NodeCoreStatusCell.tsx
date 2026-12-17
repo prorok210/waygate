@@ -1,6 +1,6 @@
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { CoreHaproxy, CoreXray, LiveDot, StatusBadge, StatusMuted } from '@/common/ui';
+import { CoreHaproxy, CoreSingbox, CoreXray, LiveDot, StatusBadge, StatusMuted } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getNodeCoreStatus } from '../model/nodeValidation';
 
@@ -39,9 +39,18 @@ export function NodeCoreStatusCell({ node, layout = 'cell' }: NodeCoreStatusCell
       ? t('nodes.coreStatus.xrayShort')
       : coreStatus.coreType === 'haproxy'
         ? t('nodes.coreStatus.haproxyShort')
-        : coreStatus.coreType;
+        : coreStatus.coreType === 'singbox'
+          ? t('nodes.coreStatus.singboxShort')
+          : coreStatus.coreType;
 
-  const icon = coreStatus.coreType === 'haproxy' ? <CoreHaproxy size={13} /> : <CoreXray size={13} />;
+  const icon =
+    coreStatus.coreType === 'haproxy' ? (
+      <CoreHaproxy size={13} />
+    ) : coreStatus.coreType === 'singbox' ? (
+      <CoreSingbox size={13} />
+    ) : (
+      <CoreXray size={13} />
+    );
 
   if (layout === 'inline') {
     const label =
@@ -53,9 +62,13 @@ export function NodeCoreStatusCell({ node, layout = 'cell' }: NodeCoreStatusCell
             ? t('nodes.coreStatus.haproxyRunning')
             : coreStatus.kind === 'haproxy_down'
               ? t('nodes.coreStatus.haproxyDown')
-              : coreStatus.running
-                ? t('nodes.coreStatus.otherRunning', { core: coreStatus.coreType })
-                : t('nodes.coreStatus.otherDown', { core: coreStatus.coreType });
+              : coreStatus.kind === 'singbox_running'
+                ? t('nodes.coreStatus.singboxRunning')
+                : coreStatus.kind === 'singbox_down'
+                  ? t('nodes.coreStatus.singboxDown')
+                  : coreStatus.running
+                    ? t('nodes.coreStatus.otherRunning', { core: coreStatus.coreType })
+                    : t('nodes.coreStatus.otherDown', { core: coreStatus.coreType });
 
     return <StatusBadge tone={coreStatus.tone} icon={icon} label={label} size="sm" />;
   }
@@ -63,9 +76,11 @@ export function NodeCoreStatusCell({ node, layout = 'cell' }: NodeCoreStatusCell
   const coreTextClass =
     coreStatus.coreType === 'haproxy'
       ? 'text-series-orchid'
-      : coreStatus.coreType === 'xray'
-        ? 'text-series-teal'
-        : 'text-info';
+      : coreStatus.coreType === 'singbox'
+        ? 'text-series-violet'
+        : coreStatus.coreType === 'xray'
+          ? 'text-series-teal'
+          : 'text-info';
   const stateTone = coreStatus.running ? 'ok' : coreStatus.tone;
   const stateDotTone = stateTone === 'ok' ? 'ok' : stateTone === 'crit' ? 'crit' : 'muted';
   const stateTextClass =

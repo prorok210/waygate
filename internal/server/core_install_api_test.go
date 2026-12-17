@@ -208,6 +208,32 @@ func TestNodeCoreInstallAndStatusAPI(t *testing.T) {
 	stFail := env.doReq(http.MethodGet, statusPath, nil, sess)
 	require.Equal(t, http.StatusBadGateway, stFail.Code)
 	assert.NotContains(t, stFail.Body.String(), "hidden-err")
+
+	// 7. Direct singbox install -> 202 Accepted.
+	nc.EXPECT().InstallNodeCore(mock.Anything, nodeDTO.ID, clustersync.CoreInstallRequest{
+		CoreType:  "singbox",
+		Version:   "1.12.0",
+		SHA256:    validSHA,
+		Delivery:  clustersync.CoreInstallDeliveryDirect,
+		Reinstall: false,
+	}).Return(&clustersync.CoreInstallResult{
+		JobID:    "inst-sb-01",
+		CoreType: "singbox",
+		Version:  "1.12.0",
+		State:    proto.CoreInstallStateDownloading,
+		Delivery: clustersync.CoreInstallDeliveryDirect,
+	}, nil).Once()
+
+	sbInstallRec := env.doReq(http.MethodPost, installPath, map[string]any{
+		"core_type": "singbox",
+		"version":   "1.12.0",
+		"sha256":    validSHA,
+	}, sess)
+	require.Equal(t, http.StatusAccepted, sbInstallRec.Code, sbInstallRec.Body.String())
+	var sbResp InstallNodeCoreResponseDTO
+	require.NoError(t, json.Unmarshal(sbInstallRec.Body.Bytes(), &sbResp))
+	assert.Equal(t, "singbox", sbResp.CoreType)
+	assert.Equal(t, "1.12.0", sbResp.Version)
 }
 
 func TestNodeCoreInstallReturns503WhenControllerUnwired(t *testing.T) {

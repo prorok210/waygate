@@ -1,6 +1,8 @@
 export const nodesCoreInstallEn = {
   installXray: 'Install Xray',
   upgradeReinstallXray: 'Update / Reinstall Xray',
+  installSingbox: 'Install sing-box',
+  upgradeReinstallSingbox: 'Update / Reinstall sing-box',
   managedByAgent: 'Managed by agent',
   agentOwnedBadge: 'waygate-agent',
   haproxySystemPackage: 'Managed via OS system package',
@@ -8,13 +10,20 @@ export const nodesCoreInstallEn = {
   dialog: {
     installTitle: 'Install Xray on {{name}}',
     upgradeTitle: 'Update / Reinstall Xray on {{name}}',
+    singboxInstallTitle: 'Install sing-box on {{name}}',
+    singboxUpgradeTitle: 'Update / Reinstall sing-box on {{name}}',
     description:
       'Downloads a SHA-256-verified Xray release binary onto the node agent with atomic swap and automatic rollback on failure.',
+    singboxDescription:
+      'Downloads a SHA-256-verified sing-box release archive onto the node agent with atomic swap and automatic rollback on failure.',
     currentVersionLabel: 'Current binary:',
     notInstalledValue: 'Not installed',
     versionLabel: 'Xray Version',
+    singboxVersionLabel: 'sing-box Version',
     versionPlaceholder: 'v25.5.1',
+    singboxVersionPlaceholder: '1.12.0',
     versionHelper: 'Strict semver release tag (for example v25.5.1).',
+    singboxVersionHelper: 'Strict semver release version (for example 1.12.0).',
     sha256Label: 'Artifact SHA-256',
     sha256Placeholder: '64-character hex SHA-256 digest',
     sha256Helper: 'Mandatory 64-character hexadecimal SHA-256 checksum of the release archive or binary.',
@@ -28,8 +37,12 @@ export const nodesCoreInstallEn = {
     sourceUrlLabel: 'Release URL Override',
     sourceUrlOptional: 'Optional',
     sourceUrlPlaceholder: 'https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip',
+    singboxSourceUrlPlaceholder:
+      'https://github.com/SagerNet/sing-box/releases/download/v1.12.0/sing-box-1.12.0-linux-amd64.tar.gz',
     sourceUrlHelper:
       'Leave blank to derive automatically from version and node architecture (amd64/arm64). Strictly restricted to XTLS/Xray-core GitHub releases.',
+    singboxSourceUrlHelper:
+      'Leave blank to derive automatically from version and node architecture (amd64/arm64). Strictly restricted to SagerNet/sing-box GitHub releases.',
     reinstallLabel: 'Reinstall even if this version is already installed',
     reinstallSameVersionHint:
       'Matches currently installed version ({{version}}). Enable Reinstall to overwrite the active binary.',
@@ -46,6 +59,8 @@ export const nodesCoreInstallEn = {
     sha256Invalid: 'SHA-256 must be exactly 64 hexadecimal characters.',
     sourceUrlInvalid:
       'Release URL must be an HTTPS URL under https://github.com/XTLS/Xray-core/releases/download/ without path traversal.',
+    singboxSourceUrlInvalid:
+      'Release URL must be an HTTPS URL under https://github.com/SagerNet/sing-box/releases/download/ without path traversal.',
   },
   errors: {
     installInProgressTitle: 'Installation already in progress',

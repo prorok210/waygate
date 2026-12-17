@@ -341,6 +341,7 @@ export function NodesTable({
               { value: 'none', label: t('nodes.filterCoreNone') },
               { value: 'xray', label: t('nodes.filterCoreXray') },
               { value: 'haproxy', label: t('nodes.filterCoreHaproxy') },
+              { value: 'singbox', label: t('nodes.filterCoreSingbox') },
             ]}
             className="w-full sm:w-40"
           />

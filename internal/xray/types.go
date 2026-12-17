@@ -24,6 +24,12 @@ const (
 	CoreTypeNone    = "none"
 	CoreTypeXray    = "xray"
 	CoreTypeHAProxy = "haproxy"
+	CoreTypeSingbox = "singbox"
+
+	ClientProtocolVLESS     = "vless"
+	ClientProtocolHysteria2 = "hysteria2"
+	ClientProtocolTUIC      = "tuic"
+	ClientProtocolAnyTLS    = "anytls"
 
 	ConfigModeManaged  = "managed"
 	ConfigModeTemplate = "template"
@@ -48,6 +54,8 @@ const (
 	ClientTransportHTTPUpgrade = "httpupgrade"
 	TransitTransportXHTTP      = "xhttp"
 	TransitTransportVision     = "vision"
+	TransitTransportWS         = "ws"
+	TransitTransportGRPC       = "grpc"
 	VLESSFlowVision            = "xtls-rprx-vision"
 
 	UserStatusActive   = "active"
@@ -215,31 +223,47 @@ type SubscriptionXHTTPExtra struct {
 
 // SubscriptionEndpoint represents a single public proxy endpoint published in user subscriptions.
 type SubscriptionEndpoint struct {
-	Label          string                  `json:"label"`
-	NodeName       string                  `json:"node_name"`
-	Host           string                  `json:"host"`
-	Port           int                     `json:"port"`
-	Security       string                  `json:"security,omitempty"`
-	SNI            string                  `json:"sni"`
-	ALPN           []string                `json:"alpn,omitempty"`
-	PublicKey      string                  `json:"public_key"`
-	ShortID        string                  `json:"short_id"`
-	Fingerprint    string                  `json:"fingerprint"`
-	SpiderX        string                  `json:"spider_x,omitempty"`
-	Transport      string                  `json:"transport,omitempty"`
-	HTTPHost       string                  `json:"http_host,omitempty"`
-	Flow           string                  `json:"flow,omitempty"`
-	XHTTPPath      string                  `json:"xhttp_path"`
-	XHTTPMode      string                  `json:"xhttp_mode"`
-	XPaddingBytes  string                  `json:"x_padding_bytes"`
-	XMux           *XHTTPXMuxSettings      `json:"xmux,omitempty"`
-	XHTTPExtra     *SubscriptionXHTTPExtra `json:"xhttp_extra,omitempty"`
-	Family         string                  `json:"family"` // "ipv4" | "ipv6"
-	ClientUUID     string                  `json:"client_uuid,omitempty"`
-	ChainID        int64                   `json:"chain_id,omitempty"`
-	ChainLabel     string                  `json:"chain_label,omitempty"`
-	SourceCoreType string                  `json:"source_core_type,omitempty"`
-	EntryCoreType  string                  `json:"entry_core_type,omitempty"`
+	Label                    string                  `json:"label"`
+	NodeName                 string                  `json:"node_name"`
+	Protocol                 string                  `json:"protocol,omitempty"`
+	Host                     string                  `json:"host"`
+	Port                     int                     `json:"port"`
+	Security                 string                  `json:"security,omitempty"`
+	SNI                      string                  `json:"sni"`
+	ALPN                     []string                `json:"alpn,omitempty"`
+	TLSInsecure              bool                    `json:"tls_insecure,omitempty"`
+	PublicKey                string                  `json:"public_key"`
+	ShortID                  string                  `json:"short_id"`
+	Fingerprint              string                  `json:"fingerprint"`
+	SpiderX                  string                  `json:"spider_x,omitempty"`
+	Transport                string                  `json:"transport,omitempty"`
+	HTTPHost                 string                  `json:"http_host,omitempty"`
+	WSPath                   string                  `json:"ws_path,omitempty"`
+	GRPCServiceName          string                  `json:"grpc_service_name,omitempty"`
+	Flow                     string                  `json:"flow,omitempty"`
+	XHTTPPath                string                  `json:"xhttp_path"`
+	XHTTPMode                string                  `json:"xhttp_mode"`
+	XPaddingBytes            string                  `json:"x_padding_bytes"`
+	XMux                     *XHTTPXMuxSettings      `json:"xmux,omitempty"`
+	XHTTPExtra               *SubscriptionXHTTPExtra `json:"xhttp_extra,omitempty"`
+	Password                 string                  `json:"password,omitempty"`
+	PortHopping              string                  `json:"port_hopping,omitempty"`
+	Obfs                     string                  `json:"obfs,omitempty"`
+	ObfsPassword             string                  `json:"obfs_password,omitempty"`
+	UpMbps                   int                     `json:"up_mbps,omitempty"`
+	DownMbps                 int                     `json:"down_mbps,omitempty"`
+	CongestionControl        string                  `json:"congestion_control,omitempty"`
+	UDPRelayMode             string                  `json:"udp_relay_mode,omitempty"`
+	ZeroRTTHandshake         bool                    `json:"zero_rtt_handshake,omitempty"`
+	IdleSessionCheckInterval string                  `json:"idle_session_check_interval,omitempty"`
+	IdleSessionTimeout       string                  `json:"idle_session_timeout,omitempty"`
+	MinIdleSession           int                     `json:"min_idle_session,omitempty"`
+	Family                   string                  `json:"family"` // "ipv4" | "ipv6"
+	ClientUUID               string                  `json:"client_uuid,omitempty"`
+	ChainID                  int64                   `json:"chain_id,omitempty"`
+	ChainLabel               string                  `json:"chain_label,omitempty"`
+	SourceCoreType           string                  `json:"source_core_type,omitempty"`
+	EntryCoreType            string                  `json:"entry_core_type,omitempty"`
 }
 
 // InboundUser describes a single VLESS client entry for live Xray gRPC HandlerService sync.
@@ -389,6 +413,8 @@ type OutboundStreamSettings struct {
 	Security        string                 `json:"security"`
 	RealitySettings *RealityClientSettings `json:"realitySettings,omitempty"`
 	XHTTPSettings   *XHTTPSettings         `json:"xhttpSettings,omitempty"`
+	WSSettings      *WSSettings            `json:"wsSettings,omitempty"`
+	GRPCSettings    *GRPCSettings          `json:"grpcSettings,omitempty"`
 	Sockopt         *SockoptSettings       `json:"sockopt,omitempty"`
 }
 

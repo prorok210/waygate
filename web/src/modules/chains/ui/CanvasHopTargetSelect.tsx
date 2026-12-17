@@ -1,6 +1,6 @@
 import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, Select } from '@/common/ui';
+import { CoreHaproxy, CoreSingbox, CoreXray, EgressBlackhole, GatewayHex, Select } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainHopDraft, HopTargetOption } from '../model/chainDraft';
 import { getNodeCoreType, isNodeCoreConfiguredForChain } from '../model/chainDraft';
@@ -9,7 +9,7 @@ export interface CanvasHopTargetSelectProps {
   hop: ChainHopDraft;
   index: number;
   isBlackhole: boolean;
-  coreType: 'xray' | 'haproxy';
+  coreType: 'xray' | 'haproxy' | 'singbox';
   hasError: boolean;
   nodeOptions: HopTargetOption<NodeDTO>[];
   gatewayOptions: HopTargetOption<GatewayDTO>[];
@@ -42,6 +42,8 @@ export function CanvasHopTargetSelect({
     <GatewayHex size={14} className="shrink-0 text-series-orchid" />
   ) : coreType === 'haproxy' ? (
     <CoreHaproxy size={14} className="shrink-0 text-series-orchid" />
+  ) : coreType === 'singbox' ? (
+    <CoreSingbox size={14} className="shrink-0 text-series-violet" />
   ) : (
     <CoreXray size={14} className="shrink-0 text-series-teal" />
   );

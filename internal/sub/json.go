@@ -224,12 +224,13 @@ func RenderXrayJSONWithOptions(p *Profile, now time.Time, opts RenderOptions) ([
 		}
 	}
 
+	filtered := filterXrayEndpoints(eps)
 	reserved := map[string]struct{}{
 		xrayClientDirectTag: {},
 		xrayClientBlockTag:  {},
 	}
-	tags := deduplicateTags(eps, reserved)
-	outbounds := buildXrayClientOutbounds(p.VLESSUUID, eps, tags)
+	tags := deduplicateTags(filtered, reserved)
+	outbounds := buildXrayClientOutbounds(p.VLESSUUID, filtered, tags)
 	primaryTag := xrayClientDirectTag
 	if len(tags) > 0 {
 		primaryTag = tags[0]

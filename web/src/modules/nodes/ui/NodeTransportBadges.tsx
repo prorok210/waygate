@@ -127,15 +127,23 @@ function buildClientInboundDisplay(
   extraTransports: string[];
   overflowCount: number;
   popoverInbounds: Array<
-    Pick<NodeClientInboundItem, 'tag' | 'is_default' | 'transport' | 'security_mode' | 'listen_port'>
+    Pick<
+      NodeClientInboundItem,
+      'tag' | 'is_default' | 'protocol' | 'transport' | 'security_mode' | 'listen_port'
+    >
   >;
 } {
+  const isSingbox = node.core_type === 'singbox';
+  const labelOf = (ib: NodeClientInboundItem) => (isSingbox ? ib.protocol || ib.transport : ib.transport);
   const allInbounds = node.client_inbounds ?? [];
   const enabledInbounds = allInbounds.filter((ib) => ib.enabled);
-  const primaryInbound =
-    enabledInbounds.find((ib) => ib.is_default || ib.tag === '') ??
-    allInbounds.find((ib) => ib.is_default || ib.tag === '');
-  const extraEnabled = enabledInbounds.filter((ib) => !ib.is_default && ib.tag !== '');
+  const primaryInbound = isSingbox
+    ? (enabledInbounds[0] ?? allInbounds[0])
+    : (enabledInbounds.find((ib) => ib.is_default || ib.tag === '') ??
+      allInbounds.find((ib) => ib.is_default || ib.tag === ''));
+  const extraEnabled = isSingbox
+    ? enabledInbounds.slice(1)
+    : enabledInbounds.filter((ib) => !ib.is_default && ib.tag !== '');
 
   if (extraEnabled.length === 0) {
     return { extraTransports: [], overflowCount: 0, popoverInbounds: [] };
@@ -143,8 +151,9 @@ function buildClientInboundDisplay(
 
   const distinctExtra: string[] = [];
   for (const ib of extraEnabled) {
-    if (ib.transport !== primaryTransport && !distinctExtra.includes(ib.transport)) {
-      distinctExtra.push(ib.transport);
+    const protoLabel = labelOf(ib);
+    if (protoLabel !== primaryTransport && !distinctExtra.includes(protoLabel)) {
+      distinctExtra.push(protoLabel);
     }
   }
 
@@ -156,14 +165,16 @@ function buildClientInboundDisplay(
   const primaryRow = primaryInbound
     ? {
         tag: primaryInbound.tag,
-        is_default: true,
-        transport: primaryInbound.transport || primaryTransport,
+        is_default: primaryInbound.is_default,
+        protocol: primaryInbound.protocol,
+        transport: labelOf(primaryInbound) || primaryTransport,
         security_mode: primaryInbound.security_mode,
         listen_port: primaryInbound.listen_port,
       }
     : {
         tag: '',
         is_default: true,
+        protocol: 'vless',
         transport: primaryTransport,
         security_mode: 'reality' as const,
         listen_port: node.direct_port && node.direct_port > 0 ? node.direct_port : 443,
@@ -172,7 +183,17 @@ function buildClientInboundDisplay(
   return {
     extraTransports,
     overflowCount,
-    popoverInbounds: [primaryRow, ...extraEnabled],
+    popoverInbounds: [
+      primaryRow,
+      ...extraEnabled.map((ib) => ({
+        tag: ib.tag,
+        is_default: ib.is_default,
+        protocol: ib.protocol,
+        transport: labelOf(ib),
+        security_mode: ib.security_mode,
+        listen_port: ib.listen_port,
+      })),
+    ],
   };
 }
 
@@ -186,8 +207,22 @@ export function NodeTransportBadges({
   const { t } = useI18n();
   const coreConfigured = isNodeCoreConfigured(node);
   const isHaproxy = node.core_type === 'haproxy';
-  const client = node.client_transport || 'xhttp';
-  const transit = node.transit_transport || 'xhttp';
+  const isSingbox = node.core_type === 'singbox';
+  const firstSingboxInbound = isSingbox
+    ? (node.client_inbounds?.find((ib) => ib.enabled) ?? node.client_inbounds?.[0])
+    : undefined;
+  const client = isSingbox
+    ? firstSingboxInbound
+      ? firstSingboxInbound.protocol || firstSingboxInbound.transport || 'hysteria2'
+      : '—'
+    : node.client_transport || 'xhttp';
+  const singboxTransitRaw = node.core_config?.transit_transport;
+  const singboxTransitPortRaw = node.core_config?.transit_port;
+  const transit = isSingbox
+    ? typeof singboxTransitRaw === 'string' && singboxTransitRaw.trim()
+      ? singboxTransitRaw.trim()
+      : 'vision'
+    : node.transit_transport || 'xhttp';
 
   if (!coreConfigured) {
     const unconfiguredLabel = t('nodes.transport.unconfigured');
@@ -217,9 +252,14 @@ export function NodeTransportBadges({
     compact,
   );
   const hasMultipleInbounds = popoverInbounds.length > 1;
+  const rawClientPort = isSingbox ? firstSingboxInbound?.listen_port : node.direct_port;
   const clientPort =
-    showPorts && !hasMultipleInbounds && node.direct_port && node.direct_port > 0 ? node.direct_port : null;
-  const transitPort = showPorts && node.transit_port && node.transit_port > 0 ? node.transit_port : null;
+    showPorts && !hasMultipleInbounds && rawClientPort && rawClientPort > 0 ? rawClientPort : null;
+  const rawTransitPort =
+    isSingbox && typeof singboxTransitPortRaw === 'number' && singboxTransitPortRaw > 0
+      ? singboxTransitPortRaw
+      : node.transit_port;
+  const transitPort = showPorts && rawTransitPort && rawTransitPort > 0 ? rawTransitPort : null;
 
   return (
     <div

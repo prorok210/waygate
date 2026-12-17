@@ -43,7 +43,8 @@ const (
 	defaultCPDownloadHeaderTimeout       = 30 * time.Second
 	defaultCPUploadTimeout               = 5 * time.Minute
 
-	githubXrayReleasesPrefix = "/XTLS/Xray-core/releases/download/"
+	githubXrayReleasesPrefix    = "/XTLS/Xray-core/releases/download/"
+	githubSingboxReleasesPrefix = "/SagerNet/sing-box/releases/download/"
 
 	cpStagingDirMode  os.FileMode = 0o700
 	cpStagingFileMode os.FileMode = 0o600
@@ -54,7 +55,7 @@ var (
 	ErrCoreInstallInvalid = errors.New("sync: invalid core install request")
 
 	// ErrCoreInstallUnsupported indicates installation was requested for an unsupported core_type.
-	ErrCoreInstallUnsupported = errors.New("sync: core binary installation is only supported for xray")
+	ErrCoreInstallUnsupported = errors.New("sync: core binary installation is only supported for xray and singbox")
 
 	// ErrCoreInstallInProgress indicates the node agent already has an active installation job.
 	ErrCoreInstallInProgress = errors.New("sync: core installation already in progress")
@@ -149,7 +150,7 @@ func validateCoreInstallRequestWithValidator(
 
 	var normalizedURL string
 	if req.SourceURL != "" {
-		parsed, uerr := validateCPInstallSourceURL(req.SourceURL, customURLValidator)
+		parsed, uerr := validateCPInstallSourceURLForCore(coreType, req.SourceURL, customURLValidator)
 		if uerr != nil {
 			return CoreInstallRequest{}, uerr
 		}
@@ -311,11 +312,19 @@ func (s *ClusterSyncer) resolveCoreInstallSourceURL(
 		return "", "", fmt.Errorf("%w: node %q reported empty architecture; specify source_url explicitly", ErrCoreInstallInvalid, node.Name)
 	}
 
-	derived, err := deriveCanonicalXrayReleaseURL(req.Version, hostInfo.Arch)
-	if err != nil {
-		return "", "", err
+	var (
+		derived string
+		derr    error
+	)
+	if req.CoreType == proto.CoreTypeSingbox {
+		derived, derr = deriveCanonicalSingboxReleaseURL(req.Version, hostInfo.Arch)
+	} else {
+		derived, derr = deriveCanonicalXrayReleaseURL(req.Version, hostInfo.Arch)
 	}
-	parsed, err := validateCPInstallSourceURL(derived, nil)
+	if derr != nil {
+		return "", "", derr
+	}
+	parsed, err := validateCPInstallSourceURLForCore(req.CoreType, derived, nil)
 	if err != nil {
 		return "", "", err
 	}
@@ -684,13 +693,14 @@ func mapCoreInstallBadRequestError(nodeName, code, msg string) error {
 
 func validateCPInstallCoreType(raw string) (string, error) {
 	ct := strings.ToLower(strings.TrimSpace(raw))
-	if ct == proto.CoreTypeXray {
-		return proto.CoreTypeXray, nil
+	switch ct {
+	case proto.CoreTypeXray, proto.CoreTypeSingbox:
+		return ct, nil
+	case "":
+		return "", fmt.Errorf("%w: core_type is required and must be 'xray' or 'singbox'", ErrCoreInstallUnsupported)
+	default:
+		return "", fmt.Errorf("%w: core_type %q is not installable (only 'xray' and 'singbox' are supported)", ErrCoreInstallUnsupported, sanitizeSyncText(ct))
 	}
-	if ct == "" {
-		return "", fmt.Errorf("%w: core_type is required and must be 'xray'", ErrCoreInstallUnsupported)
-	}
-	return "", fmt.Errorf("%w: core_type %q is not installable (only 'xray' is supported)", ErrCoreInstallUnsupported, sanitizeSyncText(ct))
 }
 
 func validateCPInstallVersion(raw string) (string, error) {
@@ -736,6 +746,10 @@ func ValidateCoreInstallSourceURL(raw string) (*url.URL, error) {
 }
 
 func validateCPInstallSourceURL(raw string, customValidator func(*url.URL) error) (*url.URL, error) {
+	return validateCPInstallSourceURLForCore(proto.CoreTypeXray, raw, customValidator)
+}
+
+func validateCPInstallSourceURLForCore(coreType, raw string, customValidator func(*url.URL) error) (*url.URL, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || trimmed != raw || len(trimmed) > 2048 || hasCPControlChars(trimmed) || strings.ContainsRune(trimmed, '\\') {
 		return nil, fmt.Errorf("%w: invalid source_url", ErrCoreInstallInvalid)
@@ -756,13 +770,13 @@ func validateCPInstallSourceURL(raw string, customValidator func(*url.URL) error
 		}
 		return u, nil
 	}
-	if err := validateCPGitHubXrayReleaseURL(u); err != nil {
+	if err := validateCPGitHubCoreReleaseURL(coreType, u); err != nil {
 		return nil, err
 	}
 	return u, nil
 }
 
-func validateCPGitHubXrayReleaseURL(u *url.URL) error {
+func validateCPGitHubCoreReleaseURL(coreType string, u *url.URL) error {
 	host := strings.ToLower(u.Hostname())
 	port := u.Port()
 	if host != "github.com" || (port != "" && port != "443") {
@@ -772,13 +786,36 @@ func validateCPGitHubXrayReleaseURL(u *url.URL) error {
 	if strings.Contains(escaped, "%2e") || strings.Contains(escaped, "%2f") || strings.Contains(escaped, "%5c") {
 		return fmt.Errorf("%w: encoded path traversal in source_url is forbidden", ErrCoreInstallInvalid)
 	}
-	if !strings.HasPrefix(u.Path, githubXrayReleasesPrefix) || len(u.Path) <= len(githubXrayReleasesPrefix) {
-		return fmt.Errorf("%w: source_url must point to https://github.com%s", ErrCoreInstallInvalid, githubXrayReleasesPrefix)
+	prefix := githubXrayReleasesPrefix
+	if coreType == proto.CoreTypeSingbox {
+		prefix = githubSingboxReleasesPrefix
+	}
+	if !strings.HasPrefix(u.Path, prefix) || len(u.Path) <= len(prefix) {
+		return fmt.Errorf("%w: source_url must point to https://github.com%s", ErrCoreInstallInvalid, prefix)
 	}
 	if path.Clean(u.Path) != u.Path || strings.Contains(u.Path, "..") {
 		return fmt.Errorf("%w: path traversal in source_url is forbidden", ErrCoreInstallInvalid)
 	}
 	return nil
+}
+
+func deriveCanonicalSingboxReleaseURL(version, arch string) (string, error) {
+	var archToken string
+	switch strings.ToLower(strings.TrimSpace(arch)) {
+	case "amd64", "x86_64":
+		archToken = "amd64"
+	case "arm64", "aarch64":
+		archToken = "arm64"
+	default:
+		return "", fmt.Errorf("%w: unsupported node architecture %q (expected amd64 or arm64)", ErrCoreInstallInvalid, sanitizeSyncText(arch))
+	}
+	tag := version
+	if !strings.HasPrefix(tag, "v") {
+		tag = "v" + tag
+	}
+	verNoV := strings.TrimPrefix(tag, "v")
+	asset := fmt.Sprintf("sing-box-%s-linux-%s.tar.gz", verNoV, archToken)
+	return fmt.Sprintf("https://github.com%s%s/%s", githubSingboxReleasesPrefix, tag, asset), nil
 }
 
 func deriveCanonicalXrayReleaseURL(version, arch string) (string, error) {
@@ -800,6 +837,9 @@ func deriveCanonicalXrayReleaseURL(version, arch string) (string, error) {
 }
 
 func inferCoreArtifactFormat(urlPath string, magicHead []byte) string {
+	if len(magicHead) >= 2 && magicHead[0] == 0x1f && magicHead[1] == 0x8b {
+		return proto.CoreInstallFormatTarGz
+	}
 	if len(magicHead) >= 4 {
 		if bytes.Equal(magicHead[:4], []byte{'P', 'K', 0x03, 0x04}) ||
 			bytes.Equal(magicHead[:4], []byte{'P', 'K', 0x05, 0x06}) ||
@@ -810,7 +850,11 @@ func inferCoreArtifactFormat(urlPath string, magicHead []byte) string {
 			return proto.CoreInstallFormatBinary
 		}
 	}
-	if strings.HasSuffix(strings.ToLower(urlPath), ".zip") {
+	lowerPath := strings.ToLower(urlPath)
+	if strings.HasSuffix(lowerPath, ".tar.gz") || strings.HasSuffix(lowerPath, ".tgz") {
+		return proto.CoreInstallFormatTarGz
+	}
+	if strings.HasSuffix(lowerPath, ".zip") {
 		return proto.CoreInstallFormatZip
 	}
 	return proto.CoreInstallFormatBinary

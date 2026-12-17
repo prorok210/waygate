@@ -568,8 +568,8 @@ describe('NodeConfigWorkbench', () => {
   it('validates object, string_array, and integer fields in GenericCoreFieldsSection without coercing 1e3 or decimals (M-01)', async () => {
     const user = userEvent.setup();
     const customCore: CoreSpecDTO = {
-      type: 'singbox',
-      display_name: 'sing-box',
+      type: 'customcore',
+      display_name: 'Custom Core',
       config_format: 'json',
       template_format: 'json',
       default_config: { log_level: 'warn', enable_dns: true, grpc_window: 1024 },
@@ -602,7 +602,7 @@ describe('NodeConfigWorkbench', () => {
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: [...SAMPLE_CORES, customCore] });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
-        core_type: 'singbox',
+        core_type: 'customcore',
         config_mode: 'managed',
         config_template: '',
         core_config: {
@@ -616,7 +616,7 @@ describe('NodeConfigWorkbench', () => {
     const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
       applied: true,
       config_mode: 'managed',
-      core_type: 'singbox',
+      core_type: 'customcore',
       core_config: {
         log_level: 'info',
         enable_dns: true,
@@ -624,7 +624,7 @@ describe('NodeConfigWorkbench', () => {
         sockopt: { accept_proxy_protocol: true },
         short_ids: ['a1b2', 'deadbeef'],
       },
-      node: makeNode({ core_type: 'singbox' }),
+      node: makeNode({ core_type: 'customcore' }),
       rendered_hash: 'ff00ee11',
     });
 
@@ -671,7 +671,7 @@ describe('NodeConfigWorkbench', () => {
     expect(updateSpy).toHaveBeenCalledWith(
       1,
       expect.objectContaining({
-        core_type: 'singbox',
+        core_type: 'customcore',
         core_config: expect.objectContaining({
           log_level: 'info',
           grpc_window: 2048,

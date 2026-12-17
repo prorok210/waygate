@@ -412,7 +412,7 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, o
 	coreType := normalizeNodeCoreType(n.CoreType)
 	configMode := normalizeNodeConfigMode(n.ConfigMode)
 	if n.RealityPrivateKeyEnc == "" {
-		if coreType == core.CoreTypeXray && configMode != core.ConfigModeRaw && nodeRequiresRealityPrivateKey(n.CoreConfigJSON) {
+		if (coreType == core.CoreTypeXray || coreType == core.CoreTypeSingbox) && configMode != core.ConfigModeRaw && nodeRequiresRealityPrivateKeyForCore(coreType, n.CoreConfigJSON) {
 			return "", fmt.Errorf("sync: node %q missing encrypted reality private key", n.Name)
 		}
 		return "", nil
@@ -424,9 +424,9 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, o
 	return plainKey, nil
 }
 
-func nodeRequiresRealityPrivateKey(coreConfigJSON string) bool {
+func nodeRequiresRealityPrivateKeyForCore(coreType, coreConfigJSON string) bool {
 	return xray.NodeHasEnabledRealityInbound(xray.NodeConfig{
-		CoreType:       core.CoreTypeXray,
+		CoreType:       coreType,
 		CoreConfigJSON: coreConfigJSON,
 	})
 }
@@ -448,7 +448,8 @@ func (s *ClusterSyncer) maybeDecryptNodeTemplate(n store.Node, decryptSecrets bo
 
 func (s *ClusterSyncer) validateExternalRealityDests(ctx context.Context, nodeConfigs []xray.NodeConfig, clusterIPs []netip.Addr, onlyNodeID int64) error {
 	for _, nc := range nodeConfigs {
-		if normalizeNodeCoreType(nc.CoreType) != core.CoreTypeXray {
+		ct := normalizeNodeCoreType(nc.CoreType)
+		if ct != core.CoreTypeXray && ct != core.CoreTypeSingbox {
 			continue
 		}
 		needValidate := (onlyNodeID > 0 && nc.ID == onlyNodeID) || (onlyNodeID == 0 && nc.Enabled)

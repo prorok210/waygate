@@ -1224,6 +1224,9 @@ func TestAgentClientAgentFirstCoreLifecycleAndMetricsDTOs(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidRequest)
 	_, err = client.ActivateCore(ctx, &ActivateCoreRequest{CoreType: "nginx"})
 	require.ErrorIs(t, err, ErrInvalidRequest)
+	actSingbox, err := client.ActivateCore(ctx, &ActivateCoreRequest{CoreType: " SINGBOX "})
+	require.NoError(t, err)
+	assert.Equal(t, CoreTypeSingbox, actSingbox.CoreType)
 
 	// omitempty checks & strict unknown field rejection.
 	rawMetricsOK, err := json.Marshal(MetricsResponse{Timestamp: 1, UserTraffic: []UserTrafficDelta{}})
@@ -1356,6 +1359,10 @@ func TestAgentClientCoreInstallAndUploadContracts(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidRequest)
 	_, err = client.InstallCore(ctx, &InstallCoreRequest{CoreType: CoreTypeXray, Version: "v1.0.0", SHA256: validSHA, SourceURL: "https://example.com/a", Format: "tar.gz"})
 	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InstallCore(ctx, &InstallCoreRequest{CoreType: CoreTypeSingbox, Version: "v1.11.4", SHA256: validSHA, SourceURL: "https://github.com/SagerNet/sing-box/releases/download/v1.11.4/sing-box-1.11.4-linux-amd64.tar.gz", Format: CoreInstallFormatTarGz})
+	require.NoError(t, err)
+	_, err = client.InstallCore(ctx, &InstallCoreRequest{CoreType: CoreTypeSingbox, Version: "v1.11.4", SHA256: validSHA, SourceURL: "https://example.com/a", Format: CoreInstallFormatZip})
+	require.ErrorIs(t, err, ErrInvalidRequest)
 
 	_, err = client.InstallCoreUpload(ctx, InstallCoreUploadParams{CoreType: CoreTypeXray, Version: "v1.0.0", SHA256: validSHA}, nil)
 	require.ErrorIs(t, err, ErrInvalidRequest)
@@ -1363,6 +1370,8 @@ func TestAgentClientCoreInstallAndUploadContracts(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidRequest)
 	_, err = client.InstallCoreUpload(ctx, InstallCoreUploadParams{CoreType: CoreTypeXray, Version: "v1.0.0", SHA256: validSHA, Format: "tar"}, bytes.NewReader(payload))
 	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InstallCoreUpload(ctx, InstallCoreUploadParams{CoreType: CoreTypeSingbox, Version: "v1.11.4", SHA256: validSHA, Format: CoreInstallFormatTarGz}, bytes.NewReader(payload))
+	require.NoError(t, err)
 
 	// 5. Strict JSON unknown field rejection & SupportsCoreInstall serialization.
 	var badInstallReq InstallCoreRequest

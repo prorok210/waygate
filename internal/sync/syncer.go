@@ -2159,7 +2159,7 @@ func checkGraphNodeInboundsForCore(node *store.Node, chains []store.Chain, allNo
 		return false
 	}
 	coreType := normalizeNodeCoreType(node.CoreType)
-	if (coreType == core.CoreTypeHAProxy || coreType == core.CoreTypeXray) && normalizeNodeConfigMode(node.ConfigMode) == core.ConfigModeRaw {
+	if (coreType == core.CoreTypeHAProxy || coreType == core.CoreTypeXray || coreType == core.CoreTypeSingbox) && normalizeNodeConfigMode(node.ConfigMode) == core.ConfigModeRaw {
 		return len(activeInbounds) > 0
 	}
 
@@ -2206,7 +2206,7 @@ func checkNodeInboundsForSingleChain(
 			}
 			continue
 		}
-		if i <= termIdx && !hasEntryInboundForChain(activeInbounds, c.EntryPort, c.ClientInboundTag) {
+		if i <= termIdx && !hasEntryInboundForChain(coreType, activeInbounds, c.EntryPort, c.ClientInboundTag) {
 			return false
 		}
 		if i > termIdx && !hasTransitInboundForFamily(activeInbounds, h.TransitFamily) {
@@ -2306,7 +2306,10 @@ func l4ClientTagForPort(prefix string, targetPort int) string {
 	return fmt.Sprintf("%s-p%d", prefix, targetPort)
 }
 
-func hasEntryInboundForChain(activeInbounds []string, entryPort int, clientInboundTag string) bool {
+func hasEntryInboundForChain(coreType string, activeInbounds []string, entryPort int, clientInboundTag string) bool {
+	if coreType == core.CoreTypeSingbox {
+		return hasSingboxEntryInbound(activeInbounds, entryPort, clientInboundTag)
+	}
 	if tag := strings.TrimSpace(clientInboundTag); tag != "" {
 		prefix := xray.NamedInboundWireTagPrefix(tag)
 		return slices.Contains(activeInbounds, prefix) ||
@@ -2314,6 +2317,26 @@ func hasEntryInboundForChain(activeInbounds []string, entryPort int, clientInbou
 			slices.Contains(activeInbounds, prefix+"--v6")
 	}
 	return hasEntryInboundForPort(activeInbounds, entryPort)
+}
+
+func hasSingboxEntryInbound(activeInbounds []string, entryPort int, clientInboundTag string) bool {
+	if tag := strings.TrimSpace(clientInboundTag); tag != "" {
+		prefix := xray.NamedInboundWireTagPrefix(tag)
+		return slices.Contains(activeInbounds, prefix) ||
+			slices.Contains(activeInbounds, fmt.Sprintf("%s-p%d", prefix, entryPort)) ||
+			hasSingboxTagWithPrefix(activeInbounds, prefix+"-p")
+	}
+	return slices.Contains(activeInbounds, "client-in") ||
+		hasSingboxTagWithPrefix(activeInbounds, "client-in-")
+}
+
+func hasSingboxTagWithPrefix(activeInbounds []string, prefix string) bool {
+	for _, inb := range activeInbounds {
+		if strings.HasPrefix(inb, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasEntryInboundForPort(activeInbounds []string, entryPort int) bool {
@@ -2340,7 +2363,7 @@ func hasTransitInboundForFamily(activeInbounds []string, family string) bool {
 		return slices.Contains(activeInbounds, "transit") ||
 			(slices.Contains(activeInbounds, "transit-v4") && slices.Contains(activeInbounds, "transit-v6"))
 	case xray.TransitFamilyWG0:
-		return slices.Contains(activeInbounds, "transit-wg")
+		return slices.Contains(activeInbounds, "transit-wg") || slices.Contains(activeInbounds, "transit-wg-tcp")
 	default:
 		return false
 	}
@@ -2893,7 +2916,7 @@ func ResolveNodeProbeTargets(node store.Node, chains []store.Chain, allNodes []s
 	}
 	nodeByID := buildProbeNodeIndex(node, allNodes)
 	var ownInbounds []core.ClientInboundDescriptor
-	if coreType == core.CoreTypeXray {
+	if coreType == core.CoreTypeXray || coreType == core.CoreTypeSingbox {
 		ownInbounds, _ = core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(minimalXrayNodeConfig(node)))
 	}
 
@@ -2971,13 +2994,16 @@ func resolveChainNodeProbeTarget(
 				return 0, "", false
 			}
 			port := c.EntryPort
-			if strings.TrimSpace(c.ClientInboundTag) != "" {
+			switch {
+			case coreType == core.CoreTypeSingbox && desc.ListenPort > 0:
+				port = desc.ListenPort
+			case strings.TrimSpace(c.ClientInboundTag) != "":
 				if desc.BehindSNIMux {
 					port = ipmgmt.DefaultProbePort
 				} else {
 					port = desc.ListenPort
 				}
-			} else if port == 0 {
+			case port == 0:
 				port = ipmgmt.DefaultProbePort
 			}
 			return port, desc.SNI, true

@@ -1,0 +1,394 @@
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/prorok210/waygate/internal/xray"
+)
+
+// SingboxDriver implements CoreDriver and ClientInboundProvider for sing-box multiprotocol nodes.
+type SingboxDriver struct{}
+
+// NewSingboxDriver constructs a SingboxDriver.
+func NewSingboxDriver() *SingboxDriver {
+	return &SingboxDriver{}
+}
+
+// Spec returns the static CoreSpec for SingboxDriver.
+func (d *SingboxDriver) Spec() CoreSpec {
+	return CoreSpec{
+		Type:           CoreTypeSingbox,
+		DisplayName:    "sing-box (Hysteria2 / TUIC / AnyTLS / VLESS)",
+		ConfigFormat:   FormatJSON,
+		TemplateFormat: FormatJSON,
+		Capabilities: CoreCapabilities{
+			SupportsClientTermination: true,
+			SupportsL4Passthrough:     false,
+			SupportsLiveUserSync:      false,
+			SupportsTrafficStats:      false,
+			SupportsGracefulReload:    true,
+			SupportsRawTemplate:       true,
+		},
+	}
+}
+
+// ClientInbounds enumerates the effective client-facing inbounds for a sing-box node.
+func (d *SingboxDriver) ClientInbounds(nc NodeContext) ([]ClientInboundDescriptor, error) {
+	if nc.EffectiveCoreType() != CoreTypeSingbox {
+		return nil, fmt.Errorf("core: singbox driver cannot inspect client inbounds for core_type %q", nc.EffectiveCoreType())
+	}
+	inbs, err := xray.ResolveSingboxClientInbounds(nc.NormalizedNode())
+	if err != nil {
+		return nil, err
+	}
+	firstEnabledIdx := -1
+	for i, inb := range inbs {
+		if inb.EffectiveEnabled() {
+			firstEnabledIdx = i
+			break
+		}
+	}
+	out := make([]ClientInboundDescriptor, len(inbs))
+	for i, inb := range inbs {
+		netName := InboundNetworkTCP
+		if xray.SingboxInboundNetwork(inb.Protocol) == "udp" {
+			netName = InboundNetworkUDP
+		}
+		secMode := inb.SecurityMode
+		sni := inb.RealitySNI
+		if secMode != xray.SecurityModeReality {
+			sni = firstNonEmpty(inb.TLSSNI, strings.ToLower(strings.TrimSpace(nc.Node.PublicDomain)))
+		} else if sni == "" {
+			sni = nc.Node.RealitySNI
+		}
+		out[i] = ClientInboundDescriptor{
+			Tag:                   inb.Tag,
+			Label:                 inb.Label,
+			IsDefault:             i == firstEnabledIdx || (firstEnabledIdx == -1 && i == 0),
+			Enabled:               inb.EffectiveEnabled(),
+			Protocol:              inb.Protocol,
+			ListenPort:            inb.Port,
+			ListenScope:           singboxInboundListenScope(inb, secMode),
+			PublishedPort:         singboxInboundPublishedPort(inb),
+			Network:               netName,
+			Transport:             firstNonEmpty(inb.Transport, inb.Protocol),
+			SecurityMode:          secMode,
+			SNI:                   sni,
+			ALPN:                  append([]string(nil), inb.TLSALPN...),
+			SupportsL4Passthrough: netName == InboundNetworkTCP && secMode != xray.SecurityModeNone,
+			SNIRoutable:           netName == InboundNetworkTCP && secMode != xray.SecurityModeNone,
+			AcceptProxyProtocol:   inb.AcceptProxyProtocol,
+			CDNHost:               inb.CDNHost,
+			CDNPort:               inb.CDNPort,
+			WireTagPrefix:         xray.NamedInboundWireTagPrefix(inb.Tag),
+		}
+	}
+	return out, nil
+}
+
+func singboxInboundListenScope(inb SingboxInboundConfig, secMode string) string {
+	if secMode == xray.SecurityModeNone || inb.Listen == "127.0.0.1" || inb.Listen == "::1" {
+		return ListenScopeLoopback
+	}
+	return ListenScopePublic
+}
+
+func singboxInboundPublishedPort(inb SingboxInboundConfig) int {
+	if inb.CDNPort > 0 {
+		return inb.CDNPort
+	}
+	return inb.Port
+}
+
+// NormalizeCoreConfig parses, validates, and canonically serializes SingboxCoreConfig JSON.
+func (d *SingboxDriver) NormalizeCoreConfig(rawJSON string) (string, error) {
+	cfg, err := ParseSingboxCoreConfig(rawJSON)
+	if err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return "", fmt.Errorf("core: marshal singbox core config: %w", err)
+	}
+	return string(b), nil
+}
+
+// ValidateNode validates a NodeContext configured with core_type "singbox".
+func (d *SingboxDriver) ValidateNode(nc NodeContext) error {
+	if nc.EffectiveCoreType() != CoreTypeSingbox {
+		return fmt.Errorf("core: singbox driver cannot validate core_type %q", nc.EffectiveCoreType())
+	}
+	mode, err := normalizeConfigMode(nc.EffectiveConfigMode())
+	if err != nil {
+		return err
+	}
+	if _, err := ParseSingboxCoreConfig(nc.EffectiveCoreConfigJSON()); err != nil {
+		return err
+	}
+	if mode == ConfigModeTemplate {
+		if _, err := parseJSONObjectStrict(nc.EffectiveConfigTemplate(), MaxTemplateBytes, ErrInvalidTemplate); err != nil {
+			return err
+		}
+	}
+	if mode == ConfigModeRaw {
+		return d.ValidateWireConfig([]byte(nc.EffectiveConfigTemplate()))
+	}
+	return nil
+}
+
+// ValidateWireConfig validates raw sing-box JSON bytes fail-closed.
+func (d *SingboxDriver) ValidateWireConfig(raw []byte) error {
+	obj, err := parseJSONObjectStrict(string(raw), MaxRawConfigBytes, ErrInvalidRawConfig)
+	if err != nil {
+		return err
+	}
+	inbVal, hasInb := obj["inbounds"]
+	if !hasInb {
+		return fmt.Errorf("%w: missing inbounds array", ErrInvalidRawConfig)
+	}
+	inbList, ok := inbVal.([]any)
+	if !ok || len(inbList) == 0 {
+		return fmt.Errorf("%w: inbounds must be a non-empty array", ErrInvalidRawConfig)
+	}
+	for _, item := range inbList {
+		m, ok := item.(map[string]any)
+		if !ok || m == nil {
+			return fmt.Errorf("%w: inbound must be a JSON object", ErrInvalidRawConfig)
+		}
+		typ := strings.ToLower(strings.TrimSpace(strVal(m["type"])))
+		if typ == "" {
+			return fmt.Errorf("%w: inbound missing type", ErrInvalidRawConfig)
+		}
+		if err := validateRawSingboxInboundSecurity(m, typ); err != nil {
+			return err
+		}
+	}
+	return validateRawSingboxOutbounds(obj)
+}
+
+func validateRawSingboxInboundSecurity(m map[string]any, typ string) error {
+	if typ != xray.ClientProtocolVLESS {
+		return nil
+	}
+	tag := strings.ToLower(strings.TrimSpace(strVal(m["tag"])))
+	if tag == "transit-wg" {
+		return nil
+	}
+	if tr := mapVal(m["transport"]); tr != nil {
+		if strings.EqualFold(strings.TrimSpace(strVal(tr["type"])), xray.ClientTransportXHTTP) {
+			return fmt.Errorf("%w: singbox inbound %q cannot use xhttp transport", ErrInvalidRawConfig, strVal(m["tag"]))
+		}
+	}
+	tlsMap := mapVal(m["tls"])
+	tlsEnabled, _ := tlsMap["enabled"].(bool)
+	if tlsEnabled {
+		return nil
+	}
+	listen := strings.TrimSpace(strVal(m["listen"]))
+	if listen != "127.0.0.1" && listen != "::1" {
+		return fmt.Errorf("%w: plaintext VLESS inbound %q must bind strictly to loopback (127.0.0.1 or ::1)", ErrInvalidRawConfig, strVal(m["tag"]))
+	}
+	return nil
+}
+
+func validateRawSingboxOutbounds(obj map[string]any) error {
+	obsVal, hasObs := obj["outbounds"]
+	if !hasObs {
+		return nil
+	}
+	obsList, ok := obsVal.([]any)
+	if !ok {
+		return fmt.Errorf("%w: outbounds must be an array", ErrInvalidRawConfig)
+	}
+	for _, item := range obsList {
+		m, ok := item.(map[string]any)
+		if !ok || m == nil {
+			return fmt.Errorf("%w: outbound must be a JSON object", ErrInvalidRawConfig)
+		}
+		if tr := mapVal(m["transport"]); tr != nil {
+			if strings.EqualFold(strings.TrimSpace(strVal(tr["type"])), xray.ClientTransportXHTTP) {
+				return fmt.Errorf("%w: singbox outbound %q cannot use xhttp transport", ErrInvalidRawConfig, strVal(m["tag"]))
+			}
+		}
+	}
+	return nil
+}
+
+// Render builds sing-box wire configuration in managed, template, or raw mode with redaction and hashes.
+func (d *SingboxDriver) Render(ctx RenderContext) (RenderedConfig, error) {
+	state, nc, err := prepareSingboxRenderState(ctx)
+	if err != nil {
+		return RenderedConfig{}, err
+	}
+	mode, err := normalizeConfigMode(nc.EffectiveConfigMode())
+	if err != nil {
+		return RenderedConfig{}, err
+	}
+	if mode == ConfigModeRaw {
+		return d.renderRawMode(nc.EffectiveConfigTemplate())
+	}
+
+	plan, err := xray.BuildSingboxNodePlan(state, nc.Node.Name)
+	if err != nil {
+		return RenderedConfig{}, err
+	}
+	doc, err := buildSingboxWireConfig(plan)
+	if err != nil {
+		return RenderedConfig{}, err
+	}
+	if mode == ConfigModeTemplate {
+		doc, err = mergeSingboxTemplateDoc(doc, nc.EffectiveConfigTemplate())
+		if err != nil {
+			return RenderedConfig{}, err
+		}
+	}
+
+	wire, err := marshalJSONDeterministic(doc)
+	if err != nil {
+		return RenderedConfig{}, fmt.Errorf("core: marshal singbox config: %w", err)
+	}
+	redacted, err := RedactSingboxConfig(wire)
+	if err != nil {
+		return RenderedConfig{}, err
+	}
+	hash := sha256Hex(wire)
+	return RenderedConfig{
+		WireConfig:         wire,
+		RedactedWireConfig: redacted,
+		FullHash:           hash,
+		StructuralHash:     hash,
+		Format:             FormatJSON,
+	}, nil
+}
+
+func (d *SingboxDriver) renderRawMode(rawText string) (RenderedConfig, error) {
+	if err := d.ValidateWireConfig([]byte(rawText)); err != nil {
+		return RenderedConfig{}, err
+	}
+	var canonical any
+	if err := json.Unmarshal([]byte(rawText), &canonical); err != nil {
+		return RenderedConfig{}, fmt.Errorf("%w: %w", ErrInvalidRawConfig, err)
+	}
+	wire, err := marshalJSONDeterministic(canonical)
+	if err != nil {
+		return RenderedConfig{}, fmt.Errorf("%w: %w", ErrInvalidRawConfig, err)
+	}
+	redacted, err := RedactSingboxConfig(wire)
+	if err != nil {
+		return RenderedConfig{}, err
+	}
+	hash := sha256Hex(wire)
+	return RenderedConfig{
+		WireConfig:         wire,
+		RedactedWireConfig: redacted,
+		FullHash:           hash,
+		StructuralHash:     hash,
+		Format:             FormatJSON,
+	}, nil
+}
+
+func prepareSingboxRenderState(ctx RenderContext) (xray.ClusterState, NodeContext, error) {
+	state := ctx.State
+	nodes := make([]xray.NodeConfig, len(state.Nodes))
+	copy(nodes, state.Nodes)
+	var targetNC NodeContext
+	found := false
+
+	for i := range nodes {
+		nc := NodeContextFromNode(nodes[i])
+		if ctx.Nodes != nil {
+			if override, ok := ctx.Nodes[nodes[i].ID]; ok {
+				nc = override
+			}
+		}
+		n := nc.NormalizedNode()
+		if n.CoreType == CoreTypeXray {
+			cfg, err := XrayCoreConfigFromNode(n)
+			if err != nil {
+				return xray.ClusterState{}, NodeContext{}, err
+			}
+			if err := ApplyXrayCoreConfigToNode(cfg, &n); err != nil {
+				return xray.ClusterState{}, NodeContext{}, err
+			}
+		}
+		nodes[i] = n
+		if n.Name == ctx.NodeName {
+			targetNC = nc
+			targetNC.Node = n
+			found = true
+		}
+	}
+	if !found {
+		return xray.ClusterState{}, NodeContext{}, fmt.Errorf("core: node %q not found in cluster state", ctx.NodeName)
+	}
+	if targetNC.EffectiveCoreType() != CoreTypeSingbox {
+		return xray.ClusterState{}, NodeContext{}, fmt.Errorf("core: singbox driver cannot render core_type %q", targetNC.EffectiveCoreType())
+	}
+	state.Nodes = nodes
+	return state, targetNC, nil
+}
+
+func mergeSingboxTemplateDoc(managed map[string]any, rawTemplate string) (map[string]any, error) {
+	tmplObj, err := parseJSONObjectStrict(rawTemplate, MaxTemplateBytes, ErrInvalidTemplate)
+	if err != nil {
+		return nil, err
+	}
+	merged := cloneJSONMap(tmplObj)
+	for _, key := range []string{"log", "dns", "endpoints", "inbounds", "outbounds", "route"} {
+		val, ok := managed[key]
+		if ok {
+			merged[key] = val
+		} else {
+			delete(merged, key)
+		}
+	}
+	if tmplLog := mapVal(tmplObj["log"]); tmplLog != nil && mapVal(managed["log"]) != nil {
+		mergedLog := cloneJSONMap(tmplLog)
+		for k, v := range mapVal(managed["log"]) {
+			mergedLog[k] = v
+		}
+		merged["log"] = mergedLog
+	}
+	return merged, nil
+}
+
+// RedactSingboxConfig masks sensitive credential material in rendered sing-box JSON.
+func RedactSingboxConfig(wire []byte) ([]byte, error) {
+	var doc any
+	if err := json.Unmarshal(wire, &doc); err != nil {
+		return nil, fmt.Errorf("core: parse rendered singbox json for redaction: %w", err)
+	}
+	redactSingboxValue(doc, "")
+	return marshalJSONDeterministic(doc)
+}
+
+func redactSingboxValue(v any, parentKey string) {
+	switch cur := v.(type) {
+	case map[string]any:
+		redactSingboxMap(cur, parentKey)
+	case []any:
+		for _, elem := range cur {
+			redactSingboxValue(elem, parentKey)
+		}
+	}
+}
+
+func redactSingboxMap(cur map[string]any, parentKey string) {
+	for k, val := range cur {
+		lower := strings.ToLower(k)
+		if isSingboxSecretField(lower) || (lower == "uuid" && (parentKey == "users" || parentKey == "")) {
+			if s, ok := val.(string); ok && s != "" {
+				cur[k] = redactedSecretValue
+				continue
+			}
+		}
+		redactSingboxValue(val, lower)
+	}
+}
+
+func isSingboxSecretField(lower string) bool {
+	return lower == "private_key" || lower == "secret_key" || lower == "pre_shared_key" ||
+		lower == "password" || lower == "obfs_password"
+}
