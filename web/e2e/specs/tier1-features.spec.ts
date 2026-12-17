@@ -890,12 +890,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByTestId('node-core-setup-view')).toBeVisible();
       await page.getByTestId('activate-core-xray').click();
 
-      // Core Edit page opens for Xray setup; generate REALITY keypair, apply keys, and Activate & Apply
+      // Core Edit page opens for Xray setup; generate REALITY keypair (auto-saved) and Activate & Apply
       await expect(page).toHaveURL(/\/nodes\/\d+\/core\/edit\?driver=xray/);
       await expect(page.getByRole('heading', { level: 1, name: 'Configure Xray' })).toBeVisible();
       await page.getByRole('button', { name: /Generate REALITY Keypair/i }).click();
-      await expect(page.getByTestId('xray-keygen-result')).toBeVisible();
-      await page.getByRole('button', { name: /Apply Keys/i }).click();
+      await expect(page.getByTestId('xray-reality-public-key')).toBeVisible();
       await page.locator('#core-xray-reality-sni').fill(RFC_NODES.alpha.reality_sni);
       await page.getByRole('button', { name: 'Activate & Apply' }).click();
       await expect(page).toHaveURL(/\/nodes\/\d+\?tab=core/);
@@ -1099,7 +1098,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
-      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
+      await page.getByTestId('xray-inbound-edit-primary').click();
+      const primaryDrawer = page.getByTestId('xray-inbound-drawer-form');
+      await selectRadixOption(page, primaryDrawer.getByLabel('Client Transport'), 'vision');
+      await page.getByTestId('xray-inbound-drawer-apply-btn').click();
       await expect(page.getByText('Unsaved Draft')).toBeVisible();
 
       await page.getByRole('button', { name: 'Save & Apply' }).click();

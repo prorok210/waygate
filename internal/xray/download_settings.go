@@ -6,17 +6,30 @@ import (
 )
 
 func validateNodeXHTTPDownload(vn validatedNode, nodesByID map[int64]validatedNode, td transportDefaults) error {
-	if vn.hints.xhttpDownload == nil || !vn.hints.xhttpDownload.enabled {
-		return nil
-	}
-	_, err := resolveXHTTPDownloadSettings(vn, nodesByID, SubscriptionOptions{
+	opts := SubscriptionOptions{
 		XHTTPPath:     td.xhttpPath,
 		XHTTPMode:     td.xhttpMode,
 		XPaddingBytes: td.xPadding,
 		Fingerprint:   td.fp,
 		SpiderX:       td.spiderX,
-	})
-	return err
+	}
+	primary := resolvePrimaryClientInbound(vn, td)
+	if _, err := resolveInboundXHTTPDownloadSettings(vn, primary, nodesByID, opts); err != nil {
+		return err
+	}
+	for _, item := range vn.hints.clientInbounds {
+		if !item.enabled || item.xhttpDownload == nil || !item.xhttpDownload.enabled {
+			continue
+		}
+		inb, err := resolveNamedClientInbound(vn, item, td)
+		if err != nil {
+			return err
+		}
+		if _, err := resolveInboundXHTTPDownloadSettings(vn, inb, nodesByID, opts); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type resolvedDownloadTarget struct {
@@ -35,25 +48,37 @@ type resolvedDownloadTarget struct {
 	xhttpMode string
 }
 
-func resolveXHTTPDownloadSettings(
+func resolveInboundXHTTPDownloadSettings(
 	termVN validatedNode,
+	inb resolvedClientInbound,
 	nodesByID map[int64]validatedNode,
 	opts SubscriptionOptions,
 ) (map[string]any, error) {
-	dl := termVN.hints.xhttpDownload
+	dl := inb.xhttpDownload
 	if dl == nil || !dl.enabled {
 		return nil, nil
 	}
-	if termVN.clientTransport != ClientTransportXHTTP {
-		return nil, fmt.Errorf("xray: node %q xhttp_download requires client_transport %q", termVN.cfg.Name, ClientTransportXHTTP)
+	if inb.transport != ClientTransportXHTTP {
+		return nil, fmt.Errorf("xray: node %q inbound %q xhttp_download requires client_transport %q", termVN.cfg.Name, formatInboundScope(inb.tag), ClientTransportXHTTP)
 	}
+	effectiveVN := termVN
+	effectiveVN.securityMode = inb.securityMode
+	effectiveVN.clientTransport = inb.transport
+	effectiveVN.fingerprint = inb.fingerprint
+	effectiveVN.spiderX = inb.spiderX
+	effectiveVN.cfg.RealitySNI = inb.realitySNI
+	effectiveVN.hints.xhttpPath = inb.xhttpPath
+	effectiveVN.hints.xhttpHost = inb.xhttpHost
+	effectiveVN.hints.tlsSNI = inb.tlsSNI
+	effectiveVN.hints.tlsALPN = inb.tlsALPN
+	effectiveVN.hints.shortIDs = inb.shortIDs
 
 	var target resolvedDownloadTarget
 	var err error
 	if dl.targetMode == XHTTPDownloadTargetNode {
-		target, err = resolveNodeDownloadTarget(termVN, dl, nodesByID, opts)
+		target, err = resolveNodeDownloadTarget(effectiveVN, dl, nodesByID, opts)
 	} else {
-		target, err = resolveExplicitDownloadTarget(termVN, dl, opts)
+		target, err = resolveExplicitDownloadTarget(effectiveVN, dl, opts)
 	}
 	if err != nil {
 		return nil, err

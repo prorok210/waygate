@@ -33,6 +33,8 @@ type nodeMirrorPorts struct {
 	transitPort        int
 	coverTLSPort       int
 	haproxyDefaultPort int
+	namedClientPorts   map[int]string
+	namedCoverTLSPorts map[int]string
 	serverNames        []string
 }
 
@@ -73,21 +75,7 @@ func applyCoreConfigMirrorPorts(cfg *nodeMirrorPorts, raw, realitySNI string) st
 	case core.CoreTypeXray:
 		var xc core.XrayCoreConfig
 		if err := json.Unmarshal([]byte(raw), &xc); err == nil {
-			if xc.ExitSNIMux != nil {
-				cfg.exitSNIMux = *xc.ExitSNIMux
-			}
-			if xc.DirectPort > 0 {
-				cfg.directPort = xc.DirectPort
-			}
-			if xc.TransitPort > 0 {
-				cfg.transitPort = xc.TransitPort
-			}
-			if xc.CoverTLSPort > 0 {
-				cfg.coverTLSPort = xc.CoverTLSPort
-			}
-			if sni := strings.TrimSpace(xc.RealitySNI); sni != "" {
-				realitySNI = sni
-			}
+			return applyXrayMirrorPorts(cfg, xc, realitySNI)
 		}
 	case core.CoreTypeHAProxy:
 		var hc core.HAProxyCoreConfig
@@ -96,6 +84,54 @@ func applyCoreConfigMirrorPorts(cfg *nodeMirrorPorts, raw, realitySNI string) st
 		}
 	}
 	return realitySNI
+}
+
+func applyXrayMirrorPorts(cfg *nodeMirrorPorts, xc core.XrayCoreConfig, realitySNI string) string {
+	if xc.ExitSNIMux != nil {
+		cfg.exitSNIMux = *xc.ExitSNIMux
+	}
+	if xc.DirectPort > 0 {
+		cfg.directPort = xc.DirectPort
+	}
+	if xc.TransitPort > 0 {
+		cfg.transitPort = xc.TransitPort
+	}
+	if xc.CoverTLSPort > 0 {
+		cfg.coverTLSPort = xc.CoverTLSPort
+	}
+	if sni := strings.TrimSpace(xc.RealitySNI); sni != "" {
+		realitySNI = sni
+	}
+	if strings.EqualFold(strings.TrimSpace(xc.SecurityMode), xray.SecurityModeTLS) {
+		if tlsSNI := strings.TrimSpace(xc.TLSSNI); tlsSNI != "" {
+			realitySNI = tlsSNI
+		}
+	}
+	primaryRealityMode := firstNonEmpty(strings.ToLower(strings.TrimSpace(xc.RealityMode)), xray.RealityModeSelfSteal)
+	collectXrayNamedMirrorPorts(cfg, xc.ClientInbounds, primaryRealityMode)
+	return realitySNI
+}
+
+func collectXrayNamedMirrorPorts(cfg *nodeMirrorPorts, inbounds []core.XrayClientInboundConfig, primaryRealityMode string) {
+	for _, inb := range inbounds {
+		if !inb.EffectiveEnabled() {
+			continue
+		}
+		if inb.Port > 0 {
+			if cfg.namedClientPorts == nil {
+				cfg.namedClientPorts = make(map[int]string)
+			}
+			cfg.namedClientPorts[inb.Port] = inb.Tag
+		}
+		sec := firstNonEmpty(strings.ToLower(strings.TrimSpace(inb.SecurityMode)), xray.SecurityModeReality)
+		rm := firstNonEmpty(strings.ToLower(strings.TrimSpace(inb.RealityMode)), primaryRealityMode)
+		if sec == xray.SecurityModeReality && rm == xray.RealityModeSelfSteal && inb.CoverTLSPort > 0 {
+			if cfg.namedCoverTLSPorts == nil {
+				cfg.namedCoverTLSPorts = make(map[int]string)
+			}
+			cfg.namedCoverTLSPorts[inb.CoverTLSPort] = inb.Tag
+		}
+	}
 }
 
 func needsAgentPrivilegedBind(listenMode string, listenPort int) bool {
@@ -157,6 +193,20 @@ func checkXrayStaticPortCollision(nodeName string, cfg nodeMirrorPorts, listenPo
 			hint:    "Choose a dedicated_port that does not collide with Xray cover_tls_port.",
 		}
 	}
+	if tag, hit := cfg.namedClientPorts[listenPort]; hit {
+		return &nodePortCollision{
+			code:    "port_conflicts_xray_client_inbound_port",
+			message: fmt.Sprintf("port %d on xray node %q conflicts with Xray client_inbound %q", listenPort, nodeName, tag),
+			hint:    "Choose a dedicated_port that does not collide with any configured Xray client inbound.",
+		}
+	}
+	if tag, hit := cfg.namedCoverTLSPorts[listenPort]; hit {
+		return &nodePortCollision{
+			code:    "port_conflicts_xray_cover_tls_port",
+			message: fmt.Sprintf("port %d on xray node %q conflicts with Xray client_inbound %q cover_tls_port", listenPort, nodeName, tag),
+			hint:    "Choose a dedicated_port that does not collide with Xray cover_tls_port.",
+		}
+	}
 	return nil
 }
 
@@ -212,19 +262,17 @@ func (m *MirrorManager) matchChainEntryPortCollision(
 		return nil
 	}
 	if hops[0].IsNode() && hops[0].NodeIDValue() == node.ID {
-		ep := c.EntryPort
-		if ep == 0 {
-			ep = xray.DefaultPublicPort
-		}
+		ep := effectiveXrayChainListenPort(node, c)
 		if listenPort == ep {
 			return chainEntryCollision(node.Name, c.Name, listenPort)
 		}
 	}
-	if c.EntryPort > 0 && listenPort == c.EntryPort {
-		if *nodeByID == nil {
-			*nodeByID = m.loadNodeMapBestEffort(ctx)
-		}
-		if xrayHopPrecededByHAProxy(hops, node.ID, *nodeByID) {
+	if *nodeByID == nil {
+		*nodeByID = m.loadNodeMapBestEffort(ctx)
+	}
+	if xrayHopPrecededByHAProxy(hops, node.ID, *nodeByID) {
+		targetPort := resolveXrayL4TargetPortBestEffort(node, c.EntryPort, c.ClientInboundTag)
+		if targetPort > 0 && listenPort == targetPort {
 			return chainEntryCollision(node.Name, c.Name, listenPort)
 		}
 	}
@@ -347,6 +395,57 @@ func chainTouchesNodeID(hops []store.ChainHop, nodeID int64) bool {
 	return false
 }
 
+func resolveXrayL4TargetPortBestEffort(node store.Node, entryPort int, clientInboundTag string) int {
+	port, err := xray.EffectiveChainL4TargetPort(minimalXrayNodeConfig(node), xray.ChainConfig{
+		EntryPort:        entryPort,
+		ClientInboundTag: clientInboundTag,
+	})
+	if err == nil && port > 0 {
+		return port
+	}
+	if entryPort > 0 {
+		return entryPort
+	}
+	if node.ExitSNIMux {
+		if node.DirectPort > 0 {
+			return node.DirectPort
+		}
+		return xray.DefaultDirectPort
+	}
+	return xray.DefaultPublicPort
+}
+
+func effectiveXrayChainListenPort(node store.Node, c store.Chain) int {
+	if strings.TrimSpace(c.ClientInboundTag) != "" {
+		return resolveXrayL4TargetPortBestEffort(node, c.EntryPort, c.ClientInboundTag)
+	}
+	if c.EntryPort > 0 {
+		return c.EntryPort
+	}
+	return xray.DefaultPublicPort
+}
+
+func minimalXrayNodeConfig(n store.Node) xray.NodeConfig {
+	return xray.NodeConfig{
+		ID:               n.ID,
+		Name:             n.Name,
+		CoreType:         normalizeNodeCoreType(n.CoreType),
+		CoreConfigJSON:   n.CoreConfigJSON,
+		ConfigMode:       normalizeNodeConfigMode(n.ConfigMode),
+		PublicDomain:     n.PublicDomain,
+		RealityMode:      n.RealityMode,
+		RealitySNI:       n.RealitySNI,
+		RealityDest:      n.RealityDest,
+		CoverTLSPort:     n.CoverTLSPort,
+		ExitSNIMux:       n.ExitSNIMux,
+		DirectPort:       n.DirectPort,
+		TransitPort:      n.TransitPort,
+		ClientTransport:  n.ClientTransport,
+		TransitTransport: n.TransitTransport,
+		Enabled:          n.Enabled,
+	}
+}
+
 func chainTerminatingDownstreamSNIs(c store.Chain, nodeID int64, nodeByID map[int64]store.Node) []string {
 	if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole {
 		return nil
@@ -362,6 +461,14 @@ func chainTerminatingDownstreamSNIs(c store.Chain, nodeID int64, nodeByID map[in
 	termNode, ok := nodeByID[hops[termIdx].NodeIDValue()]
 	if !ok {
 		return nil
+	}
+	if inbounds, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(minimalXrayNodeConfig(termNode))); err == nil {
+		if desc, found := core.FindClientInbound(inbounds, c.ClientInboundTag); found {
+			if normSNI := normalizeMirrorDomainInput(desc.SNI); normSNI != "" {
+				return []string{normSNI}
+			}
+			return nil
+		}
 	}
 	return effectiveNodeMirrorPorts(termNode).serverNames
 }

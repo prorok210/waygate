@@ -92,6 +92,7 @@ export function createEmptyDraft(nodes: NodeDTO[], seq = 1): ChainDraft {
     name: '',
     label: '',
     entryPort: 0,
+    clientInboundTag: '',
     egressMode: 'direct',
     gatewayId: null,
     enabled: true,

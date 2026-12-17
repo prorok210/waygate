@@ -53,6 +53,7 @@ export const nodesWorkbenchRu = {
   previewTabSingbox: 'Sing-box',
   previewTabXray: 'Xray JSON',
   previewSyntheticBadge: 'Пример цепочки',
+  previewSyntheticInboundsBanner: 'Включены тестовые эндпоинты для непривязанных входов: {{list}}',
   previewEndpointsCount: 'Эндпоинтов: {{count}}',
   previewNoEndpointsTitle: 'Нет публикуемых эндпоинтов подписки',
   previewNoEndpointsBody:

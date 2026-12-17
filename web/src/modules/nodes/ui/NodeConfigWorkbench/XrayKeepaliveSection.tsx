@@ -1,6 +1,10 @@
-import { FormField, Switch, TextInput } from '@/common/ui';
+import { useState } from 'react';
+import { parseOptionalUnsignedInt } from '@/common/numericInput';
+import { FormField, Switch } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { parseOptionalInt, setNestedConfigField, type XrayResolvedConfig } from '../../model/nodeCoreModel';
+import { setNestedConfigField, type XrayResolvedConfig } from '../../model/nodeCoreModel';
+import { formatKeepAliveError, formatXMuxRangeError } from '../../model/nodeNumericValidation';
+import { RangeTextInput, UnsignedIntInput } from './NumericFieldInput';
 
 export interface XrayKeepaliveSectionProps {
   values: XrayResolvedConfig;
@@ -10,6 +14,12 @@ export interface XrayKeepaliveSectionProps {
 
 export function XrayKeepaliveSection({ values, coreConfig, onChangeConfig }: XrayKeepaliveSectionProps) {
   const { t } = useI18n();
+  const [focusedRange, setFocusedRange] = useState<'concurrency' | 'connections' | null>(null);
+
+  const keepAliveErr = formatKeepAliveError(values.xmux_h_keep_alive_period, t);
+  const concurrencyErr = formatXMuxRangeError(values.xmux_max_concurrency, t, focusedRange === 'concurrency');
+  const connectionsErr = formatXMuxRangeError(values.xmux_max_connections, t, focusedRange === 'connections');
+  const tcpKeepAliveErr = formatKeepAliveError(values.sockopt_tcp_keep_alive_interval, t);
 
   return (
     <section className="flex flex-col gap-4 px-6 py-5">
@@ -20,66 +30,86 @@ export function XrayKeepaliveSection({ values, coreConfig, onChangeConfig }: Xra
 
       <div className="flex min-w-0 flex-col gap-4">
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-          <FormField id="core-xray-xmux-keepalive" label={t('cores.xrayForm.xmuxKeepAlivePeriod')}>
-            <TextInput
+          <FormField
+            id="core-xray-xmux-keepalive"
+            label={t('cores.xrayForm.xmuxKeepAlivePeriod')}
+            error={keepAliveErr}
+          >
+            <UnsignedIntInput
               id="core-xray-xmux-keepalive"
-              type="text"
-              inputMode="numeric"
-              monospace
+              maxLength={6}
+              hasError={Boolean(keepAliveErr)}
               placeholder="30"
               value={values.xmux_h_keep_alive_period}
-              onChange={(e) =>
+              onValueChange={(digits) =>
                 onChangeConfig(
                   setNestedConfigField(
                     coreConfig,
                     'xmux',
                     'h_keep_alive_period',
-                    parseOptionalInt(e.target.value),
+                    parseOptionalUnsignedInt(digits),
                   ),
                 )
               }
             />
           </FormField>
 
-          <FormField id="core-xray-xmux-concurrency" label={t('cores.xrayForm.xmuxMaxConcurrency')}>
-            <TextInput
+          <FormField
+            id="core-xray-xmux-concurrency"
+            label={t('cores.xrayForm.xmuxMaxConcurrency')}
+            error={concurrencyErr}
+          >
+            <RangeTextInput
               id="core-xray-xmux-concurrency"
-              monospace
+              maxLength={15}
+              hasError={Boolean(concurrencyErr)}
               placeholder="16-32"
               value={values.xmux_max_concurrency}
-              onChange={(e) =>
-                onChangeConfig(setNestedConfigField(coreConfig, 'xmux', 'max_concurrency', e.target.value))
+              onFocus={() => setFocusedRange('concurrency')}
+              onBlur={() => setFocusedRange((prev) => (prev === 'concurrency' ? null : prev))}
+              onValueChange={(range) =>
+                onChangeConfig(setNestedConfigField(coreConfig, 'xmux', 'max_concurrency', range))
               }
             />
           </FormField>
 
-          <FormField id="core-xray-xmux-connections" label={t('cores.xrayForm.xmuxMaxConnections')}>
-            <TextInput
+          <FormField
+            id="core-xray-xmux-connections"
+            label={t('cores.xrayForm.xmuxMaxConnections')}
+            error={connectionsErr}
+          >
+            <RangeTextInput
               id="core-xray-xmux-connections"
-              monospace
-              placeholder="0"
+              maxLength={15}
+              hasError={Boolean(connectionsErr)}
+              placeholder={t('cores.xrayForm.xmuxConnectionsPlaceholder')}
               value={values.xmux_max_connections}
-              onChange={(e) =>
-                onChangeConfig(setNestedConfigField(coreConfig, 'xmux', 'max_connections', e.target.value))
+              onFocus={() => setFocusedRange('connections')}
+              onBlur={() => setFocusedRange((prev) => (prev === 'connections' ? null : prev))}
+              onValueChange={(range) =>
+                onChangeConfig(setNestedConfigField(coreConfig, 'xmux', 'max_connections', range))
               }
             />
           </FormField>
 
-          <FormField id="core-xray-sockopt-keepalive" label={t('cores.xrayForm.sockoptKeepAliveInterval')}>
-            <TextInput
+          <FormField
+            id="core-xray-sockopt-keepalive"
+            label={t('cores.xrayForm.sockoptKeepAliveInterval')}
+            error={tcpKeepAliveErr}
+          >
+            <UnsignedIntInput
               id="core-xray-sockopt-keepalive"
-              type="text"
-              inputMode="numeric"
-              monospace
+              maxLength={6}
+              hasError={Boolean(tcpKeepAliveErr)}
               placeholder="30"
               value={values.sockopt_tcp_keep_alive_interval}
-              onChange={(e) =>
+              onValueChange={(digits) =>
                 onChangeConfig(
                   setNestedConfigField(
                     coreConfig,
                     'sockopt',
                     'tcp_keep_alive_interval',
-                    parseOptionalInt(e.target.value),
+                    parseOptionalUnsignedInt(digits),
                   ),
                 )
               }
@@ -99,20 +129,6 @@ export function XrayKeepaliveSection({ values, coreConfig, onChangeConfig }: Xra
             />
             <label htmlFor="core-xray-sockopt-tfo" className="cursor-pointer text-[0.8125rem] text-fg">
               {t('cores.xrayForm.sockoptTcpFastOpen')}
-            </label>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <Switch
-              id="core-xray-sockopt-proxy"
-              aria-label={t('cores.xrayForm.sockoptAcceptProxyProtocol')}
-              checked={values.sockopt_accept_proxy_protocol}
-              onCheckedChange={(checked) =>
-                onChangeConfig(setNestedConfigField(coreConfig, 'sockopt', 'accept_proxy_protocol', checked))
-              }
-            />
-            <label htmlFor="core-xray-sockopt-proxy" className="cursor-pointer text-[0.8125rem] text-fg">
-              {t('cores.xrayForm.sockoptAcceptProxyProtocol')}
             </label>
           </div>
         </div>

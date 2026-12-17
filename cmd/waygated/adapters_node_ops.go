@@ -377,12 +377,7 @@ func (s *ipServiceAdapter) maybeUpdateRotatedPrimaryIPMeta(
 	if err != nil {
 		return err
 	}
-	latest, err := s.store.GetNodeByID(ctx, nodeID)
-	if err != nil {
-		return err
-	}
-	latest.IPProviderMetaJSON = string(rawMeta)
-	return s.store.UpdateNode(ctx, latest)
+	return s.store.UpdateNodeIPProviderMeta(ctx, nodeID, string(rawMeta))
 }
 
 func (s *ipServiceAdapter) maybeUpdateRotatedNodeDNS(

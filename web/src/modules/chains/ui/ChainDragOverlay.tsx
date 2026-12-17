@@ -84,6 +84,7 @@ export function ChainDragOverlay({
         hopIndex: idx,
         entryPort: draft.entryPort,
         role,
+        clientInboundTag: draft.clientInboundTag,
       });
 
       const safeScale = Number.isFinite(canvasScale) && canvasScale > 0 ? canvasScale : 1;

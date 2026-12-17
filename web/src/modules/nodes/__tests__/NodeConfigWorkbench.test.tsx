@@ -195,8 +195,11 @@ describe('NodeConfigWorkbench', () => {
     expect(await screen.findByRole('radio', { name: 'Builder' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByRole('radio', { name: /Template/i })).not.toBeInTheDocument();
 
-    // Edit Builder field -> switching to Raw silently renders live preview into the Raw editor
-    await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'vision');
+    // Edit Primary inbound via drawer -> switching to Raw silently renders live preview into the Raw editor
+    await user.click(screen.getByTestId('xray-inbound-edit-primary'));
+    const drawer = await screen.findByTestId('xray-inbound-drawer-form');
+    await selectRadixOption(user, within(drawer).getByLabelText(/Client Transport/i), 'vision');
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
     expect(screen.getByText('Unsaved Draft')).toBeInTheDocument();
 
     await user.click(screen.getByRole('radio', { name: 'Raw' }));
@@ -706,14 +709,9 @@ describe('NodeConfigWorkbench', () => {
     await selectRadixOption(user, await screen.findByLabelText(/uTLS Fingerprint/i), 'chrome');
     expect(screen.queryByText(/Chrome fingerprint DPI/i)).not.toBeInTheDocument();
 
-    // Inline REALITY keypair generation + one-click Apply keys to node
+    // One-click REALITY keypair generation immediately saves keys to node and fills public key + short ID
     await user.click(screen.getByRole('button', { name: 'Generate REALITY Keypair' }));
     await waitFor(() => expect(keygenSpy).toHaveBeenCalledTimes(1));
-    const keygenCard = await screen.findByTestId('xray-keygen-result');
-    expect(within(keygenCard).getByText('example-public-key-inline-0001')).toBeInTheDocument();
-    expect(within(keygenCard).getByText('cafebabe')).toBeInTheDocument();
-
-    await user.click(within(keygenCard).getByRole('button', { name: 'Apply keys to node' }));
     await waitFor(() =>
       expect(patchSpy).toHaveBeenCalledWith(1, {
         reality_private_key: 'example-private-key-inline-001',
@@ -721,6 +719,12 @@ describe('NodeConfigWorkbench', () => {
         reality_short_id: 'cafebabe',
       }),
     );
+    expect(screen.getByTestId('xray-reality-public-key')).toHaveAttribute(
+      'title',
+      'example-public-key-inline-0001',
+    );
+    expect((screen.getByLabelText(/Default Short IDs/i) as HTMLInputElement).value).toContain('cafebabe');
+    expect(screen.queryByRole('button', { name: /Apply keys to node/i })).not.toBeInTheDocument();
 
     const tlsChip = screen.getByLabelText('tls');
     await user.click(tlsChip);
@@ -802,10 +806,7 @@ describe('NodeConfigWorkbench', () => {
     expect(within(routesTable).getByText('cdn.example.com')).toBeInTheDocument();
     expect(within(routesTable).getByText(':443')).toBeInTheDocument();
     expect(within(routesTable).getByText('core-de-02')).toBeInTheDocument();
-    expect(within(routesTable).getByRole('link', { name: 'EU XHTTP' })).toHaveAttribute(
-      'href',
-      '/chains?chain=20',
-    );
+    expect(within(routesTable).getByRole('link', { name: 'EU XHTTP' })).toHaveAttribute('href', '/chains/20');
     unmount();
 
     const { wrapper } = renderWithProviders(

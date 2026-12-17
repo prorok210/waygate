@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useBlocker, useNavigate, useParams } from '@tanstack/react-router';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import {
   Button,
@@ -25,6 +25,7 @@ export function NodeCoreEditPage() {
 
   const [isDirty, setIsDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const allowLeaveRef = useRef(false);
 
   const trimmedId = (id ?? '').trim();
   const parsedId = /^\d+$/.test(trimmedId) ? Number.parseInt(trimmedId, 10) : Number.NaN;
@@ -51,7 +52,17 @@ export function NodeCoreEditPage() {
     enabled: validNodeId !== null,
   });
 
+  const configuredForGuard = detailQuery.data ? isNodeCoreConfigured(detailQuery.data.node) : false;
+  const shouldBlockNav = isDirty && configuredForGuard;
+
+  const blocker = useBlocker({
+    shouldBlockFn: () => shouldBlockNav && !allowLeaveRef.current,
+    withResolver: true,
+    enableBeforeUnload: false,
+  });
+
   const goBackToCoreTab = () => {
+    allowLeaveRef.current = true;
     if (validNodeId === null) {
       void navigate({ to: '/nodes' });
       return;
@@ -64,8 +75,7 @@ export function NodeCoreEditPage() {
   };
 
   const requestBack = () => {
-    const configured = detailQuery.data ? isNodeCoreConfigured(detailQuery.data.node) : true;
-    if (isDirty && configured) {
+    if (shouldBlockNav) {
       setDiscardOpen(true);
       return;
     }
@@ -216,16 +226,26 @@ export function NodeCoreEditPage() {
       />
 
       <ConfirmDialog
-        open={discardOpen}
-        onOpenChange={setDiscardOpen}
+        open={discardOpen || blocker.status === 'blocked'}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDiscardOpen(false);
+            blocker.reset?.();
+          }
+        }}
         variant="destructive"
         title={t('nodes.coreTab.discardEditTitle')}
         description={t('nodes.coreTab.discardEditDescription')}
         confirmLabel={t('nodes.coreTab.discardAndLeave')}
         cancelLabel={t('common.keepEditing')}
         onConfirm={() => {
+          allowLeaveRef.current = true;
           setDiscardOpen(false);
-          goBackToCoreTab();
+          if (blocker.status === 'blocked') {
+            blocker.proceed();
+          } else {
+            goBackToCoreTab();
+          }
         }}
       />
     </div>

@@ -233,9 +233,13 @@ func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 	if err := s.checkCoreSwitchMirrorCompatibility(ctx, node, targetCore); err != nil {
 		return err
 	}
-	chainsUsing, err := s.store.ListChainsUsingNode(ctx, node.ID, true)
+	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
-		return fmt.Errorf("sync: list chains using node %q: %w", node.Name, err)
+		return fmt.Errorf("sync: list nodes for core switch check: %w", err)
+	}
+	chainsUsing, err := s.checkCoreSwitchNamedInboundRefs(ctx, node, targetCore, allNodes)
+	if err != nil {
+		return err
 	}
 	if len(chainsUsing) == 0 {
 		return nil
@@ -250,10 +254,6 @@ func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 	candidate.ConfigMode = core.ConfigModeManaged
 	candidate.ConfigTemplateEnc = ""
 
-	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
-	if err != nil {
-		return fmt.Errorf("sync: list nodes for core switch check: %w", err)
-	}
 	allChains, err := s.store.ListChains(ctx)
 	if err != nil {
 		return fmt.Errorf("sync: list chains for core switch check: %w", err)
@@ -274,6 +274,38 @@ func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 		return fmt.Errorf("%w: switching node %q to %q breaks active chains: %w", ErrConfigConflict, node.Name, targetCore, err)
 	}
 	return nil
+}
+
+func (s *ClusterSyncer) checkCoreSwitchNamedInboundRefs(
+	ctx context.Context,
+	node store.Node,
+	targetCore string,
+	allNodes []store.Node,
+) ([]store.Chain, error) {
+	nodeByID := make(map[int64]store.Node, len(allNodes)+1)
+	for _, n := range allNodes {
+		nodeByID[n.ID] = n
+	}
+	nodeByID[node.ID] = node
+
+	allUsing, err := s.store.ListChainsUsingNode(ctx, node.ID, false)
+	if err != nil {
+		return nil, fmt.Errorf("sync: list chains using node %q: %w", node.Name, err)
+	}
+	enabled := make([]store.Chain, 0, len(allUsing))
+	for _, ch := range allUsing {
+		if strings.TrimSpace(ch.ClientInboundTag) != "" {
+			hops := sortedStoreChainHops(ch.Hops)
+			termIdx := resolveStoreChainTerminatingIdx(hops, nodeByID)
+			if termIdx >= 0 && termIdx < len(hops) && hops[termIdx].IsNode() && hops[termIdx].NodeIDValue() == node.ID {
+				return nil, fmt.Errorf("%w: cannot switch node %q to %q while chain %q references client_inbound_tag %q", ErrConfigConflict, node.Name, targetCore, ch.Name, ch.ClientInboundTag)
+			}
+		}
+		if ch.Enabled {
+			enabled = append(enabled, ch)
+		}
+	}
+	return enabled, nil
 }
 
 func (s *ClusterSyncer) checkCoreSwitchMirrorCompatibility(ctx context.Context, node store.Node, targetCore string) error {

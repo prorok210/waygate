@@ -32,6 +32,14 @@ const (
 	// FormatHAProxy identifies HAProxy configuration syntax.
 	FormatHAProxy = "haproxy"
 
+	InboundNetworkTCP  = "tcp"
+	InboundNetworkUDP  = "udp"
+	InboundNetworkBoth = "both"
+
+	ListenScopePublic   = "public"
+	ListenScopeLoopback = "loopback"
+	ListenScopeWG0      = "wg0"
+
 	// MaxTemplateBytes caps template payloads at 1 MiB.
 	MaxTemplateBytes = 1 << 20
 	// MaxRawConfigBytes caps raw wire config payloads at 1 MiB.
@@ -179,6 +187,72 @@ type RenderedConfig struct {
 	FullHash           string `json:"full_hash"`
 	StructuralHash     string `json:"structural_hash"`
 	Format             string `json:"format"`
+}
+
+// ClientInboundDescriptor is a core-agnostic projection of a client-facing listener
+// declared on a terminating node (primary default or additional named inbound).
+type ClientInboundDescriptor struct {
+	Tag                   string   `json:"tag"`
+	Label                 string   `json:"label,omitempty"`
+	IsDefault             bool     `json:"is_default"`
+	Enabled               bool     `json:"enabled"`
+	Protocol              string   `json:"protocol"`
+	Network               string   `json:"network"`
+	Transport             string   `json:"transport"`
+	SecurityMode          string   `json:"security_mode"`
+	ListenPort            int      `json:"listen_port"`
+	ListenScope           string   `json:"listen_scope"`
+	PublishedPort         int      `json:"published_port"`
+	SNI                   string   `json:"sni,omitempty"`
+	ALPN                  []string `json:"alpn,omitempty"`
+	CDNHost               string   `json:"cdn_host,omitempty"`
+	CDNPort               int      `json:"cdn_port,omitempty"`
+	BehindSNIMux          bool     `json:"behind_sni_mux"`
+	AcceptProxyProtocol   *bool    `json:"accept_proxy_protocol,omitempty"`
+	SupportsL4Passthrough bool     `json:"supports_l4_passthrough"`
+	SNIRoutable           bool     `json:"sni_routable"`
+	WireTagPrefix         string   `json:"wire_tag_prefix"`
+}
+
+// ClientInboundProvider is an optional interface implemented by CoreDriver implementations
+// whose nodes terminate client proxy sessions (e.g. Xray, future sing-box).
+type ClientInboundProvider interface {
+	ClientInbounds(nc NodeContext) ([]ClientInboundDescriptor, error)
+}
+
+// ResolveNodeClientInbounds projects all client inbounds for nc using reg (returning an
+// empty slice for cores that do not terminate client traffic such as haproxy or none).
+func ResolveNodeClientInbounds(reg *Registry, nc NodeContext) ([]ClientInboundDescriptor, error) {
+	ct := nc.EffectiveCoreType()
+	if ct == CoreTypeNone {
+		return []ClientInboundDescriptor{}, nil
+	}
+	if reg == nil {
+		reg = DefaultRegistry()
+	}
+	drv, err := reg.Resolve(ct)
+	if err != nil {
+		return nil, err
+	}
+	provider, ok := drv.(ClientInboundProvider)
+	if !ok {
+		return []ClientInboundDescriptor{}, nil
+	}
+	return provider.ClientInbounds(nc)
+}
+
+// FindClientInbound returns the descriptor matching tag ("" matches the primary/default inbound).
+func FindClientInbound(inbounds []ClientInboundDescriptor, tag string) (ClientInboundDescriptor, bool) {
+	trimmed := strings.TrimSpace(tag)
+	for _, inb := range inbounds {
+		if trimmed == "" && inb.IsDefault {
+			return inb, true
+		}
+		if trimmed != "" && inb.Tag == trimmed {
+			return inb, true
+		}
+	}
+	return ClientInboundDescriptor{}, false
 }
 
 // CoreDriver defines the extensible interface implemented by each proxy/relay core.

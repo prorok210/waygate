@@ -254,6 +254,7 @@ export function useShellLiveData({
           entryPort: chain.entry_port,
           hops: chain.hops,
           nodesById,
+          clientInboundTag: chain.client_inbound_tag,
         }),
         t('chains.entryPortDefaultTag'),
       );

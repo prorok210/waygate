@@ -389,6 +389,28 @@ func HasXHTTPEndpoints(p *Profile) bool {
 	return false
 }
 
+// FilterSingBoxCompatibleProfile returns a shallow copy of p containing only endpoints
+// whose transport is natively supported by sing-box (excluding Xray XHTTP endpoints).
+func FilterSingBoxCompatibleProfile(p *Profile) (*Profile, bool) {
+	if p == nil || len(p.Endpoints) == 0 {
+		return nil, false
+	}
+	compat := make([]Endpoint, 0, len(p.Endpoints))
+	for _, ep := range p.Endpoints {
+		t := strings.ToLower(strings.TrimSpace(ep.Transport))
+		if t == "" || t == TransportXHTTP {
+			continue
+		}
+		compat = append(compat, ep)
+	}
+	if len(compat) == 0 {
+		return nil, false
+	}
+	cp := *p
+	cp.Endpoints = compat
+	return &cp, true
+}
+
 // Provider fetches subscription profiles by subscription token.
 type Provider interface {
 	GetProfileByToken(ctx context.Context, subToken string) (*Profile, error)

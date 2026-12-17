@@ -152,6 +152,7 @@ describe('canvasLayout zoom & auto-fit math', () => {
       name: 'demo',
       label: '',
       entryPort: 443,
+      clientInboundTag: '',
       egressMode: 'direct',
       gatewayId: null,
       enabled: true,

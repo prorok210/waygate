@@ -346,16 +346,17 @@ type ExternalGateway struct {
 
 // Chain represents a row in the chains table with its ordered hops.
 type Chain struct {
-	ID         int64
-	Name       string
-	Label      string
-	EntryPort  int
-	EgressMode string // "direct" | "gateway" | "blackhole"
-	GatewayID  *int64
-	Enabled    bool
-	Hops       []ChainHop
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID               int64
+	Name             string
+	Label            string
+	EntryPort        int
+	ClientInboundTag string // "" = terminating node primary/default inbound; else named inbound tag
+	EgressMode       string // "direct" | "gateway" | "blackhole"
+	GatewayID        *int64
+	Enabled          bool
+	Hops             []ChainHop
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 const (

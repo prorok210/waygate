@@ -700,7 +700,13 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
-      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
+      await page.getByTestId('xray-inbound-edit-primary').click();
+      await selectRadixOption(
+        page,
+        page.getByTestId('xray-inbound-drawer-form').getByLabel('Client Transport'),
+        'vision',
+      );
+      await page.getByTestId('xray-inbound-drawer-apply-btn').click();
       await page.getByRole('button', { name: 'Save & Apply' }).click();
 
       await expect(page.getByText('Saved Without Live Apply')).toBeVisible();
@@ -718,7 +724,13 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
-      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
+      await page.getByTestId('xray-inbound-edit-primary').click();
+      await selectRadixOption(
+        page,
+        page.getByTestId('xray-inbound-drawer-form').getByLabel('Client Transport'),
+        'vision',
+      );
+      await page.getByTestId('xray-inbound-drawer-apply-btn').click();
       await page.getByRole('button', { name: 'Save & Apply' }).click();
       await expect(page.getByRole('button', { name: 'Retry Sync' })).toBeVisible();
 
@@ -814,7 +826,13 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
-      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
+      await page.getByTestId('xray-inbound-edit-primary').click();
+      await selectRadixOption(
+        page,
+        page.getByTestId('xray-inbound-drawer-form').getByLabel('Client Transport'),
+        'vision',
+      );
+      await page.getByTestId('xray-inbound-drawer-apply-btn').click();
       await page.getByTestId('core-edit-back-btn').click();
 
       await expect(page.getByRole('heading', { name: 'Discard unsaved core changes?' })).toBeVisible();

@@ -246,6 +246,7 @@ export function useNodeConfigWorkbench({
   const validateBeforeAction = (): boolean => {
     const issue = findWorkbenchValidationIssue(
       {
+        node,
         draftMode,
         draftCoreType,
         draftCoreConfig,
@@ -307,6 +308,7 @@ export function useNodeConfigWorkbench({
     if (mode === 'raw' && activeOverrides?.template === undefined) {
       const needsRenderFromBuilder =
         hasBuilderEdits || isInitialSetup || !(snapshot?.config_template ?? '').trim();
+      if (needsRenderFromBuilder && draftMode === 'managed' && !validateBeforeAction()) return;
       setDraftOverrides((prev) => ({ ...(prev?.nodeId === nodeId ? prev : { nodeId }), nodeId, mode }));
       if (needsRenderFromBuilder && !previewResult) {
         mutations.runPreviewSilent({
@@ -328,6 +330,7 @@ export function useNodeConfigWorkbench({
   };
 
   const openDiff = () => {
+    if (draftMode === 'managed' && hasBuilderEdits && !validateBeforeAction()) return;
     setDiffOpen(true);
     if (draftMode === 'managed' && hasBuilderEdits && !previewResult) {
       mutations.runPreviewSilent({

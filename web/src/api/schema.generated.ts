@@ -2044,6 +2044,11 @@ export type components = {
         };
         ChainDTO: {
             /**
+             * @description Optional named client inbound tag on the chain's terminating node (`""` selects the node's primary/default inbound). Must match an enabled entry in the terminating node's `client_inbounds`.
+             * @example
+             */
+            client_inbound_tag?: string;
+            /**
              * Format: date-time
              * @example 2026-01-01T00:00:00Z
              */
@@ -2052,7 +2057,7 @@ export type components = {
             /** @example true */
             enabled: boolean;
             /**
-             * @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route via local `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>` with `acceptProxyProtocol: true`) and share a single listener group while advertising port `443` in subscriptions; `entry_port == direct_port` (when not `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports bind a dedicated public listener bypassing `sni_mux`.
+             * @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). Must be `0` when targeting a named `client_inbound_tag` directly (`terminatingIdx == 0`), because the named inbound owns its listen port. Behind HAProxy (`terminatingIdx > 0`), `entry_port` controls HAProxy's frontend port while HAProxy forwards to the selected inbound's `listen_port`.
              * @example 443
              */
             entry_port: number;
@@ -2208,6 +2213,52 @@ export type components = {
             /** @example true */
             ok: boolean;
         };
+        ClientInboundDescriptor: {
+            accept_proxy_protocol?: boolean | null;
+            alpn?: string[];
+            /** @example false */
+            behind_sni_mux: boolean;
+            cdn_host?: string;
+            cdn_port?: number;
+            /** @example true */
+            enabled: boolean;
+            /** @example false */
+            is_default: boolean;
+            /** @example Vision Backup */
+            label?: string;
+            /** @example 2443 */
+            listen_port: number;
+            /**
+             * @example public
+             * @enum {string}
+             */
+            listen_scope: "public" | "loopback";
+            /**
+             * @example tcp
+             * @enum {string}
+             */
+            network: "tcp" | "udp" | "both";
+            /** @example vless */
+            protocol: string;
+            /** @example 2443 */
+            published_port: number;
+            security_mode: components["schemas"]["XraySecurityMode"];
+            /** @example vision.example.com */
+            sni?: string;
+            /** @example true */
+            sni_routable: boolean;
+            /** @example true */
+            supports_l4_passthrough: boolean;
+            /**
+             * @description Inbound tag slug (`""` for the node's primary/default inbound).
+             * @example vision-2443
+             */
+            tag: string;
+            /** @example vision */
+            transport: string;
+            /** @example client-in-vision-2443 */
+            wire_tag_prefix: string;
+        };
         /** @enum {string} */
         ClientTransport: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
         CloudServerDTO: {
@@ -2258,7 +2309,7 @@ export type components = {
             name: string;
             options?: components["schemas"]["CoreFieldOptionDTO"][];
             /** @enum {string} */
-            type: "string" | "integer" | "boolean" | "string_array" | "object";
+            type: "string" | "integer" | "boolean" | "string_array" | "object" | "array";
         };
         CoreFieldOptionDTO: {
             label: string;
@@ -2379,9 +2430,11 @@ export type components = {
             threshold: number;
         };
         CreateChainRequest: {
+            /** @description Optional named client inbound tag on the terminating node (`""` = default/primary inbound). */
+            client_inbound_tag?: string;
             egress_mode?: components["schemas"]["ChainEgressMode"];
             enabled?: boolean;
-            /** @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route through `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>`, `acceptProxyProtocol: true`) and share one listener group; `entry_port == direct_port` (other than `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports open a dedicated public listener bypassing `sni_mux`. */
+            /** @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). Must be `0` when targeting a named `client_inbound_tag` directly (`terminatingIdx == 0`), because the named inbound owns its listen port. */
             entry_port?: number;
             /** Format: int64 */
             gateway_id?: number | null;
@@ -3438,6 +3491,8 @@ export type components = {
              * @example true
              */
             behind_sni_mux: boolean;
+            /** @description Core-agnostic projection of client-facing inbound listeners available on this node (primary default inbound `tag: ""` followed by named `core_config.client_inbounds[]` on Xray nodes; empty array on `haproxy` and `none` nodes). */
+            client_inbounds?: components["schemas"]["ClientInboundDescriptor"][];
             client_transport: components["schemas"]["ClientTransport"];
             config_mode?: components["schemas"]["NodeConfigMode"];
             connection_mode?: components["schemas"]["NodeConnectionMode"];
@@ -3819,8 +3874,10 @@ export type components = {
             endpoints_count: number;
             /** @description Sample sing-box 1.12+ JSON client configuration. */
             singbox: string;
-            /** @description True when preview endpoints were synthesized from a sample 1-hop chain because no active chains terminate on this node yet. */
+            /** @description True when one or more preview endpoints were synthesized because an enabled inbound had no active chains terminating on it yet. */
             synthetic: boolean;
+            /** @description Inbound tags whose preview endpoints were synthesized (`""` represents the primary inbound). */
+            synthetic_inbounds?: string[];
             /** @description Newline-separated sample `vless://` client URIs rendered with a deterministic non-secret sample UUID. */
             vless: string;
             /** @description Sample Xray-core JSON client configuration. */
@@ -3901,9 +3958,11 @@ export type components = {
             threshold?: number;
         };
         PatchChainRequest: {
+            /** @description Optional named client inbound tag on the terminating node (`""` = default/primary inbound). */
+            client_inbound_tag?: string;
             egress_mode?: components["schemas"]["ChainEgressMode"];
             enabled?: boolean;
-            /** @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). On an Xray entry node with `behind_sni_mux=true`, both `0` and `443` route through `sni_mux` (`127.0.0.1:<direct_port>` / `[::1]:<direct_port>`, `acceptProxyProtocol: true`) and share one listener group; `entry_port == direct_port` (other than `0`/`443`) is rejected with `400 bad_request`, while other non-zero ports open a dedicated public listener bypassing `sni_mux`. */
+            /** @description Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). Must be `0` when targeting a named `client_inbound_tag` directly (`terminatingIdx == 0`), because the named inbound owns its listen port. */
             entry_port?: number;
             /** Format: int64 */
             gateway_id?: number | null;
@@ -4916,11 +4975,61 @@ export type components = {
         };
         /** @enum {string} */
         UserStatus: "active" | "disabled";
+        XrayClientInboundConfig: {
+            accept_proxy_protocol?: boolean;
+            /** @default false */
+            behind_sni_mux: boolean;
+            cdn_host?: string;
+            cdn_port?: number;
+            client_fingerprint?: string;
+            cover_tls_port?: number;
+            /** @default true */
+            enabled: boolean;
+            grpc_service_name?: string;
+            httpupgrade_host?: string;
+            httpupgrade_path?: string;
+            label?: string;
+            /** @enum {string} */
+            none_listen_addr?: "127.0.0.1" | "::1";
+            /** @example 2443 */
+            port: number;
+            reality_dest?: string;
+            reality_mode?: components["schemas"]["RealityMode"];
+            reality_sni?: string;
+            security_mode?: components["schemas"]["XraySecurityMode"];
+            short_ids?: string[];
+            spider_x?: string;
+            /**
+             * @description Unique lowercase slug identifying this inbound on the node (no `--` or reserved prefixes).
+             * @example vision-2443
+             */
+            tag: string;
+            tls_alpn?: ("h2" | "http/1.1" | "h3")[];
+            tls_cert_file?: string;
+            tls_key_file?: string;
+            tls_reject_unknown_sni?: boolean;
+            tls_sni?: string;
+            /** @enum {string} */
+            transport: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
+            ws_host?: string;
+            ws_path?: string;
+            x_padding_bytes?: string;
+            xhttp_download?: components["schemas"]["XrayXHTTPDownloadConfig"];
+            xhttp_host?: string;
+            /** @enum {string} */
+            xhttp_mode?: "auto" | "packet-up" | "stream-up" | "stream-one";
+            xhttp_path?: string;
+            xmux?: {
+                [key: string]: unknown;
+            };
+        };
         /** @description Structured configuration schema for `xray` core nodes (`core_config`). Omitted fields fall back to safe defaults (`security_mode: "reality"`). */
         XrayCoreConfig: {
             cdn_host?: string;
             cdn_port?: number;
             client_fingerprint?: string;
+            /** @description Additional named client inbound listeners hosted on this Xray node alongside the primary inbound. */
+            client_inbounds?: components["schemas"]["XrayClientInboundConfig"][];
             /** @enum {string} */
             client_transport?: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
             /** @enum {string} */

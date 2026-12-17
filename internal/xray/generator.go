@@ -504,7 +504,7 @@ func mergeSockoptKeepAlive(base *SockoptSettings, dialerTag string, keepAlive in
 	return &cp
 }
 
-func mergeClientSockopt(base *SockoptSettings, hints parsedNodeHints) *SockoptSettings {
+func mergeClientSockopt(base *SockoptSettings, hints parsedNodeHints, acceptProxy *bool) *SockoptSettings {
 	var cp SockoptSettings
 	if base != nil {
 		cp = *base
@@ -519,8 +519,8 @@ func mergeClientSockopt(base *SockoptSettings, hints parsedNodeHints) *SockoptSe
 		v := *hints.tcpFastOpen
 		cp.TCPFastOpen = &v
 	}
-	if hints.acceptProxyProtocol != nil && !cp.AcceptProxyProtocol {
-		cp.AcceptProxyProtocol = *hints.acceptProxyProtocol
+	if acceptProxy != nil && !cp.AcceptProxyProtocol {
+		cp.AcceptProxyProtocol = *acceptProxy
 	}
 	if isZeroSockopt(cp) {
 		return nil

@@ -220,8 +220,55 @@ func (s *Store) DeleteExternalGateway(ctx context.Context, id int64) error {
 }
 
 const chainSelectColumns = `
-	c.id, c.name, c.label, c.entry_port, c.egress_mode, c.gateway_id,
+	c.id, c.name, c.label, c.entry_port, c.client_inbound_tag, c.egress_mode, c.gateway_id,
 	c.enabled, c.created_at, c.updated_at`
+
+func validateChainClientInboundTag(raw string) (string, error) {
+	tag := strings.TrimSpace(raw)
+	if tag == "" {
+		return "", nil
+	}
+	if len(tag) > 32 {
+		return "", fmt.Errorf("%w: client_inbound_tag must be at most 32 characters", ErrInvalidInput)
+	}
+	if err := validateChainInboundTagChars(tag); err != nil {
+		return "", err
+	}
+	if isReservedChainInboundTag(tag) {
+		return "", fmt.Errorf("%w: client_inbound_tag %q is reserved", ErrInvalidInput, tag)
+	}
+	return tag, nil
+}
+
+func validateChainInboundTagChars(tag string) error {
+	for i := 0; i < len(tag); i++ {
+		ch := tag[i]
+		isAlphaNum := (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+		if !isAlphaNum && ch != '_' && ch != '-' {
+			return fmt.Errorf("%w: client_inbound_tag must contain only lowercase letters, digits, '-' or '_'", ErrInvalidInput)
+		}
+		if i == 0 && !isAlphaNum {
+			return fmt.Errorf("%w: client_inbound_tag must start with a lowercase letter or digit", ErrInvalidInput)
+		}
+		if ch == '-' && (i == len(tag)-1 || tag[i+1] == '-') {
+			return fmt.Errorf("%w: client_inbound_tag must not end with '-' or contain '--'", ErrInvalidInput)
+		}
+	}
+	return nil
+}
+
+func isReservedChainInboundTag(tag string) bool {
+	switch tag {
+	case "default", "primary", "api", "client", "transit", "direct", "block", "blackhole":
+		return true
+	}
+	for _, pfx := range []string{"client-", "transit", "api-", "egress-", "chain-"} {
+		if strings.HasPrefix(tag, pfx) {
+			return true
+		}
+	}
+	return false
+}
 
 func normalizeTransitFamily(family string) (string, error) {
 	if family == "" {
@@ -357,6 +404,11 @@ func validateAndPrepareChain(c *Chain, requireID bool) error {
 	if c.EntryPort < 0 || c.EntryPort > 65535 {
 		return fmt.Errorf("%w: entry_port must be between 0 and 65535", ErrInvalidInput)
 	}
+	tag, err := validateChainClientInboundTag(c.ClientInboundTag)
+	if err != nil {
+		return err
+	}
+	c.ClientInboundTag = tag
 	if c.EgressMode == "" {
 		c.EgressMode = "direct"
 	}
@@ -415,10 +467,10 @@ func (s *Store) CreateChain(ctx context.Context, c *Chain) error {
 
 	var chainID int64
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO chains(name, label, entry_port, egress_mode, gateway_id, enabled, created_at, updated_at)
-		VALUES($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO chains(name, label, entry_port, client_inbound_tag, egress_mode, gateway_id, enabled, created_at, updated_at)
+		VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING id`,
-		c.Name, c.Label, c.EntryPort, c.EgressMode, c.GatewayID,
+		c.Name, c.Label, c.EntryPort, c.ClientInboundTag, c.EgressMode, c.GatewayID,
 		c.Enabled, c.CreatedAt, c.UpdatedAt,
 	).Scan(&chainID); err != nil {
 		return mapDBError("store: create chain", err)
@@ -437,7 +489,7 @@ func (s *Store) CreateChain(ctx context.Context, c *Chain) error {
 func scanChain(scanner pgx.Row) (*Chain, error) {
 	var c Chain
 	if err := scanner.Scan(
-		&c.ID, &c.Name, &c.Label, &c.EntryPort, &c.EgressMode, &c.GatewayID,
+		&c.ID, &c.Name, &c.Label, &c.EntryPort, &c.ClientInboundTag, &c.EgressMode, &c.GatewayID,
 		&c.Enabled, &c.CreatedAt, &c.UpdatedAt,
 	); err != nil {
 		return nil, err
@@ -661,10 +713,10 @@ func (s *Store) UpdateChain(ctx context.Context, c *Chain) error {
 
 	tag, err := tx.Exec(ctx, `
 		UPDATE chains
-		SET name = $1, label = $2, entry_port = $3, egress_mode = $4, gateway_id = $5,
-		    enabled = $6, updated_at = $7
-		WHERE id = $8`,
-		c.Name, c.Label, c.EntryPort, c.EgressMode, c.GatewayID,
+		SET name = $1, label = $2, entry_port = $3, client_inbound_tag = $4, egress_mode = $5, gateway_id = $6,
+		    enabled = $7, updated_at = $8
+		WHERE id = $9`,
+		c.Name, c.Label, c.EntryPort, c.ClientInboundTag, c.EgressMode, c.GatewayID,
 		c.Enabled, c.UpdatedAt, c.ID,
 	)
 	if err != nil {
@@ -713,9 +765,9 @@ func (s *Store) RestoreChainWithBindings(ctx context.Context, c *Chain, bindings
 	}()
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO chains(id, name, label, entry_port, egress_mode, gateway_id, enabled, created_at, updated_at)
-		VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		c.ID, c.Name, c.Label, c.EntryPort, c.EgressMode, c.GatewayID,
+		INSERT INTO chains(id, name, label, entry_port, client_inbound_tag, egress_mode, gateway_id, enabled, created_at, updated_at)
+		VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		c.ID, c.Name, c.Label, c.EntryPort, c.ClientInboundTag, c.EgressMode, c.GatewayID,
 		c.Enabled, utcTime(c.CreatedAt), utcTime(c.UpdatedAt),
 	); err != nil {
 		return mapDBError("store: restore chain", err)

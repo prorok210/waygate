@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
@@ -24,23 +25,25 @@ type chainHopInput struct {
 }
 
 type createChainRequest struct {
-	Name       string          `json:"name"`
-	Label      string          `json:"label"`
-	EntryPort  int             `json:"entry_port"`
-	EgressMode string          `json:"egress_mode"`
-	GatewayID  *int64          `json:"gateway_id"`
-	Enabled    *bool           `json:"enabled"`
-	Hops       []chainHopInput `json:"hops"`
+	Name             string          `json:"name"`
+	Label            string          `json:"label"`
+	EntryPort        int             `json:"entry_port"`
+	ClientInboundTag string          `json:"client_inbound_tag"`
+	EgressMode       string          `json:"egress_mode"`
+	GatewayID        *int64          `json:"gateway_id"`
+	Enabled          *bool           `json:"enabled"`
+	Hops             []chainHopInput `json:"hops"`
 }
 
 type patchChainRequest struct {
-	Name       *string         `json:"name"`
-	Label      *string         `json:"label"`
-	EntryPort  *int            `json:"entry_port"`
-	EgressMode *string         `json:"egress_mode"`
-	GatewayID  OptionalInt64   `json:"gateway_id"`
-	Enabled    *bool           `json:"enabled"`
-	Hops       []chainHopInput `json:"hops"`
+	Name             *string         `json:"name"`
+	Label            *string         `json:"label"`
+	EntryPort        *int            `json:"entry_port"`
+	ClientInboundTag *string         `json:"client_inbound_tag"`
+	EgressMode       *string         `json:"egress_mode"`
+	GatewayID        OptionalInt64   `json:"gateway_id"`
+	Enabled          *bool           `json:"enabled"`
+	Hops             []chainHopInput `json:"hops"`
 }
 
 type probeChainRequest struct {
@@ -168,9 +171,17 @@ func (s *Server) handlePatchChain(w http.ResponseWriter, r *http.Request, ac *au
 		s.writeChainError(w, r, err)
 		return
 	}
+	prevHops := append([]store.ChainHop(nil), existing.Hops...)
+	prevTag := strings.TrimSpace(existing.ClientInboundTag)
 	if err := applyPatchChainRequest(existing, req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
+	}
+	if req.Hops != nil && req.ClientInboundTag == nil && prevTag != "" {
+		if s.terminatingNodeChanged(ctx, prevHops, existing.Hops) {
+			writeError(w, http.StatusBadRequest, "bad_request", "changing the terminating node requires explicitly setting or clearing client_inbound_tag")
+			return
+		}
 	}
 	updated, err := s.chains.UpdateChain(ctx, ac.Admin.Username, existing)
 	if err != nil {
@@ -237,6 +248,10 @@ func buildChainFromCreateRequest(req createChainRequest) (*store.Chain, error) {
 	if req.EntryPort < 0 || req.EntryPort > 65535 {
 		return nil, errors.New("entry_port must be between 0 and 65535")
 	}
+	inbTag, err := validateOptionalChainClientInboundTag(req.ClientInboundTag)
+	if err != nil {
+		return nil, err
+	}
 	mode := strings.ToLower(strings.TrimSpace(req.EgressMode))
 	if mode == "" {
 		mode = xray.ChainModeDirect
@@ -250,13 +265,14 @@ func buildChainFromCreateRequest(req createChainRequest) (*store.Chain, error) {
 		return nil, err
 	}
 	return &store.Chain{
-		Name:       name,
-		Label:      label,
-		EntryPort:  req.EntryPort,
-		EgressMode: mode,
-		GatewayID:  gatewayID,
-		Enabled:    defaultBoolPtr(req.Enabled, true),
-		Hops:       hops,
+		Name:             name,
+		Label:            label,
+		EntryPort:        req.EntryPort,
+		ClientInboundTag: inbTag,
+		EgressMode:       mode,
+		GatewayID:        gatewayID,
+		Enabled:          defaultBoolPtr(req.Enabled, true),
+		Hops:             hops,
 	}, nil
 }
 
@@ -306,10 +322,68 @@ func applyPatchChainMeta(c *store.Chain, req patchChainRequest) error {
 		}
 		c.EntryPort = *req.EntryPort
 	}
+	if req.ClientInboundTag != nil {
+		inbTag, err := validateOptionalChainClientInboundTag(*req.ClientInboundTag)
+		if err != nil {
+			return err
+		}
+		c.ClientInboundTag = inbTag
+	}
 	if req.Enabled != nil {
 		c.Enabled = *req.Enabled
 	}
 	return nil
+}
+
+func validateOptionalChainClientInboundTag(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	return xray.ValidateClientInboundTag(trimmed)
+}
+
+func (s *Server) terminatingNodeChanged(ctx context.Context, prevHops, nextHops []store.ChainHop) bool {
+	if s.store == nil {
+		return false
+	}
+	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return false
+	}
+	byID := make(map[int64]store.Node, len(nodes))
+	for _, n := range nodes {
+		byID[n.ID] = n
+	}
+	prevTerm := resolveChainTerminatingNodeID(prevHops, byID)
+	nextTerm := resolveChainTerminatingNodeID(nextHops, byID)
+	return prevTerm != nextTerm
+}
+
+func resolveChainTerminatingNodeID(hops []store.ChainHop, nodeByID map[int64]store.Node) int64 {
+	if len(hops) == 0 {
+		return 0
+	}
+	sorted := append([]store.ChainHop(nil), hops...)
+	for i := 0; i < len(sorted); i++ {
+		for j := i + 1; j < len(sorted); j++ {
+			if sorted[j].HopOrder < sorted[i].HopOrder {
+				sorted[i], sorted[j] = sorted[j], sorted[i]
+			}
+		}
+	}
+	for _, h := range sorted {
+		if !h.IsNode() || h.NodeID == nil || *h.NodeID <= 0 {
+			continue
+		}
+		if nodeByID != nil {
+			if n, ok := nodeByID[*h.NodeID]; ok && normalizeCoreTypeForDiff(n.CoreType) == core.CoreTypeHAProxy {
+				continue
+			}
+		}
+		return *h.NodeID
+	}
+	return 0
 }
 
 func applyPatchChainEgress(c *store.Chain, req patchChainRequest) error {

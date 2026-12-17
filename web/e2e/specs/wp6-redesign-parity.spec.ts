@@ -286,18 +286,19 @@ test.describe('WP6 — Redesign Parity, /cores, i18n, SSE & Mobile', () => {
 
     // Read-only Core tab specs + dedicated Core Edit page with Builder form & Raw Format JSON
     await page.locator('#node-tab-core').click();
-    await expect(page.getByRole('heading', { level: 3, name: 'Transport & Protocol' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 3, name: 'REALITY & Inbound Ports' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Client Inbounds' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 3, name: 'Inter-Node Transit & Node Identity' }),
+    ).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Advanced Tuning' })).toBeVisible();
 
     await page.getByTestId('core-edit-config-btn').click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${xrayNode.id}/core/edit`));
     await expect(page.getByRole('heading', { level: 1, name: 'Configure Xray' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 3, name: 'Transport & XHTTP Tuning' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Client Inbounds' })).toBeVisible();
     await expect(
-      page.getByRole('heading', { level: 3, name: 'XHTTP Split (downloadSettings)' }),
+      page.getByRole('heading', { level: 3, name: 'Inter-Node Transit & Node Identity' }),
     ).toBeVisible();
-    await expect(page.getByRole('heading', { level: 3, name: 'Client Security & CDN' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Keepalive (XMux / Sockopt)' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Routing & Sniffing' })).toBeVisible();
 

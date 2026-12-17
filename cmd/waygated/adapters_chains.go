@@ -439,7 +439,7 @@ func (c *chainServiceAdapter) restoreUpdatedChainDB(ctx context.Context, prev *s
 
 type chainEntryPortKey struct {
 	nodeID int64
-	port   int
+	bucket string
 }
 
 type subscriptionBindingChange struct {
@@ -448,19 +448,57 @@ type subscriptionBindingChange struct {
 	nextBindings []store.SubscriptionChain
 }
 
-func adapterChainEntryPortKey(c *store.Chain) (chainEntryPortKey, bool) {
-	if c == nil || len(c.Hops) == 0 || !c.Hops[0].IsNode() || c.Hops[0].NodeID == nil {
+func resolveAdapterTerminatingNodeID(c *store.Chain, nodeByID map[int64]store.Node) int64 {
+	if c == nil || len(c.Hops) == 0 {
+		return 0
+	}
+	hops := append([]store.ChainHop(nil), c.Hops...)
+	sort.Slice(hops, func(i, j int) bool {
+		return hops[i].HopOrder < hops[j].HopOrder
+	})
+	for _, h := range hops {
+		if !h.IsNode() || h.NodeID == nil || *h.NodeID <= 0 {
+			continue
+		}
+		if nodeByID != nil {
+			if n, ok := nodeByID[*h.NodeID]; ok && strings.EqualFold(strings.TrimSpace(n.CoreType), core.CoreTypeHAProxy) {
+				continue
+			}
+		}
+		return *h.NodeID
+	}
+	if hops[0].IsNode() && hops[0].NodeID != nil {
+		return *hops[0].NodeID
+	}
+	return 0
+}
+
+func adapterChainEntryPortKey(c *store.Chain, nodeByID map[int64]store.Node) (chainEntryPortKey, bool) {
+	termNodeID := resolveAdapterTerminatingNodeID(c, nodeByID)
+	if termNodeID <= 0 {
 		return chainEntryPortKey{}, false
+	}
+	if tag := strings.TrimSpace(c.ClientInboundTag); tag != "" {
+		return chainEntryPortKey{nodeID: termNodeID, bucket: "tag:" + tag}, true
 	}
 	port := c.EntryPort
 	if port == 0 {
 		port = xray.DefaultPublicPort
 	}
-	return chainEntryPortKey{nodeID: *c.Hops[0].NodeID, port: port}, true
+	return chainEntryPortKey{nodeID: termNodeID, bucket: "port:" + strconv.Itoa(port)}, true
 }
 
 func (c *chainServiceAdapter) planChainUUIDReallocations(ctx context.Context, updated *store.Chain) ([]subscriptionBindingChange, error) {
-	targetKey, ok := adapterChainEntryPortKey(updated)
+	allNodes, err := c.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return nil, fmt.Errorf("list nodes for client_uuid collision check: %w", err)
+	}
+	nodeByID := make(map[int64]store.Node, len(allNodes))
+	for _, n := range allNodes {
+		nodeByID[n.ID] = n
+	}
+
+	targetKey, ok := adapterChainEntryPortKey(updated, nodeByID)
 	if !ok {
 		return nil, nil
 	}
@@ -474,7 +512,7 @@ func (c *chainServiceAdapter) planChainUUIDReallocations(ctx context.Context, up
 		return nil, fmt.Errorf("list subscription bindings for client_uuid collision check: %w", err)
 	}
 
-	samePortOthers := findOtherChainsOnEntryPort(allChains, updated.ID, targetKey)
+	samePortOthers := findOtherChainsOnEntryPort(allChains, updated.ID, targetKey, nodeByID)
 	bindingsBySub, usedUUIDs, updatedBindings := partitionBindingsForCollisionCheck(allBindings, samePortOthers, updated.ID)
 	if len(updatedBindings) == 0 {
 		return nil, nil
@@ -482,14 +520,14 @@ func (c *chainServiceAdapter) planChainUUIDReallocations(ctx context.Context, up
 	return buildUUIDReallocationPlan(updated.ID, bindingsBySub, usedUUIDs, updatedBindings)
 }
 
-func findOtherChainsOnEntryPort(allChains []store.Chain, excludeID int64, targetKey chainEntryPortKey) map[int64]bool {
+func findOtherChainsOnEntryPort(allChains []store.Chain, excludeID int64, targetKey chainEntryPortKey, nodeByID map[int64]store.Node) map[int64]bool {
 	samePortOthers := make(map[int64]bool)
 	for i := range allChains {
 		ch := &allChains[i]
 		if ch.ID == excludeID {
 			continue
 		}
-		if k, ok := adapterChainEntryPortKey(ch); ok && k == targetKey {
+		if k, ok := adapterChainEntryPortKey(ch, nodeByID); ok && k == targetKey {
 			samePortOthers[ch.ID] = true
 		}
 	}
@@ -688,7 +726,7 @@ func (c *chainServiceAdapter) ProbeChain(ctx context.Context, actor string, id i
 		Hops:    make([]server.ChainHopProbeResult, 0, max(0, len(resolved)-1)),
 	}
 
-	anchorNode, pendingGWs, gwSegmentFailed := c.probeStepwiseTransitions(ctx, ch.EntryPort, resolved, upCtx.validURL, res)
+	anchorNode, pendingGWs, gwSegmentFailed := c.probeStepwiseTransitions(ctx, ch.EntryPort, ch.ClientInboundTag, resolved, upCtx.validURL, res)
 	if ch.EgressMode == xray.ChainModeGateway && upCtx.egressGW != nil {
 		c.probeChainEgressGateway(ctx, anchorNode, upCtx.egressGW, upCtx.egressGWOutbound, pendingGWs, gwSegmentFailed, upCtx.validURL, res)
 	}
@@ -839,6 +877,7 @@ func decryptAndBuildGatewayOutbound(
 func (c *chainServiceAdapter) probeStepwiseTransitions(
 	ctx context.Context,
 	entryPort int,
+	clientInboundTag string,
 	resolved []resolvedProbeHop,
 	validURL string,
 	res *server.ChainProbeResult,
@@ -855,7 +894,7 @@ func (c *chainServiceAdapter) probeStepwiseTransitions(
 		switch {
 		case from.hop.IsNode() && to.hop.IsNode():
 			tf := normalizedNodeTransitFamily(to.hop.TransitFamily)
-			edge = c.probeSingleTransitEdgeWithDialers(ctx, entryPort, to.hop.HopOrder, anchorNode, from, to, tf, nil)
+			edge = c.probeSingleTransitEdgeWithDialers(ctx, entryPort, clientInboundTag, to.hop.HopOrder, anchorNode, from, to, tf, nil)
 			anchorNode = to.node
 			pendingGWs = nil
 			gwSegmentFailed = false
@@ -979,7 +1018,7 @@ func (c *chainServiceAdapter) probeGatewayToNodeTransition(
 		edge.Error = "skipped: previous gateway hop failed"
 		return edge
 	default:
-		edge := c.probeSingleTransitEdgeWithDialers(ctx, 0, to.hop.HopOrder, anchorNode, from, to, tf, pendingGWs)
+		edge := c.probeSingleTransitEdgeWithDialers(ctx, 0, "", to.hop.HopOrder, anchorNode, from, to, tf, pendingGWs)
 		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
 		edge.ViaGatewayName = from.gw.Name
 		return edge
@@ -989,6 +1028,7 @@ func (c *chainServiceAdapter) probeGatewayToNodeTransition(
 func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 	ctx context.Context,
 	entryPort int,
+	clientInboundTag string,
 	hopOrder int,
 	anchorNode store.Node,
 	from resolvedProbeHop,
@@ -997,10 +1037,10 @@ func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 	dialers []json.RawMessage,
 ) server.ChainHopProbeResult {
 	if xray.IsPreferTransitFamily(tf) {
-		return c.probePreferTransitEdgeWithDialers(ctx, entryPort, hopOrder, anchorNode, from, to, tf, dialers)
+		return c.probePreferTransitEdgeWithDialers(ctx, entryPort, clientInboundTag, hopOrder, anchorNode, from, to, tf, dialers)
 	}
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
-	targetAddr, ok, rttMs, errMsg := c.probeConcreteTransitTarget(ctx, entryPort, anchorNode, to, tf, dialers)
+	targetAddr, ok, rttMs, errMsg := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, tf, dialers)
 	edge.Target = targetAddr
 	edge.OK = ok
 	edge.RTTMs = rttMs
@@ -1017,6 +1057,7 @@ func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 func (c *chainServiceAdapter) probePreferTransitEdgeWithDialers(
 	ctx context.Context,
 	entryPort int,
+	clientInboundTag string,
 	hopOrder int,
 	anchorNode store.Node,
 	from resolvedProbeHop,
@@ -1028,8 +1069,8 @@ func (c *chainServiceAdapter) probePreferTransitEdgeWithDialers(
 	primaryFam := xray.PrimaryTransitFamily(tf)
 	fallbackFam := xray.FallbackTransitFamily(tf)
 
-	primaryTarget, primaryOK, primaryRTT, primaryErr := c.probeConcreteTransitTarget(ctx, entryPort, anchorNode, to, primaryFam, dialers)
-	fallbackTarget, fallbackOK, fallbackRTT, fallbackErr := c.probeConcreteTransitTarget(ctx, entryPort, anchorNode, to, fallbackFam, dialers)
+	primaryTarget, primaryOK, primaryRTT, primaryErr := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, primaryFam, dialers)
+	fallbackTarget, fallbackOK, fallbackRTT, fallbackErr := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, fallbackFam, dialers)
 
 	edge.PrimaryTarget = primaryTarget
 	edge.PrimaryOK = probeBoolPtr(primaryOK)
@@ -1070,12 +1111,13 @@ func (c *chainServiceAdapter) probePreferTransitEdgeWithDialers(
 func (c *chainServiceAdapter) probeConcreteTransitTarget(
 	ctx context.Context,
 	entryPort int,
+	clientInboundTag string,
 	anchorNode store.Node,
 	to resolvedProbeHop,
 	concreteFamily string,
 	dialers []json.RawMessage,
 ) (targetAddr string, ok bool, rttMs int64, errMsg string) {
-	targetIP, port, sni, mode, addr, resolveErr := resolveTransitProbeTarget(entryPort, anchorNode, to, concreteFamily, dialers)
+	targetIP, port, sni, mode, addr, resolveErr := resolveTransitProbeTarget(entryPort, clientInboundTag, anchorNode, to, concreteFamily, dialers)
 	if resolveErr != "" {
 		return addr, false, 0, resolveErr
 	}
@@ -1095,6 +1137,7 @@ func (c *chainServiceAdapter) probeConcreteTransitTarget(
 
 func resolveTransitProbeTarget(
 	entryPort int,
+	clientInboundTag string,
 	anchorNode store.Node,
 	to resolvedProbeHop,
 	tf string,
@@ -1103,7 +1146,7 @@ func resolveTransitProbeTarget(
 	isL4Passthrough := strings.EqualFold(strings.TrimSpace(anchorNode.CoreType), core.CoreTypeHAProxy)
 	port = effectiveNodeTransitPort(to.node)
 	if isL4Passthrough {
-		port = effectiveL4TargetPort(entryPort, to.node)
+		port = effectiveL4TargetPortForInbound(entryPort, clientInboundTag, to.node)
 	}
 
 	switch tf {
@@ -1293,6 +1336,15 @@ func (c *chainServiceAdapter) prepareAndValidateChainWithPrev(ctx context.Contex
 	}
 	if len(chain.Hops) < 1 || len(chain.Hops) > store.MaxChainHops {
 		return fmt.Errorf("%w: hops must contain between 1 and %d entries", store.ErrInvalidInput, store.MaxChainHops)
+	}
+	if tag := strings.TrimSpace(chain.ClientInboundTag); tag != "" {
+		normTag, err := xray.ValidateClientInboundTag(tag)
+		if err != nil {
+			return fmt.Errorf("%w: %w", store.ErrInvalidInput, err)
+		}
+		chain.ClientInboundTag = normTag
+	} else {
+		chain.ClientInboundTag = ""
 	}
 	if err := c.validateChainGateway(ctx, chain); err != nil {
 		return err
@@ -1586,14 +1638,15 @@ func storeChainToXrayChain(c store.Chain) xray.ChainConfig {
 		gwID = *c.GatewayID
 	}
 	cc := xray.ChainConfig{
-		ID:         c.ID,
-		Name:       c.Name,
-		Label:      c.Label,
-		EntryPort:  c.EntryPort,
-		EgressMode: c.EgressMode,
-		GatewayID:  gwID,
-		Enabled:    c.Enabled,
-		Hops:       make([]xray.ChainHopConfig, len(c.Hops)),
+		ID:               c.ID,
+		Name:             c.Name,
+		Label:            c.Label,
+		EntryPort:        c.EntryPort,
+		ClientInboundTag: c.ClientInboundTag,
+		EgressMode:       c.EgressMode,
+		GatewayID:        gwID,
+		Enabled:          c.Enabled,
+		Hops:             make([]xray.ChainHopConfig, len(c.Hops)),
 	}
 	for i, h := range c.Hops {
 		kind := h.Kind
@@ -1614,6 +1667,19 @@ func storeChainToXrayChain(c store.Chain) xray.ChainConfig {
 		}
 	}
 	return cc
+}
+
+func effectiveL4TargetPortForInbound(entryPort int, clientInboundTag string, to store.Node) int {
+	if strings.EqualFold(strings.TrimSpace(to.CoreType), core.CoreTypeHAProxy) {
+		return effectiveL4TargetPort(entryPort, to)
+	}
+	if port, err := xray.EffectiveChainL4TargetPort(storeNodeToGraphNodeConfig(to), xray.ChainConfig{
+		EntryPort:        entryPort,
+		ClientInboundTag: clientInboundTag,
+	}); err == nil && port > 0 {
+		return port
+	}
+	return effectiveL4TargetPort(entryPort, to)
 }
 
 func effectiveL4TargetPort(entryPort int, to store.Node) int {

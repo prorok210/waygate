@@ -92,12 +92,22 @@ export const ExplicitCustomPort = meta.story({
   render: () =>
     renderCanvasWithDraft({
       ...draftFromChain(MOCK_CHAINS[1]!),
+      clientInboundTag: '',
       entryPort: 10443,
     }),
   play: async ({ canvas }) => {
     const entryNode = canvas.getByTestId('canvas-entry-node');
     await expect(entryNode.textContent).toContain('Clients :10443');
     await expect(entryNode.textContent).not.toContain('default');
+  },
+});
+
+export const NamedInboundDirect = meta.story({
+  render: () => renderCanvasWithDraft(draftFromChain(MOCK_CHAINS[1]!)),
+  play: async ({ canvas }) => {
+    const entryNode = canvas.getByTestId('canvas-entry-node');
+    await expect(entryNode.textContent).toContain('Clients :2443');
+    await expect(canvas.getByTestId('canvas-hop-inbound-0')).toHaveTextContent('vision-2443');
   },
 });
 

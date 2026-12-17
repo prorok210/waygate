@@ -457,16 +457,6 @@ func enrichEndpointFromTerminatingCore(
 	if subEP.Security == sub.SecurityReality && subEP.SpiderX == "" {
 		subEP.SpiderX = firstNonEmpty(xCfg.SpiderX, opts.SpiderX)
 	}
-	switch strings.ToLower(strings.TrimSpace(subEP.Transport)) {
-	case xray.ClientTransportWS:
-		subEP.XHTTPPath = firstNonEmpty(xCfg.WSPath, xray.DefaultWSPath)
-		subEP.HTTPHost = firstNonEmpty(xCfg.WSHost, subEP.HTTPHost)
-	case xray.ClientTransportGRPC:
-		subEP.XHTTPPath = firstNonEmpty(xCfg.GRPCServiceName, xray.DefaultGRPCServiceName)
-	case xray.ClientTransportHTTPUpgrade:
-		subEP.XHTTPPath = firstNonEmpty(xCfg.HTTPUpgradePath, xray.DefaultHTTPUpgradePath)
-		subEP.HTTPHost = firstNonEmpty(xCfg.HTTPUpgradeHost, subEP.HTTPHost)
-	}
 	if sock := mapCoreSockoptToSub(xCfg); sock != nil {
 		subEP.Sockopt = sock
 	}
@@ -519,14 +509,15 @@ func buildSubChainConfigs(chains []store.Chain) []xray.ChainConfig {
 			gwID = *c.GatewayID
 		}
 		cc := xray.ChainConfig{
-			ID:         c.ID,
-			Name:       c.Name,
-			Label:      c.Label,
-			EntryPort:  c.EntryPort,
-			EgressMode: c.EgressMode,
-			GatewayID:  gwID,
-			Enabled:    c.Enabled,
-			Hops:       make([]xray.ChainHopConfig, len(c.Hops)),
+			ID:               c.ID,
+			Name:             c.Name,
+			Label:            c.Label,
+			EntryPort:        c.EntryPort,
+			ClientInboundTag: c.ClientInboundTag,
+			EgressMode:       c.EgressMode,
+			GatewayID:        gwID,
+			Enabled:          c.Enabled,
+			Hops:             make([]xray.ChainHopConfig, len(c.Hops)),
 		}
 		for i, h := range c.Hops {
 			kind := h.Kind

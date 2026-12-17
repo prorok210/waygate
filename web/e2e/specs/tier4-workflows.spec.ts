@@ -146,8 +146,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
       page.getByRole('button', { name: /Generate REALITY Keypair/i }).click(),
     ]);
     expect(keygenRes.status()).toBe(200);
-    await expect(page.getByTestId('xray-keygen-result')).toBeVisible();
-    await page.getByRole('button', { name: /Apply Keys/i }).click();
+    await expect(page.getByTestId('xray-reality-public-key')).toBeVisible();
     await page.locator('#core-xray-reality-sni').fill(RFC_NODES.alpha.reality_sni);
     await page.getByRole('button', { name: 'Activate & Apply' }).click();
     await expect(page).toHaveURL(/\/nodes\/\d+\?tab=core/);
@@ -245,7 +244,13 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await injectSessionCookies(page, api);
     await page.goto(`/nodes/${node.id}/core/edit`);
 
-    await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
+    await page.getByTestId('xray-inbound-edit-primary').click();
+    await selectRadixOption(
+      page,
+      page.getByTestId('xray-inbound-drawer-form').getByLabel('Client Transport'),
+      'vision',
+    );
+    await page.getByTestId('xray-inbound-drawer-apply-btn').click();
     await page.getByRole('button', { name: 'Save & Apply' }).click();
 
     await expect(page.getByText('Saved Without Live Apply')).toBeVisible();

@@ -173,7 +173,7 @@ export function NodesTable({
       key: 'transport',
       header: t('nodes.colMode'),
       className: 'px-2 xl:px-2',
-      renderCell: (node) => <NodeTransportBadges node={node} />,
+      renderCell: (node) => <NodeTransportBadges node={node} compact />,
     },
     {
       key: 'actions',

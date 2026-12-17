@@ -47,7 +47,7 @@ export function XrayRoutingSniffingSection({
                 onChangeConfig(updateTopConfigField(coreConfig, 'domain_strategy', e.target.value))
               }
             >
-              <option value="auto">auto</option>
+              <option value="auto">{t('cores.xrayForm.modeAuto')}</option>
               <option value="AsIs">AsIs</option>
               <option value="IPIfNonMatch">IPIfNonMatch</option>
               <option value="IPOnDemand">IPOnDemand</option>
@@ -76,7 +76,7 @@ export function XrayRoutingSniffingSection({
                 onChangeConfig(updateTopConfigField(coreConfig, 'block_private_ips', e.target.value))
               }
             >
-              <option value="auto">{t('cores.xrayForm.modeAuto')}</option>
+              <option value="auto">{t('cores.xrayForm.modeAutoExit')}</option>
               <option value="true">{t('cores.xrayForm.modeTrue')}</option>
               <option value="false">{t('cores.xrayForm.modeFalse')}</option>
             </Select>

@@ -94,6 +94,7 @@ export function ChainCanvas({
     entryPort: draft.entryPort,
     hops: draft.hops,
     nodesById,
+    clientInboundTag: draft.clientInboundTag,
   });
   const entryDisplay = `:${entryPortInfo.port}`;
   const entryTooltip = entryPortInfo.isDefault

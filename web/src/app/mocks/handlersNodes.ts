@@ -5,6 +5,7 @@ import type {
   NodeConfigUpdateRequest,
   NodeDTO,
 } from '@/api/types';
+import { findMockInboundReferenceConflict, listMockChains } from './chainStore';
 import { MOCK_CORES } from './fixtures';
 import {
   buildMockNodeConfig,
@@ -44,6 +45,8 @@ function findMockBoundServerConflict(
       (n.ip_provider_meta?.server_id ?? '').trim() === serverId,
   );
 }
+
+let mockKeygenSeq = 0;
 
 export const nodeHandlers = [
   http.get('/api/v1/cores', () => HttpResponse.json({ items: MOCK_CORES })),
@@ -96,13 +99,15 @@ export const nodeHandlers = [
     const enabledFilter = enabledParam === 'true' ? true : enabledParam === 'false' ? false : undefined;
     return HttpResponse.json({ items: listMockNodes(enabledFilter) });
   }),
-  http.post('/api/v1/nodes/reality-keygen', () =>
-    HttpResponse.json({
-      private_key: 'example-reality-private-key-placeholder-000',
-      public_key: 'example-reality-public-key-placeholder-0000',
-      short_id: 'a1b2c3d4e5f60708',
-    }),
-  ),
+  http.post('/api/v1/nodes/reality-keygen', () => {
+    mockKeygenSeq += 1;
+    const seq = String(mockKeygenSeq).padStart(4, '0');
+    return HttpResponse.json({
+      private_key: `example-reality-private-key-placeholder-${seq}`,
+      public_key: `example-reality-public-key-placeholder-${seq}`,
+      short_id: `c0ffee${seq.slice(-2)}`,
+    });
+  }),
   http.post('/api/v1/nodes', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateNodeRequest>;
     const conflict = findMockBoundServerConflict(body.ip_provider_id, body.ip_provider_meta);
@@ -207,6 +212,7 @@ export const nodeHandlers = [
       effectiveMode,
       nextCoreConfig,
       listMockNodes(),
+      listMockChains(),
     );
     return HttpResponse.json({
       node_id: cfg.node_id,
@@ -236,8 +242,15 @@ export const nodeHandlers = [
     });
   }),
   http.put('/api/v1/nodes/:id/config', async ({ params, request }) => {
+    const id = parseId(params.id);
     const body = (await request.json().catch(() => ({}))) as Partial<NodeConfigUpdateRequest>;
-    const node = updateMockNodeConfig(parseId(params.id), body);
+    if (body.core_config && typeof body.core_config === 'object') {
+      const conflict = findMockInboundReferenceConflict(id, body.core_config as Record<string, unknown>);
+      if (conflict) {
+        return HttpResponse.json({ code: 'conflict', error: conflict }, { status: 409 });
+      }
+    }
+    const node = updateMockNodeConfig(id, body);
     if (!node) return notFound('node');
     return HttpResponse.json({
       applied: true,

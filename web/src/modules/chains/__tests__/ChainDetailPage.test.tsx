@@ -809,12 +809,14 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     fireEvent.change(nameInput, { target: { value: 'new-direct-chain' } });
     fireEvent.change(screen.getByLabelText(/Display Label/i), { target: { value: 'New Direct' } });
 
-    // Strict port validation rejects 1e3 and empty string
+    // Strict port validation rejects 1e3 and out-of-range ports, while blank uses the explicit node default
     const portInput = screen.getByLabelText(/Entry Port/i);
     fireEvent.change(portInput, { target: { value: '1e3' } });
     expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
-    fireEvent.change(portInput, { target: { value: '' } });
+    fireEvent.change(portInput, { target: { value: '65536' } });
     expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+    fireEvent.change(portInput, { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeEnabled();
     fireEvent.change(portInput, { target: { value: '2443' } });
     expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeEnabled();
 

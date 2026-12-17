@@ -1,13 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, ByteBudgetError } from '@/api/client';
-import type {
-  NodeConfigMode,
-  NodeConfigPreviewDTO,
-  NodeConfigValidationDTO,
-  NodeDTO,
-  RealityKeypairDTO,
-} from '@/api/types';
+import type { NodeConfigMode, NodeConfigPreviewDTO, NodeConfigValidationDTO, NodeDTO } from '@/api/types';
 import { formatApiError } from '@/common/formatApiError';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -56,7 +50,7 @@ export function useWorkbenchMutations({
   const { t, lang } = useI18n();
 
   const [lastApplyFailed, setLastApplyFailed] = useState(false);
-  const [generatedKeypair, setGeneratedKeypair] = useState<RealityKeypairDTO | null>(null);
+  const [generatedPublicKey, setGeneratedPublicKey] = useState<string | null>(null);
 
   const handleOperationError = (err: unknown) => {
     if (err instanceof ByteBudgetError) {
@@ -165,6 +159,7 @@ export function useWorkbenchMutations({
       setLastApplyFailed(false);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(nodeId) });
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       toast({
         severity: 'success',
         title: t('nodes.workbench.syncedCleanlyToast'),
@@ -259,6 +254,7 @@ export function useWorkbenchMutations({
       onResetDraftState();
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(nodeId) });
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
 
       if (!res.applied) {
         setLastApplyFailed(true);
@@ -289,10 +285,21 @@ export function useWorkbenchMutations({
   });
 
   const keygenMutation = useMutation({
-    mutationFn: () => nodesApi.realityKeygen(),
+    mutationFn: async () => {
+      const kp = await nodesApi.realityKeygen();
+      await nodesApi.patch(nodeId, {
+        reality_private_key: kp.private_key,
+        reality_public_key: kp.public_key,
+        reality_short_id: kp.short_id,
+      });
+      return kp;
+    },
     onSuccess: (kp) => {
-      setGeneratedKeypair(kp);
+      setGeneratedPublicKey(kp.public_key);
       onAppendShortId(kp.short_id);
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(nodeId) });
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       toast({ severity: 'success', title: t('cores.xrayForm.keygenSuccess') });
     },
     onError: (err) => {
@@ -304,40 +311,15 @@ export function useWorkbenchMutations({
     },
   });
 
-  const applyKeysMutation = useMutation({
-    mutationFn: () => {
-      if (!generatedKeypair) return Promise.reject(new Error('No generated keypair'));
-      return nodesApi.patch(nodeId, {
-        reality_private_key: generatedKeypair.private_key,
-        reality_public_key: generatedKeypair.public_key,
-        reality_short_id: generatedKeypair.short_id,
-      });
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(nodeId) });
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
-      toast({ severity: 'success', title: t('cores.xrayForm.applyKeysSuccess') });
-    },
-    onError: (err) => {
-      toast({
-        severity: 'error',
-        title: t('cores.xrayForm.applyKeysError'),
-        description: err instanceof Error ? err.message : undefined,
-      });
-    },
-  });
-
   return {
     lastApplyFailed,
-    generatedKeypair,
+    generatedPublicKey,
     previewPending: previewMutation.isPending,
     validatePending: validateMutation.isPending,
     savePending: saveMutation.isPending,
     retrySyncPending: retrySyncMutation.isPending,
     resetPending: resetMutation.isPending,
     keygenPending: keygenMutation.isPending,
-    applyKeysPending: applyKeysMutation.isPending,
     runPreview: () => {
       if (!validateBeforeAction()) return;
       previewMutation.mutate({});
@@ -359,6 +341,5 @@ export function useWorkbenchMutations({
     runRetrySync: () => retrySyncMutation.mutate(),
     runReset: () => resetMutation.mutate(),
     generateRealityKeypair: () => keygenMutation.mutate(),
-    applyRealityKeys: () => applyKeysMutation.mutate(),
   };
 }

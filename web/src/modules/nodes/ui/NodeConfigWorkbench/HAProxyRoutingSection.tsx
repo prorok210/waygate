@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { FormField, Select, StatusBadge, Switch } from '@/common/ui';
+import { FormField, Pill, Select, StatusBadge, Switch } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { formatTransitFamilyLabel } from '@/modules/chains';
 import {
@@ -56,8 +56,19 @@ export function HAProxyActiveRoutesTable({ routes, hideHeader = false }: HAProxy
                   <td className="px-3">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span translate="no" className="type-mono-sm text-series-teal">
-                        {route.targetNodeName}
+                        {route.targetPort
+                          ? `${route.targetNodeName}:${route.targetPort}`
+                          : route.targetNodeName}
                       </span>
+                      {route.clientInboundTag ? (
+                        <Pill
+                          size="xs"
+                          translate="no"
+                          className="mono max-w-[116px] truncate border-line-hairline bg-surface text-fg-secondary"
+                        >
+                          {route.clientInboundTag}
+                        </Pill>
+                      ) : null}
                       <StatusBadge
                         tone="info"
                         label={formatTransitFamilyLabel(route.transitFamily, t('chains.transitPrivateShort'))}
@@ -67,8 +78,8 @@ export function HAProxyActiveRoutesTable({ routes, hideHeader = false }: HAProxy
                   </td>
                   <td className="px-3">
                     <Link
-                      to="/chains"
-                      search={{ chain: String(route.chainId) }}
+                      to="/chains/$id"
+                      params={{ id: String(route.chainId) }}
                       className="type-mono-sm text-accent-signal hover:underline"
                     >
                       {route.chainLabel || route.chainName}

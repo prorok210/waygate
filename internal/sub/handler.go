@@ -883,13 +883,18 @@ func (h *subHandler) renderActiveSingBox(
 	now time.Time,
 ) (body []byte, contentType, formatWarning, csp string, ok bool) {
 	hasXHTTP := HasXHTTPEndpoints(profile)
+	renderTarget := profile
 	if hasXHTTP && h.strictSingBoxTransport {
-		w.Header().Set(HeaderFormatWarning, WarningSingBoxXHTTPUnsupported)
-		h.logEvent(r.Context(), slog.LevelWarn, "subscription_singbox_xhttp_rejected")
-		writePlainError(w, r, http.StatusUnprocessableEntity, "sing-box format does not support Xray XHTTP transport; use format=vless or format=clash\n")
-		return nil, "", "", "", false
+		filtered, hasCompat := FilterSingBoxCompatibleProfile(profile)
+		if !hasCompat {
+			w.Header().Set(HeaderFormatWarning, WarningSingBoxXHTTPUnsupported)
+			h.logEvent(r.Context(), slog.LevelWarn, "subscription_singbox_xhttp_rejected")
+			writePlainError(w, r, http.StatusUnprocessableEntity, "sing-box format does not support Xray XHTTP transport; use format=vless or format=clash\n")
+			return nil, "", "", "", false
+		}
+		renderTarget = filtered
 	}
-	out, err := RenderSingBoxAt(profile, now)
+	out, err := RenderSingBoxAt(renderTarget, now)
 	if err != nil {
 		h.writeRenderError(w, r, FormatSingBox)
 		return nil, "", "", "", false

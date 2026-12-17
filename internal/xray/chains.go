@@ -197,15 +197,15 @@ func ComputeNodeChainRoutingSig(state ClusterState, nodeName string) string {
 			if len(users) == 0 {
 				continue
 			}
-			appendChainRoutingSig(&b, g.key.port, c, users)
+			appendChainRoutingSig(&b, g.key, c, users)
 		}
 	}
 	return b.String()
 }
 
-func appendChainRoutingSig(b *strings.Builder, portKey int, c validatedChain, users []VLESSClient) {
+func appendChainRoutingSig(b *strings.Builder, key clientGroupKey, c validatedChain, users []VLESSClient) {
 	target := clientChainTarget(c).sigValue()
-	fmt.Fprintf(b, "%d:%d:%s:%s:%d:", portKey, c.cfg.ID, target, c.cfg.EgressMode, c.cfg.GatewayID)
+	fmt.Fprintf(b, "%s:%t:%d:%s:%t:%d:%s:%s:%d:", key.inboundTag, key.isL4, key.port, key.family, key.acceptProxy, c.cfg.ID, target, c.cfg.EgressMode, c.cfg.GatewayID)
 	if c.cfg.EgressMode == ChainModeGateway && c.cfg.GatewayID <= 0 && len(bytes.TrimSpace(c.cfg.GatewayOutbound)) > 0 {
 		b.WriteString(gatewayOutboundSigHash("egress-sig", c.cfg.GatewayOutbound))
 		b.WriteByte(':')
@@ -254,6 +254,7 @@ type validatedChain struct {
 	cfg            ChainConfig
 	hops           []ChainHopConfig // sorted by HopOrder 0..len-1
 	terminatingIdx int              // index of first hop with client termination capability
+	inbound        resolvedClientInbound
 }
 
 type compiledCluster struct {
@@ -408,7 +409,7 @@ func compileClusterChains(state ClusterState, requireGatewayOutbound bool) (comp
 		nodesByID[n.ID] = vn
 	}
 
-	activeChains, activeChainIDs, err := validateEnabledChains(state.Chains, nodesByID, requireGatewayOutbound)
+	activeChains, activeChainIDs, err := validateEnabledChains(state.Chains, nodesByID, td, requireGatewayOutbound)
 	if err != nil {
 		return compiledCluster{}, err
 	}
@@ -426,7 +427,7 @@ func compileClusterChains(state ClusterState, requireGatewayOutbound bool) (comp
 	}, nil
 }
 
-func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]validatedNode, requireGatewayOutbound bool) ([]validatedChain, map[int64]struct{}, error) {
+func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]validatedNode, td transportDefaults, requireGatewayOutbound bool) ([]validatedChain, map[int64]struct{}, error) {
 	seenChainIDs := make(map[int64]struct{}, len(rawChains))
 	activeChainIDs := make(map[int64]struct{}, len(rawChains))
 	var activeChains []validatedChain
@@ -451,7 +452,7 @@ func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]validate
 			return nil, nil, fmt.Errorf("xray: chain %d (%q) has invalid egress_mode %q", c.ID, c.Name, c.EgressMode)
 		}
 
-		vc, err := validateActiveChain(c, nodesByID, requireGatewayOutbound)
+		vc, err := validateActiveChain(c, nodesByID, td, requireGatewayOutbound)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -465,7 +466,7 @@ func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]validate
 	return activeChains, activeChainIDs, nil
 }
 
-func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode, requireGatewayOutbound bool) (validatedChain, error) {
+func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode, td transportDefaults, requireGatewayOutbound bool) (validatedChain, error) {
 	if c.EntryPort < 0 || c.EntryPort > 65535 {
 		return validatedChain{}, fmt.Errorf("xray: chain %d has invalid entry_port %d", c.ID, c.EntryPort)
 	}
@@ -491,24 +492,21 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode, requi
 		}
 	}
 
-	terminatingIdx, err := resolveAndValidateL4Topology(c.ID, hops, nodesByID)
+	terminatingIdx, inb, err := resolveAndValidateL4Topology(c, hops, nodesByID, td)
 	if err != nil {
 		return validatedChain{}, err
 	}
-	if terminatingIdx == 0 {
-		if err := validateSNIMuxEntryPort(c.ID, c.EntryPort, nodesByID[hops[0].NodeID].cfg); err != nil {
-			return validatedChain{}, err
-		}
+	if err := validateChainEntryReachabilityAndPort(c, hops, terminatingIdx, nodesByID, inb); err != nil {
+		return validatedChain{}, err
 	}
-
 	if err := validateChainEgressConfig(c, seenGateways, requireGatewayOutbound); err != nil {
 		return validatedChain{}, err
 	}
 
-	return validatedChain{cfg: c, hops: hops, terminatingIdx: terminatingIdx}, nil
+	return validatedChain{cfg: c, hops: hops, terminatingIdx: terminatingIdx, inbound: inb}, nil
 }
 
-func resolveAndValidateL4Topology(chainID int64, hops []ChainHopConfig, nodesByID map[int64]validatedNode) (int, error) {
+func resolveAndValidateL4Topology(c ChainConfig, hops []ChainHopConfig, nodesByID map[int64]validatedNode, td transportDefaults) (int, resolvedClientInbound, error) {
 	terminatingIdx := -1
 	for i, h := range hops {
 		if h.Kind == ChainHopKindNode && CoreSupportsClientTermination(nodesByID[h.NodeID].coreType) {
@@ -517,21 +515,65 @@ func resolveAndValidateL4Topology(chainID int64, hops []ChainHopConfig, nodesByI
 		}
 	}
 	if terminatingIdx == -1 {
-		return -1, fmt.Errorf("xray: chain %d has no client-terminating hop", chainID)
+		return -1, resolvedClientInbound{}, fmt.Errorf("xray: chain %d has no client-terminating hop", c.ID)
+	}
+	termVN := nodesByID[hops[terminatingIdx].NodeID]
+	inb, err := resolveNodeClientInbound(termVN, c.ClientInboundTag, td)
+	if err != nil {
+		return -1, resolvedClientInbound{}, fmt.Errorf("xray: chain %d: %w", c.ID, err)
+	}
+	if !inb.enabled {
+		return -1, resolvedClientInbound{}, fmt.Errorf("xray: chain %d references disabled client_inbound %q on node %q", c.ID, inb.tag, termVN.cfg.Name)
 	}
 
 	for i, h := range hops {
 		if h.Kind != ChainHopKindNode {
 			continue
 		}
-		if err := validateL4ChainHop(chainID, i, terminatingIdx, h, hops, nodesByID); err != nil {
-			return -1, err
+		if err := validateL4ChainHop(c.ID, i, terminatingIdx, h, hops, nodesByID, inb); err != nil {
+			return -1, resolvedClientInbound{}, err
 		}
 	}
-	return terminatingIdx, nil
+	return terminatingIdx, inb, nil
 }
 
-func validateL4ChainHop(chainID int64, idx, terminatingIdx int, h ChainHopConfig, hops []ChainHopConfig, nodesByID map[int64]validatedNode) error {
+func validateChainEntryReachabilityAndPort(
+	c ChainConfig,
+	hops []ChainHopConfig,
+	terminatingIdx int,
+	nodesByID map[int64]validatedNode,
+	inb resolvedClientInbound,
+) error {
+	entryVN := nodesByID[hops[0].NodeID]
+	if !entryVN.hasV4 && !entryVN.hasV6 {
+		hasNoneExternalHost := terminatingIdx == 0 && inb.securityMode == SecurityModeNone && (inb.cdnHost != "" || strings.TrimSpace(entryVN.cfg.PublicDomain) != "")
+		if !hasNoneExternalHost {
+			return fmt.Errorf("xray: chain %d hop 0 node %q must have at least one public IPv4 or IPv6 address", c.ID, entryVN.cfg.Name)
+		}
+	}
+	if terminatingIdx != 0 {
+		return nil
+	}
+	if inb.tag != "" {
+		if c.EntryPort != 0 {
+			return fmt.Errorf("xray: chain %d entry_port must be 0 when targeting named client_inbound %q directly (the inbound controls port %d)", c.ID, inb.tag, inb.port)
+		}
+		return nil
+	}
+	if err := validateSNIMuxEntryPort(c.ID, c.EntryPort, entryVN.cfg); err != nil {
+		return err
+	}
+	if c.EntryPort > 0 {
+		for _, extra := range entryVN.hints.clientInbounds {
+			if extra.enabled && extra.port == c.EntryPort {
+				return fmt.Errorf("xray: chain %d entry_port %d collides with named client_inbound %q on node %q", c.ID, c.EntryPort, extra.tag, entryVN.cfg.Name)
+			}
+		}
+	}
+	return nil
+}
+
+func validateL4ChainHop(chainID int64, idx, terminatingIdx int, h ChainHopConfig, hops []ChainHopConfig, nodesByID map[int64]validatedNode, inb resolvedClientInbound) error {
 	vn := nodesByID[h.NodeID]
 	if CoreSupportsL4Passthrough(vn.coreType) {
 		return validateHAProxyHopPlacement(chainID, idx, terminatingIdx, hops, vn)
@@ -544,11 +586,14 @@ func validateL4ChainHop(chainID int64, idx, terminatingIdx int, h ChainHopConfig
 		return nil
 	}
 	if idx == terminatingIdx && idx > 0 {
-		if vn.securityMode == SecurityModeNone {
-			return fmt.Errorf("xray: chain %d cannot route L4 passthrough to terminating node %q with security_mode %q", chainID, vn.cfg.Name, SecurityModeNone)
+		if inb.securityMode == SecurityModeNone {
+			return fmt.Errorf("xray: chain %d cannot route L4 passthrough to terminating node %q inbound %q with security_mode %q", chainID, vn.cfg.Name, formatInboundScope(inb.tag), SecurityModeNone)
+		}
+		if inb.tag != "" && inb.behindSNIMux {
+			return fmt.Errorf("xray: chain %d cannot route L4 passthrough to terminating node %q inbound %q with behind_sni_mux enabled", chainID, vn.cfg.Name, inb.tag)
 		}
 		prevVN := nodesByID[hops[idx-1].NodeID]
-		return validateL4ToXrayProxyProtocol(chainID, prevVN, vn)
+		return validateL4ToXrayProxyProtocol(chainID, prevVN, vn, inb)
 	}
 	return nil
 }
@@ -566,15 +611,16 @@ func validateHAProxyHopPlacement(chainID int64, idx, terminatingIdx int, hops []
 	return nil
 }
 
-func validateL4ToXrayProxyProtocol(chainID int64, upstreamHA, termXray validatedNode) error {
-	if termXray.hints.acceptProxyProtocol == nil {
+func validateL4ToXrayProxyProtocol(chainID int64, upstreamHA, termXray validatedNode, inb resolvedClientInbound) error {
+	if inb.acceptProxyProtocol == nil {
 		return nil
 	}
-	if upstreamHA.hints.haSendProxyV2 && !*termXray.hints.acceptProxyProtocol {
-		return fmt.Errorf("xray: chain %d upstream haproxy %q has send_proxy_v2 enabled but terminating node %q disables accept_proxy_protocol", chainID, upstreamHA.cfg.Name, termXray.cfg.Name)
+	if upstreamHA.hints.haSendProxyV2 && !*inb.acceptProxyProtocol {
+		return fmt.Errorf("xray: chain %d upstream haproxy %q has send_proxy_v2 enabled but terminating node %q inbound %q disables accept_proxy_protocol", chainID, upstreamHA.cfg.Name, termXray.cfg.Name, formatInboundScope(inb.tag))
 	}
-	if !upstreamHA.hints.haSendProxyV2 && *termXray.hints.acceptProxyProtocol && !termXray.cfg.ExitSNIMux {
-		return fmt.Errorf("xray: chain %d terminating node %q requires accept_proxy_protocol but upstream haproxy %q has send_proxy_v2 disabled", chainID, termXray.cfg.Name, upstreamHA.cfg.Name)
+	ignoreLegacyMux := inb.tag == "" && termXray.cfg.ExitSNIMux
+	if !upstreamHA.hints.haSendProxyV2 && *inb.acceptProxyProtocol && !ignoreLegacyMux {
+		return fmt.Errorf("xray: chain %d terminating node %q inbound %q requires accept_proxy_protocol but upstream haproxy %q has send_proxy_v2 disabled", chainID, termXray.cfg.Name, formatInboundScope(inb.tag), upstreamHA.cfg.Name)
 	}
 	return nil
 }
@@ -718,15 +764,9 @@ func validateChainNodeHop(
 	return validateChainNodeHopTransit(chainID, prevHop, *h, vn.cfg, nodesByID)
 }
 
-func validateEntryNodeHop(chainID int64, h *ChainHopConfig, vn validatedNode) error {
+func validateEntryNodeHop(chainID int64, h *ChainHopConfig, _ validatedNode) error {
 	if strings.TrimSpace(h.TransitUUID) != "" {
 		return fmt.Errorf("xray: chain %d hop 0 must not specify transit_uuid", chainID)
-	}
-	if !vn.hasV4 && !vn.hasV6 {
-		hasNoneExternalHost := vn.securityMode == SecurityModeNone && (vn.hints.cdnHost != "" || strings.TrimSpace(vn.cfg.PublicDomain) != "")
-		if !hasNoneExternalHost {
-			return fmt.Errorf("xray: chain %d hop 0 node %q must have at least one public IPv4 or IPv6 address", chainID, vn.cfg.Name)
-		}
 	}
 	return nil
 }
@@ -1109,8 +1149,6 @@ func buildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserL
 	if err := validateNodeXHTTPDownload(vn, compiled.nodesByID, compiled.defaults); err != nil {
 		return nil, err
 	}
-	flow := clientFlowForTransport(vn.clientTransport)
-
 	groups, err := resolveNodeClientGroups(vn, compiled.chains, compiled.nodesByID)
 	if err != nil {
 		return nil, err
@@ -1121,6 +1159,7 @@ func buildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserL
 
 	var out []InboundUserList
 	for _, g := range groups {
+		flow := clientFlowForTransport(g.inbound.transport)
 		clients, err := mergePortClients(g.chains, compiled.usersByChain, flow, vn.cfg.Name, g.listenPort)
 		if err != nil {
 			return nil, err
@@ -1248,6 +1287,7 @@ func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) 
 		transitEdges:     transitEdges,
 		usedPorts:        map[int]string{compiled.defaults.apiPort: "api"},
 		bindRegistry:     map[int]*portBindState{},
+		seenInbTags:      map[string]struct{}{},
 		inbounds:         []InboundConfig{buildAPIInbound(compiled.defaults.apiPort)},
 		rules:            baseRoutingRules(blockPrivateIPs),
 		seenOutTags:      make(map[string]struct{}),
@@ -1285,6 +1325,7 @@ type graphNodeBuilder struct {
 	transitEdges        []transitEdge
 	usedPorts           map[int]string
 	bindRegistry        map[int]*portBindState
+	seenInbTags         map[string]struct{}
 	inbounds            []InboundConfig
 	outbounds           []json.RawMessage
 	balancers           []BalancerConfig
@@ -1299,6 +1340,13 @@ type graphNodeBuilder struct {
 }
 
 func (b *graphNodeBuilder) registerPortBind(tag, listen string, port int, v6Only bool) error {
+	if _, dup := b.seenInbTags[tag]; dup {
+		return fmt.Errorf("xray: node %q duplicate inbound tag %q", b.vn.cfg.Name, tag)
+	}
+	b.seenInbTags[tag] = struct{}{}
+	if tag != "api" && port == b.compiled.defaults.apiPort {
+		return fmt.Errorf("xray: node %q listener %s port %d collides with api_port (%d)", b.vn.cfg.Name, tag, port, b.compiled.defaults.apiPort)
+	}
 	addr, err := netip.ParseAddr(strings.TrimSpace(listen))
 	if err != nil || !addr.IsValid() {
 		return fmt.Errorf("xray: node %q listener %s has invalid listen address %q", b.vn.cfg.Name, tag, listen)
@@ -1324,13 +1372,14 @@ func (b *graphNodeBuilder) build() (*Config, error) {
 	}
 
 	needV4Transit, needV6Transit, needWG0Transit := inspectTransitFamilies(b.transitEdges)
-	needReality := (len(b.clientGroups) > 0 && b.vn.securityMode == SecurityModeReality) || needV4Transit || needV6Transit
-	realityDest, err := b.prepareRealityAndTransitPorts(transitPort, needV4Transit, needV6Transit, needReality)
+	needTransitReality := needV4Transit || needV6Transit
+	needPrimaryReality := b.hasPrimaryRealityClientGroup() || needTransitReality
+	realityDest, err := b.prepareRealityAndTransitPorts(transitPort, needV4Transit, needV6Transit, needPrimaryReality)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := b.appendClientSections(realityDest, transitPort, needReality); err != nil {
+	if err := b.appendClientSections(realityDest, transitPort, needPrimaryReality); err != nil {
 		return nil, err
 	}
 	if err := b.appendTransitSections(realityDest, transitPort, needV4Transit, needV6Transit, needWG0Transit); err != nil {
@@ -1421,97 +1470,148 @@ func (b *graphNodeBuilder) checkSelfStealCoverPort(port int, label string) error
 	return nil
 }
 
-func (b *graphNodeBuilder) resolvedClientXHTTPParams() (shortIDs []string, mode, path, padding string) {
-	td := b.compiled.defaults
-	hints := b.vn.hints
-	shortIDs = []string{b.vn.cfg.RealityShortID}
-	if len(hints.shortIDs) > 0 {
-		shortIDs = hints.shortIDs
+func (b *graphNodeBuilder) hasPrimaryRealityClientGroup() bool {
+	for _, g := range b.clientGroups {
+		if g.inbound.tag == "" && g.inbound.securityMode == SecurityModeReality {
+			return true
+		}
 	}
-	mode = td.xhttpMode
-	if hints.xhttpMode != "" {
-		mode = hints.xhttpMode
-	}
-	path = td.xhttpPath
-	if hints.xhttpPath != "" {
-		path = hints.xhttpPath
-	}
-	padding = td.xPadding
-	if hints.xPaddingBytes != "" {
-		padding = hints.xPaddingBytes
-	}
-	return shortIDs, mode, path, padding
+	return false
 }
 
-func (b *graphNodeBuilder) appendClientSections(realityDest string, transitPort int, needReality bool) error {
-	flow := clientFlowForTransport(b.vn.clientTransport)
-	hints := b.vn.hints
-	shortIDs, xhttpMode, xhttpPath, xPadding := b.resolvedClientXHTTPParams()
-	tlsSNI := firstSubNonEmpty(hints.tlsSNI, strings.ToLower(strings.TrimSpace(b.vn.cfg.PublicDomain)))
+func (b *graphNodeBuilder) appendClientSections(primaryRealityDest string, transitPort int, needPrimaryReality bool) error {
+	clusterIPs := CollectClusterIPs(b.state.Nodes)
+	apiPort := b.compiled.defaults.apiPort
 
-	for _, g := range b.clientGroups {
-		if g.listenPort == transitPort {
-			return fmt.Errorf("xray: node %q client port %d collides with transit_port (%d)", b.vn.cfg.Name, g.listenPort, transitPort)
-		}
-		if needReality {
-			if err := b.checkSelfStealCoverPort(g.listenPort, fmt.Sprintf("client port %d", g.listenPort)); err != nil {
-				return err
-			}
-		}
-		for _, spec := range g.specs {
-			v6Only := spec.sockopt != nil && spec.sockopt.V6Only
-			if err := b.registerPortBind(spec.tag, spec.listen, spec.port, v6Only); err != nil {
-				return err
-			}
-		}
-
-		clients, err := mergePortClients(g.chains, b.compiled.usersByChain, flow, b.vn.cfg.Name, g.listenPort)
+	groupDests := make([]string, len(b.clientGroups))
+	for i, g := range b.clientGroups {
+		dest, err := b.validateAndResolveClientGroup(g, primaryRealityDest, transitPort, apiPort, needPrimaryReality, clusterIPs)
 		if err != nil {
 			return err
 		}
+		groupDests[i] = dest
+	}
+	if err := b.checkCrossGroupCoverPortCollisions(); err != nil {
+		return err
+	}
 
-		clientTags := make([]string, 0, len(g.specs))
-		for _, spec := range g.specs {
-			b.inbounds = append(b.inbounds, buildVLESSInboundWithOptions(vlessInboundOptions{
-				tag:                 spec.tag,
-				listen:              spec.listen,
-				port:                spec.port,
-				clients:             clients,
-				transport:           b.vn.clientTransport,
-				securityMode:        b.vn.securityMode,
-				dest:                realityDest,
-				sni:                 b.vn.cfg.RealitySNI,
-				privateKey:          b.vn.cfg.RealityPrivateKey,
-				shortIDs:            shortIDs,
-				tlsCertFile:         hints.tlsCertFile,
-				tlsKeyFile:          hints.tlsKeyFile,
-				tlsSNI:              tlsSNI,
-				tlsALPN:             hints.tlsALPN,
-				tlsRejectUnknownSNI: hints.tlsRejectUnknownSNI,
-				xhttpMode:           xhttpMode,
-				xhttpPath:           xhttpPath,
-				xhttpHost:           hints.xhttpHost,
-				xPadding:            xPadding,
-				xmux:                hints.clientXMux,
-				wsPath:              hints.wsPath,
-				wsHost:              hints.wsHost,
-				grpcServiceName:     hints.grpcServiceName,
-				httpUpgradePath:     hints.httpUpgradePath,
-				httpUpgradeHost:     hints.httpUpgradeHost,
-				sockopt:             spec.sockopt,
-				sniffing:            b.sniffing,
-			}))
-			clientTags = append(clientTags, spec.tag)
+	for i, g := range b.clientGroups {
+		if err := b.appendSingleClientGroup(g, groupDests[i]); err != nil {
+			return err
 		}
+	}
+	return nil
+}
 
-		for _, c := range g.chains {
-			if err := b.appendChainTargetOutbound(c, c.terminatingIdx); err != nil {
+func (b *graphNodeBuilder) validateAndResolveClientGroup(
+	g clientListenerGroup,
+	primaryRealityDest string,
+	transitPort, apiPort int,
+	needPrimaryReality bool,
+	clusterIPs []netip.Addr,
+) (string, error) {
+	if g.listenPort == transitPort {
+		return "", fmt.Errorf("xray: node %q client port %d collides with transit_port (%d)", b.vn.cfg.Name, g.listenPort, transitPort)
+	}
+	if g.listenPort == apiPort {
+		return "", fmt.Errorf("xray: node %q client port %d collides with api_port (%d)", b.vn.cfg.Name, g.listenPort, apiPort)
+	}
+	if needPrimaryReality {
+		if err := b.checkSelfStealCoverPort(g.listenPort, fmt.Sprintf("client port %d", g.listenPort)); err != nil {
+			return "", err
+		}
+	}
+	if g.inbound.securityMode != SecurityModeReality {
+		return "", nil
+	}
+	if g.inbound.tag == "" {
+		return primaryRealityDest, nil
+	}
+	dest, err := resolveInboundRealityDest(b.vn, g.inbound, clusterIPs)
+	if err != nil {
+		return "", err
+	}
+	if err := checkInboundCoverPortConflict(b.vn.cfg.Name, g.inbound, apiPort, "api"); err != nil {
+		return "", err
+	}
+	if len(b.transitEdges) > 0 {
+		if err := checkInboundCoverPortConflict(b.vn.cfg.Name, g.inbound, transitPort, "transit_port"); err != nil {
+			return "", err
+		}
+	}
+	return dest, nil
+}
+
+func (b *graphNodeBuilder) checkCrossGroupCoverPortCollisions() error {
+	for _, src := range b.clientGroups {
+		if src.inbound.securityMode != SecurityModeReality {
+			continue
+		}
+		for _, dst := range b.clientGroups {
+			if err := checkInboundCoverPortConflict(b.vn.cfg.Name, src.inbound, dst.listenPort, fmt.Sprintf("client port %d", dst.listenPort)); err != nil {
 				return err
 			}
 		}
-
-		b.appendClientPortRoutingRules(g.chains, clientTags)
 	}
+	return nil
+}
+
+func (b *graphNodeBuilder) appendSingleClientGroup(g clientListenerGroup, realityDest string) error {
+	inb := g.inbound
+	for _, spec := range g.specs {
+		v6Only := spec.sockopt != nil && spec.sockopt.V6Only
+		if err := b.registerPortBind(spec.tag, spec.listen, spec.port, v6Only); err != nil {
+			return err
+		}
+	}
+
+	flow := clientFlowForTransport(inb.transport)
+	clients, err := mergePortClients(g.chains, b.compiled.usersByChain, flow, b.vn.cfg.Name, g.listenPort)
+	if err != nil {
+		return err
+	}
+
+	clientTags := make([]string, 0, len(g.specs))
+	for _, spec := range g.specs {
+		b.inbounds = append(b.inbounds, buildVLESSInboundWithOptions(vlessInboundOptions{
+			tag:                 spec.tag,
+			listen:              spec.listen,
+			port:                spec.port,
+			clients:             clients,
+			transport:           inb.transport,
+			securityMode:        inb.securityMode,
+			dest:                realityDest,
+			sni:                 inb.realitySNI,
+			privateKey:          b.vn.cfg.RealityPrivateKey,
+			shortIDs:            inb.shortIDs,
+			tlsCertFile:         inb.tlsCertFile,
+			tlsKeyFile:          inb.tlsKeyFile,
+			tlsSNI:              inb.tlsSNI,
+			tlsALPN:             inb.tlsALPN,
+			tlsRejectUnknownSNI: inb.tlsRejectUnknownSNI,
+			xhttpMode:           inb.xhttpMode,
+			xhttpPath:           inb.xhttpPath,
+			xhttpHost:           inb.xhttpHost,
+			xPadding:            inb.xPaddingBytes,
+			xmux:                inb.clientXMux,
+			wsPath:              inb.wsPath,
+			wsHost:              inb.wsHost,
+			grpcServiceName:     inb.grpcServiceName,
+			httpUpgradePath:     inb.httpUpgradePath,
+			httpUpgradeHost:     inb.httpUpgradeHost,
+			sockopt:             spec.sockopt,
+			sniffing:            b.sniffing,
+		}))
+		clientTags = append(clientTags, spec.tag)
+	}
+
+	for _, c := range g.chains {
+		if err := b.appendChainTargetOutbound(c, c.terminatingIdx); err != nil {
+			return err
+		}
+	}
+
+	b.appendClientPortRoutingRules(g.chains, clientTags)
 	return nil
 }
 

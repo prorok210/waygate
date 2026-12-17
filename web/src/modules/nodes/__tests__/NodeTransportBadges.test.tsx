@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { NodeTransportBadges } from '../ui/NodeTransportBadges';
 import { makeNode, renderWithProviders } from './testHelpers';
@@ -155,5 +156,238 @@ describe('NodeTransportBadges', () => {
     render(noneWrapper);
 
     expect(screen.getByTestId('node-transport-unconfigured')).toHaveTextContent('—Только агент');
+  });
+
+  it('renders up to 3 distinct client transports inline and reveals full inbound breakdown in HoverPopover', async () => {
+    const user = userEvent.setup();
+    const node = makeNode({
+      core_type: 'xray',
+      client_transport: 'xhttp',
+      transit_transport: 'xhttp',
+      client_inbounds: [
+        {
+          tag: '',
+          is_default: true,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'xhttp',
+          security_mode: 'reality',
+          listen_port: 8443,
+          listen_scope: 'loopback',
+          published_port: 443,
+          behind_sni_mux: true,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client',
+        },
+        {
+          tag: 'vision-2443',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'vision',
+          security_mode: 'reality',
+          listen_port: 2443,
+          listen_scope: 'public',
+          published_port: 2443,
+          behind_sni_mux: false,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client-in-vision-2443',
+        },
+        {
+          tag: 'cdn-ws',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'ws',
+          security_mode: 'tls',
+          listen_port: 2053,
+          listen_scope: 'public',
+          published_port: 443,
+          behind_sni_mux: false,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client-in-cdn-ws',
+        },
+      ],
+    });
+
+    const { wrapper } = renderWithProviders(<NodeTransportBadges node={node} />);
+    render(wrapper);
+
+    const trigger = screen.getByTestId('node-transport-extra-inbounds');
+    expect(trigger).toHaveTextContent('xhttp');
+    expect(trigger).toHaveTextContent('vision');
+    expect(trigger).toHaveTextContent('ws');
+    expect(screen.queryByTestId('node-transport-extra-overflow')).not.toBeInTheDocument();
+
+    await user.click(trigger);
+
+    const popover = await screen.findByTestId('node-transport-extra-inbounds-popover');
+    expect(within(popover).getByText('Client Inbounds')).toBeInTheDocument();
+    expect(within(popover).getByText('default')).toBeInTheDocument();
+    expect(within(popover).getByText(':8443')).toBeInTheDocument();
+    expect(within(popover).getByText('vision-2443')).toBeInTheDocument();
+    expect(within(popover).getByText(':2443')).toBeInTheDocument();
+    expect(within(popover).getByText('cdn-ws')).toBeInTheDocument();
+    expect(within(popover).getByText(':2053')).toBeInTheDocument();
+  });
+
+  it('shows seamless +N overflow pill when more than 3 inbounds or duplicate protocols exist', () => {
+    const node = makeNode({
+      core_type: 'xray',
+      client_transport: 'xhttp',
+      transit_transport: 'xhttp',
+      client_inbounds: [
+        {
+          tag: '',
+          is_default: true,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'xhttp',
+          security_mode: 'reality',
+          listen_port: 8443,
+          listen_scope: 'loopback',
+          published_port: 443,
+          behind_sni_mux: true,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client',
+        },
+        {
+          tag: 'vision-2443',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'vision',
+          security_mode: 'reality',
+          listen_port: 2443,
+          listen_scope: 'public',
+          published_port: 2443,
+          behind_sni_mux: false,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client-in-vision-2443',
+        },
+        {
+          tag: 'cdn-ws',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'ws',
+          security_mode: 'tls',
+          listen_port: 2053,
+          listen_scope: 'public',
+          published_port: 443,
+          behind_sni_mux: false,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client-in-cdn-ws',
+        },
+        {
+          tag: 'grpc-2083',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'grpc',
+          security_mode: 'tls',
+          listen_port: 2083,
+          listen_scope: 'public',
+          published_port: 443,
+          behind_sni_mux: false,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client-in-grpc-2083',
+        },
+      ],
+    });
+
+    const { wrapper } = renderWithProviders(<NodeTransportBadges node={node} />);
+    render(wrapper);
+
+    expect(screen.getByTestId('node-transport-extra-inbounds')).toHaveTextContent('xhttp');
+    expect(screen.getByTestId('node-transport-extra-inbounds')).toHaveTextContent('vision');
+    expect(screen.getByTestId('node-transport-extra-overflow')).toHaveTextContent('+2');
+  });
+
+  it('collapses extra transports into a single +N capsule in compact table mode while keeping full popover', async () => {
+    const user = userEvent.setup();
+    const node = makeNode({
+      core_type: 'xray',
+      client_transport: 'xhttp',
+      transit_transport: 'xhttp',
+      client_inbounds: [
+        {
+          tag: '',
+          is_default: true,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'xhttp',
+          security_mode: 'reality',
+          listen_port: 8443,
+          listen_scope: 'loopback',
+          published_port: 443,
+          behind_sni_mux: true,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client',
+        },
+        {
+          tag: 'vision-2443',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'vision',
+          security_mode: 'reality',
+          listen_port: 2443,
+          listen_scope: 'public',
+          published_port: 2443,
+          behind_sni_mux: false,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client-in-vision-2443',
+        },
+        {
+          tag: 'cdn-ws',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'ws',
+          security_mode: 'tls',
+          listen_port: 2053,
+          listen_scope: 'public',
+          published_port: 443,
+          behind_sni_mux: false,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client-in-cdn-ws',
+        },
+      ],
+    });
+
+    const { wrapper } = renderWithProviders(<NodeTransportBadges node={node} compact />);
+    render(wrapper);
+
+    const trigger = screen.getByTestId('node-transport-extra-inbounds');
+    expect(trigger).toHaveTextContent('xhttp');
+    expect(trigger).not.toHaveTextContent('vision');
+    expect(trigger).not.toHaveTextContent('ws');
+    expect(screen.getByTestId('node-transport-extra-overflow')).toHaveTextContent('+2');
+
+    await user.click(trigger);
+    const popover = await screen.findByTestId('node-transport-extra-inbounds-popover');
+    expect(within(popover).getByText('vision-2443')).toBeInTheDocument();
+    expect(within(popover).getByText('cdn-ws')).toBeInTheDocument();
   });
 });

@@ -54,7 +54,10 @@ describe('NodeCoreEditPage (/nodes/$id/core/edit)', () => {
     expect(screen.getByTestId('core-edit-back-btn')).toHaveTextContent('edge-eu-01');
 
     // Make Builder dirty -> Back triggers discard confirmation dialog
-    await selectRadixOption(user, await screen.findByLabelText(/Client Transport/i), 'vision');
+    await user.click(await screen.findByTestId('xray-inbound-edit-primary'));
+    const drawer = await screen.findByTestId('xray-inbound-drawer-form');
+    await selectRadixOption(user, within(drawer).getByLabelText(/Client Transport/i), 'vision');
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
     await user.click(screen.getByTestId('core-edit-back-btn'));
 
     const discardDialog = await screen.findByRole('alertdialog');

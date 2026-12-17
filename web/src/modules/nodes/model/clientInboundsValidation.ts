@@ -1,0 +1,184 @@
+import type { ChainDTO, NodeDTO, XrayClientInboundConfig } from '@/api/types';
+import type { TranslateFn } from '@/i18n';
+import { resolveTerminatingHopIdx } from '@/modules/chains';
+import {
+  type InboundFieldErrors,
+  MAX_XRAY_CLIENT_INBOUNDS,
+  XRAY_API_PORT,
+  type XrayClientInboundDraft,
+  draftFromInboundConfig,
+  isReservedInboundTag,
+  isValidInboundTagFormat,
+  parseStrictPortString,
+  parseXrayClientInbounds,
+  resolveNodeOccupiedPorts,
+} from './clientInboundsModel';
+import { stableJson } from './configSyntax';
+import { formatXMuxRangeError } from './nodeNumericValidation';
+
+function asStr(v: unknown): string {
+  return typeof v === 'string' ? v : '';
+}
+
+export function validateInboundDraft(params: {
+  draft: XrayClientInboundDraft;
+  coreConfig: Record<string, unknown>;
+  node?: NodeDTO;
+  editingIndex?: number;
+  t: TranslateFn;
+}): InboundFieldErrors {
+  const { draft, coreConfig, node, editingIndex, t } = params;
+  const errors: InboundFieldErrors = {};
+  const existing = parseXrayClientInbounds(coreConfig);
+  const tag = draft.tag.trim().toLowerCase();
+
+  if (!tag) {
+    errors.tag = t('cores.xrayForm.inboundsErrTagRequired');
+  } else if (!isValidInboundTagFormat(tag)) {
+    errors.tag = t('cores.xrayForm.inboundsErrTagFormat');
+  } else if (isReservedInboundTag(tag)) {
+    errors.tag = t('cores.xrayForm.inboundsErrTagReserved', { tag });
+  } else if (existing.some((ib, idx) => idx !== editingIndex && ib.tag.toLowerCase() === tag)) {
+    errors.tag = t('cores.xrayForm.inboundsErrTagDuplicate', { tag });
+  }
+
+  const { primaryPort, transitPort, primaryCoverPort, otherInboundPorts, otherCoverPorts } =
+    resolveNodeOccupiedPorts(coreConfig, node, editingIndex);
+
+  const port = parseStrictPortString(draft.port);
+  if (port === null) {
+    errors.port = t('cores.xrayForm.inboundsErrPortRange');
+  } else if (port === XRAY_API_PORT) {
+    errors.port = t('cores.xrayForm.inboundsErrPortApi');
+  } else if (port === transitPort) {
+    errors.port = t('cores.xrayForm.inboundsErrPortTransit', { port });
+  } else if (port === primaryPort) {
+    errors.port = t('cores.xrayForm.inboundsErrPortPrimary', { port });
+  } else if (port === primaryCoverPort || otherCoverPorts.has(port)) {
+    errors.port = t('cores.xrayForm.inboundsErrPortCover', { port });
+  } else if (otherInboundPorts.has(port)) {
+    errors.port = t('cores.xrayForm.inboundsErrPortDuplicate', { port });
+  }
+
+  if (draft.security_mode === 'reality' && draft.cover_tls_port.trim() !== '') {
+    const cover = parseStrictPortString(draft.cover_tls_port);
+    if (cover === null) {
+      errors.cover_tls_port = t('cores.xrayForm.inboundsErrCoverPortRange');
+    } else if (
+      cover === XRAY_API_PORT ||
+      cover === transitPort ||
+      cover === primaryPort ||
+      cover === port ||
+      otherInboundPorts.has(cover)
+    ) {
+      errors.cover_tls_port = t('cores.xrayForm.inboundsErrCoverPortCollision', { port: cover });
+    }
+  }
+
+  if (draft.security_mode === 'none' && draft.transport === 'vision') {
+    errors.transport = t('cores.xrayForm.validationNoneVisionIncompatible');
+  }
+
+  if (draft.behind_sni_mux) {
+    if (draft.security_mode === 'none') {
+      errors.behind_sni_mux = t('cores.xrayForm.inboundsErrSniMuxNone');
+    } else if (port === 443) {
+      errors.behind_sni_mux = t('cores.xrayForm.inboundsErrSniMuxPort443');
+    }
+  }
+
+  if (draft.security_mode === 'tls') {
+    const effectiveCert = draft.tls_cert_file.trim() || asStr(coreConfig.tls_cert_file).trim();
+    const effectiveKey = draft.tls_key_file.trim() || asStr(coreConfig.tls_key_file).trim();
+    if (!effectiveCert) errors.tls_cert_file = t('cores.xrayForm.validationTlsCertRequired');
+    if (!effectiveKey) errors.tls_key_file = t('cores.xrayForm.validationTlsKeyRequired');
+  }
+
+  if (draft.security_mode !== 'reality' && draft.cdn_port.trim() !== '') {
+    if (parseStrictPortString(draft.cdn_port) === null) {
+      errors.cdn_port = t('cores.xrayForm.inboundsErrCdnPortRange');
+    }
+  }
+
+  if (draft.transport === 'xhttp' && draft.x_padding_bytes.trim() !== '') {
+    const padErr = formatXMuxRangeError(draft.x_padding_bytes.trim(), t);
+    if (padErr) errors.x_padding_bytes = padErr;
+  }
+
+  if (draft.xhttp_download.enabled) {
+    if (draft.transport !== 'xhttp') {
+      errors.xhttp_download = t('cores.xrayForm.validationSplitRequiresXhttp');
+    } else if (draft.xhttp_download.target_mode === 'explicit' && !draft.xhttp_download.address.trim()) {
+      errors.xhttp_download = t('cores.xrayForm.validationSplitAddressRequired');
+    } else if (draft.xhttp_download.target_mode === 'node' && !draft.xhttp_download.node_id) {
+      errors.xhttp_download = t('cores.xrayForm.validationSplitNodeRequired');
+    } else if (
+      draft.xhttp_download.port !== undefined &&
+      (draft.xhttp_download.port < 1 || draft.xhttp_download.port > 65535)
+    ) {
+      errors.xhttp_download = t('cores.xrayForm.inboundsErrDownloadPortRange');
+    }
+  }
+
+  return errors;
+}
+
+export function validateAllClientInbounds(
+  coreConfig: Record<string, unknown>,
+  node: NodeDTO | undefined,
+  t: TranslateFn,
+): string | null {
+  const inbounds = parseXrayClientInbounds(coreConfig);
+  if (inbounds.length > MAX_XRAY_CLIENT_INBOUNDS) {
+    return t('cores.xrayForm.inboundsErrMaxCount');
+  }
+  for (let i = 0; i < inbounds.length; i += 1) {
+    const ib = inbounds[i]!;
+    const draft = draftFromInboundConfig(ib);
+    const errs = validateInboundDraft({ draft, coreConfig, node, editingIndex: i, t });
+    const firstMsg = Object.values(errs).find(Boolean);
+    if (firstMsg) {
+      return t('cores.xrayForm.inboundsWorkbenchValidationPrefix', {
+        tag: ib.tag || `#${i + 1}`,
+        message: firstMsg,
+      });
+    }
+  }
+  return null;
+}
+
+export function countBoundChainsByInboundTag(
+  nodeId: number | undefined,
+  chains: readonly ChainDTO[],
+  nodes: readonly NodeDTO[],
+): Map<string, ChainDTO[]> {
+  const byTag = new Map<string, ChainDTO[]>();
+  if (!nodeId) return byTag;
+  const nodesById = new Map<number, NodeDTO>(nodes.map((n) => [n.id, n]));
+
+  for (const chain of chains) {
+    const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
+    const termIdx = resolveTerminatingHopIdx(
+      sorted.map((h) => ({ kind: h.kind, nodeId: h.node_id })),
+      nodesById,
+    );
+    if (termIdx < 0) continue;
+    const termHop = sorted[termIdx];
+    if (!termHop || termHop.node_id !== nodeId) continue;
+
+    const tag = (chain.client_inbound_tag ?? '').trim();
+    const list = byTag.get(tag) ?? [];
+    list.push(chain);
+    byTag.set(tag, list);
+  }
+  return byTag;
+}
+
+export function isInboundStagedDiff(
+  inbound: XrayClientInboundConfig,
+  savedInbounds: readonly XrayClientInboundConfig[],
+): boolean {
+  const saved = savedInbounds.find((item) => item.tag === inbound.tag);
+  if (!saved) return true;
+  return stableJson(inbound) !== stableJson(saved);
+}

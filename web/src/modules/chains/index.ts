@@ -93,6 +93,15 @@ export type {
 } from './model/chainDraft';
 
 export {
+  getEffectiveInboundSNI,
+  getInboundAcceptProxyProtocol,
+  getNodeClientInbounds,
+  resolveNodeClientInbound,
+  synthesizePrimaryInboundDescriptor,
+  validateChainClientInbound,
+} from './model/clientInboundValidation';
+
+export {
   CANVAS_DROPZONE_ID,
   makeCatalogGatewayDragId,
   makeCatalogNodeDragId,

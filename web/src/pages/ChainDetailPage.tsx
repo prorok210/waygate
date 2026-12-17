@@ -196,6 +196,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
       entryPort: builder.draft.entryPort,
       hops: builder.draft.hops,
       nodesById,
+      clientInboundTag: builder.draft.clientInboundTag,
     }),
     t('chains.entryPortDefaultTag'),
   );
@@ -310,10 +311,14 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
       <ChainMetadataForm
         draft={builder.draft}
         entryPortInput={builder.entryPortInput}
+        defaultEntryPort={builder.defaultEntryPort}
         gateways={gateways}
+        terminatingNode={builder.analysis.terminatingNode}
+        terminatingHopIdx={builder.analysis.terminatingHopIdx}
         nameError={builder.nameError}
         labelError={builder.labelError}
         portError={builder.portError}
+        inboundError={builder.inboundError}
         gatewayError={builder.gatewayError}
         onNameBlur={() => builder.setNameTouched(true)}
         onNameChange={(next) => {
@@ -326,6 +331,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
           builder.setDraft((prev) => ({ ...prev, label: next }));
         }}
         onEntryPortChange={builder.handleEntryPortChange}
+        onClientInboundTagChange={builder.handleClientInboundTagChange}
         onEnabledChange={(enabled) => {
           builder.setSubmitError(null);
           builder.setDraft((prev) => ({ ...prev, enabled }));

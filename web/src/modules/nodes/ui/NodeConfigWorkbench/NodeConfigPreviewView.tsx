@@ -89,6 +89,12 @@ export function NodeConfigPreviewView({
 
   const isSubTab = effectiveTab !== 'config';
   const showEmptySubState = isSubTab && subscriptionPreviews && subscriptionPreviews.endpoints_count === 0;
+  const syntheticInboundTags = subscriptionPreviews?.synthetic_inbounds ?? [];
+  const syntheticInboundsDisplay = syntheticInboundTags
+    .map((tag) => (tag === '' ? t('nodes.coreTab.clientInboundsPrimaryBadge') : tag))
+    .join(', ');
+  const showSyntheticHeaderBadge =
+    Boolean(subscriptionPreviews?.synthetic) && syntheticInboundTags.length === 0;
   const showRevealToggle = Boolean(
     !isSubTab &&
     onToggleRevealSecrets &&
@@ -118,7 +124,7 @@ export function NodeConfigPreviewView({
           ) : null}
           {isSubTab && subscriptionPreviews ? (
             <div className="flex shrink-0 items-center gap-2 border-l border-line-divider pl-3">
-              {subscriptionPreviews.synthetic ? (
+              {showSyntheticHeaderBadge ? (
                 <Pill size="sm" className="border-transparent bg-info-tint text-info">
                   {t('nodes.workbench.previewSyntheticBadge')}
                 </Pill>
@@ -155,7 +161,15 @@ export function NodeConfigPreviewView({
         </div>
       </div>
 
-      <div className="p-4">
+      <div className="flex flex-col gap-3 p-4">
+        {isSubTab && syntheticInboundTags.length > 0 && !showEmptySubState ? (
+          <InlineAlertBanner
+            severity="info"
+            message={t('nodes.workbench.previewSyntheticInboundsBanner', {
+              list: syntheticInboundsDisplay,
+            })}
+          />
+        ) : null}
         {previewPending && !activeText && !showEmptySubState ? (
           <Skeleton variant="card" className="h-72" />
         ) : showEmptySubState ? (

@@ -171,6 +171,7 @@ export function CanvasHopNode({
     hopIndex: index,
     entryPort: draft.entryPort,
     role,
+    clientInboundTag: draft.clientInboundTag,
   });
 
   const cardBorderClass = dragging
@@ -265,21 +266,34 @@ export function CanvasHopNode({
           </div>
         </div>
 
-        <Pill
-          size="xs"
-          data-testid={`canvas-hop-role-${index}`}
-          icon={
-            isTerminating ? (
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" />
-            ) : undefined
-          }
-          className={cn(
-            'w-fit max-w-full gap-1 border-transparent',
-            isTerminating ? 'bg-teal-tint text-series-teal' : 'bg-muted-tint text-fg-secondary',
-          )}
-        >
-          {roleLabel}
-        </Pill>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Pill
+            size="xs"
+            data-testid={`canvas-hop-role-${index}`}
+            icon={
+              isTerminating ? (
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" />
+              ) : undefined
+            }
+            className={cn(
+              'w-fit max-w-full gap-1 border-transparent',
+              isTerminating ? 'bg-teal-tint text-series-teal' : 'bg-muted-tint text-fg-secondary',
+            )}
+          >
+            {roleLabel}
+          </Pill>
+          {isTerminating && draft.clientInboundTag.trim() !== '' ? (
+            <Pill
+              size="xs"
+              translate="no"
+              data-testid={`canvas-hop-inbound-${index}`}
+              title={draft.clientInboundTag.trim()}
+              className="mono max-w-[120px] truncate border-line-hairline bg-input text-fg-secondary"
+            >
+              {draft.clientInboundTag.trim()}
+            </Pill>
+          ) : null}
+        </div>
       </div>
 
       <CanvasHopTargetSelect

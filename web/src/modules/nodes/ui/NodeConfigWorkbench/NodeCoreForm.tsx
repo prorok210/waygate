@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { CoreFieldMetadataDTO, CoreSpecDTO, NodeDTO, RealityKeypairDTO } from '@/api/types';
+import type { ChainDTO, CoreFieldMetadataDTO, CoreSpecDTO, NodeDTO } from '@/api/types';
 import { InlineAlertBanner } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { resolveHAProxyFormValues, resolveXrayFormValues } from '../../model/nodeCoreModel';
@@ -7,24 +7,23 @@ import { GenericCoreFieldsSection } from './GenericCoreFieldsSection';
 import { HAProxyFrontendsSection } from './HAProxyFrontendsSection';
 import { HAProxyLimitsSection } from './HAProxyLimitsSection';
 import { HAProxyRoutingSection } from './HAProxyRoutingSection';
+import { XrayClientInboundsSection } from './XrayClientInboundsSection';
 import { XrayKeepaliveSection } from './XrayKeepaliveSection';
-import { XrayRealitySection } from './XrayRealitySection';
 import { XrayRoutingSniffingSection } from './XrayRoutingSniffingSection';
-import { XraySplitDownloadSection } from './XraySplitDownloadSection';
-import { XrayTransportSection } from './XrayTransportSection';
+import { XrayTransitIdentitySection } from './XrayTransitIdentitySection';
 
 export interface NodeCoreFormProps {
   node?: NodeDTO;
   nodes?: readonly NodeDTO[];
+  chains?: readonly ChainDTO[];
   coreType: string;
   coreConfig: Record<string, unknown>;
+  savedCoreConfig?: Record<string, unknown>;
   coreSpec?: CoreSpecDTO;
   hasJsonError: boolean;
-  generatedKeypair: RealityKeypairDTO | null;
+  realityPublicKey?: string;
   keygenPending: boolean;
-  applyKeysPending: boolean;
   onGenerateKeypair: () => void;
-  onApplyKeys: () => void;
   onChangeConfig: (next: Record<string, unknown>) => void;
   activeRawObjects: Record<string, string>;
   activeRawArrays: Record<string, string>;
@@ -40,15 +39,15 @@ export interface NodeCoreFormProps {
 export function NodeCoreForm({
   node,
   nodes,
+  chains,
   coreType,
   coreConfig,
+  savedCoreConfig,
   coreSpec,
   hasJsonError,
-  generatedKeypair,
+  realityPublicKey,
   keygenPending,
-  applyKeysPending,
   onGenerateKeypair,
-  onApplyKeys,
   onChangeConfig,
   activeRawObjects,
   activeRawArrays,
@@ -77,25 +76,21 @@ export function NodeCoreForm({
 
       {isXray ? (
         <>
-          <XrayTransportSection values={xrayValues} coreConfig={coreConfig} onChangeConfig={onChangeConfig} />
-          {xrayValues.client_transport === 'xhttp' || xrayValues.xhttp_download.enabled ? (
-            <XraySplitDownloadSection
-              values={xrayValues}
-              nodes={nodes}
-              coreConfig={coreConfig}
-              onChangeConfig={onChangeConfig}
-            />
-          ) : null}
-          <XrayRealitySection
+          <XrayClientInboundsSection
+            node={node}
+            nodes={nodes}
+            chains={chains}
+            coreConfig={coreConfig}
+            savedCoreConfig={savedCoreConfig}
+            onChangeConfig={onChangeConfig}
+          />
+          <XrayTransitIdentitySection
             values={xrayValues}
-            nodePublicDomain={node?.public_domain}
+            realityPublicKey={realityPublicKey ?? node?.reality_public_key}
             coreConfig={coreConfig}
             onChangeConfig={onChangeConfig}
-            generatedKeypair={generatedKeypair}
             keygenPending={keygenPending}
-            applyKeysPending={applyKeysPending}
             onGenerateKeypair={onGenerateKeypair}
-            onApplyKeys={onApplyKeys}
           />
           <XrayKeepaliveSection values={xrayValues} coreConfig={coreConfig} onChangeConfig={onChangeConfig} />
           <XrayRoutingSniffingSection

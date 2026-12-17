@@ -1,4 +1,5 @@
 import type { ChainDTO, CoreSpecDTO, NodeConfigMode, NodeDTO } from '@/api/types';
+import { resolveNodeClientInbound } from '@/modules/chains';
 import { resolveXraySecurityValues, type XraySecurityResolvedConfig } from './xraySecurityModel';
 
 export {
@@ -35,6 +36,8 @@ export interface ActiveHAProxyRoute {
   chainName: string;
   chainLabel: string;
   entryPort: number;
+  targetPort?: number;
+  clientInboundTag?: string;
   downstreamSni: string | null;
   targetNodeName: string;
   transitFamily: string;
@@ -375,7 +378,16 @@ function buildSingleHAProxyRoute(params: {
   const entryPort = chain.entry_port > 0 ? chain.entry_port : defaultListenPort || 443;
   const termHop = findTerminatingNodeHop(sortedHops, hopIdx + 1, nodeMap);
   const termNode = termHop?.node_id ? nodeMap.get(termHop.node_id) : undefined;
-  const downstreamSni = sniFromRendered.get(chain.id) ?? (termNode?.reality_sni || null);
+  const inboundTag = (chain.client_inbound_tag ?? '').trim();
+  const termInbound = termNode ? resolveNodeClientInbound(termNode, inboundTag) : null;
+  const downstreamSni =
+    sniFromRendered.get(chain.id) ?? (termInbound?.sni?.trim() || termNode?.reality_sni || null);
+
+  const nextNode = nextHop.kind === 'node' && nextHop.node_id ? nodeMap.get(nextHop.node_id) : undefined;
+  const targetPort =
+    nextNode && nextNode.core_type !== 'haproxy' && inboundTag && termInbound && termInbound.listen_port > 0
+      ? termInbound.listen_port
+      : undefined;
 
   const targetNodeName =
     nextHop.kind === 'node'
@@ -387,6 +399,8 @@ function buildSingleHAProxyRoute(params: {
     chainName: chain.name,
     chainLabel: chain.label,
     entryPort,
+    targetPort,
+    clientInboundTag: inboundTag || undefined,
     downstreamSni,
     targetNodeName,
     transitFamily: nextHop.transit_family || 'auto',

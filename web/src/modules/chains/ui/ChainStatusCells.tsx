@@ -1,5 +1,5 @@
 import type { ChainDTO, ChainProbeResultDTO, NodeDTO } from '@/api/types';
-import { CoreHaproxy, CoreXray, GatewayHex, StatusBadge } from '@/common/ui';
+import { CoreHaproxy, CoreXray, GatewayHex, Pill, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
 import { summarizeProbeFailure } from '../model/canvasProbeView';
@@ -14,6 +14,7 @@ export function ChainCoreBadges({
   nodesById: ReadonlyMap<number, NodeDTO>;
 }) {
   const badges = getChainCoreBadges(chain, nodesById);
+  const inboundTag = (chain.client_inbound_tag ?? '').trim();
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {badges.map((kind) => {
@@ -41,6 +42,17 @@ export function ChainCoreBadges({
           />
         );
       })}
+      {inboundTag ? (
+        <Pill
+          size="xs"
+          translate="no"
+          data-testid={`chain-inbound-pill-${chain.id}`}
+          title={inboundTag}
+          className="mono max-w-[116px] truncate border-line-hairline bg-input text-fg-secondary"
+        >
+          {inboundTag}
+        </Pill>
+      ) : null}
     </div>
   );
 }

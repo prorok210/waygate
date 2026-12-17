@@ -5,7 +5,9 @@ import type {
   NodeHostInfoDTO,
   NodeProviderInfoDTO,
 } from '@/api/types';
-import { MOCK_CHAINS, MOCK_PROVIDER_CATALOG, STORY_NOW_UNIX } from './fixtures';
+import { listMockChains } from './chainStore';
+import { renderMockNamedInboundBlocks } from './clientInboundsProjection';
+import { MOCK_PROVIDER_CATALOG, STORY_NOW_UNIX } from './fixtures';
 import { MOCK_CLOUD_SERVERS, MOCK_CLOUD_SERVERS_BY_KIND } from './fixturesProviders';
 import { listMockIpChecks } from './ipStore';
 import { buildMockNodeMetricSummary, getMockNode, isMockNodeConfigured } from './nodeStore';
@@ -31,7 +33,7 @@ export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
 
   return {
     node,
-    chains: MOCK_CHAINS.filter((c) => c.hops.some((h) => h.kind === 'node' && h.node_id === nodeId)),
+    chains: listMockChains().filter((c) => c.hops.some((h) => h.kind === 'node' && h.node_id === nodeId)),
     ip_provider:
       ipProvider && effectiveIpCaps
         ? {
@@ -328,6 +330,12 @@ export function renderMockCoreConfig(
       : {}),
   };
 
+  const namedInboundBlocks = renderMockNamedInboundBlocks(coreConfig, {
+    realitySni,
+    tlsSni,
+    fingerprint,
+  });
+
   return JSON.stringify(
     {
       log: { loglevel: 'warning' },
@@ -339,6 +347,7 @@ export function renderMockCoreConfig(
           protocol: 'vless',
           streamSettings: clientStreamSettings,
         },
+        ...namedInboundBlocks,
         {
           tag: 'transit-in',
           port: transitPort,

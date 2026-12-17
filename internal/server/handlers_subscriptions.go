@@ -565,7 +565,11 @@ func (s *Server) validateExplicitChainIDs(ctx context.Context, rawIDs []int64) (
 }
 
 func (s *Server) applyExplicitSubscriptionChains(ctx context.Context, sub *store.Subscription, orderedIDs []int64, chainByID map[int64]store.Chain) error {
-	bindings, err := allocateSubscriptionChainBindings(sub, orderedIDs, chainByID, nil)
+	unlock := s.lockReconcile()
+	defer unlock()
+
+	nodeByID := s.loadNodeMapForSubscriptions(ctx)
+	bindings, err := allocateSubscriptionChainBindingsWithNodes(sub, orderedIDs, chainByID, nodeByID, nil)
 	if err != nil {
 		return err
 	}
@@ -573,11 +577,15 @@ func (s *Server) applyExplicitSubscriptionChains(ctx context.Context, sub *store
 }
 
 func (s *Server) syncExplicitSubscriptionChains(ctx context.Context, sub *store.Subscription, orderedIDs []int64, chainByID map[int64]store.Chain) (bool, error) {
+	unlock := s.lockReconcile()
+	defer unlock()
+
 	existing, err := s.store.ListSubscriptionChains(ctx, sub.ID)
 	if err != nil {
 		return false, err
 	}
-	next, err := allocateSubscriptionChainBindings(sub, orderedIDs, chainByID, existing)
+	nodeByID := s.loadNodeMapForSubscriptions(ctx)
+	next, err := allocateSubscriptionChainBindingsWithNodes(sub, orderedIDs, chainByID, nodeByID, existing)
 	if err != nil {
 		return false, err
 	}
@@ -590,20 +598,42 @@ func (s *Server) syncExplicitSubscriptionChains(ctx context.Context, sub *store.
 	return true, nil
 }
 
-type entryPortKey struct {
-	nodeID int64
-	port   int
+func (s *Server) loadNodeMapForSubscriptions(ctx context.Context) map[int64]store.Node {
+	if s == nil || s.store == nil {
+		return nil
+	}
+	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return nil
+	}
+	out := make(map[int64]store.Node, len(nodes))
+	for _, n := range nodes {
+		out[n.ID] = n
+	}
+	return out
 }
 
-func chainEntryPortKey(c store.Chain) (entryPortKey, bool) {
-	if len(c.Hops) == 0 || !c.Hops[0].IsNode() || c.Hops[0].NodeID == nil {
-		return entryPortKey{}, false
+type entryPortKey struct {
+	nodeID int64
+	bucket string
+}
+
+func chainEntryPortKey(c store.Chain, nodeByID map[int64]store.Node) (entryPortKey, bool) {
+	termNodeID := resolveChainTerminatingNodeID(c.Hops, nodeByID)
+	if termNodeID <= 0 {
+		if len(c.Hops) == 0 || !c.Hops[0].IsNode() || c.Hops[0].NodeID == nil {
+			return entryPortKey{}, false
+		}
+		termNodeID = *c.Hops[0].NodeID
+	}
+	if tag := strings.TrimSpace(c.ClientInboundTag); tag != "" {
+		return entryPortKey{nodeID: termNodeID, bucket: "tag:" + tag}, true
 	}
 	port := c.EntryPort
 	if port == 0 {
 		port = xray.DefaultPublicPort
 	}
-	return entryPortKey{nodeID: *c.Hops[0].NodeID, port: port}, true
+	return entryPortKey{nodeID: termNodeID, bucket: "port:" + strconv.Itoa(port)}, true
 }
 
 type entryPortTracker map[entryPortKey]map[string]bool
@@ -619,19 +649,20 @@ func (t entryPortTracker) markUsed(k entryPortKey, uuid string) {
 	t[k][uuid] = true
 }
 
-func allocateSubscriptionChainBindings(
+func allocateSubscriptionChainBindingsWithNodes(
 	sub *store.Subscription,
 	orderedIDs []int64,
 	chainByID map[int64]store.Chain,
+	nodeByID map[int64]store.Node,
 	existing []store.SubscriptionChain,
 ) ([]store.SubscriptionChain, error) {
 	existingByChain := indexBindingsByChain(existing)
 	tracker := make(entryPortTracker)
-	assignedUUID := preserveExistingChainUUIDs(orderedIDs, chainByID, existingByChain, tracker)
+	assignedUUID := preserveExistingChainUUIDs(orderedIDs, chainByID, nodeByID, existingByChain, tracker)
 
 	out := make([]store.SubscriptionChain, 0, len(orderedIDs))
 	for _, cid := range orderedIDs {
-		uuid, err := allocateOrReuseBindingUUID(sub.VLESSUUID, cid, chainByID[cid], assignedUUID, tracker)
+		uuid, err := allocateOrReuseBindingUUID(sub.VLESSUUID, cid, chainByID[cid], nodeByID, assignedUUID, tracker)
 		if err != nil {
 			return nil, err
 		}
@@ -655,6 +686,7 @@ func indexBindingsByChain(existing []store.SubscriptionChain) map[int64]store.Su
 func preserveExistingChainUUIDs(
 	orderedIDs []int64,
 	chainByID map[int64]store.Chain,
+	nodeByID map[int64]store.Node,
 	existingByChain map[int64]store.SubscriptionChain,
 	tracker entryPortTracker,
 ) map[int64]string {
@@ -664,7 +696,7 @@ func preserveExistingChainUUIDs(
 		if !ok || strings.TrimSpace(prev.ClientUUID) == "" {
 			continue
 		}
-		k, hasKey := chainEntryPortKey(chainByID[cid])
+		k, hasKey := chainEntryPortKey(chainByID[cid], nodeByID)
 		if hasKey && tracker.isUsed(k, prev.ClientUUID) {
 			continue
 		}
@@ -680,13 +712,14 @@ func allocateOrReuseBindingUUID(
 	defaultUUID string,
 	chainID int64,
 	chain store.Chain,
+	nodeByID map[int64]store.Node,
 	assigned map[int64]string,
 	tracker entryPortTracker,
 ) (string, error) {
 	if uuid, ok := assigned[chainID]; ok {
 		return uuid, nil
 	}
-	k, hasKey := chainEntryPortKey(chain)
+	k, hasKey := chainEntryPortKey(chain, nodeByID)
 	uuid := defaultUUID
 	if uuid == "" || (hasKey && tracker.isUsed(k, uuid)) {
 		fresh, err := generateUUIDv4()

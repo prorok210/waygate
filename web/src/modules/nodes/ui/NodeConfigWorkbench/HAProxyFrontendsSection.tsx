@@ -1,10 +1,9 @@
-import { FormField, InlineAlertBanner, Switch, TextInput } from '@/common/ui';
+import { parseOptionalUnsignedInt } from '@/common/numericInput';
+import { FormField, InlineAlertBanner, Switch } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import {
-  parseOptionalInt,
-  updateTopConfigField,
-  type HAProxyResolvedConfig,
-} from '../../model/nodeCoreModel';
+import { updateTopConfigField, type HAProxyResolvedConfig } from '../../model/nodeCoreModel';
+import { formatNodePortError } from '../../model/nodeNumericValidation';
+import { UnsignedIntInput } from './NumericFieldInput';
 
 export interface HAProxyFrontendsSectionProps {
   values: HAProxyResolvedConfig;
@@ -19,6 +18,10 @@ export function HAProxyFrontendsSection({
 }: HAProxyFrontendsSectionProps) {
   const { t } = useI18n();
   const update = (key: string, val: unknown) => onChangeConfig(updateTopConfigField(coreConfig, key, val));
+  const portErr =
+    coreConfig.default_listen_port !== undefined
+      ? formatNodePortError(values.default_listen_port, t)
+      : undefined;
 
   return (
     <section id="sec-frontends" className="flex flex-col gap-4 px-6 py-5">
@@ -54,14 +57,19 @@ export function HAProxyFrontendsSection({
             </div>
           </div>
 
-          <FormField id="core-ha-default-port" label={t('cores.haproxyForm.defaultListenPort')}>
-            <TextInput
+          <FormField
+            id="core-ha-default-port"
+            label={t('cores.haproxyForm.defaultListenPort')}
+            error={portErr}
+          >
+            <UnsignedIntInput
               id="core-ha-default-port"
-              type="text"
-              inputMode="numeric"
-              monospace
+              allowClearToDefault
+              maxLength={5}
+              placeholder="443"
+              hasError={Boolean(portErr)}
               value={String(values.default_listen_port)}
-              onChange={(e) => update('default_listen_port', parseOptionalInt(e.target.value))}
+              onValueChange={(digits) => update('default_listen_port', parseOptionalUnsignedInt(digits))}
             />
           </FormField>
         </div>
