@@ -511,6 +511,8 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	nc := NewMockNodeController(t)
 	ipSvc := NewMockIPService(t)
 	tlsSvc := NewMockNodeTLSCertService(t)
+	tlsSvc.EXPECT().ValidateNodeManagedTLSCerts(mock.Anything, mock.Anything).Return(nil).Maybe()
+	tlsSvc.EXPECT().ReconcileNodeDesiredCerts(mock.Anything, mock.Anything).Return(nil, int64(0), nil).Maybe()
 	pkiDir := filepath.Join(t.TempDir(), "pki")
 	require.NoError(t, pki.EnsureDir(pkiDir))
 	ca, caErr := pki.InitCA()

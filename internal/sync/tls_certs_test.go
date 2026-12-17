@@ -14,12 +14,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/store/storetest"
+	"github.com/prorok210/waygate/internal/xray"
 )
 
 type tlsCertTestACMEIssuer struct {
@@ -71,6 +73,7 @@ func (f *tlsCertTestACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest
 type tlsSyncFakeAgent struct {
 	mu          sync.Mutex
 	order       []string
+	tlsCertsDir string
 	tlsSyncs    []proto.SyncTLSCertsRequest
 	coreApplies []proto.ApplyCoreConfigRequest
 	alpnCalls   []proto.MirrorACMEChallengeRequest
@@ -78,7 +81,10 @@ type tlsSyncFakeAgent struct {
 }
 
 func (a *tlsSyncFakeAgent) Health(_ context.Context) (*proto.HealthResponse, error) {
-	return &proto.HealthResponse{CoreType: "xray", CoreRunning: true}, nil
+	a.mu.Lock()
+	dir := a.tlsCertsDir
+	a.mu.Unlock()
+	return &proto.HealthResponse{CoreType: "xray", CoreRunning: true, TLSCertsDir: dir}, nil
 }
 func (a *tlsSyncFakeAgent) Metrics(_ context.Context) (*proto.MetricsResponse, error) {
 	return &proto.MetricsResponse{}, nil
@@ -468,4 +474,132 @@ func TestNodeTLSCertZoneOwnershipValidationAndALPNPreconditions(t *testing.T) {
 	err = metaMgr.ValidateNodeManagedTLSCerts(ctx, metaNode)
 	require.ErrorIs(t, err, ErrNodeTLSCertInvalid)
 	assert.Contains(t, err.Error(), `does not belong to any DNS zone managed by provider "cf-primary"`)
+
+	// 5. Multi-zone provider allows a second owned zone even when DNSProviderMetaJSON pins zone1.
+	multiZoneProv := &fakeZoneListerDNSProvider{
+		zones: []ipmgmt.DNSZone{
+			{ID: "zone-1", Name: "zone1.example.com"},
+			{ID: "zone-2", Name: "zone2.example.com"},
+		},
+	}
+	multiMgr, err := NewNodeTLSCertManager(NodeTLSCertManagerConfig{
+		Store:     s,
+		Box:       box,
+		Clients:   singleFakeFactory{agent: fakeAgent},
+		Providers: &fakeMirrorProviderResolver{byID: map[int64]ipmgmt.DNSProvider{prov.ID: multiZoneProv}},
+		ACME:      acmeIssuer,
+	})
+	require.NoError(t, err)
+	multiNode := *node
+	multiNode.DNSProviderMetaJSON = `{"zone_id":"zone-1","zone_name":"zone1.example.com"}`
+	multiNode.CoreConfigJSON = `{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"dns01","tls_sni":"sub.zone2.example.com"}`
+	require.NoError(t, multiMgr.ValidateNodeManagedTLSCerts(ctx, multiNode))
+}
+
+func TestColdSyncerUsesHealthTLSCertsDirBeforeRendering(t *testing.T) {
+	ctx := context.Background()
+	s, box := openSyncTLSTestStore(t)
+
+	prov := &store.Provider{
+		Name:      "cf-cold-tls",
+		Kind:      "cloudflare",
+		Category:  "dns",
+		ConfigEnc: "v1:e30=",
+	}
+	require.NoError(t, s.CreateProvider(ctx, prov))
+
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	encKey, err := box.EncryptString(kp.PrivateKey)
+	require.NoError(t, err)
+
+	node := &store.Node{
+		Name:                 "cold-tls-node",
+		ConnectionMode:       store.NodeConnectionModeReverse,
+		AgentAddr:            "tunnel://cold-tls-node",
+		PublicIPv4:           "192.0.2.99",
+		PublicDomain:         "cold.example.com",
+		DNSProviderID:        &prov.ID,
+		DNSProviderMetaJSON:  `{"zone_id":"z1","zone_name":"example.com"}`,
+		CoreType:             core.CoreTypeXray,
+		CoreConfigJSON:       `{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"dns01","tls_sni":"cold.example.com"}`,
+		ConfigMode:           core.ConfigModeManaged,
+		RealityPrivateKeyEnc: encKey,
+		RealityPublicKey:     kp.PublicKey,
+		RealityShortID:       "01020304",
+		CoverTLSPort:         18443,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.ClientTransportXHTTP,
+		Enabled:              true,
+	}
+	require.NoError(t, s.CreateNode(ctx, node))
+
+	require.NoError(t, s.CreateChain(ctx, &store.Chain{
+		Name:       "cold-tls-chain",
+		Label:      "Cold TLS",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}))
+
+	fakeAgent := &tlsSyncFakeAgent{
+		tlsCertsDir: "/var/lib/waygate-rev/tls-certs",
+	}
+	dnsProv := &fakeZoneListerDNSProvider{
+		zones: []ipmgmt.DNSZone{{ID: "z1", Name: "example.com"}},
+	}
+	acmeIssuer := &tlsCertTestACMEIssuer{}
+
+	certMgr, err := NewNodeTLSCertManager(NodeTLSCertManagerConfig{
+		Store:     s,
+		Box:       box,
+		Clients:   singleFakeFactory{agent: fakeAgent},
+		Providers: &fakeMirrorProviderResolver{byID: map[int64]ipmgmt.DNSProvider{prov.ID: dnsProv}},
+		ACME:      acmeIssuer,
+	})
+	require.NoError(t, err)
+
+	// Fresh cold ClusterSyncer with empty agentTLSCertsDirs.
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         s,
+		Box:           box,
+		ClientFactory: singleFakeFactory{agent: fakeAgent},
+	})
+	require.NoError(t, err)
+	syncer.SetTLSCertManager(certMgr)
+
+	rawCfg := json.RawMessage(`{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"dns01","tls_sni":"cold.example.com"}`)
+	res, err := syncer.UpdateNodeConfig(ctx, node.ID, NodeConfigCandidate{
+		CoreConfig: &rawCfg,
+		Apply:      true,
+	})
+	require.NoError(t, err)
+	require.True(t, res.Applied)
+
+	fakeAgent.mu.Lock()
+	require.NotEmpty(t, fakeAgent.coreApplies)
+	renderedWire := fakeAgent.coreApplies[0].Config
+	fakeAgent.mu.Unlock()
+	assert.Contains(t, renderedWire, "/var/lib/waygate-rev/tls-certs/cold.example.com.crt")
+	assert.Contains(t, renderedWire, "/var/lib/waygate-rev/tls-certs/cold.example.com.key")
+
+	// Fresh second ClusterSyncer calling SyncNode cold also primes TLSCertsDir from Health.
+	syncer2, err := NewClusterSyncer(SyncerConfig{
+		Store:         s,
+		Box:           box,
+		ClientFactory: singleFakeFactory{agent: fakeAgent},
+	})
+	require.NoError(t, err)
+	syncer2.SetTLSCertManager(certMgr)
+	_, err = syncer2.SyncNode(ctx, node.ID)
+	require.NoError(t, err)
+
+	fakeAgent.mu.Lock()
+	require.Len(t, fakeAgent.coreApplies, 2)
+	secondWire := fakeAgent.coreApplies[1].Config
+	fakeAgent.mu.Unlock()
+	assert.Contains(t, secondWire, "/var/lib/waygate-rev/tls-certs/cold.example.com.crt")
 }

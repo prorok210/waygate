@@ -90,6 +90,8 @@ func (s *Server) routeNodeTLSCertRenew(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, nodeTLSCertToDTO(*updated))
 }
 
+var _ NodeTLSCertService = (*clustersync.NodeTLSCertManager)(nil)
+
 func (s *Server) writeNodeTLSCertError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):

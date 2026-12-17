@@ -429,6 +429,11 @@ func (s *ClusterSyncer) applyUpdatedNodeConfigDetached(ctx context.Context, save
 	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 
+	if err := s.primeNodeTLSCertsDir(applyCtx, *saved); err != nil {
+		result.ApplyError = sanitizeSyncError(err)
+		return
+	}
+
 	loaded, err := s.loadClusterState(applyCtx, true, saved.ID)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)

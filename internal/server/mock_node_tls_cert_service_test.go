@@ -115,6 +115,80 @@ func (_c *MockNodeTLSCertService_ListNodeCerts_Call) RunAndReturn(run func(ctx c
 	return _c
 }
 
+// ReconcileNodeDesiredCerts provides a mock function for the type MockNodeTLSCertService
+func (_mock *MockNodeTLSCertService) ReconcileNodeDesiredCerts(ctx context.Context, node store.Node) ([]store.NodeTLSCert, int64, error) {
+	ret := _mock.Called(ctx, node)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReconcileNodeDesiredCerts")
+	}
+
+	var r0 []store.NodeTLSCert
+	var r1 int64
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, store.Node) ([]store.NodeTLSCert, int64, error)); ok {
+		return returnFunc(ctx, node)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, store.Node) []store.NodeTLSCert); ok {
+		r0 = returnFunc(ctx, node)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]store.NodeTLSCert)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, store.Node) int64); ok {
+		r1 = returnFunc(ctx, node)
+	} else {
+		r1 = ret.Get(1).(int64)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, store.Node) error); ok {
+		r2 = returnFunc(ctx, node)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// MockNodeTLSCertService_ReconcileNodeDesiredCerts_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReconcileNodeDesiredCerts'
+type MockNodeTLSCertService_ReconcileNodeDesiredCerts_Call struct {
+	*mock.Call
+}
+
+// ReconcileNodeDesiredCerts is a helper method to define mock.On call
+//   - ctx context.Context
+//   - node store.Node
+func (_e *MockNodeTLSCertService_Expecter) ReconcileNodeDesiredCerts(ctx any, node any) *MockNodeTLSCertService_ReconcileNodeDesiredCerts_Call {
+	return &MockNodeTLSCertService_ReconcileNodeDesiredCerts_Call{Call: _e.mock.On("ReconcileNodeDesiredCerts", ctx, node)}
+}
+
+func (_c *MockNodeTLSCertService_ReconcileNodeDesiredCerts_Call) Run(run func(ctx context.Context, node store.Node)) *MockNodeTLSCertService_ReconcileNodeDesiredCerts_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 store.Node
+		if args[1] != nil {
+			arg1 = args[1].(store.Node)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeTLSCertService_ReconcileNodeDesiredCerts_Call) Return(nodeTLSCerts []store.NodeTLSCert, n int64, err error) *MockNodeTLSCertService_ReconcileNodeDesiredCerts_Call {
+	_c.Call.Return(nodeTLSCerts, n, err)
+	return _c
+}
+
+func (_c *MockNodeTLSCertService_ReconcileNodeDesiredCerts_Call) RunAndReturn(run func(ctx context.Context, node store.Node) ([]store.NodeTLSCert, int64, error)) *MockNodeTLSCertService_ReconcileNodeDesiredCerts_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // RenewNodeCert provides a mock function for the type MockNodeTLSCertService
 func (_mock *MockNodeTLSCertService) RenewNodeCert(ctx context.Context, nodeID int64, certID int64) (*store.NodeTLSCert, error) {
 	ret := _mock.Called(ctx, nodeID, certID)
@@ -185,6 +259,63 @@ func (_c *MockNodeTLSCertService_RenewNodeCert_Call) Return(nodeTLSCert *store.N
 }
 
 func (_c *MockNodeTLSCertService_RenewNodeCert_Call) RunAndReturn(run func(ctx context.Context, nodeID int64, certID int64) (*store.NodeTLSCert, error)) *MockNodeTLSCertService_RenewNodeCert_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ValidateNodeManagedTLSCerts provides a mock function for the type MockNodeTLSCertService
+func (_mock *MockNodeTLSCertService) ValidateNodeManagedTLSCerts(ctx context.Context, node store.Node) error {
+	ret := _mock.Called(ctx, node)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ValidateNodeManagedTLSCerts")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, store.Node) error); ok {
+		r0 = returnFunc(ctx, node)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockNodeTLSCertService_ValidateNodeManagedTLSCerts_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ValidateNodeManagedTLSCerts'
+type MockNodeTLSCertService_ValidateNodeManagedTLSCerts_Call struct {
+	*mock.Call
+}
+
+// ValidateNodeManagedTLSCerts is a helper method to define mock.On call
+//   - ctx context.Context
+//   - node store.Node
+func (_e *MockNodeTLSCertService_Expecter) ValidateNodeManagedTLSCerts(ctx any, node any) *MockNodeTLSCertService_ValidateNodeManagedTLSCerts_Call {
+	return &MockNodeTLSCertService_ValidateNodeManagedTLSCerts_Call{Call: _e.mock.On("ValidateNodeManagedTLSCerts", ctx, node)}
+}
+
+func (_c *MockNodeTLSCertService_ValidateNodeManagedTLSCerts_Call) Run(run func(ctx context.Context, node store.Node)) *MockNodeTLSCertService_ValidateNodeManagedTLSCerts_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 store.Node
+		if args[1] != nil {
+			arg1 = args[1].(store.Node)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeTLSCertService_ValidateNodeManagedTLSCerts_Call) Return(err error) *MockNodeTLSCertService_ValidateNodeManagedTLSCerts_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockNodeTLSCertService_ValidateNodeManagedTLSCerts_Call) RunAndReturn(run func(ctx context.Context, node store.Node) error) *MockNodeTLSCertService_ValidateNodeManagedTLSCerts_Call {
 	_c.Call.Return(run)
 	return _c
 }

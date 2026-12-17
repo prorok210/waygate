@@ -580,11 +580,11 @@ func (m *NodeTLSCertManager) resolveAndVerifyDNSZoneForProvider(
 ) (string, error) {
 	provLabel := m.lookupProviderLabel(ctx, provID, dnsProv)
 	metaZoneID, metaZoneName := parseNodeDNSZoneMeta(node.DNSProviderMetaJSON)
-	if err := validateNodeMetaZoneOwnership(domain, metaZoneID, metaZoneName, provLabel); err != nil {
-		return "", err
-	}
 	zl, hasLister := dnsProv.(ipmgmt.ZoneLister)
 	if !hasLister {
+		if err := validateNodeMetaZoneOwnership(domain, metaZoneID, metaZoneName, provLabel); err != nil {
+			return "", err
+		}
 		return metaZoneID, nil
 	}
 	zoneCtx, cancel := context.WithTimeout(ctx, defaultNodeTLSZoneCheckTimeout)
@@ -592,6 +592,9 @@ func (m *NodeTLSCertManager) resolveAndVerifyDNSZoneForProvider(
 	zones, zerr := zl.ListZones(zoneCtx)
 	if zerr != nil {
 		if !strictListErr && (metaZoneID != "" || metaZoneName != "") {
+			if err := validateNodeMetaZoneOwnership(domain, metaZoneID, metaZoneName, provLabel); err != nil {
+				return "", err
+			}
 			return metaZoneID, nil
 		}
 		return "", fmt.Errorf("%w: list DNS zones for provider %q: %s", ErrNodeTLSCertInvalid, provLabel, SanitizeReconcileText(zerr.Error()))

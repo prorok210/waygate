@@ -381,8 +381,11 @@ type MirrorService interface {
 	OnNodeChanged(ctx context.Context, nodeID int64)
 }
 
-// NodeTLSCertService manages node-scoped ACME TLS certificate inspection and manual renewal.
+// NodeTLSCertService manages node-scoped ACME TLS certificate inspection, validation,
+// desire reconciliation, and manual renewal.
 type NodeTLSCertService interface {
 	ListNodeCerts(ctx context.Context, nodeID int64) ([]store.NodeTLSCert, error)
 	RenewNodeCert(ctx context.Context, nodeID, certID int64) (*store.NodeTLSCert, error)
+	ValidateNodeManagedTLSCerts(ctx context.Context, node store.Node) error
+	ReconcileNodeDesiredCerts(ctx context.Context, node store.Node) ([]store.NodeTLSCert, int64, error)
 }

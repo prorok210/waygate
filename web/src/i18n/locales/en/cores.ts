@@ -109,6 +109,7 @@ export const coresEn = {
     tlsAcmeDomainPreviewHint: 'Hostname validated and issued by ACME',
     tlsAcmeAlpnSniHint: 'Leave blank to use node Public Domain',
     tlsAcmeManualSniHint: 'Must belong to the bound DNS provider zone',
+    tlsAcmeNoDnsProviderSniHint: 'Target hostname for ACME certificate issuance (e.g. origin.example.com)',
     tlsAcmeDomainMissingShort: 'Set TLS SNI or node Public Domain',
     tlsAcmeManagedHint:
       'Waygate issues, renews (30 days before expiry), and atomically syncs PEM files to the node agent before applying config.',

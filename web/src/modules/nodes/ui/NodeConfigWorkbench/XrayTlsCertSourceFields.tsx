@@ -85,10 +85,28 @@ export function XrayTlsCertSourceFields({
     effectiveChallenge === 'dns01' && Boolean(node?.dns_provider_id) && activeZone !== null;
   const derivedSubdomain =
     activeZone && matchedZone ? splitRecordNameForZone(effectiveDomain, matchedZone.name).subdomain : '';
+  const [subdomainDraft, setSubdomainDraft] = useState<string | null>(null);
+  const syncKey = `${activeZone?.id ?? ''}::${effectiveDomain}`;
+  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
+  if (syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
+    const draftComposed =
+      subdomainDraft !== null && activeZone ? composeFqdnForZone(subdomainDraft, activeZone.name) : null;
+    if (draftComposed === null || draftComposed !== effectiveDomain) {
+      setSubdomainDraft(null);
+    }
+  }
+  const subdomainValue = subdomainDraft ?? derivedSubdomain;
   const outsideOwnedZone = Boolean(showZonePicker && effectiveDomain && !matchedZone);
   const zoneDomainError =
     errors.tls_sni ||
     (outsideOwnedZone ? t('cores.xrayForm.validationTlsAcmeDomainOutsideZones') : undefined);
+  const manualSniHint =
+    effectiveChallenge === 'tls_alpn01'
+      ? t('cores.xrayForm.tlsAcmeAlpnSniHint')
+      : node?.dns_provider_id
+        ? t('cores.xrayForm.tlsAcmeManualSniHint')
+        : t('cores.xrayForm.tlsAcmeNoDnsProviderSniHint');
 
   return (
     <div className="flex flex-col gap-3">
@@ -216,14 +234,16 @@ export function XrayTlsCertSourceFields({
                     monospace
                     hasError={Boolean(zoneDomainError)}
                     placeholder="@"
-                    value={derivedSubdomain}
+                    value={subdomainValue}
                     onChange={(e) => {
-                      const nextFqdn = composeFqdnForZone(e.target.value, activeZone.name);
+                      const nextSub = e.target.value;
+                      setSubdomainDraft(nextSub);
+                      const nextFqdn = composeFqdnForZone(nextSub, activeZone.name);
                       onChange((p) => ({ ...p, tls_sni: nextFqdn }));
                     }}
                     className="min-w-0 flex-1"
                   />
-                  <span className="type-mono-sm shrink-0 text-fg-muted" aria-hidden="true">
+                  <span className="type-mono-sm hidden shrink-0 text-fg-muted sm:inline" aria-hidden="true">
                     .
                   </span>
                 </div>
@@ -238,7 +258,7 @@ export function XrayTlsCertSourceFields({
                         const nextZ = dnsZones.find((z) => z.id === e.target.value);
                         if (!nextZ) return;
                         setSelectedZoneIdOverride(nextZ.id);
-                        const nextFqdn = composeFqdnForZone(derivedSubdomain, nextZ.name);
+                        const nextFqdn = composeFqdnForZone(subdomainValue, nextZ.name);
                         onChange((p) => ({ ...p, tls_sni: nextFqdn }));
                       }}
                     >
@@ -264,11 +284,7 @@ export function XrayTlsCertSourceFields({
                 id={`${idPrefix}-tls-sni`}
                 label={t('cores.xrayForm.tlsSni')}
                 required={!isValidManagedTlsDomain(node?.public_domain ?? '')}
-                helperText={
-                  effectiveChallenge === 'tls_alpn01'
-                    ? t('cores.xrayForm.tlsAcmeAlpnSniHint')
-                    : t('cores.xrayForm.tlsAcmeManualSniHint')
-                }
+                helperText={manualSniHint}
                 error={errors.tls_sni}
               >
                 <TextInput

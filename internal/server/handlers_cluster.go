@@ -432,6 +432,7 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 
 	auditCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelAudit()
+	s.reconcileNodeTLSCertsBestEffort(auditCtx, *node, "create")
 	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.create", "node", strconv.FormatInt(node.ID, 10), nodeAuditMeta(node))
 	s.publishNodeStatusFromModel("created", *node, false, "")
 	writeJSON(w, http.StatusCreated, s.enrichNodeDTO(*node))
@@ -785,6 +786,7 @@ func (s *Server) executeLockedNodePatch(
 		writeNodeMutationStoreError(w, err, "node not found", "node with this name already exists")
 		return lockedNodePatchResult{}, false
 	}
+	s.reconcileNodeTLSCertsBestEffort(r.Context(), *node, "update")
 	s.notifyNodePostUpdate(prevNode.ConnectionMode, prevAgentAddr, prevIPv4, prevIPv6, node)
 	auditMeta := nodeAuditMeta(node)
 	synced, syncErr := s.maybeSyncNodeAfterPatch(w, r, prevNode, node, auditMeta)
@@ -2129,10 +2131,30 @@ func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {
 	if err := s.validateNodeProviderBindings(ctx, n); err != nil {
 		return err
 	}
-	if normalizeCoreTypeForDiff(n.CoreType) != core.CoreTypeXray {
-		return nil
+	if normalizeCoreTypeForDiff(n.CoreType) == core.CoreTypeXray {
+		if err := s.validateNodeReality(ctx, n); err != nil {
+			return err
+		}
 	}
-	return s.validateNodeReality(ctx, n)
+	if s.tlsCerts != nil && n != nil && normalizeConfigModeForDiff(n.ConfigMode) != core.ConfigModeRaw {
+		if err := s.tlsCerts.ValidateNodeManagedTLSCerts(ctx, *n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) reconcileNodeTLSCertsBestEffort(ctx context.Context, node store.Node, op string) {
+	if s == nil || s.tlsCerts == nil || node.ID <= 0 {
+		return
+	}
+	if _, _, err := s.tlsCerts.ReconcileNodeDesiredCerts(ctx, node); err != nil {
+		s.effectiveLogger().WarnContext(ctx, "reconcile managed tls certs after node "+op+" failed",
+			slog.Int64("node_id", node.ID),
+			slog.String("node_name", node.Name),
+			slog.String("err", err.Error()),
+		)
+	}
 }
 
 func isValidOptionalPort(p int) bool {

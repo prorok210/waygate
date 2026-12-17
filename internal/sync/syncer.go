@@ -278,6 +278,22 @@ func (s *ClusterSyncer) nodeTLSCertsDir(nodeID int64) string {
 	return dir
 }
 
+func (s *ClusterSyncer) primeNodeTLSCertsDir(ctx context.Context, node store.Node) error {
+	if s == nil || node.ID <= 0 || s.clientFactory == nil || s.nodeTLSCertsDir(node.ID) != "" {
+		return nil
+	}
+	nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
+	specs, err := core.ResolveNodeManagedTLSSpecs(s.registry, nc)
+	if err != nil {
+		return err
+	}
+	if len(specs) == 0 {
+		return nil
+	}
+	_, _, herr := s.fetchNodeHealth(ctx, node, "tls_certs_dir")
+	return herr
+}
+
 // Close releases any idle connections held by the underlying client factory.
 func (s *ClusterSyncer) Close() {
 	if s == nil || s.clientFactory == nil {
@@ -685,6 +701,22 @@ func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatc
 func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
 	matchKind, prevFullHash := s.classifyTopoNodeMatch(item)
 	if matchKind == topoMatchChanged {
+		if s.nodeTLSCertsDir(item.node.ID) == "" {
+			if err := s.primeNodeTLSCertsDir(ctx, item.node); err != nil {
+				return err
+			}
+			if s.nodeTLSCertsDir(item.node.ID) != "" {
+				reloaded, rerr := s.loadClusterState(ctx, true, item.node.ID)
+				if rerr != nil {
+					return rerr
+				}
+				updatedItem, rerr := s.renderClusterNodeConfig(reloaded, item.node)
+				if rerr != nil {
+					return rerr
+				}
+				item = updatedItem
+			}
+		}
 		_, _, err := s.pushItemWithOptions(ctx, item, false)
 		return err
 	}
@@ -866,6 +898,9 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 	}
 	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
 		return "", fmt.Errorf("%w: %s", ErrCoreNotConfigured, node.Name)
+	}
+	if err := s.primeNodeTLSCertsDir(ctx, *node); err != nil {
+		return "", err
 	}
 
 	loaded, err := s.loadClusterState(ctx, true, node.ID)

@@ -112,6 +112,7 @@ export const coresRu = {
     tlsAcmeDomainPreviewHint: 'Домен, подтверждаемый и выпускаемый через ACME',
     tlsAcmeAlpnSniHint: 'Оставьте пустым для использования публичного домена узла',
     tlsAcmeManualSniHint: 'Должен принадлежать зоне привязанного DNS-провайдера',
+    tlsAcmeNoDnsProviderSniHint: 'Целевой домен для выпуска сертификата ACME (например, origin.example.com)',
     tlsAcmeDomainMissingShort: 'Укажите TLS SNI или публичный домен узла',
     tlsAcmeManagedHint:
       'Waygate автоматически выпускает, продлевает (за 30 дней до истечения) и атомарно доставляет PEM-файлы на агент узла.',
