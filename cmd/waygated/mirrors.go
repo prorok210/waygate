@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -232,6 +233,32 @@ func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(co
 	a.mirrorMgr = mgr
 	a.settingsMgr.SetOnSubPrefixChanged(mgr.OnSubPrefixChanged)
 	mgr.RefreshEffectiveMirrors(ctx)
+	return a.initNodeTLSCerts(providerResolver, acmeMgr)
+}
+
+func (a *App) initNodeTLSCerts(providerResolver clustersync.MirrorProviderResolver, acmeMgr *acme.Manager) error {
+	tlsMgr, err := clustersync.NewNodeTLSCertManager(clustersync.NodeTLSCertManagerConfig{
+		Store:     a.store,
+		Box:       a.box,
+		Clients:   a.agentClientFactory,
+		Providers: providerResolver,
+		ACME:      acmeMgr,
+		Registry:  core.DefaultRegistry(),
+		OnCertsUpdated: func(_ int64) {
+			if a.sseHub != nil {
+				a.sseHub.PublishMirrorsUpdated(a.clock().Unix())
+			}
+		},
+		Clock:  a.clock,
+		Logger: a.logger,
+	})
+	if err != nil {
+		return fmt.Errorf("waygated: init node tls cert manager: %w", err)
+	}
+	a.tlsCertMgr = tlsMgr
+	if a.syncer != nil {
+		a.syncer.SetTLSCertManager(tlsMgr)
+	}
 	return nil
 }
 

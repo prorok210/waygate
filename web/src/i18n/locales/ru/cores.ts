@@ -97,6 +97,30 @@ export const coresRu = {
     tlsKeyFilePlaceholder: '/etc/ssl/private/waygate.key',
     tlsPathsHint:
       'Пути к PEM-файлам на хосте узла (certbot, acme.sh или Cloudflare Origin). Если TLS терминирует Caddy, nginx или Cloudflare Tunnel — выберите режим None (Loopback).',
+    tlsCertSourceLabel: 'Источник сертификата',
+    tlsCertSourceAria: 'Источник TLS-сертификата',
+    tlsCertSourceCustom: 'Свои пути',
+    tlsCertSourceManagedAcme: 'Управляемый ACME',
+    tlsAcmeChallengeLabel: 'Тип проверки ACME',
+    tlsAcmeChallengeHint: 'Способ подтверждения домена при выпуске сертификата',
+    tlsAcmeChallengeDns01: 'DNS-01 (DNS-провайдер)',
+    tlsAcmeChallengeAlpn01: 'TLS-ALPN-01 (порт 443)',
+    tlsAcmeDomainPreviewLabel: 'Домен сертификата',
+    tlsAcmeDomainPickerLabel: 'Домен сертификата',
+    tlsAcmeZoneSelectAria: 'Привязанная DNS-зона',
+    tlsAcmeDomainFqdnHint: 'Выпускаемый домен сертификата: {{domain}}',
+    tlsAcmeDomainPreviewHint: 'Домен, подтверждаемый и выпускаемый через ACME',
+    tlsAcmeAlpnSniHint: 'Оставьте пустым для использования публичного домена узла',
+    tlsAcmeManualSniHint: 'Должен принадлежать зоне привязанного DNS-провайдера',
+    tlsAcmeDomainMissingShort: 'Укажите TLS SNI или публичный домен узла',
+    tlsAcmeManagedHint:
+      'Waygate автоматически выпускает, продлевает (за 30 дней до истечения) и атомарно доставляет PEM-файлы на агент узла.',
+    tlsAcmeAlpnPort443Notice:
+      'Для TLS-ALPN-01 записи DNS A/AAAA этого домена должны указывать на данный узел, а порт TCP 443 должен быть доступен извне.',
+    tlsAcmeZonesLoadWarn:
+      'Не удалось загрузить DNS-зоны провайдера ({{error}}); принадлежность домена будет проверена по привязанной зоне узла.',
+    tlsAcmeMissingDnsProviderWarn:
+      'К узлу не привязан DNS-провайдер. Привяжите DNS-провайдер во вкладке IP / DNS или переключите проверку на TLS-ALPN-01.',
     tlsSni: 'TLS SNI',
     tlsSniPlaceholder: 'origin.example.com',
     tlsAlpn: 'TLS ALPN',
@@ -149,6 +173,14 @@ export const coresRu = {
       'Оставьте пустым для наследования REALITY-ключей от выбранного или текущего узла',
     validationTlsCertRequired: 'Для режима безопасности TLS 1.3 укажите путь к TLS-сертификату.',
     validationTlsKeyRequired: 'Для режима безопасности TLS 1.3 укажите путь к приватному ключу TLS.',
+    validationTlsAcmeDomainRequired:
+      'Укажите корректный домен в TLS SNI или в публичном домене узла для управляемого ACME TLS.',
+    validationTlsAcmeDnsProviderRequired:
+      'Привяжите DNS-провайдер во вкладке IP / DNS узла для использования DNS-01 ACME.',
+    validationTlsAcmeDomainOutsideZones:
+      'Указанный домен не принадлежит ни одной DNS-зоне привязанного провайдера узла.',
+    validationTlsAlpnPort443Required:
+      'Для TLS-ALPN-01 внешний порт должен быть 443 (очистите порт CDN или укажите 443).',
     validationNoneVisionIncompatible:
       'Клиентский транспорт «vision» нельзя использовать вместе с loopback-режимом «none».',
     validationSplitRequiresXhttp:

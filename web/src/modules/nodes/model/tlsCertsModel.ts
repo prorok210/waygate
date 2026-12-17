@@ -1,0 +1,178 @@
+import type {
+  NodeDTO,
+  NodeTLSChallengeType,
+  NodeTLSCertStatus,
+  ProviderZoneDTO,
+  XrayTLSACMEChallenge,
+  XrayTLSCertSource,
+} from '@/api/types';
+import { findMatchingZoneForDomain, normalizeDnsName } from './dnsConfig';
+
+const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+export function normalizeTlsCertSource(raw: unknown): XrayTLSCertSource {
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'managed_acme' ? 'managed_acme' : 'custom';
+}
+
+export function normalizeOptionalTlsCertSource(raw: unknown): '' | XrayTLSCertSource {
+  if (typeof raw !== 'string') return '';
+  const norm = raw.trim().toLowerCase();
+  if (norm === 'managed_acme' || norm === 'custom') return norm;
+  return '';
+}
+
+export function normalizeTlsAcmeChallenge(raw: unknown): '' | XrayTLSACMEChallenge {
+  if (typeof raw !== 'string') return '';
+  const norm = raw.trim().toLowerCase();
+  if (norm === 'dns01' || norm === 'tls_alpn01') return norm;
+  return '';
+}
+
+export function resolveEffectiveInboundTlsCertSource(params: {
+  inboundSource: '' | XrayTLSCertSource;
+  inboundCertFile: string;
+  inboundKeyFile: string;
+  parentSource: XrayTLSCertSource;
+}): XrayTLSCertSource {
+  if (params.inboundSource) return params.inboundSource;
+  if (params.inboundCertFile.trim() || params.inboundKeyFile.trim()) return 'custom';
+  return params.parentSource === 'managed_acme' ? 'managed_acme' : 'custom';
+}
+
+export function isValidManagedTlsDomain(raw: string): boolean {
+  const trimmed = raw.trim().toLowerCase().replace(/\.$/, '');
+  if (!trimmed || trimmed.length > 200 || !trimmed.includes('.')) return false;
+  if (/[\s/\\@?#*:]/.test(trimmed)) return false;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(trimmed)) return false;
+  const labels = trimmed.split('.');
+  return labels.every((label) => DOMAIN_LABEL_RE.test(label));
+}
+
+export function resolveEffectiveManagedTlsDomain(tlsSni: string, publicDomain?: string | null): string {
+  const candidate = tlsSni.trim() || (publicDomain ?? '').trim();
+  return candidate.toLowerCase();
+}
+
+export function hasNodeManagedAcmeTls(node: NodeDTO, coreConfig?: Record<string, unknown>): boolean {
+  if (
+    node.client_inbounds?.some((ib) => ib.security_mode === 'tls' && ib.tls_cert_source === 'managed_acme')
+  ) {
+    return true;
+  }
+  const cfg = coreConfig ?? node.core_config ?? {};
+  if (normalizeTlsCertSource(cfg.tls_cert_source) === 'managed_acme' && cfg.security_mode === 'tls') {
+    return true;
+  }
+  const inbounds = Array.isArray(cfg.client_inbounds) ? cfg.client_inbounds : [];
+  return inbounds.some(
+    (entry) =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      (entry as Record<string, unknown>).security_mode === 'tls' &&
+      normalizeTlsCertSource((entry as Record<string, unknown>).tls_cert_source) === 'managed_acme',
+  );
+}
+
+export type TlsCertStatusTone = 'ok' | 'warn' | 'info' | 'err';
+
+export function getTlsCertStatusTone(status: NodeTLSCertStatus): TlsCertStatusTone {
+  switch (status) {
+    case 'valid':
+      return 'ok';
+    case 'expiring':
+      return 'warn';
+    case 'error':
+      return 'err';
+    default:
+      return 'info';
+  }
+}
+
+export function formatTlsChallengeLabel(challenge: NodeTLSChallengeType): string {
+  return challenge === 'tls_alpn01' ? 'TLS-ALPN-01' : 'DNS-01';
+}
+
+export function formatTlsCertDate(iso?: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toISOString().slice(0, 10);
+}
+
+export function resolveNodeMetaZoneName(node?: NodeDTO, zones?: readonly ProviderZoneDTO[]): string {
+  const metaZoneId = (node?.dns_provider_meta?.zone_id ?? '').trim();
+  if (metaZoneId && zones && zones.length > 0) {
+    const matched = zones.find((z) => z.id === metaZoneId);
+    if (matched) return normalizeDnsName(matched.name);
+  }
+  return normalizeDnsName(node?.dns_provider_meta?.zone_name);
+}
+
+export function isManagedTlsDomainOwned(params: {
+  domain: string;
+  node?: NodeDTO;
+  dnsZones?: readonly ProviderZoneDTO[];
+}): boolean {
+  const norm = normalizeDnsName(params.domain);
+  if (!norm) return false;
+  if (params.dnsZones && params.dnsZones.length > 0) {
+    return findMatchingZoneForDomain(norm, params.dnsZones) !== null;
+  }
+  const metaZoneName = resolveNodeMetaZoneName(params.node);
+  if (metaZoneName) {
+    return norm === metaZoneName || norm.endsWith(`.${metaZoneName}`);
+  }
+  return true;
+}
+
+export function resolveDefaultManagedZone(params: {
+  domain: string;
+  node?: NodeDTO;
+  dnsZones: readonly ProviderZoneDTO[];
+}): ProviderZoneDTO | null {
+  if (params.dnsZones.length === 0) return null;
+  const fromDomain = findMatchingZoneForDomain(params.domain, params.dnsZones);
+  if (fromDomain) return fromDomain;
+  const fromNodeDomain = findMatchingZoneForDomain(params.node?.public_domain ?? '', params.dnsZones);
+  if (fromNodeDomain) return fromNodeDomain;
+  const metaZoneId = (params.node?.dns_provider_meta?.zone_id ?? '').trim();
+  if (metaZoneId) {
+    const byId = params.dnsZones.find((z) => z.id === metaZoneId);
+    if (byId) return byId;
+  }
+  return params.dnsZones[0] ?? null;
+}
+
+export type ManagedAcmeTlsValidationIssue =
+  'domain_required' | 'dns_provider_required' | 'domain_outside_zones' | 'alpn_port_443_required';
+
+export function validateManagedAcmeTlsFields(params: {
+  tlsSni: string;
+  challenge: '' | XrayTLSACMEChallenge;
+  cdnPort?: number | string | null;
+  node?: NodeDTO;
+  dnsZones?: readonly ProviderZoneDTO[];
+}): ManagedAcmeTlsValidationIssue | null {
+  const effChallenge: XrayTLSACMEChallenge = params.challenge === 'tls_alpn01' ? 'tls_alpn01' : 'dns01';
+  if (effChallenge === 'dns01' && params.node !== undefined && !params.node.dns_provider_id) {
+    return 'dns_provider_required';
+  }
+  const domain = resolveEffectiveManagedTlsDomain(params.tlsSni, params.node?.public_domain);
+  if (!isValidManagedTlsDomain(domain)) {
+    return 'domain_required';
+  }
+  if (
+    effChallenge === 'dns01' &&
+    !isManagedTlsDomainOwned({ domain, node: params.node, dnsZones: params.dnsZones })
+  ) {
+    return 'domain_outside_zones';
+  }
+  if (effChallenge === 'tls_alpn01') {
+    const rawPort =
+      typeof params.cdnPort === 'number' ? String(params.cdnPort) : (params.cdnPort ?? '').trim();
+    if (rawPort !== '' && rawPort !== '0' && rawPort !== '443') {
+      return 'alpn_port_443_required';
+    }
+  }
+  return null;
+}

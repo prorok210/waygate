@@ -92,7 +92,7 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "postgresql", info.Engine)
 	assert.Equal(t, "ok", info.Status)
 	assert.NotEmpty(t, info.ServerVersion)
-	assert.Equal(t, 2, info.SchemaVersion)
+	assert.Equal(t, 3, info.SchemaVersion)
 	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
 	// Verify session TimeZone is normalized to UTC.
@@ -142,7 +142,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 2, ver)
+	require.Equal(t, 3, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -169,6 +169,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 		"audit_log",
 		"subscription_mirrors",
 		"acme_accounts",
+		"node_tls_certs",
 	}
 
 	existing := make(map[string]bool)
@@ -223,6 +224,8 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 		"idx_subscription_mirrors_node",
 		"idx_subscription_mirrors_status",
 		"idx_subscription_mirrors_dns_provider",
+		"idx_node_tls_certs_node_id",
+		"idx_node_tls_certs_status_not_after",
 	} {
 		var idxCount int
 		require.NoError(t, s1.pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1`, idxName).Scan(&idxCount))
@@ -239,7 +242,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 2, gotVer)
+	require.Equal(t, 3, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1837,6 +1840,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	}{
 		{1, "0001_init.sql"},
 		{2, "0002_chain_client_inbound.sql"},
+		{3, "0003_node_tls_certs.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1851,7 +1855,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 2, ver)
+	require.Equal(t, 3, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { NodeDTO, XraySecurityMode } from '@/api/types';
+import type { NodeDTO, ProviderDTO, ProviderZoneDTO, XraySecurityMode } from '@/api/types';
 import { cn } from '@/common/cn';
 import { FormField, InlineAlertBanner, SegmentedControl, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -12,6 +12,7 @@ import {
 } from '../../model/nodeCoreModel';
 import { UnsignedIntInput } from './NumericFieldInput';
 import { XrayInboundSplitFields } from './XrayInboundSplitFields';
+import { XrayTlsCertSourceFields } from './XrayTlsCertSourceFields';
 
 export interface XrayInboundSecurityFieldsProps {
   idPrefix: string;
@@ -19,6 +20,9 @@ export interface XrayInboundSecurityFieldsProps {
   draft: XrayClientInboundDraft;
   errors: InboundFieldErrors;
   node?: NodeDTO;
+  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly ProviderZoneDTO[];
+  dnsZonesError?: string | null;
   nodes?: readonly NodeDTO[];
   coreConfig: Record<string, unknown>;
   onChange: (updater: (prev: XrayClientInboundDraft) => XrayClientInboundDraft) => void;
@@ -30,6 +34,9 @@ export function XrayInboundSecurityFields({
   draft,
   errors,
   node,
+  dnsProvider,
+  dnsZones,
+  dnsZonesError,
   nodes = [],
   coreConfig,
   onChange,
@@ -38,10 +45,6 @@ export function XrayInboundSecurityFields({
   const [shortIdsRaw, setShortIdsRaw] = useState<string | null>(null);
   const shortIdsDisplay = shortIdsRaw ?? draft.short_ids.join(', ');
 
-  const inheritedCert =
-    !isPrimary && typeof coreConfig.tls_cert_file === 'string' ? coreConfig.tls_cert_file.trim() : '';
-  const inheritedKey =
-    !isPrimary && typeof coreConfig.tls_key_file === 'string' ? coreConfig.tls_key_file.trim() : '';
   const inheritedSni =
     (typeof coreConfig.reality_sni === 'string' && coreConfig.reality_sni.trim()) ||
     node?.reality_sni ||
@@ -127,54 +130,18 @@ export function XrayInboundSecurityFields({
       ) : null}
 
       {draft.security_mode === 'tls' ? (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField
-                id={`${idPrefix}-tls-cert`}
-                label={t('cores.xrayForm.tlsCertFile')}
-                required={isPrimary || !inheritedCert}
-                error={errors.tls_cert_file}
-              >
-                <TextInput
-                  id={`${idPrefix}-tls-cert`}
-                  monospace
-                  hasError={Boolean(errors.tls_cert_file)}
-                  placeholder={inheritedCert || t('cores.xrayForm.tlsCertFilePlaceholder')}
-                  value={draft.tls_cert_file}
-                  onChange={(e) => onChange((p) => ({ ...p, tls_cert_file: e.target.value }))}
-                />
-              </FormField>
-
-              <FormField
-                id={`${idPrefix}-tls-key`}
-                label={t('cores.xrayForm.tlsKeyFile')}
-                required={isPrimary || !inheritedKey}
-                error={errors.tls_key_file}
-              >
-                <TextInput
-                  id={`${idPrefix}-tls-key`}
-                  monospace
-                  hasError={Boolean(errors.tls_key_file)}
-                  placeholder={inheritedKey || t('cores.xrayForm.tlsKeyFilePlaceholder')}
-                  value={draft.tls_key_file}
-                  onChange={(e) => onChange((p) => ({ ...p, tls_key_file: e.target.value }))}
-                />
-              </FormField>
-            </div>
-            <p className="type-meta text-fg-muted">{t('cores.xrayForm.tlsPathsHint')}</p>
-          </div>
-
-          <FormField id={`${idPrefix}-tls-sni`} label={t('cores.xrayForm.tlsSni')}>
-            <TextInput
-              id={`${idPrefix}-tls-sni`}
-              monospace
-              placeholder={node?.public_domain || t('cores.xrayForm.tlsSniPlaceholder')}
-              value={draft.tls_sni}
-              onChange={(e) => onChange((p) => ({ ...p, tls_sni: e.target.value }))}
-            />
-          </FormField>
-        </div>
+        <XrayTlsCertSourceFields
+          idPrefix={idPrefix}
+          isPrimary={isPrimary}
+          draft={draft}
+          errors={errors}
+          node={node}
+          dnsProvider={dnsProvider}
+          dnsZones={dnsZones}
+          dnsZonesError={dnsZonesError}
+          coreConfig={coreConfig}
+          onChange={onChange}
+        />
       ) : null}
 
       {draft.security_mode === 'none' ? (

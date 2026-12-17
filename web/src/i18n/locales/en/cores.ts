@@ -94,6 +94,30 @@ export const coresEn = {
     tlsKeyFilePlaceholder: '/etc/ssl/private/waygate.key',
     tlsPathsHint:
       'Paths to PEM files already on the node host (certbot, acme.sh, or Cloudflare Origin). If Caddy, nginx, or Cloudflare Tunnel terminates TLS, use None (Loopback) instead.',
+    tlsCertSourceLabel: 'Certificate Source',
+    tlsCertSourceAria: 'TLS certificate provisioning source',
+    tlsCertSourceCustom: 'Custom paths',
+    tlsCertSourceManagedAcme: 'Managed ACME',
+    tlsAcmeChallengeLabel: 'ACME Challenge',
+    tlsAcmeChallengeHint: 'Validation method for ACME certificate issuance',
+    tlsAcmeChallengeDns01: 'DNS-01 (DNS provider)',
+    tlsAcmeChallengeAlpn01: 'TLS-ALPN-01 (port 443)',
+    tlsAcmeDomainPreviewLabel: 'Certificate Domain',
+    tlsAcmeDomainPickerLabel: 'Certificate Domain',
+    tlsAcmeZoneSelectAria: 'Owned DNS zone',
+    tlsAcmeDomainFqdnHint: 'Issued certificate domain: {{domain}}',
+    tlsAcmeDomainPreviewHint: 'Hostname validated and issued by ACME',
+    tlsAcmeAlpnSniHint: 'Leave blank to use node Public Domain',
+    tlsAcmeManualSniHint: 'Must belong to the bound DNS provider zone',
+    tlsAcmeDomainMissingShort: 'Set TLS SNI or node Public Domain',
+    tlsAcmeManagedHint:
+      'Waygate issues, renews (30 days before expiry), and atomically syncs PEM files to the node agent before applying config.',
+    tlsAcmeAlpnPort443Notice:
+      'TLS-ALPN-01 requires DNS A/AAAA for this domain to resolve to this node and TCP port 443 to be reachable.',
+    tlsAcmeZonesLoadWarn:
+      'Could not refresh provider DNS zones ({{error}}); domain ownership will be checked against bound node zone metadata.',
+    tlsAcmeMissingDnsProviderWarn:
+      'No DNS provider is bound to this node. Bind a Cloudflare DNS provider on the IP / DNS tab or switch challenge to TLS-ALPN-01.',
     tlsSni: 'TLS SNI',
     tlsSniPlaceholder: 'origin.example.com',
     tlsAlpn: 'TLS ALPN',
@@ -144,6 +168,14 @@ export const coresEn = {
     splitRealityInheritHint: 'Leave blank to inherit REALITY keys from the selected or current node',
     validationTlsCertRequired: 'TLS Certificate Path is required when security mode is TLS 1.3.',
     validationTlsKeyRequired: 'TLS Private Key Path is required when security mode is TLS 1.3.',
+    validationTlsAcmeDomainRequired:
+      'Set a valid domain name in TLS SNI or Node Public Domain when Managed ACME TLS is enabled.',
+    validationTlsAcmeDnsProviderRequired:
+      'Bind a DNS provider on the node IP / DNS tab to use DNS-01 Managed ACME.',
+    validationTlsAcmeDomainOutsideZones:
+      'Domain does not belong to any DNS zone owned by this node’s DNS provider.',
+    validationTlsAlpnPort443Required:
+      'TLS-ALPN-01 requires external port 443 (clear custom CDN port or set 443).',
     validationNoneVisionIncompatible:
       'Client transport "vision" cannot be combined with loopback security mode "none".',
     validationSplitRequiresXhttp: 'XHTTP Split (downloadSettings) requires client transport "xhttp".',

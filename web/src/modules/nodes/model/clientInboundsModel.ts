@@ -1,5 +1,13 @@
-import type { ClientTransport, NodeDTO, XrayClientInboundConfig, XraySecurityMode } from '@/api/types';
+import type {
+  ClientTransport,
+  NodeDTO,
+  XrayClientInboundConfig,
+  XraySecurityMode,
+  XrayTLSACMEChallenge,
+  XrayTLSCertSource,
+} from '@/api/types';
 import { cloneConfigObject, isRecord, parseShortIdsInput } from './nodeCoreModel';
+import { normalizeOptionalTlsCertSource, normalizeTlsAcmeChallenge } from './tlsCertsModel';
 import {
   normalizeXraySecurityMode,
   resolveXraySecurityValues,
@@ -45,6 +53,8 @@ export interface XrayClientInboundDraft {
   short_ids: string[];
   client_fingerprint: string;
   spider_x: string;
+  tls_cert_source: '' | XrayTLSCertSource;
+  tls_acme_challenge: '' | XrayTLSACMEChallenge;
   tls_cert_file: string;
   tls_key_file: string;
   tls_sni: string;
@@ -76,6 +86,7 @@ export interface InboundFieldErrors {
   behind_sni_mux?: string;
   tls_cert_file?: string;
   tls_key_file?: string;
+  tls_sni?: string;
   xhttp_download?: string;
 }
 
@@ -254,6 +265,8 @@ export function createEmptyInboundDraft(suggestedPort: number): XrayClientInboun
     short_ids: [],
     client_fingerprint: '',
     spider_x: '',
+    tls_cert_source: '',
+    tls_acme_challenge: '',
     tls_cert_file: '',
     tls_key_file: '',
     tls_sni: '',
@@ -300,6 +313,8 @@ export function draftFromInboundConfig(cfg: XrayClientInboundConfig): XrayClient
     short_ids: shortIds,
     client_fingerprint: cfg.client_fingerprint ?? '',
     spider_x: cfg.spider_x ?? '',
+    tls_cert_source: normalizeOptionalTlsCertSource(cfg.tls_cert_source),
+    tls_acme_challenge: normalizeTlsAcmeChallenge(cfg.tls_acme_challenge),
     tls_cert_file: sec.tls_cert_file,
     tls_key_file: sec.tls_key_file,
     tls_sni: sec.tls_sni,
@@ -350,6 +365,10 @@ export function inboundConfigFromDraft(draft: XrayClientInboundDraft): XrayClien
     if (sids.length > 0) out.short_ids = sids;
     if (draft.spider_x.trim()) out.spider_x = draft.spider_x.trim();
   } else if (draft.security_mode === 'tls') {
+    if (draft.tls_cert_source) out.tls_cert_source = draft.tls_cert_source;
+    if (draft.tls_cert_source === 'managed_acme' && draft.tls_acme_challenge) {
+      out.tls_acme_challenge = draft.tls_acme_challenge;
+    }
     if (draft.tls_cert_file.trim()) out.tls_cert_file = draft.tls_cert_file.trim();
     if (draft.tls_key_file.trim()) out.tls_key_file = draft.tls_key_file.trim();
     if (draft.tls_sni.trim()) out.tls_sni = draft.tls_sni.trim().toLowerCase();

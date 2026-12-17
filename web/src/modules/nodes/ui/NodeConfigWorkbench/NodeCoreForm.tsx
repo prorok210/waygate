@@ -1,5 +1,12 @@
 import { useMemo } from 'react';
-import type { ChainDTO, CoreFieldMetadataDTO, CoreSpecDTO, NodeDTO } from '@/api/types';
+import type {
+  ChainDTO,
+  CoreFieldMetadataDTO,
+  CoreSpecDTO,
+  NodeDTO,
+  ProviderDTO,
+  ProviderZoneDTO,
+} from '@/api/types';
 import { InlineAlertBanner } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { resolveHAProxyFormValues, resolveXrayFormValues } from '../../model/nodeCoreModel';
@@ -14,6 +21,9 @@ import { XrayTransitIdentitySection } from './XrayTransitIdentitySection';
 
 export interface NodeCoreFormProps {
   node?: NodeDTO;
+  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly ProviderZoneDTO[];
+  dnsZonesError?: string | null;
   nodes?: readonly NodeDTO[];
   chains?: readonly ChainDTO[];
   coreType: string;
@@ -38,6 +48,9 @@ export interface NodeCoreFormProps {
 
 export function NodeCoreForm({
   node,
+  dnsProvider,
+  dnsZones,
+  dnsZonesError,
   nodes,
   chains,
   coreType,
@@ -78,6 +91,9 @@ export function NodeCoreForm({
         <>
           <XrayClientInboundsSection
             node={node}
+            dnsProvider={dnsProvider}
+            dnsZones={dnsZones}
+            dnsZonesError={dnsZonesError}
             nodes={nodes}
             chains={chains}
             coreConfig={coreConfig}

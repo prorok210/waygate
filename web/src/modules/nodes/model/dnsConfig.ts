@@ -9,7 +9,7 @@ export function normalizeDnsName(raw?: string | null): string {
 }
 
 export function providerSupportsZoneListing(
-  provider?: ProviderDTO | null,
+  provider?: Pick<ProviderDTO, 'kind'> | null,
   descriptor?: ProviderDescriptorDTO | null,
 ): boolean {
   if (!provider) return false;

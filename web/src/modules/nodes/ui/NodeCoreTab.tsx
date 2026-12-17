@@ -28,6 +28,7 @@ import { RenderedConfigPreview } from './NodeConfigWorkbench/RenderedConfigPrevi
 import { NodeRawConfigReadOnlyCard } from './NodeCoreReadOnlyParts';
 import { NodeCoreSetupView } from './NodeCoreSetupView';
 import { NodeHAProxySpecView, NodeXraySpecView } from './NodeCoreSpecCards';
+import { NodeTlsCertsCard } from './NodeTlsCertsCard';
 
 export interface NodeCoreTabProps {
   detail: NodeDetailDTO;
@@ -320,6 +321,8 @@ export function NodeCoreTab({
       ) : (
         <NodeXraySpecView node={node} snapshot={snapshot} chains={chains} nodes={nodes} />
       )}
+
+      <NodeTlsCertsCard node={node} coreConfig={snapshot?.core_config ?? node.core_config} />
 
       <Drawer
         open={previewOpen}

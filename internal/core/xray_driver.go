@@ -43,6 +43,8 @@ type XrayCoreConfig struct {
 	ClientTransport     string                    `json:"client_transport,omitempty"`
 	TransitTransport    string                    `json:"transit_transport,omitempty"`
 	SecurityMode        string                    `json:"security_mode,omitempty"`
+	TLSCertSource       string                    `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge    string                    `json:"tls_acme_challenge,omitempty"`
 	TLSCertFile         string                    `json:"tls_cert_file,omitempty"`
 	TLSKeyFile          string                    `json:"tls_key_file,omitempty"`
 	TLSSNI              string                    `json:"tls_sni,omitempty"`
@@ -132,6 +134,9 @@ func (d *XrayDriver) ValidateNode(nc NodeContext) error {
 	if _, err := XrayCoreConfigFromNode(n); err != nil {
 		return err
 	}
+	if _, err := xray.ExtractNodeManagedTLSSpecs(n); err != nil {
+		return err
+	}
 	if mode == ConfigModeTemplate {
 		if _, err := parseJSONObjectStrict(nc.EffectiveConfigTemplate(), MaxTemplateBytes, ErrInvalidTemplate); err != nil {
 			return err
@@ -143,6 +148,26 @@ func (d *XrayDriver) ValidateNode(nc NodeContext) error {
 		}
 	}
 	return nil
+}
+
+// ManagedTLSSpecs returns deduplicated managed ACME TLS certificate specs declared on an Xray node.
+func (d *XrayDriver) ManagedTLSSpecs(nc NodeContext) ([]ManagedTLSCertSpec, error) {
+	if nc.EffectiveCoreType() != CoreTypeXray {
+		return nil, fmt.Errorf("core: xray driver cannot inspect core_type %q", nc.EffectiveCoreType())
+	}
+	specs, err := xray.ExtractNodeManagedTLSSpecs(nc.NormalizedNode())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ManagedTLSCertSpec, 0, len(specs))
+	for _, spec := range specs {
+		out = append(out, ManagedTLSCertSpec{
+			Domain:        spec.Domain,
+			ChallengeType: spec.ChallengeType,
+			CDNPort:       spec.CDNPort,
+		})
+	}
+	return out, nil
 }
 
 // ValidateWireConfig validates raw Xray JSON bytes fail-closed (size, JSON syntax, api inbound, dialerProxy graph).

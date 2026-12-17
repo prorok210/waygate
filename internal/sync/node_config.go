@@ -196,6 +196,9 @@ func (s *ClusterSyncer) PreviewNodeConfig(ctx context.Context, nodeID int64, can
 	if err != nil {
 		return nil, err
 	}
+	if err := s.validateCandidateManagedTLS(ctx, prep.node); err != nil {
+		return nil, err
+	}
 
 	secretsMasked := !candidate.RevealSecrets
 	renderedText := string(prep.rendered.WireConfig)
@@ -252,6 +255,14 @@ func (s *ClusterSyncer) ValidateNodeConfig(ctx context.Context, nodeID int64, ca
 			}, nil
 		}
 		return nil, err
+	}
+	if tlsErr := s.validateCandidateManagedTLS(ctx, prep.node); tlsErr != nil {
+		return &NodeConfigValidation{
+			Valid:      false,
+			CoreType:   coreType,
+			ConfigMode: configMode,
+			Errors:     []string{sanitizeSyncError(tlsErr)},
+		}, nil
 	}
 
 	res := &NodeConfigValidation{
@@ -352,6 +363,9 @@ func (s *ClusterSyncer) UpdateNodeConfig(ctx context.Context, nodeID int64, cand
 	if err != nil {
 		return nil, err
 	}
+	if err := s.validateCandidateManagedTLS(ctx, prep.node); err != nil {
+		return nil, err
+	}
 
 	updated := prep.node
 	if candidate.ConfigTemplate != nil {
@@ -372,6 +386,9 @@ func (s *ClusterSyncer) UpdateNodeConfig(ctx context.Context, nodeID int64, cand
 	saved, err := s.store.GetNodeByID(ctx, nodeID)
 	if err != nil {
 		return nil, err
+	}
+	if mgr := s.getTLSCertManager(); mgr != nil {
+		_, _, _ = mgr.ReconcileNodeDesiredCerts(ctx, *saved)
 	}
 
 	result := &NodeConfigApplyResult{
@@ -565,8 +582,22 @@ func (s *ClusterSyncer) buildDryRunWireConfig(prep *preparedCandidate) (string, 
 // ValidateNodeCandidateAgainstChains checks whether updating node fields (e.g., core_type or
 // core_config via PATCH /api/v1/nodes/{id}) keeps the node valid and preserves all active chains.
 func (s *ClusterSyncer) ValidateNodeCandidateAgainstChains(ctx context.Context, candidate store.Node) error {
-	_, err := s.prepareAndRenderCandidate(ctx, candidate, nil, true)
-	return err
+	prep, err := s.prepareAndRenderCandidate(ctx, candidate, nil, true)
+	if err != nil {
+		return err
+	}
+	return s.validateCandidateManagedTLS(ctx, prep.node)
+}
+
+func (s *ClusterSyncer) validateCandidateManagedTLS(ctx context.Context, node store.Node) error {
+	mgr := s.getTLSCertManager()
+	if mgr == nil {
+		return nil
+	}
+	if err := mgr.ValidateNodeManagedTLSCerts(ctx, node); err != nil {
+		return fmt.Errorf("%w: %w", ErrConfigValidation, err)
+	}
+	return nil
 }
 
 func (s *ClusterSyncer) prepareAndRenderCandidate(

@@ -93,4 +93,8 @@ export const nodesMutations = {
     mutationOptions({
       mutationFn: (id: number) => nodesApi.revokeJoinToken(id),
     }),
+  renewTlsCert: () =>
+    mutationOptions({
+      mutationFn: ({ id, certId }: { id: number; certId: number }) => nodesApi.renewTlsCert(id, certId),
+    }),
 };

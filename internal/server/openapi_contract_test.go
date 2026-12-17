@@ -510,6 +510,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	t.Helper()
 	nc := NewMockNodeController(t)
 	ipSvc := NewMockIPService(t)
+	tlsSvc := NewMockNodeTLSCertService(t)
 	pkiDir := filepath.Join(t.TempDir(), "pki")
 	require.NoError(t, pki.EnsureDir(pkiDir))
 	ca, caErr := pki.InitCA()
@@ -519,6 +520,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
 		cfg.IP = ipSvc
+		cfg.TLSCerts = tlsSvc
 		cfg.PKIDir = pkiDir
 		cfg.AgentTunnelEnabled = true
 		cfg.AgentTunnelPublicURL = "tls://tunnel.example.com:9443"
@@ -871,6 +873,31 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 
 	nc.EXPECT().RestartNode(mock.Anything, node2.ID).Return("25.1.1", nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/nodes/"+node2IDStr+"/restart", nil, sess, http.StatusOK)
+
+	// GET /api/v1/nodes/{id}/tls-certs & POST /api/v1/nodes/{id}/tls-certs/{certId}/renew
+	certNow := time.Now().UTC().Truncate(time.Second)
+	certExp := certNow.Add(90 * 24 * time.Hour)
+	sampleCert := store.NodeTLSCert{
+		ID:                42,
+		NodeID:            node2.ID,
+		Domain:            "edge.example.com",
+		ChallengeType:     store.NodeTLSChallengeDNS01,
+		Status:            store.NodeTLSCertStatusValid,
+		CertPEM:           "CERT",
+		KeyPEMEnc:         []byte("enc"),
+		NotBefore:         &certNow,
+		NotAfter:          &certExp,
+		Issuer:            "Let's Encrypt",
+		FingerprintSHA256: strings.Repeat("a", 64),
+		LastRenewedAt:     &certNow,
+		CreatedAt:         certNow,
+		UpdatedAt:         certNow,
+	}
+	tlsSvc.EXPECT().ListNodeCerts(mock.Anything, node2.ID).Return([]store.NodeTLSCert{sampleCert}, nil).Once()
+	h.do(env, http.MethodGet, "/api/v1/nodes/"+node2IDStr+"/tls-certs", nil, sess, http.StatusOK)
+
+	tlsSvc.EXPECT().RenewNodeCert(mock.Anything, node2.ID, int64(42)).Return(&sampleCert, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node2IDStr+"/tls-certs/42/renew", nil, sess, http.StatusOK)
 
 	// DELETE /api/v1/nodes/{id}
 	h.do(env, http.MethodDelete, "/api/v1/nodes/"+node2IDStr, nil, sess, http.StatusOK)

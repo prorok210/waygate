@@ -265,6 +265,7 @@ func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (cfgPath, p
 		CoreType:               agent.CoreTypeNone,
 		StatePath:              filepath.Join(cleanDataDir, "state.json"),
 		CoresDir:               filepath.Join(cleanDataDir, "cores"),
+		TLSCertsDir:            filepath.Join(cleanDataDir, "tls-certs"),
 		CACertPath:             caPath,
 		MirrorCacheEnabled:     true,
 		MirrorCacheStaleTTLSec: int(agent.DefaultMirrorCacheStaleTTL / time.Second),
@@ -393,6 +394,16 @@ func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mi
 		DiskPath: cfg.DiskPath,
 	})
 
+	tlsCertStore, err := agent.NewTLSCertStore(agent.TLSCertStoreConfig{
+		CertsDir:       cfg.TLSCertsDir,
+		AllowGroupRead: cfg.XrayGroupReadable,
+	})
+	if err != nil {
+		_ = coreInstaller.Close()
+		_ = coreCtrl.Close()
+		return nil, nil, err
+	}
+
 	srv, err := agent.NewServer(agent.ServerConfig{
 		TunnelOnly:    true,
 		Role:          cfg.Role,
@@ -406,8 +417,11 @@ func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mi
 			days := reloader.MinExpiryDays(time.Now().UTC())
 			return &days
 		},
-		ErrorLog:     errLog,
-		MirrorServer: mirrorSrv,
+		ErrorLog:      errLog,
+		MirrorServer:  mirrorSrv,
+		TLSCertStore:  tlsCertStore,
+		TLSCertsDir:   cfg.TLSCertsDir,
+		XrayGroupRead: cfg.XrayGroupReadable,
 	})
 	if err != nil {
 		_ = coreInstaller.Close()

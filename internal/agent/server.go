@@ -55,6 +55,10 @@ type ServerConfig struct {
 	MaxBodyBytes  int64
 	ErrorLog      *log.Logger
 	MirrorServer  *MirrorServer
+	TLSCertStore  *TLSCertStore
+	TLSCertsDir   string
+	XrayGroupRead bool
+	ACMEChallenge *MirrorServer
 }
 
 // Server serves the /agent/v1/* mTLS HTTPS API for waygated.
@@ -76,6 +80,11 @@ type Server struct {
 	maxBodyBytes  int64
 	errorLog      *log.Logger
 	mirrorServer  *MirrorServer
+	acmeChallenge *MirrorServer
+	tlsCertStore  *TLSCertStore
+	tlsCertsDir   string
+	xrayGroupRead bool
+	tlsCertMu     sync.Mutex
 	handler       http.Handler
 	trafficPollMu sync.Mutex
 }
@@ -142,6 +151,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		maxBodyBytes:  maxBody,
 		errorLog:      errLog,
 		mirrorServer:  cfg.MirrorServer,
+		acmeChallenge: cfg.ACMEChallenge,
+		tlsCertStore:  cfg.TLSCertStore,
+		tlsCertsDir:   strings.TrimSpace(cfg.TLSCertsDir),
+		xrayGroupRead: cfg.XrayGroupRead,
 	}
 	s.handler = s.buildHandler()
 	return s, nil
@@ -341,6 +354,8 @@ func (s *Server) buildHandler() http.Handler {
 		proto.PathXrayRestart:          {http.MethodPost, s.handleRestartXray},
 		proto.PathMirrorsSync:          {http.MethodPut, s.handleSyncMirrors},
 		proto.PathMirrorsACMEChallenge: {http.MethodPost, s.handleMirrorACMEChallenge},
+		proto.PathTLSCertsSync:         {http.MethodPost, s.handleSyncTLSCerts},
+		"/v1/tls-certs/sync":           {http.MethodPost, s.handleSyncTLSCerts},
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -419,6 +434,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		UptimeSec:      uptime,
 		ActiveInbounds: activeInbounds,
 		Role:           s.role,
+		TLSCertsDir:    s.effectiveTLSCertsDir(),
 	}
 	if ctrl, ok := s.core.(CoreLifecycleController); ok {
 		resp.InstalledCores = ctrl.InstalledCores(r.Context())
@@ -467,7 +483,11 @@ func (s *Server) handleSyncMirrors(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMirrorACMEChallenge(w http.ResponseWriter, r *http.Request) {
-	if s.mirrorServer == nil {
+	challenger := s.mirrorServer
+	if challenger == nil {
+		challenger = s.acmeChallenge
+	}
+	if challenger == nil {
 		proto.WriteError(w, http.StatusNotImplemented, "mirrors_unsupported", "mirror listener is not enabled on this agent")
 		return
 	}
@@ -476,7 +496,7 @@ func (s *Server) handleMirrorACMEChallenge(w http.ResponseWriter, r *http.Reques
 		writeDecodeError(w, err)
 		return
 	}
-	resp, err := s.mirrorServer.SetACMEChallenge(r.Context(), req)
+	resp, err := challenger.SetACMEChallenge(r.Context(), req)
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrMirrorValidation):
@@ -489,6 +509,88 @@ func (s *Server) handleMirrorACMEChallenge(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) effectiveTLSCertsDir() string {
+	if s.tlsCertStore != nil {
+		return s.tlsCertStore.Dir()
+	}
+	if s.tlsCertsDir != "" {
+		return s.tlsCertsDir
+	}
+	return proto.DefaultTLSCertsDir
+}
+
+func (s *Server) resolveTLSCertStore() (*TLSCertStore, error) {
+	s.tlsCertMu.Lock()
+	defer s.tlsCertMu.Unlock()
+	if s.tlsCertStore != nil {
+		return s.tlsCertStore, nil
+	}
+	store, err := NewTLSCertStore(TLSCertStoreConfig{
+		CertsDir:       s.tlsCertsDir,
+		AllowGroupRead: s.xrayGroupRead,
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.tlsCertStore = store
+	return store, nil
+}
+
+func (s *Server) handleSyncTLSCerts(w http.ResponseWriter, r *http.Request) {
+	var req proto.SyncTLSCertsRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	certStore, err := s.resolveTLSCertStore()
+	if err != nil {
+		writeTLSCertSyncError(w, err)
+		return
+	}
+	resp, err := certStore.Sync(req)
+	if err != nil {
+		writeTLSCertSyncError(w, err)
+		return
+	}
+	if resp.Changed && !req.SkipCoreReload {
+		s.reloadActiveCoreForTLSCertRotation(r.Context(), &resp)
+	}
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) reloadActiveCoreForTLSCertRotation(ctx context.Context, resp *proto.SyncTLSCertsResponse) {
+	status := s.core.Status(ctx)
+	if status.CoreType == "" || status.CoreType == CoreTypeNone || !status.CoreRunning {
+		return
+	}
+	reloadResp, err := s.core.Reload(ctx)
+	if errors.Is(err, ErrUnsupportedCoreOperation) {
+		reloadResp, err = s.core.Restart(ctx, proto.RestartCoreRequest{GracefulReload: true})
+	}
+	if err != nil {
+		resp.CoreReloadError = SanitizeError(err)
+		return
+	}
+	if !reloadResp.Restarted && !reloadResp.Reloaded {
+		if reloadResp.Error != "" {
+			resp.CoreReloadError = reloadResp.Error
+		}
+		return
+	}
+	resp.CoreReloaded = true
+}
+
+func writeTLSCertSyncError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrInvalidTLSCert), errors.Is(err, ErrInvalidPath):
+		proto.WriteError(w, http.StatusBadRequest, "invalid_tls_cert", SanitizeError(err))
+	case errors.Is(err, ErrSymlink), errors.Is(err, ErrInsecurePermissions):
+		proto.WriteError(w, http.StatusUnprocessableEntity, "tls_cert_security_error", SanitizeError(err))
+	default:
+		proto.WriteError(w, http.StatusInternalServerError, "tls_cert_sync_error", SanitizeError(err))
+	}
 }
 
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {

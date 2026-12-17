@@ -71,6 +71,12 @@ type MirrorAgentClient interface {
 	SetMirrorACMEChallenge(ctx context.Context, req *proto.MirrorACMEChallengeRequest) (*proto.MirrorACMEChallengeResponse, error)
 }
 
+// TLSCertAgentClient is an optional AgentClient extension satisfied by *proto.AgentClient
+// for syncing control-plane-managed node TLS certificates onto waygate-agent.
+type TLSCertAgentClient interface {
+	SyncTLSCerts(ctx context.Context, req *proto.SyncTLSCertsRequest) (*proto.SyncTLSCertsResponse, error)
+}
+
 // AgentClientFactory constructs or retrieves an AgentClient for a cluster node.
 type AgentClientFactory interface {
 	ClientForNode(node store.Node) (AgentClient, error)
@@ -78,6 +84,7 @@ type AgentClientFactory interface {
 
 var (
 	_ AgentClient              = (*proto.AgentClient)(nil)
+	_ TLSCertAgentClient       = (*proto.AgentClient)(nil)
 	_ TransitProbeClient       = (*proto.AgentClient)(nil)
 	_ CoreAgentClient          = (*proto.AgentClient)(nil)
 	_ CoreLifecycleClient      = (*proto.AgentClient)(nil)

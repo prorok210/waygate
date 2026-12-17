@@ -2,18 +2,21 @@ import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
 import type { ChainDTO, NodeDTO } from '@/api/types';
-import { MOCK_CHAINS, MOCK_NODES } from '@/app/mocks/fixtures';
+import { MOCK_CHAINS, MOCK_NODES, MOCK_PROVIDERS } from '@/app/mocks/fixtures';
+import { MOCK_CLOUDFLARE_ZONES } from '@/app/mocks/fixturesProviders';
 import { XrayClientInboundsSection } from './XrayClientInboundsSection';
 
 function InteractiveWrapper({
   initialConfig,
   savedConfig,
   node = MOCK_NODES[0]!,
+  dnsZones = MOCK_CLOUDFLARE_ZONES,
   chains = MOCK_CHAINS,
 }: {
   initialConfig: Record<string, unknown>;
   savedConfig?: Record<string, unknown>;
   node?: NodeDTO;
+  dnsZones?: typeof MOCK_CLOUDFLARE_ZONES;
   chains?: ChainDTO[];
 }) {
   const [cfg, setCfg] = useState<Record<string, unknown>>(initialConfig);
@@ -21,6 +24,8 @@ function InteractiveWrapper({
     <div className="mx-auto max-w-4xl rounded-lg border border-line-hairline bg-surface">
       <XrayClientInboundsSection
         node={node}
+        dnsProvider={MOCK_PROVIDERS[1]}
+        dnsZones={dnsZones}
         nodes={MOCK_NODES}
         chains={chains}
         coreConfig={cfg}
@@ -145,5 +150,44 @@ export const RussianLocale: Story = {
   args: {
     initialConfig: PopulatedWithDraftAndBound.args?.initialConfig ?? POPULATED_SAVED,
     savedConfig: POPULATED_SAVED,
+  },
+};
+
+export const ManagedAcmeTlsInteractive: Story = {
+  args: {
+    node: { ...MOCK_NODES[0]!, public_domain: 'edge.example.com', dns_provider_id: 2 },
+    initialConfig: {
+      client_transport: 'xhttp',
+      transit_transport: 'xhttp',
+      direct_port: 8443,
+      transit_port: 8444,
+      security_mode: 'tls',
+      tls_cert_source: 'managed_acme',
+      tls_acme_challenge: 'dns01',
+      tls_sni: 'edge.example.com',
+    },
+    savedConfig: EMPTY_CFG,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByTestId('xray-inbound-edit-primary'));
+    const doc = within(document.body);
+    const drawer = await doc.findByTestId('xray-inbound-drawer-form');
+    await expect(within(drawer).getByRole('combobox', { name: /ACME Challenge/i })).toBeVisible();
+    await expect(within(drawer).getByTestId('xray-inbound-tls-acme-zone-picker')).toBeVisible();
+    await expect(within(drawer).getByText('Issued certificate domain: edge.example.com')).toBeVisible();
+  },
+};
+
+export const ManagedAcmeTlsRussianLocale: Story = {
+  globals: { locale: 'ru' },
+  args: ManagedAcmeTlsInteractive.args,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByTestId('xray-inbound-edit-primary'));
+    const doc = within(document.body);
+    const drawer = await doc.findByTestId('xray-inbound-drawer-form');
+    await expect(within(drawer).getByTestId('xray-inbound-tls-acme-zone-picker')).toBeVisible();
+    await expect(within(drawer).getByText('Выпускаемый домен сертификата: edge.example.com')).toBeVisible();
   },
 };
