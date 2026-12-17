@@ -552,6 +552,9 @@ func validateChainEntryReachabilityAndPort(
 		}
 	}
 	if terminatingIdx != 0 {
+		if inb.tag == "" {
+			return validateL4PrimaryTargetPortCollision(c, nodesByID[hops[terminatingIdx].NodeID])
+		}
 		return nil
 	}
 	if inb.tag != "" {
@@ -563,11 +566,26 @@ func validateChainEntryReachabilityAndPort(
 	if err := validateSNIMuxEntryPort(c.ID, c.EntryPort, entryVN.cfg); err != nil {
 		return err
 	}
-	if c.EntryPort > 0 {
-		for _, extra := range entryVN.hints.clientInbounds {
-			if extra.enabled && extra.port == c.EntryPort {
-				return fmt.Errorf("xray: chain %d entry_port %d collides with named client_inbound %q on node %q", c.ID, c.EntryPort, extra.tag, entryVN.cfg.Name)
-			}
+	return validateDirectPrimaryPortCollision(c, entryVN)
+}
+
+func validateL4PrimaryTargetPortCollision(c ChainConfig, termVN validatedNode) error {
+	targetPort := resolveXrayTargetPort(termVN.cfg, c.EntryPort)
+	for _, extra := range termVN.hints.clientInbounds {
+		if extra.enabled && extra.port == targetPort {
+			return fmt.Errorf("xray: chain %d L4 target port %d collides with named client_inbound %q on node %q", c.ID, targetPort, extra.tag, termVN.cfg.Name)
+		}
+	}
+	return nil
+}
+
+func validateDirectPrimaryPortCollision(c ChainConfig, entryVN validatedNode) error {
+	if c.EntryPort <= 0 {
+		return nil
+	}
+	for _, extra := range entryVN.hints.clientInbounds {
+		if extra.enabled && extra.port == c.EntryPort {
+			return fmt.Errorf("xray: chain %d entry_port %d collides with named client_inbound %q on node %q", c.ID, c.EntryPort, extra.tag, entryVN.cfg.Name)
 		}
 	}
 	return nil

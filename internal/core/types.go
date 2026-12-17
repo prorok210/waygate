@@ -38,7 +38,6 @@ const (
 
 	ListenScopePublic   = "public"
 	ListenScopeLoopback = "loopback"
-	ListenScopeWG0      = "wg0"
 
 	// MaxTemplateBytes caps template payloads at 1 MiB.
 	MaxTemplateBytes = 1 << 20

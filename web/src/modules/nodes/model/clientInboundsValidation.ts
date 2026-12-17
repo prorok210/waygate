@@ -42,7 +42,7 @@ export function validateInboundDraft(params: {
     errors.tag = t('cores.xrayForm.inboundsErrTagDuplicate', { tag });
   }
 
-  const { primaryPort, transitPort, primaryCoverPort, otherInboundPorts, otherCoverPorts } =
+  const { primaryPort, transitPort, primaryCoverPort, primaryUsesMux, otherInboundPorts, otherCoverPorts } =
     resolveNodeOccupiedPorts(coreConfig, node, editingIndex);
 
   const port = parseStrictPortString(draft.port);
@@ -54,7 +54,9 @@ export function validateInboundDraft(params: {
     errors.port = t('cores.xrayForm.inboundsErrPortTransit', { port });
   } else if (port === primaryPort) {
     errors.port = t('cores.xrayForm.inboundsErrPortPrimary', { port });
-  } else if (port === primaryCoverPort || otherCoverPorts.has(port)) {
+  } else if (primaryUsesMux && port === 443 && !draft.behind_sni_mux && draft.security_mode !== 'none') {
+    errors.port = t('cores.xrayForm.inboundsErrPortSniMuxPublic443');
+  } else if ((primaryCoverPort !== null && port === primaryCoverPort) || otherCoverPorts.has(port)) {
     errors.port = t('cores.xrayForm.inboundsErrPortCover', { port });
   } else if (otherInboundPorts.has(port)) {
     errors.port = t('cores.xrayForm.inboundsErrPortDuplicate', { port });

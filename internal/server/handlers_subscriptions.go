@@ -564,11 +564,18 @@ func (s *Server) validateExplicitChainIDs(ctx context.Context, rawIDs []int64) (
 	return ordered, byID, nil
 }
 
-func (s *Server) applyExplicitSubscriptionChains(ctx context.Context, sub *store.Subscription, orderedIDs []int64, chainByID map[int64]store.Chain) error {
+func (s *Server) applyExplicitSubscriptionChains(ctx context.Context, sub *store.Subscription, orderedIDs []int64, _ map[int64]store.Chain) error {
 	unlock := s.lockReconcile()
 	defer unlock()
 
-	nodeByID := s.loadNodeMapForSubscriptions(ctx)
+	chainByID, err := s.loadChainMapForSubscriptions(ctx, orderedIDs)
+	if err != nil {
+		return err
+	}
+	nodeByID, err := s.loadNodeMapForSubscriptions(ctx)
+	if err != nil {
+		return err
+	}
 	bindings, err := allocateSubscriptionChainBindingsWithNodes(sub, orderedIDs, chainByID, nodeByID, nil)
 	if err != nil {
 		return err
@@ -576,7 +583,7 @@ func (s *Server) applyExplicitSubscriptionChains(ctx context.Context, sub *store
 	return s.store.SetSubscriptionChains(ctx, sub.ID, bindings)
 }
 
-func (s *Server) syncExplicitSubscriptionChains(ctx context.Context, sub *store.Subscription, orderedIDs []int64, chainByID map[int64]store.Chain) (bool, error) {
+func (s *Server) syncExplicitSubscriptionChains(ctx context.Context, sub *store.Subscription, orderedIDs []int64, _ map[int64]store.Chain) (bool, error) {
 	unlock := s.lockReconcile()
 	defer unlock()
 
@@ -584,7 +591,14 @@ func (s *Server) syncExplicitSubscriptionChains(ctx context.Context, sub *store.
 	if err != nil {
 		return false, err
 	}
-	nodeByID := s.loadNodeMapForSubscriptions(ctx)
+	chainByID, err := s.loadChainMapForSubscriptions(ctx, orderedIDs)
+	if err != nil {
+		return false, err
+	}
+	nodeByID, err := s.loadNodeMapForSubscriptions(ctx)
+	if err != nil {
+		return false, err
+	}
 	next, err := allocateSubscriptionChainBindingsWithNodes(sub, orderedIDs, chainByID, nodeByID, existing)
 	if err != nil {
 		return false, err
@@ -598,19 +612,39 @@ func (s *Server) syncExplicitSubscriptionChains(ctx context.Context, sub *store.
 	return true, nil
 }
 
-func (s *Server) loadNodeMapForSubscriptions(ctx context.Context) map[int64]store.Node {
+func (s *Server) loadChainMapForSubscriptions(ctx context.Context, orderedIDs []int64) (map[int64]store.Chain, error) {
+	if len(orderedIDs) == 0 {
+		return nil, nil
+	}
+	chains, err := s.store.ListChains(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[int64]store.Chain, len(chains))
+	for _, c := range chains {
+		byID[c.ID] = c
+	}
+	for _, cid := range orderedIDs {
+		if _, ok := byID[cid]; !ok {
+			return nil, store.ErrNotFound
+		}
+	}
+	return byID, nil
+}
+
+func (s *Server) loadNodeMapForSubscriptions(ctx context.Context) (map[int64]store.Node, error) {
 	if s == nil || s.store == nil {
-		return nil
+		return nil, nil
 	}
 	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	out := make(map[int64]store.Node, len(nodes))
 	for _, n := range nodes {
 		out[n.ID] = n
 	}
-	return out
+	return out, nil
 }
 
 type entryPortKey struct {

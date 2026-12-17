@@ -1,10 +1,12 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -178,7 +180,12 @@ func (s *Server) handlePatchChain(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 	if req.Hops != nil && req.ClientInboundTag == nil && prevTag != "" {
-		if s.terminatingNodeChanged(ctx, prevHops, existing.Hops) {
+		changed, err := s.terminatingNodeChanged(ctx, prevHops, existing.Hops)
+		if err != nil {
+			writeStoreError(w, err, "", "")
+			return
+		}
+		if changed {
 			writeError(w, http.StatusBadRequest, "bad_request", "changing the terminating node requires explicitly setting or clearing client_inbound_tag")
 			return
 		}
@@ -343,13 +350,13 @@ func validateOptionalChainClientInboundTag(raw string) (string, error) {
 	return xray.ValidateClientInboundTag(trimmed)
 }
 
-func (s *Server) terminatingNodeChanged(ctx context.Context, prevHops, nextHops []store.ChainHop) bool {
+func (s *Server) terminatingNodeChanged(ctx context.Context, prevHops, nextHops []store.ChainHop) (bool, error) {
 	if s.store == nil {
-		return false
+		return false, nil
 	}
 	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
-		return false
+		return false, err
 	}
 	byID := make(map[int64]store.Node, len(nodes))
 	for _, n := range nodes {
@@ -357,7 +364,7 @@ func (s *Server) terminatingNodeChanged(ctx context.Context, prevHops, nextHops 
 	}
 	prevTerm := resolveChainTerminatingNodeID(prevHops, byID)
 	nextTerm := resolveChainTerminatingNodeID(nextHops, byID)
-	return prevTerm != nextTerm
+	return prevTerm != nextTerm, nil
 }
 
 func resolveChainTerminatingNodeID(hops []store.ChainHop, nodeByID map[int64]store.Node) int64 {
@@ -365,13 +372,9 @@ func resolveChainTerminatingNodeID(hops []store.ChainHop, nodeByID map[int64]sto
 		return 0
 	}
 	sorted := append([]store.ChainHop(nil), hops...)
-	for i := 0; i < len(sorted); i++ {
-		for j := i + 1; j < len(sorted); j++ {
-			if sorted[j].HopOrder < sorted[i].HopOrder {
-				sorted[i], sorted[j] = sorted[j], sorted[i]
-			}
-		}
-	}
+	slices.SortFunc(sorted, func(a, b store.ChainHop) int {
+		return cmp.Compare(a.HopOrder, b.HopOrder)
+	})
 	for _, h := range sorted {
 		if !h.IsNode() || h.NodeID == nil || *h.NodeID <= 0 {
 			continue

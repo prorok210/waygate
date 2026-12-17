@@ -206,18 +206,27 @@ export function validatePrimaryInboundDraft(params: {
     coreConfig,
     node,
   );
+  const effectiveCoverPort =
+    draft.security_mode === 'reality' && (draft.reality_mode || 'self_steal') === 'self_steal'
+      ? primaryCoverPort
+      : null;
 
   const port = parseStrictPortString(draft.port);
+  const effectiveListenPort = draft.security_mode === 'none' || draft.behind_sni_mux ? port : 443;
   if (port === null) {
     errors.port = t('cores.xrayForm.inboundsErrPortRange');
   } else if (port === XRAY_API_PORT) {
     errors.port = t('cores.xrayForm.inboundsErrPortApi');
-  } else if (port === transitPort) {
-    errors.port = t('cores.xrayForm.inboundsErrPortTransit', { port });
-  } else if (port === primaryCoverPort || otherCoverPorts.has(port)) {
-    errors.port = t('cores.xrayForm.inboundsErrPortCover', { port });
-  } else if (otherInboundPorts.has(port)) {
-    errors.port = t('cores.xrayForm.inboundsErrPortDuplicate', { port });
+  } else if (port === transitPort || effectiveListenPort === transitPort) {
+    errors.port = t('cores.xrayForm.inboundsErrPortTransit', { port: effectiveListenPort ?? port });
+  } else if (
+    effectiveListenPort !== null &&
+    ((effectiveCoverPort !== null && effectiveListenPort === effectiveCoverPort) ||
+      otherCoverPorts.has(effectiveListenPort))
+  ) {
+    errors.port = t('cores.xrayForm.inboundsErrPortCover', { port: effectiveListenPort });
+  } else if (effectiveListenPort !== null && otherInboundPorts.has(effectiveListenPort)) {
+    errors.port = t('cores.xrayForm.inboundsErrPortDuplicate', { port: effectiveListenPort });
   }
 
   if (draft.security_mode === 'none' && draft.transport === 'vision') {

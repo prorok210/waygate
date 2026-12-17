@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TranslateFn } from '@/i18n';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
+import { validateInboundDraft } from './clientInboundsValidation';
 import {
   applyPrimaryInboundDraftToCoreConfig,
   draftFromPrimaryCoreConfig,
@@ -64,7 +65,7 @@ describe('primaryInboundModel', () => {
 
     expect(
       validatePrimaryInboundDraft({
-        draft: { ...baseDraft, port: '2443' },
+        draft: { ...baseDraft, behind_sni_mux: true, port: '2443' },
         coreConfig,
         t,
       }).port,
@@ -93,5 +94,55 @@ describe('primaryInboundModel', () => {
     });
     expect(tlsErrors.tls_cert_file).toContain('validationTlsCertRequired');
     expect(tlsErrors.tls_key_file).toContain('validationTlsKeyRequired');
+  });
+
+  it('uses effective primary listen port (443 when not behind SNI mux) and does not falsely reserve cover port on TLS/external nodes', () => {
+    const cfgPublic443 = {
+      client_transport: 'xhttp',
+      security_mode: 'reality',
+      exit_sni_mux: false,
+      direct_port: 8443,
+      transit_port: 8444,
+      client_inbounds: [{ tag: 'alt-8443', port: 8443, transport: 'vision', enabled: true }],
+    };
+    const draft443 = draftFromPrimaryCoreConfig(cfgPublic443);
+    expect(validatePrimaryInboundDraft({ draft: draft443, coreConfig: cfgPublic443, t })).toEqual({});
+
+    const cfgTls = {
+      client_transport: 'xhttp',
+      security_mode: 'tls',
+      tls_cert_file: '/etc/ssl/certs/waygate.pem',
+      tls_key_file: '/etc/ssl/private/waygate.key',
+      cover_tls_port: 9443,
+      transit_port: 8444,
+    };
+    const tlsNamedDraft = {
+      ...draftFromPrimaryCoreConfig(cfgTls),
+      tag: 'ws-9443',
+      port: '9443',
+      transport: 'ws' as const,
+      security_mode: 'tls' as const,
+      behind_sni_mux: false,
+    };
+    expect(validateInboundDraft({ draft: tlsNamedDraft, coreConfig: cfgTls, t }).port).toBeUndefined();
+
+    const cfgMux = {
+      client_transport: 'xhttp',
+      security_mode: 'reality',
+      exit_sni_mux: true,
+      direct_port: 8443,
+      transit_port: 8444,
+    };
+    const muxNamedDraft = {
+      ...draftFromPrimaryCoreConfig(cfgMux),
+      tag: 'pub-443',
+      port: '443',
+      transport: 'vision' as const,
+      security_mode: 'reality' as const,
+      behind_sni_mux: false,
+    };
+    expect(validateInboundDraft({ draft: muxNamedDraft, coreConfig: cfgMux, t }).port).toContain(
+      'inboundsErrPortSniMuxPublic443',
+    );
   });
 });

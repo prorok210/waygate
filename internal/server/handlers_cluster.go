@@ -770,7 +770,7 @@ func (s *Server) executeLockedNodePatch(
 		return lockedNodePatchResult{}, false
 	}
 	privKey, keyOK := s.resolvePatchRealityKey(w, node, req)
-	if !keyOK || !s.ensureNodeChainsCompatible(w, r, node) {
+	if !keyOK || !s.ensureNodeChainsCompatible(w, r, node) || !s.ensureNodeMirrorPortsCompatible(w, r, node) {
 		return lockedNodePatchResult{}, false
 	}
 	if enc, encOK := s.encryptRealityPrivateKey(w, privKey); !encOK {
@@ -1046,7 +1046,10 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 	if len(allUsing) == 0 {
 		return true
 	}
-	if reason := s.checkNodeClientInboundRefs(r.Context(), node, allUsing); reason != "" {
+	if reason, err := s.checkNodeClientInboundRefs(r.Context(), node, allUsing); err != nil {
+		writeStoreError(w, err, "", "")
+		return false
+	} else if reason != "" {
 		writeError(w, http.StatusConflict, "conflict", reason)
 		return false
 	}
@@ -1095,40 +1098,116 @@ func checkNodeEnabledChainAddressConflicts(node *store.Node, chains []store.Chai
 	return ""
 }
 
-func (s *Server) checkNodeClientInboundRefs(ctx context.Context, candidate *store.Node, chains []store.Chain) string {
+func (s *Server) ensureNodeMirrorPortsCompatible(w http.ResponseWriter, r *http.Request, candidate *store.Node) bool {
+	if normalizeCoreTypeForDiff(candidate.CoreType) != core.CoreTypeXray {
+		return true
+	}
+	mirrors, err := s.store.ListMirrors(r.Context(), store.MirrorFilter{NodeID: &candidate.ID})
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return false
+	}
+	if len(mirrors) == 0 {
+		return true
+	}
+	reg := s.coreRegistry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	inbounds, err := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return false
+	}
+	if msg := findDedicatedMirrorPortCollision(candidate, mirrors, inbounds); msg != "" {
+		writeError(w, http.StatusConflict, "conflict", msg)
+		return false
+	}
+	return true
+}
+
+func findDedicatedMirrorPortCollision(candidate *store.Node, mirrors []store.SubscriptionMirror, inbounds []core.ClientInboundDescriptor) string {
+	transitPort := resolveCandidateTransitPort(candidate)
+	for _, mir := range mirrors {
+		if !mir.Enabled || mir.ListenMode != store.MirrorListenModeDedicatedPort {
+			continue
+		}
+		if mir.ListenPort == transitPort {
+			return fmt.Sprintf("mirror %q dedicated port %d collides with transit_port (%d)", mir.Domain, mir.ListenPort, transitPort)
+		}
+		if scope := findInboundPortOwner(inbounds, mir.ListenPort); scope != "" {
+			return fmt.Sprintf("mirror %q dedicated port %d collides with client_inbound %q port %d", mir.Domain, mir.ListenPort, scope, mir.ListenPort)
+		}
+	}
+	return ""
+}
+
+func resolveCandidateTransitPort(candidate *store.Node) int {
+	var xc core.XrayCoreConfig
+	if raw := strings.TrimSpace(candidate.CoreConfigJSON); raw != "" && raw != "{}" {
+		_ = json.Unmarshal([]byte(raw), &xc)
+	}
+	transitPort := candidate.TransitPort
+	if xc.TransitPort > 0 {
+		transitPort = xc.TransitPort
+	}
+	if transitPort <= 0 {
+		return xray.DefaultTransitPort
+	}
+	return transitPort
+}
+
+func findInboundPortOwner(inbounds []core.ClientInboundDescriptor, port int) string {
+	for _, inb := range inbounds {
+		if inb.ListenPort == port {
+			if inb.Tag == "" {
+				return "primary"
+			}
+			return inb.Tag
+		}
+	}
+	return ""
+}
+
+func (s *Server) checkNodeClientInboundRefs(ctx context.Context, candidate *store.Node, chains []store.Chain) (string, error) {
 	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
-		return ""
+		return "", err
 	}
-	nodeByID := make(map[int64]store.Node, len(allNodes)+1)
+	prevByID := make(map[int64]store.Node, len(allNodes))
+	candByID := make(map[int64]store.Node, len(allNodes)+1)
 	for _, n := range allNodes {
-		nodeByID[n.ID] = n
+		prevByID[n.ID] = n
+		candByID[n.ID] = n
 	}
-	nodeByID[candidate.ID] = *candidate
+	candByID[candidate.ID] = *candidate
 
 	reg := s.coreRegistry
 	if reg == nil {
 		reg = core.DefaultRegistry()
 	}
-	inbounds, _ := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
+	inbounds, err := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
+	if err != nil {
+		return "", err
+	}
 
 	for _, c := range chains {
 		tag := strings.TrimSpace(c.ClientInboundTag)
 		if tag == "" {
 			continue
 		}
-		if resolveChainTerminatingNodeID(c.Hops, nodeByID) != candidate.ID {
+		if resolveChainTerminatingNodeID(c.Hops, prevByID) != candidate.ID && resolveChainTerminatingNodeID(c.Hops, candByID) != candidate.ID {
 			continue
 		}
 		desc, found := core.FindClientInbound(inbounds, tag)
 		if !found {
-			return fmt.Sprintf("cannot remove or rename client_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name)
+			return fmt.Sprintf("cannot remove or rename client_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
 		}
 		if !desc.Enabled && c.Enabled && c.EgressMode != xray.ChainModeBlackhole {
-			return fmt.Sprintf("cannot disable client_inbound %q on node %q while enabled chain %q references it", tag, candidate.Name, c.Name)
+			return fmt.Sprintf("cannot disable client_inbound %q on node %q while enabled chain %q references it", tag, candidate.Name, c.Name), nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *store.Node) error {

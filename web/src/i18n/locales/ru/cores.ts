@@ -273,6 +273,7 @@ export const coresRu = {
     inboundsErrPortApi: 'Порт 10085 зарезервирован для локального Xray gRPC API.',
     inboundsErrPortTransit: 'Порт {{port}} совпадает с транзитным портом узла.',
     inboundsErrPortPrimary: 'Порт {{port}} совпадает с портом основного клиентского входа.',
+    inboundsErrPortSniMuxPublic443: 'Порт 443 занят локальным SNI Mux на этом узле.',
     inboundsErrPortCover: 'Порт {{port}} совпадает с портом REALITY cover TLS.',
     inboundsErrPortDuplicate: 'Порт {{port}} уже занят другим клиентским входом этого узла.',
     inboundsErrCoverPortRange: 'Cover TLS порт должен быть от 1 до 65535.',
@@ -294,6 +295,7 @@ export const coresRu = {
     modeAutoExit: 'Авто (на exit)',
     modeTrue: 'Включено',
     modeFalse: 'Отключено',
+    fingerprintFirefoxDefault: 'Firefox (по умолчанию)',
   },
   haproxyForm: {
     frontendsTitle: 'Фронтенды и привязка',

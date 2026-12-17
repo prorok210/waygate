@@ -1,14 +1,14 @@
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { HoverPopover, PillLabel } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, type TranslateFn } from '@/i18n';
 
 import { isNodeCoreConfigured } from '../model/nodeValidation';
 import { getProtocolToneClass } from '../model/transportTone';
 
-function formatSecurityShort(mode: string | undefined): string {
+function formatSecurityShort(mode: string | undefined, t: TranslateFn): string {
   if (mode === 'tls') return 'TLS';
-  if (mode === 'none') return 'None';
+  if (mode === 'none') return t('nodes.transport.securityNone');
   return 'REALITY';
 }
 
@@ -333,7 +333,7 @@ export function NodeTransportBadges({
                           translate="no"
                           className="type-meta justify-self-start text-[0.6875rem] whitespace-nowrap text-fg-muted"
                         >
-                          {formatSecurityShort(ib.security_mode)}
+                          {formatSecurityShort(ib.security_mode, t)}
                         </span>
                         <span
                           translate="no"

@@ -9,6 +9,7 @@ import {
   createEmptyInboundDraft,
   draftFromInboundConfig,
   inboundConfigFromDraft,
+  isDomainHostname,
   parseXrayClientInbounds,
   resolvePrimaryListenPort,
   suggestNextInboundPort,
@@ -24,12 +25,6 @@ import {
 } from '../../model/primaryInboundModel';
 import { XrayClientInboundDrawer } from './XrayClientInboundDrawer';
 import { EDITOR_INBOUNDS_GRID_COLS_CLASS, XrayClientInboundRow } from './XrayClientInboundRow';
-
-function isDomainHostname(host: string): boolean {
-  const trimmed = host.trim();
-  if (!trimmed || trimmed.includes(':')) return false;
-  return !/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed);
-}
 
 export interface XrayClientInboundsSectionProps {
   node?: NodeDTO;

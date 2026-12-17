@@ -318,6 +318,7 @@ export const nodesRu = {
     transit: 'транзит',
     l4Passthrough: 'L4 · passthrough',
     unconfigured: 'Только агент',
+    securityNone: 'Без TLS',
   },
   overview: {
     activeUsers: 'Активные пользователи',

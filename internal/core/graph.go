@@ -295,7 +295,37 @@ func validateResolvedChainInboundRules(
 	if termIdx == 0 && resolvedHops[0].Node != nil {
 		return validateDirectChainInboundPort(c, *resolvedHops[0].Node, inb, allInbounds)
 	}
+	if termIdx > 0 && strings.TrimSpace(c.ClientInboundTag) == "" {
+		return validateL4PrimaryInboundPortCollision(c, termNode, allInbounds)
+	}
 	return nil
+}
+
+func validateL4PrimaryInboundPortCollision(
+	c xray.ChainConfig,
+	termNode *NodeContext,
+	allInbounds []ClientInboundDescriptor,
+) error {
+	targetPort := resolvePrimaryL4TargetPort(termNode.Node, c.EntryPort)
+	for _, extra := range allInbounds {
+		if !extra.IsDefault && extra.Enabled && extra.Network != InboundNetworkUDP && extra.ListenPort == targetPort {
+			return fmt.Errorf("core: chain %d L4 target port %d collides with named client_inbound %q on node %q", c.ID, targetPort, extra.Tag, termNode.Node.Name)
+		}
+	}
+	return nil
+}
+
+func resolvePrimaryL4TargetPort(node xray.NodeConfig, entryPort int) int {
+	if entryPort > 0 {
+		return entryPort
+	}
+	if node.ExitSNIMux {
+		if node.DirectPort > 0 {
+			return node.DirectPort
+		}
+		return xray.DefaultDirectPort
+	}
+	return xray.DefaultPublicPort
 }
 
 func validateDirectChainInboundPort(

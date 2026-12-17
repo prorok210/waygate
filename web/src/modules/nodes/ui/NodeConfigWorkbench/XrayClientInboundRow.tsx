@@ -70,7 +70,7 @@ export function XrayClientInboundRow({
   const securityFlags: string[] = [];
   if (behindSniMux) securityFlags.push(t('nodes.coreTab.clientInboundsSniMuxBadge'));
   if (cdnHost) securityFlags.push(t('nodes.coreTab.clientInboundsCdnBadge'));
-  if (transport === 'xhttp' && splitEnabled) securityFlags.push('Split');
+  if (transport === 'xhttp' && splitEnabled) securityFlags.push(t('nodes.coreTab.clientInboundsSplitBadge'));
   if (acceptProxy) securityFlags.push(t('nodes.coreTab.clientInboundsProxyV2Badge'));
 
   return (

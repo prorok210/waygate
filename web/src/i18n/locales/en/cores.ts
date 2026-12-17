@@ -268,6 +268,7 @@ export const coresEn = {
     inboundsErrPortApi: 'Port 10085 is reserved for the local Xray gRPC API.',
     inboundsErrPortTransit: 'Port {{port}} collides with the node transit port.',
     inboundsErrPortPrimary: 'Port {{port}} collides with the primary client inbound port.',
+    inboundsErrPortSniMuxPublic443: 'Port 443 is reserved by local SNI Mux on this node.',
     inboundsErrPortCover: 'Port {{port}} collides with a REALITY cover TLS port.',
     inboundsErrPortDuplicate: 'Port {{port}} is already used by another client inbound on this node.',
     inboundsErrCoverPortRange: 'Cover TLS port must be between 1 and 65535.',
@@ -289,6 +290,7 @@ export const coresEn = {
     modeAutoExit: 'Auto (exit nodes)',
     modeTrue: 'Enabled',
     modeFalse: 'Disabled',
+    fingerprintFirefoxDefault: 'Firefox (default)',
   },
   haproxyForm: {
     frontendsTitle: 'Frontends & Binding',

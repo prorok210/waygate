@@ -157,7 +157,7 @@ func normalizeXrayInboundModeAndCompat(inb *XrayClientInboundConfig) (string, er
 }
 
 func validateSingleXrayInboundSecurity(parent *XrayCoreConfig, inb *XrayClientInboundConfig, secMode string) error {
-	if err := validateSingleXrayInboundReality(inb); err != nil {
+	if err := validateSingleXrayInboundReality(parent, inb, secMode); err != nil {
 		return err
 	}
 	if err := validateSingleXrayInboundTLS(parent, inb, secMode); err != nil {
@@ -186,7 +186,7 @@ func validateSingleXrayInboundSecurity(parent *XrayCoreConfig, inb *XrayClientIn
 	return nil
 }
 
-func validateSingleXrayInboundReality(inb *XrayClientInboundConfig) error {
+func validateSingleXrayInboundReality(parent *XrayCoreConfig, inb *XrayClientInboundConfig, secMode string) error {
 	if inb.RealityMode != "" && inb.RealityMode != xray.RealityModeSelfSteal && inb.RealityMode != xray.RealityModeExternal {
 		return fmt.Errorf("core: client_inbound %q: invalid reality_mode %q", inb.Tag, inb.RealityMode)
 	}
@@ -201,6 +201,15 @@ func validateSingleXrayInboundReality(inb *XrayClientInboundConfig) error {
 			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
 		}
 		inb.RealityDest = strings.TrimSpace(inb.RealityDest)
+	}
+	if secMode == xray.SecurityModeReality {
+		effMode := firstNonEmpty(inb.RealityMode, parent.RealityMode, xray.RealityModeSelfSteal)
+		if effMode == xray.RealityModeExternal {
+			effDest := firstNonEmpty(inb.RealityDest, parent.RealityDest)
+			if err := xray.ValidateExternalDest(effDest, nil); err != nil {
+				return fmt.Errorf("core: client_inbound %q (reality_mode=external): %w", inb.Tag, err)
+			}
+		}
 	}
 	if inb.CoverTLSPort < 0 || inb.CoverTLSPort > 65535 {
 		return fmt.Errorf("core: client_inbound %q: invalid cover_tls_port %d", inb.Tag, inb.CoverTLSPort)
@@ -323,6 +332,11 @@ func validateSingleXrayInboundXHTTP(inb *XrayClientInboundConfig) error {
 			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
 		}
 		inb.XHTTPHost = strings.ToLower(inb.XHTTPHost)
+	}
+	if inb.XPaddingBytes != "" {
+		if err := xray.ValidateXPaddingBytes(inb.XPaddingBytes); err != nil {
+			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+		}
 	}
 	if inb.XMux != nil {
 		if _, err := xray.NormalizeXHTTPXMux(fromCoreXMux(inb.XMux)); err != nil {

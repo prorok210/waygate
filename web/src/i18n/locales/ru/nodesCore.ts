@@ -107,6 +107,7 @@ export const nodesCoreRu = {
     clientInboundsSniMuxBadge: 'SNI Mux',
     clientInboundsLoopbackBadge: 'Loopback',
     clientInboundsCdnBadge: 'CDN',
+    clientInboundsSplitBadge: 'Split',
     clientInboundsProxyV2Badge: 'PROXY v2',
     clientInboundsColInbound: 'Вход',
     clientInboundsColPort: 'Порт',

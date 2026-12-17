@@ -801,7 +801,10 @@ func (s *ipServiceAdapter) executeIPChecks(ctx context.Context, nodeID int64) ([
 		if err != nil {
 			return nil, err
 		}
-		allNodes, _ := s.store.ListNodes(ctx, store.NodeFilter{})
+		allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+		if err != nil {
+			return nil, err
+		}
 		return s.monitor.CheckNode(ctx, toMonitoredNodeWithCluster(*n, chains, allNodes, true))
 	}
 	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})

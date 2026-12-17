@@ -5,7 +5,7 @@ import { cn } from '@/common/cn';
 import { Chevron, NavChains, Pill } from '@/common/ui';
 import { useI18n, type TranslateFn } from '@/i18n';
 import { getNodeClientInbounds } from '@/modules/chains';
-import { parseXrayClientInbounds } from '../model/clientInboundsModel';
+import { isDomainHostname, parseXrayClientInbounds } from '../model/clientInboundsModel';
 import { countBoundChainsByInboundTag } from '../model/clientInboundsValidation';
 import {
   resolveXrayFormValues,
@@ -25,12 +25,6 @@ export interface NodeXrayInboundsSpecCardProps {
 
 const GRID_COLS_CLASS =
   'md:grid-cols-[minmax(150px,1.25fr)_72px_92px_minmax(130px,1.05fr)_minmax(150px,1.3fr)_minmax(145px,1.1fr)_16px]';
-
-function isDomainHostname(host: string): boolean {
-  const trimmed = host.trim();
-  if (!trimmed || trimmed.includes(':')) return false;
-  return !/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed);
-}
 
 function buildInboundTableRow(params: {
   ib: ClientInboundDescriptor;
@@ -70,7 +64,8 @@ function buildInboundTableRow(params: {
   const securityFlags: string[] = [];
   if (ib.behind_sni_mux) securityFlags.push(t('nodes.coreTab.clientInboundsSniMuxBadge'));
   if (cdnHost) securityFlags.push(t('nodes.coreTab.clientInboundsCdnBadge'));
-  if (transport === 'xhttp' && secValues.xhttp_download.enabled) securityFlags.push('Split');
+  if (transport === 'xhttp' && secValues.xhttp_download.enabled)
+    securityFlags.push(t('nodes.coreTab.clientInboundsSplitBadge'));
   const acceptProxy = isPrimary
     ? primaryValues.sockopt_accept_proxy_protocol
     : ib.accept_proxy_protocol === true;

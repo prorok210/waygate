@@ -259,3 +259,86 @@ func TestXrayTemplateMergeBlocksReservedTagAndPortCollision(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidTemplate)
 	assert.Contains(t, err.Error(), "collide on port 2443")
 }
+
+func TestNormalizeCoreConfigRejectsInvalidXPaddingAndUnboundExternalReality(t *testing.T) {
+	drv := NewXrayDriver()
+	_, err := drv.NormalizeCoreConfig(`{
+		"reality_mode": "self_steal",
+		"cover_tls_port": 9443,
+		"client_inbounds": [{
+			"tag": "bad-pad",
+			"port": 2443,
+			"transport": "xhttp",
+			"x_padding_bytes": "not-a-range"
+		}]
+	}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "x_padding_bytes")
+
+	_, err = drv.NormalizeCoreConfig(`{
+		"reality_mode": "self_steal",
+		"cover_tls_port": 9443,
+		"client_inbounds": [{
+			"tag": "ext-no-dest",
+			"port": 2443,
+			"transport": "vision",
+			"security_mode": "reality",
+			"reality_mode": "external"
+		}]
+	}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "reality_mode=external")
+}
+
+func TestResolveChainGraphRejectsHAProxyL4PrimaryPortCollisionWithNamedInbound(t *testing.T) {
+	reg := DefaultRegistry()
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+
+	haNode := xray.NodeConfig{
+		ID:         1,
+		Name:       "ha-edge",
+		CoreType:   CoreTypeHAProxy,
+		PublicIPv4: "198.51.100.1",
+		WGIP:       "10.250.0.1",
+		Enabled:    true,
+	}
+	xrNode := xray.NodeConfig{
+		ID:                2,
+		Name:              "xr-term",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.2",
+		WGIP:              "10.250.0.2",
+		RealitySNI:        "primary.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		Enabled:           true,
+		CoreConfigJSON: `{
+			"client_transport": "xhttp",
+			"client_inbounds": [{
+				"tag": "vision-2443",
+				"port": 2443,
+				"transport": "vision",
+				"reality_sni": "vision.example.com"
+			}]
+		}`,
+	}
+
+	_, err = ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{haNode, xrNode},
+		Chains: []xray.ChainConfig{{
+			ID:         10,
+			Name:       "ha-to-xr-collision",
+			EntryPort:  2443,
+			EgressMode: xray.ChainModeDirect,
+			Enabled:    true,
+			Hops: []xray.ChainHopConfig{
+				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyWG0},
+			},
+		}},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "collides with named client_inbound")
+}

@@ -179,3 +179,83 @@ func TestAllocateSubscriptionBindingsBucketsByTerminatingInbound(t *testing.T) {
 
 	_ = context.Background()
 }
+
+func TestPatchNodeBlocksCoreSwitchOnDisabledMultiHopNamedInboundAndMirrorPortCollision(t *testing.T) {
+	nc := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+
+	createNode := func(name, addr, ip, sni string, coreCfg map[string]any) NodeDTO {
+		rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+			"name":                name,
+			"agent_addr":          addr,
+			"core_type":           "xray",
+			"public_ipv4":         ip,
+			"reality_sni":         sni,
+			"reality_private_key": kp.PrivateKey,
+			"reality_public_key":  kp.PublicKey,
+			"reality_short_id":    kp.ShortID,
+			"core_config":         coreCfg,
+		}, sess)
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var dto NodeDTO
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &dto))
+		return dto
+	}
+
+	n1 := createNode("xr-entry-409", "10.250.0.71:9223", "198.51.100.71", "entry.example.com", map[string]any{
+		"client_transport": "xhttp",
+		"client_inbounds": []map[string]any{
+			{"tag": "vision-2443", "port": 2443, "transport": "vision", "reality_sni": "v.example.com"},
+		},
+	})
+	n2 := createNode("xr-exit-409", "10.250.0.72:9223", "198.51.100.72", "exit.example.com", map[string]any{
+		"client_transport": "xhttp",
+	})
+
+	// Disabled multi-hop chain Xray1 -> Xray2 referencing vision-2443 on Xray1.
+	ch := &store.Chain{
+		Name:             "disabled-multihop",
+		ClientInboundTag: "vision-2443",
+		EgressMode:       xray.ChainModeDirect,
+		Enabled:          false,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+		},
+	}
+	require.NoError(t, env.st.CreateChain(ctx, ch))
+
+	// Switching Xray1 to haproxy via PATCH must fail closed with 409 (dangling client_inbound_tag).
+	switchRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(n1.ID, 10), map[string]any{
+		"core_type": "haproxy",
+	}, sess)
+	require.Equal(t, http.StatusConflict, switchRec.Code, switchRec.Body.String())
+	assert.Contains(t, switchRec.Body.String(), "vision-2443")
+
+	// Dedicated-port mirror on n2 port 2053 blocks adding a client_inbound on port 2053 via PATCH.
+	_, err = env.st.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID:     n2.ID,
+		Domain:     "sub.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 2053,
+		Enabled:    true,
+	})
+	require.NoError(t, err)
+	mirrorColRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(n2.ID, 10), map[string]any{
+		"core_config": map[string]any{
+			"client_transport": "xhttp",
+			"client_inbounds": []map[string]any{
+				{"tag": "ws-2053", "port": 2053, "transport": "ws", "security_mode": "none"},
+			},
+		},
+	}, sess)
+	require.Equal(t, http.StatusConflict, mirrorColRec.Code, mirrorColRec.Body.String())
+	assert.Contains(t, mirrorColRec.Body.String(), "2053")
+}

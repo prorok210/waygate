@@ -36,10 +36,15 @@ func resolveXrayTargetPort(node NodeConfig, entryPort int) int {
 	return DefaultPublicPort
 }
 
+type wg0PortKey struct {
+	inboundTag string
+	port       int
+}
+
 func resolveNodeClientGroups(vn validatedNode, chains []validatedChain, nodesByID map[int64]validatedNode) ([]clientListenerGroup, error) {
 	byKey := make(map[clientGroupKey]*clientListenerGroup)
 	keys := make([]clientGroupKey, 0)
-	wg0Ports := make(map[int]netip.Addr)
+	wg0Ports := make(map[wg0PortKey]netip.Addr)
 
 	for _, c := range chains {
 		if c.terminatingIdx < 0 || c.terminatingIdx >= len(c.hops) {
@@ -169,7 +174,7 @@ func normalizeDirectClientPortKey(port int) int {
 	return port
 }
 
-func buildClientGroupKey(vn validatedNode, c validatedChain, nodesByID map[int64]validatedNode, wg0Ports map[int]netip.Addr) (clientGroupKey, error) {
+func buildClientGroupKey(vn validatedNode, c validatedChain, nodesByID map[int64]validatedNode, wg0Ports map[wg0PortKey]netip.Addr) (clientGroupKey, error) {
 	inb := c.inbound
 	if c.terminatingIdx == 0 {
 		if inb.tag != "" {
@@ -198,7 +203,7 @@ func buildClientGroupKey(vn validatedNode, c validatedChain, nodesByID map[int64
 		if err != nil || !addr.IsValid() {
 			return clientGroupKey{}, fmt.Errorf("xray: node %q requires valid wg_ip for wg0 L4 listener", vn.cfg.Name)
 		}
-		wg0Ports[targetPort] = addr.Unmap()
+		wg0Ports[wg0PortKey{inboundTag: inb.tag, port: targetPort}] = addr.Unmap()
 	}
 	return clientGroupKey{
 		inboundTag:  inb.tag,
@@ -227,14 +232,14 @@ func sortClientGroupKeys(keys []clientGroupKey) {
 	})
 }
 
-func resolveGroupListenerSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map[int]netip.Addr) ([]inboundListenerSpec, int, error) {
+func resolveGroupListenerSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map[wg0PortKey]netip.Addr) ([]inboundListenerSpec, int, error) {
 	if !grp.key.isL4 {
 		return resolveDirectGroupSpecs(vn, grp, wg0Ports)
 	}
 	return resolveL4GroupSpecs(vn, grp, wg0Ports)
 }
 
-func resolveDirectGroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map[int]netip.Addr) ([]inboundListenerSpec, int, error) {
+func resolveDirectGroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map[wg0PortKey]netip.Addr) ([]inboundListenerSpec, int, error) {
 	if grp.inbound.tag != "" {
 		return resolveNamedDirectGroupSpecs(vn, grp.inbound, wg0Ports)
 	}
@@ -244,7 +249,7 @@ func resolveDirectGroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports
 		return nil, 0, err
 	}
 	if vn.securityMode != SecurityModeNone {
-		if wgAddr, hasWG0 := wg0Ports[listenPort]; hasWG0 && !isSNIMuxClientPort(vn.cfg, portKey) {
+		if wgAddr, hasWG0 := wg0Ports[wg0PortKey{inboundTag: "", port: listenPort}]; hasWG0 && !isSNIMuxClientPort(vn.cfg, portKey) {
 			specs, err = narrowDirectSpecsForWG0(vn, listenPort, portKey, "", wgAddr)
 			if err != nil {
 				return nil, 0, err
@@ -259,7 +264,7 @@ func resolveDirectGroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports
 	return specs, listenPort, nil
 }
 
-func resolveNamedDirectGroupSpecs(vn validatedNode, inb resolvedClientInbound, wg0Ports map[int]netip.Addr) ([]inboundListenerSpec, int, error) {
+func resolveNamedDirectGroupSpecs(vn validatedNode, inb resolvedClientInbound, wg0Ports map[wg0PortKey]netip.Addr) ([]inboundListenerSpec, int, error) {
 	prefix := NamedInboundWireTagPrefix(inb.tag)
 	port := inb.port
 	if inb.securityMode == SecurityModeNone {
@@ -298,7 +303,7 @@ func resolveNamedDirectGroupSpecs(vn validatedNode, inb resolvedClientInbound, w
 
 	var specs []inboundListenerSpec
 	var err error
-	if wgAddr, hasWG0 := wg0Ports[port]; hasWG0 {
+	if wgAddr, hasWG0 := wg0Ports[wg0PortKey{inboundTag: inb.tag, port: port}]; hasWG0 {
 		specs, err = narrowDirectSpecsForWG0(vn, port, 0, inb.tag, wgAddr)
 		if err != nil {
 			return nil, 0, err
@@ -411,14 +416,15 @@ func l4InboundTag(inboundTag, familySuffix string, port int) string {
 	return fmt.Sprintf("%s-p%d", base, port)
 }
 
-func resolveL4GroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map[int]netip.Addr) ([]inboundListenerSpec, int, error) {
+func resolveL4GroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map[wg0PortKey]netip.Addr) ([]inboundListenerSpec, int, error) {
 	key := grp.key
 	port := key.port
+	wgKey := wg0PortKey{inboundTag: key.inboundTag, port: port}
 	acceptPtr := grp.inbound.acceptProxyProtocol
 	var spec inboundListenerSpec
 	switch key.family {
 	case TransitFamilyWG0:
-		wgAddr := wg0Ports[port]
+		wgAddr := wg0Ports[wgKey]
 		var sock *SockoptSettings
 		if wgAddr.Is6() || key.acceptProxy {
 			sock = &SockoptSettings{V6Only: wgAddr.Is6(), AcceptProxyProtocol: key.acceptProxy}
@@ -431,7 +437,7 @@ func resolveL4GroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map
 		}
 	case TransitFamilyIPv4:
 		listen := "0.0.0.0"
-		if wgAddr, ok := wg0Ports[port]; ok && wgAddr.Is4() {
+		if wgAddr, ok := wg0Ports[wgKey]; ok && wgAddr.Is4() {
 			listen = strings.TrimSpace(vn.cfg.PublicIPv4)
 			if listen == "" {
 				return nil, 0, fmt.Errorf("xray: node %q requires public_ipv4 to coexist with IPv4 wg0 on port %d", vn.cfg.Name, port)
@@ -449,7 +455,7 @@ func resolveL4GroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map
 		}
 	case TransitFamilyIPv6:
 		listen := "::"
-		if wgAddr, ok := wg0Ports[port]; ok && wgAddr.Is6() {
+		if wgAddr, ok := wg0Ports[wgKey]; ok && wgAddr.Is6() {
 			listen = strings.TrimSpace(vn.cfg.PublicIPv6)
 			if listen == "" {
 				return nil, 0, fmt.Errorf("xray: node %q requires public_ipv6 to coexist with IPv6 wg0 on port %d", vn.cfg.Name, port)
@@ -470,11 +476,11 @@ func resolveL4GroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map
 	return []inboundListenerSpec{spec}, port, nil
 }
 
-func resolveDualL4GroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map[int]netip.Addr) ([]inboundListenerSpec, int, error) {
+func resolveDualL4GroupSpecs(vn validatedNode, grp clientListenerGroup, wg0Ports map[wg0PortKey]netip.Addr) ([]inboundListenerSpec, int, error) {
 	key := grp.key
 	port := key.port
 	acceptPtr := grp.inbound.acceptProxyProtocol
-	if wgAddr, hasWG0 := wg0Ports[port]; hasWG0 {
+	if wgAddr, hasWG0 := wg0Ports[wg0PortKey{inboundTag: key.inboundTag, port: port}]; hasWG0 {
 		v4Listen := "0.0.0.0"
 		if wgAddr.Is4() {
 			v4Listen = strings.TrimSpace(vn.cfg.PublicIPv4)

@@ -162,7 +162,7 @@ export function XrayTransitIdentitySection({
               value={values.client_fingerprint}
               onChange={(e) => update('client_fingerprint', e.target.value)}
             >
-              <option value="firefox">Firefox (default)</option>
+              <option value="firefox">{t('cores.xrayForm.fingerprintFirefoxDefault')}</option>
               <option value="chrome">Chrome</option>
               <option value="safari">Safari</option>
               <option value="ios">iOS</option>

@@ -317,6 +317,7 @@ export const nodesEn = {
     transit: 'transit',
     l4Passthrough: 'L4 · passthrough',
     unconfigured: 'Agent only',
+    securityNone: 'None',
   },
   overview: {
     activeUsers: 'Active Users',

@@ -477,6 +477,8 @@ func (p *telegramControlProvider) validateEnabledChainGraph(ctx context.Context,
 	if err != nil {
 		return fmt.Errorf("load cluster chains for validation: %w", err)
 	}
+	// Keep chainEnabled=false so structural/inbound-port checks run without rejecting
+	// chains whose nodes are currently disabled (matching TestTelegramInteractiveBotFullE2E).
 	nodeConfigs := buildValidationNodeConfigs(allNodes, false)
 	chainConfigs := buildValidationChainConfigs(allChains, cand, cand.ID)
 	if _, err := core.ResolveChainGraph(core.DefaultRegistry(), xray.ClusterState{

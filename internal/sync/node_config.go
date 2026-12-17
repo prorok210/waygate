@@ -600,7 +600,7 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 	if err := drv.ValidateNode(nodeContexts[candidateNode.ID]); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfigValidation, err)
 	}
-	if err := s.validateCandidatePostDriverChecks(ctx, reg, candidateNode, nodeContexts[candidateNode.ID], nodeConfigs, mergedNodes, chains, validateChainGraph); err != nil {
+	if err := s.validateCandidatePostDriverChecks(ctx, reg, candidateNode, nodeContexts[candidateNode.ID], nodeConfigs, allNodes, mergedNodes, chains, validateChainGraph); err != nil {
 		return nil, err
 	}
 
@@ -961,6 +961,7 @@ func (s *ClusterSyncer) validateCandidatePostDriverChecks(
 	candidateNode store.Node,
 	candidateCtx core.NodeContext,
 	nodeConfigs []xray.NodeConfig,
+	prevNodes []store.Node,
 	mergedNodes []store.Node,
 	chains []store.Chain,
 	validateChainGraph bool,
@@ -977,7 +978,7 @@ func (s *ClusterSyncer) validateCandidatePostDriverChecks(
 	if !validateChainGraph {
 		return nil
 	}
-	if err := validateCandidateClientInboundRefs(reg, candidateNode, candidateCtx, mergedNodes, chains); err != nil {
+	if err := validateCandidateClientInboundRefs(reg, candidateNode, candidateCtx, prevNodes, mergedNodes, chains); err != nil {
 		return err
 	}
 	return s.validateCandidateDedicatedMirrorPorts(ctx, candidateNode)
@@ -987,16 +988,15 @@ func validateCandidateClientInboundRefs(
 	reg *core.Registry,
 	candidateNode store.Node,
 	candidateCtx core.NodeContext,
+	prevNodes []store.Node,
 	mergedNodes []store.Node,
 	chains []store.Chain,
 ) error {
 	if len(chains) == 0 {
 		return nil
 	}
-	nodeByID := make(map[int64]store.Node, len(mergedNodes))
-	for _, n := range mergedNodes {
-		nodeByID[n.ID] = n
-	}
+	prevByID := indexStoreNodesByID(prevNodes)
+	mergedByID := indexStoreNodesByID(mergedNodes)
 	inbounds, err := core.ResolveNodeClientInbounds(reg, candidateCtx)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrConfigValidation, err)
@@ -1006,9 +1006,7 @@ func validateCandidateClientInboundRefs(
 		if tag == "" {
 			continue
 		}
-		hops := sortedStoreChainHops(ch.Hops)
-		termIdx := resolveStoreChainTerminatingIdx(hops, nodeByID)
-		if termIdx < 0 || termIdx >= len(hops) || !hops[termIdx].IsNode() || hops[termIdx].NodeIDValue() != candidateNode.ID {
+		if !chainTerminatesOnNode(ch.Hops, prevByID, mergedByID, candidateNode.ID) {
 			continue
 		}
 		desc, found := core.FindClientInbound(inbounds, tag)
@@ -1020,6 +1018,24 @@ func validateCandidateClientInboundRefs(
 		}
 	}
 	return nil
+}
+
+func indexStoreNodesByID(nodes []store.Node) map[int64]store.Node {
+	out := make(map[int64]store.Node, len(nodes))
+	for _, n := range nodes {
+		out[n.ID] = n
+	}
+	return out
+}
+
+func chainTerminatesOnNode(hops []store.ChainHop, prevByID, mergedByID map[int64]store.Node, nodeID int64) bool {
+	sorted := sortedStoreChainHops(hops)
+	return hopIndexTargetsNode(sorted, resolveStoreChainTerminatingIdx(sorted, prevByID), nodeID) ||
+		hopIndexTargetsNode(sorted, resolveStoreChainTerminatingIdx(sorted, mergedByID), nodeID)
+}
+
+func hopIndexTargetsNode(hops []store.ChainHop, idx int, nodeID int64) bool {
+	return idx >= 0 && idx < len(hops) && hops[idx].IsNode() && hops[idx].NodeIDValue() == nodeID
 }
 
 func (s *ClusterSyncer) validateCandidateDedicatedMirrorPorts(ctx context.Context, candidateNode store.Node) error {

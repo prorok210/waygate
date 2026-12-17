@@ -4,6 +4,7 @@ import { cn } from '@/common/cn';
 import { formatHostPort } from '@/common/format';
 import { Drawer, NavChains, Pill } from '@/common/ui';
 import { useI18n, type TranslateFn } from '@/i18n';
+import { isDomainHostname } from '../model/clientInboundsModel';
 import {
   resolveXraySecurityValues,
   type XrayResolvedConfig,
@@ -21,12 +22,6 @@ export interface NodeXrayInboundDetailDrawerProps {
   boundChains: readonly ChainDTO[];
   node: NodeDTO;
   nodes: readonly NodeDTO[];
-}
-
-function isDomainHostname(host: string): boolean {
-  const trimmed = host.trim();
-  if (!trimmed || trimmed.includes(':')) return false;
-  return !/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed);
 }
 
 function formatEndpoint(host: string, port?: number): string {

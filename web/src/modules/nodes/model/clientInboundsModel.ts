@@ -171,6 +171,12 @@ export function resolvePrimaryListenPort(coreConfig: Record<string, unknown>, no
   return secMode === 'none' || sniMux ? directPort : 443;
 }
 
+export function isDomainHostname(host: string): boolean {
+  const trimmed = host.trim();
+  if (!trimmed || trimmed.includes(':')) return false;
+  return !/^\d{1,3}(\.\d{1,3}){3}$/.test(trimmed);
+}
+
 export function resolveNodeOccupiedPorts(
   coreConfig: Record<string, unknown>,
   node?: NodeDTO,
@@ -178,13 +184,24 @@ export function resolveNodeOccupiedPorts(
 ): {
   primaryPort: number;
   transitPort: number;
-  primaryCoverPort: number;
+  primaryCoverPort: number | null;
+  primaryUsesMux: boolean;
   otherInboundPorts: Set<number>;
   otherCoverPorts: Set<number>;
 } {
   const primaryPort = resolvePrimaryListenPort(coreConfig, node);
   const transitPort = asOptPosInt(coreConfig.transit_port) ?? node?.transit_port ?? 8444;
-  const primaryCoverPort = asOptPosInt(coreConfig.cover_tls_port) ?? node?.cover_tls_port ?? 9443;
+  const primarySec = normalizeXraySecurityMode(coreConfig.security_mode);
+  const primaryRealityMode =
+    asRealityMode(coreConfig.reality_mode) || asRealityMode(node?.reality_mode) || 'self_steal';
+  const primaryUsesMux =
+    typeof coreConfig.exit_sni_mux === 'boolean'
+      ? coreConfig.exit_sni_mux
+      : Boolean(node?.exit_sni_mux || node?.behind_sni_mux);
+  const primaryCoverPort =
+    primarySec === 'reality' && primaryRealityMode === 'self_steal'
+      ? (asOptPosInt(coreConfig.cover_tls_port) ?? node?.cover_tls_port ?? 9443)
+      : null;
   const inbounds = parseXrayClientInbounds(coreConfig);
   const otherInboundPorts = new Set<number>();
   const otherCoverPorts = new Set<number>();
@@ -197,7 +214,7 @@ export function resolveNodeOccupiedPorts(
     }
   });
 
-  return { primaryPort, transitPort, primaryCoverPort, otherInboundPorts, otherCoverPorts };
+  return { primaryPort, transitPort, primaryCoverPort, primaryUsesMux, otherInboundPorts, otherCoverPorts };
 }
 
 export function suggestNextInboundPort(coreConfig: Record<string, unknown>, node?: NodeDTO): number {
@@ -207,7 +224,7 @@ export function suggestNextInboundPort(coreConfig: Record<string, unknown>, node
     XRAY_API_PORT,
     primaryPort,
     transitPort,
-    primaryCoverPort,
+    ...(primaryCoverPort !== null ? [primaryCoverPort] : []),
     ...otherInboundPorts,
     ...otherCoverPorts,
   ]);
