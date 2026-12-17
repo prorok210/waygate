@@ -1,0 +1,244 @@
+{
+  "components": {
+    "ui-button": {
+      "id": "ui-button",
+      "path": "./src/common/ui/Button.stories.tsx",
+      "name": "Button",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "Button",
+        "exportName": "Button",
+        "filePath": "src/common/ui/index.ts",
+        "props": {
+          "variant": {
+            "name": "variant",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"primary\" | \"secondary\" | \"ghost\" | \"danger\" | \"danger-outline\" | \"danger-ghost\" | \"icon-only\"",
+              "value": [
+                {
+                  "value": "\"primary\""
+                },
+                {
+                  "value": "\"secondary\""
+                },
+                {
+                  "value": "\"ghost\""
+                },
+                {
+                  "value": "\"danger\""
+                },
+                {
+                  "value": "\"danger-outline\""
+                },
+                {
+                  "value": "\"danger-ghost\""
+                },
+                {
+                  "value": "\"icon-only\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'secondary'"
+            },
+            "parent": {
+              "name": "ButtonProps",
+              "fileName": "src/common/ui/Button.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ButtonProps",
+                "fileName": "src/common/ui/Button.tsx"
+              }
+            ]
+          },
+          "size": {
+            "name": "size",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"sm\" | \"md\"",
+              "value": [
+                {
+                  "value": "\"sm\""
+                },
+                {
+                  "value": "\"md\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'md'"
+            },
+            "parent": {
+              "name": "ButtonProps",
+              "fileName": "src/common/ui/Button.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ButtonProps",
+                "fileName": "src/common/ui/Button.tsx"
+              }
+            ]
+          },
+          "loading": {
+            "name": "loading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ButtonProps",
+              "fileName": "src/common/ui/Button.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ButtonProps",
+                "fileName": "src/common/ui/Button.tsx"
+              }
+            ]
+          },
+          "leftIcon": {
+            "name": "leftIcon",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ButtonProps",
+              "fileName": "src/common/ui/Button.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ButtonProps",
+                "fileName": "src/common/ui/Button.tsx"
+              }
+            ]
+          },
+          "rightIcon": {
+            "name": "rightIcon",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ButtonProps",
+              "fileName": "src/common/ui/Button.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ButtonProps",
+                "fileName": "src/common/ui/Button.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "variant": {
+          "name": "variant",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"primary\" | \"secondary\" | \"ghost\" | \"danger\" | \"danger-outline\" | \"danger-ghost\" | \"icon-only\"",
+            "name": "enum",
+            "value": [
+              "primary",
+              "secondary",
+              "ghost",
+              "danger",
+              "danger-outline",
+              "danger-ghost",
+              "icon-only"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"primary\" | \"secondary\" | \"ghost\" | \"danger\" | \"danger-outline\" | \"danger-ghost\" | \"icon-only\""
+            },
+            "defaultValue": {
+              "summary": "'secondary'"
+            }
+          }
+        },
+        "size": {
+          "name": "size",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"sm\" | \"md\"",
+            "name": "enum",
+            "value": [
+              "sm",
+              "md"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"sm\" | \"md\""
+            },
+            "defaultValue": {
+              "summary": "'md'"
+            }
+          }
+        },
+        "loading": {
+          "name": "loading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "leftIcon": {
+          "name": "leftIcon",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "rightIcon": {
+          "name": "rightIcon",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        }
+      }
+    }
+  }
+}
