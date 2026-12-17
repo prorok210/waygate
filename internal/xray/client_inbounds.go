@@ -76,6 +76,8 @@ type rawClientInboundHints struct {
 	ShortIDs            []string               `json:"short_ids"`
 	ClientFingerprint   string                 `json:"client_fingerprint"`
 	SpiderX             string                 `json:"spider_x"`
+	TLSCertSource       string                 `json:"tls_cert_source"`
+	TLSACMEChallenge    string                 `json:"tls_acme_challenge"`
 	TLSCertFile         string                 `json:"tls_cert_file"`
 	TLSKeyFile          string                 `json:"tls_key_file"`
 	TLSSNI              string                 `json:"tls_sni"`
@@ -113,6 +115,8 @@ type parsedClientInbound struct {
 	shortIDs            []string
 	fingerprint         string
 	spiderX             string
+	tlsCertSource       string
+	tlsACMEChallenge    string
 	tlsCertFile         string
 	tlsKeyFile          string
 	tlsSNI              string
@@ -332,12 +336,50 @@ func applyParsedInboundRealityClientOpts(p *parsedClientInbound, raw rawClientIn
 }
 
 func applyParsedInboundTLSAndNone(p *parsedClientInbound, raw rawClientInboundHints, nodeName string) error {
+	if err := applyParsedInboundTLSSource(p, raw, nodeName); err != nil {
+		return err
+	}
+	if err := applyParsedInboundTLSCertPaths(p, raw, nodeName); err != nil {
+		return err
+	}
+	if raw.NoneListenAddr != "" && p.securityMode != SecurityModeNone {
+		return fmt.Errorf("xray: node %q client_inbound %q: none_listen_addr is only allowed with security_mode %q", nodeName, p.tag, SecurityModeNone)
+	}
+	if raw.NoneListenAddr != "" || p.securityMode == SecurityModeNone {
+		listen, err := NormalizeNoneListenAddr(raw.NoneListenAddr)
+		if err != nil {
+			return fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, p.tag, err)
+		}
+		p.noneListenAddr = listen
+	}
+	return nil
+}
+
+func applyParsedInboundTLSSource(p *parsedClientInbound, raw rawClientInboundHints, nodeName string) error {
 	if raw.TLSSNI != "" {
 		if err := ValidateTLSSNI(raw.TLSSNI, "tls_sni"); err != nil {
 			return fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, p.tag, err)
 		}
 		p.tlsSNI = strings.ToLower(strings.TrimSpace(raw.TLSSNI))
 	}
+	if raw.TLSCertSource != "" {
+		certSrc, err := NormalizeTLSCertSource(raw.TLSCertSource)
+		if err != nil {
+			return fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, p.tag, err)
+		}
+		p.tlsCertSource = certSrc
+	}
+	if raw.TLSACMEChallenge != "" {
+		ch, err := NormalizeTLSACMEChallenge(raw.TLSACMEChallenge)
+		if err != nil {
+			return fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, p.tag, err)
+		}
+		p.tlsACMEChallenge = ch
+	}
+	return nil
+}
+
+func applyParsedInboundTLSCertPaths(p *parsedClientInbound, raw rawClientInboundHints, nodeName string) error {
 	if raw.TLSCertFile != "" {
 		if err := ValidateLocalFilePath(raw.TLSCertFile, "tls_cert_file"); err != nil {
 			return fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, p.tag, err)
@@ -359,16 +401,6 @@ func applyParsedInboundTLSAndNone(p *parsedClientInbound, raw rawClientInboundHi
 	}
 	if raw.TLSRejectUnknownSNI != nil {
 		p.tlsRejectUnknownSNI = *raw.TLSRejectUnknownSNI
-	}
-	if raw.NoneListenAddr != "" && p.securityMode != SecurityModeNone {
-		return fmt.Errorf("xray: node %q client_inbound %q: none_listen_addr is only allowed with security_mode %q", nodeName, p.tag, SecurityModeNone)
-	}
-	if raw.NoneListenAddr != "" || p.securityMode == SecurityModeNone {
-		listen, err := NormalizeNoneListenAddr(raw.NoneListenAddr)
-		if err != nil {
-			return fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, p.tag, err)
-		}
-		p.noneListenAddr = listen
 	}
 	return nil
 }
@@ -516,15 +548,9 @@ func resolveNamedClientInbound(vn validatedNode, item parsedClientInbound, td tr
 			shortIDs = []string{vn.cfg.RealityShortID}
 		}
 	}
-	tlsCert := firstSubNonEmpty(item.tlsCertFile, vn.hints.tlsCertFile)
-	tlsKey := firstSubNonEmpty(item.tlsKeyFile, vn.hints.tlsKeyFile)
-	if item.securityMode == SecurityModeTLS {
-		if err := ValidateLocalFilePath(tlsCert, "tls_cert_file"); err != nil {
-			return resolvedClientInbound{}, fmt.Errorf("xray: node %q client_inbound %q (security_mode=tls): %w", vn.cfg.Name, item.tag, err)
-		}
-		if err := ValidateLocalFilePath(tlsKey, "tls_key_file"); err != nil {
-			return resolvedClientInbound{}, fmt.Errorf("xray: node %q client_inbound %q (security_mode=tls): %w", vn.cfg.Name, item.tag, err)
-		}
+	tlsCert, tlsKey, effSNI, err := resolveNamedInboundTLS(vn, item)
+	if err != nil {
+		return resolvedClientInbound{}, err
 	}
 	realityMode := firstSubNonEmpty(item.realityMode, vn.cfg.RealityMode, RealityModeSelfSteal)
 	coverPort := item.coverTLSPort
@@ -555,7 +581,7 @@ func resolveNamedClientInbound(vn validatedNode, item parsedClientInbound, td tr
 		spiderX:             firstSubNonEmpty(item.spiderX, vn.spiderX, td.spiderX, DefaultSpiderX),
 		tlsCertFile:         tlsCert,
 		tlsKeyFile:          tlsKey,
-		tlsSNI:              firstSubNonEmpty(item.tlsSNI, strings.ToLower(strings.TrimSpace(vn.cfg.PublicDomain))),
+		tlsSNI:              effSNI,
 		tlsALPN:             append([]string(nil), item.tlsALPN...),
 		tlsRejectUnknownSNI: item.tlsRejectUnknownSNI,
 		noneListenAddr:      firstSubNonEmpty(item.noneListenAddr, DefaultNoneListenAddr),
@@ -669,4 +695,32 @@ func EffectiveChainL4TargetPort(termNode NodeConfig, chain ChainConfig) (int, er
 		}
 	}
 	return 0, fmt.Errorf("xray: node %q has no client_inbound with tag %q", termNode.Name, tag)
+}
+
+func resolveNamedInboundTLS(vn validatedNode, item parsedClientInbound) (tlsCert, tlsKey, effSNI string, err error) {
+	effCertSrc := EffectiveInboundTLSCertSource(item.tlsCertSource, item.tlsCertFile, item.tlsKeyFile, vn.hints.tlsCertSource)
+	effSNI = firstSubNonEmpty(item.tlsSNI, strings.ToLower(strings.TrimSpace(vn.cfg.PublicDomain)))
+	if item.securityMode != SecurityModeTLS {
+		return firstSubNonEmpty(item.tlsCertFile, vn.hints.tlsCertFile), firstSubNonEmpty(item.tlsKeyFile, vn.hints.tlsKeyFile), effSNI, nil
+	}
+	if effCertSrc == TLSCertSourceManagedACME {
+		tlsCert, tlsKey, effSNI, err = ResolveManagedTLSCertPaths(vn.cfg.TLSCertsDir, item.tlsSNI, vn.cfg.PublicDomain)
+		if err != nil {
+			return "", "", "", fmt.Errorf("xray: node %q client_inbound %q (security_mode=tls): %w", vn.cfg.Name, item.tag, err)
+		}
+		return tlsCert, tlsKey, effSNI, nil
+	}
+	tlsCert = item.tlsCertFile
+	tlsKey = item.tlsKeyFile
+	if vn.hints.tlsCertSource != TLSCertSourceManagedACME {
+		tlsCert = firstSubNonEmpty(tlsCert, vn.hints.tlsCertFile)
+		tlsKey = firstSubNonEmpty(tlsKey, vn.hints.tlsKeyFile)
+	}
+	if err := ValidateLocalFilePath(tlsCert, "tls_cert_file"); err != nil {
+		return "", "", "", fmt.Errorf("xray: node %q client_inbound %q (security_mode=tls): %w", vn.cfg.Name, item.tag, err)
+	}
+	if err := ValidateLocalFilePath(tlsKey, "tls_key_file"); err != nil {
+		return "", "", "", fmt.Errorf("xray: node %q client_inbound %q (security_mode=tls): %w", vn.cfg.Name, item.tag, err)
+	}
+	return tlsCert, tlsKey, effSNI, nil
 }

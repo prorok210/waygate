@@ -27,6 +27,7 @@ packages:
       GatewayService:
       ChainService:
       MirrorService:
+      NodeTLSCertService:
       IPService:
       NotifyTester:
       AlertNotifier:

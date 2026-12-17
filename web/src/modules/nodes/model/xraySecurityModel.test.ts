@@ -24,6 +24,8 @@ describe('xraySecurityModel', () => {
     const defaults = resolveXraySecurityValues({});
     expect(defaults).toEqual({
       security_mode: 'reality',
+      tls_cert_source: 'custom',
+      tls_acme_challenge: '',
       tls_cert_file: '',
       tls_key_file: '',
       tls_sni: '',

@@ -62,6 +62,14 @@ function buildInboundTableRow(params: {
   }
 
   const securityFlags: string[] = [];
+  if (secMode === 'tls') {
+    const certSrc = isPrimary
+      ? primaryValues.tls_cert_source
+      : ib.tls_cert_source || secValues.tls_cert_source;
+    if (certSrc === 'managed_acme') {
+      securityFlags.push(t('nodes.coreTab.clientInboundsAcmeBadge'));
+    }
+  }
   if (ib.behind_sni_mux) securityFlags.push(t('nodes.coreTab.clientInboundsSniMuxBadge'));
   if (cdnHost) securityFlags.push(t('nodes.coreTab.clientInboundsCdnBadge'));
   if (transport === 'xhttp' && secValues.xhttp_download.enabled)

@@ -1382,6 +1382,62 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/nodes/{id}/tls-certs:
+    get:
+      tags: [Nodes]
+      operationId: listNodeTLSCerts
+      summary: List managed ACME TLS certificates associated with a node
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      responses:
+        "200":
+          description: Node-scoped managed ACME TLS certificates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListNodeTLSCertsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/nodes/{id}/tls-certs/{certId}/renew:
+    post:
+      tags: [Nodes]
+      operationId: renewNodeTLSCert
+      summary: Manually issue or renew a node-scoped ACME TLS certificate and sync to agent
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+        - $ref: "#/components/parameters/CertId"
+      responses:
+        "200":
+          description: Updated managed TLS certificate after ACME issuance/renewal and agent sync.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeTLSCertDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/users:
     get:
       tags: [Users]
@@ -4215,6 +4271,15 @@ components:
         type: integer
         format: int64
         minimum: 1
+    CertId:
+      name: certId
+      in: path
+      required: true
+      description: Positive numeric managed node TLS certificate ID.
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
     ChainId:
       name: id
       in: path
@@ -5528,6 +5593,73 @@ components:
         xray_version:
           type: string
           example: "25.1.1"
+
+    NodeTLSCertStatus:
+      type: string
+      enum: [pending, valid, expiring, error]
+      description: Lifecycle state of a control-plane-managed ACME TLS certificate.
+
+    NodeTLSChallengeType:
+      type: string
+      enum: [dns01, tls_alpn01]
+      description: ACME validation challenge mechanism used for certificate issuance and renewal.
+
+    NodeTLSCertDTO:
+      type: object
+      required: [id, node_id, domain, challenge_type, status, has_cert, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        node_id:
+          type: integer
+          format: int64
+        domain:
+          type: string
+          example: edge.example.com
+        challenge_type:
+          $ref: "#/components/schemas/NodeTLSChallengeType"
+        dns_provider_id:
+          type: integer
+          format: int64
+          nullable: true
+        status:
+          $ref: "#/components/schemas/NodeTLSCertStatus"
+        not_before:
+          type: string
+          format: date-time
+          nullable: true
+        not_after:
+          type: string
+          format: date-time
+          nullable: true
+        issuer:
+          type: string
+        fingerprint_sha256:
+          type: string
+        last_error:
+          type: string
+        last_renewed_at:
+          type: string
+          format: date-time
+          nullable: true
+        has_cert:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ListNodeTLSCertsResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeTLSCertDTO"
 
     InstalledCoreInfoDTO:
       type: object
@@ -8940,7 +9072,17 @@ components:
     XraySecurityMode:
       type: string
       enum: [reality, tls, none]
-      description: Client inbound security mode for Xray nodes (`reality` default, native `tls` 1.3 with cert/key file paths, or loopback-only plaintext `none` behind a local TLS reverse proxy/CDN).
+      description: Client inbound security mode for Xray nodes (`reality` default, native `tls` 1.3 with custom or ACME-managed PEM files, or loopback-only plaintext `none` behind a local TLS reverse proxy/CDN).
+
+    XrayTLSCertSource:
+      type: string
+      enum: [custom, managed_acme]
+      description: Certificate provisioning source when `security_mode` is `tls` (`custom` static host PEM paths by default, or `managed_acme` issued by control plane).
+
+    XrayTLSACMEChallenge:
+      type: string
+      enum: [dns01, tls_alpn01]
+      description: ACME validation challenge used when `tls_cert_source` is `managed_acme`.
 
     XrayXHTTPDownloadTargetMode:
       type: string
@@ -9015,12 +9157,16 @@ components:
           enum: [auto, packet-up, stream-up, stream-one]
         security_mode:
           $ref: "#/components/schemas/XraySecurityMode"
+        tls_cert_source:
+          $ref: "#/components/schemas/XrayTLSCertSource"
+        tls_acme_challenge:
+          $ref: "#/components/schemas/XrayTLSACMEChallenge"
         tls_cert_file:
           type: string
-          description: Absolute path to PEM certificate chain on the node host (required when `security_mode` is `tls`).
+          description: Absolute path to PEM certificate chain on the node host (required when `security_mode` is `tls` and `tls_cert_source` is `custom`).
         tls_key_file:
           type: string
-          description: Absolute path to PEM private key on the node host (required when `security_mode` is `tls`).
+          description: Absolute path to PEM private key on the node host (required when `security_mode` is `tls` and `tls_cert_source` is `custom`).
         tls_sni:
           type: string
         tls_alpn:
@@ -9113,6 +9259,10 @@ components:
           type: array
           items:
             type: string
+        tls_cert_source:
+          $ref: "#/components/schemas/XrayTLSCertSource"
+        tls_acme_challenge:
+          $ref: "#/components/schemas/XrayTLSACMEChallenge"
         cdn_host:
           type: string
         cdn_port:
@@ -9188,6 +9338,10 @@ components:
           type: string
         spider_x:
           type: string
+        tls_cert_source:
+          $ref: "#/components/schemas/XrayTLSCertSource"
+        tls_acme_challenge:
+          $ref: "#/components/schemas/XrayTLSACMEChallenge"
         tls_cert_file:
           type: string
         tls_key_file:

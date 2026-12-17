@@ -1,4 +1,4 @@
-import type { ChainDTO, NodeDTO, XrayClientInboundConfig } from '@/api/types';
+import type { ChainDTO, NodeDTO, ProviderZoneDTO, XrayClientInboundConfig } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { resolveTerminatingHopIdx } from '@/modules/chains';
 import {
@@ -15,6 +15,12 @@ import {
 } from './clientInboundsModel';
 import { stableJson } from './configSyntax';
 import { formatXMuxRangeError } from './nodeNumericValidation';
+import {
+  normalizeTlsAcmeChallenge,
+  normalizeTlsCertSource,
+  resolveEffectiveInboundTlsCertSource,
+  validateManagedAcmeTlsFields,
+} from './tlsCertsModel';
 
 function asStr(v: unknown): string {
   return typeof v === 'string' ? v : '';
@@ -24,10 +30,11 @@ export function validateInboundDraft(params: {
   draft: XrayClientInboundDraft;
   coreConfig: Record<string, unknown>;
   node?: NodeDTO;
+  dnsZones?: readonly ProviderZoneDTO[];
   editingIndex?: number;
   t: TranslateFn;
 }): InboundFieldErrors {
-  const { draft, coreConfig, node, editingIndex, t } = params;
+  const { draft, coreConfig, node, dnsZones, editingIndex, t } = params;
   const errors: InboundFieldErrors = {};
   const existing = parseXrayClientInbounds(coreConfig);
   const tag = draft.tag.trim().toLowerCase();
@@ -90,10 +97,42 @@ export function validateInboundDraft(params: {
   }
 
   if (draft.security_mode === 'tls') {
-    const effectiveCert = draft.tls_cert_file.trim() || asStr(coreConfig.tls_cert_file).trim();
-    const effectiveKey = draft.tls_key_file.trim() || asStr(coreConfig.tls_key_file).trim();
-    if (!effectiveCert) errors.tls_cert_file = t('cores.xrayForm.validationTlsCertRequired');
-    if (!effectiveKey) errors.tls_key_file = t('cores.xrayForm.validationTlsKeyRequired');
+    const parentSource = normalizeTlsCertSource(coreConfig.tls_cert_source);
+    const effSource = resolveEffectiveInboundTlsCertSource({
+      inboundSource: draft.tls_cert_source,
+      inboundCertFile: draft.tls_cert_file,
+      inboundKeyFile: draft.tls_key_file,
+      parentSource,
+    });
+    if (effSource === 'managed_acme') {
+      const parentChallenge = normalizeTlsAcmeChallenge(coreConfig.tls_acme_challenge);
+      const effChallenge = draft.tls_acme_challenge || parentChallenge;
+      const issue = validateManagedAcmeTlsFields({
+        tlsSni: draft.tls_sni,
+        challenge: effChallenge,
+        cdnPort: draft.cdn_port,
+        node,
+        dnsZones,
+      });
+      if (issue === 'dns_provider_required') {
+        errors.tls_sni = t('cores.xrayForm.validationTlsAcmeDnsProviderRequired');
+      } else if (issue === 'domain_required') {
+        errors.tls_sni = t('cores.xrayForm.validationTlsAcmeDomainRequired');
+      } else if (issue === 'domain_outside_zones') {
+        errors.tls_sni = t('cores.xrayForm.validationTlsAcmeDomainOutsideZones');
+      } else if (issue === 'alpn_port_443_required') {
+        errors.cdn_port = t('cores.xrayForm.validationTlsAlpnPort443Required');
+      }
+    } else {
+      const effectiveCert =
+        draft.tls_cert_file.trim() ||
+        (parentSource !== 'managed_acme' ? asStr(coreConfig.tls_cert_file).trim() : '');
+      const effectiveKey =
+        draft.tls_key_file.trim() ||
+        (parentSource !== 'managed_acme' ? asStr(coreConfig.tls_key_file).trim() : '');
+      if (!effectiveCert) errors.tls_cert_file = t('cores.xrayForm.validationTlsCertRequired');
+      if (!effectiveKey) errors.tls_key_file = t('cores.xrayForm.validationTlsKeyRequired');
+    }
   }
 
   if (draft.security_mode !== 'reality' && draft.cdn_port.trim() !== '') {
@@ -129,6 +168,7 @@ export function validateAllClientInbounds(
   coreConfig: Record<string, unknown>,
   node: NodeDTO | undefined,
   t: TranslateFn,
+  dnsZones?: readonly ProviderZoneDTO[],
 ): string | null {
   const inbounds = parseXrayClientInbounds(coreConfig);
   if (inbounds.length > MAX_XRAY_CLIENT_INBOUNDS) {
@@ -137,7 +177,7 @@ export function validateAllClientInbounds(
   for (let i = 0; i < inbounds.length; i += 1) {
     const ib = inbounds[i]!;
     const draft = draftFromInboundConfig(ib);
-    const errs = validateInboundDraft({ draft, coreConfig, node, editingIndex: i, t });
+    const errs = validateInboundDraft({ draft, coreConfig, node, dnsZones, editingIndex: i, t });
     const firstMsg = Object.values(errs).find(Boolean);
     if (firstMsg) {
       return t('cores.xrayForm.inboundsWorkbenchValidationPrefix', {

@@ -1,4 +1,18 @@
-import type { XraySecurityMode, XrayXHTTPDownloadTargetMode } from '@/api/types';
+import type {
+  NodeDTO,
+  ProviderZoneDTO,
+  XraySecurityMode,
+  XrayTLSACMEChallenge,
+  XrayTLSCertSource,
+  XrayXHTTPDownloadTargetMode,
+} from '@/api/types';
+import {
+  isValidManagedTlsDomain,
+  normalizeTlsAcmeChallenge,
+  normalizeTlsCertSource,
+  resolveEffectiveManagedTlsDomain,
+  validateManagedAcmeTlsFields,
+} from './tlsCertsModel';
 
 export type XrayAlpnToken = 'h2' | 'http/1.1' | 'h3';
 export type XrayDownloadSecurityOption = '' | 'tls' | 'reality';
@@ -25,6 +39,8 @@ export interface XraySplitDownloadValues {
 
 export interface XraySecurityResolvedConfig {
   security_mode: XraySecurityMode;
+  tls_cert_source: XrayTLSCertSource;
+  tls_acme_challenge: '' | XrayTLSACMEChallenge;
   tls_cert_file: string;
   tls_key_file: string;
   tls_sni: string;
@@ -86,6 +102,8 @@ export function resolveXraySecurityValues(coreConfig: Record<string, unknown>): 
 
   return {
     security_mode: securityMode,
+    tls_cert_source: normalizeTlsCertSource(coreConfig.tls_cert_source),
+    tls_acme_challenge: normalizeTlsAcmeChallenge(coreConfig.tls_acme_challenge),
     tls_cert_file: readStr(coreConfig.tls_cert_file, ''),
     tls_key_file: readStr(coreConfig.tls_key_file, ''),
     tls_sni: readStr(coreConfig.tls_sni, ''),
@@ -203,6 +221,10 @@ export function updateXhttpDownloadFieldConfig(
 export type XraySecurityValidationCode =
   | 'tls_cert_required'
   | 'tls_key_required'
+  | 'tls_acme_domain_required'
+  | 'tls_acme_dns_provider_required'
+  | 'tls_acme_domain_outside_zones'
+  | 'tls_alpn_port_443_required'
   | 'none_vision_incompatible'
   | 'split_requires_xhttp'
   | 'split_address_required'
@@ -211,13 +233,35 @@ export type XraySecurityValidationCode =
 export function findXraySecurityValidationCode(
   coreConfig: Record<string, unknown>,
   fallbackClientTransport = 'xhttp',
+  nodePublicDomain?: string | null,
+  node?: NodeDTO,
+  dnsZones?: readonly ProviderZoneDTO[],
 ): XraySecurityValidationCode | null {
   const sec = resolveXraySecurityValues(coreConfig);
   const clientTransport = readStr(coreConfig.client_transport, fallbackClientTransport || 'xhttp');
 
   if (sec.security_mode === 'tls') {
-    if (!sec.tls_cert_file.trim()) return 'tls_cert_required';
-    if (!sec.tls_key_file.trim()) return 'tls_key_required';
+    if (sec.tls_cert_source === 'managed_acme') {
+      if (node !== undefined) {
+        const issue = validateManagedAcmeTlsFields({
+          tlsSni: sec.tls_sni,
+          challenge: sec.tls_acme_challenge,
+          cdnPort: sec.cdn_port,
+          node,
+          dnsZones,
+        });
+        if (issue === 'dns_provider_required') return 'tls_acme_dns_provider_required';
+        if (issue === 'domain_required') return 'tls_acme_domain_required';
+        if (issue === 'domain_outside_zones') return 'tls_acme_domain_outside_zones';
+        if (issue === 'alpn_port_443_required') return 'tls_alpn_port_443_required';
+      } else {
+        const domain = resolveEffectiveManagedTlsDomain(sec.tls_sni, nodePublicDomain);
+        if (!isValidManagedTlsDomain(domain)) return 'tls_acme_domain_required';
+      }
+    } else {
+      if (!sec.tls_cert_file.trim()) return 'tls_cert_required';
+      if (!sec.tls_key_file.trim()) return 'tls_key_required';
+    }
   }
   if (sec.security_mode === 'none' && clientTransport === 'vision') {
     return 'none_vision_incompatible';

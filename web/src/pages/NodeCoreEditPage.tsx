@@ -217,6 +217,7 @@ export function NodeCoreEditPage() {
         nodeId={node.id}
         agentAddr={node.agent_addr || node.tunnel?.remote_addr || node.agent_id || node.name}
         node={node}
+        dnsProvider={detailQuery.data?.dns_provider ?? undefined}
         chains={allChainsQuery.data?.items ?? chains}
         nodes={allNodesQuery.data?.items ?? [node]}
         initialDriver={initialDriver}

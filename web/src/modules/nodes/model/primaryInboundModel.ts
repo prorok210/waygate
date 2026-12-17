@@ -1,4 +1,4 @@
-import type { ClientTransport, NodeDTO } from '@/api/types';
+import type { ClientTransport, NodeDTO, ProviderZoneDTO } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import {
   type InboundFieldErrors,
@@ -9,6 +9,7 @@ import {
 } from './clientInboundsModel';
 import { stableJson } from './configSyntax';
 import { formatXMuxRangeError } from './nodeNumericValidation';
+import { validateManagedAcmeTlsFields } from './tlsCertsModel';
 import {
   cloneConfigObject,
   parseShortIdsInput,
@@ -61,6 +62,8 @@ export function draftFromPrimaryCoreConfig(
     short_ids: values.short_ids,
     client_fingerprint: values.client_fingerprint,
     spider_x: values.spider_x,
+    tls_cert_source: values.tls_cert_source,
+    tls_acme_challenge: values.tls_acme_challenge,
     tls_cert_file: values.tls_cert_file,
     tls_key_file: values.tls_key_file,
     tls_sni: values.tls_sni,
@@ -113,6 +116,12 @@ export function applyPrimaryInboundDraftToCoreConfig(
     }
     setOrDeleteStr(next, 'spider_x', draft.spider_x);
   } else if (draft.security_mode === 'tls') {
+    next.tls_cert_source = draft.tls_cert_source || 'custom';
+    if (next.tls_cert_source === 'managed_acme' && draft.tls_acme_challenge) {
+      next.tls_acme_challenge = draft.tls_acme_challenge;
+    } else {
+      delete next.tls_acme_challenge;
+    }
     setOrDeleteStr(next, 'tls_cert_file', draft.tls_cert_file);
     setOrDeleteStr(next, 'tls_key_file', draft.tls_key_file);
     setOrDeleteStr(next, 'tls_sni', draft.tls_sni, true);
@@ -197,9 +206,10 @@ export function validatePrimaryInboundDraft(params: {
   draft: XrayClientInboundDraft;
   coreConfig: Record<string, unknown>;
   node?: NodeDTO;
+  dnsZones?: readonly ProviderZoneDTO[];
   t: TranslateFn;
 }): InboundFieldErrors {
-  const { draft, coreConfig, node, t } = params;
+  const { draft, coreConfig, node, dnsZones, t } = params;
   const errors: InboundFieldErrors = {};
 
   const { transitPort, primaryCoverPort, otherInboundPorts, otherCoverPorts } = resolveNodeOccupiedPorts(
@@ -242,8 +252,27 @@ export function validatePrimaryInboundDraft(params: {
   }
 
   if (draft.security_mode === 'tls') {
-    if (!draft.tls_cert_file.trim()) errors.tls_cert_file = t('cores.xrayForm.validationTlsCertRequired');
-    if (!draft.tls_key_file.trim()) errors.tls_key_file = t('cores.xrayForm.validationTlsKeyRequired');
+    if (draft.tls_cert_source === 'managed_acme') {
+      const issue = validateManagedAcmeTlsFields({
+        tlsSni: draft.tls_sni,
+        challenge: draft.tls_acme_challenge,
+        cdnPort: draft.cdn_port,
+        node,
+        dnsZones,
+      });
+      if (issue === 'dns_provider_required') {
+        errors.tls_sni = t('cores.xrayForm.validationTlsAcmeDnsProviderRequired');
+      } else if (issue === 'domain_required') {
+        errors.tls_sni = t('cores.xrayForm.validationTlsAcmeDomainRequired');
+      } else if (issue === 'domain_outside_zones') {
+        errors.tls_sni = t('cores.xrayForm.validationTlsAcmeDomainOutsideZones');
+      } else if (issue === 'alpn_port_443_required') {
+        errors.cdn_port = t('cores.xrayForm.validationTlsAlpnPort443Required');
+      }
+    } else {
+      if (!draft.tls_cert_file.trim()) errors.tls_cert_file = t('cores.xrayForm.validationTlsCertRequired');
+      if (!draft.tls_key_file.trim()) errors.tls_key_file = t('cores.xrayForm.validationTlsKeyRequired');
+    }
   }
 
   if (draft.security_mode !== 'reality' && draft.cdn_port.trim() !== '') {

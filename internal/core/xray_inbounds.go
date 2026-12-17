@@ -26,6 +26,8 @@ type XrayClientInboundConfig struct {
 	ShortIDs            []string                 `json:"short_ids,omitempty"`
 	ClientFingerprint   string                   `json:"client_fingerprint,omitempty"`
 	SpiderX             string                   `json:"spider_x,omitempty"`
+	TLSCertSource       string                   `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge    string                   `json:"tls_acme_challenge,omitempty"`
 	TLSCertFile         string                   `json:"tls_cert_file,omitempty"`
 	TLSKeyFile          string                   `json:"tls_key_file,omitempty"`
 	TLSSNI              string                   `json:"tls_sni,omitempty"`
@@ -246,6 +248,23 @@ func validateSingleXrayInboundRealityClientOpts(inb *XrayClientInboundConfig) er
 }
 
 func validateSingleXrayInboundTLS(parent *XrayCoreConfig, inb *XrayClientInboundConfig, secMode string) error {
+	if err := normalizeSingleXrayInboundTLSFields(inb); err != nil {
+		return err
+	}
+	if secMode != xray.SecurityModeTLS {
+		return nil
+	}
+	effSrc := xray.EffectiveInboundTLSCertSource(inb.TLSCertSource, inb.TLSCertFile, inb.TLSKeyFile, parent.TLSCertSource)
+	if effSrc != xray.TLSCertSourceCustom {
+		return nil
+	}
+	return validateSingleXrayInboundCustomPaths(parent, inb)
+}
+
+func normalizeSingleXrayInboundTLSFields(inb *XrayClientInboundConfig) error {
+	if err := normalizeSingleXrayInboundTLSSource(inb); err != nil {
+		return err
+	}
 	if inb.TLSSNI != "" {
 		if err := xray.ValidateTLSSNI(inb.TLSSNI, "tls_sni"); err != nil {
 			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
@@ -259,6 +278,28 @@ func validateSingleXrayInboundTLS(parent *XrayCoreConfig, inb *XrayClientInbound
 		}
 		inb.TLSALPN = alpn
 	}
+	return normalizeSingleXrayInboundCertPathSyntax(inb)
+}
+
+func normalizeSingleXrayInboundTLSSource(inb *XrayClientInboundConfig) error {
+	if inb.TLSCertSource != "" {
+		certSrc, err := xray.NormalizeTLSCertSource(inb.TLSCertSource)
+		if err != nil {
+			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+		}
+		inb.TLSCertSource = certSrc
+	}
+	if inb.TLSACMEChallenge != "" {
+		ch, err := xray.NormalizeTLSACMEChallenge(inb.TLSACMEChallenge)
+		if err != nil {
+			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+		}
+		inb.TLSACMEChallenge = ch
+	}
+	return nil
+}
+
+func normalizeSingleXrayInboundCertPathSyntax(inb *XrayClientInboundConfig) error {
 	if inb.TLSCertFile != "" {
 		if err := xray.ValidateLocalFilePath(inb.TLSCertFile, "tls_cert_file"); err != nil {
 			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
@@ -271,15 +312,21 @@ func validateSingleXrayInboundTLS(parent *XrayCoreConfig, inb *XrayClientInbound
 		}
 		inb.TLSKeyFile = strings.TrimSpace(inb.TLSKeyFile)
 	}
-	if secMode == xray.SecurityModeTLS {
-		effCert := firstNonEmpty(inb.TLSCertFile, parent.TLSCertFile)
-		effKey := firstNonEmpty(inb.TLSKeyFile, parent.TLSKeyFile)
-		if err := xray.ValidateLocalFilePath(effCert, "tls_cert_file"); err != nil {
-			return fmt.Errorf("core: client_inbound %q (security_mode=tls): %w", inb.Tag, err)
-		}
-		if err := xray.ValidateLocalFilePath(effKey, "tls_key_file"); err != nil {
-			return fmt.Errorf("core: client_inbound %q (security_mode=tls): %w", inb.Tag, err)
-		}
+	return nil
+}
+
+func validateSingleXrayInboundCustomPaths(parent *XrayCoreConfig, inb *XrayClientInboundConfig) error {
+	effCert := inb.TLSCertFile
+	effKey := inb.TLSKeyFile
+	if parent.TLSCertSource != xray.TLSCertSourceManagedACME {
+		effCert = firstNonEmpty(effCert, parent.TLSCertFile)
+		effKey = firstNonEmpty(effKey, parent.TLSKeyFile)
+	}
+	if err := xray.ValidateLocalFilePath(effCert, "tls_cert_file"); err != nil {
+		return fmt.Errorf("core: client_inbound %q (security_mode=tls): %w", inb.Tag, err)
+	}
+	if err := xray.ValidateLocalFilePath(effKey, "tls_key_file"); err != nil {
+		return fmt.Errorf("core: client_inbound %q (security_mode=tls): %w", inb.Tag, err)
 	}
 	return nil
 }
@@ -498,6 +545,8 @@ func buildPrimaryXrayInboundDescriptor(cfg *XrayCoreConfig, n xray.NodeConfig) C
 		PublishedPort:         primaryPubPort,
 		SNI:                   effectiveXrayInboundSNI(primarySec, cfg.RealitySNI, cfg.TLSSNI, n.PublicDomain, cfg.CDNHost),
 		ALPN:                  append([]string(nil), cfg.TLSALPN...),
+		TLSCertSource:         effectivePrimaryTLSCertSource(primarySec, cfg.TLSCertSource),
+		TLSACMEChallenge:      effectivePrimaryTLSChallenge(primarySec, cfg.TLSCertSource, cfg.TLSACMEChallenge),
 		CDNHost:               cfg.CDNHost,
 		CDNPort:               cfg.CDNPort,
 		BehindSNIMux:          primaryMux,
@@ -542,6 +591,8 @@ func buildNamedXrayInboundDescriptor(cfg *XrayCoreConfig, n xray.NodeConfig, inb
 		PublishedPort:         pubPort,
 		SNI:                   effectiveXrayInboundSNI(sec, effRealitySNI, inb.TLSSNI, n.PublicDomain, inb.CDNHost),
 		ALPN:                  append([]string(nil), inb.TLSALPN...),
+		TLSCertSource:         effectiveNamedTLSCertSource(sec, cfg, inb),
+		TLSACMEChallenge:      effectiveNamedTLSChallenge(sec, cfg, inb),
 		CDNHost:               inb.CDNHost,
 		CDNPort:               inb.CDNPort,
 		BehindSNIMux:          behindMux,
@@ -550,6 +601,38 @@ func buildNamedXrayInboundDescriptor(cfg *XrayCoreConfig, n xray.NodeConfig, inb
 		SNIRoutable:           l4OK,
 		WireTagPrefix:         xray.NamedInboundWireTagPrefix(inb.Tag),
 	}
+}
+
+func effectivePrimaryTLSCertSource(secMode, certSource string) string {
+	if secMode != xray.SecurityModeTLS {
+		return ""
+	}
+	norm, err := xray.NormalizeTLSCertSource(certSource)
+	if err != nil {
+		return xray.TLSCertSourceCustom
+	}
+	return norm
+}
+
+func effectivePrimaryTLSChallenge(secMode, certSource, challenge string) string {
+	if effectivePrimaryTLSCertSource(secMode, certSource) != xray.TLSCertSourceManagedACME {
+		return ""
+	}
+	return firstNonEmpty(challenge, xray.TLSACMEChallengeDNS01)
+}
+
+func effectiveNamedTLSCertSource(secMode string, parent *XrayCoreConfig, inb XrayClientInboundConfig) string {
+	if secMode != xray.SecurityModeTLS {
+		return ""
+	}
+	return xray.EffectiveInboundTLSCertSource(inb.TLSCertSource, inb.TLSCertFile, inb.TLSKeyFile, parent.TLSCertSource)
+}
+
+func effectiveNamedTLSChallenge(secMode string, parent *XrayCoreConfig, inb XrayClientInboundConfig) string {
+	if effectiveNamedTLSCertSource(secMode, parent, inb) != xray.TLSCertSourceManagedACME {
+		return ""
+	}
+	return firstNonEmpty(inb.TLSACMEChallenge, parent.TLSACMEChallenge, xray.TLSACMEChallengeDNS01)
 }
 
 func effectiveXrayInboundSNI(secMode, realitySNI, tlsSNI, publicDomain, cdnHost string) string {

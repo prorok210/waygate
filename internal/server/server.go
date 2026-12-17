@@ -39,6 +39,7 @@ type Server struct {
 	gateways             GatewayService
 	chains               ChainService
 	mirrors              MirrorService
+	tlsCerts             NodeTLSCertService
 	ip                   IPService
 	notify               NotifyTester
 	alertNotifier        AlertNotifier
@@ -113,6 +114,7 @@ func New(cfg Config) (*Server, error) {
 		gateways:             cfg.Gateways,
 		chains:               cfg.Chains,
 		mirrors:              cfg.Mirrors,
+		tlsCerts:             cfg.TLSCerts,
 		ip:                   cfg.IP,
 		notify:               cfg.Notify,
 		alertNotifier:        cfg.AlertNotifier,
@@ -394,6 +396,8 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/nodes/{id}/provider-info", s.routeNodeProviderInfo)
 	m.HandleFunc("/api/v1/nodes/{id}/sync", s.routeNodeSync)
 	m.HandleFunc("/api/v1/nodes/{id}/restart", s.routeNodeRestart)
+	m.HandleFunc("/api/v1/nodes/{id}/tls-certs", s.routeNodeTLSCerts)
+	m.HandleFunc("/api/v1/nodes/{id}/tls-certs/{certId}/renew", s.routeNodeTLSCertRenew)
 
 	m.HandleFunc("/api/v1/users", s.routeUsers)
 	m.HandleFunc("/api/v1/users/{id}", s.routeUserByID)

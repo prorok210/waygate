@@ -25,6 +25,7 @@ import {
   patchMockNode,
   updateMockNodeConfig,
 } from './nodeStore';
+import { listMockNodeTlsCerts, renewMockNodeTlsCert } from './nodeTlsCertStore';
 
 const MOCK_CA_SHA256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const MOCK_TUNNEL_URL = 'tls://tunnel.example.com:9443';
@@ -280,6 +281,16 @@ export const nodeHandlers = [
   http.post('/api/v1/nodes/:id/restart', ({ params }) =>
     HttpResponse.json({ ok: true, node_id: parseId(params.id), xray_version: '25.1.1' }),
   ),
+  http.get('/api/v1/nodes/:id/tls-certs', ({ params }) => {
+    const items = listMockNodeTlsCerts(parseId(params.id));
+    if (items === null) return notFound('node');
+    return HttpResponse.json({ items });
+  }),
+  http.post('/api/v1/nodes/:id/tls-certs/:certId/renew', ({ params }) => {
+    const updated = renewMockNodeTlsCert(parseId(params.id), parseId(params.certId));
+    if (!updated) return notFound('certificate');
+    return HttpResponse.json(updated);
+  }),
   http.post('/api/v1/nodes/:id/reboot', ({ params }) => {
     const node = getMockNode(parseId(params.id));
     if (!node) return notFound('node');

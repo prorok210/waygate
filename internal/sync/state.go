@@ -362,6 +362,7 @@ func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSe
 			CoreConfigJSON:    n.CoreConfigJSON,
 			ConfigMode:        effectiveMode,
 			ConfigTemplate:    tmpl,
+			TLSCertsDir:       s.nodeTLSCertsDir(n.ID),
 			PublicIPv4:        n.PublicIPv4,
 			PublicIPv6:        n.PublicIPv6,
 			PublicDomain:      n.PublicDomain,

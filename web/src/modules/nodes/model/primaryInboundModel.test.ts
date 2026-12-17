@@ -145,4 +145,78 @@ describe('primaryInboundModel', () => {
       'inboundsErrPortSniMuxPublic443',
     );
   });
+
+  it('supports managed_acme tls_cert_source and validates domain without custom PEM paths', () => {
+    const baseCfg: Record<string, unknown> = {
+      client_transport: 'xhttp',
+      direct_port: 8443,
+      transit_port: 8444,
+      security_mode: 'tls',
+      tls_cert_source: 'managed_acme',
+      tls_acme_challenge: 'dns01',
+      tls_sni: 'origin.example.com',
+    };
+    const draft = draftFromPrimaryCoreConfig(baseCfg, { ...MOCK_NODES[0]!, public_domain: '' });
+    expect(draft.tls_cert_source).toBe('managed_acme');
+    expect(draft.tls_acme_challenge).toBe('dns01');
+    expect(validatePrimaryInboundDraft({ draft, coreConfig: baseCfg, t })).toEqual({});
+
+    // Switching to managed_acme with missing domain and IP fails validation cleanly.
+    const badDraft = { ...draft, tls_sni: '192.0.2.10' };
+    const errs = validatePrimaryInboundDraft({
+      draft: badDraft,
+      coreConfig: baseCfg,
+      node: { ...MOCK_NODES[0]!, public_domain: '' },
+      t,
+    });
+    expect(errs.tls_sni).toContain('validationTlsAcmeDomainRequired');
+    expect(errs.tls_cert_file).toBeUndefined();
+
+    // Serialization preserves tls_cert_source and tls_acme_challenge.
+    const serialized = applyPrimaryInboundDraftToCoreConfig(baseCfg, {
+      ...draft,
+      tls_acme_challenge: 'tls_alpn01',
+    });
+    expect(serialized.tls_cert_source).toBe('managed_acme');
+    expect(serialized.tls_acme_challenge).toBe('tls_alpn01');
+
+    // Zone ownership enforcement rejects domain outside owned dnsZones and missing dns_provider_id.
+    const zones = [{ id: 'z1', name: 'example.com', status: 'active' }];
+    const nodeWithProvider = { ...MOCK_NODES[0]!, public_domain: '', dns_provider_id: 2 };
+    expect(
+      validatePrimaryInboundDraft({
+        draft: { ...draft, tls_sni: 'edge.example.com' },
+        coreConfig: baseCfg,
+        node: nodeWithProvider,
+        dnsZones: zones,
+        t,
+      }),
+    ).toEqual({});
+
+    const outsideErrs = validatePrimaryInboundDraft({
+      draft: { ...draft, tls_sni: 'evil.other.test' },
+      coreConfig: baseCfg,
+      node: nodeWithProvider,
+      dnsZones: zones,
+      t,
+    });
+    expect(outsideErrs.tls_sni).toContain('validationTlsAcmeDomainOutsideZones');
+
+    const missingProvErrs = validatePrimaryInboundDraft({
+      draft: { ...draft, tls_sni: 'edge.example.com' },
+      coreConfig: baseCfg,
+      node: { ...MOCK_NODES[0]!, public_domain: '', dns_provider_id: null },
+      dnsZones: zones,
+      t,
+    });
+    expect(missingProvErrs.tls_sni).toContain('validationTlsAcmeDnsProviderRequired');
+
+    const badAlpnPortErrs = validatePrimaryInboundDraft({
+      draft: { ...draft, tls_acme_challenge: 'tls_alpn01', tls_sni: 'edge.example.com', cdn_port: '8443' },
+      coreConfig: baseCfg,
+      node: nodeWithProvider,
+      t,
+    });
+    expect(badAlpnPortErrs.cdn_port).toContain('validationTlsAlpnPort443Required');
+  });
 });
