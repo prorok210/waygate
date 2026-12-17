@@ -1,0 +1,387 @@
+{
+  "components": {
+    "nodes-nodeconfigworkbench": {
+      "id": "nodes-nodeconfigworkbench",
+      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.stories.tsx",
+      "name": "NodeConfigWorkbench",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeConfigWorkbench",
+        "exportName": "NodeConfigWorkbench",
+        "filePath": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx",
+        "props": {
+          "nodeId": {
+            "name": "nodeId",
+            "required": true,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          },
+          "agentAddr": {
+            "name": "agentAddr",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          },
+          "node": {
+            "name": "node",
+            "required": false,
+            "type": {
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          },
+          "dnsProvider": {
+            "name": "dnsProvider",
+            "required": false,
+            "type": {
+              "name": "Pick<{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }, \"name\" | ... 1 mo..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          },
+          "chains": {
+            "name": "chains",
+            "required": false,
+            "type": {
+              "name": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+              "element": {
+                "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          },
+          "nodes": {
+            "name": "nodes",
+            "required": false,
+            "type": {
+              "name": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }[]",
+              "element": {
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          },
+          "initialDriver": {
+            "name": "initialDriver",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"xray\" | \"haproxy\"",
+              "value": [
+                {
+                  "value": "\"xray\""
+                },
+                {
+                  "value": "\"haproxy\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          },
+          "initialMode": {
+            "name": "initialMode",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"managed\" | \"raw\"",
+              "value": [
+                {
+                  "value": "\"managed\""
+                },
+                {
+                  "value": "\"raw\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          },
+          "onDirtyChange": {
+            "name": "onDirtyChange",
+            "required": false,
+            "type": {
+              "name": "(dirty: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          },
+          "onSaveSuccess": {
+            "name": "onSaveSuccess",
+            "required": false,
+            "type": {
+              "name": "(applied: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "nodeId": {
+          "name": "nodeId",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        },
+        "agentAddr": {
+          "name": "agentAddr",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "node": {
+          "name": "node",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }"
+            }
+          }
+        },
+        "dnsProvider": {
+          "name": "dnsProvider",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "Pick<{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }, \"name\" | ... 1 mo..."
+          },
+          "table": {
+            "type": {
+              "summary": "Pick<{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }, \"name\" | ... 1 mo..."
+            }
+          }
+        },
+        "chains": {
+          "name": "chains",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]"
+            }
+          }
+        },
+        "nodes": {
+          "name": "nodes",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }[]"
+            }
+          }
+        },
+        "initialDriver": {
+          "name": "initialDriver",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"xray\" | \"haproxy\"",
+            "name": "enum",
+            "value": [
+              "xray",
+              "haproxy"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"xray\" | \"haproxy\""
+            }
+          }
+        },
+        "initialMode": {
+          "name": "initialMode",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"managed\" | \"raw\"",
+            "name": "enum",
+            "value": [
+              "managed",
+              "raw"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"managed\" | \"raw\""
+            }
+          }
+        },
+        "onDirtyChange": {
+          "name": "onDirtyChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(dirty: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(dirty: boolean) => void"
+            }
+          }
+        },
+        "onSaveSuccess": {
+          "name": "onSaveSuccess",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(applied: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(applied: boolean) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

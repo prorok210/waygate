@@ -1,0 +1,178 @@
+{
+  "components": {
+    "nodes-nodetlscertscard": {
+      "id": "nodes-nodetlscertscard",
+      "name": "NodeTlsCertsCard",
+      "path": "./src/modules/nodes/ui/NodeTlsCertsCard.stories.tsx",
+      "import": "import { NodeTlsCertsCard } from './NodeTlsCertsCard';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';",
+      "stories": {
+        "nodes-nodetlscertscard--valid-and-expiring": {
+          "id": "nodes-nodetlscertscard--valid-and-expiring",
+          "name": "Valid And Expiring",
+          "snippet": "const ValidAndExpiring = () => (\n  <NodeTlsCertsCard\n    node={{\n      ...MOCK_NODES[0]!,\n      public_domain: 'edge.example.com',\n      dns_provider_id: 2,\n      core_config: {\n        security_mode: 'tls',\n        tls_cert_source: 'managed_acme',\n        tls_acme_challenge: 'dns01',\n        tls_sni: 'edge.example.com',\n      },\n    }}\n    coreConfig={baseNode.core_config}\n  />\n);",
+          "template": [
+            "const ValidAndExpiring = () => (\n  <NodeTlsCertsCard",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      public_domain: 'edge.example.com',\n      dns_provider_id: 2,\n      core_config: {\n        security_mode: 'tls',\n        tls_cert_source: 'managed_acme',\n        tls_acme_challenge: 'dns01',\n        tls_sni: 'edge.example.com',\n      },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreConfig",
+              "text": "\n    coreConfig={baseNode.core_config}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "coreConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `baseNode` could not be resolved statically."
+        },
+        "nodes-nodetlscertscard--pending-and-error": {
+          "id": "nodes-nodetlscertscard--pending-and-error",
+          "name": "Pending And Error",
+          "snippet": "const PendingAndError = () => (\n  <NodeTlsCertsCard\n    node={{\n      ...MOCK_NODES[0]!,\n      public_domain: 'edge.example.com',\n      dns_provider_id: 2,\n      core_config: {\n        security_mode: 'tls',\n        tls_cert_source: 'managed_acme',\n        tls_acme_challenge: 'dns01',\n        tls_sni: 'edge.example.com',\n      },\n    }}\n    coreConfig={baseNode.core_config}\n  />\n);",
+          "template": [
+            "const PendingAndError = () => (\n  <NodeTlsCertsCard",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      public_domain: 'edge.example.com',\n      dns_provider_id: 2,\n      core_config: {\n        security_mode: 'tls',\n        tls_cert_source: 'managed_acme',\n        tls_acme_challenge: 'dns01',\n        tls_sni: 'edge.example.com',\n      },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreConfig",
+              "text": "\n    coreConfig={baseNode.core_config}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "coreConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `baseNode` could not be resolved statically."
+        },
+        "nodes-nodetlscertscard--pending-config-only": {
+          "id": "nodes-nodetlscertscard--pending-config-only",
+          "name": "Pending Config Only",
+          "snippet": "const PendingConfigOnly = () => (\n  <NodeTlsCertsCard\n    node={{\n      ...MOCK_NODES[0]!,\n      public_domain: 'edge.example.com',\n      dns_provider_id: 2,\n      core_config: {\n        security_mode: 'tls',\n        tls_cert_source: 'managed_acme',\n        tls_acme_challenge: 'dns01',\n        tls_sni: 'edge.example.com',\n      },\n    }}\n    coreConfig={baseNode.core_config}\n  />\n);",
+          "template": [
+            "const PendingConfigOnly = () => (\n  <NodeTlsCertsCard",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      public_domain: 'edge.example.com',\n      dns_provider_id: 2,\n      core_config: {\n        security_mode: 'tls',\n        tls_cert_source: 'managed_acme',\n        tls_acme_challenge: 'dns01',\n        tls_sni: 'edge.example.com',\n      },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreConfig",
+              "text": "\n    coreConfig={baseNode.core_config}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "coreConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `baseNode` could not be resolved statically."
+        },
+        "nodes-nodetlscertscard--long-domain-and-error-mobile": {
+          "id": "nodes-nodetlscertscard--long-domain-and-error-mobile",
+          "name": "Long Domain And Error Mobile",
+          "snippet": "const LongDomainAndErrorMobile = () => (\n  <NodeTlsCertsCard\n    node={{\n      ...MOCK_NODES[0]!,\n      public_domain: 'edge.example.com',\n      dns_provider_id: 2,\n      core_config: {\n        security_mode: 'tls',\n        tls_cert_source: 'managed_acme',\n        tls_acme_challenge: 'dns01',\n        tls_sni: 'edge.example.com',\n      },\n    }}\n    coreConfig={baseNode.core_config}\n  />\n);",
+          "template": [
+            "const LongDomainAndErrorMobile = () => (\n  <NodeTlsCertsCard",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      public_domain: 'edge.example.com',\n      dns_provider_id: 2,\n      core_config: {\n        security_mode: 'tls',\n        tls_cert_source: 'managed_acme',\n        tls_acme_challenge: 'dns01',\n        tls_sni: 'edge.example.com',\n      },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreConfig",
+              "text": "\n    coreConfig={baseNode.core_config}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "coreConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `baseNode` could not be resolved statically."
+        },
+        "nodes-nodetlscertscard--russian-locale": {
+          "id": "nodes-nodetlscertscard--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <NodeTlsCertsCard\n    node={{\n      ...MOCK_NODES[0]!,\n      public_domain: 'edge.example.com',\n      dns_provider_id: 2,\n      core_config: {\n        security_mode: 'tls',\n        tls_cert_source: 'managed_acme',\n        tls_acme_challenge: 'dns01',\n        tls_sni: 'edge.example.com',\n      },\n    }}\n    coreConfig={baseNode.core_config}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <NodeTlsCertsCard",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      public_domain: 'edge.example.com',\n      dns_provider_id: 2,\n      core_config: {\n        security_mode: 'tls',\n        tls_cert_source: 'managed_acme',\n        tls_acme_challenge: 'dns01',\n        tls_sni: 'edge.example.com',\n      },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreConfig",
+              "text": "\n    coreConfig={baseNode.core_config}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "coreConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `baseNode` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
