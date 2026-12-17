@@ -17,9 +17,17 @@
         "chains-chaincanvas--explicit-custom-port": {
           "id": "chains-chaincanvas--explicit-custom-port",
           "name": "Explicit Custom Port",
-          "snippet": "const ExplicitCustomPort = () =>\n  renderCanvasWithDraft({\n    ...draftFromChain(MOCK_CHAINS[1]!),\n    entryPort: 10443,\n  });",
+          "snippet": "const ExplicitCustomPort = () =>\n  renderCanvasWithDraft({\n    ...draftFromChain(MOCK_CHAINS[1]!),\n    clientInboundTag: '',\n    entryPort: 10443,\n  });",
           "template": [
-            "const ExplicitCustomPort = () =>\n  renderCanvasWithDraft({\n    ...draftFromChain(MOCK_CHAINS[1]!),\n    entryPort: 10443,\n  });"
+            "const ExplicitCustomPort = () =>\n  renderCanvasWithDraft({\n    ...draftFromChain(MOCK_CHAINS[1]!),\n    clientInboundTag: '',\n    entryPort: 10443,\n  });"
+          ]
+        },
+        "chains-chaincanvas--named-inbound-direct": {
+          "id": "chains-chaincanvas--named-inbound-direct",
+          "name": "Named Inbound Direct",
+          "snippet": "const NamedInboundDirect = () => renderCanvasWithDraft(draftFromChain(MOCK_CHAINS[1]!));",
+          "template": [
+            "const NamedInboundDirect = () => renderCanvasWithDraft(draftFromChain(MOCK_CHAINS[1]!));"
           ]
         },
         "chains-chaincanvas--validation-error-no-termination": {

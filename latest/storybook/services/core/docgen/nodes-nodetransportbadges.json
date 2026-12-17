@@ -14,7 +14,7 @@
             "name": "node",
             "required": true,
             "type": {
-              "name": "Pick<{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }, \"core_type\" | ... 3 more ... | \"config_mode\"> & Partial<...>"
+              "name": "Pick<{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 18 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }, \"core_type\" | ... 3 more ... | \"..."
             },
             "description": "",
             "defaultValue": null,
@@ -31,6 +31,27 @@
           },
           "inline": {
             "name": "inline",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeTransportBadgesProps",
+              "fileName": "src/modules/nodes/ui/NodeTransportBadges.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTransportBadgesProps",
+                "fileName": "src/modules/nodes/ui/NodeTransportBadges.tsx"
+              }
+            ]
+          },
+          "compact": {
+            "name": "compact",
             "required": false,
             "type": {
               "name": "boolean"
@@ -99,16 +120,32 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "Pick<{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }, \"core_type\" | ... 3 more ... | \"config_mode\"> & Partial<...>"
+            "value": "Pick<{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 18 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }, \"core_type\" | ... 3 more ... | \"..."
           },
           "table": {
             "type": {
-              "summary": "Pick<{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }, \"core_type\" | ... 3 more ... | \"config_mode\"> & Partial<...>"
+              "summary": "Pick<{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 18 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }, \"core_type\" | ... 3 more ... | \"..."
             }
           }
         },
         "inline": {
           "name": "inline",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "compact": {
+          "name": "compact",
           "description": "",
           "type": {
             "required": false,

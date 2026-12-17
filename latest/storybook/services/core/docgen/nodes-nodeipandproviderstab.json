@@ -14,7 +14,7 @@
             "name": "detail",
             "required": true,
             "type": {
-              "name": "{ chains: { created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { gateway_id: number | null; gateway_name: string; ... 6 more ...; transit_uuid: string; }[]; id: number; label: string; name: string; updated_at: string; }[]; ... 6..."
+              "name": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
             },
             "description": "",
             "defaultValue": null,
@@ -95,11 +95,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ chains: { created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { gateway_id: number | null; gateway_name: string; ... 6 more ...; transit_uuid: string; }[]; id: number; label: string; name: string; updated_at: string; }[]; ... 6..."
+            "value": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
           },
           "table": {
             "type": {
-              "summary": "{ chains: { created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { gateway_id: number | null; gateway_name: string; ... 6 more ...; transit_uuid: string; }[]; id: number; label: string; name: string; updated_at: string; }[]; ... 6..."
+              "summary": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
             }
           }
         },

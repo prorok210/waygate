@@ -664,13 +664,13 @@
         "nodes-nodecoretab--active-xray-tls-cdn-split": {
           "id": "nodes-nodecoretab--active-xray-tls-cdn-split",
           "name": "Active Xray Tls Cdn Split",
-          "snippet": "const ActiveXrayTlsCdnSplit = () => (\n  <NodeCoreTab\n    detail={{\n      ...xrayDetail,\n      node: {\n        ...xrayDetail.node,\n        core_type: 'xray',\n        core_configured: true,\n        core_running: true,\n        last_core_version: '25.5.1',\n        core_config: tlsSplitCoreConfig,\n      },\n    }}\n    chains={MOCK_CHAINS}\n    nodes={MOCK_NODES}\n    activatingCore={null}\n    coreSwitchPending={false}\n    syncPending={false}\n    restartPending={false}\n    coreInstallStatus={null}\n    coreInstallActive={false}\n    onActivateCore={fn()}\n    onDeactivateCore={fn()}\n    onSync={fn()}\n    onRestart={fn()}\n    onOpenXrayInstall={fn()}\n    onDismissCoreInstall={fn()}\n    onDirtyChange={fn()}\n  />\n);",
+          "snippet": "const ActiveXrayTlsCdnSplit = () => (\n  <NodeCoreTab\n    detail={{\n      ...xrayDetail,\n      node: {\n        ...xrayDetail.node,\n        core_type: 'xray',\n        core_configured: true,\n        core_running: true,\n        last_core_version: '25.5.1',\n        core_config: tlsSplitCoreConfig,\n        client_inbounds: undefined,\n      },\n    }}\n    chains={MOCK_CHAINS}\n    nodes={MOCK_NODES}\n    activatingCore={null}\n    coreSwitchPending={false}\n    syncPending={false}\n    restartPending={false}\n    coreInstallStatus={null}\n    coreInstallActive={false}\n    onActivateCore={fn()}\n    onDeactivateCore={fn()}\n    onSync={fn()}\n    onRestart={fn()}\n    onOpenXrayInstall={fn()}\n    onDismissCoreInstall={fn()}\n    onDirtyChange={fn()}\n  />\n);",
           "template": [
             "const ActiveXrayTlsCdnSplit = () => (\n  <NodeCoreTab",
             {
               "kind": "attr",
               "arg": "detail",
-              "text": "\n    detail={{\n      ...xrayDetail,\n      node: {\n        ...xrayDetail.node,\n        core_type: 'xray',\n        core_configured: true,\n        core_running: true,\n        last_core_version: '25.5.1',\n        core_config: tlsSplitCoreConfig,\n      },\n    }}",
+              "text": "\n    detail={{\n      ...xrayDetail,\n      node: {\n        ...xrayDetail.node,\n        core_type: 'xray',\n        core_configured: true,\n        core_running: true,\n        last_core_version: '25.5.1',\n        core_config: tlsSplitCoreConfig,\n        client_inbounds: undefined,\n      },\n    }}",
               "space": "\n    "
             },
             {
@@ -795,13 +795,13 @@
         "nodes-nodecoretab--active-xray-none-loopback": {
           "id": "nodes-nodecoretab--active-xray-none-loopback",
           "name": "Active Xray None Loopback",
-          "snippet": "const ActiveXrayNoneLoopback = () => (\n  <NodeCoreTab\n    detail={{\n      ...xrayDetail,\n      node: {\n        ...xrayDetail.node,\n        core_type: 'xray',\n        core_configured: true,\n        core_running: true,\n        last_core_version: '25.5.1',\n        core_config: noneLoopbackCoreConfig,\n      },\n    }}\n    chains={MOCK_CHAINS}\n    nodes={MOCK_NODES}\n    activatingCore={null}\n    coreSwitchPending={false}\n    syncPending={false}\n    restartPending={false}\n    coreInstallStatus={null}\n    coreInstallActive={false}\n    onActivateCore={fn()}\n    onDeactivateCore={fn()}\n    onSync={fn()}\n    onRestart={fn()}\n    onOpenXrayInstall={fn()}\n    onDismissCoreInstall={fn()}\n    onDirtyChange={fn()}\n  />\n);",
+          "snippet": "const ActiveXrayNoneLoopback = () => (\n  <NodeCoreTab\n    detail={{\n      ...xrayDetail,\n      node: {\n        ...xrayDetail.node,\n        core_type: 'xray',\n        core_configured: true,\n        core_running: true,\n        last_core_version: '25.5.1',\n        core_config: noneLoopbackCoreConfig,\n        client_inbounds: undefined,\n      },\n    }}\n    chains={MOCK_CHAINS}\n    nodes={MOCK_NODES}\n    activatingCore={null}\n    coreSwitchPending={false}\n    syncPending={false}\n    restartPending={false}\n    coreInstallStatus={null}\n    coreInstallActive={false}\n    onActivateCore={fn()}\n    onDeactivateCore={fn()}\n    onSync={fn()}\n    onRestart={fn()}\n    onOpenXrayInstall={fn()}\n    onDismissCoreInstall={fn()}\n    onDirtyChange={fn()}\n  />\n);",
           "template": [
             "const ActiveXrayNoneLoopback = () => (\n  <NodeCoreTab",
             {
               "kind": "attr",
               "arg": "detail",
-              "text": "\n    detail={{\n      ...xrayDetail,\n      node: {\n        ...xrayDetail.node,\n        core_type: 'xray',\n        core_configured: true,\n        core_running: true,\n        last_core_version: '25.5.1',\n        core_config: noneLoopbackCoreConfig,\n      },\n    }}",
+              "text": "\n    detail={{\n      ...xrayDetail,\n      node: {\n        ...xrayDetail.node,\n        core_type: 'xray',\n        core_configured: true,\n        core_running: true,\n        last_core_version: '25.5.1',\n        core_config: noneLoopbackCoreConfig,\n        client_inbounds: undefined,\n      },\n    }}",
               "space": "\n    "
             },
             {

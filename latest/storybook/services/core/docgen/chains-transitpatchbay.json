@@ -14,7 +14,7 @@
             "name": "chain",
             "required": false,
             "type": {
-              "name": "{ created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { gateway_id: number | null; gateway_name: string; ... 6 more ...; transit_uuid: string; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined"
+              "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined"
             },
             "description": "",
             "defaultValue": null,
@@ -52,9 +52,9 @@
             "name": "nodes",
             "required": true,
             "type": {
-              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]",
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 18 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }[]",
               "element": {
-                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 18 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }"
               }
             },
             "description": "",
@@ -347,11 +347,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { gateway_id: number | null; gateway_name: string; ... 6 more ...; transit_uuid: string; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined"
+            "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined"
           },
           "table": {
             "type": {
-              "summary": "{ created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { gateway_id: number | null; gateway_name: string; ... 6 more ...; transit_uuid: string; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined"
+              "summary": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined"
             }
           }
         },
@@ -374,16 +374,16 @@
           "description": "",
           "type": {
             "required": true,
-            "raw": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]",
+            "raw": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 18 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }[]",
             "name": "array",
             "value": {
               "name": "other",
-              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }"
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 18 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }"
             }
           },
           "table": {
             "type": {
-              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_transport: \"xhttp\" | \"vision\" | \"ws\" | \"grpc\" | \"httpupgrade\"; ... 37 more ...; wg_ip: string; }[]"
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 18 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }[]"
             }
           }
         },

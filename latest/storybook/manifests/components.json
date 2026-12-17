@@ -383,6 +383,16 @@
         "$ref": "../services/core/story-docs/nodes-optioncardgroup.json#/components/nodes-optioncardgroup"
       }
     },
+    "nodes-xrayclientinboundssection": {
+      "id": "nodes-xrayclientinboundssection",
+      "name": "InteractiveWrapper",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-xrayclientinboundssection.json#/components/nodes-xrayclientinboundssection"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-xrayclientinboundssection.json#/components/nodes-xrayclientinboundssection"
+      }
+    },
     "nodes-nodecoreavailabilitystrip": {
       "id": "nodes-nodecoreavailabilitystrip",
       "name": "NodeCoreAvailabilityStrip",

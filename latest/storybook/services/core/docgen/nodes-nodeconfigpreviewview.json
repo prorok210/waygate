@@ -151,7 +151,7 @@
             "name": "subscriptionPreviews",
             "required": false,
             "type": {
-              "name": "{ clash: string; endpoints_count: number; singbox: string; synthetic: boolean; vless: string; xray: string; } | null | undefined"
+              "name": "{ clash: string; endpoints_count: number; singbox: string; synthetic: boolean; synthetic_inbounds?: string[] | undefined; vless: string; xray: string; } | null | undefined"
             },
             "description": "",
             "defaultValue": null,
@@ -348,11 +348,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ clash: string; endpoints_count: number; singbox: string; synthetic: boolean; vless: string; xray: string; } | null | undefined"
+            "value": "{ clash: string; endpoints_count: number; singbox: string; synthetic: boolean; synthetic_inbounds?: string[] | undefined; vless: string; xray: string; } | null | undefined"
           },
           "table": {
             "type": {
-              "summary": "{ clash: string; endpoints_count: number; singbox: string; synthetic: boolean; vless: string; xray: string; } | null | undefined"
+              "summary": "{ clash: string; endpoints_count: number; singbox: string; synthetic: boolean; synthetic_inbounds?: string[] | undefined; vless: string; xray: string; } | null | undefined"
             }
           }
         },
