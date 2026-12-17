@@ -209,6 +209,86 @@
             "\n  />\n);"
           ],
           "warning": "Incomplete snippet: `PopulatedWithDraftAndBound`, `POPULATED_SAVED`, `EMPTY_CFG` could not be resolved statically."
+        },
+        "nodes-xrayclientinboundssection--managed-acme-tls-interactive": {
+          "id": "nodes-xrayclientinboundssection--managed-acme-tls-interactive",
+          "name": "Managed Acme Tls Interactive",
+          "snippet": "const ManagedAcmeTlsInteractive = () => (\n  <XrayClientInboundsSection\n    node={{ ...MOCK_NODES[0]!, public_domain: 'edge.example.com', dns_provider_id: 2 }}\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      security_mode: 'tls',\n      tls_cert_source: 'managed_acme',\n      tls_acme_challenge: 'dns01',\n      tls_sni: 'edge.example.com',\n    }}\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}\n  />\n);",
+          "template": [
+            "const ManagedAcmeTlsInteractive = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{ ...MOCK_NODES[0]!, public_domain: 'edge.example.com', dns_provider_id: 2 }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      security_mode: 'tls',\n      tls_cert_source: 'managed_acme',\n      tls_acme_challenge: 'dns01',\n      tls_sni: 'edge.example.com',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically."
+        },
+        "nodes-xrayclientinboundssection--managed-acme-tls-russian-locale": {
+          "id": "nodes-xrayclientinboundssection--managed-acme-tls-russian-locale",
+          "name": "Managed Acme Tls Russian Locale",
+          "snippet": "const ManagedAcmeTlsRussianLocale = () => (\n  <XrayClientInboundsSection\n    node={{ ...MOCK_NODES[0]!, public_domain: 'edge.example.com', dns_provider_id: 2 }}\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      security_mode: 'tls',\n      tls_cert_source: 'managed_acme',\n      tls_acme_challenge: 'dns01',\n      tls_sni: 'edge.example.com',\n    }}\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}\n  />\n);",
+          "template": [
+            "const ManagedAcmeTlsRussianLocale = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{ ...MOCK_NODES[0]!, public_domain: 'edge.example.com', dns_provider_id: 2 }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      security_mode: 'tls',\n      tls_cert_source: 'managed_acme',\n      tls_acme_challenge: 'dns01',\n      tls_sni: 'edge.example.com',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically."
         }
       }
     }
