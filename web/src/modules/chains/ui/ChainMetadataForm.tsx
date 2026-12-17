@@ -1,22 +1,30 @@
-import type { ChainEgressMode, GatewayDTO } from '@/api/types';
+import { Link } from '@tanstack/react-router';
+import type { ChainEgressMode, GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatHostPort } from '@/common/format';
+import { blockNonDigitKeyDown } from '@/common/numericInput';
 import { FormField, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainDraft } from '../model/chainDraft';
+import { getNodeClientInbounds, resolveNodeClientInbound } from '../model/clientInboundValidation';
 
 export interface ChainMetadataFormProps {
   draft: ChainDraft;
   entryPortInput: string;
+  defaultEntryPort?: number;
   gateways: GatewayDTO[];
+  terminatingNode?: NodeDTO | null;
+  terminatingHopIdx?: number;
   nameError?: string;
   labelError?: string;
   portError?: string;
+  inboundError?: string;
   gatewayError?: string;
   onNameBlur: () => void;
   onNameChange: (next: string) => void;
   onLabelChange: (next: string) => void;
   onEntryPortChange: (raw: string) => void;
+  onClientInboundTagChange?: (nextTag: string) => void;
   onEnabledChange: (enabled: boolean) => void;
   onEgressModeChange: (mode: ChainEgressMode) => void;
   onGatewayChange: (gatewayId: number | null) => void;
@@ -25,20 +33,44 @@ export interface ChainMetadataFormProps {
 export function ChainMetadataForm({
   draft,
   entryPortInput,
+  defaultEntryPort = 443,
   gateways,
+  terminatingNode = null,
+  terminatingHopIdx = 0,
   nameError,
   labelError,
   portError,
+  inboundError,
   gatewayError,
   onNameBlur,
   onNameChange,
   onLabelChange,
   onEntryPortChange,
+  onClientInboundTagChange,
   onEnabledChange,
   onEgressModeChange,
   onGatewayChange,
 }: ChainMetadataFormProps) {
   const { t } = useI18n();
+
+  const nodeInbounds = getNodeClientInbounds(terminatingNode);
+  const primaryInbound = nodeInbounds.find((ib) => ib.is_default || ib.tag === '') ?? nodeInbounds[0] ?? null;
+  const namedInbounds = nodeInbounds.filter((ib) => !ib.is_default && ib.tag !== '');
+  const selectedTag = draft.clientInboundTag.trim();
+  const selectedInbound = resolveNodeClientInbound(terminatingNode, selectedTag);
+  const showInboundControl =
+    draft.egressMode !== 'blackhole' && terminatingNode !== null && nodeInbounds.length > 0;
+  const showInboundSelect = showInboundControl && (namedInbounds.length > 0 || selectedTag !== '');
+  const isDirectNamedInbound = selectedTag !== '' && terminatingHopIdx === 0;
+  const isHaproxyNamedInbound = selectedTag !== '' && terminatingHopIdx > 0;
+
+  const entryPortHelper = isDirectNamedInbound
+    ? t('chains.fieldEntryPortControlledByInbound', {
+        port: selectedInbound?.listen_port ?? 443,
+      })
+    : isHaproxyNamedInbound && selectedInbound
+      ? t('chains.fieldEntryPortHaproxyHelper', { port: selectedInbound.listen_port })
+      : t('chains.fieldEntryPortHelper');
 
   return (
     <section
@@ -77,16 +109,23 @@ export function ChainMetadataForm({
         <FormField
           id="chain-entry-port-input"
           label={t('chains.fieldEntryPort')}
-          helperText={t('chains.fieldEntryPortHelper')}
+          helperText={entryPortHelper}
           error={portError}
         >
           <TextInput
             id="chain-entry-port-input"
             type="text"
             inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={5}
             monospace
+            disabled={isDirectNamedInbound}
             hasError={Boolean(portError)}
-            value={entryPortInput}
+            placeholder={String(defaultEntryPort)}
+            value={
+              isDirectNamedInbound ? String(selectedInbound?.listen_port ?? defaultEntryPort) : entryPortInput
+            }
+            onKeyDown={blockNonDigitKeyDown}
             onChange={(e) => onEntryPortChange(e.target.value)}
           />
         </FormField>
@@ -127,7 +166,12 @@ export function ChainMetadataForm({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div
+        className={cn(
+          'grid grid-cols-1 gap-4',
+          draft.egressMode === 'gateway' && showInboundControl ? 'md:grid-cols-3' : 'md:grid-cols-2',
+        )}
+      >
         <div className="flex flex-col gap-1.5">
           <span className="type-table text-fg">
             {t('chains.fieldEgressMode')}
@@ -193,6 +237,62 @@ export function ChainMetadataForm({
               ))}
             </Select>
           </FormField>
+        ) : null}
+
+        {showInboundSelect ? (
+          <FormField
+            id="chain-client-inbound-select"
+            label={t('chains.fieldClientInbound')}
+            error={inboundError}
+          >
+            <Select
+              id="chain-client-inbound-select"
+              data-testid="chain-client-inbound-select"
+              hasError={Boolean(inboundError)}
+              value={selectedTag}
+              onValueChange={(val) => onClientInboundTagChange?.(val)}
+            >
+              <option value="">
+                {t('chains.clientInboundDefaultOption', {
+                  transport: primaryInbound?.transport ?? 'xhttp',
+                  port: primaryInbound?.listen_port ?? 443,
+                })}
+              </option>
+              {namedInbounds.map((ib) => {
+                const base = ib.label ? `${ib.label} (${ib.tag})` : ib.tag;
+                const suffix = !ib.enabled ? ` · ${t('chains.clientInboundDisabledSuffix')}` : '';
+                return (
+                  <option key={ib.tag} value={ib.tag} disabled={!ib.enabled}>
+                    {`${base} · ${ib.transport} · ${ib.security_mode} · :${ib.listen_port}${suffix}`}
+                  </option>
+                );
+              })}
+              {selectedTag && !selectedInbound ? (
+                <option value={selectedTag} disabled>
+                  {`${selectedTag} (${t('chains.clientInboundMissingSuffix')})`}
+                </option>
+              ) : null}
+            </Select>
+          </FormField>
+        ) : showInboundControl && terminatingNode && primaryInbound ? (
+          <div className="flex flex-col gap-1.5" data-testid="chain-client-inbound-default-hint">
+            <span className="type-table text-fg">{t('chains.fieldClientInbound')}</span>
+            <div className="flex h-10 flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input/60 px-3">
+              <span className="type-mono-sm text-fg-secondary">
+                {t('chains.clientInboundDefaultShort', {
+                  transport: primaryInbound.transport,
+                  port: primaryInbound.listen_port,
+                })}
+              </span>
+              <Link
+                to="/nodes/$id/core/edit"
+                params={{ id: String(terminatingNode.id) }}
+                className="type-meta font-medium text-accent-signal hover:underline"
+              >
+                {t('chains.clientInboundAddOnNodeLink')}
+              </Link>
+            </div>
+          </div>
         ) : null}
       </div>
     </section>

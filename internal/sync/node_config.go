@@ -303,9 +303,15 @@ func (s *ClusterSyncer) validateNodeConfigOnAgent(
 	}
 
 	rpcCtx, cancel := s.withAgentTimeout(ctx)
+	dryRunWire, dryRunErr := s.buildDryRunWireConfig(prep)
+	if dryRunErr != nil {
+		cancel()
+		setAgentFailure(sanitizeSyncError(dryRunErr))
+		return
+	}
 	vresp, verr := coreClient.ValidateCoreConfig(rpcCtx, &proto.ValidateCoreConfigRequest{
 		CoreType: prep.coreType,
-		Config:   string(prep.rendered.WireConfig),
+		Config:   dryRunWire,
 	})
 	cancel()
 	if verr != nil {
@@ -423,6 +429,137 @@ func (s *ClusterSyncer) applyUpdatedNodeConfigDetached(ctx context.Context, save
 	}
 	result.Applied = true
 	result.AppliedHash = appliedHash
+
+	// Propagate terminating Xray inbound/SNI/port changes to upstream HAProxy nodes in reverse topo order
+	// while keeping syncMu held (never re-acquiring syncMu via ReconcileCluster/SyncNode).
+	if upstreamErr := s.reconcileUpstreamHAProxyPeersLocked(applyCtx, saved.ID); upstreamErr != nil {
+		result.ApplyError = sanitizeSyncError(upstreamErr)
+	}
+}
+
+func (s *ClusterSyncer) reconcileUpstreamHAProxyPeersLocked(ctx context.Context, targetNodeID int64) error {
+	loaded, err := s.loadClusterState(ctx, true, 0)
+	if err != nil {
+		return fmt.Errorf("reload cluster state for upstream haproxy sync: %w", err)
+	}
+	upstreamIDs := collectUpstreamHAProxyNodeIDs(targetNodeID, loaded.storeNodes, loaded.state.Chains)
+	if len(upstreamIDs) == 0 {
+		return nil
+	}
+	topoNodes := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
+	var peerErrs []error
+	for _, peer := range topoNodes {
+		if _, affected := upstreamIDs[peer.ID]; !affected {
+			continue
+		}
+		peerItem, rerr := s.renderClusterNodeConfig(loaded, peer)
+		if rerr != nil {
+			peerErrs = append(peerErrs, fmt.Errorf("render upstream haproxy %q: %w", peer.Name, rerr))
+			continue
+		}
+		if _, _, perr := s.pushItemWithOptions(ctx, peerItem, false); perr != nil {
+			peerErrs = append(peerErrs, fmt.Errorf("push upstream haproxy %q: %w", peer.Name, perr))
+		}
+	}
+	return errors.Join(peerErrs...)
+}
+
+func collectUpstreamHAProxyNodeIDs(targetNodeID int64, storeNodes []store.Node, chains []xray.ChainConfig) map[int64]struct{} {
+	coreByID := make(map[int64]string, len(storeNodes))
+	enabledByID := make(map[int64]bool, len(storeNodes))
+	for _, n := range storeNodes {
+		coreByID[n.ID] = normalizeNodeCoreType(n.CoreType)
+		enabledByID[n.ID] = n.Enabled
+	}
+	out := make(map[int64]struct{})
+	for _, c := range chains {
+		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole {
+			continue
+		}
+		hops := sortedChainHops(c.Hops)
+		targetIdx := -1
+		for i, h := range hops {
+			if h.Kind != xray.ChainHopKindGateway && h.NodeID == targetNodeID {
+				targetIdx = i
+				break
+			}
+		}
+		if targetIdx <= 0 {
+			continue
+		}
+		for i := 0; i < targetIdx; i++ {
+			h := hops[i]
+			if h.Kind == xray.ChainHopKindGateway || h.NodeID <= 0 || h.NodeID == targetNodeID {
+				continue
+			}
+			if enabledByID[h.NodeID] && coreByID[h.NodeID] == core.CoreTypeHAProxy {
+				out[h.NodeID] = struct{}{}
+			}
+		}
+	}
+	return out
+}
+
+func (s *ClusterSyncer) buildDryRunWireConfig(prep *preparedCandidate) (string, error) {
+	if prep == nil {
+		return "", nil
+	}
+	if prep.coreType != core.CoreTypeXray || prep.configMode == core.ConfigModeRaw || prep.loaded == nil {
+		return string(prep.rendered.WireConfig), nil
+	}
+	previewNodes, matchingChains, syntheticInbounds := buildPreviewNodesAndChains(prep)
+	if len(syntheticInbounds) == 0 {
+		return string(prep.rendered.WireConfig), nil
+	}
+	reg := s.registry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	synthState := prep.loaded.state
+	synthState.Nodes = previewNodes
+	// Merge real chains + synthetic direct chains for unbound inbounds.
+	existingIDs := make(map[int64]struct{}, len(synthState.Chains))
+	for _, c := range synthState.Chains {
+		existingIDs[c.ID] = struct{}{}
+	}
+	mergedChains := append([]xray.ChainConfig(nil), synthState.Chains...)
+	mergedBindings := append([]xray.SubscriptionBinding(nil), synthState.Bindings...)
+	for _, mc := range matchingChains {
+		if _, exists := existingIDs[mc.ID]; exists {
+			continue
+		}
+		mergedChains = append(mergedChains, mc)
+		mergedBindings = append(mergedBindings, xray.SubscriptionBinding{
+			XrayEmail:  "dryrun@waygate.local",
+			SubToken:   "dryrun-token",
+			ChainID:    mc.ID,
+			ClientUUID: samplePreviewClientUUID,
+			Status:     xray.UserStatusActive,
+			Enabled:    true,
+		})
+	}
+	synthState.Chains = mergedChains
+	synthState.Bindings = mergedBindings
+
+	synthContexts := make(map[int64]core.NodeContext, len(prep.loaded.nodeContexts))
+	for k, v := range prep.loaded.nodeContexts {
+		synthContexts[k] = v
+	}
+	for _, n := range previewNodes {
+		if n.ID == prep.node.ID {
+			synthContexts[n.ID] = core.NodeContextFromNode(n)
+			break
+		}
+	}
+	synthGraph, err := core.ResolveChainGraph(reg, synthState)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrConfigValidation, err)
+	}
+	rendered, _, err := renderCandidateWireConfig(prep.driver, synthState, prep.node, synthContexts, synthGraph, prep.loaded.haproxyMirrors, reg)
+	if err != nil {
+		return "", err
+	}
+	return string(rendered.WireConfig), nil
 }
 
 // ValidateNodeCandidateAgainstChains checks whether updating node fields (e.g., core_type or
@@ -443,17 +580,9 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 		reg = core.DefaultRegistry()
 	}
 
-	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	allNodes, subs, chains, err := s.loadCandidateStoreInputs(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("sync: list nodes: %w", err)
-	}
-	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
-	if err != nil {
-		return nil, fmt.Errorf("sync: list subscriptions: %w", err)
-	}
-	chains, err := s.store.ListChains(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("sync: list chains: %w", err)
+		return nil, err
 	}
 
 	candidateNode, drv, spec, overrideTmpl, err := applyCandidateNodeOverrides(base, cand, reg)
@@ -470,6 +599,9 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 
 	if err := drv.ValidateNode(nodeContexts[candidateNode.ID]); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfigValidation, err)
+	}
+	if err := s.validateCandidatePostDriverChecks(ctx, reg, candidateNode, nodeContexts[candidateNode.ID], nodeConfigs, allNodes, mergedNodes, chains, validateChainGraph); err != nil {
+		return nil, err
 	}
 
 	state, err := s.buildCandidateClusterState(ctx, nodeConfigs, chains, subs)
@@ -513,6 +645,22 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 		rendered:   rendered,
 		legacyHash: legacyHash,
 	}, nil
+}
+
+func (s *ClusterSyncer) loadCandidateStoreInputs(ctx context.Context) ([]store.Node, []store.Subscription, []store.Chain, error) {
+	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("sync: list nodes: %w", err)
+	}
+	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("sync: list subscriptions: %w", err)
+	}
+	chains, err := s.store.ListChains(ctx)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("sync: list chains: %w", err)
+	}
+	return allNodes, subs, chains, nil
 }
 
 func applyCandidateNodeOverrides(
@@ -805,6 +953,112 @@ func redactTemplateTextForCore(coreType, tmpl string) string {
 		}
 	}
 	return redactedConfigPlaceholder
+}
+
+func (s *ClusterSyncer) validateCandidatePostDriverChecks(
+	ctx context.Context,
+	reg *core.Registry,
+	candidateNode store.Node,
+	candidateCtx core.NodeContext,
+	nodeConfigs []xray.NodeConfig,
+	prevNodes []store.Node,
+	mergedNodes []store.Node,
+	chains []store.Chain,
+	validateChainGraph bool,
+) error {
+	if s.resolveIPs != nil && candidateNode.CoreType == core.CoreTypeXray {
+		clusterIPs := xray.CollectClusterIPs(nodeConfigs)
+		candXrayNode := candidateCtx.NormalizedNode()
+		for _, dest := range xray.CollectNodeExternalRealityDests(candXrayNode) {
+			if err := xray.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, s.resolveIPs); err != nil {
+				return fmt.Errorf("%w: external reality_dest %q: %w", ErrConfigValidation, dest, err)
+			}
+		}
+	}
+	if !validateChainGraph {
+		return nil
+	}
+	if err := validateCandidateClientInboundRefs(reg, candidateNode, candidateCtx, prevNodes, mergedNodes, chains); err != nil {
+		return err
+	}
+	return s.validateCandidateDedicatedMirrorPorts(ctx, candidateNode)
+}
+
+func validateCandidateClientInboundRefs(
+	reg *core.Registry,
+	candidateNode store.Node,
+	candidateCtx core.NodeContext,
+	prevNodes []store.Node,
+	mergedNodes []store.Node,
+	chains []store.Chain,
+) error {
+	if len(chains) == 0 {
+		return nil
+	}
+	prevByID := indexStoreNodesByID(prevNodes)
+	mergedByID := indexStoreNodesByID(mergedNodes)
+	inbounds, err := core.ResolveNodeClientInbounds(reg, candidateCtx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrConfigValidation, err)
+	}
+	for _, ch := range chains {
+		tag := strings.TrimSpace(ch.ClientInboundTag)
+		if tag == "" {
+			continue
+		}
+		if !chainTerminatesOnNode(ch.Hops, prevByID, mergedByID, candidateNode.ID) {
+			continue
+		}
+		desc, found := core.FindClientInbound(inbounds, tag)
+		if !found {
+			return fmt.Errorf("%w: cannot remove or rename client_inbound %q on node %q while chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
+		}
+		if !desc.Enabled && ch.Enabled && ch.EgressMode != xray.ChainModeBlackhole {
+			return fmt.Errorf("%w: cannot disable client_inbound %q on node %q while enabled chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
+		}
+	}
+	return nil
+}
+
+func indexStoreNodesByID(nodes []store.Node) map[int64]store.Node {
+	out := make(map[int64]store.Node, len(nodes))
+	for _, n := range nodes {
+		out[n.ID] = n
+	}
+	return out
+}
+
+func chainTerminatesOnNode(hops []store.ChainHop, prevByID, mergedByID map[int64]store.Node, nodeID int64) bool {
+	sorted := sortedStoreChainHops(hops)
+	return hopIndexTargetsNode(sorted, resolveStoreChainTerminatingIdx(sorted, prevByID), nodeID) ||
+		hopIndexTargetsNode(sorted, resolveStoreChainTerminatingIdx(sorted, mergedByID), nodeID)
+}
+
+func hopIndexTargetsNode(hops []store.ChainHop, idx int, nodeID int64) bool {
+	return idx >= 0 && idx < len(hops) && hops[idx].IsNode() && hops[idx].NodeIDValue() == nodeID
+}
+
+func (s *ClusterSyncer) validateCandidateDedicatedMirrorPorts(ctx context.Context, candidateNode store.Node) error {
+	if normalizeNodeCoreType(candidateNode.CoreType) != core.CoreTypeXray {
+		return nil
+	}
+	mirrors, err := s.store.ListMirrors(ctx, store.MirrorFilter{NodeID: &candidateNode.ID})
+	if err != nil {
+		return fmt.Errorf("sync: list mirrors for node %q: %w", candidateNode.Name, err)
+	}
+	if len(mirrors) == 0 {
+		return nil
+	}
+	portCfg := effectiveNodeMirrorPorts(candidateNode)
+	for _, mir := range mirrors {
+		if !mir.Enabled || mir.ListenMode != store.MirrorListenModeDedicatedPort {
+			continue
+		}
+		if col := checkStaticNodePortCollision(candidateNode, portCfg, mir.ListenPort); col != nil {
+			return fmt.Errorf("%w: %s (mirror %q)", ErrConfigConflict, col.message, mir.Domain)
+		}
+	}
+	return nil
 }
 
 func sha256HexBytes(b []byte) string {

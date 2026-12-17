@@ -6,6 +6,7 @@ import type {
   NodeDTO,
   NodeMetricSummaryDTO,
 } from '@/api/types';
+import { projectMockNodeClientInbounds } from './clientInboundsProjection';
 import { MOCK_NODES, STORY_NOW } from './fixtures';
 import { MOCK_METRICS_SUMMARY } from './fixturesOps';
 
@@ -44,12 +45,19 @@ function cloneInstalledCores(cores?: InstalledCoreInfoDTO[]): InstalledCoreInfoD
 }
 
 function cloneNode(node: NodeDTO): NodeDTO {
-  return {
+  const clonedCoreConfig = node.core_config
+    ? (JSON.parse(JSON.stringify(node.core_config)) as Record<string, unknown>)
+    : undefined;
+  const base: NodeDTO = {
     ...node,
-    core_config: node.core_config ? { ...node.core_config } : undefined,
+    core_config: clonedCoreConfig,
     dns_provider_meta: { ...node.dns_provider_meta },
     ip_provider_meta: { ...node.ip_provider_meta },
     installed_cores: cloneInstalledCores(node.installed_cores),
+  };
+  return {
+    ...base,
+    client_inbounds: projectMockNodeClientInbounds(base),
   };
 }
 

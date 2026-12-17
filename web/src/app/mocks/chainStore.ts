@@ -1,0 +1,133 @@
+import type { ChainDTO, CreateChainRequest, PatchChainRequest } from '@/api/types';
+import { MOCK_CHAINS, MOCK_GATEWAYS, STORY_NOW } from './fixtures';
+import { getMockNode, listMockNodes } from './nodeStore';
+
+function cloneChain(c: ChainDTO): ChainDTO {
+  return {
+    ...c,
+    client_inbound_tag: c.client_inbound_tag ?? '',
+    hops: c.hops.map((h) => ({ ...h })),
+  };
+}
+
+let chainsState: ChainDTO[] = MOCK_CHAINS.map(cloneChain);
+let nextChainId = Math.max(0, ...MOCK_CHAINS.map((c) => c.id)) + 1;
+
+export function resetMockChainStore(): void {
+  chainsState = MOCK_CHAINS.map(cloneChain);
+  nextChainId = Math.max(0, ...MOCK_CHAINS.map((c) => c.id)) + 1;
+}
+
+export function listMockChains(): ChainDTO[] {
+  return chainsState.map(cloneChain);
+}
+
+export function getMockChain(id: number): ChainDTO | undefined {
+  const found = chainsState.find((c) => c.id === id);
+  return found ? cloneChain(found) : undefined;
+}
+
+function hydrateHops(chainId: number, hopsInput: NonNullable<CreateChainRequest['hops']>): ChainDTO['hops'] {
+  return hopsInput.map((h, idx) => {
+    const kind = h.kind === 'gateway' ? 'gateway' : 'node';
+    const node = kind === 'node' && h.node_id ? getMockNode(h.node_id) : undefined;
+    const gw =
+      kind === 'gateway' && h.gateway_id ? MOCK_GATEWAYS.find((g) => g.id === h.gateway_id) : undefined;
+    return {
+      id: chainId * 100 + idx + 1,
+      hop_order: h.hop_order ?? idx,
+      kind,
+      node_id: kind === 'node' ? (h.node_id ?? null) : null,
+      node_name: node?.name ?? '',
+      gateway_id: kind === 'gateway' ? (h.gateway_id ?? null) : null,
+      gateway_name: gw?.name ?? '',
+      transit_family: h.transit_family ?? (kind === 'gateway' ? 'auto' : 'ipv4'),
+      transit_uuid: h.transit_uuid ?? '',
+    };
+  });
+}
+
+export function createMockChain(body: Partial<CreateChainRequest>): ChainDTO {
+  const id = nextChainId++;
+  const created: ChainDTO = {
+    id,
+    name: (body.name ?? '').trim() || `chain-${id}`,
+    label: (body.label ?? '').trim(),
+    entry_port: typeof body.entry_port === 'number' ? body.entry_port : 0,
+    client_inbound_tag: (body.client_inbound_tag ?? '').trim(),
+    egress_mode: body.egress_mode ?? 'direct',
+    gateway_id: body.egress_mode === 'gateway' ? (body.gateway_id ?? null) : null,
+    enabled: body.enabled ?? true,
+    hops: body.hops?.length ? hydrateHops(id, body.hops) : MOCK_CHAINS[0]!.hops.map((h) => ({ ...h })),
+    created_at: STORY_NOW,
+    updated_at: STORY_NOW,
+  };
+  chainsState.push(created);
+  return cloneChain(created);
+}
+
+export function patchMockChain(id: number, patch: Partial<PatchChainRequest>): ChainDTO | null {
+  const idx = chainsState.findIndex((c) => c.id === id);
+  if (idx === -1) return null;
+  const current = chainsState[idx]!;
+  const updated: ChainDTO = {
+    ...current,
+    ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+    ...(patch.label !== undefined ? { label: patch.label.trim() } : {}),
+    ...(patch.entry_port !== undefined ? { entry_port: patch.entry_port } : {}),
+    ...(patch.client_inbound_tag !== undefined
+      ? { client_inbound_tag: patch.client_inbound_tag.trim() }
+      : {}),
+    ...(patch.egress_mode !== undefined ? { egress_mode: patch.egress_mode } : {}),
+    ...(patch.gateway_id !== undefined ? { gateway_id: patch.gateway_id } : {}),
+    ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
+    ...(patch.hops !== undefined ? { hops: hydrateHops(id, patch.hops) } : {}),
+    updated_at: STORY_NOW,
+  };
+  chainsState[idx] = updated;
+  return cloneChain(updated);
+}
+
+export function deleteMockChain(id: number): boolean {
+  const idx = chainsState.findIndex((c) => c.id === id);
+  if (idx === -1) return false;
+  chainsState.splice(idx, 1);
+  return true;
+}
+
+export function findMockInboundReferenceConflict(
+  nodeId: number,
+  nextCoreConfig: Record<string, unknown>,
+): string | null {
+  const nodesById = new Map(listMockNodes().map((n) => [n.id, n]));
+  const rawInbounds = Array.isArray(nextCoreConfig.client_inbounds) ? nextCoreConfig.client_inbounds : [];
+  const enabledTags = new Set<string>();
+  const allTags = new Set<string>();
+  for (const item of rawInbounds) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const tag = typeof rec.tag === 'string' ? rec.tag.trim().toLowerCase() : '';
+    if (!tag) continue;
+    allTags.add(tag);
+    if (rec.enabled !== false) enabledTags.add(tag);
+  }
+
+  for (const chain of chainsState) {
+    const tag = (chain.client_inbound_tag ?? '').trim();
+    if (!tag) continue;
+    const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
+    const termHop = sorted.find((h) => {
+      if (h.kind !== 'node' || h.node_id === null) return false;
+      const n = nodesById.get(h.node_id);
+      return n && n.core_type !== 'haproxy' && n.core_type !== 'none';
+    });
+    if (!termHop || termHop.node_id !== nodeId) continue;
+    if (!allTags.has(tag)) {
+      return `cannot remove client_inbound "${tag}": referenced by chain "${chain.name}"`;
+    }
+    if (!enabledTags.has(tag)) {
+      return `cannot disable client_inbound "${tag}": referenced by chain "${chain.name}"`;
+    }
+  }
+  return null;
+}

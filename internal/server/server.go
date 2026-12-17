@@ -60,6 +60,7 @@ type Server struct {
 	webEmbedded bool
 	now         func() time.Time
 	logger      *slog.Logger
+	reconcileMu *sync.Mutex
 
 	sseHub               *SSEHub
 	connectedIPs         ConnectedIPProvider
@@ -132,6 +133,7 @@ func New(cfg Config) (*Server, error) {
 		webEmbedded:          embedded,
 		now:                  nowFn,
 		logger:               cfg.Logger,
+		reconcileMu:          cfg.ReconcileMu,
 		sseHub:               resolveServerSSEHub(cfg.SSEHub, nowFn),
 		connectedIPs:         cfg.ConnectedIPs,
 		latestNodeSnapshot:   cfg.LatestNodeSnapshot,
@@ -190,6 +192,14 @@ func (s *Server) effectiveLogger() *slog.Logger {
 		return s.logger
 	}
 	return slog.Default()
+}
+
+func (s *Server) lockReconcile() func() {
+	if s == nil || s.reconcileMu == nil {
+		return func() {}
+	}
+	s.reconcileMu.Lock()
+	return s.reconcileMu.Unlock
 }
 
 func normalizeSecureCookies(raw string) (string, error) {

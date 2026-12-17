@@ -9,6 +9,7 @@ export function validateSNIMuxEntryPort(
   issues: GraphValidationIssue[],
 ): void {
   if (
+    draft.clientInboundTag.trim() !== '' ||
     terminatingHopIdx !== 0 ||
     terminatingNode === null ||
     !(terminatingNode.behind_sni_mux || terminatingNode.exit_sni_mux) ||

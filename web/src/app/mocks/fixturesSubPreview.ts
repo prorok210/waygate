@@ -1,4 +1,4 @@
-import type { NodeDTO, NodeSubscriptionPreviewsDTO } from '@/api/types';
+import type { ChainDTO, NodeDTO, NodeSubscriptionPreviewsDTO } from '@/api/types';
 
 const SAMPLE_PREVIEW_UUID = '00000000-0000-4000-8000-000000000001';
 
@@ -97,6 +97,7 @@ export function buildMockNodeSubscriptionPreviews(
   configMode: string,
   coreConfig: Record<string, unknown>,
   allNodes: readonly NodeDTO[],
+  chains: readonly ChainDTO[] = [],
 ): NodeSubscriptionPreviewsDTO | undefined {
   if (coreType !== 'xray' || configMode === 'raw') return undefined;
 
@@ -285,12 +286,84 @@ export function buildMockNodeSubscriptionPreviews(
     ],
   };
 
+  const boundTags = new Set<string>();
+  const nodesById = new Map(allNodes.map((n) => [n.id, n]));
+  for (const chain of chains) {
+    if (!chain.enabled || chain.egress_mode === 'blackhole') continue;
+    const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
+    const termHop = sorted.find((h) => {
+      if (h.kind !== 'node' || h.node_id === null) return false;
+      const n = nodesById.get(h.node_id);
+      return n && n.core_type !== 'haproxy' && n.core_type !== 'none';
+    });
+    if (termHop?.node_id === node.id) {
+      boundTags.add((chain.client_inbound_tag ?? '').trim());
+    }
+  }
+
+  const extraInbounds = Array.isArray(coreConfig.client_inbounds)
+    ? coreConfig.client_inbounds.filter(
+        (item): item is Record<string, unknown> =>
+          typeof item === 'object' &&
+          item !== null &&
+          !Array.isArray(item) &&
+          (item as Record<string, unknown>).enabled !== false &&
+          typeof (item as Record<string, unknown>).tag === 'string' &&
+          String((item as Record<string, unknown>).tag).trim() !== '',
+      )
+    : [];
+
+  const syntheticInbounds: string[] = [];
+  if (!boundTags.has('')) syntheticInbounds.push('');
+  const vlessLines = [vlessUri];
+  for (const ib of extraInbounds) {
+    const ibTag = asStr(ib.tag).trim().toLowerCase();
+    if (!boundTags.has(ibTag)) syntheticInbounds.push(ibTag);
+    const ibSecMode = asStr(ib.security_mode, 'reality');
+    const ibPubSec = ibSecMode === 'reality' ? 'reality' : 'tls';
+    const ibTransport = asStr(ib.transport, 'xhttp');
+    const ibCdnHost = asStr(ib.cdn_host).trim();
+    const ibHost = ibCdnHost || pubDomain || node.public_ipv4 || host;
+    const ibPort = asPosInt(ib.cdn_port, asPosInt(ib.port, 443));
+    const ibSni =
+      ibPubSec === 'reality' ? asStr(ib.reality_sni, sni) : asStr(ib.tls_sni) || pubDomain || ibHost;
+    const ibParams = new URLSearchParams({
+      encryption: 'none',
+      security: ibPubSec,
+      sni: ibSni,
+      fp: asStr(ib.client_fingerprint, fp),
+      type: ibTransport === 'vision' ? 'tcp' : ibTransport,
+    });
+    if (ibTransport === 'vision') ibParams.set('flow', 'xtls-rprx-vision');
+    if (ibPubSec === 'reality') {
+      ibParams.set('pbk', node.reality_public_key || 'example-public-key');
+      ibParams.set('sid', node.reality_short_id || '01020304');
+    }
+    if (ibTransport === 'ws') ibParams.set('path', asStr(ib.ws_path, '/ws'));
+    const ibLabel = `${node.name} [${ibTag}]`;
+    vlessLines.push(
+      `vless://${SAMPLE_PREVIEW_UUID}@${ibHost}:${ibPort}?${ibParams.toString()}#${encodeURIComponent(ibLabel)}`,
+    );
+    clashLines.push(
+      `  - name: "${ibLabel}"`,
+      '    type: "vless"',
+      `    server: "${ibHost}"`,
+      `    port: ${ibPort}`,
+      `    uuid: "${SAMPLE_PREVIEW_UUID}"`,
+      `    network: "${ibTransport === 'vision' ? 'tcp' : ibTransport}"`,
+      ...(ibTransport === 'vision' ? ['    flow: "xtls-rprx-vision"'] : []),
+      '    tls: true',
+      `    servername: "${ibSni}"`,
+    );
+  }
+
   return {
-    vless: vlessUri,
+    vless: vlessLines.join('\n'),
     clash: clashLines.join('\n') + '\n',
     singbox: JSON.stringify(singboxObj, null, 2) + '\n',
     xray: JSON.stringify(xrayObj, null, 2) + '\n',
-    endpoints_count: 1,
-    synthetic: false,
+    endpoints_count: vlessLines.length,
+    synthetic: syntheticInbounds.length > 0,
+    ...(syntheticInbounds.length > 0 ? { synthetic_inbounds: syntheticInbounds } : {}),
   };
 }

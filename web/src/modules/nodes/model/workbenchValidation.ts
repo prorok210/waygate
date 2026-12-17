@@ -1,5 +1,6 @@
-import type { NodeConfigMode, NodeConfigPreviewDTO, NodeConfigSnapshotDTO } from '@/api/types';
+import type { NodeConfigMode, NodeConfigPreviewDTO, NodeConfigSnapshotDTO, NodeDTO } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
+import { validateAllClientInbounds } from './clientInboundsValidation';
 import {
   buildSideBySideRows,
   computeLineDiff,
@@ -8,6 +9,7 @@ import {
   formatConfigForDisplay,
   stableJson,
 } from './configSyntax';
+import { findHAProxyNumericValidationError, findXrayNumericValidationError } from './nodeNumericValidation';
 import { findXraySecurityValidationCode } from './xraySecurityModel';
 
 export function buildWorkbenchDiffState(input: {
@@ -43,6 +45,7 @@ export function buildWorkbenchDiffState(input: {
 }
 
 export interface WorkbenchValidationInput {
+  node?: NodeDTO;
   draftMode: NodeConfigMode;
   draftCoreType?: string;
   draftCoreConfig?: Record<string, unknown>;
@@ -143,6 +146,32 @@ export function findWorkbenchValidationIssue(
         severity: 'error',
         title: t('nodes.workbench.validationFailedTitle'),
         description: descMap[xrayCode],
+      };
+    }
+    const inboundErr = validateAllClientInbounds(input.draftCoreConfig, input.node, t);
+    if (inboundErr) {
+      return {
+        severity: 'error',
+        title: t('nodes.workbench.validationFailedTitle'),
+        description: inboundErr,
+      };
+    }
+    const xrayNumericErr = findXrayNumericValidationError(input.draftCoreConfig, t);
+    if (xrayNumericErr) {
+      return {
+        severity: 'error',
+        title: t('nodes.workbench.validationFailedTitle'),
+        description: xrayNumericErr,
+      };
+    }
+  }
+  if (input.draftMode === 'managed' && input.draftCoreType === 'haproxy' && input.draftCoreConfig) {
+    const haproxyNumericErr = findHAProxyNumericValidationError(input.draftCoreConfig, t);
+    if (haproxyNumericErr) {
+      return {
+        severity: 'error',
+        title: t('nodes.workbench.validationFailedTitle'),
+        description: haproxyNumericErr,
       };
     }
   }

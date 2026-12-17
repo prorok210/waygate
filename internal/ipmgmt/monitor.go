@@ -77,18 +77,25 @@ type DegradationEvent struct {
 // DegradationHandler receives IP degradation and recovery callbacks for alert integration.
 type DegradationHandler func(ctx context.Context, event DegradationEvent)
 
+// PortProbeTarget specifies one public TCP/TLS port and its optional per-port SNI.
+type PortProbeTarget struct {
+	Port int
+	SNI  string
+}
+
 // MonitoredNode describes the public IPs and probe settings of one cluster node.
 type MonitoredNode struct {
-	ID         int64
-	Name       string
-	CoreType   string // optional; "none" nodes skip public IP probing
-	PublicIPv4 string
-	PublicIPv6 string
-	Port       int    // defaults to DefaultProbePort (443) when 0 and !ChainAware
-	Ports      []int  // chain-aware public probe ports (used when ChainAware == true)
-	ChainAware bool   // when true, probe only deduplicated valid ports in Ports (0 targets if empty)
-	SNI        string // REALITY / TLS SNI (optional; empty performs TCP-only probe)
-	Enabled    bool
+	ID          int64
+	Name        string
+	CoreType    string // optional; "none" nodes skip public IP probing
+	PublicIPv4  string
+	PublicIPv6  string
+	Port        int               // defaults to DefaultProbePort (443) when 0 and !ChainAware
+	Ports       []int             // chain-aware public probe ports (used when ChainAware == true and PortTargets empty)
+	PortTargets []PortProbeTarget // optional per-port SNI probe targets (preferred when non-empty)
+	ChainAware  bool              // when true, probe only deduplicated valid ports in PortTargets/Ports (0 targets if empty)
+	SNI         string            // REALITY / TLS SNI fallback (optional; empty performs TCP-only probe)
+	Enabled     bool
 }
 
 // NodeListProvider supplies the current list of nodes to monitor on each tick.
@@ -765,27 +772,65 @@ func resolveMonitoredPorts(n MonitoredNode) []int {
 	return ports
 }
 
+func resolveMonitoredPortTargets(n MonitoredNode) []PortProbeTarget {
+	if len(n.PortTargets) > 0 {
+		byPort := make(map[int]string, len(n.PortTargets))
+		for _, pt := range n.PortTargets {
+			if pt.Port < 1 || pt.Port > 65535 {
+				continue
+			}
+			sni := strings.TrimSpace(pt.SNI)
+			if sni == "" {
+				sni = strings.TrimSpace(n.SNI)
+			}
+			if prev, exists := byPort[pt.Port]; !exists || (prev == "" && sni != "") {
+				byPort[pt.Port] = sni
+			}
+		}
+		if len(byPort) == 0 {
+			return nil
+		}
+		out := make([]PortProbeTarget, 0, len(byPort))
+		for port, sni := range byPort {
+			out = append(out, PortProbeTarget{Port: port, SNI: sni})
+		}
+		sort.Slice(out, func(i, j int) bool {
+			return out[i].Port < out[j].Port
+		})
+		return out
+	}
+	ports := resolveMonitoredPorts(n)
+	if len(ports) == 0 {
+		return nil
+	}
+	out := make([]PortProbeTarget, 0, len(ports))
+	for _, port := range ports {
+		out = append(out, PortProbeTarget{Port: port, SNI: n.SNI})
+	}
+	return out
+}
+
 func buildProbeTargets(nodes []MonitoredNode) []ProbeTarget {
 	var targets []ProbeTarget
 	for _, n := range nodes {
 		if !n.Enabled || strings.EqualFold(strings.TrimSpace(n.CoreType), "none") {
 			continue
 		}
-		ports := resolveMonitoredPorts(n)
-		if len(ports) == 0 {
+		portTargets := resolveMonitoredPortTargets(n)
+		if len(portTargets) == 0 {
 			continue
 		}
 		v4 := strings.TrimSpace(n.PublicIPv4)
 		v6 := strings.TrimSpace(n.PublicIPv6)
-		for _, port := range ports {
+		for _, pt := range portTargets {
 			if v4 != "" {
 				targets = append(targets, ProbeTarget{
 					NodeID:   n.ID,
 					NodeName: n.Name,
 					IP:       v4,
 					Family:   FamilyIPv4,
-					Port:     port,
-					SNI:      n.SNI,
+					Port:     pt.Port,
+					SNI:      pt.SNI,
 				})
 			}
 			if v6 != "" {
@@ -794,8 +839,8 @@ func buildProbeTargets(nodes []MonitoredNode) []ProbeTarget {
 					NodeName: n.Name,
 					IP:       v6,
 					Family:   FamilyIPv6,
-					Port:     port,
-					SNI:      n.SNI,
+					Port:     pt.Port,
+					SNI:      pt.SNI,
 				})
 			}
 		}

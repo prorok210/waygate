@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/notify"
@@ -435,6 +436,12 @@ func (p *telegramControlProvider) ToggleChain(ctx context.Context, actor notify.
 	next.Hops = append([]store.ChainHop(nil), prev.Hops...)
 	next.Enabled = !prev.Enabled
 
+	if next.Enabled && next.EgressMode != xray.ChainModeBlackhole {
+		if err := p.validateEnabledChainGraph(ctx, next); err != nil {
+			return notify.ChainDetail{}, err
+		}
+	}
+
 	if err := p.store.UpdateChain(ctx, &next); err != nil {
 		return notify.ChainDetail{}, err
 	}
@@ -459,6 +466,28 @@ func (p *telegramControlProvider) ToggleChain(ctx context.Context, actor notify.
 		return notify.ChainDetail{}, err
 	}
 	return p.buildChainDetail(ctx, updated)
+}
+
+func (p *telegramControlProvider) validateEnabledChainGraph(ctx context.Context, cand store.Chain) error {
+	allNodes, err := p.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return fmt.Errorf("load cluster nodes for chain validation: %w", err)
+	}
+	allChains, err := p.store.ListChains(ctx)
+	if err != nil {
+		return fmt.Errorf("load cluster chains for validation: %w", err)
+	}
+	// Keep chainEnabled=false so structural/inbound-port checks run without rejecting
+	// chains whose nodes are currently disabled (matching TestTelegramInteractiveBotFullE2E).
+	nodeConfigs := buildValidationNodeConfigs(allNodes, false)
+	chainConfigs := buildValidationChainConfigs(allChains, cand, cand.ID)
+	if _, err := core.ResolveChainGraph(core.DefaultRegistry(), xray.ClusterState{
+		Nodes:  nodeConfigs,
+		Chains: chainConfigs,
+	}); err != nil {
+		return fmt.Errorf("cannot enable chain %q: %w", cand.Name, err)
+	}
+	return nil
 }
 
 func (p *telegramControlProvider) ListAlertRules(ctx context.Context) ([]metrics.AlertRule, error) {

@@ -15,6 +15,8 @@ const (
 
 	MaxChainHops = 16
 
+	MaxClientInboundsPerNode = 16
+
 	ChainModeDirect    = "direct"
 	ChainModeGateway   = "gateway"
 	ChainModeBlackhole = "blackhole"
@@ -168,15 +170,16 @@ type ChainHopConfig struct {
 
 // ChainConfig describes an ordered 1..16-hop proxy chain and its egress mode.
 type ChainConfig struct {
-	ID              int64
-	Name            string
-	Label           string
-	EntryPort       int
-	EgressMode      string // "direct" | "gateway" | "blackhole"
-	GatewayID       int64
-	GatewayOutbound json.RawMessage
-	Enabled         bool
-	Hops            []ChainHopConfig
+	ID               int64
+	Name             string
+	Label            string
+	EntryPort        int
+	ClientInboundTag string
+	EgressMode       string // "direct" | "gateway" | "blackhole"
+	GatewayID        int64
+	GatewayOutbound  json.RawMessage
+	Enabled          bool
+	Hops             []ChainHopConfig
 }
 
 // SubscriptionBinding binds a subscription to a chain with a per-chain client UUID.

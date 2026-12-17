@@ -13,42 +13,43 @@ const (
 )
 
 type rawXrayCoreHints struct {
-	ClientTransport     string                 `json:"client_transport"`
-	TransitTransport    string                 `json:"transit_transport"`
-	SecurityMode        string                 `json:"security_mode"`
-	TLSCertFile         string                 `json:"tls_cert_file"`
-	TLSKeyFile          string                 `json:"tls_key_file"`
-	TLSSNI              string                 `json:"tls_sni"`
-	TLSALPN             []string               `json:"tls_alpn"`
-	TLSRejectUnknownSNI *bool                  `json:"tls_reject_unknown_sni"`
-	NoneListenAddr      string                 `json:"none_listen_addr"`
-	CDNHost             string                 `json:"cdn_host"`
-	CDNPort             int                    `json:"cdn_port"`
-	RealityMode         string                 `json:"reality_mode"`
-	RealitySNI          string                 `json:"reality_sni"`
-	RealityDest         string                 `json:"reality_dest"`
-	CoverTLSPort        int                    `json:"cover_tls_port"`
-	ExitSNIMux          *bool                  `json:"exit_sni_mux"`
-	DirectPort          int                    `json:"direct_port"`
-	TransitPort         int                    `json:"transit_port"`
-	ShortIDs            []string               `json:"short_ids"`
-	ClientFingerprint   string                 `json:"client_fingerprint"`
-	SpiderX             string                 `json:"spider_x"`
-	XHTTPPath           string                 `json:"xhttp_path"`
-	XHTTPMode           string                 `json:"xhttp_mode"`
-	XHTTPHost           string                 `json:"xhttp_host"`
-	XPaddingBytes       string                 `json:"x_padding_bytes"`
-	XHTTPDownload       *rawXHTTPDownloadHints `json:"xhttp_download"`
-	XMux                *rawXMuxHints          `json:"xmux"`
-	TransitXMux         *rawXMuxHints          `json:"transit_xmux"`
-	Sockopt             *rawSockoptHints       `json:"sockopt"`
-	DomainStrategy      string                 `json:"domain_strategy"`
-	BlockPrivateIPs     string                 `json:"block_private_ips"`
-	WSPath              string                 `json:"ws_path"`
-	WSHost              string                 `json:"ws_host"`
-	GRPCServiceName     string                 `json:"grpc_service_name"`
-	HTTPUpgradePath     string                 `json:"httpupgrade_path"`
-	HTTPUpgradeHost     string                 `json:"httpupgrade_host"`
+	ClientTransport     string                  `json:"client_transport"`
+	TransitTransport    string                  `json:"transit_transport"`
+	SecurityMode        string                  `json:"security_mode"`
+	TLSCertFile         string                  `json:"tls_cert_file"`
+	TLSKeyFile          string                  `json:"tls_key_file"`
+	TLSSNI              string                  `json:"tls_sni"`
+	TLSALPN             []string                `json:"tls_alpn"`
+	TLSRejectUnknownSNI *bool                   `json:"tls_reject_unknown_sni"`
+	NoneListenAddr      string                  `json:"none_listen_addr"`
+	CDNHost             string                  `json:"cdn_host"`
+	CDNPort             int                     `json:"cdn_port"`
+	RealityMode         string                  `json:"reality_mode"`
+	RealitySNI          string                  `json:"reality_sni"`
+	RealityDest         string                  `json:"reality_dest"`
+	CoverTLSPort        int                     `json:"cover_tls_port"`
+	ExitSNIMux          *bool                   `json:"exit_sni_mux"`
+	DirectPort          int                     `json:"direct_port"`
+	TransitPort         int                     `json:"transit_port"`
+	ShortIDs            []string                `json:"short_ids"`
+	ClientFingerprint   string                  `json:"client_fingerprint"`
+	SpiderX             string                  `json:"spider_x"`
+	XHTTPPath           string                  `json:"xhttp_path"`
+	XHTTPMode           string                  `json:"xhttp_mode"`
+	XHTTPHost           string                  `json:"xhttp_host"`
+	XPaddingBytes       string                  `json:"x_padding_bytes"`
+	XHTTPDownload       *rawXHTTPDownloadHints  `json:"xhttp_download"`
+	XMux                *rawXMuxHints           `json:"xmux"`
+	TransitXMux         *rawXMuxHints           `json:"transit_xmux"`
+	Sockopt             *rawSockoptHints        `json:"sockopt"`
+	DomainStrategy      string                  `json:"domain_strategy"`
+	BlockPrivateIPs     string                  `json:"block_private_ips"`
+	WSPath              string                  `json:"ws_path"`
+	WSHost              string                  `json:"ws_host"`
+	GRPCServiceName     string                  `json:"grpc_service_name"`
+	HTTPUpgradePath     string                  `json:"httpupgrade_path"`
+	HTTPUpgradeHost     string                  `json:"httpupgrade_host"`
+	ClientInbounds      []rawClientInboundHints `json:"client_inbounds"`
 }
 
 type rawXHTTPDownloadHints struct {
@@ -155,6 +156,7 @@ type parsedNodeHints struct {
 	grpcServiceName     string
 	httpUpgradePath     string
 	httpUpgradeHost     string
+	clientInbounds      []parsedClientInbound
 	haDefaultPort       int
 	haSendProxyV2       bool
 }
@@ -228,6 +230,11 @@ func applyXrayCoreHints(hints *parsedNodeHints, xh rawXrayCoreHints, nodeName st
 	if err := applyXrayCoreStringHints(hints, xh, nodeName); err != nil {
 		return err
 	}
+	inbounds, err := parseRawClientInbounds(xh.ClientInbounds, nodeName)
+	if err != nil {
+		return err
+	}
+	hints.clientInbounds = inbounds
 	if err := applyXrayCoreDownloadHints(hints, xh.XHTTPDownload, nodeName); err != nil {
 		return err
 	}

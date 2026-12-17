@@ -84,6 +84,7 @@ export function ChainsPage() {
       return (
         chain.name.toLowerCase().includes(q) ||
         chain.label.toLowerCase().includes(q) ||
+        (chain.client_inbound_tag ?? '').toLowerCase().includes(q) ||
         formatLocalizedEgressLabel(chain, gatewaysById, t).toLowerCase().includes(q) ||
         formatEgressLabel(chain, gatewaysById).toLowerCase().includes(q)
       );

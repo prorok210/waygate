@@ -765,7 +765,8 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		TrustProxyClient: a.cfg.TrustProxyClient,
 		TrustedProxies:   trustedProxies,
 		SecureCookies:    a.cfg.SecureCookies,
-		Nodes:            &nodeControllerAdapter{syncer: a.syncer},
+		ReconcileMu:      reconcileMu,
+		Nodes:            &nodeControllerAdapter{syncer: a.syncer, reconcileMu: reconcileMu},
 		Gateways: &gatewayServiceAdapter{
 			store:           a.store,
 			cipher:          a.box,
@@ -1235,7 +1236,7 @@ func (a *App) listMonitoredNodes(ctx context.Context) ([]ipmgmt.MonitoredNode, e
 	}
 	out := make([]ipmgmt.MonitoredNode, 0, len(nodes))
 	for _, n := range nodes {
-		out = append(out, toMonitoredNodeWithChains(n, chains, false))
+		out = append(out, toMonitoredNodeWithCluster(n, chains, nodes, false))
 	}
 	return out, nil
 }

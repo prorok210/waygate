@@ -16,6 +16,7 @@ export type { PatchbayHopSpec } from '../model/edgePillView';
 
 export interface WrappingPatchbayProps {
   entryPort: number;
+  clientInboundTag?: string;
   egressMode: ChainEgressMode;
   egressGatewayId: number | null;
   hops: PatchbayHopSpec[];
@@ -32,6 +33,7 @@ export interface WrappingPatchbayProps {
 
 export function WrappingPatchbay({
   entryPort,
+  clientInboundTag,
   egressMode,
   egressGatewayId,
   hops,
@@ -67,7 +69,7 @@ export function WrappingPatchbay({
           : t('chains.egressGatewayFull')
         : t('chains.egressDirectFull');
 
-  const entryPortInfo = resolveChainEntryPort({ entryPort, hops, nodesById });
+  const entryPortInfo = resolveChainEntryPort({ entryPort, hops, nodesById, clientInboundTag });
   const entryLabel = t('chains.clientsEntry', { port: `:${entryPortInfo.port}` });
   const entryTooltip = entryPortInfo.isDefault
     ? t('chains.entryPortDefaultTooltip', { port: String(entryPortInfo.port) })
@@ -231,6 +233,7 @@ export function WrappingPatchbay({
                 hopIndex: hopIdx,
                 entryPort,
                 role: hop.role,
+                clientInboundTag,
               });
               port = hopPort.port;
               isDefaultPort = hopPort.isDefault;

@@ -759,7 +759,13 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await injectSessionCookies(page, api);
       await page.goto(`/nodes/${node.id}/core/edit`);
 
-      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
+      await page.getByTestId('xray-inbound-edit-primary').click();
+      await selectRadixOption(
+        page,
+        page.getByTestId('xray-inbound-drawer-form').getByLabel('Client Transport'),
+        'vision',
+      );
+      await page.getByTestId('xray-inbound-drawer-apply-btn').click();
       await page.getByRole('button', { name: 'Validate', exact: true }).click();
       await expect(page.getByText('Validation passed')).toBeVisible();
 
@@ -801,7 +807,13 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await injectSessionCookies(page, api);
       await page.goto(`/nodes/${node.id}/core/edit`);
 
-      await selectRadixOption(page, page.locator('#core-xray-client-transport'), 'vision');
+      await page.getByTestId('xray-inbound-edit-primary').click();
+      await selectRadixOption(
+        page,
+        page.getByTestId('xray-inbound-drawer-form').getByLabel('Client Transport'),
+        'vision',
+      );
+      await page.getByTestId('xray-inbound-drawer-apply-btn').click();
       await page.getByRole('button', { name: 'Save & Apply' }).click();
 
       await expect(page.getByText('Saved Without Live Apply')).toBeVisible();

@@ -52,6 +52,7 @@ export const nodesWorkbenchEn = {
   previewTabSingbox: 'Sing-box',
   previewTabXray: 'Xray JSON',
   previewSyntheticBadge: 'Sample chain',
+  previewSyntheticInboundsBanner: 'Includes sample preview endpoints for unbound inbounds: {{list}}',
   previewEndpointsCount: '{{count}} endpoint(s)',
   previewNoEndpointsTitle: 'No subscription endpoints emitted',
   previewNoEndpointsBody:

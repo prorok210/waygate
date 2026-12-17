@@ -7,6 +7,7 @@ import type {
   GraphValidationIssue,
 } from './chainDraft';
 import { MAX_CHAIN_HOPS, draftFromChain, getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
+import { validateChainClientInbound } from './clientInboundValidation';
 import { resolveTerminatingHopIdx, validateHAProxySharedPorts } from './haproxyValidation';
 import { validateSNIMuxEntryPort } from './sniMuxValidation';
 
@@ -332,6 +333,15 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
     }
 
     validateSNIMuxEntryPort(draft, terminatingHopIdx, terminatingNode, issues);
+    validateChainClientInbound({
+      draft,
+      terminatingHopIdx,
+      terminatingNode,
+      nodesById,
+      existingChains: options.existingChains ?? [],
+      editingChainId: options.editingChainId,
+      issues,
+    });
   }
 
   if (

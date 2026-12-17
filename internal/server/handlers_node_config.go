@@ -717,6 +717,7 @@ func xrayCoreAdvancedFields() []CoreFieldMetadataDTO {
 		{Name: "transit_xmux", Label: "Transit XHTTP XMux", Type: "object"},
 		{Name: "sockopt", Label: "Socket Options", Type: "object"},
 		{Name: "sniffing", Label: "Inbound Sniffing", Type: "object"},
+		{Name: "client_inbounds", Label: "Additional Client Inbounds", Type: "array"},
 	}
 }
 

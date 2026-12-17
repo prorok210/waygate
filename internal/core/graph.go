@@ -23,6 +23,7 @@ type ResolvedChain struct {
 	EntryHopIdx       int
 	TerminatingHopIdx int
 	TerminatingNode   NodeContext
+	ResolvedInbound   *ClientInboundDescriptor
 }
 
 // HAProxyEdge represents one L4 forwarding rule from an HAProxy node to its immediate downstream hop.
@@ -76,6 +77,9 @@ func ResolveChainGraph(reg *Registry, state xray.ClusterState) (*ChainGraph, err
 
 	edgesByNode := buildHAProxyEdges(resolvedChains)
 	if err := validateHAProxyEdgesConsistency(nodesByID, edgesByNode); err != nil {
+		return nil, err
+	}
+	if err := validateSharedNamedInboundCoexistence(resolvedChains, edgesByNode); err != nil {
 		return nil, err
 	}
 
@@ -230,19 +234,15 @@ func resolveSingleGraphChain(
 	if err != nil {
 		return ResolvedChain{}, err
 	}
-	if err := validateResolvedChainTopology(c.ID, resolvedHops, termIdx); err != nil {
+	resolvedInbound, allInbounds, err := resolveChainTargetInbound(c, resolvedHops[termIdx])
+	if err != nil {
 		return ResolvedChain{}, err
 	}
-	if termIdx > 0 && resolvedHops[termIdx].Node != nil && resolvedHops[termIdx].Node.EffectiveCoreType() == CoreTypeXray {
-		if xCfg, err := XrayCoreConfigFromNode(resolvedHops[termIdx].Node.NormalizedNode()); err == nil &&
-			xCfg.SecurityMode == xray.SecurityModeNone {
-			return ResolvedChain{}, fmt.Errorf("core: chain %d cannot route L4 passthrough to terminating node %q with security_mode %q", c.ID, resolvedHops[termIdx].Node.Node.Name, xray.SecurityModeNone)
-		}
+	if err := validateResolvedChainTopology(c.ID, resolvedHops, termIdx, resolvedInbound); err != nil {
+		return ResolvedChain{}, err
 	}
-	if termIdx == 0 && resolvedHops[0].Node != nil {
-		if err := validateGraphSNIMuxEntryPort(c.ID, c.EntryPort, *resolvedHops[0].Node); err != nil {
-			return ResolvedChain{}, err
-		}
+	if err := validateResolvedChainInboundRules(c, termIdx, resolvedHops, resolvedInbound, allInbounds); err != nil {
+		return ResolvedChain{}, err
 	}
 
 	return ResolvedChain{
@@ -251,7 +251,172 @@ func resolveSingleGraphChain(
 		EntryHopIdx:       0,
 		TerminatingHopIdx: termIdx,
 		TerminatingNode:   *resolvedHops[termIdx].Node,
+		ResolvedInbound:   resolvedInbound,
 	}, nil
+}
+
+func resolveChainTargetInbound(c xray.ChainConfig, termHop ResolvedHop) (*ClientInboundDescriptor, []ClientInboundDescriptor, error) {
+	if termHop.Node == nil || termHop.Driver == nil {
+		return nil, nil, nil
+	}
+	provider, ok := termHop.Driver.(ClientInboundProvider)
+	if !ok {
+		if strings.TrimSpace(c.ClientInboundTag) != "" {
+			return nil, nil, fmt.Errorf("core: chain %d cannot select client_inbound_tag %q on core_type %q", c.ID, c.ClientInboundTag, termHop.Node.EffectiveCoreType())
+		}
+		return nil, nil, nil
+	}
+	inbounds, err := provider.ClientInbounds(*termHop.Node)
+	if err != nil {
+		return nil, nil, err
+	}
+	desc, found := FindClientInbound(inbounds, c.ClientInboundTag)
+	if !found {
+		return nil, nil, fmt.Errorf("core: chain %d references unknown client_inbound_tag %q on node %q", c.ID, c.ClientInboundTag, termHop.Node.Node.Name)
+	}
+	if !desc.Enabled {
+		return nil, nil, fmt.Errorf("core: chain %d references disabled client_inbound_tag %q on node %q", c.ID, desc.Tag, termHop.Node.Node.Name)
+	}
+	return &desc, inbounds, nil
+}
+
+func validateResolvedChainInboundRules(
+	c xray.ChainConfig,
+	termIdx int,
+	resolvedHops []ResolvedHop,
+	inb *ClientInboundDescriptor,
+	allInbounds []ClientInboundDescriptor,
+) error {
+	termNode := resolvedHops[termIdx].Node
+	if termIdx > 0 && inb != nil && !inb.SupportsL4Passthrough {
+		scope := firstNonEmpty(inb.Tag, "default")
+		return fmt.Errorf("core: chain %d cannot route L4 passthrough to terminating node %q inbound %q (security_mode %q, behind_sni_mux=%t, network=%s)", c.ID, termNode.Node.Name, scope, inb.SecurityMode, inb.BehindSNIMux, inb.Network)
+	}
+	if termIdx == 0 && resolvedHops[0].Node != nil {
+		return validateDirectChainInboundPort(c, *resolvedHops[0].Node, inb, allInbounds)
+	}
+	if termIdx > 0 && strings.TrimSpace(c.ClientInboundTag) == "" {
+		return validateL4PrimaryInboundPortCollision(c, termNode, allInbounds)
+	}
+	return nil
+}
+
+func validateL4PrimaryInboundPortCollision(
+	c xray.ChainConfig,
+	termNode *NodeContext,
+	allInbounds []ClientInboundDescriptor,
+) error {
+	targetPort := resolvePrimaryL4TargetPort(termNode.Node, c.EntryPort)
+	for _, extra := range allInbounds {
+		if !extra.IsDefault && extra.Enabled && extra.Network != InboundNetworkUDP && extra.ListenPort == targetPort {
+			return fmt.Errorf("core: chain %d L4 target port %d collides with named client_inbound %q on node %q", c.ID, targetPort, extra.Tag, termNode.Node.Name)
+		}
+	}
+	return nil
+}
+
+func resolvePrimaryL4TargetPort(node xray.NodeConfig, entryPort int) int {
+	if entryPort > 0 {
+		return entryPort
+	}
+	if node.ExitSNIMux {
+		if node.DirectPort > 0 {
+			return node.DirectPort
+		}
+		return xray.DefaultDirectPort
+	}
+	return xray.DefaultPublicPort
+}
+
+func validateDirectChainInboundPort(
+	c xray.ChainConfig,
+	entryNode NodeContext,
+	inb *ClientInboundDescriptor,
+	allInbounds []ClientInboundDescriptor,
+) error {
+	if strings.TrimSpace(c.ClientInboundTag) != "" {
+		if c.EntryPort != 0 {
+			return fmt.Errorf("core: chain %d entry_port must be 0 when targeting named client_inbound %q directly (the inbound controls port %d)", c.ID, c.ClientInboundTag, inb.ListenPort)
+		}
+		return nil
+	}
+	if err := validateGraphSNIMuxEntryPort(c.ID, c.EntryPort, entryNode); err != nil {
+		return err
+	}
+	if c.EntryPort <= 0 {
+		return nil
+	}
+	for _, extra := range allInbounds {
+		if !extra.IsDefault && extra.Enabled && extra.Network != InboundNetworkUDP && extra.ListenPort == c.EntryPort {
+			return fmt.Errorf("core: chain %d entry_port %d collides with named client_inbound %q on node %q", c.ID, c.EntryPort, extra.Tag, entryNode.Node.Name)
+		}
+	}
+	return nil
+}
+
+type namedInboundKey struct {
+	nodeID int64
+	tag    string
+}
+
+type l4ProxyKey struct {
+	nodeID     int64
+	inboundTag string
+	targetPort int
+}
+
+func validateSharedNamedInboundCoexistence(resolvedChains []ResolvedChain, edgesByNode map[int64][]HAProxyEdge) error {
+	directNamed := make(map[namedInboundKey]int64)
+	chainByID := make(map[int64]ResolvedChain, len(resolvedChains))
+	for _, rc := range resolvedChains {
+		chainByID[rc.Chain.ID] = rc
+		if rc.TerminatingHopIdx == 0 && rc.Chain.ClientInboundTag != "" {
+			directNamed[namedInboundKey{nodeID: rc.TerminatingNode.Node.ID, tag: rc.Chain.ClientInboundTag}] = rc.Chain.ID
+		}
+	}
+
+	seenProxy := make(map[l4ProxyKey]bool)
+	for _, edges := range edgesByNode {
+		for _, e := range edges {
+			if err := validateHAProxyEdgeCoexistence(e, chainByID, directNamed, seenProxy); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateHAProxyEdgeCoexistence(
+	e HAProxyEdge,
+	chainByID map[int64]ResolvedChain,
+	directNamed map[namedInboundKey]int64,
+	seenProxy map[l4ProxyKey]bool,
+) error {
+	if e.NextHopCoreType == CoreTypeHAProxy {
+		return nil
+	}
+	rc, ok := chainByID[e.ChainID]
+	if !ok {
+		return nil
+	}
+	tag := rc.Chain.ClientInboundTag
+	if tag != "" && e.TransitFamily != xray.TransitFamilyWG0 {
+		if directID, hasDirect := directNamed[namedInboundKey{nodeID: e.TerminatingNodeID, tag: tag}]; hasDirect {
+			return fmt.Errorf(
+				"core: named client_inbound %q on node %q cannot serve both direct chain %d and non-wg0 HAProxy chain %d on port %d",
+				tag, e.TerminatingNodeName, directID, e.ChainID, e.TargetPort,
+			)
+		}
+	}
+	pk := l4ProxyKey{nodeID: e.TerminatingNodeID, inboundTag: tag, targetPort: e.TargetPort}
+	if prev, exists := seenProxy[pk]; exists && prev != e.DownstreamAcceptProxy {
+		return fmt.Errorf(
+			"core: terminating node %q inbound %q port %d mixes incompatible HAProxy send_proxy_v2 settings across L4 chains",
+			e.TerminatingNodeName, firstNonEmpty(tag, "default"), e.TargetPort,
+		)
+	}
+	seenProxy[pk] = e.DownstreamAcceptProxy
+	return nil
 }
 
 func buildResolvedHops(
@@ -344,7 +509,7 @@ func resolveSingleHop(
 	}, nil
 }
 
-func validateResolvedChainTopology(chainID int64, hops []ResolvedHop, termIdx int) error {
+func validateResolvedChainTopology(chainID int64, hops []ResolvedHop, termIdx int, resolvedInbound *ClientInboundDescriptor) error {
 	for i, rh := range hops {
 		if rh.Node == nil {
 			continue
@@ -361,7 +526,7 @@ func validateResolvedChainTopology(chainID int64, hops []ResolvedHop, termIdx in
 			}
 		}
 		if i == 0 {
-			if strings.TrimSpace(rh.Node.Node.PublicIPv4) == "" && strings.TrimSpace(rh.Node.Node.PublicIPv6) == "" && !nodeAllowsLoopbackOnlyHop0(rh.Node) {
+			if strings.TrimSpace(rh.Node.Node.PublicIPv4) == "" && strings.TrimSpace(rh.Node.Node.PublicIPv6) == "" && !nodeAllowsLoopbackOnlyHop0(rh.Node, termIdx == 0, resolvedInbound) {
 				return fmt.Errorf("core: chain %d hop 0 node %q requires public IPv4 or IPv6", chainID, rh.Node.Node.Name)
 			}
 			continue
@@ -373,8 +538,15 @@ func validateResolvedChainTopology(chainID int64, hops []ResolvedHop, termIdx in
 	return nil
 }
 
-func nodeAllowsLoopbackOnlyHop0(rn *NodeContext) bool {
-	if rn == nil || rn.EffectiveCoreType() != CoreTypeXray {
+func nodeAllowsLoopbackOnlyHop0(rn *NodeContext, isDirectTermination bool, resolvedInbound *ClientInboundDescriptor) bool {
+	if rn == nil || !isDirectTermination {
+		return false
+	}
+	if resolvedInbound != nil {
+		return resolvedInbound.SecurityMode == xray.SecurityModeNone &&
+			(strings.TrimSpace(resolvedInbound.CDNHost) != "" || strings.TrimSpace(rn.Node.PublicDomain) != "")
+	}
+	if rn.EffectiveCoreType() != CoreTypeXray {
 		return false
 	}
 	cfg, err := XrayCoreConfigFromNode(rn.Node)
@@ -446,7 +618,7 @@ func validateGraphPreferEdge(chainID int64, prev, cur ResolvedHop) error {
 func buildHAProxyEdges(chains []ResolvedChain) map[int64][]HAProxyEdge {
 	edgesByNode := make(map[int64][]HAProxyEdge)
 	for _, rc := range chains {
-		termSNI := effectiveNodeSNI(rc.TerminatingNode)
+		termSNI := effectiveChainTerminatingSNI(rc)
 		for i, rh := range rc.Hops {
 			if rh.Node == nil || rh.Node.EffectiveCoreType() != CoreTypeHAProxy {
 				continue
@@ -476,10 +648,14 @@ func buildSingleHAProxyEdge(rc ResolvedChain, hopIdx int, termSNI string) HAProx
 	}
 
 	downstreamAcceptProxy := haCfg.EffectiveSendProxyV2()
-	if nextHop.Node.EffectiveCoreType() == CoreTypeXray {
-		if xCfg, err := XrayCoreConfigFromNode(nextHop.Node.NormalizedNode()); err == nil &&
-			xCfg.Sockopt != nil && xCfg.Sockopt.AcceptProxyProtocol != nil {
-			downstreamAcceptProxy = *xCfg.Sockopt.AcceptProxyProtocol
+	if nextHop.Node.EffectiveCoreType() != CoreTypeHAProxy {
+		if rc.ResolvedInbound != nil && rc.ResolvedInbound.AcceptProxyProtocol != nil {
+			downstreamAcceptProxy = *rc.ResolvedInbound.AcceptProxyProtocol
+		} else if rc.ResolvedInbound == nil && nextHop.Node.EffectiveCoreType() == CoreTypeXray {
+			if xCfg, err := XrayCoreConfigFromNode(nextHop.Node.NormalizedNode()); err == nil &&
+				xCfg.Sockopt != nil && xCfg.Sockopt.AcceptProxyProtocol != nil {
+				downstreamAcceptProxy = *xCfg.Sockopt.AcceptProxyProtocol
+			}
 		}
 	}
 
@@ -502,7 +678,7 @@ func buildSingleHAProxyEdge(rc ResolvedChain, hopIdx int, termSNI string) HAProx
 		TransitFamily:         nextHop.Hop.TransitFamily,
 		TargetAddr:            edgeTargetAddr(*nextHop.Node, primaryFamily),
 		BackupTargetAddr:      backupAddr,
-		TargetPort:            edgeTargetPort(rc.Chain.EntryPort, *nextHop.Node),
+		TargetPort:            edgeTargetPort(rc, *nextHop.Node),
 		DownstreamSNI:         termSNI,
 		DownstreamAcceptProxy: downstreamAcceptProxy,
 		UpstreamSendsProxyV2:  upstreamProxyV2,
@@ -512,6 +688,13 @@ func buildSingleHAProxyEdge(rc ResolvedChain, hopIdx int, termSNI string) HAProx
 		TerminatingNodeID:     rc.TerminatingNode.Node.ID,
 		TerminatingNodeName:   rc.TerminatingNode.Node.Name,
 	}
+}
+
+func effectiveChainTerminatingSNI(rc ResolvedChain) string {
+	if rc.ResolvedInbound != nil && strings.TrimSpace(rc.ResolvedInbound.SNI) != "" {
+		return strings.TrimSpace(rc.ResolvedInbound.SNI)
+	}
+	return effectiveNodeSNI(rc.TerminatingNode)
 }
 
 func effectiveNodeSNI(nc NodeContext) string {
@@ -537,13 +720,17 @@ func edgeTargetAddr(nc NodeContext, family string) string {
 	}
 }
 
-func edgeTargetPort(entryPort int, nextNC NodeContext) int {
+func edgeTargetPort(rc ResolvedChain, nextNC NodeContext) int {
+	entryPort := rc.Chain.EntryPort
 	if nextNC.EffectiveCoreType() == CoreTypeHAProxy {
 		if entryPort > 0 {
 			return entryPort
 		}
 		haCfg, _ := parseHAProxyCoreConfig(nextNC.EffectiveCoreConfigJSON())
 		return haCfg.EffectiveDefaultListenPort()
+	}
+	if rc.Chain.ClientInboundTag != "" && rc.ResolvedInbound != nil && rc.ResolvedInbound.ListenPort > 0 {
+		return rc.ResolvedInbound.ListenPort
 	}
 	if entryPort > 0 {
 		return entryPort

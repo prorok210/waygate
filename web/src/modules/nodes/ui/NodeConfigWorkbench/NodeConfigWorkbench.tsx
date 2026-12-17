@@ -38,6 +38,7 @@ export function NodeConfigWorkbench({
   nodeId,
   agentAddr,
   node,
+  chains,
   nodes,
   initialDriver,
   initialMode,
@@ -182,15 +183,15 @@ export function NodeConfigWorkbench({
           <NodeCoreForm
             node={node}
             nodes={nodes}
+            chains={chains}
             coreType={wb.draftCoreType}
             coreConfig={wb.draftCoreConfig}
+            savedCoreConfig={wb.snapshot?.core_config}
             coreSpec={wb.activeCoreSpec}
             hasJsonError={Boolean(wb.editorJsonError)}
-            generatedKeypair={wb.generatedKeypair}
+            realityPublicKey={wb.generatedPublicKey ?? node?.reality_public_key}
             keygenPending={wb.keygenPending}
-            applyKeysPending={wb.applyKeysPending}
             onGenerateKeypair={wb.generateRealityKeypair}
-            onApplyKeys={wb.applyRealityKeys}
             onChangeConfig={wb.replaceDraftCoreConfig}
             activeRawObjects={wb.activeRawObjects}
             activeRawArrays={wb.activeRawArrays}

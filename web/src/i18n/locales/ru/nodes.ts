@@ -260,8 +260,8 @@ export const nodesRu = {
     clientTransportNativeHelper: 'Поддерживается напрямую при создании узла.',
     transitTransport: 'Транзитный транспорт',
     realityMode: 'Режим REALITY',
-    realitySelfSteal: 'Self-Steal (локальный сайт-прикрытие)',
-    realityExternal: 'Внешний узел (External)',
+    realitySelfSteal: 'Self-steal',
+    realityExternal: 'External',
     realitySni: 'REALITY SNI',
     realityDestExternal: 'Внешний REALITY Destination',
     realityPrivateKey: 'Приватный ключ REALITY',
@@ -318,6 +318,7 @@ export const nodesRu = {
     transit: 'транзит',
     l4Passthrough: 'L4 · passthrough',
     unconfigured: 'Только агент',
+    securityNone: 'Без TLS',
   },
   overview: {
     activeUsers: 'Активные пользователи',

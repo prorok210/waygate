@@ -703,6 +703,14 @@ func (s *Server) notifyNodePostUpdate(prevConnMode, prevAgentAddr, prevIPv4, pre
 	}
 }
 
+type lockedNodePatchResult struct {
+	prevNode  store.Node
+	node      *store.Node
+	auditMeta map[string]any
+	synced    bool
+	syncErr   error
+}
+
 func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
 	var req patchNodeRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
@@ -710,10 +718,43 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		return
 	}
 
+	res, ok := s.executeLockedNodePatch(w, r, id, req)
+	if !ok {
+		return
+	}
+	node := res.node
+
+	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancelPost()
+	if res.synced {
+		if refreshed, rerr := s.store.GetNodeByID(postCtx, node.ID); rerr == nil && refreshed != nil {
+			node = refreshed
+		}
+	}
+
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), res.auditMeta)
+	s.notifyMirrorsAfterNodePatch(postCtx, res.prevNode, *node)
+	if res.synced {
+		s.publishNodeActionStatusIfNeeded(postCtx, node.ID, res.syncErr)
+	} else {
+		s.publishPatchedNodeStatus(postCtx, *node)
+	}
+	writeJSON(w, http.StatusOK, s.enrichNodeDTO(*node))
+}
+
+func (s *Server) executeLockedNodePatch(
+	w http.ResponseWriter,
+	r *http.Request,
+	id int64,
+	req patchNodeRequest,
+) (lockedNodePatchResult, bool) {
+	unlockReconcile := s.lockReconcile()
+	defer unlockReconcile()
+
 	node, err := s.store.GetNodeByID(r.Context(), id)
 	if err != nil {
 		writeStoreError(w, err, "node not found", "")
-		return
+		return lockedNodePatchResult{}, false
 	}
 	prevNode := *node
 	prevAgentAddr := node.AgentAddr
@@ -722,54 +763,38 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 
 	if err := applyPatchNodeFields(node, req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
+		return lockedNodePatchResult{}, false
 	}
 	if err := s.validateNodeModel(r.Context(), node); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
+		return lockedNodePatchResult{}, false
 	}
-
-	privKey, ok := s.resolvePatchRealityKey(w, node, req)
-	if !ok {
-		return
+	privKey, keyOK := s.resolvePatchRealityKey(w, node, req)
+	if !keyOK || !s.ensureNodeChainsCompatible(w, r, node) || !s.ensureNodeMirrorPortsCompatible(w, r, node) {
+		return lockedNodePatchResult{}, false
 	}
-	if !s.ensureNodeChainsCompatible(w, r, node) {
-		return
-	}
-	if enc, ok := s.encryptRealityPrivateKey(w, privKey); !ok {
-		return
+	if enc, encOK := s.encryptRealityPrivateKey(w, privKey); !encOK {
+		return lockedNodePatchResult{}, false
 	} else if enc != "" {
 		node.RealityPrivateKeyEnc = enc
 	}
-
 	if !s.coordinatePatchCoreSwitch(w, r, prevNode, node, req.ConfigMode != nil) {
-		return
+		return lockedNodePatchResult{}, false
 	}
-
 	if err := s.store.UpdateNode(r.Context(), node); err != nil {
 		writeNodeMutationStoreError(w, err, "node not found", "node with this name already exists")
-		return
+		return lockedNodePatchResult{}, false
 	}
 	s.notifyNodePostUpdate(prevNode.ConnectionMode, prevAgentAddr, prevIPv4, prevIPv6, node)
-
 	auditMeta := nodeAuditMeta(node)
 	synced, syncErr := s.maybeSyncNodeAfterPatch(w, r, prevNode, node, auditMeta)
-	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
-	defer cancelPost()
-	if synced {
-		if refreshed, rerr := s.store.GetNodeByID(postCtx, node.ID); rerr == nil && refreshed != nil {
-			node = refreshed
-		}
-	}
-
-	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), auditMeta)
-	s.notifyMirrorsAfterNodePatch(postCtx, prevNode, *node)
-	if synced {
-		s.publishNodeActionStatusIfNeeded(postCtx, node.ID, syncErr)
-	} else {
-		s.publishPatchedNodeStatus(postCtx, *node)
-	}
-	writeJSON(w, http.StatusOK, s.enrichNodeDTO(*node))
+	return lockedNodePatchResult{
+		prevNode:  prevNode,
+		node:      node,
+		auditMeta: auditMeta,
+		synced:    synced,
+		syncErr:   syncErr,
+	}, true
 }
 
 func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Request, prevNode store.Node, node *store.Node, explicitConfigMode bool) bool {
@@ -808,7 +833,17 @@ func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Reques
 	}
 	switchCtx, cancelSwitch := detachedTimeoutContext(r.Context(), postCommitSyncTimeout)
 	defer cancelSwitch()
-	res, err := s.nodes.SwitchNodeCore(switchCtx, node.ID, nextCore)
+	var (
+		res *clustersync.CoreSwitchResult
+		err error
+	)
+	if unlocked, ok := s.nodes.(interface {
+		SwitchNodeCoreUnlocked(context.Context, int64, string) (*clustersync.CoreSwitchResult, error)
+	}); ok {
+		res, err = unlocked.SwitchNodeCoreUnlocked(switchCtx, node.ID, nextCore)
+	} else {
+		res, err = s.nodes.SwitchNodeCore(switchCtx, node.ID, nextCore)
+	}
 	if err != nil {
 		s.writeCoreSwitchError(w, err)
 		return false
@@ -902,19 +937,21 @@ func xrayCoreTransitFieldsChanged(prevJSON, curJSON string) bool {
 		return s
 	}
 	prevProject, _ := json.Marshal(struct {
-		SecurityMode string                  `json:"security_mode"`
-		TLSSNI       string                  `json:"tls_sni,omitempty"`
-		ShortIDs     []string                `json:"short_ids,omitempty"`
-		TransitXMux  *core.XrayXMuxConfig    `json:"transit_xmux,omitempty"`
-		Sockopt      *core.XraySockoptConfig `json:"sockopt,omitempty"`
-	}{normSec(prevCfg.SecurityMode), strings.ToLower(strings.TrimSpace(prevCfg.TLSSNI)), prevCfg.ShortIDs, prevCfg.TransitXMux, prevCfg.Sockopt})
+		SecurityMode   string                         `json:"security_mode"`
+		TLSSNI         string                         `json:"tls_sni,omitempty"`
+		ShortIDs       []string                       `json:"short_ids,omitempty"`
+		TransitXMux    *core.XrayXMuxConfig           `json:"transit_xmux,omitempty"`
+		Sockopt        *core.XraySockoptConfig        `json:"sockopt,omitempty"`
+		ClientInbounds []core.XrayClientInboundConfig `json:"client_inbounds,omitempty"`
+	}{normSec(prevCfg.SecurityMode), strings.ToLower(strings.TrimSpace(prevCfg.TLSSNI)), prevCfg.ShortIDs, prevCfg.TransitXMux, prevCfg.Sockopt, prevCfg.ClientInbounds})
 	curProject, _ := json.Marshal(struct {
-		SecurityMode string                  `json:"security_mode"`
-		TLSSNI       string                  `json:"tls_sni,omitempty"`
-		ShortIDs     []string                `json:"short_ids,omitempty"`
-		TransitXMux  *core.XrayXMuxConfig    `json:"transit_xmux,omitempty"`
-		Sockopt      *core.XraySockoptConfig `json:"sockopt,omitempty"`
-	}{normSec(curCfg.SecurityMode), strings.ToLower(strings.TrimSpace(curCfg.TLSSNI)), curCfg.ShortIDs, curCfg.TransitXMux, curCfg.Sockopt})
+		SecurityMode   string                         `json:"security_mode"`
+		TLSSNI         string                         `json:"tls_sni,omitempty"`
+		ShortIDs       []string                       `json:"short_ids,omitempty"`
+		TransitXMux    *core.XrayXMuxConfig           `json:"transit_xmux,omitempty"`
+		Sockopt        *core.XraySockoptConfig        `json:"sockopt,omitempty"`
+		ClientInbounds []core.XrayClientInboundConfig `json:"client_inbounds,omitempty"`
+	}{normSec(curCfg.SecurityMode), strings.ToLower(strings.TrimSpace(curCfg.TLSSNI)), curCfg.ShortIDs, curCfg.TransitXMux, curCfg.Sockopt, curCfg.ClientInbounds})
 	return string(prevProject) != string(curProject)
 }
 
@@ -1001,10 +1038,26 @@ func (s *Server) maybeSyncNodeAfterPatch(
 }
 
 func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Request, node *store.Node) bool {
-	chains, err := s.store.ListChainsUsingNode(r.Context(), node.ID, true)
+	allUsing, err := s.store.ListChainsUsingNode(r.Context(), node.ID, false)
 	if err != nil {
 		writeStoreError(w, err, "", "")
 		return false
+	}
+	if len(allUsing) == 0 {
+		return true
+	}
+	if reason, err := s.checkNodeClientInboundRefs(r.Context(), node, allUsing); err != nil {
+		writeStoreError(w, err, "", "")
+		return false
+	} else if reason != "" {
+		writeError(w, http.StatusConflict, "conflict", reason)
+		return false
+	}
+	chains := make([]store.Chain, 0, len(allUsing))
+	for _, c := range allUsing {
+		if c.Enabled {
+			chains = append(chains, c)
+		}
 	}
 	if len(chains) == 0 {
 		return true
@@ -1013,6 +1066,18 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("cannot disable node while enabled chain %q uses it", chains[0].Name))
 		return false
 	}
+	if reason := checkNodeEnabledChainAddressConflicts(node, chains); reason != "" {
+		writeError(w, http.StatusConflict, "conflict", reason)
+		return false
+	}
+	if err := s.validateCandidateClusterGraph(r.Context(), node); err != nil {
+		writeError(w, http.StatusConflict, "conflict", err.Error())
+		return false
+	}
+	return true
+}
+
+func checkNodeEnabledChainAddressConflicts(node *store.Node, chains []store.Chain) string {
 	for _, c := range chains {
 		hops := append([]store.ChainHop(nil), c.Hops...)
 		slices.SortFunc(hops, func(a, b store.ChainHop) int {
@@ -1022,21 +1087,127 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 			if !h.IsNode() || h.NodeID == nil || *h.NodeID != node.ID {
 				continue
 			}
-			if reason := checkNodeHopAddressConflict(node, c.Name, h); reason != "" {
-				writeError(w, http.StatusConflict, "conflict", reason)
-				return false
+			if reason := checkNodeHopAddressConflict(node, c, h); reason != "" {
+				return reason
 			}
 			if reason := checkNodeOutgoingHopAddressConflict(node, c.Name, hops, i); reason != "" {
-				writeError(w, http.StatusConflict, "conflict", reason)
-				return false
+				return reason
 			}
 		}
 	}
-	if err := s.validateCandidateClusterGraph(r.Context(), node); err != nil {
-		writeError(w, http.StatusConflict, "conflict", err.Error())
+	return ""
+}
+
+func (s *Server) ensureNodeMirrorPortsCompatible(w http.ResponseWriter, r *http.Request, candidate *store.Node) bool {
+	if normalizeCoreTypeForDiff(candidate.CoreType) != core.CoreTypeXray {
+		return true
+	}
+	mirrors, err := s.store.ListMirrors(r.Context(), store.MirrorFilter{NodeID: &candidate.ID})
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return false
+	}
+	if len(mirrors) == 0 {
+		return true
+	}
+	reg := s.coreRegistry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	inbounds, err := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return false
+	}
+	if msg := findDedicatedMirrorPortCollision(candidate, mirrors, inbounds); msg != "" {
+		writeError(w, http.StatusConflict, "conflict", msg)
 		return false
 	}
 	return true
+}
+
+func findDedicatedMirrorPortCollision(candidate *store.Node, mirrors []store.SubscriptionMirror, inbounds []core.ClientInboundDescriptor) string {
+	transitPort := resolveCandidateTransitPort(candidate)
+	for _, mir := range mirrors {
+		if !mir.Enabled || mir.ListenMode != store.MirrorListenModeDedicatedPort {
+			continue
+		}
+		if mir.ListenPort == transitPort {
+			return fmt.Sprintf("mirror %q dedicated port %d collides with transit_port (%d)", mir.Domain, mir.ListenPort, transitPort)
+		}
+		if scope := findInboundPortOwner(inbounds, mir.ListenPort); scope != "" {
+			return fmt.Sprintf("mirror %q dedicated port %d collides with client_inbound %q port %d", mir.Domain, mir.ListenPort, scope, mir.ListenPort)
+		}
+	}
+	return ""
+}
+
+func resolveCandidateTransitPort(candidate *store.Node) int {
+	var xc core.XrayCoreConfig
+	if raw := strings.TrimSpace(candidate.CoreConfigJSON); raw != "" && raw != "{}" {
+		_ = json.Unmarshal([]byte(raw), &xc)
+	}
+	transitPort := candidate.TransitPort
+	if xc.TransitPort > 0 {
+		transitPort = xc.TransitPort
+	}
+	if transitPort <= 0 {
+		return xray.DefaultTransitPort
+	}
+	return transitPort
+}
+
+func findInboundPortOwner(inbounds []core.ClientInboundDescriptor, port int) string {
+	for _, inb := range inbounds {
+		if inb.ListenPort == port {
+			if inb.Tag == "" {
+				return "primary"
+			}
+			return inb.Tag
+		}
+	}
+	return ""
+}
+
+func (s *Server) checkNodeClientInboundRefs(ctx context.Context, candidate *store.Node, chains []store.Chain) (string, error) {
+	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return "", err
+	}
+	prevByID := make(map[int64]store.Node, len(allNodes))
+	candByID := make(map[int64]store.Node, len(allNodes)+1)
+	for _, n := range allNodes {
+		prevByID[n.ID] = n
+		candByID[n.ID] = n
+	}
+	candByID[candidate.ID] = *candidate
+
+	reg := s.coreRegistry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	inbounds, err := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
+	if err != nil {
+		return "", err
+	}
+
+	for _, c := range chains {
+		tag := strings.TrimSpace(c.ClientInboundTag)
+		if tag == "" {
+			continue
+		}
+		if resolveChainTerminatingNodeID(c.Hops, prevByID) != candidate.ID && resolveChainTerminatingNodeID(c.Hops, candByID) != candidate.ID {
+			continue
+		}
+		desc, found := core.FindClientInbound(inbounds, tag)
+		if !found {
+			return fmt.Sprintf("cannot remove or rename client_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
+		}
+		if !desc.Enabled && c.Enabled && c.EgressMode != xray.ChainModeBlackhole {
+			return fmt.Sprintf("cannot disable client_inbound %q on node %q while enabled chain %q references it", tag, candidate.Name, c.Name), nil
+		}
+	}
+	return "", nil
 }
 
 func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *store.Node) error {
@@ -1073,14 +1244,15 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 			gwID = *c.GatewayID
 		}
 		cc := xray.ChainConfig{
-			ID:         c.ID,
-			Name:       c.Name,
-			Label:      c.Label,
-			EntryPort:  c.EntryPort,
-			EgressMode: c.EgressMode,
-			GatewayID:  gwID,
-			Enabled:    c.Enabled,
-			Hops:       make([]xray.ChainHopConfig, len(c.Hops)),
+			ID:               c.ID,
+			Name:             c.Name,
+			Label:            c.Label,
+			EntryPort:        c.EntryPort,
+			ClientInboundTag: c.ClientInboundTag,
+			EgressMode:       c.EgressMode,
+			GatewayID:        gwID,
+			Enabled:          c.Enabled,
+			Hops:             make([]xray.ChainHopConfig, len(c.Hops)),
 		}
 		for i, h := range c.Hops {
 			kind := h.Kind
@@ -1164,12 +1336,24 @@ func checkNodeOutgoingHopAddressConflict(node *store.Node, chainName string, hop
 	return ""
 }
 
-func nodeAllowsLoopbackOnlyHop0(node *store.Node) bool {
+func nodeAllowsLoopbackOnlyHop0(node *store.Node, clientInboundTag string) bool {
 	if node == nil {
 		return false
 	}
 	coreType := strings.ToLower(strings.TrimSpace(node.CoreType))
 	if coreType != "" && coreType != core.CoreTypeXray {
+		return false
+	}
+	inbounds, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphConfig(*node)))
+	if err == nil {
+		if desc, found := core.FindClientInbound(inbounds, clientInboundTag); found {
+			if !strings.EqualFold(strings.TrimSpace(desc.SecurityMode), xray.SecurityModeNone) {
+				return false
+			}
+			return strings.TrimSpace(desc.CDNHost) != "" || strings.TrimSpace(node.PublicDomain) != ""
+		}
+	}
+	if strings.TrimSpace(clientInboundTag) != "" {
 		return false
 	}
 	var cfg core.XrayCoreConfig
@@ -1182,9 +1366,10 @@ func nodeAllowsLoopbackOnlyHop0(node *store.Node) bool {
 	return strings.TrimSpace(cfg.CDNHost) != "" || strings.TrimSpace(node.PublicDomain) != ""
 }
 
-func checkNodeHopAddressConflict(node *store.Node, chainName string, h store.ChainHop) string {
+func checkNodeHopAddressConflict(node *store.Node, c store.Chain, h store.ChainHop) string {
+	chainName := c.Name
 	if h.HopOrder == 0 {
-		if node.PublicIPv4 == "" && node.PublicIPv6 == "" && !nodeAllowsLoopbackOnlyHop0(node) {
+		if node.PublicIPv4 == "" && node.PublicIPv6 == "" && !nodeAllowsLoopbackOnlyHop0(node, c.ClientInboundTag) {
 			return fmt.Sprintf("cannot remove all public IPs while node is entry hop of enabled chain %q", chainName)
 		}
 		return ""
@@ -2125,18 +2310,21 @@ func (s *Server) validateNodeReality(ctx context.Context, n *store.Node) error {
 	if err := validateShortID(n.RealityShortID); err != nil {
 		return err
 	}
-	if n.RealityMode != xray.RealityModeExternal {
-		return nil
-	}
-	if n.RealityDest == "" {
+	if n.RealityMode == xray.RealityModeExternal && n.RealityDest == "" {
 		return errors.New("reality_dest is required when reality_mode is 'external'")
+	}
+	dests := xray.CollectNodeExternalRealityDests(storeNodeToGraphConfig(*n))
+	if len(dests) == 0 {
+		return nil
 	}
 	clusterIPs, err := s.collectClusterIPs(ctx, n)
 	if err != nil {
 		return errors.New("failed to verify cluster IPs for external reality_dest")
 	}
-	if err := xray.ValidateExternalDestWithResolver(ctx, n.RealityDest, clusterIPs, s.resolveIPs); err != nil {
-		return errors.New("invalid external reality_dest")
+	for _, dest := range dests {
+		if err := xray.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, s.resolveIPs); err != nil {
+			return errors.New("invalid external reality_dest")
+		}
 	}
 	return nil
 }

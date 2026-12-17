@@ -32,6 +32,7 @@ export interface ChainDraft {
   name: string;
   label: string;
   entryPort: number;
+  clientInboundTag: string;
   egressMode: ChainEgressMode;
   gatewayId: number | null;
   enabled: boolean;
@@ -130,6 +131,7 @@ export function draftFromChain(chain: ChainDTO): ChainDraft {
     name: chain.name,
     label: chain.label ?? '',
     entryPort: chain.entry_port,
+    clientInboundTag: chain.client_inbound_tag ?? '',
     egressMode: chain.egress_mode,
     gatewayId: chain.egress_mode === 'gateway' ? chain.gateway_id : null,
     enabled: chain.enabled,
@@ -150,6 +152,7 @@ export function isDraftDirty(draft: ChainDraft, initial: ChainDraft): boolean {
     draft.name !== initial.name ||
     draft.label !== initial.label ||
     draft.entryPort !== initial.entryPort ||
+    draft.clientInboundTag !== initial.clientInboundTag ||
     draft.egressMode !== initial.egressMode ||
     draft.gatewayId !== initial.gatewayId ||
     draft.enabled !== initial.enabled ||
@@ -214,6 +217,10 @@ export function buildCreateChainPayload(draft: ChainDraft): CreateChainRequest {
     hops: buildHopInputs(draft.hops),
   };
 
+  if (draft.clientInboundTag.trim() !== '') {
+    payload.client_inbound_tag = draft.clientInboundTag.trim();
+  }
+
   if (draft.egressMode === 'gateway' && draft.gatewayId !== null) {
     payload.gateway_id = draft.gatewayId;
   }
@@ -226,6 +233,7 @@ export function buildPatchChainPayload(draft: ChainDraft, initialChain: ChainDTO
     name: draft.name.trim(),
     label: draft.label.trim(),
     entry_port: draft.entryPort,
+    client_inbound_tag: draft.clientInboundTag.trim(),
     egress_mode: draft.egressMode,
     enabled: draft.enabled,
     hops: buildHopInputs(draft.hops),

@@ -228,7 +228,12 @@ export function buildProbeRows(
     const node = singleHop && singleHop.node_id !== null ? nodesById.get(singleHop.node_id) : undefined;
     const host = node ? node.public_ipv4 || node.public_ipv6 || '' : '';
     const port = node
-      ? resolveHopDisplayPort({ node, hopIndex: 0, entryPort: chain.entry_port }).port
+      ? resolveHopDisplayPort({
+          node,
+          hopIndex: 0,
+          entryPort: chain.entry_port,
+          clientInboundTag: chain.client_inbound_tag,
+        }).port
       : chain.entry_port > 0
         ? chain.entry_port
         : DEFAULT_PUBLIC_PORT;

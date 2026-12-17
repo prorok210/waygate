@@ -1,4 +1,4 @@
-import { expect } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { NodeTransportBadges } from './NodeTransportBadges';
@@ -95,4 +95,21 @@ export const RussianLocale = meta.story({
     locale: 'ru',
   },
   render: renderAllVariants,
+});
+
+export const CompactTableMultiInbound = meta.story({
+  args: {
+    node: MOCK_NODES[0]!,
+    compact: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByTestId('node-transport-extra-inbounds');
+    await expect(trigger).toHaveTextContent('xhttp');
+    await expect(canvas.getByTestId('node-transport-extra-overflow')).toHaveTextContent('+2');
+    await userEvent.click(trigger);
+    const popover = await within(document.body).findByTestId('node-transport-extra-inbounds-popover');
+    await expect(popover).toHaveTextContent('vision-2443');
+    await expect(popover).toHaveTextContent('cdn-ws');
+  },
 });

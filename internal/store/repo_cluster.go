@@ -666,6 +666,22 @@ func (s *Store) UpdateNodeIPs(ctx context.Context, id int64, ipv4, ipv6 string) 
 	return requireAffected(tag)
 }
 
+// UpdateNodeIPProviderMeta narrowly updates a node's ip_provider_meta_json without touching
+// core_config_json or other concurrently edited node columns.
+func (s *Store) UpdateNodeIPProviderMeta(ctx context.Context, id int64, metaJSON string) error {
+	normalized, err := normalizeNodeJSONObject("ip_provider_meta_json", metaJSON)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE nodes SET ip_provider_meta_json = $1, updated_at = $2 WHERE id = $3`,
+		normalized, nowUTC(), id)
+	if err != nil {
+		return mapDBError("store: update node ip_provider_meta_json", err)
+	}
+	return requireAffected(tag)
+}
+
 // DeleteNode removes a node by ID, returning ErrConflict if referenced by any chain hop.
 func (s *Store) DeleteNode(ctx context.Context, id int64) error {
 	tx, err := s.pool.Begin(ctx)

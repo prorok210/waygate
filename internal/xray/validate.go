@@ -609,6 +609,11 @@ func NormalizeXHTTPXMux(xm *XHTTPXMuxSettings) (*XHTTPXMuxSettings, error) {
 	return &cp, nil
 }
 
+// ValidateXPaddingBytes validates an XHTTP xPaddingBytes range or integer string.
+func ValidateXPaddingBytes(raw string) error {
+	return validateXMuxRangeValue("x_padding_bytes", raw)
+}
+
 func validateXMuxRangeValue(name, raw string) error {
 	if raw == "" {
 		return nil

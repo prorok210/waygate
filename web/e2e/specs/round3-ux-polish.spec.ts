@@ -1153,7 +1153,7 @@ test.describe('Round-3 UX Polish — Shell, Uniform Hover, Cluster Telemetry, Us
     const entryNode = page.getByTestId('canvas-entry-node');
     await expect(entryNode).toContainText('Clients :8443');
     await expect(entryNode).toContainText('(default)');
-    await expect(entryNode).toHaveAttribute('title', /\(8443;/);
+    await expect(entryNode).toHaveAttribute('title', /\(8443\)/);
     await expect(page.locator('main')).not.toContainText(/:Auto\b/i);
     await assertVisiblePillsAligned(page, `/chains/${chainAutoHa.id}`, 4);
 

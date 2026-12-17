@@ -1,12 +1,12 @@
 import { HttpResponse, http } from 'msw';
 import type {
-  ChainDTO,
   CreateChainRequest,
   CreateGatewayRequest,
   CreateProviderRequest,
   CreateSubscriptionRequest,
   CreateUserRequest,
   ListProviderZonesRequest,
+  PatchChainRequest,
   PatchGatewayRequest,
   PatchProviderRequest,
   ProbeGatewayRequest,
@@ -16,7 +16,14 @@ import type {
   UserDetailDTO,
 } from '@/api/types';
 import {
-  MOCK_CHAINS,
+  createMockChain,
+  deleteMockChain,
+  getMockChain,
+  listMockChains,
+  patchMockChain,
+  resetMockChainStore,
+} from './chainStore';
+import {
   MOCK_HEALTH,
   MOCK_ME,
   MOCK_PROVIDER_CATALOG,
@@ -62,6 +69,7 @@ import {
 
 export function resetMockState(): void {
   resetMockNodeStore();
+  resetMockChainStore();
   resetMockIpStore();
   resetMockCoreInstallJobs();
   resetMockGatewayStore();
@@ -270,30 +278,23 @@ const coreHandlers = [
   http.delete('/api/v1/providers/:id', ({ params }) =>
     deleteMockProvider(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('provider'),
   ),
-  http.get('/api/v1/chains', () => HttpResponse.json({ items: MOCK_CHAINS })),
+  http.get('/api/v1/chains', () => HttpResponse.json({ items: listMockChains() })),
   http.get('/api/v1/chains/:id', ({ params }) => {
-    const chain = MOCK_CHAINS.find((c) => c.id === parseId(params.id));
+    const chain = getMockChain(parseId(params.id));
     return chain ? HttpResponse.json(chain) : notFound('chain');
   }),
   http.post('/api/v1/chains', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateChainRequest>;
-    const created: ChainDTO = {
-      ...MOCK_CHAINS[0]!,
-      id: 99,
-      name: body.name || 'new-chain',
-      label: body.label || 'New Chain',
-      created_at: STORY_NOW,
-      updated_at: STORY_NOW,
-    };
-    return HttpResponse.json(created, { status: 201 });
+    return HttpResponse.json(createMockChain(body), { status: 201 });
   }),
   http.patch('/api/v1/chains/:id', async ({ params, request }) => {
-    const chain = MOCK_CHAINS.find((c) => c.id === parseId(params.id));
-    if (!chain) return notFound('chain');
-    const patch = (await request.json().catch(() => ({}))) as Partial<ChainDTO>;
-    return HttpResponse.json({ ...chain, ...patch, updated_at: STORY_NOW });
+    const patch = (await request.json().catch(() => ({}))) as Partial<PatchChainRequest>;
+    const updated = patchMockChain(parseId(params.id), patch);
+    return updated ? HttpResponse.json(updated) : notFound('chain');
   }),
-  http.delete('/api/v1/chains/:id', () => HttpResponse.json({ ok: true })),
+  http.delete('/api/v1/chains/:id', ({ params }) =>
+    deleteMockChain(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('chain'),
+  ),
   http.post('/api/v1/chains/:id/probe', ({ params }) =>
     HttpResponse.json({
       chain_id: parseId(params.id),

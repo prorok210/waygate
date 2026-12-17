@@ -1,11 +1,12 @@
 import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
 import { getNodeCoreType, parseHAProxyCoreConfig } from './chainDraft';
+import { resolveNodeClientInbound } from './clientInboundValidation';
 
 export const DEFAULT_PUBLIC_PORT = 443;
 export const DEFAULT_DIRECT_PORT = 8443;
 export const DEFAULT_TRANSIT_PORT = 8444;
 
-export type ChainEntryPortSource = 'custom' | 'xray_default' | 'haproxy_default';
+export type ChainEntryPortSource = 'custom' | 'xray_default' | 'haproxy_default' | 'inbound';
 
 export interface EntryHopLike {
   hop_order?: number;
@@ -18,6 +19,7 @@ export interface ResolveChainEntryPortInput {
   entryPort: number;
   hops: readonly EntryHopLike[];
   nodesById: ReadonlyMap<number, NodeDTO>;
+  clientInboundTag?: string;
 }
 
 export interface ChainEntryPortInfo {
@@ -32,6 +34,7 @@ export interface ResolveHopDisplayPortInput {
   hopIndex: number;
   entryPort: number;
   role?: 'entry_relay' | 'client_termination' | 'egress';
+  clientInboundTag?: string;
 }
 
 export interface HopDisplayPortInfo {
@@ -63,27 +66,52 @@ export function resolveChainEntryPort({
   entryPort,
   hops,
   nodesById,
+  clientInboundTag,
 }: ResolveChainEntryPortInput): ChainEntryPortInfo {
   const entryHop = findEntryHop(hops);
   const entryNodeId = entryHop?.kind === 'node' ? (entryHop.node_id ?? entryHop.nodeId ?? null) : null;
   const entryNode = entryNodeId !== null ? nodesById.get(entryNodeId) : undefined;
   const entryNodeName = entryNode?.name ?? null;
+  const trimmedTag = (clientInboundTag ?? '').trim();
+
+  if (entryNode && getNodeCoreType(entryNode) === 'haproxy') {
+    if (Number.isFinite(entryPort) && entryPort > 0) {
+      return {
+        port: entryPort,
+        isDefault: false,
+        source: 'custom',
+        entryNodeName,
+      };
+    }
+    const haCfg = parseHAProxyCoreConfig(entryNode);
+    return {
+      port: haCfg.defaultListenPort,
+      isDefault: true,
+      source: 'haproxy_default',
+      entryNodeName,
+    };
+  }
+
+  if (entryNode && trimmedTag !== '') {
+    const inbound = resolveNodeClientInbound(entryNode, trimmedTag);
+    if (inbound) {
+      const port = inbound.published_port > 0 ? inbound.published_port : inbound.listen_port;
+      if (port > 0) {
+        return {
+          port,
+          isDefault: false,
+          source: 'inbound',
+          entryNodeName,
+        };
+      }
+    }
+  }
 
   if (Number.isFinite(entryPort) && entryPort > 0) {
     return {
       port: entryPort,
       isDefault: false,
       source: 'custom',
-      entryNodeName,
-    };
-  }
-
-  if (entryNode && getNodeCoreType(entryNode) === 'haproxy') {
-    const haCfg = parseHAProxyCoreConfig(entryNode);
-    return {
-      port: haCfg.defaultListenPort,
-      isDefault: true,
-      source: 'haproxy_default',
       entryNodeName,
     };
   }
@@ -98,13 +126,14 @@ export function resolveChainEntryPort({
 
 /**
  * Resolves the effective display port for a node hop on the interactive canvas, patchbay, or probe summary,
- * matching Go listener rules for HAProxy entry relays, SNI-mux `direct_port` (default 8443), and transit ports.
+ * matching Go listener rules for HAProxy entry relays, named client inbounds, SNI-mux `direct_port` (default 8443), and transit ports.
  */
 export function resolveHopDisplayPort({
   node,
   hopIndex,
   entryPort,
   role,
+  clientInboundTag,
 }: ResolveHopDisplayPortInput): HopDisplayPortInfo {
   if (getNodeCoreType(node) === 'haproxy') {
     if ((hopIndex === 0 || role === 'entry_relay') && Number.isFinite(entryPort) && entryPort > 0) {
@@ -114,6 +143,13 @@ export function resolveHopDisplayPort({
   }
 
   if (hopIndex === 0 || role === 'client_termination') {
+    const trimmedTag = (clientInboundTag ?? '').trim();
+    if (trimmedTag !== '') {
+      const inbound = resolveNodeClientInbound(node, trimmedTag);
+      if (inbound && inbound.listen_port > 0) {
+        return { port: inbound.listen_port, isDefault: false };
+      }
+    }
     const usesSniMux = Boolean(node.exit_sni_mux || node.behind_sni_mux);
     if (usesSniMux && (entryPort === 0 || (hopIndex === 0 && entryPort === DEFAULT_PUBLIC_PORT))) {
       return { port: node.direct_port || DEFAULT_DIRECT_PORT, isDefault: false };
@@ -133,6 +169,7 @@ export interface FormatHopMetadataLineInput {
   hopIndex: number;
   entryPort: number;
   role?: 'entry_relay' | 'client_termination' | 'egress';
+  clientInboundTag?: string;
 }
 
 /**
@@ -144,10 +181,17 @@ export function formatHopMetadataLine({
   hopIndex,
   entryPort,
   role,
+  clientInboundTag,
 }: FormatHopMetadataLineInput): string {
   if (selectedNode) {
     const coreType = getNodeCoreType(selectedNode);
-    const { port } = resolveHopDisplayPort({ node: selectedNode, hopIndex, entryPort, role });
+    const { port } = resolveHopDisplayPort({
+      node: selectedNode,
+      hopIndex,
+      entryPort,
+      role,
+      clientInboundTag,
+    });
     const host = selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—';
     return `${coreType} · :${port} · ${host}`;
   }

@@ -58,7 +58,16 @@ var (
 // SyncUsersLive and EvictNodeClient so Admin API user/node mutations keep live Xray
 // users synchronized and evict stale cached mTLS clients.
 type nodeControllerAdapter struct {
-	syncer *clustersync.ClusterSyncer
+	syncer      *clustersync.ClusterSyncer
+	reconcileMu *sync.Mutex
+}
+
+func (a *nodeControllerAdapter) lockReconcile() func() {
+	if a == nil || a.reconcileMu == nil {
+		return func() {}
+	}
+	a.reconcileMu.Lock()
+	return a.reconcileMu.Unlock
 }
 
 func (a *nodeControllerAdapter) SyncNode(ctx context.Context, nodeID int64) (string, error) {
@@ -90,10 +99,14 @@ func (a *nodeControllerAdapter) ValidateNodeConfig(ctx context.Context, nodeID i
 }
 
 func (a *nodeControllerAdapter) UpdateNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigApplyResult, error) {
+	unlock := a.lockReconcile()
+	defer unlock()
 	return a.syncer.UpdateNodeConfig(ctx, nodeID, candidate)
 }
 
 func (a *nodeControllerAdapter) ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*clustersync.NodeConfigApplyResult, error) {
+	unlock := a.lockReconcile()
+	defer unlock()
 	return a.syncer.ResetNodeConfig(ctx, nodeID, apply)
 }
 
@@ -102,6 +115,14 @@ func (a *nodeControllerAdapter) ProbeAgent(ctx context.Context, agentAddr string
 }
 
 func (a *nodeControllerAdapter) SwitchNodeCore(ctx context.Context, nodeID int64, targetCoreType string) (*clustersync.CoreSwitchResult, error) {
+	unlock := a.lockReconcile()
+	defer unlock()
+	return a.syncer.SwitchNodeCore(ctx, nodeID, targetCoreType)
+}
+
+// SwitchNodeCoreUnlocked invokes SwitchNodeCore without re-acquiring reconcileMu;
+// callers MUST already hold reconcileMu (e.g., Server.handlePatchNode).
+func (a *nodeControllerAdapter) SwitchNodeCoreUnlocked(ctx context.Context, nodeID int64, targetCoreType string) (*clustersync.CoreSwitchResult, error) {
 	return a.syncer.SwitchNodeCore(ctx, nodeID, targetCoreType)
 }
 
@@ -780,7 +801,11 @@ func (s *ipServiceAdapter) executeIPChecks(ctx context.Context, nodeID int64) ([
 		if err != nil {
 			return nil, err
 		}
-		return s.monitor.CheckNode(ctx, toMonitoredNodeWithChains(*n, chains, true))
+		allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+		if err != nil {
+			return nil, err
+		}
+		return s.monitor.CheckNode(ctx, toMonitoredNodeWithCluster(*n, chains, allNodes, true))
 	}
 	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
@@ -792,7 +817,7 @@ func (s *ipServiceAdapter) executeIPChecks(ctx context.Context, nodeID int64) ([
 	}
 	monitored := make([]ipmgmt.MonitoredNode, 0, len(nodes))
 	for _, n := range nodes {
-		monitored = append(monitored, toMonitoredNodeWithChains(n, chains, false))
+		monitored = append(monitored, toMonitoredNodeWithCluster(n, chains, nodes, false))
 	}
 	return s.monitor.RunOnce(ctx, monitored)
 }
@@ -1203,6 +1228,10 @@ func ResolveNodeProbePorts(nodeID int64, chains []store.Chain) []int {
 }
 
 func toMonitoredNodeWithChains(n store.Node, chains []store.Chain, forceEnabled bool) ipmgmt.MonitoredNode {
+	return toMonitoredNodeWithCluster(n, chains, nil, forceEnabled)
+}
+
+func toMonitoredNodeWithCluster(n store.Node, chains []store.Chain, allNodes []store.Node, forceEnabled bool) ipmgmt.MonitoredNode {
 	enabled := n.Enabled
 	if forceEnabled {
 		enabled = true
@@ -1219,22 +1248,32 @@ func toMonitoredNodeWithChains(n store.Node, chains []store.Chain, forceEnabled 
 			Enabled:    enabled,
 		}
 	}
-	ports := ResolveNodeProbePorts(n.ID, chains)
+	targets := clustersync.ResolveNodeProbeTargets(n, chains, allNodes)
+	ports := make([]int, 0, len(targets))
+	portTargets := make([]ipmgmt.PortProbeTarget, 0, len(targets))
+	for _, t := range targets {
+		ports = append(ports, t.Port)
+		portTargets = append(portTargets, ipmgmt.PortProbeTarget{
+			Port: t.Port,
+			SNI:  t.SNI,
+		})
+	}
 	primaryPort := 0
 	if len(ports) > 0 {
 		primaryPort = ports[0]
 	}
 	return ipmgmt.MonitoredNode{
-		ID:         n.ID,
-		Name:       n.Name,
-		CoreType:   coreType,
-		PublicIPv4: n.PublicIPv4,
-		PublicIPv6: n.PublicIPv6,
-		Port:       primaryPort,
-		Ports:      ports,
-		ChainAware: true,
-		SNI:        n.RealitySNI,
-		Enabled:    enabled,
+		ID:          n.ID,
+		Name:        n.Name,
+		CoreType:    coreType,
+		PublicIPv4:  n.PublicIPv4,
+		PublicIPv6:  n.PublicIPv6,
+		Port:        primaryPort,
+		Ports:       ports,
+		PortTargets: portTargets,
+		ChainAware:  true,
+		SNI:         n.RealitySNI,
+		Enabled:     enabled,
 	}
 }
 

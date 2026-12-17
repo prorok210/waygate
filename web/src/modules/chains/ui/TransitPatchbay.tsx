@@ -115,6 +115,7 @@ export function TransitPatchbay({
     entryPort: effectiveDraft.entryPort,
     hops: effectiveDraft.hops,
     nodesById,
+    clientInboundTag: effectiveDraft.clientInboundTag,
   });
   const entrySummary = formatChainEntryPortSummary(entryPortInfo, t('chains.entryPortDefaultTag'));
 
@@ -158,6 +159,7 @@ export function TransitPatchbay({
 
       <WrappingPatchbay
         entryPort={effectiveDraft.entryPort}
+        clientInboundTag={effectiveDraft.clientInboundTag}
         egressMode={effectiveDraft.egressMode}
         egressGatewayId={effectiveDraft.gatewayId}
         hops={hopSpecs}

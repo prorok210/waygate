@@ -181,14 +181,15 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 	out := make([]xray.ChainConfig, 0, len(chains))
 	for _, c := range chains {
 		cc := xray.ChainConfig{
-			ID:         c.ID,
-			Name:       c.Name,
-			Label:      c.Label,
-			EntryPort:  c.EntryPort,
-			EgressMode: c.EgressMode,
-			GatewayID:  derefInt64(c.GatewayID),
-			Enabled:    c.Enabled,
-			Hops:       make([]xray.ChainHopConfig, len(c.Hops)),
+			ID:               c.ID,
+			Name:             c.Name,
+			Label:            c.Label,
+			EntryPort:        c.EntryPort,
+			ClientInboundTag: c.ClientInboundTag,
+			EgressMode:       c.EgressMode,
+			GatewayID:        derefInt64(c.GatewayID),
+			Enabled:          c.Enabled,
+			Hops:             make([]xray.ChainHopConfig, len(c.Hops)),
 		}
 		for i, h := range c.Hops {
 			kind := h.Kind
@@ -424,18 +425,10 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, o
 }
 
 func nodeRequiresRealityPrivateKey(coreConfigJSON string) bool {
-	trimmed := strings.TrimSpace(coreConfigJSON)
-	if trimmed == "" || trimmed == "{}" {
-		return true
-	}
-	var peek struct {
-		SecurityMode string `json:"security_mode"`
-	}
-	if err := json.Unmarshal([]byte(trimmed), &peek); err != nil {
-		return true
-	}
-	secMode := strings.ToLower(strings.TrimSpace(peek.SecurityMode))
-	return secMode != xray.SecurityModeTLS && secMode != xray.SecurityModeNone
+	return xray.NodeHasEnabledRealityInbound(xray.NodeConfig{
+		CoreType:       core.CoreTypeXray,
+		CoreConfigJSON: coreConfigJSON,
+	})
 }
 
 func (s *ClusterSyncer) maybeDecryptNodeTemplate(n store.Node, decryptSecrets bool, onlyNodeID int64) (string, bool, error) {
@@ -459,17 +452,19 @@ func (s *ClusterSyncer) validateExternalRealityDests(ctx context.Context, nodeCo
 			continue
 		}
 		needValidate := (onlyNodeID > 0 && nc.ID == onlyNodeID) || (onlyNodeID == 0 && nc.Enabled)
-		if !needValidate || nc.RealityMode != xray.RealityModeExternal {
+		if !needValidate {
 			continue
 		}
-		if err := xray.ValidateExternalDestWithResolver(ctx, nc.RealityDest, clusterIPs, s.resolveIPs); err != nil {
-			wrapped := fmt.Errorf("sync: validate external reality_dest for node %q: %w", nc.Name, err)
-			return &ReconcileError{
-				NodeID:   nc.ID,
-				NodeName: nc.Name,
-				Stage:    ReconcileStageValidate,
-				Reason:   SanitizeReconcileText(err.Error()),
-				Err:      wrapped,
+		for _, dest := range xray.CollectNodeExternalRealityDests(nc) {
+			if err := xray.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, s.resolveIPs); err != nil {
+				wrapped := fmt.Errorf("sync: validate external reality_dest %q for node %q: %w", dest, nc.Name, err)
+				return &ReconcileError{
+					NodeID:   nc.ID,
+					NodeName: nc.Name,
+					Stage:    ReconcileStageValidate,
+					Reason:   SanitizeReconcileText(err.Error()),
+					Err:      wrapped,
+				}
 			}
 		}
 	}
@@ -714,7 +709,7 @@ func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64
 	})
 
 	for _, c := range relevantChains {
-		writeField("chain", fmt.Sprintf("%d:%d:%s:%d", c.ID, c.EntryPort, c.EgressMode, c.GatewayID))
+		writeField("chain", fmt.Sprintf("%d:%d:%s:%s:%d", c.ID, c.EntryPort, c.ClientInboundTag, c.EgressMode, c.GatewayID))
 		for _, hop := range sortedChainHops(c.Hops) {
 			writeField("hop", fmt.Sprintf("%d:%s:%d:%d:%s:%s",
 				hop.HopOrder, hop.Kind, hop.NodeID, hop.GatewayID, hop.TransitFamily, hop.TransitUUID))

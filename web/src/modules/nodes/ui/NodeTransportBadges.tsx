@@ -1,25 +1,15 @@
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { PillLabel } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { HoverPopover, PillLabel } from '@/common/ui';
+import { useI18n, type TranslateFn } from '@/i18n';
 
 import { isNodeCoreConfigured } from '../model/nodeValidation';
+import { getProtocolToneClass } from '../model/transportTone';
 
-function getProtocolToneClass(protocol: string): string {
-  switch (protocol) {
-    case 'xhttp':
-      return 'bg-accent-tint text-accent-signal';
-    case 'vision':
-      return 'bg-info-tint text-info';
-    case 'ws':
-      return 'bg-violet-tint text-series-violet';
-    case 'grpc':
-      return 'bg-orchid-tint text-series-orchid';
-    case 'httpupgrade':
-      return 'bg-teal-tint text-series-teal';
-    default:
-      return 'bg-capsule text-fg-secondary';
-  }
+function formatSecurityShort(mode: string | undefined, t: TranslateFn): string {
+  if (mode === 'tls') return 'TLS';
+  if (mode === 'none') return t('nodes.transport.securityNone');
+  return 'REALITY';
 }
 
 export interface NodeTransportBadgesProps {
@@ -27,8 +17,9 @@ export interface NodeTransportBadgesProps {
     NodeDTO,
     'core_type' | 'core_configured' | 'client_transport' | 'transit_transport' | 'config_mode'
   > &
-    Partial<Pick<NodeDTO, 'direct_port' | 'transit_port' | 'core_config'>>;
+    Partial<Pick<NodeDTO, 'direct_port' | 'transit_port' | 'core_config' | 'client_inbounds'>>;
   inline?: boolean;
+  compact?: boolean;
   showPorts?: boolean;
   className?: string;
 }
@@ -97,9 +88,98 @@ function L4PassthroughIcon() {
   );
 }
 
+function ProtocolPill({
+  protocol,
+  testId,
+  title,
+  interactive = false,
+}: {
+  protocol: string;
+  testId?: string;
+  title?: string;
+  interactive?: boolean;
+}) {
+  return (
+    <span
+      data-testid={testId}
+      translate="no"
+      title={title}
+      className={cn(
+        'mono inline-flex h-5 max-w-[8rem] items-center rounded-sm px-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-opacity duration-150',
+        getProtocolToneClass(protocol),
+        interactive && 'group-hover/inbounds:opacity-90',
+      )}
+    >
+      <PillLabel truncate className="min-w-0">
+        {protocol}
+      </PillLabel>
+    </span>
+  );
+}
+
+type NodeClientInboundItem = NonNullable<NodeDTO['client_inbounds']>[number];
+
+function buildClientInboundDisplay(
+  primaryTransport: string,
+  node: NodeTransportBadgesProps['node'],
+  compact: boolean,
+): {
+  extraTransports: string[];
+  overflowCount: number;
+  popoverInbounds: Array<
+    Pick<NodeClientInboundItem, 'tag' | 'is_default' | 'transport' | 'security_mode' | 'listen_port'>
+  >;
+} {
+  const allInbounds = node.client_inbounds ?? [];
+  const enabledInbounds = allInbounds.filter((ib) => ib.enabled);
+  const primaryInbound =
+    enabledInbounds.find((ib) => ib.is_default || ib.tag === '') ??
+    allInbounds.find((ib) => ib.is_default || ib.tag === '');
+  const extraEnabled = enabledInbounds.filter((ib) => !ib.is_default && ib.tag !== '');
+
+  if (extraEnabled.length === 0) {
+    return { extraTransports: [], overflowCount: 0, popoverInbounds: [] };
+  }
+
+  const distinctExtra: string[] = [];
+  for (const ib of extraEnabled) {
+    if (ib.transport !== primaryTransport && !distinctExtra.includes(ib.transport)) {
+      distinctExtra.push(ib.transport);
+    }
+  }
+
+  const canShowAllInline =
+    !compact && distinctExtra.length === extraEnabled.length && distinctExtra.length <= 2;
+  const extraTransports = compact ? [] : canShowAllInline ? distinctExtra : distinctExtra.slice(0, 1);
+  const overflowCount = extraEnabled.length - extraTransports.length;
+
+  const primaryRow = primaryInbound
+    ? {
+        tag: primaryInbound.tag,
+        is_default: true,
+        transport: primaryInbound.transport || primaryTransport,
+        security_mode: primaryInbound.security_mode,
+        listen_port: primaryInbound.listen_port,
+      }
+    : {
+        tag: '',
+        is_default: true,
+        transport: primaryTransport,
+        security_mode: 'reality' as const,
+        listen_port: node.direct_port && node.direct_port > 0 ? node.direct_port : 443,
+      };
+
+  return {
+    extraTransports,
+    overflowCount,
+    popoverInbounds: [primaryRow, ...extraEnabled],
+  };
+}
+
 export function NodeTransportBadges({
   node,
   inline = false,
+  compact = false,
   showPorts = false,
   className,
 }: NodeTransportBadgesProps) {
@@ -125,37 +205,21 @@ export function NodeTransportBadges({
     );
   }
 
-  const clientToneClass = getProtocolToneClass(client);
-  const transitToneClass = getProtocolToneClass(transit);
-
-  const xrayRows = [
-    {
-      testId: 'node-transport-client',
-      valueTestId: 'node-transport-client-value',
-      title: `${t('nodes.addDrawer.clientTransport')}: ${client}`,
-      label: t('nodes.transport.client'),
-      value: client,
-      port: showPorts && node.direct_port && node.direct_port > 0 ? node.direct_port : null,
-      icon: <ClientIngressIcon />,
-      toneClass: clientToneClass,
-    },
-    {
-      testId: 'node-transport-transit',
-      valueTestId: 'node-transport-transit-value',
-      title: `${t('nodes.addDrawer.transitTransport')}: ${transit}`,
-      label: t('nodes.transport.transit'),
-      value: transit,
-      port: showPorts && node.transit_port && node.transit_port > 0 ? node.transit_port : null,
-      icon: <TransitRelayIcon />,
-      toneClass: transitToneClass,
-    },
-  ] as const;
-
   const rawHaproxyPort = node.core_config?.default_listen_port;
   const haproxyListenPort =
     typeof rawHaproxyPort === 'number' && Number.isFinite(rawHaproxyPort) && rawHaproxyPort > 0
       ? Math.trunc(rawHaproxyPort)
       : 443;
+
+  const { extraTransports, overflowCount, popoverInbounds } = buildClientInboundDisplay(
+    client,
+    node,
+    compact,
+  );
+  const hasMultipleInbounds = popoverInbounds.length > 1;
+  const clientPort =
+    showPorts && !hasMultipleInbounds && node.direct_port && node.direct_port > 0 ? node.direct_port : null;
+  const transitPort = showPorts && node.transit_port && node.transit_port > 0 ? node.transit_port : null;
 
   return (
     <div
@@ -182,42 +246,139 @@ export function NodeTransportBadges({
           ) : null}
         </span>
       ) : (
-        xrayRows.map((row) => (
+        <>
           <span
-            key={row.testId}
-            data-testid={row.testId}
-            title={row.title}
-            className="inline-flex min-h-5 items-center gap-1.5 whitespace-nowrap"
+            data-testid="node-transport-client"
+            title={hasMultipleInbounds ? undefined : `${t('nodes.addDrawer.clientTransport')}: ${client}`}
+            className={cn('inline-flex min-h-5 items-center whitespace-nowrap', inline ? 'gap-2' : 'gap-1.5')}
           >
             <span
               className={cn(
                 'inline-flex items-center gap-1 text-[0.75rem] leading-none font-medium text-fg-secondary',
-                !inline && 'min-w-[4.25rem]',
+                !inline && 'min-w-[3.625rem]',
               )}
             >
-              {row.icon}
-              <span>{row.label}</span>
+              <ClientIngressIcon />
+              <span>{t('nodes.transport.client')}</span>
             </span>
-            <span
-              data-testid={row.valueTestId}
-              translate="no"
-              title={row.value}
-              className={cn(
-                'mono inline-flex h-5 max-w-[8rem] items-center rounded-sm px-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap',
-                row.toneClass,
-              )}
-            >
-              <PillLabel truncate className="min-w-0">
-                {row.value}
-              </PillLabel>
-            </span>
-            {row.port ? (
+
+            {hasMultipleInbounds ? (
+              <HoverPopover
+                side="bottom"
+                align="start"
+                openDelay={90}
+                closeDelay={140}
+                contentClassName="w-max min-w-[290px] max-w-[min(380px,calc(100vw-24px))] p-2.5"
+                contentTestId="node-transport-extra-inbounds-popover"
+                onContentClick={(e) => e.stopPropagation()}
+                trigger={
+                  <button
+                    type="button"
+                    data-testid="node-transport-extra-inbounds"
+                    onClick={(e) => e.stopPropagation()}
+                    className="group/inbounds inline-flex cursor-pointer items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  >
+                    <span className="sr-only">{t('nodes.coreTab.clientInboundsTitle')}: </span>
+                    <ProtocolPill protocol={client} testId="node-transport-client-value" interactive />
+                    {extraTransports.map((proto) => (
+                      <ProtocolPill key={proto} protocol={proto} interactive />
+                    ))}
+                    {overflowCount > 0 ? (
+                      <span
+                        data-testid="node-transport-extra-overflow"
+                        translate="no"
+                        className="mono inline-flex h-5 items-center rounded-sm bg-capsule px-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary transition-colors duration-150 group-hover/inbounds:bg-elevated group-hover/inbounds:text-fg"
+                      >
+                        <PillLabel>{`+${overflowCount}`}</PillLabel>
+                      </span>
+                    ) : null}
+                  </button>
+                }
+              >
+                <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-line-divider pb-1.5">
+                  <span className="type-header text-fg-secondary">
+                    {t('nodes.coreTab.clientInboundsTitle')}
+                  </span>
+                  <span className="type-mono-sm text-fg-muted tabular-nums">{popoverInbounds.length}</span>
+                </div>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-3 gap-y-1.5 px-1 py-0.5 text-[0.75rem] leading-snug">
+                  {popoverInbounds.map((ib) => {
+                    const isPrimary = ib.is_default || ib.tag === '';
+                    const key = isPrimary ? '__default__' : ib.tag;
+                    return (
+                      <div key={key} className="contents">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            translate="no"
+                            className="type-mono-sm max-w-[140px] truncate font-medium text-fg"
+                          >
+                            {isPrimary ? 'default' : ib.tag}
+                          </span>
+                          {isPrimary ? (
+                            <span className="inline-flex h-4 shrink-0 items-center rounded-sm bg-elevated-hover px-1.5 text-[0.625rem] leading-none font-medium text-fg-secondary">
+                              {t('nodes.coreTab.clientInboundsPrimaryBadge')}
+                            </span>
+                          ) : null}
+                        </div>
+                        <span
+                          translate="no"
+                          className={cn(
+                            'mono inline-flex h-4.5 w-fit items-center justify-self-start rounded-sm px-1.5 text-[0.6875rem] leading-none font-medium whitespace-nowrap',
+                            getProtocolToneClass(ib.transport),
+                          )}
+                        >
+                          {ib.transport}
+                        </span>
+                        <span
+                          translate="no"
+                          className="type-meta justify-self-start text-[0.6875rem] whitespace-nowrap text-fg-muted"
+                        >
+                          {formatSecurityShort(ib.security_mode, t)}
+                        </span>
+                        <span
+                          translate="no"
+                          className="type-mono-sm justify-self-end whitespace-nowrap text-fg-secondary tabular-nums"
+                        >
+                          :{ib.listen_port}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </HoverPopover>
+            ) : (
+              <ProtocolPill protocol={client} testId="node-transport-client-value" title={client} />
+            )}
+
+            {clientPort ? (
               <span translate="no" className="type-mono-sm text-fg-muted tabular-nums">
-                :{row.port}
+                :{clientPort}
               </span>
             ) : null}
           </span>
-        ))
+
+          <span
+            data-testid="node-transport-transit"
+            title={`${t('nodes.addDrawer.transitTransport')}: ${transit}`}
+            className={cn('inline-flex min-h-5 items-center whitespace-nowrap', inline ? 'gap-2' : 'gap-1.5')}
+          >
+            <span
+              className={cn(
+                'inline-flex items-center gap-1 text-[0.75rem] leading-none font-medium text-fg-secondary',
+                !inline && 'min-w-[3.625rem]',
+              )}
+            >
+              <TransitRelayIcon />
+              <span>{t('nodes.transport.transit')}</span>
+            </span>
+            <ProtocolPill protocol={transit} testId="node-transport-transit-value" title={transit} />
+            {transitPort ? (
+              <span translate="no" className="type-mono-sm text-fg-muted tabular-nums">
+                :{transitPort}
+              </span>
+            ) : null}
+          </span>
+        </>
       )}
     </div>
   );

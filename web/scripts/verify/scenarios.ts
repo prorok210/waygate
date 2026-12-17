@@ -92,17 +92,42 @@ export const scenarios: Scenario[] = [
   { name: 'node-detail-core', path: '/nodes/1?tab=core', viewports: ['desktop', 'mobile'] },
   { name: 'node-core-edit', path: '/nodes/1/core/edit', viewports: ['desktop', 'mobile'] },
   {
+    name: 'node-core-inbound-drawer',
+    path: '/nodes/1/core/edit',
+    viewports: ['desktop', 'mobile'],
+    steps: async (page) => {
+      const addBtn = page.getByTestId('xray-add-inbound-btn');
+      await addBtn.waitFor({ state: 'visible' });
+      await addBtn.scrollIntoViewIfNeeded();
+      await addBtn.click();
+      await page.getByTestId('xray-inbound-drawer-form').waitFor({ state: 'visible' });
+    },
+  },
+  {
     name: 'node-core-edit-tls-split',
     path: '/nodes/1/core/edit',
     viewports: ['desktop', 'mobile'],
     steps: async (page) => {
-      const tlsRadio = page.getByRole('radio', { name: 'TLS 1.3' });
-      await tlsRadio.waitFor({ state: 'visible' });
-      await tlsRadio.click();
-      const splitSwitch = page.getByRole('switch', { name: /Enable XHTTP Split/i });
-      await splitSwitch.waitFor({ state: 'visible' });
-      await splitSwitch.click();
-      await page.getByTestId('xray-split-download-panel').waitFor({ state: 'visible' });
+      const editPrimaryBtn = page.getByTestId('xray-inbound-edit-primary');
+      const legacyTlsRadio = page.getByRole('radio', { name: 'TLS 1.3' });
+      await editPrimaryBtn.or(legacyTlsRadio).first().waitFor({ state: 'visible' });
+      if (await editPrimaryBtn.isVisible().catch(() => false)) {
+        await editPrimaryBtn.click();
+        const drawer = page.getByTestId('xray-inbound-drawer-form');
+        await drawer.waitFor({ state: 'visible' });
+        await drawer.getByRole('radio', { name: 'TLS 1.3' }).click();
+        await drawer.getByTestId('xray-inbound-split-details').locator('summary').click();
+        const splitSwitch = drawer.getByRole('switch', { name: /Enable XHTTP Split/i });
+        await splitSwitch.waitFor({ state: 'visible' });
+        await splitSwitch.click();
+        await drawer.getByTestId('xray-split-download-panel').waitFor({ state: 'visible' });
+      } else {
+        await legacyTlsRadio.click();
+        const splitSwitch = page.getByRole('switch', { name: /Enable XHTTP Split/i });
+        await splitSwitch.waitFor({ state: 'visible' });
+        await splitSwitch.click();
+        await page.getByTestId('xray-split-download-panel').waitFor({ state: 'visible' });
+      }
     },
   },
   {
@@ -200,6 +225,7 @@ export const scenarios: Scenario[] = [
   },
   { name: 'chains', path: '/chains', viewports: ['desktop'] },
   { name: 'chain-detail', path: '/chains/1', viewports: ['desktop'] },
+  { name: 'chain-detail-named-inbound', path: '/chains/2', viewports: ['desktop', 'mobile'] },
   { name: 'users', path: '/users', viewports: ['desktop', 'mobile'] },
   {
     name: 'users-expanded',

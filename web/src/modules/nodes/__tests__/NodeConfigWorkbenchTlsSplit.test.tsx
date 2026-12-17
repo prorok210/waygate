@@ -46,48 +46,51 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     );
     render(wrapper);
 
-    expect(await screen.findByLabelText(/SpiderX Path/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('radio', { name: 'TLS 1.3' }));
+    await user.click(await screen.findByTestId('xray-inbound-edit-primary'));
+    const drawer = await screen.findByTestId('xray-inbound-drawer-form');
 
-    // REALITY-only controls disappear in TLS 1.3 mode
-    expect(screen.queryByLabelText(/SpiderX Path/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Generate REALITY Keypair/i })).not.toBeInTheDocument();
+    expect(within(drawer).getByLabelText(/SpiderX Path/i)).toBeInTheDocument();
+    await user.click(within(drawer).getByRole('radio', { name: 'TLS 1.3' }));
 
-    // Fail-closed client validation blocks Save when cert path is empty
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    // REALITY-only inbound controls disappear in TLS 1.3 mode
+    expect(within(drawer).queryByLabelText(/SpiderX Path/i)).not.toBeInTheDocument();
+
+    // Fail-closed validation blocks applying when cert path is empty
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
     expect(
-      await screen.findByText(/TLS Certificate Path is required when security mode is TLS 1\.3/i),
+      await within(drawer).findByText(/TLS Certificate Path is required when security mode is TLS 1\.3/i),
     ).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText(/TLS Certificate Path/i), {
+    fireEvent.change(within(drawer).getByLabelText(/TLS Certificate Path/i), {
       target: { value: '/etc/ssl/certs/waygate.pem' },
     });
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
     expect(
-      await screen.findByText(/TLS Private Key Path is required when security mode is TLS 1\.3/i),
+      await within(drawer).findByText(/TLS Private Key Path is required when security mode is TLS 1\.3/i),
     ).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
 
-    fireEvent.change(screen.getByLabelText(/TLS Private Key Path/i), {
+    fireEvent.change(within(drawer).getByLabelText(/TLS Private Key Path/i), {
       target: { value: '/etc/ssl/private/waygate.key' },
     });
-    fireEvent.change(screen.getByLabelText(/CDN \/ Public Host/i), {
+    fireEvent.change(within(drawer).getByLabelText(/CDN \/ Public Host/i), {
       target: { value: 'edge.example.com' },
     });
-    fireEvent.change(screen.getByLabelText(/External Port/i), {
+    fireEvent.change(within(drawer).getByLabelText(/External Port/i), {
       target: { value: '443' },
     });
-    fireEvent.change(screen.getByLabelText(/TLS SNI/i), {
+    fireEvent.change(within(drawer).getByLabelText(/^TLS SNI$/i), {
       target: { value: 'origin.example.com' },
     });
-    fireEvent.change(screen.getByLabelText(/XHTTP Host/i), {
+    fireEvent.change(within(drawer).getByLabelText(/XHTTP Host/i), {
       target: { value: 'cdn.example.com' },
     });
-    await user.click(screen.getByTestId('tls-alpn-h2'));
-    await user.click(screen.getByTestId('tls-alpn-http/1.1'));
-    await user.click(screen.getByRole('switch', { name: /Reject Unknown SNI/i }));
+    await user.click(within(drawer).getByTestId('tls-alpn-h2'));
+    await user.click(within(drawer).getByTestId('tls-alpn-http/1.1'));
+    await user.click(within(drawer).getByRole('switch', { name: /Reject Unknown SNI/i }));
 
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
     await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
 
@@ -122,27 +125,31 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     );
     render(wrapper);
 
-    await user.click(await screen.findByRole('radio', { name: 'None (Loopback)' }));
-    expect(screen.getByText(/Loopback-only plaintext listener/i)).toBeInTheDocument();
-    expect(screen.getByText(/Set CDN \/ Public Host below or Public Domain/i)).toBeInTheDocument();
+    await user.click(await screen.findByTestId('xray-inbound-edit-primary'));
+    const drawer = await screen.findByTestId('xray-inbound-drawer-form');
 
-    // Vision + none shows inline error banner and blocks Save
-    await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'vision');
-    expect(screen.getByText(/VLESS Vision requires TLS or REALITY/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(within(drawer).getByRole('radio', { name: 'None (Loopback)' }));
+    expect(within(drawer).getByText(/Loopback-only plaintext listener/i)).toBeInTheDocument();
+    expect(within(drawer).getByText(/Set CDN \/ Public Host below or Public Domain/i)).toBeInTheDocument();
+
+    // Vision + none shows inline error banner and blocks applying
+    await selectRadixOption(user, within(drawer).getByLabelText(/Client Transport/i), 'vision');
+    expect(within(drawer).getByText(/VLESS Vision requires TLS or REALITY/i)).toBeInTheDocument();
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
     expect(
-      await screen.findByText(
+      await within(drawer).findByText(
         /Client transport "vision" cannot be combined with loopback security mode "none"/i,
       ),
     ).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
 
     // Switching back to XHTTP, choosing ::1 loopback and CDN host lets save succeed
-    await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'xhttp');
-    await selectRadixOption(user, screen.getByLabelText(/Loopback Listen Address/i), '::1');
-    fireEvent.change(screen.getByLabelText(/CDN \/ Public Host/i), {
+    await selectRadixOption(user, within(drawer).getByLabelText(/Client Transport/i), 'xhttp');
+    await selectRadixOption(user, within(drawer).getByLabelText(/Loopback Listen Address/i), '::1');
+    fireEvent.change(within(drawer).getByLabelText(/CDN \/ Public Host/i), {
       target: { value: 'cf-edge.example.com' },
     });
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
     await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
@@ -183,30 +190,34 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     );
     render(wrapper);
 
-    const splitSwitch = await screen.findByRole('switch', { name: /Enable XHTTP Split/i });
-    await user.click(splitSwitch);
-    expect(screen.getByTestId('xray-split-download-panel')).toBeInTheDocument();
+    await user.click(await screen.findByTestId('xray-inbound-edit-primary'));
+    const drawer = await screen.findByTestId('xray-inbound-drawer-form');
 
-    // Missing explicit address blocks save
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
-    expect(await screen.findByText(/Download Address is required/i)).toBeInTheDocument();
+    const splitSwitch = within(drawer).getByRole('switch', { name: /Enable XHTTP Split/i });
+    await user.click(splitSwitch);
+    expect(within(drawer).getByTestId('xray-split-download-panel')).toBeInTheDocument();
+
+    // Missing explicit address blocks applying
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
+    expect(await within(drawer).findByText(/Download Address is required/i)).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
 
     // Fill explicit endpoint + REALITY toggle
-    fireEvent.change(screen.getByLabelText(/Download Address/i), {
+    fireEvent.change(within(drawer).getByLabelText(/Download Address/i), {
       target: { value: 'dl-cdn.example.com' },
     });
-    await user.click(screen.getByTestId('split-alpn-h2'));
-    await selectRadixOption(user, screen.getByLabelText(/Download Security/i), 'reality');
-    expect(screen.getByLabelText(/Download REALITY Public Key/i)).toBeInTheDocument();
-    expect(screen.queryByTestId('split-alpn-h2')).not.toBeInTheDocument();
+    await user.click(within(drawer).getByTestId('split-alpn-h2'));
+    await selectRadixOption(user, within(drawer).getByLabelText(/Download Security/i), 'reality');
+    expect(within(drawer).getByLabelText(/Download REALITY Public Key/i)).toBeInTheDocument();
+    expect(within(drawer).queryByTestId('split-alpn-h2')).not.toBeInTheDocument();
 
     // Switch to managed cluster node mode and validate missing node_id
-    await user.click(screen.getByRole('radio', { name: 'Managed cluster node' }));
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
-    expect(await screen.findByText(/Select a target cluster node/i)).toBeInTheDocument();
+    await selectRadixOption(user, within(drawer).getByLabelText(/Split download target source/i), 'node');
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
+    expect(await within(drawer).findByText(/Select a target cluster node/i)).toBeInTheDocument();
 
-    await selectRadixOption(user, screen.getByLabelText(/Download Node/i), '2');
+    await selectRadixOption(user, within(drawer).getByLabelText(/Download Node/i), '2');
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
     await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
 
@@ -219,8 +230,11 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     });
 
     // Switching transport away from XHTTP clears xhttp_download so Save does not deadlock
-    await selectRadixOption(user, screen.getByLabelText(/Client Transport/i), 'ws');
-    expect(screen.queryByRole('switch', { name: /Enable XHTTP Split/i })).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('xray-inbound-edit-primary'));
+    const drawer2 = await screen.findByTestId('xray-inbound-drawer-form');
+    await selectRadixOption(user, within(drawer2).getByLabelText(/Client Transport/i), 'ws');
+    expect(within(drawer2).queryByRole('switch', { name: /Enable XHTTP Split/i })).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
 
     updateSpy.mockClear();
     await user.click(screen.getByRole('button', { name: /Save & Apply/i }));

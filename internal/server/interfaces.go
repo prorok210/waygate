@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
@@ -352,6 +353,11 @@ type Config struct {
 	// LatestNodeSnapshot is an optional live snapshot lookup (wired to metrics.Collector.LatestSnapshot)
 	// used by GET /api/v1/metrics/summary to include transit_degraded and transit_detail.
 	LatestNodeSnapshot func(nodeID int64) (metrics.NodeSnapshot, bool)
+
+	// ReconcileMu optionally serializes cluster-mutating HTTP handlers (such as PATCH /nodes/{id}
+	// and subscription chain UUID allocation) against ChainService/GatewayService/NodeController
+	// reconciles using the shared lock order: reconcileMu -> syncMu -> nodeStateMu.
+	ReconcileMu *sync.Mutex
 
 	// Logger optionally receives structured server error/warning logs; defaults to slog.Default().
 	Logger *slog.Logger

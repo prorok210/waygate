@@ -17,8 +17,14 @@ import {
   getNodeCoreType,
   isDraftDirty,
 } from '../model/chainDraft';
+import { resolveChainEntryPort } from '../model/chainEntryPort';
 import { buildCatalogInsertedHop, validateCatalogInsert } from '../model/dragHelpers';
-import { analyzeChainDraft, createEmptyDraft, getHopNodeOptions } from '../model/graphValidation';
+import {
+  analyzeChainDraft,
+  createEmptyDraft,
+  getHopNodeOptions,
+  resolveTerminatingHopIdx,
+} from '../model/graphValidation';
 import { useChainDnd } from './useChainDnd';
 
 export { computeSlotReorderTarget } from '../model/dragHelpers';
@@ -38,6 +44,15 @@ export interface UseChainBuilderParams {
   initialChain: ChainDTO | null;
   onSuccess?: (saved: ChainDTO) => void;
   onClusterMutated?: () => void;
+}
+
+function formatEntryPortInput(port: number): string {
+  return port > 0 ? String(port) : '';
+}
+
+function parseChainEntryPortInput(raw: string): { value: number | null; error: string | null } {
+  if (raw.trim() === '') return { value: 0, error: null };
+  return parseStrictPort(raw, { label: 'Entry port', allowZero: true });
 }
 
 export function useChainBuilder({
@@ -64,11 +79,56 @@ export function useChainBuilder({
 
   const [baselineDraft, setBaselineDraft] = useState<ChainDraft>(computeBaseline);
   const [draft, setDraft] = useState<ChainDraft>(computeBaseline);
-  const [entryPortInput, setEntryPortInput] = useState<string>(() => String(baselineDraft.entryPort));
+  const [entryPortInput, setEntryPortInput] = useState<string>(() =>
+    formatEntryPortInput(baselineDraft.entryPort),
+  );
   const [nameTouched, setNameTouched] = useState(false);
   const [submitError, setSubmitError] = useState<SubmitErrorState | null>(null);
 
   const initializedKeyRef = useRef<string | null>(null);
+
+  const applyHopsUpdate = useCallback(
+    (computeNextHops: (prev: ChainDraft) => ChainHopDraft[] | null) => {
+      let inboundReset = false;
+      let entryPortCleared = false;
+      setDraft((prev) => {
+        const nextHops = computeNextHops(prev);
+        if (!nextHops) return prev;
+        let nextInboundTag = prev.clientInboundTag;
+        let nextEntryPort = prev.entryPort;
+
+        if (prev.clientInboundTag.trim() !== '') {
+          const prevTermIdx = resolveTerminatingHopIdx(prev.hops, nodesById);
+          const nextTermIdx = resolveTerminatingHopIdx(nextHops, nodesById);
+          const prevTermNodeId = prevTermIdx >= 0 ? (prev.hops[prevTermIdx]?.nodeId ?? null) : null;
+          const nextTermNodeId = nextTermIdx >= 0 ? (nextHops[nextTermIdx]?.nodeId ?? null) : null;
+
+          if (prevTermNodeId !== nextTermNodeId) {
+            nextInboundTag = '';
+            inboundReset = true;
+          } else if (prevTermIdx > 0 && nextTermIdx === 0 && prev.entryPort !== 0) {
+            nextEntryPort = 0;
+            entryPortCleared = true;
+          }
+        }
+
+        return {
+          ...prev,
+          hops: nextHops,
+          clientInboundTag: nextInboundTag,
+          entryPort: nextEntryPort,
+        };
+      });
+
+      if (entryPortCleared) {
+        setEntryPortInput('');
+      }
+      if (inboundReset) {
+        toast({ severity: 'info', title: t('chains.clientInboundResetNotice') });
+      }
+    },
+    [nodesById, t, toast],
+  );
 
   const reorderHops = useCallback(
     (fromIdx: number, toIdx: number) => {
@@ -82,14 +142,14 @@ export function useChainBuilder({
         return;
       }
       setSubmitError(null);
-      setDraft((prev) => {
+      applyHopsUpdate((prev) => {
         if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.hops.length || toIdx >= prev.hops.length) {
-          return prev;
+          return null;
         }
-        return { ...prev, hops: arrayMove(prev.hops, fromIdx, toIdx) };
+        return arrayMove(prev.hops, fromIdx, toIdx);
       });
     },
-    [draft.hops.length],
+    [applyHopsUpdate, draft.hops.length],
   );
 
   const handleInsertCatalogResource = useCallback(
@@ -114,7 +174,7 @@ export function useChainBuilder({
         nodesById,
       });
 
-      setDraft((prev) => {
+      applyHopsUpdate((prev) => {
         if (
           kind === 'node' &&
           insertAt === undefined &&
@@ -122,18 +182,18 @@ export function useChainBuilder({
           prev.hops[0]?.kind === 'node' &&
           prev.hops[0]?.nodeId === null
         ) {
-          return { ...prev, hops: [{ ...prev.hops[0], nodeId: id }] };
+          return [{ ...prev.hops[0], nodeId: id }];
         }
         const next = [...prev.hops];
         next.splice(targetIdx, 0, newHop);
-        return { ...prev, hops: next };
+        return next;
       });
 
       if (preferIpv6) {
         toast({ severity: 'info', title: t('chains.recommendedIpv6Notice') });
       }
     },
-    [draft, nodesById, t, toast],
+    [applyHopsUpdate, draft, nodesById, t, toast],
   );
 
   const dnd = useChainDnd({
@@ -166,7 +226,7 @@ export function useChainBuilder({
     initializedKeyRef.current = syncKey;
     setBaselineDraft(nextInitial);
     setDraft(nextInitial);
-    setEntryPortInput(String(nextInitial.entryPort));
+    setEntryPortInput(formatEntryPortInput(nextInitial.entryPort));
     setNameTouched(false);
     setSubmitError(null);
     resetDragState();
@@ -196,7 +256,7 @@ export function useChainBuilder({
       initializedKeyRef.current = `edit:${saved.id}:${saved.updated_at}`;
       setBaselineDraft(savedDraft);
       setDraft(savedDraft);
-      setEntryPortInput(String(savedDraft.entryPort));
+      setEntryPortInput(formatEntryPortInput(savedDraft.entryPort));
       setSubmitError(null);
       void queryClient.invalidateQueries({ queryKey: chainsKeys.all() });
       void queryClient.invalidateQueries({ queryKey: chainsKeys.detail(saved.id) });
@@ -240,21 +300,21 @@ export function useChainBuilder({
 
   const handleHopChange = (index: number, nextHop: ChainHopDraft) => {
     setSubmitError(null);
-    setDraft((prev) => ({ ...prev, hops: prev.hops.map((h, i) => (i === index ? nextHop : h)) }));
+    applyHopsUpdate((prev) => prev.hops.map((h, i) => (i === index ? nextHop : h)));
   };
 
   const handleRemoveHop = (index: number) => {
     if (draft.hops.length <= 1) return;
     setSubmitError(null);
-    setDraft((prev) => ({ ...prev, hops: prev.hops.filter((_, i) => i !== index) }));
+    applyHopsUpdate((prev) => prev.hops.filter((_, i) => i !== index));
   };
 
   const handleAddHop = () => {
     setSubmitError(null);
     const seq = hopSeqRef.current + 1;
     hopSeqRef.current = seq;
-    setDraft((prev) => {
-      if (prev.hops.length >= MAX_CHAIN_HOPS) return prev;
+    applyHopsUpdate((prev) => {
+      if (prev.hops.length >= MAX_CHAIN_HOPS) return null;
       const placeholderHop: ChainHopDraft = {
         clientKey: `new-hop-${seq}-${prev.hops.length}`,
         kind: 'node',
@@ -268,21 +328,43 @@ export function useChainBuilder({
         .filter((option) => !option.disabled)
         .map((option) => option.item);
       const candidate = eligibleNodes.find((n) => getNodeCoreType(n) === 'xray') ?? eligibleNodes[0] ?? null;
-      return {
-        ...prev,
-        hops: [...prev.hops, { ...placeholderHop, nodeId: candidate ? candidate.id : null }],
-      };
+      return [...prev.hops, { ...placeholderHop, nodeId: candidate ? candidate.id : null }];
     });
+  };
+
+  const handleClientInboundTagChange = (nextTag: string) => {
+    setSubmitError(null);
+    const trimmed = nextTag.trim();
+    const isDirect = resolveTerminatingHopIdx(draft.hops, nodesById) === 0;
+    if (trimmed !== '' && isDirect) {
+      setEntryPortInput('');
+    }
+    setDraft((prev) => ({
+      ...prev,
+      clientInboundTag: trimmed,
+      entryPort: trimmed !== '' && isDirect ? 0 : prev.entryPort,
+    }));
   };
 
   const handleEntryPortChange = (rawValue: string) => {
     setSubmitError(null);
     setEntryPortInput(rawValue);
-    const check = parseStrictPort(rawValue, { label: 'Entry port', allowZero: true });
+    const check = parseChainEntryPortInput(rawValue);
     setDraft((prev) => ({ ...prev, entryPort: check.value !== null ? check.value : Number.NaN }));
   };
 
-  const entryPortCheck = parseStrictPort(entryPortInput, { label: 'Entry port', allowZero: true });
+  const defaultEntryPort = useMemo(
+    () =>
+      resolveChainEntryPort({
+        entryPort: 0,
+        hops: draft.hops,
+        nodesById,
+        clientInboundTag: '',
+      }).port,
+    [draft.hops, nodesById],
+  );
+
+  const entryPortCheck = parseChainEntryPortInput(entryPortInput);
   const rawNameError = analysis.issues.find((i) => i.field === 'name')?.message;
   const nameError = nameTouched || Boolean(submitError) || draft.name.length > 0 ? rawNameError : undefined;
 
@@ -291,6 +373,7 @@ export function useChainBuilder({
     draft,
     setDraft,
     entryPortInput,
+    defaultEntryPort,
     setNameTouched,
     isDirty,
     analysis,
@@ -304,10 +387,12 @@ export function useChainBuilder({
     nameError,
     labelError: analysis.issues.find((i) => i.field === 'label')?.message,
     portError: entryPortCheck.error ?? analysis.issues.find((i) => i.field === 'entryPort')?.message,
+    inboundError: analysis.issues.find((i) => i.field === 'clientInboundTag')?.message,
     gatewayError: analysis.issues.find((i) => i.field === 'gatewayId')?.message,
     dnd,
     handleEgressModeChange,
     handleEntryPortChange,
+    handleClientInboundTagChange,
     handleHopChange,
     reorderHops,
     handleMoveLeft: (idx: number) => reorderHops(idx, idx - 1),

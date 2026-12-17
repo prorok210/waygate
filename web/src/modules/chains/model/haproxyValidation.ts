@@ -1,12 +1,7 @@
 import type { ChainDTO, NodeDTO } from '@/api/types';
 import type { ChainDraft, GraphValidationIssue } from './chainDraft';
-import {
-  getEffectiveNodeSNI,
-  getNodeCoreType,
-  getXrayAcceptProxyProtocol,
-  isNodeCoreConfiguredForChain,
-  parseHAProxyCoreConfig,
-} from './chainDraft';
+import { getNodeCoreType, isNodeCoreConfiguredForChain, parseHAProxyCoreConfig } from './chainDraft';
+import { getEffectiveInboundSNI, getInboundAcceptProxyProtocol } from './clientInboundValidation';
 
 export function resolveTerminatingHopIdx(
   hops: ReadonlyArray<{ kind: 'node' | 'gateway'; nodeId: number | null }>,
@@ -47,7 +42,11 @@ export function validateHAProxySharedPorts(
     if (nextHop && nextHop.kind === 'node' && nextHop.nodeId !== null) {
       const nextNode = nodesById.get(nextHop.nodeId);
       if (nextNode && getNodeCoreType(nextNode) === 'xray') {
-        const downstreamAccept = getXrayAcceptProxyProtocol(nextNode, haCfg.sendProxyV2);
+        const downstreamAccept = getInboundAcceptProxyProtocol(
+          nextNode,
+          draft.clientInboundTag,
+          haCfg.sendProxyV2,
+        );
         if (haCfg.sendProxyV2 && !downstreamAccept) {
           issues.push({
             hopIndex: i,
@@ -84,7 +83,7 @@ export function validateHAProxySharedPorts(
       {
         chainId: 'draft',
         chainName: trimmedName || 'draft',
-        sni: getEffectiveNodeSNI(terminatingNode),
+        sni: getEffectiveInboundSNI(terminatingNode, draft.clientInboundTag),
         upstreamProxyV2: draftUpstreamProxyV2,
       },
     ];
@@ -121,7 +120,7 @@ export function validateHAProxySharedPorts(
       sharedEdges.push({
         chainId: other.id,
         chainName: other.name,
-        sni: getEffectiveNodeSNI(otherTermNode),
+        sni: getEffectiveInboundSNI(otherTermNode, other.client_inbound_tag),
         upstreamProxyV2: otherUpstreamProxyV2,
       });
     }
@@ -144,12 +143,12 @@ export function validateHAProxySharedPorts(
     }
 
     if (haCfg.sniRoutingMode === 'always' || (haCfg.sniRoutingMode === 'auto' && sharedEdges.length > 1)) {
-      const draftSNI = getEffectiveNodeSNI(terminatingNode);
+      const draftSNI = getEffectiveInboundSNI(terminatingNode, draft.clientInboundTag);
       if (!draftSNI) {
         issues.push({
           hopIndex: i,
           severity: 'error',
-          message: `Hop ${i} (${haNode.name}): SNI routing on :${effectivePort} requires non-empty reality_sni on ${terminatingNode.name}.`,
+          message: `Hop ${i} (${haNode.name}): SNI routing on :${effectivePort} requires non-empty SNI on ${terminatingNode.name}${draft.clientInboundTag.trim() ? ` (inbound "${draft.clientInboundTag.trim()}")` : ''}.`,
         });
       } else {
         const lower = draftSNI.toLowerCase();

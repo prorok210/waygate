@@ -701,3 +701,70 @@ func (s *StoreSuite) TestChainHopsSQLiteConstraintsAndPartialIndexes() {
 	_, err = s.store.pool.Exec(s.ctx, `DELETE FROM external_gateways WHERE id = $1`, gw1.ID)
 	s.Require().ErrorIs(mapDBError("restrict gw", err), ErrInvalidInput)
 }
+
+func (s *StoreSuite) TestChainClientInboundTagPersistenceRestoreAndConstraints() {
+	n := &Node{
+		Name:           "inb-store-node",
+		AgentAddr:      "10.250.0.41:9223",
+		PublicIPv4:     "198.51.100.41",
+		WGIP:           "10.250.0.41",
+		CoreConfigJSON: `{"client_transport":"xhttp"}`,
+		Enabled:        true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, n))
+
+	// Invalid tags rejected fail-closed at store layer.
+	for _, badTag := range []string{"foo--bar", "-leading", "trailing-", "Upper", "default", "primary", "client", "client-x", "transit", "transit2", "api", "api-1", "egress-1", "chain-1"} {
+		bad := &Chain{
+			Name:             "bad-" + badTag,
+			ClientInboundTag: badTag,
+			EgressMode:       "direct",
+			Enabled:          true,
+			Hops:             []ChainHop{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: &n.ID}},
+		}
+		err := s.store.CreateChain(s.ctx, bad)
+		s.Require().ErrorIs(err, ErrInvalidInput, "tag %q must fail", badTag)
+	}
+
+	c := &Chain{
+		Name:             "vision-inb-chain",
+		Label:            "Vision Inbound",
+		EntryPort:        0,
+		ClientInboundTag: "vision_2443",
+		EgressMode:       "direct",
+		Enabled:          true,
+		Hops:             []ChainHop{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: &n.ID}},
+	}
+	s.Require().NoError(s.store.CreateChain(s.ctx, c))
+
+	got, err := s.store.GetChainByID(s.ctx, c.ID)
+	s.Require().NoError(err)
+	s.Equal("vision_2443", got.ClientInboundTag)
+
+	// PostgreSQL CHECK constraint rejects reserved or '--' tags even on raw SQL UPDATE.
+	for _, badSQLTag := range []string{"foo--v4", "transit2", "client-a", "default"} {
+		_, execErr := s.store.pool.Exec(s.ctx, `UPDATE chains SET client_inbound_tag = $1 WHERE id = $2`, badSQLTag, c.ID)
+		s.Require().Error(execErr, "SQL CHECK should reject %q", badSQLTag)
+	}
+
+	// UpdateChain persists updated tag and clear to "".
+	got.ClientInboundTag = "cdn-ws"
+	s.Require().NoError(s.store.UpdateChain(s.ctx, got))
+	got2, err := s.store.GetChainByID(s.ctx, c.ID)
+	s.Require().NoError(err)
+	s.Equal("cdn-ws", got2.ClientInboundTag)
+
+	// Delete + RestoreChainWithBindings preserves ClientInboundTag verbatim.
+	s.Require().NoError(s.store.DeleteChain(s.ctx, c.ID))
+	s.Require().NoError(s.store.RestoreChainWithBindings(s.ctx, got2, nil))
+	restored, err := s.store.GetChainByID(s.ctx, c.ID)
+	s.Require().NoError(err)
+	s.Equal("cdn-ws", restored.ClientInboundTag)
+
+	// UpdateNodeIPProviderMeta narrowly updates ip_provider_meta_json without touching core_config_json.
+	s.Require().NoError(s.store.UpdateNodeIPProviderMeta(s.ctx, n.ID, `{"server_id":"srv-41"}`))
+	reloadedNode, err := s.store.GetNodeByID(s.ctx, n.ID)
+	s.Require().NoError(err)
+	s.JSONEq(`{"server_id":"srv-41"}`, reloadedNode.IPProviderMetaJSON)
+	s.JSONEq(`{"client_transport":"xhttp"}`, reloadedNode.CoreConfigJSON)
+}

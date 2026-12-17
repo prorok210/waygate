@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { ChainDTO, NodeConfigSnapshotDTO, NodeDTO } from '@/api/types';
-import { formatHostPort } from '@/common/format';
+import { cn } from '@/common/cn';
 import { Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -8,8 +8,10 @@ import {
   resolveHAProxyFormValues,
   resolveXrayFormValues,
 } from '../model/nodeCoreModel';
+import { getProtocolToneClass } from '../model/transportTone';
 import { HAProxyActiveRoutesTable } from './NodeConfigWorkbench/HAProxyRoutingSection';
-import { CopyableSpecValue, SpecCard, SpecRow, XrayTlsNoneSpecRows } from './NodeCoreReadOnlyParts';
+import { CopyableSpecValue, SpecCard, SpecRow } from './NodeCoreReadOnlyParts';
+import { NodeXrayInboundsSpecCard } from './NodeXrayInboundsSpecCard';
 
 function truncateMiddle(value: string, head = 16, tail = 6): string {
   if (value.length <= head + tail + 1) return value;
@@ -19,24 +21,17 @@ function truncateMiddle(value: string, head = 16, tail = 6): string {
 export interface NodeXraySpecViewProps {
   node: NodeDTO;
   snapshot?: NodeConfigSnapshotDTO;
+  chains?: readonly ChainDTO[];
   nodes?: readonly NodeDTO[];
 }
 
-export function NodeXraySpecView({ node, snapshot, nodes = [] }: NodeXraySpecViewProps) {
+export function NodeXraySpecView({ node, snapshot, chains = [], nodes = [] }: NodeXraySpecViewProps) {
   const { t } = useI18n();
-  const values = useMemo(
-    () => resolveXrayFormValues(node, snapshot?.core_config ?? node.core_config ?? {}),
-    [node, snapshot?.core_config],
+  const coreConfig = useMemo(
+    () => snapshot?.core_config ?? node.core_config ?? {},
+    [node.core_config, snapshot?.core_config],
   );
-
-  const showXhttp = values.client_transport === 'xhttp' || values.transit_transport === 'xhttp';
-  const targetDest =
-    values.reality_dest.trim() ||
-    (values.reality_mode === 'self_steal' ? formatHostPort('127.0.0.1', values.cover_tls_port) : '—');
-  const realityModeLabel =
-    values.reality_mode === 'external'
-      ? t('cores.xrayForm.realityExternal')
-      : t('cores.xrayForm.realitySelfSteal');
+  const values = useMemo(() => resolveXrayFormValues(node, coreConfig), [node, coreConfig]);
 
   const keepaliveParts: string[] = [];
   if (values.xmux_h_keep_alive_period) keepaliveParts.push(`XMux ${values.xmux_h_keep_alive_period}s`);
@@ -68,220 +63,121 @@ export function NodeXraySpecView({ node, snapshot, nodes = [] }: NodeXraySpecVie
       ? t('nodes.coreTab.onValue')
       : values.block_private_ips === 'false'
         ? t('nodes.coreTab.offValue')
-        : t('nodes.coreTab.autoValue');
-
-  const sockoptFlags: string[] = [];
-  if (values.sockopt_tcp_fast_open) sockoptFlags.push('TFO');
-  if (values.sockopt_accept_proxy_protocol) sockoptFlags.push('PROXY v2');
-  const sockoptFlagsValue =
-    sockoptFlags.length > 0 ? sockoptFlags.join(' · ') : t('nodes.coreTab.defaultValue');
+        : t('cores.xrayForm.modeAutoExit');
 
   const shortIdsText = values.short_ids.join(', ');
-  const isReality = values.security_mode === 'reality';
-  const splitTargetLabel = (() => {
-    if (!values.xhttp_download.enabled) return '';
-    if (values.xhttp_download.target_mode === 'node') {
-      const target = nodes.find((n) => n.id === values.xhttp_download.node_id);
-      return t('nodes.coreTab.xhttpSplitNodeValue', {
-        name: target?.name ?? `#${values.xhttp_download.node_id ?? '?'}`,
-      });
-    }
-    return t('nodes.coreTab.xhttpSplitExplicitValue', {
-      address: values.xhttp_download.address || '—',
-      port: values.xhttp_download.port ?? 443,
-    });
-  })();
 
   return (
     <div className="flex flex-col gap-4">
+      <NodeXrayInboundsSpecCard node={node} coreConfig={coreConfig} chains={chains} nodes={nodes} />
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <SpecCard title={t('nodes.coreTab.transportProtocolTitle')}>
+        <SpecCard title={t('cores.xrayForm.transitIdentityTitle')}>
           <dl className="flex flex-col">
-            <SpecRow label={t('cores.xrayForm.clientTransport')}>
-              <Pill size="sm" translate="no" className="mono bg-teal-tint text-series-teal">
-                {values.client_transport}
-              </Pill>
-            </SpecRow>
             <SpecRow label={t('cores.xrayForm.transitTransport')}>
-              <Pill size="sm" translate="no" className="mono bg-teal-tint text-series-teal">
+              <Pill
+                size="sm"
+                translate="no"
+                className={cn('mono border-transparent', getProtocolToneClass(values.transit_transport))}
+              >
                 {values.transit_transport}
               </Pill>
             </SpecRow>
-            <SpecRow label={t('cores.xrayForm.clientFingerprint')}>
+            <SpecRow label={t('cores.xrayForm.transitPort')}>
+              <span translate="no" className="type-mono-sm text-fg tabular-nums">
+                :{values.transit_port}
+              </span>
+            </SpecRow>
+            <SpecRow label={t('cores.xrayForm.coverTlsPort')}>
+              <span translate="no" className="type-mono-sm text-fg tabular-nums">
+                :{values.cover_tls_port}
+              </span>
+            </SpecRow>
+            <SpecRow label={t('nodes.coreTab.publicKeyLabel')}>
+              <CopyableSpecValue
+                label={t('nodes.coreTab.publicKeyLabel')}
+                value={node.reality_public_key || ''}
+                display={node.reality_public_key ? truncateMiddle(node.reality_public_key, 16, 6) : undefined}
+              />
+            </SpecRow>
+            <SpecRow label={t('cores.xrayForm.nodeDefaultRealitySni')}>
+              <CopyableSpecValue
+                label={t('cores.xrayForm.nodeDefaultRealitySni')}
+                value={values.reality_sni}
+              />
+            </SpecRow>
+            <SpecRow label={t('cores.xrayForm.nodeDefaultShortIds')}>
+              <CopyableSpecValue label={t('cores.xrayForm.nodeDefaultShortIds')} value={shortIdsText} />
+            </SpecRow>
+            <SpecRow label={t('cores.xrayForm.nodeDefaultFingerprint')}>
               <span translate="no" className="type-mono-sm text-fg">
                 {values.client_fingerprint}
               </span>
             </SpecRow>
-
-            {showXhttp ? (
-              <>
-                <SpecRow label={t('cores.xrayForm.xhttpPath')}>
-                  <CopyableSpecValue label={t('cores.xrayForm.xhttpPath')} value={values.xhttp_path} />
-                </SpecRow>
-                <SpecRow label={t('cores.xrayForm.xhttpMode')}>
-                  <span translate="no" className="type-mono-sm text-fg">
-                    {values.xhttp_mode}
-                  </span>
-                </SpecRow>
-                {values.xhttp_host ? (
-                  <SpecRow label={t('cores.xrayForm.xhttpHost')}>
-                    <CopyableSpecValue label={t('cores.xrayForm.xhttpHost')} value={values.xhttp_host} />
-                  </SpecRow>
-                ) : null}
-                {splitTargetLabel ? (
-                  <SpecRow label={t('nodes.coreTab.xhttpSplitLabel')}>
-                    <Pill size="sm" translate="no" className="mono bg-teal-tint text-series-teal">
-                      {splitTargetLabel}
-                    </Pill>
-                  </SpecRow>
-                ) : null}
-                <SpecRow label={t('nodes.coreTab.paddingSpiderLabel')}>
-                  <span translate="no" className="type-mono-sm text-fg">
-                    {isReality ? `${values.x_padding_bytes} · ${values.spider_x}` : values.x_padding_bytes}
-                  </span>
-                </SpecRow>
-              </>
-            ) : null}
-
-            {values.client_transport === 'ws' ? (
-              <>
-                <SpecRow label={t('cores.xrayForm.wsPath')}>
-                  <CopyableSpecValue label={t('cores.xrayForm.wsPath')} value={values.ws_path} />
-                </SpecRow>
-                <SpecRow label={t('cores.xrayForm.wsHost')}>
-                  <CopyableSpecValue label={t('cores.xrayForm.wsHost')} value={values.ws_host} />
-                </SpecRow>
-              </>
-            ) : null}
-
-            {values.client_transport === 'grpc' ? (
-              <SpecRow label={t('cores.xrayForm.grpcServiceName')}>
-                <CopyableSpecValue
-                  label={t('cores.xrayForm.grpcServiceName')}
-                  value={values.grpc_service_name}
-                />
-              </SpecRow>
-            ) : null}
-
-            {values.client_transport === 'httpupgrade' ? (
-              <>
-                <SpecRow label={t('cores.xrayForm.httpupgradePath')}>
-                  <CopyableSpecValue
-                    label={t('cores.xrayForm.httpupgradePath')}
-                    value={values.httpupgrade_path}
-                  />
-                </SpecRow>
-                <SpecRow label={t('cores.xrayForm.httpupgradeHost')}>
-                  <CopyableSpecValue
-                    label={t('cores.xrayForm.httpupgradeHost')}
-                    value={values.httpupgrade_host}
-                  />
-                </SpecRow>
-              </>
-            ) : null}
           </dl>
         </SpecCard>
 
-        <SpecCard
-          title={isReality ? t('nodes.coreTab.realityPortsTitle') : t('nodes.coreTab.securityPortsTitle')}
-        >
+        <SpecCard title={t('nodes.coreTab.advancedTuningTitle')}>
           <dl className="flex flex-col">
-            {isReality ? (
-              <>
-                <SpecRow label={t('cores.xrayForm.realityMode')}>
-                  <span className="text-[0.8125rem] text-fg">{realityModeLabel}</span>
-                </SpecRow>
-                <SpecRow label={t('cores.xrayForm.realitySni')}>
-                  <CopyableSpecValue label={t('cores.xrayForm.realitySni')} value={values.reality_sni} />
-                </SpecRow>
-                <SpecRow label={t('cores.xrayForm.realityDest')}>
-                  <CopyableSpecValue label={t('cores.xrayForm.realityDest')} value={targetDest} />
-                </SpecRow>
-                <SpecRow label={t('nodes.coreTab.publicKeyLabel')}>
-                  <CopyableSpecValue
-                    label={t('nodes.coreTab.publicKeyLabel')}
-                    value={node.reality_public_key || ''}
-                    display={
-                      node.reality_public_key ? truncateMiddle(node.reality_public_key, 16, 6) : undefined
-                    }
-                  />
-                </SpecRow>
-                <SpecRow label={t('cores.xrayForm.shortIds')}>
-                  <CopyableSpecValue label={t('cores.xrayForm.shortIds')} value={shortIdsText} />
-                </SpecRow>
-              </>
-            ) : (
-              <XrayTlsNoneSpecRows values={values} node={node} />
-            )}
-            <SpecRow label={t('nodes.coreTab.portsLabel')}>
-              <span translate="no" className="type-mono-sm text-fg">
-                {t('nodes.coreTab.portsSummary', {
-                  direct: values.direct_port,
-                  transit: values.transit_port,
-                  cover: values.cover_tls_port,
-                })}
+            <SpecRow label={t('nodes.coreTab.keepaliveLabel')}>
+              <span
+                translate={keepaliveParts.length > 0 ? 'no' : undefined}
+                className={
+                  keepaliveParts.length > 0 ? 'type-mono-sm text-fg' : 'text-[0.8125rem] text-fg-secondary'
+                }
+              >
+                {keepaliveValue}
               </span>
             </SpecRow>
-            <SpecRow label={t('nodes.coreTab.sniMuxLabel')}>
-              {values.exit_sni_mux || node.behind_sni_mux ? (
-                <Pill size="sm" className="bg-ok-tint text-ok">
+            <SpecRow label={t('nodes.coreTab.xmuxPoolLabel')}>
+              <span
+                translate={xmuxParts.length > 0 ? 'no' : undefined}
+                className={
+                  xmuxParts.length > 0 ? 'type-mono-sm text-fg' : 'text-[0.8125rem] text-fg-secondary'
+                }
+              >
+                {xmuxPoolValue}
+              </span>
+            </SpecRow>
+            <SpecRow label={t('cores.xrayForm.sockoptTcpFastOpen')}>
+              {values.sockopt_tcp_fast_open ? (
+                <Pill size="sm" className="border-transparent bg-ok-tint text-ok">
                   {t('common.enabled')}
                 </Pill>
               ) : (
                 <span className="text-[0.8125rem] text-fg-muted">{t('common.disabled')}</span>
               )}
             </SpecRow>
+            <SpecRow label={t('nodes.coreTab.domainStrategyLabel')}>
+              <span
+                translate={values.domain_strategy !== 'auto' ? 'no' : undefined}
+                className={
+                  values.domain_strategy !== 'auto'
+                    ? 'type-mono-sm text-fg'
+                    : 'text-[0.8125rem] text-fg-secondary'
+                }
+              >
+                {domainStrategyValue}
+              </span>
+            </SpecRow>
+            <SpecRow label={t('nodes.coreTab.sniffingLabel')}>
+              <span
+                translate={values.sniffing_dest_override.length > 0 ? 'no' : undefined}
+                className={
+                  values.sniffing_dest_override.length > 0
+                    ? 'type-mono-sm text-fg'
+                    : 'text-[0.8125rem] text-fg-secondary'
+                }
+              >
+                {sniffingValue}
+              </span>
+            </SpecRow>
+            <SpecRow label={t('nodes.coreTab.blockPrivateLabel')}>
+              <span className="text-[0.8125rem] text-fg-secondary">{blockPrivateValue}</span>
+            </SpecRow>
           </dl>
         </SpecCard>
       </div>
-
-      <SpecCard title={t('nodes.coreTab.advancedTuningTitle')}>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 xl:grid-cols-6 xl:gap-x-0 xl:divide-x xl:divide-line-divider">
-          <div className="flex flex-col gap-1 xl:pr-4">
-            <dt className="text-[0.75rem] text-fg-muted">{t('nodes.coreTab.keepaliveLabel')}</dt>
-            <dd translate="no" className="type-mono-sm font-medium text-fg">
-              {keepaliveValue}
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1 xl:px-4">
-            <dt className="text-[0.75rem] text-fg-muted">{t('nodes.coreTab.xmuxPoolLabel')}</dt>
-            <dd translate="no" className="type-mono-sm font-medium text-fg">
-              {xmuxPoolValue}
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1 xl:px-4">
-            <dt className="text-[0.75rem] text-fg-muted">{t('nodes.coreTab.domainStrategyLabel')}</dt>
-            <dd translate="no" className="type-mono-sm font-medium text-fg">
-              {domainStrategyValue}
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1 xl:px-4">
-            <dt className="text-[0.75rem] text-fg-muted">{t('nodes.coreTab.sniffingLabel')}</dt>
-            <dd translate="no" className="type-mono-sm font-medium text-fg">
-              {sniffingValue}
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1 xl:px-4">
-            <dt className="text-[0.75rem] text-fg-muted">{t('nodes.coreTab.blockPrivateLabel')}</dt>
-            <dd translate="no" className="type-mono-sm font-medium text-fg">
-              {blockPrivateValue}
-            </dd>
-          </div>
-          <div className="flex flex-col gap-1 xl:pl-4">
-            <dt className="text-[0.75rem] text-fg-muted">{t('nodes.coreTab.sockoptFlagsLabel')}</dt>
-            <dd
-              translate="no"
-              className={
-                sockoptFlags.length > 0
-                  ? 'type-mono-sm font-medium text-ok'
-                  : 'type-mono-sm font-medium text-fg'
-              }
-            >
-              {sockoptFlagsValue}
-            </dd>
-          </div>
-        </dl>
-      </SpecCard>
     </div>
   );
 }

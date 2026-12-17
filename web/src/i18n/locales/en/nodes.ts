@@ -259,8 +259,8 @@ export const nodesEn = {
     clientTransportNativeHelper: 'Supported natively during node creation.',
     transitTransport: 'Transit Transport',
     realityMode: 'REALITY Mode',
-    realitySelfSteal: 'Self-Steal (local cover site)',
-    realityExternal: 'External Dest',
+    realitySelfSteal: 'Self-steal',
+    realityExternal: 'External',
     realitySni: 'REALITY SNI',
     realityDestExternal: 'External REALITY Destination',
     realityPrivateKey: 'REALITY Private Key',
@@ -317,6 +317,7 @@ export const nodesEn = {
     transit: 'transit',
     l4Passthrough: 'L4 · passthrough',
     unconfigured: 'Agent only',
+    securityNone: 'None',
   },
   overview: {
     activeUsers: 'Active Users',

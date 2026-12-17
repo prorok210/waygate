@@ -92,7 +92,7 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "postgresql", info.Engine)
 	assert.Equal(t, "ok", info.Status)
 	assert.NotEmpty(t, info.ServerVersion)
-	assert.Equal(t, 1, info.SchemaVersion)
+	assert.Equal(t, 2, info.SchemaVersion)
 	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
 	// Verify session TimeZone is normalized to UTC.
@@ -142,7 +142,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 1, ver)
+	require.Equal(t, 2, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -239,7 +239,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 1, gotVer)
+	require.Equal(t, 2, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1836,6 +1836,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		name    string
 	}{
 		{1, "0001_init.sql"},
+		{2, "0002_chain_client_inbound.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1850,7 +1851,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 1, ver)
+	require.Equal(t, 2, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2031,9 +2032,11 @@ func TestPostgresSchemaConstraintsAndNodeRuntimeStatus(t *testing.T) {
 }
 
 func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
+	beforeVer, err := s.store.SchemaVersion(s.ctx)
+	s.Require().NoError(err)
 	badMig := migration{
-		version: 2,
-		name:    "0002_broken.sql",
+		version: beforeVer + 1,
+		name:    fmt.Sprintf("%04d_broken.sql", beforeVer+1),
 		sql:     "CREATE TABLE tmp_atomic_rollback (id INTEGER PRIMARY KEY);\nNOT VALID POSTGRES SYNTAX;",
 	}
 	conn, err := s.store.pool.Acquire(s.ctx)
@@ -2047,10 +2050,10 @@ func (s *StoreSuite) TestApplyMigrationTransactionAtomicity() {
 	s.Require().NoError(s.store.pool.QueryRow(s.ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'tmp_atomic_rollback'`).Scan(&tblCount))
 	s.Zero(tblCount)
 
-	// SchemaVersion must remain at 1.
+	// SchemaVersion must remain unchanged.
 	ver, err := s.store.SchemaVersion(s.ctx)
 	s.Require().NoError(err)
-	s.Equal(1, ver)
+	s.Equal(beforeVer, ver)
 }
 
 func (s *StoreSuite) TestProviderConnectionStatusPersistence() {

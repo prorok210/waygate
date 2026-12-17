@@ -678,9 +678,11 @@ describe('NodeDetailPage (S05)', () => {
     expect(within(runtimeCard).getByTestId('deactivate-core-btn')).toBeInTheDocument();
 
     // Read-only Xray specification cards rendered cleanly
-    expect(await screen.findByText('Transport & Protocol')).toBeInTheDocument();
-    expect(screen.getByText('REALITY & Inbound Ports')).toBeInTheDocument();
-    expect(screen.getByText('Advanced Tuning')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 3, name: 'Client Inbounds' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'Inter-Node Transit & Node Identity' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Advanced Tuning' })).toBeInTheDocument();
   });
 
   it('deactivates active core via ConfirmDialog and surfaces localized 409 Conflict dialog with blocking chain links', async () => {
