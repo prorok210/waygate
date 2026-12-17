@@ -6,7 +6,7 @@ import { isSingboxInboundUDP } from '../../model/singboxModel';
 import { getProtocolToneClass } from '../../model/transportTone';
 
 export const SINGBOX_INBOUNDS_GRID_COLS_CLASS =
-  'lg:grid-cols-[minmax(135px,1.25fr)_112px_118px_minmax(125px,1.05fr)_minmax(135px,1.2fr)_minmax(130px,1.05fr)_56px]';
+  'lg:grid-cols-[minmax(130px,1.15fr)_104px_106px_minmax(155px,1.45fr)_minmax(135px,1.15fr)_minmax(115px,0.9fr)_56px]';
 
 export interface SingboxInboundRowProps {
   inbound: SingboxInboundConfig;

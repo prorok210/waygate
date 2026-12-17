@@ -363,7 +363,7 @@ export const coresRu = {
     protocolLabel: 'Протокол',
     portLabel: 'Порт прослушивания',
     securityModeLabel: 'Режим безопасности',
-    tlsRequiredNotice: 'Для этого протокола обязательны TLS-сертификат и приватный ключ.',
+    advancedProtocolSummary: 'Дополнительные параметры протокола',
     tlsAlpnLabel: 'TLS ALPN',
     tlsAlpnPlaceholder: 'h3, h2, http/1.1',
     tlsInsecureLabel: 'Разрешить самоподписанный TLS',

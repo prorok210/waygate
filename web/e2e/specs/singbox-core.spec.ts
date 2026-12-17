@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { selectRadixOption } from '../fixtures/radix-select';
 import { RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
 import { type ApiTestClient, apiSeed, expect, test } from '../fixtures/waygated-harness';
 
@@ -52,17 +53,18 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit\\?driver=singbox`));
     await expect(page.getByRole('heading', { name: 'Configure sing-box' })).toBeVisible();
 
-    // 2. Add Hysteria2 and TUIC client inbounds via the compact table + SingboxClientInboundDrawer.
-    await expect(page.getByTestId('singbox-add-inbound-btn')).toHaveText('Add Inbound');
-    await page.getByTestId('singbox-add-inbound-btn').click();
+    // 2. Starter Hysteria2 inbound is pre-populated; edit it and add TUIC v5 inbound via compact drawer.
+    await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toBeVisible();
+    await page.getByTestId('singbox-inbound-edit-hy2-8443').click();
     await expect(page.getByTestId('singbox-inbound-drawer-form')).toBeVisible();
     await page.getByLabel('Port Hopping Range').fill('20000-20020');
     await page.getByTestId('singbox-inbound-drawer-apply-btn').click();
     await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toBeVisible();
 
+    await expect(page.getByTestId('singbox-add-inbound-btn')).toHaveText('Add Inbound');
     await page.getByTestId('singbox-add-inbound-btn').click();
     await expect(page.getByTestId('singbox-inbound-drawer-form')).toBeVisible();
-    await page.getByRole('radio', { name: /TUIC v5/i }).click();
+    await selectRadixOption(page, page.getByRole('combobox', { name: /^Protocol$/i }), 'tuic');
     await page.getByTestId('singbox-inbound-drawer-apply-btn').click();
     await expect(page.getByTestId('singbox-inbound-row-tuic-9443')).toBeVisible();
 
@@ -127,6 +129,18 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     const xrayResp = await page.request.get(`${harness.subUrl}/sub/${subRes.sub_token}?format=xray`);
     expect(xrayResp.status()).toBe(200);
     expect(xrayResp.headers()['x-waygate-format-warning']).toBe('non-xray-protocols-skipped');
+
+    // 7. Verify /nodes desktop table renders sing-box MODE pills without clipping behind Actions.
+    await page.goto('/nodes');
+    await expect(page.getByTestId(`node-core-cell-${node.id}`)).toBeVisible();
+    const row = page.getByTestId(`node-core-cell-${node.id}`).locator('xpath=ancestor::tr');
+    const transportCell = row.getByTestId('node-transport-client');
+    const actionsCell = row.getByTestId(`node-actions-${node.id}`);
+    const transportBox = await transportCell.boundingBox();
+    const actionsBox = await actionsCell.boundingBox();
+    expect(transportBox).not.toBeNull();
+    expect(actionsBox).not.toBeNull();
+    expect(transportBox!.x + transportBox!.width).toBeLessThanOrEqual(actionsBox!.x);
 
     assertNoErrors();
   });

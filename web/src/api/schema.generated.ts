@@ -4466,7 +4466,7 @@ export type components = {
             /** @enum {string} */
             domain_strategy?: "auto" | "prefer_ipv4" | "prefer_ipv6" | "ipv4_only" | "ipv6_only";
             /** @enum {string} */
-            log_level?: "debug" | "info" | "warn" | "error" | "fatal" | "panic";
+            log_level?: "trace" | "debug" | "info" | "warn" | "error" | "fatal" | "panic";
             sniff?: boolean;
             transit_grpc_service_name?: string;
             transit_port?: number;

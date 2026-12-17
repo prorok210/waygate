@@ -453,3 +453,63 @@ func TestSingboxToSingboxAndGatewayChains(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "xhttp")
 }
+
+func TestSingboxDriverRedactOutboundUUIDs(t *testing.T) {
+	reg := DefaultRegistry()
+	drv, ok := reg.Get(CoreTypeSingbox)
+	require.True(t, ok)
+
+	priv1, pub1 := testSingboxKeys(t)
+	priv2, pub2 := testSingboxKeys(t)
+	const (
+		userUUID    = "11111111-1111-4111-8111-111111111111"
+		userUUID2   = "44444444-4444-4444-8444-444444444444"
+		transitUUID = "22222222-2222-4222-8222-222222222222"
+		gatewayUUID = "33333333-3333-4333-8333-333333333333"
+	)
+
+	sbEntry := xray.NodeConfig{
+		ID: 1, Name: "sb-entry", Enabled: true, CoreType: CoreTypeSingbox,
+		PublicIPv4: "198.51.100.1", WGIP: "10.250.0.1",
+		RealityMode: xray.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
+		RealityPrivateKey: priv1, RealityPublicKey: pub1, RealityShortID: "1122aabb",
+		CoreConfigJSON: `{"client_inbounds":[{"tag":"anytls-in","protocol":"anytls","port":443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"entry.example.com"}]}`,
+	}
+	sbExit := xray.NodeConfig{
+		ID: 2, Name: "sb-exit", Enabled: true, CoreType: CoreTypeSingbox,
+		PublicIPv4: "198.51.100.2", WGIP: "10.250.0.2",
+		RealityMode: xray.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
+		RealityPrivateKey: priv2, RealityPublicKey: pub2, RealityShortID: "3344ccdd",
+		CoreConfigJSON: `{"transit_transport":"ws","client_inbounds":[{"tag":"hy2-in","protocol":"hysteria2","port":8443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key"}]}`,
+	}
+	vlessGW := json.RawMessage(`{"tag":"egress-vless","protocol":"vless","settings":{"vnext":[{"address":"203.0.113.50","port":443,"users":[{"id":"` + gatewayUUID + `","encryption":"none"}]}]},"streamSettings":{"network":"ws","security":"tls","tlsSettings":{"serverName":"gw.example.com"}}}`)
+
+	state := xray.ClusterState{
+		Nodes: []xray.NodeConfig{sbEntry, sbExit},
+		Chains: []xray.ChainConfig{
+			{
+				ID: 1, Name: "sb-transit", Enabled: true, EgressMode: xray.ChainModeDirect,
+				Hops: []xray.ChainHopConfig{
+					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: transitUUID},
+				},
+			},
+			{
+				ID: 2, Name: "sb-vless-gw", Enabled: true, EgressMode: xray.ChainModeGateway, GatewayID: 9, GatewayOutbound: vlessGW,
+				Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+			},
+		},
+		Bindings: []xray.SubscriptionBinding{
+			{ChainID: 1, ClientUUID: userUUID, XrayEmail: "u1@example.com", Status: xray.UserStatusActive, Enabled: true},
+			{ChainID: 2, ClientUUID: userUUID2, XrayEmail: "u2@example.com", Status: xray.UserStatusActive, Enabled: true},
+		},
+	}
+
+	rendered, renderErr := drv.Render(RenderContext{State: state, NodeName: "sb-entry"})
+	require.NoError(t, renderErr)
+	assert.Contains(t, string(rendered.WireConfig), transitUUID)
+	assert.Contains(t, string(rendered.WireConfig), gatewayUUID)
+	assert.NotContains(t, string(rendered.RedactedWireConfig), transitUUID)
+	assert.NotContains(t, string(rendered.RedactedWireConfig), gatewayUUID)
+	assert.Contains(t, string(rendered.RedactedWireConfig), redactedSecretValue)
+}

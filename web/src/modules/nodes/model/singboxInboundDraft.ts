@@ -2,7 +2,14 @@ import type { SingboxInboundConfig } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { stableJson } from './configSyntax';
 import { parseShortIdsInput } from './nodeCoreModel';
-import { type SingboxProtocol, createDefaultSingboxInbound, isSingboxInboundUDP } from './singboxModel';
+import {
+  SINGBOX_ALPN_OPTIONS,
+  type SingboxAlpnToken,
+  type SingboxProtocol,
+  createDefaultSingboxInbound,
+  isSingboxInboundUDP,
+  isValidSingboxPortHopping,
+} from './singboxModel';
 
 export interface SingboxInboundDraft {
   tag: string;
@@ -16,7 +23,7 @@ export interface SingboxInboundDraft {
   tls_cert_file: string;
   tls_key_file: string;
   tls_sni: string;
-  tls_alpn_text: string;
+  tls_alpn: SingboxAlpnToken[];
   tls_insecure: boolean;
   reality_mode: '' | 'self_steal' | 'external';
   reality_sni: string;
@@ -66,7 +73,6 @@ export interface SingboxInboundFieldErrors {
 }
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9_]|-[a-z0-9_])*$/;
-const PORT_HOP_RE = /^[0-9]+-[0-9]+(,[0-9]+(-[0-9]+)?)*$/;
 const GO_DURATION_RE = /^(?:\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h))+$/;
 
 function parseOptionalInt(raw: string): number | undefined {
@@ -75,15 +81,16 @@ function parseOptionalInt(raw: string): number | undefined {
   return Number.parseInt(t, 10);
 }
 
-function parseTlsAlpn(raw: string): Array<'h2' | 'h3' | 'http/1.1'> {
-  const out: Array<'h2' | 'h3' | 'http/1.1'> = [];
-  for (const part of raw.split(',')) {
+function normalizeTlsAlpn(raw: readonly string[] | undefined): SingboxAlpnToken[] {
+  if (!raw || raw.length === 0) return [];
+  const selected = new Set<SingboxAlpnToken>();
+  for (const part of raw) {
     const token = part.trim().toLowerCase();
-    if (token === 'h2' || token === 'h3' || token === 'http/1.1') {
-      if (!out.includes(token)) out.push(token);
+    if (token === 'h3' || token === 'h2' || token === 'http/1.1') {
+      selected.add(token);
     }
   }
-  return out;
+  return SINGBOX_ALPN_OPTIONS.filter((opt) => selected.has(opt));
 }
 
 export function draftFromSingboxInbound(ib: SingboxInboundConfig): SingboxInboundDraft {
@@ -105,7 +112,7 @@ export function draftFromSingboxInbound(ib: SingboxInboundConfig): SingboxInboun
     tls_cert_file: ib.tls_cert_file ?? '',
     tls_key_file: ib.tls_key_file ?? '',
     tls_sni: ib.tls_sni ?? '',
-    tls_alpn_text: (ib.tls_alpn ?? []).join(', '),
+    tls_alpn: normalizeTlsAlpn(ib.tls_alpn),
     tls_insecure: ib.tls_insecure === true,
     reality_mode: (ib.reality_mode as '' | 'self_steal' | 'external') ?? '',
     reality_sni: ib.reality_sni ?? '',
@@ -190,8 +197,7 @@ export function singboxInboundFromDraft(draft: SingboxInboundDraft): SingboxInbo
     if (draft.tls_cert_file.trim()) out.tls_cert_file = draft.tls_cert_file.trim();
     if (draft.tls_key_file.trim()) out.tls_key_file = draft.tls_key_file.trim();
     if (draft.tls_sni.trim()) out.tls_sni = draft.tls_sni.trim();
-    const alpn = parseTlsAlpn(draft.tls_alpn_text);
-    if (alpn.length > 0) out.tls_alpn = alpn;
+    if (draft.tls_alpn.length > 0) out.tls_alpn = [...draft.tls_alpn];
     if (draft.tls_insecure) out.tls_insecure = true;
   } else if (out.security_mode === 'reality') {
     if (draft.reality_mode) out.reality_mode = draft.reality_mode;
@@ -201,7 +207,12 @@ export function singboxInboundFromDraft(draft: SingboxInboundDraft): SingboxInbo
     if (coverPort) out.cover_tls_port = coverPort;
     const sids = parseShortIdsInput(draft.short_ids.join(','));
     if (sids.length > 0) out.short_ids = sids;
-    if (draft.client_fingerprint.trim()) out.client_fingerprint = draft.client_fingerprint.trim();
+  } else {
+    if (draft.tls_sni.trim()) out.tls_sni = draft.tls_sni.trim();
+    if (draft.tls_alpn.length > 0) out.tls_alpn = [...draft.tls_alpn];
+  }
+  if (draft.protocol === 'vless' && draft.client_fingerprint.trim()) {
+    out.client_fingerprint = draft.client_fingerprint.trim();
   }
 
   applyProtocolFieldsToInbound(out, draft);
@@ -321,7 +332,7 @@ export function validateSingboxInboundDraft({
   }
 
   if (draft.protocol === 'hysteria2') {
-    if (draft.port_hopping.trim() && !PORT_HOP_RE.test(draft.port_hopping.trim())) {
+    if (draft.port_hopping.trim() && !isValidSingboxPortHopping(draft.port_hopping)) {
       errs.port_hopping = t('cores.singboxForm.validationInvalidPortHopping', { tag: tag || 'inbound' });
     }
     if (draft.obfs === 'salamander' && !draft.obfs_password.trim()) {

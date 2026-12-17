@@ -19,8 +19,11 @@ export function SingboxInboundProtocolFields({
   const { t } = useI18n();
 
   if (draft.protocol === 'hysteria2') {
+    const hasHy2Advanced = Boolean(
+      draft.up_mbps.trim() || draft.down_mbps.trim() || draft.ignore_client_bandwidth,
+    );
     return (
-      <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input/30 p-3.5">
+      <div className="flex flex-col gap-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField
             id={`${idPrefix}-port-hopping`}
@@ -90,49 +93,68 @@ export function SingboxInboundProtocolFields({
               />
             </FormField>
           ) : null}
-
-          <FormField id={`${idPrefix}-up-mbps`} label={t('cores.singboxForm.upMbpsLabel')}>
-            <UnsignedIntInput
-              id={`${idPrefix}-up-mbps`}
-              maxLength={6}
-              placeholder="100"
-              value={draft.up_mbps}
-              onValueChange={(up_mbps) => onChange((p) => ({ ...p, up_mbps }))}
-            />
-          </FormField>
-
-          <FormField id={`${idPrefix}-down-mbps`} label={t('cores.singboxForm.downMbpsLabel')}>
-            <UnsignedIntInput
-              id={`${idPrefix}-down-mbps`}
-              maxLength={6}
-              placeholder="100"
-              value={draft.down_mbps}
-              onValueChange={(down_mbps) => onChange((p) => ({ ...p, down_mbps }))}
-            />
-          </FormField>
         </div>
 
-        <div className="flex items-center gap-2.5 pt-1">
-          <Switch
-            id={`${idPrefix}-ignore-client-bw`}
-            aria-label={t('cores.singboxForm.ignoreClientBandwidthLabel')}
-            checked={draft.ignore_client_bandwidth}
-            onCheckedChange={(ignore_client_bandwidth) =>
-              onChange((p) => ({ ...p, ignore_client_bandwidth }))
-            }
-          />
-          <label htmlFor={`${idPrefix}-ignore-client-bw`} className="cursor-pointer text-[0.8125rem] text-fg">
-            {t('cores.singboxForm.ignoreClientBandwidthLabel')}
-          </label>
-        </div>
+        <details
+          data-testid="singbox-inbound-advanced-protocol"
+          open={hasHy2Advanced || undefined}
+          className="rounded-md border border-line-divider bg-input/40 px-3.5 py-2.5"
+        >
+          <summary className="type-meta cursor-pointer font-medium text-fg-secondary select-none">
+            {t('cores.singboxForm.advancedProtocolSummary')}
+          </summary>
+          <div className="mt-3 flex flex-col gap-3 border-t border-line-divider pt-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField id={`${idPrefix}-up-mbps`} label={t('cores.singboxForm.upMbpsLabel')}>
+                <UnsignedIntInput
+                  id={`${idPrefix}-up-mbps`}
+                  maxLength={6}
+                  placeholder="100"
+                  value={draft.up_mbps}
+                  onValueChange={(up_mbps) => onChange((p) => ({ ...p, up_mbps }))}
+                />
+              </FormField>
+
+              <FormField id={`${idPrefix}-down-mbps`} label={t('cores.singboxForm.downMbpsLabel')}>
+                <UnsignedIntInput
+                  id={`${idPrefix}-down-mbps`}
+                  maxLength={6}
+                  placeholder="100"
+                  value={draft.down_mbps}
+                  onValueChange={(down_mbps) => onChange((p) => ({ ...p, down_mbps }))}
+                />
+              </FormField>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <label
+                htmlFor={`${idPrefix}-ignore-client-bw`}
+                className="cursor-pointer text-[0.8125rem] text-fg"
+              >
+                {t('cores.singboxForm.ignoreClientBandwidthLabel')}
+              </label>
+              <Switch
+                id={`${idPrefix}-ignore-client-bw`}
+                aria-label={t('cores.singboxForm.ignoreClientBandwidthLabel')}
+                checked={draft.ignore_client_bandwidth}
+                onCheckedChange={(ignore_client_bandwidth) =>
+                  onChange((p) => ({ ...p, ignore_client_bandwidth }))
+                }
+              />
+            </div>
+          </div>
+        </details>
       </div>
     );
   }
 
   if (draft.protocol === 'tuic') {
+    const hasTuicAdvanced = Boolean(
+      draft.auth_timeout.trim() || draft.heartbeat.trim() || errors.auth_timeout || errors.heartbeat,
+    );
     return (
-      <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input/30 p-3.5">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">
           <FormField id={`${idPrefix}-cc`} label={t('cores.singboxForm.congestionControlLabel')}>
             <Select
               id={`${idPrefix}-cc`}
@@ -152,97 +174,76 @@ export function SingboxInboundProtocolFields({
             />
           </FormField>
 
-          <FormField
-            id={`${idPrefix}-auth-timeout`}
-            label={t('cores.singboxForm.authTimeoutLabel')}
-            error={errors.auth_timeout}
-          >
-            <TextInput
+          <div className="flex h-10 items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/50 px-3">
+            <label
+              htmlFor={`${idPrefix}-zero-rtt`}
+              className="cursor-pointer text-[0.8125rem] font-medium text-fg"
+            >
+              {t('cores.singboxForm.zeroRttLabel')}
+            </label>
+            <Switch
+              id={`${idPrefix}-zero-rtt`}
+              aria-label={t('cores.singboxForm.zeroRttLabel')}
+              checked={draft.zero_rtt_handshake}
+              onCheckedChange={(zero_rtt_handshake) => onChange((p) => ({ ...p, zero_rtt_handshake }))}
+            />
+          </div>
+        </div>
+
+        <details
+          data-testid="singbox-inbound-advanced-protocol"
+          open={hasTuicAdvanced || undefined}
+          className="rounded-md border border-line-divider bg-input/40 px-3.5 py-2.5"
+        >
+          <summary className="type-meta cursor-pointer font-medium text-fg-secondary select-none">
+            {t('cores.singboxForm.advancedProtocolSummary')}
+          </summary>
+          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-line-divider pt-3 sm:grid-cols-2">
+            <FormField
               id={`${idPrefix}-auth-timeout`}
-              monospace
-              hasError={Boolean(errors.auth_timeout)}
-              placeholder="3s"
-              value={draft.auth_timeout}
-              onChange={(e) => onChange((p) => ({ ...p, auth_timeout: e.target.value }))}
-            />
-          </FormField>
+              label={t('cores.singboxForm.authTimeoutLabel')}
+              error={errors.auth_timeout}
+            >
+              <TextInput
+                id={`${idPrefix}-auth-timeout`}
+                monospace
+                hasError={Boolean(errors.auth_timeout)}
+                placeholder="3s"
+                value={draft.auth_timeout}
+                onChange={(e) => onChange((p) => ({ ...p, auth_timeout: e.target.value }))}
+              />
+            </FormField>
 
-          <FormField
-            id={`${idPrefix}-heartbeat`}
-            label={t('cores.singboxForm.heartbeatLabel')}
-            error={errors.heartbeat}
-          >
-            <TextInput
+            <FormField
               id={`${idPrefix}-heartbeat`}
-              monospace
-              hasError={Boolean(errors.heartbeat)}
-              placeholder="10s"
-              value={draft.heartbeat}
-              onChange={(e) => onChange((p) => ({ ...p, heartbeat: e.target.value }))}
-            />
-          </FormField>
-        </div>
-
-        <div className="flex items-center gap-2.5 pt-1">
-          <Switch
-            id={`${idPrefix}-zero-rtt`}
-            aria-label={t('cores.singboxForm.zeroRttLabel')}
-            checked={draft.zero_rtt_handshake}
-            onCheckedChange={(zero_rtt_handshake) => onChange((p) => ({ ...p, zero_rtt_handshake }))}
-          />
-          <label htmlFor={`${idPrefix}-zero-rtt`} className="cursor-pointer text-[0.8125rem] text-fg">
-            {t('cores.singboxForm.zeroRttLabel')}
-          </label>
-        </div>
+              label={t('cores.singboxForm.heartbeatLabel')}
+              error={errors.heartbeat}
+            >
+              <TextInput
+                id={`${idPrefix}-heartbeat`}
+                monospace
+                hasError={Boolean(errors.heartbeat)}
+                placeholder="10s"
+                value={draft.heartbeat}
+                onChange={(e) => onChange((p) => ({ ...p, heartbeat: e.target.value }))}
+              />
+            </FormField>
+          </div>
+        </details>
       </div>
     );
   }
 
   if (draft.protocol === 'anytls') {
+    const hasAnytlsAdvanced = Boolean(
+      draft.idle_session_check_interval.trim() ||
+      draft.idle_session_timeout.trim() ||
+      draft.min_idle_session.trim() ||
+      errors.idle_session_check_interval ||
+      errors.idle_session_timeout,
+    );
     return (
-      <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input/30 p-3.5">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <FormField
-            id={`${idPrefix}-idle-check`}
-            label={t('cores.singboxForm.idleCheckIntervalLabel')}
-            error={errors.idle_session_check_interval}
-          >
-            <TextInput
-              id={`${idPrefix}-idle-check`}
-              monospace
-              hasError={Boolean(errors.idle_session_check_interval)}
-              placeholder="30s"
-              value={draft.idle_session_check_interval}
-              onChange={(e) => onChange((p) => ({ ...p, idle_session_check_interval: e.target.value }))}
-            />
-          </FormField>
-
-          <FormField
-            id={`${idPrefix}-idle-timeout`}
-            label={t('cores.singboxForm.idleTimeoutLabel')}
-            error={errors.idle_session_timeout}
-          >
-            <TextInput
-              id={`${idPrefix}-idle-timeout`}
-              monospace
-              hasError={Boolean(errors.idle_session_timeout)}
-              placeholder="30s"
-              value={draft.idle_session_timeout}
-              onChange={(e) => onChange((p) => ({ ...p, idle_session_timeout: e.target.value }))}
-            />
-          </FormField>
-
-          <FormField id={`${idPrefix}-min-idle`} label={t('cores.singboxForm.minIdleSessionLabel')}>
-            <UnsignedIntInput
-              id={`${idPrefix}-min-idle`}
-              maxLength={4}
-              placeholder="5"
-              value={draft.min_idle_session}
-              onValueChange={(min_idle_session) => onChange((p) => ({ ...p, min_idle_session }))}
-            />
-          </FormField>
-        </div>
-
+      <div className="flex flex-col gap-3">
         <FormField
           id={`${idPrefix}-padding-scheme`}
           label={t('cores.singboxForm.paddingSchemeLabel')}
@@ -258,12 +259,63 @@ export function SingboxInboundProtocolFields({
             className="type-mono-sm w-full rounded-md border border-line-control bg-input px-3 py-2 text-fg placeholder:text-fg-muted focus-visible:outline-2 focus-visible:outline-focus-ring"
           />
         </FormField>
+
+        <details
+          data-testid="singbox-inbound-advanced-protocol"
+          open={hasAnytlsAdvanced || undefined}
+          className="rounded-md border border-line-divider bg-input/40 px-3.5 py-2.5"
+        >
+          <summary className="type-meta cursor-pointer font-medium text-fg-secondary select-none">
+            {t('cores.singboxForm.advancedProtocolSummary')}
+          </summary>
+          <div className="mt-3 grid grid-cols-1 gap-3 border-t border-line-divider pt-3 sm:grid-cols-3">
+            <FormField
+              id={`${idPrefix}-idle-check`}
+              label={t('cores.singboxForm.idleCheckIntervalLabel')}
+              error={errors.idle_session_check_interval}
+            >
+              <TextInput
+                id={`${idPrefix}-idle-check`}
+                monospace
+                hasError={Boolean(errors.idle_session_check_interval)}
+                placeholder="30s"
+                value={draft.idle_session_check_interval}
+                onChange={(e) => onChange((p) => ({ ...p, idle_session_check_interval: e.target.value }))}
+              />
+            </FormField>
+
+            <FormField
+              id={`${idPrefix}-idle-timeout`}
+              label={t('cores.singboxForm.idleTimeoutLabel')}
+              error={errors.idle_session_timeout}
+            >
+              <TextInput
+                id={`${idPrefix}-idle-timeout`}
+                monospace
+                hasError={Boolean(errors.idle_session_timeout)}
+                placeholder="30s"
+                value={draft.idle_session_timeout}
+                onChange={(e) => onChange((p) => ({ ...p, idle_session_timeout: e.target.value }))}
+              />
+            </FormField>
+
+            <FormField id={`${idPrefix}-min-idle`} label={t('cores.singboxForm.minIdleSessionLabel')}>
+              <UnsignedIntInput
+                id={`${idPrefix}-min-idle`}
+                maxLength={4}
+                placeholder="5"
+                value={draft.min_idle_session}
+                onValueChange={(min_idle_session) => onChange((p) => ({ ...p, min_idle_session }))}
+              />
+            </FormField>
+          </div>
+        </details>
       </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input/30 p-3.5">
+    <div className="flex flex-col gap-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <FormField id={`${idPrefix}-vless-transport`} label={t('cores.xrayForm.clientTransport')}>
           <Select

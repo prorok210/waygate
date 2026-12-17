@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { ChainDTO, NodeDTO, SingboxInboundConfig } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Button, Drawer, FormField, InlineAlertBanner, Pill, Switch, TextInput } from '@/common/ui';
+import { Button, Drawer, FormField, InlineAlertBanner, Pill, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { stableJson } from '../../model/configSyntax';
 import {
@@ -9,10 +9,9 @@ import {
   switchSingboxDraftProtocol,
   validateSingboxInboundDraft,
 } from '../../model/singboxInboundDraft';
-import { type SingboxProtocol, isSingboxInboundUDP } from '../../model/singboxModel';
+import type { SingboxProtocol } from '../../model/singboxModel';
 import { getProtocolToneClass } from '../../model/transportTone';
 import { UnsignedIntInput } from './NumericFieldInput';
-import { OptionCardGroup, type OptionCardItem } from './OptionCardGroup';
 import { SingboxInboundProtocolFields } from './SingboxInboundProtocolFields';
 import { SingboxInboundSecurityFields } from './SingboxInboundSecurityFields';
 
@@ -70,13 +69,6 @@ export function SingboxClientInboundDrawer({
     onApplyDraft(draft);
   };
 
-  const protocolOptions: readonly OptionCardItem<SingboxProtocol>[] = [
-    { value: 'hysteria2', label: 'Hysteria2', description: t('cores.singboxForm.protocolHy2Desc') },
-    { value: 'tuic', label: 'TUIC v5', description: t('cores.singboxForm.protocolTuicDesc') },
-    { value: 'anytls', label: 'AnyTLS', description: t('cores.singboxForm.protocolAnytlsDesc') },
-    { value: 'vless', label: 'VLESS', description: t('cores.singboxForm.protocolVlessDesc') },
-  ];
-
   const title =
     mode === 'create'
       ? t('cores.singboxForm.drawerCreateTitle')
@@ -84,7 +76,6 @@ export function SingboxClientInboundDrawer({
 
   const boundNames = boundChains.map((c) => c.name).join(', ');
   const showDisableBoundWarn = !draft.enabled && boundChains.length > 0;
-  const isTcp = !isSingboxInboundUDP(draft.protocol);
 
   return (
     <Drawer
@@ -117,38 +108,6 @@ export function SingboxClientInboundDrawer({
       )}
     >
       <div data-testid="singbox-inbound-drawer-form" className="flex flex-col gap-5">
-        {mode === 'create' ? (
-          <div className="flex flex-col gap-1.5">
-            <span className="type-table text-fg">{t('cores.singboxForm.protocolLabel')}</span>
-            <OptionCardGroup<SingboxProtocol>
-              aria-label={t('cores.singboxForm.protocolSelectAria')}
-              columns={2}
-              value={draft.protocol}
-              onValueChange={(nextProtocol) =>
-                setDraft((prev) => switchSingboxDraftProtocol(prev, nextProtocol, existingInbounds, touched))
-              }
-              options={protocolOptions}
-            />
-          </div>
-        ) : (
-          <div className="flex items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/40 px-3.5 py-2.5">
-            <div className="flex flex-col gap-0.5">
-              <span className="type-table text-fg">{t('cores.singboxForm.protocolLabel')}</span>
-              <span className="type-meta text-fg-muted">
-                {t('cores.singboxForm.drawerProtocolLockedHint')}
-              </span>
-            </div>
-            <Pill
-              size="sm"
-              translate="no"
-              data-testid="singbox-inbound-protocol-locked"
-              className={cn('mono border-transparent', getProtocolToneClass(draft.protocol))}
-            >
-              {draft.protocol}
-            </Pill>
-          </div>
-        )}
-
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField
             id={`${idPrefix}-tag`}
@@ -166,6 +125,7 @@ export function SingboxClientInboundDrawer({
               monospace
               disabled={tagLocked}
               hasError={Boolean(visibleErrors.tag)}
+              placeholder={t('cores.xrayForm.inboundsFieldTagPlaceholder')}
               value={draft.tag}
               onChange={(e) => {
                 setTouched((prev) => ({ ...prev, tag: true }));
@@ -188,16 +148,64 @@ export function SingboxClientInboundDrawer({
             />
           </FormField>
 
+          {mode === 'create' ? (
+            <FormField id={`${idPrefix}-protocol`} label={t('cores.singboxForm.protocolLabel')}>
+              <Select
+                id={`${idPrefix}-protocol`}
+                aria-label={t('cores.singboxForm.protocolSelectAria')}
+                value={draft.protocol}
+                onValueChange={(nextProtocol) =>
+                  setDraft((prev) =>
+                    switchSingboxDraftProtocol(
+                      prev,
+                      nextProtocol as SingboxProtocol,
+                      existingInbounds,
+                      touched,
+                    ),
+                  )
+                }
+                options={[
+                  { value: 'hysteria2', label: 'Hysteria2' },
+                  { value: 'tuic', label: 'TUIC v5' },
+                  { value: 'anytls', label: 'AnyTLS' },
+                  { value: 'vless', label: 'VLESS' },
+                ]}
+              />
+            </FormField>
+          ) : (
+            <FormField
+              id={`${idPrefix}-protocol-locked`}
+              label={t('cores.singboxForm.protocolLabel')}
+              helperText={t('cores.singboxForm.drawerProtocolLockedHint')}
+            >
+              <div
+                id={`${idPrefix}-protocol-locked`}
+                className="flex h-10 items-center rounded-md border border-line-hairline bg-input/40 px-3"
+              >
+                <Pill
+                  size="sm"
+                  translate="no"
+                  data-testid="singbox-inbound-protocol-locked"
+                  className={cn('mono border-transparent', getProtocolToneClass(draft.protocol))}
+                >
+                  {draft.protocol}
+                </Pill>
+              </div>
+            </FormField>
+          )}
+
           <FormField
             id={`${idPrefix}-port`}
             label={t('cores.xrayForm.inboundsFieldPort')}
             required
+            helperText={t('cores.xrayForm.inboundsFieldPortHelper')}
             error={visibleErrors.port}
           >
             <UnsignedIntInput
               id={`${idPrefix}-port`}
               maxLength={5}
               hasError={Boolean(visibleErrors.port)}
+              placeholder="8443"
               value={draft.port}
               onValueChange={(port) => {
                 setTouched((prev) => ({ ...prev, port: true }));
@@ -205,62 +213,7 @@ export function SingboxClientInboundDrawer({
               }}
             />
           </FormField>
-
-          <FormField
-            id={`${idPrefix}-listen`}
-            label={t('cores.singboxForm.listenLabel')}
-            optional
-            optionalLabel={t('common.optional')}
-            helperText={t('cores.singboxForm.listenHelper')}
-            error={visibleErrors.listen}
-          >
-            <TextInput
-              id={`${idPrefix}-listen`}
-              monospace
-              hasError={Boolean(visibleErrors.listen)}
-              placeholder={t('cores.singboxForm.listenPlaceholder')}
-              value={draft.listen}
-              onChange={(e) => setDraft((p) => ({ ...p, listen: e.target.value }))}
-            />
-          </FormField>
         </div>
-
-        <div className="flex flex-wrap items-center gap-6">
-          <div className="flex items-center gap-2.5">
-            <Switch
-              id={`${idPrefix}-enabled`}
-              aria-label={t('cores.singboxForm.inboundEnabledLabel')}
-              checked={draft.enabled}
-              onCheckedChange={(enabled) => setDraft((p) => ({ ...p, enabled }))}
-            />
-            <label htmlFor={`${idPrefix}-enabled`} className="cursor-pointer text-[0.8125rem] text-fg">
-              {t('cores.singboxForm.inboundEnabledLabel')}
-            </label>
-          </div>
-
-          {isTcp ? (
-            <div className="flex items-center gap-2.5">
-              <Switch
-                id={`${idPrefix}-accept-proxy`}
-                aria-label={t('cores.singboxForm.acceptProxyProtocolLabel')}
-                checked={draft.accept_proxy_protocol}
-                onCheckedChange={(accept_proxy_protocol) =>
-                  setDraft((p) => ({ ...p, accept_proxy_protocol }))
-                }
-              />
-              <label htmlFor={`${idPrefix}-accept-proxy`} className="cursor-pointer text-[0.8125rem] text-fg">
-                {t('cores.singboxForm.acceptProxyProtocolLabel')}
-              </label>
-            </div>
-          ) : null}
-        </div>
-
-        {showDisableBoundWarn ? (
-          <InlineAlertBanner
-            severity="warning"
-            message={t('cores.xrayForm.inboundsDisableBoundWarn', { chains: boundNames })}
-          />
-        ) : null}
 
         <SingboxInboundProtocolFields
           idPrefix={`${idPrefix}-proto`}
@@ -269,13 +222,42 @@ export function SingboxClientInboundDrawer({
           onChange={setDraft}
         />
 
-        <SingboxInboundSecurityFields
-          idPrefix={`${idPrefix}-sec`}
-          draft={draft}
-          errors={visibleErrors}
-          node={node}
-          onChange={setDraft}
-        />
+        <div className="border-t border-line-divider pt-4">
+          <SingboxInboundSecurityFields
+            idPrefix={`${idPrefix}-sec`}
+            draft={draft}
+            errors={visibleErrors}
+            node={node}
+            onChange={setDraft}
+          />
+        </div>
+
+        <div className="flex flex-col gap-3 border-t border-line-divider pt-4">
+          <div className="flex items-center justify-between gap-4 rounded-md border border-line-hairline bg-input/50 px-3.5 py-2.5">
+            <div className="flex flex-col gap-0.5">
+              <label
+                htmlFor={`${idPrefix}-enabled`}
+                className="cursor-pointer text-[0.8125rem] font-medium text-fg"
+              >
+                {t('cores.xrayForm.inboundsFieldEnabled')}
+              </label>
+              <span className="type-meta text-fg-muted">{t('cores.xrayForm.inboundsFieldEnabledDesc')}</span>
+            </div>
+            <Switch
+              id={`${idPrefix}-enabled`}
+              aria-label={t('cores.xrayForm.inboundsFieldEnabled')}
+              checked={draft.enabled}
+              onCheckedChange={(enabled) => setDraft((p) => ({ ...p, enabled }))}
+            />
+          </div>
+
+          {showDisableBoundWarn ? (
+            <InlineAlertBanner
+              severity="warning"
+              message={t('cores.xrayForm.inboundsDisableBoundWarn', { chains: boundNames })}
+            />
+          ) : null}
+        </div>
       </div>
     </Drawer>
   );

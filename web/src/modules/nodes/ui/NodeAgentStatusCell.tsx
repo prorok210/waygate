@@ -72,11 +72,11 @@ export function NodeAgentStatusCell({ node, showStatusDot = true, middleSlot }: 
     <div className="flex flex-col items-start gap-1">
       <div
         data-testid={`node-conn-mode-${node.id}`}
-        className="flex min-h-5 flex-wrap items-center gap-1.5 text-[0.75rem] leading-tight whitespace-nowrap"
+        className="flex min-h-5 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[0.75rem] leading-tight"
       >
         <span
           className={cn(
-            'inline-flex items-center gap-1.5 font-medium',
+            'inline-flex items-center gap-1.5 font-medium whitespace-nowrap',
             showStatusDot ? resolveLinkLabelClass(linkStatus) : 'text-fg-secondary',
           )}
         >
@@ -88,7 +88,7 @@ export function NodeAgentStatusCell({ node, showStatusDot = true, middleSlot }: 
           <span
             data-testid={reverse ? `node-tunnel-uptime-${node.id}` : undefined}
             translate="no"
-            className="type-mono-sm text-fg-muted"
+            className="type-mono-sm whitespace-nowrap text-fg-muted"
           >
             · {metaSuffix}
           </span>

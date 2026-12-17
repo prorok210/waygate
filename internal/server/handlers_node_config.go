@@ -782,6 +782,7 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 		{
 			Name: "log_level", Label: "Log Level", Type: "string", Default: xray.SingboxDefaultLogLevel,
 			Options: []CoreFieldOptionDTO{
+				{Value: "trace", Label: "trace"},
 				{Value: "debug", Label: "debug"},
 				{Value: "info", Label: "info"},
 				{Value: "warn", Label: "warn"},

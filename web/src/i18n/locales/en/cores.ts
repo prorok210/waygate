@@ -359,7 +359,7 @@ export const coresEn = {
     protocolLabel: 'Protocol',
     portLabel: 'Listen Port',
     securityModeLabel: 'Security Mode',
-    tlsRequiredNotice: 'TLS certificate and private key are required for this protocol.',
+    advancedProtocolSummary: 'Advanced protocol options',
     tlsAlpnLabel: 'TLS ALPN',
     tlsAlpnPlaceholder: 'h3, h2, http/1.1',
     tlsInsecureLabel: 'Allow Insecure TLS (Client)',

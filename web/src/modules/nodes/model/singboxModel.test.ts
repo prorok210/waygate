@@ -105,7 +105,36 @@ describe('singboxModel', () => {
       ),
     ).toContain('validationTlsKeyRequired');
 
-    // Invalid port hopping syntax
+    // Invalid port hopping syntax (non-numeric, reversed, out-of-range, multi-range, equal)
+    for (const badPortHopping of [
+      'bad-range',
+      '20010-20000',
+      '0-100',
+      '65000-70000',
+      '20000-20020,21000-21010',
+      '8443-8443',
+    ]) {
+      expect(
+        validateSingboxConfig(
+          {
+            client_inbounds: [
+              {
+                tag: 'hy2-1',
+                protocol: 'hysteria2',
+                port: 8443,
+                security_mode: 'tls',
+                tls_cert_file: '/etc/sing-box/cert.pem',
+                tls_key_file: '/etc/sing-box/key.pem',
+                port_hopping: badPortHopping,
+              },
+            ],
+          },
+          passthroughT,
+        ),
+      ).toContain('validationInvalidPortHopping');
+    }
+
+    // Valid colon port hopping range
     expect(
       validateSingboxConfig(
         {
@@ -117,13 +146,13 @@ describe('singboxModel', () => {
               security_mode: 'tls',
               tls_cert_file: '/etc/sing-box/cert.pem',
               tls_key_file: '/etc/sing-box/key.pem',
-              port_hopping: 'bad-range',
+              port_hopping: '20000:20020',
             },
           ],
         },
         passthroughT,
       ),
-    ).toContain('validationInvalidPortHopping');
+    ).toBeNull();
 
     // Salamander without password
     expect(

@@ -4,6 +4,22 @@ import { cloneConfigObject, isRecord } from './nodeCoreModel';
 
 export type SingboxProtocol = 'hysteria2' | 'tuic' | 'anytls' | 'vless';
 
+export const SINGBOX_ALPN_OPTIONS = ['h3', 'h2', 'http/1.1'] as const;
+export type SingboxAlpnToken = (typeof SINGBOX_ALPN_OPTIONS)[number];
+
+export function toggleSingboxAlpn(
+  current: readonly SingboxAlpnToken[],
+  token: SingboxAlpnToken,
+): SingboxAlpnToken[] {
+  const next = new Set(current);
+  if (next.has(token)) {
+    next.delete(token);
+  } else {
+    next.add(token);
+  }
+  return SINGBOX_ALPN_OPTIONS.filter((opt) => next.has(opt));
+}
+
 export interface SingboxResolvedGlobal {
   log_level: string;
   transit_port: number;
@@ -16,7 +32,22 @@ export interface SingboxResolvedGlobal {
 }
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9_]|-[a-z0-9_])*$/;
-const PORT_HOP_RE = /^[0-9]+-[0-9]+(,[0-9]+(-[0-9]+)?)*$/;
+const PORT_DIGITS_RE = /^[0-9]+$/;
+
+export function isValidSingboxPortHopping(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return true;
+  }
+  const sep = trimmed.includes(':') && !trimmed.includes('-') ? ':' : '-';
+  const parts = trimmed.split(sep);
+  if (parts.length !== 2 || !PORT_DIGITS_RE.test(parts[0]!) || !PORT_DIGITS_RE.test(parts[1]!)) {
+    return false;
+  }
+  const start = Number(parts[0]);
+  const end = Number(parts[1]);
+  return Number.isInteger(start) && Number.isInteger(end) && start >= 1 && start < end && end <= 65535;
+}
 
 function asStr(val: unknown, fallback = ''): string {
   return typeof val === 'string' ? val : fallback;
@@ -86,6 +117,13 @@ export function updateSingboxClientInbounds(
     next.client_inbounds = inbounds.map((ib) => ({ ...ib }));
   }
   return next;
+}
+
+export function withStarterSingboxInbound(coreConfig: Record<string, unknown>): Record<string, unknown> {
+  if (parseSingboxClientInbounds(coreConfig).length > 0) {
+    return coreConfig;
+  }
+  return updateSingboxClientInbounds(coreConfig, [createDefaultSingboxInbound('hysteria2', [])]);
 }
 
 export function createDefaultSingboxInbound(
@@ -213,7 +251,11 @@ export function validateSingboxConfig(coreConfig: Record<string, unknown>, t: Tr
         return t('cores.singboxForm.validationTlsKeyRequired', { tag });
       }
     }
-    if (ib.protocol === 'hysteria2' && ib.port_hopping?.trim() && !PORT_HOP_RE.test(ib.port_hopping.trim())) {
+    if (
+      ib.protocol === 'hysteria2' &&
+      ib.port_hopping?.trim() &&
+      !isValidSingboxPortHopping(ib.port_hopping)
+    ) {
       return t('cores.singboxForm.validationInvalidPortHopping', { tag });
     }
     if (ib.protocol === 'hysteria2' && ib.obfs === 'salamander' && !ib.obfs_password?.trim()) {

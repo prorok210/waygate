@@ -290,12 +290,15 @@ export function NodeTransportBadges({
           <span
             data-testid="node-transport-client"
             title={hasMultipleInbounds ? undefined : `${t('nodes.addDrawer.clientTransport')}: ${client}`}
-            className={cn('inline-flex min-h-5 items-center whitespace-nowrap', inline ? 'gap-2' : 'gap-1.5')}
+            className={cn(
+              'inline-flex min-h-5 items-center whitespace-nowrap',
+              inline ? 'gap-2' : compact ? 'gap-1' : 'gap-1.5',
+            )}
           >
             <span
               className={cn(
                 'inline-flex items-center gap-1 text-[0.75rem] leading-none font-medium text-fg-secondary',
-                !inline && 'min-w-[3.625rem]',
+                !inline && (compact ? 'min-w-[3.125rem]' : 'min-w-[3.625rem]'),
               )}
             >
               <ClientIngressIcon />
@@ -400,12 +403,15 @@ export function NodeTransportBadges({
           <span
             data-testid="node-transport-transit"
             title={`${t('nodes.addDrawer.transitTransport')}: ${transit}`}
-            className={cn('inline-flex min-h-5 items-center whitespace-nowrap', inline ? 'gap-2' : 'gap-1.5')}
+            className={cn(
+              'inline-flex min-h-5 items-center whitespace-nowrap',
+              inline ? 'gap-2' : compact ? 'gap-1' : 'gap-1.5',
+            )}
           >
             <span
               className={cn(
                 'inline-flex items-center gap-1 text-[0.75rem] leading-none font-medium text-fg-secondary',
-                !inline && 'min-w-[3.625rem]',
+                !inline && (compact ? 'min-w-[3.125rem]' : 'min-w-[3.625rem]'),
               )}
             >
               <TransitRelayIcon />

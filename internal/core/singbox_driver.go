@@ -378,7 +378,7 @@ func redactSingboxValue(v any, parentKey string) {
 func redactSingboxMap(cur map[string]any, parentKey string) {
 	for k, val := range cur {
 		lower := strings.ToLower(k)
-		if isSingboxSecretField(lower) || (lower == "uuid" && (parentKey == "users" || parentKey == "")) {
+		if isSingboxSecretField(lower) || (lower == "uuid" && (parentKey == "users" || parentKey == "outbounds" || parentKey == "")) {
 			if s, ok := val.(string); ok && s != "" {
 				cur[k] = redactedSecretValue
 				continue
