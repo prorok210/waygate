@@ -1,0 +1,297 @@
+{
+  "components": {
+    "nodes-xrayclientinboundssection": {
+      "id": "nodes-xrayclientinboundssection",
+      "name": "InteractiveWrapper",
+      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.stories.tsx",
+      "import": "import { XrayClientInboundsSection } from './XrayClientInboundsSection';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';",
+      "stories": {
+        "nodes-xrayclientinboundssection--primary-only": {
+          "id": "nodes-xrayclientinboundssection--primary-only",
+          "name": "Primary Only",
+          "snippet": "const PrimaryOnly = () => (\n  <XrayClientInboundsSection\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}\n    chains={[]}\n  />\n);",
+          "template": [
+            "const PrimaryOnly = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig",
+                "chains"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-xrayclientinboundssection--edit-primary-drawer-interactive": {
+          "id": "nodes-xrayclientinboundssection--edit-primary-drawer-interactive",
+          "name": "Edit Primary Drawer Interactive",
+          "snippet": "const EditPrimaryDrawerInteractive = () => (\n  <XrayClientInboundsSection\n    initialConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}\n    savedConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}\n  />\n);",
+          "template": [
+            "const EditPrimaryDrawerInteractive = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `EMPTY_CFG` could not be resolved statically."
+        },
+        "nodes-xrayclientinboundssection--populated-with-draft-and-bound": {
+          "id": "nodes-xrayclientinboundssection--populated-with-draft-and-bound",
+          "name": "Populated With Draft And Bound",
+          "snippet": "const PopulatedWithDraftAndBound = () => (\n  <XrayClientInboundsSection\n    initialConfig={{\n      ...POPULATED_SAVED,\n      client_inbounds: [\n        ...((POPULATED_SAVED.client_inbounds as unknown[]) ?? []),\n        {\n          tag: 'grpc-alt',\n          label: 'gRPC Fallback',\n          enabled: true,\n          port: 2083,\n          transport: 'grpc',\n          grpc_service_name: 'waygate-grpc',\n          security_mode: 'reality',\n          reality_sni: 'grpc.example.com',\n          behind_sni_mux: false,\n        },\n        {\n          tag: 'legacy-ws',\n          label: 'Maintenance',\n          enabled: false,\n          port: 2087,\n          transport: 'ws',\n          security_mode: 'none',\n          none_listen_addr: '127.0.0.1',\n          cdn_host: 'legacy.example.com',\n          cdn_port: 443,\n          behind_sni_mux: false,\n        },\n      ],\n    }}\n    savedConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}\n  />\n);",
+          "template": [
+            "const PopulatedWithDraftAndBound = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      ...POPULATED_SAVED,\n      client_inbounds: [\n        ...((POPULATED_SAVED.client_inbounds as unknown[]) ?? []),\n        {\n          tag: 'grpc-alt',\n          label: 'gRPC Fallback',\n          enabled: true,\n          port: 2083,\n          transport: 'grpc',\n          grpc_service_name: 'waygate-grpc',\n          security_mode: 'reality',\n          reality_sni: 'grpc.example.com',\n          behind_sni_mux: false,\n        },\n        {\n          tag: 'legacy-ws',\n          label: 'Maintenance',\n          enabled: false,\n          port: 2087,\n          transport: 'ws',\n          security_mode: 'none',\n          none_listen_addr: '127.0.0.1',\n          cdn_host: 'legacy.example.com',\n          cdn_port: 443,\n          behind_sni_mux: false,\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...POPULATED_SAVED`, `POPULATED_SAVED`, `EMPTY_CFG` could not be resolved statically."
+        },
+        "nodes-xrayclientinboundssection--create-drawer-interactive": {
+          "id": "nodes-xrayclientinboundssection--create-drawer-interactive",
+          "name": "Create Drawer Interactive",
+          "snippet": "const CreateDrawerInteractive = () => (\n  <XrayClientInboundsSection\n    initialConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}\n    savedConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}\n  />\n);",
+          "template": [
+            "const CreateDrawerInteractive = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `EMPTY_CFG` could not be resolved statically."
+        },
+        "nodes-xrayclientinboundssection--edit-bound-drawer-interactive": {
+          "id": "nodes-xrayclientinboundssection--edit-bound-drawer-interactive",
+          "name": "Edit Bound Drawer Interactive",
+          "snippet": "const EditBoundDrawerInteractive = () => (\n  <XrayClientInboundsSection\n    initialConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}\n    savedConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}\n  />\n);",
+          "template": [
+            "const EditBoundDrawerInteractive = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `EMPTY_CFG` could not be resolved statically."
+        },
+        "nodes-xrayclientinboundssection--russian-locale": {
+          "id": "nodes-xrayclientinboundssection--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <XrayClientInboundsSection\n    initialConfig={PopulatedWithDraftAndBound.args?.initialConfig ?? POPULATED_SAVED}\n    savedConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={PopulatedWithDraftAndBound.args?.initialConfig ?? POPULATED_SAVED}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={MOCK_NODES[0]!.core_config ?? EMPTY_CFG}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `PopulatedWithDraftAndBound`, `POPULATED_SAVED`, `EMPTY_CFG` could not be resolved statically."
+        },
+        "nodes-xrayclientinboundssection--managed-acme-tls-interactive": {
+          "id": "nodes-xrayclientinboundssection--managed-acme-tls-interactive",
+          "name": "Managed Acme Tls Interactive",
+          "snippet": "const ManagedAcmeTlsInteractive = () => (\n  <XrayClientInboundsSection\n    node={{ ...MOCK_NODES[0]!, public_domain: 'edge.example.com', dns_provider_id: 2 }}\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      security_mode: 'tls',\n      tls_cert_source: 'managed_acme',\n      tls_acme_challenge: 'dns01',\n      tls_sni: 'edge.example.com',\n    }}\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}\n  />\n);",
+          "template": [
+            "const ManagedAcmeTlsInteractive = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{ ...MOCK_NODES[0]!, public_domain: 'edge.example.com', dns_provider_id: 2 }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      security_mode: 'tls',\n      tls_cert_source: 'managed_acme',\n      tls_acme_challenge: 'dns01',\n      tls_sni: 'edge.example.com',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically."
+        },
+        "nodes-xrayclientinboundssection--managed-acme-tls-russian-locale": {
+          "id": "nodes-xrayclientinboundssection--managed-acme-tls-russian-locale",
+          "name": "Managed Acme Tls Russian Locale",
+          "snippet": "const ManagedAcmeTlsRussianLocale = () => (\n  <XrayClientInboundsSection\n    node={{ ...MOCK_NODES[0]!, public_domain: 'edge.example.com', dns_provider_id: 2 }}\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      security_mode: 'tls',\n      tls_cert_source: 'managed_acme',\n      tls_acme_challenge: 'dns01',\n      tls_sni: 'edge.example.com',\n    }}\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}\n  />\n);",
+          "template": [
+            "const ManagedAcmeTlsRussianLocale = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{ ...MOCK_NODES[0]!, public_domain: 'edge.example.com', dns_provider_id: 2 }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      security_mode: 'tls',\n      tls_cert_source: 'managed_acme',\n      tls_acme_challenge: 'dns01',\n      tls_sni: 'edge.example.com',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
