@@ -4,7 +4,7 @@
       "id": "ui-statusbadge",
       "name": "StatusBadge",
       "path": "./src/common/ui/StatusBadge.stories.tsx",
-      "import": "import { StatusBadge } from './index';",
+      "import": "import { CoreHaproxy, CoreSingbox, CoreXray, StatusBadge } from './index';",
       "stories": {
         "ui-statusbadge--all-states": {
           "id": "ui-statusbadge--all-states",
@@ -17,9 +17,9 @@
         "ui-statusbadge--compact-and-lowercase-cores": {
           "id": "ui-statusbadge--compact-and-lowercase-cores",
           "name": "Compact And Lowercase Cores",
-          "snippet": "const CompactAndLowercaseCores = () => (\n  <div className=\"flex flex-wrap items-center gap-2\">\n    <StatusBadge variant=\"xray\" size=\"sm\" />\n    <StatusBadge variant=\"haproxy\" size=\"sm\" />\n    <StatusBadge variant=\"info\" label=\"gateway\" size=\"sm\" />\n    <StatusBadge variant=\"up\" label=\"template\" size=\"sm\" />\n    <StatusBadge variant=\"up\" size=\"sm\" />\n    <StatusBadge variant=\"degraded\" size=\"sm\" />\n    <StatusBadge variant=\"disabled\" size=\"sm\" />\n  </div>\n);",
+          "snippet": "const CompactAndLowercaseCores = () => (\n  <div className=\"flex flex-wrap items-center gap-2\">\n    <StatusBadge variant=\"xray\" size=\"sm\" />\n    <StatusBadge variant=\"haproxy\" size=\"sm\" />\n    <StatusBadge variant=\"singbox\" size=\"sm\" />\n    <StatusBadge variant=\"info\" label=\"gateway\" size=\"sm\" />\n    <StatusBadge variant=\"up\" label=\"template\" size=\"sm\" />\n    <StatusBadge variant=\"up\" size=\"sm\" />\n    <StatusBadge variant=\"degraded\" size=\"sm\" />\n    <StatusBadge variant=\"disabled\" size=\"sm\" />\n  </div>\n);",
           "template": [
-            "const CompactAndLowercaseCores = () => (\n  <div className=\"flex flex-wrap items-center gap-2\">\n    <StatusBadge variant=\"xray\" size=\"sm\" />\n    <StatusBadge variant=\"haproxy\" size=\"sm\" />\n    <StatusBadge variant=\"info\" label=\"gateway\" size=\"sm\" />\n    <StatusBadge variant=\"up\" label=\"template\" size=\"sm\" />\n    <StatusBadge variant=\"up\" size=\"sm\" />\n    <StatusBadge variant=\"degraded\" size=\"sm\" />\n    <StatusBadge variant=\"disabled\" size=\"sm\" />\n  </div>\n);"
+            "const CompactAndLowercaseCores = () => (\n  <div className=\"flex flex-wrap items-center gap-2\">\n    <StatusBadge variant=\"xray\" size=\"sm\" />\n    <StatusBadge variant=\"haproxy\" size=\"sm\" />\n    <StatusBadge variant=\"singbox\" size=\"sm\" />\n    <StatusBadge variant=\"info\" label=\"gateway\" size=\"sm\" />\n    <StatusBadge variant=\"up\" label=\"template\" size=\"sm\" />\n    <StatusBadge variant=\"up\" size=\"sm\" />\n    <StatusBadge variant=\"degraded\" size=\"sm\" />\n    <StatusBadge variant=\"disabled\" size=\"sm\" />\n  </div>\n);"
           ]
         },
         "ui-statusbadge--edge-cases-and-long-labels": {
@@ -28,6 +28,14 @@
           "snippet": "const EdgeCasesAndLongLabels = () => (\n  <div className=\"flex max-w-[260px] flex-wrap items-center gap-2\">\n    <StatusBadge variant=\"up\" label=\"Включена\" />\n    <StatusBadge variant=\"disabled\" label=\"Отключена\" />\n    <StatusBadge variant=\"degraded\" label=\"xhttp · vision\" />\n    <StatusBadge variant=\"critical\" label=\"Very Long Diagnostic Badge Status Text Without Wrapping\" />\n  </div>\n);",
           "template": [
             "const EdgeCasesAndLongLabels = () => (\n  <div className=\"flex max-w-[260px] flex-wrap items-center gap-2\">\n    <StatusBadge variant=\"up\" label=\"Включена\" />\n    <StatusBadge variant=\"disabled\" label=\"Отключена\" />\n    <StatusBadge variant=\"degraded\" label=\"xhttp · vision\" />\n    <StatusBadge variant=\"critical\" label=\"Very Long Diagnostic Badge Status Text Without Wrapping\" />\n  </div>\n);"
+          ]
+        },
+        "ui-statusbadge--core-icon-sizes": {
+          "id": "ui-statusbadge--core-icon-sizes",
+          "name": "Core Icon Sizes",
+          "snippet": "const CoreIconSizes = () => (\n  <div className=\"flex items-center gap-4 text-fg\">\n    <CoreSingbox size={12} title=\"sing-box 12px\" />\n    <CoreSingbox size={16} title=\"sing-box 16px\" />\n    <CoreSingbox size={20} title=\"sing-box 20px\" />\n    <CoreXray size={16} title=\"xray 16px\" />\n    <CoreHaproxy size={16} title=\"haproxy 16px\" />\n  </div>\n);",
+          "template": [
+            "const CoreIconSizes = () => (\n  <div className=\"flex items-center gap-4 text-fg\">\n    <CoreSingbox size={12} title=\"sing-box 12px\" />\n    <CoreSingbox size={16} title=\"sing-box 16px\" />\n    <CoreSingbox size={20} title=\"sing-box 20px\" />\n    <CoreXray size={16} title=\"xray 16px\" />\n    <CoreHaproxy size={16} title=\"haproxy 16px\" />\n  </div>\n);"
           ]
         },
         "ui-statusbadge--russian-locale": {

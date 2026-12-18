@@ -67,6 +67,36 @@
               }
             ]
           },
+          "coreType": {
+            "name": "coreType",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"xray\" | \"singbox\"",
+              "value": [
+                {
+                  "value": "\"xray\""
+                },
+                {
+                  "value": "\"singbox\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'xray'"
+            },
+            "parent": {
+              "name": "XrayInstallDialogProps",
+              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayInstallDialogProps",
+                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              }
+            ]
+          },
           "installedVersion": {
             "name": "installedVersion",
             "required": false,
@@ -151,7 +181,7 @@
             "name": "onSubmit",
             "required": true,
             "type": {
-              "name": "(request: { core_type: \"xray\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) => void | Promise<void>"
+              "name": "(request: { core_type: \"xray\" | \"singbox\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) => void | Promise<...>"
             },
             "description": "",
             "defaultValue": null,
@@ -228,6 +258,27 @@
             }
           }
         },
+        "coreType": {
+          "name": "coreType",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"xray\" | \"singbox\"",
+            "name": "enum",
+            "value": [
+              "xray",
+              "singbox"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"xray\" | \"singbox\""
+            },
+            "defaultValue": {
+              "summary": "'xray'"
+            }
+          }
+        },
         "installedVersion": {
           "name": "installedVersion",
           "description": "",
@@ -293,11 +344,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(request: { core_type: \"xray\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) => void | Promise<void>"
+            "value": "(request: { core_type: \"xray\" | \"singbox\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) => void | Promise<...>"
           },
           "table": {
             "type": {
-              "summary": "(request: { core_type: \"xray\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) => void | Promise<void>"
+              "summary": "(request: { core_type: \"xray\" | \"singbox\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) => void | Promise<...>"
             }
           }
         },

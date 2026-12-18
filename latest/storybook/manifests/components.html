@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/79 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">77/79 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/79 without API description</a><span class="filter-pill ok" aria-disabled="true">412 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">163/412 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/79 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">77/79 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/79 without API description</a><span class="filter-pill ok" aria-disabled="true">421 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">171/421 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -6975,7 +6975,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-30-nodes-nodeconfigworkbench-props" class="badge ok as-toggle">10 prop types</label>
         <label for="c-30-nodes-nodeconfigworkbench-info" class="badge info as-toggle">1 info</label>
-        <label for="c-30-nodes-nodeconfigworkbench-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
+        <label for="c-30-nodes-nodeconfigworkbench-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
         
         
       </div>
@@ -7019,7 +7019,7 @@ chains?: readonly { client_inbound_tag?: string | undefined; created_at: string;
 
 dnsProvider?: Pick&lt;{ category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }, &quot;name&quot; | ... 1 mo...
 
-initialDriver?: &quot;xray&quot; | &quot;haproxy&quot;
+initialDriver?: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;
 
 initialMode?: &quot;managed&quot; | &quot;raw&quot;
 
@@ -7128,6 +7128,69 @@ import { fn } from 'storybook/test';</code></pre>
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `primaryNode`, `...primaryNode`, `noneVisionErrorConfig` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Multiprotocol</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxMultiprotocol = () =&gt; (
+  &lt;NodeConfigWorkbench
+    nodeId={primaryNode.id}
+    agentAddr={primaryNode.agent_addr}
+    node={{ ...primaryNode, core_type: &#39;singbox&#39;, core_config: singboxConfig }}
+    chains={MOCK_CHAINS}
+    nodes={MOCK_NODES}
+    onDirtyChange={fn()}
+    onSaveSuccess={fn()}
+    initialDriver=&quot;singbox&quot;
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `primaryNode`, `...primaryNode`, `singboxConfig` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Empty Inbounds</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxEmptyInbounds = () =&gt; (
+  &lt;NodeConfigWorkbench
+    nodeId={primaryNode.id}
+    agentAddr={primaryNode.agent_addr}
+    node={{ ...primaryNode, core_type: &#39;singbox&#39;, core_config: { log_level: &#39;warn&#39;, transit_port: 8444 } }}
+    chains={MOCK_CHAINS}
+    nodes={MOCK_NODES}
+    onDirtyChange={fn()}
+    onSaveSuccess={fn()}
+    initialDriver=&quot;singbox&quot;
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `primaryNode`, `...primaryNode` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Russian Locale</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxRussianLocale = () =&gt; (
+  &lt;NodeConfigWorkbench
+    nodeId={primaryNode.id}
+    agentAddr={primaryNode.agent_addr}
+    node={{ ...primaryNode, core_type: &#39;singbox&#39;, core_config: singboxConfig }}
+    chains={MOCK_CHAINS}
+    nodes={MOCK_NODES}
+    onDirtyChange={fn()}
+    onSaveSuccess={fn()}
+    initialDriver=&quot;singbox&quot;
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `primaryNode`, `...primaryNode`, `singboxConfig` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -7332,7 +7395,7 @@ import { buildCoreAvailabilityBuckets, classifyCoreUptime, computeCoreUptimePct 
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeCoreSetupView</h2>
       <div class="badges">
-        <label for="c-32-nodes-nodecoresetupview-props" class="badge ok as-toggle">5 prop types</label>
+        <label for="c-32-nodes-nodecoresetupview-props" class="badge ok as-toggle">6 prop types</label>
         <label for="c-32-nodes-nodecoresetupview-info" class="badge info as-toggle">1 info</label>
         <label for="c-32-nodes-nodecoresetupview-stories" class="badge ok as-toggle">4 stories · 4 incomplete</label>
         
@@ -7368,7 +7431,7 @@ import { buildCoreAvailabilityBuckets, classifyCoreUptime, computeCoreUptimePct 
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">5 prop types</span>
+              <span class="badge ok">6 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodeCoreSetupView.tsx::NodeCoreSetupView</code></pre>
             <pre><code>Props:</code></pre>
@@ -7378,7 +7441,9 @@ installActive?: boolean = false
 
 node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }
 
-onActivateCore?: (coreType: &quot;xray&quot; | &quot;haproxy&quot;) =&gt; void
+onActivateCore?: (coreType: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;) =&gt; void
+
+onOpenSingboxInstall?: () =&gt; void
 
 onOpenXrayInstall?: () =&gt; void</code></pre>
           </div>
@@ -7419,6 +7484,7 @@ onOpenXrayInstall?: () =&gt; void</code></pre>
     installActive={false}
     onActivateCore={() =&gt; {}}
     onOpenXrayInstall={() =&gt; {}}
+    onOpenSingboxInstall={() =&gt; {}}
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...baseNode`, `baseNode` could not be resolved statically.</div>
@@ -7440,12 +7506,14 @@ onOpenXrayInstall?: () =&gt; void</code></pre>
       installed_cores: [
         { type: &#39;xray&#39;, available: true, version: &#39;25.5.1&#39;, service_active: false, managed: true },
         { type: &#39;haproxy&#39;, available: true, version: &#39;2.8.5&#39;, service_active: false, managed: false },
+        { type: &#39;singbox&#39;, available: true, version: &#39;1.12.0&#39;, service_active: false, managed: true },
       ],
     }}
     activatingCore={null}
     installActive={false}
     onActivateCore={() =&gt; {}}
     onOpenXrayInstall={() =&gt; {}}
+    onOpenSingboxInstall={() =&gt; {}}
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...baseNode`, `baseNode` could not be resolved statically.</div>
@@ -7473,6 +7541,7 @@ onOpenXrayInstall?: () =&gt; void</code></pre>
     installActive={false}
     onActivateCore={() =&gt; {}}
     onOpenXrayInstall={() =&gt; {}}
+    onOpenSingboxInstall={() =&gt; {}}
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...baseNode`, `baseNode` could not be resolved statically.</div>
@@ -7500,6 +7569,7 @@ onOpenXrayInstall?: () =&gt; void</code></pre>
     installActive={false}
     onActivateCore={() =&gt; {}}
     onOpenXrayInstall={() =&gt; {}}
+    onOpenSingboxInstall={() =&gt; {}}
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...baseNode`, `baseNode` could not be resolved statically.</div>
@@ -7526,7 +7596,7 @@ onOpenXrayInstall?: () =&gt; void</code></pre>
       <div class="badges">
         <label for="c-33-nodes-nodecorestatuscell-props" class="badge ok as-toggle">2 prop types</label>
         <label for="c-33-nodes-nodecorestatuscell-info" class="badge info as-toggle">1 info</label>
-        <label for="c-33-nodes-nodecorestatuscell-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
+        <label for="c-33-nodes-nodecorestatuscell-stories" class="badge ok as-toggle">10 stories · 10 incomplete</label>
         
         
       </div>
@@ -7689,6 +7759,51 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
             </div>
             <div class="note ok">
               <div class="row">
+                <span class="ex-name">Singbox Running</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxRunning = () =&gt; (
+  &lt;NodeCoreStatusCell
+    node={{
+      ...MOCK_NODES[0]!,
+      id: 6,
+      name: &#39;sb-edge-06&#39;,
+      core_type: &#39;singbox&#39;,
+      core_configured: true,
+      core_running: true,
+    }}
+    layout=&quot;cell&quot;
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Down</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxDown = () =&gt; (
+  &lt;NodeCoreStatusCell
+    node={{
+      ...MOCK_NODES[2]!,
+      id: 7,
+      name: &#39;sb-down-07&#39;,
+      core_type: &#39;singbox&#39;,
+      core_configured: true,
+      core_running: false,
+      enabled: true,
+    }}
+    layout=&quot;cell&quot;
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_NODES[2]!` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
                 <span class="ex-name">Inline Layout</span>
                 <span class="badge info">incomplete example</span>
               </div>
@@ -7773,9 +7888,9 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeCoreTab</h2>
       <div class="badges">
-        <label for="c-34-nodes-nodecoretab-props" class="badge ok as-toggle">16 prop types</label>
+        <label for="c-34-nodes-nodecoretab-props" class="badge ok as-toggle">17 prop types</label>
         <label for="c-34-nodes-nodecoretab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-34-nodes-nodecoretab-stories" class="badge ok as-toggle">7 stories · 7 incomplete</label>
+        <label for="c-34-nodes-nodecoretab-stories" class="badge ok as-toggle">9 stories · 9 incomplete</label>
         
         
       </div>
@@ -7809,7 +7924,7 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">16 prop types</span>
+              <span class="badge ok">17 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodeCoreTab.tsx::NodeCoreTab</code></pre>
             <pre><code>Props:</code></pre>
@@ -7827,13 +7942,15 @@ detail: { chains: { client_inbound_tag?: string | undefined; created_at: string;
 
 nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }[]
 
-onActivateCore: (coreType: &quot;xray&quot; | &quot;haproxy&quot;) =&gt; void
+onActivateCore: (coreType: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;) =&gt; void
 
 onDeactivateCore: () =&gt; void
 
 onDirtyChange?: (dirty: boolean) =&gt; void
 
 onDismissCoreInstall: () =&gt; void
+
+onOpenSingboxInstall?: () =&gt; void
 
 onOpenXrayInstall: () =&gt; void
 
@@ -8156,6 +8273,92 @@ import { fn } from 'storybook/test';</code></pre>
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...xrayDetail`, `xrayDetail`, `noneLoopbackCoreConfig` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Active Singbox</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const ActiveSingbox = () =&gt; (
+  &lt;NodeCoreTab
+    detail={{
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        core_type: &#39;singbox&#39;,
+        core_configured: true,
+        core_running: true,
+        last_core_version: &#39;1.12.0&#39;,
+        installed_cores: [
+          { type: &#39;singbox&#39;, available: true, version: &#39;1.12.0&#39;, service_active: true, managed: true },
+        ],
+        core_config: singboxMultiprotocolConfig,
+      },
+    }}
+    chains={MOCK_CHAINS}
+    nodes={MOCK_NODES}
+    activatingCore={null}
+    coreSwitchPending={false}
+    syncPending={false}
+    restartPending={false}
+    coreInstallStatus={null}
+    coreInstallActive={false}
+    onActivateCore={fn()}
+    onDeactivateCore={fn()}
+    onSync={fn()}
+    onRestart={fn()}
+    onOpenXrayInstall={fn()}
+    onDismissCoreInstall={fn()}
+    onDirtyChange={fn()}
+    onOpenSingboxInstall={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...xrayDetail`, `xrayDetail`, `singboxMultiprotocolConfig` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Active Singbox Russian</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const ActiveSingboxRussian = () =&gt; (
+  &lt;NodeCoreTab
+    detail={{
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        core_type: &#39;singbox&#39;,
+        core_configured: true,
+        core_running: true,
+        last_core_version: &#39;1.12.0&#39;,
+        installed_cores: [
+          { type: &#39;singbox&#39;, available: true, version: &#39;1.12.0&#39;, service_active: true, managed: true },
+        ],
+        core_config: singboxMultiprotocolConfig,
+      },
+    }}
+    chains={MOCK_CHAINS}
+    nodes={MOCK_NODES}
+    activatingCore={null}
+    coreSwitchPending={false}
+    syncPending={false}
+    restartPending={false}
+    coreInstallStatus={null}
+    coreInstallActive={false}
+    onActivateCore={fn()}
+    onDeactivateCore={fn()}
+    onSync={fn()}
+    onRestart={fn()}
+    onOpenXrayInstall={fn()}
+    onDismissCoreInstall={fn()}
+    onDirtyChange={fn()}
+    onOpenSingboxInstall={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...xrayDetail`, `xrayDetail`, `singboxMultiprotocolConfig` could not be resolved statically.</div>
             </div>
         </div>
     
@@ -10133,7 +10336,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-41-nodes-nodestable-props" class="badge ok as-toggle">23 prop types</label>
         <label for="c-41-nodes-nodestable-info" class="badge info as-toggle">1 info</label>
-        <label for="c-41-nodes-nodestable-stories" class="badge ok as-toggle">11 stories · 11 incomplete</label>
+        <label for="c-41-nodes-nodestable-stories" class="badge ok as-toggle">12 stories · 12 incomplete</label>
         
         
       </div>
@@ -10171,7 +10374,7 @@ import { fn } from 'storybook/test';</code></pre>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodesTable.tsx::NodesTable</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>coreFilter: &quot;all&quot; | &quot;none&quot; | &quot;xray&quot; | &quot;haproxy&quot;
+            <pre><code>coreFilter: &quot;all&quot; | &quot;none&quot; | &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;
 
 counts: { total: number; online: number; enabled: number; disabled: number; attention: number; }
 
@@ -10487,6 +10690,123 @@ import { fn } from 'storybook/test';</code></pre>
   /&gt;
 &lt;/div&gt;;</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...MOCK_NODES[0]!`, `...MOCK_NODES[1]!`, `...MOCK_NODES[2]!`, `...MOCK_NODES[3]!`, `computeCounts`, `MIXED_CLUSTER_NODES` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Multiprotocol Desktop</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxMultiprotocolDesktop = () =&gt; &lt;div className=&quot;mx-auto w-[1142px] max-w-full&quot;&gt;
+  &lt;NodesTable
+    nodes={[{
+      ...MOCK_NODES[0]!,
+      id: 51,
+      name: &#39;sb-edge-eu-01&#39;,
+      core_type: &#39;singbox&#39;,
+      core_running: true,
+      public_domain: &#39;sb-edge-eu-01.example.com&#39;,
+      public_ipv4: &#39;198.51.100.51&#39;,
+      public_ipv6: &#39;2001:db8::51&#39;,
+      agent_addr: &#39;10.250.0.51:9223&#39;,
+      core_config: { transit_transport: &#39;vision&#39;, transit_port: 8444 },
+      client_inbounds: [
+        {
+          tag: &#39;hy2-8443&#39;,
+          label: &#39;Hy2&#39;,
+          enabled: true,
+          is_default: true,
+          protocol: &#39;hysteria2&#39;,
+          transport: &#39;hysteria2&#39;,
+          security_mode: &#39;tls&#39;,
+          listen_port: 8443,
+          published_port: 8443,
+          listen_scope: &#39;public&#39;,
+          network: &#39;udp&#39;,
+          behind_sni_mux: false,
+          sni_routable: false,
+          supports_l4_passthrough: false,
+          wire_tag_prefix: &#39;hy2-8443&#39;,
+          sni: &#39;sb-edge-eu-01.example.com&#39;,
+        },
+        {
+          tag: &#39;tuic-9443&#39;,
+          label: &#39;TUIC&#39;,
+          enabled: true,
+          is_default: false,
+          protocol: &#39;tuic&#39;,
+          transport: &#39;tuic&#39;,
+          security_mode: &#39;tls&#39;,
+          listen_port: 9443,
+          published_port: 9443,
+          listen_scope: &#39;public&#39;,
+          network: &#39;udp&#39;,
+          behind_sni_mux: false,
+          sni_routable: false,
+          supports_l4_passthrough: false,
+          wire_tag_prefix: &#39;tuic-9443&#39;,
+          sni: &#39;sb-edge-eu-01.example.com&#39;,
+        },
+        {
+          tag: &#39;anytls-10443&#39;,
+          label: &#39;AnyTLS&#39;,
+          enabled: true,
+          is_default: false,
+          protocol: &#39;anytls&#39;,
+          transport: &#39;anytls&#39;,
+          security_mode: &#39;tls&#39;,
+          listen_port: 10443,
+          published_port: 10443,
+          listen_scope: &#39;public&#39;,
+          network: &#39;tcp&#39;,
+          behind_sni_mux: false,
+          sni_routable: true,
+          supports_l4_passthrough: true,
+          wire_tag_prefix: &#39;anytls-10443&#39;,
+          sni: &#39;sb-edge-eu-01.example.com&#39;,
+        },
+        {
+          tag: &#39;vless-443&#39;,
+          label: &#39;VLESS&#39;,
+          enabled: true,
+          is_default: false,
+          protocol: &#39;vless&#39;,
+          transport: &#39;vision&#39;,
+          security_mode: &#39;reality&#39;,
+          listen_port: 443,
+          published_port: 443,
+          listen_scope: &#39;public&#39;,
+          network: &#39;tcp&#39;,
+          behind_sni_mux: false,
+          sni_routable: true,
+          supports_l4_passthrough: true,
+          wire_tag_prefix: &#39;vless-443&#39;,
+          sni: &#39;sb-edge-eu-01.example.com&#39;,
+        },
+      ],
+    }, ...MIXED_CLUSTER_NODES.slice(0, 2)]}
+    loading={false}
+    error={null}
+    onRetry={fn()}
+    counts={computeCounts(SINGBOX_MULTIPROTOCOL_NODES)}
+    filter=&quot;all&quot;
+    onFilterChange={fn()}
+    coreFilter=&quot;all&quot;
+    onCoreFilterChange={fn()}
+    search=&quot;&quot;
+    onSearchChange={fn()}
+    isFiltered={false}
+    onClearFilters={fn()}
+    onAddNode={fn()}
+    pendingActionNodeId={null}
+    onSync={fn()}
+    onRestart={fn()}
+    onToggleEnabled={fn()}
+    onDelete={fn()}
+  /&gt;
+&lt;/div&gt;;</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_NODES[0]!`, `MIXED_CLUSTER_NODES`, `computeCounts`, `SINGBOX_MULTIPROTOCOL_NODES` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -15621,7 +15941,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-64-ui-statusbadge-props" class="badge ok as-toggle">6 prop types</label>
         <label for="c-64-ui-statusbadge-info" class="badge info as-toggle">1 info</label>
-        <label for="c-64-ui-statusbadge-stories" class="badge ok as-toggle">4 stories</label>
+        <label for="c-64-ui-statusbadge-stories" class="badge ok as-toggle">5 stories</label>
         
         
       </div>
@@ -15669,7 +15989,7 @@ size?: &quot;sm&quot; | &quot;md&quot; = &#39;md&#39;
 
 tone?: &quot;ok&quot; | &quot;warn&quot; | &quot;crit&quot; | &quot;info&quot; | &quot;violet&quot; | &quot;teal&quot; | &quot;orchid&quot; | &quot;muted&quot;
 
-variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quot;disabled&quot; | &quot;in_sync&quot; | &quot;drifted&quot; | &quot;apply_error&quot; | &quot;unknown&quot; | &quot;active&quot; | &quot;limited&quot; | &quot;expired&quot; | &quot;critical&quot; | &quot;warning&quot; | &quot;info&quot; | &quot;resolved&quot; | &quot;muted&quot; | &quot;planned&quot; | &quot;gated&quot; | &quot;cutting_over&quot; | &quot;verifying&quot; | &quot;rolling_back&quot; | &quot;completed&quot; | &quot;rolled_back&quot; | &quot;failed&quot; | &quot;xray&quot; | &quot;haproxy&quot;</code></pre>
+variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quot;disabled&quot; | &quot;in_sync&quot; | &quot;drifted&quot; | &quot;apply_error&quot; | &quot;unknown&quot; | &quot;active&quot; | &quot;limited&quot; | &quot;expired&quot; | &quot;critical&quot; | &quot;warning&quot; | &quot;info&quot; | &quot;resolved&quot; | &quot;muted&quot; | &quot;planned&quot; | &quot;gated&quot; | &quot;cutting_over&quot; | &quot;verifying&quot; | &quot;rolling_back&quot; | &quot;completed&quot; | &quot;rolled_back&quot; | &quot;failed&quot; | &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;</code></pre>
           </div>
         </div>
     
@@ -15681,7 +16001,7 @@ variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quo
                 <div class="row">
                   <span class="ex-name">Imports</span>
                 </div>
-                <pre><code>import { StatusBadge } from './index';</code></pre>
+                <pre><code>import { CoreHaproxy, CoreSingbox, CoreXray, StatusBadge } from './index';</code></pre>
               </div>
           
           
@@ -15712,6 +16032,7 @@ variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quo
   &lt;div className=&quot;flex flex-wrap items-center gap-2&quot;&gt;
     &lt;StatusBadge variant=&quot;xray&quot; size=&quot;sm&quot; /&gt;
     &lt;StatusBadge variant=&quot;haproxy&quot; size=&quot;sm&quot; /&gt;
+    &lt;StatusBadge variant=&quot;singbox&quot; size=&quot;sm&quot; /&gt;
     &lt;StatusBadge variant=&quot;info&quot; label=&quot;gateway&quot; size=&quot;sm&quot; /&gt;
     &lt;StatusBadge variant=&quot;up&quot; label=&quot;template&quot; size=&quot;sm&quot; /&gt;
     &lt;StatusBadge variant=&quot;up&quot; size=&quot;sm&quot; /&gt;
@@ -15734,6 +16055,24 @@ variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quo
     &lt;StatusBadge variant=&quot;disabled&quot; label=&quot;Отключена&quot; /&gt;
     &lt;StatusBadge variant=&quot;degraded&quot; label=&quot;xhttp · vision&quot; /&gt;
     &lt;StatusBadge variant=&quot;critical&quot; label=&quot;Very Long Diagnostic Badge Status Text Without Wrapping&quot; /&gt;
+  &lt;/div&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Core Icon Sizes</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const CoreIconSizes = () =&gt; (
+  &lt;div className=&quot;flex items-center gap-4 text-fg&quot;&gt;
+    &lt;CoreSingbox size={12} title=&quot;sing-box 12px&quot; /&gt;
+    &lt;CoreSingbox size={16} title=&quot;sing-box 16px&quot; /&gt;
+    &lt;CoreSingbox size={20} title=&quot;sing-box 20px&quot; /&gt;
+    &lt;CoreXray size={16} title=&quot;xray 16px&quot; /&gt;
+    &lt;CoreHaproxy size={16} title=&quot;haproxy 16px&quot; /&gt;
   &lt;/div&gt;
 );</code></pre>
               
@@ -18969,7 +19308,7 @@ import { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></p
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> XrayInstallDialog</h2>
       <div class="badges">
-        <label for="c-78-nodes-xrayinstalldialog-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-78-nodes-xrayinstalldialog-props" class="badge ok as-toggle">10 prop types</label>
         <label for="c-78-nodes-xrayinstalldialog-info" class="badge info as-toggle">1 info</label>
         <label for="c-78-nodes-xrayinstalldialog-stories" class="badge ok as-toggle">5 stories</label>
         
@@ -19005,11 +19344,13 @@ import { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></p
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">9 prop types</span>
+              <span class="badge ok">10 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/XrayInstallDialog.tsx::XrayInstallDialog</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>installedVersion?: string
+            <pre><code>coreType?: &quot;xray&quot; | &quot;singbox&quot; = &#39;xray&#39;
+
+installedVersion?: string
 
 managed?: boolean = false
 
@@ -19019,7 +19360,7 @@ onClearError?: () =&gt; void
 
 onOpenChange: (open: boolean) =&gt; void
 
-onSubmit: (request: { core_type: &quot;xray&quot;; delivery: &quot;direct&quot; | &quot;proxy_via_cp&quot;; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) =&gt; void | Promise&lt;void&gt;
+onSubmit: (request: { core_type: &quot;xray&quot; | &quot;singbox&quot;; delivery: &quot;direct&quot; | &quot;proxy_via_cp&quot;; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) =&gt; void | Promise&lt;...&gt;
 
 open: boolean
 

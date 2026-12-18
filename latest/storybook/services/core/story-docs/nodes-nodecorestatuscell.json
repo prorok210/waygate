@@ -171,6 +171,72 @@
           ],
           "warning": "Incomplete snippet: `...MOCK_NODES[3]!` could not be resolved statically."
         },
+        "nodes-nodecorestatuscell--singbox-running": {
+          "id": "nodes-nodecorestatuscell--singbox-running",
+          "name": "Singbox Running",
+          "snippet": "const SingboxRunning = () => (\n  <NodeCoreStatusCell\n    node={{\n      ...MOCK_NODES[0]!,\n      id: 6,\n      name: 'sb-edge-06',\n      core_type: 'singbox',\n      core_configured: true,\n      core_running: true,\n    }}\n    layout=\"cell\"\n  />\n);",
+          "template": [
+            "const SingboxRunning = () => (\n  <NodeCoreStatusCell",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      id: 6,\n      name: 'sb-edge-06',\n      core_type: 'singbox',\n      core_configured: true,\n      core_running: true,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "layout",
+              "text": "\n    layout=\"cell\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "layout"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically."
+        },
+        "nodes-nodecorestatuscell--singbox-down": {
+          "id": "nodes-nodecorestatuscell--singbox-down",
+          "name": "Singbox Down",
+          "snippet": "const SingboxDown = () => (\n  <NodeCoreStatusCell\n    node={{\n      ...MOCK_NODES[2]!,\n      id: 7,\n      name: 'sb-down-07',\n      core_type: 'singbox',\n      core_configured: true,\n      core_running: false,\n      enabled: true,\n    }}\n    layout=\"cell\"\n  />\n);",
+          "template": [
+            "const SingboxDown = () => (\n  <NodeCoreStatusCell",
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[2]!,\n      id: 7,\n      name: 'sb-down-07',\n      core_type: 'singbox',\n      core_configured: true,\n      core_running: false,\n      enabled: true,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "layout",
+              "text": "\n    layout=\"cell\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "node",
+                "layout"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[2]!` could not be resolved statically."
+        },
         "nodes-nodecorestatuscell--inline-layout": {
           "id": "nodes-nodecorestatuscell--inline-layout",
           "name": "Inline Layout",

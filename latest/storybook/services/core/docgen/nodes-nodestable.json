@@ -166,7 +166,7 @@
             "required": true,
             "type": {
               "name": "enum",
-              "raw": "\"all\" | \"none\" | \"xray\" | \"haproxy\"",
+              "raw": "\"all\" | \"none\" | \"xray\" | \"haproxy\" | \"singbox\"",
               "value": [
                 {
                   "value": "\"all\""
@@ -179,6 +179,9 @@
                 },
                 {
                   "value": "\"haproxy\""
+                },
+                {
+                  "value": "\"singbox\""
                 }
               ]
             },
@@ -595,18 +598,19 @@
           "description": "",
           "type": {
             "required": true,
-            "raw": "\"all\" | \"none\" | \"xray\" | \"haproxy\"",
+            "raw": "\"all\" | \"none\" | \"xray\" | \"haproxy\" | \"singbox\"",
             "name": "enum",
             "value": [
               "all",
               "none",
               "xray",
-              "haproxy"
+              "haproxy",
+              "singbox"
             ]
           },
           "table": {
             "type": {
-              "summary": "\"all\" | \"none\" | \"xray\" | \"haproxy\""
+              "summary": "\"all\" | \"none\" | \"xray\" | \"haproxy\" | \"singbox\""
             }
           }
         },

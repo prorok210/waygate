@@ -9,7 +9,7 @@
         "nodes-nodecoresetupview--xray-not-installed": {
           "id": "nodes-nodecoresetupview--xray-not-installed",
           "name": "Xray Not Installed",
-          "snippet": "const XrayNotInstalled = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore={null}\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n  />\n);",
+          "snippet": "const XrayNotInstalled = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore={null}\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n    onOpenSingboxInstall={() => {}}\n  />\n);",
           "template": [
             "const XrayNotInstalled = () => (\n  <NodeCoreSetupView",
             {
@@ -43,6 +43,12 @@
               "space": "\n    "
             },
             {
+              "kind": "attr",
+              "arg": "onOpenSingboxInstall",
+              "text": "\n    onOpenSingboxInstall={() => {}}",
+              "space": "\n    "
+            },
+            {
               "kind": "attrs",
               "spread": true,
               "except": [
@@ -50,7 +56,8 @@
                 "activatingCore",
                 "installActive",
                 "onActivateCore",
-                "onOpenXrayInstall"
+                "onOpenXrayInstall",
+                "onOpenSingboxInstall"
               ],
               "separator": "\n    ",
               "text": "",
@@ -63,13 +70,13 @@
         "nodes-nodecoresetupview--xray-installed-managed": {
           "id": "nodes-nodecoresetupview--xray-installed-managed",
           "name": "Xray Installed Managed",
-          "snippet": "const XrayInstalledManaged = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore={null}\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n  />\n);",
+          "snippet": "const XrayInstalledManaged = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n        { type: 'singbox', available: true, version: '1.12.0', service_active: false, managed: true },\n      ],\n    }}\n    activatingCore={null}\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n    onOpenSingboxInstall={() => {}}\n  />\n);",
           "template": [
             "const XrayInstalledManaged = () => (\n  <NodeCoreSetupView",
             {
               "kind": "attr",
               "arg": "node",
-              "text": "\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}",
+              "text": "\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n        { type: 'singbox', available: true, version: '1.12.0', service_active: false, managed: true },\n      ],\n    }}",
               "space": "\n    "
             },
             {
@@ -97,6 +104,12 @@
               "space": "\n    "
             },
             {
+              "kind": "attr",
+              "arg": "onOpenSingboxInstall",
+              "text": "\n    onOpenSingboxInstall={() => {}}",
+              "space": "\n    "
+            },
+            {
               "kind": "attrs",
               "spread": true,
               "except": [
@@ -104,7 +117,8 @@
                 "activatingCore",
                 "installActive",
                 "onActivateCore",
-                "onOpenXrayInstall"
+                "onOpenXrayInstall",
+                "onOpenSingboxInstall"
               ],
               "separator": "\n    ",
               "text": "",
@@ -117,7 +131,7 @@
         "nodes-nodecoresetupview--activating-xray": {
           "id": "nodes-nodecoresetupview--activating-xray",
           "name": "Activating Xray",
-          "snippet": "const ActivatingXray = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore=\"xray\"\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n  />\n);",
+          "snippet": "const ActivatingXray = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore=\"xray\"\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n    onOpenSingboxInstall={() => {}}\n  />\n);",
           "template": [
             "const ActivatingXray = () => (\n  <NodeCoreSetupView",
             {
@@ -151,6 +165,12 @@
               "space": "\n    "
             },
             {
+              "kind": "attr",
+              "arg": "onOpenSingboxInstall",
+              "text": "\n    onOpenSingboxInstall={() => {}}",
+              "space": "\n    "
+            },
+            {
               "kind": "attrs",
               "spread": true,
               "except": [
@@ -158,7 +178,8 @@
                 "activatingCore",
                 "installActive",
                 "onActivateCore",
-                "onOpenXrayInstall"
+                "onOpenXrayInstall",
+                "onOpenSingboxInstall"
               ],
               "separator": "\n    ",
               "text": "",
@@ -171,7 +192,7 @@
         "nodes-nodecoresetupview--russian-locale": {
           "id": "nodes-nodecoresetupview--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore={null}\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n  />\n);",
+          "snippet": "const RussianLocale = () => (\n  <NodeCoreSetupView\n    node={{\n      ...baseNode,\n      core_type: 'none',\n      core_configured: false,\n      core_running: false,\n      installed_cores: [\n        { type: 'xray', available: false, service_active: false, managed: false },\n        { type: 'haproxy', available: true, version: '2.8.5', service_active: false, managed: false },\n      ],\n    }}\n    activatingCore={null}\n    installActive={false}\n    onActivateCore={() => {}}\n    onOpenXrayInstall={() => {}}\n    onOpenSingboxInstall={() => {}}\n  />\n);",
           "template": [
             "const RussianLocale = () => (\n  <NodeCoreSetupView",
             {
@@ -205,6 +226,12 @@
               "space": "\n    "
             },
             {
+              "kind": "attr",
+              "arg": "onOpenSingboxInstall",
+              "text": "\n    onOpenSingboxInstall={() => {}}",
+              "space": "\n    "
+            },
+            {
               "kind": "attrs",
               "spread": true,
               "except": [
@@ -212,7 +239,8 @@
                 "activatingCore",
                 "installActive",
                 "onActivateCore",
-                "onOpenXrayInstall"
+                "onOpenXrayInstall",
+                "onOpenSingboxInstall"
               ],
               "separator": "\n    ",
               "text": "",

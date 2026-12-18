@@ -191,7 +191,7 @@
             "name": "onActivateCore",
             "required": true,
             "type": {
-              "name": "(coreType: \"xray\" | \"haproxy\") => void"
+              "name": "(coreType: \"xray\" | \"haproxy\" | \"singbox\") => void"
             },
             "description": "",
             "defaultValue": null,
@@ -266,6 +266,25 @@
           "onOpenXrayInstall": {
             "name": "onOpenXrayInstall",
             "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeCoreTabProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreTabProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              }
+            ]
+          },
+          "onOpenSingboxInstall": {
+            "name": "onOpenSingboxInstall",
+            "required": false,
             "type": {
               "name": "() => void"
             },
@@ -459,11 +478,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(coreType: \"xray\" | \"haproxy\") => void"
+            "value": "(coreType: \"xray\" | \"haproxy\" | \"singbox\") => void"
           },
           "table": {
             "type": {
-              "summary": "(coreType: \"xray\" | \"haproxy\") => void"
+              "summary": "(coreType: \"xray\" | \"haproxy\" | \"singbox\") => void"
             }
           }
         },
@@ -514,6 +533,20 @@
           "description": "",
           "type": {
             "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onOpenSingboxInstall": {
+          "name": "onOpenSingboxInstall",
+          "description": "",
+          "type": {
+            "required": false,
             "name": "function",
             "value": "() => void"
           },

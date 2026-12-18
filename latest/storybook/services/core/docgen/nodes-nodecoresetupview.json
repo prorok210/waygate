@@ -54,7 +54,7 @@
             "name": "onActivateCore",
             "required": false,
             "type": {
-              "name": "(coreType: \"xray\" | \"haproxy\") => void"
+              "name": "(coreType: \"xray\" | \"haproxy\" | \"singbox\") => void"
             },
             "description": "",
             "defaultValue": null,
@@ -92,6 +92,25 @@
           },
           "onOpenXrayInstall": {
             "name": "onOpenXrayInstall",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeCoreSetupViewProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreSetupViewProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+              }
+            ]
+          },
+          "onOpenSingboxInstall": {
+            "name": "onOpenSingboxInstall",
             "required": false,
             "type": {
               "name": "() => void"
@@ -146,11 +165,11 @@
           "type": {
             "required": false,
             "name": "function",
-            "value": "(coreType: \"xray\" | \"haproxy\") => void"
+            "value": "(coreType: \"xray\" | \"haproxy\" | \"singbox\") => void"
           },
           "table": {
             "type": {
-              "summary": "(coreType: \"xray\" | \"haproxy\") => void"
+              "summary": "(coreType: \"xray\" | \"haproxy\" | \"singbox\") => void"
             }
           }
         },
@@ -172,6 +191,20 @@
         },
         "onOpenXrayInstall": {
           "name": "onOpenXrayInstall",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onOpenSingboxInstall": {
+          "name": "onOpenSingboxInstall",
           "description": "",
           "type": {
             "required": false,

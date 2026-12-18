@@ -135,13 +135,16 @@
             "required": false,
             "type": {
               "name": "enum",
-              "raw": "\"xray\" | \"haproxy\"",
+              "raw": "\"xray\" | \"haproxy\" | \"singbox\"",
               "value": [
                 {
                   "value": "\"xray\""
                 },
                 {
                   "value": "\"haproxy\""
+                },
+                {
+                  "value": "\"singbox\""
                 }
               ]
             },
@@ -322,16 +325,17 @@
           "description": "",
           "type": {
             "required": false,
-            "raw": "\"xray\" | \"haproxy\"",
+            "raw": "\"xray\" | \"haproxy\" | \"singbox\"",
             "name": "enum",
             "value": [
               "xray",
-              "haproxy"
+              "haproxy",
+              "singbox"
             ]
           },
           "table": {
             "type": {
-              "summary": "\"xray\" | \"haproxy\""
+              "summary": "\"xray\" | \"haproxy\" | \"singbox\""
             }
           }
         },
