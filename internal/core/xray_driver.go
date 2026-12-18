@@ -40,46 +40,64 @@ type XraySniffingConfig struct {
 
 // XrayCoreConfig represents the structured JSON configuration schema for Xray nodes.
 type XrayCoreConfig struct {
-	ClientTransport     string                    `json:"client_transport,omitempty"`
-	TransitTransport    string                    `json:"transit_transport,omitempty"`
-	SecurityMode        string                    `json:"security_mode,omitempty"`
-	TLSCertSource       string                    `json:"tls_cert_source,omitempty"`
-	TLSACMEChallenge    string                    `json:"tls_acme_challenge,omitempty"`
-	TLSCertFile         string                    `json:"tls_cert_file,omitempty"`
-	TLSKeyFile          string                    `json:"tls_key_file,omitempty"`
-	TLSSNI              string                    `json:"tls_sni,omitempty"`
-	TLSALPN             []string                  `json:"tls_alpn,omitempty"`
-	TLSRejectUnknownSNI *bool                     `json:"tls_reject_unknown_sni,omitempty"`
-	NoneListenAddr      string                    `json:"none_listen_addr,omitempty"`
-	CDNHost             string                    `json:"cdn_host,omitempty"`
-	CDNPort             int                       `json:"cdn_port,omitempty"`
-	RealityMode         string                    `json:"reality_mode,omitempty"`
-	RealitySNI          string                    `json:"reality_sni,omitempty"`
-	RealityDest         string                    `json:"reality_dest,omitempty"`
-	CoverTLSPort        int                       `json:"cover_tls_port,omitempty"`
-	ExitSNIMux          *bool                     `json:"exit_sni_mux,omitempty"`
-	DirectPort          int                       `json:"direct_port,omitempty"`
-	TransitPort         int                       `json:"transit_port,omitempty"`
-	ShortIDs            []string                  `json:"short_ids,omitempty"`
-	ClientFingerprint   string                    `json:"client_fingerprint,omitempty"`
-	SpiderX             string                    `json:"spider_x,omitempty"`
-	XHTTPPath           string                    `json:"xhttp_path,omitempty"`
-	XHTTPMode           string                    `json:"xhttp_mode,omitempty"`
-	XHTTPHost           string                    `json:"xhttp_host,omitempty"`
-	XPaddingBytes       string                    `json:"x_padding_bytes,omitempty"`
-	XHTTPDownload       *XrayXHTTPDownloadConfig  `json:"xhttp_download,omitempty"`
-	XMux                *XrayXMuxConfig           `json:"xmux,omitempty"`
-	TransitXMux         *XrayXMuxConfig           `json:"transit_xmux,omitempty"`
-	Sockopt             *XraySockoptConfig        `json:"sockopt,omitempty"`
-	DomainStrategy      string                    `json:"domain_strategy,omitempty"`
-	Sniffing            *XraySniffingConfig       `json:"sniffing,omitempty"`
-	BlockPrivateIPs     string                    `json:"block_private_ips,omitempty"`
-	WSPath              string                    `json:"ws_path,omitempty"`
-	WSHost              string                    `json:"ws_host,omitempty"`
-	GRPCServiceName     string                    `json:"grpc_service_name,omitempty"`
-	HTTPUpgradePath     string                    `json:"httpupgrade_path,omitempty"`
-	HTTPUpgradeHost     string                    `json:"httpupgrade_host,omitempty"`
-	ClientInbounds      []XrayClientInboundConfig `json:"client_inbounds,omitempty"`
+	ClientTransport         string                    `json:"client_transport,omitempty"`
+	TransitTransport        string                    `json:"transit_transport,omitempty"`
+	TransitSecurityMode     string                    `json:"transit_security_mode,omitempty"`
+	TransitTLSCertSource    string                    `json:"transit_tls_cert_source,omitempty"`
+	TransitTLSACMEChallenge string                    `json:"transit_tls_acme_challenge,omitempty"`
+	TransitTLSCertFile      string                    `json:"transit_tls_cert_file,omitempty"`
+	TransitTLSKeyFile       string                    `json:"transit_tls_key_file,omitempty"`
+	TransitSNI              string                    `json:"transit_sni,omitempty"`
+	TransitALPN             []string                  `json:"transit_alpn,omitempty"`
+	TransitNoneListenAddr   string                    `json:"transit_none_listen_addr,omitempty"`
+	TransitCDNHost          string                    `json:"transit_cdn_host,omitempty"`
+	TransitCDNPort          int                       `json:"transit_cdn_port,omitempty"`
+	TransitXHTTPPath        string                    `json:"transit_xhttp_path,omitempty"`
+	TransitXHTTPMode        string                    `json:"transit_xhttp_mode,omitempty"`
+	TransitXHTTPHost        string                    `json:"transit_xhttp_host,omitempty"`
+	TransitWSPath           string                    `json:"transit_ws_path,omitempty"`
+	TransitWSHost           string                    `json:"transit_ws_host,omitempty"`
+	TransitGRPCServiceName  string                    `json:"transit_grpc_service_name,omitempty"`
+	TransitHTTPUpgradePath  string                    `json:"transit_httpupgrade_path,omitempty"`
+	TransitHTTPUpgradeHost  string                    `json:"transit_httpupgrade_host,omitempty"`
+	SecurityMode            string                    `json:"security_mode,omitempty"`
+	TLSCertSource           string                    `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge        string                    `json:"tls_acme_challenge,omitempty"`
+	TLSCertFile             string                    `json:"tls_cert_file,omitempty"`
+	TLSKeyFile              string                    `json:"tls_key_file,omitempty"`
+	TLSSNI                  string                    `json:"tls_sni,omitempty"`
+	TLSALPN                 []string                  `json:"tls_alpn,omitempty"`
+	TLSRejectUnknownSNI     *bool                     `json:"tls_reject_unknown_sni,omitempty"`
+	NoneListenAddr          string                    `json:"none_listen_addr,omitempty"`
+	CDNHost                 string                    `json:"cdn_host,omitempty"`
+	CDNPort                 int                       `json:"cdn_port,omitempty"`
+	RealityMode             string                    `json:"reality_mode,omitempty"`
+	RealitySNI              string                    `json:"reality_sni,omitempty"`
+	RealityDest             string                    `json:"reality_dest,omitempty"`
+	CoverTLSPort            int                       `json:"cover_tls_port,omitempty"`
+	ExitSNIMux              *bool                     `json:"exit_sni_mux,omitempty"`
+	DirectPort              int                       `json:"direct_port,omitempty"`
+	TransitPort             int                       `json:"transit_port,omitempty"`
+	ShortIDs                []string                  `json:"short_ids,omitempty"`
+	ClientFingerprint       string                    `json:"client_fingerprint,omitempty"`
+	SpiderX                 string                    `json:"spider_x,omitempty"`
+	XHTTPPath               string                    `json:"xhttp_path,omitempty"`
+	XHTTPMode               string                    `json:"xhttp_mode,omitempty"`
+	XHTTPHost               string                    `json:"xhttp_host,omitempty"`
+	XPaddingBytes           string                    `json:"x_padding_bytes,omitempty"`
+	XHTTPDownload           *XrayXHTTPDownloadConfig  `json:"xhttp_download,omitempty"`
+	XMux                    *XrayXMuxConfig           `json:"xmux,omitempty"`
+	TransitXMux             *XrayXMuxConfig           `json:"transit_xmux,omitempty"`
+	Sockopt                 *XraySockoptConfig        `json:"sockopt,omitempty"`
+	DomainStrategy          string                    `json:"domain_strategy,omitempty"`
+	Sniffing                *XraySniffingConfig       `json:"sniffing,omitempty"`
+	BlockPrivateIPs         string                    `json:"block_private_ips,omitempty"`
+	WSPath                  string                    `json:"ws_path,omitempty"`
+	WSHost                  string                    `json:"ws_host,omitempty"`
+	GRPCServiceName         string                    `json:"grpc_service_name,omitempty"`
+	HTTPUpgradePath         string                    `json:"httpupgrade_path,omitempty"`
+	HTTPUpgradeHost         string                    `json:"httpupgrade_host,omitempty"`
+	ClientInbounds          []XrayClientInboundConfig `json:"client_inbounds,omitempty"`
 }
 
 // XrayDriver implements CoreDriver for Xray-core VLESS/REALITY nodes.
@@ -322,7 +340,17 @@ func syncCoreTransportsAndReality(cfg *XrayCoreConfig, n xray.NodeConfig) error 
 			cfg.ClientTransport = xray.ClientTransportXHTTP
 		}
 	}
-	cfg.TransitTransport = firstNonEmpty(cfg.TransitTransport, n.TransitTransport, xray.TransitTransportXHTTP)
+	if cfg.TransitTransport == "" {
+		if n.TransitTransport != "" {
+			tt, err := xray.NormalizeCoreTransitTransport(n.TransitTransport)
+			if err != nil {
+				return err
+			}
+			cfg.TransitTransport = tt
+		} else {
+			cfg.TransitTransport = xray.TransitTransportXHTTP
+		}
+	}
 	if err := syncCoreSecurityDefaults(cfg); err != nil {
 		return err
 	}
@@ -444,7 +472,16 @@ func applyBasicXrayFields(cfg XrayCoreConfig, n *xray.NodeConfig) {
 	default:
 		n.ClientTransport = xray.ClientTransportXHTTP
 	}
-	n.TransitTransport = firstNonEmpty(cfg.TransitTransport, n.TransitTransport)
+	switch cfg.TransitTransport {
+	case "":
+		if n.TransitTransport == "" {
+			n.TransitTransport = xray.TransitTransportXHTTP
+		}
+	case xray.TransitTransportVision:
+		n.TransitTransport = xray.TransitTransportVision
+	default:
+		n.TransitTransport = xray.TransitTransportXHTTP
+	}
 	n.RealityMode = firstNonEmpty(cfg.RealityMode, n.RealityMode)
 	n.RealitySNI = firstNonEmpty(cfg.RealitySNI, n.RealitySNI)
 	n.RealityDest = firstNonEmpty(cfg.RealityDest, n.RealityDest)
@@ -545,7 +582,7 @@ func validateXrayCoreTransportAndReality(cfg *XrayCoreConfig) error {
 		cfg.ClientTransport = ct
 	}
 	if cfg.TransitTransport != "" {
-		tt, err := xray.NormalizeTransitTransport(cfg.TransitTransport)
+		tt, err := xray.NormalizeCoreTransitTransport(cfg.TransitTransport)
 		if err != nil {
 			return err
 		}

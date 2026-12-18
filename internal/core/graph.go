@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"net/netip"
 	"sort"
 	"strings"
 
@@ -593,10 +594,12 @@ func validateCrossCoreGraphEdge(chainID int64, prev, cur ResolvedHop, isTransit 
 		if err != nil {
 			return err
 		}
-		if xCfg.TransitTransport != xray.TransitTransportVision {
+		switch xCfg.TransitTransport {
+		case xray.TransitTransportVision, xray.TransitTransportWS, xray.TransitTransportGRPC:
+		default:
 			return fmt.Errorf(
-				"core: chain %d hop %d from singbox node %q to xray node %q requires transit_transport %q (got %q) or %s",
-				chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, xray.TransitTransportVision, xCfg.TransitTransport, xray.TransitFamilyWG0,
+				"core: chain %d hop %d from singbox node %q to xray node %q requires transit_transport vision, ws, or grpc (got %q) or %s",
+				chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, xCfg.TransitTransport, xray.TransitFamilyWG0,
 			)
 		}
 	}
@@ -604,6 +607,38 @@ func validateCrossCoreGraphEdge(chainID int64, prev, cur ResolvedHop, isTransit 
 }
 
 func validateGraphEdgeTransitFamily(chainID int64, prev, cur ResolvedHop) error {
+	if cur.Hop.TransitFamily == xray.TransitFamilyWG0 {
+		if strings.TrimSpace(cur.Node.Node.WGIP) == "" {
+			return fmt.Errorf("core: chain %d hop %d requires wg_ip on node %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name)
+		}
+		return nil
+	}
+	if cur.Node.EffectiveCoreType() == CoreTypeXray {
+		handled, err := validateGraphXrayTransitTarget(chainID, prev, cur)
+		if err != nil || handled {
+			return err
+		}
+	}
+	return validateGraphStandardTransitFamily(chainID, prev, cur)
+}
+
+func validateGraphXrayTransitTarget(chainID int64, prev, cur ResolvedHop) (bool, error) {
+	xCfg, err := XrayCoreConfigFromNode(cur.Node.NormalizedNode())
+	if err != nil {
+		return false, err
+	}
+	if prev.Node != nil {
+		if err := validateGraphXrayPublicTransitSNI(chainID, cur, xCfg); err != nil {
+			return false, err
+		}
+	}
+	if xCfg.TransitSecurityMode == xray.SecurityModeNone || xCfg.TransitCDNHost != "" {
+		return true, validateGraphXrayCDNOrNoneEdge(chainID, prev, cur, xCfg)
+	}
+	return false, nil
+}
+
+func validateGraphStandardTransitFamily(chainID int64, prev, cur ResolvedHop) error {
 	switch cur.Hop.TransitFamily {
 	case xray.TransitFamilyIPv4:
 		if strings.TrimSpace(cur.Node.Node.PublicIPv4) == "" {
@@ -618,12 +653,78 @@ func validateGraphEdgeTransitFamily(chainID int64, prev, cur ResolvedHop) error 
 		}
 	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
 		return validateGraphPreferEdge(chainID, prev, cur)
-	case xray.TransitFamilyWG0:
-		if strings.TrimSpace(cur.Node.Node.WGIP) == "" {
-			return fmt.Errorf("core: chain %d hop %d requires wg_ip on node %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name)
-		}
 	default:
 		return fmt.Errorf("core: chain %d hop %d invalid transit_family %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitFamily)
+	}
+	return nil
+}
+
+func validateGraphXrayPublicTransitSNI(chainID int64, cur ResolvedHop, xCfg XrayCoreConfig) error {
+	if xCfg.TransitSecurityMode != xray.SecurityModeTLS && xCfg.TransitSecurityMode != xray.SecurityModeNone {
+		return nil
+	}
+	cdnDomain := ""
+	if xCfg.TransitCDNHost != "" && !xray.IsPublicEndpointIP(xCfg.TransitCDNHost) {
+		cdnDomain = xCfg.TransitCDNHost
+	}
+	tlsSNI := firstNonEmpty(xCfg.TransitSNI, strings.ToLower(strings.TrimSpace(cur.Node.Node.PublicDomain)), cdnDomain)
+	if tlsSNI == "" {
+		return fmt.Errorf("core: chain %d hop %d requires transit_sni or public_domain on node %q for %s transit", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, xCfg.TransitSecurityMode)
+	}
+	return nil
+}
+
+func validateGraphXrayCDNOrNoneEdge(chainID int64, prev, cur ResolvedHop, xCfg XrayCoreConfig) error {
+	dialHost := firstNonEmpty(xCfg.TransitCDNHost, strings.TrimSpace(cur.Node.Node.PublicDomain))
+	if dialHost == "" {
+		return fmt.Errorf("core: chain %d hop %d requires transit_cdn_host or public_domain on node %q for transit_security_mode %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, xray.SecurityModeNone)
+	}
+	if err := validateGraphPrevNodeFamilies(chainID, prev, cur); err != nil {
+		return err
+	}
+	addr, err := netip.ParseAddr(dialHost)
+	if err != nil {
+		switch cur.Hop.TransitFamily {
+		case xray.TransitFamilyIPv4, xray.TransitFamilyIPv6, xray.TransitFamilyIPv4Prefer, xray.TransitFamilyIPv6Prefer:
+			return nil
+		default:
+			return fmt.Errorf("core: chain %d hop %d invalid transit_family %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitFamily)
+		}
+	}
+	addr = addr.Unmap()
+	switch cur.Hop.TransitFamily {
+	case xray.TransitFamilyIPv4:
+		if !addr.Is4() {
+			return fmt.Errorf("core: chain %d hop %d transit_cdn_host %q on node %q is not IPv4", chainID, cur.Hop.HopOrder, dialHost, cur.Node.Node.Name)
+		}
+	case xray.TransitFamilyIPv6:
+		if !addr.Is6() {
+			return fmt.Errorf("core: chain %d hop %d transit_cdn_host %q on node %q is not IPv6", chainID, cur.Hop.HopOrder, dialHost, cur.Node.Node.Name)
+		}
+	case xray.TransitFamilyIPv4Prefer, xray.TransitFamilyIPv6Prefer:
+		return fmt.Errorf("core: chain %d hop %d transit_cdn_host %q on node %q is a single IP literal and cannot use %s", chainID, cur.Hop.HopOrder, dialHost, cur.Node.Node.Name, cur.Hop.TransitFamily)
+	default:
+		return fmt.Errorf("core: chain %d hop %d invalid transit_family %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitFamily)
+	}
+	return nil
+}
+
+func validateGraphPrevNodeFamilies(chainID int64, prev, cur ResolvedHop) error {
+	if prev.Node == nil {
+		return nil
+	}
+	switch cur.Hop.TransitFamily {
+	case xray.TransitFamilyIPv6:
+		if strings.TrimSpace(prev.Node.Node.PublicIPv6) == "" {
+			return fmt.Errorf("core: chain %d hop %d requires public_ipv6 on preceding node %q", chainID, cur.Hop.HopOrder, prev.Node.Node.Name)
+		}
+	case xray.TransitFamilyIPv4Prefer, xray.TransitFamilyIPv6Prefer:
+		if strings.TrimSpace(prev.Node.Node.PublicIPv4) == "" {
+			return fmt.Errorf("core: chain %d hop %d requires public_ipv4 on preceding node %q for %s transit", chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Hop.TransitFamily)
+		}
+		if strings.TrimSpace(prev.Node.Node.PublicIPv6) == "" {
+			return fmt.Errorf("core: chain %d hop %d requires public_ipv6 on preceding node %q for %s transit", chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Hop.TransitFamily)
+		}
 	}
 	return nil
 }

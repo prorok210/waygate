@@ -1,10 +1,18 @@
 import { useState } from 'react';
+import type { NodeDTO, ProviderDTO, ProviderZoneDTO, XraySecurityMode } from '@/api/types';
 import { parseOptionalUnsignedInt } from '@/common/numericInput';
-import { Button, FormField, Key, Select, TextInput } from '@/common/ui';
+import { Button, FormField, Key, SegmentedControl, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { parseShortIdsInput, updateTopConfigField, type XrayResolvedConfig } from '../../model/nodeCoreModel';
+import {
+  parseShortIdsInput,
+  setXrayTransitSecurityModeConfig,
+  updateTopConfigField,
+  type XrayResolvedConfig,
+} from '../../model/nodeCoreModel';
 import { formatNodePortError } from '../../model/nodeNumericValidation';
 import { UnsignedIntInput } from './NumericFieldInput';
+import { XrayTransitTlsFields } from './XrayTransitTlsFields';
+import { XrayTransitTransportFields } from './XrayTransitTransportFields';
 
 function truncateKey(value: string, head = 16, tail = 6): string {
   if (value.length <= head + tail + 1) return value;
@@ -12,6 +20,10 @@ function truncateKey(value: string, head = 16, tail = 6): string {
 }
 
 export interface XrayTransitIdentitySectionProps {
+  node?: NodeDTO;
+  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly ProviderZoneDTO[];
+  dnsZonesError?: string | null;
   values: XrayResolvedConfig;
   realityPublicKey?: string;
   coreConfig: Record<string, unknown>;
@@ -21,6 +33,10 @@ export interface XrayTransitIdentitySectionProps {
 }
 
 export function XrayTransitIdentitySection({
+  node,
+  dnsProvider,
+  dnsZones,
+  dnsZonesError,
   values,
   realityPublicKey,
   coreConfig,
@@ -58,7 +74,29 @@ export function XrayTransitIdentitySection({
           >
             <option value="xhttp">XHTTP</option>
             <option value="vision">VLESS Vision</option>
+            <option value="ws">WebSocket</option>
+            <option value="grpc">gRPC</option>
+            <option value="httpupgrade">HTTPUpgrade</option>
           </Select>
+        </FormField>
+
+        <FormField id="core-xray-transit-security-mode" label={t('cores.xrayForm.transitSecurityModeLabel')}>
+          <div className="flex h-11 items-center md:h-9">
+            <SegmentedControl<XraySecurityMode>
+              aria-label={t('cores.xrayForm.transitSecurityModeLabel')}
+              size="sm"
+              className="w-fit"
+              value={values.transit_security_mode}
+              onValueChange={(nextMode) =>
+                onChangeConfig(setXrayTransitSecurityModeConfig(coreConfig, nextMode))
+              }
+              options={[
+                { value: 'reality', label: t('cores.xrayForm.transitSecurityReality') },
+                { value: 'tls', label: t('cores.xrayForm.transitSecurityTls') },
+                { value: 'none', label: t('cores.xrayForm.transitSecurityNone') },
+              ]}
+            />
+          </div>
         </FormField>
 
         <FormField id="core-xray-transit-port" label={t('cores.xrayForm.transitPort')} error={transitPortErr}>
@@ -72,24 +110,21 @@ export function XrayTransitIdentitySection({
             onValueChange={(digits) => update('transit_port', parseOptionalUnsignedInt(digits))}
           />
         </FormField>
-
-        <FormField
-          id="core-xray-cover-port"
-          label={t('cores.xrayForm.coverTlsPort')}
-          helperText={t('cores.xrayForm.transitCoverPortHint')}
-          error={coverPortErr}
-        >
-          <UnsignedIntInput
-            id="core-xray-cover-port"
-            allowClearToDefault
-            maxLength={5}
-            placeholder="9443"
-            hasError={Boolean(coverPortErr)}
-            value={String(values.cover_tls_port)}
-            onValueChange={(digits) => update('cover_tls_port', parseOptionalUnsignedInt(digits))}
-          />
-        </FormField>
       </div>
+
+      <XrayTransitTransportFields values={values} coreConfig={coreConfig} onChangeConfig={onChangeConfig} />
+
+      {values.transit_security_mode !== 'reality' ? (
+        <XrayTransitTlsFields
+          values={values}
+          node={node}
+          dnsProvider={dnsProvider}
+          dnsZones={dnsZones}
+          dnsZonesError={dnsZonesError}
+          coreConfig={coreConfig}
+          onChangeConfig={onChangeConfig}
+        />
+      ) : null}
 
       <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input/40 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -122,7 +157,24 @@ export function XrayTransitIdentitySection({
           </Button>
         </div>
 
-        <div className="grid grid-cols-1 gap-3.5 border-t border-line-divider pt-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 border-t border-line-divider pt-3 sm:grid-cols-4">
+          <FormField
+            id="core-xray-cover-port"
+            label={t('cores.xrayForm.coverTlsPort')}
+            helperText={t('cores.xrayForm.transitCoverPortHint')}
+            error={coverPortErr}
+          >
+            <UnsignedIntInput
+              id="core-xray-cover-port"
+              allowClearToDefault
+              maxLength={5}
+              placeholder="9443"
+              hasError={Boolean(coverPortErr)}
+              value={String(values.cover_tls_port)}
+              onValueChange={(digits) => update('cover_tls_port', parseOptionalUnsignedInt(digits))}
+            />
+          </FormField>
+
           <FormField
             id="core-xray-reality-sni"
             label={t('cores.xrayForm.nodeDefaultRealitySni')}

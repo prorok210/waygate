@@ -1,6 +1,7 @@
 import type { ChainDTO, CoreSpecDTO, NodeConfigMode, NodeDTO } from '@/api/types';
 import { resolveNodeClientInbound } from '@/modules/chains';
 import { resolveXraySecurityValues, type XraySecurityResolvedConfig } from './xraySecurityModel';
+import { resolveXrayTransitValues, type XrayTransitResolvedConfig } from './xrayTransitModel';
 
 export {
   XRAY_ALPN_OPTIONS,
@@ -18,6 +19,15 @@ export {
   type XraySecurityValidationCode,
   type XraySplitDownloadValues,
 } from './xraySecurityModel';
+export {
+  findXrayTransitValidationCode,
+  normalizeXrayTransitTransport,
+  resolveXrayTransitValues,
+  setXrayTransitSecurityModeConfig,
+  type XrayTransitResolvedConfig,
+  type XrayTransitTransport,
+  type XrayTransitValidationCode,
+} from './xrayTransitModel';
 
 export interface JsonParseResult {
   ok: boolean;
@@ -61,9 +71,8 @@ export interface HAProxyResolvedConfig {
   timeout_tunnel_sec: number;
 }
 
-export interface XrayResolvedConfig extends XraySecurityResolvedConfig {
+export interface XrayResolvedConfig extends XraySecurityResolvedConfig, XrayTransitResolvedConfig {
   client_transport: string;
-  transit_transport: string;
   client_fingerprint: string;
   spider_x: string;
   xhttp_path: string;
@@ -81,7 +90,6 @@ export interface XrayResolvedConfig extends XraySecurityResolvedConfig {
   short_ids: string[];
   exit_sni_mux: boolean;
   direct_port: number;
-  transit_port: number;
   xmux_h_keep_alive_period: string;
   xmux_max_concurrency: string;
   xmux_max_connections: string;
@@ -219,8 +227,8 @@ export function resolveXrayFormValues(
 
   return {
     ...resolveXraySecurityValues(coreConfig),
+    ...resolveXrayTransitValues(node, coreConfig),
     client_transport: asString(coreConfig.client_transport, node?.client_transport || 'xhttp'),
-    transit_transport: asString(coreConfig.transit_transport, node?.transit_transport || 'xhttp'),
     client_fingerprint: asString(coreConfig.client_fingerprint, 'firefox') || 'firefox',
     spider_x: asString(coreConfig.spider_x, '/'),
     xhttp_path: asString(coreConfig.xhttp_path, '/xhttp'),
@@ -238,7 +246,6 @@ export function resolveXrayFormValues(
     short_ids: shortIds,
     exit_sni_mux: asBoolean(coreConfig.exit_sni_mux, node?.exit_sni_mux ?? false),
     direct_port: asNumber(coreConfig.direct_port, node?.direct_port || 8443),
-    transit_port: asNumber(coreConfig.transit_port, node?.transit_port || 8444),
     xmux_h_keep_alive_period: asOptionalIntString(xmux.h_keep_alive_period),
     xmux_max_concurrency: asString(xmux.max_concurrency, ''),
     xmux_max_connections: asString(xmux.max_connections, ''),

@@ -469,9 +469,12 @@ const (
 
 // ProbeTransitRequest is sent to POST /agent/v1/probe/transit.
 type ProbeTransitRequest struct {
-	TargetIP           string            `json:"target_ip"`
+	TargetIP           string            `json:"target_ip,omitempty"`
+	TargetHost         string            `json:"target_host,omitempty"`
+	TargetFamily       string            `json:"target_family,omitempty"`
 	Port               int               `json:"port"`
 	SNI                string            `json:"sni"`
+	ALPN               []string          `json:"alpn,omitempty"`
 	Mode               string            `json:"mode,omitempty"`
 	TimeoutSec         int               `json:"timeout_sec,omitempty"`
 	DialerOutboundJSON json.RawMessage   `json:"dialer_outbound_json,omitempty"`

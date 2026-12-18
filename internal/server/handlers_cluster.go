@@ -912,12 +912,20 @@ func nodeTransitConfigChanged(prev, cur store.Node) bool {
 	if prevCore == core.CoreTypeXray && xrayCoreTransitFieldsChanged(prev.CoreConfigJSON, cur.CoreConfigJSON) {
 		return true
 	}
+	return nodeTransitIPOrTransportChanged(prev, cur) || nodeTransitKeysOrMuxChanged(prev, cur)
+}
+
+func nodeTransitIPOrTransportChanged(prev, cur store.Node) bool {
 	return prev.TransitPort != cur.TransitPort ||
 		normalizeNodeTransportForDiff(prev.TransitTransport) != normalizeNodeTransportForDiff(cur.TransitTransport) ||
 		canonicalMonitorIP(prev.PublicIPv4) != canonicalMonitorIP(cur.PublicIPv4) ||
 		canonicalMonitorIP(prev.PublicIPv6) != canonicalMonitorIP(cur.PublicIPv6) ||
-		canonicalMonitorIP(prev.WGIP) != canonicalMonitorIP(cur.WGIP) ||
-		strings.TrimSpace(prev.RealitySNI) != strings.TrimSpace(cur.RealitySNI) ||
+		strings.TrimSpace(prev.PublicDomain) != strings.TrimSpace(cur.PublicDomain) ||
+		canonicalMonitorIP(prev.WGIP) != canonicalMonitorIP(cur.WGIP)
+}
+
+func nodeTransitKeysOrMuxChanged(prev, cur store.Node) bool {
+	return strings.TrimSpace(prev.RealitySNI) != strings.TrimSpace(cur.RealitySNI) ||
 		strings.TrimSpace(prev.RealityPublicKey) != strings.TrimSpace(cur.RealityPublicKey) ||
 		strings.TrimSpace(prev.RealityShortID) != strings.TrimSpace(cur.RealityShortID) ||
 		prev.ExitSNIMux != cur.ExitSNIMux ||
@@ -931,6 +939,10 @@ func xrayCoreTransitFieldsChanged(prevJSON, curJSON string) bool {
 	var prevCfg, curCfg core.XrayCoreConfig
 	_ = json.Unmarshal([]byte(prevJSON), &prevCfg)
 	_ = json.Unmarshal([]byte(curJSON), &curCfg)
+	return string(projectXrayTransitConfigForDiff(prevCfg)) != string(projectXrayTransitConfigForDiff(curCfg))
+}
+
+func projectXrayTransitConfigForDiff(cfg core.XrayCoreConfig) []byte {
 	normSec := func(s string) string {
 		s = strings.ToLower(strings.TrimSpace(s))
 		if s == "" {
@@ -938,23 +950,69 @@ func xrayCoreTransitFieldsChanged(prevJSON, curJSON string) bool {
 		}
 		return s
 	}
-	prevProject, _ := json.Marshal(struct {
-		SecurityMode   string                         `json:"security_mode"`
-		TLSSNI         string                         `json:"tls_sni,omitempty"`
-		ShortIDs       []string                       `json:"short_ids,omitempty"`
-		TransitXMux    *core.XrayXMuxConfig           `json:"transit_xmux,omitempty"`
-		Sockopt        *core.XraySockoptConfig        `json:"sockopt,omitempty"`
-		ClientInbounds []core.XrayClientInboundConfig `json:"client_inbounds,omitempty"`
-	}{normSec(prevCfg.SecurityMode), strings.ToLower(strings.TrimSpace(prevCfg.TLSSNI)), prevCfg.ShortIDs, prevCfg.TransitXMux, prevCfg.Sockopt, prevCfg.ClientInbounds})
-	curProject, _ := json.Marshal(struct {
-		SecurityMode   string                         `json:"security_mode"`
-		TLSSNI         string                         `json:"tls_sni,omitempty"`
-		ShortIDs       []string                       `json:"short_ids,omitempty"`
-		TransitXMux    *core.XrayXMuxConfig           `json:"transit_xmux,omitempty"`
-		Sockopt        *core.XraySockoptConfig        `json:"sockopt,omitempty"`
-		ClientInbounds []core.XrayClientInboundConfig `json:"client_inbounds,omitempty"`
-	}{normSec(curCfg.SecurityMode), strings.ToLower(strings.TrimSpace(curCfg.TLSSNI)), curCfg.ShortIDs, curCfg.TransitXMux, curCfg.Sockopt, curCfg.ClientInbounds})
-	return string(prevProject) != string(curProject)
+	normTransitTransport := func(s string) string {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return xray.TransitTransportXHTTP
+		}
+		return s
+	}
+	b, _ := json.Marshal(struct {
+		SecurityMode           string                         `json:"security_mode"`
+		TLSSNI                 string                         `json:"tls_sni,omitempty"`
+		TransitTransport       string                         `json:"transit_transport"`
+		TransitPort            int                            `json:"transit_port,omitempty"`
+		TransitSecurityMode    string                         `json:"transit_security_mode"`
+		TransitTLSCertSource   string                         `json:"transit_tls_cert_source,omitempty"`
+		TransitTLSChallenge    string                         `json:"transit_tls_acme_challenge,omitempty"`
+		TransitTLSCertFile     string                         `json:"transit_tls_cert_file,omitempty"`
+		TransitTLSKeyFile      string                         `json:"transit_tls_key_file,omitempty"`
+		TransitSNI             string                         `json:"transit_sni,omitempty"`
+		TransitALPN            []string                       `json:"transit_alpn,omitempty"`
+		TransitNoneListenAddr  string                         `json:"transit_none_listen_addr,omitempty"`
+		TransitCDNHost         string                         `json:"transit_cdn_host,omitempty"`
+		TransitCDNPort         int                            `json:"transit_cdn_port,omitempty"`
+		TransitXHTTPPath       string                         `json:"transit_xhttp_path,omitempty"`
+		TransitXHTTPMode       string                         `json:"transit_xhttp_mode,omitempty"`
+		TransitXHTTPHost       string                         `json:"transit_xhttp_host,omitempty"`
+		TransitWSPath          string                         `json:"transit_ws_path,omitempty"`
+		TransitWSHost          string                         `json:"transit_ws_host,omitempty"`
+		TransitGRPCServiceName string                         `json:"transit_grpc_service_name,omitempty"`
+		TransitHTTPUpgradePath string                         `json:"transit_httpupgrade_path,omitempty"`
+		TransitHTTPUpgradeHost string                         `json:"transit_httpupgrade_host,omitempty"`
+		ShortIDs               []string                       `json:"short_ids,omitempty"`
+		TransitXMux            *core.XrayXMuxConfig           `json:"transit_xmux,omitempty"`
+		Sockopt                *core.XraySockoptConfig        `json:"sockopt,omitempty"`
+		ClientInbounds         []core.XrayClientInboundConfig `json:"client_inbounds,omitempty"`
+	}{
+		SecurityMode:           normSec(cfg.SecurityMode),
+		TLSSNI:                 strings.ToLower(strings.TrimSpace(cfg.TLSSNI)),
+		TransitTransport:       normTransitTransport(cfg.TransitTransport),
+		TransitPort:            cfg.TransitPort,
+		TransitSecurityMode:    normSec(cfg.TransitSecurityMode),
+		TransitTLSCertSource:   strings.ToLower(strings.TrimSpace(cfg.TransitTLSCertSource)),
+		TransitTLSChallenge:    strings.ToLower(strings.TrimSpace(cfg.TransitTLSACMEChallenge)),
+		TransitTLSCertFile:     strings.TrimSpace(cfg.TransitTLSCertFile),
+		TransitTLSKeyFile:      strings.TrimSpace(cfg.TransitTLSKeyFile),
+		TransitSNI:             strings.ToLower(strings.TrimSpace(cfg.TransitSNI)),
+		TransitALPN:            cfg.TransitALPN,
+		TransitNoneListenAddr:  strings.TrimSpace(cfg.TransitNoneListenAddr),
+		TransitCDNHost:         strings.ToLower(strings.TrimSpace(cfg.TransitCDNHost)),
+		TransitCDNPort:         cfg.TransitCDNPort,
+		TransitXHTTPPath:       cfg.TransitXHTTPPath,
+		TransitXHTTPMode:       strings.ToLower(strings.TrimSpace(cfg.TransitXHTTPMode)),
+		TransitXHTTPHost:       strings.ToLower(strings.TrimSpace(cfg.TransitXHTTPHost)),
+		TransitWSPath:          cfg.TransitWSPath,
+		TransitWSHost:          strings.ToLower(strings.TrimSpace(cfg.TransitWSHost)),
+		TransitGRPCServiceName: strings.TrimSpace(cfg.TransitGRPCServiceName),
+		TransitHTTPUpgradePath: cfg.TransitHTTPUpgradePath,
+		TransitHTTPUpgradeHost: strings.ToLower(strings.TrimSpace(cfg.TransitHTTPUpgradeHost)),
+		ShortIDs:               cfg.ShortIDs,
+		TransitXMux:            cfg.TransitXMux,
+		Sockopt:                cfg.Sockopt,
+		ClientInbounds:         cfg.ClientInbounds,
+	})
+	return b
 }
 
 func nodeLocalConfigChanged(prev, cur store.Node) bool {
@@ -2762,7 +2820,11 @@ func applyCoreConfigTransportAndPorts(node *store.Node, parsedCfg core.XrayCoreC
 		node.ClientTransport = parsedCfg.ClientTransport
 	}
 	if !mask.TransitTransport && parsedCfg.TransitTransport != "" {
-		node.TransitTransport = parsedCfg.TransitTransport
+		if parsedCfg.TransitTransport == xray.TransitTransportVision {
+			node.TransitTransport = xray.TransitTransportVision
+		} else {
+			node.TransitTransport = xray.TransitTransportXHTTP
+		}
 	}
 	if !mask.DirectPort && parsedCfg.DirectPort > 0 {
 		node.DirectPort = parsedCfg.DirectPort
@@ -2803,7 +2865,12 @@ func applyLegacyMaskToCoreConfig(node *store.Node, parsedCfg *core.XrayCoreConfi
 		parsedCfg.ClientTransport = ct
 	}
 	if mask.TransitTransport {
-		parsedCfg.TransitTransport = node.TransitTransport
+		tt, err := xray.NormalizeTransitTransport(node.TransitTransport)
+		if err != nil {
+			return errors.New("transit_transport must be 'xhttp' or 'vision'")
+		}
+		node.TransitTransport = tt
+		parsedCfg.TransitTransport = tt
 	}
 	if mask.RealityMode {
 		parsedCfg.RealityMode = node.RealityMode

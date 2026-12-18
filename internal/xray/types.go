@@ -53,16 +53,17 @@ const (
 	XHTTPDownloadTargetExplicit = "explicit"
 	XHTTPDownloadTargetNode     = "node"
 
-	ClientTransportXHTTP       = "xhttp"
-	ClientTransportVision      = "vision"
-	ClientTransportWS          = "ws"
-	ClientTransportGRPC        = "grpc"
-	ClientTransportHTTPUpgrade = "httpupgrade"
-	TransitTransportXHTTP      = "xhttp"
-	TransitTransportVision     = "vision"
-	TransitTransportWS         = "ws"
-	TransitTransportGRPC       = "grpc"
-	VLESSFlowVision            = "xtls-rprx-vision"
+	ClientTransportXHTTP        = "xhttp"
+	ClientTransportVision       = "vision"
+	ClientTransportWS           = "ws"
+	ClientTransportGRPC         = "grpc"
+	ClientTransportHTTPUpgrade  = "httpupgrade"
+	TransitTransportXHTTP       = "xhttp"
+	TransitTransportVision      = "vision"
+	TransitTransportWS          = "ws"
+	TransitTransportGRPC        = "grpc"
+	TransitTransportHTTPUpgrade = "httpupgrade"
+	VLESSFlowVision             = "xtls-rprx-vision"
 
 	UserStatusActive   = "active"
 	UserStatusDisabled = "disabled"
@@ -417,13 +418,22 @@ type HTTPUpgradeSettings struct {
 
 // OutboundStreamSettings configures client-side transport and socket options for transit hops.
 type OutboundStreamSettings struct {
-	Network         string                 `json:"network"`
-	Security        string                 `json:"security"`
-	RealitySettings *RealityClientSettings `json:"realitySettings,omitempty"`
-	XHTTPSettings   *XHTTPSettings         `json:"xhttpSettings,omitempty"`
-	WSSettings      *WSSettings            `json:"wsSettings,omitempty"`
-	GRPCSettings    *GRPCSettings          `json:"grpcSettings,omitempty"`
-	Sockopt         *SockoptSettings       `json:"sockopt,omitempty"`
+	Network             string                 `json:"network"`
+	Security            string                 `json:"security"`
+	RealitySettings     *RealityClientSettings `json:"realitySettings,omitempty"`
+	TLSSettings         *TLSClientSettings     `json:"tlsSettings,omitempty"`
+	XHTTPSettings       *XHTTPSettings         `json:"xhttpSettings,omitempty"`
+	WSSettings          *WSSettings            `json:"wsSettings,omitempty"`
+	GRPCSettings        *GRPCSettings          `json:"grpcSettings,omitempty"`
+	HTTPUpgradeSettings *HTTPUpgradeSettings   `json:"httpupgradeSettings,omitempty"`
+	Sockopt             *SockoptSettings       `json:"sockopt,omitempty"`
+}
+
+// TLSClientSettings configures outbound TLS parameters for transit hops.
+type TLSClientSettings struct {
+	ServerName  string   `json:"serverName,omitempty"`
+	Fingerprint string   `json:"fingerprint,omitempty"`
+	ALPN        []string `json:"alpn,omitempty"`
 }
 
 // RealityServerSettings configures inbound REALITY parameters.

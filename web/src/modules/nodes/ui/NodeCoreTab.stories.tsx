@@ -284,3 +284,43 @@ export const ActiveSingboxRussian = meta.story({
     locale: 'ru',
   },
 });
+
+const flexibleGrpcTlsConfig: Record<string, unknown> = {
+  client_transport: 'xhttp',
+  transit_transport: 'grpc',
+  transit_port: 8444,
+  transit_grpc_service_name: 'TransitEdgeSvc',
+  transit_security_mode: 'tls',
+  transit_tls_cert_source: 'managed_acme',
+  transit_tls_acme_challenge: 'dns01',
+  transit_sni: 'tr-edge.example.com',
+  transit_alpn: ['h2'],
+  transit_cdn_host: 'cdn-tr.example.com',
+  transit_cdn_port: 443,
+};
+
+export const ActiveXrayFlexibleGrpcTls = meta.story({
+  beforeEach({ msw }) {
+    const snap = buildMockNodeConfig(1)!;
+    msw.use(
+      ...handlers,
+      http.get('/api/v1/nodes/1/config', () =>
+        HttpResponse.json({ ...snap, core_config: flexibleGrpcTlsConfig }),
+      ),
+    );
+  },
+  args: {
+    detail: {
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        core_type: 'xray',
+        core_configured: true,
+        core_running: true,
+        last_core_version: '25.5.1',
+        core_config: flexibleGrpcTlsConfig,
+        client_inbounds: undefined,
+      },
+    },
+  },
+});

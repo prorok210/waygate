@@ -489,6 +489,20 @@ func NormalizeTransitTransport(transport string) (string, error) {
 	}
 }
 
+// NormalizeCoreTransitTransport validates and normalizes an Xray core_config transit_transport mode.
+// Empty string defaults to TransitTransportXHTTP ("xhttp"); "xhttp", "vision", "ws", "grpc",
+// and "httpupgrade" are accepted and any other value fails closed.
+func NormalizeCoreTransitTransport(transport string) (string, error) {
+	switch transport {
+	case "", TransitTransportXHTTP:
+		return TransitTransportXHTTP, nil
+	case TransitTransportVision, TransitTransportWS, TransitTransportGRPC, TransitTransportHTTPUpgrade:
+		return transport, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported core transit_transport %q (allowed: xhttp, vision, ws, grpc, httpupgrade)", transport)
+	}
+}
+
 // NormalizeSingboxTransitTransport validates and normalizes a sing-box node's transit_transport mode.
 // Empty string defaults to TransitTransportVision ("vision"); "vision", "ws", and "grpc" are allowed,
 // and "xhttp" is rejected fail-closed.

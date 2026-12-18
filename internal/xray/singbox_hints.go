@@ -117,6 +117,7 @@ func validateSingboxNodeFields(vn validatedNode) (validatedNode, error) {
 	vn.fingerprint = firstSubNonEmpty(fp, DefaultFingerprint)
 	vn.spiderX = DefaultSpiderX
 	vn.transitTransport = firstSubNonEmpty(hints.transitTransport, TransitTransportVision)
+	vn.transitSecurityMode = SecurityModeReality
 	vn.clientTransport = firstSubNonEmpty(hints.clientTransport, ClientTransportVision)
 	vn.securityMode = firstSubNonEmpty(hints.securityMode, SecurityModeReality)
 	return vn, nil
