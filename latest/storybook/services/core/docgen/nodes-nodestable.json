@@ -426,6 +426,25 @@
               }
             ]
           },
+          "renderPendingBadge": {
+            "name": "renderPendingBadge",
+            "required": false,
+            "type": {
+              "name": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }) => ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodesTableProps",
+              "fileName": "src/modules/nodes/ui/NodesTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodesTableProps",
+                "fileName": "src/modules/nodes/ui/NodesTable.tsx"
+              }
+            ]
+          },
           "renderMirrorBadge": {
             "name": "renderMirrorBadge",
             "required": false,
@@ -777,6 +796,20 @@
           "table": {
             "type": {
               "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }) => void"
+            }
+          }
+        },
+        "renderPendingBadge": {
+          "name": "renderPendingBadge",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }) => ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }) => ReactNode"
             }
           }
         },

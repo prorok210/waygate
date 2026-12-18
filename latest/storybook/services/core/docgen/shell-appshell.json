@@ -347,6 +347,25 @@
               }
             ]
           },
+          "pendingChanges": {
+            "name": "pendingChanges",
+            "required": false,
+            "type": {
+              "name": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | \"config_changed\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[]; pending_count: n..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
           "onToast": {
             "name": "onToast",
             "required": false,
@@ -633,6 +652,20 @@
           "table": {
             "type": {
               "summary": "boolean"
+            }
+          }
+        },
+        "pendingChanges": {
+          "name": "pendingChanges",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | \"config_changed\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[]; pending_count: n..."
+          },
+          "table": {
+            "type": {
+              "summary": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | \"config_changed\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[]; pending_count: n..."
             }
           }
         },

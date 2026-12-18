@@ -253,6 +253,26 @@
         "$ref": "../services/core/story-docs/chains-transitpatchbay.json#/components/chains-transitpatchbay"
       }
     },
+    "cluster-applychangesmodal": {
+      "id": "cluster-applychangesmodal",
+      "name": "ApplyChangesModal",
+      "docgen": {
+        "$ref": "../services/core/docgen/cluster-applychangesmodal.json#/components/cluster-applychangesmodal"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/cluster-applychangesmodal.json#/components/cluster-applychangesmodal"
+      }
+    },
+    "cluster-pendingchangesbar": {
+      "id": "cluster-pendingchangesbar",
+      "name": "PendingChangesBar",
+      "docgen": {
+        "$ref": "../services/core/docgen/cluster-pendingchangesbar.json#/components/cluster-pendingchangesbar"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/cluster-pendingchangesbar.json#/components/cluster-pendingchangesbar"
+      }
+    },
     "gateways-gatewayformdrawer": {
       "id": "gateways-gatewayformdrawer",
       "name": "GatewayFormDrawer",
