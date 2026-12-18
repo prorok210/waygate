@@ -206,6 +206,8 @@ type ClientInboundDescriptor struct {
 	PublishedPort         int      `json:"published_port"`
 	SNI                   string   `json:"sni,omitempty"`
 	ALPN                  []string `json:"alpn,omitempty"`
+	TLSCertSource         string   `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge      string   `json:"tls_acme_challenge,omitempty"`
 	CDNHost               string   `json:"cdn_host,omitempty"`
 	CDNPort               int      `json:"cdn_port,omitempty"`
 	BehindSNIMux          bool     `json:"behind_sni_mux"`
@@ -240,6 +242,39 @@ func ResolveNodeClientInbounds(reg *Registry, nc NodeContext) ([]ClientInboundDe
 		return []ClientInboundDescriptor{}, nil
 	}
 	return provider.ClientInbounds(nc)
+}
+
+// ManagedTLSCertSpec describes a node-scoped managed ACME TLS certificate requirement.
+type ManagedTLSCertSpec struct {
+	Domain        string `json:"domain"`
+	ChallengeType string `json:"challenge_type"`
+	CDNPort       int    `json:"cdn_port,omitempty"`
+}
+
+// ManagedTLSProvider is an optional interface implemented by CoreDriver implementations
+// that support control-plane-managed ACME TLS certificates.
+type ManagedTLSProvider interface {
+	ManagedTLSSpecs(nc NodeContext) ([]ManagedTLSCertSpec, error)
+}
+
+// ResolveNodeManagedTLSSpecs extracts unique managed ACME TLS domain specs from nc using reg
+// in a core-agnostic manner.
+func ResolveNodeManagedTLSSpecs(reg *Registry, nc NodeContext) ([]ManagedTLSCertSpec, error) {
+	ct := nc.EffectiveCoreType()
+	if ct == CoreTypeNone {
+		return []ManagedTLSCertSpec{}, nil
+	}
+	if reg == nil {
+		reg = DefaultRegistry()
+	}
+	drv, err := reg.Resolve(ct)
+	if err != nil {
+		return nil, err
+	}
+	if provider, ok := drv.(ManagedTLSProvider); ok {
+		return provider.ManagedTLSSpecs(nc)
+	}
+	return []ManagedTLSCertSpec{}, nil
 }
 
 // FindClientInbound returns the descriptor matching tag ("" matches the primary/default inbound).

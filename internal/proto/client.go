@@ -481,6 +481,36 @@ func (c *AgentClient) SetMirrorACMEChallenge(
 	return &resp, nil
 }
 
+// SyncTLSCerts calls POST /agent/v1/tls-certs/sync to persist managed node TLS certificates.
+func (c *AgentClient) SyncTLSCerts(ctx context.Context, req *SyncTLSCertsRequest) (*SyncTLSCertsResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: sync tls certs request is required", ErrInvalidRequest)
+	}
+	payload := SyncTLSCertsRequest{
+		Certs:          make([]TLSCertSyncItem, len(req.Certs)),
+		SkipCoreReload: req.SkipCoreReload,
+	}
+	for i, item := range req.Certs {
+		domain, err := ValidateManagedTLSDomain(strings.ToLower(strings.TrimSpace(item.Domain)))
+		if err != nil {
+			return nil, fmt.Errorf("%w: certs[%d]: %w", ErrInvalidRequest, i, err)
+		}
+		if strings.TrimSpace(item.CertPEM) == "" || strings.TrimSpace(item.KeyPEM) == "" {
+			return nil, fmt.Errorf("%w: certs[%d] cert_pem and key_pem are required", ErrInvalidRequest, i)
+		}
+		payload.Certs[i] = TLSCertSyncItem{
+			Domain:  domain,
+			CertPEM: item.CertPEM,
+			KeyPEM:  item.KeyPEM,
+		}
+	}
+	var resp SyncTLSCertsResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathTLSCertsSync, &payload, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 func normalizeACMEChallengeListenMode(raw string) (string, error) {
 	listenMode := strings.TrimSpace(raw)
 	switch listenMode {

@@ -42,6 +42,12 @@ const (
 	SecurityModeTLS     = "tls"
 	SecurityModeNone    = "none"
 
+	TLSCertSourceCustom      = "custom"
+	TLSCertSourceManagedACME = "managed_acme"
+
+	TLSACMEChallengeDNS01     = "dns01"
+	TLSACMEChallengeTLSALPN01 = "tls_alpn01"
+
 	DefaultNoneListenAddr = "127.0.0.1"
 
 	XHTTPDownloadTargetExplicit = "explicit"
@@ -162,6 +168,7 @@ type NodeConfig struct {
 	CoreConfigJSON              string             // optional structured core JSON config
 	ConfigMode                  string             // "" or "managed" | "template" | "raw"
 	ConfigTemplate              string             // optional template or raw config payload
+	TLSCertsDir                 string             // optional agent directory for managed ACME TLS PEM files
 	Enabled                     bool
 }
 

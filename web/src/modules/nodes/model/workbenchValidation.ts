@@ -1,4 +1,10 @@
-import type { NodeConfigMode, NodeConfigPreviewDTO, NodeConfigSnapshotDTO, NodeDTO } from '@/api/types';
+import type {
+  NodeConfigMode,
+  NodeConfigPreviewDTO,
+  NodeConfigSnapshotDTO,
+  NodeDTO,
+  ProviderZoneDTO,
+} from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { validateAllClientInbounds } from './clientInboundsValidation';
 import {
@@ -47,6 +53,7 @@ export function buildWorkbenchDiffState(input: {
 
 export interface WorkbenchValidationInput {
   node?: NodeDTO;
+  dnsZones?: readonly ProviderZoneDTO[];
   draftMode: NodeConfigMode;
   draftCoreType?: string;
   draftCoreConfig?: Record<string, unknown>;
@@ -133,11 +140,21 @@ export function findWorkbenchValidationIssue(
     };
   }
   if (input.draftMode === 'managed' && input.draftCoreType === 'xray' && input.draftCoreConfig) {
-    const xrayCode = findXraySecurityValidationCode(input.draftCoreConfig, input.fallbackClientTransport);
+    const xrayCode = findXraySecurityValidationCode(
+      input.draftCoreConfig,
+      input.fallbackClientTransport,
+      input.node?.public_domain,
+      input.node,
+      input.dnsZones,
+    );
     if (xrayCode) {
       const descMap = {
         tls_cert_required: t('cores.xrayForm.validationTlsCertRequired'),
         tls_key_required: t('cores.xrayForm.validationTlsKeyRequired'),
+        tls_acme_domain_required: t('cores.xrayForm.validationTlsAcmeDomainRequired'),
+        tls_acme_dns_provider_required: t('cores.xrayForm.validationTlsAcmeDnsProviderRequired'),
+        tls_acme_domain_outside_zones: t('cores.xrayForm.validationTlsAcmeDomainOutsideZones'),
+        tls_alpn_port_443_required: t('cores.xrayForm.validationTlsAlpnPort443Required'),
         none_vision_incompatible: t('cores.xrayForm.validationNoneVisionIncompatible'),
         split_requires_xhttp: t('cores.xrayForm.validationSplitRequiresXhttp'),
         split_address_required: t('cores.xrayForm.validationSplitAddressRequired'),
@@ -149,7 +166,7 @@ export function findWorkbenchValidationIssue(
         description: descMap[xrayCode],
       };
     }
-    const inboundErr = validateAllClientInbounds(input.draftCoreConfig, input.node, t);
+    const inboundErr = validateAllClientInbounds(input.draftCoreConfig, input.node, t, input.dnsZones);
     if (inboundErr) {
       return {
         severity: 'error',

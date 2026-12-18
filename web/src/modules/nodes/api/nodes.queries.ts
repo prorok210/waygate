@@ -37,6 +37,8 @@ import type {
   NodeRotateIPRequest,
   NodeRotateIPResponse,
   NodeSyncResponse,
+  NodeTLSCertDTO,
+  ListNodeTLSCertsResponse,
   OKResponse,
   PatchNodeRequest,
   ProbeAgentRequest,
@@ -55,6 +57,7 @@ export const nodesKeys = {
   hostinfo: (id: number) => keys.of('hostinfo', id),
   providerInfo: (id: number) => keys.of('providerInfo', id),
   config: (id: number, revealSecrets: boolean) => keys.of('config', id, { revealSecrets }),
+  tlsCerts: (id: number) => keys.of('tlsCerts', id),
   coreInstallStatus: (id: number) => keys.of('coreInstallStatus', id),
   joinTokens: () => keys.of('joinTokens'),
 };
@@ -133,6 +136,10 @@ export const nodesApi = {
   },
   resetConfig: (id: number, body?: NodeConfigResetRequest) =>
     apiClient.post<NodeConfigUpdateResponse>(`/api/v1/nodes/${id}/config/reset`, body),
+  listTlsCerts: (id: number, options?: RequestOptions) =>
+    apiClient.get<ListNodeTLSCertsResponse>(`/api/v1/nodes/${id}/tls-certs`, options),
+  renewTlsCert: (id: number, certId: number) =>
+    apiClient.post<NodeTLSCertDTO>(`/api/v1/nodes/${id}/tls-certs/${certId}/renew`),
 };
 
 export const nodesQueries = {
@@ -166,6 +173,11 @@ export const nodesQueries = {
     queryOptions({
       queryKey: nodesKeys.config(id, revealSecrets),
       queryFn: ({ signal }) => nodesApi.getConfig(id, revealSecrets, { signal }),
+    }),
+  tlsCerts: (id: number) =>
+    queryOptions({
+      queryKey: nodesKeys.tlsCerts(id),
+      queryFn: ({ signal }) => nodesApi.listTlsCerts(id, { signal }),
     }),
   coreInstallStatus: (id: number) =>
     queryOptions({

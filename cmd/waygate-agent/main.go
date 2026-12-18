@@ -36,6 +36,7 @@ type AgentConfig struct {
 	CoreType               string `json:"core_type"`
 	StatePath              string `json:"state_path"`
 	CoresDir               string `json:"cores_dir"`
+	TLSCertsDir            string `json:"tls_certs_dir,omitempty"`
 	CACertPath             string `json:"ca_cert_path"`
 	MirrorListenHost       string `json:"mirror_listen_host,omitempty"`
 	MirrorCacheEnabled     bool   `json:"mirror_cache_enabled"`
@@ -72,6 +73,7 @@ func defaultConfig() AgentConfig {
 		CoreType:               "",
 		StatePath:              agent.DefaultAgentStatePath,
 		CoresDir:               agent.DefaultCoresDir,
+		TLSCertsDir:            proto.DefaultTLSCertsDir,
 		MirrorCacheEnabled:     true,
 		MirrorCacheStaleTTLSec: int(agent.DefaultMirrorCacheStaleTTL / time.Second),
 		MirrorCacheMaxEntries:  agent.DefaultMirrorCacheMaxEntries,
@@ -203,6 +205,7 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	fs.StringVar(&vals.CoreType, "core-type", "", "Managed core type (none, xray, haproxy, or singbox)")
 	fs.StringVar(&vals.StatePath, "state-path", "", "Path to persisted agent core state JSON (0600)")
 	fs.StringVar(&vals.CoresDir, "cores-dir", "", "Directory for agent-managed core binaries (e.g. Xray)")
+	fs.StringVar(&vals.TLSCertsDir, "tls-certs-dir", "", "Directory for control-plane-managed node TLS certificates")
 	fs.StringVar(&vals.CACertPath, "ca-cert", "", "Path to internal CA certificate PEM")
 	fs.BoolVar(&vals.MirrorCacheEnabled, "mirror-cache-enabled", true, "Enable bounded stale-if-error subscription cache in mirror listeners")
 	fs.IntVar(&vals.MirrorCacheStaleTTLSec, "mirror-cache-stale-ttl-sec", 0, "Max stale age in seconds for cached mirror subscriptions (1..604800)")
@@ -255,6 +258,7 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 		{"WAYGATE_AGENT_CORE_TYPE", &cfg.CoreType},
 		{"WAYGATE_AGENT_STATE_PATH", &cfg.StatePath},
 		{"WAYGATE_AGENT_CORES_DIR", &cfg.CoresDir},
+		{"WAYGATE_AGENT_TLS_CERTS_DIR", &cfg.TLSCertsDir},
 		{"WAYGATE_AGENT_CA_CERT", &cfg.CACertPath},
 		{"WAYGATE_AGENT_MIRROR_LISTEN_HOST", &cfg.MirrorListenHost},
 		{"WAYGATE_AGENT_CERT", &cfg.ServerCertPath},
@@ -356,6 +360,7 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 		{"core-type", &cfg.CoreType, vals.CoreType},
 		{"state-path", &cfg.StatePath, vals.StatePath},
 		{"cores-dir", &cfg.CoresDir, vals.CoresDir},
+		{"tls-certs-dir", &cfg.TLSCertsDir, vals.TLSCertsDir},
 		{"ca-cert", &cfg.CACertPath, vals.CACertPath},
 		{"cert", &cfg.ServerCertPath, vals.ServerCertPath},
 		{"key", &cfg.ServerKeyPath, vals.ServerKeyPath},
@@ -476,6 +481,7 @@ func mergeConfig(dst *AgentConfig, src AgentConfig, present map[string]json.RawM
 		{&dst.CoreType, src.CoreType},
 		{&dst.StatePath, src.StatePath},
 		{&dst.CoresDir, src.CoresDir},
+		{&dst.TLSCertsDir, src.TLSCertsDir},
 		{&dst.CACertPath, src.CACertPath},
 		{&dst.ServerCertPath, src.ServerCertPath},
 		{&dst.ServerKeyPath, src.ServerKeyPath},
@@ -531,6 +537,15 @@ func mergeMirrorCacheConfig(dst *AgentConfig, src AgentConfig, present map[strin
 func validateAgentConfig(cfg *AgentConfig) error {
 	if err := validateAgentTransportConfig(cfg); err != nil {
 		return err
+	}
+	if cfg.TLSCertsDir != "" {
+		cleanDir, terr := proto.ValidateTLSCertsDir(cfg.TLSCertsDir)
+		if terr != nil {
+			return terr
+		}
+		cfg.TLSCertsDir = cleanDir
+	} else {
+		cfg.TLSCertsDir = proto.DefaultTLSCertsDir
 	}
 	if strings.TrimSpace(cfg.CACertPath) == "" || strings.TrimSpace(cfg.ServerCertPath) == "" || strings.TrimSpace(cfg.ServerKeyPath) == "" {
 		return errors.New("ca_cert_path, server_cert_path, and server_key_path are required")
@@ -740,6 +755,20 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		DiskPath: cfg.DiskPath,
 	})
 
+	tlsCertStore, err := agent.NewTLSCertStore(agent.TLSCertStoreConfig{
+		CertsDir:       cfg.TLSCertsDir,
+		AllowGroupRead: cfg.XrayGroupReadable,
+	})
+	if err != nil {
+		_ = coreInstaller.Close()
+		_ = coreCtrl.Close()
+		return nil, nil, nil, err
+	}
+	acmeChallengeSrv := agent.NewMirrorServer(agent.MirrorServerConfig{
+		ListenHost: cfg.MirrorListenHost,
+		ErrorLog:   errLog,
+	})
+
 	srv, err := agent.NewServer(agent.ServerConfig{
 		ListenAddr:    cfg.ListenAddr,
 		Role:          cfg.Role,
@@ -754,14 +783,19 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 			days := reloader.MinExpiryDays(time.Now().UTC())
 			return &days
 		},
-		ErrorLog: errLog,
+		ErrorLog:      errLog,
+		TLSCertStore:  tlsCertStore,
+		TLSCertsDir:   cfg.TLSCertsDir,
+		XrayGroupRead: cfg.XrayGroupReadable,
+		ACMEChallenge: acmeChallengeSrv,
 	})
 	if err != nil {
+		closeACMEChallengeServer(acmeChallengeSrv)
 		_ = coreInstaller.Close()
 		_ = coreCtrl.Close()
 		return nil, nil, nil, err
 	}
-	return srv, reloader, multiCloser{coreInstaller, coreCtrl}, nil
+	return srv, reloader, multiCloser{coreInstaller, coreCtrl, acmeChallengeCloser{acmeChallengeSrv}}, nil
 }
 
 type multiCloser []io.Closer
@@ -777,6 +811,24 @@ func (mc multiCloser) Close() error {
 		}
 	}
 	return firstErr
+}
+
+type acmeChallengeCloser struct {
+	srv *agent.MirrorServer
+}
+
+func (a acmeChallengeCloser) Close() error {
+	closeACMEChallengeServer(a.srv)
+	return nil
+}
+
+func closeACMEChallengeServer(srv *agent.MirrorServer) {
+	if srv == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	srv.Close(ctx)
 }
 
 func runServe(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer) error {

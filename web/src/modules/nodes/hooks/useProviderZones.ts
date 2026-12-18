@@ -15,7 +15,7 @@ export interface UseProviderZonesResult {
 }
 
 export function useProviderZones(
-  provider: ProviderDTO | undefined,
+  provider: Pick<ProviderDTO, 'id' | 'kind'> | undefined,
   enabled: boolean,
   descriptor?: ProviderDescriptorDTO,
 ): UseProviderZonesResult {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+
+	"github.com/prorok210/waygate/internal/proto"
 )
 
 const maxLocalFilePathLen = 512
@@ -229,3 +231,122 @@ func ValidateExplicitPort(port int, fieldName string) error {
 }
 
 var errInvalidXHTTPDownload = errors.New("xray: invalid xhttp_download configuration")
+
+// NormalizeTLSCertSource validates and normalizes tls_cert_source.
+// Empty defaults to TLSCertSourceCustom ("custom") for full backward compatibility.
+func NormalizeTLSCertSource(raw string) (string, error) {
+	src := strings.ToLower(strings.TrimSpace(raw))
+	switch src {
+	case "", TLSCertSourceCustom:
+		return TLSCertSourceCustom, nil
+	case TLSCertSourceManagedACME:
+		return TLSCertSourceManagedACME, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported tls_cert_source %q (allowed: %q, %q)", raw, TLSCertSourceCustom, TLSCertSourceManagedACME)
+	}
+}
+
+// NormalizeTLSACMEChallenge validates and normalizes optional tls_acme_challenge.
+// Empty remains "" until resolved by ACME provisioning defaults.
+func NormalizeTLSACMEChallenge(raw string) (string, error) {
+	ch := strings.ToLower(strings.TrimSpace(raw))
+	switch ch {
+	case "":
+		return "", nil
+	case TLSACMEChallengeDNS01:
+		return TLSACMEChallengeDNS01, nil
+	case TLSACMEChallengeTLSALPN01:
+		return TLSACMEChallengeTLSALPN01, nil
+	default:
+		return "", fmt.Errorf("xray: unsupported tls_acme_challenge %q (allowed: %q, %q)", raw, TLSACMEChallengeDNS01, TLSACMEChallengeTLSALPN01)
+	}
+}
+
+// ResolveManagedTLSDomain selects tls_sni or node public_domain and enforces a non-IP DNS hostname.
+func ResolveManagedTLSDomain(tlsSNI, publicDomain string) (string, error) {
+	cand := firstSubNonEmpty(strings.TrimSpace(tlsSNI), strings.TrimSpace(publicDomain))
+	if cand == "" {
+		return "", errors.New("xray: managed_acme TLS requires tls_sni or node public_domain")
+	}
+	norm, err := proto.ValidateManagedTLSDomain(strings.ToLower(cand))
+	if err != nil {
+		return "", fmt.Errorf("xray: managed_acme TLS domain %q: %w", cand, err)
+	}
+	return norm, nil
+}
+
+// ResolveManagedTLSCertPaths deterministically resolves the agent PEM paths and domain for managed_acme TLS.
+func ResolveManagedTLSCertPaths(certsDir, tlsSNI, publicDomain string) (certPath, keyPath, domain string, err error) {
+	domain, err = ResolveManagedTLSDomain(tlsSNI, publicDomain)
+	if err != nil {
+		return "", "", "", err
+	}
+	certPath, keyPath, err = proto.TLSCertPathsForDomain(certsDir, domain)
+	if err != nil {
+		return "", "", "", fmt.Errorf("xray: resolve managed TLS cert paths: %w", err)
+	}
+	return certPath, keyPath, domain, nil
+}
+
+// EffectiveInboundTLSCertSource determines the effective cert source for a named client inbound.
+func EffectiveInboundTLSCertSource(inbSource, inbCertFile, inbKeyFile, parentSource string) string {
+	if inbSource != "" {
+		return inbSource
+	}
+	if strings.TrimSpace(inbCertFile) != "" || strings.TrimSpace(inbKeyFile) != "" {
+		return TLSCertSourceCustom
+	}
+	if parentSource == TLSCertSourceManagedACME {
+		return TLSCertSourceManagedACME
+	}
+	return TLSCertSourceCustom
+}
+
+// ManagedTLSSpec describes a managed ACME TLS certificate domain and challenge required by a node.
+type ManagedTLSSpec struct {
+	Domain        string
+	ChallengeType string
+	CDNPort       int
+}
+
+// ExtractNodeManagedTLSSpecs extracts unique normalized managed ACME TLS domains from an Xray NodeConfig.
+func ExtractNodeManagedTLSSpecs(n NodeConfig) ([]ManagedTLSSpec, error) {
+	hints, err := parseNodeCoreHints(n)
+	if err != nil {
+		return nil, err
+	}
+	specs := make([]ManagedTLSSpec, 0, 1+len(hints.clientInbounds))
+	seen := make(map[string]int)
+
+	addSpec := func(domain, challenge string, cdnPort int) {
+		ch := firstSubNonEmpty(challenge, TLSACMEChallengeDNS01)
+		if idx, exists := seen[domain]; exists {
+			// Prefer explicit tls_alpn01/non-default override if first had no explicit challenge.
+			if specs[idx].ChallengeType == TLSACMEChallengeDNS01 && challenge != "" {
+				specs[idx].ChallengeType = ch
+			}
+			if specs[idx].CDNPort == 0 && cdnPort > 0 {
+				specs[idx].CDNPort = cdnPort
+			}
+			return
+		}
+		seen[domain] = len(specs)
+		specs = append(specs, ManagedTLSSpec{Domain: domain, ChallengeType: ch, CDNPort: cdnPort})
+	}
+
+	if hints.securityMode == SecurityModeTLS && hints.tlsCertSource == TLSCertSourceManagedACME {
+		addSpec(hints.tlsSNI, hints.tlsACMEChallenge, hints.cdnPort)
+	}
+	for _, inb := range hints.clientInbounds {
+		if !inb.enabled || inb.securityMode != SecurityModeTLS {
+			continue
+		}
+		effSrc := EffectiveInboundTLSCertSource(inb.tlsCertSource, inb.tlsCertFile, inb.tlsKeyFile, hints.tlsCertSource)
+		if effSrc != TLSCertSourceManagedACME {
+			continue
+		}
+		effChallenge := firstSubNonEmpty(inb.tlsACMEChallenge, hints.tlsACMEChallenge)
+		addSpec(inb.tlsSNI, effChallenge, inb.cdnPort)
+	}
+	return specs, nil
+}

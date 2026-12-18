@@ -299,6 +299,7 @@ type Config struct {
 	Gateways         GatewayService
 	Chains           ChainService
 	Mirrors          MirrorService
+	TLSCerts         NodeTLSCertService
 	IP               IPService
 	Notify           NotifyTester
 	AlertNotifier    AlertNotifier
@@ -378,4 +379,13 @@ type MirrorService interface {
 	RenewMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error)
 	ReconcileNode(ctx context.Context, nodeID int64) error
 	OnNodeChanged(ctx context.Context, nodeID int64)
+}
+
+// NodeTLSCertService manages node-scoped ACME TLS certificate inspection, validation,
+// desire reconciliation, and manual renewal.
+type NodeTLSCertService interface {
+	ListNodeCerts(ctx context.Context, nodeID int64) ([]store.NodeTLSCert, error)
+	RenewNodeCert(ctx context.Context, nodeID, certID int64) (*store.NodeTLSCert, error)
+	ValidateNodeManagedTLSCerts(ctx context.Context, node store.Node) error
+	ReconcileNodeDesiredCerts(ctx context.Context, node store.Node) ([]store.NodeTLSCert, int64, error)
 }

@@ -38,6 +38,7 @@ type agentExampleConfig struct {
 	CoreType               string `json:"core_type"`
 	StatePath              string `json:"state_path"`
 	CoresDir               string `json:"cores_dir"`
+	TLSCertsDir            string `json:"tls_certs_dir"`
 	CACertPath             string `json:"ca_cert_path"`
 	MirrorListenHost       string `json:"mirror_listen_host"`
 	MirrorCacheEnabled     bool   `json:"mirror_cache_enabled"`

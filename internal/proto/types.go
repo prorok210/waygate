@@ -22,7 +22,12 @@ const (
 	PathCoreInstallStatus    = "/agent/v1/core/install/status"
 	PathMirrorsSync          = "/agent/v1/mirrors/sync"
 	PathMirrorsACMEChallenge = "/agent/v1/mirrors/acme-challenge"
+	PathTLSCertsSync         = "/agent/v1/tls-certs/sync"
 )
+
+// DefaultTLSCertsDir is the default non-symlink directory on waygate-agent where
+// control-plane-managed ACME TLS certificates and private keys are persisted.
+const DefaultTLSCertsDir = "/var/lib/waygate-agent/tls-certs"
 
 // Mirror listen modes shared between control plane and agent.
 const (
@@ -130,6 +135,38 @@ type HealthResponse struct {
 	MirrorSupported       bool                  `json:"mirror_supported,omitempty"`
 	CanBindPrivilegedPort bool                  `json:"can_bind_privileged_port,omitempty"`
 	Mirrors               []MirrorRuntimeStatus `json:"mirrors,omitempty"`
+	TLSCertsDir           string                `json:"tls_certs_dir,omitempty"`
+}
+
+// TLSCertSyncItem delivers one node-scoped managed TLS certificate bundle to waygate-agent.
+type TLSCertSyncItem struct {
+	Domain  string `json:"domain"`
+	CertPEM string `json:"cert_pem"`
+	KeyPEM  string `json:"key_pem"`
+}
+
+// SyncTLSCertsRequest is sent via POST /agent/v1/tls-certs/sync to persist and prune node TLS certs.
+type SyncTLSCertsRequest struct {
+	Certs          []TLSCertSyncItem `json:"certs"`
+	SkipCoreReload bool              `json:"skip_core_reload,omitempty"`
+}
+
+// SyncedTLSCertInfo reports the deterministic agent filesystem paths and rotation status for a domain.
+type SyncedTLSCertInfo struct {
+	Domain            string `json:"domain"`
+	CertPath          string `json:"cert_path"`
+	KeyPath           string `json:"key_path"`
+	FingerprintSHA256 string `json:"fingerprint_sha256,omitempty"`
+	Changed           bool   `json:"changed"`
+}
+
+// SyncTLSCertsResponse is returned by POST /agent/v1/tls-certs/sync.
+type SyncTLSCertsResponse struct {
+	Synced          []SyncedTLSCertInfo `json:"synced"`
+	Pruned          int                 `json:"pruned,omitempty"`
+	Changed         bool                `json:"changed"`
+	CoreReloaded    bool                `json:"core_reloaded,omitempty"`
+	CoreReloadError string              `json:"core_reload_error,omitempty"`
 }
 
 // MirrorSyncItem describes one enabled subscription mirror synced to waygate-agent.

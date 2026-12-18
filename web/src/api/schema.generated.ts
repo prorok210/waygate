@@ -1273,6 +1273,40 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{id}/tls-certs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List managed ACME TLS certificates associated with a node */
+        get: operations["listNodeTLSCerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/tls-certs/{certId}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Manually issue or renew a node-scoped ACME TLS certificate and sync to agent */
+        post: operations["renewNodeTLSCert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/probe-agent": {
         parameters: {
             query?: never;
@@ -2254,6 +2288,8 @@ export type components = {
              * @example vision-2443
              */
             tag: string;
+            tls_acme_challenge?: components["schemas"]["XrayTLSACMEChallenge"];
+            tls_cert_source?: components["schemas"]["XrayTLSCertSource"];
             /** @example vision */
             transport: string;
             /** @example client-in-vision-2443 */
@@ -3060,6 +3096,9 @@ export type components = {
             server_url: string;
             total: number;
             tunnel_enabled: boolean;
+        };
+        ListNodeTLSCertsResponse: {
+            items: components["schemas"]["NodeTLSCertDTO"][];
         };
         ListProviderZonesRequest: {
             /**
@@ -3894,6 +3933,42 @@ export type components = {
             /** @example true */
             ok: boolean;
         };
+        NodeTLSCertDTO: {
+            challenge_type: components["schemas"]["NodeTLSChallengeType"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            dns_provider_id?: number | null;
+            /** @example edge.example.com */
+            domain: string;
+            fingerprint_sha256?: string;
+            has_cert: boolean;
+            /** Format: int64 */
+            id: number;
+            issuer?: string;
+            last_error?: string;
+            /** Format: date-time */
+            last_renewed_at?: string | null;
+            /** Format: int64 */
+            node_id: number;
+            /** Format: date-time */
+            not_after?: string | null;
+            /** Format: date-time */
+            not_before?: string | null;
+            status: components["schemas"]["NodeTLSCertStatus"];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description Lifecycle state of a control-plane-managed ACME TLS certificate.
+         * @enum {string}
+         */
+        NodeTLSCertStatus: "pending" | "valid" | "expiring" | "error";
+        /**
+         * @description ACME validation challenge mechanism used for certificate issuance and renewal.
+         * @enum {string}
+         */
+        NodeTLSChallengeType: "dns01" | "tls_alpn01";
         NodeTunnelStatusDTO: {
             /**
              * @description Whether the reverse-tunnel yamux session is currently active.
@@ -5072,8 +5147,10 @@ export type components = {
              * @example vision-2443
              */
             tag: string;
+            tls_acme_challenge?: components["schemas"]["XrayTLSACMEChallenge"];
             tls_alpn?: ("h2" | "http/1.1" | "h3")[];
             tls_cert_file?: string;
+            tls_cert_source?: components["schemas"]["XrayTLSCertSource"];
             tls_key_file?: string;
             tls_reject_unknown_sni?: boolean;
             tls_sni?: string;
@@ -5103,10 +5180,12 @@ export type components = {
             /** @enum {string} */
             none_listen_addr?: "127.0.0.1" | "::1";
             security_mode?: components["schemas"]["XraySecurityMode"];
+            tls_acme_challenge?: components["schemas"]["XrayTLSACMEChallenge"];
             tls_alpn?: ("h2" | "http/1.1" | "h3")[];
-            /** @description Absolute path to PEM certificate chain on the node host (required when `security_mode` is `tls`). */
+            /** @description Absolute path to PEM certificate chain on the node host (required when `security_mode` is `tls` and `tls_cert_source` is `custom`). */
             tls_cert_file?: string;
-            /** @description Absolute path to PEM private key on the node host (required when `security_mode` is `tls`). */
+            tls_cert_source?: components["schemas"]["XrayTLSCertSource"];
+            /** @description Absolute path to PEM private key on the node host (required when `security_mode` is `tls` and `tls_cert_source` is `custom`). */
             tls_key_file?: string;
             tls_reject_unknown_sni?: boolean;
             tls_sni?: string;
@@ -5121,10 +5200,20 @@ export type components = {
             [key: string]: unknown;
         };
         /**
-         * @description Client inbound security mode for Xray nodes (`reality` default, native `tls` 1.3 with cert/key file paths, or loopback-only plaintext `none` behind a local TLS reverse proxy/CDN).
+         * @description Client inbound security mode for Xray nodes (`reality` default, native `tls` 1.3 with custom or ACME-managed PEM files, or loopback-only plaintext `none` behind a local TLS reverse proxy/CDN).
          * @enum {string}
          */
         XraySecurityMode: "reality" | "tls" | "none";
+        /**
+         * @description ACME validation challenge used when `tls_cert_source` is `managed_acme`.
+         * @enum {string}
+         */
+        XrayTLSACMEChallenge: "dns01" | "tls_alpn01";
+        /**
+         * @description Certificate provisioning source when `security_mode` is `tls` (`custom` static host PEM paths by default, or `managed_acme` issued by control plane).
+         * @enum {string}
+         */
+        XrayTLSCertSource: "custom" | "managed_acme";
         XrayXHTTPDownloadConfig: {
             /** @description Public hostname or unicast IP literal (used when `target_mode` is `explicit`; loopback, RFC 1918, ULA, CGNAT, and internal domains are rejected fail-closed). */
             address?: string;
@@ -5351,6 +5440,8 @@ export type components = {
         AlertMuteId: number;
         /** @description Positive numeric alert rule ID. */
         AlertRuleId: number;
+        /** @description Positive numeric managed node TLS certificate ID. */
+        CertId: number;
         /** @description Positive numeric routing chain ID. */
         ChainId: number;
         /** @description Positive numeric external gateway ID. */
@@ -7861,6 +7952,64 @@ export interface operations {
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listNodeTLSCerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Node-scoped managed ACME TLS certificates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListNodeTLSCertsResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    renewNodeTLSCert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric managed node TLS certificate ID. */
+                certId: components["parameters"]["CertId"];
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Updated managed TLS certificate after ACME issuance/renewal and agent sync. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeTLSCertDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
         };

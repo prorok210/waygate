@@ -60,6 +60,10 @@ func validateXrayCoreSecurityAndDownload(cfg *XrayCoreConfig) error {
 }
 
 func validateXrayCoreTLSFields(cfg *XrayCoreConfig, secMode string) error {
+	certSrc, err := normalizeCoreTLSSourceAndChallenge(cfg)
+	if err != nil {
+		return err
+	}
 	if cfg.TLSSNI != "" {
 		if err := xray.ValidateTLSSNI(cfg.TLSSNI, "tls_sni"); err != nil {
 			return err
@@ -73,21 +77,42 @@ func validateXrayCoreTLSFields(cfg *XrayCoreConfig, secMode string) error {
 		}
 		cfg.TLSALPN = alpn
 	}
-	if secMode == xray.SecurityModeTLS {
-		if err := xray.ValidateLocalFilePath(cfg.TLSCertFile, "tls_cert_file"); err != nil {
-			return err
+	return validateCoreTLSFilePaths(cfg, secMode, certSrc)
+}
+
+func normalizeCoreTLSSourceAndChallenge(cfg *XrayCoreConfig) (string, error) {
+	if cfg.TLSCertSource != "" {
+		certSrc, err := xray.NormalizeTLSCertSource(cfg.TLSCertSource)
+		if err != nil {
+			return "", err
 		}
-		if err := xray.ValidateLocalFilePath(cfg.TLSKeyFile, "tls_key_file"); err != nil {
-			return err
-		}
-		return nil
+		cfg.TLSCertSource = certSrc
 	}
+	if cfg.TLSACMEChallenge != "" {
+		ch, err := xray.NormalizeTLSACMEChallenge(cfg.TLSACMEChallenge)
+		if err != nil {
+			return "", err
+		}
+		cfg.TLSACMEChallenge = ch
+	}
+	return xray.NormalizeTLSCertSource(cfg.TLSCertSource)
+}
+
+func validateCoreTLSFilePaths(cfg *XrayCoreConfig, secMode, certSrc string) error {
 	if cfg.TLSCertFile != "" {
 		if err := xray.ValidateLocalFilePath(cfg.TLSCertFile, "tls_cert_file"); err != nil {
 			return err
 		}
 	}
 	if cfg.TLSKeyFile != "" {
+		if err := xray.ValidateLocalFilePath(cfg.TLSKeyFile, "tls_key_file"); err != nil {
+			return err
+		}
+	}
+	if secMode == xray.SecurityModeTLS && certSrc == xray.TLSCertSourceCustom {
+		if err := xray.ValidateLocalFilePath(cfg.TLSCertFile, "tls_cert_file"); err != nil {
+			return err
+		}
 		if err := xray.ValidateLocalFilePath(cfg.TLSKeyFile, "tls_key_file"); err != nil {
 			return err
 		}

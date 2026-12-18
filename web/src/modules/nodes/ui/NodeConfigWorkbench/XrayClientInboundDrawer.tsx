@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import type { ChainDTO, ClientTransport, NodeDTO } from '@/api/types';
+import type { ChainDTO, ClientTransport, NodeDTO, ProviderDTO, ProviderZoneDTO } from '@/api/types';
 import { Button, Drawer, FormField, InlineAlertBanner, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { InboundAcceptProxyMode, XrayClientInboundDraft } from '../../model/clientInboundsModel';
@@ -18,6 +18,9 @@ export interface XrayClientInboundDrawerProps {
   boundChains: readonly ChainDTO[];
   coreConfig: Record<string, unknown>;
   node?: NodeDTO;
+  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly ProviderZoneDTO[];
+  dnsZonesError?: string | null;
   nodes?: readonly NodeDTO[];
   onOpenChange: (open: boolean) => void;
   onApplyDraft: (draft: XrayClientInboundDraft) => void;
@@ -32,6 +35,9 @@ export function XrayClientInboundDrawer({
   boundChains,
   coreConfig,
   node,
+  dnsProvider,
+  dnsZones,
+  dnsZonesError,
   nodes,
   onOpenChange,
   onApplyDraft,
@@ -47,9 +53,9 @@ export function XrayClientInboundDrawer({
   const rawErrors = useMemo(
     () =>
       isPrimary
-        ? validatePrimaryInboundDraft({ draft, coreConfig, node, t })
-        : validateInboundDraft({ draft, coreConfig, node, editingIndex, t }),
-    [isPrimary, draft, coreConfig, node, editingIndex, t],
+        ? validatePrimaryInboundDraft({ draft, coreConfig, node, dnsZones, t })
+        : validateInboundDraft({ draft, coreConfig, node, dnsZones, editingIndex, t }),
+    [isPrimary, draft, coreConfig, node, dnsZones, editingIndex, t],
   );
   const visibleErrors = submitted ? rawErrors : {};
   const hasErrors = Object.values(rawErrors).some(Boolean);
@@ -323,6 +329,9 @@ export function XrayClientInboundDrawer({
             draft={draft}
             errors={visibleErrors}
             node={node}
+            dnsProvider={dnsProvider}
+            dnsZones={dnsZones}
+            dnsZonesError={dnsZonesError}
             nodes={nodes}
             coreConfig={coreConfig}
             onChange={setDraft}

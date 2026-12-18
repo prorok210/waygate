@@ -131,6 +131,23 @@ export const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'node-core-edit-managed-acme',
+    path: '/nodes/1/core/edit',
+    viewports: ['desktop', 'mobile'],
+    steps: async (page) => {
+      const editPrimaryBtn = page.getByTestId('xray-inbound-edit-primary');
+      await editPrimaryBtn.waitFor({ state: 'visible' });
+      await editPrimaryBtn.click();
+      const drawer = page.getByTestId('xray-inbound-drawer-form');
+      await drawer.waitFor({ state: 'visible' });
+      await drawer.getByRole('radio', { name: 'TLS 1.3' }).click();
+      await drawer.getByRole('radio', { name: 'Managed ACME' }).click();
+      const acmePanel = drawer.getByTestId('xray-inbound-tls-acme-challenge');
+      await acmePanel.waitFor({ state: 'visible' });
+      await acmePanel.scrollIntoViewIfNeeded();
+    },
+  },
+  {
     name: 'node-core-preview-dialog',
     path: '/nodes/1/core/edit',
     viewports: ['desktop', 'mobile'],

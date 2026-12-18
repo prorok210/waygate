@@ -102,6 +102,18 @@ export function projectMockNodeClientInbounds(node: NodeDTO): ClientInboundDescr
       published_port: primaryPubPort,
       sni: primarySni || undefined,
       alpn: asStrArray(cfg.tls_alpn),
+      tls_cert_source:
+        primarySec === 'tls'
+          ? asStr(cfg.tls_cert_source) === 'managed_acme'
+            ? 'managed_acme'
+            : 'custom'
+          : undefined,
+      tls_acme_challenge:
+        primarySec === 'tls' && asStr(cfg.tls_cert_source) === 'managed_acme'
+          ? asStr(cfg.tls_acme_challenge) === 'tls_alpn01'
+            ? 'tls_alpn01'
+            : 'dns01'
+          : undefined,
       cdn_host: primaryCdnHost || undefined,
       cdn_port: primaryCdnPort || undefined,
       behind_sni_mux: primaryMux,
@@ -149,6 +161,16 @@ export function projectMockNodeClientInbounds(node: NodeDTO): ClientInboundDescr
       published_port: pubPort,
       sni: sni || undefined,
       alpn: asStrArray(rec.tls_alpn),
+      tls_cert_source:
+        sec === 'tls'
+          ? asStr(rec.tls_cert_source) === 'managed_acme' ||
+            (!rec.tls_cert_source &&
+              !rec.tls_cert_file &&
+              !rec.tls_key_file &&
+              asStr(cfg.tls_cert_source) === 'managed_acme')
+            ? 'managed_acme'
+            : 'custom'
+          : undefined,
       cdn_host: cdnHost || undefined,
       cdn_port: cdnPort || undefined,
       behind_sni_mux: behindMux,

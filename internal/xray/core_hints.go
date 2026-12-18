@@ -16,6 +16,8 @@ type rawXrayCoreHints struct {
 	ClientTransport     string                  `json:"client_transport"`
 	TransitTransport    string                  `json:"transit_transport"`
 	SecurityMode        string                  `json:"security_mode"`
+	TLSCertSource       string                  `json:"tls_cert_source"`
+	TLSACMEChallenge    string                  `json:"tls_acme_challenge"`
 	TLSCertFile         string                  `json:"tls_cert_file"`
 	TLSKeyFile          string                  `json:"tls_key_file"`
 	TLSSNI              string                  `json:"tls_sni"`
@@ -128,6 +130,8 @@ type parsedNodeHints struct {
 	coreType               string
 	clientTransport        string
 	securityMode           string
+	tlsCertSource          string
+	tlsACMEChallenge       string
 	tlsCertFile            string
 	tlsKeyFile             string
 	tlsSNI                 string
@@ -197,6 +201,9 @@ func parseNodeCoreHints(n NodeConfig) (parsedNodeHints, error) {
 		return parsedNodeHints{}, fmt.Errorf("xray: node %q invalid xray core_config_json: %w", n.Name, err)
 	}
 	if err := applyXrayCoreHints(&hints, xh, n.Name); err != nil {
+		return parsedNodeHints{}, err
+	}
+	if err := applyNodeManagedTLSHints(n, &hints); err != nil {
 		return parsedNodeHints{}, err
 	}
 	return hints, nil
@@ -276,30 +283,76 @@ func applyXrayCoreSecurityHints(hints *parsedNodeHints, xh rawXrayCoreHints, nod
 	if xh.TLSRejectUnknownSNI != nil {
 		hints.tlsRejectUnknownSNI = *xh.TLSRejectUnknownSNI
 	}
-	if secMode == SecurityModeTLS {
+	if err := applyXrayCoreTLSSourceAndPaths(hints, xh, secMode, nodeName); err != nil {
+		return err
+	}
+	return applyXrayCoreNoneAndCDNHints(hints, xh, nodeName)
+}
+
+func applyXrayCoreTLSSourceAndPaths(hints *parsedNodeHints, xh rawXrayCoreHints, secMode, nodeName string) error {
+	certSource, err := NormalizeTLSCertSource(xh.TLSCertSource)
+	if err != nil {
+		return fmt.Errorf("xray: node %q: %w", nodeName, err)
+	}
+	hints.tlsCertSource = certSource
+	acmeChallenge, err := NormalizeTLSACMEChallenge(xh.TLSACMEChallenge)
+	if err != nil {
+		return fmt.Errorf("xray: node %q: %w", nodeName, err)
+	}
+	hints.tlsACMEChallenge = acmeChallenge
+
+	if xh.TLSCertFile != "" {
+		if err := ValidateLocalFilePath(xh.TLSCertFile, "tls_cert_file"); err != nil {
+			return fmt.Errorf("xray: node %q: %w", nodeName, err)
+		}
+		hints.tlsCertFile = xh.TLSCertFile
+	}
+	if xh.TLSKeyFile != "" {
+		if err := ValidateLocalFilePath(xh.TLSKeyFile, "tls_key_file"); err != nil {
+			return fmt.Errorf("xray: node %q: %w", nodeName, err)
+		}
+		hints.tlsKeyFile = xh.TLSKeyFile
+	}
+	if secMode == SecurityModeTLS && certSource == TLSCertSourceCustom {
 		if err := ValidateLocalFilePath(xh.TLSCertFile, "tls_cert_file"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
 		if err := ValidateLocalFilePath(xh.TLSKeyFile, "tls_key_file"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.tlsCertFile = xh.TLSCertFile
-		hints.tlsKeyFile = xh.TLSKeyFile
-	} else {
-		if xh.TLSCertFile != "" {
-			if err := ValidateLocalFilePath(xh.TLSCertFile, "tls_cert_file"); err != nil {
-				return fmt.Errorf("xray: node %q: %w", nodeName, err)
-			}
-			hints.tlsCertFile = xh.TLSCertFile
-		}
-		if xh.TLSKeyFile != "" {
-			if err := ValidateLocalFilePath(xh.TLSKeyFile, "tls_key_file"); err != nil {
-				return fmt.Errorf("xray: node %q: %w", nodeName, err)
-			}
-			hints.tlsKeyFile = xh.TLSKeyFile
-		}
 	}
-	return applyXrayCoreNoneAndCDNHints(hints, xh, nodeName)
+	return nil
+}
+
+func applyNodeManagedTLSHints(n NodeConfig, hints *parsedNodeHints) error {
+	if hints.securityMode == SecurityModeTLS && hints.tlsCertSource == TLSCertSourceManagedACME {
+		certPath, keyPath, domain, err := ResolveManagedTLSCertPaths(n.TLSCertsDir, hints.tlsSNI, n.PublicDomain)
+		if err != nil {
+			return fmt.Errorf("xray: node %q: %w", n.Name, err)
+		}
+		hints.tlsCertFile = certPath
+		hints.tlsKeyFile = keyPath
+		hints.tlsSNI = domain
+	}
+	for i := range hints.clientInbounds {
+		inb := &hints.clientInbounds[i]
+		if inb.securityMode != SecurityModeTLS {
+			continue
+		}
+		effSrc := EffectiveInboundTLSCertSource(inb.tlsCertSource, inb.tlsCertFile, inb.tlsKeyFile, hints.tlsCertSource)
+		if effSrc != TLSCertSourceManagedACME {
+			continue
+		}
+		certPath, keyPath, domain, err := ResolveManagedTLSCertPaths(n.TLSCertsDir, inb.tlsSNI, n.PublicDomain)
+		if err != nil {
+			return fmt.Errorf("xray: node %q client_inbound %q: %w", n.Name, inb.tag, err)
+		}
+		inb.tlsCertSource = TLSCertSourceManagedACME
+		inb.tlsCertFile = certPath
+		inb.tlsKeyFile = keyPath
+		inb.tlsSNI = domain
+	}
+	return nil
 }
 
 func applyXrayCoreNoneAndCDNHints(hints *parsedNodeHints, xh rawXrayCoreHints, nodeName string) error {

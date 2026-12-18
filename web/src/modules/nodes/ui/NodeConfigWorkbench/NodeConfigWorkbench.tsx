@@ -1,4 +1,4 @@
-import type { ChainDTO, NodeConfigMode, NodeDTO } from '@/api/types';
+import type { ChainDTO, NodeConfigMode, NodeDTO, ProviderDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -26,6 +26,7 @@ export interface NodeConfigWorkbenchProps {
   nodeId: number;
   agentAddr: string;
   node?: NodeDTO;
+  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
   chains?: readonly ChainDTO[];
   nodes?: readonly NodeDTO[];
   initialDriver?: 'xray' | 'haproxy' | 'singbox';
@@ -38,6 +39,7 @@ export function NodeConfigWorkbench({
   nodeId,
   agentAddr,
   node,
+  dnsProvider,
   chains,
   nodes,
   initialDriver,
@@ -50,6 +52,7 @@ export function NodeConfigWorkbench({
   const wb = useNodeConfigWorkbench({
     nodeId,
     node,
+    dnsProvider,
     initialDriver,
     initialMode,
     onDirtyChange,
@@ -182,6 +185,9 @@ export function NodeConfigWorkbench({
         {wb.draftMode === 'managed' ? (
           <NodeCoreForm
             node={node}
+            dnsProvider={wb.dnsProvider}
+            dnsZones={wb.dnsZones}
+            dnsZonesError={wb.dnsZonesError}
             nodes={nodes}
             chains={chains}
             coreType={wb.draftCoreType}

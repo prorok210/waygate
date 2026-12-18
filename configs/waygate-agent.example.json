@@ -7,6 +7,7 @@
   "core_type": "xray",
   "state_path": "/var/lib/waygate-agent/state.json",
   "cores_dir": "/var/lib/waygate-agent/cores",
+  "tls_certs_dir": "/var/lib/waygate-agent/tls-certs",
   "ca_cert_path": "/etc/waygate-agent/pki/ca.crt",
   "mirror_listen_host": "",
   "mirror_cache_enabled": true,

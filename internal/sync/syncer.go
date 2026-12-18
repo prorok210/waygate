@@ -161,6 +161,7 @@ type ClusterSyncer struct {
 	resolveIPs        func(ctx context.Context, host string) ([]netip.Addr, error)
 	onNodeStatus      func(ctx context.Context, update NodeStatusUpdate)
 	logger            *slog.Logger
+	tlsCertMgr        *NodeTLSCertManager
 
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
 	coreDownload           coreDownloadHooks  // test-only hooks for proxy_via_cp download tests
@@ -171,6 +172,7 @@ type ClusterSyncer struct {
 	nodeStateMu          sync.Mutex
 	appliedNodes         map[int64]nodeAppliedConfig
 	completedInstallJobs map[int64]string
+	agentTLSCertsDirs    map[int64]string
 }
 
 type nodeAppliedConfig struct {
@@ -224,7 +226,72 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		logger:               cfg.Logger,
 		appliedNodes:         make(map[int64]nodeAppliedConfig),
 		completedInstallJobs: make(map[int64]string),
+		agentTLSCertsDirs:    make(map[int64]string),
 	}, nil
+}
+
+// SetTLSCertManager attaches the control-plane managed ACME TLS cert manager so
+// config pushes pre-sync managed TLS certificates before applying core configs.
+func (s *ClusterSyncer) SetTLSCertManager(mgr *NodeTLSCertManager) {
+	if s == nil {
+		return
+	}
+	s.nodeStateMu.Lock()
+	s.tlsCertMgr = mgr
+	s.nodeStateMu.Unlock()
+}
+
+func (s *ClusterSyncer) getTLSCertManager() *NodeTLSCertManager {
+	if s == nil {
+		return nil
+	}
+	s.nodeStateMu.Lock()
+	mgr := s.tlsCertMgr
+	s.nodeStateMu.Unlock()
+	return mgr
+}
+
+func (s *ClusterSyncer) recordNodeTLSCertsDir(nodeID int64, dir string) {
+	trimmed := strings.TrimSpace(dir)
+	if s == nil || nodeID <= 0 || trimmed == "" {
+		return
+	}
+	clean, err := proto.ValidateTLSCertsDir(trimmed)
+	if err != nil {
+		return
+	}
+	s.nodeStateMu.Lock()
+	if s.agentTLSCertsDirs == nil {
+		s.agentTLSCertsDirs = make(map[int64]string)
+	}
+	s.agentTLSCertsDirs[nodeID] = clean
+	s.nodeStateMu.Unlock()
+}
+
+func (s *ClusterSyncer) nodeTLSCertsDir(nodeID int64) string {
+	if s == nil || nodeID <= 0 {
+		return ""
+	}
+	s.nodeStateMu.Lock()
+	dir := s.agentTLSCertsDirs[nodeID]
+	s.nodeStateMu.Unlock()
+	return dir
+}
+
+func (s *ClusterSyncer) primeNodeTLSCertsDir(ctx context.Context, node store.Node) error {
+	if s == nil || node.ID <= 0 || s.clientFactory == nil || s.nodeTLSCertsDir(node.ID) != "" {
+		return nil
+	}
+	nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
+	specs, err := core.ResolveNodeManagedTLSSpecs(s.registry, nc)
+	if err != nil {
+		return err
+	}
+	if len(specs) == 0 {
+		return nil
+	}
+	_, _, herr := s.fetchNodeHealth(ctx, node, "tls_certs_dir")
+	return herr
 }
 
 // Close releases any idle connections held by the underlying client factory.
@@ -634,6 +701,22 @@ func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatc
 func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
 	matchKind, prevFullHash := s.classifyTopoNodeMatch(item)
 	if matchKind == topoMatchChanged {
+		if s.nodeTLSCertsDir(item.node.ID) == "" {
+			if err := s.primeNodeTLSCertsDir(ctx, item.node); err != nil {
+				return err
+			}
+			if s.nodeTLSCertsDir(item.node.ID) != "" {
+				reloaded, rerr := s.loadClusterState(ctx, true, item.node.ID)
+				if rerr != nil {
+					return rerr
+				}
+				updatedItem, rerr := s.renderClusterNodeConfig(reloaded, item.node)
+				if rerr != nil {
+					return rerr
+				}
+				item = updatedItem
+			}
+		}
 		_, _, err := s.pushItemWithOptions(ctx, item, false)
 		return err
 	}
@@ -724,6 +807,7 @@ func (s *ClusterSyncer) fetchNodeHealth(ctx context.Context, node store.Node, op
 		wrapped := fmt.Errorf("sync: %s health check node %q: %w", op, node.Name, err)
 		return nil, nil, newNodeApplyError(node, ConciseTransportReason(err), wrapped)
 	}
+	s.recordNodeTLSCertsDir(node.ID, health.TLSCertsDir)
 	return client, health, nil
 }
 
@@ -814,6 +898,9 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 	}
 	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
 		return "", fmt.Errorf("%w: %s", ErrCoreNotConfigured, node.Name)
+	}
+	if err := s.primeNodeTLSCertsDir(ctx, *node); err != nil {
+		return "", err
 	}
 
 	loaded, err := s.loadClusterState(ctx, true, node.ID)
@@ -1722,6 +1809,7 @@ func (s *ClusterSyncer) fetchAgentHealthAndMetrics(ctx context.Context, node *st
 	if err != nil {
 		return nil, nil, fmt.Errorf("sync: health check node %q: %w", node.Name, err)
 	}
+	s.recordNodeTLSCertsDir(node.ID, health.TLSCertsDir)
 
 	metricsCtx, cancelMetrics := s.withAgentTimeout(ctx)
 	mresp, err := client.Metrics(metricsCtx)
@@ -1925,6 +2013,17 @@ func (s *ClusterSyncer) pushItemWithOptions(ctx context.Context, item renderedNo
 }
 
 func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClient, item renderedNodeConfig, noRestart bool) (string, string, error) {
+	if err := s.ensureNodeTLSCertsBeforeApply(ctx, item.node); err != nil {
+		s.clearAppliedConfig(item.node.ID)
+		_ = s.recordNodeTransportError(ctx, item.node, err)
+		return "", "", &ReconcileError{
+			NodeID:   item.node.ID,
+			NodeName: item.node.Name,
+			Stage:    ReconcileStageApply,
+			Reason:   sanitizeSyncText(err.Error()),
+			Err:      err,
+		}
+	}
 	expectedHash, ver, applied, rolledBack, respHash, respErr, err := s.applyCoreConfigWithFallback(ctx, client, item, noRestart)
 	if err != nil {
 		s.clearAppliedConfig(item.node.ID)
@@ -1993,6 +2092,14 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 	}
 	s.emitNodeStatusFromModel(ctx, item.node, true, &now, ver, warnErr)
 	return ver, expectedHash, nil
+}
+
+func (s *ClusterSyncer) ensureNodeTLSCertsBeforeApply(ctx context.Context, node store.Node) error {
+	mgr := s.getTLSCertManager()
+	if mgr == nil {
+		return nil
+	}
+	return mgr.EnsureAndSyncNodeCerts(ctx, node, true)
 }
 
 func (s *ClusterSyncer) applyCoreConfigWithFallback(

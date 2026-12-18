@@ -7,6 +7,7 @@ import type {
   NodeConfigSnapshotDTO,
   NodeConfigValidationDTO,
   NodeDTO,
+  ProviderDTO,
 } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { useDirtyGuard } from '@/modules/live';
@@ -29,6 +30,7 @@ import {
   resolveEditorJsonError,
   resolveWorkbenchDriverState,
 } from '../model/workbenchValidation';
+import { useNodeWorkbenchDnsZones } from './useNodeWorkbenchDnsZones';
 import { useWorkbenchClipboard } from './useWorkbenchClipboard';
 import { useWorkbenchFieldDrafts } from './useWorkbenchFieldDrafts';
 import { useWorkbenchMutations } from './useWorkbenchMutations';
@@ -36,6 +38,7 @@ import { useWorkbenchMutations } from './useWorkbenchMutations';
 export interface UseNodeConfigWorkbenchOptions {
   nodeId: number;
   node?: NodeDTO;
+  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
   initialDriver?: 'xray' | 'haproxy' | 'singbox';
   initialMode?: 'managed' | 'raw';
   onDirtyChange?: (dirty: boolean) => void;
@@ -45,6 +48,7 @@ export interface UseNodeConfigWorkbenchOptions {
 export function useNodeConfigWorkbench({
   nodeId,
   node,
+  dnsProvider,
   initialDriver,
   initialMode,
   onDirtyChange,
@@ -52,6 +56,7 @@ export function useNodeConfigWorkbench({
 }: UseNodeConfigWorkbenchOptions) {
   const queryClient = useQueryClient();
   const { t } = useI18n();
+  const dnsZonesState = useNodeWorkbenchDnsZones(dnsProvider);
   const { copyTextWithToast, formatJsonWithToast, notifyValidationIssue, notifyRevealToggle } =
     useWorkbenchClipboard();
 
@@ -248,6 +253,7 @@ export function useNodeConfigWorkbench({
     const issue = findWorkbenchValidationIssue(
       {
         node,
+        dnsZones: dnsZonesState.dnsZones,
         draftMode,
         draftCoreType,
         draftCoreConfig,
@@ -429,5 +435,6 @@ export function useNodeConfigWorkbench({
     handleCopyEditor,
     ...fieldDrafts,
     ...mutations,
+    ...dnsZonesState,
   };
 }

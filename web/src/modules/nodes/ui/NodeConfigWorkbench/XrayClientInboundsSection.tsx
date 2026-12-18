@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { ChainDTO, NodeDTO, ProviderDTO, ProviderZoneDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, InlineAlertBanner, Plus } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -28,6 +28,9 @@ import { EDITOR_INBOUNDS_GRID_COLS_CLASS, XrayClientInboundRow } from './XrayCli
 
 export interface XrayClientInboundsSectionProps {
   node?: NodeDTO;
+  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly ProviderZoneDTO[];
+  dnsZonesError?: string | null;
   nodes?: readonly NodeDTO[];
   chains?: readonly ChainDTO[];
   coreConfig: Record<string, unknown>;
@@ -46,6 +49,9 @@ interface DrawerState {
 
 export function XrayClientInboundsSection({
   node,
+  dnsProvider,
+  dnsZones,
+  dnsZonesError,
   nodes = [],
   chains = [],
   coreConfig,
@@ -294,6 +300,9 @@ export function XrayClientInboundsSection({
           }
           coreConfig={coreConfig}
           node={node}
+          dnsProvider={dnsProvider}
+          dnsZones={dnsZones}
+          dnsZonesError={dnsZonesError}
           nodes={nodes}
           onOpenChange={(open) => setDrawer((prev) => (prev ? { ...prev, open } : null))}
           onApplyDraft={handleApplyDraft}

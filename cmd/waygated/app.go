@@ -206,6 +206,7 @@ type App struct {
 	acmeMgr            *acme.Manager
 	acmeHTTPClient     *http.Client
 	mirrorMgr          *clustersync.MirrorManager
+	tlsCertMgr         *clustersync.NodeTLSCertManager
 	settingsMgr        *server.RuntimeSettingsManager
 	telegramMgr        *reloadableTelegramManager
 	alertEngine        *metrics.AlertEngine
@@ -779,8 +780,9 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 			now:             a.clock,
 			reconcileMu:     reconcileMu,
 		},
-		Chains:  a.newChainServiceAdapter(reconcileMu, resolveIPs),
-		Mirrors: a.mirrorMgr,
+		Chains:   a.newChainServiceAdapter(reconcileMu, resolveIPs),
+		Mirrors:  a.mirrorMgr,
+		TLSCerts: a.tlsCertMgr,
 		IP: &ipServiceAdapter{
 			store:     a.store,
 			box:       a.box,
@@ -1009,6 +1011,9 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 	a.spawnLoop(func() { a.runDriftReconcileLoop(runCtx) })
 	if a.mirrorMgr != nil {
 		a.spawnLoop(func() { a.mirrorMgr.RunHealthLoop(runCtx) })
+	}
+	if a.tlsCertMgr != nil {
+		a.spawnLoop(func() { a.tlsCertMgr.RunRenewalLoop(runCtx) })
 	}
 	a.telegramMgr.Start(runCtx)
 }
