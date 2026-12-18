@@ -185,7 +185,7 @@ func (s *Server) routeNodeCoreReleases(w http.ResponseWriter, r *http.Request) {
 
 	catalog, err := s.nodes.ListNodeCoreReleases(r.Context(), id, coreType, includePrerelease, forceRefresh)
 	if err != nil {
-		s.writeCoreReleasesError(w, err)
+		s.writeCoreReleasesError(w, id, coreType, err)
 		return
 	}
 	items := make([]CoreReleaseItemDTO, 0, len(catalog.Items))
@@ -246,7 +246,7 @@ func (s *Server) writeCoreInstallError(w http.ResponseWriter, err error) {
 	}
 }
 
-func (s *Server) writeCoreReleasesError(w http.ResponseWriter, err error) {
+func (s *Server) writeCoreReleasesError(w http.ResponseWriter, nodeID int64, coreType string, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "node not found")
@@ -256,8 +256,18 @@ func (s *Server) writeCoreReleasesError(w http.ResponseWriter, err error) {
 		errors.Is(err, store.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	case errors.Is(err, clustersync.ErrCoreReleasesUnavailable):
+		s.effectiveLogger().Warn("failed to load core releases from GitHub",
+			"node_id", nodeID,
+			"core_type", coreType,
+			"error", sanitizeReconcileDiagnosticText(err.Error(), maxReconcileLogRunes),
+		)
 		writeError(w, http.StatusBadGateway, "core_releases_unavailable", "failed to fetch official releases from GitHub")
 	default:
+		s.effectiveLogger().Warn("failed to load node core releases",
+			"node_id", nodeID,
+			"core_type", coreType,
+			"error", sanitizeReconcileDiagnosticText(err.Error(), maxReconcileLogRunes),
+		)
 		writeError(w, http.StatusBadGateway, "node_core_releases_failed", "failed to load node core releases")
 	}
 }

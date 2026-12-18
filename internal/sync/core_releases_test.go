@@ -1,14 +1,19 @@
 package sync
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -262,4 +267,245 @@ func TestValidateCPReleasesRedirectAllowlist(t *testing.T) {
 	require.Error(t, validateCPReleasesRedirect(mustURL("https://evil.example.com/releases"), nil, false, false))
 	require.Error(t, validateCPReleasesRedirect(mustURL("https://api.github.com:8443/releases"), nil, false, false))
 	require.Error(t, validateCPReleasesRedirect(mustURL("https://127.0.0.1/releases"), nil, false, false))
+}
+
+func TestListNodeCoreReleasesAllowsLargeSingboxCatalog(t *testing.T) {
+	syncer, _, _, node := newTestCoreInstallerSyncer(t, nil)
+	wantSHA := strings.Repeat("a", 64)
+	var servedBytes atomic.Int64
+
+	type realisticAsset struct {
+		URL                string         `json:"url"`
+		ID                 int64          `json:"id"`
+		NodeID             string         `json:"node_id"`
+		Name               string         `json:"name"`
+		Label              string         `json:"label"`
+		State              string         `json:"state"`
+		ContentType        string         `json:"content_type"`
+		Digest             string         `json:"digest"`
+		DownloadCount      int64          `json:"download_count"`
+		CreatedAt          string         `json:"created_at"`
+		UpdatedAt          string         `json:"updated_at"`
+		BrowserDownloadURL string         `json:"browser_download_url"`
+		Size               int64          `json:"size"`
+		Uploader           map[string]any `json:"uploader"`
+	}
+	type realisticRelease struct {
+		TagName     string           `json:"tag_name"`
+		Draft       bool             `json:"draft"`
+		Prerelease  bool             `json:"prerelease"`
+		PublishedAt string           `json:"published_at"`
+		Body        string           `json:"body"`
+		Assets      []realisticAsset `json:"assets"`
+	}
+
+	realisticUploader := map[string]any{
+		"login":               "github-actions[bot]",
+		"id":                  41898282,
+		"node_id":             "MDM6Qm90NDE4OTgyODI=",
+		"avatar_url":          "https://avatars.githubusercontent.com/in/15368?v=4",
+		"gravatar_id":         "",
+		"url":                 "https://api.github.com/users/github-actions%5Bbot%5D",
+		"html_url":            "https://github.com/apps/github-actions",
+		"followers_url":       "https://api.github.com/users/github-actions%5Bbot%5D/followers",
+		"following_url":       "https://api.github.com/users/github-actions%5Bbot%5D/following{/other_user}",
+		"gists_url":           "https://api.github.com/users/github-actions%5Bbot%5D/gists{/gist_id}",
+		"starred_url":         "https://api.github.com/users/github-actions%5Bbot%5D/starred{/owner}{/repo}",
+		"subscriptions_url":   "https://api.github.com/users/github-actions%5Bbot%5D/subscriptions",
+		"organizations_url":   "https://api.github.com/users/github-actions%5Bbot%5D/orgs",
+		"repos_url":           "https://api.github.com/users/github-actions%5Bbot%5D/repos",
+		"events_url":          "https://api.github.com/users/github-actions%5Bbot%5D/events{/privacy}",
+		"received_events_url": "https://api.github.com/users/github-actions%5Bbot%5D/received_events",
+		"type":                "Bot",
+		"user_view_type":      "public",
+		"site_admin":          false,
+	}
+
+	payload := make([]realisticRelease, 0, maxCoreReleasesPerPage)
+	for i := 0; i < maxCoreReleasesPerPage; i++ {
+		ver := fmt.Sprintf("1.12.%d", maxCoreReleasesPerPage-i)
+		tag := "v" + ver
+		assets := make([]realisticAsset, 0, 168)
+		assets = append(assets, realisticAsset{
+			URL:                "https://api.github.com/repos/SagerNet/sing-box/releases/assets/1",
+			ID:                 1,
+			NodeID:             "RA_kwDOExampleAssetNodeID0001",
+			Name:               fmt.Sprintf("sing-box-%s-linux-amd64.tar.gz", ver),
+			Label:              "",
+			State:              "uploaded",
+			ContentType:        "application/gzip",
+			Digest:             "sha256:" + wantSHA,
+			DownloadCount:      12345,
+			CreatedAt:          "2026-12-10T10:00:00Z",
+			UpdatedAt:          "2026-12-10T10:01:00Z",
+			BrowserDownloadURL: fmt.Sprintf("https://github.com/SagerNet/sing-box/releases/download/%s/sing-box-%s-linux-amd64.tar.gz", tag, ver),
+			Size:               14_800_000,
+			Uploader:           realisticUploader,
+		})
+		for j := 1; j < 168; j++ {
+			name := fmt.Sprintf("sing-box-%s-platform-%03d.tar.gz", ver, j)
+			assets = append(assets, realisticAsset{
+				URL:                fmt.Sprintf("https://api.github.com/repos/SagerNet/sing-box/releases/assets/%d", j+1),
+				ID:                 int64(j + 1),
+				NodeID:             fmt.Sprintf("RA_kwDOExampleAssetNodeID%04d", j+1),
+				Name:               name,
+				Label:              "checksum-asset",
+				State:              "uploaded",
+				ContentType:        "application/octet-stream",
+				Digest:             "sha256:" + strings.Repeat("b", 64),
+				DownloadCount:      42,
+				CreatedAt:          "2026-12-10T10:00:00Z",
+				UpdatedAt:          "2026-12-10T10:01:00Z",
+				BrowserDownloadURL: fmt.Sprintf("https://github.com/SagerNet/sing-box/releases/download/%s/%s", tag, name),
+				Size:               12_000_000,
+				Uploader:           realisticUploader,
+			})
+		}
+		payload = append(payload, realisticRelease{
+			TagName:     tag,
+			PublishedAt: "2026-12-10T10:00:00Z",
+			Body:        strings.Repeat("release notes entry; ", 120),
+			Assets:      assets,
+		})
+	}
+	encoded, err := json.Marshal(payload)
+	require.NoError(t, err)
+	require.Greater(t, int64(len(encoded)), int64(4<<20), "test fixture must exceed legacy 4 MiB limit")
+	require.Less(t, int64(len(encoded)), int64(maxCoreReleasesBodyBytes))
+
+	ghSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/repos/SagerNet/sing-box/releases", r.URL.Path)
+		assert.Equal(t, strconv.Itoa(maxCoreReleasesPerPage), r.URL.Query().Get("per_page"))
+		w.Header().Set("Content-Type", "application/json")
+		servedBytes.Store(int64(len(encoded)))
+		_, _ = w.Write(encoded)
+	}))
+	defer ghSrv.Close()
+
+	configureTestReleasesServer(t, syncer, ghSrv)
+
+	cat, err := syncer.ListNodeCoreReleases(context.Background(), node.ID, proto.CoreTypeSingbox, false, false)
+	require.NoError(t, err)
+	assert.Greater(t, servedBytes.Load(), int64(4<<20))
+	require.Len(t, cat.Items, maxCoreReleasesPerPage)
+	assert.Equal(t, "1.12.25", cat.Items[0].Version)
+	assert.True(t, cat.Items[0].Latest)
+	assert.Equal(t, wantSHA, cat.Items[0].SHA256)
+	assert.Equal(t, "sing-box-1.12.25-linux-amd64.tar.gz", cat.Items[0].AssetName)
+}
+
+func TestListNodeCoreReleasesRejectsOversizedResponse(t *testing.T) {
+	t.Run("content-length exceeds limit", func(t *testing.T) {
+		syncer, _, _, node := newTestCoreInstallerSyncer(t, nil)
+		ghSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Content-Length", strconv.FormatInt(maxCoreReleasesBodyBytes+1, 10))
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer ghSrv.Close()
+
+		configureTestReleasesServer(t, syncer, ghSrv)
+
+		_, err := syncer.ListNodeCoreReleases(context.Background(), node.ID, proto.CoreTypeSingbox, false, true)
+		require.ErrorIs(t, err, ErrCoreReleasesUnavailable)
+		assert.Contains(t, err.Error(), "size limit")
+	})
+
+	t.Run("chunked body exceeds limit", func(t *testing.T) {
+		syncer, _, _, node := newTestCoreInstallerSyncer(t, nil)
+		padChunk := bytes.Repeat([]byte(" "), 64<<10)
+		ghSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			_, _ = w.Write([]byte("["))
+			remaining := int64(maxCoreReleasesBodyBytes)
+			for remaining > 0 {
+				n := int64(len(padChunk))
+				if n > remaining {
+					n = remaining
+				}
+				if _, writeErr := w.Write(padChunk[:n]); writeErr != nil {
+					return
+				}
+				remaining -= n
+			}
+			_, _ = w.Write([]byte("]"))
+		}))
+		defer ghSrv.Close()
+
+		configureTestReleasesServer(t, syncer, ghSrv)
+
+		_, err := syncer.ListNodeCoreReleases(context.Background(), node.ID, proto.CoreTypeXray, false, true)
+		require.ErrorIs(t, err, ErrCoreReleasesUnavailable)
+		assert.Contains(t, err.Error(), "size limit")
+	})
+}
+
+func TestReadCoreReleasesResponseBoundaries(t *testing.T) {
+	const limit int64 = 128
+
+	t.Run("exact limit succeeds", func(t *testing.T) {
+		payload := "[" + strings.Repeat(" ", int(limit)-2) + "]"
+		require.Len(t, payload, int(limit))
+		releases, err := readCoreReleasesResponse(strings.NewReader(payload), limit)
+		require.NoError(t, err)
+		assert.Empty(t, releases)
+	})
+
+	t.Run("one byte over limit inside array fails", func(t *testing.T) {
+		payload := "[" + strings.Repeat(" ", int(limit)-1) + "]"
+		_, err := readCoreReleasesResponse(strings.NewReader(payload), limit)
+		require.ErrorIs(t, err, ErrCoreReleasesUnavailable)
+		assert.Contains(t, err.Error(), "size limit")
+	})
+
+	t.Run("trailing whitespace over limit fails", func(t *testing.T) {
+		payload := "[]" + strings.Repeat(" ", int(limit)-1)
+		_, err := readCoreReleasesResponse(strings.NewReader(payload), limit)
+		require.ErrorIs(t, err, ErrCoreReleasesUnavailable)
+		assert.Contains(t, err.Error(), "size limit")
+	})
+
+	t.Run("trailing garbage over limit fails closed", func(t *testing.T) {
+		payload := "[]" + strings.Repeat("x", int(limit)-1)
+		_, err := readCoreReleasesResponse(strings.NewReader(payload), limit)
+		require.ErrorIs(t, err, ErrCoreReleasesUnavailable)
+		assert.Contains(t, err.Error(), "invalid json response")
+	})
+
+	t.Run("trailing json token fails", func(t *testing.T) {
+		_, err := readCoreReleasesResponse(strings.NewReader("[] {}"), limit)
+		require.ErrorIs(t, err, ErrCoreReleasesUnavailable)
+		assert.Contains(t, err.Error(), "invalid json response")
+	})
+
+	t.Run("malformed json fails", func(t *testing.T) {
+		_, err := readCoreReleasesResponse(strings.NewReader("[{"), limit)
+		require.ErrorIs(t, err, ErrCoreReleasesUnavailable)
+		assert.Contains(t, err.Error(), "invalid json response")
+	})
+
+	t.Run("empty body fails", func(t *testing.T) {
+		_, err := readCoreReleasesResponse(strings.NewReader(""), limit)
+		require.ErrorIs(t, err, ErrCoreReleasesUnavailable)
+		assert.Contains(t, err.Error(), "invalid json response")
+	})
+
+	t.Run("reader error fails", func(t *testing.T) {
+		_, err := readCoreReleasesResponse(iotest.ErrReader(errors.New("boom")), limit)
+		require.ErrorIs(t, err, ErrCoreReleasesUnavailable)
+		assert.Contains(t, err.Error(), "read response failed")
+	})
+}
+
+func configureTestReleasesServer(t *testing.T, syncer *ClusterSyncer, ghSrv *httptest.Server) {
+	t.Helper()
+	syncer.coreDownload.allowPrivate = true
+	tr, ok := ghSrv.Client().Transport.(*http.Transport)
+	require.True(t, ok)
+	syncer.coreDownload.tlsConfig = tr.TLSClientConfig.Clone()
+	syncer.coreDownload.releasesAPIBaseURL = ghSrv.URL
 }

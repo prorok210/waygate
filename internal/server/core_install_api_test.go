@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -261,8 +263,11 @@ func TestNodeCoreInstallAndStatusAPI(t *testing.T) {
 
 func TestNodeCoreReleasesAPI(t *testing.T) {
 	nc := NewMockNodeController(t)
+	var logBuf bytes.Buffer
+	testLogger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
+		cfg.Logger = testLogger
 	})
 	sess := env.fastLogin(t)
 
@@ -317,12 +322,46 @@ func TestNodeCoreReleasesAPI(t *testing.T) {
 	require.Len(t, catalog.Items, 1)
 	assert.Equal(t, wantSHA, catalog.Items[0].SHA256)
 
-	// Upstream GitHub failure maps cleanly without leaking internal transport error.
-	nc.EXPECT().ListNodeCoreReleases(mock.Anything, nodeDTO.ID, "xray", false, false).Return(nil, fmt.Errorf("%w: secret-upstream-err", clustersync.ErrCoreReleasesUnavailable)).Once()
+	// Upstream GitHub failure maps cleanly without leaking internal transport error, and logs sanitized WARN.
+	logBuf.Reset()
+	nc.EXPECT().ListNodeCoreReleases(mock.Anything, nodeDTO.ID, "xray", false, false).Return(nil, fmt.Errorf("%w: response exceeded 16777216-byte size limit\nforged-line", clustersync.ErrCoreReleasesUnavailable)).Once()
 	failRec := env.doReq(http.MethodGet, basePath+"?core_type=xray", nil, sess)
 	require.Equal(t, http.StatusBadGateway, failRec.Code)
 	assert.Contains(t, failRec.Body.String(), `"core_releases_unavailable"`)
-	assert.NotContains(t, failRec.Body.String(), "secret-upstream-err")
+	assert.NotContains(t, failRec.Body.String(), "size limit")
+	assert.NotContains(t, failRec.Body.String(), "forged-line")
+
+	warnLog := logBuf.String()
+	assert.Contains(t, warnLog, "level=WARN")
+	assert.Contains(t, warnLog, "failed to load core releases from GitHub")
+	assert.Contains(t, warnLog, "node_id="+strconv.FormatInt(nodeDTO.ID, 10))
+	assert.Contains(t, warnLog, "core_type=xray")
+	assert.Contains(t, warnLog, "response exceeded 16777216-byte size limit forged-line")
+	assert.NotContains(t, warnLog, "\nforged-line")
+
+	// Secret-bearing error is redacted in server WARN log as well.
+	logBuf.Reset()
+	nc.EXPECT().ListNodeCoreReleases(mock.Anything, nodeDTO.ID, "xray", false, true).Return(nil, fmt.Errorf("%w: Authorization: Bearer super-secret-token", clustersync.ErrCoreReleasesUnavailable)).Once()
+	secretFailRec := env.doReq(http.MethodGet, basePath+"?core_type=xray&refresh=true", nil, sess)
+	require.Equal(t, http.StatusBadGateway, secretFailRec.Code)
+	assert.Contains(t, secretFailRec.Body.String(), `"core_releases_unavailable"`)
+	assert.NotContains(t, secretFailRec.Body.String(), "super-secret-token")
+	assert.Contains(t, logBuf.String(), "[redacted]")
+	assert.NotContains(t, logBuf.String(), "super-secret-token")
+
+	// Unexpected error maps to 502 node_core_releases_failed and logs sanitized WARN.
+	logBuf.Reset()
+	nc.EXPECT().ListNodeCoreReleases(mock.Anything, nodeDTO.ID, "singbox", false, false).Return(nil, errors.New("dial tcp 10.250.0.57:9223: hidden-detail")).Once()
+	unexpectedRec := env.doReq(http.MethodGet, basePath+"?core_type=singbox", nil, sess)
+	require.Equal(t, http.StatusBadGateway, unexpectedRec.Code)
+	assert.Contains(t, unexpectedRec.Body.String(), `"node_core_releases_failed"`)
+	assert.NotContains(t, unexpectedRec.Body.String(), "hidden-detail")
+	unexpectedLog := logBuf.String()
+	assert.Contains(t, unexpectedLog, "level=WARN")
+	assert.Contains(t, unexpectedLog, "failed to load node core releases")
+	assert.Contains(t, unexpectedLog, "node_id="+strconv.FormatInt(nodeDTO.ID, 10))
+	assert.Contains(t, unexpectedLog, "core_type=singbox")
+	assert.Contains(t, unexpectedLog, "hidden-detail")
 }
 
 func TestNodeCoreInstallReturns503WhenControllerUnwired(t *testing.T) {
