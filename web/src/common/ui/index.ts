@@ -1,5 +1,6 @@
 export * from './BentoDrillButton';
 export * from './Button';
+export { getButtonClassName } from './buttonStyles';
 export * from './Combobox';
 export * from './ConfirmDialog';
 export * from './DataTable';

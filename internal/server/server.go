@@ -385,6 +385,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/nodes/{id}/core/switch", s.routeNodeCoreSwitch)
 	m.HandleFunc("/api/v1/nodes/{id}/core/install", s.routeNodeCoreInstall)
 	m.HandleFunc("/api/v1/nodes/{id}/core/install/status", s.routeNodeCoreInstallStatus)
+	m.HandleFunc("/api/v1/nodes/{id}/core/releases", s.routeNodeCoreReleases)
 	m.HandleFunc("/api/v1/nodes/{id}/hostinfo", s.routeNodeHostInfo)
 	m.HandleFunc("/api/v1/nodes/{id}/detail", s.routeNodeDetail)
 	m.HandleFunc("/api/v1/nodes/{id}/config", s.routeNodeConfig)

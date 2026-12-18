@@ -18,7 +18,7 @@ import {
   Trash,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { isCoreInstallActive } from '../model/coreInstall';
+import { getInstallableCoreLabel, isCoreInstallActive } from '../model/coreInstall';
 import {
   type NodeAgentStatus,
   buildNodeCoreMetaParts,
@@ -123,7 +123,10 @@ export function NodeDetailNotices({
           <span className="inline-flex items-center gap-2">
             <LiveDot tone="info" live size="sm" />
             <span className="type-table font-medium text-fg">
-              {t('nodes.header.installRunningNotice', { pct: activeInstallPct })}
+              {t('nodes.header.installRunningNotice', {
+                core: getInstallableCoreLabel(coreInstallStatus?.core_type),
+                pct: activeInstallPct,
+              })}
             </span>
           </span>
           <span className="type-meta font-semibold text-accent-signal">{t('nodes.header.viewProgress')}</span>

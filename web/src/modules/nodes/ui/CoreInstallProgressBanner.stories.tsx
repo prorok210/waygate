@@ -92,3 +92,17 @@ export const RussianRolledBack = meta.story({
     onDismiss: () => {},
   },
 });
+
+export const SingboxFailed = meta.story({
+  args: {
+    status: {
+      job_id: 'inst-story-07',
+      core_type: 'singbox',
+      state: 'failed',
+      version: '1.12.2',
+      progress_pct: 50,
+      error: 'agent: artifact SHA-256 mismatch',
+    },
+    onDismiss: () => {},
+  },
+});

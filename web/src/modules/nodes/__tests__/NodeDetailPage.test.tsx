@@ -853,10 +853,7 @@ describe('NodeDetailPage (S05)', () => {
       'href',
       '/nodes/1/core/edit?driver=xray',
     );
-    expect(within(setupView).getByTestId('activate-core-haproxy')).toHaveAttribute(
-      'href',
-      '/nodes/1/core/edit?driver=haproxy',
-    );
+    expect(within(setupView).queryByTestId('activate-core-haproxy')).not.toBeInTheDocument();
   });
 
   it('shows clickable active install notice when viewing Overview and switches to Core tab on click', async () => {

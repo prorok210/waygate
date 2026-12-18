@@ -94,12 +94,14 @@ export {
   buildInstallNodeCoreRequest,
   classifyCoreInstallError,
   getCoreInstallStageIndex,
+  getInstallableCoreLabel,
   isCoreInstallActive,
   isCoreInstallTerminal,
   normalizeVersionForCompare,
   resolveInstalledCoreInfo,
   resolveInstalledXrayInfo,
   sanitizeInstallErrorMessage,
+  truncateSha256,
   validateCoreInstallSha256,
   validateCoreInstallSourceUrl,
   validateCoreInstallVersion,
@@ -109,6 +111,9 @@ export type {
   ClassifiedCoreInstallError,
   CoreInstallActiveStage,
   CoreInstallFormInput,
+  CoreReleaseCatalog,
+  CoreReleaseCatalogState,
+  CoreReleaseItem,
   InstallableCoreType,
   InstalledXrayInfo,
   Sha256ValidationError,
@@ -132,6 +137,7 @@ export { useNodeDetail, parseNodeDetailTab } from './hooks/useNodeDetail';
 export type { NodeDetailTab } from './hooks/useNodeDetail';
 export { useNodeHostDiagnostics } from './hooks/useNodeHostDiagnostics';
 export { useNodeCoreInstall } from './hooks/useNodeCoreInstall';
+export { useNodeCoreReleases } from './hooks/useNodeCoreReleases';
 export { useNodeCloudProviderInfo } from './hooks/useNodeCloudProviderInfo';
 export type { UseNodeCloudProviderInfoResult } from './hooks/useNodeCloudProviderInfo';
 export { useProviderServers } from './hooks/useProviderServers';
@@ -186,7 +192,9 @@ export { NodeSingboxSpecView } from './ui/NodeSingboxSpecView';
 export type { NodeSingboxSpecViewProps } from './ui/NodeSingboxSpecView';
 export { CoreInstallProgressBanner } from './ui/CoreInstallProgressBanner';
 export type { CoreInstallProgressBannerProps } from './ui/CoreInstallProgressBanner';
-export { XrayInstallDialog } from './ui/XrayInstallDialog';
+export { NodeCoreUninstalledGuard } from './ui/NodeCoreUninstalledGuard';
+export type { NodeCoreUninstalledGuardProps } from './ui/NodeCoreUninstalledGuard';
+export { XrayInstallDialog, XrayInstallDialog as CoreInstallDialog } from './ui/XrayInstallDialog';
 export type { XrayInstallDialogProps } from './ui/XrayInstallDialog';
 export { NodeOverviewTab } from './ui/NodeOverviewTab';
 export type { NodeOverviewTabProps } from './ui/NodeOverviewTab';

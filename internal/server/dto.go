@@ -392,6 +392,28 @@ type CoreInstallStatusDTO struct {
 	FinishedAt      string `json:"finished_at,omitempty"`
 }
 
+// CoreReleaseItemDTO describes a single verified release asset returned by GET /api/v1/nodes/{id}/core/releases.
+type CoreReleaseItemDTO struct {
+	Version     string `json:"version"`
+	Tag         string `json:"tag"`
+	PublishedAt string `json:"published_at"`
+	Latest      bool   `json:"latest"`
+	Prerelease  bool   `json:"prerelease"`
+	AssetName   string `json:"asset_name"`
+	SHA256      string `json:"sha256"`
+	DownloadURL string `json:"download_url"`
+	SizeBytes   int64  `json:"size_bytes,omitempty"`
+}
+
+// CoreReleaseCatalogDTO is returned by GET /api/v1/nodes/{id}/core/releases.
+type CoreReleaseCatalogDTO struct {
+	CoreType  string               `json:"core_type"`
+	Arch      string               `json:"arch"`
+	Repo      string               `json:"repo"`
+	FetchedAt string               `json:"fetched_at"`
+	Items     []CoreReleaseItemDTO `json:"items"`
+}
+
 // UserDTO represents a VPN owner account with aggregated subscription counts and traffic.
 type UserDTO struct {
 	ID                       int64     `json:"id"`

@@ -175,6 +175,21 @@ export const nodesCoreRu = {
     notInstalledBadge: 'Не установлено',
     unknownBadge: 'Ещё не определено',
     notInstalledHint: 'Бинарный файл не обнаружен агентом. Активация может завершиться ошибкой до установки.',
+    installRequiredHint: 'Настройка откроется после установки бинарника на хост.',
+    haproxyInstallHint: 'Установите HAProxy на хост через системный пакетный менеджер, затем перепроверьте.',
+    haproxyInstallCommand: 'sudo apt install -y haproxy',
+    checkAgain: 'Проверить снова',
+    copyCommandAria: 'Скопировать команду установки',
+    commandCopied: 'Команда скопирована',
+    agentUnknownHint: 'Ожидание данных агента об установленных бинарниках.',
+  },
+  coreEditGuard: {
+    title: '{{core}} не установлен на {{name}}',
+    description:
+      'Конфигурация прокси-ядра доступна только после установки бинарника на хост. Установите {{core}} ниже, чтобы открыть редактор.',
+    haproxyDescription:
+      'HAProxy управляется как системный пакет ОС и не найден на этом хосте. Установите его на сервере и нажмите «Проверить снова».',
+    backToCoreTab: 'К выбору ядра',
   },
   coreDriver: {
     noneOption: 'Нет',

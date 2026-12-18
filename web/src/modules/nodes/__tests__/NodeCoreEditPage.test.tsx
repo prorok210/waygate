@@ -73,7 +73,7 @@ describe('NodeCoreEditPage (/nodes/$id/core/edit)', () => {
     await waitFor(() => expect(screen.getByTestId('core-edit-loc')).toHaveTextContent('/nodes/1?tab=core'));
   });
 
-  it('shows Configure HAProxy title and Not installed on host badge when targeting uninstalled core on agent-only node', async () => {
+  it('blocks direct edit of uninstalled HAProxy and sing-box on agent-only node', async () => {
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         node: makeNode({
@@ -84,10 +84,12 @@ describe('NodeCoreEditPage (/nodes/$id/core/edit)', () => {
           installed_cores: [
             { type: 'xray', available: true, version: '25.5.1', service_active: false, managed: true },
             { type: 'haproxy', available: false, service_active: false, managed: false },
+            { type: 'singbox', available: false, service_active: false, managed: false },
           ],
         }),
       }),
     );
+    vi.spyOn(nodesApi, 'getCoreInstallStatus').mockResolvedValue({ state: 'idle', progress_pct: 0 });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue({
       node_id: 4,
       core_type: 'none',
@@ -102,14 +104,32 @@ describe('NodeCoreEditPage (/nodes/$id/core/edit)', () => {
       secrets_masked: false,
     });
 
-    const { wrapper } = renderWithProviders(<NodeCoreEditPage />, {
-      initialEntries: ['/nodes/4/core/edit?driver=haproxy'],
-      routePath: '/nodes/$id/core/edit',
-    });
-    render(wrapper);
+    const { wrapper, unmount } = (() => {
+      const rendered = renderWithProviders(<NodeCoreEditPage />, {
+        initialEntries: ['/nodes/4/core/edit?driver=haproxy'],
+        routePath: '/nodes/$id/core/edit',
+      });
+      const ctl = render(rendered.wrapper);
+      return { wrapper: rendered.wrapper, unmount: ctl.unmount };
+    })();
+    void wrapper;
 
     expect(await screen.findByRole('heading', { name: 'Configure HAProxy' })).toBeInTheDocument();
-    expect(screen.getByText('Not installed')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /Activate & Apply/i })).toBeInTheDocument();
+    expect(screen.getByTestId('node-core-uninstalled-guard')).toBeInTheDocument();
+    expect(screen.getByText('HAProxy is not installed on standby-fi-04')).toBeInTheDocument();
+    expect(screen.getByText('sudo apt install -y haproxy')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to Core selection' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Activate & Apply/i })).not.toBeInTheDocument();
+    unmount();
+
+    const singboxRendered = renderWithProviders(<NodeCoreEditPage />, {
+      initialEntries: ['/nodes/4/core/edit?driver=singbox'],
+      routePath: '/nodes/$id/core/edit',
+    });
+    render(singboxRendered.wrapper);
+    expect(await screen.findByText('sing-box is not installed on standby-fi-04')).toBeInTheDocument();
+    expect(screen.getByTestId('guard-install-core-btn')).toHaveTextContent('Install sing-box');
+    expect(screen.queryByRole('button', { name: /Activate & Apply/i })).not.toBeInTheDocument();
   });
 });

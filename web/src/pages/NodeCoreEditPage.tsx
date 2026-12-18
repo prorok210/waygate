@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate, useParams } from '@tanstack/react-router';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
+import type { InstallNodeCoreRequest } from '@/api/types';
 import {
   Button,
   Chevron,
@@ -16,7 +17,17 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
-import { NodeConfigWorkbench, isNodeCoreConfigured, nodesQueries } from '@/modules/nodes';
+import {
+  CoreInstallProgressBanner,
+  NodeConfigWorkbench,
+  NodeCoreUninstalledGuard,
+  XrayInstallDialog,
+  isNodeCoreConfigured,
+  nodesQueries,
+  resolveInstalledCoreInfo,
+  useNodeCoreInstall,
+  useNodeCoreReleases,
+} from '@/modules/nodes';
 
 export function NodeCoreEditPage() {
   const { id } = useParams({ strict: false });
@@ -26,6 +37,7 @@ export function NodeCoreEditPage() {
 
   const [isDirty, setIsDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [installDialogOpen, setInstallDialogOpen] = useState(false);
   const allowLeaveRef = useRef(false);
 
   const trimmedId = (id ?? '').trim();
@@ -53,6 +65,23 @@ export function NodeCoreEditPage() {
     ...nodesQueries.list(undefined),
     enabled: validNodeId !== null,
   });
+
+  const guardDriver =
+    detailQuery.data && !isNodeCoreConfigured(detailQuery.data.node)
+      ? (initialDriver ?? 'xray')
+      : (initialDriver ?? detailQuery.data?.node.core_type);
+  const guardIsInstallable = guardDriver === 'xray' || guardDriver === 'singbox';
+  const guardTargetMissing =
+    detailQuery.data?.node &&
+    (guardDriver === 'xray' || guardDriver === 'haproxy' || guardDriver === 'singbox')
+      ? resolveInstalledCoreInfo(detailQuery.data.node, guardDriver).state === 'not_installed'
+      : false;
+
+  const coreInstall = useNodeCoreInstall(validNodeId, guardTargetMissing && guardIsInstallable);
+  const coreReleases = useNodeCoreReleases(
+    validNodeId,
+    installDialogOpen && guardIsInstallable ? guardDriver : null,
+  );
 
   const configuredForGuard = detailQuery.data ? isNodeCoreConfigured(detailQuery.data.node) : false;
   const shouldBlockNav = isDirty && configuredForGuard;
@@ -138,12 +167,10 @@ export function NodeCoreEditPage() {
   const isXray = effectiveDriver === 'xray';
   const isHaproxy = effectiveDriver === 'haproxy';
   const isSingbox = effectiveDriver === 'singbox';
-  const targetCoreMissingOnHost = (() => {
-    if ((!isXray && !isHaproxy && !isSingbox) || !Array.isArray(node.installed_cores)) return false;
-    const match = node.installed_cores.find((c) => c.type.trim().toLowerCase() === effectiveDriver);
-    if (match) return !match.available;
-    return node.installed_cores.length > 0 || node.last_seen_at !== null;
-  })();
+  const targetCoreMissingOnHost =
+    isXray || isHaproxy || isSingbox
+      ? resolveInstalledCoreInfo(node, effectiveDriver).state === 'not_installed'
+      : false;
   const pageTitle = isXray
     ? t('nodes.coreTab.configureXrayTitle')
     : isHaproxy
@@ -153,6 +180,15 @@ export function NodeCoreEditPage() {
         : isInitialSetup
           ? t('nodes.coreTab.setupPageTitle')
           : t('nodes.coreTab.editPageTitle');
+
+  const handleSubmitGuardInstall = async (request: InstallNodeCoreRequest) => {
+    try {
+      await coreInstall.startInstall(request);
+      setInstallDialogOpen(false);
+    } catch {
+      // Inline error state is rendered inside XrayInstallDialog from installMutation.error.
+    }
+  };
 
   return (
     <div data-testid="node-core-edit-page" className="flex flex-col gap-5">
@@ -219,19 +255,63 @@ export function NodeCoreEditPage() {
         </div>
       </header>
 
-      <NodeConfigWorkbench
-        key={`${node.id}-${initialDriver ?? node.core_type}-${initialMode ?? 'default'}`}
-        nodeId={node.id}
-        agentAddr={node.agent_addr || node.tunnel?.remote_addr || node.agent_id || node.name}
-        node={node}
-        dnsProvider={detailQuery.data?.dns_provider ?? undefined}
-        chains={allChainsQuery.data?.items ?? chains}
-        nodes={allNodesQuery.data?.items ?? [node]}
-        initialDriver={initialDriver}
-        initialMode={initialMode}
-        onDirtyChange={setIsDirty}
-        onSaveSuccess={goBackToCoreTab}
-      />
+      {targetCoreMissingOnHost && (isXray || isSingbox || isHaproxy) ? (
+        <div className="flex flex-col gap-4">
+          {coreInstall.visibleStatus && coreInstall.visibleStatus.state !== 'idle' ? (
+            <CoreInstallProgressBanner
+              status={coreInstall.visibleStatus}
+              onDismiss={coreInstall.dismissBanner}
+            />
+          ) : null}
+          <NodeCoreUninstalledGuard
+            nodeName={node.name}
+            coreType={effectiveDriver}
+            nodeEnabled={node.enabled}
+            installActive={coreInstall.isActive}
+            refreshing={detailQuery.isFetching}
+            onInstall={
+              isXray || isSingbox
+                ? () => {
+                    coreInstall.installMutation.reset();
+                    setInstallDialogOpen(true);
+                  }
+                : undefined
+            }
+            onRefresh={() => void detailQuery.refetch()}
+            onBack={goBackToCoreTab}
+          />
+          {isXray || isSingbox ? (
+            <XrayInstallDialog
+              open={installDialogOpen}
+              onOpenChange={(next) => {
+                if (!next) coreInstall.installMutation.reset();
+                setInstallDialogOpen(next);
+              }}
+              nodeName={node.name}
+              coreType={effectiveDriver}
+              releaseCatalog={coreReleases}
+              submitting={coreInstall.installMutation.isPending}
+              submitError={coreInstall.installMutation.error}
+              onSubmit={handleSubmitGuardInstall}
+              onClearError={() => coreInstall.installMutation.reset()}
+            />
+          ) : null}
+        </div>
+      ) : (
+        <NodeConfigWorkbench
+          key={`${node.id}-${initialDriver ?? node.core_type}-${initialMode ?? 'default'}`}
+          nodeId={node.id}
+          agentAddr={node.agent_addr || node.tunnel?.remote_addr || node.agent_id || node.name}
+          node={node}
+          dnsProvider={detailQuery.data?.dns_provider ?? undefined}
+          chains={allChainsQuery.data?.items ?? chains}
+          nodes={allNodesQuery.data?.items ?? [node]}
+          initialDriver={initialDriver}
+          initialMode={initialMode}
+          onDirtyChange={setIsDirty}
+          onSaveSuccess={goBackToCoreTab}
+        />
+      )}
 
       <ConfirmDialog
         open={discardOpen || blocker.status === 'blocked'}

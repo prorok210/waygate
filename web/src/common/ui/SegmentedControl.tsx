@@ -23,6 +23,7 @@ export interface SegmentedControlProps<T extends string = string> {
   'aria-label': string;
   variant?: SegmentedControlVariant;
   size?: 'sm' | 'md';
+  fullWidth?: boolean;
   disabled?: boolean;
   className?: string;
 }
@@ -34,6 +35,7 @@ export function SegmentedControl<T extends string = string>({
   'aria-label': ariaLabel,
   variant = 'pill',
   size = 'sm',
+  fullWidth = false,
   disabled = false,
   className,
 }: SegmentedControlProps<T>) {
@@ -71,7 +73,9 @@ export function SegmentedControl<T extends string = string>({
       className={cn(
         variant === 'underline'
           ? 'inline-flex flex-wrap items-center gap-5'
-          : 'inline-flex items-center gap-0.5 rounded-md border border-line-hairline bg-input p-0.5',
+          : fullWidth
+            ? 'grid w-full auto-cols-fr grid-flow-col items-center gap-1 rounded-md border border-line-hairline bg-input p-1'
+            : 'inline-flex items-center gap-0.5 rounded-md border border-line-hairline bg-input p-0.5',
         className,
       )}
     >
@@ -94,6 +98,7 @@ export function SegmentedControl<T extends string = string>({
               ? '-mb-px h-10 border-b-2 border-transparent px-1 text-[0.8125rem] text-fg-secondary hover:text-fg data-[checked]:border-accent-signal data-[checked]:text-accent-signal'
               : cn(
                   'waygate-pill rounded-sm border border-transparent text-fg-secondary hover:text-fg',
+                  fullWidth && 'w-full',
                   size === 'sm' ? 'h-7 px-2.5 text-[0.75rem]' : 'h-8 px-3 text-[0.8125rem]',
                   'data-[checked]:waygate-pill-active data-[checked]:border-accent-signal/35 data-[checked]:text-fg',
                 ),

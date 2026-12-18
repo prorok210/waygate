@@ -49,6 +49,8 @@ export interface NodeCoreTabProps {
   onOpenXrayInstall: () => void;
   onOpenSingboxInstall?: () => void;
   onDismissCoreInstall: () => void;
+  onRefreshNode?: () => void;
+  refreshingNode?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
 }
 
@@ -69,6 +71,8 @@ export function NodeCoreTab({
   onOpenXrayInstall,
   onOpenSingboxInstall,
   onDismissCoreInstall,
+  onRefreshNode,
+  refreshingNode = false,
 }: NodeCoreTabProps) {
   const { t } = useI18n();
   const statusLabel = useStatusLabel();
@@ -103,6 +107,8 @@ export function NodeCoreTab({
           installActive={coreInstallActive}
           onOpenXrayInstall={onOpenXrayInstall}
           onOpenSingboxInstall={onOpenSingboxInstall}
+          onRefreshNode={onRefreshNode}
+          refreshingNode={refreshingNode}
         />
       </div>
     );

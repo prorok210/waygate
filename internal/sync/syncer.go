@@ -173,6 +173,9 @@ type ClusterSyncer struct {
 	appliedNodes         map[int64]nodeAppliedConfig
 	completedInstallJobs map[int64]string
 	agentTLSCertsDirs    map[int64]string
+
+	releaseCacheMu sync.Mutex
+	releaseCache   map[string]cachedCoreReleases
 }
 
 type nodeAppliedConfig struct {
@@ -227,6 +230,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		appliedNodes:         make(map[int64]nodeAppliedConfig),
 		completedInstallJobs: make(map[int64]string),
 		agentTLSCertsDirs:    make(map[int64]string),
+		releaseCache:         make(map[string]cachedCoreReleases),
 	}, nil
 }
 
