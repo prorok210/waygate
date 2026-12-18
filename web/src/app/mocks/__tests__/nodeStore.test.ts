@@ -21,9 +21,9 @@ describe('MSW nodeStore', () => {
     resetMockState();
   });
 
-  it('seeds a 4th agent-only node (standby-fi-04) alongside configured nodes', () => {
+  it('seeds a 4th agent-only node (standby-fi-04) and a 5th sing-box node (edge-nl-05)', () => {
     const nodes = listMockNodes();
-    expect(nodes).toHaveLength(4);
+    expect(nodes).toHaveLength(5);
 
     const standby = nodes.find((n) => n.name === 'standby-fi-04');
     expect(standby).toBeDefined();
@@ -34,6 +34,12 @@ describe('MSW nodeStore', () => {
     expect(standby?.public_ipv6).toBe('2001:db8::84');
     expect(standby?.installed_cores?.find((c) => c.type === 'xray')?.available).toBe(false);
     expect(standby?.installed_cores?.find((c) => c.type === 'haproxy')?.available).toBe(true);
+
+    const singboxNode = nodes.find((n) => n.name === 'edge-nl-05');
+    expect(singboxNode?.core_type).toBe('singbox');
+    expect(singboxNode?.client_inbounds?.map((ib) => ib.tag)).toEqual(['hy2-8443', 'tuic-9443']);
+    const sbDetail = buildMockNodeDetail(singboxNode!.id);
+    expect(sbDetail?.chains.map((c) => c.name)).toEqual(['nl-hy2-direct']);
 
     const detail = buildMockNodeDetail(standby!.id);
     expect(detail?.xray_status.xray_up).toBe(false);
@@ -55,12 +61,12 @@ describe('MSW nodeStore', () => {
       wg_ip: '10.250.0.5',
     });
 
-    expect(created.id).toBe(5);
+    expect(created.id).toBe(6);
     expect(created.core_type).toBe('none');
     expect(created.core_configured).toBe(false);
     expect(created.core_running).toBe(false);
     expect(getMockNode(created.id)?.name).toBe('fresh-nl-05');
-    expect(listMockNodes()).toHaveLength(5);
+    expect(listMockNodes()).toHaveLength(6);
 
     const detail = buildMockNodeDetail(created.id);
     expect(detail?.node.name).toBe('fresh-nl-05');
@@ -111,7 +117,7 @@ describe('MSW nodeStore', () => {
     expect(deleteMockNode(4)).toBe(true);
     expect(deleteMockNode(4)).toBe(false);
     expect(getMockNode(4)).toBeUndefined();
-    expect(listMockNodes()).toHaveLength(3);
+    expect(listMockNodes()).toHaveLength(4);
   });
 
   it('reconciles enabled and core_type patches and keeps agent-only timeseries zero-user / zero-xray-up', () => {
