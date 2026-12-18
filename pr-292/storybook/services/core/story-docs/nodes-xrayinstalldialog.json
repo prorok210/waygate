@@ -1,0 +1,510 @@
+{
+  "components": {
+    "nodes-xrayinstalldialog": {
+      "id": "nodes-xrayinstalldialog",
+      "name": "XrayInstallDialog",
+      "path": "./src/modules/nodes/ui/XrayInstallDialog.stories.tsx",
+      "import": "import { XrayInstallDialog } from './XrayInstallDialog';\nimport { ApiError } from '@/api/client';",
+      "stories": {
+        "nodes-xrayinstalldialog--fresh-install": {
+          "id": "nodes-xrayinstalldialog--fresh-install",
+          "name": "Fresh Install",
+          "snippet": "const FreshInstall = () => (\n  <XrayInstallDialog\n    open\n    nodeName=\"agent-fresh-01\"\n    submitting={false}\n    onOpenChange={() => {}}\n    onSubmit={() => {}}\n    installedVersion={undefined}\n    managed={false}\n  />\n);",
+          "template": [
+            "const FreshInstall = () => (\n  <XrayInstallDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"agent-fresh-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitting",
+              "text": "\n    submitting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSubmit",
+              "text": "\n    onSubmit={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installedVersion",
+              "text": "\n    installedVersion={undefined}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "managed",
+              "text": "\n    managed={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "nodeName",
+                "submitting",
+                "onOpenChange",
+                "onSubmit",
+                "installedVersion",
+                "managed"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-xrayinstalldialog--upgrade-managed": {
+          "id": "nodes-xrayinstalldialog--upgrade-managed",
+          "name": "Upgrade Managed",
+          "snippet": "const UpgradeManaged = () => (\n  <XrayInstallDialog\n    open\n    nodeName=\"core-de-02\"\n    submitting={false}\n    onOpenChange={() => {}}\n    onSubmit={() => {}}\n    installedVersion=\"25.4.0\"\n    managed\n  />\n);",
+          "template": [
+            "const UpgradeManaged = () => (\n  <XrayInstallDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitting",
+              "text": "\n    submitting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSubmit",
+              "text": "\n    onSubmit={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installedVersion",
+              "text": "\n    installedVersion=\"25.4.0\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "managed",
+              "text": "\n    managed",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "nodeName",
+                "submitting",
+                "onOpenChange",
+                "onSubmit",
+                "installedVersion",
+                "managed"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-xrayinstalldialog--conflict-version-already-installed": {
+          "id": "nodes-xrayinstalldialog--conflict-version-already-installed",
+          "name": "Conflict Version Already Installed",
+          "snippet": "const ConflictVersionAlreadyInstalled = () => (\n  <XrayInstallDialog\n    open\n    nodeName=\"core-de-02\"\n    submitting={false}\n    onOpenChange={() => {}}\n    onSubmit={() => {}}\n    installedVersion=\"25.5.1\"\n    managed\n    submitError={new ApiError({\n      status: 409,\n      code: 'version_already_installed',\n      error: 'xray v25.5.1 is already installed on node',\n    })}\n  />\n);",
+          "template": [
+            "const ConflictVersionAlreadyInstalled = () => (\n  <XrayInstallDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitting",
+              "text": "\n    submitting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSubmit",
+              "text": "\n    onSubmit={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installedVersion",
+              "text": "\n    installedVersion=\"25.5.1\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "managed",
+              "text": "\n    managed",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitError",
+              "text": "\n    submitError={new ApiError({\n      status: 409,\n      code: 'version_already_installed',\n      error: 'xray v25.5.1 is already installed on node',\n    })}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "nodeName",
+                "submitting",
+                "onOpenChange",
+                "onSubmit",
+                "installedVersion",
+                "managed",
+                "submitError"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-xrayinstalldialog--conflict-install-in-progress": {
+          "id": "nodes-xrayinstalldialog--conflict-install-in-progress",
+          "name": "Conflict Install In Progress",
+          "snippet": "const ConflictInstallInProgress = () => (\n  <XrayInstallDialog\n    open\n    nodeName=\"core-de-02\"\n    submitting={false}\n    onOpenChange={() => {}}\n    onSubmit={() => {}}\n    installedVersion=\"25.4.0\"\n    managed\n    submitError={new ApiError({\n      status: 409,\n      code: 'install_in_progress',\n      error: 'another core installation job is already active',\n    })}\n  />\n);",
+          "template": [
+            "const ConflictInstallInProgress = () => (\n  <XrayInstallDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitting",
+              "text": "\n    submitting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSubmit",
+              "text": "\n    onSubmit={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installedVersion",
+              "text": "\n    installedVersion=\"25.4.0\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "managed",
+              "text": "\n    managed",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitError",
+              "text": "\n    submitError={new ApiError({\n      status: 409,\n      code: 'install_in_progress',\n      error: 'another core installation job is already active',\n    })}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "nodeName",
+                "submitting",
+                "onOpenChange",
+                "onSubmit",
+                "installedVersion",
+                "managed",
+                "submitError"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-xrayinstalldialog--russian-locale": {
+          "id": "nodes-xrayinstalldialog--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <XrayInstallDialog\n    open\n    nodeName=\"core-de-02\"\n    submitting={false}\n    onOpenChange={() => {}}\n    onSubmit={() => {}}\n    installedVersion=\"25.4.0\"\n    managed\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <XrayInstallDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitting",
+              "text": "\n    submitting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSubmit",
+              "text": "\n    onSubmit={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installedVersion",
+              "text": "\n    installedVersion=\"25.4.0\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "managed",
+              "text": "\n    managed",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "nodeName",
+                "submitting",
+                "onOpenChange",
+                "onSubmit",
+                "installedVersion",
+                "managed"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-xrayinstalldialog--singbox-release-picker": {
+          "id": "nodes-xrayinstalldialog--singbox-release-picker",
+          "name": "Singbox Release Picker",
+          "snippet": "const SingboxReleasePicker = () => (\n  <XrayInstallDialog\n    open\n    nodeName=\"edge-eu-01\"\n    submitting={false}\n    onOpenChange={() => {}}\n    onSubmit={() => {}}\n    coreType=\"singbox\"\n    installedVersion=\"1.11.4\"\n    managed\n    releaseCatalog={{\n      items: [\n        {\n          version: '1.12.2',\n          tag: 'v1.12.2',\n          published_at: '2026-12-10T10:00:00Z',\n          latest: true,\n          prerelease: false,\n          asset_name: 'sing-box-1.12.2-linux-amd64.tar.gz',\n          sha256: 'a3f9c81e72b04d6f81c2e5a9b4d70f3e6c8a1b2d9e4f7a0c3b6d8e1f49b2d710',\n          download_url:\n            'https://github.com/SagerNet/sing-box/releases/download/v1.12.2/sing-box-1.12.2-linux-amd64.tar.gz',\n        },\n        {\n          version: '1.11.4',\n          tag: 'v1.11.4',\n          published_at: '2026-10-14T10:00:00Z',\n          latest: false,\n          prerelease: false,\n          asset_name: 'sing-box-1.11.4-linux-amd64.tar.gz',\n          sha256: '9c1d4e7f2a8b5c0d3e6f9a2b5c8d1e4f7a0b3c6d9e2f5a8b1c4d7e0f3a6b9c84',\n          download_url:\n            'https://github.com/SagerNet/sing-box/releases/download/v1.11.4/sing-box-1.11.4-linux-amd64.tar.gz',\n        },\n      ],\n      loading: false,\n      error: false,\n      arch: 'amd64',\n      repo: 'SagerNet/sing-box',\n      includePrerelease: false,\n      onIncludePrereleaseChange: () => {},\n      onRefresh: () => {},\n    }}\n  />\n);",
+          "template": [
+            "const SingboxReleasePicker = () => (\n  <XrayInstallDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitting",
+              "text": "\n    submitting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSubmit",
+              "text": "\n    onSubmit={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreType",
+              "text": "\n    coreType=\"singbox\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installedVersion",
+              "text": "\n    installedVersion=\"1.11.4\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "managed",
+              "text": "\n    managed",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "releaseCatalog",
+              "text": "\n    releaseCatalog={{\n      items: [\n        {\n          version: '1.12.2',\n          tag: 'v1.12.2',\n          published_at: '2026-12-10T10:00:00Z',\n          latest: true,\n          prerelease: false,\n          asset_name: 'sing-box-1.12.2-linux-amd64.tar.gz',\n          sha256: 'a3f9c81e72b04d6f81c2e5a9b4d70f3e6c8a1b2d9e4f7a0c3b6d8e1f49b2d710',\n          download_url:\n            'https://github.com/SagerNet/sing-box/releases/download/v1.12.2/sing-box-1.12.2-linux-amd64.tar.gz',\n        },\n        {\n          version: '1.11.4',\n          tag: 'v1.11.4',\n          published_at: '2026-10-14T10:00:00Z',\n          latest: false,\n          prerelease: false,\n          asset_name: 'sing-box-1.11.4-linux-amd64.tar.gz',\n          sha256: '9c1d4e7f2a8b5c0d3e6f9a2b5c8d1e4f7a0b3c6d9e2f5a8b1c4d7e0f3a6b9c84',\n          download_url:\n            'https://github.com/SagerNet/sing-box/releases/download/v1.11.4/sing-box-1.11.4-linux-amd64.tar.gz',\n        },\n      ],\n      loading: false,\n      error: false,\n      arch: 'amd64',\n      repo: 'SagerNet/sing-box',\n      includePrerelease: false,\n      onIncludePrereleaseChange: () => {},\n      onRefresh: () => {},\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "nodeName",
+                "submitting",
+                "onOpenChange",
+                "onSubmit",
+                "coreType",
+                "installedVersion",
+                "managed",
+                "releaseCatalog"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-xrayinstalldialog--git-hub-unavailable-fallback": {
+          "id": "nodes-xrayinstalldialog--git-hub-unavailable-fallback",
+          "name": "Git Hub Unavailable Fallback",
+          "snippet": "const GitHubUnavailableFallback = () => (\n  <XrayInstallDialog\n    open\n    nodeName=\"edge-eu-01\"\n    submitting={false}\n    onOpenChange={() => {}}\n    onSubmit={() => {}}\n    coreType=\"singbox\"\n    releaseCatalog={{\n      items: [],\n      loading: false,\n      error: true,\n      arch: 'amd64',\n      includePrerelease: false,\n      onIncludePrereleaseChange: () => {},\n      onRefresh: () => {},\n    }}\n  />\n);",
+          "template": [
+            "const GitHubUnavailableFallback = () => (\n  <XrayInstallDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitting",
+              "text": "\n    submitting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSubmit",
+              "text": "\n    onSubmit={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreType",
+              "text": "\n    coreType=\"singbox\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "releaseCatalog",
+              "text": "\n    releaseCatalog={{\n      items: [],\n      loading: false,\n      error: true,\n      arch: 'amd64',\n      includePrerelease: false,\n      onIncludePrereleaseChange: () => {},\n      onRefresh: () => {},\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "nodeName",
+                "submitting",
+                "onOpenChange",
+                "onSubmit",
+                "coreType",
+                "releaseCatalog"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
