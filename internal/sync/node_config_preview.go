@@ -100,20 +100,18 @@ func maxChainIDInSlice(chains []xray.ChainConfig) int64 {
 }
 
 func resolveEnabledPreviewInbounds(prep *preparedCandidate, nodeID int64) []core.ClientInboundDescriptor {
-	var enabled []core.ClientInboundDescriptor
 	if nc, ok := prep.loaded.nodeContexts[nodeID]; ok {
 		if descs, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), nc); err == nil {
+			var enabled []core.ClientInboundDescriptor
 			for _, d := range descs {
 				if d.Enabled {
 					enabled = append(enabled, d)
 				}
 			}
+			return enabled
 		}
 	}
-	if len(enabled) == 0 {
-		return []core.ClientInboundDescriptor{{Tag: "", IsDefault: true, Enabled: true}}
-	}
-	return enabled
+	return []core.ClientInboundDescriptor{{Tag: "", IsDefault: true, Enabled: true}}
 }
 
 func buildSyntheticPreviewChain(chainID int64, nodeName string, nodeID int64, inb core.ClientInboundDescriptor) xray.ChainConfig {

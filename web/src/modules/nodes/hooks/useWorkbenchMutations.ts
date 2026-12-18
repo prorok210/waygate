@@ -27,7 +27,7 @@ export interface UseWorkbenchMutationsOptions {
   onCloseResetDialog: () => void;
   onCloseCoreSwitchDialog?: () => void;
   onSaveSuccess?: (applied: boolean) => void;
-  onAppendShortId: (shortId: string) => void;
+  onReplaceShortId: (shortId: string) => void;
 }
 
 export function useWorkbenchMutations({
@@ -43,7 +43,7 @@ export function useWorkbenchMutations({
   onCloseResetDialog,
   onCloseCoreSwitchDialog,
   onSaveSuccess,
-  onAppendShortId,
+  onReplaceShortId,
 }: UseWorkbenchMutationsOptions) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -296,7 +296,7 @@ export function useWorkbenchMutations({
     },
     onSuccess: (kp) => {
       setGeneratedPublicKey(kp.public_key);
-      onAppendShortId(kp.short_id);
+      onReplaceShortId(kp.short_id);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(nodeId) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });

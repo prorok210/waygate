@@ -32,8 +32,13 @@ func syncCoreSecurityDefaults(cfg *XrayCoreConfig) error {
 	if cfg.SecurityMode == xray.SecurityModeNone && cfg.NoneListenAddr == "" {
 		cfg.NoneListenAddr = xray.DefaultNoneListenAddr
 	}
-	if cfg.SecurityMode == xray.SecurityModeNone && cfg.ClientTransport == xray.ClientTransportVision {
-		return fmt.Errorf("core: client_transport %q is incompatible with security_mode %q", xray.ClientTransportVision, xray.SecurityModeNone)
+	if cfg.EffectivePrimaryInboundEnabled() {
+		if cfg.SecurityMode == xray.SecurityModeNone && cfg.ClientTransport == xray.ClientTransportVision {
+			return fmt.Errorf("core: client_transport %q is incompatible with security_mode %q", xray.ClientTransportVision, xray.SecurityModeNone)
+		}
+		if cfg.XHTTPDownload != nil && cfg.XHTTPDownload.Enabled && cfg.ClientTransport != xray.ClientTransportXHTTP {
+			return fmt.Errorf("core: xhttp_download requires client_transport %q (got %q)", xray.ClientTransportXHTTP, cfg.ClientTransport)
+		}
 	}
 	cfg.TransitSecurityMode = firstNonEmpty(cfg.TransitSecurityMode, xray.SecurityModeReality)
 	if cfg.TransitSecurityMode == xray.SecurityModeNone && cfg.TransitNoneListenAddr == "" {
@@ -41,9 +46,6 @@ func syncCoreSecurityDefaults(cfg *XrayCoreConfig) error {
 	}
 	if cfg.TransitSecurityMode == xray.SecurityModeNone && cfg.TransitTransport == xray.TransitTransportVision {
 		return fmt.Errorf("core: transit_transport %q is incompatible with transit_security_mode %q", xray.TransitTransportVision, xray.SecurityModeNone)
-	}
-	if cfg.XHTTPDownload != nil && cfg.XHTTPDownload.Enabled && cfg.ClientTransport != xray.ClientTransportXHTTP {
-		return fmt.Errorf("core: xhttp_download requires client_transport %q (got %q)", xray.ClientTransportXHTTP, cfg.ClientTransport)
 	}
 	return nil
 }
@@ -119,7 +121,7 @@ func validateCoreTLSFilePaths(cfg *XrayCoreConfig, secMode, certSrc string) erro
 			return err
 		}
 	}
-	if secMode == xray.SecurityModeTLS && certSrc == xray.TLSCertSourceCustom {
+	if cfg.EffectivePrimaryInboundEnabled() && secMode == xray.SecurityModeTLS && certSrc == xray.TLSCertSourceCustom {
 		if err := xray.ValidateLocalFilePath(cfg.TLSCertFile, "tls_cert_file"); err != nil {
 			return err
 		}
@@ -140,7 +142,7 @@ func validateXrayCoreNoneAndCDN(cfg *XrayCoreConfig, secMode string) error {
 			cfg.NoneListenAddr = listen
 		}
 	}
-	if secMode == xray.SecurityModeNone && cfg.ClientTransport == xray.ClientTransportVision {
+	if cfg.EffectivePrimaryInboundEnabled() && secMode == xray.SecurityModeNone && cfg.ClientTransport == xray.ClientTransportVision {
 		return fmt.Errorf("core: client_transport %q is incompatible with security_mode %q", xray.ClientTransportVision, xray.SecurityModeNone)
 	}
 	if cfg.CDNHost != "" {
@@ -323,6 +325,9 @@ func validateXrayCoreTransitXHTTPAndWS(cfg *XrayCoreConfig) error {
 }
 
 func validateXrayCoreTransitPortConflicts(cfg *XrayCoreConfig, tSecMode string) error {
+	if !cfg.EffectivePrimaryInboundEnabled() {
+		return nil
+	}
 	primaryListenPort, transitPort, primaryCoverPort, _ := effectivePrimaryPorts(cfg)
 	if transitPort == primaryListenPort {
 		return fmt.Errorf("core: transit_port (%d) collides with primary inbound listen port (%d)", transitPort, primaryListenPort)
@@ -337,7 +342,7 @@ func validateXrayCoreTransitPortConflicts(cfg *XrayCoreConfig, tSecMode string) 
 
 func validateXrayCoreXHTTPDownload(cfg *XrayCoreConfig) error {
 	dl := cfg.XHTTPDownload
-	if dl == nil || !dl.Enabled {
+	if dl == nil || !dl.Enabled || !cfg.EffectivePrimaryInboundEnabled() {
 		return nil
 	}
 	effTransport := cfg.ClientTransport

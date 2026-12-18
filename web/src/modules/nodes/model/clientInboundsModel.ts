@@ -193,24 +193,26 @@ export function resolveNodeOccupiedPorts(
   node?: NodeDTO,
   excludeInboundIndex?: number,
 ): {
-  primaryPort: number;
+  primaryPort: number | null;
   transitPort: number;
   primaryCoverPort: number | null;
   primaryUsesMux: boolean;
   otherInboundPorts: Set<number>;
   otherCoverPorts: Set<number>;
 } {
-  const primaryPort = resolvePrimaryListenPort(coreConfig, node);
+  const primaryEnabled = coreConfig.primary_inbound_enabled !== false;
+  const primaryPort = primaryEnabled ? resolvePrimaryListenPort(coreConfig, node) : null;
   const transitPort = asOptPosInt(coreConfig.transit_port) ?? node?.transit_port ?? 8444;
   const primarySec = normalizeXraySecurityMode(coreConfig.security_mode);
   const primaryRealityMode =
     asRealityMode(coreConfig.reality_mode) || asRealityMode(node?.reality_mode) || 'self_steal';
   const primaryUsesMux =
-    typeof coreConfig.exit_sni_mux === 'boolean'
+    primaryEnabled &&
+    (typeof coreConfig.exit_sni_mux === 'boolean'
       ? coreConfig.exit_sni_mux
-      : Boolean(node?.exit_sni_mux || node?.behind_sni_mux);
+      : Boolean(node?.exit_sni_mux || node?.behind_sni_mux));
   const primaryCoverPort =
-    primarySec === 'reality' && primaryRealityMode === 'self_steal'
+    primaryEnabled && primarySec === 'reality' && primaryRealityMode === 'self_steal'
       ? (asOptPosInt(coreConfig.cover_tls_port) ?? node?.cover_tls_port ?? 9443)
       : null;
   const inbounds = parseXrayClientInbounds(coreConfig);
@@ -233,7 +235,7 @@ export function suggestNextInboundPort(coreConfig: Record<string, unknown>, node
     resolveNodeOccupiedPorts(coreConfig, node);
   const busy = new Set<number>([
     XRAY_API_PORT,
-    primaryPort,
+    ...(primaryPort !== null ? [primaryPort] : []),
     transitPort,
     ...(primaryCoverPort !== null ? [primaryCoverPort] : []),
     ...otherInboundPorts,

@@ -1,7 +1,18 @@
 import { useState } from 'react';
 import type { NodeDTO, ProviderDTO, ProviderZoneDTO, XraySecurityMode } from '@/api/types';
+import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import { parseOptionalUnsignedInt } from '@/common/numericInput';
-import { Button, FormField, Key, SegmentedControl, Select, TextInput } from '@/common/ui';
+import {
+  Button,
+  Check,
+  Copy,
+  FormField,
+  Key,
+  SegmentedControl,
+  Select,
+  TextInput,
+  useToast,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   parseShortIdsInput,
@@ -45,6 +56,15 @@ export function XrayTransitIdentitySection({
   onGenerateKeypair,
 }: XrayTransitIdentitySectionProps) {
   const { t } = useI18n();
+  const { toast } = useToast();
+  const { copiedKey, copy } = useCopyFeedback({
+    onSuccess: () =>
+      toast({
+        severity: 'success',
+        title: t('common.copied', { label: t('cores.xrayForm.generatedPublicKey') }),
+      }),
+    onError: () => toast({ severity: 'error', title: t('common.copyFailed') }),
+  });
   const [shortIdsDraft, setShortIdsDraft] = useState<string | null>(null);
   const shortIdsDisplay = shortIdsDraft ?? values.short_ids.join(', ');
 
@@ -133,14 +153,32 @@ export function XrayTransitIdentitySection({
               {t('cores.xrayForm.nodeRealityKeypairTitle')}
             </span>
             {realityPublicKey ? (
-              <code
-                data-testid="xray-reality-public-key"
-                translate="no"
-                title={realityPublicKey}
-                className="type-mono-sm text-fg-secondary"
-              >
-                {truncateKey(realityPublicKey)}
-              </code>
+              <div className="flex items-center gap-1.5">
+                <code
+                  data-testid="xray-reality-public-key"
+                  translate="no"
+                  title={realityPublicKey}
+                  className="type-mono-sm text-fg-secondary"
+                >
+                  {truncateKey(realityPublicKey)}
+                </code>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="size-7 shrink-0 p-0 text-fg-muted hover:text-fg"
+                  data-testid="xray-reality-public-key-copy"
+                  aria-label={t('cores.xrayForm.copyRealityPublicKey')}
+                  title={t('cores.xrayForm.copyRealityPublicKey')}
+                  onClick={() => void copy('xray-pub', realityPublicKey)}
+                >
+                  {copiedKey === 'xray-pub' ? (
+                    <Check size={13} className="text-ok" aria-hidden="true" />
+                  ) : (
+                    <Copy size={13} aria-hidden="true" />
+                  )}
+                </Button>
+              </div>
             ) : (
               <span className="type-meta text-fg-muted">{t('cores.xrayForm.nodeRealityKeypairUnset')}</span>
             )}

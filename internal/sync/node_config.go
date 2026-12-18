@@ -1050,12 +1050,18 @@ func validateCandidateClientInboundRefs(
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrConfigValidation, err)
 	}
+	isXray := candidateCtx.EffectiveCoreType() == core.CoreTypeXray
 	for _, ch := range chains {
 		tag := strings.TrimSpace(ch.ClientInboundTag)
-		if tag == "" {
+		if !chainTerminatesOnNode(ch.Hops, prevByID, mergedByID, candidateNode.ID) {
 			continue
 		}
-		if !chainTerminatesOnNode(ch.Hops, prevByID, mergedByID, candidateNode.ID) {
+		if tag == "" {
+			if isXray {
+				if _, found := core.FindClientInbound(inbounds, ""); !found {
+					return fmt.Errorf("%w: cannot disable primary client inbound on node %q while chain %q references it", ErrConfigConflict, candidateNode.Name, ch.Name)
+				}
+			}
 			continue
 		}
 		desc, found := core.FindClientInbound(inbounds, tag)

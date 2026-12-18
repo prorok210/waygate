@@ -22,11 +22,11 @@ import {
 } from '../model/nodeCoreModel';
 import { withStarterSingboxInbound } from '../model/singboxModel';
 import {
-  appendShortIdToConfig,
   buildWorkbenchDiffState,
   computeWorkbenchBudgets,
   computeWorkbenchDirty,
   findWorkbenchValidationIssue,
+  replaceShortIdInConfig,
   resolveEditorJsonError,
   resolveWorkbenchDriverState,
 } from '../model/workbenchValidation';
@@ -298,8 +298,8 @@ export function useNodeConfigWorkbench({
     onCloseResetDialog: () => setResetConfirmOpen(false),
     onCloseCoreSwitchDialog: () => setPendingCoreSwitchApply(null),
     onSaveSuccess,
-    onAppendShortId: (shortId) => {
-      setDraftCoreConfig((prev) => appendShortIdToConfig(prev, shortId, node?.reality_short_id));
+    onReplaceShortId: (shortId) => {
+      setDraftCoreConfig((prev) => replaceShortIdInConfig(prev, shortId));
     },
   });
 

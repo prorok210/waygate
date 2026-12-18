@@ -526,3 +526,76 @@ func TestRealityHelpersAndRoutingSigWithClientInbounds(t *testing.T) {
 	assert.NotEmpty(t, sigNamed)
 	assert.NotEqual(t, sigNamed, sigSplit)
 }
+
+func TestXrayPrimaryInboundDisabledZeroInbounds(t *testing.T) {
+	kp, err := GenerateRealityKeypair()
+	require.NoError(t, err)
+
+	exitNode := NodeConfig{
+		ID:                2,
+		Name:              "exit-no-primary",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.32",
+		WGIP:              "10.250.0.32",
+		RealitySNI:        "exit.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		Enabled:           true,
+		CoreConfigJSON: `{
+			"primary_inbound_enabled": false,
+			"security_mode": "tls",
+			"tls_cert_source": "managed_acme",
+			"tls_sni": "unused-primary.example.com"
+		}`,
+	}
+	assert.False(t, NodeHasEnabledRealityInbound(exitNode))
+	specs, err := ExtractNodeManagedTLSSpecs(exitNode)
+	require.NoError(t, err)
+	assert.Empty(t, specs)
+
+	entryNode := NodeConfig{
+		ID:                1,
+		Name:              "entry",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.31",
+		WGIP:              "10.250.0.31",
+		RealitySNI:        "entry.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		Enabled:           true,
+	}
+	// Chain targeting primary "" on exitNode must fail closed.
+	_, err = BuildNodeConfig(ClusterState{
+		Nodes: []NodeConfig{exitNode},
+		Chains: []ChainConfig{{
+			ID:         1,
+			Name:       "bad-primary",
+			EgressMode: ChainModeDirect,
+			Enabled:    true,
+			Hops:       []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 2}},
+		}},
+	}, exitNode.Name)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "primary client inbound is disabled")
+
+	// Multi-hop chain using exitNode only as hop 1 compiles cleanly with zero client inbounds.
+	cfg, err := BuildNodeConfig(ClusterState{
+		Nodes: []NodeConfig{entryNode, exitNode},
+		Chains: []ChainConfig{{
+			ID:         2,
+			Name:       "ok-hop1",
+			EgressMode: ChainModeDirect,
+			Enabled:    true,
+			Hops: []ChainHopConfig{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111112"},
+			},
+		}},
+	}, exitNode.Name)
+	require.NoError(t, err)
+	for _, inb := range cfg.Inbounds {
+		assert.NotContains(t, inb.Tag, "client-in")
+	}
+}

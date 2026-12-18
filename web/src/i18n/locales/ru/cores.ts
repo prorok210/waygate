@@ -209,6 +209,7 @@ export const coresRu = {
     applyKeysToNode: 'Применить ключи к узлу',
     applyingKeys: 'Сохранение ключей…',
     generatedPublicKey: 'Публичный ключ',
+    copyRealityPublicKey: 'Копировать публичный ключ REALITY',
     generatedShortId: 'Short ID',
     generatedKeyHint:
       'Short ID добавлен в конфигурацию ядра. Нажмите «Применить ключи к узлу», чтобы сохранить пару X25519.',
@@ -245,6 +246,7 @@ export const coresRu = {
     inboundsSubtitle:
       'Клиентские VLESS-входы этого узла. Цепочки по умолчанию используют Primary или выбирают любой именованный вход по тегу.',
     inboundsAddBtn: 'Добавить вход',
+    inboundsRestorePrimaryBtn: 'Восстановить основной вход',
     inboundsLimitReached: 'Достигнут лимит: максимум 16 дополнительных клиентских входов на узел.',
     inboundsPrimaryBadge: 'Основной',
     inboundsPrimaryDeleteBlockedTitle: 'Основной вход нельзя удалить',
@@ -259,6 +261,8 @@ export const coresRu = {
     inboundsEmptyTitle: 'Дополнительные входы не настроены',
     inboundsEmptyHint:
       'Все цепочки используют основной вход узла. Добавьте вход, чтобы принимать второй транспорт (например, Vision или WebSocket/CDN) на другом порту.',
+    inboundsNoneEnabledHint:
+      'Клиентские входы не настроены. Этот узел работает только для транзита или выхода, пока вы не добавите вход или не восстановите основной.',
     inboundsStagedBanner:
       'Изменения клиентских входов сохранены в локальном черновике. Нажмите «Сохранить и применить» ниже для отправки на узел.',
     inboundsDraftBadge: 'Черновик',

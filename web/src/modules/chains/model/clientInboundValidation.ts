@@ -94,10 +94,15 @@ export function getNodeClientInbounds(node: NodeDTO | null | undefined): ClientI
   if (coreType !== 'xray' && coreType !== 'singbox') {
     return [];
   }
-  if (Array.isArray(node.client_inbounds) && node.client_inbounds.length > 0) {
-    return node.client_inbounds;
+  if (Array.isArray(node.client_inbounds)) {
+    if (node.client_inbounds.length > 0) {
+      return node.client_inbounds;
+    }
+    if (coreType === 'xray' && node.core_config?.primary_inbound_enabled === false) {
+      return [];
+    }
   }
-  if (coreType === 'xray') {
+  if (coreType === 'xray' && node.core_config?.primary_inbound_enabled !== false) {
     return [synthesizePrimaryInboundDescriptor(node)];
   }
   return [];
@@ -115,6 +120,9 @@ export function resolveNodeClientInbound(
   if (inbounds.length === 0) return null;
   const trimmed = (tag ?? '').trim();
   if (!trimmed) {
+    if (getNodeCoreType(node) === 'xray') {
+      return inbounds.find((ib) => ib.is_default || ib.tag === '') ?? null;
+    }
     return inbounds.find((ib) => ib.is_default || ib.tag === '') ?? inbounds[0] ?? null;
   }
   return inbounds.find((ib) => ib.tag === trimmed) ?? null;

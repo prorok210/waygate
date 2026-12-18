@@ -321,18 +321,13 @@ export function computeWorkbenchDirty(params: {
   return stableJson(draftCoreConfig) !== stableJson(snapshot.core_config);
 }
 
-export function appendShortIdToConfig(
+export function replaceShortIdInConfig(
   prev: Record<string, unknown>,
   shortId: string,
-  fallbackShortId?: string,
 ): Record<string, unknown> {
-  const existing = Array.isArray(prev.short_ids)
-    ? prev.short_ids.filter((item): item is string => typeof item === 'string')
-    : fallbackShortId
-      ? [fallbackShortId]
-      : [];
-  const nextIds = existing.includes(shortId) ? existing : [...existing, shortId];
-  return { ...prev, short_ids: nextIds };
+  const trimmed = shortId.trim();
+  if (!trimmed) return prev;
+  return { ...prev, short_ids: [trimmed] };
 }
 
 export function resolveWorkbenchDriverState(params: {

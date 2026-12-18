@@ -69,6 +69,7 @@ type rawXrayCoreHints struct {
 	GRPCServiceName         string                  `json:"grpc_service_name"`
 	HTTPUpgradePath         string                  `json:"httpupgrade_path"`
 	HTTPUpgradeHost         string                  `json:"httpupgrade_host"`
+	PrimaryInboundEnabled   *bool                   `json:"primary_inbound_enabled"`
 	ClientInbounds          []rawClientInboundHints `json:"client_inbounds"`
 }
 
@@ -205,6 +206,7 @@ type parsedNodeHints struct {
 	domainStrategy          string
 	blockPrivateIPs         string
 	sniff                   *bool
+	primaryInboundEnabled   bool
 	singboxExplicitInb      bool
 }
 
@@ -214,10 +216,11 @@ func parseNodeCoreHints(n NodeConfig) (parsedNodeHints, error) {
 		return parsedNodeHints{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
 	hints := parsedNodeHints{
-		coreType:            ct,
-		securityMode:        SecurityModeReality,
-		transitSecurityMode: SecurityModeReality,
-		haDefaultPort:       DefaultPublicPort,
+		coreType:              ct,
+		securityMode:          SecurityModeReality,
+		transitSecurityMode:   SecurityModeReality,
+		haDefaultPort:         DefaultPublicPort,
+		primaryInboundEnabled: true,
 	}
 	if ct == CoreTypeNone {
 		return hints, nil
@@ -266,6 +269,9 @@ func parseHAProxyCoreHints(raw, nodeName string, hints parsedNodeHints) (parsedN
 }
 
 func applyXrayCoreHints(hints *parsedNodeHints, xh rawXrayCoreHints, nodeName string) error {
+	if xh.PrimaryInboundEnabled != nil {
+		hints.primaryInboundEnabled = *xh.PrimaryInboundEnabled
+	}
 	if xh.ClientTransport != "" {
 		ct, err := NormalizeCoreClientTransport(xh.ClientTransport)
 		if err != nil {
@@ -520,7 +526,7 @@ func applyXrayCoreTLSSourceAndPaths(hints *parsedNodeHints, xh rawXrayCoreHints,
 		}
 		hints.tlsKeyFile = xh.TLSKeyFile
 	}
-	if secMode == SecurityModeTLS && certSource == TLSCertSourceCustom {
+	if hints.primaryInboundEnabled && secMode == SecurityModeTLS && certSource == TLSCertSourceCustom {
 		if err := ValidateLocalFilePath(xh.TLSCertFile, "tls_cert_file"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
@@ -532,7 +538,7 @@ func applyXrayCoreTLSSourceAndPaths(hints *parsedNodeHints, xh rawXrayCoreHints,
 }
 
 func applyNodeManagedTLSHints(n NodeConfig, hints *parsedNodeHints) error {
-	if hints.securityMode == SecurityModeTLS && hints.tlsCertSource == TLSCertSourceManagedACME {
+	if hints.primaryInboundEnabled && hints.securityMode == SecurityModeTLS && hints.tlsCertSource == TLSCertSourceManagedACME {
 		certPath, keyPath, domain, err := ResolveManagedTLSCertPaths(n.TLSCertsDir, hints.tlsSNI, n.PublicDomain)
 		if err != nil {
 			return fmt.Errorf("xray: node %q: %w", n.Name, err)

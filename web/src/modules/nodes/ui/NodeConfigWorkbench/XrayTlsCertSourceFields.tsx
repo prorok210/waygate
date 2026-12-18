@@ -147,11 +147,7 @@ export function XrayTlsCertSourceFields({
             />
           </FormField>
         ) : (
-          <FormField
-            id={`${idPrefix}-tls-acme-challenge`}
-            label={t('cores.xrayForm.tlsAcmeChallengeLabel')}
-            helperText={t('cores.xrayForm.tlsAcmeChallengeHint')}
-          >
+          <FormField id={`${idPrefix}-tls-acme-challenge`} label={t('cores.xrayForm.tlsAcmeChallengeLabel')}>
             <Select
               id={`${idPrefix}-tls-acme-challenge`}
               value={effectiveChallenge}

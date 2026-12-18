@@ -335,10 +335,112 @@ func TestResolveChainGraphRejectsHAProxyL4PrimaryPortCollisionWithNamedInbound(t
 			Enabled:    true,
 			Hops: []xray.ChainHopConfig{
 				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyWG0},
+				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111112"},
 			},
 		}},
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "collides with named client_inbound")
+}
+
+func TestXrayDriverOptionalPrimaryInbound(t *testing.T) {
+	drv := NewXrayDriver()
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+
+	// 1. Transit/exit-only node with primary_inbound_enabled: false and 0 named inbounds.
+	exitOnly := xray.NodeConfig{
+		ID:                2,
+		Name:              "xray-exit-only",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.20",
+		WGIP:              "10.250.0.20",
+		RealitySNI:        "exit.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		Enabled:           true,
+		CoreConfigJSON: `{
+			"primary_inbound_enabled": false,
+			"security_mode": "tls",
+			"transit_transport": "ws"
+		}`,
+	}
+	ncExit := NodeContextFromNode(exitOnly)
+	require.NoError(t, drv.ValidateNode(ncExit))
+	inbs, err := drv.ClientInbounds(ncExit)
+	require.NoError(t, err)
+	assert.Empty(t, inbs)
+
+	specs, err := drv.ManagedTLSSpecs(ncExit)
+	require.NoError(t, err)
+	assert.Empty(t, specs)
+
+	// 2. Named inbound on port 443 succeeds when primary is disabled, and chains targeting "" fail closed.
+	named443 := exitOnly
+	named443.CoreConfigJSON = `{
+		"primary_inbound_enabled": false,
+		"client_inbounds": [{
+			"tag": "ws-443",
+			"port": 443,
+			"transport": "ws",
+			"security_mode": "tls",
+			"tls_cert_source": "managed_acme",
+			"tls_sni": "ws.example.com"
+		}]
+	}`
+	ncNamed := NodeContextFromNode(named443)
+	require.NoError(t, drv.ValidateNode(ncNamed))
+	inbsNamed, err := drv.ClientInbounds(ncNamed)
+	require.NoError(t, err)
+	require.Len(t, inbsNamed, 1)
+	assert.Equal(t, "ws-443", inbsNamed[0].Tag)
+	assert.Equal(t, 443, inbsNamed[0].ListenPort)
+
+	reg := DefaultRegistry()
+	_, err = ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{named443},
+		Chains: []xray.ChainConfig{{
+			ID:         1,
+			Name:       "missing-primary",
+			EgressMode: xray.ChainModeDirect,
+			Enabled:    true,
+			Hops:       []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 2}},
+		}},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "client_inbound_tag")
+
+	// 3. Multi-hop chain using xray-exit-only as hop 1 succeeds cleanly with 0 client inbounds.
+	entryNode := xray.NodeConfig{
+		ID:                1,
+		Name:              "xray-entry",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.10",
+		WGIP:              "10.250.0.10",
+		RealitySNI:        "entry.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		Enabled:           true,
+	}
+	state := xray.ClusterState{
+		Nodes: []xray.NodeConfig{entryNode, exitOnly},
+		Chains: []xray.ChainConfig{{
+			ID:         2,
+			Name:       "entry-to-exit-only",
+			EgressMode: xray.ChainModeDirect,
+			Enabled:    true,
+			Hops: []xray.ChainHopConfig{
+				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111112"},
+			},
+		}},
+	}
+	graph, err := ResolveChainGraph(reg, state)
+	require.NoError(t, err)
+	rendered, err := drv.Render(RenderContext{State: state, NodeName: exitOnly.Name, Graph: graph, Registry: reg})
+	require.NoError(t, err)
+	assert.Contains(t, string(rendered.WireConfig), "transit-wg")
+	assert.NotContains(t, string(rendered.WireConfig), `"client-in"`)
 }

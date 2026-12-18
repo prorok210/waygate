@@ -310,6 +310,27 @@ type ManagedTLSSpec struct {
 }
 
 // ExtractNodeManagedTLSSpecs extracts unique normalized managed ACME TLS domains from an Xray NodeConfig.
+func appendManagedTLSSpec(
+	specs []ManagedTLSSpec,
+	seen map[string]int,
+	domain, challenge string,
+	cdnPort int,
+) []ManagedTLSSpec {
+	ch := firstSubNonEmpty(challenge, TLSACMEChallengeDNS01)
+	if idx, exists := seen[domain]; exists {
+		// Prefer explicit tls_alpn01/non-default override if first had no explicit challenge.
+		if specs[idx].ChallengeType == TLSACMEChallengeDNS01 && challenge != "" {
+			specs[idx].ChallengeType = ch
+		}
+		if specs[idx].CDNPort == 0 && cdnPort > 0 {
+			specs[idx].CDNPort = cdnPort
+		}
+		return specs
+	}
+	seen[domain] = len(specs)
+	return append(specs, ManagedTLSSpec{Domain: domain, ChallengeType: ch, CDNPort: cdnPort})
+}
+
 func ExtractNodeManagedTLSSpecs(n NodeConfig) ([]ManagedTLSSpec, error) {
 	hints, err := parseNodeCoreHints(n)
 	if err != nil {
@@ -318,27 +339,11 @@ func ExtractNodeManagedTLSSpecs(n NodeConfig) ([]ManagedTLSSpec, error) {
 	specs := make([]ManagedTLSSpec, 0, 1+len(hints.clientInbounds))
 	seen := make(map[string]int)
 
-	addSpec := func(domain, challenge string, cdnPort int) {
-		ch := firstSubNonEmpty(challenge, TLSACMEChallengeDNS01)
-		if idx, exists := seen[domain]; exists {
-			// Prefer explicit tls_alpn01/non-default override if first had no explicit challenge.
-			if specs[idx].ChallengeType == TLSACMEChallengeDNS01 && challenge != "" {
-				specs[idx].ChallengeType = ch
-			}
-			if specs[idx].CDNPort == 0 && cdnPort > 0 {
-				specs[idx].CDNPort = cdnPort
-			}
-			return
-		}
-		seen[domain] = len(specs)
-		specs = append(specs, ManagedTLSSpec{Domain: domain, ChallengeType: ch, CDNPort: cdnPort})
-	}
-
-	if hints.securityMode == SecurityModeTLS && hints.tlsCertSource == TLSCertSourceManagedACME {
-		addSpec(hints.tlsSNI, hints.tlsACMEChallenge, hints.cdnPort)
+	if hints.primaryInboundEnabled && hints.securityMode == SecurityModeTLS && hints.tlsCertSource == TLSCertSourceManagedACME {
+		specs = appendManagedTLSSpec(specs, seen, hints.tlsSNI, hints.tlsACMEChallenge, hints.cdnPort)
 	}
 	if hints.transitSecurityMode == SecurityModeTLS && hints.transitTLSCertSource == TLSCertSourceManagedACME {
-		addSpec(hints.transitSNI, hints.transitTLSACMEChallenge, hints.transitCDNPort)
+		specs = appendManagedTLSSpec(specs, seen, hints.transitSNI, hints.transitTLSACMEChallenge, hints.transitCDNPort)
 	}
 	for _, inb := range hints.clientInbounds {
 		if !inb.enabled || inb.securityMode != SecurityModeTLS {
@@ -349,7 +354,7 @@ func ExtractNodeManagedTLSSpecs(n NodeConfig) ([]ManagedTLSSpec, error) {
 			continue
 		}
 		effChallenge := firstSubNonEmpty(inb.tlsACMEChallenge, hints.tlsACMEChallenge)
-		addSpec(inb.tlsSNI, effChallenge, inb.cdnPort)
+		specs = appendManagedTLSSpec(specs, seen, inb.tlsSNI, effChallenge, inb.cdnPort)
 	}
 	return specs, nil
 }

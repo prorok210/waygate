@@ -356,17 +356,24 @@ export function renderMockCoreConfig(
     fingerprint,
   });
 
+  const primaryInboundBlock =
+    coreConfig.primary_inbound_enabled === false
+      ? []
+      : [
+          {
+            tag: 'client-in',
+            ...(securityMode === 'none' ? { listen: noneListen } : {}),
+            port: directPort,
+            protocol: 'vless',
+            streamSettings: clientStreamSettings,
+          },
+        ];
+
   return JSON.stringify(
     {
       log: { loglevel: 'warning' },
       inbounds: [
-        {
-          tag: 'client-in',
-          ...(securityMode === 'none' ? { listen: noneListen } : {}),
-          port: directPort,
-          protocol: 'vless',
-          streamSettings: clientStreamSettings,
-        },
+        ...primaryInboundBlock,
         ...namedInboundBlocks,
         {
           tag: 'transit-in',

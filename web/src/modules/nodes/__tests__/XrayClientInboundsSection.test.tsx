@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ChainDTO, NodeDTO } from '@/api/types';
 import { MOCK_CHAINS, MOCK_NODES } from '@/app/mocks/fixtures';
+import { resolveXrayFormValues } from '../model/nodeCoreModel';
 import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
+import { SingboxTransitIdentitySection } from '../ui/NodeConfigWorkbench/SingboxTransitIdentitySection';
 import { XrayClientInboundsSection } from '../ui/NodeConfigWorkbench/XrayClientInboundsSection';
+import { XrayTransitIdentitySection } from '../ui/NodeConfigWorkbench/XrayTransitIdentitySection';
 
 function StatefulHarness({
   initialConfig,
@@ -32,7 +35,7 @@ function StatefulHarness({
 }
 
 describe('XrayClientInboundsSection', () => {
-  it('always shows Primary row first, lets editing Primary via the shared drawer, and protects it from deletion', async () => {
+  it('allows deleting unbound Primary inbound, shows exit-only banner + restore CTA, and edits Primary via drawer', async () => {
     const user = userEvent.setup();
     const initial = { client_transport: 'xhttp', direct_port: 8443, transit_port: 8444, exit_sni_mux: true };
     renderWithProviders(<StatefulHarness initialConfig={initial} savedConfig={initial} chains={[]} />);
@@ -41,13 +44,6 @@ describe('XrayClientInboundsSection', () => {
     expect(within(primaryRow).getByText('default')).toBeInTheDocument();
     expect(within(primaryRow).getByText('Primary')).toBeInTheDocument();
     expect(within(primaryRow).getByText(':8443')).toBeInTheDocument();
-    const delPrimaryBtn = screen.getByTestId('xray-inbound-delete-primary');
-    expect(delPrimaryBtn).toHaveAttribute('aria-disabled', 'true');
-    await user.click(delPrimaryBtn);
-    expect(await screen.findByTestId('xray-inbound-delete-primary-reason')).toHaveTextContent(
-      /Cannot delete Primary inbound/i,
-    );
-    expect(screen.getByTestId('xray-inbound-row-primary')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('xray-inbound-edit-primary'));
     const drawer = await screen.findByTestId('xray-inbound-drawer-form');
@@ -57,6 +53,37 @@ describe('XrayClientInboundsSection', () => {
     expect(within(screen.getByTestId('xray-inbound-row-primary')).getByText('vision')).toBeInTheDocument();
     expect(within(screen.getByTestId('xray-inbound-row-primary')).getByText('Draft')).toBeInTheDocument();
     expect(screen.getByText(/staged in your local draft/i)).toBeInTheDocument();
+
+    // Unbound primary can be deleted cleanly, leaving 0 client inbounds + Restore CTA
+    const delPrimaryBtn = screen.getByTestId('xray-inbound-delete-primary');
+    expect(delPrimaryBtn).not.toHaveAttribute('aria-disabled', 'true');
+    await user.click(delPrimaryBtn);
+
+    expect(screen.queryByTestId('xray-inbound-row-primary')).not.toBeInTheDocument();
+    expect(screen.getByText(/No client inbounds are configured/i)).toBeInTheDocument();
+    const restoreBtn = screen.getByTestId('xray-restore-primary-btn');
+    await user.click(restoreBtn);
+    expect(screen.getByTestId('xray-inbound-row-primary')).toBeInTheDocument();
+  });
+
+  it('blocks deleting Primary inbound when referenced by a chain', async () => {
+    const user = userEvent.setup();
+    const initial = { client_transport: 'xhttp', direct_port: 8443, transit_port: 8444 };
+    const boundPrimaryChain = MOCK_CHAINS.find(
+      (c) => !c.client_inbound_tag && c.hops.some((h) => h.node_id === MOCK_NODES[0]!.id),
+    )!;
+    renderWithProviders(
+      <StatefulHarness initialConfig={initial} savedConfig={initial} chains={[boundPrimaryChain]} />,
+    );
+
+    const delPrimaryBtn = screen.getByTestId('xray-inbound-delete-primary');
+    expect(delPrimaryBtn).toHaveAttribute('aria-disabled', 'true');
+    expect(delPrimaryBtn).toHaveAttribute('title', expect.stringContaining(boundPrimaryChain.name));
+    await user.click(delPrimaryBtn);
+    const reasonPopover = await screen.findByTestId('xray-inbound-delete-primary-reason');
+    expect(within(reasonPopover).getByText(/Inbound is in use/i)).toBeInTheDocument();
+    expect(within(reasonPopover).getByText(new RegExp(boundPrimaryChain.name))).toBeInTheDocument();
+    expect(screen.getByTestId('xray-inbound-row-primary')).toBeInTheDocument();
   });
 
   it('adds a new inbound via drawer, shows Draft badge & staged banner, and allows deleting unbound inbounds', async () => {
@@ -113,5 +140,42 @@ describe('XrayClientInboundsSection', () => {
 
     await user.click(within(drawer).getByRole('switch', { name: /Inbound Enabled/i }));
     expect(within(drawer).getByText(/de-direct-vision/)).toBeInTheDocument();
+  });
+
+  it('provides a compact copy button beside truncated realityPublicKey in Xray and Sing-box transit sections', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    const pubKey = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG';
+
+    const { unmount } = renderWithProviders(
+      <XrayTransitIdentitySection
+        node={MOCK_NODES[0]}
+        values={resolveXrayFormValues(MOCK_NODES[0], {})}
+        realityPublicKey={pubKey}
+        coreConfig={{}}
+        onChangeConfig={vi.fn()}
+        keygenPending={false}
+        onGenerateKeypair={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByTestId('xray-reality-public-key-copy'));
+    expect(writeText).toHaveBeenCalledWith(pubKey);
+    unmount();
+
+    renderWithProviders(
+      <SingboxTransitIdentitySection
+        coreConfig={{}}
+        realityPublicKey={pubKey}
+        keygenPending={false}
+        onGenerateKeypair={vi.fn()}
+        onChangeConfig={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByTestId('singbox-reality-public-key-copy'));
+    expect(writeText).toHaveBeenCalledWith(pubKey);
   });
 });

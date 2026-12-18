@@ -198,5 +198,11 @@ describe('xraySecurityModel', () => {
         xhttp_download: { enabled: true, target_mode: 'node', node_id: 2 },
       }),
     ).toBeNull();
+    expect(
+      findXraySecurityValidationCode({
+        primary_inbound_enabled: false,
+        security_mode: 'tls',
+      }),
+    ).toBeNull();
   });
 });

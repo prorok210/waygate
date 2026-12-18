@@ -191,3 +191,17 @@ export const ManagedAcmeTlsRussianLocale: Story = {
     await expect(within(drawer).getByText('Выпускаемый домен сертификата: edge.example.com')).toBeVisible();
   },
 };
+
+export const ZeroInboundsExitOnly: Story = {
+  args: {
+    initialConfig: {
+      ...EMPTY_CFG,
+      primary_inbound_enabled: false,
+    },
+    savedConfig: {
+      ...EMPTY_CFG,
+      primary_inbound_enabled: false,
+    },
+    chains: [],
+  },
+};

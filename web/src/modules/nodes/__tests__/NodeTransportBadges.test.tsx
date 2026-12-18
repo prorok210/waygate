@@ -390,4 +390,48 @@ describe('NodeTransportBadges', () => {
     expect(within(popover).getByText('vision-2443')).toBeInTheDocument();
     expect(within(popover).getByText('cdn-ws')).toBeInTheDocument();
   });
+
+  it('shows dash when Xray primary inbound is disabled with zero named inbounds, and named transport without default when only named exist', () => {
+    const exitOnly = makeNode({
+      core_type: 'xray',
+      client_transport: 'xhttp',
+      transit_transport: 'xhttp',
+      core_config: { primary_inbound_enabled: false, transit_transport: 'ws' },
+      client_inbounds: [],
+    });
+    const { wrapper: emptyWrapper } = renderWithProviders(<NodeTransportBadges node={exitOnly} />);
+    const { unmount } = render(emptyWrapper);
+    expect(screen.getByTestId('node-transport-client-value')).toHaveTextContent('—');
+    expect(screen.getByTestId('node-transport-transit-value')).toHaveTextContent('ws');
+    unmount();
+
+    const namedOnly = makeNode({
+      core_type: 'xray',
+      client_transport: 'xhttp',
+      core_config: { primary_inbound_enabled: false },
+      client_inbounds: [
+        {
+          tag: 'vision-2443',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'vision',
+          security_mode: 'reality',
+          listen_port: 2443,
+          listen_scope: 'public',
+          published_port: 2443,
+          behind_sni_mux: false,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client-in-vision-2443',
+        },
+      ],
+    });
+    const { wrapper: namedWrapper } = renderWithProviders(<NodeTransportBadges node={namedOnly} showPorts />);
+    render(namedWrapper);
+    expect(screen.getByTestId('node-transport-client-value')).toHaveTextContent('vision');
+    expect(screen.getByTestId('node-transport-client')).toHaveTextContent(':2443');
+    expect(screen.queryByTestId('node-transport-extra-inbounds')).not.toBeInTheDocument();
+  });
 });

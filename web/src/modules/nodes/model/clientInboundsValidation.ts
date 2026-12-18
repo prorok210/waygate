@@ -59,7 +59,7 @@ export function validateInboundDraft(params: {
     errors.port = t('cores.xrayForm.inboundsErrPortApi');
   } else if (port === transitPort) {
     errors.port = t('cores.xrayForm.inboundsErrPortTransit', { port });
-  } else if (port === primaryPort) {
+  } else if (primaryPort !== null && port === primaryPort) {
     errors.port = t('cores.xrayForm.inboundsErrPortPrimary', { port });
   } else if (primaryUsesMux && port === 443 && !draft.behind_sni_mux && draft.security_mode !== 'none') {
     errors.port = t('cores.xrayForm.inboundsErrPortSniMuxPublic443');
@@ -76,7 +76,7 @@ export function validateInboundDraft(params: {
     } else if (
       cover === XRAY_API_PORT ||
       cover === transitPort ||
-      cover === primaryPort ||
+      (primaryPort !== null && cover === primaryPort) ||
       cover === port ||
       otherInboundPorts.has(cover)
     ) {

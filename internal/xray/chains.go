@@ -313,7 +313,7 @@ func validateXrayNodeFields(vn validatedNode) (validatedNode, error) {
 	}
 	secMode := firstSubNonEmpty(hints.securityMode, SecurityModeReality)
 	tSecMode := firstSubNonEmpty(hints.transitSecurityMode, SecurityModeReality)
-	if err := validateXrayNodeSecurityCombos(n.Name, ct, tt, secMode, tSecMode, hints.xhttpDownload); err != nil {
+	if err := validateXrayNodeSecurityCombos(n.Name, ct, tt, secMode, tSecMode, hints.xhttpDownload, hints.primaryInboundEnabled); err != nil {
 		return validatedNode{}, err
 	}
 	vn.securityMode = secMode
@@ -364,14 +364,15 @@ func resolveValidatedXrayClientParams(n NodeConfig, hints parsedNodeHints) (fp, 
 func validateXrayNodeSecurityCombos(
 	nodeName, ct, tt, secMode, tSecMode string,
 	dl *parsedXHTTPDownload,
+	primaryEnabled bool,
 ) error {
-	if secMode == SecurityModeNone && ct == ClientTransportVision {
+	if primaryEnabled && secMode == SecurityModeNone && ct == ClientTransportVision {
 		return fmt.Errorf("xray: node %q cannot use client_transport %q with security_mode %q", nodeName, ct, secMode)
 	}
 	if tSecMode == SecurityModeNone && tt == TransitTransportVision {
 		return fmt.Errorf("xray: node %q cannot use transit_transport %q with transit_security_mode %q", nodeName, tt, tSecMode)
 	}
-	if dl != nil && dl.enabled && ct != ClientTransportXHTTP {
+	if primaryEnabled && dl != nil && dl.enabled && ct != ClientTransportXHTTP {
 		return fmt.Errorf("xray: node %q xhttp_download requires client_transport %q (got %q)", nodeName, ClientTransportXHTTP, ct)
 	}
 	return nil

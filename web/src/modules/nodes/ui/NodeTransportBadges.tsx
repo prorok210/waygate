@@ -1,9 +1,13 @@
-import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { HoverPopover, PillLabel } from '@/common/ui';
 import { useI18n, type TranslateFn } from '@/i18n';
 
 import { isNodeCoreConfigured } from '../model/nodeValidation';
+import {
+  buildClientInboundDisplay,
+  type NodeTransportBadgesNode,
+  resolvePrimaryInboundPresence,
+} from '../model/transportBadgesModel';
 import { getProtocolToneClass } from '../model/transportTone';
 
 function formatSecurityShort(mode: string | undefined, t: TranslateFn): string {
@@ -13,11 +17,7 @@ function formatSecurityShort(mode: string | undefined, t: TranslateFn): string {
 }
 
 export interface NodeTransportBadgesProps {
-  node: Pick<
-    NodeDTO,
-    'core_type' | 'core_configured' | 'client_transport' | 'transit_transport' | 'config_mode'
-  > &
-    Partial<Pick<NodeDTO, 'direct_port' | 'transit_port' | 'core_config' | 'client_inbounds'>>;
+  node: NodeTransportBadgesNode;
   inline?: boolean;
   compact?: boolean;
   showPorts?: boolean;
@@ -117,86 +117,6 @@ function ProtocolPill({
   );
 }
 
-type NodeClientInboundItem = NonNullable<NodeDTO['client_inbounds']>[number];
-
-function buildClientInboundDisplay(
-  primaryTransport: string,
-  node: NodeTransportBadgesProps['node'],
-  compact: boolean,
-): {
-  extraTransports: string[];
-  overflowCount: number;
-  popoverInbounds: Array<
-    Pick<
-      NodeClientInboundItem,
-      'tag' | 'is_default' | 'protocol' | 'transport' | 'security_mode' | 'listen_port'
-    >
-  >;
-} {
-  const isSingbox = node.core_type === 'singbox';
-  const labelOf = (ib: NodeClientInboundItem) => (isSingbox ? ib.protocol || ib.transport : ib.transport);
-  const allInbounds = node.client_inbounds ?? [];
-  const enabledInbounds = allInbounds.filter((ib) => ib.enabled);
-  const primaryInbound = isSingbox
-    ? (enabledInbounds[0] ?? allInbounds[0])
-    : (enabledInbounds.find((ib) => ib.is_default || ib.tag === '') ??
-      allInbounds.find((ib) => ib.is_default || ib.tag === ''));
-  const extraEnabled = isSingbox
-    ? enabledInbounds.slice(1)
-    : enabledInbounds.filter((ib) => !ib.is_default && ib.tag !== '');
-
-  if (extraEnabled.length === 0) {
-    return { extraTransports: [], overflowCount: 0, popoverInbounds: [] };
-  }
-
-  const distinctExtra: string[] = [];
-  for (const ib of extraEnabled) {
-    const protoLabel = labelOf(ib);
-    if (protoLabel !== primaryTransport && !distinctExtra.includes(protoLabel)) {
-      distinctExtra.push(protoLabel);
-    }
-  }
-
-  const canShowAllInline =
-    !compact && distinctExtra.length === extraEnabled.length && distinctExtra.length <= 2;
-  const extraTransports = compact ? [] : canShowAllInline ? distinctExtra : distinctExtra.slice(0, 1);
-  const overflowCount = extraEnabled.length - extraTransports.length;
-
-  const primaryRow = primaryInbound
-    ? {
-        tag: primaryInbound.tag,
-        is_default: primaryInbound.is_default,
-        protocol: primaryInbound.protocol,
-        transport: labelOf(primaryInbound) || primaryTransport,
-        security_mode: primaryInbound.security_mode,
-        listen_port: primaryInbound.listen_port,
-      }
-    : {
-        tag: '',
-        is_default: true,
-        protocol: 'vless',
-        transport: primaryTransport,
-        security_mode: 'reality' as const,
-        listen_port: node.direct_port && node.direct_port > 0 ? node.direct_port : 443,
-      };
-
-  return {
-    extraTransports,
-    overflowCount,
-    popoverInbounds: [
-      primaryRow,
-      ...extraEnabled.map((ib) => ({
-        tag: ib.tag,
-        is_default: ib.is_default,
-        protocol: ib.protocol,
-        transport: labelOf(ib),
-        security_mode: ib.security_mode,
-        listen_port: ib.listen_port,
-      })),
-    ],
-  };
-}
-
 export function NodeTransportBadges({
   node,
   inline = false,
@@ -206,16 +126,8 @@ export function NodeTransportBadges({
 }: NodeTransportBadgesProps) {
   const { t } = useI18n();
   const coreConfigured = isNodeCoreConfigured(node);
-  const isHaproxy = node.core_type === 'haproxy';
-  const isSingbox = node.core_type === 'singbox';
-  const firstSingboxInbound = isSingbox
-    ? (node.client_inbounds?.find((ib) => ib.enabled) ?? node.client_inbounds?.[0])
-    : undefined;
-  const client = isSingbox
-    ? firstSingboxInbound
-      ? firstSingboxInbound.protocol || firstSingboxInbound.transport || 'hysteria2'
-      : '—'
-    : node.client_transport || 'xhttp';
+  const { isHaproxy, isSingbox, hasPrimaryInbound, firstFallbackInbound, client } =
+    resolvePrimaryInboundPresence(node);
   const coreTransitRaw = node.core_config?.transit_transport;
   const coreTransitPortRaw = node.core_config?.transit_port;
   const transit = isSingbox
@@ -252,9 +164,11 @@ export function NodeTransportBadges({
     client,
     node,
     compact,
+    hasPrimaryInbound,
   );
   const hasMultipleInbounds = popoverInbounds.length > 1;
-  const rawClientPort = isSingbox ? firstSingboxInbound?.listen_port : node.direct_port;
+  const rawClientPort =
+    isSingbox || !hasPrimaryInbound ? firstFallbackInbound?.listen_port : node.direct_port;
   const clientPort =
     showPorts && !hasMultipleInbounds && rawClientPort && rawClientPort > 0 ? rawClientPort : null;
   const rawTransitPort =
@@ -389,6 +303,10 @@ export function NodeTransportBadges({
                   })}
                 </div>
               </HoverPopover>
+            ) : client === '—' ? (
+              <span data-testid="node-transport-client-value" className="type-mono-sm text-fg-muted">
+                —
+              </span>
             ) : (
               <ProtocolPill protocol={client} testId="node-transport-client-value" title={client} />
             )}

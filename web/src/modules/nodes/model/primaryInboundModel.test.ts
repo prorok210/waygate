@@ -5,7 +5,9 @@ import { validateInboundDraft } from './clientInboundsValidation';
 import {
   applyPrimaryInboundDraftToCoreConfig,
   draftFromPrimaryCoreConfig,
+  isPrimaryInboundEnabled,
   isPrimaryInboundStagedDiff,
+  setPrimaryInboundEnabledConfig,
   validatePrimaryInboundDraft,
 } from './primaryInboundModel';
 
@@ -218,5 +220,21 @@ describe('primaryInboundModel', () => {
       t,
     });
     expect(badAlpnPortErrs.cdn_port).toContain('validationTlsAlpnPort443Required');
+  });
+
+  it('toggles primary_inbound_enabled cleanly and detects staged disable/restore diffs', () => {
+    const enabledCfg = { client_transport: 'xhttp', transit_transport: 'ws' };
+    expect(isPrimaryInboundEnabled(enabledCfg)).toBe(true);
+
+    const disabledCfg = setPrimaryInboundEnabledConfig(enabledCfg, false);
+    expect(isPrimaryInboundEnabled(disabledCfg)).toBe(false);
+    expect(disabledCfg.primary_inbound_enabled).toBe(false);
+    expect(isPrimaryInboundStagedDiff(disabledCfg, enabledCfg)).toBe(true);
+    expect(isPrimaryInboundStagedDiff(disabledCfg, disabledCfg)).toBe(false);
+
+    const restoredCfg = setPrimaryInboundEnabledConfig(disabledCfg, true);
+    expect(isPrimaryInboundEnabled(restoredCfg)).toBe(true);
+    expect(restoredCfg).not.toHaveProperty('primary_inbound_enabled');
+    expect(isPrimaryInboundStagedDiff(restoredCfg, disabledCfg)).toBe(true);
   });
 });

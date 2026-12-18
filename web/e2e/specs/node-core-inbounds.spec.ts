@@ -209,6 +209,31 @@ test.describe('Node Core Client Inbounds & Chain Inbound Selection (#261)', () =
     await expect(routesTable).toContainText(`${xrayNode.name}:2443`);
     await expect(routesTable).toContainText('vision-2443');
 
+    // 5. Deleting an unbound Primary inbound on an Xray node disables primary cleanly, and Restore re-enables it
+    const exitOnlyNode = await apiSeed.createNode(api, harness.secondaryAgentAddr, {
+      name: uniqueSuffix('xray-exit'),
+      core_type: 'xray',
+      public_ipv4: RFC_NODES.beta.public_ipv4,
+      public_ipv6: RFC_NODES.beta.public_ipv6,
+      wg_ip: RFC_NODES.beta.wg_ip,
+      reality_sni: 'exit-only.example.com',
+    });
+    await page.goto(`/nodes/${exitOnlyNode.id}/core/edit`);
+    const unboundPrimaryDelete = page.getByTestId('xray-inbound-delete-primary');
+    await expect(unboundPrimaryDelete).toBeEnabled();
+    await unboundPrimaryDelete.click();
+
+    await expect(page.getByTestId('xray-inbound-row-primary')).not.toBeVisible();
+    await expect(page.getByTestId('xray-restore-primary-btn')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${exitOnlyNode.id}\\?tab=core`));
+    await expect(page.getByTestId('node-xray-inbounds-spec-empty')).toBeVisible();
+
+    await page.goto(`/nodes/${exitOnlyNode.id}/core/edit`);
+    await page.getByTestId('xray-restore-primary-btn').click();
+    await expect(page.getByTestId('xray-inbound-row-primary')).toBeVisible();
+
     assertNoErrors();
   });
 });
