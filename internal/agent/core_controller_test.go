@@ -214,9 +214,9 @@ func TestCoreControllerTransitionsPersistenceAndRollback(t *testing.T) {
 	_, statErr = os.Stat(filepath.Dir(hpCfgPath))
 	assert.True(t, os.IsNotExist(statErr), "haproxy dir must not be created while in none mode")
 
-	// InstalledCores detects both binaries, neither managed yet.
+	// InstalledCores detects installed binaries, neither managed yet.
 	installed := ctrl.InstalledCores(ctx)
-	require.Len(t, installed, 2)
+	require.Len(t, installed, 3)
 	assert.Equal(t, CoreTypeXray, installed[0].Type)
 	assert.True(t, installed[0].Available)
 	assert.Equal(t, "25.4.0", installed[0].Version)
@@ -225,6 +225,8 @@ func TestCoreControllerTransitionsPersistenceAndRollback(t *testing.T) {
 	assert.True(t, installed[1].Available)
 	assert.Equal(t, "2.8.10", installed[1].Version)
 	assert.False(t, installed[1].Managed)
+	assert.Equal(t, CoreTypeSingbox, installed[2].Type)
+	assert.False(t, installed[2].Available)
 
 	// 2. Activate none -> xray.
 	actXray, err := ctrl.Activate(ctx, CoreTypeXray)
@@ -535,7 +537,7 @@ func TestServerAgentFirstNoneModeAndCoreSwitchOverMTLS(t *testing.T) {
 	assert.False(t, health.Capabilities.SupportsUpstreamProbe)
 	assert.True(t, health.Capabilities.SupportsTransitProbe)
 	assert.True(t, health.Capabilities.SupportsCoreSwitch)
-	require.Len(t, health.InstalledCores, 2)
+	require.Len(t, health.InstalledCores, 3)
 
 	// 2. Metrics in "none" mode return 200 OK with real host metrics and empty traffic.
 	metrics, err := client.Metrics(ctx)

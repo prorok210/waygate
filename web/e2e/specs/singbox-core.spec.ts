@@ -1,0 +1,147 @@
+import type { Page } from '@playwright/test';
+import { selectRadixOption } from '../fixtures/radix-select';
+import { RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
+import { type ApiTestClient, apiSeed, expect, test } from '../fixtures/waygated-harness';
+
+async function injectSessionCookies(page: Page, api: ApiTestClient): Promise<void> {
+  await page.context().addCookies(api.toPlaywrightCookies());
+}
+
+function attachPageErrorGuards(page: Page): () => void {
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() !== 'error') return;
+    consoleErrors.push(msg.text());
+  });
+  return () => {
+    expect(pageErrors, `Unexpected pageerror(s): ${pageErrors.join('; ')}`).toEqual([]);
+    expect(consoleErrors, `Unexpected console.error(s): ${consoleErrors.join('; ')}`).toEqual([]);
+  };
+}
+
+test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscriptions (#263)', () => {
+  test.setTimeout(90_000);
+
+  test('switches node to singbox, configures hysteria2 and tuic inbounds, verifies preview and multiprotocol subscriptions', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const node = await apiSeed.createNode(api, harness.agentAddr, {
+      name: uniqueSuffix('sb-node'),
+      core_type: 'none',
+      public_domain: 'sb.example.com',
+      public_ipv4: RFC_NODES.alpha.public_ipv4,
+      public_ipv6: RFC_NODES.alpha.public_ipv6,
+      wg_ip: RFC_NODES.alpha.wg_ip,
+    });
+
+    await injectSessionCookies(page, api);
+
+    // 1. Open Node Core setup view and select sing-box.
+    await page.goto(`/nodes/${node.id}?tab=core`);
+    await expect(page.getByTestId('core-setup-card-singbox')).toBeVisible();
+    await page.getByTestId('activate-core-singbox').click();
+
+    await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit\\?driver=singbox`));
+    await expect(page.getByRole('heading', { name: 'Configure sing-box' })).toBeVisible();
+
+    // 2. Starter Hysteria2 inbound is pre-populated; edit it and add TUIC v5 inbound via compact drawer.
+    await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toBeVisible();
+    await page.getByTestId('singbox-inbound-edit-hy2-8443').click();
+    await expect(page.getByTestId('singbox-inbound-drawer-form')).toBeVisible();
+    await page.getByLabel('Port Hopping Range').fill('20000-20020');
+    await page.getByTestId('singbox-inbound-drawer-apply-btn').click();
+    await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toBeVisible();
+
+    await expect(page.getByTestId('singbox-add-inbound-btn')).toHaveText('Add Inbound');
+    await page.getByTestId('singbox-add-inbound-btn').click();
+    await expect(page.getByTestId('singbox-inbound-drawer-form')).toBeVisible();
+    await selectRadixOption(page, page.getByRole('combobox', { name: /^Protocol$/i }), 'tuic');
+    await page.getByTestId('singbox-inbound-drawer-apply-btn').click();
+    await expect(page.getByTestId('singbox-inbound-row-tuic-9443')).toBeVisible();
+
+    // Verify protocol is locked in edit mode.
+    await page.getByTestId('singbox-inbound-edit-tuic-9443').click();
+    await expect(page.getByTestId('singbox-inbound-protocol-locked')).toHaveText('tuic');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+
+    // 3. Save & Apply -> lands back on Core tab showing sing-box spec cards.
+    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+    await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
+    await expect(page.getByTestId('singbox-spec-inbound-hy2-8443')).toContainText('20000-20020');
+    await expect(page.getByTestId('singbox-spec-inbound-tuic-9443')).toContainText('bbr');
+
+    // 4. Create chains + user + subscription binding the sing-box inbounds.
+    const hyChain = await api.post<{ id: number }>('/api/v1/chains', {
+      name: uniqueSuffix('sb-hy2'),
+      label: 'Hy2 Edge',
+      entry_port: 0,
+      client_inbound_tag: 'hy2-8443',
+      enabled: true,
+      egress_mode: 'direct',
+      hops: [{ kind: 'node', node_id: node.id }],
+    });
+    const tuicChain = await api.post<{ id: number }>('/api/v1/chains', {
+      name: uniqueSuffix('sb-tuic'),
+      label: 'TUIC Edge',
+      entry_port: 0,
+      client_inbound_tag: 'tuic-9443',
+      enabled: true,
+      egress_mode: 'direct',
+      hops: [{ kind: 'node', node_id: node.id }],
+    });
+
+    const user = await api.post<{ id: number }>('/api/v1/users', { username: uniqueSuffix('sbuser') });
+    const subRes = await api.post<{ id: number; sub_token: string }>('/api/v1/subscriptions', {
+      user_id: user.id,
+      name: 'default',
+      chain_ids: [hyChain.id, tuicChain.id],
+    });
+
+    // 5. Preview rendered sing-box config & multiprotocol subscription tabs with active chains bound.
+    await page.goto(`/nodes/${node.id}/core/edit`);
+    await page.getByRole('button', { name: 'Preview' }).click();
+    const previewDialog = page.getByRole('dialog');
+    await expect(previewDialog).toBeVisible();
+    await expect(previewDialog).toContainText('"hysteria2"');
+    await expect(previewDialog).toContainText('"tuic"');
+
+    await previewDialog.getByRole('tab', { name: 'VLESS' }).click();
+    await expect(previewDialog).toContainText('hysteria2://');
+    await expect(previewDialog).toContainText('tuic://');
+    await page.keyboard.press('Escape');
+
+    // 6. Verify multiprotocol sub delivery & ?format=xray warning header.
+    const vlessResp = await page.request.get(`${harness.subUrl}/sub/${subRes.sub_token}?format=vless`);
+    expect(vlessResp.status()).toBe(200);
+    const decodedUris = Buffer.from((await vlessResp.text()).trim(), 'base64').toString('utf8');
+    expect(decodedUris).toContain('hysteria2://');
+    expect(decodedUris).toContain('tuic://');
+
+    const xrayResp = await page.request.get(`${harness.subUrl}/sub/${subRes.sub_token}?format=xray`);
+    expect(xrayResp.status()).toBe(200);
+    expect(xrayResp.headers()['x-waygate-format-warning']).toBe('non-xray-protocols-skipped');
+
+    // 7. Verify /nodes desktop table renders sing-box MODE pills without clipping behind Actions.
+    await page.goto('/nodes');
+    await expect(page.getByTestId(`node-core-cell-${node.id}`)).toBeVisible();
+    const row = page.getByTestId(`node-core-cell-${node.id}`).locator('xpath=ancestor::tr');
+    const transportCell = row.getByTestId('node-transport-client');
+    const actionsCell = row.getByTestId(`node-actions-${node.id}`);
+    const transportBox = await transportCell.boundingBox();
+    const actionsBox = await actionsCell.boundingBox();
+    expect(transportBox).not.toBeNull();
+    expect(actionsBox).not.toBeNull();
+    expect(transportBox!.x + transportBox!.width).toBeLessThanOrEqual(actionsBox!.x);
+
+    assertNoErrors();
+  });
+});

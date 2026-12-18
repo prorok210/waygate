@@ -15,7 +15,7 @@
 #   - Runs `waygate-agent join` as non-root user `waygate-agent` passing WAYGATE_JOIN_TOKEN via env
 #     (never --token in CLI arguments).
 #   - Installs hardened waygate-agent.service (ReadOnlyPaths=/etc/waygate-agent, NoNewPrivileges=yes),
-#     non-root managed xray.service, and a narrow Polkit rule limited to xray.service/haproxy.service.
+#     non-root managed xray.service, and a narrow Polkit rule limited to xray.service/haproxy.service/sing-box.service.
 
 package_update: true
 packages:
@@ -115,7 +115,7 @@ write_files:
             subject.user == "waygate-agent") {
           var unit = action.lookup("unit");
           var verb = action.lookup("verb");
-          if ((unit == "xray.service" || unit == "haproxy.service") &&
+          if ((unit == "xray.service" || unit == "haproxy.service" || unit == "sing-box.service") &&
               (verb == "start" || verb == "stop" || verb == "restart" || verb == "reload")) {
             return polkit.Result.YES;
           }

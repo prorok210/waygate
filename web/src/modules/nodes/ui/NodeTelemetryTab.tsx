@@ -47,7 +47,9 @@ export function NodeTelemetryTab({
       ? t('nodes.coreStatus.xrayShort')
       : coreStatus.coreType === 'haproxy'
         ? t('nodes.coreStatus.haproxyShort')
-        : undefined;
+        : coreStatus.coreType === 'singbox'
+          ? t('nodes.coreStatus.singboxShort')
+          : undefined;
 
   const avgLabel = t('nodes.overview.windowAvg');
   const tableToggleLabels = {

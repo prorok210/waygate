@@ -8,14 +8,14 @@ import { NodeConfigWorkbench } from './NodeConfigWorkbench';
 
 const primaryNode = MOCK_NODES[0]!;
 
-function withCoreConfigHandler(coreConfig: Record<string, unknown>) {
+function withCoreConfigHandler(coreConfig: Record<string, unknown>, coreType: 'xray' | 'singbox' = 'xray') {
   const base = buildMockNodeConfig(primaryNode.id)!;
   return [
     ...handlers,
     http.get(`/api/v1/nodes/${primaryNode.id}/config`, () =>
       HttpResponse.json({
         ...base,
-        core_type: 'xray',
+        core_type: coreType,
         config_mode: 'managed',
         core_config: coreConfig,
       }),
@@ -112,6 +112,69 @@ export const NoneVisionIncompatible = meta.story({
   },
   args: {
     node: { ...primaryNode, client_transport: 'vision', core_config: noneVisionErrorConfig },
+  },
+});
+
+const singboxConfig: Record<string, unknown> = {
+  log_level: 'warn',
+  transit_port: 8444,
+  transit_transport: 'vision',
+  domain_strategy: 'auto',
+  block_private_ips: 'auto',
+  sniff: true,
+  client_inbounds: [
+    {
+      tag: 'hy2-8443',
+      protocol: 'hysteria2',
+      port: 8443,
+      security_mode: 'tls',
+      tls_cert_file: '/etc/sing-box/cert.pem',
+      tls_key_file: '/etc/sing-box/key.pem',
+      tls_sni: 'hy2.example.com',
+      port_hopping: '20000-20020',
+      obfs: 'salamander',
+    },
+    {
+      tag: 'anytls-10443',
+      protocol: 'anytls',
+      port: 10443,
+      security_mode: 'tls',
+      tls_cert_file: '/etc/sing-box/cert.pem',
+      tls_key_file: '/etc/sing-box/key.pem',
+      tls_sni: 'any.example.com',
+      min_idle_session: 5,
+    },
+  ],
+};
+
+export const SingboxMultiprotocol = meta.story({
+  beforeEach({ msw }) {
+    msw.use(...withCoreConfigHandler(singboxConfig, 'singbox'));
+  },
+  args: {
+    initialDriver: 'singbox',
+    node: { ...primaryNode, core_type: 'singbox', core_config: singboxConfig },
+  },
+});
+
+export const SingboxEmptyInbounds = meta.story({
+  beforeEach({ msw }) {
+    msw.use(...withCoreConfigHandler({ log_level: 'warn', transit_port: 8444 }, 'singbox'));
+  },
+  args: {
+    initialDriver: 'singbox',
+    node: { ...primaryNode, core_type: 'singbox', core_config: { log_level: 'warn', transit_port: 8444 } },
+  },
+});
+
+export const SingboxRussianLocale = meta.story({
+  globals: { locale: 'ru' },
+  beforeEach({ msw }) {
+    msw.use(...withCoreConfigHandler(singboxConfig, 'singbox'));
+  },
+  args: {
+    initialDriver: 'singbox',
+    node: { ...primaryNode, core_type: 'singbox', core_config: singboxConfig },
   },
 });
 

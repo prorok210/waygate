@@ -4,6 +4,8 @@ import type { nodesCoreInstallEn } from '../en/nodesCoreInstall';
 export const nodesCoreInstallRu = {
   installXray: 'Установить Xray',
   upgradeReinstallXray: 'Обновить / Переустановить Xray',
+  installSingbox: 'Установить sing-box',
+  upgradeReinstallSingbox: 'Обновить / Переустановить sing-box',
   managedByAgent: 'Управляется агентом',
   agentOwnedBadge: 'waygate-agent',
   haproxySystemPackage: 'Управляется системным пакетом ОС',
@@ -11,13 +13,20 @@ export const nodesCoreInstallRu = {
   dialog: {
     installTitle: 'Установка Xray на {{name}}',
     upgradeTitle: 'Обновление / переустановка Xray на {{name}}',
+    singboxInstallTitle: 'Установка sing-box на {{name}}',
+    singboxUpgradeTitle: 'Обновление / переустановка sing-box на {{name}}',
     description:
       'Загружает бинарный файл Xray с проверкой SHA-256, атомарной заменой и автоматическим откатом при ошибке.',
+    singboxDescription:
+      'Загружает релизный архив sing-box с проверкой SHA-256, атомарной заменой и автоматическим откатом при ошибке.',
     currentVersionLabel: 'Текущий бинарник:',
     notInstalledValue: 'Не установлен',
     versionLabel: 'Версия Xray',
+    singboxVersionLabel: 'Версия sing-box',
     versionPlaceholder: 'v25.5.1',
+    singboxVersionPlaceholder: '1.12.0',
     versionHelper: 'Строгий тег версии semver (например, v25.5.1).',
+    singboxVersionHelper: 'Строгий номер версии semver (например, 1.12.0).',
     sha256Label: 'SHA-256 артефакта',
     sha256Placeholder: '64 шестнадцатеричных символа SHA-256',
     sha256Helper: 'Обязательная 64-символьная hex-контрольная сумма SHA-256 релизного архива или бинарника.',
@@ -30,8 +39,12 @@ export const nodesCoreInstallRu = {
     sourceUrlLabel: 'Переопределение URL релиза',
     sourceUrlOptional: 'Необязательно',
     sourceUrlPlaceholder: 'https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip',
+    singboxSourceUrlPlaceholder:
+      'https://github.com/SagerNet/sing-box/releases/download/v1.12.0/sing-box-1.12.0-linux-amd64.tar.gz',
     sourceUrlHelper:
       'Оставьте пустым для автоматического определения по версии и архитектуре узла (amd64/arm64). Разрешены только релизы XTLS/Xray-core на GitHub.',
+    singboxSourceUrlHelper:
+      'Оставьте пустым для автоматического определения по версии и архитектуре узла (amd64/arm64). Разрешены только релизы SagerNet/sing-box на GitHub.',
     reinstallLabel: 'Переустановить, даже если эта версия уже установлена',
     reinstallSameVersionHint:
       'Совпадает с текущей установленной версией ({{version}}). Включите «Переустановить» для перезаписи.',
@@ -48,6 +61,8 @@ export const nodesCoreInstallRu = {
     sha256Invalid: 'SHA-256 должен состоять ровно из 64 шестнадцатеричных символов.',
     sourceUrlInvalid:
       'URL релиза должен начинаться с https://github.com/XTLS/Xray-core/releases/download/ без обхода пути.',
+    singboxSourceUrlInvalid:
+      'URL релиза должен начинаться с https://github.com/SagerNet/sing-box/releases/download/ без обхода пути.',
   },
   errors: {
     installInProgressTitle: 'Установка уже выполняется',

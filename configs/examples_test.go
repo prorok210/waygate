@@ -57,6 +57,11 @@ type agentExampleConfig struct {
 	HAProxyBin             string `json:"haproxy_bin"`
 	HAProxyConfigPath      string `json:"haproxy_config_path"`
 	HAProxyServiceName     string `json:"haproxy_service_name"`
+	SingboxBin             string `json:"singbox_bin"`
+	SingboxConfigPath      string `json:"singbox_config_path"`
+	SingboxLastGoodPath    string `json:"singbox_last_good_path"`
+	SingboxGroupReadable   bool   `json:"singbox_group_readable"`
+	SingboxService         string `json:"singbox_service"`
 	ProcRoot               string `json:"proc_root"`
 	DiskPath               string `json:"disk_path"`
 	ProbeDefaultURL        string `json:"probe_default_url"`
@@ -504,6 +509,7 @@ func TestCloudInitTemplate(t *testing.T) {
 	assert.Contains(t, polkit, `subject.user == "waygate-agent"`)
 	assert.Contains(t, polkit, `"xray.service"`)
 	assert.Contains(t, polkit, `"haproxy.service"`)
+	assert.Contains(t, polkit, `"sing-box.service"`)
 	for _, verb := range []string{`"start"`, `"stop"`, `"restart"`, `"reload"`} {
 		assert.Contains(t, polkit, verb)
 	}

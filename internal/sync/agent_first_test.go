@@ -426,7 +426,7 @@ func TestSwitchNodeCoreFailClosedAndPersistence(t *testing.T) {
 	syncer.recordAppliedConfigWithChains(node.ID, node.AgentAddr, "old-hash", "old-struct", "", "")
 
 	// 1. Unsupported core_type rejected before touching agent.
-	_, err = syncer.SwitchNodeCore(ctx, node.ID, "singbox")
+	_, err = syncer.SwitchNodeCore(ctx, node.ID, "caddy")
 	require.ErrorIs(t, err, ErrConfigValidation)
 	assert.Empty(t, client.activateCalls)
 

@@ -5,6 +5,7 @@ import { formatBytes, formatUptime, formatUtcTimestamp } from '@/common/format';
 import {
   Button,
   CoreHaproxy,
+  CoreSingbox,
   CoreXray,
   EditIcon,
   HostOsIcon,
@@ -194,12 +195,16 @@ export function NodeDetailHeader({
       ? t('nodes.coreStatus.xrayShort')
       : coreStatus.coreType === 'haproxy'
         ? t('nodes.coreStatus.haproxyShort')
-        : coreStatus.coreType;
+        : coreStatus.coreType === 'singbox'
+          ? t('nodes.coreStatus.singboxShort')
+          : coreStatus.coreType;
 
   const coreIcon = !coreStatus.configured ? (
     <StatusMuted size={15} className="shrink-0 text-fg-muted" aria-hidden="true" />
   ) : coreStatus.coreType === 'haproxy' ? (
     <CoreHaproxy size={15} className="shrink-0 text-series-orchid" aria-hidden="true" />
+  ) : coreStatus.coreType === 'singbox' ? (
+    <CoreSingbox size={15} className="shrink-0 text-series-violet" aria-hidden="true" />
   ) : (
     <CoreXray size={15} className="shrink-0 text-series-teal" aria-hidden="true" />
   );

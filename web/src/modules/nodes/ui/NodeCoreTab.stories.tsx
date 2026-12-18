@@ -197,3 +197,90 @@ export const ActiveXrayNoneLoopback = meta.story({
     },
   },
 });
+
+const singboxMultiprotocolConfig: Record<string, unknown> = {
+  log_level: 'warn',
+  transit_port: 8444,
+  transit_transport: 'vision',
+  domain_strategy: 'auto',
+  block_private_ips: 'auto',
+  sniff: true,
+  client_inbounds: [
+    {
+      tag: 'hy2-8443',
+      protocol: 'hysteria2',
+      port: 8443,
+      security_mode: 'tls',
+      tls_cert_file: '/etc/sing-box/cert.pem',
+      tls_key_file: '/etc/sing-box/key.pem',
+      tls_sni: 'hy2.example.com',
+      port_hopping: '20000-20020',
+      obfs: 'salamander',
+      up_mbps: 100,
+      down_mbps: 200,
+    },
+    {
+      tag: 'tuic-9443',
+      protocol: 'tuic',
+      port: 9443,
+      security_mode: 'tls',
+      tls_cert_file: '/etc/sing-box/cert.pem',
+      tls_key_file: '/etc/sing-box/key.pem',
+      tls_sni: 'tuic.example.com',
+      congestion_control: 'bbr',
+      zero_rtt_handshake: true,
+    },
+  ],
+};
+
+const singboxMswHandlers = [
+  ...handlers,
+  http.get('/api/v1/nodes/1/config', () => {
+    const snap = buildMockNodeConfig(1)!;
+    return HttpResponse.json({
+      ...snap,
+      core_type: 'singbox',
+      core_config: singboxMultiprotocolConfig,
+      rendered_config: JSON.stringify(
+        { log: { level: 'warn' }, inbounds: [{ type: 'hysteria2', tag: 'client-in-hy2-8443' }] },
+        null,
+        2,
+      ),
+    });
+  }),
+];
+
+const singboxStoryArgs = {
+  onOpenSingboxInstall: fn(),
+  detail: {
+    ...xrayDetail,
+    node: {
+      ...xrayDetail.node,
+      core_type: 'singbox',
+      core_configured: true,
+      core_running: true,
+      last_core_version: '1.12.0',
+      installed_cores: [
+        { type: 'singbox', available: true, version: '1.12.0', service_active: true, managed: true },
+      ],
+      core_config: singboxMultiprotocolConfig,
+    },
+  },
+};
+
+export const ActiveSingbox = meta.story({
+  beforeEach({ msw }) {
+    msw.use(...singboxMswHandlers);
+  },
+  args: singboxStoryArgs,
+});
+
+export const ActiveSingboxRussian = meta.story({
+  beforeEach({ msw }) {
+    msw.use(...singboxMswHandlers);
+  },
+  args: singboxStoryArgs,
+  globals: {
+    locale: 'ru',
+  },
+});

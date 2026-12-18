@@ -968,8 +968,15 @@ func redactConfigTextForCore(coreType, raw string) string {
 	if raw == "" {
 		return ""
 	}
-	if normalizeNodeCoreType(coreType) == core.CoreTypeXray {
+	switch normalizeNodeCoreType(coreType) {
+	case core.CoreTypeXray:
 		redacted, err := core.RedactXrayConfig([]byte(raw))
+		if err == nil {
+			return string(redacted)
+		}
+		return redactedConfigPlaceholder
+	case core.CoreTypeSingbox:
+		redacted, err := core.RedactSingboxConfig([]byte(raw))
 		if err == nil {
 			return string(redacted)
 		}
@@ -982,8 +989,14 @@ func redactTemplateTextForCore(coreType, tmpl string) string {
 	if tmpl == "" {
 		return ""
 	}
-	if normalizeNodeCoreType(coreType) == core.CoreTypeXray {
+	switch normalizeNodeCoreType(coreType) {
+	case core.CoreTypeXray:
 		redacted, err := core.RedactXrayConfig([]byte(tmpl))
+		if err == nil {
+			return string(redacted)
+		}
+	case core.CoreTypeSingbox:
+		redacted, err := core.RedactSingboxConfig([]byte(tmpl))
 		if err == nil {
 			return string(redacted)
 		}
@@ -1002,7 +1015,7 @@ func (s *ClusterSyncer) validateCandidatePostDriverChecks(
 	chains []store.Chain,
 	validateChainGraph bool,
 ) error {
-	if s.resolveIPs != nil && candidateNode.CoreType == core.CoreTypeXray {
+	if s.resolveIPs != nil && (candidateNode.CoreType == core.CoreTypeXray || candidateNode.CoreType == core.CoreTypeSingbox) {
 		clusterIPs := xray.CollectClusterIPs(nodeConfigs)
 		candXrayNode := candidateCtx.NormalizedNode()
 		for _, dest := range xray.CollectNodeExternalRealityDests(candXrayNode) {

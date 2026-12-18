@@ -43,6 +43,25 @@ const agentOnly: NodeDTO = {
   core_running: false,
 };
 
+const singboxRunning: NodeDTO = {
+  ...MOCK_NODES[0]!,
+  id: 6,
+  name: 'sb-edge-06',
+  core_type: 'singbox',
+  core_configured: true,
+  core_running: true,
+};
+
+const singboxDown: NodeDTO = {
+  ...MOCK_NODES[2]!,
+  id: 7,
+  name: 'sb-down-07',
+  core_type: 'singbox',
+  core_configured: true,
+  core_running: false,
+  enabled: true,
+};
+
 const meta = preview.meta({
   title: 'Nodes/NodeCoreStatusCell',
   component: NodeCoreStatusCell,
@@ -75,6 +94,18 @@ export const HAProxyDisabled = meta.story({
 export const AgentOnlyNotConfigured = meta.story({
   args: {
     node: agentOnly,
+  },
+});
+
+export const SingboxRunning = meta.story({
+  args: {
+    node: singboxRunning,
+  },
+});
+
+export const SingboxDown = meta.story({
+  args: {
+    node: singboxDown,
   },
 });
 

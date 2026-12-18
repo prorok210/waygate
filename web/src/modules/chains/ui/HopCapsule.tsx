@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { CoreHaproxy, CoreXray, EgressBlackhole, GatewayHex, Pill } from '@/common/ui';
+import { CoreHaproxy, CoreSingbox, CoreXray, EgressBlackhole, GatewayHex, Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainHopRole } from '../model/chainDraft';
 import { DEFAULT_PUBLIC_PORT, formatChainEntryPortSummary } from '../model/chainEntryPort';
@@ -35,7 +35,9 @@ export function HopCapsule({
 }: HopCapsuleProps) {
   const { t } = useI18n();
   const isTerminating = role === 'client_termination';
-  const isHaproxy = kind === 'node' && coreOrProtocol.toLowerCase() === 'haproxy';
+  const coreLower = coreOrProtocol.toLowerCase();
+  const isHaproxy = kind === 'node' && coreLower === 'haproxy';
+  const isSingbox = kind === 'node' && coreLower === 'singbox';
 
   const roleLabel =
     role === 'client_termination'
@@ -71,6 +73,8 @@ export function HopCapsule({
     <GatewayHex size={15} className="shrink-0 text-series-orchid" />
   ) : isHaproxy ? (
     <CoreHaproxy size={15} className="shrink-0 text-series-orchid" />
+  ) : isSingbox ? (
+    <CoreSingbox size={15} className="shrink-0 text-series-violet" />
   ) : (
     <CoreXray size={15} className="shrink-0 text-series-teal" />
   );
@@ -78,9 +82,11 @@ export function HopCapsule({
   const metaColorClass =
     kind === 'gateway' || isHaproxy
       ? 'text-series-orchid'
-      : isBlackhole
-        ? 'text-fg-secondary'
-        : 'text-series-teal';
+      : isSingbox
+        ? 'text-series-violet'
+        : isBlackhole
+          ? 'text-fg-secondary'
+          : 'text-series-teal';
 
   const defaultTag = t('chains.entryPortDefaultTag');
   const portLabel =

@@ -16,6 +16,7 @@ import {
   stableJson,
 } from './configSyntax';
 import { findHAProxyNumericValidationError, findXrayNumericValidationError } from './nodeNumericValidation';
+import { validateSingboxConfig } from './singboxModel';
 import { findXraySecurityValidationCode } from './xraySecurityModel';
 
 export function buildWorkbenchDiffState(input: {
@@ -192,6 +193,16 @@ export function findWorkbenchValidationIssue(
       };
     }
   }
+  if (input.draftMode === 'managed' && input.draftCoreType === 'singbox' && input.draftCoreConfig) {
+    const singboxErr = validateSingboxConfig(input.draftCoreConfig, t);
+    if (singboxErr) {
+      return {
+        severity: 'error',
+        title: t('nodes.workbench.validationFailedTitle'),
+        description: singboxErr,
+      };
+    }
+  }
   return null;
 }
 
@@ -301,7 +312,7 @@ export function appendShortIdToConfig(
 export function resolveWorkbenchDriverState(params: {
   snapshot?: NodeConfigSnapshotDTO;
   nodeCoreType?: string;
-  initialDriver?: 'xray' | 'haproxy';
+  initialDriver?: 'xray' | 'haproxy' | 'singbox';
   initialMode?: 'managed' | 'raw';
   overrideMode?: NodeConfigMode;
   overrideCoreType?: string;

@@ -796,12 +796,14 @@ func TestRunServeAgentFirstNoneModeOverMTLS(t *testing.T) {
 	instStatus, err := client.GetCoreInstallStatus(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, proto.CoreInstallStateIdle, instStatus.State)
-	require.Len(t, health.InstalledCores, 2)
+	require.Len(t, health.InstalledCores, 3)
 	assert.Equal(t, "xray", health.InstalledCores[0].Type)
 	assert.False(t, health.InstalledCores[0].Available)
 	assert.Equal(t, "haproxy", health.InstalledCores[1].Type)
 	assert.True(t, health.InstalledCores[1].Available)
 	assert.Equal(t, "2.8.12", health.InstalledCores[1].Version)
+	assert.Equal(t, "singbox", health.InstalledCores[2].Type)
+	assert.False(t, health.InstalledCores[2].Available)
 
 	// HostInfo works in none mode.
 	hostInfo, err := client.GetHostInfo(ctx)

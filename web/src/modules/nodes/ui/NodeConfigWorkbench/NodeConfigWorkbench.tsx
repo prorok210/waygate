@@ -29,7 +29,7 @@ export interface NodeConfigWorkbenchProps {
   dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
   chains?: readonly ChainDTO[];
   nodes?: readonly NodeDTO[];
-  initialDriver?: 'xray' | 'haproxy';
+  initialDriver?: 'xray' | 'haproxy' | 'singbox';
   initialMode?: 'managed' | 'raw';
   onDirtyChange?: (dirty: boolean) => void;
   onSaveSuccess?: (applied: boolean) => void;

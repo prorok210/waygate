@@ -868,7 +868,11 @@ func (h *subHandler) renderActiveFormat(
 			h.writeRenderError(w, r, format)
 			return nil, "", "", "", false
 		}
-		return out, "application/json; charset=utf-8", "", "", true
+		var warn string
+		if HasNonXrayEndpoints(profile) {
+			warn = WarningXrayUnsupportedProtocols
+		}
+		return out, "application/json; charset=utf-8", warn, "", true
 
 	default:
 		writePlainError(w, r, http.StatusBadRequest, "invalid format\n")

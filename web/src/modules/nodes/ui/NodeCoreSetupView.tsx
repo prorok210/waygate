@@ -1,19 +1,20 @@
 import { Link } from '@tanstack/react-router';
 import type { InstalledCoreInfoDTO, NodeDTO } from '@/api/types';
-import { Button, CoreHaproxy, CoreXray, Download, Pill, StatusBadge } from '@/common/ui';
+import { Button, CoreHaproxy, CoreSingbox, CoreXray, Download, Pill, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface NodeCoreSetupViewProps {
   node: NodeDTO;
   activatingCore?: string | null;
-  onActivateCore?: (coreType: 'xray' | 'haproxy') => void;
+  onActivateCore?: (coreType: 'xray' | 'haproxy' | 'singbox') => void;
   installActive?: boolean;
   onOpenXrayInstall?: () => void;
+  onOpenSingboxInstall?: () => void;
 }
 
 function resolveInstallInfo(
   node: NodeDTO,
-  coreType: 'xray' | 'haproxy',
+  coreType: 'xray' | 'haproxy' | 'singbox',
 ): { state: 'installed' | 'not_installed' | 'unknown'; entry?: InstalledCoreInfoDTO } {
   if (!Array.isArray(node.installed_cores)) {
     return { state: 'unknown' };
@@ -33,6 +34,7 @@ export function NodeCoreSetupView({
   activatingCore = null,
   installActive = false,
   onOpenXrayInstall,
+  onOpenSingboxInstall,
 }: NodeCoreSetupViewProps) {
   const { t } = useI18n();
   const anyActivating = activatingCore !== null;
@@ -48,6 +50,17 @@ export function NodeCoreSetupView({
         t('nodes.coreSetup.xrayCaps.multiHop'),
         t('nodes.coreSetup.xrayCaps.reality'),
         t('nodes.coreSetup.xrayCaps.userStats'),
+      ],
+    },
+    {
+      type: 'singbox' as const,
+      title: t('nodes.coreSetup.singboxTitle'),
+      summary: t('nodes.coreSetup.singboxSummary'),
+      configureLabel: t('nodes.coreSetup.configureSingbox'),
+      caps: [
+        t('nodes.coreSetup.singboxCaps.multiprotocol'),
+        t('nodes.coreSetup.singboxCaps.multiHop'),
+        t('nodes.coreSetup.singboxCaps.gracefulReload'),
       ],
     },
     {
@@ -76,7 +89,7 @@ export function NodeCoreSetupView({
         <p className="type-meta max-w-2xl text-fg-secondary">{t('nodes.coreSetup.subtitle')}</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {cards.map((card) => {
           const info = resolveInstallInfo(node, card.type);
           const badgeTone =
@@ -91,6 +104,12 @@ export function NodeCoreSetupView({
                 : t('nodes.coreSetup.unknownBadge');
 
           const isPrimaryConfigure = card.type === 'haproxy' || info.state === 'installed';
+          const onInstall =
+            card.type === 'xray'
+              ? onOpenXrayInstall
+              : card.type === 'singbox'
+                ? onOpenSingboxInstall
+                : undefined;
 
           return (
             <div
@@ -101,8 +120,22 @@ export function NodeCoreSetupView({
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <span className={card.type === 'xray' ? 'text-series-teal' : 'text-series-orchid'}>
-                      {card.type === 'xray' ? <CoreXray size={22} /> : <CoreHaproxy size={22} />}
+                    <span
+                      className={
+                        card.type === 'xray'
+                          ? 'text-series-teal'
+                          : card.type === 'singbox'
+                            ? 'text-series-violet'
+                            : 'text-series-orchid'
+                      }
+                    >
+                      {card.type === 'xray' ? (
+                        <CoreXray size={22} />
+                      ) : card.type === 'singbox' ? (
+                        <CoreSingbox size={22} />
+                      ) : (
+                        <CoreHaproxy size={22} />
+                      )}
                     </span>
                     <h3 className="type-heading text-fg">{card.title}</h3>
                   </div>
@@ -122,18 +155,24 @@ export function NodeCoreSetupView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                {card.type === 'xray' && onOpenXrayInstall ? (
+                {onInstall ? (
                   <Button
                     variant={info.state === 'not_installed' ? 'primary' : 'secondary'}
                     size="md"
                     leftIcon={<Download size={14} />}
-                    data-testid="open-xray-install-btn"
+                    data-testid={
+                      card.type === 'singbox' ? 'open-singbox-install-btn' : 'open-xray-install-btn'
+                    }
                     disabled={anyActivating || installActive || !node.enabled}
-                    onClick={onOpenXrayInstall}
+                    onClick={onInstall}
                   >
-                    {info.state === 'installed'
-                      ? t('nodes.coreInstall.upgradeReinstallXray')
-                      : t('nodes.coreInstall.installXray')}
+                    {card.type === 'singbox'
+                      ? info.state === 'installed'
+                        ? t('nodes.coreInstall.upgradeReinstallSingbox')
+                        : t('nodes.coreInstall.installSingbox')
+                      : info.state === 'installed'
+                        ? t('nodes.coreInstall.upgradeReinstallXray')
+                        : t('nodes.coreInstall.installXray')}
                   </Button>
                 ) : null}
 

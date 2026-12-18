@@ -220,8 +220,12 @@ func TestValidateCoreInstallRequestFailClosed(t *testing.T) {
 		},
 		{
 			name:    "reject unknown core_type",
-			req:     CoreInstallRequest{CoreType: "singbox", Version: "v25.5.1", SHA256: validSHA},
+			req:     CoreInstallRequest{CoreType: "caddy", Version: "v25.5.1", SHA256: validSHA},
 			wantErr: ErrCoreInstallUnsupported,
+		},
+		{
+			name: "accept singbox core_type with canonical URL",
+			req:  CoreInstallRequest{CoreType: "singbox", Version: "v1.11.4", SHA256: validSHA},
 		},
 		{
 			name:    "reject invalid semver",
@@ -299,7 +303,8 @@ func TestValidateCoreInstallRequestFailClosed(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, proto.CoreTypeXray, norm.CoreType)
+			expectedCore := strings.ToLower(strings.TrimSpace(tc.req.CoreType))
+			assert.Equal(t, expectedCore, norm.CoreType)
 			assert.Equal(t, strings.ToLower(tc.req.SHA256), norm.SHA256)
 			if tc.req.Delivery == "" {
 				assert.Equal(t, CoreInstallDeliveryDirect, norm.Delivery)

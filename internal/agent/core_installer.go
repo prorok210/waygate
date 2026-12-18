@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -42,15 +44,16 @@ const (
 	managedCoreDirMode os.FileMode = 0o750
 	managedCoreBinMode os.FileMode = 0o750
 
-	githubXrayReleasesPrefix = "/XTLS/Xray-core/releases/download/"
+	githubXrayReleasesPrefix    = "/XTLS/Xray-core/releases/download/"
+	githubSingboxReleasesPrefix = "/SagerNet/sing-box/releases/download/"
 )
 
 var (
 	// ErrInvalidInstallRequest indicates malformed core installation parameters, version, SHA-256, or URL.
 	ErrInvalidInstallRequest = errors.New("agent: invalid core install request")
 
-	// ErrUnsupportedCoreInstall indicates binary installation was requested for a non-xray core.
-	ErrUnsupportedCoreInstall = errors.New("agent: core binary installation is only supported for xray")
+	// ErrUnsupportedCoreInstall indicates binary installation was requested for an unsupported core.
+	ErrUnsupportedCoreInstall = errors.New("agent: core binary installation is only supported for xray and singbox")
 
 	// ErrInstallInProgress indicates another installation job is already active on this agent.
 	ErrInstallInProgress = errors.New("agent: core installation already in progress")
@@ -79,15 +82,22 @@ type CoreSwapHooks interface {
 	ExecuteUnderLock(ctx context.Context, fn func(sctx CoreSwapContext) error) error
 }
 
+type multiCoreSwapContext interface {
+	IsCoreActiveAndRunning(ctx context.Context, coreType string) bool
+	RestartAndVerifyCore(ctx context.Context, coreType string) error
+	RestartCoreOnly(ctx context.Context, coreType string) error
+}
+
 // CoreInstallerConfig configures CoreInstaller.
 type CoreInstallerConfig struct {
-	CoresDir        string
-	XrayConfigPath  string
-	SwapHooks       CoreSwapHooks
-	DownloadTimeout time.Duration
-	ExecTimeout     time.Duration
-	Clock           func() time.Time
-	ErrorLog        *log.Logger
+	CoresDir          string
+	XrayConfigPath    string
+	SingboxConfigPath string
+	SwapHooks         CoreSwapHooks
+	DownloadTimeout   time.Duration
+	ExecTimeout       time.Duration
+	Clock             func() time.Time
+	ErrorLog          *log.Logger
 
 	// Test-only hooks (never configurable via HTTP API, config file, env, or CLI).
 	AllowPrivateDownload bool
@@ -102,11 +112,12 @@ type installJobTracker struct {
 	status proto.InstallCoreStatusResponse
 }
 
-// CoreInstaller safely downloads/receives, verifies (SHA-256 + xray version + xray run -test),
-// atomically swaps, and restarts/rolls back managed Xray binaries without root privileges.
+// CoreInstaller safely downloads/receives, verifies (SHA-256 + version + config check),
+// atomically swaps, and restarts/rolls back managed Xray and sing-box binaries without root privileges.
 type CoreInstaller struct {
 	coresDir             string
 	xrayConfigPath       string
+	singboxConfigPath    string
 	swapHooks            CoreSwapHooks
 	downloadTimeout      time.Duration
 	execTimeout          time.Duration
@@ -142,6 +153,13 @@ func NewCoreInstaller(cfg CoreInstallerConfig) (*CoreInstaller, error) {
 			return nil, fmt.Errorf("agent: xray_config_path: %w", err)
 		}
 	}
+	var cleanSingboxCfg string
+	if strings.TrimSpace(cfg.SingboxConfigPath) != "" {
+		cleanSingboxCfg, err = validateFilePath(cfg.SingboxConfigPath)
+		if err != nil {
+			return nil, fmt.Errorf("agent: singbox_config_path: %w", err)
+		}
+	}
 
 	dlTimeout := cfg.DownloadTimeout
 	if dlTimeout <= 0 {
@@ -172,6 +190,7 @@ func NewCoreInstaller(cfg CoreInstallerConfig) (*CoreInstaller, error) {
 	return &CoreInstaller{
 		coresDir:             cleanCoresDir,
 		xrayConfigPath:       cleanXrayCfg,
+		singboxConfigPath:    cleanSingboxCfg,
 		swapHooks:            cfg.SwapHooks,
 		downloadTimeout:      dlTimeout,
 		execTimeout:          execTimeout,
@@ -210,9 +229,28 @@ func (ci *CoreInstaller) Status() proto.InstallCoreStatusResponse {
 
 // ManagedXrayCurrentPath returns the canonical symlink path `<cores_dir>/xray/current`.
 func ManagedXrayCurrentPath(coresDir string) string {
+	return managedCoreCurrentPath(coresDir, false)
+}
+
+// ManagedSingboxCurrentPath returns the canonical symlink path `<cores_dir>/singbox/current`.
+func ManagedSingboxCurrentPath(coresDir string) string {
+	return managedCoreCurrentPath(coresDir, true)
+}
+
+func (ci *CoreInstaller) resolveCoreDir(isSingbox bool) string {
+	if isSingbox {
+		return filepath.Join(ci.coresDir, CoreTypeSingbox)
+	}
+	return filepath.Join(ci.coresDir, CoreTypeXray)
+}
+
+func managedCoreCurrentPath(coresDir string, isSingbox bool) string {
 	trimmed := strings.TrimSpace(coresDir)
 	if trimmed == "" || strings.ContainsRune(trimmed, 0) {
 		return ""
+	}
+	if isSingbox {
+		return filepath.Join(filepath.Clean(trimmed), CoreTypeSingbox, "current")
 	}
 	return filepath.Join(filepath.Clean(trimmed), CoreTypeXray, "current")
 }
@@ -220,20 +258,41 @@ func ManagedXrayCurrentPath(coresDir string) string {
 // ResolveManagedXrayBinary returns `<cores_dir>/xray/current` when a valid, symlink-safe
 // managed Xray executable exists under coresDir. Otherwise it returns ("", false).
 func ResolveManagedXrayBinary(coresDir string) (string, bool) {
+	return resolveManagedCoreBinary(coresDir, false)
+}
+
+// ResolveManagedSingboxBinary returns `<cores_dir>/singbox/current` when a valid, symlink-safe
+// managed sing-box executable exists under coresDir. Otherwise it returns ("", false).
+func ResolveManagedSingboxBinary(coresDir string) (string, bool) {
+	return resolveManagedCoreBinary(coresDir, true)
+}
+
+func resolveManagedCoreBinary(coresDir string, isSingbox bool) (string, bool) {
 	trimmed := strings.TrimSpace(coresDir)
 	if trimmed == "" || strings.ContainsRune(trimmed, 0) {
 		return "", false
 	}
 	cleanCores := filepath.Clean(trimmed)
-	xrayDir := filepath.Join(cleanCores, CoreTypeXray)
-	if err := checkNoSymlinkPath(xrayDir, false); err != nil {
+	coreDir := filepath.Join(cleanCores, CoreTypeXray)
+	if isSingbox {
+		coreDir = filepath.Join(cleanCores, CoreTypeSingbox)
+	}
+	if err := checkNoSymlinkPath(coreDir, false); err != nil {
 		return "", false
 	}
-	_, _, exists, err := inspectManagedXraySymlink(xrayDir, "current")
+	var (
+		exists bool
+		err    error
+	)
+	if isSingbox {
+		_, _, exists, err = inspectManagedSingboxSymlink(coreDir, "current")
+	} else {
+		_, _, exists, err = inspectManagedXraySymlink(coreDir, "current")
+	}
 	if err != nil || !exists {
 		return "", false
 	}
-	return filepath.Join(xrayDir, "current"), true
+	return filepath.Join(coreDir, "current"), true
 }
 
 // StartURLInstall validates req, checks concurrency/idempotency, and launches an asynchronous
@@ -248,7 +307,7 @@ func (ci *CoreInstaller) StartURLInstall(req proto.InstallCoreRequest) (proto.In
 		return proto.InstallCoreResponse{}, ErrInstallInProgress
 	}
 
-	prevVer, err := ci.preflightVersionCheck(norm.Version, norm.Reinstall)
+	prevVer, err := ci.preflightVersionCheck(norm.CoreType == CoreTypeSingbox, norm.Version, norm.Reinstall)
 	if err != nil {
 		ci.releaseActiveSlot()
 		return proto.InstallCoreResponse{}, err
@@ -295,13 +354,14 @@ func (ci *CoreInstaller) StartUploadInstall(
 		return proto.InstallCoreResponse{}, ErrInstallInProgress
 	}
 
-	prevVer, err := ci.preflightVersionCheck(norm.Version, norm.Reinstall)
+	isSingbox := norm.CoreType == CoreTypeSingbox
+	prevVer, err := ci.preflightVersionCheck(isSingbox, norm.Version, norm.Reinstall)
 	if err != nil {
 		ci.releaseActiveSlot()
 		return proto.InstallCoreResponse{}, err
 	}
 
-	stagingDir, artifactPath, err := ci.streamVerifiedUpload(body, norm.SHA256)
+	stagingDir, artifactPath, err := ci.streamVerifiedUpload(isSingbox, body, norm.SHA256)
 	if err != nil {
 		ci.releaseActiveSlot()
 		return proto.InstallCoreResponse{}, err
@@ -319,7 +379,7 @@ func (ci *CoreInstaller) StartUploadInstall(
 	ci.wg.Add(1)
 	go func() {
 		defer ci.wg.Done()
-		ci.runStagedInstallJob(stagingDir, artifactPath, norm.Version, norm.Format, norm.Reinstall)
+		ci.runStagedInstallJob(isSingbox, stagingDir, artifactPath, norm.Version, norm.Format, norm.Reinstall)
 	}()
 
 	return proto.InstallCoreResponse{
@@ -343,11 +403,11 @@ func (ci *CoreInstaller) validateURLInstallReq(req proto.InstallCoreRequest) (pr
 	if err != nil {
 		return proto.InstallCoreRequest{}, fmt.Errorf("%w: %w", ErrInvalidInstallRequest, err)
 	}
-	parsedURL, err := validateInstallSourceURL(req.SourceURL, ci.downloadURLValidator)
+	parsedURL, err := validateInstallSourceURLForCore(coreType, req.SourceURL, ci.downloadURLValidator)
 	if err != nil {
 		return proto.InstallCoreRequest{}, err
 	}
-	format, err := validateInstallFormat(req.Format, parsedURL.Path)
+	format, err := validateInstallFormat(coreType, req.Format, parsedURL.Path)
 	if err != nil {
 		return proto.InstallCoreRequest{}, err
 	}
@@ -374,7 +434,7 @@ func validateUploadParams(params proto.InstallCoreUploadParams) (proto.InstallCo
 	if err != nil {
 		return proto.InstallCoreUploadParams{}, fmt.Errorf("%w: %w", ErrInvalidInstallRequest, err)
 	}
-	format, err := validateInstallFormat(params.Format, "")
+	format, err := validateInstallFormat(coreType, params.Format, "")
 	if err != nil {
 		return proto.InstallCoreUploadParams{}, err
 	}
@@ -387,12 +447,21 @@ func validateUploadParams(params proto.InstallCoreUploadParams) (proto.InstallCo
 	}, nil
 }
 
-func (ci *CoreInstaller) preflightVersionCheck(version string, reinstall bool) (string, error) {
-	xrayDir := filepath.Join(ci.coresDir, CoreTypeXray)
-	if err := checkNoSymlinkPath(xrayDir, true); err != nil {
+func (ci *CoreInstaller) preflightVersionCheck(isSingbox bool, version string, reinstall bool) (string, error) {
+	coreDir := ci.resolveCoreDir(isSingbox)
+	if err := checkNoSymlinkPath(coreDir, true); err != nil {
 		return "", err
 	}
-	_, existingVer, exists, err := inspectManagedXraySymlink(xrayDir, "current")
+	var (
+		existingVer string
+		exists      bool
+		err         error
+	)
+	if isSingbox {
+		_, existingVer, exists, err = inspectManagedSingboxSymlink(coreDir, "current")
+	} else {
+		_, existingVer, exists, err = inspectManagedXraySymlink(coreDir, "current")
+	}
 	if err != nil {
 		return "", err
 	}
@@ -455,8 +524,8 @@ func (ci *CoreInstaller) finishJob(state string, errMsg string) {
 	ci.tracker.mu.Unlock()
 }
 
-func (ci *CoreInstaller) streamVerifiedUpload(body io.Reader, expectedSHA string) (string, string, error) {
-	stagingDir, err := ci.createStagingDir()
+func (ci *CoreInstaller) streamVerifiedUpload(isSingbox bool, body io.Reader, expectedSHA string) (string, string, error) {
+	stagingDir, err := ci.createStagingDir(isSingbox)
 	if err != nil {
 		return "", "", err
 	}
@@ -478,7 +547,18 @@ func (ci *CoreInstaller) streamVerifiedUpload(body io.Reader, expectedSHA string
 }
 
 func (ci *CoreInstaller) runURLInstallJob(req proto.InstallCoreRequest) {
-	stagingDir, err := ci.createStagingDir()
+	coreType, err := validateInstallCoreType(req.CoreType)
+	if err != nil {
+		ci.finishJob(proto.CoreInstallStateFailed, "invalid core type: "+SanitizeError(err))
+		return
+	}
+	isSingbox := coreType == CoreTypeSingbox
+	version, err := validateInstallVersion(req.Version)
+	if err != nil {
+		ci.finishJob(proto.CoreInstallStateFailed, "invalid version: "+SanitizeError(err))
+		return
+	}
+	stagingDir, err := ci.createStagingDir(isSingbox)
 	if err != nil {
 		ci.finishJob(proto.CoreInstallStateFailed, "prepare staging dir: "+SanitizeError(err))
 		return
@@ -499,10 +579,25 @@ func (ci *CoreInstaller) runURLInstallJob(req proto.InstallCoreRequest) {
 		return
 	}
 
-	ci.runStagedInstallJob(stagingDir, artifactPath, req.Version, req.Format, req.Reinstall)
+	var format string
+	switch req.Format {
+	case proto.CoreInstallFormatBinary:
+		format = proto.CoreInstallFormatBinary
+	case proto.CoreInstallFormatZip:
+		format = proto.CoreInstallFormatZip
+	case proto.CoreInstallFormatTarGz:
+		format = proto.CoreInstallFormatTarGz
+	default:
+		_ = os.RemoveAll(stagingDir)
+		ci.finishJob(proto.CoreInstallStateFailed, "invalid artifact format")
+		return
+	}
+
+	ci.runStagedInstallJob(isSingbox, stagingDir, artifactPath, version, format, req.Reinstall)
 }
 
 func (ci *CoreInstaller) runStagedInstallJob(
+	isSingbox bool,
 	stagingDir, artifactPath, version, format string,
 	reinstall bool,
 ) {
@@ -510,20 +605,25 @@ func (ci *CoreInstaller) runStagedInstallJob(
 		_ = os.RemoveAll(stagingDir)
 	}()
 
-	candidateBin, err := prepareCandidateBinary(stagingDir, artifactPath, format)
+	coreType := CoreTypeXray
+	if isSingbox {
+		coreType = CoreTypeSingbox
+	}
+
+	candidateBin, err := prepareCandidateBinary(coreType, stagingDir, artifactPath, format)
 	if err != nil {
 		ci.finishJob(proto.CoreInstallStateFailed, "verify artifact: "+SanitizeError(err))
 		return
 	}
 
 	ci.updateJobState(proto.CoreInstallStateTesting, 65)
-	if err := ci.verifyCandidateBinary(ci.baseCtx, candidateBin); err != nil {
+	if err := ci.verifyCandidateBinary(ci.baseCtx, coreType, candidateBin); err != nil {
 		ci.finishJob(proto.CoreInstallStateFailed, "pre-swap test failed: "+SanitizeError(err))
 		return
 	}
 
 	ci.updateJobState(proto.CoreInstallStateSwitching, 80)
-	rolledBack, err := ci.swapAndRestart(ci.baseCtx, candidateBin, version, reinstall)
+	rolledBack, err := ci.swapAndRestart(ci.baseCtx, isSingbox, candidateBin, version, reinstall)
 	if err != nil {
 		if rolledBack {
 			ci.finishJob(proto.CoreInstallStateRolledBack, SanitizeError(err))
@@ -536,11 +636,18 @@ func (ci *CoreInstaller) runStagedInstallJob(
 	ci.finishJob(proto.CoreInstallStateSucceeded, "")
 }
 
-func prepareCandidateBinary(stagingDir, artifactPath, format string) (string, error) {
+func prepareCandidateBinary(_, stagingDir, artifactPath, format string) (string, error) {
 	candidateBin := artifactPath
-	if format == proto.CoreInstallFormatZip {
-		extracted := filepath.Join(stagingDir, "xray")
+	switch format {
+	case proto.CoreInstallFormatZip:
+		extracted := filepath.Join(stagingDir, CoreTypeXray)
 		if err := extractXrayFromZip(artifactPath, extracted); err != nil {
+			return "", err
+		}
+		candidateBin = extracted
+	case proto.CoreInstallFormatTarGz:
+		extracted := filepath.Join(stagingDir, "sing-box")
+		if err := extractSingboxFromTarGz(artifactPath, extracted); err != nil {
 			return "", err
 		}
 		candidateBin = extracted
@@ -551,41 +658,53 @@ func prepareCandidateBinary(stagingDir, artifactPath, format string) (string, er
 	return candidateBin, nil
 }
 
-func (ci *CoreInstaller) verifyCandidateBinary(ctx context.Context, candidateBin string) error {
+func (ci *CoreInstaller) verifyCandidateBinary(ctx context.Context, coreType, candidateBin string) error {
 	out, err := runBoundedCommand(ctx, ci.execTimeout, candidateBin, "version")
 	if err != nil {
 		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("candidate xray version failed: %s", msg)
+			return fmt.Errorf("candidate %s version failed: %s", coreType, msg)
 		}
-		return fmt.Errorf("candidate xray version failed: %w", err)
+		return fmt.Errorf("candidate %s version failed: %w", coreType, err)
 	}
-	if parseXrayVersionOutput(out) == "" {
-		return errors.New("candidate xray version returned empty output")
+	verOut := parseXrayVersionOutput(out)
+	if coreType == CoreTypeSingbox {
+		verOut = parseSingboxVersionOutput(out)
+	}
+	if verOut == "" {
+		return fmt.Errorf("candidate %s version returned empty output", coreType)
 	}
 
-	if ci.xrayConfigPath == "" {
+	cfgPath := ci.xrayConfigPath
+	if coreType == CoreTypeSingbox {
+		cfgPath = ci.singboxConfigPath
+	}
+	if cfgPath == "" {
 		return nil
 	}
-	info, lerr := os.Lstat(ci.xrayConfigPath)
+	info, lerr := os.Lstat(cfgPath)
 	if lerr != nil {
 		if errors.Is(lerr, os.ErrNotExist) {
 			return nil
 		}
-		return fmt.Errorf("stat active xray config: %w", lerr)
+		return fmt.Errorf("stat active %s config: %w", coreType, lerr)
 	}
 	if info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(ci.xrayConfigPath))
+		return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(cfgPath))
 	}
-	if err := checkNoSymlinkPath(ci.xrayConfigPath, false); err != nil {
+	if err := checkNoSymlinkPath(cfgPath, false); err != nil {
 		return err
 	}
 
-	out, err = runBoundedCommand(ctx, ci.execTimeout, candidateBin, "run", "-test", "-c", ci.xrayConfigPath)
+	args := []string{"run", "-test", "-c", cfgPath}
+	if coreType == CoreTypeSingbox {
+		args = []string{"check", "-c", cfgPath}
+	}
+	out, err = runBoundedCommand(ctx, ci.execTimeout, candidateBin, args...)
 	if err != nil {
 		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("candidate xray run -test failed: %s", msg)
+			return fmt.Errorf("candidate %s config check failed: %s", coreType, msg)
 		}
-		return fmt.Errorf("candidate xray run -test failed: %w", err)
+		return fmt.Errorf("candidate %s config check failed: %w", coreType, err)
 	}
 	return nil
 }
@@ -598,22 +717,26 @@ type swapSnapshot struct {
 	reinstallBackup string
 }
 
-func (ci *CoreInstaller) swapAndRestart(ctx context.Context, candidateBin, version string, reinstall bool) (bool, error) {
+func (ci *CoreInstaller) swapAndRestart(ctx context.Context, isSingbox bool, candidateBin, version string, reinstall bool) (bool, error) {
+	coreType := CoreTypeXray
+	if isSingbox {
+		coreType = CoreTypeSingbox
+	}
 	var rolledBack bool
 	execSwap := func(sctx CoreSwapContext) error {
-		snap, err := ci.commitBinarySwap(candidateBin, version, reinstall)
+		snap, err := ci.commitBinarySwap(isSingbox, candidateBin, version, reinstall)
 		if err != nil {
 			return err
 		}
 		defer snap.cleanupBackup()
 
-		if sctx == nil || !sctx.IsXrayActiveAndRunning(ctx) {
+		if !isCoreActiveForSwap(ctx, sctx, coreType) {
 			return nil
 		}
 
 		ci.updateJobState(proto.CoreInstallStateRestarting, 90)
-		if err := sctx.RestartAndVerifyXray(ctx); err != nil {
-			rbErr := ci.rollbackBinarySwap(ctx, snap, sctx)
+		if err := restartAndVerifyForSwap(ctx, sctx, coreType); err != nil {
+			rbErr := ci.rollbackBinarySwap(ctx, coreType, snap, sctx)
 			rolledBack = rbErr == nil
 			if rbErr != nil {
 				return fmt.Errorf("post-swap restart failed: %s; rollback failed: %s", SanitizeError(err), SanitizeError(rbErr))
@@ -631,20 +754,41 @@ func (ci *CoreInstaller) swapAndRestart(ctx context.Context, candidateBin, versi
 	return rolledBack, err
 }
 
-func (ci *CoreInstaller) commitBinarySwap(candidateBin, version string, reinstall bool) (*swapSnapshot, error) {
+func isCoreActiveForSwap(ctx context.Context, sctx CoreSwapContext, coreType string) bool {
+	if sctx == nil {
+		return false
+	}
+	if mc, ok := sctx.(multiCoreSwapContext); ok {
+		return mc.IsCoreActiveAndRunning(ctx, coreType)
+	}
+	return coreType == CoreTypeXray && sctx.IsXrayActiveAndRunning(ctx)
+}
+
+func restartAndVerifyForSwap(ctx context.Context, sctx CoreSwapContext, coreType string) error {
+	if mc, ok := sctx.(multiCoreSwapContext); ok {
+		return mc.RestartAndVerifyCore(ctx, coreType)
+	}
+	return sctx.RestartAndVerifyXray(ctx)
+}
+
+func restartOnlyForSwap(ctx context.Context, sctx CoreSwapContext, coreType string) error {
+	if mc, ok := sctx.(multiCoreSwapContext); ok {
+		return mc.RestartCoreOnly(ctx, coreType)
+	}
+	return sctx.RestartXrayOnly(ctx)
+}
+
+func (ci *CoreInstaller) commitBinarySwap(isSingbox bool, candidateBin, version string, reinstall bool) (*swapSnapshot, error) {
 	safeVersion := filepath.Base(version)
 	if safeVersion != version || safeVersion == "." || safeVersion == ".." {
 		return nil, fmt.Errorf("%w: invalid version segment", ErrInvalidInstallRequest)
 	}
-	xrayDir := filepath.Join(ci.coresDir, CoreTypeXray)
-	versionsDir := filepath.Join(xrayDir, "versions")
-	versionDir := filepath.Join(versionsDir, safeVersion)
-
+	coreDir := ci.resolveCoreDir(isSingbox)
+	versionDir := filepath.Join(coreDir, "versions", safeVersion)
 	if err := ci.ensureManagedDirs(versionDir); err != nil {
 		return nil, err
 	}
-
-	prevTarget, prevVer, hasPrev, err := inspectManagedXraySymlink(xrayDir, "current")
+	prevTarget, prevVer, hasPrev, err := inspectPrevManagedSymlink(isSingbox, coreDir)
 	if err != nil {
 		return nil, err
 	}
@@ -652,15 +796,16 @@ func (ci *CoreInstaller) commitBinarySwap(candidateBin, version string, reinstal
 		return nil, fmt.Errorf("%w: version %s is already active", ErrVersionAlreadyInstalled, version)
 	}
 
-	targetRel := path.Join("versions", version, CoreTypeXray)
-	destBin := filepath.Join(versionDir, CoreTypeXray)
+	binName := managedBinaryLeafName(isSingbox)
+	targetRel := path.Join("versions", safeVersion, binName)
+	destBin := filepath.Join(versionDir, binName)
+
 	snap := &swapSnapshot{
-		xrayDir:     xrayDir,
+		xrayDir:     coreDir,
 		destBin:     destBin,
 		prevTarget:  prevTarget,
 		sameVersion: hasPrev && prevTarget == targetRel,
 	}
-
 	if snap.sameVersion {
 		backupPath, berr := backupExistingBinaryForRollback(versionDir, destBin)
 		if berr != nil {
@@ -675,11 +820,25 @@ func (ci *CoreInstaller) commitBinarySwap(candidateBin, version string, reinstal
 	}
 
 	if !snap.sameVersion {
-		if err := updateManagedSymlinks(xrayDir, prevTarget, targetRel, hasPrev); err != nil {
+		if err := updateManagedSymlinks(coreDir, prevTarget, targetRel, hasPrev); err != nil {
 			return nil, err
 		}
 	}
 	return snap, nil
+}
+
+func managedBinaryLeafName(isSingbox bool) string {
+	if isSingbox {
+		return "sing-box"
+	}
+	return CoreTypeXray
+}
+
+func inspectPrevManagedSymlink(isSingbox bool, coreDir string) (string, string, bool, error) {
+	if isSingbox {
+		return inspectManagedSingboxSymlink(coreDir, "current")
+	}
+	return inspectManagedXraySymlink(coreDir, "current")
 }
 
 func installCandidateBinary(candidateBin, destBin string) error {
@@ -698,7 +857,7 @@ func updateManagedSymlinks(xrayDir, prevTarget, targetRel string, hasPrev bool) 
 	return atomicSwapSymlink(xrayDir, "current", targetRel)
 }
 
-func (ci *CoreInstaller) rollbackBinarySwap(ctx context.Context, snap *swapSnapshot, sctx CoreSwapContext) error {
+func (ci *CoreInstaller) rollbackBinarySwap(ctx context.Context, coreType string, snap *swapSnapshot, sctx CoreSwapContext) error {
 	var restoreErr error
 	switch {
 	case snap.sameVersion && snap.reinstallBackup != "":
@@ -725,7 +884,7 @@ func (ci *CoreInstaller) rollbackBinarySwap(ctx context.Context, snap *swapSnaps
 	}
 	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultRollbackTimeout)
 	defer cancel()
-	return sctx.RestartXrayOnly(rbCtx)
+	return restartOnlyForSwap(rbCtx, sctx, coreType)
 }
 
 func (s *swapSnapshot) cleanupBackup() {
@@ -735,12 +894,12 @@ func (s *swapSnapshot) cleanupBackup() {
 	}
 }
 
-func (ci *CoreInstaller) createStagingDir() (string, error) {
-	xrayDir := filepath.Join(ci.coresDir, CoreTypeXray)
-	if err := ci.ensureManagedDirs(xrayDir); err != nil {
+func (ci *CoreInstaller) createStagingDir(isSingbox bool) (string, error) {
+	coreDir := ci.resolveCoreDir(isSingbox)
+	if err := ci.ensureManagedDirs(coreDir); err != nil {
 		return "", err
 	}
-	return mkdirTemp0700(xrayDir, ".staging-")
+	return mkdirTemp0700(coreDir, ".staging-")
 }
 
 func (ci *CoreInstaller) ensureManagedDirs(targetDir string) error {
@@ -943,10 +1102,12 @@ func validateInstallCoreType(raw string) (string, error) {
 	switch ct {
 	case CoreTypeXray:
 		return CoreTypeXray, nil
+	case CoreTypeSingbox:
+		return CoreTypeSingbox, nil
 	case CoreTypeHAProxy, CoreTypeNone:
 		return "", fmt.Errorf("%w: %s is not installable via agent binary installer", ErrUnsupportedCoreInstall, ct)
 	default:
-		return "", fmt.Errorf("%w: core_type must be xray", ErrInvalidInstallRequest)
+		return "", fmt.Errorf("%w: core_type must be xray or singbox", ErrInvalidInstallRequest)
 	}
 }
 
@@ -979,21 +1140,36 @@ func validateInstallVersion(raw string) (string, error) {
 	return base, nil
 }
 
-func validateInstallFormat(raw, urlPath string) (string, error) {
+func validateInstallFormat(coreType, raw, urlPath string) (string, error) {
 	f := strings.ToLower(strings.TrimSpace(raw))
+	lowerPath := strings.ToLower(urlPath)
 	if f == "" {
-		if strings.HasSuffix(strings.ToLower(urlPath), ".zip") {
+		if coreType == CoreTypeSingbox && (strings.HasSuffix(lowerPath, ".tar.gz") || strings.HasSuffix(lowerPath, ".tgz")) {
+			return proto.CoreInstallFormatTarGz, nil
+		}
+		if coreType == CoreTypeXray && strings.HasSuffix(lowerPath, ".zip") {
 			return proto.CoreInstallFormatZip, nil
 		}
 		return proto.CoreInstallFormatBinary, nil
 	}
-	if f != proto.CoreInstallFormatBinary && f != proto.CoreInstallFormatZip {
-		return "", fmt.Errorf("%w: format must be binary or zip", ErrInvalidInstallRequest)
+	switch coreType {
+	case CoreTypeSingbox:
+		if f != proto.CoreInstallFormatBinary && f != proto.CoreInstallFormatTarGz {
+			return "", fmt.Errorf("%w: format must be binary or tar.gz for singbox", ErrInvalidInstallRequest)
+		}
+	default:
+		if f != proto.CoreInstallFormatBinary && f != proto.CoreInstallFormatZip {
+			return "", fmt.Errorf("%w: format must be binary or zip for xray", ErrInvalidInstallRequest)
+		}
 	}
 	return f, nil
 }
 
 func validateInstallSourceURL(raw string, customValidator func(*url.URL) error) (*url.URL, error) {
+	return validateInstallSourceURLForCore(CoreTypeXray, raw, customValidator)
+}
+
+func validateInstallSourceURLForCore(coreType, raw string, customValidator func(*url.URL) error) (*url.URL, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || trimmed != raw || len(trimmed) > 2048 || containsControl(trimmed) || strings.ContainsRune(trimmed, '\\') {
 		return nil, fmt.Errorf("%w: invalid source_url", ErrInvalidInstallRequest)
@@ -1011,13 +1187,13 @@ func validateInstallSourceURL(raw string, customValidator func(*url.URL) error) 
 		}
 		return u, nil
 	}
-	if err := validateGitHubXrayReleaseURL(u); err != nil {
+	if err := validateGitHubCoreReleaseURL(coreType, u); err != nil {
 		return nil, err
 	}
 	return u, nil
 }
 
-func validateGitHubXrayReleaseURL(u *url.URL) error {
+func validateGitHubCoreReleaseURL(coreType string, u *url.URL) error {
 	host := strings.ToLower(u.Hostname())
 	port := u.Port()
 	if host != "github.com" || (port != "" && port != "443") {
@@ -1027,8 +1203,12 @@ func validateGitHubXrayReleaseURL(u *url.URL) error {
 	if strings.Contains(escaped, "%2e") || strings.Contains(escaped, "%2f") || strings.Contains(escaped, "%5c") {
 		return fmt.Errorf("%w: encoded path traversal in source_url is forbidden", ErrInvalidInstallRequest)
 	}
-	if !strings.HasPrefix(u.Path, githubXrayReleasesPrefix) || len(u.Path) <= len(githubXrayReleasesPrefix) {
-		return fmt.Errorf("%w: source_url must point to https://github.com%s", ErrInvalidInstallRequest, githubXrayReleasesPrefix)
+	prefix := githubXrayReleasesPrefix
+	if coreType == CoreTypeSingbox {
+		prefix = githubSingboxReleasesPrefix
+	}
+	if !strings.HasPrefix(u.Path, prefix) || len(u.Path) <= len(prefix) {
+		return fmt.Errorf("%w: source_url must point to https://github.com%s", ErrInvalidInstallRequest, prefix)
 	}
 	if path.Clean(u.Path) != u.Path || strings.Contains(u.Path, "..") {
 		return fmt.Errorf("%w: path traversal in source_url is forbidden", ErrInvalidInstallRequest)
@@ -1200,11 +1380,90 @@ func copyZipEntryToFile0600(zf *zip.File, dstPath string) error {
 	return nil
 }
 
-// inspectManagedXraySymlink validates that `<xrayDir>/<linkName>` (if present) is a symlink
-// strictly targeting `versions/<valid-version>/xray` where the target is a regular executable
-// file with no intermediate symlinks.
+func extractSingboxFromTarGz(tarGzPath, dstPath string) error {
+	//nolint:gosec // G304: tarGzPath is a validated staging artifact opened with O_NOFOLLOW
+	f, err := os.OpenFile(tarGzPath, os.O_RDONLY|openNoFollow, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxCoreArtifactBytes {
+		return fmt.Errorf("%w: invalid tar.gz artifact size or type", ErrInvalidInstallRequest)
+	}
+
+	gzr, err := gzip.NewReader(io.LimitReader(f, maxCoreArtifactBytes))
+	if err != nil {
+		return fmt.Errorf("%w: invalid gzip archive", ErrInvalidInstallRequest)
+	}
+	defer func() { _ = gzr.Close() }()
+
+	tr := tar.NewReader(io.LimitReader(gzr, maxCoreBinaryUncompressedBytes))
+	found := false
+	for {
+		hdr, herr := tr.Next()
+		if errors.Is(herr, io.EOF) {
+			break
+		}
+		if herr != nil {
+			return fmt.Errorf("%w: invalid tar archive", ErrInvalidInstallRequest)
+		}
+		if err := extractSingboxTarEntry(hdr, tr, dstPath, &found); err != nil {
+			return err
+		}
+	}
+	if !found {
+		return fmt.Errorf("%w: tar.gz archive does not contain a sing-box binary entry", ErrInvalidInstallRequest)
+	}
+	return nil
+}
+
+func extractSingboxTarEntry(hdr *tar.Header, tr io.Reader, dstPath string, found *bool) error {
+	if err := validateZipEntryName(hdr.Name); err != nil {
+		return err
+	}
+	clean := path.Clean(hdr.Name)
+	if path.Base(clean) != "sing-box" || hdr.Typeflag == tar.TypeDir {
+		return nil
+	}
+	if hdr.Typeflag != tar.TypeReg {
+		return fmt.Errorf("%w: tar sing-box entry must be a regular file", ErrInvalidInstallRequest)
+	}
+	if hdr.Size < 0 || hdr.Size > maxCoreBinaryUncompressedBytes {
+		return ErrArtifactTooLarge
+	}
+	if *found {
+		return fmt.Errorf("%w: duplicate sing-box entry in tar.gz archive", ErrInvalidInstallRequest)
+	}
+	*found = true
+	_, written, werr := writeStreamToFile0600(dstPath, io.LimitReader(tr, maxCoreBinaryUncompressedBytes), maxCoreBinaryUncompressedBytes, nil)
+	if werr != nil {
+		return werr
+	}
+	if written == 0 {
+		_ = os.Remove(dstPath)
+		return fmt.Errorf("%w: extracted sing-box binary is empty", ErrInvalidInstallRequest)
+	}
+	return nil
+}
+
 func inspectManagedXraySymlink(xrayDir, linkName string) (string, string, bool, error) {
-	linkPath := filepath.Join(xrayDir, linkName)
+	return inspectManagedCoreSymlink(xrayDir, CoreTypeXray, linkName)
+}
+
+func inspectManagedSingboxSymlink(sbDir, linkName string) (string, string, bool, error) {
+	return inspectManagedCoreSymlink(sbDir, "sing-box", linkName)
+}
+
+// inspectManagedCoreSymlink validates that `<coreDir>/<linkName>` (if present) is a symlink
+// strictly targeting `versions/<valid-version>/<binName>` where the target is a regular executable
+// file with no intermediate symlinks.
+func inspectManagedCoreSymlink(coreDir, binName, linkName string) (string, string, bool, error) {
+	linkPath := filepath.Join(coreDir, linkName)
 	info, err := os.Lstat(linkPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -1220,12 +1479,26 @@ func inspectManagedXraySymlink(xrayDir, linkName string) (string, string, bool, 
 	if err != nil {
 		return "", "", false, err
 	}
-	ver, err := parseManagedXraySymlinkTarget(target)
+	ver, err := parseManagedCoreSymlinkTarget(target, binName)
 	if err != nil {
 		return "", "", false, err
 	}
+	safeVer := filepath.Base(ver)
 
-	targetAbs := filepath.Join(xrayDir, "versions", ver, CoreTypeXray)
+	var (
+		canonicalTarget string
+		targetAbs       string
+	)
+	switch binName {
+	case CoreTypeXray:
+		canonicalTarget = path.Join("versions", safeVer, CoreTypeXray)
+		targetAbs = filepath.Join(coreDir, "versions", safeVer, CoreTypeXray)
+	case "sing-box":
+		canonicalTarget = path.Join("versions", safeVer, "sing-box")
+		targetAbs = filepath.Join(coreDir, "versions", safeVer, "sing-box")
+	default:
+		return "", "", false, fmt.Errorf("%w: unsupported binary %q", ErrInvalidInstallRequest, binName)
+	}
 	if err := checkNoSymlinkPath(targetAbs, false); err != nil {
 		return "", "", false, err
 	}
@@ -1234,12 +1507,12 @@ func inspectManagedXraySymlink(xrayDir, linkName string) (string, string, bool, 
 		return "", "", false, err
 	}
 	if !tInfo.Mode().IsRegular() || tInfo.Mode().Perm()&0o111 == 0 || tInfo.Mode().Perm()&0o002 != 0 {
-		return "", "", false, fmt.Errorf("%w: managed xray binary has invalid type or permissions", ErrInsecurePermissions)
+		return "", "", false, fmt.Errorf("%w: managed %s binary has invalid type or permissions", ErrInsecurePermissions, binName)
 	}
-	return target, ver, true, nil
+	return canonicalTarget, ver, true, nil
 }
 
-func parseManagedXraySymlinkTarget(target string) (string, error) {
+func parseManagedCoreSymlinkTarget(target, binName string) (string, error) {
 	if target == "" || strings.HasPrefix(target, "/") || strings.ContainsRune(target, '\\') || strings.Contains(target, "..") {
 		return "", fmt.Errorf("%w: managed symlink target escapes versions directory", ErrSymlink)
 	}
@@ -1247,8 +1520,8 @@ func parseManagedXraySymlinkTarget(target string) (string, error) {
 		return "", fmt.Errorf("%w: non-canonical managed symlink target", ErrSymlink)
 	}
 	parts := strings.Split(target, "/")
-	if len(parts) != 3 || parts[0] != "versions" || parts[2] != CoreTypeXray {
-		return "", fmt.Errorf("%w: managed symlink target must match versions/<version>/xray", ErrSymlink)
+	if len(parts) != 3 || parts[0] != "versions" || parts[2] != binName {
+		return "", fmt.Errorf("%w: managed symlink target must match versions/<version>/%s", ErrSymlink, binName)
 	}
 	ver, err := validateInstallVersion(parts[1])
 	if err != nil {

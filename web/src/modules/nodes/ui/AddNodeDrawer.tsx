@@ -3,6 +3,7 @@ import { cn } from '@/common/cn';
 import {
   Button,
   CoreHaproxy,
+  CoreSingbox,
   CoreXray,
   Dialog,
   FormField,
@@ -32,6 +33,7 @@ export interface AddNodeDrawerProps {
 function formatCoreChipName(coreType: string): string {
   if (coreType === 'xray') return 'Xray';
   if (coreType === 'haproxy') return 'HAProxy';
+  if (coreType === 'singbox') return 'sing-box';
   return coreType;
 }
 
@@ -48,13 +50,23 @@ function InstalledCoreChip({ core }: { core: InstalledCoreInfoDTO }) {
     <Pill
       size="md"
       data-testid={`probe-core-chip-${core.type}`}
-      icon={core.type === 'haproxy' ? <CoreHaproxy size={12} /> : <CoreXray size={12} />}
+      icon={
+        core.type === 'haproxy' ? (
+          <CoreHaproxy size={12} />
+        ) : core.type === 'singbox' ? (
+          <CoreSingbox size={12} />
+        ) : (
+          <CoreXray size={12} />
+        )
+      }
       className={cn(
         'mono',
         core.available
           ? core.type === 'haproxy'
             ? 'border-series-orchid/35 bg-orchid-tint text-series-orchid'
-            : 'border-series-teal/35 bg-teal-tint text-series-teal'
+            : core.type === 'singbox'
+              ? 'border-series-violet/35 bg-violet-tint text-series-violet'
+              : 'border-series-teal/35 bg-teal-tint text-series-teal'
           : 'border-line-hairline bg-input text-fg-muted',
       )}
     >
@@ -94,7 +106,11 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
           ? probe.result.core_running
             ? t('nodes.coreStatus.haproxyRunning')
             : t('nodes.coreStatus.haproxyDown')
-          : probe.result.core_type
+          : probe.result.core_type === 'singbox'
+            ? probe.result.core_running
+              ? t('nodes.coreStatus.singboxRunning')
+              : t('nodes.coreStatus.singboxDown')
+            : probe.result.core_type
     : '';
 
   const probeHostSummary = probe.result

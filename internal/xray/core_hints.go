@@ -127,42 +127,50 @@ type parsedXHTTPDownload struct {
 }
 
 type parsedNodeHints struct {
-	coreType            string
-	clientTransport     string
-	securityMode        string
-	tlsCertSource       string
-	tlsACMEChallenge    string
-	tlsCertFile         string
-	tlsKeyFile          string
-	tlsSNI              string
-	tlsALPN             []string
-	tlsRejectUnknownSNI bool
-	noneListenAddr      string
-	cdnHost             string
-	cdnHostIsIP         bool
-	cdnPort             int
-	shortIDs            []string
-	fingerprint         string
-	spiderX             string
-	xhttpPath           string
-	xhttpMode           string
-	xhttpHost           string
-	xPaddingBytes       string
-	xhttpDownload       *parsedXHTTPDownload
-	clientXMux          *XHTTPXMuxSettings
-	transitXMux         *XHTTPXMuxSettings
-	tcpKeepAlive        *int
-	tcpKeepAliveIdle    *int
-	tcpFastOpen         *bool
-	acceptProxyProtocol *bool
-	wsPath              string
-	wsHost              string
-	grpcServiceName     string
-	httpUpgradePath     string
-	httpUpgradeHost     string
-	clientInbounds      []parsedClientInbound
-	haDefaultPort       int
-	haSendProxyV2       bool
+	coreType               string
+	clientTransport        string
+	securityMode           string
+	tlsCertSource          string
+	tlsACMEChallenge       string
+	tlsCertFile            string
+	tlsKeyFile             string
+	tlsSNI                 string
+	tlsALPN                []string
+	tlsRejectUnknownSNI    bool
+	noneListenAddr         string
+	cdnHost                string
+	cdnHostIsIP            bool
+	cdnPort                int
+	shortIDs               []string
+	fingerprint            string
+	spiderX                string
+	xhttpPath              string
+	xhttpMode              string
+	xhttpHost              string
+	xPaddingBytes          string
+	xhttpDownload          *parsedXHTTPDownload
+	clientXMux             *XHTTPXMuxSettings
+	transitXMux            *XHTTPXMuxSettings
+	tcpKeepAlive           *int
+	tcpKeepAliveIdle       *int
+	tcpFastOpen            *bool
+	acceptProxyProtocol    *bool
+	wsPath                 string
+	wsHost                 string
+	grpcServiceName        string
+	httpUpgradePath        string
+	httpUpgradeHost        string
+	clientInbounds         []parsedClientInbound
+	haDefaultPort          int
+	haSendProxyV2          bool
+	transitPort            int
+	transitTransport       string
+	transitWSPath          string
+	transitGRPCServiceName string
+	domainStrategy         string
+	blockPrivateIPs        string
+	sniff                  *bool
+	singboxExplicitInb     bool
 }
 
 func parseNodeCoreHints(n NodeConfig) (parsedNodeHints, error) {
@@ -180,9 +188,11 @@ func parseNodeCoreHints(n NodeConfig) (parsedNodeHints, error) {
 	}
 	raw := strings.TrimSpace(n.CoreConfigJSON)
 	if ct == CoreTypeHAProxy {
-		return parseHAProxyCoreHints(n, hints)
+		return parseHAProxyCoreHints(raw, n.Name, hints)
 	}
-
+	if ct == CoreTypeSingbox {
+		return parseSingboxCoreHints(n)
+	}
 	if raw == "" || raw == "{}" {
 		return hints, nil
 	}
@@ -195,6 +205,26 @@ func parseNodeCoreHints(n NodeConfig) (parsedNodeHints, error) {
 	}
 	if err := applyNodeManagedTLSHints(n, &hints); err != nil {
 		return parsedNodeHints{}, err
+	}
+	return hints, nil
+}
+
+func parseHAProxyCoreHints(raw, nodeName string, hints parsedNodeHints) (parsedNodeHints, error) {
+	if raw == "" || raw == "{}" {
+		return hints, nil
+	}
+	var ha rawHAProxyHints
+	if err := json.Unmarshal([]byte(raw), &ha); err != nil {
+		return parsedNodeHints{}, fmt.Errorf("xray: node %q invalid haproxy core_config_json: %w", nodeName, err)
+	}
+	if ha.DefaultListenPort < 0 || ha.DefaultListenPort > 65535 {
+		return parsedNodeHints{}, fmt.Errorf("xray: node %q invalid default_listen_port %d", nodeName, ha.DefaultListenPort)
+	}
+	if ha.DefaultListenPort > 0 {
+		hints.haDefaultPort = ha.DefaultListenPort
+	}
+	if ha.SendProxyV2 != nil {
+		hints.haSendProxyV2 = *ha.SendProxyV2
 	}
 	return hints, nil
 }
@@ -257,27 +287,6 @@ func applyXrayCoreSecurityHints(hints *parsedNodeHints, xh rawXrayCoreHints, nod
 		return err
 	}
 	return applyXrayCoreNoneAndCDNHints(hints, xh, nodeName)
-}
-
-func parseHAProxyCoreHints(n NodeConfig, hints parsedNodeHints) (parsedNodeHints, error) {
-	raw := strings.TrimSpace(n.CoreConfigJSON)
-	if raw == "" || raw == "{}" {
-		return hints, nil
-	}
-	var ha rawHAProxyHints
-	if err := json.Unmarshal([]byte(raw), &ha); err != nil {
-		return parsedNodeHints{}, fmt.Errorf("xray: node %q invalid haproxy core_config_json: %w", n.Name, err)
-	}
-	if ha.DefaultListenPort < 0 || ha.DefaultListenPort > 65535 {
-		return parsedNodeHints{}, fmt.Errorf("xray: node %q invalid default_listen_port %d", n.Name, ha.DefaultListenPort)
-	}
-	if ha.DefaultListenPort > 0 {
-		hints.haDefaultPort = ha.DefaultListenPort
-	}
-	if ha.SendProxyV2 != nil {
-		hints.haSendProxyV2 = *ha.SendProxyV2
-	}
-	return hints, nil
 }
 
 func applyXrayCoreTLSSourceAndPaths(hints *parsedNodeHints, xh rawXrayCoreHints, secMode, nodeName string) error {

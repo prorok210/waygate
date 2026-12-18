@@ -4,6 +4,7 @@ import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   CoreHaproxy,
+  CoreSingbox,
   CoreXray,
   GatewayHex,
   NavNodes,
@@ -111,6 +112,11 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
               <>
                 <CoreHaproxy size={11} className="text-series-orchid" />
                 <span translate="no">HAProxy</span>
+              </>
+            ) : coreType === 'singbox' ? (
+              <>
+                <CoreSingbox size={11} className="text-series-violet" />
+                <span translate="no">sing-box</span>
               </>
             ) : (
               <>

@@ -107,6 +107,96 @@ const PENDING_DISABLED_RAW_NODES: NodeDTO[] = [
   },
 ];
 
+const SINGBOX_MULTIPROTOCOL_NODES: NodeDTO[] = [
+  {
+    ...MOCK_NODES[0]!,
+    id: 51,
+    name: 'sb-edge-eu-01',
+    core_type: 'singbox',
+    core_running: true,
+    public_domain: 'sb-edge-eu-01.example.com',
+    public_ipv4: '198.51.100.51',
+    public_ipv6: '2001:db8::51',
+    agent_addr: '10.250.0.51:9223',
+    core_config: { transit_transport: 'vision', transit_port: 8444 },
+    client_inbounds: [
+      {
+        tag: 'hy2-8443',
+        label: 'Hy2',
+        enabled: true,
+        is_default: true,
+        protocol: 'hysteria2',
+        transport: 'hysteria2',
+        security_mode: 'tls',
+        listen_port: 8443,
+        published_port: 8443,
+        listen_scope: 'public',
+        network: 'udp',
+        behind_sni_mux: false,
+        sni_routable: false,
+        supports_l4_passthrough: false,
+        wire_tag_prefix: 'hy2-8443',
+        sni: 'sb-edge-eu-01.example.com',
+      },
+      {
+        tag: 'tuic-9443',
+        label: 'TUIC',
+        enabled: true,
+        is_default: false,
+        protocol: 'tuic',
+        transport: 'tuic',
+        security_mode: 'tls',
+        listen_port: 9443,
+        published_port: 9443,
+        listen_scope: 'public',
+        network: 'udp',
+        behind_sni_mux: false,
+        sni_routable: false,
+        supports_l4_passthrough: false,
+        wire_tag_prefix: 'tuic-9443',
+        sni: 'sb-edge-eu-01.example.com',
+      },
+      {
+        tag: 'anytls-10443',
+        label: 'AnyTLS',
+        enabled: true,
+        is_default: false,
+        protocol: 'anytls',
+        transport: 'anytls',
+        security_mode: 'tls',
+        listen_port: 10443,
+        published_port: 10443,
+        listen_scope: 'public',
+        network: 'tcp',
+        behind_sni_mux: false,
+        sni_routable: true,
+        supports_l4_passthrough: true,
+        wire_tag_prefix: 'anytls-10443',
+        sni: 'sb-edge-eu-01.example.com',
+      },
+      {
+        tag: 'vless-443',
+        label: 'VLESS',
+        enabled: true,
+        is_default: false,
+        protocol: 'vless',
+        transport: 'vision',
+        security_mode: 'reality',
+        listen_port: 443,
+        published_port: 443,
+        listen_scope: 'public',
+        network: 'tcp',
+        behind_sni_mux: false,
+        sni_routable: true,
+        supports_l4_passthrough: true,
+        wire_tag_prefix: 'vless-443',
+        sni: 'sb-edge-eu-01.example.com',
+      },
+    ],
+  },
+  ...MIXED_CLUSTER_NODES.slice(0, 2),
+];
+
 function computeCounts(nodes: NodeDTO[]) {
   return {
     total: nodes.length,
@@ -231,6 +321,30 @@ export const NarrowDesktopScroll = meta.story({
   ),
   play: async ({ canvasElement }) => {
     await assertTableAlignmentAndCleanColumns(canvasElement);
+  },
+});
+
+export const SingboxMultiprotocolDesktop = meta.story({
+  args: {
+    nodes: SINGBOX_MULTIPROTOCOL_NODES,
+    counts: computeCounts(SINGBOX_MULTIPROTOCOL_NODES),
+  },
+  render: (args) => (
+    <div className="mx-auto w-[1142px] max-w-full">
+      <NodesTable {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await assertTableAlignmentAndCleanColumns(canvasElement);
+    const table = within(canvasElement).getByRole('table');
+    const sbRow = within(table).getByText('sb-edge-eu-01').closest('tr')!;
+    const overflowBadge = within(sbRow).getByTestId('node-transport-extra-overflow');
+    const actionsCell = within(sbRow).getByTestId('node-actions-51').closest('td')!;
+    const scrollWrap = table.parentElement!;
+    expect(scrollWrap.scrollWidth).toBeLessThanOrEqual(scrollWrap.clientWidth + 1);
+    expect(overflowBadge.getBoundingClientRect().right).toBeLessThanOrEqual(
+      actionsCell.getBoundingClientRect().left,
+    );
   },
 });
 

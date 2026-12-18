@@ -39,7 +39,7 @@ export interface MockAgentFaultOptions {
   rttMs: number;
   egressIp: string;
   coreVersion: string;
-  coreType: 'none' | 'xray' | 'haproxy';
+  coreType: 'none' | 'xray' | 'haproxy' | 'singbox';
   installedCores: MockInstalledCore[];
   role: 'node' | 'exit' | 'relay';
   hostname: string;
@@ -124,6 +124,13 @@ const DEFAULT_OPTIONS: MockAgentFaultOptions = {
   installedCores: [
     { type: 'xray', available: true, version: '25.1.1', binary_path: '/usr/local/bin/xray', managed: true },
     { type: 'haproxy', available: true, version: '2.8.5', binary_path: '/usr/sbin/haproxy', managed: false },
+    {
+      type: 'singbox',
+      available: true,
+      version: '1.12.0',
+      binary_path: '/usr/local/bin/sing-box',
+      managed: true,
+    },
   ],
   role: 'node',
   hostname: 'mock-node-1.example.com',
@@ -456,7 +463,8 @@ export class MockAgentServer implements MockAgentHandle {
         core_configured: coreConfigured,
         installed_cores: installedCores,
         capabilities: {
-          supports_client_termination: this.options.coreType === 'xray',
+          supports_client_termination:
+            this.options.coreType === 'xray' || this.options.coreType === 'singbox',
           supports_l4_passthrough: this.options.coreType === 'haproxy',
           supports_live_user_sync: this.options.coreType === 'xray',
           supports_traffic_stats: this.options.coreType === 'xray',
@@ -616,7 +624,9 @@ export class MockAgentServer implements MockAgentHandle {
           return;
         }
         const reqCoreType =
-          reqBody?.core_type === 'haproxy' || reqBody?.core_type === 'xray'
+          reqBody?.core_type === 'haproxy' ||
+          reqBody?.core_type === 'xray' ||
+          reqBody?.core_type === 'singbox'
             ? reqBody.core_type
             : this.options.coreType;
         const actualHash = sha256Hex(cfgText);
@@ -670,7 +680,7 @@ export class MockAgentServer implements MockAgentHandle {
         return;
       }
       const reqCoreType =
-        reqBody?.core_type === 'haproxy' || reqBody?.core_type === 'xray'
+        reqBody?.core_type === 'haproxy' || reqBody?.core_type === 'xray' || reqBody?.core_type === 'singbox'
           ? reqBody.core_type
           : this.options.coreType;
       const actualHash = sha256Hex(cfgText);
@@ -686,7 +696,7 @@ export class MockAgentServer implements MockAgentHandle {
         return;
       }
 
-      if (reqCoreType === 'xray') {
+      if (reqCoreType === 'xray' || reqCoreType === 'singbox') {
         try {
           JSON.parse(cfgText);
         } catch (err) {
@@ -718,7 +728,12 @@ export class MockAgentServer implements MockAgentHandle {
       }
       const reqBody = body as { core_type?: string } | undefined;
       const targetCore = (reqBody?.core_type ?? '').trim().toLowerCase();
-      if (targetCore !== 'none' && targetCore !== 'xray' && targetCore !== 'haproxy') {
+      if (
+        targetCore !== 'none' &&
+        targetCore !== 'xray' &&
+        targetCore !== 'haproxy' &&
+        targetCore !== 'singbox'
+      ) {
         respond(400, { code: 'bad_request', error: `unsupported core_type "${targetCore}"` });
         return;
       }
@@ -752,7 +767,7 @@ export class MockAgentServer implements MockAgentHandle {
         core_version: version,
         installed_cores: installedCores,
         capabilities: {
-          supports_client_termination: targetCore === 'xray',
+          supports_client_termination: targetCore === 'xray' || targetCore === 'singbox',
           supports_l4_passthrough: targetCore === 'haproxy',
           supports_live_user_sync: targetCore === 'xray',
           supports_traffic_stats: targetCore === 'xray',
@@ -838,7 +853,7 @@ export class MockAgentServer implements MockAgentHandle {
         ? String(req.headers['x-waygate-core-reinstall'] ?? '').toLowerCase() === 'true'
         : Boolean(reqBody?.reinstall);
 
-      if (coreType !== 'xray') {
+      if (coreType !== 'xray' && coreType !== 'singbox') {
         respond(400, { code: 'unsupported_core', error: `unsupported core_type "${coreType}"` });
         return;
       }
@@ -867,13 +882,13 @@ export class MockAgentServer implements MockAgentHandle {
         return;
       }
 
-      const existingXray = this.options.installedCores.find((c) => c.type === 'xray' && c.available);
-      const currentVer = (existingXray?.version ?? '').replace(/^v/i, '');
+      const existingCore = this.options.installedCores.find((c) => c.type === coreType && c.available);
+      const currentVer = (existingCore?.version ?? '').replace(/^v/i, '');
       const targetVerNormalized = version.replace(/^v/i, '');
-      if (!reinstall && existingXray && currentVer && currentVer === targetVerNormalized) {
+      if (!reinstall && existingCore && currentVer && currentVer === targetVerNormalized) {
         respond(409, {
           code: 'version_already_installed',
-          error: `xray ${version} is already installed; set reinstall=true to overwrite`,
+          error: `${coreType} ${version} is already installed; set reinstall=true to overwrite`,
         });
         return;
       }
@@ -882,7 +897,7 @@ export class MockAgentServer implements MockAgentHandle {
       const jobId = `inst-mock-${this.installJobSeq}`;
       this.coreInstallJob = {
         job_id: jobId,
-        core_type: 'xray',
+        core_type: coreType,
         state: 'downloading',
         version,
         previous_version: currentVer ? `v${currentVer}` : '',
@@ -896,7 +911,7 @@ export class MockAgentServer implements MockAgentHandle {
 
       respond(202, {
         job_id: jobId,
-        core_type: 'xray',
+        core_type: coreType,
         version,
         state: 'downloading',
       });
@@ -934,15 +949,16 @@ export class MockAgentServer implements MockAgentHandle {
           if (outcome === 'succeeded') {
             job.progress_pct = 100;
             const bareVer = job.version.replace(/^v/i, '');
-            if (this.options.coreType === 'xray') {
+            const installedTarget = job.core_type || 'xray';
+            if (this.options.coreType === installedTarget) {
               this.options.coreVersion = bareVer;
             }
-            const idx = this.options.installedCores.findIndex((c) => c.type === 'xray');
+            const idx = this.options.installedCores.findIndex((c) => c.type === installedTarget);
             const updatedEntry: MockInstalledCore = {
-              type: 'xray',
+              type: installedTarget,
               available: true,
               version: bareVer,
-              binary_path: '/var/lib/waygate-agent/bin/xray',
+              binary_path: `/var/lib/waygate-agent/cores/${installedTarget}/current`,
               managed: true,
             };
             if (idx >= 0) {

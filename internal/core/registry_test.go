@@ -26,7 +26,7 @@ func TestDefaultRegistryAndSpecs(t *testing.T) {
 	require.NotNil(t, reg)
 
 	specs := reg.List()
-	require.Len(t, specs, 2)
+	require.Len(t, specs, 3)
 	assert.Equal(t, CoreTypeHAProxy, specs[0].Type)
 	assert.Equal(t, "HAProxy (L4)", specs[0].DisplayName)
 	assert.Equal(t, FormatHAProxy, specs[0].ConfigFormat)
@@ -40,8 +40,7 @@ func TestDefaultRegistryAndSpecs(t *testing.T) {
 	assert.True(t, specs[0].Capabilities.SupportsGracefulReload)
 	assert.True(t, specs[0].Capabilities.SupportsRawTemplate)
 
-	assert.Equal(t, CoreTypeXray, specs[1].Type)
-	assert.Equal(t, "Xray (VLESS)", specs[1].DisplayName)
+	assert.Equal(t, CoreTypeSingbox, specs[1].Type)
 	if specs[1].ConfigFormat != FormatJSON {
 		t.Fatalf("expected ConfigFormat %q, got %q", FormatJSON, specs[1].ConfigFormat)
 	}
@@ -50,10 +49,25 @@ func TestDefaultRegistryAndSpecs(t *testing.T) {
 	}
 	assert.True(t, specs[1].Capabilities.SupportsClientTermination)
 	assert.False(t, specs[1].Capabilities.SupportsL4Passthrough)
-	assert.True(t, specs[1].Capabilities.SupportsLiveUserSync)
-	assert.True(t, specs[1].Capabilities.SupportsTrafficStats)
-	assert.False(t, specs[1].Capabilities.SupportsGracefulReload)
+	assert.False(t, specs[1].Capabilities.SupportsLiveUserSync)
+	assert.False(t, specs[1].Capabilities.SupportsTrafficStats)
+	assert.True(t, specs[1].Capabilities.SupportsGracefulReload)
 	assert.True(t, specs[1].Capabilities.SupportsRawTemplate)
+
+	assert.Equal(t, CoreTypeXray, specs[2].Type)
+	assert.Equal(t, "Xray (VLESS)", specs[2].DisplayName)
+	if specs[2].ConfigFormat != FormatJSON {
+		t.Fatalf("expected ConfigFormat %q, got %q", FormatJSON, specs[2].ConfigFormat)
+	}
+	if specs[2].TemplateFormat != FormatJSON {
+		t.Fatalf("expected TemplateFormat %q, got %q", FormatJSON, specs[2].TemplateFormat)
+	}
+	assert.True(t, specs[2].Capabilities.SupportsClientTermination)
+	assert.False(t, specs[2].Capabilities.SupportsL4Passthrough)
+	assert.True(t, specs[2].Capabilities.SupportsLiveUserSync)
+	assert.True(t, specs[2].Capabilities.SupportsTrafficStats)
+	assert.False(t, specs[2].Capabilities.SupportsGracefulReload)
+	assert.True(t, specs[2].Capabilities.SupportsRawTemplate)
 
 	xDrv, ok := reg.Get(CoreTypeXray)
 	require.True(t, ok)

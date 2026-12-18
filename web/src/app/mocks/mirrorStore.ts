@@ -45,9 +45,9 @@ function buildMirrorOrigin(domain: string, port: number): string {
   return port === 443 ? `https://${clean}` : `https://${clean}:${port}`;
 }
 
-function nodeCoreType(node?: NodeDTO): 'none' | 'xray' | 'haproxy' {
+function nodeCoreType(node?: NodeDTO): 'none' | 'xray' | 'haproxy' | 'singbox' {
   const c = (node?.core_type ?? '').trim().toLowerCase();
-  if (c === 'none' || c === 'haproxy') return c;
+  if (c === 'none' || c === 'haproxy' || c === 'singbox') return c;
   return 'xray';
 }
 

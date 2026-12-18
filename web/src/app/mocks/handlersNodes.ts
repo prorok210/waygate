@@ -175,7 +175,14 @@ export const nodeHandlers = [
     const nextCore = (body.core_type ?? 'none').trim().toLowerCase();
     const updated = patchMockNode(id, {
       core_type: nextCore,
-      last_core_version: nextCore === 'haproxy' ? '3.0.6' : nextCore === 'xray' ? '25.1.1' : '',
+      last_core_version:
+        nextCore === 'haproxy'
+          ? '3.0.6'
+          : nextCore === 'singbox'
+            ? '1.12.0'
+            : nextCore === 'xray'
+              ? '25.1.1'
+              : '',
       core_running: nextCore !== 'none',
     });
     if (!updated) return notFound('node');

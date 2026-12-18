@@ -26,7 +26,7 @@ import {
   NodeTelemetryTab,
   XrayInstallDialog,
   nodesQueries,
-  resolveInstalledXrayInfo,
+  resolveInstalledCoreInfo,
   useNodeCoreInstall,
   useNodeDetail,
   useNodeHostDiagnostics,
@@ -39,7 +39,7 @@ export function NodeDetailPage() {
   const { t } = useI18n();
   const state = useNodeDetail(id);
   const [editOpen, setEditOpen] = useState(false);
-  const [xrayInstallOpen, setXrayInstallOpen] = useState(false);
+  const [installCoreTarget, setInstallCoreTarget] = useState<'xray' | 'singbox' | null>(null);
   const [mirrorDrawerOpen, setMirrorDrawerOpen] = useState(false);
   const [editingMirror, setEditingMirror] = useState<MirrorDTO | null>(null);
 
@@ -129,21 +129,22 @@ export function NodeDetailPage() {
 
   const { node, chains, ip_provider } = detail;
   const canRebootVm = Boolean(ip_provider?.capabilities.can_reboot_server);
-  const xrayInfo = resolveInstalledXrayInfo(node);
+  const xrayInfo = resolveInstalledCoreInfo(node, 'xray');
+  const singboxInfo = resolveInstalledCoreInfo(node, 'singbox');
   const activeCoreLabel = state.formatCoreDriverLabel(node.core_type || 'none');
 
   const openCoreTab = () => state.handleTabSelect('core');
   const openProvidersTab = () => state.handleTabSelect('ip');
 
-  const openXrayInstallDialog = () => {
+  const openCoreInstallDialog = (target: 'xray' | 'singbox') => {
     coreInstall.installMutation.reset();
-    setXrayInstallOpen(true);
+    setInstallCoreTarget(target);
   };
 
-  const handleSubmitXrayInstall = async (request: InstallNodeCoreRequest) => {
+  const handleSubmitCoreInstall = async (request: InstallNodeCoreRequest) => {
     try {
       await coreInstall.startInstall(request);
-      setXrayInstallOpen(false);
+      setInstallCoreTarget(null);
     } catch {
       // Inline error state is rendered inside XrayInstallDialog from installMutation.error.
     }
@@ -223,7 +224,8 @@ export function NodeDetailPage() {
           onDeactivateCore={() => state.setDeactivateCoreOpen(true)}
           onSync={() => state.syncMutation.mutate()}
           onRestart={() => state.setRestartOpen(true)}
-          onOpenXrayInstall={openXrayInstallDialog}
+          onOpenXrayInstall={() => openCoreInstallDialog('xray')}
+          onOpenSingboxInstall={() => openCoreInstallDialog('singbox')}
           onDismissCoreInstall={coreInstall.dismissBanner}
           onDirtyChange={state.setConfigDirty}
         />
@@ -363,17 +365,24 @@ export function NodeDetailPage() {
       />
 
       <XrayInstallDialog
-        open={xrayInstallOpen}
+        open={installCoreTarget !== null}
         onOpenChange={(next) => {
-          if (!next) coreInstall.installMutation.reset();
-          setXrayInstallOpen(next);
+          if (!next) {
+            coreInstall.installMutation.reset();
+            setInstallCoreTarget(null);
+          }
         }}
         nodeName={node.name}
-        installedVersion={xrayInfo.state === 'installed' ? xrayInfo.version : undefined}
-        managed={xrayInfo.managed}
+        coreType={installCoreTarget ?? 'xray'}
+        installedVersion={
+          (installCoreTarget === 'singbox' ? singboxInfo : xrayInfo).state === 'installed'
+            ? (installCoreTarget === 'singbox' ? singboxInfo : xrayInfo).version
+            : undefined
+        }
+        managed={(installCoreTarget === 'singbox' ? singboxInfo : xrayInfo).managed}
         submitting={coreInstall.installMutation.isPending}
         submitError={coreInstall.installMutation.error}
-        onSubmit={handleSubmitXrayInstall}
+        onSubmit={handleSubmitCoreInstall}
         onClearError={() => coreInstall.installMutation.reset()}
       />
 

@@ -13,7 +13,10 @@ func validateNodeXHTTPDownload(vn validatedNode, nodesByID map[int64]validatedNo
 		Fingerprint:   td.fp,
 		SpiderX:       td.spiderX,
 	}
-	primary := resolvePrimaryClientInbound(vn, td)
+	primary, err := resolvePrimaryClientInbound(vn, td)
+	if err != nil {
+		return err
+	}
 	if _, err := resolveInboundXHTTPDownloadSettings(vn, primary, nodesByID, opts); err != nil {
 		return err
 	}

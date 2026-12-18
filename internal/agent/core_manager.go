@@ -28,6 +28,9 @@ const (
 
 	// CoreTypeHAProxy identifies the HAProxy L4 passthrough node manager.
 	CoreTypeHAProxy = proto.CoreTypeHAProxy
+
+	// CoreTypeSingbox identifies the sing-box multiprotocol node manager.
+	CoreTypeSingbox = proto.CoreTypeSingbox
 )
 
 var (
@@ -137,14 +140,14 @@ type TargetedCoreRestarter interface {
 	RestartForCoreType(ctx context.Context, expectedCoreType string, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error)
 }
 
-// NormalizeCoreType validates and normalizes a core_type string ("none", "xray", or "haproxy").
+// NormalizeCoreType validates and normalizes a core_type string ("none", "xray", "haproxy", or "singbox").
 func NormalizeCoreType(raw string) (string, error) {
 	coreType := strings.ToLower(strings.TrimSpace(raw))
 	switch coreType {
-	case CoreTypeNone, CoreTypeXray, CoreTypeHAProxy:
+	case CoreTypeNone, CoreTypeXray, CoreTypeHAProxy, CoreTypeSingbox:
 		return coreType, nil
 	default:
-		return "", fmt.Errorf("%w: must be none, xray, or haproxy", ErrInvalidCoreType)
+		return "", fmt.Errorf("%w: must be none, xray, haproxy, or singbox", ErrInvalidCoreType)
 	}
 }
 

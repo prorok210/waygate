@@ -20,6 +20,7 @@ import {
   parseCoreConfigJsonText,
   resolveRenderedFilename,
 } from '../model/nodeCoreModel';
+import { withStarterSingboxInbound } from '../model/singboxModel';
 import {
   appendShortIdToConfig,
   buildWorkbenchDiffState,
@@ -38,7 +39,7 @@ export interface UseNodeConfigWorkbenchOptions {
   nodeId: number;
   node?: NodeDTO;
   dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  initialDriver?: 'xray' | 'haproxy';
+  initialDriver?: 'xray' | 'haproxy' | 'singbox';
   initialMode?: 'managed' | 'raw';
   onDirtyChange?: (dirty: boolean) => void;
   onSaveSuccess?: (applied: boolean) => void;
@@ -92,13 +93,13 @@ export function useNodeConfigWorkbench({
       overrideMode: activeOverrides?.mode,
       overrideCoreType: activeOverrides?.coreType,
     });
-  const initialDriverConfig = useMemo(
-    () =>
-      draftCoreType === savedCoreType
-        ? (snapshot?.core_config ?? {})
-        : cloneConfigObject(cores.find((c) => c.type === draftCoreType)?.default_config),
-    [cores, draftCoreType, savedCoreType, snapshot?.core_config],
-  );
+  const initialDriverConfig = useMemo(() => {
+    if (draftCoreType === savedCoreType) {
+      return snapshot?.core_config ?? {};
+    }
+    const baseDefault = cloneConfigObject(cores.find((c) => c.type === draftCoreType)?.default_config);
+    return draftCoreType === 'singbox' ? withStarterSingboxInbound(baseDefault) : baseDefault;
+  }, [cores, draftCoreType, savedCoreType, snapshot?.core_config]);
   const draftCoreConfig: Record<string, unknown> = useMemo(
     () => activeOverrides?.coreConfig ?? initialDriverConfig,
     [activeOverrides?.coreConfig, initialDriverConfig],

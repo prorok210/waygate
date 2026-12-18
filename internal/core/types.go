@@ -19,6 +19,8 @@ const (
 	CoreTypeXray = xray.CoreTypeXray
 	// CoreTypeHAProxy identifies the HAProxy L4 TCP passthrough/SNI router driver.
 	CoreTypeHAProxy = xray.CoreTypeHAProxy
+	// CoreTypeSingbox identifies the sing-box multiprotocol driver.
+	CoreTypeSingbox = xray.CoreTypeSingbox
 
 	// ConfigModeManaged renders config deterministically from structured core config and cluster graph.
 	ConfigModeManaged = xray.ConfigModeManaged
@@ -313,13 +315,16 @@ func NewRegistry() *Registry {
 	}
 }
 
-// DefaultRegistry returns a Registry pre-populated with built-in "xray" and "haproxy" drivers.
+// DefaultRegistry returns a Registry pre-populated with built-in "xray", "haproxy", and "singbox" drivers.
 func DefaultRegistry() *Registry {
 	r := NewRegistry()
 	if err := r.Register(NewXrayDriver()); err != nil {
 		panic(err)
 	}
 	if err := r.Register(NewHAProxyDriver()); err != nil {
+		panic(err)
+	}
+	if err := r.Register(NewSingboxDriver()); err != nil {
 		panic(err)
 	}
 	return r

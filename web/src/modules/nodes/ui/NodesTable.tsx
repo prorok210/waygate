@@ -101,6 +101,7 @@ export function NodesTable({
       key: 'name',
       header: t('nodes.colNode'),
       stickyFirst: true,
+      className: 'pr-2 xl:pr-2',
       renderCell: (node) => {
         const attentionMessage = getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'));
         const mirrorBadge = renderMirrorBadge?.(node);
@@ -125,7 +126,7 @@ export function NodesTable({
                 params={{ id: String(node.id) }}
                 translate="no"
                 title={node.name}
-                className="type-table max-w-[195px] truncate font-medium text-fg hover:text-accent-signal hover:underline xl:max-w-[210px]"
+                className="type-table max-w-[165px] truncate font-medium text-fg hover:text-accent-signal hover:underline xl:max-w-[180px]"
               >
                 {node.name}
               </Link>
@@ -180,7 +181,7 @@ export function NodesTable({
       header: t('nodes.colActions'),
       align: 'right',
       stickyLast: true,
-      className: 'pl-2 xl:pl-2',
+      className: 'pl-1.5 xl:pl-1.5 last:pr-3',
       renderCell: (node) => {
         const isBusy = pendingActionNodeId === node.id;
         const coreConfigured = isNodeCoreConfigured(node);
@@ -341,6 +342,7 @@ export function NodesTable({
               { value: 'none', label: t('nodes.filterCoreNone') },
               { value: 'xray', label: t('nodes.filterCoreXray') },
               { value: 'haproxy', label: t('nodes.filterCoreHaproxy') },
+              { value: 'singbox', label: t('nodes.filterCoreSingbox') },
             ]}
             className="w-full sm:w-40"
           />

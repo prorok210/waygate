@@ -224,6 +224,26 @@ export function renderMockCoreConfig(
   coreType: string,
   coreConfig: Record<string, unknown> = {},
 ): string {
+  if (coreType === 'singbox') {
+    const inbounds = Array.isArray(coreConfig.client_inbounds) ? coreConfig.client_inbounds : [];
+    const doc = {
+      log: { level: typeof coreConfig.log_level === 'string' ? coreConfig.log_level : 'warn' },
+      inbounds: inbounds.map((ib) => {
+        const rec = (ib ?? {}) as Record<string, unknown>;
+        return {
+          type: rec.protocol ?? 'hysteria2',
+          tag: `client-in-${String(rec.tag ?? 'default')}`,
+          listen: '::',
+          listen_port: rec.port ?? 8443,
+        };
+      }),
+      outbounds: [
+        { type: 'direct', tag: 'direct' },
+        { type: 'block', tag: 'block' },
+      ],
+    };
+    return JSON.stringify(doc, null, 2);
+  }
   if (coreType === 'haproxy') {
     const maxconn = typeof coreConfig.maxconn === 'number' ? coreConfig.maxconn : 4096;
     const listenPort =

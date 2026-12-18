@@ -23,7 +23,10 @@ const (
 )
 
 const (
-	ProtocolVLESS = "vless"
+	ProtocolVLESS     = "vless"
+	ProtocolHysteria2 = "hysteria2"
+	ProtocolTUIC      = "tuic"
+	ProtocolAnyTLS    = "anytls"
 
 	SecurityReality = "reality"
 	SecurityTLS     = "tls"
@@ -346,43 +349,82 @@ type ClientSockopt struct {
 // Fingerprint defaults to "firefox", and Transport defaults to "xhttp" (also supporting "tcp",
 // "vision", "ws", "grpc", "http", and "httpupgrade").
 type Endpoint struct {
-	Protocol       string
-	Label          string
-	Host           string
-	Port           int
-	Family         string
-	ClientUUID     string
-	Encryption     string
-	Flow           string
-	Security       string
-	SNI            string
-	Fingerprint    string
-	PublicKey      string
-	ShortID        string
-	SpiderX        string
-	ALPN           []string
-	Transport      string
-	HTTPHost       string
-	XHTTPPath      string
-	XHTTPMode      string
-	XPaddingBytes  string
-	XMux           *XHTTPXMux
-	XHTTPExtra     *XHTTPExtra
-	Sockopt        *ClientSockopt
-	SourceCoreType string
-	EntryCoreType  string
+	Protocol                 string
+	Label                    string
+	Host                     string
+	Port                     int
+	Family                   string
+	ClientUUID               string
+	Password                 string
+	Encryption               string
+	Flow                     string
+	Security                 string
+	SNI                      string
+	TLSInsecure              bool
+	Fingerprint              string
+	PublicKey                string
+	ShortID                  string
+	SpiderX                  string
+	ALPN                     []string
+	Transport                string
+	HTTPHost                 string
+	XHTTPPath                string
+	XHTTPMode                string
+	XPaddingBytes            string
+	XMux                     *XHTTPXMux
+	XHTTPExtra               *XHTTPExtra
+	Sockopt                  *ClientSockopt
+	PortHopping              string
+	Obfs                     string
+	ObfsPassword             string
+	UpMbps                   int
+	DownMbps                 int
+	CongestionControl        string
+	UDPRelayMode             string
+	ZeroRTTHandshake         bool
+	IdleSessionCheckInterval string
+	IdleSessionTimeout       string
+	MinIdleSession           int
+	SourceCoreType           string
+	EntryCoreType            string
+}
+
+func isXHTTPEndpoint(ep Endpoint) bool {
+	p := strings.ToLower(strings.TrimSpace(ep.Protocol))
+	if p != "" && p != ProtocolVLESS {
+		return false
+	}
+	t := strings.ToLower(strings.TrimSpace(ep.Transport))
+	return t == "" || t == TransportXHTTP
+}
+
+func isXrayCompatibleEndpoint(ep Endpoint) bool {
+	p := strings.ToLower(strings.TrimSpace(ep.Protocol))
+	return p == "" || p == ProtocolVLESS
 }
 
 // HasXHTTPEndpoints reports whether profile p contains at least one endpoint using
-// Xray's XHTTP transport (including endpoints whose Transport is empty, which
-// defaults to "xhttp").
+// Xray's XHTTP transport (including VLESS endpoints whose Transport is empty).
 func HasXHTTPEndpoints(p *Profile) bool {
 	if p == nil {
 		return false
 	}
 	for _, ep := range p.Endpoints {
-		t := strings.ToLower(strings.TrimSpace(ep.Transport))
-		if t == "" || t == TransportXHTTP {
+		if isXHTTPEndpoint(ep) {
+			return true
+		}
+	}
+	return false
+}
+
+// HasNonXrayEndpoints reports whether profile p contains at least one non-VLESS endpoint
+// (e.g. hysteria2, tuic, anytls) that Xray-core client JSON cannot represent.
+func HasNonXrayEndpoints(p *Profile) bool {
+	if p == nil {
+		return false
+	}
+	for _, ep := range p.Endpoints {
+		if !isXrayCompatibleEndpoint(ep) {
 			return true
 		}
 	}
@@ -390,18 +432,36 @@ func HasXHTTPEndpoints(p *Profile) bool {
 }
 
 // FilterSingBoxCompatibleProfile returns a shallow copy of p containing only endpoints
-// whose transport is natively supported by sing-box (excluding Xray XHTTP endpoints).
+// whose protocol/transport is natively supported by sing-box (excluding Xray XHTTP endpoints).
 func FilterSingBoxCompatibleProfile(p *Profile) (*Profile, bool) {
 	if p == nil || len(p.Endpoints) == 0 {
 		return nil, false
 	}
 	compat := make([]Endpoint, 0, len(p.Endpoints))
 	for _, ep := range p.Endpoints {
-		t := strings.ToLower(strings.TrimSpace(ep.Transport))
-		if t == "" || t == TransportXHTTP {
+		if isXHTTPEndpoint(ep) {
 			continue
 		}
 		compat = append(compat, ep)
+	}
+	if len(compat) == 0 {
+		return nil, false
+	}
+	cp := *p
+	cp.Endpoints = compat
+	return &cp, true
+}
+
+// FilterXrayCompatibleProfile returns a shallow copy of p containing only VLESS endpoints.
+func FilterXrayCompatibleProfile(p *Profile) (*Profile, bool) {
+	if p == nil || len(p.Endpoints) == 0 {
+		return nil, false
+	}
+	compat := make([]Endpoint, 0, len(p.Endpoints))
+	for _, ep := range p.Endpoints {
+		if isXrayCompatibleEndpoint(ep) {
+			compat = append(compat, ep)
+		}
 	}
 	if len(compat) == 0 {
 		return nil, false
@@ -468,33 +528,66 @@ func effectiveUpdateIntervalHours(p *Profile) int {
 }
 
 type normalizedEndpoint struct {
-	protocol       string
-	label          string
-	host           string
-	isIPv6         bool
-	port           int
-	family         string
-	clientUUID     string
-	encryption     string
-	flow           string
-	security       string
-	sni            string
-	fingerprint    string
-	publicKey      string
-	shortID        string
-	spiderX        string
-	alpn           []string
-	transport      string
-	httpHost       string
-	xhttpPath      string
-	xhttpMode      string
-	rawXHTTPMode   string
-	xPaddingBytes  string
-	xmux           *XHTTPXMux
-	xhttpExtra     *XHTTPExtra
-	sockopt        *ClientSockopt
-	sourceCoreType string
-	entryCoreType  string
+	protocol                 string
+	label                    string
+	host                     string
+	isIPv6                   bool
+	port                     int
+	family                   string
+	clientUUID               string
+	password                 string
+	encryption               string
+	flow                     string
+	security                 string
+	sni                      string
+	tlsInsecure              bool
+	fingerprint              string
+	publicKey                string
+	shortID                  string
+	spiderX                  string
+	alpn                     []string
+	transport                string
+	httpHost                 string
+	xhttpPath                string
+	xhttpMode                string
+	rawXHTTPMode             string
+	xPaddingBytes            string
+	xmux                     *XHTTPXMux
+	xhttpExtra               *XHTTPExtra
+	sockopt                  *ClientSockopt
+	portHopping              string
+	obfs                     string
+	obfsPassword             string
+	upMbps                   int
+	downMbps                 int
+	congestionControl        string
+	udpRelayMode             string
+	zeroRTTHandshake         bool
+	idleSessionCheckInterval string
+	idleSessionTimeout       string
+	minIdleSession           int
+	sourceCoreType           string
+	entryCoreType            string
+}
+
+func (ep normalizedEndpoint) effectivePassword(fallback string) string {
+	if ep.password != "" {
+		return ep.password
+	}
+	if ep.clientUUID != "" {
+		return ep.clientUUID
+	}
+	return fallback
+}
+
+func filterXrayEndpoints(eps []normalizedEndpoint) []normalizedEndpoint {
+	out := make([]normalizedEndpoint, 0, len(eps))
+	for _, ep := range eps {
+		if ep.protocol == ProtocolVLESS {
+			out = append(out, ep)
+		}
+	}
+	return out
 }
 
 func (ep normalizedEndpoint) effectiveHTTPHost() string {
@@ -569,6 +662,9 @@ func normalizeProfileEndpoints(p *Profile, now time.Time) ([]normalizedEndpoint,
 			}
 			ne.clientUUID = p.VLESSUUID
 		}
+		if ne.password == "" {
+			ne.password = ne.clientUUID
+		}
 		out = append(out, ne)
 	}
 	return out, nil
@@ -616,20 +712,29 @@ func normalizeEndpointBase(ep Endpoint, idx int) (normalizedEndpoint, error) {
 	if ep.ClientUUID != "" && !isValidUUID(ep.ClientUUID) {
 		return normalizedEndpoint{}, errors.New("invalid client uuid")
 	}
+	if err := validateNoControl(ep.Password, "password"); err != nil {
+		return normalizedEndpoint{}, err
+	}
 	return normalizedEndpoint{
-		protocol:   protocol,
-		label:      label,
-		host:       host,
-		isIPv6:     isIPv6,
-		port:       port,
-		family:     family,
-		clientUUID: ep.ClientUUID,
-		encryption: encryption,
+		protocol:    protocol,
+		label:       label,
+		host:        host,
+		isIPv6:      isIPv6,
+		port:        port,
+		family:      family,
+		clientUUID:  ep.ClientUUID,
+		password:    ep.Password,
+		encryption:  encryption,
+		tlsInsecure: ep.TLSInsecure,
 	}, nil
 }
 
 func populateEndpointSecurityAndTransport(ne *normalizedEndpoint, ep Endpoint) error {
-	security, fp, err := normalizeEndpointSecurity(ep.Security, ep.SNI, ep.PublicKey, ep.ShortID, ep.Fingerprint, ep.SpiderX)
+	rawSec := ep.Security
+	if ne.protocol != ProtocolVLESS && strings.TrimSpace(rawSec) == "" {
+		rawSec = SecurityTLS
+	}
+	security, fp, err := normalizeEndpointSecurity(rawSec, ep.SNI, ep.PublicKey, ep.ShortID, ep.Fingerprint, ep.SpiderX)
 	if err != nil {
 		return err
 	}
@@ -637,9 +742,14 @@ func populateEndpointSecurityAndTransport(ne *normalizedEndpoint, ep Endpoint) e
 	if err != nil {
 		return err
 	}
-	transport, flow, err := normalizeEndpointTransport(ep.Transport, ep.Flow, security)
-	if err != nil {
-		return err
+	var transport, flow string
+	if ne.protocol == ProtocolVLESS {
+		transport, flow, err = normalizeEndpointTransport(ep.Transport, ep.Flow, security)
+		if err != nil {
+			return err
+		}
+	} else if security != SecurityTLS {
+		return fmt.Errorf("protocol %q requires security %q (got %q)", ne.protocol, SecurityTLS, security)
 	}
 	if err := validateNoControlOrInlineSpace(ep.HTTPHost, "http_host"); err != nil {
 		return err
@@ -654,6 +764,37 @@ func populateEndpointSecurityAndTransport(ne *normalizedEndpoint, ep Endpoint) e
 	ne.transport = transport
 	ne.flow = flow
 	ne.httpHost = ep.HTTPHost
+	return populateNonVLESSFields(ne, ep)
+}
+
+func populateNonVLESSFields(ne *normalizedEndpoint, ep Endpoint) error {
+	for _, f := range []struct {
+		val  string
+		name string
+	}{
+		{ep.PortHopping, "port_hopping"},
+		{ep.Obfs, "obfs"},
+		{ep.ObfsPassword, "obfs_password"},
+		{ep.CongestionControl, "congestion_control"},
+		{ep.UDPRelayMode, "udp_relay_mode"},
+		{ep.IdleSessionCheckInterval, "idle_session_check_interval"},
+		{ep.IdleSessionTimeout, "idle_session_timeout"},
+	} {
+		if err := validateNoControl(f.val, f.name); err != nil {
+			return err
+		}
+	}
+	ne.portHopping = strings.TrimSpace(ep.PortHopping)
+	ne.obfs = strings.ToLower(strings.TrimSpace(ep.Obfs))
+	ne.obfsPassword = ep.ObfsPassword
+	ne.upMbps = ep.UpMbps
+	ne.downMbps = ep.DownMbps
+	ne.congestionControl = strings.ToLower(strings.TrimSpace(ep.CongestionControl))
+	ne.udpRelayMode = strings.ToLower(strings.TrimSpace(ep.UDPRelayMode))
+	ne.zeroRTTHandshake = ep.ZeroRTTHandshake
+	ne.idleSessionCheckInterval = strings.TrimSpace(ep.IdleSessionCheckInterval)
+	ne.idleSessionTimeout = strings.TrimSpace(ep.IdleSessionTimeout)
+	ne.minIdleSession = ep.MinIdleSession
 	return nil
 }
 
@@ -698,10 +839,12 @@ func normalizeEndpointProtocol(raw string) (string, error) {
 	if p == "" {
 		return defaultProtocol, nil
 	}
-	if p != ProtocolVLESS {
+	switch p {
+	case ProtocolVLESS, ProtocolHysteria2, ProtocolTUIC, ProtocolAnyTLS:
+		return p, nil
+	default:
 		return "", fmt.Errorf("unsupported protocol %q", raw)
 	}
-	return p, nil
 }
 
 func normalizeEndpointPort(port int) (int, error) {

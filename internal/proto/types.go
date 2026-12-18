@@ -67,6 +67,7 @@ const (
 const (
 	CoreInstallFormatBinary = "binary"
 	CoreInstallFormatZip    = "zip"
+	CoreInstallFormatTarGz  = "tar.gz"
 )
 
 // Asynchronous core installation job states.
@@ -87,6 +88,7 @@ const (
 	CoreTypeNone    = "none"
 	CoreTypeXray    = "xray"
 	CoreTypeHAProxy = "haproxy"
+	CoreTypeSingbox = "singbox"
 )
 
 // CoreCapabilities describes the runtime features supported by a node's managed core.

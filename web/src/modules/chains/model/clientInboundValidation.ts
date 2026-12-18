@@ -84,16 +84,23 @@ export function synthesizePrimaryInboundDescriptor(node: NodeDTO): ClientInbound
 
 /**
  * Returns the list of client inbound descriptors available on a node.
- * Non-Xray and unconfigured nodes return an empty list.
+ * Non-terminating (`haproxy`, `none`) nodes return an empty list.
  */
 export function getNodeClientInbounds(node: NodeDTO | null | undefined): ClientInboundDescriptor[] {
-  if (!node || !isNodeCoreConfiguredForChain(node) || getNodeCoreType(node) !== 'xray') {
+  if (!node || !isNodeCoreConfiguredForChain(node)) {
+    return [];
+  }
+  const coreType = getNodeCoreType(node);
+  if (coreType !== 'xray' && coreType !== 'singbox') {
     return [];
   }
   if (Array.isArray(node.client_inbounds) && node.client_inbounds.length > 0) {
     return node.client_inbounds;
   }
-  return [synthesizePrimaryInboundDescriptor(node)];
+  if (coreType === 'xray') {
+    return [synthesizePrimaryInboundDescriptor(node)];
+  }
+  return [];
 }
 
 /**

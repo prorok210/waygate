@@ -33,19 +33,29 @@ func TestListCoresAndMultiCoreNodeCRUDAndChainConflict(t *testing.T) {
 	require.Equal(t, http.StatusOK, coresRec.Code, coresRec.Body.String())
 	var coresResp listCoresResponse
 	require.NoError(t, json.Unmarshal(coresRec.Body.Bytes(), &coresResp))
-	require.Len(t, coresResp.Items, 2)
+	require.Len(t, coresResp.Items, 3)
 
 	byType := map[string]CoreSpecDTO{}
 	for _, item := range coresResp.Items {
 		byType[item.Type] = item
 	}
 	require.Contains(t, byType, core.CoreTypeHAProxy)
+	require.Contains(t, byType, core.CoreTypeSingbox)
 	require.Contains(t, byType, core.CoreTypeXray)
 	assert.True(t, byType[core.CoreTypeHAProxy].Capabilities.SupportsL4Passthrough)
 	assert.False(t, byType[core.CoreTypeHAProxy].Capabilities.SupportsLiveUserSync)
 	assert.True(t, byType[core.CoreTypeHAProxy].Capabilities.SupportsGracefulReload)
 	assert.NotEmpty(t, byType[core.CoreTypeHAProxy].DefaultConfig)
 	assert.NotEmpty(t, byType[core.CoreTypeHAProxy].Fields)
+
+	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsClientTermination)
+	assert.False(t, byType[core.CoreTypeSingbox].Capabilities.SupportsL4Passthrough)
+	assert.False(t, byType[core.CoreTypeSingbox].Capabilities.SupportsLiveUserSync)
+	assert.False(t, byType[core.CoreTypeSingbox].Capabilities.SupportsTrafficStats)
+	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsGracefulReload)
+	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsRawTemplate)
+	assert.NotEmpty(t, byType[core.CoreTypeSingbox].DefaultConfig)
+	assert.NotEmpty(t, byType[core.CoreTypeSingbox].Fields)
 
 	assert.True(t, byType[core.CoreTypeXray].Capabilities.SupportsClientTermination)
 	assert.True(t, byType[core.CoreTypeXray].Capabilities.SupportsLiveUserSync)
@@ -541,4 +551,63 @@ func TestXrayTLSCDNAndXHTTPSplitConfigAndPreviewAPI(t *testing.T) {
 		`{}`,
 		`{"security_mode":"reality"}`,
 	))
+}
+
+func TestSingboxNodeCRUDAndChainAPI(t *testing.T) {
+	nc := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.fastLogin(t)
+
+	sbRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "edge-sb-1",
+		"agent_addr":  "10.250.0.25:9223",
+		"core_type":   "singbox",
+		"public_ipv4": "198.51.100.25",
+		"core_config": map[string]any{
+			"transit_port":      8444,
+			"transit_transport": "vision",
+			"client_inbounds": []map[string]any{
+				{
+					"tag":           "hy2-8443",
+					"protocol":      "hysteria2",
+					"port":          8443,
+					"security_mode": "tls",
+					"tls_cert_file": "/etc/sing-box/cert.pem",
+					"tls_key_file":  "/etc/sing-box/key.pem",
+					"tls_sni":       "hy2.example.com",
+					"port_hopping":  "20000-20020",
+				},
+			},
+		},
+	}, sess)
+	require.Equal(t, http.StatusCreated, sbRec.Code, sbRec.Body.String())
+	var sbDTO NodeDTO
+	require.NoError(t, json.Unmarshal(sbRec.Body.Bytes(), &sbDTO))
+	assert.Equal(t, core.CoreTypeSingbox, sbDTO.CoreType)
+	assert.True(t, sbDTO.CoreConfigured)
+	require.Len(t, sbDTO.ClientInbounds, 1)
+	assert.Equal(t, "hy2-8443", sbDTO.ClientInbounds[0].Tag)
+	assert.Equal(t, "hysteria2", sbDTO.ClientInbounds[0].Protocol)
+	assert.Equal(t, "udp", sbDTO.ClientInbounds[0].Network)
+
+	// Invalid xhttp transport on singbox must fail closed with 400.
+	badRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "edge-sb-bad",
+		"agent_addr":  "10.250.0.26:9223",
+		"core_type":   "singbox",
+		"public_ipv4": "198.51.100.26",
+		"core_config": map[string]any{
+			"client_inbounds": []map[string]any{
+				{
+					"tag":       "bad-vless",
+					"protocol":  "vless",
+					"port":      443,
+					"transport": "xhttp",
+				},
+			},
+		},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, badRec.Code, badRec.Body.String())
 }

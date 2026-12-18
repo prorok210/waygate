@@ -601,6 +601,8 @@ func buildCoreSpecDTO(spec core.CoreSpec) CoreSpecDTO {
 		populateXrayCoreSpec(&dto)
 	case core.CoreTypeHAProxy:
 		populateHAProxyCoreSpec(&dto)
+	case core.CoreTypeSingbox:
+		populateSingboxCoreSpec(&dto)
 	}
 	return dto
 }
@@ -761,5 +763,64 @@ func populateHAProxyCoreSpec(dto *CoreSpecDTO) {
 		{Name: "timeout_client_sec", Label: "Client Timeout (s)", Type: "integer", Default: 300},
 		{Name: "timeout_server_sec", Label: "Server Timeout (s)", Type: "integer", Default: 300},
 		{Name: "timeout_tunnel_sec", Label: "Tunnel Timeout (s)", Type: "integer", Default: 3600},
+	}
+}
+
+func populateSingboxCoreSpec(dto *CoreSpecDTO) {
+	dto.DefaultConfig = map[string]any{
+		"log_level":                 xray.SingboxDefaultLogLevel,
+		"transit_port":              xray.DefaultTransitPort,
+		"transit_transport":         xray.TransitTransportVision,
+		"transit_ws_path":           xray.SingboxDefaultTransitWSPath,
+		"transit_grpc_service_name": xray.SingboxDefaultTransitGRPC,
+		"domain_strategy":           xray.SingboxDomainStrategyAuto,
+		"block_private_ips":         "auto",
+		"sniff":                     true,
+		"client_inbounds":           []any{},
+	}
+	dto.Fields = []CoreFieldMetadataDTO{
+		{
+			Name: "log_level", Label: "Log Level", Type: "string", Default: xray.SingboxDefaultLogLevel,
+			Options: []CoreFieldOptionDTO{
+				{Value: "trace", Label: "trace"},
+				{Value: "debug", Label: "debug"},
+				{Value: "info", Label: "info"},
+				{Value: "warn", Label: "warn"},
+				{Value: "error", Label: "error"},
+				{Value: "fatal", Label: "fatal"},
+				{Value: "panic", Label: "panic"},
+			},
+		},
+		{Name: "transit_port", Label: "Transit Port", Type: "integer", Default: xray.DefaultTransitPort},
+		{
+			Name: "transit_transport", Label: "Transit Transport", Type: "string", Default: xray.TransitTransportVision,
+			Options: []CoreFieldOptionDTO{
+				{Value: xray.TransitTransportVision, Label: "VLESS Vision"},
+				{Value: xray.TransitTransportWS, Label: "WebSocket"},
+				{Value: xray.TransitTransportGRPC, Label: "gRPC"},
+			},
+		},
+		{Name: "transit_ws_path", Label: "Transit WebSocket Path", Type: "string", Default: xray.SingboxDefaultTransitWSPath},
+		{Name: "transit_grpc_service_name", Label: "Transit gRPC Service Name", Type: "string", Default: xray.SingboxDefaultTransitGRPC},
+		{
+			Name: "domain_strategy", Label: "Routing Domain Strategy", Type: "string", Default: xray.SingboxDomainStrategyAuto,
+			Options: []CoreFieldOptionDTO{
+				{Value: xray.SingboxDomainStrategyAuto, Label: "auto"},
+				{Value: xray.SingboxDomainStrategyPreferV4, Label: "prefer_ipv4"},
+				{Value: xray.SingboxDomainStrategyPreferV6, Label: "prefer_ipv6"},
+				{Value: xray.SingboxDomainStrategyIPv4Only, Label: "ipv4_only"},
+				{Value: xray.SingboxDomainStrategyIPv6Only, Label: "ipv6_only"},
+			},
+		},
+		{
+			Name: "block_private_ips", Label: "Block Private IPs", Type: "string", Default: "auto",
+			Options: []CoreFieldOptionDTO{
+				{Value: "auto", Label: "Auto"},
+				{Value: "true", Label: "Enabled"},
+				{Value: "false", Label: "Disabled"},
+			},
+		},
+		{Name: "sniff", Label: "Sniff Connections", Type: "boolean", Default: true},
+		{Name: "client_inbounds", Label: "Client Inbounds", Type: "array"},
 	}
 }

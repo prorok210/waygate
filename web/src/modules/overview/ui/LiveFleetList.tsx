@@ -4,6 +4,7 @@ import { cn } from '@/common/cn';
 import {
   Button,
   CoreHaproxy,
+  CoreSingbox,
   CoreXray,
   InlineAlertBanner,
   LiveDot,
@@ -120,7 +121,8 @@ export function LiveFleetList({
               const diskPct = metric && node.enabled ? metric.disk_used_pct : null;
               const dotSpec = resolveFleetDot(healthState);
               const isAgentOnly = coreType === 'none';
-              const coreIconTitle = coreType === 'haproxy' ? 'HAProxy' : 'Xray';
+              const coreIconTitle =
+                coreType === 'haproxy' ? 'HAProxy' : coreType === 'singbox' ? 'sing-box' : 'Xray';
               const busyKind = busyActions[node.id] ?? null;
               const isBusy = busyKind !== null;
               const isSyncing = busyKind === 'sync';
@@ -171,6 +173,8 @@ export function LiveFleetList({
                         <span className="inline-flex shrink-0 items-center" title={coreIconTitle}>
                           {coreType === 'haproxy' ? (
                             <CoreHaproxy size={14} className="text-series-orchid" title={coreIconTitle} />
+                          ) : coreType === 'singbox' ? (
+                            <CoreSingbox size={14} className="text-series-violet" title={coreIconTitle} />
                           ) : (
                             <CoreXray size={14} className="text-series-teal" title={coreIconTitle} />
                           )}

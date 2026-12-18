@@ -6,6 +6,7 @@ import {
   Button,
   CodeIcon,
   CoreHaproxy,
+  CoreSingbox,
   CoreXray,
   Download,
   Drawer,
@@ -20,7 +21,7 @@ import {
 import { useI18n, useStatusLabel } from '@/i18n';
 import { nodesQueries } from '../api/nodes.queries';
 import { formatConfigForDisplay } from '../model/configSyntax';
-import { resolveInstalledXrayInfo } from '../model/coreInstall';
+import { resolveInstalledCoreInfo } from '../model/coreInstall';
 import { resolveRenderedFilename } from '../model/nodeCoreModel';
 import { getNodeCoreStatus, isNodeCoreConfigured, resolveActiveCoreVersion } from '../model/nodeValidation';
 import { CoreInstallProgressBanner } from './CoreInstallProgressBanner';
@@ -28,6 +29,7 @@ import { RenderedConfigPreview } from './NodeConfigWorkbench/RenderedConfigPrevi
 import { NodeRawConfigReadOnlyCard } from './NodeCoreReadOnlyParts';
 import { NodeCoreSetupView } from './NodeCoreSetupView';
 import { NodeHAProxySpecView, NodeXraySpecView } from './NodeCoreSpecCards';
+import { NodeSingboxSpecView } from './NodeSingboxSpecView';
 import { NodeTlsCertsCard } from './NodeTlsCertsCard';
 
 export interface NodeCoreTabProps {
@@ -40,11 +42,12 @@ export interface NodeCoreTabProps {
   restartPending: boolean;
   coreInstallStatus: CoreInstallStatusDTO | null;
   coreInstallActive: boolean;
-  onActivateCore: (coreType: 'xray' | 'haproxy') => void;
+  onActivateCore: (coreType: 'xray' | 'haproxy' | 'singbox') => void;
   onDeactivateCore: () => void;
   onSync: () => void;
   onRestart: () => void;
   onOpenXrayInstall: () => void;
+  onOpenSingboxInstall?: () => void;
   onDismissCoreInstall: () => void;
   onDirtyChange?: (dirty: boolean) => void;
 }
@@ -64,6 +67,7 @@ export function NodeCoreTab({
   onSync,
   onRestart,
   onOpenXrayInstall,
+  onOpenSingboxInstall,
   onDismissCoreInstall,
 }: NodeCoreTabProps) {
   const { t } = useI18n();
@@ -98,6 +102,7 @@ export function NodeCoreTab({
           onActivateCore={onActivateCore}
           installActive={coreInstallActive}
           onOpenXrayInstall={onOpenXrayInstall}
+          onOpenSingboxInstall={onOpenSingboxInstall}
         />
       </div>
     );
@@ -108,18 +113,23 @@ export function NodeCoreTab({
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
   const currentCoreType = coreStatus.coreType;
   const coreVersion = resolveActiveCoreVersion(node, xray_status.last_xray_version);
-  const xrayInfo = resolveInstalledXrayInfo(node);
+  const xrayInfo = resolveInstalledCoreInfo(node, 'xray');
+  const singboxInfo = resolveInstalledCoreInfo(node, 'singbox');
 
   const coreName =
     currentCoreType === 'xray'
       ? t('nodes.coreStatus.xrayShort')
       : currentCoreType === 'haproxy'
         ? t('nodes.coreStatus.haproxyShort')
-        : currentCoreType;
+        : currentCoreType === 'singbox'
+          ? t('nodes.coreStatus.singboxShort')
+          : currentCoreType;
 
   const coreIcon =
     currentCoreType === 'haproxy' ? (
       <CoreHaproxy size={20} className="shrink-0 text-series-orchid" aria-hidden="true" />
+    ) : currentCoreType === 'singbox' ? (
+      <CoreSingbox size={20} className="shrink-0 text-series-violet" aria-hidden="true" />
     ) : (
       <CoreXray size={20} className="shrink-0 text-series-teal" aria-hidden="true" />
     );
@@ -262,6 +272,19 @@ export function NodeCoreTab({
                 ? t('nodes.coreTab.installXrayShort')
                 : t('nodes.coreTab.updateXrayShort')}
             </Button>
+          ) : currentCoreType === 'singbox' && onOpenSingboxInstall ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Download size={14} />}
+              data-testid="core-singbox-install-btn"
+              disabled={actionsDisabled}
+              onClick={onOpenSingboxInstall}
+            >
+              {singboxInfo.state === 'not_installed'
+                ? t('nodes.coreTab.installSingboxShort')
+                : t('nodes.coreTab.updateSingboxShort')}
+            </Button>
           ) : null}
           <Button
             variant="secondary"
@@ -318,6 +341,8 @@ export function NodeCoreTab({
         />
       ) : currentCoreType === 'haproxy' ? (
         <NodeHAProxySpecView node={node} snapshot={snapshot} chains={chains} nodes={nodes} />
+      ) : currentCoreType === 'singbox' ? (
+        <NodeSingboxSpecView node={node} snapshot={snapshot} chains={chains} nodes={nodes} />
       ) : (
         <NodeXraySpecView node={node} snapshot={snapshot} chains={chains} nodes={nodes} />
       )}

@@ -21,8 +21,44 @@ function asStrArray(v: unknown): string[] | undefined {
 }
 
 export function projectMockNodeClientInbounds(node: NodeDTO): ClientInboundDescriptor[] {
-  if (node.core_configured === false || (node.core_type ?? 'xray').trim().toLowerCase() !== 'xray') {
+  const ct = (node.core_type ?? 'xray').trim().toLowerCase();
+  if (node.core_configured === false || (ct !== 'xray' && ct !== 'singbox')) {
     return [];
+  }
+  if (ct === 'singbox') {
+    const rawList = Array.isArray(node.core_config?.client_inbounds)
+      ? (node.core_config.client_inbounds as unknown[])
+      : [];
+    const out: ClientInboundDescriptor[] = [];
+    for (const rawItem of rawList) {
+      if (typeof rawItem !== 'object' || rawItem === null || Array.isArray(rawItem)) continue;
+      const item = rawItem as Record<string, unknown>;
+      const ibTag = asStr(item.tag).trim().toLowerCase();
+      if (!ibTag) continue;
+      const protocol = asStr(item.protocol, 'hysteria2').trim().toLowerCase();
+      const port = asPosInt(item.port, 8443);
+      const isUdp = protocol === 'hysteria2' || protocol === 'tuic';
+      const sec = asSecMode(item.security_mode || (protocol === 'vless' ? 'reality' : 'tls'));
+      out.push({
+        tag: ibTag,
+        label: asStr(item.label).trim() || undefined,
+        is_default: out.length === 0,
+        enabled: item.enabled !== false,
+        protocol,
+        network: isUdp ? 'udp' : 'tcp',
+        transport: asStr(item.transport).trim() || protocol,
+        security_mode: sec,
+        listen_port: port,
+        listen_scope: sec === 'none' ? 'loopback' : 'public',
+        published_port: asPosInt(item.cdn_port, port),
+        sni: asStr(item.tls_sni || item.reality_sni).trim() || node.public_domain || undefined,
+        behind_sni_mux: false,
+        supports_l4_passthrough: !isUdp && sec !== 'none',
+        sni_routable: !isUdp && sec !== 'none',
+        wire_tag_prefix: `client-in-${ibTag}`,
+      });
+    }
+    return out;
   }
   const cfg = node.core_config ?? {};
   const primarySec = asSecMode(cfg.security_mode);

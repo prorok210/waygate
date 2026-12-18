@@ -1,7 +1,6 @@
 package xray
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/netip"
 	"strings"
@@ -101,82 +100,118 @@ type rawClientInboundHints struct {
 }
 
 type parsedClientInbound struct {
-	tag                 string
-	label               string
-	enabled             bool
-	port                int
-	transport           string
-	securityMode        string
-	behindSNIMux        bool
-	realityMode         string
-	realitySNI          string
-	realityDest         string
-	coverTLSPort        int
-	shortIDs            []string
-	fingerprint         string
-	spiderX             string
-	tlsCertSource       string
-	tlsACMEChallenge    string
-	tlsCertFile         string
-	tlsKeyFile          string
-	tlsSNI              string
-	tlsALPN             []string
-	tlsRejectUnknownSNI bool
-	noneListenAddr      string
-	cdnHost             string
-	cdnHostIsIP         bool
-	cdnPort             int
-	xhttpPath           string
-	xhttpMode           string
-	xhttpHost           string
-	xPaddingBytes       string
-	clientXMux          *XHTTPXMuxSettings
-	xhttpDownload       *parsedXHTTPDownload
-	wsPath              string
-	wsHost              string
-	grpcServiceName     string
-	httpUpgradePath     string
-	httpUpgradeHost     string
-	acceptProxyProtocol *bool
+	tag                      string
+	label                    string
+	enabled                  bool
+	port                     int
+	transport                string
+	securityMode             string
+	behindSNIMux             bool
+	realityMode              string
+	realitySNI               string
+	realityDest              string
+	coverTLSPort             int
+	shortIDs                 []string
+	fingerprint              string
+	spiderX                  string
+	tlsCertSource            string
+	tlsACMEChallenge         string
+	tlsCertFile              string
+	tlsKeyFile               string
+	tlsSNI                   string
+	tlsALPN                  []string
+	tlsRejectUnknownSNI      bool
+	noneListenAddr           string
+	cdnHost                  string
+	cdnHostIsIP              bool
+	cdnPort                  int
+	xhttpPath                string
+	xhttpMode                string
+	xhttpHost                string
+	xPaddingBytes            string
+	clientXMux               *XHTTPXMuxSettings
+	xhttpDownload            *parsedXHTTPDownload
+	wsPath                   string
+	wsHost                   string
+	grpcServiceName          string
+	httpUpgradePath          string
+	httpUpgradeHost          string
+	acceptProxyProtocol      *bool
+	protocol                 string
+	listen                   string
+	tlsInsecure              bool
+	masquerade               string
+	obfs                     string
+	obfsPassword             string
+	portHopping              string
+	upMbps                   int
+	downMbps                 int
+	ignoreClientBandwidth    bool
+	congestionControl        string
+	authTimeout              string
+	zeroRTTHandshake         bool
+	heartbeat                string
+	paddingScheme            []string
+	idleSessionCheckInterval string
+	idleSessionTimeout       string
+	minIdleSession           int
 }
 
 type resolvedClientInbound struct {
-	tag                 string
-	label               string
-	isDefault           bool
-	enabled             bool
-	port                int // explicit listen port for named inbound (0 for primary)
-	transport           string
-	securityMode        string
-	behindSNIMux        bool
-	acceptProxyProtocol *bool
-	realityMode         string
-	realitySNI          string
-	realityDest         string
-	coverTLSPort        int
-	shortIDs            []string
-	fingerprint         string
-	spiderX             string
-	tlsCertFile         string
-	tlsKeyFile          string
-	tlsSNI              string
-	tlsALPN             []string
-	tlsRejectUnknownSNI bool
-	noneListenAddr      string
-	cdnHost             string
-	cdnHostIsIP         bool
-	cdnPort             int
-	xhttpPath           string
-	xhttpMode           string
-	xhttpHost           string
-	xPaddingBytes       string
-	clientXMux          *XHTTPXMuxSettings
-	xhttpDownload       *parsedXHTTPDownload
-	wsPath              string
-	wsHost              string
-	grpcServiceName     string
-	httpUpgradePath     string
-	httpUpgradeHost     string
+	tag                      string
+	label                    string
+	isDefault                bool
+	enabled                  bool
+	port                     int // explicit listen port for named inbound (0 for primary)
+	transport                string
+	securityMode             string
+	behindSNIMux             bool
+	acceptProxyProtocol      *bool
+	realityMode              string
+	realitySNI               string
+	realityDest              string
+	coverTLSPort             int
+	shortIDs                 []string
+	fingerprint              string
+	spiderX                  string
+	tlsCertFile              string
+	tlsKeyFile               string
+	tlsSNI                   string
+	tlsALPN                  []string
+	tlsRejectUnknownSNI      bool
+	noneListenAddr           string
+	cdnHost                  string
+	cdnHostIsIP              bool
+	cdnPort                  int
+	xhttpPath                string
+	xhttpMode                string
+	xhttpHost                string
+	xPaddingBytes            string
+	clientXMux               *XHTTPXMuxSettings
+	xhttpDownload            *parsedXHTTPDownload
+	wsPath                   string
+	wsHost                   string
+	grpcServiceName          string
+	httpUpgradePath          string
+	httpUpgradeHost          string
+	protocol                 string
+	listen                   string
+	tlsInsecure              bool
+	masquerade               string
+	obfs                     string
+	obfsPassword             string
+	portHopping              string
+	upMbps                   int
+	downMbps                 int
+	ignoreClientBandwidth    bool
+	congestionControl        string
+	authTimeout              string
+	zeroRTTHandshake         bool
+	heartbeat                string
+	paddingScheme            []string
+	idleSessionCheckInterval string
+	idleSessionTimeout       string
+	minIdleSession           int
 }
 
 func parseRawClientInbounds(raw []rawClientInboundHints, nodeName string) ([]parsedClientInbound, error) {
@@ -486,7 +521,7 @@ func applyParsedInboundXHTTP(p *parsedClientInbound, raw rawClientInboundHints, 
 func resolveNodeClientInbound(vn validatedNode, tag string, td transportDefaults) (resolvedClientInbound, error) {
 	trimmed := strings.TrimSpace(tag)
 	if trimmed == "" {
-		return resolvePrimaryClientInbound(vn, td), nil
+		return resolvePrimaryClientInbound(vn, td)
 	}
 	for _, item := range vn.hints.clientInbounds {
 		if item.tag == trimmed {
@@ -496,15 +531,43 @@ func resolveNodeClientInbound(vn validatedNode, tag string, td transportDefaults
 	return resolvedClientInbound{}, fmt.Errorf("xray: node %q has no client_inbound with tag %q", vn.cfg.Name, trimmed)
 }
 
-func resolvePrimaryClientInbound(vn validatedNode, td transportDefaults) resolvedClientInbound {
+func resolvePrimaryClientInbound(vn validatedNode, td transportDefaults) (resolvedClientInbound, error) {
+	if vn.coreType == CoreTypeSingbox && vn.hints.singboxExplicitInb {
+		for _, item := range vn.hints.clientInbounds {
+			if item.enabled {
+				res, err := resolveNamedClientInbound(vn, item, td)
+				if err != nil {
+					return resolvedClientInbound{}, err
+				}
+				res.isDefault = true
+				return res, nil
+			}
+		}
+		if len(vn.hints.clientInbounds) > 0 {
+			res, err := resolveNamedClientInbound(vn, vn.hints.clientInbounds[0], td)
+			if err != nil {
+				return resolvedClientInbound{}, err
+			}
+			res.isDefault = true
+			return res, nil
+		}
+	}
 	shortIDs := []string{vn.cfg.RealityShortID}
 	if len(vn.hints.shortIDs) > 0 {
 		shortIDs = append([]string(nil), vn.hints.shortIDs...)
+	}
+	proto := ""
+	port := 0
+	if vn.coreType == CoreTypeSingbox {
+		proto = ClientProtocolVLESS
+		port = DefaultPublicPort
 	}
 	return resolvedClientInbound{
 		tag:                 "",
 		isDefault:           true,
 		enabled:             true,
+		port:                port,
+		protocol:            proto,
 		transport:           vn.clientTransport,
 		securityMode:        vn.securityMode,
 		behindSNIMux:        vn.cfg.ExitSNIMux,
@@ -536,18 +599,24 @@ func resolvePrimaryClientInbound(vn validatedNode, td transportDefaults) resolve
 		grpcServiceName:     firstSubNonEmpty(vn.hints.grpcServiceName, DefaultGRPCServiceName),
 		httpUpgradePath:     firstSubNonEmpty(vn.hints.httpUpgradePath, DefaultHTTPUpgradePath),
 		httpUpgradeHost:     vn.hints.httpUpgradeHost,
+	}, nil
+}
+
+func resolveClientInboundShortIDs(vn validatedNode, item parsedClientInbound) []string {
+	if len(item.shortIDs) > 0 {
+		return item.shortIDs
 	}
+	if len(vn.hints.shortIDs) > 0 {
+		return append([]string(nil), vn.hints.shortIDs...)
+	}
+	if vn.cfg.RealityShortID != "" {
+		return []string{vn.cfg.RealityShortID}
+	}
+	return nil
 }
 
 func resolveNamedClientInbound(vn validatedNode, item parsedClientInbound, td transportDefaults) (resolvedClientInbound, error) {
-	shortIDs := item.shortIDs
-	if len(shortIDs) == 0 {
-		if len(vn.hints.shortIDs) > 0 {
-			shortIDs = append([]string(nil), vn.hints.shortIDs...)
-		} else if vn.cfg.RealityShortID != "" {
-			shortIDs = []string{vn.cfg.RealityShortID}
-		}
-	}
+	shortIDs := resolveClientInboundShortIDs(vn, item)
 	tlsCert, tlsKey, effSNI, err := resolveNamedInboundTLS(vn, item)
 	if err != nil {
 		return resolvedClientInbound{}, err
@@ -563,42 +632,60 @@ func resolveNamedClientInbound(vn validatedNode, item parsedClientInbound, td tr
 	}
 
 	return resolvedClientInbound{
-		tag:                 item.tag,
-		label:               item.label,
-		isDefault:           false,
-		enabled:             item.enabled,
-		port:                item.port,
-		transport:           item.transport,
-		securityMode:        item.securityMode,
-		behindSNIMux:        item.behindSNIMux,
-		acceptProxyProtocol: item.acceptProxyProtocol,
-		realityMode:         realityMode,
-		realitySNI:          firstSubNonEmpty(item.realitySNI, vn.cfg.RealitySNI),
-		realityDest:         realityDest,
-		coverTLSPort:        coverPort,
-		shortIDs:            shortIDs,
-		fingerprint:         firstSubNonEmpty(item.fingerprint, vn.fingerprint, td.fp, DefaultFingerprint),
-		spiderX:             firstSubNonEmpty(item.spiderX, vn.spiderX, td.spiderX, DefaultSpiderX),
-		tlsCertFile:         tlsCert,
-		tlsKeyFile:          tlsKey,
-		tlsSNI:              effSNI,
-		tlsALPN:             append([]string(nil), item.tlsALPN...),
-		tlsRejectUnknownSNI: item.tlsRejectUnknownSNI,
-		noneListenAddr:      firstSubNonEmpty(item.noneListenAddr, DefaultNoneListenAddr),
-		cdnHost:             item.cdnHost,
-		cdnHostIsIP:         item.cdnHostIsIP,
-		cdnPort:             item.cdnPort,
-		xhttpPath:           firstSubNonEmpty(item.xhttpPath, td.xhttpPath, DefaultXHTTPPath),
-		xhttpMode:           firstSubNonEmpty(item.xhttpMode, td.xhttpMode, DefaultXHTTPMode),
-		xhttpHost:           item.xhttpHost,
-		xPaddingBytes:       firstSubNonEmpty(item.xPaddingBytes, td.xPadding, DefaultXPaddingBytes),
-		clientXMux:          cloneXHTTPXMux(item.clientXMux),
-		xhttpDownload:       item.xhttpDownload,
-		wsPath:              firstSubNonEmpty(item.wsPath, DefaultWSPath),
-		wsHost:              item.wsHost,
-		grpcServiceName:     firstSubNonEmpty(item.grpcServiceName, DefaultGRPCServiceName),
-		httpUpgradePath:     firstSubNonEmpty(item.httpUpgradePath, DefaultHTTPUpgradePath),
-		httpUpgradeHost:     item.httpUpgradeHost,
+		tag:                      item.tag,
+		label:                    item.label,
+		isDefault:                false,
+		enabled:                  item.enabled,
+		port:                     item.port,
+		protocol:                 item.protocol,
+		listen:                   item.listen,
+		transport:                item.transport,
+		securityMode:             item.securityMode,
+		behindSNIMux:             item.behindSNIMux,
+		acceptProxyProtocol:      item.acceptProxyProtocol,
+		realityMode:              realityMode,
+		realitySNI:               firstSubNonEmpty(item.realitySNI, vn.cfg.RealitySNI),
+		realityDest:              realityDest,
+		coverTLSPort:             coverPort,
+		shortIDs:                 shortIDs,
+		fingerprint:              firstSubNonEmpty(item.fingerprint, vn.fingerprint, td.fp, DefaultFingerprint),
+		spiderX:                  firstSubNonEmpty(item.spiderX, vn.spiderX, td.spiderX, DefaultSpiderX),
+		tlsCertFile:              tlsCert,
+		tlsKeyFile:               tlsKey,
+		tlsSNI:                   effSNI,
+		tlsALPN:                  append([]string(nil), item.tlsALPN...),
+		tlsRejectUnknownSNI:      item.tlsRejectUnknownSNI,
+		tlsInsecure:              item.tlsInsecure,
+		noneListenAddr:           firstSubNonEmpty(item.noneListenAddr, DefaultNoneListenAddr),
+		cdnHost:                  item.cdnHost,
+		cdnHostIsIP:              item.cdnHostIsIP,
+		cdnPort:                  item.cdnPort,
+		xhttpPath:                firstSubNonEmpty(item.xhttpPath, td.xhttpPath, DefaultXHTTPPath),
+		xhttpMode:                firstSubNonEmpty(item.xhttpMode, td.xhttpMode, DefaultXHTTPMode),
+		xhttpHost:                item.xhttpHost,
+		xPaddingBytes:            firstSubNonEmpty(item.xPaddingBytes, td.xPadding, DefaultXPaddingBytes),
+		clientXMux:               cloneXHTTPXMux(item.clientXMux),
+		xhttpDownload:            item.xhttpDownload,
+		wsPath:                   firstSubNonEmpty(item.wsPath, DefaultWSPath),
+		wsHost:                   item.wsHost,
+		grpcServiceName:          firstSubNonEmpty(item.grpcServiceName, DefaultGRPCServiceName),
+		httpUpgradePath:          firstSubNonEmpty(item.httpUpgradePath, DefaultHTTPUpgradePath),
+		httpUpgradeHost:          item.httpUpgradeHost,
+		masquerade:               item.masquerade,
+		obfs:                     item.obfs,
+		obfsPassword:             item.obfsPassword,
+		portHopping:              item.portHopping,
+		upMbps:                   item.upMbps,
+		downMbps:                 item.downMbps,
+		ignoreClientBandwidth:    item.ignoreClientBandwidth,
+		congestionControl:        item.congestionControl,
+		authTimeout:              item.authTimeout,
+		zeroRTTHandshake:         item.zeroRTTHandshake,
+		heartbeat:                item.heartbeat,
+		paddingScheme:            append([]string(nil), item.paddingScheme...),
+		idleSessionCheckInterval: item.idleSessionCheckInterval,
+		idleSessionTimeout:       item.idleSessionTimeout,
+		minIdleSession:           item.minIdleSession,
 	}, nil
 }
 
@@ -641,6 +728,14 @@ func NodeHasEnabledRealityInbound(n NodeConfig) bool {
 	if err != nil {
 		return true
 	}
+	if hints.coreType == CoreTypeSingbox && hints.singboxExplicitInb {
+		for _, inb := range hints.clientInbounds {
+			if inb.enabled && inb.securityMode == SecurityModeReality {
+				return true
+			}
+		}
+		return false
+	}
 	if hints.securityMode == "" || hints.securityMode == SecurityModeReality {
 		return true
 	}
@@ -658,20 +753,16 @@ func CollectNodeExternalRealityDests(n NodeConfig) []string {
 	if strings.TrimSpace(n.RealityMode) == RealityModeExternal && strings.TrimSpace(n.RealityDest) != "" {
 		out = append(out, strings.TrimSpace(n.RealityDest))
 	}
-	raw := strings.TrimSpace(n.CoreConfigJSON)
-	if raw == "" || raw == "{}" {
+	hints, err := parseNodeCoreHints(n)
+	if err != nil {
 		return out
 	}
-	var xh rawXrayCoreHints
-	if err := json.Unmarshal([]byte(raw), &xh); err != nil {
-		return out
-	}
-	for _, inb := range xh.ClientInbounds {
-		mode := strings.TrimSpace(inb.RealityMode)
+	for _, inb := range hints.clientInbounds {
+		mode := strings.TrimSpace(inb.realityMode)
 		if mode == "" {
 			mode = strings.TrimSpace(n.RealityMode)
 		}
-		dest := strings.TrimSpace(inb.RealityDest)
+		dest := strings.TrimSpace(inb.realityDest)
 		if mode == RealityModeExternal && dest != "" {
 			out = append(out, dest)
 		}
@@ -679,15 +770,25 @@ func CollectNodeExternalRealityDests(n NodeConfig) []string {
 	return out
 }
 
-// EffectiveChainL4TargetPort returns the terminating Xray listen port for an L4 (HAProxy -> Xray) chain edge.
+// EffectiveChainL4TargetPort returns the terminating node listen port for an L4 (HAProxy -> terminating core) chain edge.
 func EffectiveChainL4TargetPort(termNode NodeConfig, chain ChainConfig) (int, error) {
 	tag := strings.TrimSpace(chain.ClientInboundTag)
-	if tag == "" {
-		return resolveXrayTargetPort(termNode, chain.EntryPort), nil
-	}
 	hints, err := parseNodeCoreHints(termNode)
 	if err != nil {
 		return 0, err
+	}
+	if tag == "" {
+		if hints.coreType == CoreTypeSingbox && hints.singboxExplicitInb {
+			for _, inb := range hints.clientInbounds {
+				if inb.enabled {
+					return inb.port, nil
+				}
+			}
+			if len(hints.clientInbounds) > 0 {
+				return hints.clientInbounds[0].port, nil
+			}
+		}
+		return resolveXrayTargetPort(termNode, chain.EntryPort), nil
 	}
 	for _, inb := range hints.clientInbounds {
 		if inb.tag == tag {

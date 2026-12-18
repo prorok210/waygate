@@ -303,7 +303,9 @@ const htmlPageTemplate = `<!DOCTYPE html>
         <span class="ep-name">{{.Label}}</span>
         <div class="ep-badges">
           <span class="ep-badge">{{.Protocol}}</span>
+          {{- if .Transport}}
           <span class="ep-badge">{{.Transport}}</span>
+          {{- end}}
           <span class="ep-badge">{{.Security}}</span>
           {{- if .Family}}
           <span class="ep-badge">{{.Family}}</span>

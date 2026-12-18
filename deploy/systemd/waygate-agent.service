@@ -34,11 +34,11 @@
 #   Only core_type=none mirror-only nodes binding dedicated_port < 1024 (e.g. :443) need a systemd
 #   drop-in granting CAP_NET_BIND_SERVICE.
 #
-# Non-root core lifecycle authorization (Xray & HAProxy, agent-first dynamic switching):
+# Non-root core lifecycle authorization (Xray, HAProxy, sing-box; agent-first dynamic switching):
 #   Because NoNewPrivileges=yes and RestrictSUIDSGID=yes block SUID privilege
 #   escalation (such as sudo), grant waygate-agent permission to manage ONLY
-#   xray.service and haproxy.service via a narrowly scoped polkit rule on
-#   org.freedesktop.systemd1.manage-units (unit in ["xray.service", "haproxy.service"],
+#   xray.service, haproxy.service, and sing-box.service via a narrowly scoped polkit rule on
+#   org.freedesktop.systemd1.manage-units (unit in ["xray.service", "haproxy.service", "sing-box.service"],
 #   verb in ["restart", "start", "reload", "stop"]). The "stop" verb is required
 #   for dynamic core switching (POST /agent/v1/core/activate) and stopping the
 #   active core (POST /agent/v1/core/stop). If an environment uses a sudoers wrapper
@@ -46,8 +46,8 @@
 #   in a systemd drop-in; polkit is strongly preferred to keep full hardening.
 #
 # Agent-first / Multi-core ReadWritePaths note:
-#   On hosts running HAProxy alongside or instead of Xray, add a systemd drop-in
-#   extending ReadWritePaths (e.g. ReadWritePaths=-/etc/xray -/etc/haproxy /var/lib/waygate-agent)
+#   On hosts running HAProxy or sing-box alongside or instead of Xray, add a systemd drop-in
+#   extending ReadWritePaths (e.g. ReadWritePaths=-/etc/xray -/etc/haproxy -/etc/sing-box /var/lib/waygate-agent)
 #   so systemd allows agent-first startup even before a core's /etc/<core> directory exists.
 #
 # Non-root reverse-tunnel enrollment (waygate-agent join):

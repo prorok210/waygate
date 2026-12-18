@@ -14,6 +14,9 @@ import { GenericCoreFieldsSection } from './GenericCoreFieldsSection';
 import { HAProxyFrontendsSection } from './HAProxyFrontendsSection';
 import { HAProxyLimitsSection } from './HAProxyLimitsSection';
 import { HAProxyRoutingSection } from './HAProxyRoutingSection';
+import { SingboxInboundsSection } from './SingboxInboundsSection';
+import { SingboxRoutingSection } from './SingboxRoutingSection';
+import { SingboxTransitIdentitySection } from './SingboxTransitIdentitySection';
 import { XrayClientInboundsSection } from './XrayClientInboundsSection';
 import { XrayKeepaliveSection } from './XrayKeepaliveSection';
 import { XrayRoutingSniffingSection } from './XrayRoutingSniffingSection';
@@ -75,6 +78,7 @@ export function NodeCoreForm({
   const { t } = useI18n();
   const isXray = coreType === 'xray';
   const isHaproxy = coreType === 'haproxy';
+  const isSingbox = coreType === 'singbox';
 
   const xrayValues = useMemo(() => resolveXrayFormValues(node, coreConfig), [node, coreConfig]);
   const haproxyValues = useMemo(() => resolveHAProxyFormValues(coreConfig), [coreConfig]);
@@ -132,6 +136,25 @@ export function NodeCoreForm({
             coreConfig={coreConfig}
             onChangeConfig={onChangeConfig}
           />
+        </>
+      ) : isSingbox ? (
+        <>
+          <SingboxInboundsSection
+            node={node}
+            nodes={nodes}
+            chains={chains}
+            coreConfig={coreConfig}
+            savedCoreConfig={savedCoreConfig}
+            onChangeConfig={onChangeConfig}
+          />
+          <SingboxTransitIdentitySection
+            coreConfig={coreConfig}
+            realityPublicKey={realityPublicKey ?? node?.reality_public_key}
+            keygenPending={keygenPending}
+            onGenerateKeypair={onGenerateKeypair}
+            onChangeConfig={onChangeConfig}
+          />
+          <SingboxRoutingSection coreConfig={coreConfig} onChangeConfig={onChangeConfig} />
         </>
       ) : (
         <div className="p-6">

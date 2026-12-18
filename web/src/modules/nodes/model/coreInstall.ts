@@ -9,6 +9,9 @@ import type {
 export const CORE_INSTALL_VERSION_RE = /^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$/;
 export const CORE_INSTALL_SHA256_RE = /^[0-9a-fA-F]{64}$/;
 export const GITHUB_XRAY_RELEASES_PREFIX = '/XTLS/Xray-core/releases/download/';
+export const GITHUB_SINGBOX_RELEASES_PREFIX = '/SagerNet/sing-box/releases/download/';
+
+export type InstallableCoreType = 'xray' | 'singbox';
 
 export const CORE_INSTALL_ACTIVE_STAGES = [
   'downloading',
@@ -56,14 +59,15 @@ export interface InstalledXrayInfo {
   entry?: InstalledCoreInfoDTO;
 }
 
-export function resolveInstalledXrayInfo(
+export function resolveInstalledCoreInfo(
   node: Pick<
     NodeDTO,
     'core_type' | 'installed_cores' | 'last_core_version' | 'last_xray_version' | 'last_seen_at'
   >,
+  targetCore: InstallableCoreType,
 ): InstalledXrayInfo {
   if (Array.isArray(node.installed_cores)) {
-    const match = node.installed_cores.find((core) => core.type.trim().toLowerCase() === 'xray');
+    const match = node.installed_cores.find((core) => core.type.trim().toLowerCase() === targetCore);
     if (match) {
       return {
         state: match.available ? 'installed' : 'not_installed',
@@ -78,11 +82,22 @@ export function resolveInstalledXrayInfo(
     return { state: 'unknown', managed: false };
   }
 
-  const fallbackVersion = (node.last_xray_version || node.last_core_version || '').trim();
-  if ((node.core_type ?? '').trim().toLowerCase() === 'xray' && fallbackVersion) {
+  const fallbackVersion = (
+    (targetCore === 'xray' ? node.last_xray_version || node.last_core_version : node.last_core_version) || ''
+  ).trim();
+  if ((node.core_type ?? '').trim().toLowerCase() === targetCore && fallbackVersion) {
     return { state: 'installed', version: fallbackVersion, managed: false };
   }
   return { state: 'unknown', managed: false };
+}
+
+export function resolveInstalledXrayInfo(
+  node: Pick<
+    NodeDTO,
+    'core_type' | 'installed_cores' | 'last_core_version' | 'last_xray_version' | 'last_seen_at'
+  >,
+): InstalledXrayInfo {
+  return resolveInstalledCoreInfo(node, 'xray');
 }
 
 function hasControlChars(value: string): boolean {
@@ -117,7 +132,10 @@ export function validateCoreInstallSha256(raw: string): Sha256ValidationError | 
 
 export type SourceUrlValidationError = 'invalid_url';
 
-export function validateCoreInstallSourceUrl(raw: string): SourceUrlValidationError | null {
+export function validateCoreInstallSourceUrl(
+  raw: string,
+  coreType: InstallableCoreType = 'xray',
+): SourceUrlValidationError | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   if (trimmed.length > 2048 || hasControlChars(trimmed) || trimmed.includes('\\')) {
@@ -146,10 +164,8 @@ export function validateCoreInstallSourceUrl(raw: string): SourceUrlValidationEr
   if (parsed.hostname.toLowerCase() !== 'github.com') return 'invalid_url';
   if (parsed.port !== '' && parsed.port !== '443') return 'invalid_url';
 
-  if (
-    !parsed.pathname.startsWith(GITHUB_XRAY_RELEASES_PREFIX) ||
-    parsed.pathname.length <= GITHUB_XRAY_RELEASES_PREFIX.length
-  ) {
+  const prefix = coreType === 'singbox' ? GITHUB_SINGBOX_RELEASES_PREFIX : GITHUB_XRAY_RELEASES_PREFIX;
+  if (!parsed.pathname.startsWith(prefix) || parsed.pathname.length <= prefix.length) {
     return 'invalid_url';
   }
 
@@ -186,6 +202,7 @@ export function sanitizeInstallErrorMessage(raw?: string | null): string {
 }
 
 export interface CoreInstallFormInput {
+  coreType?: InstallableCoreType;
   version: string;
   sha256: string;
   delivery: CoreInstallDelivery;
@@ -250,7 +267,7 @@ export function classifyCoreInstallError(err: unknown): ClassifiedCoreInstallErr
 export function buildInstallNodeCoreRequest(input: CoreInstallFormInput): InstallNodeCoreRequest {
   const sourceUrl = input.sourceUrl.trim();
   return {
-    core_type: 'xray',
+    core_type: input.coreType ?? 'xray',
     version: input.version.trim(),
     sha256: input.sha256.trim().toLowerCase(),
     delivery: input.delivery,

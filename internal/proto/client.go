@@ -418,8 +418,8 @@ func (c *AgentClient) ActivateCore(ctx context.Context, req *ActivateCoreRequest
 		return nil, fmt.Errorf("%w: activate core request is required", ErrInvalidRequest)
 	}
 	coreType := strings.ToLower(strings.TrimSpace(req.CoreType))
-	if coreType != CoreTypeNone && coreType != CoreTypeXray && coreType != CoreTypeHAProxy {
-		return nil, fmt.Errorf("%w: core_type must be none, xray, or haproxy", ErrInvalidRequest)
+	if coreType != CoreTypeNone && coreType != CoreTypeXray && coreType != CoreTypeHAProxy && coreType != CoreTypeSingbox {
+		return nil, fmt.Errorf("%w: core_type must be none, xray, haproxy, or singbox", ErrInvalidRequest)
 	}
 	payload := &ActivateCoreRequest{CoreType: coreType}
 	var resp ActivateCoreResponse
@@ -698,8 +698,8 @@ func validateInstallCoreRequest(req *InstallCoreRequest) (*InstallCoreRequest, e
 		return nil, fmt.Errorf("%w: install core request is required", ErrInvalidRequest)
 	}
 	coreType := strings.ToLower(strings.TrimSpace(req.CoreType))
-	if coreType != CoreTypeXray {
-		return nil, fmt.Errorf("%w: core_type must be xray", ErrInvalidRequest)
+	if coreType != CoreTypeXray && coreType != CoreTypeSingbox {
+		return nil, fmt.Errorf("%w: core_type must be xray or singbox", ErrInvalidRequest)
 	}
 	version := strings.TrimSpace(req.Version)
 	if version == "" {
@@ -717,8 +717,8 @@ func validateInstallCoreRequest(req *InstallCoreRequest) (*InstallCoreRequest, e
 		return nil, fmt.Errorf("%w: source_url is required", ErrInvalidRequest)
 	}
 	format := strings.ToLower(strings.TrimSpace(req.Format))
-	if format != "" && format != CoreInstallFormatBinary && format != CoreInstallFormatZip {
-		return nil, fmt.Errorf("%w: format must be binary or zip", ErrInvalidRequest)
+	if err := validateInstallCoreFormat(coreType, format, true); err != nil {
+		return nil, err
 	}
 	return &InstallCoreRequest{
 		CoreType:  coreType,
@@ -735,8 +735,8 @@ func validateInstallCoreUploadParams(params InstallCoreUploadParams, body io.Rea
 		return InstallCoreUploadParams{}, fmt.Errorf("%w: artifact body is required", ErrInvalidRequest)
 	}
 	coreType := strings.ToLower(strings.TrimSpace(params.CoreType))
-	if coreType != CoreTypeXray {
-		return InstallCoreUploadParams{}, fmt.Errorf("%w: core_type must be xray", ErrInvalidRequest)
+	if coreType != CoreTypeXray && coreType != CoreTypeSingbox {
+		return InstallCoreUploadParams{}, fmt.Errorf("%w: core_type must be xray or singbox", ErrInvalidRequest)
 	}
 	version := strings.TrimSpace(params.Version)
 	if version == "" {
@@ -753,8 +753,8 @@ func validateInstallCoreUploadParams(params InstallCoreUploadParams, body io.Rea
 	if format == "" {
 		format = CoreInstallFormatBinary
 	}
-	if format != CoreInstallFormatBinary && format != CoreInstallFormatZip {
-		return InstallCoreUploadParams{}, fmt.Errorf("%w: format must be binary or zip", ErrInvalidRequest)
+	if err := validateInstallCoreFormat(coreType, format, false); err != nil {
+		return InstallCoreUploadParams{}, err
 	}
 	return InstallCoreUploadParams{
 		CoreType:  coreType,
@@ -763,6 +763,25 @@ func validateInstallCoreUploadParams(params InstallCoreUploadParams, body io.Rea
 		Format:    format,
 		Reinstall: params.Reinstall,
 	}, nil
+}
+
+func validateInstallCoreFormat(coreType, format string, allowEmpty bool) error {
+	if allowEmpty && format == "" {
+		return nil
+	}
+	switch coreType {
+	case CoreTypeXray:
+		if format != CoreInstallFormatBinary && format != CoreInstallFormatZip {
+			return fmt.Errorf("%w: format must be binary or zip for xray", ErrInvalidRequest)
+		}
+	case CoreTypeSingbox:
+		if format != CoreInstallFormatBinary && format != CoreInstallFormatTarGz {
+			return fmt.Errorf("%w: format must be binary or tar.gz for singbox", ErrInvalidRequest)
+		}
+	default:
+		return fmt.Errorf("%w: core_type must be xray or singbox", ErrInvalidRequest)
+	}
+	return nil
 }
 
 func (c *AgentClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {
