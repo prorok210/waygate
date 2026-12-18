@@ -4,6 +4,7 @@ import { ApiError } from '@/api/client';
 import type { CloudServerDTO, NodeDTO, PatchNodeRequest } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { clusterKeys } from '@/modules/cluster';
 import { providersKeys } from '@/modules/providers';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import { stableJson } from '../model/configSyntax';
@@ -133,6 +134,7 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.providerInfo(node.id) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       if (providersDirty) {
         void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       }

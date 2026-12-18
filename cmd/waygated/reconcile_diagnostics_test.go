@@ -172,7 +172,7 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 		return rec
 	}
 
-	// Case 1: Initial apply fails on restart, automatic rollback succeeds.
+	// Case 1: Creating a chain succeeds synchronously in DB & validation, deferring agent apply to /api/v1/cluster/apply.
 	logBuf.Reset()
 	rec := doAdminPOST("/api/v1/chains", map[string]any{
 		"name":        "failing-chain",
@@ -183,10 +183,14 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 			{"hop_order": 0, "kind": "node", "node_id": node.ID},
 		},
 	})
-	require.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	// Applying pending changes hits the simulated restart failure and returns structured diagnostics.
+	applyRec := doAdminPOST("/api/v1/cluster/apply", map[string]any{})
+	require.Equal(t, http.StatusBadGateway, applyRec.Code, applyRec.Body.String())
 
 	var errEnv server.ErrorEnvelope
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &errEnv))
+	require.NoError(t, json.Unmarshal(applyRec.Body.Bytes(), &errEnv))
 	assert.Equal(t, "reconcile_failed", errEnv.Code)
 	assert.Equal(t, node.ID, errEnv.NodeID)
 	assert.Equal(t, "exit-eu", errEnv.NodeName)
@@ -196,10 +200,10 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 	assert.Contains(t, errEnv.Error, "address already in use")
 	assert.NotContains(t, strings.ToLower(errEnv.Error), "rollback failed")
 
-	// Verify DB rollback removed the chain.
+	// Under explicit apply, the chain remains in DB and pending for retry after failure.
 	chains, err := app.store.ListChains(ctx)
 	require.NoError(t, err)
-	assert.Empty(t, chains)
+	require.Len(t, chains, 1)
 
 	// Verify exactly one structured level=ERROR line was emitted to waygated's logger.
 	logged := logBuf.String()
@@ -208,36 +212,27 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 	assert.Contains(t, logged, "stage=restart")
 	assert.Contains(t, logged, "address already in use")
 
-	// Case 2: Both initial apply and rollback reconcile fail -> stage=rollback in 502 response and logs.
+	// Case 2: Transport failure on /api/v1/cluster/apply returns stage=apply diagnostics and preserves pending retry state.
 	logBuf.Reset()
 	factory.applyResp = func(_ store.Node, _ *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
 		return nil, errors.New("dial tcp 10.250.0.10:9223: connect: connection refused")
 	}
 
-	rec2 := doAdminPOST("/api/v1/chains", map[string]any{
-		"name":        "rollback-fail-chain",
-		"entry_port":  443,
-		"egress_mode": xray.ChainModeDirect,
-		"enabled":     true,
-		"hops": []map[string]any{
-			{"hop_order": 0, "kind": "node", "node_id": node.ID},
-		},
-	})
-	require.Equal(t, http.StatusBadGateway, rec2.Code, rec2.Body.String())
+	applyRec2 := doAdminPOST("/api/v1/cluster/apply", map[string]any{})
+	require.Equal(t, http.StatusBadGateway, applyRec2.Code, applyRec2.Body.String())
 
 	var errEnv2 server.ErrorEnvelope
-	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &errEnv2))
+	require.NoError(t, json.Unmarshal(applyRec2.Body.Bytes(), &errEnv2))
 	assert.Equal(t, "reconcile_failed", errEnv2.Code)
 	assert.Equal(t, node.ID, errEnv2.NodeID)
 	assert.Equal(t, "exit-eu", errEnv2.NodeName)
-	assert.Equal(t, "rollback", errEnv2.Stage)
+	assert.Equal(t, "apply", errEnv2.Stage)
 	assert.Contains(t, errEnv2.Reason, "connection refused")
-	assert.Contains(t, strings.ToLower(errEnv2.Error), "rollback failed")
+	assert.Contains(t, errEnv2.Error, "exit-eu")
 
 	logged2 := logBuf.String()
 	assert.Contains(t, logged2, "level=ERROR")
 	assert.Contains(t, logged2, "stage=apply")
-	assert.Contains(t, logged2, "stage=rollback")
 	assert.Contains(t, logged2, "node_name=exit-eu")
 }
 

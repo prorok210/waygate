@@ -6,6 +6,7 @@ import { formatHostPort } from '@/common/format';
 import { Button, ConfirmDialog, Plus, StatusBadge, SubHeaderStrip } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
+import { clusterQueries } from '@/modules/cluster';
 import { ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
 import {
   MirrorFormDrawer,
@@ -20,10 +21,16 @@ export function NodesPage() {
   const statusLabel = useStatusLabel();
   const [mirrorTargetNode, setMirrorTargetNode] = useState<NodeDTO | null>(null);
   const chainsQuery = useQuery(chainsQueries.list());
+  const pendingQuery = useQuery(clusterQueries.pending());
   const mirrorsQuery = useQuery(mirrorsQueries.list());
   const ipChecksQuery = useQuery(ipQueries.checks({ limit: 200 }));
   const ipRotationsQuery = useQuery(ipQueries.rotations({ limit: 50 }));
   const inv = useNodesInventory(chainsQuery.data?.items ?? []);
+  const pendingNodes = pendingQuery.data?.nodes;
+  const pendingNodeIds = useMemo(
+    () => new Set((Array.isArray(pendingNodes) ? pendingNodes : []).map((n) => n.node_id)),
+    [pendingNodes],
+  );
   const mirrorSummaryByNode = useMemo(
     () => summarizeMirrorsByNode(mirrorsQuery.data?.items ?? []),
     [mirrorsQuery.data?.items],
@@ -83,6 +90,13 @@ export function NodesPage() {
         onToggleEnabled={inv.toggleEnabled}
         onDelete={inv.setDeleteTarget}
         onMakeMirror={setMirrorTargetNode}
+        renderPendingBadge={(node) =>
+          pendingNodeIds.has(node.id) ? (
+            <span data-testid={`node-pending-badge-${node.id}`} className="inline-flex">
+              <StatusBadge variant="drifted" label={t('nodes.pendingApplyBadge')} size="sm" />
+            </span>
+          ) : null
+        }
         renderMirrorBadge={(node) => {
           const summary = mirrorSummaryByNode[node.id];
           if (!summary || summary.total === 0) return null;

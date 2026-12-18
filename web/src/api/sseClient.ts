@@ -229,6 +229,9 @@ export class SSEClient {
     es.addEventListener('mirrors.updated', (ev) => {
       this.dispatchEvent('mirrors.updated', ev as MessageEvent<string>);
     });
+    es.addEventListener('cluster_pending', (ev) => {
+      this.dispatchEvent('cluster_pending', ev as MessageEvent<string>);
+    });
   }
 
   private dispatchEvent<K extends SSEEventType>(eventType: K, ev: MessageEvent<string>): void {

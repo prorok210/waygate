@@ -51,6 +51,7 @@ func (s *Server) routeSettingsCore(w http.ResponseWriter, r *http.Request) {
 			"has_singbox_template":   dto.SingboxTemplate != "",
 			"has_xray_json_template": dto.XrayJSONTemplate != "",
 		})
+		s.publishClusterPendingUpdated()
 		writeJSON(w, http.StatusOK, dto)
 	default:
 		writeMethodNotAllowed(w, http.MethodGet, http.MethodPut)

@@ -10,6 +10,7 @@ import type {
 } from '@/api/types';
 import { gatewaysApi, gatewaysKeys } from '../api/gateways.queries';
 import { useI18n } from '@/i18n';
+import { clusterKeys } from '@/modules/cluster';
 
 export function formatGatewayApiError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
@@ -38,6 +39,7 @@ export function useSaveGatewayMutation(options: {
     },
     onSuccess: (gw) => {
       void queryClient.invalidateQueries({ queryKey: gatewaysKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       options.onSuccess(gw);
     },
     onError: (err) => {
@@ -58,6 +60,7 @@ export function useDeleteGatewayMutation(options: {
     mutationFn: (gw: GatewayDTO) => gatewaysApi.remove(gw.id),
     onSuccess: (_, gw) => {
       void queryClient.invalidateQueries({ queryKey: gatewaysKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       options.onSuccess(gw);
     },
     onError: (err, gw) => {

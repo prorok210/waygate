@@ -62,6 +62,7 @@ export interface NodesTableProps {
   onToggleEnabled: (node: NodeDTO, nextEnabled: boolean) => void;
   onDelete: (node: NodeDTO) => void;
   onMakeMirror?: (node: NodeDTO) => void;
+  renderPendingBadge?: (node: NodeDTO) => ReactNode;
   renderMirrorBadge?: (node: NodeDTO) => ReactNode;
   renderIpBadges?: (node: NodeDTO) => ReactNode;
   getExtraErrors?: (node: NodeDTO) => readonly NodeErrorEntry[];
@@ -88,6 +89,7 @@ export function NodesTable({
   onToggleEnabled,
   onDelete,
   onMakeMirror,
+  renderPendingBadge,
   renderMirrorBadge,
   renderIpBadges,
   getExtraErrors,
@@ -104,6 +106,7 @@ export function NodesTable({
       className: 'pr-2 xl:pr-2',
       renderCell: (node) => {
         const attentionMessage = getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'));
+        const pendingBadge = renderPendingBadge?.(node);
         const mirrorBadge = renderMirrorBadge?.(node);
         const ipBadges = renderIpBadges?.(node);
         const errorEntries: NodeErrorEntry[] = [
@@ -142,8 +145,9 @@ export function NodesTable({
                 </span>
               ) : null}
             </div>
-            {mirrorBadge || ipBadges ? (
+            {pendingBadge || mirrorBadge || ipBadges ? (
               <div className="flex flex-wrap items-center gap-1" onClick={(event) => event.stopPropagation()}>
+                {pendingBadge}
                 {mirrorBadge}
                 {ipBadges}
               </div>
@@ -292,6 +296,7 @@ export function NodesTable({
       renderMobileCard={(node) => (
         <NodeMobileCard
           node={node}
+          pendingBadge={renderPendingBadge?.(node)}
           mirrorBadge={renderMirrorBadge?.(node)}
           ipBadges={renderIpBadges?.(node)}
           extraErrors={getExtraErrors?.(node)}

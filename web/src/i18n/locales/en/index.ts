@@ -5,6 +5,7 @@ import { alertsEn } from './alerts';
 import { auditEn } from './audit';
 import { authEn } from './auth';
 import { chainsEn } from './chains';
+import { clusterEn } from './cluster';
 import { commonEn } from './common';
 import { coresEn } from './cores';
 import { gatewaysEn } from './gateways';
@@ -21,6 +22,7 @@ import { usersEn } from './users';
 
 export const en = {
   common: commonEn,
+  cluster: clusterEn,
   nav: navEn,
   live: liveEn,
   auth: authEn,

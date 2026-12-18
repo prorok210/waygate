@@ -192,13 +192,23 @@ func TestChainRoutingSigLiveSyncVsFullRestart(t *testing.T) {
 	assert.Equal(t, restartsAfterInit, aEntry.runner.restartCount(), "primary chain user bind must stay zero-restart")
 	assert.NotEmpty(t, aEntry.grpc.snapshotCalls())
 
-	// Bind user to cSecondary (same (edge-1, 443)) -> changes ComputeNodeChainRoutingSig -> triggers full restart!
+	// Bind user to cSecondary (same (edge-1, 443)) -> changes ComputeNodeChainRoutingSig -> queued in PendingChanges (no silent restart!).
 	require.NoError(t, st.SetSubscriptionChains(ctx, s1.ID, []store.SubscriptionChain{
 		{ChainID: cPrimary.ID, ClientUUID: s1.VLESSUUID},
 		{ChainID: cSecondary.ID, ClientUUID: testUUID(t)},
 	}))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
-	assert.Equal(t, restartsAfterInit+1, aEntry.runner.restartCount(), "secondary chain binding alters routing rules and triggers safe restart")
+	assert.Equal(t, restartsAfterInit, aEntry.runner.restartCount(), "secondary chain binding must not silently restart")
+	pending, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.True(t, pending.HasPending)
+	require.Len(t, pending.Nodes, 1)
+	assert.Equal(t, nEntry.ID, pending.Nodes[0].NodeID)
+
+	applyRes, err := syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, applyRes.AppliedCount)
+	assert.Equal(t, restartsAfterInit+1, aEntry.runner.restartCount(), "explicit ApplyPendingChanges triggers safe restart for updated routing rules")
 }
 
 func TestProbeUpstreamOnNodeAndDynamicSnapshotWG0(t *testing.T) {
@@ -638,7 +648,7 @@ func TestZeroChainDeterministicOrderingAndDriftIsolation(t *testing.T) {
 
 		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n1.ID })).Return(c1, nil).Once()
 		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n2.ID })).Return(c2, nil).Once()
-		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n3.ID })).Return(c3, nil).Twice()
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n3.ID })).Return(c3, nil).Once()
 
 		syncer, err := NewClusterSyncer(SyncerConfig{Store: st, Box: box, ClientFactory: factory})
 		require.NoError(t, err)
@@ -655,10 +665,8 @@ func TestZeroChainDeterministicOrderingAndDriftIsolation(t *testing.T) {
 		bErr := errors.New("node-b agent unreachable")
 		c2.EXPECT().Health(mock.Anything).Return(nil, bErr).Once()
 
-		c3.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: true, ConfigHash: "stale-hash"}, nil).Once()
-		c3.EXPECT().ApplyConfig(mock.Anything, mock.MatchedBy(func(req *proto.ApplyConfigRequest) bool {
-			return req.ExpectedHash == n3Hash
-		})).Return(&proto.ApplyConfigResponse{Applied: true, ConfigHash: n3Hash}, nil).Once()
+		c3.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: false, ConfigHash: n3Hash}, nil).Once()
+		c3.EXPECT().RestartXray(mock.Anything).Return(&proto.RestartResponse{Restarted: true, XrayVersion: "25.5.1"}, nil).Once()
 
 		err = syncer.ReconcileDrift(ctx)
 		require.Error(t, err)
@@ -1422,7 +1430,8 @@ func TestReconcileAndLiveSyncMixedEntryPort0And443NonMux(t *testing.T) {
 	assert.Equal(t, dualRestarts, relayDualAgent.runner.restartCount(), "primary chain user add must stay restart-free")
 	assert.Contains(t, relayDualAgent.syncer.Snapshot()["client"], xray.FormatChainUserEmail("carol", cDual0.ID))
 
-	// 4. Adding a user on secondary chain (entry_port 443) triggers full config sync to update per-user routing rules on "client".
+	// 4. Adding a user on secondary chain (entry_port 443) surfaces in PendingChanges without silent restart,
+	//    and explicit ApplyPendingChanges updates per-user routing rules on "client".
 	dave := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail: "dave",
 		VLESSUUID: testUUID(t),
@@ -1434,7 +1443,14 @@ func TestReconcileAndLiveSyncMixedEntryPort0And443NonMux(t *testing.T) {
 		{ChainID: cDual443.ID, ClientUUID: dave.VLESSUUID},
 	}))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
-	assert.Equal(t, dualRestarts+1, relayDualAgent.runner.restartCount(), "secondary chain (entry_port 443) user add must refresh routing rules")
+	assert.Equal(t, dualRestarts, relayDualAgent.runner.restartCount(), "SyncUsersLive must not silently restart on secondary chain routing change")
+	pending, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.True(t, pending.HasPending)
+
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, dualRestarts+1, relayDualAgent.runner.restartCount(), "explicit ApplyPendingChanges refreshes routing rules")
 	assert.Contains(t, string(relayDualAgent.runner.lastConfig()), xray.FormatChainUserEmail("dave", cDual443.ID))
 	assert.Contains(t, relayDualAgent.syncer.Snapshot()["client"], xray.FormatChainUserEmail("dave", cDual443.ID))
 }

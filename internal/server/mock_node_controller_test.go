@@ -48,6 +48,130 @@ func (_m *MockNodeController) EXPECT() *MockNodeController_Expecter {
 	return &MockNodeController_Expecter{mock: &_m.Mock}
 }
 
+// ApplyClusterChanges provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) ApplyClusterChanges(ctx context.Context) (*sync.ClusterApplyResult, error) {
+	ret := _mock.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ApplyClusterChanges")
+	}
+
+	var r0 *sync.ClusterApplyResult
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (*sync.ClusterApplyResult, error)); ok {
+		return returnFunc(ctx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) *sync.ClusterApplyResult); ok {
+		r0 = returnFunc(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*sync.ClusterApplyResult)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_ApplyClusterChanges_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ApplyClusterChanges'
+type MockNodeController_ApplyClusterChanges_Call struct {
+	*mock.Call
+}
+
+// ApplyClusterChanges is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockNodeController_Expecter) ApplyClusterChanges(ctx any) *MockNodeController_ApplyClusterChanges_Call {
+	return &MockNodeController_ApplyClusterChanges_Call{Call: _e.mock.On("ApplyClusterChanges", ctx)}
+}
+
+func (_c *MockNodeController_ApplyClusterChanges_Call) Run(run func(ctx context.Context)) *MockNodeController_ApplyClusterChanges_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_ApplyClusterChanges_Call) Return(clusterApplyResult *sync.ClusterApplyResult, err error) *MockNodeController_ApplyClusterChanges_Call {
+	_c.Call.Return(clusterApplyResult, err)
+	return _c
+}
+
+func (_c *MockNodeController_ApplyClusterChanges_Call) RunAndReturn(run func(ctx context.Context) (*sync.ClusterApplyResult, error)) *MockNodeController_ApplyClusterChanges_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetClusterPendingChanges provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) GetClusterPendingChanges(ctx context.Context) (*sync.ClusterPendingChanges, error) {
+	ret := _mock.Called(ctx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClusterPendingChanges")
+	}
+
+	var r0 *sync.ClusterPendingChanges
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (*sync.ClusterPendingChanges, error)); ok {
+		return returnFunc(ctx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context) *sync.ClusterPendingChanges); ok {
+		r0 = returnFunc(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*sync.ClusterPendingChanges)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = returnFunc(ctx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_GetClusterPendingChanges_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClusterPendingChanges'
+type MockNodeController_GetClusterPendingChanges_Call struct {
+	*mock.Call
+}
+
+// GetClusterPendingChanges is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockNodeController_Expecter) GetClusterPendingChanges(ctx any) *MockNodeController_GetClusterPendingChanges_Call {
+	return &MockNodeController_GetClusterPendingChanges_Call{Call: _e.mock.On("GetClusterPendingChanges", ctx)}
+}
+
+func (_c *MockNodeController_GetClusterPendingChanges_Call) Run(run func(ctx context.Context)) *MockNodeController_GetClusterPendingChanges_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_GetClusterPendingChanges_Call) Return(clusterPendingChanges *sync.ClusterPendingChanges, err error) *MockNodeController_GetClusterPendingChanges_Call {
+	_c.Call.Return(clusterPendingChanges, err)
+	return _c
+}
+
+func (_c *MockNodeController_GetClusterPendingChanges_Call) RunAndReturn(run func(ctx context.Context) (*sync.ClusterPendingChanges, error)) *MockNodeController_GetClusterPendingChanges_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetNodeConfig provides a mock function for the type MockNodeController
 func (_mock *MockNodeController) GetNodeConfig(ctx context.Context, nodeID int64, revealSecrets bool) (*sync.NodeConfigSnapshot, error) {
 	ret := _mock.Called(ctx, nodeID, revealSecrets)

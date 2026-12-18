@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { clusterKeys } from '@/modules/cluster';
 import { settingsMutations } from '../api/settings.mutations';
 import { settingsKeys, settingsQueries } from '../api/settings.queries';
 import { DEFAULT_CORE_FORM, XHTTP_MODES, toCoreFormState, validateCoreForm } from '../model/settingsUtils';
@@ -85,6 +86,7 @@ export function useCoreSettings(onDirtyChange: (dirty: boolean) => void) {
     ...settingsMutations.updateCore(),
     onSuccess: (updated) => {
       queryClient.setQueryData(settingsKeys.core(), updated);
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       setDraft(null);
       setFieldErrors({});
       setApiError(null);

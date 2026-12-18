@@ -134,6 +134,16 @@ func (a *nodeControllerAdapter) GetNodeCoreInstallStatus(ctx context.Context, no
 	return a.syncer.GetNodeCoreInstallStatus(ctx, nodeID)
 }
 
+func (a *nodeControllerAdapter) GetClusterPendingChanges(ctx context.Context) (*clustersync.ClusterPendingChanges, error) {
+	return a.syncer.PendingChanges(ctx)
+}
+
+func (a *nodeControllerAdapter) ApplyClusterChanges(ctx context.Context) (*clustersync.ClusterApplyResult, error) {
+	unlock := a.lockReconcile()
+	defer unlock()
+	return a.syncer.ApplyPendingChanges(ctx)
+}
+
 func (a *nodeControllerAdapter) SyncUsersLive(ctx context.Context) error {
 	return a.syncer.SyncUsersLive(ctx)
 }

@@ -12,6 +12,7 @@ import type {
 import { formatApiError } from '@/common/formatApiError';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { clusterKeys } from '@/modules/cluster';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
 
 export interface WorkbenchConfigPayload {
@@ -167,6 +168,7 @@ export function useWorkbenchMutations({
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(nodeId) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       toast({
         severity: 'success',
         title: t('nodes.workbench.syncedCleanlyToast'),
@@ -220,6 +222,7 @@ export function useWorkbenchMutations({
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, true) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(nodeId) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
 
       if (apply && !res.applied) {
         setLastApplyFailed(true);
@@ -262,6 +265,7 @@ export function useWorkbenchMutations({
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(nodeId) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
 
       if (!res.applied) {
         setLastApplyFailed(true);
@@ -333,6 +337,7 @@ export function useWorkbenchMutations({
     previewPending: previewMutation.isPending,
     validatePending: validateMutation.isPending,
     savePending: saveMutation.isPending,
+    savingApplyMode: saveMutation.isPending ? (saveMutation.variables ?? null) : null,
     retrySyncPending: retrySyncMutation.isPending,
     resetPending: resetMutation.isPending,
     keygenPending: keygenMutation.isPending,

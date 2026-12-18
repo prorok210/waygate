@@ -1438,6 +1438,69 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/cluster/pending:
+    get:
+      tags: [Nodes]
+      operationId: getClusterPendingChanges
+      summary: Inspect enabled nodes awaiting explicit cluster apply
+      description: |
+        Returns the ordered list (`exit -> relay -> entry`) of enabled nodes whose desired
+        structural core configuration requires explicit apply/restart or reload, along with
+        disruption impact metadata and any prior apply failure.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Current pending structural changes across enabled cluster nodes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterPendingChangesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/cluster/apply:
+    post:
+      tags: [Nodes]
+      operationId: applyClusterChanges
+      summary: Apply all pending structural changes across affected cluster nodes
+      description: |
+        Pushes desired configurations in reverse topological order (`exit -> relay -> entry`)
+        with explicit core restart or reload. On failure, applied nodes are persisted and
+        remaining affected nodes stay in pending state with `last_error` for retry.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Pending cluster changes applied across affected nodes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterApplyResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/users:
     get:
       tags: [Users]
@@ -2224,6 +2287,7 @@ paths:
         - `node_status`: `SSENodeStatusEvent`
         - `alert_transition`: `SSEAlertTransitionEvent`
         - `mirrors.updated`: `SSEMirrorsUpdatedEvent`
+        - `cluster_pending`: `SSEClusterPendingEvent`
         Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
       security:
         - sessionCookie: []
@@ -7259,6 +7323,82 @@ components:
           type: integer
           format: int64
           example: 1700000000
+
+    SSEClusterPendingEvent:
+      type: object
+      required: [timestamp]
+      properties:
+        timestamp:
+          type: integer
+          format: int64
+          example: 1700000000
+
+    ClusterPendingNodeDTO:
+      type: object
+      required: [node_id, node_name, core_type, restart_mode, disruptive, reason]
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          example: 1
+        node_name:
+          type: string
+          example: exit-eu
+        core_type:
+          type: string
+          enum: [xray, haproxy, singbox]
+          example: xray
+        restart_mode:
+          type: string
+          enum: [restart, reload_disruptive, reload_graceful]
+          example: restart
+        disruptive:
+          type: boolean
+          example: true
+        reason:
+          type: string
+          enum: [not_applied, config_changed]
+          example: config_changed
+        last_error:
+          type: string
+          example: ""
+
+    ClusterPendingChangesResponse:
+      type: object
+      required: [has_pending, pending_count, disruptive_count, nodes]
+      properties:
+        has_pending:
+          type: boolean
+          example: true
+        pending_count:
+          type: integer
+          minimum: 0
+          example: 2
+        disruptive_count:
+          type: integer
+          minimum: 0
+          example: 1
+        nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterPendingNodeDTO"
+
+    ClusterApplyResponse:
+      type: object
+      required: [applied_nodes, applied_count, pending]
+      properties:
+        applied_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          example: [2, 1]
+        applied_count:
+          type: integer
+          minimum: 0
+          example: 2
+        pending:
+          $ref: "#/components/schemas/ClusterPendingChangesResponse"
 
     AlertMuteDTO:
       type: object

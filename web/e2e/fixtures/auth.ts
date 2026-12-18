@@ -476,6 +476,7 @@ export const apiSeed = {
     const chain = await apiSeed.createChain(api, [{ hop_order: 0, kind: 'node', node_id: node.id }], {
       egress_mode: 'direct',
     });
+    await api.post('/api/v1/cluster/apply', {});
     const user = await apiSeed.createUser(api);
     const subscription = await apiSeed.createSubscription(api, user.id, {
       chain_ids: [chain.id],

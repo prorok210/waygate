@@ -1304,7 +1304,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page.getByText('Chain #999999 does not exist or has already been removed.')).toBeVisible();
     });
 
-    test('S06.B3 failApply:true triggers fail-closed rollback preserving draft on /chains/new', async ({
+    test('S06.B3 failApply:true keeps chain saved cleanly, surfaces apply failure in modal, and retries cleanly', async ({
       page,
       api,
       harness,
@@ -1321,11 +1321,26 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
       await page.getByRole('button', { name: 'Save & Apply' }).click();
 
-      await expect(page.getByTestId('chain-detail-submit-error')).toBeVisible();
-      await expect(page.locator('#chain-name-input')).toHaveValue('rollback-draft-chain');
+      // Explicit apply architecture: saving validates & persists DB cleanly without premature restart.
+      await expect(page).toHaveURL(/\/chains\/\d+$/);
+      const bar = page.getByTestId('pending-changes-bar');
+      await expect(bar).toBeVisible();
 
-      const chainsAfterFail = await api.get<{ items: ChainDTO[] }>('/api/v1/chains');
-      expect(chainsAfterFail.items).toHaveLength(0);
+      await page.getByTestId('pending-changes-open-modal').click();
+      const modal = page.getByTestId('apply-changes-modal');
+      await expect(modal).toBeVisible();
+      await page.getByTestId('apply-changes-confirm-btn').click();
+      await expect(modal).toContainText('Failed to apply pending changes');
+      await expect(bar).toBeVisible();
+
+      // Clearing failApply and retrying converges cleanly.
+      await mockAgent.setOptions({ failApply: false });
+      await page.getByTestId('apply-changes-confirm-btn').click();
+      await expect(modal).toBeHidden();
+      await expect(bar).toBeHidden();
+
+      const chainsAfterApply = await api.get<{ items: ChainDTO[] }>('/api/v1/chains');
+      expect(chainsAfterApply.items).toHaveLength(1);
     });
 
     test('S06.B4 failProbe:true marks hop failed in ChainProbeTable and unknown chain probe returns 404', async ({

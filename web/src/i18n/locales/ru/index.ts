@@ -5,6 +5,7 @@ import { alertsRu } from './alerts';
 import { auditRu } from './audit';
 import { authRu } from './auth';
 import { chainsRu } from './chains';
+import { clusterRu } from './cluster';
 import { commonRu } from './common';
 import { coresRu } from './cores';
 import { gatewaysRu } from './gateways';
@@ -21,6 +22,7 @@ import { usersRu } from './users';
 
 export const ru = {
   common: commonRu,
+  cluster: clusterRu,
   nav: navRu,
   live: liveRu,
   auth: authRu,

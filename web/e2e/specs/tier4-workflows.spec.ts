@@ -362,6 +362,12 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     const probeTable = page.locator('[data-testid="chain-probe-table"]');
     await expect(probeTable.locator('[data-testid^="probe-row-rtt-"]').first()).toBeVisible();
 
+    await expect(page.getByTestId('pending-changes-bar')).toBeVisible();
+    await page.getByTestId('pending-changes-open-modal').click();
+    await expect(page.getByTestId('apply-changes-modal')).toBeVisible();
+    await page.getByTestId('apply-changes-confirm-btn').click();
+    await expect(page.getByTestId('pending-changes-bar')).toBeHidden();
+
     const secondaryReqs = await secondaryMockAgent.getRequests();
     expect(secondaryReqs.some((r) => r.path === '/agent/v1/xray/users/sync')).toBe(false);
     expect(secondaryReqs.some((r) => r.method === 'PUT' && r.path === '/agent/v1/core/config')).toBe(true);

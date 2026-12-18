@@ -769,16 +769,17 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		ReconcileMu:      reconcileMu,
 		Nodes:            &nodeControllerAdapter{syncer: a.syncer, reconcileMu: reconcileMu},
 		Gateways: &gatewayServiceAdapter{
-			store:           a.store,
-			cipher:          a.box,
-			syncer:          a.syncer,
-			audit:           a.authMgr.Audit(),
-			resolveIPs:      resolveIPs,
-			defaultProbeURL: a.cfg.ProbeURL,
-			probeTimeout:    upstream.DefaultProbeTimeout,
-			revertTimeout:   upstream.DefaultRevertTimeout,
-			now:             a.clock,
-			reconcileMu:     reconcileMu,
+			store:            a.store,
+			cipher:           a.box,
+			syncer:           a.syncer,
+			audit:            a.authMgr.Audit(),
+			resolveIPs:       resolveIPs,
+			defaultProbeURL:  a.cfg.ProbeURL,
+			probeTimeout:     upstream.DefaultProbeTimeout,
+			revertTimeout:    upstream.DefaultRevertTimeout,
+			now:              a.clock,
+			reconcileMu:      reconcileMu,
+			onPendingChanged: a.publishClusterPending,
 		},
 		Chains:   a.newChainServiceAdapter(reconcileMu, resolveIPs),
 		Mirrors:  a.mirrorMgr,
@@ -829,19 +830,31 @@ func (a *App) latestNodeSnapshot(nodeID int64) (metrics.NodeSnapshot, bool) {
 	return a.collector.LatestSnapshot(nodeID)
 }
 
+func (a *App) publishClusterPending() {
+	if a == nil || a.sseHub == nil {
+		return
+	}
+	ts := time.Now().UTC().Unix()
+	if a.clock != nil {
+		ts = a.clock().UTC().Unix()
+	}
+	a.sseHub.PublishClusterPending(ts)
+}
+
 func (a *App) newChainServiceAdapter(reconcileMu *sync.Mutex, resolveIPs func(context.Context, string) ([]netip.Addr, error)) *chainServiceAdapter {
 	return &chainServiceAdapter{
-		store:           a.store,
-		cipher:          a.box,
-		syncer:          a.syncer,
-		audit:           a.authMgr.Audit(),
-		resolveIPs:      resolveIPs,
-		defaultProbeURL: a.cfg.ProbeURL,
-		probeTimeout:    upstream.DefaultProbeTimeout,
-		revertTimeout:   upstream.DefaultRevertTimeout,
-		now:             a.clock,
-		reconcileMu:     reconcileMu,
-		onChainsChanged: a.reconcileIPMonitorTargets,
+		store:            a.store,
+		cipher:           a.box,
+		syncer:           a.syncer,
+		audit:            a.authMgr.Audit(),
+		resolveIPs:       resolveIPs,
+		defaultProbeURL:  a.cfg.ProbeURL,
+		probeTimeout:     upstream.DefaultProbeTimeout,
+		revertTimeout:    upstream.DefaultRevertTimeout,
+		now:              a.clock,
+		reconcileMu:      reconcileMu,
+		onChainsChanged:  a.reconcileIPMonitorTargets,
+		onPendingChanged: a.publishClusterPending,
 	}
 }
 

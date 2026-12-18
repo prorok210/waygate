@@ -229,6 +229,10 @@ export type AuditListResponse = Schemas['AuditListResponse'];
 export type NotifyTestResponse = Schemas['NotifyTestResponse'];
 export type SystemDatabasePool = Schemas['SystemDatabasePool'];
 export type SystemDatabaseResponse = Schemas['SystemDatabaseResponse'];
+export type ClusterPendingNodeDTO = Schemas['ClusterPendingNodeDTO'];
+export type ClusterPendingChangesResponse = Schemas['ClusterPendingChangesResponse'];
+export type ClusterApplyResponse = Schemas['ClusterApplyResponse'];
+export type SSEClusterPendingEvent = Schemas['SSEClusterPendingEvent'];
 export type AdminDTO = Schemas['AdminDTO'];
 export type AdminListResponse = Schemas['AdminListResponse'];
 export type CreateAdminRequest = Schemas['CreateAdminRequest'];
@@ -253,13 +257,15 @@ export type UpdateSubscriptionPageSettingsRequest = Schemas['UpdateSubscriptionP
 export type SubscriptionPagePreviewResponse = Schemas['SubscriptionPagePreviewResponse'];
 
 // UI Helper Types
-export type SSEEventType = 'metric_tick' | 'node_status' | 'alert_transition' | 'mirrors.updated';
+export type SSEEventType =
+  'metric_tick' | 'node_status' | 'alert_transition' | 'mirrors.updated' | 'cluster_pending';
 
 export type SSEEventMap = {
   metric_tick: SSEMetricTickEvent;
   node_status: SSENodeStatusEvent;
   alert_transition: SSEAlertTransitionEvent;
   'mirrors.updated': SSEMirrorsUpdatedEvent;
+  cluster_pending: SSEClusterPendingEvent;
 };
 
 export type TriState<T> = T | null | undefined;

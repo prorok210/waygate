@@ -5,6 +5,7 @@ import type { ChainDTO, NodeDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { clusterKeys } from '@/modules/cluster';
 import { providersKeys } from '@/modules/providers';
 import { nodesMutations } from '../api/nodes.mutations';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
@@ -43,6 +44,7 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
     onSettled: () => setPendingActionNodeId(null),
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       toast({
         severity: 'success',
         title: t('nodes.toasts.syncedTitle'),
@@ -68,6 +70,7 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
     onSuccess: (res) => {
       setRestartTarget(null);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       toast({
         severity: 'success',
         title: t('nodes.toasts.restartedTitle'),
@@ -94,6 +97,7 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
     onSettled: () => setPendingActionNodeId(null),
     onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       toast({
         severity: 'success',
         title: updated.enabled
@@ -126,6 +130,7 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
     mutationFn: (node: NodeDTO) => nodesApi.remove(node.id),
     onSuccess: (_, node) => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       setDeleteTarget(null);
       toast({

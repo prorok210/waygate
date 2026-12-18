@@ -209,39 +209,70 @@ func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFacto
 func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("partial multi-hop failure on 0->1->0 node reverts earlier hop cleanly", func(t *testing.T) {
+	t.Run("explicit ApplyPendingChanges pushes reverse topo and keeps failed hop pending for retry", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
 		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
 
 		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
 		n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
 
-		// Compute expected 0-chain minimal wire hash for node-2 via 1 disabled chain reference.
-		rawZero2, _, err := xray.GenerateNodeConfig(xray.ClusterState{
-			Nodes: []xray.NodeConfig{
-				{ID: n1.ID, Name: n1.Name, PublicIPv4: n1.PublicIPv4, WGIP: n1.WGIP, Enabled: true},
-				{ID: n2.ID, Name: n2.Name, PublicIPv4: n2.PublicIPv4, WGIP: n2.WGIP, Enabled: true},
+		// Creating a chain validates fail-closed and commits DB with zero agent calls.
+		_, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+			Name:       "two-hop",
+			EntryPort:  443,
+			EgressMode: xray.ChainModeDirect,
+			Enabled:    true,
+			Hops: []store.ChainHop{
+				{HopOrder: 0, NodeID: &n1.ID},
+				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
-			Chains: []xray.ChainConfig{{
-				ID: 1, Name: "disabled-ref", EgressMode: xray.ChainModeDirect, Enabled: false,
-				Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: n1.ID}},
-			}},
-		}, n2.Name)
+		})
 		require.NoError(t, err)
-		wireZero2, err := json.Marshal(json.RawMessage(rawZero2))
-		require.NoError(t, err)
-		expectedZeroHash2 := xray.ConfigHash(wireZero2)
+		assert.Empty(t, factory.snapshotCalls(), "CreateChain must not restart/push to agents implicitly")
 
-		// Reverse topo order pushes node-2 (succeeds), then node-1 (fails), then rollback pushes 0-chain config to node-1 and node-2.
-		factory.applyFn = func(_ context.Context, node store.Node, _ *proto.ApplyConfigRequest, callNum int) error {
-			if callNum == 2 && node.Name == "node-1" {
+		// Reverse topo order pushes node-2 (succeeds), then node-1 (fails).
+		var failNode1 atomic.Bool
+		failNode1.Store(true)
+		factory.applyFn = func(_ context.Context, node store.Node, _ *proto.ApplyConfigRequest, _ int) error {
+			if node.Name == "node-1" && failNode1.CompareAndSwap(true, false) {
 				return errors.New("node-1 apply failed")
 			}
 			return nil
 		}
 
-		_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
-			Name:       "two-hop",
+		_, err = chSvc.syncer.ApplyPendingChanges(ctx)
+		require.Error(t, err)
+
+		pending, err := chSvc.syncer.PendingChanges(ctx)
+		require.NoError(t, err)
+		require.True(t, pending.HasPending)
+		require.Len(t, pending.Nodes, 1)
+		assert.Equal(t, "node-1", pending.Nodes[0].NodeName)
+		assert.Contains(t, pending.Nodes[0].LastError, "node-1 apply failed")
+
+		calls := factory.snapshotCalls()
+		require.Len(t, calls, 2)
+		assert.Equal(t, "node-2", calls[0].nodeName)
+		assert.Equal(t, "node-1", calls[1].nodeName)
+
+		// Retrying ApplyPendingChanges pushes only remaining pending node-1 and clears pending state.
+		res, err := chSvc.syncer.ApplyPendingChanges(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{n1.ID}, res.AppliedNodes)
+		assert.False(t, res.Pending.HasPending)
+	})
+
+	t.Run("ValidateCluster failure rolls back DB with zero agent calls", func(t *testing.T) {
+		factory := &scriptedAgentFactory{}
+		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
+		n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
+		n1.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
+		require.NoError(t, st.UpdateNode(ctx, n1))
+
+		_, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+			Name:       "bad-validate",
 			EntryPort:  443,
 			EgressMode: xray.ChainModeDirect,
 			Enabled:    true,
@@ -256,37 +287,17 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 		chains, err := st.ListChains(ctx)
 		require.NoError(t, err)
 		assert.Empty(t, chains)
-
-		calls := factory.snapshotCalls()
-		// Call 1: node-2 (chain transit config)
-		// Call 2: node-1 (failed)
-		// Call 3..4: rollback ReconcileCluster pushes 0-chain minimal config to node-1 and node-2
-		require.Len(t, calls, 4)
-		assert.Equal(t, "node-2", calls[0].nodeName)
-		assert.NotEqual(t, expectedZeroHash2, calls[0].hash)
-		assert.Equal(t, "node-1", calls[1].nodeName)
-
-		var revertedNode2Hash string
-		for _, c := range calls[2:] {
-			if c.nodeName == "node-2" {
-				revertedNode2Hash = c.hash
-			}
-		}
-		assert.Equal(t, expectedZeroHash2, revertedNode2Hash, "earlier hop node-2 must be reverted to 0-chain config")
-
-		gotN2, err := st.GetNodeByID(ctx, n2.ID)
-		require.NoError(t, err)
-		assert.Equal(t, expectedZeroHash2, gotN2.LastConfigHash)
+		assert.Empty(t, factory.snapshotCalls())
 	})
 
-	t.Run("multi-hop partial failure with second chain still reverts earlier hop", func(t *testing.T) {
+	t.Run("ApplyPendingChanges failure preserves existing node-1 hash while converging node-2", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
 		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
 
 		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
 		n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
 
-		// Seed baseline chain c1 on node-1 only.
+		// Seed and apply baseline chain c1 on node-1 only.
 		_, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "base-chain",
 			EntryPort:  443,
@@ -295,17 +306,12 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID}},
 		})
 		require.NoError(t, err)
-		baseN2, err := st.GetNodeByID(ctx, n2.ID)
+		_, err = chSvc.syncer.ApplyPendingChanges(ctx)
 		require.NoError(t, err)
-		baselineN2Hash := baseN2.LastConfigHash
 
-		baseCalls := len(factory.snapshotCalls())
-		factory.applyFn = func(_ context.Context, node store.Node, _ *proto.ApplyConfigRequest, callNum int) error {
-			if callNum == baseCalls+2 && node.Name == "node-1" {
-				return errors.New("node-1 apply failed on c2")
-			}
-			return nil
-		}
+		baseN1, err := st.GetNodeByID(ctx, n1.ID)
+		require.NoError(t, err)
+		baselineN1Hash := baseN1.LastConfigHash
 
 		_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "second-chain",
@@ -317,62 +323,38 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
 		})
-		require.ErrorIs(t, err, server.ErrChainReconcileFailed)
-		require.NotErrorIs(t, err, server.ErrChainRevertFailed)
-
-		gotN2, err := st.GetNodeByID(ctx, n2.ID)
 		require.NoError(t, err)
-		assert.Equal(t, baselineN2Hash, gotN2.LastConfigHash, "node-2 must revert to baseline hash")
+
+		baseCalls := len(factory.snapshotCalls())
+		factory.applyFn = func(_ context.Context, node store.Node, _ *proto.ApplyConfigRequest, callNum int) error {
+			if callNum >= baseCalls+2 && node.Name == "node-1" {
+				return errors.New("node-1 apply failed on c2")
+			}
+			return nil
+		}
+
+		_, err = chSvc.syncer.ApplyPendingChanges(ctx)
+		require.Error(t, err)
+
+		gotN1, err := st.GetNodeByID(ctx, n1.ID)
+		require.NoError(t, err)
+		assert.Equal(t, baselineN1Hash, gotN1.LastConfigHash, "failed node-1 apply must preserve baseline hash")
+
+		pending, err := chSvc.syncer.PendingChanges(ctx)
+		require.NoError(t, err)
+		require.True(t, pending.HasPending)
+		require.Len(t, pending.Nodes, 1)
+		assert.Equal(t, "node-1", pending.Nodes[0].NodeName)
 	})
 
-	t.Run("revert reconcile failure returns ErrChainRevertFailed", func(t *testing.T) {
+	t.Run("ApplyPendingChanges stops cleanly on canceled caller context", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
 		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
 
 		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
 		n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
-
-		factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, callNum int) error {
-			if callNum >= 2 {
-				return errors.New("agent down during initial and revert reconcile")
-			}
-			return nil
-		}
 
 		_, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
-			Name:       "fail-revert",
-			EntryPort:  443,
-			EgressMode: xray.ChainModeDirect,
-			Enabled:    true,
-			Hops: []store.ChainHop{
-				{HopOrder: 0, NodeID: &n1.ID},
-				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
-			},
-		})
-		require.ErrorIs(t, err, server.ErrChainRevertFailed)
-
-		chains, err := st.ListChains(ctx)
-		require.NoError(t, err)
-		assert.Empty(t, chains)
-	})
-
-	t.Run("canceled caller context still completes DeleteChain and revert ReconcileCluster", func(t *testing.T) {
-		factory := &scriptedAgentFactory{}
-		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
-
-		n1 := seedTestAdapterNode(t, st, box, "node-1", "127.0.0.1:19101", "198.51.100.1", "10.250.0.1")
-		n2 := seedTestAdapterNode(t, st, box, "node-2", "127.0.0.1:19102", "198.51.100.2", "10.250.0.2")
-
-		reqCtx, cancel := context.WithCancel(ctx)
-		factory.applyFn = func(_ context.Context, node store.Node, _ *proto.ApplyConfigRequest, callNum int) error {
-			if callNum == 2 && node.Name == "node-1" {
-				cancel()
-				return context.Canceled
-			}
-			return nil
-		}
-
-		_, err := chSvc.CreateChain(reqCtx, "admin", &store.Chain{
 			Name:       "cancel-safe",
 			EntryPort:  443,
 			EgressMode: xray.ChainModeDirect,
@@ -382,18 +364,25 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
 			},
 		})
-		require.ErrorIs(t, err, server.ErrChainReconcileFailed)
-		require.NotErrorIs(t, err, server.ErrChainRevertFailed)
-
-		chains, err := st.ListChains(ctx)
 		require.NoError(t, err)
-		assert.Empty(t, chains)
 
-		calls := factory.snapshotCalls()
-		require.Len(t, calls, 4)
-		// Revert calls must run with non-canceled WithoutCancel context.
-		assert.NoError(t, calls[2].ctxErr)
-		assert.NoError(t, calls[3].ctxErr)
+		reqCtx, cancel := context.WithCancel(ctx)
+		factory.applyFn = func(_ context.Context, node store.Node, _ *proto.ApplyConfigRequest, _ int) error {
+			if node.Name == "node-1" {
+				cancel()
+				return context.Canceled
+			}
+			return nil
+		}
+
+		_, err = chSvc.syncer.ApplyPendingChanges(reqCtx)
+		require.Error(t, err)
+
+		pending, err := chSvc.syncer.PendingChanges(ctx)
+		require.NoError(t, err)
+		require.True(t, pending.HasPending)
+		require.Len(t, pending.Nodes, 1)
+		assert.Equal(t, "node-1", pending.Nodes[0].NodeName)
 	})
 }
 
@@ -550,8 +539,13 @@ func TestConcurrentReconcilesSerializedAcrossAdapters(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	nodeCtrl := &nodeControllerAdapter{
+		syncer:      chSvc.syncer,
+		reconcileMu: sharedMu,
+	}
+
 	var wg sync.WaitGroup
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 6; i++ {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
@@ -567,13 +561,17 @@ func TestConcurrentReconcilesSerializedAcrossAdapters(t *testing.T) {
 				case 2, 3:
 					rawCfg := fmt.Sprintf("vless://11111111-2222-4333-8444-555555555555@203.0.113.%d:443?type=tcp&security=tls&sni=up.example.com#GW", 60+idx*10+step)
 					_, _ = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &rawCfg})
+				default:
+					_, _ = nodeCtrl.ApplyClusterChanges(ctx)
 				}
 			}
 		}(i)
 	}
 	wg.Wait()
+	_, err = nodeCtrl.ApplyClusterChanges(ctx)
+	require.NoError(t, err)
 
-	assert.Equal(t, int32(1), factory.maxConcurrentApply.Load(), "shared reconcileMu must strictly serialize all ReconcileCluster waves")
+	assert.Equal(t, int32(1), factory.maxConcurrentApply.Load(), "shared reconcileMu must strictly serialize all ApplyClusterChanges waves")
 }
 
 func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
@@ -628,9 +626,14 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 
 		<-enteredResolve
 
-		// Hold reconcileMu, commit a concurrent gateway update while UpdateGateway is in pre-lock DNS work.
+		// Hold reconcileMu, commit a concurrent gateway update and break node validation key while UpdateGateway is in pre-lock DNS work.
 		sharedMu.Lock()
 		close(releaseResolve)
+		n1Cur, err := st.GetNodeByID(ctx, n1.ID)
+		require.NoError(t, err)
+		n1Cur.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
+		require.NoError(t, st.UpdateNode(ctx, n1Cur))
+
 		concurrentRec, err := st.GetExternalGatewayByID(ctx, gw.ID)
 		require.NoError(t, err)
 		concurrentRec.Name = "gw-concurrent-winner"
@@ -687,7 +690,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		assert.Equal(t, newEnc, after.ConfigEnc, "name-only UpdateGateway must NOT clobber concurrent ConfigEnc")
 	})
 
-	t.Run("UpdateGateway observes 0->1 enabled chain transition for needReconcile under lock", func(t *testing.T) {
+	t.Run("UpdateGateway observes 0->1 enabled chain transition for pending apply under lock", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
 		sharedMu := &sync.Mutex{}
 		st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, sharedMu)
@@ -715,7 +718,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		}()
 
 		<-enteredResolve
-		// While UpdateGateway is resolving DNS outside lock, CreateChain enables a chain referencing gw!
+		// While UpdateGateway is resolving DNS outside lock, CreateChain enables a chain referencing gw and marks n1 applied.
 		_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "late-chain",
 			EntryPort:  443,
@@ -725,15 +728,20 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID}},
 		})
 		require.NoError(t, err)
-		callsAfterCreate := len(factory.snapshotCalls())
+		_, err = chSvc.syncer.ApplyPendingChanges(ctx)
+		require.NoError(t, err)
+		pendingBefore, err := chSvc.syncer.PendingChanges(ctx)
+		require.NoError(t, err)
+		require.False(t, pendingBefore.HasPending)
 		close(releaseResolve)
 
 		require.NoError(t, <-errCh)
-		callsAfterUpdate := len(factory.snapshotCalls())
-		assert.Greater(t, callsAfterUpdate, callsAfterCreate, "UpdateGateway must observe 0->1 enabled chain under lock and trigger ReconcileCluster")
+		pendingAfter, err := chSvc.syncer.PendingChanges(ctx)
+		require.NoError(t, err)
+		assert.True(t, pendingAfter.HasPending, "UpdateGateway must observe 0->1 enabled chain under lock and trigger pending validation/state")
 	})
 
-	t.Run("UpdateChain guards nil and reads prev after lock on reconcile failure", func(t *testing.T) {
+	t.Run("UpdateChain guards nil and reads prev after lock on validation failure", func(t *testing.T) {
 		factory := &scriptedAgentFactory{}
 		sharedMu := &sync.Mutex{}
 		st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, sharedMu)
@@ -752,15 +760,6 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		var failFirst atomic.Bool
-		failFirst.Store(true)
-		factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
-			if failFirst.CompareAndSwap(true, false) {
-				return errors.New("chain update reconcile fail")
-			}
-			return nil
-		}
-
 		sharedMu.Lock()
 		staleCopy := *ch
 		staleCopy.Hops = append([]store.ChainHop(nil), ch.Hops...)
@@ -773,6 +772,11 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 			errCh <- uErr
 		}()
 		time.Sleep(25 * time.Millisecond)
+
+		n1Cur, err := st.GetNodeByID(ctx, n1.ID)
+		require.NoError(t, err)
+		n1Cur.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
+		require.NoError(t, st.UpdateNode(ctx, n1Cur))
 
 		concurrentChain, err := st.GetChainByID(ctx, ch.ID)
 		require.NoError(t, err)
@@ -815,27 +819,31 @@ func TestUpdateGatewayReconcilesAndRollsBackChainHops(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	_, err = chSvc.syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+
 	callsBefore := len(factory.snapshotCalls())
 	updatedCfg := "vless://11111111-2222-4333-8444-555555555555@203.0.113.56:443?type=tcp&security=tls&sni=mid2.example.com#MidGW2"
 	gwUpdated, err := gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &updatedCfg})
 	require.NoError(t, err)
 	assert.NotEqual(t, origEnc, gwUpdated.ConfigEnc)
+	assert.Len(t, factory.snapshotCalls(), callsBefore, "UpdateGateway must defer agent apply to explicit ApplyPendingChanges")
+
+	_, err = chSvc.syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 	callsAfter := factory.snapshotCalls()
-	require.Greater(t, len(callsAfter), callsBefore, "UpdateGateway must reconcile chains referencing gateway via chain_hops")
+	require.Greater(t, len(callsAfter), callsBefore, "ApplyPendingChanges must reconcile chains referencing gateway via chain_hops")
 	assert.Contains(t, string(callsAfter[len(callsAfter)-1].cfgJSON), "203.0.113.56")
 
-	// Next update fails during ReconcileCluster -> must roll back DB and cluster to 203.0.113.56!
-	var failOnce atomic.Bool
-	failOnce.Store(true)
-	factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
-		if failOnce.CompareAndSwap(true, false) {
-			return errors.New("agent reject")
-		}
-		return nil
-	}
+	// Next update fails during ValidateCluster -> must roll back DB cleanly to 203.0.113.56!
+	origN2Key := n2.RealityPrivateKeyEnc
+	n2.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
+	require.NoError(t, st.UpdateNode(ctx, n2))
 	badUpdateCfg := "vless://11111111-2222-4333-8444-555555555555@203.0.113.57:443?type=tcp&security=tls&sni=mid3.example.com#MidGW3"
 	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &badUpdateCfg})
 	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	n2.RealityPrivateKeyEnc = origN2Key
+	require.NoError(t, st.UpdateNode(ctx, n2))
 
 	gotGW, err := st.GetExternalGatewayByID(ctx, gw.ID)
 	require.NoError(t, err)
@@ -1487,6 +1495,8 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 	}
 	_, err = chSvc.UpdateChain(ctx, "admin", ch2)
 	require.NoError(t, err)
+	_, err = chSvc.syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 
 	aliceBindings, err := st.ListSubscriptionChains(ctx, subAlice.ID)
 	require.NoError(t, err)
@@ -1523,20 +1533,17 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 		assert.Contains(t, string(lastN1Cfg), wantUUID)
 	}
 
-	// Rollback atomicity: if ReconcileCluster fails after reallocating chain-3's colliding client_uuid,
+	// Rollback atomicity: if ValidateCluster fails after reallocating chain-3's colliding client_uuid,
 	// both chain-3 AND alice's subscription_chains binding must revert cleanly to pre-update state.
-	var failFirst atomic.Bool
-	failFirst.Store(true)
-	factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
-		if failFirst.CompareAndSwap(true, false) {
-			return errors.New("reconcile fail after uuid reallocation")
-		}
-		return nil
-	}
+	origN1Key := n1.RealityPrivateKeyEnc
+	n1.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
+	require.NoError(t, st.UpdateNode(ctx, n1))
 	ch3.EntryPort = 0
 	_, err = chSvc.UpdateChain(ctx, "admin", ch3)
 	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
 	require.NotErrorIs(t, err, server.ErrChainRevertFailed)
+	n1.RealityPrivateKeyEnc = origN1Key
+	require.NoError(t, st.UpdateNode(ctx, n1))
 
 	revertedCh3, err := st.GetChainByID(ctx, ch3.ID)
 	require.NoError(t, err)
@@ -1648,6 +1655,8 @@ func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testi
 	})
 	require.NoError(t, err)
 	require.NotNil(t, c443)
+	_, err = chSvc.syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 	assert.Contains(t, lastApplied, `"tag":"client-v4"`)
 	assert.Contains(t, lastApplied, `"listen":"127.0.0.1"`)
 	assert.Contains(t, lastApplied, `"port":8443`)
@@ -1664,6 +1673,8 @@ func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testi
 	})
 	require.NoError(t, err)
 	require.NotNil(t, c0)
+	_, err = chSvc.syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(lastApplied, `"tag":"client-v4"`), "entry_port 0 and 443 must deduplicate into one listener")
 
 	// 3. Creating a chain with entry_port == direct_port (8443) fails closed with ErrInvalidInput BEFORE persistence/reconcile.

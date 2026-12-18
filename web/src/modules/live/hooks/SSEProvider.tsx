@@ -124,6 +124,8 @@ export function SSEProvider({
           } else if (eventType === 'mirrors.updated') {
             void queryClient.invalidateQueries({ queryKey: ['mirrors'] });
             void queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
+          } else if (eventType === 'cluster_pending') {
+            void queryClient.invalidateQueries({ queryKey: ['cluster', 'pending'] });
           }
         },
         onPollData: (summary, firing, ts) => {
@@ -136,6 +138,7 @@ export function SSEProvider({
           void queryClient.invalidateQueries({ queryKey: ['nodes', 'list'] });
           void queryClient.invalidateQueries({ queryKey: ['alerts', 'events'] });
           void queryClient.invalidateQueries({ queryKey: ['mirrors'] });
+          void queryClient.invalidateQueries({ queryKey: ['cluster', 'pending'] });
         },
         onUnauthorized,
       }),

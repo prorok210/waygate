@@ -47,6 +47,7 @@ import (
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
+	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
 )
@@ -1369,7 +1370,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	assert.Positive(t, probedCount)
 	assert.Contains(t, lastProbeRaw, "203.0.113.50")
 
-	// Attach gateway to transitChain -> reconciles exit-1 & relay-1 agents with egress-c<id> outbound.
+	// Attach gateway to transitChain -> validates & saves in DB, marks nodes pending until explicit Apply.
 	var updatedChain server.ChainDTO
 	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/chains/%d", transitChain.ID), map[string]any{
 		"label":       "US Socks",
@@ -1380,17 +1381,31 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	require.NotNil(t, updatedChain.GatewayID)
 	assert.Equal(t, createdGW.ID, *updatedChain.GatewayID)
 	assert.Equal(t, "US Socks", updatedChain.Label)
+
+	var pendingBeforeGW clustersync.ClusterPendingChanges
+	api.mustJSON(http.MethodGet, "/api/v1/cluster/pending", nil, http.StatusOK, &pendingBeforeGW)
+	assert.True(t, pendingBeforeGW.HasPending)
+	assert.NotContains(t, string(exitAgent.runner.LastConfig()), `"203.0.113.50"`, "PATCH chain must not push/restart agent before explicit apply")
+
+	var applyGWRes clustersync.ClusterApplyResult
+	api.mustJSON(http.MethodPost, "/api/v1/cluster/apply", map[string]any{}, http.StatusOK, &applyGWRes)
+	assert.False(t, applyGWRes.Pending.HasPending)
+
 	egressTag := fmt.Sprintf("egress-c%d", transitChain.ID)
 	assert.Contains(t, string(exitAgent.runner.LastConfig()), `"`+egressTag+`"`)
 	assert.Contains(t, string(exitAgent.runner.LastConfig()), `"203.0.113.50"`)
 
-	// Switch transitChain back to direct egress -> removes gateway IP from exit-1 Xray config.
+	// Switch transitChain back to direct egress -> pending until explicit apply removes gateway IP from exit-1 Xray config.
 	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/chains/%d", transitChain.ID), map[string]any{
 		"egress_mode": "direct",
 		"gateway_id":  nil,
 	}, http.StatusOK, &updatedChain)
 	assert.Equal(t, "direct", updatedChain.EgressMode)
 	assert.Nil(t, updatedChain.GatewayID)
+
+	var applyDirectRes clustersync.ClusterApplyResult
+	api.mustJSON(http.MethodPost, "/api/v1/cluster/apply", map[string]any{}, http.StatusOK, &applyDirectRes)
+	assert.False(t, applyDirectRes.Pending.HasPending)
 	assert.NotContains(t, string(exitAgent.runner.LastConfig()), `"203.0.113.50"`)
 
 	// =========================================================================
@@ -3532,13 +3547,21 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		assert.Contains(t, clashText, `network: "tcp"`)
 		assert.Contains(t, clashText, `flow: "xtls-rprx-vision"`)
 
-		// 4. PATCH downstream exitNode transit_transport -> vision automatically reconciles
-		// both exit (transit-v4 -> tcp + vision flow) and upstream entry (hop outbound -> tcp + vision flow).
+		// 4. PATCH downstream exitNode transit_transport -> vision marks nodes pending;
+		// explicit POST /api/v1/cluster/apply reconciles both exit and upstream entry.
 		var patchedExit server.NodeDTO
 		env.api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", exitNode.ID), map[string]any{
 			"transit_transport": xray.TransitTransportVision,
 		}, http.StatusOK, &patchedExit)
 		assert.Equal(t, xray.TransitTransportVision, patchedExit.TransitTransport)
+
+		var pendingVision clustersync.ClusterPendingChanges
+		env.api.mustJSON(http.MethodGet, "/api/v1/cluster/pending", nil, http.StatusOK, &pendingVision)
+		assert.True(t, pendingVision.HasPending)
+
+		var applyVision clustersync.ClusterApplyResult
+		env.api.mustJSON(http.MethodPost, "/api/v1/cluster/apply", map[string]any{}, http.StatusOK, &applyVision)
+		assert.False(t, applyVision.Pending.HasPending)
 
 		var renderedExitVision xray.Config
 		require.NoError(t, json.Unmarshal(exitAgent.runner.LastConfig(), &renderedExitVision))

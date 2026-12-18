@@ -630,7 +630,7 @@ func TestMigrateCLI(t *testing.T) {
 	errBuf.Reset()
 	code := run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv)
 	require.Equal(t, 0, code, "migrate stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=3")
+	assert.Contains(t, out.String(), "schema_version=4")
 	assert.NotContains(t, out.String(), dsn, "migrate stdout must not leak DSN")
 	assert.NotContains(t, out.String(), "waygate:waygate", "migrate stdout must not leak credentials")
 
@@ -638,7 +638,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv), "idempotent migrate stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=3")
+	assert.Contains(t, out.String(), "schema_version=4")
 
 	ctx := context.Background()
 	st, err := store.Open(ctx, store.OpenOptions{DSN: dsn, MaxConns: 4, MinConns: 0, AutoMigrate: false})
@@ -653,7 +653,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate"}, nil, &out, &errBuf, envLookup), "migrate via env stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=3")
+	assert.Contains(t, out.String(), "schema_version=4")
 	assert.NotContains(t, out.String(), envDSN)
 
 	// 5. `waygated migrate` via database.url_file honors 0600 and rejects 0644/symlink fail-closed.
@@ -671,7 +671,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate", "--config", fileCfgPath}, nil, &out, &errBuf, noEnv), "migrate via url_file stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=3")
+	assert.Contains(t, out.String(), "schema_version=4")
 
 	require.NoError(t, os.Chmod(urlFile, 0o644))
 	out.Reset()
@@ -1774,7 +1774,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	assert.True(t, tgIsNodeIPHealthy(ctx, st, *nEntry))
 	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch443Again.ID))
 
-	// 4. Failed ReconcileCluster clean rollback must NOT wipe active failure state.
+	// 4. Failed ValidateCluster clean rollback must NOT wipe active failure state.
 	prober.setFail("198.51.100.11", 4443, true)
 	for range 3 {
 		_, err = ipSvc.RunChecks(ctx, nEntry.ID)
@@ -1782,20 +1782,16 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	}
 	require.True(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
 
-	var failOnce atomic.Bool
-	failOnce.Store(true)
-	factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
-		if failOnce.CompareAndSwap(true, false) {
-			return errors.New("simulated apply failure")
-		}
-		return nil
-	}
+	origKey := nIdle.RealityPrivateKeyEnc
+	nIdle.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
+	require.NoError(t, st.UpdateNode(ctx, nIdle))
 	err = chSvc.DeleteChain(ctx, "admin", ch4443.ID)
 	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
 	assert.True(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4), "clean rollback must preserve failure state")
 
 	// 5. Successful delete transitions nEntry active -> idle and clears monitor state synchronously.
-	factory.applyFn = nil
+	nIdle.RealityPrivateKeyEnc = origKey
+	require.NoError(t, st.UpdateNode(ctx, nIdle))
 	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch4443.ID))
 	assert.False(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
 	assert.Equal(t, 0, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
@@ -1851,14 +1847,9 @@ func TestTelegramControlProvider_ToggleChainReconcilesIPMonitor(t *testing.T) {
 	actor := notify.TelegramActor{ChatID: -10012345, UserID: 42, Username: "ops"}
 
 	// Clean rollback during ToggleChain must preserve existing failure state.
-	var failOnce atomic.Bool
-	failOnce.Store(true)
-	factory.applyFn = func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
-		if failOnce.CompareAndSwap(true, false) {
-			return errors.New("simulated apply error")
-		}
-		return nil
-	}
+	origKey := nEntry.RealityPrivateKeyEnc
+	nEntry.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
+	require.NoError(t, st.UpdateNode(ctx, nEntry))
 	_, err = tgCtrl.ToggleChain(ctx, actor, ch.ID)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "rolled back")
@@ -1866,7 +1857,8 @@ func TestTelegramControlProvider_ToggleChainReconcilesIPMonitor(t *testing.T) {
 	assert.Equal(t, 2, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
 
 	// Successful ToggleChain disabling the last active entry chain synchronously clears monitor degradation.
-	factory.applyFn = nil
+	nEntry.RealityPrivateKeyEnc = origKey
+	require.NoError(t, st.UpdateNode(ctx, nEntry))
 	detail, err := tgCtrl.ToggleChain(ctx, actor, ch.ID)
 	require.NoError(t, err)
 	assert.False(t, detail.Summary.Enabled)

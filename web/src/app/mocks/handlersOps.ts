@@ -45,6 +45,7 @@ import {
   normalizeMockVersion,
   switchMockNodeCore,
 } from './nodeStore';
+import { markAllEnabledMockNodesPending } from './pendingStore';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 
 let mockGeneralSettingsState: GeneralSettingsDTO = {
@@ -220,9 +221,11 @@ export const opsHandlers = [
   http.delete('/api/v1/admins/:id', () => HttpResponse.json({ ok: true })),
   http.post('/api/v1/admins/:id/reset-password', () => HttpResponse.json({ ok: true })),
   http.get('/api/v1/settings', () => HttpResponse.json(MOCK_CORE_SETTINGS)),
-  http.put('/api/v1/settings', async ({ request }) =>
-    HttpResponse.json({ ...MOCK_CORE_SETTINGS, ...((await request.json().catch(() => ({}))) as object) }),
-  ),
+  http.put('/api/v1/settings', async ({ request }) => {
+    const next = { ...MOCK_CORE_SETTINGS, ...((await request.json().catch(() => ({}))) as object) };
+    markAllEnabledMockNodesPending('config_changed');
+    return HttpResponse.json(next);
+  }),
   http.get('/api/v1/settings/general', () => HttpResponse.json(getMockGeneralSettings())),
   http.put('/api/v1/settings/general', async ({ request }) => {
     const patch = (await request.json().catch(() => ({}))) as Partial<GeneralSettingsDTO>;
