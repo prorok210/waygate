@@ -13,11 +13,9 @@ import (
 )
 
 const (
-	dirMode           os.FileMode = 0o700
-	fileMode          os.FileMode = 0o600
-	groupReadDirMode  os.FileMode = 0o750
-	groupReadFileMode os.FileMode = 0o640
-	worldPermMask     os.FileMode = 0o007
+	dirMode       os.FileMode = 0o700
+	fileMode      os.FileMode = 0o600
+	worldPermMask os.FileMode = 0o007
 )
 
 var (
@@ -81,7 +79,7 @@ func validateReadFileArgs(path string, maxBytes int64, maxPerm os.FileMode) (str
 	if maxBytes <= 0 {
 		return "", fmt.Errorf("%w: maxBytes must be positive", ErrInvalidPath)
 	}
-	if maxPerm != 0 && (maxPerm&worldPermMask != 0 || maxPerm&^groupReadFileMode != 0) {
+	if maxPerm != 0 && (maxPerm&worldPermMask != 0 || maxPerm&^fileMode != 0) {
 		return "", fmt.Errorf("%w: disallowed maximum file mode %04o", ErrInsecurePermissions, maxPerm)
 	}
 	return validateFilePath(path)
@@ -127,10 +125,10 @@ func validateDirPath(path string) (string, error) {
 }
 
 func validateModePair(maxDirPerm, perm os.FileMode) error {
-	if maxDirPerm == 0 || maxDirPerm&worldPermMask != 0 || maxDirPerm&^groupReadDirMode != 0 {
+	if maxDirPerm == 0 || maxDirPerm&worldPermMask != 0 || maxDirPerm&^dirMode != 0 {
 		return fmt.Errorf("%w: disallowed directory mode %04o", ErrInsecurePermissions, maxDirPerm)
 	}
-	if perm == 0 || perm&worldPermMask != 0 || perm&^groupReadFileMode != 0 {
+	if perm == 0 || perm&worldPermMask != 0 || perm&^fileMode != 0 {
 		return fmt.Errorf("%w: disallowed file mode %04o", ErrInsecurePermissions, perm)
 	}
 	return nil
@@ -347,7 +345,7 @@ func ensureDirNoSymlink(dir string) error {
 
 func ensureDirNoSymlinkWithMaxPerm(dir string, maxDirPerm os.FileMode) error {
 	requirePrivateLeaf := maxDirPerm != 0
-	if requirePrivateLeaf && (maxDirPerm&worldPermMask != 0 || maxDirPerm&^groupReadDirMode != 0) {
+	if requirePrivateLeaf && (maxDirPerm&worldPermMask != 0 || maxDirPerm&^dirMode != 0) {
 		return fmt.Errorf("%w: disallowed maximum directory mode %04o", ErrInsecurePermissions, maxDirPerm)
 	}
 	createMode := dirMode

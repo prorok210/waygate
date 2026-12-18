@@ -41,8 +41,8 @@ const (
 	defaultInstallExecTimeout            = 15 * time.Second
 	defaultUploadReadTimeout             = 5 * time.Minute
 
-	managedCoreDirMode os.FileMode = 0o750
-	managedCoreBinMode os.FileMode = 0o750
+	managedCoreDirMode os.FileMode = 0o700
+	managedCoreBinMode os.FileMode = 0o700
 
 	githubXrayReleasesPrefix    = "/XTLS/Xray-core/releases/download/"
 	githubSingboxReleasesPrefix = "/SagerNet/sing-box/releases/download/"
@@ -906,9 +906,8 @@ func (ci *CoreInstaller) ensureManagedDirs(targetDir string) error {
 	if err := ensureDirNoSymlinkWithMaxPerm(targetDir, managedCoreDirMode); err != nil {
 		return err
 	}
-	// Verify every managed directory from targetDir up to coresDir has no world bits
-	// and explicitly carry 0750 even under UMask=0077 so xray.service (Group=xray)
-	// can traverse to current -> versions/<ver>/xray.
+	// Verify every managed directory from targetDir up to coresDir has no world/group bits
+	// and explicitly carry 0700 for strict single-user isolation.
 	for cur := targetDir; ; cur = filepath.Dir(cur) {
 		if err := verifyPrivateLeafDir(cur, managedCoreDirMode); err != nil {
 			return err

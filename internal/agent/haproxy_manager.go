@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/prorok210/waygate/internal/proto"
@@ -26,19 +27,22 @@ type HAProxyRunner interface {
 	Version(ctx context.Context) (string, error)
 }
 
-// ExecHAProxyRunnerConfig configures the real exec/systemd HAProxyRunner implementation.
+// ExecHAProxyRunnerConfig configures the embedded-supervisor HAProxyRunner implementation.
 type ExecHAProxyRunnerConfig struct {
 	HAProxyBin     string
-	SystemctlBin   string
-	ServiceName    string
+	ConfigPath     string
+	WorkDir        string
+	Supervisor     *ProcessSupervisor
 	CommandTimeout time.Duration
 }
 
-// ExecHAProxyRunner executes native haproxy validation/version commands and manages the systemd unit.
+// ExecHAProxyRunner executes native haproxy validation/version commands and delegates
+// process lifecycle operations to the shared ProcessSupervisor.
 type ExecHAProxyRunner struct {
 	haproxyBin     string
-	systemctlBin   string
-	serviceName    string
+	configPath     string
+	workDir        string
+	supervisor     *ProcessSupervisor
 	commandTimeout time.Duration
 }
 
@@ -47,12 +51,6 @@ func NewExecHAProxyRunner(cfg ExecHAProxyRunnerConfig) (*ExecHAProxyRunner, erro
 	if strings.TrimSpace(cfg.HAProxyBin) == "" {
 		cfg.HAProxyBin = "haproxy"
 	}
-	if strings.TrimSpace(cfg.SystemctlBin) == "" {
-		cfg.SystemctlBin = "systemctl"
-	}
-	if strings.TrimSpace(cfg.ServiceName) == "" {
-		cfg.ServiceName = "haproxy"
-	}
 	if cfg.CommandTimeout <= 0 {
 		cfg.CommandTimeout = defaultExecTimeout
 	}
@@ -60,19 +58,45 @@ func NewExecHAProxyRunner(cfg ExecHAProxyRunnerConfig) (*ExecHAProxyRunner, erro
 	if err := validateExecutableToken(cfg.HAProxyBin); err != nil {
 		return nil, fmt.Errorf("%w: haproxy binary: %w", ErrInvalidRunnerConfig, err)
 	}
-	if err := validateExecutableToken(cfg.SystemctlBin); err != nil {
-		return nil, fmt.Errorf("%w: systemctl binary: %w", ErrInvalidRunnerConfig, err)
+	var cleanCfg string
+	if strings.TrimSpace(cfg.ConfigPath) != "" {
+		var err error
+		cleanCfg, err = validateFilePath(cfg.ConfigPath)
+		if err != nil {
+			return nil, fmt.Errorf("%w: config_path: %w", ErrInvalidRunnerConfig, err)
+		}
 	}
-	if err := validateServiceName(cfg.ServiceName); err != nil {
-		return nil, fmt.Errorf("%w: service name: %w", ErrInvalidRunnerConfig, err)
+	var cleanWorkDir string
+	if strings.TrimSpace(cfg.WorkDir) != "" {
+		var err error
+		cleanWorkDir, err = validateDirPath(cfg.WorkDir)
+		if err != nil {
+			return nil, fmt.Errorf("%w: work_dir: %w", ErrInvalidRunnerConfig, err)
+		}
 	}
 
 	return &ExecHAProxyRunner{
 		haproxyBin:     cfg.HAProxyBin,
-		systemctlBin:   cfg.SystemctlBin,
-		serviceName:    cfg.ServiceName,
+		configPath:     cleanCfg,
+		workDir:        cleanWorkDir,
+		supervisor:     cfg.Supervisor,
 		commandTimeout: cfg.CommandTimeout,
 	}, nil
+}
+
+func (r *ExecHAProxyRunner) processSpec() (CoreProcessSpec, bool) {
+	if strings.TrimSpace(r.configPath) == "" {
+		return CoreProcessSpec{}, false
+	}
+	return CoreProcessSpec{
+		CoreType:       CoreTypeHAProxy,
+		BinaryPath:     r.haproxyBin,
+		Args:           []string{"-W", "-f", r.configPath},
+		ConfigPath:     r.configPath,
+		WorkDir:        r.workDir,
+		ReloadSignal:   syscall.SIGUSR2,
+		StopMasterOnly: true,
+	}, true
 }
 
 // TestConfig validates an HAProxy configuration file using `haproxy -c -f <configPath>`.
@@ -94,40 +118,32 @@ func (r *ExecHAProxyRunner) TestConfig(ctx context.Context, configPath string) e
 	return nil
 }
 
-// Reload gracefully reloads the configured HAProxy systemd service (`systemctl reload <service>`).
+// Reload gracefully reloads the supervised HAProxy master process via SIGUSR2.
 func (r *ExecHAProxyRunner) Reload(ctx context.Context) error {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.systemctlBin, "reload", r.serviceName)
-	if err != nil {
-		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("haproxy service reload failed: %s", msg)
-		}
-		return fmt.Errorf("haproxy service reload failed: %w", err)
+	if r.supervisor == nil {
+		return fmt.Errorf("%w: haproxy supervisor is not configured", ErrCoreUnavailable)
 	}
-	return nil
+	return r.supervisor.Reload(ctx, CoreTypeHAProxy)
 }
 
-// Restart restarts the configured HAProxy systemd service (`systemctl restart <service>`).
+// Restart restarts the supervised HAProxy master-worker process cleanly.
 func (r *ExecHAProxyRunner) Restart(ctx context.Context) error {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.systemctlBin, "restart", r.serviceName)
-	if err != nil {
-		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("haproxy service restart failed: %s", msg)
-		}
-		return fmt.Errorf("haproxy service restart failed: %w", err)
+	if r.supervisor == nil {
+		return fmt.Errorf("%w: haproxy supervisor is not configured", ErrCoreUnavailable)
 	}
-	return nil
+	spec, ok := r.processSpec()
+	if !ok {
+		return fmt.Errorf("%w: haproxy config path is not configured", ErrInvalidRunnerConfig)
+	}
+	return r.supervisor.Restart(ctx, spec)
 }
 
-// Stop stops the configured HAProxy systemd service (`systemctl stop <service>`).
+// Stop stops the supervised HAProxy process and cancels any pending crash backoff.
 func (r *ExecHAProxyRunner) Stop(ctx context.Context) error {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.systemctlBin, "stop", r.serviceName)
-	if err != nil {
-		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("haproxy service stop failed: %s", msg)
-		}
-		return fmt.Errorf("haproxy service stop failed: %w", err)
+	if r.supervisor == nil {
+		return nil
 	}
-	return nil
+	return r.supervisor.StopCore(ctx, CoreTypeHAProxy)
 }
 
 // BinaryPath returns the configured haproxy executable path or token.
@@ -135,9 +151,12 @@ func (r *ExecHAProxyRunner) BinaryPath() string {
 	return r.haproxyBin
 }
 
-// IsRunning checks whether the configured HAProxy systemd service is active.
-func (r *ExecHAProxyRunner) IsRunning(ctx context.Context) (bool, error) {
-	return checkSystemdServiceActive(ctx, r.commandTimeout, r.systemctlBin, r.serviceName)
+// IsRunning checks whether the supervised HAProxy process is alive.
+func (r *ExecHAProxyRunner) IsRunning(_ context.Context) (bool, error) {
+	if r.supervisor == nil {
+		return false, nil
+	}
+	return r.supervisor.IsRunning(CoreTypeHAProxy), nil
 }
 
 // Version parses the installed HAProxy version via `haproxy -v`.
@@ -149,15 +168,12 @@ func (r *ExecHAProxyRunner) Version(ctx context.Context) (string, error) {
 	return parseHAProxyVersionOutput(out), nil
 }
 
-// InstanceID inspects the configured HAProxy systemd unit for a unique runtime
-// invocation identity (InvocationID, MainPID, ExecMainStartTimestampMonotonic)
-// so callers can detect external restarts or crashes.
-func (r *ExecHAProxyRunner) InstanceID(ctx context.Context) (string, error) {
-	id, err := inspectSystemdInstanceID(ctx, r.commandTimeout, r.systemctlBin, r.serviceName)
-	if err != nil {
-		return "", fmt.Errorf("haproxy %w", err)
+// InstanceID returns the unique runtime instance identity for the running HAProxy process.
+func (r *ExecHAProxyRunner) InstanceID(_ context.Context) (string, error) {
+	if r.supervisor == nil {
+		return "", nil
 	}
-	return id, nil
+	return r.supervisor.InstanceID(CoreTypeHAProxy), nil
 }
 
 func parseHAProxyVersionOutput(out string) string {
@@ -180,7 +196,7 @@ type HAProxyManagerConfig struct {
 	RollbackTimeout     time.Duration
 }
 
-// HAProxyManager handles fail-closed validation, atomic 0640 config writes,
+// HAProxyManager handles fail-closed validation, atomic 0600 config writes,
 // graceful reload/restart, and automatic rollback to last-good.cfg for HAProxy nodes.
 type HAProxyManager struct {
 	configPath          string
@@ -201,20 +217,20 @@ type HAProxyManager struct {
 var _ CoreManager = (*HAProxyManager)(nil)
 
 // NewHAProxyManager validates cfg, checks parent directories for symlinks and safe
-// permissions (max 0750), and loads any pre-existing haproxy.cfg metadata.
+// permissions (max 0700), and loads any pre-existing haproxy.cfg metadata.
 func NewHAProxyManager(cfg HAProxyManagerConfig) (*HAProxyManager, error) {
 	if cfg.Runner == nil {
 		return nil, fmt.Errorf("%w: runner is required", ErrInvalidRunnerConfig)
 	}
 	configPath := cfg.ConfigPath
 	if strings.TrimSpace(configPath) == "" {
-		configPath = "/etc/haproxy/haproxy.cfg"
+		configPath = "/var/lib/waygate-agent/runtime/haproxy/haproxy.cfg"
 	}
 	cleanConfigPath, cleanLastGoodPath, err := resolveManagerPaths(configPath, cfg.LastGoodPath, "last-good.cfg")
 	if err != nil {
 		return nil, err
 	}
-	if err := ensureManagerDirs(cleanConfigPath, cleanLastGoodPath, groupReadDirMode); err != nil {
+	if err := ensureManagerDirs(cleanConfigPath, cleanLastGoodPath, dirMode); err != nil {
 		return nil, err
 	}
 
@@ -235,8 +251,8 @@ func NewHAProxyManager(cfg HAProxyManagerConfig) (*HAProxyManager, error) {
 		configPath:          cleanConfigPath,
 		lastGoodPath:        cleanLastGoodPath,
 		tempBaseDir:         cfg.TempBaseDir,
-		dirPerm:             groupReadDirMode,
-		filePerm:            groupReadFileMode,
+		dirPerm:             dirMode,
+		filePerm:            fileMode,
 		lastGoodFilePerm:    fileMode,
 		runner:              cfg.Runner,
 		healthCheckAttempts: attempts,
@@ -293,7 +309,7 @@ func (m *HAProxyManager) InstanceID(ctx context.Context) (string, error) {
 }
 
 // Status returns the current active config hash, frontend/listen tags, capabilities,
-// `haproxy -v` version, `systemctl is-active` status, and systemd InvocationID/MainPID.
+// `haproxy -v` version, supervised running status, and process InstanceID.
 func (m *HAProxyManager) Status(ctx context.Context) proto.CoreStatus {
 	hash, inbounds := m.state.snapshot()
 	running, err := m.runner.IsRunning(ctx)
@@ -395,7 +411,7 @@ func (m *HAProxyManager) GetConfig(ctx context.Context) (proto.GetCoreConfigResp
 
 // ApplyConfig validates the candidate via `haproxy -c -f <tmp>`, refuses symlinks,
 // backs up any existing active config to last-good.cfg, atomically writes the active
-// config with 0640 permissions, gracefully reloads (when active) or restarts the service,
+// config with 0600 permissions, gracefully reloads (when active) or restarts the process,
 // verifies running health, and immediately rolls back to last-good.cfg on failure.
 func (m *HAProxyManager) ApplyConfig(ctx context.Context, req proto.ApplyCoreConfigRequest) (proto.ApplyCoreConfigResponse, error) {
 	if err := checkTargetCoreType(req.CoreType, CoreTypeHAProxy); err != nil {
@@ -452,7 +468,7 @@ func (m *HAProxyManager) executeApplySwap(
 		return proto.ApplyCoreConfigResponse{}, err
 	}
 
-	// Step 3: atomically write active config with 0640 permissions.
+	// Step 3: atomically write active config with 0600 permissions.
 	if err := writeFileAtomicWithMode(m.configPath, rawConfig, m.dirPerm, m.filePerm); err != nil {
 		return proto.ApplyCoreConfigResponse{}, err
 	}

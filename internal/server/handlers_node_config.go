@@ -477,6 +477,11 @@ func (s *Server) routeNodeCoreSwitch(w http.ResponseWriter, r *http.Request) {
 	defer cancelSwitch()
 	res, err := s.nodes.SwitchNodeCore(switchCtx, id, targetCore)
 	if err != nil {
+		s.effectiveLogger().Warn("node core switch failed",
+			"node_id", id,
+			"target_core", targetCore,
+			"error", sanitizeReconcileDiagnosticText(err.Error(), maxReconcileLogRunes),
+		)
 		s.writeCoreSwitchError(w, err)
 		return
 	}
@@ -533,7 +538,14 @@ func (s *Server) writeCoreSwitchError(w http.ResponseWriter, err error) {
 		errors.Is(err, core.ErrUnknownCoreType):
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	default:
-		writeError(w, http.StatusBadGateway, "node_core_switch_failed", "failed to switch node core")
+		msg := "failed to switch node core"
+		var apiErr *proto.APIError
+		if errors.As(err, &apiErr) {
+			if detail := sanitizeReconcileDiagnosticText(apiErr.Message, 200); detail != "" {
+				msg = "failed to switch node core: " + detail
+			}
+		}
+		writeError(w, http.StatusBadGateway, "node_core_switch_failed", msg)
 	}
 }
 

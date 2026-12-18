@@ -407,10 +407,8 @@ func TestXrayManagerRestartAndExecRunnerValidation(t *testing.T) {
 	assert.False(t, failResp.Restarted)
 	assert.NotEmpty(t, failResp.Error)
 
-	// ExecXrayRunner config validation rejects injection-like service names.
-	_, err = NewExecXrayRunner(ExecXrayRunnerConfig{ServiceName: "-bad"})
-	require.ErrorIs(t, err, ErrInvalidRunnerConfig)
-	_, err = NewExecXrayRunner(ExecXrayRunnerConfig{ServiceName: "xray;id"})
+	// ExecXrayRunner config validation rejects invalid binary tokens and parses version output.
+	_, err = NewExecXrayRunner(ExecXrayRunnerConfig{XrayBin: "xray\n--bad"})
 	require.ErrorIs(t, err, ErrInvalidRunnerConfig)
 	assert.Equal(t, "25.1.1", parseXrayVersionOutput("Xray 25.1.1 (Xray, Penetrates Everything.)\nsecond line"))
 }
@@ -534,37 +532,38 @@ func TestXrayManagerRejectsInsecureDirAndConfigPermissions(t *testing.T) {
 	}
 }
 
-func TestXrayManagerAllowGroupReadPermissionsAndSecurity(t *testing.T) {
+func TestXrayManagerStrictPermissionsAndSecurity(t *testing.T) {
 	base := t.TempDir()
 	runner := &mockXrayRunner{running: true, version: "25.2.0"}
 	ctx := context.Background()
 
-	// 1. Default strict mode (AllowGroupRead=false) rejects 0750 dir and 0640 file.
-	groupDir := filepath.Join(base, "group-dir")
-	require.NoError(t, os.Mkdir(groupDir, 0o750))
-	require.NoError(t, os.Chmod(groupDir, 0o750))
-	_, err := NewXrayManager(XrayManagerConfig{
-		ConfigPath: filepath.Join(groupDir, "config.json"),
-		Runner:     runner,
-	})
-	require.ErrorIs(t, err, ErrInsecurePermissions)
+	// 1. Strict 0700 mode rejects 0750 dir and 0755 dir.
+	for _, badDirMode := range []os.FileMode{0o750, 0o755, 0o751, 0o770, 0o775} {
+		badDir := filepath.Join(base, "bad-dir-"+badDirMode.String())
+		require.NoError(t, os.Mkdir(badDir, 0o700))
+		require.NoError(t, os.Chmod(badDir, badDirMode))
+		_, err := NewXrayManager(XrayManagerConfig{
+			ConfigPath: filepath.Join(badDir, "config.json"),
+			Runner:     runner,
+		})
+		require.ErrorIs(t, err, ErrInsecurePermissions, "dir mode %04o", badDirMode)
+	}
 
-	// 2. AllowGroupRead=true creates missing dir with 0750 and writes config.json & last-good.json as 0640.
-	newGroupDir := filepath.Join(base, "new-group-xray")
-	cfgPath := filepath.Join(newGroupDir, "config.json")
-	lastGoodPath := filepath.Join(newGroupDir, "last-good.json")
+	// 2. Creates missing dir with 0700 and writes config.json & last-good.json as 0600.
+	newDir := filepath.Join(base, "new-xray")
+	cfgPath := filepath.Join(newDir, "config.json")
+	lastGoodPath := filepath.Join(newDir, "last-good.json")
 	mgr, err := NewXrayManager(XrayManagerConfig{
 		ConfigPath:          cfgPath,
 		LastGoodPath:        lastGoodPath,
-		AllowGroupRead:      true,
 		Runner:              runner,
 		HealthCheckAttempts: 1,
 		HealthCheckInterval: time.Millisecond,
 	})
 	require.NoError(t, err)
-	fiDir, err := os.Stat(newGroupDir)
+	fiDir, err := os.Stat(newDir)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o750), fiDir.Mode().Perm())
+	assert.Equal(t, os.FileMode(0o700), fiDir.Mode().Perm())
 
 	cfg1 := sampleConfigV1()
 	resp, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
@@ -576,28 +575,13 @@ func TestXrayManagerAllowGroupReadPermissionsAndSecurity(t *testing.T) {
 	for _, p := range []string{cfgPath, lastGoodPath} {
 		fi, statErr := os.Stat(p)
 		require.NoError(t, statErr)
-		assert.Equal(t, os.FileMode(0o640), fi.Mode().Perm())
+		assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
 	}
 
-	// Reload and Restart succeed on 0750 dir / 0640 file.
-	reloaded, err := NewXrayManager(XrayManagerConfig{
-		ConfigPath:          cfgPath,
-		LastGoodPath:        lastGoodPath,
-		AllowGroupRead:      true,
-		Runner:              runner,
-		HealthCheckAttempts: 1,
-		HealthCheckInterval: time.Millisecond,
-	})
-	require.NoError(t, err)
-	assert.Len(t, reloaded.InitialUsers()["direct-v4"], 1)
-	rResp, err := reloaded.Restart(ctx, proto.RestartCoreRequest{})
-	require.NoError(t, err)
-	assert.True(t, rResp.Restarted)
-
-	// Rollback preserves 0640 permissions on config.json.
+	// Rollback preserves 0600 permissions on config.json.
 	runner.restartErrs = []error{errors.New("boom"), nil}
 	cfg2 := sampleConfigV2()
-	rbResp, err := reloaded.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
+	rbResp, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
 		Config:       string(cfg2),
 		ExpectedHash: sha256Hex(cfg2),
 	})
@@ -605,63 +589,28 @@ func TestXrayManagerAllowGroupReadPermissionsAndSecurity(t *testing.T) {
 	assert.True(t, rbResp.RolledBack)
 	fiCfg, err := os.Stat(cfgPath)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o640), fiCfg.Mode().Perm())
+	assert.Equal(t, os.FileMode(0o600), fiCfg.Mode().Perm())
 
-	// 3. Even with AllowGroupRead=true, world bits (0o007) and group-write/exec are ALWAYS rejected.
-	for _, badFileMode := range []os.FileMode{0o644, 0o641, 0o660, 0o650, 0o740, 0o750} {
+	// 3. Group/world readable or exec file modes are ALWAYS rejected.
+	for _, badFileMode := range []os.FileMode{0o640, 0o644, 0o641, 0o660, 0o650, 0o740, 0o750} {
 		require.NoError(t, os.Chmod(cfgPath, badFileMode))
 		_, err := NewXrayManager(XrayManagerConfig{
-			ConfigPath:     cfgPath,
-			LastGoodPath:   lastGoodPath,
-			AllowGroupRead: true,
-			Runner:         runner,
+			ConfigPath:   cfgPath,
+			LastGoodPath: lastGoodPath,
+			Runner:       runner,
 		})
 		require.ErrorIs(t, err, ErrInsecurePermissions, "file mode %04o", badFileMode)
 	}
-	_ = os.Chmod(cfgPath, 0o640)
+	_ = os.Chmod(cfgPath, 0o600)
 
-	for _, badDirMode := range []os.FileMode{0o755, 0o751, 0o770, 0o775} {
-		badDir := filepath.Join(base, "bad-dir-"+badDirMode.String())
-		require.NoError(t, os.Mkdir(badDir, 0o700))
-		require.NoError(t, os.Chmod(badDir, badDirMode))
-		_, err := NewXrayManager(XrayManagerConfig{
-			ConfigPath:     filepath.Join(badDir, "config.json"),
-			AllowGroupRead: true,
-			Runner:         runner,
-		})
-		require.ErrorIs(t, err, ErrInsecurePermissions, "dir mode %04o", badDirMode)
-	}
-
-	// 4. Symlinks are ALWAYS rejected even when AllowGroupRead=true.
-	symCfg := filepath.Join(newGroupDir, "sym-config.json")
+	// 4. Symlinks are ALWAYS rejected.
+	symCfg := filepath.Join(newDir, "sym-config.json")
 	require.NoError(t, os.Symlink(cfgPath, symCfg))
 	_, err = NewXrayManager(XrayManagerConfig{
-		ConfigPath:     symCfg,
-		AllowGroupRead: true,
-		Runner:         runner,
+		ConfigPath: symCfg,
+		Runner:     runner,
 	})
 	require.ErrorIs(t, err, ErrSymlink)
-}
-
-func TestParseSystemdInstanceIDAndExecRunnerInstanceID(t *testing.T) {
-	active := "InvocationID=abcd1234\nMainPID=4242\nExecMainStartTimestampMonotonic=987654321\n"
-	assert.Equal(t, "abcd1234:4242:987654321", parseSystemdInstanceID(active))
-	stopped := "InvocationID=abcd1234\nMainPID=0\nExecMainStartTimestampMonotonic=987654321\n"
-	assert.Empty(t, parseSystemdInstanceID(stopped))
-
-	// Exercise ExecXrayRunner.InstanceID against a tiny local mock script.
-	scriptPath := filepath.Join(t.TempDir(), "fake-systemctl.sh")
-	script := "#!/bin/sh\necho 'InvocationID=inv-42'\necho 'MainPID=1337'\necho 'ExecMainStartTimestampMonotonic=777'\n"
-	require.NoError(t, os.WriteFile(scriptPath, []byte(script), 0o700))
-	runner, err := NewExecXrayRunner(ExecXrayRunnerConfig{
-		XrayBin:      "true",
-		SystemctlBin: scriptPath,
-		ServiceName:  "xray",
-	})
-	require.NoError(t, err)
-	id, err := runner.InstanceID(context.Background())
-	require.NoError(t, err)
-	assert.Equal(t, "inv-42:1337:777", id)
 }
 
 func TestXrayManagerApplyConfigNoRestart(t *testing.T) {

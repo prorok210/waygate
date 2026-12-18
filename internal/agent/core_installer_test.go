@@ -693,7 +693,7 @@ func TestCoreInstallerFreshInstallRollbackRemovesCurrentSymlink(t *testing.T) {
 func TestCoreInstallerSymlinkParentRejectedFailClosed(t *testing.T) {
 	base := t.TempDir()
 	realDir := filepath.Join(base, "real-cores")
-	require.NoError(t, os.MkdirAll(realDir, 0o750))
+	require.NoError(t, os.MkdirAll(realDir, 0o700))
 	symCores := filepath.Join(base, "sym-cores")
 	require.NoError(t, os.Symlink(realDir, symCores))
 
@@ -715,7 +715,7 @@ func TestCoreInstallerSymlinkParentRejectedFailClosed(t *testing.T) {
 	// Escaping symlink at current inside a real coresDir is also rejected fail-closed.
 	cleanCores := filepath.Join(base, "clean-cores")
 	xrayDir := filepath.Join(cleanCores, "xray")
-	require.NoError(t, os.MkdirAll(xrayDir, 0o750))
+	require.NoError(t, os.MkdirAll(xrayDir, 0o700))
 	require.NoError(t, os.Symlink("/bin/sh", filepath.Join(xrayDir, "current")))
 
 	_, ok := ResolveManagedXrayBinary(cleanCores)
@@ -740,14 +740,9 @@ func TestServerCoreInstallEndToEndMTLSUploadConcurrent409AndManagedResolution(t 
 	xrayCfg := filepath.Join(base, "xray", "config.json")
 	missingFallbackXray := filepath.Join(base, "missing-xray-bin")
 
-	fakeSystemctl := filepath.Join(base, "fake-systemctl.sh")
-	require.NoError(t, os.WriteFile(fakeSystemctl, []byte("#!/bin/sh\nif [ \"$1\" = \"is-active\" ]; then exit 3; fi\nexit 0\n"), 0o700))
-
 	xrayRunner, err := NewExecXrayRunner(ExecXrayRunnerConfig{
-		XrayBin:      missingFallbackXray,
-		CoresDir:     coresDir,
-		SystemctlBin: fakeSystemctl,
-		ServiceName:  "xray",
+		XrayBin:  missingFallbackXray,
+		CoresDir: coresDir,
 	})
 	require.NoError(t, err)
 
@@ -1061,17 +1056,17 @@ func TestCoreInstallerRollbackFailureReportsFailedState(t *testing.T) {
 	assert.Contains(t, st.Error, "rollback failed")
 }
 
-func TestCoreControllerStateDir0750SharedWithCoresDir(t *testing.T) {
+func TestCoreControllerStateDirStrict0700(t *testing.T) {
 	ctx := context.Background()
 	base := t.TempDir()
 
-	// 1. Shared state dir at 0750 with CoresDir under it: Activate succeeds, state.json stays 0600.
-	sharedDir := filepath.Join(base, "var-lib-agent")
-	require.NoError(t, os.MkdirAll(sharedDir, 0o750))
-	require.NoError(t, os.Chmod(sharedDir, 0o750))
+	// 1. State dir at 0700 succeeds and writes state.json strictly 0600.
+	privateDir := filepath.Join(base, "var-lib-agent")
+	require.NoError(t, os.MkdirAll(privateDir, 0o700))
+	require.NoError(t, os.Chmod(privateDir, 0o700))
 
-	statePath := filepath.Join(sharedDir, "state.json")
-	coresDir := filepath.Join(sharedDir, "cores")
+	statePath := filepath.Join(privateDir, "state.json")
+	coresDir := filepath.Join(privateDir, "cores")
 	xrayCfg := filepath.Join(base, "xray", "config.json")
 	xRunner := &stoppableMockXrayRunner{mockXrayRunner: mockXrayRunner{version: "25.4.0"}}
 
@@ -1093,7 +1088,25 @@ func TestCoreControllerStateDir0750SharedWithCoresDir(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), stInfo.Mode().Perm(), "state.json must remain strictly 0600")
 
-	// 2. World-readable 0755 state dir is still rejected fail-closed with ErrInsecurePermissions.
+	// 2. Group-readable 0750 state dir is now rejected fail-closed even when sharing CoresDir.
+	groupDir := filepath.Join(base, "group-var-lib")
+	require.NoError(t, os.MkdirAll(groupDir, 0o750))
+	require.NoError(t, os.Chmod(groupDir, 0o750))
+
+	ctrlGroup, err := NewCoreController(CoreControllerConfig{
+		InitialCoreType: CoreTypeNone,
+		StatePath:       filepath.Join(groupDir, "state.json"),
+		CoresDir:        filepath.Join(groupDir, "cores"),
+		XrayRunner:      xRunner,
+		XrayConfigPath:  filepath.Join(base, "xray2", "config.json"),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ctrlGroup.Close() })
+
+	_, err = ctrlGroup.Activate(ctx, CoreTypeXray)
+	require.ErrorIs(t, err, ErrInsecurePermissions)
+
+	// 3. World-readable 0755 state dir is rejected fail-closed with ErrInsecurePermissions.
 	worldDir := filepath.Join(base, "world-var-lib")
 	require.NoError(t, os.MkdirAll(worldDir, 0o755))
 	require.NoError(t, os.Chmod(worldDir, 0o755))
@@ -1103,25 +1116,11 @@ func TestCoreControllerStateDir0750SharedWithCoresDir(t *testing.T) {
 		StatePath:       filepath.Join(worldDir, "state.json"),
 		CoresDir:        filepath.Join(worldDir, "cores"),
 		XrayRunner:      xRunner,
-		XrayConfigPath:  filepath.Join(base, "xray2", "config.json"),
+		XrayConfigPath:  filepath.Join(base, "xray3", "config.json"),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ctrlWorld.Close() })
 
 	_, err = ctrlWorld.Activate(ctx, CoreTypeXray)
-	require.ErrorIs(t, err, ErrInsecurePermissions)
-
-	// 3. Unrelated/unset CoresDir keeps strict 0700 enforcement on state dir.
-	ctrlStrict, err := NewCoreController(CoreControllerConfig{
-		InitialCoreType: CoreTypeNone,
-		StatePath:       filepath.Join(sharedDir, "strict-state.json"),
-		CoresDir:        "",
-		XrayRunner:      xRunner,
-		XrayConfigPath:  filepath.Join(base, "xray3", "config.json"),
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = ctrlStrict.Close() })
-
-	_, err = ctrlStrict.Activate(ctx, CoreTypeXray)
 	require.ErrorIs(t, err, ErrInsecurePermissions)
 }

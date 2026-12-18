@@ -652,12 +652,11 @@ func TestClusterSyncerCoreInstallProxyViaCPAndDirectEndToEndMTLS(t *testing.T) {
 	// 3. Configure real agent.CoreController + real agent.CoreInstaller + real mTLS agent.Server.
 	agentDir := filepath.Join(tmp, "agent")
 	coresDir := filepath.Join(agentDir, "cores")
-	require.NoError(t, os.MkdirAll(agentDir, 0o750))
-	require.NoError(t, os.Chmod(agentDir, 0o750))
+	require.NoError(t, os.MkdirAll(agentDir, 0o700))
+	require.NoError(t, os.Chmod(agentDir, 0o700))
 
 	xrayRunner, err := agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
-		CoresDir:     coresDir,
-		SystemctlBin: "false",
+		CoresDir: coresDir,
 	})
 	require.NoError(t, err)
 

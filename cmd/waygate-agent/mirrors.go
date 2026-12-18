@@ -54,6 +54,9 @@ func closeReverseMirrorServer(srv *agent.MirrorServer) {
 }
 
 func mirrorStateDirFromAgentConfig(cfg AgentConfig) string {
+	if p := strings.TrimSpace(cfg.DataDir); p != "" {
+		return filepath.Join(filepath.Clean(p), "mirrors")
+	}
 	if p := strings.TrimSpace(cfg.StatePath); p != "" {
 		return filepath.Join(filepath.Dir(p), "mirrors")
 	}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/prorok210/waygate/internal/proto"
@@ -28,21 +29,24 @@ type SingboxRunner interface {
 	Version(ctx context.Context) (string, error)
 }
 
-// ExecSingboxRunnerConfig configures the real exec/systemd SingboxRunner implementation.
+// ExecSingboxRunnerConfig configures the embedded-supervisor SingboxRunner implementation.
 type ExecSingboxRunnerConfig struct {
 	SingboxBin     string
 	CoresDir       string
-	SystemctlBin   string
-	ServiceName    string
+	ConfigPath     string
+	WorkDir        string
+	Supervisor     *ProcessSupervisor
 	CommandTimeout time.Duration
 }
 
-// ExecSingboxRunner executes native sing-box validation/version commands and manages the systemd unit.
+// ExecSingboxRunner executes native sing-box validation/version commands and delegates
+// process lifecycle operations to the shared ProcessSupervisor.
 type ExecSingboxRunner struct {
 	singboxBin     string
 	coresDir       string
-	systemctlBin   string
-	serviceName    string
+	configPath     string
+	workDir        string
+	supervisor     *ProcessSupervisor
 	commandTimeout time.Duration
 }
 
@@ -50,12 +54,6 @@ type ExecSingboxRunner struct {
 func NewExecSingboxRunner(cfg ExecSingboxRunnerConfig) (*ExecSingboxRunner, error) {
 	if strings.TrimSpace(cfg.SingboxBin) == "" {
 		cfg.SingboxBin = "sing-box"
-	}
-	if strings.TrimSpace(cfg.SystemctlBin) == "" {
-		cfg.SystemctlBin = "systemctl"
-	}
-	if strings.TrimSpace(cfg.ServiceName) == "" {
-		cfg.ServiceName = "sing-box"
 	}
 	if cfg.CommandTimeout <= 0 {
 		cfg.CommandTimeout = defaultExecTimeout
@@ -72,20 +70,45 @@ func NewExecSingboxRunner(cfg ExecSingboxRunnerConfig) (*ExecSingboxRunner, erro
 			return nil, fmt.Errorf("%w: cores_dir: %w", ErrInvalidRunnerConfig, err)
 		}
 	}
-	if err := validateExecutableToken(cfg.SystemctlBin); err != nil {
-		return nil, fmt.Errorf("%w: systemctl binary: %w", ErrInvalidRunnerConfig, err)
+	var cleanCfg string
+	if strings.TrimSpace(cfg.ConfigPath) != "" {
+		var err error
+		cleanCfg, err = validateFilePath(cfg.ConfigPath)
+		if err != nil {
+			return nil, fmt.Errorf("%w: config_path: %w", ErrInvalidRunnerConfig, err)
+		}
 	}
-	if err := validateServiceName(cfg.ServiceName); err != nil {
-		return nil, fmt.Errorf("%w: service name: %w", ErrInvalidRunnerConfig, err)
+	var cleanWorkDir string
+	if strings.TrimSpace(cfg.WorkDir) != "" {
+		var err error
+		cleanWorkDir, err = validateDirPath(cfg.WorkDir)
+		if err != nil {
+			return nil, fmt.Errorf("%w: work_dir: %w", ErrInvalidRunnerConfig, err)
+		}
 	}
 
 	return &ExecSingboxRunner{
 		singboxBin:     cfg.SingboxBin,
 		coresDir:       cleanCoresDir,
-		systemctlBin:   cfg.SystemctlBin,
-		serviceName:    cfg.ServiceName,
+		configPath:     cleanCfg,
+		workDir:        cleanWorkDir,
+		supervisor:     cfg.Supervisor,
 		commandTimeout: cfg.CommandTimeout,
 	}, nil
+}
+
+func (r *ExecSingboxRunner) processSpec() (CoreProcessSpec, bool) {
+	if strings.TrimSpace(r.configPath) == "" {
+		return CoreProcessSpec{}, false
+	}
+	return CoreProcessSpec{
+		CoreType:     CoreTypeSingbox,
+		BinaryPath:   r.effectiveSingboxBin(),
+		Args:         []string{"run", "-c", r.configPath},
+		ConfigPath:   r.configPath,
+		WorkDir:      r.workDir,
+		ReloadSignal: syscall.SIGHUP,
+	}, true
 }
 
 func (r *ExecSingboxRunner) effectiveSingboxBin() string {
@@ -116,40 +139,32 @@ func (r *ExecSingboxRunner) TestConfig(ctx context.Context, configPath string) e
 	return nil
 }
 
-// Reload gracefully reloads the configured sing-box systemd service (`systemctl reload <service>`).
+// Reload gracefully reloads the supervised sing-box process via SIGHUP.
 func (r *ExecSingboxRunner) Reload(ctx context.Context) error {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.systemctlBin, "reload", r.serviceName)
-	if err != nil {
-		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("singbox service reload failed: %s", msg)
-		}
-		return fmt.Errorf("singbox service reload failed: %w", err)
+	if r.supervisor == nil {
+		return fmt.Errorf("%w: singbox supervisor is not configured", ErrCoreUnavailable)
 	}
-	return nil
+	return r.supervisor.Reload(ctx, CoreTypeSingbox)
 }
 
-// Restart restarts the configured sing-box systemd service (`systemctl restart <service>`).
+// Restart restarts the supervised sing-box process cleanly.
 func (r *ExecSingboxRunner) Restart(ctx context.Context) error {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.systemctlBin, "restart", r.serviceName)
-	if err != nil {
-		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("singbox service restart failed: %s", msg)
-		}
-		return fmt.Errorf("singbox service restart failed: %w", err)
+	if r.supervisor == nil {
+		return fmt.Errorf("%w: singbox supervisor is not configured", ErrCoreUnavailable)
 	}
-	return nil
+	spec, ok := r.processSpec()
+	if !ok {
+		return fmt.Errorf("%w: singbox config path is not configured", ErrInvalidRunnerConfig)
+	}
+	return r.supervisor.Restart(ctx, spec)
 }
 
-// Stop stops the configured sing-box systemd service (`systemctl stop <service>`).
+// Stop stops the supervised sing-box process and cancels any pending crash backoff.
 func (r *ExecSingboxRunner) Stop(ctx context.Context) error {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.systemctlBin, "stop", r.serviceName)
-	if err != nil {
-		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("singbox service stop failed: %s", msg)
-		}
-		return fmt.Errorf("singbox service stop failed: %w", err)
+	if r.supervisor == nil {
+		return nil
 	}
-	return nil
+	return r.supervisor.StopCore(ctx, CoreTypeSingbox)
 }
 
 // BinaryPath returns the configured or managed sing-box executable path or token.
@@ -157,9 +172,12 @@ func (r *ExecSingboxRunner) BinaryPath() string {
 	return r.effectiveSingboxBin()
 }
 
-// IsRunning checks whether the configured sing-box systemd service is active.
-func (r *ExecSingboxRunner) IsRunning(ctx context.Context) (bool, error) {
-	return checkSystemdServiceActive(ctx, r.commandTimeout, r.systemctlBin, r.serviceName)
+// IsRunning checks whether the supervised sing-box process is alive.
+func (r *ExecSingboxRunner) IsRunning(_ context.Context) (bool, error) {
+	if r.supervisor == nil {
+		return false, nil
+	}
+	return r.supervisor.IsRunning(CoreTypeSingbox), nil
 }
 
 // Version parses the installed sing-box version via `sing-box version`.
@@ -180,14 +198,12 @@ func (r *ExecSingboxRunner) BuildTags(ctx context.Context) (SingboxBuildTags, er
 	return parseSingboxBuildTagsOutput(out), nil
 }
 
-// InstanceID inspects the configured sing-box systemd unit for a unique runtime
-// invocation identity (InvocationID, MainPID, ExecMainStartTimestampMonotonic).
-func (r *ExecSingboxRunner) InstanceID(ctx context.Context) (string, error) {
-	id, err := inspectSystemdInstanceID(ctx, r.commandTimeout, r.systemctlBin, r.serviceName)
-	if err != nil {
-		return "", fmt.Errorf("singbox %w", err)
+// InstanceID returns the unique runtime instance identity for the running sing-box process.
+func (r *ExecSingboxRunner) InstanceID(_ context.Context) (string, error) {
+	if r.supervisor == nil {
+		return "", nil
 	}
-	return id, nil
+	return r.supervisor.InstanceID(CoreTypeSingbox), nil
 }
 
 func parseSingboxVersionOutput(out string) string {
@@ -204,7 +220,6 @@ type SingboxManagerConfig struct {
 	ConfigPath          string
 	LastGoodPath        string
 	TempBaseDir         string
-	AllowGroupRead      bool
 	Runner              SingboxRunner
 	StatsClient         SingboxStatsClient
 	ReadinessCheck      func(ctx context.Context) error
@@ -213,7 +228,7 @@ type SingboxManagerConfig struct {
 	RollbackTimeout     time.Duration
 }
 
-// SingboxManager handles fail-closed validation, atomic 0600/0640 config writes,
+// SingboxManager handles fail-closed validation, atomic 0600 config writes,
 // graceful reload/restart, automatic rollback to last-good.json, and telemetry
 // collection via loopback v2ray_api/clash_api for sing-box nodes.
 type SingboxManager struct {
@@ -247,14 +262,14 @@ var (
 )
 
 // NewSingboxManager validates cfg, checks parent directories for symlinks and safe
-// permissions (max 0700 or 0750 when AllowGroupRead), and loads any pre-existing config.json metadata.
+// permissions (max 0700), and loads any pre-existing config.json metadata.
 func NewSingboxManager(cfg SingboxManagerConfig) (*SingboxManager, error) {
 	if cfg.Runner == nil {
 		return nil, fmt.Errorf("%w: runner is required", ErrInvalidRunnerConfig)
 	}
 	configPath := cfg.ConfigPath
 	if strings.TrimSpace(configPath) == "" {
-		configPath = "/etc/sing-box/config.json"
+		configPath = "/var/lib/waygate-agent/runtime/singbox/config.json"
 	}
 	cleanConfigPath, cleanLastGoodPath, err := resolveManagerPaths(configPath, cfg.LastGoodPath, "last-good.json")
 	if err != nil {
@@ -263,10 +278,6 @@ func NewSingboxManager(cfg SingboxManagerConfig) (*SingboxManager, error) {
 
 	dPerm := dirMode
 	fPerm := fileMode
-	if cfg.AllowGroupRead {
-		dPerm = groupReadDirMode
-		fPerm = groupReadFileMode
-	}
 	if err := ensureManagerDirs(cleanConfigPath, cleanLastGoodPath, dPerm); err != nil {
 		return nil, err
 	}
@@ -386,7 +397,7 @@ func (m *SingboxManager) InstanceID(ctx context.Context) (string, error) {
 }
 
 // Status returns the current active config hash, inbound tags, capabilities,
-// `sing-box version`, `systemctl is-active` status, build-tag diagnostics, and systemd InvocationID/MainPID.
+// `sing-box version`, supervised running status, build-tag diagnostics, and process InstanceID.
 func (m *SingboxManager) Status(ctx context.Context) proto.CoreStatus {
 	hash, inbounds := m.state.snapshot()
 	running, err := m.runner.IsRunning(ctx)

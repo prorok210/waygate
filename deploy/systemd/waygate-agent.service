@@ -1,67 +1,38 @@
 # Waygate Node Agent (waygate-agent) hardened systemd unit template.
 #
-# Expected host layout before enabling:
-#   - Dedicated system user: waygate-agent (primary service group: xray, enabling
-#     0750/0640 group-readable /etc/xray/config.json privilege separation with xray.service)
+# Single self-contained runtime layout (no polkit, no per-core systemd units, no /etc/{xray,sing-box,haproxy}):
+#   - Dedicated system user/group: waygate-agent:waygate-agent
 #   - Binary:  /usr/local/bin/waygate-agent (0755 root:root)
 #   - Config:  /etc/waygate-agent/ (0700 waygate-agent:waygate-agent),
 #              /etc/waygate-agent/agent.json (0600 waygate-agent:waygate-agent)
 #   - PKI:     /etc/waygate-agent/pki/ (0700 waygate-agent:waygate-agent),
 #              ca.crt, node.crt, node.key (strictly 0600 waygate-agent:waygate-agent)
-#   - Xray:    /etc/xray (0750 waygate-agent:xray), /etc/xray/config.json (0640 waygate-agent:xray)
-#   - HAProxy: /etc/haproxy (0750 waygate-agent:haproxy), /etc/haproxy/haproxy.cfg (0640 waygate-agent:haproxy)
-#              (optional on agent-first/xray-only nodes; add /etc/haproxy to ReadWritePaths via a drop-in
-#              when HAProxy is installed on the host)
-#   - State:   /var/lib/waygate-agent (0750 waygate-agent:xray when using managed Xray binaries,
-#              or 0700 waygate-agent:waygate-agent otherwise),
-#              /var/lib/waygate-agent/state.json (0600 waygate-agent:waygate-agent, persisted active core_type)
-#   - Cores:   /var/lib/waygate-agent/cores/xray/ (0750 waygate-agent:xray, agent-managed Xray binaries):
-#                versions/<version>/xray (0750 waygate-agent:xray)
-#                current  -> versions/<version>/xray (atomic symlink swap)
-#                previous -> versions/<prev-version>/xray (automatic rollback target)
-#              No symlinks are permitted on any parent directory above cores_dir.
+#   - Data:    /var/lib/waygate-agent/ (0700 waygate-agent:waygate-agent):
+#                state.json  (0600, active core_type and intentional stopped flag)
+#                cores/      (0700, agent-managed xray & sing-box binaries)
+#                runtime/    (0700, active/last-good core configs and proc.json)
+#                logs/       (0700, rotated core.log + core.log.1)
+#                tls-certs/  (0700, control-plane-managed ACME TLS certificates)
+#                mirrors/    (0700, subscription mirror state and stale cache)
+#              No symlinks are permitted on any parent directory above data_dir.
 #
-# Non-root managed Xray binary integration (xray.service):
-#   Configure xray.service to run the managed symlink as a non-root user in group xray:
-#     User=xray
-#     Group=xray
-#     ExecStart=/var/lib/waygate-agent/cores/xray/current run -c /etc/xray/config.json
-#     CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-#     AmbientCapabilities=CAP_NET_BIND_SERVICE
-#     NoNewPrivileges=yes
-#   waygate-agent.service runs strictly non-root with NoNewPrivileges=yes and zero Linux capabilities
-#   by default (Xray/HAProxy nodes serve mirrors on unprivileged dedicated_port or HAProxy loopback).
-#   Only core_type=none mirror-only nodes binding dedicated_port < 1024 (e.g. :443) need a systemd
-#   drop-in granting CAP_NET_BIND_SERVICE.
-#
-# Non-root core lifecycle authorization (Xray, HAProxy, sing-box; agent-first dynamic switching):
-#   Because NoNewPrivileges=yes and RestrictSUIDSGID=yes block SUID privilege
-#   escalation (such as sudo), grant waygate-agent permission to manage ONLY
-#   xray.service, haproxy.service, and sing-box.service via a narrowly scoped polkit rule on
-#   org.freedesktop.systemd1.manage-units (unit in ["xray.service", "haproxy.service", "sing-box.service"],
-#   verb in ["restart", "start", "reload", "stop"]). The "stop" verb is required
-#   for dynamic core switching (POST /agent/v1/core/activate) and stopping the
-#   active core (POST /agent/v1/core/stop). If an environment uses a sudoers wrapper
-#   instead of polkit, NoNewPrivileges/RestrictSUIDSGID would need to be relaxed
-#   in a systemd drop-in; polkit is strongly preferred to keep full hardening.
-#
-# Agent-first / Multi-core ReadWritePaths note:
-#   On hosts running HAProxy or sing-box alongside or instead of Xray, add a systemd drop-in
-#   extending ReadWritePaths (e.g. ReadWritePaths=-/etc/xray -/etc/haproxy -/etc/sing-box /var/lib/waygate-agent)
-#   so systemd allows agent-first startup even before a core's /etc/<core> directory exists.
+# Embedded process supervisor & zero-downtime agent restarts:
+#   waygate-agent directly spawns, reloads (SIGHUP for sing-box, SIGUSR2 for HAProxy -W),
+#   stops, and auto-restarts the active proxy core as a managed child process inside
+#   /var/lib/waygate-agent/. Pairing KillMode=process with --keep-core-on-exit ensures
+#   `systemctl restart waygate-agent` upgrades or restarts the agent without dropping
+#   active VPN connections; the new agent process re-attaches via runtime/proc.json.
+#   Because KillMode=process leaves the running core alive across `systemctl stop waygate-agent`,
+#   stop the proxy core explicitly via the Control Plane (Deactivate) or POST /agent/v1/core/stop.
 #
 # Non-root reverse-tunnel enrollment (waygate-agent join):
 #   Pre-create /etc/waygate-agent (0700 waygate-agent:waygate-agent) and
-#   /var/lib/waygate-agent (0750 waygate-agent:xray), then run join as waygate-agent
+#   /var/lib/waygate-agent (0700 waygate-agent:waygate-agent), then run join as waygate-agent
 #   (passing the one-time token via WAYGATE_JOIN_TOKEN or --token-file, not --token):
 #     sudo -u waygate-agent env WAYGATE_JOIN_TOKEN='<token>' \
 #       /usr/local/bin/waygate-agent join \
 #       --server 'tls://tunnel.example.com:9443' \
 #       --ca-sha256 '<64-hex-sha256>'
-#   By default, `waygate-agent join` writes agent.json and pki/{ca.crt,node.crt,node.key}
-#   under --config-dir (/etc/waygate-agent, 0700/0600, matching ReadOnlyPaths below)
-#   and points state_path, cores_dir, and xray_last_good_path under --data-dir
-#   (/var/lib/waygate-agent, matching ReadWritePaths below) with xray_group_readable=true.
 #   For automated VPS provisioning, see deploy/cloud-init/waygate-agent.yaml.
 #
 # SIGHUP (ExecReload) triggers a hot-reload of mTLS PKI certificates without dropping listeners.
@@ -75,9 +46,10 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=waygate-agent
-Group=xray
-ExecStart=/usr/local/bin/waygate-agent serve --config /etc/waygate-agent/agent.json
+Group=waygate-agent
+ExecStart=/usr/local/bin/waygate-agent serve --config /etc/waygate-agent/agent.json --keep-core-on-exit
 ExecReload=/bin/kill -HUP $MAINPID
+KillMode=process
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=20s
@@ -99,13 +71,13 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-# Zero capabilities by default; grant CAP_NET_BIND_SERVICE via a systemd drop-in
-# only on core_type=none nodes serving managed mirrors on dedicated_port < 1024 (e.g. :443).
-CapabilityBoundingSet=
-AmbientCapabilities=
-# Headroom for concurrent temporary xray probe subprocesses and xray run -test
-MemoryMax=256M
-ReadWritePaths=/etc/xray /var/lib/waygate-agent
+# Allows waygate-agent and its supervised proxy cores / mirrors to bind privileged ports (e.g. :443).
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+# Covers waygate-agent, the active supervised proxy core, and concurrent probe subprocesses.
+MemoryHigh=768M
+MemoryMax=1G
+ReadWritePaths=/var/lib/waygate-agent
 ReadOnlyPaths=/etc/waygate-agent
 
 [Install]

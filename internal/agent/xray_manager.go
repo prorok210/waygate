@@ -44,21 +44,24 @@ type XrayRunner interface {
 // XrayInstanceInspector aliases InstanceInspector for backward compatibility.
 type XrayInstanceInspector = InstanceInspector
 
-// ExecXrayRunnerConfig configures the real exec/systemd XrayRunner implementation.
+// ExecXrayRunnerConfig configures the embedded-supervisor XrayRunner implementation.
 type ExecXrayRunnerConfig struct {
 	XrayBin        string
 	CoresDir       string
-	SystemctlBin   string
-	ServiceName    string
+	ConfigPath     string
+	WorkDir        string
+	Supervisor     *ProcessSupervisor
 	CommandTimeout time.Duration
 }
 
-// ExecXrayRunner executes native xray validation/version commands and manages the systemd unit.
+// ExecXrayRunner executes native xray validation/version commands and delegates
+// process lifecycle operations to the shared ProcessSupervisor.
 type ExecXrayRunner struct {
 	xrayBin        string
 	coresDir       string
-	systemctlBin   string
-	serviceName    string
+	configPath     string
+	workDir        string
+	supervisor     *ProcessSupervisor
 	commandTimeout time.Duration
 }
 
@@ -66,12 +69,6 @@ type ExecXrayRunner struct {
 func NewExecXrayRunner(cfg ExecXrayRunnerConfig) (*ExecXrayRunner, error) {
 	if strings.TrimSpace(cfg.XrayBin) == "" {
 		cfg.XrayBin = "xray"
-	}
-	if strings.TrimSpace(cfg.SystemctlBin) == "" {
-		cfg.SystemctlBin = "systemctl"
-	}
-	if strings.TrimSpace(cfg.ServiceName) == "" {
-		cfg.ServiceName = "xray"
 	}
 	if cfg.CommandTimeout <= 0 {
 		cfg.CommandTimeout = defaultExecTimeout
@@ -88,20 +85,45 @@ func NewExecXrayRunner(cfg ExecXrayRunnerConfig) (*ExecXrayRunner, error) {
 			return nil, fmt.Errorf("%w: cores_dir: %w", ErrInvalidRunnerConfig, err)
 		}
 	}
-	if err := validateExecutableToken(cfg.SystemctlBin); err != nil {
-		return nil, fmt.Errorf("%w: systemctl binary: %w", ErrInvalidRunnerConfig, err)
+	var cleanCfg string
+	if strings.TrimSpace(cfg.ConfigPath) != "" {
+		var err error
+		cleanCfg, err = validateFilePath(cfg.ConfigPath)
+		if err != nil {
+			return nil, fmt.Errorf("%w: config_path: %w", ErrInvalidRunnerConfig, err)
+		}
 	}
-	if err := validateServiceName(cfg.ServiceName); err != nil {
-		return nil, fmt.Errorf("%w: service name: %w", ErrInvalidRunnerConfig, err)
+	var cleanWorkDir string
+	if strings.TrimSpace(cfg.WorkDir) != "" {
+		var err error
+		cleanWorkDir, err = validateDirPath(cfg.WorkDir)
+		if err != nil {
+			return nil, fmt.Errorf("%w: work_dir: %w", ErrInvalidRunnerConfig, err)
+		}
 	}
 
 	return &ExecXrayRunner{
 		xrayBin:        cfg.XrayBin,
 		coresDir:       cleanCoresDir,
-		systemctlBin:   cfg.SystemctlBin,
-		serviceName:    cfg.ServiceName,
+		configPath:     cleanCfg,
+		workDir:        cleanWorkDir,
+		supervisor:     cfg.Supervisor,
 		commandTimeout: cfg.CommandTimeout,
 	}, nil
+}
+
+func (r *ExecXrayRunner) processSpec() (CoreProcessSpec, bool) {
+	if strings.TrimSpace(r.configPath) == "" {
+		return CoreProcessSpec{}, false
+	}
+	return CoreProcessSpec{
+		CoreType:     CoreTypeXray,
+		BinaryPath:   r.effectiveXrayBin(),
+		Args:         []string{"run", "-c", r.configPath},
+		ConfigPath:   r.configPath,
+		WorkDir:      r.workDir,
+		ReloadSignal: 0,
+	}, true
 }
 
 func (r *ExecXrayRunner) effectiveXrayBin() string {
@@ -132,28 +154,24 @@ func (r *ExecXrayRunner) TestConfig(ctx context.Context, configPath string) erro
 	return nil
 }
 
-// Restart restarts the configured systemd service for Xray.
+// Restart restarts the supervised Xray process cleanly.
 func (r *ExecXrayRunner) Restart(ctx context.Context) error {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.systemctlBin, "restart", r.serviceName)
-	if err != nil {
-		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("xray service restart failed: %s", msg)
-		}
-		return fmt.Errorf("xray service restart failed: %w", err)
+	if r.supervisor == nil {
+		return fmt.Errorf("%w: xray supervisor is not configured", ErrCoreUnavailable)
 	}
-	return nil
+	spec, ok := r.processSpec()
+	if !ok {
+		return fmt.Errorf("%w: xray config path is not configured", ErrInvalidRunnerConfig)
+	}
+	return r.supervisor.Restart(ctx, spec)
 }
 
-// Stop stops the configured systemd service for Xray (`systemctl stop <service>`).
+// Stop stops the supervised Xray process and cancels any pending crash backoff.
 func (r *ExecXrayRunner) Stop(ctx context.Context) error {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.systemctlBin, "stop", r.serviceName)
-	if err != nil {
-		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("xray service stop failed: %s", msg)
-		}
-		return fmt.Errorf("xray service stop failed: %w", err)
+	if r.supervisor == nil {
+		return nil
 	}
-	return nil
+	return r.supervisor.StopCore(ctx, CoreTypeXray)
 }
 
 // BinaryPath returns the active managed xray binary path when present, or the configured fallback token.
@@ -161,9 +179,12 @@ func (r *ExecXrayRunner) BinaryPath() string {
 	return r.effectiveXrayBin()
 }
 
-// IsRunning checks whether the configured Xray systemd service is active.
-func (r *ExecXrayRunner) IsRunning(ctx context.Context) (bool, error) {
-	return checkSystemdServiceActive(ctx, r.commandTimeout, r.systemctlBin, r.serviceName)
+// IsRunning checks whether the supervised Xray process is alive.
+func (r *ExecXrayRunner) IsRunning(_ context.Context) (bool, error) {
+	if r.supervisor == nil {
+		return false, nil
+	}
+	return r.supervisor.IsRunning(CoreTypeXray), nil
 }
 
 // Version parses the installed Xray version via `xray version`.
@@ -175,15 +196,12 @@ func (r *ExecXrayRunner) Version(ctx context.Context) (string, error) {
 	return parseXrayVersionOutput(out), nil
 }
 
-// InstanceID inspects the configured Xray systemd unit for a unique runtime
-// invocation identity (InvocationID, MainPID, ExecMainStartTimestampMonotonic)
-// so callers can detect external Xray crashes/restarts.
-func (r *ExecXrayRunner) InstanceID(ctx context.Context) (string, error) {
-	id, err := inspectSystemdInstanceID(ctx, r.commandTimeout, r.systemctlBin, r.serviceName)
-	if err != nil {
-		return "", fmt.Errorf("xray %w", err)
+// InstanceID returns the unique runtime instance identity for the running Xray process.
+func (r *ExecXrayRunner) InstanceID(_ context.Context) (string, error) {
+	if r.supervisor == nil {
+		return "", nil
 	}
-	return id, nil
+	return r.supervisor.InstanceID(CoreTypeXray), nil
 }
 
 func parseXrayVersionOutput(out string) string {
@@ -200,7 +218,6 @@ type XrayManagerConfig struct {
 	ConfigPath          string
 	LastGoodPath        string
 	TempBaseDir         string
-	AllowGroupRead      bool
 	Runner              XrayRunner
 	GRPCClient          GRPCClient
 	UserSyncer          *UserSyncer
@@ -248,23 +265,25 @@ var (
 )
 
 // NewXrayManager validates cfg, ensures the config directory exists with mode 0700
-// (or 0750 when AllowGroupRead is enabled) without following symlinks, and loads
-// any pre-existing config metadata.
+// without following symlinks, and loads any pre-existing config metadata.
 func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 	if cfg.Runner == nil {
 		return nil, fmt.Errorf("%w: runner is required", ErrInvalidRunnerConfig)
 	}
-	cleanConfigPath, cleanLastGoodPath, err := resolveManagerPaths(cfg.ConfigPath, cfg.LastGoodPath, "last-good.json")
+	configPath := cfg.ConfigPath
+	if strings.TrimSpace(configPath) == "" {
+		configPath = "/var/lib/waygate-agent/runtime/xray/config.json"
+	}
+	cleanConfigPath, cleanLastGoodPath, err := resolveManagerPaths(configPath, cfg.LastGoodPath, "last-good.json")
 	if err != nil {
 		return nil, err
 	}
 
-	maxDirPerm, maxFilePerm := resolveXrayPerms(cfg.AllowGroupRead)
-	if err := ensureManagerDirs(cleanConfigPath, cleanLastGoodPath, maxDirPerm); err != nil {
+	if err := ensureManagerDirs(cleanConfigPath, cleanLastGoodPath, dirMode); err != nil {
 		return nil, err
 	}
 
-	m := newXrayManagerInstance(cfg, cleanConfigPath, cleanLastGoodPath, maxDirPerm, maxFilePerm)
+	m := newXrayManagerInstance(cfg, cleanConfigPath, cleanLastGoodPath, dirMode, fileMode)
 	if err := m.ConfigureLiveTelemetry(cfg.GRPCClient, cfg.UserSyncer); err != nil {
 		return nil, err
 	}
@@ -272,13 +291,6 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 		return nil, err
 	}
 	return m, nil
-}
-
-func resolveXrayPerms(allowGroupRead bool) (os.FileMode, os.FileMode) {
-	if allowGroupRead {
-		return groupReadDirMode, groupReadFileMode
-	}
-	return dirMode, fileMode
 }
 
 func newXrayManagerInstance(
@@ -1011,7 +1023,7 @@ func reconcileBracketedInstanceID(idBefore string, errBefore error, idAfter stri
 		// Cannot verify post-query state after an asymmetric inspect failure.
 		return "", false, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, ErrTrafficInstanceChanged)
 	}
-	// Both succeeded with "" (non-systemd runner) or both errored consistently (sustained systemctl outage).
+	// Both succeeded with "" (unsupervised runner) or both errored consistently (sustained inspection outage).
 	return "", true, nil
 }
 

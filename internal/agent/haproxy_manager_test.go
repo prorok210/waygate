@@ -149,10 +149,10 @@ func TestHAProxyManagerValidateApplyReloadAndRollback(t *testing.T) {
 	assert.False(t, caps.SupportsTrafficStats)
 	assert.True(t, caps.SupportsGracefulReload)
 
-	// Leaf dir created with 0750 max perm.
+	// Leaf dir created with strict 0700 perm.
 	dirInfo, err := os.Stat(dir)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o750), dirInfo.Mode().Perm())
+	assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
 
 	ctx := context.Background()
 	cfg1 := sampleHAProxyConfigV1()
@@ -182,7 +182,7 @@ func TestHAProxyManagerValidateApplyReloadAndRollback(t *testing.T) {
 	require.ErrorIs(t, statErr, os.ErrNotExist)
 	runner.testErr = nil
 
-	// 2. Initial ApplyConfig when inactive uses Restart (not Reload) and writes 0640 haproxy.cfg.
+	// 2. Initial ApplyConfig when inactive uses Restart (not Reload) and writes 0600 haproxy.cfg.
 	runner.runningSeq = []bool{false, true}
 	applyResp, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
 		Config:       string(cfg1),
@@ -198,7 +198,7 @@ func TestHAProxyManagerValidateApplyReloadAndRollback(t *testing.T) {
 
 	fiCfg, err := os.Stat(cfgPath)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o640), fiCfg.Mode().Perm())
+	assert.Equal(t, os.FileMode(0o600), fiCfg.Mode().Perm())
 	fiLG, err := os.Stat(lastGoodPath)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), fiLG.Mode().Perm())
@@ -222,7 +222,7 @@ func TestHAProxyManagerValidateApplyReloadAndRollback(t *testing.T) {
 	assert.Equal(t, hash1, gotCfg.LastGoodHash)
 	assert.Equal(t, []string{"sni_443"}, gotCfg.ActiveInbounds)
 
-	// 4. Subsequent ApplyConfig when active runs graceful systemctl reload (not restart).
+	// 4. Subsequent ApplyConfig when active runs graceful reload (not restart).
 	cfg2 := sampleHAProxyConfigV2()
 	hash2 := sha256Hex(cfg2)
 	prevRestarts := runner.restartCalls
@@ -278,7 +278,7 @@ func TestHAProxyManagerValidateApplyReloadAndRollback(t *testing.T) {
 	assert.Equal(t, string(cfg2), string(onDisk))
 	fiCfg, err = os.Stat(cfgPath)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o640), fiCfg.Mode().Perm())
+	assert.Equal(t, os.FileMode(0o600), fiCfg.Mode().Perm())
 
 	// 7. External restart detection via InstanceID change.
 	runner.mu.Lock()
@@ -301,7 +301,7 @@ func TestHAProxyManagerValidateApplyReloadAndRollback(t *testing.T) {
 func TestHAProxyManagerSymlinksPermissionsAndExecRunner(t *testing.T) {
 	base := t.TempDir()
 	realCfg := filepath.Join(base, "real.cfg")
-	require.NoError(t, os.WriteFile(realCfg, sampleHAProxyConfigV1(), 0o640))
+	require.NoError(t, os.WriteFile(realCfg, sampleHAProxyConfigV1(), 0o600))
 	runner := &mockHAProxyRunner{running: true, version: "2.8.10"}
 
 	// Symlink config path rejected.
@@ -321,8 +321,8 @@ func TestHAProxyManagerSymlinksPermissionsAndExecRunner(t *testing.T) {
 	require.ErrorIs(t, err, ErrInsecurePermissions)
 
 	safeDir := filepath.Join(base, "safe-haproxy")
-	require.NoError(t, os.Mkdir(safeDir, 0o750))
-	require.NoError(t, os.Chmod(safeDir, 0o750))
+	require.NoError(t, os.Mkdir(safeDir, 0o700))
+	require.NoError(t, os.Chmod(safeDir, 0o700))
 	cfgPath := filepath.Join(safeDir, "haproxy.cfg")
 	require.NoError(t, os.WriteFile(cfgPath, sampleHAProxyConfigV1(), 0o644))
 	_, err = NewHAProxyManager(HAProxyManagerConfig{ConfigPath: cfgPath, Runner: runner})
@@ -345,19 +345,15 @@ func TestHAProxyManagerSymlinksPermissionsAndExecRunner(t *testing.T) {
 	assert.Equal(t, "2.8.10-1~bpo12+1", parseHAProxyVersionOutput("HAProxy version 2.8.10-1~bpo12+1 2024/06/14 - https://haproxy.org/\nStatus: LTS"))
 	assert.Equal(t, "2.4.22", parseHAProxyVersionOutput("HA-Proxy version 2.4.22 2023/02/14 - https://haproxy.org/"))
 
-	_, err = NewExecHAProxyRunner(ExecHAProxyRunnerConfig{ServiceName: "bad;svc"})
+	_, err = NewExecHAProxyRunner(ExecHAProxyRunnerConfig{HAProxyBin: "haproxy\n--bad"})
 	require.ErrorIs(t, err, ErrInvalidRunnerConfig)
 
 	scriptDir := t.TempDir()
 	fakeHaproxy := filepath.Join(scriptDir, "fake-haproxy.sh")
 	require.NoError(t, os.WriteFile(fakeHaproxy, []byte("#!/bin/sh\nif [ \"$1\" = \"-v\" ]; then echo 'HAProxy version 2.8.10 2024/06/14'; exit 0; fi\nexit 0\n"), 0o700))
-	fakeSystemctl := filepath.Join(scriptDir, "fake-systemctl.sh")
-	require.NoError(t, os.WriteFile(fakeSystemctl, []byte("#!/bin/sh\nif [ \"$1\" = \"show\" ]; then echo 'InvocationID=hp-inv-1'; echo 'MainPID=9001'; echo 'ExecMainStartTimestampMonotonic=555'; exit 0; fi\nexit 0\n"), 0o700))
 
 	execRunner, err := NewExecHAProxyRunner(ExecHAProxyRunnerConfig{
-		HAProxyBin:   fakeHaproxy,
-		SystemctlBin: fakeSystemctl,
-		ServiceName:  "haproxy",
+		HAProxyBin: fakeHaproxy,
 	})
 	require.NoError(t, err)
 	ver, err := execRunner.Version(context.Background())
@@ -365,8 +361,8 @@ func TestHAProxyManagerSymlinksPermissionsAndExecRunner(t *testing.T) {
 	assert.Equal(t, "2.8.10", ver)
 	active, err := execRunner.IsRunning(context.Background())
 	require.NoError(t, err)
-	assert.True(t, active)
+	assert.False(t, active)
 	id, err := execRunner.InstanceID(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, "hp-inv-1:9001:555", id)
+	assert.Empty(t, id)
 }

@@ -124,55 +124,39 @@ func TestNoneCoreManagerOperationsFailClosed(t *testing.T) {
 	require.ErrorIs(t, err, ErrUnsupportedCoreOperation)
 }
 
-func TestExecRunnersStopSubprocess(t *testing.T) {
-	dir := t.TempDir()
-	logFile := filepath.Join(dir, "systemctl.log")
-	fakeSystemctl := filepath.Join(dir, "fake-systemctl.sh")
-	script := "#!/bin/sh\necho \"$@\" >> \"" + logFile + "\"\nif [ \"$2\" = \"fail-svc\" ]; then echo \"unit failed -----BEGIN PRIVATE KEY-----\" >&2; exit 1; fi\nexit 0\n"
-	require.NoError(t, os.WriteFile(fakeSystemctl, []byte(script), 0o700))
-
+func TestExecRunnersSupervisorDelegation(t *testing.T) {
 	ctx := context.Background()
-
 	xRunner, err := NewExecXrayRunner(ExecXrayRunnerConfig{
-		XrayBin:      "/usr/local/bin/xray",
-		SystemctlBin: fakeSystemctl,
-		ServiceName:  "xray",
+		XrayBin: "/usr/local/bin/xray",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "/usr/local/bin/xray", xRunner.BinaryPath())
 	require.NoError(t, xRunner.Stop(ctx))
+	running, err := xRunner.IsRunning(ctx)
+	require.NoError(t, err)
+	assert.False(t, running)
+	id, err := xRunner.InstanceID(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, id)
+	require.ErrorIs(t, xRunner.Restart(ctx), ErrCoreUnavailable)
 
 	hpRunner, err := NewExecHAProxyRunner(ExecHAProxyRunnerConfig{
-		HAProxyBin:   "/usr/sbin/haproxy",
-		SystemctlBin: fakeSystemctl,
-		ServiceName:  "haproxy",
+		HAProxyBin: "/usr/sbin/haproxy",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "/usr/sbin/haproxy", hpRunner.BinaryPath())
 	require.NoError(t, hpRunner.Stop(ctx))
+	require.ErrorIs(t, hpRunner.Restart(ctx), ErrCoreUnavailable)
+	require.ErrorIs(t, hpRunner.Reload(ctx), ErrCoreUnavailable)
 
-	logged, err := os.ReadFile(logFile)
-	require.NoError(t, err)
-	assert.Equal(t, "stop xray\nstop haproxy\n", string(logged))
-
-	// Error output is sanitized on failure.
-	failXray, err := NewExecXrayRunner(ExecXrayRunnerConfig{
-		SystemctlBin: fakeSystemctl,
-		ServiceName:  "fail-svc",
+	sbRunner, err := NewExecSingboxRunner(ExecSingboxRunnerConfig{
+		SingboxBin: "/usr/local/bin/sing-box",
 	})
 	require.NoError(t, err)
-	err = failXray.Stop(ctx)
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "PRIVATE KEY")
-
-	failHP, err := NewExecHAProxyRunner(ExecHAProxyRunnerConfig{
-		SystemctlBin: fakeSystemctl,
-		ServiceName:  "fail-svc",
-	})
-	require.NoError(t, err)
-	err = failHP.Stop(ctx)
-	require.Error(t, err)
-	assert.NotContains(t, err.Error(), "PRIVATE KEY")
+	assert.Equal(t, "/usr/local/bin/sing-box", sbRunner.BinaryPath())
+	require.NoError(t, sbRunner.Stop(ctx))
+	require.ErrorIs(t, sbRunner.Restart(ctx), ErrCoreUnavailable)
+	require.ErrorIs(t, sbRunner.Reload(ctx), ErrCoreUnavailable)
 }
 
 func TestCoreControllerTransitionsPersistenceAndRollback(t *testing.T) {
@@ -793,4 +777,109 @@ func (c *toctouSyncMismatchCore) CoreType() string {
 
 func (c *toctouSyncMismatchCore) SyncUsers(_ context.Context, _ proto.SyncUsersRequest) (proto.SyncUsersResponse, error) {
 	return proto.SyncUsersResponse{}, ErrCoreTypeMismatch
+}
+
+func TestCoreControllerStartRuntimeReattachBootAndStoppedFlag(t *testing.T) {
+	ctx := context.Background()
+	base := t.TempDir()
+	require.NoError(t, os.Chmod(base, 0o700))
+	rtDir := filepath.Join(base, "runtime")
+	logsDir := filepath.Join(base, "logs")
+	statePath := filepath.Join(base, "state.json")
+	cfgDir := filepath.Join(rtDir, CoreTypeXray)
+	require.NoError(t, os.MkdirAll(cfgDir, 0o700))
+	cfgPath := filepath.Join(cfgDir, "config.json")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`{}`), 0o600))
+
+	// 1. Intentional Stop() persists stopped=true; StartRuntime must NOT auto-start it.
+	sup1, err := NewProcessSupervisor(ProcessSupervisorConfig{
+		RuntimeDir:   rtDir,
+		LogsDir:      logsDir,
+		StopTimeout:  500 * time.Millisecond,
+		StartupGrace: 100 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = sup1.Close() }()
+
+	xRunner := &stoppableMockXrayRunner{
+		mockXrayRunner: mockXrayRunner{running: false, version: "25.4.0"},
+	}
+	ctrl1, err := NewCoreController(CoreControllerConfig{
+		InitialCoreType: CoreTypeXray,
+		StatePath:       statePath,
+		Supervisor:      sup1,
+		XrayRunner:      xRunner,
+		XrayConfigPath:  cfgPath,
+	})
+	require.NoError(t, err)
+	defer func() { _ = ctrl1.Close() }()
+
+	stopResp, err := ctrl1.Stop(ctx)
+	require.NoError(t, err)
+	assert.True(t, stopResp.Stopped)
+
+	ctrl2, err := NewCoreController(CoreControllerConfig{
+		InitialCoreType: CoreTypeNone,
+		StatePath:       statePath,
+		Supervisor:      sup1,
+		XrayRunner:      xRunner,
+		XrayConfigPath:  cfgPath,
+	})
+	require.NoError(t, err)
+	defer func() { _ = ctrl2.Close() }()
+	assert.Equal(t, CoreTypeXray, ctrl2.CoreType())
+	ctrl2.StartRuntime(ctx)
+	assert.Equal(t, 0, xRunner.restartCalls, "intentionally stopped core must not auto-start on boot")
+
+	// 2. When stopped=false and config + binary exist, StartRuntime auto-starts the core.
+	require.NoError(t, savePersistedCoreState(statePath, CoreTypeXray, false, time.Now()))
+	ctrl3, err := NewCoreController(CoreControllerConfig{
+		InitialCoreType: CoreTypeNone,
+		StatePath:       statePath,
+		Supervisor:      sup1,
+		XrayRunner:      xRunner,
+		XrayConfigPath:  cfgPath,
+	})
+	require.NoError(t, err)
+	defer func() { _ = ctrl3.Close() }()
+	ctrl3.StartRuntime(ctx)
+	assert.Equal(t, 1, xRunner.restartCalls, "active unstopped core should auto-start on boot")
+
+	// 3. Reattach adopts a live process without calling Restart.
+	supRe, err := NewProcessSupervisor(ProcessSupervisorConfig{
+		RuntimeDir:     rtDir,
+		LogsDir:        logsDir,
+		KeepCoreOnExit: true,
+		StopTimeout:    500 * time.Millisecond,
+		StartupGrace:   100 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	spec := helperSpec(t, rtDir, CoreTypeXray, "stay", 0)
+	require.NoError(t, supRe.Start(ctx, spec))
+	id1 := supRe.InstanceID(CoreTypeXray)
+	require.NoError(t, supRe.Close())
+
+	supRe2, err := NewProcessSupervisor(ProcessSupervisorConfig{
+		RuntimeDir:           rtDir,
+		LogsDir:              logsDir,
+		StopTimeout:          500 * time.Millisecond,
+		ExternalPollInterval: 50 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = supRe2.Close() }()
+
+	xRunner2 := &stoppableMockXrayRunner{mockXrayRunner: mockXrayRunner{version: "25.4.0"}}
+	ctrl4, err := NewCoreController(CoreControllerConfig{
+		InitialCoreType: CoreTypeNone,
+		StatePath:       statePath,
+		Supervisor:      supRe2,
+		XrayRunner:      xRunner2,
+		XrayConfigPath:  cfgPath,
+	})
+	require.NoError(t, err)
+	defer func() { _ = ctrl4.Close() }()
+	ctrl4.StartRuntime(ctx)
+	assert.True(t, supRe2.IsRunning(CoreTypeXray))
+	assert.Equal(t, id1, supRe2.InstanceID(CoreTypeXray))
+	assert.Equal(t, 0, xRunner2.restartCalls, "reattach must not restart surviving core")
 }

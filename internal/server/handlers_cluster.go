@@ -847,6 +847,11 @@ func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Reques
 		res, err = s.nodes.SwitchNodeCore(switchCtx, node.ID, nextCore)
 	}
 	if err != nil {
+		s.effectiveLogger().Warn("node core switch failed",
+			"node_id", node.ID,
+			"target_core", nextCore,
+			"error", sanitizeReconcileDiagnosticText(err.Error(), maxReconcileLogRunes),
+		)
 		s.writeCoreSwitchError(w, err)
 		return false
 	}

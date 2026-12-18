@@ -12,6 +12,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -57,7 +58,6 @@ type ServerConfig struct {
 	MirrorServer  *MirrorServer
 	TLSCertStore  *TLSCertStore
 	TLSCertsDir   string
-	XrayGroupRead bool
 	ACMEChallenge *MirrorServer
 }
 
@@ -83,7 +83,6 @@ type Server struct {
 	acmeChallenge *MirrorServer
 	tlsCertStore  *TLSCertStore
 	tlsCertsDir   string
-	xrayGroupRead bool
 	tlsCertMu     sync.Mutex
 	handler       http.Handler
 	trafficPollMu sync.Mutex
@@ -154,7 +153,6 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		acmeChallenge: cfg.ACMEChallenge,
 		tlsCertStore:  cfg.TLSCertStore,
 		tlsCertsDir:   strings.TrimSpace(cfg.TLSCertsDir),
-		xrayGroupRead: cfg.XrayGroupRead,
 	}
 	s.handler = s.buildHandler()
 	return s, nil
@@ -361,6 +359,7 @@ func (s *Server) buildHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
+				s.errorLog.Printf("http: panic recovered: %s", SanitizeText(fmt.Sprint(rec), 200))
 				proto.WriteError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 			}
 		}()
@@ -475,6 +474,7 @@ func (s *Server) handleSyncMirrors(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ErrMirrorBind):
 			proto.WriteError(w, http.StatusUnprocessableEntity, "mirror_bind_failed", SanitizeError(err))
 		default:
+			s.errorLog.Printf("mirrors: sync failed: %s", SanitizeError(err))
 			proto.WriteError(w, http.StatusInternalServerError, "mirror_sync_error", SanitizeError(err))
 		}
 		return
@@ -504,6 +504,7 @@ func (s *Server) handleMirrorACMEChallenge(w http.ResponseWriter, r *http.Reques
 		case errors.Is(err, ErrMirrorBind):
 			proto.WriteError(w, http.StatusUnprocessableEntity, "mirror_bind_failed", SanitizeError(err))
 		default:
+			s.errorLog.Printf("mirrors: acme challenge failed: %s", SanitizeError(err))
 			proto.WriteError(w, http.StatusInternalServerError, "acme_challenge_error", SanitizeError(err))
 		}
 		return
@@ -528,8 +529,7 @@ func (s *Server) resolveTLSCertStore() (*TLSCertStore, error) {
 		return s.tlsCertStore, nil
 	}
 	store, err := NewTLSCertStore(TLSCertStoreConfig{
-		CertsDir:       s.tlsCertsDir,
-		AllowGroupRead: s.xrayGroupRead,
+		CertsDir: s.tlsCertsDir,
 	})
 	if err != nil {
 		return nil, err
@@ -546,11 +546,13 @@ func (s *Server) handleSyncTLSCerts(w http.ResponseWriter, r *http.Request) {
 	}
 	certStore, err := s.resolveTLSCertStore()
 	if err != nil {
+		s.errorLog.Printf("tls_certs: resolve store failed: %s", SanitizeError(err))
 		writeTLSCertSyncError(w, err)
 		return
 	}
 	resp, err := certStore.Sync(req)
 	if err != nil {
+		s.errorLog.Printf("tls_certs: sync failed: %s", SanitizeError(err))
 		writeTLSCertSyncError(w, err)
 		return
 	}
@@ -596,6 +598,7 @@ func writeTLSCertSyncError(w http.ResponseWriter, err error) {
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	sys, err := s.sysMetrics.Collect()
 	if err != nil {
+		s.errorLog.Printf("metrics: collect host metrics failed: %s", SanitizeError(err))
 		proto.WriteError(w, http.StatusInternalServerError, "metrics_error", "failed to collect host metrics")
 		return
 	}
@@ -707,6 +710,7 @@ func (s *Server) writeCommittedMetrics(
 		UserOnlineIPs: tm.UserOnlineIPs,
 	})
 	if merr != nil {
+		s.errorLog.Printf("metrics: marshal response failed: %s", SanitizeError(merr))
 		proto.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to encode response")
 		return
 	}
@@ -730,6 +734,7 @@ func (s *Server) writeCommittedMetrics(
 func (s *Server) handleGetCoreConfig(w http.ResponseWriter, r *http.Request) {
 	resp, err := s.core.GetConfig(r.Context())
 	if err != nil {
+		s.errorLog.Printf("core: get config failed: %s", SanitizeError(err))
 		writeCoreConfigError(w, err, "config_error", "failed to read core configuration")
 		return
 	}
@@ -744,6 +749,7 @@ func (s *Server) handleApplyCoreConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.core.ApplyConfig(r.Context(), req)
 	if err != nil {
+		s.errorLog.Printf("core: apply config failed: %s", SanitizeError(err))
 		writeCoreConfigError(w, err, "apply_error", "failed to apply core configuration")
 		return
 	}
@@ -758,6 +764,7 @@ func (s *Server) handleValidateCoreConfig(w http.ResponseWriter, r *http.Request
 	}
 	resp, err := s.core.ValidateConfig(r.Context(), req)
 	if err != nil {
+		s.errorLog.Printf("core: validate config failed: %s", SanitizeError(err))
 		writeCoreConfigError(w, err, "validate_error", "failed to validate core configuration")
 		return
 	}
@@ -776,6 +783,7 @@ func (s *Server) handleRestartCore(w http.ResponseWriter, r *http.Request) {
 			proto.WriteError(w, http.StatusConflict, "unsupported_operation", SanitizeError(rerr))
 			return
 		}
+		s.errorLog.Printf("core: restart failed: %s", SanitizeError(rerr))
 		proto.WriteError(w, http.StatusInternalServerError, "restart_error", "failed to restart core")
 		return
 	}
@@ -795,6 +803,7 @@ func (s *Server) handleActivateCore(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := ctrl.Activate(r.Context(), req.CoreType)
 	if err != nil {
+		s.errorLog.Printf("core: activate %q failed: %s", SanitizeText(req.CoreType, 32), SanitizeError(err))
 		writeCoreActivateError(w, err)
 		return
 	}
@@ -816,6 +825,7 @@ func (s *Server) handleStopCore(w http.ResponseWriter, r *http.Request) {
 				proto.WriteError(w, http.StatusConflict, "unsupported_operation", SanitizeError(err))
 				return
 			}
+			s.errorLog.Printf("core: stop failed: %s", SanitizeError(err))
 			proto.WriteError(w, http.StatusInternalServerError, "stop_error", "failed to stop core")
 			return
 		}
@@ -857,6 +867,7 @@ func (s *Server) handleInstallCore(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.coreInstaller.StartURLInstall(req)
 	if err != nil {
+		s.errorLog.Printf("core: install %q failed: %s", SanitizeText(req.CoreType, 32), SanitizeError(err))
 		writeCoreInstallError(w, err)
 		return
 	}
@@ -884,6 +895,7 @@ func (s *Server) handleInstallCoreUpload(w http.ResponseWriter, r *http.Request)
 	limitedBody := http.MaxBytesReader(w, r.Body, maxCoreArtifactBytes)
 	resp, err := s.coreInstaller.StartUploadInstall(params, limitedBody)
 	if err != nil {
+		s.errorLog.Printf("core: upload install failed: %s", SanitizeError(err))
 		writeCoreInstallError(w, err)
 		return
 	}
@@ -935,6 +947,14 @@ func writeCoreActivateError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrInsecurePermissions):
 		proto.WriteError(w, http.StatusInternalServerError, "fs_error", "insecure file or directory permissions")
 	default:
+		var (
+			pathErr *os.PathError
+			linkErr *os.LinkError
+		)
+		if errors.As(err, &pathErr) || errors.As(err, &linkErr) {
+			proto.WriteError(w, http.StatusInternalServerError, "activate_error", "core activation filesystem error")
+			return
+		}
 		proto.WriteError(w, http.StatusInternalServerError, "activate_error", SanitizeError(err))
 	}
 }
@@ -978,6 +998,7 @@ func (s *Server) handleApplyXrayConfig(w http.ResponseWriter, r *http.Request) {
 		NoRestart:    req.NoRestart,
 	})
 	if err != nil {
+		s.errorLog.Printf("xray: apply config failed: %s", SanitizeError(err))
 		writeCoreConfigError(w, err, "apply_error", "failed to apply xray configuration")
 		return
 	}
@@ -1018,6 +1039,7 @@ func (s *Server) handleSyncUsers(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ErrInvalidSyncRequest):
 			proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
 		default:
+			s.errorLog.Printf("xray: sync users failed: %s", SanitizeError(err))
 			proto.WriteError(w, http.StatusInternalServerError, "sync_error", "failed to sync xray users")
 		}
 		return
@@ -1046,6 +1068,7 @@ func (s *Server) handleProbeUpstream(w http.ResponseWriter, r *http.Request) {
 			proto.WriteError(w, http.StatusServiceUnavailable, "probe_unavailable", SanitizeError(err))
 			return
 		}
+		s.errorLog.Printf("probe: upstream failed: %s", SanitizeError(err))
 		proto.WriteError(w, http.StatusInternalServerError, "probe_error", "failed to execute upstream probe")
 		return
 	}
@@ -1070,6 +1093,7 @@ func (s *Server) handleProbeTransit(w http.ResponseWriter, r *http.Request) {
 			proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
 			return
 		}
+		s.errorLog.Printf("probe: transit failed: %s", SanitizeError(err))
 		proto.WriteError(w, http.StatusInternalServerError, "probe_error", "failed to execute transit probe")
 		return
 	}
@@ -1097,6 +1121,7 @@ func (s *Server) handleRestartXray(w http.ResponseWriter, r *http.Request) {
 			proto.WriteError(w, http.StatusConflict, "core_type_mismatch", SanitizeError(err))
 			return
 		}
+		s.errorLog.Printf("xray: restart failed: %s", SanitizeError(err))
 		proto.WriteError(w, http.StatusInternalServerError, "restart_error", "failed to restart xray")
 		return
 	}

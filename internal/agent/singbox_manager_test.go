@@ -81,8 +81,8 @@ func shaHexString(data string) string {
 
 func TestSingboxManagerValidateApplyRollbackAndPermissions(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "work")
-	require.NoError(t, os.MkdirAll(dir, 0o750))
-	cfgDir := filepath.Join(dir, "etc-sing-box")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	cfgDir := filepath.Join(dir, "runtime-singbox")
 	cfgPath := filepath.Join(cfgDir, "config.json")
 	lastGoodPath := filepath.Join(dir, "last-good.json")
 
@@ -96,7 +96,6 @@ func TestSingboxManagerValidateApplyRollbackAndPermissions(t *testing.T) {
 		ConfigPath:          cfgPath,
 		LastGoodPath:        lastGoodPath,
 		TempBaseDir:         dir,
-		AllowGroupRead:      true,
 		Runner:              runner,
 		HealthCheckAttempts: 2,
 		HealthCheckInterval: time.Millisecond,
@@ -124,7 +123,7 @@ func TestSingboxManagerValidateApplyRollbackAndPermissions(t *testing.T) {
 	assert.Equal(t, "1.11.4", valResp.CoreVersion)
 	require.Len(t, runner.testedConfigs, 1)
 
-	// Apply valid config -> atomic 0640 write and graceful reload.
+	// Apply valid config -> atomic 0600 write and graceful reload.
 	applyResp, err := mgr.ApplyConfig(ctx, proto.ApplyCoreConfigRequest{
 		CoreType:     CoreTypeSingbox,
 		Config:       cfg1,
@@ -135,7 +134,7 @@ func TestSingboxManagerValidateApplyRollbackAndPermissions(t *testing.T) {
 	assert.Equal(t, 1, runner.reloads)
 	fi, err := os.Stat(cfgPath)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o640), fi.Mode().Perm())
+	assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
 
 	getResp, err := mgr.GetConfig(ctx)
 	require.NoError(t, err)
