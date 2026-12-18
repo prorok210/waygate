@@ -208,6 +208,7 @@ const singboxMultiprotocolConfig: Record<string, unknown> = {
   client_inbounds: [
     {
       tag: 'hy2-8443',
+      label: 'Hysteria2 Edge',
       protocol: 'hysteria2',
       port: 8443,
       security_mode: 'tls',
@@ -221,6 +222,7 @@ const singboxMultiprotocolConfig: Record<string, unknown> = {
     },
     {
       tag: 'tuic-9443',
+      label: 'TUIC v5 Backup',
       protocol: 'tuic',
       port: 9443,
       security_mode: 'tls',

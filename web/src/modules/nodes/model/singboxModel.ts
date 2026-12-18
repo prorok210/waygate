@@ -1,5 +1,6 @@
-import type { SingboxInboundConfig } from '@/api/types';
+import type { NodeDTO, SingboxInboundConfig } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
+import { isDomainHostname } from './clientInboundsModel';
 import { cloneConfigObject, isRecord } from './nodeCoreModel';
 
 export type SingboxProtocol = 'hysteria2' | 'tuic' | 'anytls' | 'vless';
@@ -199,6 +200,40 @@ export function createDefaultSingboxInbound(
 export function isSingboxInboundUDP(protocol: string): boolean {
   const p = protocol.trim().toLowerCase();
   return p === 'hysteria2' || p === 'tuic';
+}
+
+export interface SingboxInboundDisplayMeta {
+  secMode: 'reality' | 'tls' | 'none';
+  primarySni: string;
+  cdnHost: string;
+  isUdp: boolean;
+}
+
+export function resolveSingboxInboundDisplay(
+  inbound: SingboxInboundConfig,
+  node?: Pick<NodeDTO, 'public_domain' | 'reality_sni'>,
+): SingboxInboundDisplayMeta {
+  const secRaw = inbound.protocol === 'vless' ? (inbound.security_mode || 'reality').toLowerCase() : 'tls';
+  const secMode: 'reality' | 'tls' | 'none' =
+    secRaw === 'tls' ? 'tls' : secRaw === 'none' ? 'none' : 'reality';
+  const cdnHost = (inbound.cdn_host ?? '').trim();
+
+  let primarySni = '';
+  if (secMode === 'reality') {
+    primarySni = (inbound.reality_sni || node?.reality_sni || '').trim();
+  } else if (secMode === 'tls') {
+    const cdnDomainFallback = isDomainHostname(cdnHost) ? cdnHost : '';
+    primarySni = (inbound.tls_sni ?? '').trim() || node?.public_domain?.trim() || cdnDomainFallback;
+  } else {
+    primarySni = cdnHost || node?.public_domain?.trim() || '';
+  }
+
+  return {
+    secMode,
+    primarySni,
+    cdnHost,
+    isUdp: isSingboxInboundUDP(inbound.protocol),
+  };
 }
 
 export function validateSingboxConfig(coreConfig: Record<string, unknown>, t: TranslateFn): string | null {
