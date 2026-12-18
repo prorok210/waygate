@@ -106,7 +106,13 @@ export function NodeXrayInboundsSpecCard({
   );
 
   if (inbounds.length === 0) {
-    return null;
+    return (
+      <SpecCard title={t('nodes.coreTab.clientInboundsTitle')}>
+        <p data-testid="node-xray-inbounds-spec-empty" className="type-meta text-fg-muted">
+          {t('cores.xrayForm.inboundsNoneEnabledHint')}
+        </p>
+      </SpecCard>
+    );
   }
 
   const securityLabel = (mode: string) => {

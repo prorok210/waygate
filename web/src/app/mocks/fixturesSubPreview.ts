@@ -145,6 +145,19 @@ export function buildMockNodeSubscriptionPreviews(
     };
   }
   if (coreType !== 'xray') return undefined;
+  if (
+    coreConfig.primary_inbound_enabled === false &&
+    (!Array.isArray(coreConfig.client_inbounds) || coreConfig.client_inbounds.length === 0)
+  ) {
+    return {
+      vless: '',
+      clash: '',
+      singbox: '',
+      xray: '',
+      endpoints_count: 0,
+      synthetic: false,
+    };
+  }
 
   const secMode = asStr(coreConfig.security_mode, 'reality');
   const transport = asStr(coreConfig.client_transport, node.client_transport || 'xhttp');

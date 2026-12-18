@@ -9237,6 +9237,10 @@ components:
           maximum: 65535
         xhttp_download:
           $ref: "#/components/schemas/XrayXHTTPDownloadConfig"
+        primary_inbound_enabled:
+          type: boolean
+          default: true
+          description: "Enables or disables the node's root primary client inbound (tag: \"\"). Set to false for transit/exit-only nodes or nodes using only named client_inbounds."
         client_inbounds:
           type: array
           maxItems: 16

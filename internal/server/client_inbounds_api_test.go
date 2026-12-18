@@ -259,3 +259,61 @@ func TestPatchNodeBlocksCoreSwitchOnDisabledMultiHopNamedInboundAndMirrorPortCol
 	require.Equal(t, http.StatusConflict, mirrorColRec.Code, mirrorColRec.Body.String())
 	assert.Contains(t, mirrorColRec.Body.String(), "2053")
 }
+
+func TestDisableXrayPrimaryInboundGuardsAndDTO(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+
+	rec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "xr-opt-primary",
+		"agent_addr":          "10.250.0.79:9223",
+		"core_type":           "xray",
+		"public_ipv4":         "198.51.100.79",
+		"wg_ip":               "10.250.0.79",
+		"reality_sni":         "primary.example.com",
+		"reality_private_key": kp.PrivateKey,
+		"reality_public_key":  kp.PublicKey,
+		"reality_short_id":    kp.ShortID,
+		"core_config":         map[string]any{"client_transport": "xhttp"},
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var node NodeDTO
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &node))
+	require.Len(t, node.ClientInbounds, 1)
+
+	ch := &store.Chain{
+		Name:       "primary-bound",
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
+	}
+	require.NoError(t, env.st.CreateChain(ctx, ch))
+
+	// Disabling primary inbound while a chain targets "" must fail closed with 409 conflict.
+	conflictRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10), map[string]any{
+		"core_config": map[string]any{
+			"client_transport":        "xhttp",
+			"primary_inbound_enabled": false,
+		},
+	}, sess)
+	require.Equal(t, http.StatusConflict, conflictRec.Code, conflictRec.Body.String())
+	assert.Contains(t, conflictRec.Body.String(), "primary client inbound")
+
+	require.NoError(t, env.st.DeleteChain(ctx, ch.ID))
+
+	// Once unbound, disabling primary inbound succeeds and NodeDTO.client_inbounds omits primary.
+	okRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10), map[string]any{
+		"core_config": map[string]any{
+			"client_transport":        "xhttp",
+			"primary_inbound_enabled": false,
+		},
+	}, sess)
+	require.Equal(t, http.StatusOK, okRec.Code, okRec.Body.String())
+	var updated NodeDTO
+	require.NoError(t, json.Unmarshal(okRec.Body.Bytes(), &updated))
+	assert.Empty(t, updated.ClientInbounds)
+}

@@ -448,24 +448,41 @@ func collectAndCheckClientInboundPorts(
 	primaryUsesMux bool,
 	primarySec, primaryRealityMode string,
 ) (map[int]string, error) {
-	allClientPorts := map[int]string{primaryListenPort: "primary"}
+	primaryEnabled := cfg.EffectivePrimaryInboundEnabled()
+	allClientPorts := make(map[int]string, len(cfg.ClientInbounds)+1)
+	if primaryEnabled {
+		allClientPorts[primaryListenPort] = "primary"
+	}
 	checkPrimaryCover := primarySec == xray.SecurityModeReality && primaryRealityMode == xray.RealityModeSelfSteal && cfg.CoverTLSPort > 0
 	for _, inb := range cfg.ClientInbounds {
 		if inb.Port == transitPort {
 			return nil, fmt.Errorf("core: client_inbound %q port %d collides with transit_port (%d)", inb.Tag, inb.Port, transitPort)
 		}
-		if inb.Port == primaryListenPort {
-			return nil, fmt.Errorf("core: client_inbound %q port %d collides with primary inbound listen port (%d)", inb.Tag, inb.Port, primaryListenPort)
-		}
-		if primaryUsesMux && inb.Port == xray.DefaultPublicPort && !inb.EffectiveBehindSNIMux() && firstNonEmpty(inb.SecurityMode, xray.SecurityModeReality) != xray.SecurityModeNone {
-			return nil, fmt.Errorf("core: client_inbound %q cannot bind public port %d when node exit_sni_mux is enabled", inb.Tag, xray.DefaultPublicPort)
-		}
-		if checkPrimaryCover && inb.Port == primaryCoverPort {
-			return nil, fmt.Errorf("core: client_inbound %q port %d collides with primary cover_tls_port (%d)", inb.Tag, inb.Port, primaryCoverPort)
+		if primaryEnabled {
+			if err := checkNamedInboundAgainstPrimary(inb, primaryListenPort, primaryCoverPort, primaryUsesMux, checkPrimaryCover); err != nil {
+				return nil, err
+			}
 		}
 		allClientPorts[inb.Port] = inb.Tag
 	}
 	return allClientPorts, nil
+}
+
+func checkNamedInboundAgainstPrimary(
+	inb XrayClientInboundConfig,
+	primaryListenPort, primaryCoverPort int,
+	primaryUsesMux, checkPrimaryCover bool,
+) error {
+	if inb.Port == primaryListenPort {
+		return fmt.Errorf("core: client_inbound %q port %d collides with primary inbound listen port (%d)", inb.Tag, inb.Port, primaryListenPort)
+	}
+	if primaryUsesMux && inb.Port == xray.DefaultPublicPort && !inb.EffectiveBehindSNIMux() && firstNonEmpty(inb.SecurityMode, xray.SecurityModeReality) != xray.SecurityModeNone {
+		return fmt.Errorf("core: client_inbound %q cannot bind public port %d when node exit_sni_mux is enabled", inb.Tag, xray.DefaultPublicPort)
+	}
+	if checkPrimaryCover && inb.Port == primaryCoverPort {
+		return fmt.Errorf("core: client_inbound %q port %d collides with primary cover_tls_port (%d)", inb.Tag, inb.Port, primaryCoverPort)
+	}
+	return nil
 }
 
 func validateNamedInboundCoverPort(
@@ -501,7 +518,7 @@ func validateNamedInboundCoverPort(
 }
 
 // ClientInbounds implements ClientInboundProvider for XrayDriver, returning the primary
-// inbound (tag="") followed by every configured entry in core_config.client_inbounds.
+// inbound (tag="") when enabled followed by every configured entry in core_config.client_inbounds.
 func (d *XrayDriver) ClientInbounds(nc NodeContext) ([]ClientInboundDescriptor, error) {
 	n := nc.NormalizedNode()
 	cfg, err := XrayCoreConfigFromNode(n)
@@ -509,7 +526,9 @@ func (d *XrayDriver) ClientInbounds(nc NodeContext) ([]ClientInboundDescriptor, 
 		return nil, err
 	}
 	out := make([]ClientInboundDescriptor, 0, 1+len(cfg.ClientInbounds))
-	out = append(out, buildPrimaryXrayInboundDescriptor(&cfg, n))
+	if cfg.EffectivePrimaryInboundEnabled() {
+		out = append(out, buildPrimaryXrayInboundDescriptor(&cfg, n))
+	}
 	for _, inb := range cfg.ClientInbounds {
 		out = append(out, buildNamedXrayInboundDescriptor(&cfg, n, inb))
 	}

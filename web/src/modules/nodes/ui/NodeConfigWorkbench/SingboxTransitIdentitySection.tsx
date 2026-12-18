@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
+import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import { parseOptionalUnsignedInt } from '@/common/numericInput';
-import { Button, FormField, Key, Select, TextInput } from '@/common/ui';
+import { Button, Check, Copy, FormField, Key, Select, TextInput, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { updateTopConfigField } from '../../model/nodeCoreModel';
 import { formatNodePortError } from '../../model/nodeNumericValidation';
@@ -28,6 +29,15 @@ export function SingboxTransitIdentitySection({
   onChangeConfig,
 }: SingboxTransitIdentitySectionProps) {
   const { t } = useI18n();
+  const { toast } = useToast();
+  const { copiedKey, copy } = useCopyFeedback({
+    onSuccess: () =>
+      toast({
+        severity: 'success',
+        title: t('common.copied', { label: t('cores.xrayForm.generatedPublicKey') }),
+      }),
+    onError: () => toast({ severity: 'error', title: t('common.copyFailed') }),
+  });
   const values = useMemo(() => resolveSingboxGlobalValues(coreConfig), [coreConfig]);
   const update = (key: string, val: unknown) => onChangeConfig(updateTopConfigField(coreConfig, key, val));
 
@@ -102,14 +112,32 @@ export function SingboxTransitIdentitySection({
             {t('cores.xrayForm.nodeRealityKeypairTitle')}
           </span>
           {realityPublicKey ? (
-            <code
-              data-testid="singbox-reality-public-key"
-              translate="no"
-              title={realityPublicKey}
-              className="type-mono-sm text-fg-secondary"
-            >
-              {truncateKey(realityPublicKey)}
-            </code>
+            <div className="flex items-center gap-1.5">
+              <code
+                data-testid="singbox-reality-public-key"
+                translate="no"
+                title={realityPublicKey}
+                className="type-mono-sm text-fg-secondary"
+              >
+                {truncateKey(realityPublicKey)}
+              </code>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="size-7 shrink-0 p-0 text-fg-muted hover:text-fg"
+                data-testid="singbox-reality-public-key-copy"
+                aria-label={t('cores.xrayForm.copyRealityPublicKey')}
+                title={t('cores.xrayForm.copyRealityPublicKey')}
+                onClick={() => void copy('singbox-pub', realityPublicKey)}
+              >
+                {copiedKey === 'singbox-pub' ? (
+                  <Check size={13} className="text-ok" aria-hidden="true" />
+                ) : (
+                  <Copy size={13} aria-hidden="true" />
+                )}
+              </Button>
+            </div>
           ) : (
             <span className="type-meta text-fg-muted">{t('cores.xrayForm.nodeRealityKeypairUnset')}</span>
           )}

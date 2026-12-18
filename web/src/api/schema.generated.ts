@@ -5179,6 +5179,11 @@ export type components = {
             client_transport?: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
             /** @enum {string} */
             none_listen_addr?: "127.0.0.1" | "::1";
+            /**
+             * @description Enables or disables the node's root primary client inbound (tag: ""). Set to false for transit/exit-only nodes or nodes using only named client_inbounds.
+             * @default true
+             */
+            primary_inbound_enabled: boolean;
             security_mode?: components["schemas"]["XraySecurityMode"];
             tls_acme_challenge?: components["schemas"]["XrayTLSACMEChallenge"];
             tls_alpn?: ("h2" | "http/1.1" | "h3")[];

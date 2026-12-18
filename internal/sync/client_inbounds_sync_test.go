@@ -179,3 +179,59 @@ func TestResolveNodeProbeTargetsAndActiveInboundsCheck(t *testing.T) {
 	rawNode.ConfigMode = core.ConfigModeRaw
 	assert.True(t, checkGraphNodeInboundsForCore(&rawNode, chains[:2], []store.Node{rawNode}, []string{"custom-raw-in"}))
 }
+
+func TestDisableXrayPrimaryInboundPreviewAndConflict(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	priv, pub, sid := testRealityKeyPair(t)
+	encPriv, err := box.EncryptString(priv)
+	require.NoError(t, err)
+
+	xrayNode := &store.Node{
+		Name:                 "xray-zero-inb",
+		AgentAddr:            "10.250.0.48:9223",
+		CoreType:             core.CoreTypeXray,
+		CoreConfigJSON:       `{"client_transport":"xhttp"}`,
+		ConfigMode:           core.ConfigModeManaged,
+		PublicIPv4:           "198.51.100.48",
+		WGIP:                 "10.250.0.48",
+		RealityMode:          xray.RealityModeSelfSteal,
+		RealitySNI:           "zero.example.com",
+		CoverTLSPort:         9443,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.TransitTransportXHTTP,
+		RealityPrivateKeyEnc: encPriv,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, xrayNode))
+
+	ch := &store.Chain{
+		Name:       "primary-only",
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xrayNode.ID}},
+	}
+	require.NoError(t, st.CreateChain(ctx, ch))
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: &mapAgentFactory{clients: map[int64]AgentClient{xrayNode.ID: &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.0.0", running: true, validateValid: true}}},
+	})
+	require.NoError(t, err)
+
+	disableRaw := json.RawMessage(`{"client_transport":"xhttp","primary_inbound_enabled":false}`)
+	_, err = syncer.UpdateNodeConfig(ctx, xrayNode.ID, NodeConfigCandidate{CoreConfig: &disableRaw})
+	require.ErrorIs(t, err, ErrConfigConflict)
+
+	require.NoError(t, st.DeleteChain(ctx, ch.ID))
+
+	prev, err := syncer.PreviewNodeConfig(ctx, xrayNode.ID, NodeConfigCandidate{CoreConfig: &disableRaw})
+	require.NoError(t, err)
+	require.NotNil(t, prev.SubscriptionPreviews)
+	assert.Equal(t, 0, prev.SubscriptionPreviews.EndpointsCount)
+}

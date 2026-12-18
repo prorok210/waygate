@@ -203,6 +203,7 @@ export const coresEn = {
     applyKeysToNode: 'Apply keys to node',
     applyingKeys: 'Saving keys...',
     generatedPublicKey: 'Public Key',
+    copyRealityPublicKey: 'Copy REALITY public key',
     generatedShortId: 'Short ID',
     generatedKeyHint:
       'Short ID added to core config. Apply keys to the node record to persist the X25519 keypair.',
@@ -239,6 +240,7 @@ export const coresEn = {
     inboundsSubtitle:
       'Client-facing VLESS listeners on this node. Chains use the Primary inbound by default or select any named inbound by tag.',
     inboundsAddBtn: 'Add Inbound',
+    inboundsRestorePrimaryBtn: 'Restore default inbound',
     inboundsLimitReached: 'Maximum 16 additional client inbounds per node reached.',
     inboundsPrimaryBadge: 'Primary',
     inboundsPrimaryDeleteBlockedTitle: 'Cannot delete Primary inbound',
@@ -253,6 +255,8 @@ export const coresEn = {
     inboundsEmptyTitle: 'No additional client inbounds configured',
     inboundsEmptyHint:
       'All chains currently use the node primary inbound. Add an inbound to serve a second transport (for example Vision or WebSocket/CDN) on another port.',
+    inboundsNoneEnabledHint:
+      'No client inbounds are configured. This node operates as a transit/exit relay unless you add an inbound or restore the default inbound.',
     inboundsStagedBanner:
       'Client inbound changes are staged in your local draft. Click Save & Apply below to deploy them to the node.',
     inboundsDraftBadge: 'Draft',

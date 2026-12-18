@@ -87,42 +87,45 @@ export function projectMockNodeClientInbounds(node: NodeDTO): ClientInboundDescr
     if (typeof val === 'boolean') primaryAcceptProxy = val;
   }
 
-  const out: ClientInboundDescriptor[] = [
-    {
-      tag: '',
-      label: '',
-      is_default: true,
-      enabled: true,
-      protocol: 'vless',
-      network: 'tcp',
-      transport: asStr(cfg.client_transport, node.client_transport || 'xhttp') || 'xhttp',
-      security_mode: primarySec,
-      listen_port: primaryListenPort,
-      listen_scope: primaryMux || primarySec === 'none' ? 'loopback' : 'public',
-      published_port: primaryPubPort,
-      sni: primarySni || undefined,
-      alpn: asStrArray(cfg.tls_alpn),
-      tls_cert_source:
-        primarySec === 'tls'
-          ? asStr(cfg.tls_cert_source) === 'managed_acme'
-            ? 'managed_acme'
-            : 'custom'
-          : undefined,
-      tls_acme_challenge:
-        primarySec === 'tls' && asStr(cfg.tls_cert_source) === 'managed_acme'
-          ? asStr(cfg.tls_acme_challenge) === 'tls_alpn01'
-            ? 'tls_alpn01'
-            : 'dns01'
-          : undefined,
-      cdn_host: primaryCdnHost || undefined,
-      cdn_port: primaryCdnPort || undefined,
-      behind_sni_mux: primaryMux,
-      accept_proxy_protocol: primaryAcceptProxy,
-      supports_l4_passthrough: primarySec !== 'none',
-      sni_routable: primarySec !== 'none' && primarySni.length > 0,
-      wire_tag_prefix: 'client',
-    },
-  ];
+  const primaryEnabled = cfg.primary_inbound_enabled !== false;
+  const out: ClientInboundDescriptor[] = primaryEnabled
+    ? [
+        {
+          tag: '',
+          label: '',
+          is_default: true,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: asStr(cfg.client_transport, node.client_transport || 'xhttp') || 'xhttp',
+          security_mode: primarySec,
+          listen_port: primaryListenPort,
+          listen_scope: primaryMux || primarySec === 'none' ? 'loopback' : 'public',
+          published_port: primaryPubPort,
+          sni: primarySni || undefined,
+          alpn: asStrArray(cfg.tls_alpn),
+          tls_cert_source:
+            primarySec === 'tls'
+              ? asStr(cfg.tls_cert_source) === 'managed_acme'
+                ? 'managed_acme'
+                : 'custom'
+              : undefined,
+          tls_acme_challenge:
+            primarySec === 'tls' && asStr(cfg.tls_cert_source) === 'managed_acme'
+              ? asStr(cfg.tls_acme_challenge) === 'tls_alpn01'
+                ? 'tls_alpn01'
+                : 'dns01'
+              : undefined,
+          cdn_host: primaryCdnHost || undefined,
+          cdn_port: primaryCdnPort || undefined,
+          behind_sni_mux: primaryMux,
+          accept_proxy_protocol: primaryAcceptProxy,
+          supports_l4_passthrough: primarySec !== 'none',
+          sni_routable: primarySec !== 'none' && primarySni.length > 0,
+          wire_tag_prefix: 'client',
+        },
+      ]
+    : [];
 
   const rawList = cfg.client_inbounds;
   if (!Array.isArray(rawList)) return out;

@@ -304,12 +304,33 @@ export function validatePrimaryInboundDraft(params: {
   return errors;
 }
 
+export function isPrimaryInboundEnabled(coreConfig?: Record<string, unknown> | null): boolean {
+  return coreConfig?.primary_inbound_enabled !== false;
+}
+
+export function setPrimaryInboundEnabledConfig(
+  coreConfig: Record<string, unknown>,
+  enabled: boolean,
+): Record<string, unknown> {
+  const next = cloneConfigObject(coreConfig);
+  if (enabled) {
+    delete next.primary_inbound_enabled;
+  } else {
+    next.primary_inbound_enabled = false;
+  }
+  return next;
+}
+
 export function isPrimaryInboundStagedDiff(
   coreConfig: Record<string, unknown>,
   savedCoreConfig: Record<string, unknown> | undefined,
   node?: NodeDTO,
 ): boolean {
   if (!savedCoreConfig) return false;
+  const draftEnabled = isPrimaryInboundEnabled(coreConfig);
+  const savedEnabled = isPrimaryInboundEnabled(savedCoreConfig);
+  if (draftEnabled !== savedEnabled) return true;
+  if (!draftEnabled) return false;
   return (
     stableJson(draftFromPrimaryCoreConfig(coreConfig, node)) !==
     stableJson(draftFromPrimaryCoreConfig(savedCoreConfig, node))

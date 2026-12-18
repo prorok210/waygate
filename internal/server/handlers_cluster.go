@@ -1251,12 +1251,18 @@ func (s *Server) checkNodeClientInboundRefs(ctx context.Context, candidate *stor
 		return "", err
 	}
 
+	isXray := core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)).EffectiveCoreType() == core.CoreTypeXray
 	for _, c := range chains {
 		tag := strings.TrimSpace(c.ClientInboundTag)
-		if tag == "" {
+		if resolveChainTerminatingNodeID(c.Hops, prevByID) != candidate.ID && resolveChainTerminatingNodeID(c.Hops, candByID) != candidate.ID {
 			continue
 		}
-		if resolveChainTerminatingNodeID(c.Hops, prevByID) != candidate.ID && resolveChainTerminatingNodeID(c.Hops, candByID) != candidate.ID {
+		if tag == "" {
+			if isXray {
+				if _, found := core.FindClientInbound(inbounds, ""); !found {
+					return fmt.Sprintf("cannot disable primary client inbound on node %q while chain %q references it", candidate.Name, c.Name), nil
+				}
+			}
 			continue
 		}
 		desc, found := core.FindClientInbound(inbounds, tag)

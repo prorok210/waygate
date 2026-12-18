@@ -614,26 +614,28 @@ func populateXrayCoreSpec(dto *CoreSpecDTO) {
 
 func xrayDefaultConfigMap() map[string]any {
 	return map[string]any{
-		"client_transport":      xray.ClientTransportXHTTP,
-		"transit_transport":     xray.TransitTransportXHTTP,
-		"transit_security_mode": xray.SecurityModeReality,
-		"reality_mode":          xray.RealityModeSelfSteal,
-		"cover_tls_port":        9443,
-		"exit_sni_mux":          false,
-		"direct_port":           xray.DefaultDirectPort,
-		"transit_port":          xray.DefaultTransitPort,
-		"client_fingerprint":    xray.DefaultFingerprint,
-		"spider_x":              xray.DefaultSpiderX,
-		"xhttp_path":            xray.DefaultXHTTPPath,
-		"xhttp_mode":            xray.DefaultXHTTPMode,
-		"x_padding_bytes":       xray.DefaultXPaddingBytes,
-		"domain_strategy":       xray.DomainStrategyAsIs,
-		"block_private_ips":     "auto",
+		"client_transport":        xray.ClientTransportXHTTP,
+		"primary_inbound_enabled": true,
+		"transit_transport":       xray.TransitTransportXHTTP,
+		"transit_security_mode":   xray.SecurityModeReality,
+		"reality_mode":            xray.RealityModeSelfSteal,
+		"cover_tls_port":          9443,
+		"exit_sni_mux":            false,
+		"direct_port":             xray.DefaultDirectPort,
+		"transit_port":            xray.DefaultTransitPort,
+		"client_fingerprint":      xray.DefaultFingerprint,
+		"spider_x":                xray.DefaultSpiderX,
+		"xhttp_path":              xray.DefaultXHTTPPath,
+		"xhttp_mode":              xray.DefaultXHTTPMode,
+		"x_padding_bytes":         xray.DefaultXPaddingBytes,
+		"domain_strategy":         xray.DomainStrategyAsIs,
+		"block_private_ips":       "auto",
 	}
 }
 
 func xrayCoreTransportAndRealityFields() []CoreFieldMetadataDTO {
 	return []CoreFieldMetadataDTO{
+		{Name: "primary_inbound_enabled", Label: "Primary Client Inbound Enabled", Type: "boolean", Default: true},
 		{
 			Name: "client_transport", Label: "Client Transport", Type: "string", Default: xray.ClientTransportXHTTP,
 			Options: []CoreFieldOptionDTO{

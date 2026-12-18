@@ -216,4 +216,21 @@ describe('clientInboundsModel & validation', () => {
     const counts = countBoundChainsByInboundTag(BASE_NODE.id, chains, [BASE_NODE]);
     expect(counts.get('vision-2443')?.map((c) => c.name)).toEqual(['disabled-vision']);
   });
+
+  it('allows named inbound on port 443 when primary_inbound_enabled is false', () => {
+    const errs = validateInboundDraft({
+      draft: {
+        ...createEmptyInboundDraft(443),
+        tag: 'ws-443',
+        transport: 'ws',
+        security_mode: 'tls',
+        tls_cert_file: '/etc/ssl/ws.pem',
+        tls_key_file: '/etc/ssl/ws.key',
+      },
+      coreConfig: { primary_inbound_enabled: false, transit_port: 8444 },
+      node: BASE_NODE,
+      t,
+    });
+    expect(errs.port).toBeUndefined();
+  });
 });

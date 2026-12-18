@@ -13,12 +13,14 @@ func validateNodeXHTTPDownload(vn validatedNode, nodesByID map[int64]validatedNo
 		Fingerprint:   td.fp,
 		SpiderX:       td.spiderX,
 	}
-	primary, err := resolvePrimaryClientInbound(vn, td)
-	if err != nil {
-		return err
-	}
-	if _, err := resolveInboundXHTTPDownloadSettings(vn, primary, nodesByID, opts); err != nil {
-		return err
+	if vn.coreType != CoreTypeXray || vn.hints.primaryInboundEnabled {
+		primary, err := resolvePrimaryClientInbound(vn, td)
+		if err != nil {
+			return err
+		}
+		if _, err := resolveInboundXHTTPDownloadSettings(vn, primary, nodesByID, opts); err != nil {
+			return err
+		}
 	}
 	for _, item := range vn.hints.clientInbounds {
 		if !item.enabled || item.xhttpDownload == nil || !item.xhttpDownload.enabled {

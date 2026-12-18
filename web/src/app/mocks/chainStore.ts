@@ -112,9 +112,9 @@ export function findMockInboundReferenceConflict(
     if (rec.enabled !== false) enabledTags.add(tag);
   }
 
+  const primaryDisabled = nextCoreConfig.primary_inbound_enabled === false;
   for (const chain of chainsState) {
     const tag = (chain.client_inbound_tag ?? '').trim();
-    if (!tag) continue;
     const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
     const termHop = sorted.find((h) => {
       if (h.kind !== 'node' || h.node_id === null) return false;
@@ -122,6 +122,13 @@ export function findMockInboundReferenceConflict(
       return n && n.core_type !== 'haproxy' && n.core_type !== 'none';
     });
     if (!termHop || termHop.node_id !== nodeId) continue;
+    if (!tag) {
+      const termNode = nodesById.get(termHop.node_id);
+      if (primaryDisabled && (termNode?.core_type ?? 'xray') === 'xray') {
+        return `cannot disable primary client inbound: referenced by chain "${chain.name}"`;
+      }
+      continue;
+    }
     if (!allTags.has(tag)) {
       return `cannot remove client_inbound "${tag}": referenced by chain "${chain.name}"`;
     }

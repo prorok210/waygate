@@ -237,6 +237,9 @@ export function findXraySecurityValidationCode(
   node?: NodeDTO,
   dnsZones?: readonly ProviderZoneDTO[],
 ): XraySecurityValidationCode | null {
+  if (coreConfig.primary_inbound_enabled === false) {
+    return null;
+  }
   const sec = resolveXraySecurityValues(coreConfig);
   const clientTransport = readStr(coreConfig.client_transport, fallbackClientTransport || 'xhttp');
 

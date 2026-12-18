@@ -27,15 +27,16 @@ type MirrorPreflightHint struct {
 }
 
 type nodeMirrorPorts struct {
-	coreType           string
-	exitSNIMux         bool
-	directPort         int
-	transitPort        int
-	coverTLSPort       int
-	haproxyDefaultPort int
-	namedClientPorts   map[int]string
-	namedCoverTLSPorts map[int]string
-	serverNames        []string
+	coreType              string
+	primaryInboundEnabled bool
+	exitSNIMux            bool
+	directPort            int
+	transitPort           int
+	coverTLSPort          int
+	haproxyDefaultPort    int
+	namedClientPorts      map[int]string
+	namedCoverTLSPorts    map[int]string
+	serverNames           []string
 }
 
 type nodePortCollision struct {
@@ -46,19 +47,20 @@ type nodePortCollision struct {
 
 func effectiveNodeMirrorPorts(node store.Node) nodeMirrorPorts {
 	cfg := nodeMirrorPorts{
-		coreType:           normalizeNodeCoreType(node.CoreType),
-		exitSNIMux:         node.ExitSNIMux,
-		directPort:         node.DirectPort,
-		transitPort:        node.TransitPort,
-		coverTLSPort:       node.CoverTLSPort,
-		haproxyDefaultPort: xray.DefaultPublicPort,
+		coreType:              normalizeNodeCoreType(node.CoreType),
+		primaryInboundEnabled: true,
+		exitSNIMux:            node.ExitSNIMux,
+		directPort:            node.DirectPort,
+		transitPort:           node.TransitPort,
+		coverTLSPort:          node.CoverTLSPort,
+		haproxyDefaultPort:    xray.DefaultPublicPort,
 	}
 	realitySNI := strings.TrimSpace(node.RealitySNI)
 
 	if raw := strings.TrimSpace(node.CoreConfigJSON); raw != "" && raw != "{}" {
 		realitySNI = applyCoreConfigMirrorPorts(&cfg, raw, realitySNI)
 	}
-	if cfg.directPort <= 0 {
+	if cfg.primaryInboundEnabled && cfg.directPort <= 0 {
 		cfg.directPort = xray.DefaultDirectPort
 	}
 	if cfg.transitPort <= 0 {
@@ -87,25 +89,33 @@ func applyCoreConfigMirrorPorts(cfg *nodeMirrorPorts, raw, realitySNI string) st
 }
 
 func applyXrayMirrorPorts(cfg *nodeMirrorPorts, xc core.XrayCoreConfig, realitySNI string) string {
-	if xc.ExitSNIMux != nil {
-		cfg.exitSNIMux = *xc.ExitSNIMux
-	}
-	if xc.DirectPort > 0 {
-		cfg.directPort = xc.DirectPort
-	}
+	cfg.primaryInboundEnabled = xc.EffectivePrimaryInboundEnabled()
 	if xc.TransitPort > 0 {
 		cfg.transitPort = xc.TransitPort
 	}
-	if xc.CoverTLSPort > 0 {
-		cfg.coverTLSPort = xc.CoverTLSPort
-	}
-	if sni := strings.TrimSpace(xc.RealitySNI); sni != "" {
-		realitySNI = sni
-	}
-	if strings.EqualFold(strings.TrimSpace(xc.SecurityMode), xray.SecurityModeTLS) {
-		if tlsSNI := strings.TrimSpace(xc.TLSSNI); tlsSNI != "" {
-			realitySNI = tlsSNI
+	if cfg.primaryInboundEnabled {
+		if xc.ExitSNIMux != nil {
+			cfg.exitSNIMux = *xc.ExitSNIMux
 		}
+		if xc.DirectPort > 0 {
+			cfg.directPort = xc.DirectPort
+		}
+		if xc.CoverTLSPort > 0 {
+			cfg.coverTLSPort = xc.CoverTLSPort
+		}
+		if sni := strings.TrimSpace(xc.RealitySNI); sni != "" {
+			realitySNI = sni
+		}
+		if strings.EqualFold(strings.TrimSpace(xc.SecurityMode), xray.SecurityModeTLS) {
+			if tlsSNI := strings.TrimSpace(xc.TLSSNI); tlsSNI != "" {
+				realitySNI = tlsSNI
+			}
+		}
+	} else {
+		cfg.exitSNIMux = false
+		cfg.directPort = 0
+		cfg.coverTLSPort = 0
+		realitySNI = ""
 	}
 	primaryRealityMode := firstNonEmpty(strings.ToLower(strings.TrimSpace(xc.RealityMode)), xray.RealityModeSelfSteal)
 	collectXrayNamedMirrorPorts(cfg, xc.ClientInbounds, primaryRealityMode)
@@ -158,7 +168,7 @@ func checkStaticNodePortCollision(node store.Node, cfg nodeMirrorPorts, listenPo
 }
 
 func checkXrayStaticPortCollision(nodeName string, cfg nodeMirrorPorts, listenPort int) *nodePortCollision {
-	if listenPort == xray.DefaultPublicPort {
+	if cfg.primaryInboundEnabled && listenPort == xray.DefaultPublicPort {
 		if cfg.exitSNIMux {
 			return &nodePortCollision{
 				code:    "port_conflicts_xray_443",
@@ -172,7 +182,7 @@ func checkXrayStaticPortCollision(nodeName string, cfg nodeMirrorPorts, listenPo
 			hint:    "Choose a free dedicated_port (e.g. 8443 or 2096) so waygate-agent stays outside the VPN data plane.",
 		}
 	}
-	if cfg.exitSNIMux && listenPort == cfg.directPort {
+	if cfg.primaryInboundEnabled && cfg.exitSNIMux && listenPort == cfg.directPort {
 		return &nodePortCollision{
 			code:    "port_conflicts_xray_direct_port",
 			message: fmt.Sprintf("port %d on xray node %q conflicts with Xray direct_port (exit_sni_mux=true)", listenPort, nodeName),
@@ -186,7 +196,7 @@ func checkXrayStaticPortCollision(nodeName string, cfg nodeMirrorPorts, listenPo
 			hint:    "Choose a dedicated_port that does not collide with Xray transit_port.",
 		}
 	}
-	if cfg.coverTLSPort > 0 && listenPort == cfg.coverTLSPort {
+	if cfg.primaryInboundEnabled && cfg.coverTLSPort > 0 && listenPort == cfg.coverTLSPort {
 		return &nodePortCollision{
 			code:    "port_conflicts_xray_cover_tls_port",
 			message: fmt.Sprintf("port %d on xray node %q conflicts with Xray cover_tls_port", listenPort, nodeName),

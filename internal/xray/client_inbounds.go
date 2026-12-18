@@ -532,6 +532,9 @@ func resolveNodeClientInbound(vn validatedNode, tag string, td transportDefaults
 }
 
 func resolvePrimaryClientInbound(vn validatedNode, td transportDefaults) (resolvedClientInbound, error) {
+	if vn.coreType == CoreTypeXray && !vn.hints.primaryInboundEnabled {
+		return resolvedClientInbound{}, fmt.Errorf("node %q primary client inbound is disabled", vn.cfg.Name)
+	}
 	if vn.coreType == CoreTypeSingbox && vn.hints.singboxExplicitInb {
 		for _, item := range vn.hints.clientInbounds {
 			if item.enabled {
@@ -736,7 +739,7 @@ func NodeHasEnabledRealityInbound(n NodeConfig) bool {
 		}
 		return false
 	}
-	if hints.securityMode == "" || hints.securityMode == SecurityModeReality {
+	if hints.primaryInboundEnabled && (hints.securityMode == "" || hints.securityMode == SecurityModeReality) {
 		return true
 	}
 	for _, inb := range hints.clientInbounds {

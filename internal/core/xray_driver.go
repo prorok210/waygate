@@ -97,7 +97,13 @@ type XrayCoreConfig struct {
 	GRPCServiceName         string                    `json:"grpc_service_name,omitempty"`
 	HTTPUpgradePath         string                    `json:"httpupgrade_path,omitempty"`
 	HTTPUpgradeHost         string                    `json:"httpupgrade_host,omitempty"`
+	PrimaryInboundEnabled   *bool                     `json:"primary_inbound_enabled,omitempty"`
 	ClientInbounds          []XrayClientInboundConfig `json:"client_inbounds,omitempty"`
+}
+
+// EffectivePrimaryInboundEnabled reports whether the node's primary client inbound is enabled (nil defaults to true).
+func (c XrayCoreConfig) EffectivePrimaryInboundEnabled() bool {
+	return c.PrimaryInboundEnabled == nil || *c.PrimaryInboundEnabled
 }
 
 // XrayDriver implements CoreDriver for Xray-core VLESS/REALITY nodes.
