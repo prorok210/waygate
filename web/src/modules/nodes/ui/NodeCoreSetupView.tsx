@@ -61,6 +61,7 @@ export function NodeCoreSetupView({
         t('nodes.coreSetup.singboxCaps.multiprotocol'),
         t('nodes.coreSetup.singboxCaps.multiHop'),
         t('nodes.coreSetup.singboxCaps.gracefulReload'),
+        t('nodes.coreSetup.singboxCaps.userStats'),
       ],
     },
     {

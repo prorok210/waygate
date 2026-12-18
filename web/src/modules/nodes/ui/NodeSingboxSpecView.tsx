@@ -210,6 +210,11 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
                 {globals.sniff ? t('common.enabled') : t('common.disabled')}
               </Pill>
             </SpecRow>
+            <SpecRow label={t('nodes.coreSetup.singboxCaps.userStats')}>
+              <span translate="no" className="type-mono-sm text-fg">
+                127.0.0.1:10085 · 127.0.0.1:9090
+              </span>
+            </SpecRow>
           </dl>
         </SpecCard>
       </div>

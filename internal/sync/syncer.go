@@ -1019,6 +1019,9 @@ func (s *ClusterSyncer) syncSingleNodeUsersOrDriftLocked(
 		return derr
 	}
 	if !spec.Capabilities.SupportsLiveUserSync {
+		if spec.Capabilities.SupportsClientTermination {
+			return s.maybeSyncDriftedNonLiveClientCoreLocked(ctx, node, fullPushedIDs)
+		}
 		return s.maybeSyncDriftedHAProxyPeerLocked(ctx, loaded, node, fullPushedIDs)
 	}
 	nodeChainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
@@ -1031,6 +1034,30 @@ func (s *ClusterSyncer) syncSingleNodeUsersOrDriftLocked(
 		return nil
 	}
 	return s.pushNodeUsersLiveLocked(ctx, loaded, node, true)
+}
+
+func (s *ClusterSyncer) maybeSyncDriftedNonLiveClientCoreLocked(
+	ctx context.Context,
+	node store.Node,
+	fullPushedIDs map[int64]struct{},
+) error {
+	decrypted, err := s.loadClusterState(ctx, true, 0)
+	if err != nil {
+		return fmt.Errorf("sync: load decrypted node state for %q: %w", node.Name, err)
+	}
+	item, err := s.renderClusterNodeConfig(decrypted, node)
+	if err != nil {
+		return fmt.Errorf("sync: build node config for %q: %w", node.Name, err)
+	}
+	matchKind, _ := s.classifyTopoNodeMatch(item)
+	if (matchKind == topoMatchWireBaseline || matchKind == topoMatchWirePersisted) && strings.TrimSpace(node.LastError) == "" {
+		return nil
+	}
+	if _, _, err := s.pushItemWithOptions(ctx, item, false); err != nil {
+		return err
+	}
+	fullPushedIDs[node.ID] = struct{}{}
+	return nil
 }
 
 func (s *ClusterSyncer) maybeSyncDriftedHAProxyPeerLocked(

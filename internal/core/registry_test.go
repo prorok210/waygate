@@ -50,7 +50,7 @@ func TestDefaultRegistryAndSpecs(t *testing.T) {
 	assert.True(t, specs[1].Capabilities.SupportsClientTermination)
 	assert.False(t, specs[1].Capabilities.SupportsL4Passthrough)
 	assert.False(t, specs[1].Capabilities.SupportsLiveUserSync)
-	assert.False(t, specs[1].Capabilities.SupportsTrafficStats)
+	assert.True(t, specs[1].Capabilities.SupportsTrafficStats)
 	assert.True(t, specs[1].Capabilities.SupportsGracefulReload)
 	assert.True(t, specs[1].Capabilities.SupportsRawTemplate)
 

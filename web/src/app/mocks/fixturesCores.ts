@@ -106,7 +106,7 @@ export const MOCK_CORES: CoreSpecDTO[] = [
       supports_l4_passthrough: false,
       supports_live_user_sync: false,
       supports_raw_template: true,
-      supports_traffic_stats: false,
+      supports_traffic_stats: true,
     },
     fields: [
       {

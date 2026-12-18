@@ -40,6 +40,29 @@ export const HAProxyTelemetry = meta.story({
   },
 });
 
+export const SingboxTelemetry = meta.story({
+  args: {
+    detail: {
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        core_type: 'singbox',
+        core_configured: true,
+        core_running: true,
+        last_core_version: '1.12.0',
+        last_xray_version: '',
+      },
+      xray_status: {
+        ...xrayDetail.xray_status,
+        xray_up: true,
+        last_xray_version: '',
+      },
+    },
+    points: buildMockTimeseries(1, '24h').points,
+  },
+  render: (args) => <NodeTelemetryTabDemo {...args} />,
+});
+
 export const LoadingTelemetry = meta.story({
   args: {
     loading: true,

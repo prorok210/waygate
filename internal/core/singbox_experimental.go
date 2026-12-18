@@ -1,0 +1,307 @@
+package core
+
+import (
+	"fmt"
+	"net"
+	"net/netip"
+	"strconv"
+	"strings"
+
+	"github.com/prorok210/waygate/internal/xray"
+)
+
+type singboxAPIPorts struct {
+	v2rayPort int
+	clashPort int
+}
+
+func validateSingboxTemplateExperimental(tmplObj map[string]any, cfg *xray.SingboxCoreConfig) error {
+	ports, err := validateSingboxExperimentalObject(tmplObj, false, ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	if cfg == nil {
+		return nil
+	}
+	transitPort := cfg.EffectiveTransitPort()
+	if err := checkSingboxAPIPortCollision("transit", transitPort, ports, ErrInvalidTemplate); err != nil {
+		return err
+	}
+	for _, inb := range cfg.ClientInbounds {
+		if xray.SingboxInboundNetwork(inb.Protocol) != InboundNetworkTCP {
+			continue
+		}
+		if err := checkSingboxAPIPortCollision(inb.Tag, inb.Port, ports, ErrInvalidTemplate); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateSingboxTemplateDocExperimental(tmplObj map[string]any, managedInbs []map[string]any) error {
+	ports, err := validateSingboxExperimentalObject(tmplObj, false, ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	return validateSingboxAPIPortsAgainstWireInbounds(ports, managedInbs, ErrInvalidTemplate)
+}
+
+func validateRawSingboxExperimental(obj map[string]any, inbList []any) error {
+	ports, err := validateSingboxExperimentalObject(obj, true, ErrInvalidRawConfig)
+	if err != nil {
+		return err
+	}
+	return validateSingboxAPIPortsAgainstWireInbounds(ports, sliceOfMapsFromAny(inbList), ErrInvalidRawConfig)
+}
+
+func validateSingboxExperimentalObject(obj map[string]any, isRaw bool, sentinel error) (singboxAPIPorts, error) {
+	expVal, hasExp := obj["experimental"]
+	if !hasExp || expVal == nil {
+		return singboxAPIPorts{}, nil
+	}
+	expMap, ok := expVal.(map[string]any)
+	if !ok {
+		return singboxAPIPorts{}, fmt.Errorf("%w: experimental must be a JSON object", sentinel)
+	}
+	v2Port, err := validateSingboxV2RayAPI(expMap, isRaw, sentinel)
+	if err != nil {
+		return singboxAPIPorts{}, err
+	}
+	clashPort, err := validateSingboxClashAPI(expMap, isRaw, sentinel)
+	if err != nil {
+		return singboxAPIPorts{}, err
+	}
+	effV2 := v2Port
+	if !isRaw && effV2 == 0 {
+		effV2 = xray.DefaultAPIPort
+	}
+	effClash := clashPort
+	if !isRaw && effClash == 0 {
+		effClash = xray.DefaultSingboxClashAPIPort
+	}
+	if effV2 > 0 && effClash > 0 && effV2 == effClash {
+		return singboxAPIPorts{}, fmt.Errorf("%w: experimental.v2ray_api and experimental.clash_api cannot share port %d", sentinel, effV2)
+	}
+	return singboxAPIPorts{v2rayPort: v2Port, clashPort: clashPort}, nil
+}
+
+func validateSingboxV2RayAPI(expMap map[string]any, isRaw bool, sentinel error) (int, error) {
+	v2Val, hasV2 := expMap["v2ray_api"]
+	if !hasV2 || v2Val == nil {
+		return 0, nil
+	}
+	v2Map, ok := v2Val.(map[string]any)
+	if !ok {
+		return 0, fmt.Errorf("%w: experimental.v2ray_api must be a JSON object", sentinel)
+	}
+	var port int
+	if listenVal, hasListen := v2Map["listen"]; hasListen {
+		listenStr, ok := listenVal.(string)
+		if !ok {
+			return 0, fmt.Errorf("%w: experimental.v2ray_api.listen must be a string", sentinel)
+		}
+		p, err := validateStrictLoopbackHostPort(listenStr, "experimental.v2ray_api.listen", sentinel)
+		if err != nil {
+			return 0, err
+		}
+		port = p
+	} else if isRaw {
+		return 0, fmt.Errorf("%w: experimental.v2ray_api.listen must be set to a loopback address", sentinel)
+	}
+	if err := validateSingboxV2RayStats(v2Map, isRaw, sentinel); err != nil {
+		return 0, err
+	}
+	return port, nil
+}
+
+func validateSingboxV2RayStats(v2Map map[string]any, isRaw bool, sentinel error) error {
+	statsVal, hasStats := v2Map["stats"]
+	if !hasStats || statsVal == nil {
+		return nil
+	}
+	statsMap, ok := statsVal.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: experimental.v2ray_api.stats must be a JSON object", sentinel)
+	}
+	if !isRaw {
+		if enabledVal, hasEnabled := statsMap["enabled"]; hasEnabled {
+			enabled, ok := enabledVal.(bool)
+			if !ok || !enabled {
+				return fmt.Errorf("%w: experimental.v2ray_api.stats.enabled must remain true", sentinel)
+			}
+		}
+	}
+	return nil
+}
+
+func validateSingboxClashAPI(expMap map[string]any, isRaw bool, sentinel error) (int, error) {
+	clashVal, hasClash := expMap["clash_api"]
+	if !hasClash || clashVal == nil {
+		return 0, nil
+	}
+	clashMap, ok := clashVal.(map[string]any)
+	if !ok {
+		return 0, fmt.Errorf("%w: experimental.clash_api must be a JSON object", sentinel)
+	}
+	if ctrlVal, hasCtrl := clashMap["external_controller"]; hasCtrl {
+		ctrlStr, ok := ctrlVal.(string)
+		if !ok {
+			return 0, fmt.Errorf("%w: experimental.clash_api.external_controller must be a string", sentinel)
+		}
+		return validateStrictLoopbackHostPort(ctrlStr, "experimental.clash_api.external_controller", sentinel)
+	}
+	if isRaw {
+		return 0, fmt.Errorf("%w: experimental.clash_api.external_controller must be set to a loopback address", sentinel)
+	}
+	return 0, nil
+}
+
+func validateSingboxAPIPortsAgainstWireInbounds(ports singboxAPIPorts, inbs []map[string]any, sentinel error) error {
+	for _, inb := range inbs {
+		port := intVal(inb["listen_port"])
+		if port <= 0 {
+			continue
+		}
+		typ := strings.ToLower(strings.TrimSpace(strVal(inb["type"])))
+		if xray.SingboxInboundNetwork(typ) == InboundNetworkUDP {
+			continue
+		}
+		tag := strVal(inb["tag"])
+		if err := checkSingboxAPIPortCollision(tag, port, ports, sentinel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkSingboxAPIPortCollision(tag string, port int, ports singboxAPIPorts, sentinel error) error {
+	if ports.v2rayPort > 0 && port == ports.v2rayPort {
+		return fmt.Errorf("%w: inbound %q tcp port %d collides with experimental.v2ray_api.listen port %d", sentinel, tag, port, ports.v2rayPort)
+	}
+	if ports.clashPort > 0 && port == ports.clashPort {
+		return fmt.Errorf("%w: inbound %q tcp port %d collides with experimental.clash_api.external_controller port %d", sentinel, tag, port, ports.clashPort)
+	}
+	return nil
+}
+
+func validateStrictLoopbackHostPort(raw, field string, sentinel error) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed != raw || containsControlChars(trimmed) {
+		return 0, fmt.Errorf("%w: %s must be a non-empty loopback host:port", sentinel, field)
+	}
+	host, portStr, err := net.SplitHostPort(trimmed)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %s must be host:port", sentinel, field)
+	}
+	if host == "" {
+		return 0, fmt.Errorf("%w: %s must bind strictly to loopback (wildcard host forbidden)", sentinel, field)
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || ip.Zone() != "" {
+		return 0, fmt.Errorf("%w: %s host must be a literal loopback IP (127.0.0.1 or ::1)", sentinel, field)
+	}
+	if !ip.Unmap().IsLoopback() {
+		return 0, fmt.Errorf("%w: %s %q must bind strictly to loopback (127.0.0.0/8 or ::1)", sentinel, field, raw)
+	}
+	if len(portStr) == 0 || portStr[0] == '0' {
+		return 0, fmt.Errorf("%w: %s has invalid port %q", sentinel, field, portStr)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return 0, fmt.Errorf("%w: %s has invalid port %q", sentinel, field, portStr)
+	}
+	return port, nil
+}
+
+func containsControlChars(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func sliceOfMapsFromAny(in []any) []map[string]any {
+	out := make([]map[string]any, 0, len(in))
+	for _, item := range in {
+		if m, ok := item.(map[string]any); ok && m != nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func mergeSingboxExperimental(tmplExp, managedExp map[string]any) map[string]any {
+	if len(tmplExp) == 0 {
+		return managedExp
+	}
+	out := cloneJSONMap(tmplExp)
+	if managedV2 := mapVal(managedExp["v2ray_api"]); managedV2 != nil {
+		out["v2ray_api"] = mergeSingboxV2RayAPI(mapVal(tmplExp["v2ray_api"]), managedV2)
+	}
+	if managedClash := mapVal(managedExp["clash_api"]); managedClash != nil {
+		out["clash_api"] = mergeSingboxClashAPI(mapVal(tmplExp["clash_api"]), managedClash)
+	}
+	return out
+}
+
+func mergeSingboxV2RayAPI(tmplV2, managedV2 map[string]any) map[string]any {
+	if len(tmplV2) == 0 {
+		return managedV2
+	}
+	merged := cloneJSONMap(tmplV2)
+	if strVal(merged["listen"]) == "" {
+		merged["listen"] = managedV2["listen"]
+	}
+	managedStats := mapVal(managedV2["stats"])
+	tmplStats := mapVal(tmplV2["stats"])
+	mergedStats := cloneJSONMap(tmplStats)
+	if mergedStats == nil {
+		mergedStats = map[string]any{}
+	}
+	mergedStats["enabled"] = true
+	mergedStats["users"] = mergeUniqueStringSlices(tmplStats["users"], managedStats["users"])
+	merged["stats"] = mergedStats
+	return merged
+}
+
+func mergeSingboxClashAPI(tmplClash, managedClash map[string]any) map[string]any {
+	if len(tmplClash) == 0 {
+		return managedClash
+	}
+	merged := cloneJSONMap(tmplClash)
+	if strVal(merged["external_controller"]) == "" {
+		merged["external_controller"] = managedClash["external_controller"]
+	}
+	return merged
+}
+
+func mergeUniqueStringSlices(a, b any) []string {
+	seen := make(map[string]struct{})
+	var out []string
+	for _, src := range []any{b, a} {
+		switch vals := src.(type) {
+		case []string:
+			for _, s := range vals {
+				if _, dup := seen[s]; !dup && s != "" {
+					seen[s] = struct{}{}
+					out = append(out, s)
+				}
+			}
+		case []any:
+			for _, item := range vals {
+				if s, ok := item.(string); ok && s != "" {
+					if _, dup := seen[s]; !dup {
+						seen[s] = struct{}{}
+						out = append(out, s)
+					}
+				}
+			}
+		}
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out
+}

@@ -230,6 +230,7 @@ type CoreStatus struct {
 	ActiveInbounds []string          `json:"active_inbounds,omitempty"`
 	Capabilities   *CoreCapabilities `json:"capabilities,omitempty"`
 	InstanceID     string            `json:"instance_id,omitempty"`
+	Diagnostics    []string          `json:"diagnostics,omitempty"`
 }
 
 // ApplyCoreConfigRequest is sent to PUT /agent/v1/core/config.

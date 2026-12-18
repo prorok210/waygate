@@ -42,7 +42,8 @@ export function NodeOverviewTab({
 
   const coreConfigured = isNodeCoreConfigured(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
-  const showActiveUsers = coreConfigured && coreStatus.coreType === 'xray';
+  const showActiveUsers =
+    coreConfigured && (coreStatus.coreType === 'xray' || coreStatus.coreType === 'singbox');
   const isCoreLive = node.enabled && coreStatus.running;
 
   const diskSummary = classifyDiskUsage(latest_metrics);

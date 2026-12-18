@@ -53,7 +53,7 @@ Waygate ships as **two static Linux binaries** (`CGO_ENABLED=0`, `amd64` and `ar
   Management plane (mTLS / HTTP):
   waygated ◄── reverse tunnel (outbound TLS 1.3 / WSS + inner mTLS + yamux, 0 inbound ports) ◄── waygate-agent (mode=reverse)
   waygated ◄── direct mTLS (:9223, private/overlay IP / public IP / DNS, legacy/mixed) ───────► waygate-agent (mode=listen)
-  waygate-agent ◄── gRPC (127.0.0.1:10085, loopback only) ──► xray
+  waygate-agent ◄── loopback APIs (gRPC 127.0.0.1:10085; sing-box clash_api 127.0.0.1:9090) ──► xray / sing-box
   Operator ◄── SSH tunnel / VPN overlay / reverse proxy ──► waygated Admin UI (default 127.0.0.1:8090)
 ```
 

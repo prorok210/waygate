@@ -24,9 +24,10 @@ function attachPageErrorGuards(page: Page): () => void {
 test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscriptions (#263)', () => {
   test.setTimeout(90_000);
 
-  test('switches node to singbox, configures hysteria2 and tuic inbounds, verifies preview and multiprotocol subscriptions', async ({
+  test('switches node to singbox, configures hysteria2 and tuic inbounds, verifies preview, telemetry, online IPs and multiprotocol subscriptions', async ({
     api,
     harness,
+    mockAgent,
     resetState,
     page,
   }) => {
@@ -48,6 +49,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     // 1. Open Node Core setup view and select sing-box.
     await page.goto(`/nodes/${node.id}?tab=core`);
     await expect(page.getByTestId('core-setup-card-singbox')).toBeVisible();
+    await expect(page.getByTestId('core-setup-card-singbox')).toContainText('User Stats');
     await page.getByTestId('activate-core-singbox').click();
 
     await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit\\?driver=singbox`));
@@ -73,9 +75,11 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page.getByTestId('singbox-inbound-protocol-locked')).toHaveText('tuic');
     await page.getByRole('button', { name: 'Cancel' }).click();
 
-    // 3. Save & Apply -> lands back on Core tab showing sing-box spec cards.
+    // 3. Save & Apply -> lands back on Core tab showing sing-box spec cards + loopback telemetry APIs.
     await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
     await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
+    await expect(page.getByTestId('node-singbox-spec-view')).toContainText('127.0.0.1:10085');
+    await expect(page.getByTestId('node-singbox-spec-view')).toContainText('127.0.0.1:9090');
     await expect(page.getByTestId('singbox-spec-inbound-hy2-8443')).toContainText('20000-20020');
     await expect(page.getByTestId('singbox-spec-inbound-tuic-9443')).toContainText('bbr');
 
@@ -100,11 +104,14 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     });
 
     const user = await api.post<{ id: number }>('/api/v1/users', { username: uniqueSuffix('sbuser') });
-    const subRes = await api.post<{ id: number; sub_token: string }>('/api/v1/subscriptions', {
-      user_id: user.id,
-      name: 'default',
-      chain_ids: [hyChain.id, tuicChain.id],
-    });
+    const subRes = await api.post<{ id: number; sub_token: string; xray_email: string }>(
+      '/api/v1/subscriptions',
+      {
+        user_id: user.id,
+        name: 'default',
+        chain_ids: [hyChain.id, tuicChain.id],
+      },
+    );
 
     // 5. Preview rendered sing-box config & multiprotocol subscription tabs with active chains bound.
     await page.goto(`/nodes/${node.id}/core/edit`);
@@ -113,6 +120,8 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(previewDialog).toBeVisible();
     await expect(previewDialog).toContainText('"hysteria2"');
     await expect(previewDialog).toContainText('"tuic"');
+    await expect(previewDialog).toContainText('127.0.0.1:10085');
+    await expect(previewDialog).toContainText('127.0.0.1:9090');
 
     await previewDialog.getByRole('tab', { name: 'VLESS' }).click();
     await expect(previewDialog).toContainText('hysteria2://');
@@ -130,7 +139,31 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     expect(xrayResp.status()).toBe(200);
     expect(xrayResp.headers()['x-waygate-format-warning']).toBe('non-xray-protocols-skipped');
 
-    // 7. Verify /nodes desktop table renders sing-box MODE pills without clipping behind Actions.
+    // 7. Verify sing-box telemetry accounting, online client IP tracking, and Active Users chart.
+    await mockAgent.setOptions({
+      userTraffic: [
+        { email: `${subRes.xray_email}#c${hyChain.id}`, uplink_bytes: 25_000, downlink_bytes: 75_000 },
+      ],
+      userOnlineIps: [{ email: `${subRes.xray_email}#c${hyChain.id}`, ip: '203.0.113.88' }],
+    });
+    await expect
+      .poll(
+        async () => {
+          const subs = await api.get<{
+            items: Array<{ id: number; connected_ip?: string; traffic_used_bytes: number }>;
+          }>('/api/v1/subscriptions');
+          const item = subs.items.find((s) => s.id === subRes.id);
+          return Boolean(item && item.connected_ip === '203.0.113.88' && item.traffic_used_bytes >= 100_000);
+        },
+        { timeout: 20_000, intervals: [400, 800, 1_000] },
+      )
+      .toBe(true);
+    await mockAgent.setOptions({ userTraffic: [], userOnlineIps: [] });
+
+    await page.goto(`/nodes/${node.id}?tab=telemetry`);
+    await expect(page.getByText('Active Users')).toBeVisible();
+
+    // 8. Verify /nodes desktop table renders sing-box MODE pills without clipping behind Actions.
     await page.goto('/nodes');
     await expect(page.getByTestId(`node-core-cell-${node.id}`)).toBeVisible();
     const row = page.getByTestId(`node-core-cell-${node.id}`).locator('xpath=ancestor::tr');
