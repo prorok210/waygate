@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/79 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">77/79 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/79 without API description</a><span class="filter-pill ok" aria-disabled="true">421 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">171/421 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/79 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">77/79 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/79 without API description</a><span class="filter-pill ok" aria-disabled="true">422 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">172/422 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -11062,7 +11062,7 @@ import { fn } from 'storybook/test';</code></pre>
   no-error
   has-info
   no-story-error
-  no-story-warning
+  has-story-warning
   
   no-doc-error"
   role="listitem"
@@ -11073,7 +11073,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-42-nodes-nodetelemetrytab-props" class="badge ok as-toggle">7 prop types</label>
         <label for="c-42-nodes-nodetelemetrytab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-42-nodes-nodetelemetrytab-stories" class="badge ok as-toggle">6 stories</label>
+        <label for="c-42-nodes-nodetelemetrytab-stories" class="badge ok as-toggle">7 stories · 1 incomplete</label>
         
         
       </div>
@@ -11179,6 +11179,39 @@ import { fn } from 'storybook/test';</code></pre>
   /&gt;
 );</code></pre>
               
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Telemetry</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxTelemetry = () =&gt; &lt;NodeTelemetryTabDemo
+  detail={{
+    ...xrayDetail,
+    node: {
+      ...xrayDetail.node,
+      core_type: &#39;singbox&#39;,
+      core_configured: true,
+      core_running: true,
+      last_core_version: &#39;1.12.0&#39;,
+      last_xray_version: &#39;&#39;,
+    },
+    xray_status: {
+      ...xrayDetail.xray_status,
+      xray_up: true,
+      last_xray_version: &#39;&#39;,
+    },
+  }}
+  points={buildMockTimeseries(1, &#39;24h&#39;).points}
+  range=&quot;24h&quot;
+  onRangeChange={fn()}
+  loading={false}
+  error={null}
+  onRetry={fn()}
+/&gt;;</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...xrayDetail`, `xrayDetail` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
