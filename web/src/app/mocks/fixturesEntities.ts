@@ -133,6 +133,31 @@ export const MOCK_CHAINS: ChainDTO[] = [
     created_at: '2026-11-19T12:00:00Z',
     updated_at: '2026-12-01T19:00:00Z',
   },
+  {
+    id: 4,
+    name: 'nl-hy2-direct',
+    label: 'NL Hysteria2 Direct',
+    entry_port: 0,
+    client_inbound_tag: 'hy2-8443',
+    enabled: true,
+    egress_mode: 'direct',
+    gateway_id: null,
+    hops: [
+      {
+        id: 41,
+        hop_order: 0,
+        kind: 'node',
+        node_id: 5,
+        node_name: 'edge-nl-05',
+        gateway_id: null,
+        gateway_name: '',
+        transit_family: 'ipv4',
+        transit_uuid: '',
+      },
+    ],
+    created_at: '2026-11-21T10:00:00Z',
+    updated_at: '2026-12-02T14:45:00Z',
+  },
 ];
 
 export const MOCK_USERS: UserDTO[] = [

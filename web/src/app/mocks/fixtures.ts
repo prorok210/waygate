@@ -60,6 +60,7 @@ export const MOCK_SESSIONS: SessionInfoDTO[] = [
 
 export { MOCK_CORES } from './fixturesCores';
 export { MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS } from './fixturesProviders';
+import { MOCK_SINGBOX_NODE } from './fixturesSingboxNode';
 
 export const MOCK_NODES: NodeDTO[] = [
   {
@@ -343,6 +344,7 @@ export const MOCK_NODES: NodeDTO[] = [
     created_at: '2026-12-01T11:20:00Z',
     updated_at: '2026-12-02T14:59:55Z',
   },
+  MOCK_SINGBOX_NODE,
 ];
 
 export {

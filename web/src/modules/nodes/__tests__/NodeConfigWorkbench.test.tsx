@@ -696,20 +696,50 @@ describe('NodeConfigWorkbench', () => {
       public_key: 'example-public-key-inline-0001',
       short_id: 'cafebabe',
     });
-    const patchSpy = vi
-      .spyOn(nodesApi, 'patch')
-      .mockResolvedValue(makeNode({ reality_short_id: 'cafebabe' }));
+    const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(
+      makeNode({
+        reality_public_key: 'example-public-key-inline-0001',
+        reality_short_id: 'cafebabe',
+      }),
+    );
+    const detailSpy = vi.spyOn(nodesApi, 'detail');
 
-    const { wrapper } = renderWithProviders(
+    const { wrapper, queryClient } = renderWithProviders(
       <NodeConfigWorkbench nodeId={1} node={makeNode()} agentAddr="10.250.0.11:9223" />,
     );
+    queryClient.setDefaultOptions({ queries: { retry: false, gcTime: 60_000 } });
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+    queryClient.setQueryData(['nodes', 'detail', 1], {
+      node: makeNode(),
+      chains: [],
+      ip_provider: null,
+      dns_provider: null,
+      latest_ip_checks: [],
+      latest_metrics: null,
+      mtls_cert: {
+        status: 'valid',
+        subject_cn: 'core-de-02',
+        serial: '01',
+        not_before: '',
+        not_after: '',
+        days_left: 90,
+      },
+      xray_status: {
+        xray_up: true,
+        active_users: 0,
+        last_config_hash: '',
+        last_error: '',
+        last_seen_at: null,
+        last_xray_version: '25.1.1',
+      },
+    });
     render(wrapper);
 
     // Selecting chrome fingerprint must NOT show hardcoded DPI/SNI warning banner
     await selectRadixOption(user, await screen.findByLabelText(/uTLS Fingerprint/i), 'chrome');
     expect(screen.queryByText(/Chrome fingerprint DPI/i)).not.toBeInTheDocument();
 
-    // One-click REALITY keypair generation immediately saves keys to node and fills public key + short ID
+    // One-click REALITY keypair generation immediately saves keys to node, syncs cache without refetching detail, and fills public key + short ID
     await user.click(screen.getByRole('button', { name: 'Generate REALITY Keypair' }));
     await waitFor(() => expect(keygenSpy).toHaveBeenCalledTimes(1));
     await waitFor(() =>
@@ -723,7 +753,16 @@ describe('NodeConfigWorkbench', () => {
       'title',
       'example-public-key-inline-0001',
     );
-    expect((screen.getByLabelText(/Default Short IDs/i) as HTMLInputElement).value).toContain('cafebabe');
+    expect((screen.getByLabelText(/Default Short IDs/i) as HTMLInputElement).value).toBe('cafebabe');
+    expect(
+      (queryClient.getQueryData(['nodes', 'detail', 1]) as { node: { reality_short_id: string } }).node
+        .reality_short_id,
+    ).toBe('cafebabe');
+    expect(detailSpy).not.toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ['nodes', 'config', 1, { revealSecrets: false }],
+    });
     expect(screen.queryByRole('button', { name: /Apply keys to node/i })).not.toBeInTheDocument();
 
     const tlsChip = screen.getByLabelText('tls');

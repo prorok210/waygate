@@ -60,6 +60,17 @@ export const MOCK_IP_CHECKS: IPCheckDTO[] = [
     '2026-12-02T14:58:05Z',
   ),
   makeIpCheck(
+    705,
+    5,
+    'edge-nl-05',
+    'ipv4',
+    '198.51.100.95',
+    true,
+    16,
+    'Hysteria2 QUIC endpoint reachable',
+    '2026-12-02T14:58:10Z',
+  ),
+  makeIpCheck(
     703,
     3,
     'exit-us-03',

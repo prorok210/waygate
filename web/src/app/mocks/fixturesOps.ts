@@ -91,6 +91,23 @@ export const MOCK_METRICS_SUMMARY: MetricsSummaryResponse = {
       last_seen_at: '2026-12-02T14:59:55Z',
       last_error: '',
     },
+    {
+      node_id: 5,
+      name: 'edge-nl-05',
+      enabled: true,
+      xray_up: true,
+      active_users: 9,
+      cpu_pct: 14.8,
+      mem_used_bytes: 966_367_641,
+      mem_total_bytes: 2_147_483_648,
+      disk_used_pct: 21.4,
+      load1: 0.32,
+      net_rx_bps: 12_800_000,
+      net_tx_bps: 16_400_000,
+      last_xray_version: '1.12.0',
+      last_seen_at: '2026-12-02T14:59:54Z',
+      last_error: '',
+    },
   ],
 };
 

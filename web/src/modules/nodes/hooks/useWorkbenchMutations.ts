@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, ByteBudgetError } from '@/api/client';
-import type { NodeConfigMode, NodeConfigPreviewDTO, NodeConfigValidationDTO, NodeDTO } from '@/api/types';
+import type {
+  NodeConfigMode,
+  NodeConfigPreviewDTO,
+  NodeConfigValidationDTO,
+  NodeDTO,
+  NodeDetailDTO,
+  NodeListResponse,
+} from '@/api/types';
 import { formatApiError } from '@/common/formatApiError';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -287,19 +294,28 @@ export function useWorkbenchMutations({
   const keygenMutation = useMutation({
     mutationFn: async () => {
       const kp = await nodesApi.realityKeygen();
-      await nodesApi.patch(nodeId, {
+      const patchedNode = await nodesApi.patch(nodeId, {
         reality_private_key: kp.private_key,
         reality_public_key: kp.public_key,
         reality_short_id: kp.short_id,
       });
-      return kp;
+      return { kp, patchedNode };
     },
-    onSuccess: (kp) => {
+    onSuccess: ({ kp, patchedNode }) => {
+      queryClient.setQueryData<NodeDetailDTO>(nodesKeys.detail(nodeId), (prev) =>
+        prev ? { ...prev, node: { ...prev.node, ...patchedNode } } : prev,
+      );
+      queryClient.setQueriesData<NodeListResponse>({ queryKey: ['nodes', 'list'] }, (prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((item) => (item.id === nodeId ? { ...item, ...patchedNode } : item)),
+            }
+          : prev,
+      );
       setGeneratedPublicKey(kp.public_key);
       onReplaceShortId(kp.short_id);
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(nodeId) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       toast({ severity: 'success', title: t('cores.xrayForm.keygenSuccess') });
     },
     onError: (err) => {
