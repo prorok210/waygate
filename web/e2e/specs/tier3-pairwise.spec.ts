@@ -103,6 +103,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(canvas).toBeVisible();
       await expect(canvas.getByTestId('canvas-egress-node')).toContainText(gateway.name);
 
+      await expect(page.getByTestId('pending-changes-bar')).toBeVisible();
+      await page.getByTestId('pending-changes-open-modal').click();
+      await expect(page.getByTestId('apply-changes-modal')).toBeVisible();
+      await page.getByTestId('apply-changes-confirm-btn').click();
+      await expect(page.getByTestId('pending-changes-bar')).toBeHidden();
+
       await page.getByRole('button', { name: 'Probe Chain' }).click();
       const probeTable = page.locator('[data-testid="chain-probe-table"]');
       await expect(probeTable).toBeVisible();
@@ -320,6 +326,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.locator('#gw-raw-config').fill(buildGatewayRawConfig('socks', '203.0.113.55'));
       await page.getByRole('button', { name: 'Save Gateway' }).click();
       await expect(page.getByText(`Gateway ${seed.gateway.name} updated`)).toBeVisible();
+
+      await expect(page.getByTestId('pending-changes-bar')).toBeVisible();
+      await page.getByTestId('pending-changes-open-modal').click();
+      await expect(page.getByTestId('apply-changes-modal')).toBeVisible();
+      await page.getByTestId('apply-changes-confirm-btn').click();
+      await expect(page.getByTestId('pending-changes-bar')).toBeHidden();
 
       const requests = await mockAgent.getRequests();
       expect(requests.some((r) => r.path === '/agent/v1/probe/upstream')).toBe(true);

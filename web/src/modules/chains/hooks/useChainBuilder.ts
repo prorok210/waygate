@@ -6,6 +6,7 @@ import type { ChainDTO, ChainEgressMode, ChainHopKind, GatewayDTO, NodeDTO } fro
 import { parseStrictPort } from '@/common/parsePort';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { clusterKeys } from '@/modules/cluster';
 import { useDirtyGuard } from '@/modules/live';
 import { chainsApi, chainsKeys } from '../api/chains.queries';
 import type { ChainDraft, ChainHopDraft } from '../model/chainDraft';
@@ -260,6 +261,7 @@ export function useChainBuilder({
       setSubmitError(null);
       void queryClient.invalidateQueries({ queryKey: chainsKeys.all() });
       void queryClient.invalidateQueries({ queryKey: chainsKeys.detail(saved.id) });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       onClusterMutated?.();
       toast({
         severity: 'success',

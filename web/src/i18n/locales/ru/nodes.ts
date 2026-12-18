@@ -53,6 +53,7 @@ export const nodesRu = {
   nodeIpProbeInspectLink: 'Вкладка IP',
   enable: 'Включить',
   disable: 'Отключить',
+  pendingApplyBadge: 'Ожидает применения',
   decommissionedBadge: 'Выведен из эксплуатации',
   decommissionedHint: 'Узел отключён и выведен из маршрутизации и синхронизации конфигов.',
   delete: 'Удалить',

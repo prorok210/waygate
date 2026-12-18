@@ -64,8 +64,9 @@ export const nodesWorkbenchRu = {
   validateDryRun: 'Проверить',
   validateDryRunTooltip:
     'Проверить конфиг на сервере и выполнить dry-run (xray -test / haproxy -c) на живом агенте без применения',
-  saveOnly: 'Только сохранить',
-  saveOnlyTooltip: 'Сохранить черновик в базе сервера без отправки на узел',
+  saveOnly: 'Сохранить',
+  saveOnlyTooltip:
+    'Сохранить конфигурацию в control plane без перезапуска ядра. Применить можно позже через «Ожидающие изменения».',
   saveAndApply: 'Сохранить и применить',
   saveAndApplyTooltip: 'Сохранить, отправить конфиг на агент узла и перезагрузить ядро прокси',
   resetDialogTitle: 'Сбросить конфигурацию в Конструктор?',
@@ -87,7 +88,7 @@ export const nodesWorkbenchRu = {
   operationFailedTitle: 'Ошибка операции',
   codeEditorHint: 'Tab — отступ · Shift+Tab — назад · Esc — выход',
   savedAppliedToast: 'Конфигурация сохранена и применена',
-  savedPendingToast: 'Конфигурация сохранена (ожидает синхронизации)',
+  savedPendingToast: 'Конфигурация сохранена — ожидает применения',
   renderedHashDesc: 'Хеш рендера {{hash}}',
   applyDeferredFallback:
     'Конфигурация сохранена в базе сервера, но применение на живом агенте завершилось ошибкой.',

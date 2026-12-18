@@ -37,32 +37,16 @@ type loadedCluster struct {
 // If onlyNodeID > 0, only that node's REALITY private key is decrypted (for single-node sync);
 // otherwise all enabled nodes' REALITY private keys are decrypted (for full cluster reconcile).
 func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets bool, onlyNodeID int64) (*loadedCluster, error) {
-	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	return s.loadClusterStateWithOpts(ctx, decryptSecrets, onlyNodeID, false)
+}
+
+func (s *ClusterSyncer) loadClusterStateWithOpts(ctx context.Context, decryptSecrets bool, onlyNodeID int64, allowUnconfigured bool) (*loadedCluster, error) {
+	allNodes, subs, chains, err := s.loadClusterEntities(ctx)
 	if err != nil {
-		return nil, &ReconcileError{
-			Stage:  ReconcileStageValidate,
-			Reason: "failed to load cluster state",
-			Err:    fmt.Errorf("sync: list nodes: %w", err),
-		}
-	}
-	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
-	if err != nil {
-		return nil, &ReconcileError{
-			Stage:  ReconcileStageValidate,
-			Reason: "failed to load cluster state",
-			Err:    fmt.Errorf("sync: list subscriptions: %w", err),
-		}
-	}
-	chains, err := s.store.ListChains(ctx)
-	if err != nil {
-		return nil, &ReconcileError{
-			Stage:  ReconcileStageValidate,
-			Reason: "failed to load cluster state",
-			Err:    fmt.Errorf("sync: list chains: %w", err),
-		}
+		return nil, err
 	}
 
-	nodeConfigs, nodeContexts, err := s.buildClusterNodeConfigs(allNodes, decryptSecrets, onlyNodeID)
+	nodeConfigs, nodeContexts, err := s.buildClusterNodeConfigsWithOpts(allNodes, decryptSecrets, onlyNodeID, allowUnconfigured)
 	if err != nil {
 		return nil, err
 	}
@@ -117,6 +101,34 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 		graph:          graph,
 		haproxyMirrors: haproxyMirrors,
 	}, nil
+}
+
+func (s *ClusterSyncer) loadClusterEntities(ctx context.Context) ([]store.Node, []store.Subscription, []store.Chain, error) {
+	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return nil, nil, nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list nodes: %w", err),
+		}
+	}
+	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
+	if err != nil {
+		return nil, nil, nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list subscriptions: %w", err),
+		}
+	}
+	chains, err := s.store.ListChains(ctx)
+	if err != nil {
+		return nil, nil, nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list chains: %w", err),
+		}
+	}
+	return allNodes, subs, chains, nil
 }
 
 func (s *ClusterSyncer) resolveLoadedGraph(
@@ -321,10 +333,19 @@ func buildSubscriptionBindings(subs []store.Subscription, subChains []store.Subs
 }
 
 func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSecrets bool, onlyNodeID int64) ([]xray.NodeConfig, map[int64]core.NodeContext, error) {
+	return s.buildClusterNodeConfigsWithOpts(allNodes, decryptSecrets, onlyNodeID, false)
+}
+
+func (s *ClusterSyncer) buildClusterNodeConfigsWithOpts(
+	allNodes []store.Node,
+	decryptSecrets bool,
+	onlyNodeID int64,
+	allowUnconfigured bool,
+) ([]xray.NodeConfig, map[int64]core.NodeContext, error) {
 	nodeConfigs := make([]xray.NodeConfig, 0, len(allNodes))
 	nodeContexts := make(map[int64]core.NodeContext, len(allNodes))
 	for _, n := range allNodes {
-		privKey, err := s.maybeDecryptNodeKey(n, decryptSecrets, onlyNodeID)
+		privKey, err := s.maybeDecryptNodeKey(n, decryptSecrets, onlyNodeID, allowUnconfigured)
 		if err != nil {
 			return nil, nil, &ReconcileError{
 				NodeID:   n.ID,
@@ -405,7 +426,12 @@ func normalizeNodeConfigMode(raw string) string {
 	return cm
 }
 
-func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, onlyNodeID int64) (string, error) {
+func (s *ClusterSyncer) maybeDecryptNodeKey(
+	n store.Node,
+	decryptSecrets bool,
+	onlyNodeID int64,
+	allowUnconfigured bool,
+) (string, error) {
 	needKey := decryptSecrets && ((onlyNodeID > 0 && n.ID == onlyNodeID) || (onlyNodeID == 0 && n.Enabled))
 	if !needKey {
 		return "", nil
@@ -413,6 +439,12 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(n store.Node, decryptSecrets bool, o
 	coreType := normalizeNodeCoreType(n.CoreType)
 	configMode := normalizeNodeConfigMode(n.ConfigMode)
 	if n.RealityPrivateKeyEnc == "" {
+		if isUnconfiguredInitialCoreSwitchNode(n) {
+			if allowUnconfigured {
+				return "", nil
+			}
+			return "", fmt.Errorf("sync: node %q missing encrypted reality private key", n.Name)
+		}
 		if (coreType == core.CoreTypeXray || coreType == core.CoreTypeSingbox) && configMode != core.ConfigModeRaw && nodeRequiresRealityPrivateKeyForCore(coreType, n.CoreConfigJSON) {
 			return "", fmt.Errorf("sync: node %q missing encrypted reality private key", n.Name)
 		}

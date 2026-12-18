@@ -414,8 +414,10 @@ func TestEventsStreamNodeMutationsSyncRestartAndSecurityWebhook(t *testing.T) {
 	assert.Equal(t, "created", ns1.Action)
 	assert.Equal(t, created.ID, ns1.NodeID)
 	assert.Equal(t, "sse-node-1", ns1.Name)
+	f1Pending := readNextSSEFrame(t, reader)
+	assert.Equal(t, SSEEventClusterPending, f1Pending.Event)
 
-	// 2. Patch node -> node_status "updated".
+	// 2. Patch node -> node_status "updated" + cluster_pending.
 	patchRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+nodeIDStr, map[string]any{
 		"enabled": false,
 	}, sess)
@@ -426,6 +428,8 @@ func TestEventsStreamNodeMutationsSyncRestartAndSecurityWebhook(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(f2.Data), &ns2))
 	assert.Equal(t, "updated", ns2.Action)
 	assert.False(t, ns2.Enabled)
+	f2Pending := readNextSSEFrame(t, reader)
+	assert.Equal(t, SSEEventClusterPending, f2Pending.Event)
 
 	// 3. SyncNode failure with sensitive error string -> sanitized node_status "updated".
 	mockNodes.EXPECT().SyncNode(mock.Anything, created.ID).Return("", errors.New("Bearer leaked-agent-token")).Once()
@@ -439,7 +443,7 @@ func TestEventsStreamNodeMutationsSyncRestartAndSecurityWebhook(t *testing.T) {
 	assert.Equal(t, "updated", ns3.Action)
 	assert.Equal(t, "[redacted]", ns3.LastError)
 
-	// 4. RestartNode success -> node_status "updated".
+	// 4. RestartNode success -> node_status "updated" + cluster_pending.
 	mockNodes.EXPECT().RestartNode(mock.Anything, created.ID).Return("25.3.6", nil).Once()
 	restartRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+nodeIDStr+"/restart", map[string]any{}, sess)
 	require.Equal(t, http.StatusOK, restartRec.Code)
@@ -448,6 +452,8 @@ func TestEventsStreamNodeMutationsSyncRestartAndSecurityWebhook(t *testing.T) {
 	var ns4 SSENodeStatusEvent
 	require.NoError(t, json.Unmarshal([]byte(f4.Data), &ns4))
 	assert.Equal(t, "updated", ns4.Action)
+	f4Pending := readNextSSEFrame(t, reader)
+	assert.Equal(t, SSEEventClusterPending, f4Pending.Event)
 
 	// 5. Security webhook -> alert_transition with rule_id: null, source: "webhook", secret-free.
 	whRec := env.doReqWithHeaders(http.MethodPost, "/api/v1/alerts/webhook/security", map[string]any{
@@ -471,7 +477,7 @@ func TestEventsStreamNodeMutationsSyncRestartAndSecurityWebhook(t *testing.T) {
 	assert.Equal(t, "security:ssh_login", at5.Event.RuleName)
 	assert.Equal(t, "198.51.100.42", at5.Event.Meta["remote_ip"])
 
-	// 6. Delete node -> node_status "deleted".
+	// 6. Delete node -> node_status "deleted" + cluster_pending.
 	delRec := env.doReq(http.MethodDelete, "/api/v1/nodes/"+nodeIDStr, nil, sess)
 	require.Equal(t, http.StatusOK, delRec.Code)
 	f6 := readNextSSEFrame(t, reader)
@@ -480,6 +486,8 @@ func TestEventsStreamNodeMutationsSyncRestartAndSecurityWebhook(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(f6.Data), &ns6))
 	assert.Equal(t, "deleted", ns6.Action)
 	assert.False(t, ns6.Enabled)
+	f6Pending := readNextSSEFrame(t, reader)
+	assert.Equal(t, SSEEventClusterPending, f6Pending.Event)
 }
 
 func TestEventsStreamDisconnectNoGoroutineLeak(t *testing.T) {

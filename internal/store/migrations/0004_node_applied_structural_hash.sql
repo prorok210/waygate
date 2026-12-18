@@ -1,0 +1,2 @@
+ALTER TABLE nodes
+    ADD COLUMN IF NOT EXISTS last_structural_hash TEXT NOT NULL DEFAULT '';

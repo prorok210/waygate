@@ -26,9 +26,30 @@ import {
   updateMockNodeConfig,
 } from './nodeStore';
 import { listMockNodeTlsCerts, renewMockNodeTlsCert } from './nodeTlsCertStore';
+import { clearMockNodePending, markMockNodesPending } from './pendingStore';
 
 const MOCK_CA_SHA256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const MOCK_TUNNEL_URL = 'tls://tunnel.example.com:9443';
+const STRUCTURAL_NODE_PATCH_FIELDS = new Set([
+  'name',
+  'public_domain',
+  'public_ipv4',
+  'public_ipv6',
+  'wg_ip',
+  'agent_addr',
+  'direct_port',
+  'transit_port',
+  'client_transport',
+  'transit_transport',
+  'core_type',
+  'config_mode',
+  'core_config',
+  'reality_sni',
+  'reality_public_key',
+  'reality_private_key',
+  'reality_short_id',
+  'enabled',
+]);
 let mockJoinTokenNextId = 100;
 
 function findMockBoundServerConflict(
@@ -141,6 +162,9 @@ export const nodeHandlers = [
       );
     }
     const updated = patchMockNode(id, patch);
+    if (updated && Object.keys(patch).some((key) => STRUCTURAL_NODE_PATCH_FIELDS.has(key))) {
+      markMockNodesPending([id], 'config_changed');
+    }
     return updated ? HttpResponse.json(updated) : notFound('node');
   }),
   http.delete('/api/v1/nodes/:id', ({ params }) => {
@@ -148,6 +172,7 @@ export const nodeHandlers = [
     if (!deleteMockNode(nodeId)) {
       return notFound('node');
     }
+    clearMockNodePending(nodeId);
     clearMockCoreInstallJob(nodeId);
     return HttpResponse.json({ ok: true });
   }),
@@ -260,9 +285,15 @@ export const nodeHandlers = [
     }
     const node = updateMockNodeConfig(id, body);
     if (!node) return notFound('node');
+    const shouldApply = body.apply !== false;
+    if (shouldApply) {
+      clearMockNodePending(id);
+    } else {
+      markMockNodesPending([id], 'config_changed');
+    }
     return HttpResponse.json({
-      applied: true,
-      applied_hash: node.last_config_hash,
+      applied: shouldApply,
+      ...(shouldApply ? { applied_hash: node.last_config_hash } : {}),
       config_mode: node.config_mode ?? 'managed',
       core_type: node.core_type ?? 'xray',
       core_config: node.core_config ?? {},
@@ -270,11 +301,20 @@ export const nodeHandlers = [
       rendered_hash: node.last_config_hash,
     });
   }),
-  http.post('/api/v1/nodes/:id/config/reset', ({ params }) => {
-    const node = updateMockNodeConfig(parseId(params.id), { config_mode: 'managed', core_config: {} });
+  http.post('/api/v1/nodes/:id/config/reset', async ({ params, request }) => {
+    const id = parseId(params.id);
+    const body = (await request.json().catch(() => ({}))) as { apply?: boolean };
+    const shouldApply = body.apply !== false;
+    const node = updateMockNodeConfig(id, { config_mode: 'managed', core_config: {} });
     if (!node) return notFound('node');
+    if (shouldApply) {
+      clearMockNodePending(id);
+    } else {
+      markMockNodesPending([id], 'config_changed');
+    }
     return HttpResponse.json({
-      applied: true,
+      applied: shouldApply,
+      ...(shouldApply ? { applied_hash: node.last_config_hash } : {}),
       config_mode: 'managed',
       core_type: node.core_type ?? 'xray',
       core_config: {},
@@ -282,12 +322,16 @@ export const nodeHandlers = [
       rendered_hash: node.last_config_hash,
     });
   }),
-  http.post('/api/v1/nodes/:id/sync', ({ params }) =>
-    HttpResponse.json({ ok: true, node_id: parseId(params.id), config_hash: '7b4e9c10a2f1d804' }),
-  ),
-  http.post('/api/v1/nodes/:id/restart', ({ params }) =>
-    HttpResponse.json({ ok: true, node_id: parseId(params.id), xray_version: '25.1.1' }),
-  ),
+  http.post('/api/v1/nodes/:id/sync', ({ params }) => {
+    const nodeId = parseId(params.id);
+    clearMockNodePending(nodeId);
+    return HttpResponse.json({ ok: true, node_id: nodeId, config_hash: '7b4e9c10a2f1d804' });
+  }),
+  http.post('/api/v1/nodes/:id/restart', ({ params }) => {
+    const nodeId = parseId(params.id);
+    clearMockNodePending(nodeId);
+    return HttpResponse.json({ ok: true, node_id: nodeId, xray_version: '25.1.1' });
+  }),
   http.get('/api/v1/nodes/:id/tls-certs', ({ params }) => {
     const items = listMockNodeTlsCerts(parseId(params.id));
     if (items === null) return notFound('node');

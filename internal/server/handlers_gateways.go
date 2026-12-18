@@ -242,6 +242,7 @@ func (s *Server) handlePatchGateway(w http.ResponseWriter, r *http.Request, ac *
 			s.writeGatewayError(w, r, err)
 			return
 		}
+		s.publishClusterPendingUpdated()
 		writeJSON(w, http.StatusOK, gatewayToDTO(*updated))
 		return
 	}
@@ -290,6 +291,7 @@ func (s *Server) handlePatchGatewayFallback(w http.ResponseWriter, r *http.Reque
 		"name":     gw.Name,
 		"protocol": gw.Protocol,
 	})
+	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusOK, gatewayToDTO(*gw))
 }
 
@@ -300,6 +302,7 @@ func (s *Server) handleDeleteGateway(w http.ResponseWriter, r *http.Request, ac 
 			s.writeGatewayError(w, r, err)
 			return
 		}
+		s.publishClusterPendingUpdated()
 		writeJSON(w, http.StatusOK, OKResponse{OK: true})
 		return
 	}
@@ -308,6 +311,7 @@ func (s *Server) handleDeleteGateway(w http.ResponseWriter, r *http.Request, ac 
 		return
 	}
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "gateway.delete", "gateway", strconv.FormatInt(id, 10), nil)
+	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 

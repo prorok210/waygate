@@ -218,7 +218,7 @@ func TestAgentFirstNodeCRUDProbeAndCoreSwitchAPI(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, core.CoreTypeNone, storedAfterFail.CoreType, "DB must not mutate when agent ActivateCore fails")
 
-	// When SwitchNodeCore succeeds during PATCH, DB updates and SyncNode runs for configured core.
+	// When SwitchNodeCore succeeds during PATCH, DB updates and defers restart to explicit Apply (no hidden SyncNode).
 	haStoreNode := switchedStoreNode
 	haStoreNode.CoreType = core.CoreTypeHAProxy
 	nc.EXPECT().SwitchNodeCore(mock.Anything, noneDTO.ID, core.CoreTypeHAProxy).Return(&clustersync.CoreSwitchResult{
@@ -228,7 +228,6 @@ func TestAgentFirstNodeCRUDProbeAndCoreSwitchAPI(t *testing.T) {
 		CoreType:         core.CoreTypeHAProxy,
 		Active:           true,
 	}, nil).Once()
-	nc.EXPECT().SyncNode(mock.Anything, noneDTO.ID).Return("sha256:ha1", nil).Once()
 	patchOK := env.doReq(http.MethodPatch, "/api/v1/nodes/"+nodeIDStr, map[string]any{
 		"core_type": "haproxy",
 	}, sess)

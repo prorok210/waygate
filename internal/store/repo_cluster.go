@@ -306,7 +306,7 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 			host_label_base, ip_provider_id, ip_provider_meta_json,
 			dns_provider_id, dns_provider_meta_json,
 			enabled, last_seen_at, last_xray_version, last_core_version,
-			last_config_hash, last_error, created_at, updated_at
+			last_config_hash, last_structural_hash, last_error, created_at, updated_at
 		) VALUES(
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9,
@@ -319,7 +319,7 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 			$29, $30, $31::jsonb,
 			$32, $33::jsonb,
 			$34, $35, $36, $37,
-			$38, $39, $40, $41
+			$38, $39, $40, $41, $42
 		) RETURNING id`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.PublishIPv6, n.WGIP,
@@ -332,7 +332,7 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 		n.HostLabelBase, n.IPProviderID, n.IPProviderMetaJSON,
 		n.DNSProviderID, n.DNSProviderMetaJSON,
 		n.Enabled, n.LastSeenAt, n.LastXrayVersion, n.LastCoreVersion,
-		n.LastConfigHash, n.LastError, n.CreatedAt, n.UpdatedAt,
+		n.LastConfigHash, n.LastStructuralHash, n.LastError, n.CreatedAt, n.UpdatedAt,
 	).Scan(&id)
 	if err != nil {
 		return 0, mapDBError("store: create node", err)
@@ -388,7 +388,7 @@ const nodeSelectColumns = `
 	host_label_base, ip_provider_id, ip_provider_meta_json::text,
 	dns_provider_id, dns_provider_meta_json::text,
 	enabled, last_seen_at, last_xray_version, last_core_version,
-	last_config_hash, last_error, created_at, updated_at`
+	last_config_hash, last_structural_hash, last_error, created_at, updated_at`
 
 func scanNode(scanner pgx.Row) (*Node, error) {
 	var n Node
@@ -404,7 +404,7 @@ func scanNode(scanner pgx.Row) (*Node, error) {
 		&n.HostLabelBase, &n.IPProviderID, &n.IPProviderMetaJSON,
 		&n.DNSProviderID, &n.DNSProviderMetaJSON,
 		&n.Enabled, &n.LastSeenAt, &n.LastXrayVersion, &n.LastCoreVersion,
-		&n.LastConfigHash, &n.LastError, &n.CreatedAt, &n.UpdatedAt,
+		&n.LastConfigHash, &n.LastStructuralHash, &n.LastError, &n.CreatedAt, &n.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -530,8 +530,8 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			host_label_base = $29, ip_provider_id = $30, ip_provider_meta_json = $31::jsonb,
 			dns_provider_id = $32, dns_provider_meta_json = $33::jsonb,
 			enabled = $34, last_seen_at = $35, last_xray_version = $36, last_core_version = $37,
-			last_config_hash = $38, last_error = $39, updated_at = $40
-		WHERE id = $41`,
+			last_config_hash = $38, last_structural_hash = $39, last_error = $40, updated_at = $41
+		WHERE id = $42`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.PublishIPv6, n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
@@ -543,7 +543,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		n.HostLabelBase, n.IPProviderID, n.IPProviderMetaJSON,
 		n.DNSProviderID, n.DNSProviderMetaJSON,
 		n.Enabled, n.LastSeenAt, n.LastXrayVersion, n.LastCoreVersion,
-		n.LastConfigHash, n.LastError, n.UpdatedAt, n.ID,
+		n.LastConfigHash, n.LastStructuralHash, n.LastError, n.UpdatedAt, n.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update node", err)
@@ -572,6 +572,40 @@ func (s *Store) UpdateNodeStatus(ctx context.Context, id int64, seenAt time.Time
 		seenAt, xrayVersion, xrayVersion, configHash, lastErr, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node status", err)
+	}
+	return requireAffected(tag)
+}
+
+// UpdateNodeAppliedStatus updates runtime health, applied full config hash, and applied
+// structural hash for a node after a successful config apply.
+func (s *Store) UpdateNodeAppliedStatus(ctx context.Context, id int64, seenAt time.Time, coreVersion, configHash, structuralHash, lastErr string) error {
+	if seenAt.IsZero() {
+		seenAt = nowUTC()
+	} else {
+		seenAt = utcTime(seenAt)
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE nodes
+		SET last_seen_at = $1, last_xray_version = $2, last_core_version = $3,
+		    last_config_hash = $4, last_structural_hash = $5, last_error = $6, updated_at = $7
+		WHERE id = $8`,
+		seenAt, coreVersion, coreVersion, configHash, structuralHash, lastErr, nowUTC(), id)
+	if err != nil {
+		return mapDBError("store: update node applied status", err)
+	}
+	return requireAffected(tag)
+}
+
+// UpdateNodeStructuralHash updates only last_structural_hash and updated_at for a node
+// without touching last_error or administrative configuration columns.
+func (s *Store) UpdateNodeStructuralHash(ctx context.Context, id int64, structuralHash string) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE nodes
+		SET last_structural_hash = $1, updated_at = $2
+		WHERE id = $3`,
+		structuralHash, nowUTC(), id)
+	if err != nil {
+		return mapDBError("store: update node structural hash", err)
 	}
 	return requireAffected(tag)
 }

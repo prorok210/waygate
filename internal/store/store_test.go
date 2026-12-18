@@ -92,7 +92,7 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "postgresql", info.Engine)
 	assert.Equal(t, "ok", info.Status)
 	assert.NotEmpty(t, info.ServerVersion)
-	assert.Equal(t, 3, info.SchemaVersion)
+	assert.Equal(t, 4, info.SchemaVersion)
 	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
 	// Verify session TimeZone is normalized to UTC.
@@ -142,7 +142,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, ver)
+	require.Equal(t, 4, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -242,7 +242,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 3, gotVer)
+	require.Equal(t, 4, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -875,9 +875,25 @@ func (s *StoreSuite) TestNodeTargetedStatusAndErrorUpdates() {
 	s.Empty(got.LastError)
 	s.Equal("hash-v2", got.LastConfigHash)
 
+	// UpdateNodeAppliedStatus and UpdateNodeStructuralHash persist last_structural_hash.
+	s.Require().NoError(s.store.UpdateNodeAppliedStatus(s.ctx, node.ID, seenAt.Add(time.Minute), "25.3.0", "hash-v3", "struct-v3", ""))
+	got, err = s.store.GetNodeByID(s.ctx, node.ID)
+	s.Require().NoError(err)
+	s.Equal("hash-v3", got.LastConfigHash)
+	s.Equal("struct-v3", got.LastStructuralHash)
+	s.Equal("25.3.0", got.LastCoreVersion)
+
+	s.Require().NoError(s.store.UpdateNodeStructuralHash(s.ctx, node.ID, "struct-v4"))
+	got, err = s.store.GetNodeByID(s.ctx, node.ID)
+	s.Require().NoError(err)
+	s.Equal("struct-v4", got.LastStructuralHash)
+	s.Equal("hash-v3", got.LastConfigHash)
+
 	// Non-existent node ID fails closed with ErrNotFound.
 	s.Require().ErrorIs(s.store.UpdateNodeLastError(s.ctx, 99999, "err"), ErrNotFound)
 	s.Require().ErrorIs(s.store.UpdateNodeRuntimeStatus(s.ctx, 99999, seenAt, "25.2.0", "h"), ErrNotFound)
+	s.Require().ErrorIs(s.store.UpdateNodeAppliedStatus(s.ctx, 99999, seenAt, "25.2.0", "h", "s", ""), ErrNotFound)
+	s.Require().ErrorIs(s.store.UpdateNodeStructuralHash(s.ctx, 99999, "s"), ErrNotFound)
 }
 
 func (s *StoreSuite) TestListAllIPChecksAndLatestIndexPlan() {
@@ -1841,6 +1857,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{1, "0001_init.sql"},
 		{2, "0002_chain_client_inbound.sql"},
 		{3, "0003_node_tls_certs.sql"},
+		{4, "0004_node_applied_structural_hash.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1855,7 +1872,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 3, ver)
+	require.Equal(t, 4, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{

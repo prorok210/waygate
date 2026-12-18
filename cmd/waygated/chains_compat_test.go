@@ -242,6 +242,8 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 	createdChain.GatewayID = &gw.ID
 	createdChain, err = chSvc.UpdateChain(ctx, "admin", createdChain)
 	require.NoError(t, err)
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 
 	chProbe, err := chSvc.ProbeChain(ctx, "admin", createdChain.ID, "http://198.51.100.99/ip")
 	require.NoError(t, err)
@@ -252,8 +254,12 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 	require.NotNil(t, chProbe.GatewayProbe)
 	assert.True(t, chProbe.GatewayProbe.OK)
 
-	// 4. Fail-closed reconcile failure rolls back Chain Update & Delete (preserving subscription_chains!).
-	toggleFactory.failRemaining.Store(1)
+	// 4. Fail-closed validation rollback rolls back Chain Update & Delete (preserving subscription_chains!),
+	// and failed ApplyPendingChanges keeps pending changes intact for retry.
+	origRelayKey := nRelay.RealityPrivateKeyEnc
+	nRelay.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
+	require.NoError(t, st.UpdateNode(ctx, nRelay))
+
 	prevLabel := createdChain.Label
 	createdChain.Label = "Should Roll Back"
 	_, err = chSvc.UpdateChain(ctx, "admin", createdChain)
@@ -262,7 +268,6 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, prevLabel, afterUpdateFail.Label)
 
-	toggleFactory.failRemaining.Store(1)
 	err = chSvc.DeleteChain(ctx, "admin", createdChain.ID)
 	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
 	afterDeleteFail, err := st.GetChainByID(ctx, createdChain.ID)
@@ -272,6 +277,20 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, bindings, 1)
 	assert.Equal(t, createdChain.ID, bindings[0].ChainID)
+
+	nRelay.RealityPrivateKeyEnc = origRelayKey
+	require.NoError(t, st.UpdateNode(ctx, nRelay))
+
+	// Deleting now succeeds cleanly in DB and marks nodes pending until explicit ApplyPendingChanges.
+	require.NoError(t, chSvc.DeleteChain(ctx, "admin", createdChain.ID))
+	toggleFactory.failRemaining.Store(1)
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.Error(t, err)
+	pendingAfterFail, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	assert.True(t, pendingAfterFail.HasPending)
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 
 	_ = os.RemoveAll(tmpDir)
 }
@@ -408,13 +427,17 @@ func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 	require.NoError(t, st.SetSubscriptionChains(ctx, subRec.ID, []store.SubscriptionChain{
 		{ChainID: ch.ID, ClientUUID: subRec.VLESSUUID},
 	}))
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 
 	var cfgBefore xray.Config
 	require.NoError(t, json.Unmarshal(ag1.runner.LastConfig(), &cfgBefore))
 	require.Greater(t, len(cfgBefore.Inbounds), 1, "active chain must configure non-API inbounds on node-entry")
 
-	// 2. Fail-closed 1 -> 0 rollback when RoleNode agent fails during DeleteChain.
-	toggleFactory.failRemaining.Store(1)
+	// 2. Fail-closed validation rollback during DeleteChain preserves chain & subscription_chains.
+	origN1Key := n1.RealityPrivateKeyEnc
+	n1.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
+	require.NoError(t, st.UpdateNode(ctx, n1))
 	err = chSvc.DeleteChain(ctx, "admin", ch.ID)
 	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
 	restored, err := st.GetChainByID(ctx, ch.ID)
@@ -424,9 +447,22 @@ func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, restoredBindings, 1)
 	assert.Equal(t, ch.ID, restoredBindings[0].ChainID)
+	n1.RealityPrivateKeyEnc = origN1Key
+	require.NoError(t, st.UpdateNode(ctx, n1))
 
-	// 3. Delete last chain (1 -> 0) succeeds and pushes minimal fail-closed config to both RoleNode agents.
+	// 3. Delete last chain (1 -> 0) commits DB without premature restart; failed ApplyPendingChanges keeps retry state,
+	// and subsequent ApplyPendingChanges pushes minimal fail-closed config to both RoleNode agents.
 	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch.ID))
+
+	toggleFactory.failRemaining.Store(1)
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.Error(t, err)
+	pendingAfterFail, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	assert.True(t, pendingAfterFail.HasPending)
+
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 
 	chains, err := st.ListChains(ctx)
 	require.NoError(t, err)

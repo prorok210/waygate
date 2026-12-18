@@ -2011,6 +2011,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByText(`Chain "${chain.name}" updated`)).toBeVisible();
       await expect(page.getByTestId('canvas-entry-node')).toContainText('Clients :2443');
 
+      await expect(page.getByTestId('pending-changes-bar')).toBeVisible();
+      await page.getByTestId('pending-changes-open-modal').click();
+      await expect(page.getByTestId('apply-changes-modal')).toBeVisible();
+      await page.getByTestId('apply-changes-confirm-btn').click();
+      await expect(page.getByTestId('pending-changes-bar')).toBeHidden();
+
       await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page.locator('table').getByText('Updated Route Label')).toBeVisible();
       const persisted = await api.get<{ entry_port: number }>(`/api/v1/chains/${chain.id}`);

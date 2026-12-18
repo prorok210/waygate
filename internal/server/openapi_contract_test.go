@@ -370,6 +370,8 @@ func TestOpenAPISecurityRequirements(t *testing.T) {
 	requireSchemes("/api/v1/alerts/mutes", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/alerts/mutes/{id}", http.MethodDelete, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/events/stream", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/cluster/pending", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/cluster/apply", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/core/install", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/core/install/status", http.MethodGet, "sessionCookie")
 	requireSchemes("/api/v1/system/database", http.MethodGet, "sessionCookie")
@@ -662,10 +664,9 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodGet, "/api/v1/nodes", nil, sess, http.StatusOK)
 	h.do(env, http.MethodGet, "/api/v1/nodes?enabled=true", nil, sess, http.StatusOK)
 
-	// PATCH /api/v1/nodes/{id} (including setting and clearing provider bindings)
+	// PATCH /api/v1/nodes/{id} (including setting and clearing provider bindings; no silent SyncNode)
 	node1IDStr := strconv.FormatInt(node1.ID, 10)
 	node2IDStr := strconv.FormatInt(node2.ID, 10)
-	nc.EXPECT().SyncNode(mock.Anything, node2.ID).Return("sha256:contract-tt-synced", nil).Once()
 	h.do(env, http.MethodPatch, "/api/v1/nodes/"+node2IDStr, map[string]any{
 		"public_domain":     "edge2.example.com",
 		"host_label_base":   "Edge-Updated",
@@ -875,6 +876,34 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 
 	nc.EXPECT().RestartNode(mock.Anything, node2.ID).Return("25.1.1", nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/nodes/"+node2IDStr+"/restart", nil, sess, http.StatusOK)
+
+	// GET /api/v1/cluster/pending & POST /api/v1/cluster/apply
+	nc.EXPECT().GetClusterPendingChanges(mock.Anything).Return(&clustersync.ClusterPendingChanges{
+		HasPending:      true,
+		PendingCount:    1,
+		DisruptiveCount: 1,
+		Nodes: []clustersync.PendingNodeChange{
+			{
+				NodeID:      node2.ID,
+				NodeName:    node2.Name,
+				CoreType:    core.CoreTypeXray,
+				RestartMode: clustersync.RestartModeRestart,
+				Disruptive:  true,
+				Reason:      clustersync.PendingReasonConfigChanged,
+			},
+		},
+	}, nil).Once()
+	h.do(env, http.MethodGet, "/api/v1/cluster/pending", nil, sess, http.StatusOK)
+
+	nc.EXPECT().ApplyClusterChanges(mock.Anything).Return(&clustersync.ClusterApplyResult{
+		AppliedNodes: []int64{node2.ID},
+		AppliedCount: 1,
+		Pending: &clustersync.ClusterPendingChanges{
+			HasPending: false,
+			Nodes:      []clustersync.PendingNodeChange{},
+		},
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/cluster/apply", nil, sess, http.StatusOK)
 
 	// GET /api/v1/nodes/{id}/tls-certs & POST /api/v1/nodes/{id}/tls-certs/{certId}/renew
 	certNow := time.Now().UTC().Truncate(time.Second)
@@ -1991,6 +2020,7 @@ var sseEventOpenAPISchemas = map[string]string{
 	SSEEventNodeStatus:      "SSENodeStatusEvent",
 	SSEEventAlertTransition: "SSEAlertTransitionEvent",
 	SSEEventMirrorsUpdated:  "SSEMirrorsUpdatedEvent",
+	SSEEventClusterPending:  "SSEClusterPendingEvent",
 }
 
 func validateOpenAPISchemaJSON(t *testing.T, doc *openapi3.T, schemaName string, rawJSON []byte) {
@@ -2092,10 +2122,12 @@ func TestOpenAPISSEEventPayloadsMatchSchemas(t *testing.T) {
 	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
 	nodeIDStr := strconv.FormatInt(created.ID, 10)
 	assertLiveFrameMatchesOpenAPI(SSEEventNodeStatus)
+	assertLiveFrameMatchesOpenAPI(SSEEventClusterPending)
 
 	patchRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+nodeIDStr, map[string]any{"enabled": false}, sess)
 	require.Equal(t, http.StatusOK, patchRec.Code)
 	assertLiveFrameMatchesOpenAPI(SSEEventNodeStatus)
+	assertLiveFrameMatchesOpenAPI(SSEEventClusterPending)
 
 	seenAt := time.Date(2026, 11, 28, 22, 45, 0, 0, time.UTC)
 	hub.PublishNodeStatus(SSENodeStatusEvent{
@@ -2193,6 +2225,7 @@ func TestOpenAPISSEEventPayloadsMatchSchemas(t *testing.T) {
 	delRec := env.doReq(http.MethodDelete, "/api/v1/nodes/"+nodeIDStr, nil, sess)
 	require.Equal(t, http.StatusOK, delRec.Code)
 	assertLiveFrameMatchesOpenAPI(SSEEventNodeStatus)
+	assertLiveFrameMatchesOpenAPI(SSEEventClusterPending)
 
 	// 4. mirrors.updated SSE payload matches OpenAPI schema.
 	env.srv.sseHub.PublishMirrorsUpdated(1700000000)

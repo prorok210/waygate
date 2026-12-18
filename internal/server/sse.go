@@ -34,6 +34,8 @@ const (
 	SSEEventAlertTransition = "alert_transition"
 	// SSEEventMirrorsUpdated is the event name emitted when managed subscription mirrors change.
 	SSEEventMirrorsUpdated = "mirrors.updated"
+	// SSEEventClusterPending is the event name emitted when cluster pending-apply state changes.
+	SSEEventClusterPending = "cluster_pending"
 
 	defaultSanitizedSSERunes = 256
 )
@@ -285,6 +287,19 @@ func (h *SSEHub) PublishMirrorsUpdated(ts int64) {
 		ts = time.Now().UTC().Unix()
 	}
 	h.Publish(SSEEventMirrorsUpdated, SSEMirrorsUpdatedEvent{Timestamp: ts})
+}
+
+// SSEClusterPendingEvent is emitted on SSE event "cluster_pending" when pending-apply state changes.
+type SSEClusterPendingEvent struct {
+	Timestamp int64 `json:"timestamp"`
+}
+
+// PublishClusterPending emits a cluster_pending SSE notification.
+func (h *SSEHub) PublishClusterPending(ts int64) {
+	if ts <= 0 {
+		ts = time.Now().UTC().Unix()
+	}
+	h.Publish(SSEEventClusterPending, SSEClusterPendingEvent{Timestamp: ts})
 }
 
 // PublishNodeStatus emits a sanitized node_status event.
