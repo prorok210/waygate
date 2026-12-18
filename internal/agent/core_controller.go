@@ -193,7 +193,7 @@ func (c *CoreController) ConfigureLiveTelemetry(grpcClient GRPCClient, syncer *U
 	return nil
 }
 
-// Close releases any internally created gRPC client owned by CoreController.
+// Close releases any internally created gRPC or stats clients owned by CoreController.
 func (c *CoreController) Close() error {
 	if c == nil {
 		return nil
@@ -201,11 +201,18 @@ func (c *CoreController) Close() error {
 	c.opMu.Lock()
 	closer := c.ownedGRPCClient
 	c.ownedGRPCClient = nil
+	sbMgr := c.singboxMgr
 	c.opMu.Unlock()
+	var firstErr error
 	if closer != nil {
-		return closer.Close()
+		firstErr = closer.Close()
 	}
-	return nil
+	if sbMgr != nil {
+		if err := sbMgr.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // CoreType returns the currently active core type ("none", "xray", or "haproxy").

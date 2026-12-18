@@ -17,6 +17,13 @@ func NewSingboxDriver() *SingboxDriver {
 }
 
 // Spec returns the static CoreSpec for SingboxDriver.
+//
+// Contract notes:
+//   - SupportsTrafficStats is true via strictly loopback-only experimental.v2ray_api
+//     (StatsService) and experimental.clash_api (active client connections).
+//   - SupportsLiveUserSync remains false because upstream sing-box does not expose a
+//     stable incremental user add/remove gRPC API without restarting/reloading; user
+//     updates propagate via atomic config swap and graceful reload (SupportsGracefulReload).
 func (d *SingboxDriver) Spec() CoreSpec {
 	return CoreSpec{
 		Type:           CoreTypeSingbox,
@@ -27,7 +34,7 @@ func (d *SingboxDriver) Spec() CoreSpec {
 			SupportsClientTermination: true,
 			SupportsL4Passthrough:     false,
 			SupportsLiveUserSync:      false,
-			SupportsTrafficStats:      false,
+			SupportsTrafficStats:      true,
 			SupportsGracefulReload:    true,
 			SupportsRawTemplate:       true,
 		},
@@ -124,11 +131,16 @@ func (d *SingboxDriver) ValidateNode(nc NodeContext) error {
 	if err != nil {
 		return err
 	}
-	if _, err := ParseSingboxCoreConfig(nc.EffectiveCoreConfigJSON()); err != nil {
+	cfg, err := ParseSingboxCoreConfig(nc.EffectiveCoreConfigJSON())
+	if err != nil {
 		return err
 	}
 	if mode == ConfigModeTemplate {
-		if _, err := parseJSONObjectStrict(nc.EffectiveConfigTemplate(), MaxTemplateBytes, ErrInvalidTemplate); err != nil {
+		tmplObj, err := parseJSONObjectStrict(nc.EffectiveConfigTemplate(), MaxTemplateBytes, ErrInvalidTemplate)
+		if err != nil {
+			return err
+		}
+		if err := validateSingboxTemplateExperimental(tmplObj, &cfg); err != nil {
 			return err
 		}
 	}
@@ -165,7 +177,10 @@ func (d *SingboxDriver) ValidateWireConfig(raw []byte) error {
 			return err
 		}
 	}
-	return validateRawSingboxOutbounds(obj)
+	if err := validateRawSingboxOutbounds(obj); err != nil {
+		return err
+	}
+	return validateRawSingboxExperimental(obj, inbList)
 }
 
 func validateRawSingboxInboundSecurity(m map[string]any, typ string) error {
@@ -335,6 +350,9 @@ func mergeSingboxTemplateDoc(managed map[string]any, rawTemplate string) (map[st
 	if err != nil {
 		return nil, err
 	}
+	if err := validateSingboxTemplateDocExperimental(tmplObj, sliceOfMaps(managed["inbounds"])); err != nil {
+		return nil, err
+	}
 	merged := cloneJSONMap(tmplObj)
 	for _, key := range []string{"log", "dns", "endpoints", "inbounds", "outbounds", "route"} {
 		val, ok := managed[key]
@@ -350,6 +368,9 @@ func mergeSingboxTemplateDoc(managed map[string]any, rawTemplate string) (map[st
 			mergedLog[k] = v
 		}
 		merged["log"] = mergedLog
+	}
+	if mergedExp := mergeSingboxExperimental(mapVal(tmplObj["experimental"]), mapVal(managed["experimental"])); mergedExp != nil {
+		merged["experimental"] = mergedExp
 	}
 	return merged, nil
 }
@@ -390,5 +411,5 @@ func redactSingboxMap(cur map[string]any, parentKey string) {
 
 func isSingboxSecretField(lower string) bool {
 	return lower == "private_key" || lower == "secret_key" || lower == "pre_shared_key" ||
-		lower == "password" || lower == "obfs_password"
+		lower == "password" || lower == "obfs_password" || lower == "secret"
 }

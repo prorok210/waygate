@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -170,6 +171,15 @@ func (r *ExecSingboxRunner) Version(ctx context.Context) (string, error) {
 	return parseSingboxVersionOutput(out), nil
 }
 
+// BuildTags inspects compile-time tags (`with_v2ray_api`, `with_clash_api`) from `sing-box version`.
+func (r *ExecSingboxRunner) BuildTags(ctx context.Context) (SingboxBuildTags, error) {
+	out, err := runBoundedCommand(ctx, r.commandTimeout, r.effectiveSingboxBin(), "version")
+	if err != nil {
+		return SingboxBuildTags{}, fmt.Errorf("singbox version tags failed: %w", err)
+	}
+	return parseSingboxBuildTagsOutput(out), nil
+}
+
 // InstanceID inspects the configured sing-box systemd unit for a unique runtime
 // invocation identity (InvocationID, MainPID, ExecMainStartTimestampMonotonic).
 func (r *ExecSingboxRunner) InstanceID(ctx context.Context) (string, error) {
@@ -196,6 +206,7 @@ type SingboxManagerConfig struct {
 	TempBaseDir         string
 	AllowGroupRead      bool
 	Runner              SingboxRunner
+	StatsClient         SingboxStatsClient
 	ReadinessCheck      func(ctx context.Context) error
 	HealthCheckAttempts int
 	HealthCheckInterval time.Duration
@@ -203,7 +214,8 @@ type SingboxManagerConfig struct {
 }
 
 // SingboxManager handles fail-closed validation, atomic 0600/0640 config writes,
-// graceful reload/restart, and automatic rollback to last-good.json for sing-box nodes.
+// graceful reload/restart, automatic rollback to last-good.json, and telemetry
+// collection via loopback v2ray_api/clash_api for sing-box nodes.
 type SingboxManager struct {
 	configPath          string
 	lastGoodPath        string
@@ -219,9 +231,20 @@ type SingboxManager struct {
 
 	applyMu sync.RWMutex
 	state   coreStateStore
+
+	telemetryMu         sync.Mutex
+	statsClient         SingboxStatsClient
+	ownedStatsCloser    io.Closer
+	apiConfig           singboxAPIConfig
+	trafficTracker      *TrafficDeltaTracker
+	lastMetricsInstance string
 }
 
-var _ CoreManager = (*SingboxManager)(nil)
+var (
+	_ CoreManager                = (*SingboxManager)(nil)
+	_ TrafficCollector           = (*SingboxManager)(nil)
+	_ CumulativeTrafficCollector = (*SingboxManager)(nil)
+)
 
 // NewSingboxManager validates cfg, checks parent directories for symlinks and safe
 // permissions (max 0700 or 0750 when AllowGroupRead), and loads any pre-existing config.json metadata.
@@ -261,6 +284,14 @@ func NewSingboxManager(cfg SingboxManagerConfig) (*SingboxManager, error) {
 		rollbackTimeout = defaultRollbackTimeout
 	}
 
+	statsClient := cfg.StatsClient
+	var ownedCloser io.Closer
+	if statsClient == nil {
+		def := newDefaultSingboxStatsClient()
+		statsClient = def
+		ownedCloser = def
+	}
+
 	m := &SingboxManager{
 		configPath:          cleanConfigPath,
 		lastGoodPath:        cleanLastGoodPath,
@@ -273,11 +304,23 @@ func NewSingboxManager(cfg SingboxManagerConfig) (*SingboxManager, error) {
 		healthCheckAttempts: attempts,
 		healthCheckInterval: interval,
 		rollbackTimeout:     rollbackTimeout,
+		statsClient:         statsClient,
+		ownedStatsCloser:    ownedCloser,
+		trafficTracker:      NewTrafficDeltaTracker(),
 	}
 	if err := m.loadPreexistingConfig(); err != nil {
+		_ = m.Close()
 		return nil, err
 	}
 	return m, nil
+}
+
+// Close releases any internally owned sing-box stats client connections.
+func (m *SingboxManager) Close() error {
+	if m == nil || m.ownedStatsCloser == nil {
+		return nil
+	}
+	return m.ownedStatsCloser.Close()
 }
 
 func (m *SingboxManager) loadPreexistingConfig() error {
@@ -288,15 +331,31 @@ func (m *SingboxManager) loadPreexistingConfig() error {
 		}
 		return err
 	}
-	inbounds, err := parseSingboxConfigMetadata(data)
+	inbounds, apiCfg, err := parseSingboxConfigMetadataAndAPIs(data)
 	if err != nil {
 		return err
 	}
 	m.state.set(sha256Hex(data), inbounds)
+	m.setAPIConfig(apiCfg)
 	if _, lerr := os.Lstat(m.lastGoodPath); errors.Is(lerr, os.ErrNotExist) {
 		return writeFileAtomicWithMode(m.lastGoodPath, data, m.dirPerm, m.lastGoodFilePerm)
 	}
 	return nil
+}
+
+func (m *SingboxManager) setAPIConfig(cfg singboxAPIConfig) {
+	m.telemetryMu.Lock()
+	m.apiConfig = cfg
+	m.telemetryMu.Unlock()
+}
+
+func (m *SingboxManager) resetTelemetryTracker() {
+	m.telemetryMu.Lock()
+	if m.trafficTracker != nil {
+		m.trafficTracker.Reset()
+	}
+	m.lastMetricsInstance = ""
+	m.telemetryMu.Unlock()
 }
 
 // CoreType returns "singbox".
@@ -310,7 +369,7 @@ func (m *SingboxManager) Capabilities() proto.CoreCapabilities {
 		SupportsClientTermination: true,
 		SupportsL4Passthrough:     false,
 		SupportsLiveUserSync:      false,
-		SupportsTrafficStats:      false,
+		SupportsTrafficStats:      true,
 		SupportsGracefulReload:    true,
 		SupportsRawConfig:         true,
 		SupportsTemplateMode:      true,
@@ -327,7 +386,7 @@ func (m *SingboxManager) InstanceID(ctx context.Context) (string, error) {
 }
 
 // Status returns the current active config hash, inbound tags, capabilities,
-// `sing-box version`, `systemctl is-active` status, and systemd InvocationID/MainPID.
+// `sing-box version`, `systemctl is-active` status, build-tag diagnostics, and systemd InvocationID/MainPID.
 func (m *SingboxManager) Status(ctx context.Context) proto.CoreStatus {
 	hash, inbounds := m.state.snapshot()
 	running, err := m.runner.IsRunning(ctx)
@@ -340,6 +399,10 @@ func (m *SingboxManager) Status(ctx context.Context) proto.CoreStatus {
 	}
 	instID, _ := m.InstanceID(ctx)
 	caps := m.Capabilities()
+	tags := m.inspectBuildTags(ctx)
+	if tags.Known && !tags.HasV2RayAPI {
+		caps.SupportsTrafficStats = false
+	}
 	return proto.CoreStatus{
 		CoreType:       CoreTypeSingbox,
 		CoreVersion:    ver,
@@ -348,7 +411,34 @@ func (m *SingboxManager) Status(ctx context.Context) proto.CoreStatus {
 		ActiveInbounds: inbounds,
 		Capabilities:   &caps,
 		InstanceID:     instID,
+		Diagnostics:    m.buildDiagnostics(tags),
 	}
+}
+
+func (m *SingboxManager) inspectBuildTags(ctx context.Context) SingboxBuildTags {
+	inspector, ok := m.runner.(SingboxBuildTagInspector)
+	if !ok {
+		return SingboxBuildTags{}
+	}
+	tags, err := inspector.BuildTags(ctx)
+	if err != nil {
+		return SingboxBuildTags{}
+	}
+	return tags
+}
+
+func (m *SingboxManager) buildDiagnostics(tags SingboxBuildTags) []string {
+	if !tags.Known {
+		return nil
+	}
+	var diags []string
+	if !tags.HasV2RayAPI {
+		diags = append(diags, "sing-box binary lacks with_v2ray_api build tag; per-user traffic stats unavailable")
+	}
+	if !tags.HasClashAPI {
+		diags = append(diags, "sing-box binary lacks with_clash_api build tag; online client IP tracking unavailable")
+	}
+	return diags
 }
 
 // ValidateConfig validates candidate JSON via a 0600 temp file and `sing-box check -c <tmp>`.
@@ -369,7 +459,7 @@ func (m *SingboxManager) ValidateConfig(ctx context.Context, req proto.ValidateC
 			CoreType:    CoreTypeSingbox,
 			CoreVersion: ver,
 			ConfigHash:  actualHash,
-			Error:       SanitizeError(terr),
+			Error:       m.enrichConfigCheckError(ctx, rawConfig, terr),
 		}, nil
 	}
 	return proto.ValidateCoreConfigResponse{
@@ -477,7 +567,7 @@ func (m *SingboxManager) executeApplySwap(
 			CoreVersion: ver,
 			ConfigHash:  prevHash,
 			RolledBack:  false,
-			Error:       SanitizeError(err),
+			Error:       m.enrichConfigCheckError(ctx, rawConfig, err),
 		}, nil
 	}
 
@@ -556,8 +646,10 @@ func (m *SingboxManager) reloadAndVerifyOrRollback(ctx context.Context, prevHash
 
 func (m *SingboxManager) finalizeAppliedConfig(ctx context.Context, rawConfig []byte, actualHash string) proto.ApplyCoreConfigResponse {
 	err := writeFileAtomicWithMode(m.lastGoodPath, rawConfig, m.dirPerm, m.lastGoodFilePerm)
-	inbounds, _ := parseSingboxConfigMetadata(rawConfig)
+	inbounds, apiCfg, _ := parseSingboxConfigMetadataAndAPIs(rawConfig)
 	m.state.set(actualHash, inbounds)
+	m.setAPIConfig(apiCfg)
+	m.resetTelemetryTracker()
 	ver, _ := m.runner.Version(ctx)
 	resp := proto.ApplyCoreConfigResponse{
 		Applied:     true,
@@ -623,10 +715,12 @@ func (m *SingboxManager) Restart(ctx context.Context, req proto.RestartCoreReque
 			Error:       "singbox restarted but failed to reload config state: " + SanitizeError(err),
 		}, nil
 	}
-	inbounds, metaErr := parseSingboxConfigMetadata(data)
+	inbounds, apiCfg, metaErr := parseSingboxConfigMetadataAndAPIs(data)
 	if metaErr == nil {
 		m.state.set(sha256Hex(data), inbounds)
+		m.setAPIConfig(apiCfg)
 	}
+	m.resetTelemetryTracker()
 	return proto.RestartCoreResponse{
 		Restarted:   true,
 		CoreType:    CoreTypeSingbox,
@@ -649,7 +743,170 @@ func (m *SingboxManager) Stop(ctx context.Context) error {
 	if !ok {
 		return fmt.Errorf("%w: singbox runner does not support stop", ErrUnsupportedCoreOperation)
 	}
-	return stopper.Stop(ctx)
+	if err := stopper.Stop(ctx); err != nil {
+		return err
+	}
+	m.resetTelemetryTracker()
+	return nil
+}
+
+// CollectTraffic implements TrafficCollector via loopback v2ray_api StatsService,
+// clash_api /connections, and TrafficDeltaTracker.
+func (m *SingboxManager) CollectTraffic(ctx context.Context) (TrafficMetrics, error) {
+	m.telemetryMu.Lock()
+	client := m.statsClient
+	tracker := m.trafficTracker
+	apiCfg := m.apiConfig
+	m.telemetryMu.Unlock()
+
+	if client == nil || !m.isRunningOnce(ctx) {
+		return TrafficMetrics{UserTraffic: []proto.UserTrafficDelta{}}, nil
+	}
+	tags := m.inspectBuildTags(ctx)
+	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
+	if !isSingboxV2RayStatsActive(apiCfg, tags) {
+		return TrafficMetrics{
+			UserTraffic:   []proto.UserTrafficDelta{},
+			UserOnlineIPs: onlineIPs,
+		}, nil
+	}
+
+	m.syncMetricsInstance(ctx, tracker)
+
+	totals, terr := client.QueryUserTraffic(ctx, apiCfg.v2rayListen)
+	if terr != nil {
+		if !m.isRunningOnce(ctx) {
+			return TrafficMetrics{UserTraffic: []proto.UserTrafficDelta{}}, nil
+		}
+		return TrafficMetrics{}, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, terr)
+	}
+
+	snap := tracker.Prepare(totals)
+	return TrafficMetrics{
+		UserTraffic:   snap.Deltas,
+		UserOnlineIPs: onlineIPs,
+		Commit: func() {
+			tracker.Commit(snap)
+		},
+	}, nil
+}
+
+// CollectCumulativeTraffic implements CumulativeTrafficCollector via a stateless
+// v2ray_api StatsService QueryStats(reset=false) read bracketed by InstanceID checks
+// under applyMu.RLock. Active client IPs are fetched best-effort from clash_api.
+func (m *SingboxManager) CollectCumulativeTraffic(ctx context.Context) (CumulativeTrafficMetrics, error) {
+	m.telemetryMu.Lock()
+	client := m.statsClient
+	apiCfg := m.apiConfig
+	m.telemetryMu.Unlock()
+
+	if client == nil {
+		return CumulativeTrafficMetrics{}, nil
+	}
+
+	m.applyMu.RLock()
+	defer m.applyMu.RUnlock()
+
+	if !m.isRunningOnce(ctx) {
+		return CumulativeTrafficMetrics{}, nil
+	}
+	tags := m.inspectBuildTags(ctx)
+	if !isSingboxV2RayStatsActive(apiCfg, tags) {
+		return CumulativeTrafficMetrics{}, nil
+	}
+
+	idBefore, errBefore := m.InstanceID(ctx)
+
+	totals, terr := client.QueryUserTraffic(ctx, apiCfg.v2rayListen)
+	if terr != nil {
+		if !m.isRunningOnce(ctx) {
+			return CumulativeTrafficMetrics{}, nil
+		}
+		return CumulativeTrafficMetrics{}, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, terr)
+	}
+
+	idAfter, errAfter := m.InstanceID(ctx)
+	instanceID, ok, err := reconcileBracketedInstanceID(idBefore, errBefore, idAfter, errAfter)
+	if err != nil {
+		return CumulativeTrafficMetrics{}, err
+	}
+	if !ok {
+		return CumulativeTrafficMetrics{}, nil
+	}
+
+	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
+	return CumulativeTrafficMetrics{
+		Supported:         true,
+		CoreInstanceID:    instanceID,
+		UserTrafficTotals: totals,
+		UserOnlineIPs:     onlineIPs,
+	}, nil
+}
+
+func isSingboxV2RayStatsActive(apiCfg singboxAPIConfig, tags SingboxBuildTags) bool {
+	if apiCfg.v2rayListen == "" || !apiCfg.v2rayStatsOn {
+		return false
+	}
+	if tags.Known && !tags.HasV2RayAPI {
+		return false
+	}
+	return true
+}
+
+func (m *SingboxManager) collectOnlineIPsBestEffort(
+	ctx context.Context,
+	client SingboxStatsClient,
+	apiCfg singboxAPIConfig,
+	tags SingboxBuildTags,
+) []proto.UserOnlineIP {
+	if client == nil || apiCfg.clashController == "" {
+		return nil
+	}
+	if tags.Known && !tags.HasClashAPI {
+		return nil
+	}
+	onlineIPs, err := client.QueryUserOnlineIPs(ctx, apiCfg.clashController, apiCfg.clashSecret)
+	if err != nil {
+		return nil
+	}
+	return onlineIPs
+}
+
+func (m *SingboxManager) isRunningOnce(ctx context.Context) bool {
+	running, err := m.runner.IsRunning(ctx)
+	return err == nil && running
+}
+
+func (m *SingboxManager) syncMetricsInstance(ctx context.Context, tracker *TrafficDeltaTracker) {
+	curID, ierr := m.InstanceID(ctx)
+	if ierr != nil || curID == "" {
+		return
+	}
+	m.telemetryMu.Lock()
+	defer m.telemetryMu.Unlock()
+	if m.lastMetricsInstance != "" && curID != m.lastMetricsInstance {
+		tracker.Reset()
+	}
+	m.lastMetricsInstance = curID
+}
+
+func (m *SingboxManager) enrichConfigCheckError(ctx context.Context, rawConfig []byte, err error) string {
+	msg := SanitizeError(err)
+	tags := m.inspectBuildTags(ctx)
+	if !tags.Known {
+		return msg
+	}
+	_, apiCfg, perr := parseSingboxConfigMetadataAndAPIs(rawConfig)
+	if perr != nil {
+		return msg
+	}
+	if apiCfg.v2rayListen != "" && !tags.HasV2RayAPI {
+		return SanitizeText(msg+" (sing-box binary lacks with_v2ray_api build tag)", 200)
+	}
+	if apiCfg.clashController != "" && !tags.HasClashAPI {
+		return SanitizeText(msg+" (sing-box binary lacks with_clash_api build tag)", 200)
+	}
+	return msg
 }
 
 func (m *SingboxManager) reloadOrRestart(ctx context.Context) (bool, error) {
@@ -679,11 +936,15 @@ func (m *SingboxManager) rollback(ctx context.Context, prevHash string, prevInbo
 	}
 
 	rbHash := sha256Hex(lastGoodData)
-	rbInbounds, _ := parseSingboxConfigMetadata(lastGoodData)
+	rbInbounds, rbAPICfg, perr := parseSingboxConfigMetadataAndAPIs(lastGoodData)
 	if len(rbInbounds) == 0 && len(prevInbounds) > 0 {
 		rbInbounds = prevInbounds
 	}
 	m.state.set(rbHash, rbInbounds)
+	if perr == nil {
+		m.setAPIConfig(rbAPICfg)
+	}
+	m.resetTelemetryTracker()
 	return true, rbHash, nil
 }
 

@@ -195,6 +195,12 @@ func normalizeSingboxTransitSettings(cfg *SingboxCoreConfig) error {
 	if err := ValidateExplicitPort(cfg.TransitPort, "transit_port"); err != nil {
 		return err
 	}
+	if cfg.TransitPort == DefaultAPIPort {
+		return fmt.Errorf("xray: singbox transit_port %d collides with v2ray_api port (%d)", cfg.TransitPort, DefaultAPIPort)
+	}
+	if cfg.TransitPort == DefaultSingboxClashAPIPort {
+		return fmt.Errorf("xray: singbox transit_port %d collides with clash_api port (%d)", cfg.TransitPort, DefaultSingboxClashAPIPort)
+	}
 	if cfg.TransitTransport != "" {
 		tt, err := NormalizeSingboxTransitTransport(cfg.TransitTransport)
 		if err != nil {
@@ -329,6 +335,12 @@ func normalizeAndValidateSingboxInbound(inb *SingboxInboundConfig, idx int) erro
 	}
 	if inb.Port < 1 || inb.Port > 65535 {
 		return fmt.Errorf("xray: singbox client_inbound %q has invalid port %d", inb.Tag, inb.Port)
+	}
+	if inb.Port == DefaultAPIPort {
+		return fmt.Errorf("xray: singbox client_inbound %q port %d collides with v2ray_api port (%d)", inb.Tag, inb.Port, DefaultAPIPort)
+	}
+	if inb.Port == DefaultSingboxClashAPIPort {
+		return fmt.Errorf("xray: singbox client_inbound %q port %d collides with clash_api port (%d)", inb.Tag, inb.Port, DefaultSingboxClashAPIPort)
 	}
 	proto, err := normalizeSingboxInboundProtocol(inb.Protocol)
 	if err != nil {
@@ -472,6 +484,12 @@ func hasRealityFields(inb *SingboxInboundConfig) bool {
 func validateSingboxRealityPeerSettings(inb *SingboxInboundConfig) error {
 	if err := ValidateExplicitPort(inb.CoverTLSPort, "cover_tls_port"); err != nil {
 		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+	}
+	if inb.CoverTLSPort == DefaultAPIPort {
+		return fmt.Errorf("xray: singbox client_inbound %q cover_tls_port %d collides with v2ray_api port (%d)", inb.Tag, inb.CoverTLSPort, DefaultAPIPort)
+	}
+	if inb.CoverTLSPort == DefaultSingboxClashAPIPort {
+		return fmt.Errorf("xray: singbox client_inbound %q cover_tls_port %d collides with clash_api port (%d)", inb.Tag, inb.CoverTLSPort, DefaultSingboxClashAPIPort)
 	}
 	for _, sid := range inb.ShortIDs {
 		if err := validateShortID(sid); err != nil {

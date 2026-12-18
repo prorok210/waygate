@@ -513,3 +513,104 @@ func TestSingboxDriverRedactOutboundUUIDs(t *testing.T) {
 	assert.NotContains(t, string(rendered.RedactedWireConfig), gatewayUUID)
 	assert.Contains(t, string(rendered.RedactedWireConfig), redactedSecretValue)
 }
+
+func TestSingboxDriverLoopbackAPIsMultiHopUsersAndFailClosed(t *testing.T) {
+	drv := NewSingboxDriver()
+	assert.True(t, drv.Spec().Capabilities.SupportsTrafficStats)
+	assert.False(t, drv.Spec().Capabilities.SupportsLiveUserSync)
+
+	priv1, pub1 := testSingboxKeys(t)
+	priv2, pub2 := testSingboxKeys(t)
+
+	sbEntry := xray.NodeConfig{
+		ID: 1, Name: "sb-entry", Enabled: true, CoreType: CoreTypeSingbox,
+		PublicIPv4: "198.51.100.1", WGIP: "10.250.0.1",
+		RealityMode: xray.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
+		RealityPrivateKey: priv1, RealityPublicKey: pub1, RealityShortID: "1122aabb",
+		CoreConfigJSON: `{"client_inbounds":[{"tag":"hy2-in","protocol":"hysteria2","port":443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"entry.example.com"}]}`,
+	}
+	sbExit := xray.NodeConfig{
+		ID: 2, Name: "sb-exit", Enabled: true, CoreType: CoreTypeSingbox,
+		PublicIPv4: "198.51.100.2", WGIP: "10.250.0.2",
+		RealityMode: xray.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
+		RealityPrivateKey: priv2, RealityPublicKey: pub2, RealityShortID: "3344ccdd",
+	}
+
+	state := xray.ClusterState{
+		Nodes: []xray.NodeConfig{sbEntry, sbExit},
+		Chains: []xray.ChainConfig{{
+			ID: 7, Name: "sb-multihop", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-in",
+			Hops: []xray.ChainHopConfig{
+				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+			},
+		}},
+		Bindings: []xray.SubscriptionBinding{
+			{ChainID: 7, ClientUUID: "11111111-1111-4111-8111-111111111111", XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
+		},
+	}
+
+	// Entry hop (hop_order=0) tracks alice@example.com#c7 in experimental.v2ray_api.stats.users + loopback APIs.
+	entryRendered, err := drv.Render(RenderContext{State: state, NodeName: "sb-entry"})
+	require.NoError(t, err)
+	var entryDoc map[string]any
+	require.NoError(t, json.Unmarshal(entryRendered.WireConfig, &entryDoc))
+	exp := mapVal(entryDoc["experimental"])
+	require.NotNil(t, exp)
+	v2 := mapVal(exp["v2ray_api"])
+	require.NotNil(t, v2)
+	assert.Equal(t, "127.0.0.1:10085", v2["listen"])
+	stats := mapVal(v2["stats"])
+	assert.Equal(t, true, stats["enabled"])
+	assert.Equal(t, []any{"alice@example.com#c7"}, stats["users"])
+	clash := mapVal(exp["clash_api"])
+	require.NotNil(t, clash)
+	assert.Equal(t, "127.0.0.1:9090", clash["external_controller"])
+
+	// Transit exit hop (hop_order=1) must NOT add transit-c7-h1 to stats.users (zero double-counting).
+	exitRendered, err := drv.Render(RenderContext{State: state, NodeName: "sb-exit"})
+	require.NoError(t, err)
+	var exitDoc map[string]any
+	require.NoError(t, json.Unmarshal(exitRendered.WireConfig, &exitDoc))
+	exitV2 := mapVal(mapVal(exitDoc["experimental"])["v2ray_api"])
+	exitUsers := mapVal(exitV2["stats"])["users"]
+	assert.Empty(t, exitUsers)
+
+	// Fail-closed: client_inbounds and transit_port cannot collide with 10085 or 9090.
+	_, err = drv.NormalizeCoreConfig(`{"transit_port":10085}`)
+	require.Error(t, err)
+	_, err = drv.NormalizeCoreConfig(`{"transit_port":9090}`)
+	require.Error(t, err)
+	_, err = drv.NormalizeCoreConfig(`{"client_inbounds":[{"tag":"v1","protocol":"vless","port":10085}]}`)
+	require.Error(t, err)
+	_, err = drv.NormalizeCoreConfig(`{"client_inbounds":[{"tag":"v1","protocol":"vless","port":9090}]}`)
+	require.Error(t, err)
+
+	// Fail-closed: raw & template modes reject non-loopback v2ray_api / clash_api and redact clash_api.secret.
+	for _, badRaw := range []string{
+		`{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"experimental":{"v2ray_api":{"listen":"0.0.0.0:10085"}}}`,
+		`{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"experimental":{"v2ray_api":{"listen":"198.51.100.5:10085"}}}`,
+		`{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"experimental":{"clash_api":{"external_controller":"0.0.0.0:9090"}}}`,
+		`{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"experimental":{"clash_api":{"external_controller":"localhost:9090"}}}`,
+		`{"inbounds":[{"type":"vless","tag":"v1","listen":"::","listen_port":9091,"tls":{"enabled":true}}],"experimental":{"clash_api":{"external_controller":"127.0.0.1:9091"}}}`,
+	} {
+		require.ErrorIs(t, drv.ValidateWireConfig([]byte(badRaw)), ErrInvalidRawConfig, badRaw)
+	}
+
+	// Template mode validates loopback and preserves clash_api.secret while redacting it in RedactedWireConfig.
+	tplBad := sbEntry
+	tplBad.ConfigMode = ConfigModeTemplate
+	tplBad.ConfigTemplate = `{"experimental":{"clash_api":{"external_controller":"0.0.0.0:9090"}}}`
+	require.ErrorIs(t, drv.ValidateNode(NodeContextFromNode(tplBad)), ErrInvalidTemplate)
+
+	tplGood := sbEntry
+	tplGood.ConfigMode = ConfigModeTemplate
+	tplGood.ConfigTemplate = `{"experimental":{"clash_api":{"external_controller":"127.0.0.1:9091","secret":"clash-secret-token"}}}`
+	require.NoError(t, drv.ValidateNode(NodeContextFromNode(tplGood)))
+	tplRes, err := drv.Render(RenderContext{State: xray.ClusterState{Nodes: []xray.NodeConfig{tplGood, sbExit}, Chains: state.Chains, Bindings: state.Bindings}, NodeName: "sb-entry"})
+	require.NoError(t, err)
+	assert.Contains(t, string(tplRes.WireConfig), `"external_controller": "127.0.0.1:9091"`)
+	assert.Contains(t, string(tplRes.WireConfig), `"listen": "127.0.0.1:10085"`)
+	assert.Contains(t, string(tplRes.WireConfig), `"clash-secret-token"`)
+	assert.NotContains(t, string(tplRes.RedactedWireConfig), `"clash-secret-token"`)
+}
