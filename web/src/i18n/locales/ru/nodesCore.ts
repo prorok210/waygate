@@ -163,6 +163,7 @@ export const nodesCoreRu = {
       multiprotocol: 'Hy2 / TUIC / AnyTLS / VLESS',
       multiHop: 'Транзит цепочек',
       gracefulReload: 'Плавная перезагрузка',
+      userStats: 'Учёт трафика',
     },
     configureXray: 'Настроить Xray',
     configureHaproxy: 'Настроить HAProxy',

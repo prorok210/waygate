@@ -35,7 +35,8 @@ export function NodeTelemetryTab({
 
   const coreConfigured = isNodeCoreConfigured(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
-  const showActiveUsers = coreConfigured && coreStatus.coreType === 'xray';
+  const showActiveUsers =
+    coreConfigured && (coreStatus.coreType === 'xray' || coreStatus.coreType === 'singbox');
 
   const { series, scales, memParts, memTotalFormatted, netTotalParts, coreAvailability, coreUptime } =
     useMemo(

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -58,7 +59,45 @@ func buildSingboxWireConfig(plan *xray.SingboxCompiledNodePlan) (map[string]any,
 		"auto_detect_interface":   true,
 		"default_domain_resolver": "local",
 	}
+	doc["experimental"] = buildSingboxExperimental(plan)
 	return doc, nil
+}
+
+func buildSingboxExperimental(plan *xray.SingboxCompiledNodePlan) map[string]any {
+	return map[string]any{
+		"v2ray_api": map[string]any{
+			"listen": fmt.Sprintf("127.0.0.1:%d", xray.DefaultAPIPort),
+			"stats": map[string]any{
+				"enabled": true,
+				"users":   collectSingboxStatsUsers(plan),
+			},
+		},
+		"clash_api": map[string]any{
+			"external_controller": fmt.Sprintf("127.0.0.1:%d", xray.DefaultSingboxClashAPIPort),
+		},
+	}
+}
+
+// collectSingboxStatsUsers collects sorted unique entry-hop client user emails
+// (<xrayEmail>#c<chainID>) from ClientGroups only, excluding TransitInbounds so
+// multi-hop transit traffic is never double-counted.
+func collectSingboxStatsUsers(plan *xray.SingboxCompiledNodePlan) []string {
+	seen := make(map[string]struct{})
+	for _, grp := range plan.ClientGroups {
+		for _, u := range grp.Users {
+			email := strings.TrimSpace(u.Email)
+			if email == "" {
+				continue
+			}
+			seen[email] = struct{}{}
+		}
+	}
+	users := make([]string, 0, len(seen))
+	for email := range seen {
+		users = append(users, email)
+	}
+	sort.Strings(users)
+	return users
 }
 
 func buildSingboxDNS(strategy string) map[string]any {

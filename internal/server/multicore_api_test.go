@@ -51,7 +51,7 @@ func TestListCoresAndMultiCoreNodeCRUDAndChainConflict(t *testing.T) {
 	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsClientTermination)
 	assert.False(t, byType[core.CoreTypeSingbox].Capabilities.SupportsL4Passthrough)
 	assert.False(t, byType[core.CoreTypeSingbox].Capabilities.SupportsLiveUserSync)
-	assert.False(t, byType[core.CoreTypeSingbox].Capabilities.SupportsTrafficStats)
+	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsTrafficStats)
 	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsGracefulReload)
 	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsRawTemplate)
 	assert.NotEmpty(t, byType[core.CoreTypeSingbox].DefaultConfig)

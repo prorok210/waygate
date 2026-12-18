@@ -74,6 +74,7 @@ const (
 	DefaultDirectPort                  = 8443
 	DefaultTransitPort                 = 8444
 	DefaultAPIPort                     = 10085
+	DefaultSingboxClashAPIPort         = 9090
 	DefaultXHTTPPath                   = "/xhttp"
 	DefaultXHTTPMode                   = "stream-one"
 	DefaultXPaddingBytes               = "100-1000"

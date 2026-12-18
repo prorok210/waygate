@@ -158,6 +158,7 @@ export const nodesCoreEn = {
       multiprotocol: 'Hy2 / TUIC / AnyTLS / VLESS',
       multiHop: 'Multi-hop Transit',
       gracefulReload: 'Graceful Reload',
+      userStats: 'User Stats',
     },
     configureXray: 'Configure Xray',
     configureHaproxy: 'Configure HAProxy',

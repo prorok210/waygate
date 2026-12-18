@@ -1,0 +1,424 @@
+package agent
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/prorok210/waygate/internal/proto"
+)
+
+type singboxStatsTestRunner struct {
+	mu           sync.Mutex
+	version      string
+	running      bool
+	testErr      error
+	buildTags    SingboxBuildTags
+	buildTagsErr error
+	instanceIDs  []string
+	instanceErrs []error
+	instanceCall int
+}
+
+func (r *singboxStatsTestRunner) TestConfig(_ context.Context, _ string) error { return r.testErr }
+func (r *singboxStatsTestRunner) Reload(_ context.Context) error               { return nil }
+func (r *singboxStatsTestRunner) Restart(_ context.Context) error              { return nil }
+func (r *singboxStatsTestRunner) Version(_ context.Context) (string, error) {
+	if r.version != "" {
+		return r.version, nil
+	}
+	return "1.11.4", nil
+}
+
+func (r *singboxStatsTestRunner) IsRunning(_ context.Context) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.running, nil
+}
+
+func (r *singboxStatsTestRunner) BuildTags(_ context.Context) (SingboxBuildTags, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.buildTags, r.buildTagsErr
+}
+
+func (r *singboxStatsTestRunner) InstanceID(_ context.Context) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	idx := r.instanceCall
+	r.instanceCall++
+	var id string
+	if idx < len(r.instanceIDs) {
+		id = r.instanceIDs[idx]
+	} else if len(r.instanceIDs) > 0 {
+		id = r.instanceIDs[len(r.instanceIDs)-1]
+	}
+	var err error
+	if idx < len(r.instanceErrs) {
+		err = r.instanceErrs[idx]
+	}
+	return id, err
+}
+
+func startFakeSingboxV2RayServer(
+	t *testing.T,
+	serviceName string,
+	statsFn func() ([]xrayStat, error),
+	onQuery func(xrayQueryStatsRequest),
+) string {
+	t.Helper()
+	srv := grpc.NewServer(grpc.ForceServerCodecV2(rawProtoCodec{}))
+	srv.RegisterService(&grpc.ServiceDesc{
+		ServiceName: serviceName,
+		HandlerType: (*any)(nil),
+		Methods: []grpc.MethodDesc{
+			{
+				MethodName: "QueryStats",
+				Handler: func(_ any, _ context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
+					var req rawMessage
+					if err := dec(&req); err != nil {
+						return nil, status.Errorf(codes.InvalidArgument, "decode: %v", err)
+					}
+					parsed, err := decodeQueryStatsRequest(req.data)
+					if err != nil {
+						return nil, status.Errorf(codes.InvalidArgument, "wire: %v", err)
+					}
+					if onQuery != nil {
+						onQuery(parsed)
+					}
+					items, sErr := statsFn()
+					if sErr != nil {
+						return nil, sErr
+					}
+					return &rawMessage{data: encodeQueryStatsResponse(items)}, nil
+				},
+			},
+		},
+	}, new(struct{}))
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() {
+		srv.Stop()
+		_ = ln.Close()
+	})
+	return ln.Addr().String()
+}
+
+func buildSingboxStatsTestConfigJSON(v2rayAddr, clashAddr, clashSecret string) []byte {
+	cfg := map[string]any{
+		"inbounds": []map[string]any{
+			{"type": "vless", "tag": "vless-in-1", "listen": "::", "listen_port": 443},
+		},
+		"outbounds": []map[string]any{
+			{"type": "direct", "tag": "direct"},
+		},
+		"experimental": map[string]any{
+			"v2ray_api": map[string]any{
+				"listen": v2rayAddr,
+				"stats": map[string]any{
+					"enabled": true,
+					"users":   []string{"alice@example.com#c1"},
+				},
+			},
+			"clash_api": map[string]any{
+				"external_controller": clashAddr,
+				"secret":              clashSecret,
+			},
+		},
+	}
+	raw, _ := json.Marshal(cfg)
+	return raw
+}
+
+func applySingboxStatsTestConfig(t *testing.T, mgr *SingboxManager, raw []byte) {
+	t.Helper()
+	sum := sha256.Sum256(raw)
+	resp, err := mgr.ApplyConfig(context.Background(), proto.ApplyCoreConfigRequest{
+		CoreType:       CoreTypeSingbox,
+		Config:         string(raw),
+		ExpectedHash:   hex.EncodeToString(sum[:]),
+		GracefulReload: true,
+	})
+	require.NoError(t, err)
+	require.True(t, resp.Applied, "unexpected apply error: %s", resp.Error)
+}
+
+func TestParseSingboxBuildTagsOutput(t *testing.T) {
+	t.Parallel()
+
+	both := parseSingboxBuildTagsOutput(`sing-box version 1.11.4
+
+Environment: go1.24.1 linux/amd64
+Tags: with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_v2ray_api
+`)
+	assert.Equal(t, SingboxBuildTags{Known: true, HasV2RayAPI: true, HasClashAPI: true}, both)
+
+	clashOnly := parseSingboxBuildTagsOutput("sing-box version 1.11.4\nTags: with_gvisor, with_clash_api\n")
+	assert.Equal(t, SingboxBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true}, clashOnly)
+
+	unknown := parseSingboxBuildTagsOutput("sing-box version 1.11.4\n")
+	assert.Equal(t, SingboxBuildTags{}, unknown)
+}
+
+func TestSingboxStatsClientLoopbackAndQuery(t *testing.T) {
+	t.Parallel()
+
+	client := newDefaultSingboxStatsClient()
+	client.clock = func() time.Time { return time.Unix(1700000500, 0).UTC() }
+	defer func() { _ = client.Close() }()
+
+	t.Run("rejects non-loopback endpoints fail-closed", func(t *testing.T) {
+		_, err := client.QueryUserTraffic(context.Background(), "203.0.113.10:10085")
+		require.Error(t, err)
+		_, err = client.QueryUserOnlineIPs(context.Background(), "0.0.0.0:9090", "tok")
+		require.Error(t, err)
+	})
+
+	t.Run("queries v2ray_api StatsService and filters protected users", func(t *testing.T) {
+		var seenReq xrayQueryStatsRequest
+		addr := startFakeSingboxV2RayServer(t, "v2ray.core.app.stats.command.StatsService", func() ([]xrayStat, error) {
+			return []xrayStat{
+				{Name: "user>>>alice@example.com#c1>>>traffic>>>uplink", Value: 1200},
+				{Name: "user>>>alice@example.com#c1>>>traffic>>>downlink", Value: 4800},
+				{Name: "user>>>transit-hop1@internal>>>traffic>>>uplink", Value: 9999},
+				{Name: "user>>>egress-hop2@internal>>>traffic>>>downlink", Value: 8888},
+				{Name: "inbound>>>vless-in-1>>>traffic>>>uplink", Value: 7777},
+			}, nil
+		}, func(req xrayQueryStatsRequest) {
+			seenReq = req
+		})
+
+		totals, err := client.QueryUserTraffic(context.Background(), addr)
+		require.NoError(t, err)
+		assert.Equal(t, userStatsPattern, seenReq.Pattern)
+		assert.False(t, seenReq.Reset)
+		require.Len(t, totals, 1)
+		assert.Equal(t, proto.UserTrafficDelta{
+			Email:         "alice@example.com#c1",
+			UplinkBytes:   1200,
+			DownlinkBytes: 4800,
+		}, totals[0])
+	})
+
+	t.Run("falls back to experimental.v2rayapi.StatsService when Unimplemented", func(t *testing.T) {
+		addr := startFakeSingboxV2RayServer(t, "experimental.v2rayapi.StatsService", func() ([]xrayStat, error) {
+			return []xrayStat{
+				{Name: "user>>>bob@example.com#c2>>>traffic>>>downlink", Value: 6400},
+			}, nil
+		}, nil)
+
+		totals, err := client.QueryUserTraffic(context.Background(), addr)
+		require.NoError(t, err)
+		require.Len(t, totals, 1)
+		assert.Equal(t, "bob@example.com#c2", totals[0].Email)
+		assert.Equal(t, int64(6400), totals[0].DownlinkBytes)
+	})
+
+	t.Run("queries clash_api /connections with bearer secret and normalizes IPs", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/connections" {
+				http.NotFound(w, r)
+				return
+			}
+			if r.Header.Get("Authorization") != "Bearer clash-secret-1" {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{
+				"connections": [
+					{"start":"2026-01-01T00:00:10Z","metadata":{"sourceIP":"::ffff:203.0.113.20","authUser":"alice@example.com#c1"}},
+					{"start":"2026-01-01T00:00:25Z","metadata":{"sourceIP":"198.51.100.7","authUser":"alice@example.com#c1"}},
+					{"start":"2026-01-01T00:00:05Z","metadata":{"sourceIP":"2001:db8::42","user":"bob@example.com#c2"}},
+					{"start":"2026-01-01T00:00:30Z","metadata":{"sourceIP":"127.0.0.1","authUser":"alice@example.com#c1"}},
+					{"start":"2026-01-01T00:00:30Z","metadata":{"sourceIP":"203.0.113.99","authUser":"transit-edge@internal"}}
+				]
+			}`)
+		}))
+		defer srv.Close()
+
+		clashAddr := srv.Listener.Addr().String()
+		ips, err := client.QueryUserOnlineIPs(context.Background(), clashAddr, "clash-secret-1")
+		require.NoError(t, err)
+		require.Equal(t, []proto.UserOnlineIP{
+			{
+				Email:    "alice@example.com#c1",
+				IP:       "198.51.100.7",
+				LastSeen: time.Date(2026, 1, 1, 0, 0, 25, 0, time.UTC).Unix(),
+			},
+			{
+				Email:    "bob@example.com#c2",
+				IP:       "2001:db8::42",
+				LastSeen: time.Date(2026, 1, 1, 0, 0, 5, 0, time.UTC).Unix(),
+			},
+		}, ips)
+	})
+}
+
+func TestSingboxManagerCumulativeAndRestartBracketing(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu         sync.Mutex
+		counterVal int64 = 1000
+		queryCalls int
+	)
+	v2rayAddr := startFakeSingboxV2RayServer(t, "v2ray.core.app.stats.command.StatsService", func() ([]xrayStat, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		queryCalls++
+		return []xrayStat{
+			{Name: "user>>>alice@example.com#c1>>>traffic>>>uplink", Value: counterVal},
+			{Name: "user>>>alice@example.com#c1>>>traffic>>>downlink", Value: counterVal * 3},
+		}, nil
+	}, nil)
+
+	clashSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"connections":[{"start":"2026-01-02T00:00:00Z","metadata":{"sourceIP":"203.0.113.55","authUser":"alice@example.com#c1"}}]}`)
+	}))
+	defer clashSrv.Close()
+
+	dir := filepath.Join(t.TempDir(), "singbox")
+	runner := &singboxStatsTestRunner{
+		running:     true,
+		buildTags:   SingboxBuildTags{Known: true, HasV2RayAPI: true, HasClashAPI: true},
+		instanceIDs: []string{"sb-inv-1:101:1"},
+	}
+	mgr, err := NewSingboxManager(SingboxManagerConfig{
+		ConfigPath:   filepath.Join(dir, "config.json"),
+		LastGoodPath: filepath.Join(dir, "last-good.json"),
+		TempBaseDir:  dir,
+		Runner:       runner,
+	})
+	require.NoError(t, err)
+	defer func() { _ = mgr.Close() }()
+
+	applySingboxStatsTestConfig(t, mgr, buildSingboxStatsTestConfigJSON(v2rayAddr, clashSrv.Listener.Addr().String(), ""))
+
+	ctx := context.Background()
+
+	// 1. Cumulative mode returns stateless counters + clash_api online IPs.
+	cm, err := mgr.CollectCumulativeTraffic(ctx)
+	require.NoError(t, err)
+	assert.True(t, cm.Supported)
+	assert.Equal(t, "sb-inv-1:101:1", cm.CoreInstanceID)
+	require.Len(t, cm.UserTrafficTotals, 1)
+	assert.Equal(t, int64(1000), cm.UserTrafficTotals[0].UplinkBytes)
+	assert.Equal(t, int64(3000), cm.UserTrafficTotals[0].DownlinkBytes)
+	require.Len(t, cm.UserOnlineIPs, 1)
+	assert.Equal(t, "203.0.113.55", cm.UserOnlineIPs[0].IP)
+
+	// 2. Legacy delta collector computes deltas across stateless reads.
+	tm1, err := mgr.CollectTraffic(ctx)
+	require.NoError(t, err)
+	tm1.Commit()
+	mu.Lock()
+	counterVal = 1500
+	mu.Unlock()
+	tm2, err := mgr.CollectTraffic(ctx)
+	require.NoError(t, err)
+	tm2.Commit()
+	require.Len(t, tm2.UserTraffic, 1)
+	assert.Equal(t, int64(500), tm2.UserTraffic[0].UplinkBytes)
+	assert.Equal(t, int64(1500), tm2.UserTraffic[0].DownlinkBytes)
+
+	// 3. HTTP /agent/v1/metrics honors X-Waygate-Traffic-Mode: cumulative.
+	srv, err := NewServer(ServerConfig{
+		TunnelOnly:  true,
+		CoreManager: mgr,
+		SysMetrics:  newTestCumulativeSysMetrics(t, time.Now),
+	})
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, proto.PathMetrics, nil)
+	req.Header.Set(proto.HeaderTrafficMode, proto.TrafficAccountingModeCumulative)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var resp proto.MetricsResponse
+	require.NoError(t, proto.DecodeStrict(rec.Body, &resp, proto.DefaultMaxBodyBytes))
+	assert.Equal(t, proto.TrafficAccountingModeCumulative, resp.TrafficAccountingMode)
+	assert.Equal(t, "sb-inv-1:101:1", resp.CoreInstanceID)
+	require.Len(t, resp.UserTrafficTotals, 1)
+	assert.Equal(t, int64(1500), resp.UserTrafficTotals[0].UplinkBytes)
+	require.Len(t, resp.UserOnlineIPs, 1)
+	assert.Equal(t, "203.0.113.55", resp.UserOnlineIPs[0].IP)
+
+	// 4. Mid-query InstanceID change returns ErrTrafficInstanceChanged.
+	runner.mu.Lock()
+	runner.instanceIDs = []string{"sb-inv-1:101:1", "sb-inv-2:202:2"}
+	runner.instanceCall = 0
+	runner.mu.Unlock()
+
+	_, err = mgr.CollectCumulativeTraffic(ctx)
+	require.ErrorIs(t, err, ErrTrafficInstanceChanged)
+}
+
+func TestSingboxManagerBuildTagDiagnosticsAndFallback(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "singbox")
+	runner := &singboxStatsTestRunner{
+		running:   true,
+		buildTags: SingboxBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: false},
+	}
+	mgr, err := NewSingboxManager(SingboxManagerConfig{
+		ConfigPath:   filepath.Join(dir, "config.json"),
+		LastGoodPath: filepath.Join(dir, "last-good.json"),
+		TempBaseDir:  dir,
+		Runner:       runner,
+	})
+	require.NoError(t, err)
+	defer func() { _ = mgr.Close() }()
+
+	raw := buildSingboxStatsTestConfigJSON("127.0.0.1:10085", "127.0.0.1:9090", "")
+	applySingboxStatsTestConfig(t, mgr, raw)
+
+	status := mgr.Status(context.Background())
+	require.NotNil(t, status.Capabilities)
+	assert.False(t, status.Capabilities.SupportsTrafficStats)
+	require.Len(t, status.Diagnostics, 2)
+	assert.Contains(t, status.Diagnostics[0], "with_v2ray_api")
+	assert.Contains(t, status.Diagnostics[1], "with_clash_api")
+
+	// Graceful fallback: CollectCumulativeTraffic and CollectTraffic succeed empty instead of failing node sync.
+	cm, err := mgr.CollectCumulativeTraffic(context.Background())
+	require.NoError(t, err)
+	assert.False(t, cm.Supported)
+	assert.Empty(t, cm.UserTrafficTotals)
+
+	tm, err := mgr.CollectTraffic(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, tm.UserTraffic)
+	assert.Empty(t, tm.UserOnlineIPs)
+
+	// ValidateConfig enriches sing-box check errors with missing build tag context.
+	runner.testErr = errors.New("v2ray_api not enabled in build")
+	valResp, err := mgr.ValidateConfig(context.Background(), proto.ValidateCoreConfigRequest{
+		CoreType: CoreTypeSingbox,
+		Config:   string(raw),
+	})
+	require.NoError(t, err)
+	assert.False(t, valResp.Valid)
+	assert.Contains(t, valResp.Error, "with_v2ray_api")
+}

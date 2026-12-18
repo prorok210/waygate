@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';
+import { buildMockTimeseries } from '@/app/mocks/fixturesOps';
+import { NodeCoreSetupView, NodeOverviewTab, NodeSingboxSpecView, NodeTelemetryTab } from '@/modules/nodes';
+import { makeNode, renderWithProviders } from './testHelpers';
+
+describe('sing-box telemetry & capability UI (#264)', () => {
+  it('displays User Stats capability pill on sing-box core setup card', () => {
+    const node = makeNode({
+      id: 12,
+      name: 'sb-setup-12',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      installed_cores: [
+        { type: 'singbox', available: true, version: '1.12.0', service_active: false, managed: true },
+      ],
+    });
+
+    const { wrapper } = renderWithProviders(
+      <NodeCoreSetupView node={node} activatingCore={null} installActive={false} onActivateCore={vi.fn()} />,
+    );
+    render(wrapper);
+
+    const card = screen.getByTestId('core-setup-card-singbox');
+    expect(card).toHaveTextContent('User Stats');
+  });
+
+  it('shows Active Users chart on telemetry and overview tabs and loopback endpoints on spec view for singbox', () => {
+    const baseDetail = buildMockNodeDetail(1)!;
+    const sbNode = makeNode({
+      ...baseDetail.node,
+      core_type: 'singbox',
+      core_configured: true,
+      core_running: true,
+      last_core_version: '1.12.0',
+      last_xray_version: '',
+      core_config: {
+        log_level: 'warn',
+        transit_port: 8444,
+        transit_transport: 'vision',
+        client_inbounds: [
+          {
+            tag: 'hy2-8443',
+            protocol: 'hysteria2',
+            port: 8443,
+            tls_cert_file: '/etc/ssl/a.crt',
+            tls_key_file: '/etc/ssl/a.key',
+          },
+        ],
+      },
+    });
+    const detail = {
+      ...baseDetail,
+      node: sbNode,
+      xray_status: {
+        ...baseDetail.xray_status,
+        xray_up: true,
+        last_xray_version: '',
+      },
+    };
+    const points = buildMockTimeseries(1, '24h').points;
+
+    const tel = renderWithProviders(
+      <NodeTelemetryTab
+        detail={detail}
+        points={points}
+        range="24h"
+        onRangeChange={vi.fn()}
+        loading={false}
+      />,
+    );
+    const { unmount } = render(tel.wrapper);
+    expect(screen.getByText('Active Users')).toBeInTheDocument();
+    unmount();
+
+    const ov = renderWithProviders(<NodeOverviewTab detail={detail} />);
+    const ovRender = render(ov.wrapper);
+    expect(screen.getByText('Active Users')).toBeInTheDocument();
+    ovRender.unmount();
+
+    const spec = renderWithProviders(<NodeSingboxSpecView node={sbNode} />);
+    render(spec.wrapper);
+    expect(screen.getByTestId('node-singbox-spec-view')).toHaveTextContent('127.0.0.1:10085');
+    expect(screen.getByTestId('node-singbox-spec-view')).toHaveTextContent('127.0.0.1:9090');
+  });
+});
