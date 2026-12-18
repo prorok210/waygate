@@ -326,25 +326,29 @@ export function switchMockNodeCore(id: number, target: MockCoreType): SwitchMock
   };
 }
 
-export function markMockNodeXrayInstalled(id: number, version: string): NodeDTO | null {
+export function markMockNodeCoreInstalled(
+  id: number,
+  coreType: 'xray' | 'singbox',
+  version: string,
+): NodeDTO | null {
   const idx = nodesState.findIndex((n) => n.id === id);
   if (idx === -1) return null;
   const current = nodesState[idx]!;
-  const cleanVersion = normalizeMockVersion(version) || DEFAULT_MOCK_CORE_VERSIONS.xray;
+  const cleanVersion = normalizeMockVersion(version) || DEFAULT_MOCK_CORE_VERSIONS[coreType];
   const currentCoreType = isMockNodeConfigured(current) ? normalizeMockCoreType(current.core_type) : 'none';
   const cores = current.installed_cores?.length
     ? current.installed_cores.map((c) => ({ ...c }))
     : defaultInstalledCores(currentCoreType, Boolean(current.core_running));
-  const xrayEntry = cores.find((c) => c.type === 'xray');
-  const isActive = currentCoreType === 'xray';
-  if (xrayEntry) {
-    xrayEntry.available = true;
-    xrayEntry.version = cleanVersion;
-    xrayEntry.managed = true;
-    xrayEntry.service_active = isActive && Boolean(current.core_running);
+  const entry = cores.find((c) => c.type === coreType);
+  const isActive = currentCoreType === coreType;
+  if (entry) {
+    entry.available = true;
+    entry.version = cleanVersion;
+    entry.managed = true;
+    entry.service_active = isActive && Boolean(current.core_running);
   } else {
     cores.unshift({
-      type: 'xray',
+      type: coreType,
       available: true,
       version: cleanVersion,
       managed: true,
@@ -355,11 +359,15 @@ export function markMockNodeXrayInstalled(id: number, version: string): NodeDTO 
     ...current,
     installed_cores: cores,
     last_core_version: isActive ? cleanVersion : current.last_core_version,
-    last_xray_version: isActive ? cleanVersion : current.last_xray_version,
+    last_xray_version: coreType === 'xray' && isActive ? cleanVersion : current.last_xray_version,
     updated_at: STORY_NOW,
   };
   nodesState[idx] = updated;
   return cloneNode(updated);
+}
+
+export function markMockNodeXrayInstalled(id: number, version: string): NodeDTO | null {
+  return markMockNodeCoreInstalled(id, 'xray', version);
 }
 
 export function updateMockNodeConfig(id: number, body: Partial<NodeConfigUpdateRequest>): NodeDTO | null {

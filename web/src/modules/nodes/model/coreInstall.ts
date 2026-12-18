@@ -1,6 +1,8 @@
 import type {
   CoreInstallDelivery,
   CoreInstallState,
+  CoreReleaseCatalogDTO,
+  CoreReleaseItemDTO,
   InstallNodeCoreRequest,
   InstalledCoreInfoDTO,
   NodeDTO,
@@ -12,6 +14,29 @@ export const GITHUB_XRAY_RELEASES_PREFIX = '/XTLS/Xray-core/releases/download/';
 export const GITHUB_SINGBOX_RELEASES_PREFIX = '/SagerNet/sing-box/releases/download/';
 
 export type InstallableCoreType = 'xray' | 'singbox';
+export type CoreReleaseItem = CoreReleaseItemDTO;
+export type CoreReleaseCatalog = CoreReleaseCatalogDTO;
+
+export interface CoreReleaseCatalogState {
+  items: readonly CoreReleaseItem[];
+  loading: boolean;
+  error: boolean;
+  arch?: string;
+  repo?: string;
+  includePrerelease: boolean;
+  onIncludePrereleaseChange: (next: boolean) => void;
+  onRefresh: () => void;
+}
+
+export function getInstallableCoreLabel(coreType?: string | null): 'Xray' | 'sing-box' {
+  return (coreType ?? '').trim().toLowerCase() === 'singbox' ? 'sing-box' : 'Xray';
+}
+
+export function truncateSha256(sha?: string | null): string {
+  const trimmed = (sha ?? '').trim();
+  if (trimmed.length <= 18) return trimmed;
+  return `${trimmed.slice(0, 8)}…${trimmed.slice(-8)}`;
+}
 
 export const CORE_INSTALL_ACTIVE_STAGES = [
   'downloading',
@@ -64,7 +89,7 @@ export function resolveInstalledCoreInfo(
     NodeDTO,
     'core_type' | 'installed_cores' | 'last_core_version' | 'last_xray_version' | 'last_seen_at'
   >,
-  targetCore: InstallableCoreType,
+  targetCore: InstallableCoreType | 'haproxy',
 ): InstalledXrayInfo {
   if (Array.isArray(node.installed_cores)) {
     const match = node.installed_cores.find((core) => core.type.trim().toLowerCase() === targetCore);
@@ -76,10 +101,9 @@ export function resolveInstalledCoreInfo(
         entry: match,
       };
     }
-    if (node.installed_cores.length > 0 || node.last_seen_at !== null) {
+    if (node.installed_cores.length > 0) {
       return { state: 'not_installed', managed: false };
     }
-    return { state: 'unknown', managed: false };
   }
 
   const fallbackVersion = (

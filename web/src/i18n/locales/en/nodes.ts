@@ -141,7 +141,7 @@ export const nodesEn = {
     providersLabel: 'Providers',
     configuredProviders: 'Providers',
     linkedProvidersCount: 'Providers ({{count}})',
-    installRunningNotice: 'Xray installation in progress ({{pct}}%)',
+    installRunningNotice: '{{core}} installation in progress ({{pct}}%)',
     viewProgress: 'View in Core tab',
   },
   editDrawer: {

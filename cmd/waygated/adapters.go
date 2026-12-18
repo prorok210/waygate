@@ -134,6 +134,10 @@ func (a *nodeControllerAdapter) GetNodeCoreInstallStatus(ctx context.Context, no
 	return a.syncer.GetNodeCoreInstallStatus(ctx, nodeID)
 }
 
+func (a *nodeControllerAdapter) ListNodeCoreReleases(ctx context.Context, nodeID int64, coreType string, includePrerelease, forceRefresh bool) (*clustersync.CoreReleaseCatalog, error) {
+	return a.syncer.ListNodeCoreReleases(ctx, nodeID, coreType, includePrerelease, forceRefresh)
+}
+
 func (a *nodeControllerAdapter) GetClusterPendingChanges(ctx context.Context) (*clustersync.ClusterPendingChanges, error) {
 	return a.syncer.PendingChanges(ctx)
 }

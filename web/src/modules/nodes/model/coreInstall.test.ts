@@ -187,5 +187,27 @@ describe('coreInstall model', () => {
         last_seen_at: '2026-12-01T00:00:00Z',
       }),
     ).toMatchObject({ state: 'not_installed', managed: false });
+
+    // Empty installed_cores (e.g. before first health poll after Save & Apply) must not
+    // falsely claim the active core is uninstalled even when last_seen_at is populated.
+    expect(
+      resolveInstalledXrayInfo({
+        core_type: 'xray',
+        installed_cores: [],
+        last_core_version: '',
+        last_xray_version: '',
+        last_seen_at: '2026-12-01T00:00:00Z',
+      }),
+    ).toMatchObject({ state: 'unknown', managed: false });
+
+    expect(
+      resolveInstalledXrayInfo({
+        core_type: 'xray',
+        installed_cores: [],
+        last_core_version: '25.5.1',
+        last_xray_version: '25.5.1',
+        last_seen_at: '2026-12-01T00:00:00Z',
+      }),
+    ).toMatchObject({ state: 'installed', version: '25.5.1', managed: false });
   });
 });

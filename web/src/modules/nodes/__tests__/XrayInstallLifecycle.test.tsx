@@ -65,13 +65,16 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
     expect(screen.getByText(/Release URL must be an HTTPS URL/i)).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
 
-    // Same version triggers reinstall hint
+    // Same version automatically switches CTA to Reinstall and sends reinstall=true without any checkbox
+    expect(
+      screen.queryByLabelText(/Reinstall even if this version is already installed/i),
+    ).not.toBeInTheDocument();
     const versionInput = screen.getByLabelText(/Xray Version/i);
     await user.clear(versionInput);
     await user.type(versionInput, 'v25.4.0');
-    expect(screen.getByTestId('xray-install-same-version-hint')).toHaveTextContent('25.4.0');
+    expect(screen.getByTestId('xray-install-submit-btn')).toHaveTextContent('Reinstall Xray v25.4.0');
 
-    // Fill valid fields, switch delivery to proxy_via_cp, toggle reinstall, and submit
+    // Fill valid fields, switch delivery to proxy_via_cp, and submit
     const shaInput = screen.getByLabelText(/Artifact SHA-256/i);
     await user.clear(shaInput);
     await user.type(shaInput, VALID_SHA.toUpperCase());
@@ -85,7 +88,6 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
 
     const deliveryGroup = screen.getByRole('radiogroup', { name: 'Xray binary delivery mode' });
     await user.click(within(deliveryGroup).getByRole('radio', { name: 'Via Control Plane' }));
-    await user.click(screen.getByLabelText(/Reinstall even if this version is already installed/i));
 
     await user.click(screen.getByTestId('xray-install-submit-btn'));
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -99,7 +101,102 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
     });
   });
 
-  it('handles 409 version_already_installed with one-click Enable Reinstall and 409 install_in_progress', async () => {
+  it('auto-selects latest sing-box release and SHA-256 from catalog and collapses advanced options', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const catalogSha = 'a3f9c81e72b04d6f81c2e5a9b4d70f3e6c8a1b2d9e4f7a0c3b6d8e1f49b2d710';
+
+    const { wrapper } = renderWithProviders(
+      <XrayInstallDialog
+        open
+        onOpenChange={() => {}}
+        nodeName="edge-eu-01"
+        coreType="singbox"
+        releaseCatalog={{
+          items: [
+            {
+              version: '1.12.2',
+              tag: 'v1.12.2',
+              published_at: '2026-12-10T10:00:00Z',
+              latest: true,
+              prerelease: false,
+              asset_name: 'sing-box-1.12.2-linux-amd64.tar.gz',
+              sha256: catalogSha,
+              download_url:
+                'https://github.com/SagerNet/sing-box/releases/download/v1.12.2/sing-box-1.12.2-linux-amd64.tar.gz',
+            },
+          ],
+          loading: false,
+          error: false,
+          arch: 'amd64',
+          repo: 'SagerNet/sing-box',
+          includePrerelease: false,
+          onIncludePrereleaseChange: () => {},
+          onRefresh: () => {},
+        }}
+        onSubmit={onSubmit}
+      />,
+    );
+    render(wrapper);
+
+    expect(screen.queryByTestId('core-install-sha-verified')).not.toBeInTheDocument();
+    expect(screen.getByTestId('xray-install-submit-btn')).toHaveTextContent('Install sing-box 1.12.2');
+    expect(screen.queryByLabelText(/Artifact SHA-256/i)).not.toBeInTheDocument();
+
+    // Expanding Advanced without custom URL still keeps SHA-256 hidden
+    await user.click(screen.getByTestId('core-install-advanced-toggle'));
+    expect(screen.queryByLabelText(/Artifact SHA-256/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Release URL Override/i)).toBeInTheDocument();
+
+    // Entering a custom Release URL Override reveals Artifact SHA-256
+    const urlInput = screen.getByLabelText(/Release URL Override/i);
+    await user.type(
+      urlInput,
+      'https://github.com/SagerNet/sing-box/releases/download/v1.12.2/sing-box-1.12.2-linux-amd64.tar.gz',
+    );
+    expect(screen.getByLabelText(/Artifact SHA-256/i)).toHaveValue(catalogSha);
+
+    // Clearing the URL hides SHA-256 again and submits with the catalog digest
+    await user.clear(urlInput);
+    expect(screen.queryByLabelText(/Artifact SHA-256/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('xray-install-submit-btn'));
+    expect(onSubmit).toHaveBeenCalledWith({
+      core_type: 'singbox',
+      version: '1.12.2',
+      sha256: catalogSha,
+      delivery: 'direct',
+      reinstall: false,
+    });
+  });
+
+  it('falls back to manual version and SHA-256 inputs when GitHub releases fail to load', () => {
+    const { wrapper } = renderWithProviders(
+      <XrayInstallDialog
+        open
+        onOpenChange={() => {}}
+        nodeName="edge-eu-01"
+        coreType="singbox"
+        releaseCatalog={{
+          items: [],
+          loading: false,
+          error: true,
+          arch: 'amd64',
+          includePrerelease: false,
+          onIncludePrereleaseChange: () => {},
+          onRefresh: () => {},
+        }}
+        onSubmit={() => {}}
+      />,
+    );
+    render(wrapper);
+
+    expect(screen.getByText('Could not load releases from GitHub')).toBeInTheDocument();
+    expect(screen.getByLabelText(/sing-box Version/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Artifact SHA-256/i)).toBeInTheDocument();
+  });
+
+  it('handles 409 version_already_installed with one-click Reinstall anyway and 409 install_in_progress', async () => {
     const user = userEvent.setup();
     const onClearError = vi.fn();
 
@@ -123,11 +220,11 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
     const { rerender } = render(wrapper);
 
     expect(screen.getByText('Version already installed')).toBeInTheDocument();
-    const reinstallCheckbox = screen.getByLabelText(/Reinstall even if this version is already installed/i);
-    expect(reinstallCheckbox).not.toBeChecked();
+    expect(
+      screen.queryByLabelText(/Reinstall even if this version is already installed/i),
+    ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Enable Reinstall' }));
-    expect(reinstallCheckbox).toBeChecked();
+    await user.click(screen.getByRole('button', { name: 'Reinstall anyway' }));
     expect(onClearError).toHaveBeenCalled();
 
     const { wrapper: inProgressWrapper } = renderWithProviders(
@@ -218,6 +315,21 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
     );
     expect(screen.getByText('Xray installation failed')).toBeInTheDocument();
     expect(screen.getByText(/sha256 mismatch on archive/i)).toBeInTheDocument();
+
+    const singboxFailed: CoreInstallStatusDTO = {
+      job_id: 'inst-3',
+      core_type: 'singbox',
+      state: 'failed',
+      version: '1.12.2',
+      progress_pct: 40,
+      error: 'agent: artifact SHA-256 mismatch',
+    };
+    rerender(renderWithProviders(<CoreInstallProgressBanner status={singboxFailed} />).wrapper);
+    expect(screen.getByText('sing-box installation failed')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Failed to install sing-box 1\.12\.2: agent: artifact SHA-256 mismatch/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Xray installation failed/i)).not.toBeInTheDocument();
   });
 
   it('shows HAProxy system-package capability with no install button on NodeCoreSetupView and NodeDetailPage', async () => {
@@ -245,11 +357,13 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
 
     const xrayCard = screen.getByTestId('core-setup-card-xray');
     expect(within(xrayCard).getByTestId('open-xray-install-btn')).toHaveTextContent('Install Xray');
+    expect(within(xrayCard).queryByTestId('activate-core-xray')).not.toBeInTheDocument();
 
     const haproxyCard = screen.getByTestId('core-setup-card-haproxy');
     expect(within(haproxyCard).getByText('System Package')).toBeInTheDocument();
     expect(within(haproxyCard).queryByText(/vpn-stack/i)).not.toBeInTheDocument();
     expect(within(haproxyCard).queryByRole('button', { name: /Install/i })).not.toBeInTheDocument();
+    expect(within(haproxyCard).getByTestId('activate-core-haproxy')).toBeInTheDocument();
     unmount();
 
     // NodeDetailPage with core_type="haproxy" on Core tab -> renders HAProxy spec view and NO Xray install button

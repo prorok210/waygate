@@ -941,6 +941,60 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/nodes/{id}/core/releases:
+    get:
+      tags: [Nodes]
+      operationId: listNodeCoreReleases
+      summary: List official GitHub releases with verified SHA-256 digests for a node's architecture
+      description: |
+        Detects the target node's CPU architecture (`amd64`/`arm64`) via its mTLS agent and returns
+        cached official GitHub releases for `XTLS/Xray-core` (`core_type=xray`) or `SagerNet/sing-box`
+        (`core_type=singbox`) whose matching release assets expose verified 64-character hex SHA-256 digests.
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+        - name: core_type
+          in: query
+          required: true
+          description: Installable core binary (`xray` or `singbox`).
+          schema:
+            type: string
+            enum: [xray, singbox]
+        - name: include_prerelease
+          in: query
+          required: false
+          description: When `true`, includes GitHub pre-release versions alongside stable releases.
+          schema:
+            type: boolean
+            default: false
+        - name: refresh
+          in: query
+          required: false
+          description: When `true`, bypasses the control-plane release cache and fetches fresh GitHub metadata.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: Verified GitHub releases matching the node's architecture.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoreReleaseCatalogDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/nodes/{id}/hostinfo:
     get:
       tags: [Nodes]
@@ -5909,7 +5963,6 @@ components:
       required:
         - core_type
         - version
-        - sha256
       properties:
         core_type:
           type: string
@@ -5920,14 +5973,14 @@ components:
           type: string
           maxLength: 64
           pattern: "^v?[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z]+)*$"
-          description: Target semver version (e.g. `v25.5.1` for xray, `1.12.0` for singbox).
+          description: Target semver version (e.g. `v25.5.1` for xray, `1.12.2` for singbox).
           example: v25.5.1
         sha256:
           type: string
           minLength: 64
           maxLength: 64
           pattern: "^[0-9a-fA-F]{64}$"
-          description: Mandatory 64-character hex SHA-256 digest of the release archive/binary artifact.
+          description: Optional 64-character hex SHA-256 digest of the release archive/binary artifact. When omitted and `source_url` is unset, `waygated` automatically resolves the official GitHub release SHA-256 for the node's architecture. Mandatory when `source_url` is set.
           example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         delivery:
           type: string
@@ -6033,6 +6086,81 @@ components:
           type: string
           format: date-time
           example: "2026-12-04T12:00:12Z"
+
+    CoreReleaseItemDTO:
+      type: object
+      required:
+        - version
+        - tag
+        - published_at
+        - latest
+        - prerelease
+        - asset_name
+        - sha256
+        - download_url
+      properties:
+        version:
+          type: string
+          example: v25.5.1
+        tag:
+          type: string
+          example: v25.5.1
+        published_at:
+          type: string
+          format: date-time
+          example: "2026-12-08T10:00:00Z"
+        latest:
+          type: boolean
+          example: true
+        prerelease:
+          type: boolean
+          example: false
+        asset_name:
+          type: string
+          example: Xray-linux-64.zip
+        sha256:
+          type: string
+          minLength: 64
+          maxLength: 64
+          pattern: "^[0-9a-fA-F]{64}$"
+          example: d41b7c9e2f0a5d8b3c6e1f4a7b9d2e5c8f0a3b6d9e2c5f8a1b4d7e0c3f6a9b42
+        download_url:
+          type: string
+          format: uri
+          example: https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip
+        size_bytes:
+          type: integer
+          format: int64
+          example: 18420112
+
+    CoreReleaseCatalogDTO:
+      type: object
+      required:
+        - core_type
+        - arch
+        - repo
+        - fetched_at
+        - items
+      properties:
+        core_type:
+          type: string
+          enum: [xray, singbox]
+          example: xray
+        arch:
+          type: string
+          enum: [amd64, arm64]
+          example: amd64
+        repo:
+          type: string
+          example: XTLS/Xray-core
+        fetched_at:
+          type: string
+          format: date-time
+          example: "2026-12-18T12:00:00Z"
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoreReleaseItemDTO"
 
     HostCPUInfoDTO:
       type: object

@@ -47,6 +47,7 @@ import type {
 } from '@/api/types';
 import { createQueryKeys } from '@/common/queryKeys';
 import { coresApi, coresKeys } from '@/modules/cores';
+import type { CoreReleaseCatalog, InstallableCoreType } from '../model/coreInstall';
 
 const keys = createQueryKeys('nodes');
 
@@ -59,6 +60,8 @@ export const nodesKeys = {
   config: (id: number, revealSecrets: boolean) => keys.of('config', id, { revealSecrets }),
   tlsCerts: (id: number) => keys.of('tlsCerts', id),
   coreInstallStatus: (id: number) => keys.of('coreInstallStatus', id),
+  coreReleases: (id: number, coreType: InstallableCoreType, includePrerelease: boolean) =>
+    keys.of('coreReleases', id, coreType, { includePrerelease }),
   joinTokens: () => keys.of('joinTokens'),
 };
 
@@ -82,6 +85,21 @@ export const nodesApi = {
     apiClient.post<InstallNodeCoreResponseDTO>(`/api/v1/nodes/${id}/core/install`, body),
   getCoreInstallStatus: (id: number, options?: RequestOptions) =>
     apiClient.get<CoreInstallStatusDTO>(`/api/v1/nodes/${id}/core/install/status`, options),
+  listCoreReleases: (
+    id: number,
+    coreType: InstallableCoreType,
+    includePrerelease = false,
+    forceRefresh = false,
+    options?: RequestOptions,
+  ) =>
+    apiClient.get<CoreReleaseCatalog>(
+      `/api/v1/nodes/${id}/core/releases${toQueryString({
+        core_type: coreType,
+        include_prerelease: includePrerelease ? true : undefined,
+        refresh: forceRefresh ? true : undefined,
+      })}`,
+      options,
+    ),
   list: (enabled?: boolean, options?: RequestOptions) =>
     apiClient.get<NodeListResponse>(`/api/v1/nodes${toQueryString({ enabled })}`, options),
   create: (body: CreateNodeRequest) => apiClient.post<NodeDTO>('/api/v1/nodes', body),
@@ -183,6 +201,13 @@ export const nodesQueries = {
     queryOptions({
       queryKey: nodesKeys.coreInstallStatus(id),
       queryFn: ({ signal }) => nodesApi.getCoreInstallStatus(id, { signal }),
+    }),
+  coreReleases: (id: number, coreType: InstallableCoreType, includePrerelease = false) =>
+    queryOptions({
+      queryKey: nodesKeys.coreReleases(id, coreType, includePrerelease),
+      queryFn: ({ signal }) => nodesApi.listCoreReleases(id, coreType, includePrerelease, false, { signal }),
+      staleTime: 5 * 60_000,
+      retry: false,
     }),
   joinTokens: () =>
     queryOptions({

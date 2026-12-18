@@ -171,6 +171,21 @@ export const nodesCoreEn = {
     unknownBadge: 'Not detected yet',
     notInstalledHint:
       'Binary was not reported on this agent. Activation may fail until installed on the host.',
+    installRequiredHint: 'Configuration unlocks after installing the binary on the host.',
+    haproxyInstallHint: 'Install HAProxy on the host via your OS package manager, then re-check.',
+    haproxyInstallCommand: 'sudo apt install -y haproxy',
+    checkAgain: 'Check again',
+    copyCommandAria: 'Copy install command',
+    commandCopied: 'Command copied',
+    agentUnknownHint: 'Waiting for agent to report installed binaries.',
+  },
+  coreEditGuard: {
+    title: '{{core}} is not installed on {{name}}',
+    description:
+      'Proxy core configuration is available only after the binary is installed on the host. Install {{core}} below to unlock the configuration editor.',
+    haproxyDescription:
+      'HAProxy is managed as an OS system package and was not detected on this host. Install it on the server, then click Check again.',
+    backToCoreTab: 'Back to Core selection',
   },
   coreDriver: {
     noneOption: 'None',

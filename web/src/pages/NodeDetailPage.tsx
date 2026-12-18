@@ -29,6 +29,7 @@ import {
   nodesQueries,
   resolveInstalledCoreInfo,
   useNodeCoreInstall,
+  useNodeCoreReleases,
   useNodeDetail,
   useNodeHostDiagnostics,
 } from '@/modules/nodes';
@@ -46,6 +47,7 @@ export function NodeDetailPage() {
 
   const coreInstall = useNodeCoreInstall(state.validNodeId, Boolean(state.detailQuery.data));
   const hostInfo = useNodeHostDiagnostics(state.validNodeId ?? 0, Boolean(state.detailQuery.data));
+  const coreReleases = useNodeCoreReleases(state.validNodeId, installCoreTarget, hostInfo.info?.arch);
   const pendingQuery = useQuery(clusterQueries.pending());
 
   const timeseriesQuery = useQuery({
@@ -232,6 +234,8 @@ export function NodeDetailPage() {
           onOpenXrayInstall={() => openCoreInstallDialog('xray')}
           onOpenSingboxInstall={() => openCoreInstallDialog('singbox')}
           onDismissCoreInstall={coreInstall.dismissBanner}
+          onRefreshNode={() => void state.detailQuery.refetch()}
+          refreshingNode={state.detailQuery.isFetching}
           onDirtyChange={state.setConfigDirty}
         />
       ),
@@ -394,6 +398,7 @@ export function NodeDetailPage() {
             : undefined
         }
         managed={(installCoreTarget === 'singbox' ? singboxInfo : xrayInfo).managed}
+        releaseCatalog={coreReleases}
         submitting={coreInstall.installMutation.isPending}
         submitError={coreInstall.installMutation.error}
         onSubmit={handleSubmitCoreInstall}

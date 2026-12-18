@@ -143,7 +143,7 @@ export const nodesRu = {
     providersLabel: 'Провайдеры',
     configuredProviders: 'Провайдеры',
     linkedProvidersCount: 'Провайдеры ({{count}})',
-    installRunningNotice: 'Выполняется установка Xray ({{pct}}%)',
+    installRunningNotice: 'Выполняется установка {{core}} ({{pct}}%)',
     viewProgress: 'Открыть вкладку «Ядро»',
   },
   editDrawer: {

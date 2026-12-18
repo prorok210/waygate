@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/prorok210/waygate/internal/proto"
@@ -142,6 +143,74 @@ func (s *Server) routeNodeCoreInstallStatus(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+func (s *Server) routeNodeCoreReleases(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAuth(w, r); !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+		return
+	}
+
+	q := r.URL.Query()
+	coreType := strings.ToLower(strings.TrimSpace(q.Get("core_type")))
+	if coreType != proto.CoreTypeXray && coreType != proto.CoreTypeSingbox {
+		writeError(w, http.StatusBadRequest, "bad_request", "core_type query parameter must be 'xray' or 'singbox'")
+		return
+	}
+	includePrerelease, err := parseOptionalBoolQuery(q.Get("include_prerelease"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "include_prerelease must be a boolean")
+		return
+	}
+	forceRefresh, err := parseOptionalBoolQuery(q.Get("refresh"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "refresh must be a boolean")
+		return
+	}
+
+	if _, err := s.store.GetNodeByID(r.Context(), id); err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
+	}
+	if s.nodes == nil {
+		writeServiceUnavailable(w, "node controller is not configured")
+		return
+	}
+
+	catalog, err := s.nodes.ListNodeCoreReleases(r.Context(), id, coreType, includePrerelease, forceRefresh)
+	if err != nil {
+		s.writeCoreReleasesError(w, err)
+		return
+	}
+	items := make([]CoreReleaseItemDTO, 0, len(catalog.Items))
+	for _, item := range catalog.Items {
+		items = append(items, CoreReleaseItemDTO{
+			Version:     item.Version,
+			Tag:         item.Tag,
+			PublishedAt: item.PublishedAt,
+			Latest:      item.Latest,
+			Prerelease:  item.Prerelease,
+			AssetName:   item.AssetName,
+			SHA256:      item.SHA256,
+			DownloadURL: item.DownloadURL,
+			SizeBytes:   item.SizeBytes,
+		})
+	}
+	writeJSON(w, http.StatusOK, CoreReleaseCatalogDTO{
+		CoreType:  catalog.CoreType,
+		Arch:      catalog.Arch,
+		Repo:      catalog.Repo,
+		FetchedAt: catalog.FetchedAt,
+		Items:     items,
+	})
+}
+
 func (s *Server) coreInstallContext(reqCtx context.Context, w http.ResponseWriter, delivery string) (context.Context, context.CancelFunc) {
 	if delivery == clustersync.CoreInstallDeliveryProxyViaCP {
 		rc := http.NewResponseController(w)
@@ -170,8 +239,26 @@ func (s *Server) writeCoreInstallError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	case errors.Is(err, clustersync.ErrCoreInstallArtifactTooLarge):
 		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "core artifact exceeds 64 MiB limit")
+	case errors.Is(err, clustersync.ErrCoreReleasesUnavailable):
+		writeError(w, http.StatusBadGateway, "core_releases_unavailable", "failed to resolve official release SHA-256 from GitHub")
 	default:
 		writeError(w, http.StatusBadGateway, "node_core_install_failed", "failed to start core binary installation")
+	}
+}
+
+func (s *Server) writeCoreReleasesError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "node not found")
+	case errors.Is(err, clustersync.ErrCoreInstallUnsupported),
+		errors.Is(err, clustersync.ErrCoreInstallInvalid),
+		errors.Is(err, clustersync.ErrInvalidConfig),
+		errors.Is(err, store.ErrInvalidInput):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+	case errors.Is(err, clustersync.ErrCoreReleasesUnavailable):
+		writeError(w, http.StatusBadGateway, "core_releases_unavailable", "failed to fetch official releases from GitHub")
+	default:
+		writeError(w, http.StatusBadGateway, "node_core_releases_failed", "failed to load node core releases")
 	}
 }
 

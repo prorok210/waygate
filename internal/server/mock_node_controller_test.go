@@ -456,6 +456,92 @@ func (_c *MockNodeController_InstallNodeCore_Call) RunAndReturn(run func(ctx con
 	return _c
 }
 
+// ListNodeCoreReleases provides a mock function for the type MockNodeController
+func (_mock *MockNodeController) ListNodeCoreReleases(ctx context.Context, nodeID int64, coreType string, includePrerelease bool, forceRefresh bool) (*sync.CoreReleaseCatalog, error) {
+	ret := _mock.Called(ctx, nodeID, coreType, includePrerelease, forceRefresh)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ListNodeCoreReleases")
+	}
+
+	var r0 *sync.CoreReleaseCatalog
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string, bool, bool) (*sync.CoreReleaseCatalog, error)); ok {
+		return returnFunc(ctx, nodeID, coreType, includePrerelease, forceRefresh)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, string, bool, bool) *sync.CoreReleaseCatalog); ok {
+		r0 = returnFunc(ctx, nodeID, coreType, includePrerelease, forceRefresh)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*sync.CoreReleaseCatalog)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, string, bool, bool) error); ok {
+		r1 = returnFunc(ctx, nodeID, coreType, includePrerelease, forceRefresh)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockNodeController_ListNodeCoreReleases_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ListNodeCoreReleases'
+type MockNodeController_ListNodeCoreReleases_Call struct {
+	*mock.Call
+}
+
+// ListNodeCoreReleases is a helper method to define mock.On call
+//   - ctx context.Context
+//   - nodeID int64
+//   - coreType string
+//   - includePrerelease bool
+//   - forceRefresh bool
+func (_e *MockNodeController_Expecter) ListNodeCoreReleases(ctx any, nodeID any, coreType any, includePrerelease any, forceRefresh any) *MockNodeController_ListNodeCoreReleases_Call {
+	return &MockNodeController_ListNodeCoreReleases_Call{Call: _e.mock.On("ListNodeCoreReleases", ctx, nodeID, coreType, includePrerelease, forceRefresh)}
+}
+
+func (_c *MockNodeController_ListNodeCoreReleases_Call) Run(run func(ctx context.Context, nodeID int64, coreType string, includePrerelease bool, forceRefresh bool)) *MockNodeController_ListNodeCoreReleases_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 bool
+		if args[3] != nil {
+			arg3 = args[3].(bool)
+		}
+		var arg4 bool
+		if args[4] != nil {
+			arg4 = args[4].(bool)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockNodeController_ListNodeCoreReleases_Call) Return(coreReleaseCatalog *sync.CoreReleaseCatalog, err error) *MockNodeController_ListNodeCoreReleases_Call {
+	_c.Call.Return(coreReleaseCatalog, err)
+	return _c
+}
+
+func (_c *MockNodeController_ListNodeCoreReleases_Call) RunAndReturn(run func(ctx context.Context, nodeID int64, coreType string, includePrerelease bool, forceRefresh bool) (*sync.CoreReleaseCatalog, error)) *MockNodeController_ListNodeCoreReleases_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // PreviewNodeConfig provides a mock function for the type MockNodeController
 func (_mock *MockNodeController) PreviewNodeConfig(ctx context.Context, nodeID int64, candidate sync.NodeConfigCandidate) (*sync.NodeConfigPreview, error) {
 	ret := _mock.Called(ctx, nodeID, candidate)

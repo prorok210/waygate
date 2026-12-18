@@ -6,6 +6,7 @@ import {
   CORE_INSTALL_ACTIVE_STAGES,
   type CoreInstallActiveStage,
   getCoreInstallStageIndex,
+  getInstallableCoreLabel,
   isCoreInstallActive,
   sanitizeInstallErrorMessage,
   versionsMatch,
@@ -43,6 +44,7 @@ export function CoreInstallProgressBanner({ status, onDismiss, className }: Core
   const targetVersion = status.version?.trim() || '';
   const previousVersion = status.previous_version?.trim() || '';
   const sanitizedError = sanitizeInstallErrorMessage(status.error);
+  const core = getInstallableCoreLabel(status.core_type);
 
   if (isCoreInstallActive(status.state)) {
     const activeStageIdx = getCoreInstallStageIndex(status.state);
@@ -50,11 +52,11 @@ export function CoreInstallProgressBanner({ status, onDismiss, className }: Core
 
     const title = targetVersion
       ? status.reinstall
-        ? t('nodes.coreInstall.progress.reinstallingTitle', { version: targetVersion })
-        : t('nodes.coreInstall.progress.installingTitle', { version: targetVersion })
+        ? t('nodes.coreInstall.progress.reinstallingTitle', { core, version: targetVersion })
+        : t('nodes.coreInstall.progress.installingTitle', { core, version: targetVersion })
       : status.reinstall
-        ? t('nodes.coreInstall.progress.reinstallingGeneric')
-        : t('nodes.coreInstall.progress.installingGeneric');
+        ? t('nodes.coreInstall.progress.reinstallingGeneric', { core })
+        : t('nodes.coreInstall.progress.installingGeneric', { core });
 
     const showVersionTransition =
       Boolean(previousVersion) && Boolean(targetVersion) && !versionsMatch(previousVersion, targetVersion);
@@ -96,7 +98,7 @@ export function CoreInstallProgressBanner({ status, onDismiss, className }: Core
 
         <div
           role="progressbar"
-          aria-label={t('nodes.coreInstall.progress.progressBarAria')}
+          aria-label={t('nodes.coreInstall.progress.progressBarAria', { core })}
           aria-valuenow={clampedPct}
           aria-valuemin={0}
           aria-valuemax={100}
@@ -159,20 +161,21 @@ export function CoreInstallProgressBanner({ status, onDismiss, className }: Core
     const message =
       targetVersion && previousVersion && !versionsMatch(previousVersion, targetVersion)
         ? t('nodes.coreInstall.progress.succeededUpgradedMessage', {
+            core,
             previous: previousVersion,
             version: targetVersion,
           })
         : targetVersion && status.reinstall
-          ? t('nodes.coreInstall.progress.succeededReinstalledMessage', { version: targetVersion })
+          ? t('nodes.coreInstall.progress.succeededReinstalledMessage', { core, version: targetVersion })
           : targetVersion
-            ? t('nodes.coreInstall.progress.succeededInstalledMessage', { version: targetVersion })
-            : t('nodes.coreInstall.progress.succeededFallbackMessage');
+            ? t('nodes.coreInstall.progress.succeededInstalledMessage', { core, version: targetVersion })
+            : t('nodes.coreInstall.progress.succeededFallbackMessage', { core });
 
     return (
       <div data-testid="core-install-progress-banner" data-install-state="succeeded" className={className}>
         <InlineAlertBanner
           severity="success"
-          title={t('nodes.coreInstall.progress.succeededTitle')}
+          title={t('nodes.coreInstall.progress.succeededTitle', { core })}
           code={targetVersion || undefined}
           message={message}
           action={dismissAction}
@@ -203,16 +206,17 @@ export function CoreInstallProgressBanner({ status, onDismiss, className }: Core
   const errorDetail = sanitizedError || t('nodes.coreInstall.progress.failedNoDetail');
   const failedMessage = targetVersion
     ? t('nodes.coreInstall.progress.failedVersionMessage', {
+        core,
         version: targetVersion,
         error: errorDetail,
       })
-    : t('nodes.coreInstall.progress.failedGenericMessage', { error: errorDetail });
+    : t('nodes.coreInstall.progress.failedGenericMessage', { core, error: errorDetail });
 
   return (
     <div data-testid="core-install-progress-banner" data-install-state="failed" className={className}>
       <InlineAlertBanner
         severity="error"
-        title={t('nodes.coreInstall.progress.failedTitle')}
+        title={t('nodes.coreInstall.progress.failedTitle', { core })}
         code="failed"
         message={failedMessage}
         action={dismissAction}

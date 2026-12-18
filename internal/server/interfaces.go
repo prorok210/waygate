@@ -47,6 +47,7 @@ type NodeController interface {
 	SwitchNodeCore(ctx context.Context, nodeID int64, targetCoreType string) (*clustersync.CoreSwitchResult, error)
 	InstallNodeCore(ctx context.Context, nodeID int64, req clustersync.CoreInstallRequest) (*clustersync.CoreInstallResult, error)
 	GetNodeCoreInstallStatus(ctx context.Context, nodeID int64) (*proto.InstallCoreStatusResponse, error)
+	ListNodeCoreReleases(ctx context.Context, nodeID int64, coreType string, includePrerelease, forceRefresh bool) (*clustersync.CoreReleaseCatalog, error)
 	GetClusterPendingChanges(ctx context.Context) (*clustersync.ClusterPendingChanges, error)
 	ApplyClusterChanges(ctx context.Context) (*clustersync.ClusterApplyResult, error)
 }

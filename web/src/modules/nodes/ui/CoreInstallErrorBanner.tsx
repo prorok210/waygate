@@ -1,21 +1,27 @@
 import { InlineAlertBanner } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { classifyCoreInstallError } from '../model/coreInstall';
+import {
+  type InstallableCoreType,
+  classifyCoreInstallError,
+  getInstallableCoreLabel,
+} from '../model/coreInstall';
 
 export interface CoreInstallErrorBannerProps {
+  coreType?: InstallableCoreType;
   submitError?: unknown;
-  reinstall: boolean;
-  onEnableReinstall: () => void;
+  onReinstallAnyway?: () => void;
 }
 
 export function CoreInstallErrorBanner({
+  coreType,
   submitError,
-  reinstall,
-  onEnableReinstall,
+  onReinstallAnyway,
 }: CoreInstallErrorBannerProps) {
   const { t } = useI18n();
   const classified = classifyCoreInstallError(submitError);
   if (!classified) return null;
+
+  const core = getInstallableCoreLabel(coreType);
 
   if (classified.kind === 'install_in_progress') {
     return (
@@ -23,7 +29,7 @@ export function CoreInstallErrorBanner({
         severity="warning"
         code="install_in_progress"
         title={t('nodes.coreInstall.errors.installInProgressTitle')}
-        message={t('nodes.coreInstall.errors.installInProgressMessage')}
+        message={t('nodes.coreInstall.errors.installInProgressMessage', { core })}
       />
     );
   }
@@ -34,12 +40,12 @@ export function CoreInstallErrorBanner({
         severity="warning"
         code="version_already_installed"
         title={t('nodes.coreInstall.errors.versionAlreadyInstalledTitle')}
-        message={t('nodes.coreInstall.errors.versionAlreadyInstalledMessage')}
+        message={t('nodes.coreInstall.errors.versionAlreadyInstalledMessage', { core })}
         action={
-          !reinstall
+          onReinstallAnyway
             ? {
-                label: t('nodes.coreInstall.dialog.enableReinstallAction'),
-                onClick: onEnableReinstall,
+                label: t('nodes.coreInstall.dialog.reinstallAnywayAction'),
+                onClick: onReinstallAnyway,
               }
             : undefined
         }
@@ -64,7 +70,7 @@ export function CoreInstallErrorBanner({
         severity="error"
         code="unsupported_operation"
         title={t('nodes.coreInstall.errors.unsupportedTitle')}
-        message={t('nodes.coreInstall.errors.unsupportedMessage')}
+        message={t('nodes.coreInstall.errors.unsupportedMessage', { core })}
       />
     );
   }
@@ -84,8 +90,8 @@ export function CoreInstallErrorBanner({
     <InlineAlertBanner
       severity="error"
       code={classified.code}
-      title={t('nodes.coreInstall.errors.genericTitle')}
-      message={classified.message || t('nodes.coreInstall.errors.genericFallback')}
+      title={t('nodes.coreInstall.errors.genericTitle', { core })}
+      message={classified.message || t('nodes.coreInstall.errors.genericFallback', { core })}
     />
   );
 }

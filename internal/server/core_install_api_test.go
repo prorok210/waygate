@@ -71,6 +71,7 @@ func TestNodeCoreInstallAndStatusAPI(t *testing.T) {
 		{"core_type": "xray", "version": "v25.5.1", "sha256": "short"},
 		{"core_type": "xray", "version": "v25.5.1", "sha256": validSHA, "delivery": "ftp"},
 		{"core_type": "xray", "version": "v25.5.1", "sha256": validSHA, "source_url": "https://evil.example.com/xray.zip"},
+		{"core_type": "xray", "version": "v25.5.1", "source_url": "https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip"},
 		{"core_type": "xray", "version": "v25.5.1", "sha256": validSHA, "unknown_field": true},
 	}
 	for i, body := range badPayloads {
@@ -166,6 +167,7 @@ func TestNodeCoreInstallAndStatusAPI(t *testing.T) {
 		{fmt.Errorf("%w: haproxy", clustersync.ErrCoreInstallUnsupported), http.StatusBadRequest, "bad_request"},
 		{fmt.Errorf("%w: bad digest", clustersync.ErrCoreInstallSHA256Mismatch), http.StatusBadRequest, "sha256_mismatch"},
 		{clustersync.ErrCoreInstallArtifactTooLarge, http.StatusRequestEntityTooLarge, "payload_too_large"},
+		{fmt.Errorf("%w: github timeout", clustersync.ErrCoreReleasesUnavailable), http.StatusBadGateway, "core_releases_unavailable"},
 		{errors.New("dial tcp 10.250.0.55:9223: secret-internal-detail"), http.StatusBadGateway, "node_core_install_failed"},
 	}
 	for _, tc := range errCases {
@@ -234,6 +236,93 @@ func TestNodeCoreInstallAndStatusAPI(t *testing.T) {
 	require.NoError(t, json.Unmarshal(sbInstallRec.Body.Bytes(), &sbResp))
 	assert.Equal(t, "singbox", sbResp.CoreType)
 	assert.Equal(t, "1.12.0", sbResp.Version)
+
+	// 8. Auto-resolved SHA-256 install (sha256 omitted without source_url) -> 202 Accepted.
+	nc.EXPECT().InstallNodeCore(mock.Anything, nodeDTO.ID, clustersync.CoreInstallRequest{
+		CoreType:  "singbox",
+		Version:   "1.12.2",
+		SHA256:    "",
+		Delivery:  clustersync.CoreInstallDeliveryDirect,
+		Reinstall: false,
+	}).Return(&clustersync.CoreInstallResult{
+		JobID:    "inst-sb-02",
+		CoreType: "singbox",
+		Version:  "1.12.2",
+		State:    proto.CoreInstallStateDownloading,
+		Delivery: clustersync.CoreInstallDeliveryDirect,
+	}, nil).Once()
+
+	autoSHARec := env.doReq(http.MethodPost, installPath, map[string]any{
+		"core_type": "singbox",
+		"version":   "1.12.2",
+	}, sess)
+	require.Equal(t, http.StatusAccepted, autoSHARec.Code, autoSHARec.Body.String())
+}
+
+func TestNodeCoreReleasesAPI(t *testing.T) {
+	nc := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.fastLogin(t)
+
+	createRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":       "releases-api-node",
+		"agent_addr": "10.250.0.57:9223",
+		"core_type":  "none",
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code, createRec.Body.String())
+	var nodeDTO NodeDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &nodeDTO))
+	basePath := "/api/v1/nodes/" + strconv.FormatInt(nodeDTO.ID, 10) + "/core/releases"
+
+	// Auth and method checks.
+	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodGet, basePath+"?core_type=singbox", nil, nil).Code)
+	badMethod := env.doReq(http.MethodPost, basePath+"?core_type=singbox", map[string]any{}, sess)
+	require.Equal(t, http.StatusMethodNotAllowed, badMethod.Code)
+	assert.Equal(t, http.MethodGet, badMethod.Header().Get("Allow"))
+
+	// Query parameter validation.
+	for _, qs := range []string{"", "?core_type=haproxy", "?core_type=singbox&include_prerelease=maybe", "?core_type=xray&refresh=nope"} {
+		rec := env.doReq(http.MethodGet, basePath+qs, nil, sess)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, "qs=%q body=%s", qs, rec.Body.String())
+	}
+	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodGet, "/api/v1/nodes/999999/core/releases?core_type=xray", nil, sess).Code)
+
+	// Happy path.
+	wantSHA := strings.Repeat("b", 64)
+	nc.EXPECT().ListNodeCoreReleases(mock.Anything, nodeDTO.ID, "singbox", true, true).Return(&clustersync.CoreReleaseCatalog{
+		CoreType:  "singbox",
+		Arch:      "amd64",
+		Repo:      "SagerNet/sing-box",
+		FetchedAt: "2026-12-18T12:00:00Z",
+		Items: []clustersync.CoreReleaseItem{{
+			Version:     "1.12.2",
+			Tag:         "v1.12.2",
+			PublishedAt: "2026-12-10T10:00:00Z",
+			Latest:      true,
+			AssetName:   "sing-box-1.12.2-linux-amd64.tar.gz",
+			SHA256:      wantSHA,
+			DownloadURL: "https://github.com/SagerNet/sing-box/releases/download/v1.12.2/sing-box-1.12.2-linux-amd64.tar.gz",
+			SizeBytes:   14_820_352,
+		}},
+	}, nil).Once()
+
+	okRec := env.doReq(http.MethodGet, basePath+"?core_type=singbox&include_prerelease=true&refresh=true", nil, sess)
+	require.Equal(t, http.StatusOK, okRec.Code, okRec.Body.String())
+	var catalog CoreReleaseCatalogDTO
+	require.NoError(t, json.Unmarshal(okRec.Body.Bytes(), &catalog))
+	assert.Equal(t, "singbox", catalog.CoreType)
+	assert.Equal(t, "amd64", catalog.Arch)
+	require.Len(t, catalog.Items, 1)
+	assert.Equal(t, wantSHA, catalog.Items[0].SHA256)
+
+	// Upstream GitHub failure maps cleanly without leaking internal transport error.
+	nc.EXPECT().ListNodeCoreReleases(mock.Anything, nodeDTO.ID, "xray", false, false).Return(nil, fmt.Errorf("%w: secret-upstream-err", clustersync.ErrCoreReleasesUnavailable)).Once()
+	failRec := env.doReq(http.MethodGet, basePath+"?core_type=xray", nil, sess)
+	require.Equal(t, http.StatusBadGateway, failRec.Code)
+	assert.Contains(t, failRec.Body.String(), `"core_releases_unavailable"`)
+	assert.NotContains(t, failRec.Body.String(), "secret-upstream-err")
 }
 
 func TestNodeCoreInstallReturns503WhenControllerUnwired(t *testing.T) {
@@ -259,4 +348,7 @@ func TestNodeCoreInstallReturns503WhenControllerUnwired(t *testing.T) {
 
 	recStatus := env.doReq(http.MethodGet, "/api/v1/nodes/"+idStr+"/core/install/status", nil, sess)
 	require.Equal(t, http.StatusServiceUnavailable, recStatus.Code)
+
+	recReleases := env.doReq(http.MethodGet, "/api/v1/nodes/"+idStr+"/core/releases?core_type=xray", nil, sess)
+	require.Equal(t, http.StatusServiceUnavailable, recReleases.Code)
 }

@@ -1,17 +1,21 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { CoreInstallDelivery, InstallNodeCoreRequest } from '@/api/types';
-import { Button, Dialog, Download, FormField, SegmentedControl, StatusBadge, TextInput } from '@/common/ui';
+import { Button, Chevron, Dialog, Download, FormField, Pill, StatusBadge, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
+  type CoreReleaseCatalogState,
   type InstallableCoreType,
   buildInstallNodeCoreRequest,
+  getInstallableCoreLabel,
   validateCoreInstallSha256,
   validateCoreInstallSourceUrl,
   validateCoreInstallVersion,
   versionsMatch,
 } from '../model/coreInstall';
+import { CoreInstallAdvancedSection } from './CoreInstallAdvancedSection';
 import { CoreInstallErrorBanner } from './CoreInstallErrorBanner';
+import { CoreInstallReleasePicker } from './CoreInstallReleasePicker';
 
 export interface XrayInstallDialogProps {
   open: boolean;
@@ -22,6 +26,7 @@ export interface XrayInstallDialogProps {
   managed?: boolean;
   submitting?: boolean;
   submitError?: unknown;
+  releaseCatalog?: CoreReleaseCatalogState;
   onSubmit: (request: InstallNodeCoreRequest) => void | Promise<void>;
   onClearError?: () => void;
 }
@@ -32,6 +37,7 @@ interface XrayInstallFormBodyProps {
   managed: boolean;
   submitting: boolean;
   submitError?: unknown;
+  releaseCatalog?: CoreReleaseCatalogState;
   onSubmit: (request: InstallNodeCoreRequest) => void | Promise<void>;
   onCancel: () => void;
   onClearError?: () => void;
@@ -44,93 +50,166 @@ function XrayInstallFormBody({
   managed,
   submitting,
   submitError,
+  releaseCatalog,
   onSubmit,
   onCancel,
   onClearError,
   onDirtyChange,
 }: XrayInstallFormBodyProps) {
   const { t } = useI18n();
-  const [version, setVersion] = useState('');
-  const [sha256, setSha256] = useState('');
+  const [userVersion, setUserVersion] = useState<string | null>(null);
+  const [userSha256, setUserSha256] = useState<string | null>(null);
   const [delivery, setDelivery] = useState<CoreInstallDelivery>('direct');
   const [sourceUrl, setSourceUrl] = useState('');
-  const [reinstall, setReinstall] = useState(false);
+  const [forceManual, setForceManual] = useState(false);
+  const [forceReinstall, setForceReinstall] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [submittedOnce, setSubmittedOnce] = useState(false);
   const [touched, setTouched] = useState({ version: false, sha256: false, sourceUrl: false });
 
-  const markDirty = (
-    nextVersion: string,
-    nextSha256: string,
+  const isSingbox = coreType === 'singbox';
+  const coreLabel = getInstallableCoreLabel(coreType);
+  const hasCatalog = Boolean(releaseCatalog);
+  const catalogItems = releaseCatalog?.items ?? [];
+  const isLoadingCatalog = Boolean(releaseCatalog?.loading) && !forceManual;
+  const isCatalogOnline =
+    hasCatalog &&
+    !releaseCatalog?.loading &&
+    !releaseCatalog?.error &&
+    catalogItems.length > 0 &&
+    !forceManual;
+  const isManualMode = !isLoadingCatalog && !isCatalogOnline;
+
+  const defaultRelease = isCatalogOnline
+    ? (catalogItems.find((item) => item.latest && !item.prerelease) ?? catalogItems[0])
+    : undefined;
+  const selectedVersion =
+    userVersion !== null ? userVersion : isCatalogOnline ? (defaultRelease?.version ?? '') : '';
+  const matchedRelease = isCatalogOnline
+    ? (catalogItems.find((item) => versionsMatch(item.version, selectedVersion)) ?? defaultRelease)
+    : undefined;
+  const effectiveVersion = isCatalogOnline ? (matchedRelease?.version ?? selectedVersion) : selectedVersion;
+  const effectiveSha256 =
+    userSha256 !== null ? userSha256 : isCatalogOnline ? (matchedRelease?.sha256 ?? '') : '';
+
+  const syncDirty = (
+    nextVersion: string | null,
+    nextSha256: string | null,
     nextSourceUrl: string,
-    nextReinstall: boolean,
     nextDelivery: CoreInstallDelivery,
   ) => {
-    const isDirty =
-      nextVersion.trim().length > 0 ||
-      nextSha256.trim().length > 0 ||
-      nextSourceUrl.trim().length > 0 ||
-      nextReinstall ||
-      nextDelivery !== 'direct';
-    onDirtyChange(isDirty);
+    setForceReinstall(false);
+    onDirtyChange(
+      Boolean(nextVersion?.trim()) ||
+        Boolean(nextSha256?.trim()) ||
+        Boolean(nextSourceUrl.trim()) ||
+        nextDelivery !== 'direct',
+    );
+    onClearError?.();
   };
 
-  const versionErrCode = validateCoreInstallVersion(version);
-  const sha256ErrCode = validateCoreInstallSha256(sha256);
+  const versionErrCode = validateCoreInstallVersion(effectiveVersion);
+  const sha256ErrCode = validateCoreInstallSha256(effectiveSha256);
   const sourceUrlErrCode = validateCoreInstallSourceUrl(sourceUrl, coreType);
-
-  const showVersionError = submittedOnce || touched.version;
-  const showSha256Error = submittedOnce || touched.sha256;
-  const showSourceUrlError = submittedOnce || touched.sourceUrl;
-
   const versionError =
-    showVersionError && versionErrCode
+    (submittedOnce || touched.version) && versionErrCode
       ? versionErrCode === 'required'
-        ? t('nodes.coreInstall.validation.versionRequired')
+        ? t('nodes.coreInstall.validation.versionRequired', { core: coreLabel })
         : versionErrCode === 'too_long'
           ? t('nodes.coreInstall.validation.versionTooLong')
           : t('nodes.coreInstall.validation.versionInvalid')
       : undefined;
-
   const sha256Error =
-    showSha256Error && sha256ErrCode
+    (submittedOnce || touched.sha256) && sha256ErrCode
       ? sha256ErrCode === 'required'
         ? t('nodes.coreInstall.validation.sha256Required')
         : t('nodes.coreInstall.validation.sha256Invalid')
       : undefined;
-
   const sourceUrlError =
-    showSourceUrlError && sourceUrlErrCode
-      ? coreType === 'singbox'
+    (submittedOnce || touched.sourceUrl) && sourceUrlErrCode
+      ? isSingbox
         ? t('nodes.coreInstall.validation.singboxSourceUrlInvalid')
         : t('nodes.coreInstall.validation.sourceUrlInvalid')
       : undefined;
 
-  const matchesInstalledVersion = Boolean(installedVersion && versionsMatch(version, installedVersion));
+  const isSameVersion = Boolean(installedVersion && versionsMatch(effectiveVersion, installedVersion));
+
+  const submitWithReinstall = (reinstallFlag: boolean) => {
+    setSubmittedOnce(true);
+    if (versionErrCode || sha256ErrCode || sourceUrlErrCode) {
+      if (sha256ErrCode || sourceUrlErrCode) setAdvancedOpen(true);
+      return;
+    }
+    void onSubmit(
+      buildInstallNodeCoreRequest({
+        coreType,
+        version: effectiveVersion,
+        sha256: effectiveSha256,
+        delivery,
+        sourceUrl,
+        reinstall: reinstallFlag,
+      }),
+    );
+  };
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setSubmittedOnce(true);
-    if (versionErrCode || sha256ErrCode || sourceUrlErrCode) {
-      return;
-    }
-    const payload = buildInstallNodeCoreRequest({
-      coreType,
-      version,
-      sha256,
-      delivery,
-      sourceUrl,
-      reinstall,
-    });
-    void onSubmit(payload);
+    submitWithReinstall(isSameVersion || forceReinstall);
   };
 
-  const deliveryOptions: ReadonlyArray<{ value: CoreInstallDelivery; label: string }> = [
-    { value: 'direct', label: t('nodes.coreInstall.dialog.deliveryDirect') },
-    { value: 'proxy_via_cp', label: t('nodes.coreInstall.dialog.deliveryProxyViaCp') },
-  ];
+  const handleReinstallAnyway = () => {
+    setForceReinstall(true);
+    onClearError?.();
+    if (!versionErrCode && !sha256ErrCode && !sourceUrlErrCode) {
+      submitWithReinstall(true);
+    }
+  };
 
-  const isSingbox = coreType === 'singbox';
-  const coreLabel = isSingbox ? 'sing-box' : 'Xray';
+  const ver = effectiveVersion.trim();
+  const submitLabel = submitting
+    ? t('nodes.coreInstall.dialog.submitting')
+    : (isSameVersion || forceReinstall) && ver
+      ? t('nodes.coreInstall.dialog.submitReinstallVersion', { core: coreLabel, version: ver })
+      : installedVersion
+        ? ver
+          ? t('nodes.coreInstall.dialog.submitUpgradeVersion', { core: coreLabel, version: ver })
+          : t('nodes.coreInstall.dialog.submitUpgrade', { core: coreLabel })
+        : ver
+          ? t('nodes.coreInstall.dialog.submitInstallVersion', { core: coreLabel, version: ver })
+          : t('nodes.coreInstall.dialog.submitInstall', { core: coreLabel });
+
+  const deliverySummary =
+    delivery === 'proxy_via_cp'
+      ? t('nodes.coreInstall.dialog.deliveryProxyViaCp')
+      : t('nodes.coreInstall.dialog.deliveryDirect');
+
+  const advancedFields = (
+    <CoreInstallAdvancedSection
+      coreType={coreType}
+      coreLabel={coreLabel}
+      sha256={effectiveSha256}
+      sha256Error={sha256Error}
+      showSha256Field={isManualMode || sourceUrl.trim().length > 0}
+      delivery={delivery}
+      sourceUrl={sourceUrl}
+      sourceUrlError={sourceUrlError}
+      submitting={submitting}
+      onSha256Change={(next) => {
+        setUserSha256(next);
+        syncDirty(userVersion, next, sourceUrl, delivery);
+      }}
+      onSha256Blur={() => setTouched((prev) => ({ ...prev, sha256: true }))}
+      onDeliveryChange={(next) => {
+        setDelivery(next);
+        syncDirty(userVersion, userSha256, sourceUrl, next);
+      }}
+      onSourceUrlChange={(next) => {
+        setSourceUrl(next);
+        syncDirty(userVersion, userSha256, next, delivery);
+      }}
+      onSourceUrlBlur={() => setTouched((prev) => ({ ...prev, sourceUrl: true }))}
+    />
+  );
 
   return (
     <form id="xray-install-form" onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
@@ -151,167 +230,109 @@ function XrayInstallFormBody({
           {managed ? (
             <StatusBadge tone="info" size="sm" label={t('nodes.coreInstall.managedByAgent')} />
           ) : null}
+          {releaseCatalog?.arch ? (
+            <Pill size="xs" className="border-line-hairline bg-input font-mono text-fg-muted">
+              {`linux/${releaseCatalog.arch}`}
+            </Pill>
+          ) : null}
         </div>
       </div>
 
       <CoreInstallErrorBanner
+        coreType={coreType}
         submitError={submitError}
-        reinstall={reinstall}
-        onEnableReinstall={() => {
-          setReinstall(true);
-          markDirty(version, sha256, sourceUrl, true, delivery);
-          onClearError?.();
-        }}
+        onReinstallAnyway={handleReinstallAnyway}
       />
 
-      <FormField
-        id="xray-install-version"
-        label={
-          isSingbox
-            ? t('nodes.coreInstall.dialog.singboxVersionLabel')
-            : t('nodes.coreInstall.dialog.versionLabel')
-        }
-        required
-        helperText={
-          isSingbox
-            ? t('nodes.coreInstall.dialog.singboxVersionHelper')
-            : t('nodes.coreInstall.dialog.versionHelper')
-        }
-        error={versionError}
-      >
-        <TextInput
+      {hasCatalog && releaseCatalog && !forceManual ? (
+        <CoreInstallReleasePicker
+          isSingbox={isSingbox}
+          installedVersion={installedVersion}
+          submitting={submitting}
+          releaseCatalog={releaseCatalog}
+          effectiveVersion={effectiveVersion}
+          onSelectVersion={(next) => {
+            setUserVersion(next);
+            setUserSha256(null);
+            syncDirty(next, null, sourceUrl, delivery);
+          }}
+          onSwitchToManual={() => {
+            setForceManual(true);
+            setAdvancedOpen(true);
+          }}
+          onIncludePrereleaseChange={(checked) => {
+            releaseCatalog.onIncludePrereleaseChange(checked);
+            setUserVersion(null);
+            setUserSha256(null);
+          }}
+        />
+      ) : null}
+
+      {isManualMode ? (
+        <FormField
           id="xray-install-version"
-          name="version"
-          monospace
-          autoComplete="off"
-          placeholder={
+          label={
             isSingbox
-              ? t('nodes.coreInstall.dialog.singboxVersionPlaceholder')
-              : t('nodes.coreInstall.dialog.versionPlaceholder')
+              ? t('nodes.coreInstall.dialog.singboxVersionLabel')
+              : t('nodes.coreInstall.dialog.versionLabel')
           }
-          value={version}
-          hasError={Boolean(versionError)}
-          disabled={submitting}
-          onChange={(e) => {
-            const next = e.target.value;
-            setVersion(next);
-            markDirty(next, sha256, sourceUrl, reinstall, delivery);
-            onClearError?.();
-          }}
-          onBlur={() => setTouched((prev) => ({ ...prev, version: true }))}
-        />
-      </FormField>
-
-      <FormField
-        id="xray-install-sha256"
-        label={t('nodes.coreInstall.dialog.sha256Label')}
-        required
-        helperText={t('nodes.coreInstall.dialog.sha256Helper')}
-        error={sha256Error}
-      >
-        <TextInput
-          id="xray-install-sha256"
-          name="sha256"
-          monospace
-          autoComplete="off"
-          placeholder={t('nodes.coreInstall.dialog.sha256Placeholder')}
-          value={sha256}
-          hasError={Boolean(sha256Error)}
-          disabled={submitting}
-          onChange={(e) => {
-            const next = e.target.value;
-            setSha256(next);
-            markDirty(version, next, sourceUrl, reinstall, delivery);
-            onClearError?.();
-          }}
-          onBlur={() => setTouched((prev) => ({ ...prev, sha256: true }))}
-        />
-      </FormField>
-
-      <div className="flex flex-col gap-1.5">
-        <span className="type-table text-fg">{t('nodes.coreInstall.dialog.deliveryLabel')}</span>
-        <SegmentedControl<CoreInstallDelivery>
-          aria-label={t('nodes.coreInstall.dialog.deliveryAriaLabel')}
-          size="md"
-          value={delivery}
-          disabled={submitting}
-          onValueChange={(next) => {
-            setDelivery(next);
-            markDirty(version, sha256, sourceUrl, reinstall, next);
-            onClearError?.();
-          }}
-          options={deliveryOptions}
-        />
-        <p className="type-meta text-fg-secondary">
-          {delivery === 'proxy_via_cp'
-            ? t('nodes.coreInstall.dialog.deliveryProxyHelper')
-            : t('nodes.coreInstall.dialog.deliveryDirectHelper')}
-        </p>
-      </div>
-
-      <FormField
-        id="xray-install-source-url"
-        label={t('nodes.coreInstall.dialog.sourceUrlLabel')}
-        optional
-        optionalLabel={t('nodes.coreInstall.dialog.sourceUrlOptional')}
-        helperText={
-          isSingbox
-            ? t('nodes.coreInstall.dialog.singboxSourceUrlHelper')
-            : t('nodes.coreInstall.dialog.sourceUrlHelper')
-        }
-        error={sourceUrlError}
-      >
-        <TextInput
-          id="xray-install-source-url"
-          name="source_url"
-          type="url"
-          monospace
-          autoComplete="off"
-          placeholder={
+          required
+          helperText={
             isSingbox
-              ? t('nodes.coreInstall.dialog.singboxSourceUrlPlaceholder')
-              : t('nodes.coreInstall.dialog.sourceUrlPlaceholder')
+              ? t('nodes.coreInstall.dialog.singboxVersionHelper')
+              : t('nodes.coreInstall.dialog.versionHelper')
           }
-          value={sourceUrl}
-          hasError={Boolean(sourceUrlError)}
-          disabled={submitting}
-          onChange={(e) => {
-            const next = e.target.value;
-            setSourceUrl(next);
-            markDirty(version, sha256, next, reinstall, delivery);
-            onClearError?.();
-          }}
-          onBlur={() => setTouched((prev) => ({ ...prev, sourceUrl: true }))}
-        />
-      </FormField>
-
-      <div className="flex flex-col gap-1.5 rounded-md border border-line-hairline bg-surface px-3 py-2.5">
-        <label
-          htmlFor="xray-install-reinstall"
-          className="inline-flex cursor-pointer items-center gap-2.5 select-none"
+          error={versionError}
         >
-          <input
-            id="xray-install-reinstall"
-            name="reinstall"
-            type="checkbox"
-            checked={reinstall}
+          <TextInput
+            id="xray-install-version"
+            name="version"
+            monospace
+            autoComplete="off"
+            placeholder={
+              isSingbox
+                ? t('nodes.coreInstall.dialog.singboxVersionPlaceholder')
+                : t('nodes.coreInstall.dialog.versionPlaceholder')
+            }
+            value={effectiveVersion}
+            hasError={Boolean(versionError)}
             disabled={submitting}
             onChange={(e) => {
-              const checked = e.target.checked;
-              setReinstall(checked);
-              markDirty(version, sha256, sourceUrl, checked, delivery);
-              onClearError?.();
+              const next = e.target.value;
+              setUserVersion(next);
+              syncDirty(next, userSha256, sourceUrl, delivery);
             }}
-            className="h-4 w-4 rounded-sm border border-line-control bg-input accent-accent-signal"
+            onBlur={() => setTouched((prev) => ({ ...prev, version: true }))}
           />
-          <span className="type-table text-fg">{t('nodes.coreInstall.dialog.reinstallLabel')}</span>
-        </label>
-        {matchesInstalledVersion && !reinstall ? (
-          <p data-testid="xray-install-same-version-hint" className="type-meta pl-6 text-warn">
-            {t('nodes.coreInstall.dialog.reinstallSameVersionHint', { version: installedVersion! })}
-          </p>
-        ) : null}
-      </div>
+        </FormField>
+      ) : null}
+
+      {isCatalogOnline ? (
+        <div className="flex flex-col overflow-hidden rounded-md border border-line-hairline bg-surface">
+          <button
+            type="button"
+            data-testid="core-install-advanced-toggle"
+            aria-expanded={advancedOpen}
+            onClick={() => setAdvancedOpen((prev) => !prev)}
+            className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
+          >
+            <span className="type-table font-medium text-fg">
+              {t('nodes.coreInstall.dialog.advancedOptions')}
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="type-meta text-fg-muted">{deliverySummary}</span>
+              <Chevron
+                direction={advancedOpen ? 'up' : 'down'}
+                size={14}
+                className="shrink-0 text-fg-muted"
+              />
+            </span>
+          </button>
+          {advancedOpen ? <div className="border-t border-line-hairline p-3.5">{advancedFields}</div> : null}
+        </div>
+      ) : (
+        advancedFields
+      )}
 
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-hairline pt-4">
         <Button variant="secondary" size="md" type="button" disabled={submitting} onClick={onCancel}>
@@ -325,11 +346,7 @@ function XrayInstallFormBody({
           leftIcon={<Download size={15} />}
           loading={submitting}
         >
-          {submitting
-            ? t('nodes.coreInstall.dialog.submitting')
-            : installedVersion
-              ? t('nodes.coreInstall.dialog.submitUpgrade')
-              : t('nodes.coreInstall.dialog.submitInstall')}
+          {submitLabel}
         </Button>
       </div>
     </form>
@@ -345,6 +362,7 @@ export function XrayInstallDialog({
   managed = false,
   submitting = false,
   submitError,
+  releaseCatalog,
   onSubmit,
   onClearError,
 }: XrayInstallDialogProps) {
@@ -354,9 +372,7 @@ export function XrayInstallDialog({
 
   if (prevOpen !== open) {
     setPrevOpen(open);
-    if (!open && dirty) {
-      setDirty(false);
-    }
+    if (!open && dirty) setDirty(false);
   }
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -396,11 +412,13 @@ export function XrayInstallDialog({
     >
       {open ? (
         <XrayInstallFormBody
+          key={`${coreType}-${installedVersion ?? 'fresh'}`}
           coreType={coreType}
           installedVersion={installedVersion}
           managed={managed}
           submitting={submitting}
           submitError={submitError}
+          releaseCatalog={releaseCatalog}
           onSubmit={onSubmit}
           onCancel={() => handleOpenChange(false)}
           onClearError={onClearError}

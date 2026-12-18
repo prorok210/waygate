@@ -1171,6 +1171,28 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{id}/core/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List official GitHub releases with verified SHA-256 digests for a node's architecture
+         * @description Detects the target node's CPU architecture (`amd64`/`arm64`) via its mTLS agent and returns
+         *     cached official GitHub releases for `XTLS/Xray-core` (`core_type=xray`) or `SagerNet/sing-box`
+         *     (`core_type=singbox`) whose matching release assets expose verified 64-character hex SHA-256 digests.
+         */
+        get: operations["listNodeCoreReleases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{id}/core/switch": {
         parameters: {
             query?: never;
@@ -2476,6 +2498,55 @@ export type components = {
             /** @example v25.5.1 */
             version?: string;
         };
+        CoreReleaseCatalogDTO: {
+            /**
+             * @example amd64
+             * @enum {string}
+             */
+            arch: "amd64" | "arm64";
+            /**
+             * @example xray
+             * @enum {string}
+             */
+            core_type: "xray" | "singbox";
+            /**
+             * Format: date-time
+             * @example 2026-12-18T12:00:00Z
+             */
+            fetched_at: string;
+            items: components["schemas"]["CoreReleaseItemDTO"][];
+            /** @example XTLS/Xray-core */
+            repo: string;
+        };
+        CoreReleaseItemDTO: {
+            /** @example Xray-linux-64.zip */
+            asset_name: string;
+            /**
+             * Format: uri
+             * @example https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip
+             */
+            download_url: string;
+            /** @example true */
+            latest: boolean;
+            /** @example false */
+            prerelease: boolean;
+            /**
+             * Format: date-time
+             * @example 2026-12-08T10:00:00Z
+             */
+            published_at: string;
+            /** @example d41b7c9e2f0a5d8b3c6e1f4a7b9d2e5c8f0a3b6d9e2c5f8a1b4d7e0c3f6a9b42 */
+            sha256: string;
+            /**
+             * Format: int64
+             * @example 18420112
+             */
+            size_bytes?: number;
+            /** @example v25.5.1 */
+            tag: string;
+            /** @example v25.5.1 */
+            version: string;
+        };
         CoreSettingsDTO: {
             /** @example  */
             clash_template: string;
@@ -3057,17 +3128,17 @@ export type components = {
              */
             reinstall: boolean;
             /**
-             * @description Mandatory 64-character hex SHA-256 digest of the release archive/binary artifact.
+             * @description Optional 64-character hex SHA-256 digest of the release archive/binary artifact. When omitted and `source_url` is unset, `waygated` automatically resolves the official GitHub release SHA-256 for the node's architecture. Mandatory when `source_url` is set.
              * @example 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
              */
-            sha256: string;
+            sha256?: string;
             /**
              * @description Optional release URL override strictly matching `https://github.com/XTLS/Xray-core/releases/download/...` (xray) or `https://github.com/SagerNet/sing-box/releases/download/...` (singbox). When omitted, derived from `version` and node architecture (`amd64`/`arm64`).
              * @example https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip
              */
             source_url?: string;
             /**
-             * @description Target semver version (e.g. `v25.5.1` for xray, `1.12.0` for singbox).
+             * @description Target semver version (e.g. `v25.5.1` for xray, `1.12.2` for singbox).
              * @example v25.5.1
              */
             version: string;
@@ -7869,6 +7940,42 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listNodeCoreReleases: {
+        parameters: {
+            query: {
+                /** @description Installable core binary (`xray` or `singbox`). */
+                core_type: "xray" | "singbox";
+                /** @description When `true`, includes GitHub pre-release versions alongside stable releases. */
+                include_prerelease?: boolean;
+                /** @description When `true`, bypasses the control-plane release cache and fetches fresh GitHub metadata. */
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verified GitHub releases matching the node's architecture. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreReleaseCatalogDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];

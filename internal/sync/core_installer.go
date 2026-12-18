@@ -92,21 +92,22 @@ var (
 // coreDownloadHooks holds unexported test-only overrides for proxy_via_cp artifact downloads.
 // None of these fields are ever configurable via HTTP API, config files, env vars, or CLI flags.
 type coreDownloadHooks struct {
-	allowPrivate bool
-	tlsConfig    *tls.Config
-	urlValidator func(*url.URL) error
-	lookupIP     func(ctx context.Context, host string) ([]netip.Addr, error)
-	httpClient   *http.Client
-	tempDir      string
-	timeout      time.Duration
+	allowPrivate       bool
+	tlsConfig          *tls.Config
+	urlValidator       func(*url.URL) error
+	lookupIP           func(ctx context.Context, host string) ([]netip.Addr, error)
+	httpClient         *http.Client
+	tempDir            string
+	timeout            time.Duration
+	releasesAPIBaseURL string
 }
 
 // CoreInstallRequest carries control-plane parameters for installing, upgrading,
-// or reinstalling a managed core binary (currently strictly "xray") on a node.
+// or reinstalling a managed core binary ("xray" or "singbox") on a node.
 type CoreInstallRequest struct {
 	CoreType  string `json:"core_type"`
 	Version   string `json:"version"`
-	SHA256    string `json:"sha256"`
+	SHA256    string `json:"sha256,omitempty"`
 	Delivery  string `json:"delivery,omitempty"`
 	SourceURL string `json:"source_url,omitempty"`
 	Reinstall bool   `json:"reinstall,omitempty"`
@@ -139,9 +140,14 @@ func validateCoreInstallRequestWithValidator(
 	if err != nil {
 		return CoreInstallRequest{}, err
 	}
-	sha, err := validateCPInstallSHA256(req.SHA256)
-	if err != nil {
-		return CoreInstallRequest{}, err
+	var sha string
+	if strings.TrimSpace(req.SHA256) != "" {
+		sha, err = validateCPInstallSHA256(req.SHA256)
+		if err != nil {
+			return CoreInstallRequest{}, err
+		}
+	} else if strings.TrimSpace(req.SourceURL) != "" {
+		return CoreInstallRequest{}, fmt.Errorf("%w: sha256 is required when source_url is specified", ErrCoreInstallInvalid)
 	}
 	delivery, err := validateCPInstallDelivery(req.Delivery)
 	if err != nil {
@@ -197,20 +203,19 @@ func (s *ClusterSyncer) InstallNodeCore(ctx context.Context, nodeID int64, req C
 		return nil, err
 	}
 
-	sourceURL, urlPath, err := s.resolveCoreInstallSourceURL(ctx, *node, client, norm)
+	sourceURL, urlPath, arch, err := s.resolveCoreInstallSourceURL(ctx, *node, client, norm)
 	if err != nil {
 		return nil, err
 	}
-
-	var agentResp *proto.InstallCoreResponse
-	switch norm.Delivery {
-	case CoreInstallDeliveryDirect:
-		agentResp, err = s.startDirectCoreInstall(ctx, *node, installerClient, norm, sourceURL, urlPath)
-	case CoreInstallDeliveryProxyViaCP:
-		agentResp, err = s.startProxiedCoreInstall(ctx, *node, installerClient, norm, sourceURL, urlPath)
-	default:
-		return nil, fmt.Errorf("%w: delivery must be 'direct' or 'proxy_via_cp'", ErrCoreInstallInvalid)
+	if norm.SHA256 == "" {
+		resolvedSHA, rerr := s.resolveOfficialCoreSHA256(ctx, norm.CoreType, norm.Version, arch)
+		if rerr != nil {
+			return nil, rerr
+		}
+		norm.SHA256 = resolvedSHA
 	}
+
+	agentResp, err := s.dispatchCoreInstall(ctx, *node, installerClient, norm, sourceURL, urlPath)
 	if err != nil {
 		return nil, err
 	}
@@ -224,6 +229,24 @@ func (s *ClusterSyncer) InstallNodeCore(ctx context.Context, nodeID int64, req C
 		State:    agentResp.State,
 		Delivery: norm.Delivery,
 	}, nil
+}
+
+func (s *ClusterSyncer) dispatchCoreInstall(
+	ctx context.Context,
+	node store.Node,
+	installerClient CoreInstallerAgentClient,
+	norm CoreInstallRequest,
+	sourceURL string,
+	urlPath string,
+) (*proto.InstallCoreResponse, error) {
+	switch norm.Delivery {
+	case CoreInstallDeliveryDirect:
+		return s.startDirectCoreInstall(ctx, node, installerClient, norm, sourceURL, urlPath)
+	case CoreInstallDeliveryProxyViaCP:
+		return s.startProxiedCoreInstall(ctx, node, installerClient, norm, sourceURL, urlPath)
+	default:
+		return nil, fmt.Errorf("%w: delivery must be 'direct' or 'proxy_via_cp'", ErrCoreInstallInvalid)
+	}
 }
 
 // GetNodeCoreInstallStatus queries GET /agent/v1/core/install/status on the node's mTLS agent.
@@ -293,23 +316,18 @@ func (s *ClusterSyncer) resolveCoreInstallSourceURL(
 	node store.Node,
 	client AgentClient,
 	req CoreInstallRequest,
-) (string, string, error) {
+) (string, string, string, error) {
 	if req.SourceURL != "" {
 		parsed, err := url.Parse(req.SourceURL)
 		if err != nil {
-			return "", "", fmt.Errorf("%w: malformed source_url", ErrCoreInstallInvalid)
+			return "", "", "", fmt.Errorf("%w: malformed source_url", ErrCoreInstallInvalid)
 		}
-		return req.SourceURL, parsed.Path, nil
+		return req.SourceURL, parsed.Path, "", nil
 	}
 
-	hostCtx, cancel := s.withAgentTimeout(ctx)
-	hostInfo, err := client.GetHostInfo(hostCtx)
-	cancel()
+	arch, err := s.detectNodeCoreInstallArch(ctx, node, client)
 	if err != nil {
-		return "", "", fmt.Errorf("sync: detect architecture for node %q via hostinfo: %w", node.Name, err)
-	}
-	if hostInfo == nil || strings.TrimSpace(hostInfo.Arch) == "" {
-		return "", "", fmt.Errorf("%w: node %q reported empty architecture; specify source_url explicitly", ErrCoreInstallInvalid, node.Name)
+		return "", "", "", err
 	}
 
 	var (
@@ -317,18 +335,18 @@ func (s *ClusterSyncer) resolveCoreInstallSourceURL(
 		derr    error
 	)
 	if req.CoreType == proto.CoreTypeSingbox {
-		derived, derr = deriveCanonicalSingboxReleaseURL(req.Version, hostInfo.Arch)
+		derived, derr = deriveCanonicalSingboxReleaseURL(req.Version, arch)
 	} else {
-		derived, derr = deriveCanonicalXrayReleaseURL(req.Version, hostInfo.Arch)
+		derived, derr = deriveCanonicalXrayReleaseURL(req.Version, arch)
 	}
 	if derr != nil {
-		return "", "", derr
+		return "", "", "", derr
 	}
 	parsed, err := validateCPInstallSourceURLForCore(req.CoreType, derived, nil)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	return parsed.String(), parsed.Path, nil
+	return parsed.String(), parsed.Path, arch, nil
 }
 
 func (s *ClusterSyncer) startDirectCoreInstall(

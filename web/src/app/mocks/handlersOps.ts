@@ -14,6 +14,7 @@ import type {
   TimeseriesRange,
 } from '@/api/types';
 import { MOCK_SYSTEM_DATABASE, STORY_NOW } from './fixtures';
+import { MOCK_CORE_RELEASES } from './fixturesCoreReleases';
 import { MOCK_SUB_PAGE_PREVIEW_HTML } from './fixturesNodeDetail';
 import {
   MOCK_ADMINS,
@@ -40,7 +41,7 @@ import {
   buildMockNodeMetricSummary,
   getMockNode,
   isMockNodeConfigured,
-  markMockNodeXrayInstalled,
+  markMockNodeCoreInstalled,
   normalizeMockCoreType,
   normalizeMockVersion,
   switchMockNodeCore,
@@ -302,6 +303,31 @@ export const opsHandlers = [
       node: switched.node,
     });
   }),
+  http.get('/api/v1/nodes/:id/core/releases', ({ params, request }) => {
+    const nodeId = parseId(params.id);
+    const node = getMockNode(nodeId);
+    if (!node) {
+      return notFound('node');
+    }
+    const url = new URL(request.url);
+    const rawCoreType = (url.searchParams.get('core_type') ?? 'xray').trim().toLowerCase();
+    if (rawCoreType !== 'xray' && rawCoreType !== 'singbox') {
+      return HttpResponse.json(
+        { code: 'bad_request', error: 'core_type must be xray or singbox' },
+        { status: 400 },
+      );
+    }
+    const includePrerelease = url.searchParams.get('include_prerelease') === 'true';
+    const catalog = MOCK_CORE_RELEASES[rawCoreType];
+    const items = includePrerelease ? catalog.items : catalog.items.filter((item) => !item.prerelease);
+    return HttpResponse.json({
+      core_type: rawCoreType,
+      arch: 'amd64',
+      repo: catalog.repo,
+      fetched_at: STORY_NOW,
+      items,
+    });
+  }),
   http.post('/api/v1/nodes/:id/core/install', async ({ params, request }) => {
     const nodeId = parseId(params.id);
     const node = getMockNode(nodeId);
@@ -309,46 +335,51 @@ export const opsHandlers = [
       return notFound('node');
     }
     const body = (await request.json().catch(() => ({}))) as Partial<InstallNodeCoreRequest>;
-    if (body.core_type !== 'xray') {
+    if (body.core_type !== 'xray' && body.core_type !== 'singbox') {
       return HttpResponse.json(
-        { code: 'bad_request', error: 'core binary installation is only supported for xray' },
+        { code: 'bad_request', error: 'core binary installation is only supported for xray and singbox' },
         { status: 400 },
       );
     }
+    const targetCore = body.core_type;
     const version = (body.version ?? '').trim();
     const sha256 = (body.sha256 ?? '').trim().toLowerCase();
     const delivery = body.delivery === 'proxy_via_cp' ? 'proxy_via_cp' : 'direct';
     const reinstall = Boolean(body.reinstall);
-    if (!version || !/^[0-9a-f]{64}$/.test(sha256)) {
+    if (!version || (sha256 && !/^[0-9a-f]{64}$/.test(sha256))) {
       return HttpResponse.json(
-        { code: 'bad_request', error: 'version and 64-character hex sha256 are required' },
+        { code: 'bad_request', error: 'version and valid 64-character hex sha256 are required' },
         { status: 400 },
       );
     }
-    const installedXray = node.installed_cores?.find((c) => c.type === 'xray' && c.available);
+    const installedEntry = node.installed_cores?.find((c) => c.type === targetCore && c.available);
     const currentVersion = normalizeMockVersion(
-      installedXray?.version ||
-        node.last_xray_version ||
-        (node.core_type === 'xray' ? node.last_core_version : ''),
+      installedEntry?.version ||
+        (targetCore === 'xray' ? node.last_xray_version : '') ||
+        (node.core_type === targetCore ? node.last_core_version : ''),
     );
     if (!reinstall && currentVersion && normalizeMockVersion(version) === currentVersion) {
       return HttpResponse.json(
         {
           code: 'version_already_installed',
-          error: `xray ${version} is already installed; enable reinstall to overwrite`,
+          error: `${targetCore} ${version} is already installed; enable reinstall to overwrite`,
         },
         { status: 409 },
       );
     }
-    const jobId = `inst-mock-${nodeId}-${version.replace(/[^0-9A-Za-z.-]/g, '')}`;
+    const jobId = `inst-mock-${nodeId}-${targetCore}-${version.replace(/[^0-9A-Za-z.-]/g, '')}`;
     mockCoreInstallJobs.set(nodeId, {
-      pollsRemaining: 2,
+      pollsRemaining: 3,
       status: {
         job_id: jobId,
-        core_type: 'xray',
+        core_type: targetCore,
         state: 'downloading',
         version,
-        previous_version: currentVersion ? `v${currentVersion}` : undefined,
+        previous_version: currentVersion
+          ? targetCore === 'xray'
+            ? `v${currentVersion}`
+            : currentVersion
+          : undefined,
         reinstall,
         progress_pct: 25,
         started_at: STORY_NOW,
@@ -357,7 +388,7 @@ export const opsHandlers = [
     return HttpResponse.json(
       {
         job_id: jobId,
-        core_type: 'xray',
+        core_type: targetCore,
         version,
         state: 'downloading',
         delivery,
@@ -375,13 +406,17 @@ export const opsHandlers = [
     if (!job) {
       return HttpResponse.json({ state: 'idle', progress_pct: 0 } satisfies CoreInstallStatusDTO);
     }
-    if (job.pollsRemaining > 1) {
-      job.pollsRemaining -= 1;
-      job.status = { ...job.status, state: 'verifying', progress_pct: 60 };
+    if (job.pollsRemaining === 3) {
+      job.pollsRemaining = 2;
+      job.status = { ...job.status, state: 'verifying', progress_pct: 52 };
+    } else if (job.pollsRemaining === 2) {
+      job.pollsRemaining = 1;
+      job.status = { ...job.status, state: 'testing', progress_pct: 74 };
     } else if (job.pollsRemaining === 1) {
       job.pollsRemaining = 0;
+      const jobCoreType = job.status.core_type === 'singbox' ? 'singbox' : 'xray';
       if (job.status.version) {
-        markMockNodeXrayInstalled(nodeId, job.status.version);
+        markMockNodeCoreInstalled(nodeId, jobCoreType, job.status.version);
       }
       job.status = {
         ...job.status,

@@ -870,6 +870,25 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	}, nil).Once()
 	h.do(env, http.MethodGet, "/api/v1/nodes/"+node2IDStr+"/core/install/status", nil, sess, http.StatusOK)
 
+	// GET /api/v1/nodes/{id}/core/releases
+	nc.EXPECT().ListNodeCoreReleases(mock.Anything, node2.ID, proto.CoreTypeSingbox, false, false).Return(&clustersync.CoreReleaseCatalog{
+		CoreType:  proto.CoreTypeSingbox,
+		Arch:      "amd64",
+		Repo:      "SagerNet/sing-box",
+		FetchedAt: "2026-12-18T12:00:00Z",
+		Items: []clustersync.CoreReleaseItem{{
+			Version:     "1.12.2",
+			Tag:         "v1.12.2",
+			PublishedAt: "2026-12-10T10:00:00Z",
+			Latest:      true,
+			AssetName:   "sing-box-1.12.2-linux-amd64.tar.gz",
+			SHA256:      contractSHA,
+			DownloadURL: "https://github.com/SagerNet/sing-box/releases/download/v1.12.2/sing-box-1.12.2-linux-amd64.tar.gz",
+			SizeBytes:   14_820_352,
+		}},
+	}, nil).Once()
+	h.do(env, http.MethodGet, "/api/v1/nodes/"+node2IDStr+"/core/releases?core_type=singbox", nil, sess, http.StatusOK)
+
 	// POST /api/v1/nodes/{id}/sync & /restart
 	nc.EXPECT().SyncNode(mock.Anything, node2.ID).Return("sha256:contract123", nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/nodes/"+node2IDStr+"/sync", nil, sess, http.StatusOK)
