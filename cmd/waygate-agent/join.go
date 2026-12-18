@@ -35,16 +35,15 @@ const (
 )
 
 type joinFlags struct {
-	serverURL         string
-	token             string
-	tokenFile         string
-	caSHA256          string
-	nodeName          string
-	configDir         string
-	dataDir           string
-	configOut         string
-	xrayGroupReadable bool
-	serve             bool
+	serverURL string
+	token     string
+	tokenFile string
+	caSHA256  string
+	nodeName  string
+	configDir string
+	dataDir   string
+	configOut string
+	serve     bool
 }
 
 func runJoin(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) error {
@@ -104,9 +103,8 @@ func parseJoinFlags(args []string, getenv func(string) string, stderr io.Writer)
 	fs.StringVar(&jf.caSHA256, "ca-sha256", "", "Expected SHA-256 hex fingerprint of waygated internal CA")
 	fs.StringVar(&jf.nodeName, "name", "", "Optional node name (defaults to host name unless fixed by token)")
 	fs.StringVar(&jf.configDir, "config-dir", defaultJoinConfigDir, "Directory for generated agent.json and pki/ (0700)")
-	fs.StringVar(&jf.dataDir, "data-dir", defaultJoinDataDir, "Directory for runtime state (state.json, cores/, xray-last-good.json)")
+	fs.StringVar(&jf.dataDir, "data-dir", defaultJoinDataDir, "Self-contained directory for runtime state (state.json, cores/, runtime/, logs/, tls-certs/, mirrors/)")
 	fs.StringVar(&jf.configOut, "config-out", "", "Output path for generated agent JSON config (default <config-dir>/agent.json)")
-	fs.BoolVar(&jf.xrayGroupReadable, "xray-group-readable", true, "Enable 0750/0640 group-readable permissions for Xray config paths (matches waygate-agent.service Group=xray)")
 	fs.BoolVar(&jf.serve, "serve", false, "Immediately start waygate-agent reverse tunnel after joining")
 
 	if err := fs.Parse(args); err != nil {
@@ -257,14 +255,18 @@ func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (cfgPath, p
 	}
 	cfgPath = filepath.Clean(cfgPath)
 
+	runtimeDir := filepath.Join(cleanDataDir, "runtime")
 	agentCfg := AgentConfig{
 		Mode:                   agentModeReverse,
 		ControlPlaneAddr:       jf.serverURL,
 		TunnelKeepaliveSec:     defaultJoinTunnelKeepaliveSec,
 		Role:                   "node",
 		CoreType:               agent.CoreTypeNone,
+		DataDir:                cleanDataDir,
 		StatePath:              filepath.Join(cleanDataDir, "state.json"),
 		CoresDir:               filepath.Join(cleanDataDir, "cores"),
+		RuntimeDir:             runtimeDir,
+		LogsDir:                filepath.Join(cleanDataDir, "logs"),
 		TLSCertsDir:            filepath.Join(cleanDataDir, "tls-certs"),
 		CACertPath:             caPath,
 		MirrorCacheEnabled:     true,
@@ -273,15 +275,15 @@ func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (cfgPath, p
 		MirrorCacheMaxBytes:    int(agent.DefaultMirrorCacheMaxBytes),
 		ServerCertPath:         certPath,
 		ServerKeyPath:          keyPath,
-		XrayConfigPath:         "/etc/xray/config.json",
-		XrayLastGoodPath:       filepath.Join(cleanDataDir, "xray-last-good.json"),
-		XrayGroupReadable:      jf.xrayGroupReadable,
+		XrayConfigPath:         filepath.Join(runtimeDir, agent.CoreTypeXray, "config.json"),
+		XrayLastGoodPath:       filepath.Join(runtimeDir, agent.CoreTypeXray, "last-good.json"),
 		XrayBin:                "xray",
-		XrayService:            "xray",
 		XrayGRPCAddr:           agent.DefaultXrayGRPCAddr,
 		HAProxyBin:             "haproxy",
-		HAProxyConfigPath:      "/etc/haproxy/haproxy.cfg",
-		HAProxyServiceName:     "haproxy",
+		HAProxyConfigPath:      filepath.Join(runtimeDir, agent.CoreTypeHAProxy, "haproxy.cfg"),
+		SingboxBin:             "sing-box",
+		SingboxConfigPath:      filepath.Join(runtimeDir, agent.CoreTypeSingbox, "config.json"),
+		SingboxLastGoodPath:    filepath.Join(runtimeDir, agent.CoreTypeSingbox, "last-good.json"),
 		ProcRoot:               "/proc",
 		DiskPath:               "/",
 		ProbeDefaultURL:        agent.DefaultProbeURL,
@@ -309,11 +311,12 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 	mirrorSrv := newReverseMirrorServer(cfg, bridge, errLog)
 	defer closeReverseMirrorServer(mirrorSrv)
 
-	srv, closer, err := buildTunnelAgentServer(cfg, reloader, mirrorSrv, errLog)
+	srv, coreCtrl, closer, err := buildTunnelAgentServer(cfg, reloader, mirrorSrv, errLog)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = closer.Close() }()
+	coreCtrl.StartRuntime(ctx)
 
 	keepAlive := time.Duration(cfg.TunnelKeepaliveSec) * time.Second
 	slogger := slog.New(slog.NewTextHandler(stderr, nil))
@@ -372,10 +375,10 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 	return tunnelClient.Run(ctx, srv.ServeTunnel)
 }
 
-func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mirrorSrv *agent.MirrorServer, errLog *log.Logger) (*agent.Server, io.Closer, error) {
-	coreCtrl, coreInstaller, err := buildCoreRuntime(cfg, errLog)
+func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mirrorSrv *agent.MirrorServer, errLog *log.Logger) (*agent.Server, *agent.CoreController, io.Closer, error) {
+	coreCtrl, coreInstaller, sup, err := buildCoreRuntime(cfg, errLog)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	probeLauncher := &agent.ExecProbeLauncher{XrayBin: cfg.XrayBin, CoresDir: cfg.CoresDir}
@@ -386,7 +389,8 @@ func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mi
 	if err != nil {
 		_ = coreInstaller.Close()
 		_ = coreCtrl.Close()
-		return nil, nil, err
+		_ = sup.Close()
+		return nil, nil, nil, err
 	}
 	transitProber := agent.NewTransitProber(agent.TransitProberConfig{Launcher: probeLauncher})
 	sysMetrics := agent.NewSysMetricsCollector(agent.SysMetricsConfig{
@@ -395,13 +399,13 @@ func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mi
 	})
 
 	tlsCertStore, err := agent.NewTLSCertStore(agent.TLSCertStoreConfig{
-		CertsDir:       cfg.TLSCertsDir,
-		AllowGroupRead: cfg.XrayGroupReadable,
+		CertsDir: cfg.TLSCertsDir,
 	})
 	if err != nil {
 		_ = coreInstaller.Close()
 		_ = coreCtrl.Close()
-		return nil, nil, err
+		_ = sup.Close()
+		return nil, nil, nil, err
 	}
 
 	srv, err := agent.NewServer(agent.ServerConfig{
@@ -417,16 +421,16 @@ func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mi
 			days := reloader.MinExpiryDays(time.Now().UTC())
 			return &days
 		},
-		ErrorLog:      errLog,
-		MirrorServer:  mirrorSrv,
-		TLSCertStore:  tlsCertStore,
-		TLSCertsDir:   cfg.TLSCertsDir,
-		XrayGroupRead: cfg.XrayGroupReadable,
+		ErrorLog:     errLog,
+		MirrorServer: mirrorSrv,
+		TLSCertStore: tlsCertStore,
+		TLSCertsDir:  cfg.TLSCertsDir,
 	})
 	if err != nil {
 		_ = coreInstaller.Close()
 		_ = coreCtrl.Close()
-		return nil, nil, err
+		_ = sup.Close()
+		return nil, nil, nil, err
 	}
-	return srv, multiCloser{coreInstaller, coreCtrl}, nil
+	return srv, coreCtrl, multiCloser{coreInstaller, coreCtrl, sup}, nil
 }

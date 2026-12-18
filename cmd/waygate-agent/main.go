@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -34,8 +35,12 @@ type AgentConfig struct {
 	ListenAddr             string `json:"listen_addr"`
 	Role                   string `json:"role"`
 	CoreType               string `json:"core_type"`
+	DataDir                string `json:"data_dir"`
 	StatePath              string `json:"state_path"`
 	CoresDir               string `json:"cores_dir"`
+	RuntimeDir             string `json:"runtime_dir,omitempty"`
+	LogsDir                string `json:"logs_dir,omitempty"`
+	KeepCoreOnExit         bool   `json:"keep_core_on_exit"`
 	TLSCertsDir            string `json:"tls_certs_dir,omitempty"`
 	CACertPath             string `json:"ca_cert_path"`
 	MirrorListenHost       string `json:"mirror_listen_host,omitempty"`
@@ -48,18 +53,13 @@ type AgentConfig struct {
 	AllowedClientCN        string `json:"allowed_client_cn"`
 	XrayConfigPath         string `json:"xray_config_path"`
 	XrayLastGoodPath       string `json:"xray_last_good_path"`
-	XrayGroupReadable      bool   `json:"xray_group_readable"`
 	XrayBin                string `json:"xray_bin"`
-	XrayService            string `json:"xray_service"`
 	XrayGRPCAddr           string `json:"xray_grpc_addr"`
 	HAProxyBin             string `json:"haproxy_bin"`
 	HAProxyConfigPath      string `json:"haproxy_config_path"`
-	HAProxyServiceName     string `json:"haproxy_service_name"`
 	SingboxBin             string `json:"singbox_bin"`
 	SingboxConfigPath      string `json:"singbox_config_path"`
 	SingboxLastGoodPath    string `json:"singbox_last_good_path"`
-	SingboxGroupReadable   bool   `json:"singbox_group_readable"`
-	SingboxService         string `json:"singbox_service"`
 	ProcRoot               string `json:"proc_root"`
 	DiskPath               string `json:"disk_path"`
 	ProbeDefaultURL        string `json:"probe_default_url"`
@@ -71,27 +71,54 @@ func defaultConfig() AgentConfig {
 		ListenAddr:             agent.DefaultListenAddr,
 		Role:                   "node",
 		CoreType:               "",
-		StatePath:              agent.DefaultAgentStatePath,
-		CoresDir:               agent.DefaultCoresDir,
-		TLSCertsDir:            proto.DefaultTLSCertsDir,
 		MirrorCacheEnabled:     true,
 		MirrorCacheStaleTTLSec: int(agent.DefaultMirrorCacheStaleTTL / time.Second),
 		MirrorCacheMaxEntries:  agent.DefaultMirrorCacheMaxEntries,
 		MirrorCacheMaxBytes:    int(agent.DefaultMirrorCacheMaxBytes),
 		AllowedClientCN:        pki.DefaultClientCN,
-		XrayConfigPath:         "/etc/xray/config.json",
 		XrayBin:                "xray",
-		XrayService:            "xray",
 		XrayGRPCAddr:           agent.DefaultXrayGRPCAddr,
 		HAProxyBin:             "haproxy",
-		HAProxyConfigPath:      "/etc/haproxy/haproxy.cfg",
-		HAProxyServiceName:     "haproxy",
 		SingboxBin:             "sing-box",
-		SingboxConfigPath:      "/etc/sing-box/config.json",
-		SingboxService:         "sing-box",
 		ProcRoot:               "/proc",
 		DiskPath:               "/",
 		ProbeDefaultURL:        agent.DefaultProbeURL,
+	}
+}
+
+func resolveDerivedAgentPaths(cfg *AgentConfig, explicit explicitConfigFields) {
+	dataDir := strings.TrimSpace(cfg.DataDir)
+	if dataDir == "" {
+		if sp := strings.TrimSpace(cfg.StatePath); sp != "" {
+			dataDir = filepath.Dir(sp)
+		} else {
+			dataDir = defaultJoinDataDir
+		}
+	}
+	dataDir = filepath.Clean(dataDir)
+	cfg.DataDir = dataDir
+
+	setIfEmpty(&cfg.StatePath, filepath.Join(dataDir, "state.json"))
+	setIfEmpty(&cfg.CoresDir, filepath.Join(dataDir, "cores"))
+	setIfEmpty(&cfg.RuntimeDir, filepath.Join(dataDir, "runtime"))
+	setIfEmpty(&cfg.LogsDir, filepath.Join(dataDir, "logs"))
+	setIfEmpty(&cfg.TLSCertsDir, filepath.Join(dataDir, "tls-certs"))
+	if !explicit.xrayConfig {
+		setIfEmpty(&cfg.XrayConfigPath, filepath.Join(cfg.RuntimeDir, agent.CoreTypeXray, "config.json"))
+	}
+	setIfEmpty(&cfg.XrayLastGoodPath, filepath.Join(cfg.RuntimeDir, agent.CoreTypeXray, "last-good.json"))
+	if !explicit.singboxConf {
+		setIfEmpty(&cfg.SingboxConfigPath, filepath.Join(cfg.RuntimeDir, agent.CoreTypeSingbox, "config.json"))
+	}
+	setIfEmpty(&cfg.SingboxLastGoodPath, filepath.Join(cfg.RuntimeDir, agent.CoreTypeSingbox, "last-good.json"))
+	if !explicit.haproxyConf {
+		setIfEmpty(&cfg.HAProxyConfigPath, filepath.Join(cfg.RuntimeDir, agent.CoreTypeHAProxy, "haproxy.cfg"))
+	}
+}
+
+func setIfEmpty(dst *string, val string) {
+	if strings.TrimSpace(*dst) == "" {
+		*dst = val
 	}
 }
 
@@ -168,10 +195,13 @@ func parseServeConfig(args []string, getenv func(string) string, stderr io.Write
 	// 3. Explicit CLI flags take highest precedence.
 	applyServeFlags(&cfg, flagCfg, setFlags, &explicit)
 
+	// 4. Derive subpaths from data_dir after merging JSON + env + flags.
+	resolveDerivedAgentPaths(&cfg, explicit)
+
 	// Default core_type resolution:
 	// - Explicit core_type (JSON/env/flag) always takes precedence.
-	// - Legacy Xray-only config (xray_config_path set without core_type or haproxy_config_path)
-	//   defaults to "xray" for seamless backward compatibility on existing nodes.
+	// - Xray-only config (xray_config_path set without core_type, haproxy, or singbox)
+	//   defaults to "xray".
 	// - Clean agent-first configs default to "none".
 	if !explicit.coreType && strings.TrimSpace(cfg.CoreType) == "" {
 		if explicit.xrayConfig && !explicit.haproxyConf && !explicit.singboxConf {
@@ -203,8 +233,12 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	fs.StringVar(&vals.ListenAddr, "listen", "", "mTLS listen address (ip:port or :port; default 127.0.0.1:9223)")
 	fs.StringVar(&vals.Role, "role", "", "Node role (must be node)")
 	fs.StringVar(&vals.CoreType, "core-type", "", "Managed core type (none, xray, haproxy, or singbox)")
+	fs.StringVar(&vals.DataDir, "data-dir", "", "Self-contained data directory for state, cores, runtime configs, logs, certs, and mirrors")
 	fs.StringVar(&vals.StatePath, "state-path", "", "Path to persisted agent core state JSON (0600)")
-	fs.StringVar(&vals.CoresDir, "cores-dir", "", "Directory for agent-managed core binaries (e.g. Xray)")
+	fs.StringVar(&vals.CoresDir, "cores-dir", "", "Directory for agent-managed core binaries (xray, singbox)")
+	fs.StringVar(&vals.RuntimeDir, "runtime-dir", "", "Directory for runtime core configs and proc.json")
+	fs.StringVar(&vals.LogsDir, "logs-dir", "", "Directory for supervised core logs (core.log)")
+	fs.BoolVar(&vals.KeepCoreOnExit, "keep-core-on-exit", false, "Leave supervised proxy core running when waygate-agent exits (pair with systemd KillMode=process)")
 	fs.StringVar(&vals.TLSCertsDir, "tls-certs-dir", "", "Directory for control-plane-managed node TLS certificates")
 	fs.StringVar(&vals.CACertPath, "ca-cert", "", "Path to internal CA certificate PEM")
 	fs.BoolVar(&vals.MirrorCacheEnabled, "mirror-cache-enabled", true, "Enable bounded stale-if-error subscription cache in mirror listeners")
@@ -216,18 +250,13 @@ func parseServeFlags(args []string, stderr io.Writer) (AgentConfig, string, map[
 	fs.StringVar(&vals.AllowedClientCN, "allowed-client-cn", "", "Expected mTLS client CN/SAN (default: waygated)")
 	fs.StringVar(&vals.XrayConfigPath, "xray-config", "", "Path to active Xray config JSON")
 	fs.StringVar(&vals.XrayLastGoodPath, "xray-last-good", "", "Path to last-good Xray config snapshot")
-	fs.BoolVar(&vals.XrayGroupReadable, "xray-group-readable", false, "Allow group-readable 0750/0640 permissions for Xray config paths (root:xray privilege separation)")
 	fs.StringVar(&vals.XrayBin, "xray-bin", "", "Path to xray binary")
-	fs.StringVar(&vals.XrayService, "xray-service", "", "Systemd service name for xray")
 	fs.StringVar(&vals.XrayGRPCAddr, "xray-grpc-addr", "", "Loopback Xray gRPC API address")
 	fs.StringVar(&vals.HAProxyBin, "haproxy-bin", "", "Path to haproxy binary")
 	fs.StringVar(&vals.HAProxyConfigPath, "haproxy-config-path", "", "Path to active HAProxy config file")
-	fs.StringVar(&vals.HAProxyServiceName, "haproxy-service-name", "", "Systemd service name for haproxy")
 	fs.StringVar(&vals.SingboxBin, "singbox-bin", "", "Path to sing-box binary")
 	fs.StringVar(&vals.SingboxConfigPath, "singbox-config", "", "Path to active sing-box config JSON")
 	fs.StringVar(&vals.SingboxLastGoodPath, "singbox-last-good", "", "Path to last-good sing-box config snapshot")
-	fs.BoolVar(&vals.SingboxGroupReadable, "singbox-group-readable", false, "Allow group-readable 0750/0640 permissions for sing-box config paths")
-	fs.StringVar(&vals.SingboxService, "singbox-service", "", "Systemd service name for sing-box")
 	fs.StringVar(&vals.ProcRoot, "proc-root", "", "Host /proc mount path")
 	fs.StringVar(&vals.DiskPath, "disk-path", "", "Filesystem path for disk usage reporting")
 	fs.StringVar(&vals.ProbeDefaultURL, "probe-default-url", "", "Default HTTP(S) target URL for upstream probes")
@@ -256,8 +285,11 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 		{"WAYGATE_AGENT_LISTEN_ADDR", &cfg.ListenAddr},
 		{"WAYGATE_AGENT_ROLE", &cfg.Role},
 		{"WAYGATE_AGENT_CORE_TYPE", &cfg.CoreType},
+		{"WAYGATE_AGENT_DATA_DIR", &cfg.DataDir},
 		{"WAYGATE_AGENT_STATE_PATH", &cfg.StatePath},
 		{"WAYGATE_AGENT_CORES_DIR", &cfg.CoresDir},
+		{"WAYGATE_AGENT_RUNTIME_DIR", &cfg.RuntimeDir},
+		{"WAYGATE_AGENT_LOGS_DIR", &cfg.LogsDir},
 		{"WAYGATE_AGENT_TLS_CERTS_DIR", &cfg.TLSCertsDir},
 		{"WAYGATE_AGENT_CA_CERT", &cfg.CACertPath},
 		{"WAYGATE_AGENT_MIRROR_LISTEN_HOST", &cfg.MirrorListenHost},
@@ -267,15 +299,12 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 		{"WAYGATE_AGENT_XRAY_CONFIG", &cfg.XrayConfigPath},
 		{"WAYGATE_AGENT_XRAY_LAST_GOOD", &cfg.XrayLastGoodPath},
 		{"WAYGATE_AGENT_XRAY_BIN", &cfg.XrayBin},
-		{"WAYGATE_AGENT_XRAY_SERVICE", &cfg.XrayService},
 		{"WAYGATE_AGENT_XRAY_GRPC_ADDR", &cfg.XrayGRPCAddr},
 		{"WAYGATE_AGENT_HAPROXY_BIN", &cfg.HAProxyBin},
 		{"WAYGATE_AGENT_HAPROXY_CONFIG_PATH", &cfg.HAProxyConfigPath},
-		{"WAYGATE_AGENT_HAPROXY_SERVICE_NAME", &cfg.HAProxyServiceName},
 		{"WAYGATE_AGENT_SINGBOX_BIN", &cfg.SingboxBin},
 		{"WAYGATE_AGENT_SINGBOX_CONFIG", &cfg.SingboxConfigPath},
 		{"WAYGATE_AGENT_SINGBOX_LAST_GOOD", &cfg.SingboxLastGoodPath},
-		{"WAYGATE_AGENT_SINGBOX_SERVICE", &cfg.SingboxService},
 		{"WAYGATE_AGENT_PROC_ROOT", &cfg.ProcRoot},
 		{"WAYGATE_AGENT_DISK_PATH", &cfg.DiskPath},
 		{"WAYGATE_AGENT_PROBE_DEFAULT_URL", &cfg.ProbeDefaultURL},
@@ -295,19 +324,12 @@ func applyServeEnv(cfg *AgentConfig, getenv func(string) string, explicit *expli
 			}
 		}
 	}
-	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_XRAY_GROUP_READABLE")); v != "" {
+	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_KEEP_CORE_ON_EXIT")); v != "" {
 		parsed, err := strconv.ParseBool(v)
 		if err != nil {
-			return errors.New("WAYGATE_AGENT_XRAY_GROUP_READABLE must be a valid boolean")
+			return errors.New("WAYGATE_AGENT_KEEP_CORE_ON_EXIT must be a valid boolean")
 		}
-		cfg.XrayGroupReadable = parsed
-	}
-	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_SINGBOX_GROUP_READABLE")); v != "" {
-		parsed, err := strconv.ParseBool(v)
-		if err != nil {
-			return errors.New("WAYGATE_AGENT_SINGBOX_GROUP_READABLE must be a valid boolean")
-		}
-		cfg.SingboxGroupReadable = parsed
+		cfg.KeepCoreOnExit = parsed
 	}
 	if v := strings.TrimSpace(getenv("WAYGATE_AGENT_TUNNEL_KEEPALIVE_SEC")); v != "" {
 		parsed, err := strconv.Atoi(v)
@@ -358,8 +380,11 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 		{"listen", &cfg.ListenAddr, vals.ListenAddr},
 		{"role", &cfg.Role, vals.Role},
 		{"core-type", &cfg.CoreType, vals.CoreType},
+		{"data-dir", &cfg.DataDir, vals.DataDir},
 		{"state-path", &cfg.StatePath, vals.StatePath},
 		{"cores-dir", &cfg.CoresDir, vals.CoresDir},
+		{"runtime-dir", &cfg.RuntimeDir, vals.RuntimeDir},
+		{"logs-dir", &cfg.LogsDir, vals.LogsDir},
 		{"tls-certs-dir", &cfg.TLSCertsDir, vals.TLSCertsDir},
 		{"ca-cert", &cfg.CACertPath, vals.CACertPath},
 		{"cert", &cfg.ServerCertPath, vals.ServerCertPath},
@@ -368,15 +393,12 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 		{"xray-config", &cfg.XrayConfigPath, vals.XrayConfigPath},
 		{"xray-last-good", &cfg.XrayLastGoodPath, vals.XrayLastGoodPath},
 		{"xray-bin", &cfg.XrayBin, vals.XrayBin},
-		{"xray-service", &cfg.XrayService, vals.XrayService},
 		{"xray-grpc-addr", &cfg.XrayGRPCAddr, vals.XrayGRPCAddr},
 		{"haproxy-bin", &cfg.HAProxyBin, vals.HAProxyBin},
 		{"haproxy-config-path", &cfg.HAProxyConfigPath, vals.HAProxyConfigPath},
-		{"haproxy-service-name", &cfg.HAProxyServiceName, vals.HAProxyServiceName},
 		{"singbox-bin", &cfg.SingboxBin, vals.SingboxBin},
 		{"singbox-config", &cfg.SingboxConfigPath, vals.SingboxConfigPath},
 		{"singbox-last-good", &cfg.SingboxLastGoodPath, vals.SingboxLastGoodPath},
-		{"singbox-service", &cfg.SingboxService, vals.SingboxService},
 		{"proc-root", &cfg.ProcRoot, vals.ProcRoot},
 		{"disk-path", &cfg.DiskPath, vals.DiskPath},
 		{"probe-default-url", &cfg.ProbeDefaultURL, vals.ProbeDefaultURL},
@@ -396,11 +418,8 @@ func applyServeFlags(cfg *AgentConfig, vals AgentConfig, setFlags map[string]boo
 			}
 		}
 	}
-	if setFlags["xray-group-readable"] {
-		cfg.XrayGroupReadable = vals.XrayGroupReadable
-	}
-	if setFlags["singbox-group-readable"] {
-		cfg.SingboxGroupReadable = vals.SingboxGroupReadable
+	if setFlags["keep-core-on-exit"] {
+		cfg.KeepCoreOnExit = vals.KeepCoreOnExit
 	}
 	if setFlags["tunnel-keepalive-sec"] {
 		cfg.TunnelKeepaliveSec = vals.TunnelKeepaliveSec
@@ -479,8 +498,11 @@ func mergeConfig(dst *AgentConfig, src AgentConfig, present map[string]json.RawM
 		{&dst.ListenAddr, src.ListenAddr},
 		{&dst.Role, src.Role},
 		{&dst.CoreType, src.CoreType},
+		{&dst.DataDir, src.DataDir},
 		{&dst.StatePath, src.StatePath},
 		{&dst.CoresDir, src.CoresDir},
+		{&dst.RuntimeDir, src.RuntimeDir},
+		{&dst.LogsDir, src.LogsDir},
 		{&dst.TLSCertsDir, src.TLSCertsDir},
 		{&dst.CACertPath, src.CACertPath},
 		{&dst.ServerCertPath, src.ServerCertPath},
@@ -489,15 +511,12 @@ func mergeConfig(dst *AgentConfig, src AgentConfig, present map[string]json.RawM
 		{&dst.XrayConfigPath, src.XrayConfigPath},
 		{&dst.XrayLastGoodPath, src.XrayLastGoodPath},
 		{&dst.XrayBin, src.XrayBin},
-		{&dst.XrayService, src.XrayService},
 		{&dst.XrayGRPCAddr, src.XrayGRPCAddr},
 		{&dst.HAProxyBin, src.HAProxyBin},
 		{&dst.HAProxyConfigPath, src.HAProxyConfigPath},
-		{&dst.HAProxyServiceName, src.HAProxyServiceName},
 		{&dst.SingboxBin, src.SingboxBin},
 		{&dst.SingboxConfigPath, src.SingboxConfigPath},
 		{&dst.SingboxLastGoodPath, src.SingboxLastGoodPath},
-		{&dst.SingboxService, src.SingboxService},
 		{&dst.ProcRoot, src.ProcRoot},
 		{&dst.DiskPath, src.DiskPath},
 		{&dst.ProbeDefaultURL, src.ProbeDefaultURL},
@@ -507,11 +526,8 @@ func mergeConfig(dst *AgentConfig, src AgentConfig, present map[string]json.RawM
 			*f.dst = f.src
 		}
 	}
-	if src.XrayGroupReadable {
-		dst.XrayGroupReadable = true
-	}
-	if src.SingboxGroupReadable {
-		dst.SingboxGroupReadable = true
+	if hasNonNullJSONField(present, "keep_core_on_exit") {
+		dst.KeepCoreOnExit = src.KeepCoreOnExit
 	}
 	if src.TunnelKeepaliveSec != 0 {
 		dst.TunnelKeepaliveSec = src.TunnelKeepaliveSec
@@ -562,22 +578,19 @@ func validateAgentConfig(cfg *AgentConfig) error {
 		return err
 	}
 	if _, err := agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
-		XrayBin:     cfg.XrayBin,
-		CoresDir:    cfg.CoresDir,
-		ServiceName: cfg.XrayService,
+		XrayBin:  cfg.XrayBin,
+		CoresDir: cfg.CoresDir,
 	}); err != nil {
 		return err
 	}
 	if _, err := agent.NewExecHAProxyRunner(agent.ExecHAProxyRunnerConfig{
-		HAProxyBin:  cfg.HAProxyBin,
-		ServiceName: cfg.HAProxyServiceName,
+		HAProxyBin: cfg.HAProxyBin,
 	}); err != nil {
 		return err
 	}
 	if _, err := agent.NewExecSingboxRunner(agent.ExecSingboxRunnerConfig{
-		SingboxBin:  cfg.SingboxBin,
-		CoresDir:    cfg.CoresDir,
-		ServiceName: cfg.SingboxService,
+		SingboxBin: cfg.SingboxBin,
+		CoresDir:   cfg.CoresDir,
 	}); err != nil {
 		return err
 	}
@@ -660,52 +673,82 @@ func validateAgentCoreConfigPath(cfg *AgentConfig, coreType string) error {
 	return nil
 }
 
-func buildCoreRuntime(cfg AgentConfig, errLog *log.Logger) (*agent.CoreController, *agent.CoreInstaller, error) {
+func buildSupervisedRunners(cfg AgentConfig, sup *agent.ProcessSupervisor) (*agent.ExecXrayRunner, *agent.ExecHAProxyRunner, *agent.ExecSingboxRunner, error) {
 	xrayRunner, err := agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
-		XrayBin:     cfg.XrayBin,
-		CoresDir:    cfg.CoresDir,
-		ServiceName: cfg.XrayService,
+		XrayBin:    cfg.XrayBin,
+		CoresDir:   cfg.CoresDir,
+		ConfigPath: cfg.XrayConfigPath,
+		WorkDir:    filepath.Join(cfg.RuntimeDir, agent.CoreTypeXray),
+		Supervisor: sup,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	hpRunner, err := agent.NewExecHAProxyRunner(agent.ExecHAProxyRunnerConfig{
-		HAProxyBin:  cfg.HAProxyBin,
-		ServiceName: cfg.HAProxyServiceName,
+		HAProxyBin: cfg.HAProxyBin,
+		ConfigPath: cfg.HAProxyConfigPath,
+		WorkDir:    filepath.Join(cfg.RuntimeDir, agent.CoreTypeHAProxy),
+		Supervisor: sup,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	sbRunner, err := agent.NewExecSingboxRunner(agent.ExecSingboxRunnerConfig{
-		SingboxBin:  cfg.SingboxBin,
-		CoresDir:    cfg.CoresDir,
-		ServiceName: cfg.SingboxService,
+		SingboxBin: cfg.SingboxBin,
+		CoresDir:   cfg.CoresDir,
+		ConfigPath: cfg.SingboxConfigPath,
+		WorkDir:    filepath.Join(cfg.RuntimeDir, agent.CoreTypeSingbox),
+		Supervisor: sup,
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	return xrayRunner, hpRunner, sbRunner, nil
+}
+
+func buildCoreRuntime(cfg AgentConfig, errLog *log.Logger) (*agent.CoreController, *agent.CoreInstaller, *agent.ProcessSupervisor, error) {
+	sup, err := agent.NewProcessSupervisor(agent.ProcessSupervisorConfig{
+		RuntimeDir:     cfg.RuntimeDir,
+		LogsDir:        cfg.LogsDir,
+		ProcRoot:       cfg.ProcRoot,
+		KeepCoreOnExit: cfg.KeepCoreOnExit,
+		ErrorLog:       errLog,
+	})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	xrayRunner, hpRunner, sbRunner, err := buildSupervisedRunners(cfg, sup)
+	if err != nil {
+		_ = sup.Close()
+		return nil, nil, nil, err
+	}
+	tempBaseDir := filepath.Join(cfg.RuntimeDir, "tmp")
 
 	coreCtrl, err := agent.NewCoreController(agent.CoreControllerConfig{
-		InitialCoreType:       cfg.CoreType,
-		StatePath:             cfg.StatePath,
-		CoresDir:              cfg.CoresDir,
-		XrayRunner:            xrayRunner,
-		XrayBin:               cfg.XrayBin,
-		XrayConfigPath:        cfg.XrayConfigPath,
-		XrayLastGoodPath:      cfg.XrayLastGoodPath,
-		XrayAllowGroupRead:    cfg.XrayGroupReadable,
-		XrayGRPCAddr:          cfg.XrayGRPCAddr,
-		HAProxyRunner:         hpRunner,
-		HAProxyBin:            cfg.HAProxyBin,
-		HAProxyConfigPath:     cfg.HAProxyConfigPath,
-		SingboxRunner:         sbRunner,
-		SingboxBin:            cfg.SingboxBin,
-		SingboxConfigPath:     cfg.SingboxConfigPath,
-		SingboxLastGoodPath:   cfg.SingboxLastGoodPath,
-		SingboxAllowGroupRead: cfg.SingboxGroupReadable,
+		InitialCoreType:     cfg.CoreType,
+		StatePath:           cfg.StatePath,
+		CoresDir:            cfg.CoresDir,
+		Supervisor:          sup,
+		ErrorLog:            errLog,
+		XrayRunner:          xrayRunner,
+		XrayBin:             cfg.XrayBin,
+		XrayConfigPath:      cfg.XrayConfigPath,
+		XrayLastGoodPath:    cfg.XrayLastGoodPath,
+		XrayTempBaseDir:     tempBaseDir,
+		XrayGRPCAddr:        cfg.XrayGRPCAddr,
+		HAProxyRunner:       hpRunner,
+		HAProxyBin:          cfg.HAProxyBin,
+		HAProxyConfigPath:   cfg.HAProxyConfigPath,
+		HAProxyTempBaseDir:  tempBaseDir,
+		SingboxRunner:       sbRunner,
+		SingboxBin:          cfg.SingboxBin,
+		SingboxConfigPath:   cfg.SingboxConfigPath,
+		SingboxLastGoodPath: cfg.SingboxLastGoodPath,
+		SingboxTempBaseDir:  tempBaseDir,
 	})
 	if err != nil {
-		return nil, nil, err
+		_ = sup.Close()
+		return nil, nil, nil, err
 	}
 
 	coreInstaller, err := agent.NewCoreInstaller(agent.CoreInstallerConfig{
@@ -717,12 +760,13 @@ func buildCoreRuntime(cfg AgentConfig, errLog *log.Logger) (*agent.CoreControlle
 	})
 	if err != nil {
 		_ = coreCtrl.Close()
-		return nil, nil, err
+		_ = sup.Close()
+		return nil, nil, nil, err
 	}
-	return coreCtrl, coreInstaller, nil
+	return coreCtrl, coreInstaller, sup, nil
 }
 
-func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, *pki.ServerTLSReloader, io.Closer, error) {
+func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, *agent.CoreController, *pki.ServerTLSReloader, io.Closer, error) {
 	reloader, err := pki.NewServerTLSReloader(
 		cfg.CACertPath,
 		cfg.ServerCertPath,
@@ -730,12 +774,12 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		cfg.AllowedClientCN,
 	)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("load mTLS certificates: %w", err)
+		return nil, nil, nil, nil, fmt.Errorf("load mTLS certificates: %w", err)
 	}
 
-	coreCtrl, coreInstaller, err := buildCoreRuntime(cfg, errLog)
+	coreCtrl, coreInstaller, sup, err := buildCoreRuntime(cfg, errLog)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 
 	probeLauncher := &agent.ExecProbeLauncher{XrayBin: cfg.XrayBin, CoresDir: cfg.CoresDir}
@@ -746,7 +790,8 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 	if err != nil {
 		_ = coreInstaller.Close()
 		_ = coreCtrl.Close()
-		return nil, nil, nil, err
+		_ = sup.Close()
+		return nil, nil, nil, nil, err
 	}
 	transitProber := agent.NewTransitProber(agent.TransitProberConfig{Launcher: probeLauncher})
 
@@ -756,13 +801,13 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 	})
 
 	tlsCertStore, err := agent.NewTLSCertStore(agent.TLSCertStoreConfig{
-		CertsDir:       cfg.TLSCertsDir,
-		AllowGroupRead: cfg.XrayGroupReadable,
+		CertsDir: cfg.TLSCertsDir,
 	})
 	if err != nil {
 		_ = coreInstaller.Close()
 		_ = coreCtrl.Close()
-		return nil, nil, nil, err
+		_ = sup.Close()
+		return nil, nil, nil, nil, err
 	}
 	acmeChallengeSrv := agent.NewMirrorServer(agent.MirrorServerConfig{
 		ListenHost: cfg.MirrorListenHost,
@@ -786,16 +831,16 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		ErrorLog:      errLog,
 		TLSCertStore:  tlsCertStore,
 		TLSCertsDir:   cfg.TLSCertsDir,
-		XrayGroupRead: cfg.XrayGroupReadable,
 		ACMEChallenge: acmeChallengeSrv,
 	})
 	if err != nil {
 		closeACMEChallengeServer(acmeChallengeSrv)
 		_ = coreInstaller.Close()
 		_ = coreCtrl.Close()
-		return nil, nil, nil, err
+		_ = sup.Close()
+		return nil, nil, nil, nil, err
 	}
-	return srv, reloader, multiCloser{coreInstaller, coreCtrl, acmeChallengeCloser{acmeChallengeSrv}}, nil
+	return srv, coreCtrl, reloader, multiCloser{coreInstaller, coreCtrl, sup, acmeChallengeCloser{acmeChallengeSrv}}, nil
 }
 
 type multiCloser []io.Closer
@@ -840,13 +885,14 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 	if cfg.Mode == agentModeReverse {
 		return runReverseServe(ctx, cfg, errLog, stderr)
 	}
-	srv, reloader, closer, err := buildServerFromConfig(cfg, errLog)
+	srv, coreCtrl, reloader, closer, err := buildServerFromConfig(cfg, errLog)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		_ = closer.Close()
 	}()
+	coreCtrl.StartRuntime(ctx)
 
 	sighupCh := make(chan os.Signal, 1)
 	signal.Notify(sighupCh, syscall.SIGHUP)

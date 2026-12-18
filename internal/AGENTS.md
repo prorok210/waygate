@@ -68,7 +68,7 @@ The Waygate backend implements:
   - mTLS between `waygated` and `waygate-agent` enforces TLS 1.3, `RequireAndVerifyClientCert`, CN/SAN verification, and `SIGHUP` hot-reload.
   - `admin_listen`, `sub_listen`, and `listen_addr` (`waygate-agent`) default to loopback (`127.0.0.1`) and never bind publicly by default; `xray_grpc_addr` is strictly loopback.
   - All outbound HTTP calls (cloud/DNS providers, Telegram, probe URLs) must pass SSRF and DNS-rebinding guards.
-- **Fail-closed config apply:** write candidates to a `0600`/`0640` temp file (refusing symlinks), run dry-run validation (`xray run -test` / `haproxy -c -f`), swap atomically, verify readiness, and immediately roll back to `last-good` on failure.
+- **Fail-closed config apply:** write candidates to a `0600` temp file (refusing symlinks), run dry-run validation (`xray run -test` / `sing-box check` / `haproxy -c -f`), swap atomically, verify readiness, and immediately roll back to `last-good` on failure.
 - **External provider plugins:** pass secrets strictly via `stdin` (never CLI args or env vars) and refuse symlinks or world-writable directories/executables.
 
 ## Testing

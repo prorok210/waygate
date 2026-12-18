@@ -139,6 +139,35 @@ func TestAgentFirstNodeCRUDProbeAndCoreSwitchAPI(t *testing.T) {
 	require.Equal(t, http.StatusConflict, unavailRec.Code)
 	assert.Contains(t, unavailRec.Body.String(), "core_unavailable")
 
+	// Agent *proto.APIError message is forwarded sanitized in 502 response.
+	nc.EXPECT().SwitchNodeCore(mock.Anything, noneDTO.ID, core.CoreTypeNone).Return(nil, &proto.APIError{
+		StatusCode: http.StatusInternalServerError,
+		Code:       "activate_error",
+		Message:    "supervisor: stop xray failed: permission denied",
+	}).Once()
+	apiFailRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+nodeIDStr+"/core/switch", map[string]any{"core_type": "none"}, sess)
+	require.Equal(t, http.StatusBadGateway, apiFailRec.Code)
+	assert.Contains(t, apiFailRec.Body.String(), "failed to switch node core: supervisor: stop xray failed: permission denied")
+
+	// Secrets inside *proto.APIError are redacted.
+	nc.EXPECT().SwitchNodeCore(mock.Anything, noneDTO.ID, core.CoreTypeNone).Return(nil, &proto.APIError{
+		StatusCode: http.StatusInternalServerError,
+		Code:       "activate_error",
+		Message:    "Authorization: Bearer secret-switch-token",
+	}).Once()
+	secretFailRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+nodeIDStr+"/core/switch", map[string]any{"core_type": "none"}, sess)
+	require.Equal(t, http.StatusBadGateway, secretFailRec.Code)
+	assert.NotContains(t, secretFailRec.Body.String(), "secret-switch-token")
+	assert.Contains(t, secretFailRec.Body.String(), "[redacted]")
+
+	// Raw non-APIError DB/transport errors return generic message without leaking internals.
+	nc.EXPECT().SwitchNodeCore(mock.Anything, noneDTO.ID, core.CoreTypeNone).Return(nil, errors.New("pq: relation nodes failed at 10.250.0.5:5432")).Once()
+	rawFailRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+nodeIDStr+"/core/switch", map[string]any{"core_type": "none"}, sess)
+	require.Equal(t, http.StatusBadGateway, rawFailRec.Code)
+	assert.Contains(t, rawFailRec.Body.String(), `"error":"failed to switch node core"`)
+	assert.NotContains(t, rawFailRec.Body.String(), "10.250.0.5")
+	assert.NotContains(t, rawFailRec.Body.String(), "relation nodes")
+
 	switchedStoreNode := store.Node{
 		ID:                 noneDTO.ID,
 		Name:               noneDTO.Name,

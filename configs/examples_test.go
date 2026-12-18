@@ -36,8 +36,12 @@ type agentExampleConfig struct {
 	ListenAddr             string `json:"listen_addr"`
 	Role                   string `json:"role"`
 	CoreType               string `json:"core_type"`
+	DataDir                string `json:"data_dir"`
 	StatePath              string `json:"state_path"`
 	CoresDir               string `json:"cores_dir"`
+	RuntimeDir             string `json:"runtime_dir"`
+	LogsDir                string `json:"logs_dir"`
+	KeepCoreOnExit         bool   `json:"keep_core_on_exit"`
 	TLSCertsDir            string `json:"tls_certs_dir"`
 	CACertPath             string `json:"ca_cert_path"`
 	MirrorListenHost       string `json:"mirror_listen_host"`
@@ -50,18 +54,13 @@ type agentExampleConfig struct {
 	AllowedClientCN        string `json:"allowed_client_cn"`
 	XrayConfigPath         string `json:"xray_config_path"`
 	XrayLastGoodPath       string `json:"xray_last_good_path"`
-	XrayGroupReadable      bool   `json:"xray_group_readable"`
 	XrayBin                string `json:"xray_bin"`
-	XrayService            string `json:"xray_service"`
 	XrayGRPCAddr           string `json:"xray_grpc_addr"`
 	HAProxyBin             string `json:"haproxy_bin"`
 	HAProxyConfigPath      string `json:"haproxy_config_path"`
-	HAProxyServiceName     string `json:"haproxy_service_name"`
 	SingboxBin             string `json:"singbox_bin"`
 	SingboxConfigPath      string `json:"singbox_config_path"`
 	SingboxLastGoodPath    string `json:"singbox_last_good_path"`
-	SingboxGroupReadable   bool   `json:"singbox_group_readable"`
-	SingboxService         string `json:"singbox_service"`
 	ProcRoot               string `json:"proc_root"`
 	DiskPath               string `json:"disk_path"`
 	ProbeDefaultURL        string `json:"probe_default_url"`
@@ -154,37 +153,44 @@ func TestWaygateAgentExampleConfig(t *testing.T) {
 	_, err = agent.ValidateProbeURL(cfg.ProbeDefaultURL, false)
 	require.NoError(t, err, "agent.ValidateProbeURL(%q)", cfg.ProbeDefaultURL)
 	_, err = agent.NewExecXrayRunner(agent.ExecXrayRunnerConfig{
-		XrayBin:     cfg.XrayBin,
-		ServiceName: cfg.XrayService,
+		XrayBin: cfg.XrayBin,
 	})
 	require.NoError(t, err, "agent.NewExecXrayRunner")
 	_, err = agent.NewExecHAProxyRunner(agent.ExecHAProxyRunnerConfig{
-		HAProxyBin:  cfg.HAProxyBin,
-		ServiceName: cfg.HAProxyServiceName,
+		HAProxyBin: cfg.HAProxyBin,
 	})
 	require.NoError(t, err, "agent.NewExecHAProxyRunner")
+	_, err = agent.NewExecSingboxRunner(agent.ExecSingboxRunnerConfig{
+		SingboxBin: cfg.SingboxBin,
+	})
+	require.NoError(t, err, "agent.NewExecSingboxRunner")
 
 	assert.Equal(t, "node", cfg.Role, "Role must be node")
 	assert.Equal(t, agent.CoreTypeXray, cfg.CoreType, "CoreType must default to xray in example config")
-	assert.True(t, cfg.XrayGroupReadable, "XrayGroupReadable must be true to match waygate-agent.service Group=xray separation")
+	assert.False(t, cfg.KeepCoreOnExit, "KeepCoreOnExit must default to false in example config")
 	assert.True(t, cfg.MirrorCacheEnabled, "MirrorCacheEnabled must default to true in example config")
 	assert.Equal(t, 86400, cfg.MirrorCacheStaleTTLSec, "MirrorCacheStaleTTLSec must default to 24h")
 	assert.Equal(t, agent.DefaultMirrorCacheMaxEntries, cfg.MirrorCacheMaxEntries)
 	assert.Equal(t, int(agent.DefaultMirrorCacheMaxBytes), cfg.MirrorCacheMaxBytes)
 	for name, val := range map[string]string{
-		"state_path":           cfg.StatePath,
-		"cores_dir":            cfg.CoresDir,
-		"ca_cert_path":         cfg.CACertPath,
-		"server_cert_path":     cfg.ServerCertPath,
-		"server_key_path":      cfg.ServerKeyPath,
-		"allowed_client_cn":    cfg.AllowedClientCN,
-		"xray_config_path":     cfg.XrayConfigPath,
-		"xray_last_good_path":  cfg.XrayLastGoodPath,
-		"haproxy_bin":          cfg.HAProxyBin,
-		"haproxy_config_path":  cfg.HAProxyConfigPath,
-		"haproxy_service_name": cfg.HAProxyServiceName,
-		"proc_root":            cfg.ProcRoot,
-		"disk_path":            cfg.DiskPath,
+		"data_dir":               cfg.DataDir,
+		"state_path":             cfg.StatePath,
+		"cores_dir":              cfg.CoresDir,
+		"runtime_dir":            cfg.RuntimeDir,
+		"logs_dir":               cfg.LogsDir,
+		"ca_cert_path":           cfg.CACertPath,
+		"server_cert_path":       cfg.ServerCertPath,
+		"server_key_path":        cfg.ServerKeyPath,
+		"allowed_client_cn":      cfg.AllowedClientCN,
+		"xray_config_path":       cfg.XrayConfigPath,
+		"xray_last_good_path":    cfg.XrayLastGoodPath,
+		"haproxy_bin":            cfg.HAProxyBin,
+		"haproxy_config_path":    cfg.HAProxyConfigPath,
+		"singbox_bin":            cfg.SingboxBin,
+		"singbox_config_path":    cfg.SingboxConfigPath,
+		"singbox_last_good_path": cfg.SingboxLastGoodPath,
+		"proc_root":              cfg.ProcRoot,
+		"disk_path":              cfg.DiskPath,
 	} {
 		assert.NotEmpty(t, strings.TrimSpace(val), "%s must be non-empty in waygate-agent.example.json", name)
 	}
@@ -263,15 +269,21 @@ func TestSystemdUnitTemplates(t *testing.T) {
 			unitPath:         filepath.Join("..", "deploy", "systemd", "waygate-agent.service"),
 			wantAfter:        "network-online.target",
 			wantUser:         "waygate-agent",
-			wantGroup:        "xray",
-			wantExecStart:    "/usr/local/bin/waygate-agent serve --config /etc/waygate-agent/agent.json",
-			wantMemoryMax:    "256M",
-			wantCapabilities: "",
-			wantRWPaths:      []string{"/etc/xray", "/var/lib/waygate-agent"},
+			wantGroup:        "waygate-agent",
+			wantExecStart:    "/usr/local/bin/waygate-agent serve --config /etc/waygate-agent/agent.json --keep-core-on-exit",
+			wantMemoryMax:    "1G",
+			wantCapabilities: "CAP_NET_BIND_SERVICE",
+			wantRWPaths:      []string{"/var/lib/waygate-agent"},
 			wantROPaths:      []string{"/etc/waygate-agent"},
 			mustContainDirs: []string{
+				agentCfg.DataDir,
+				agentCfg.RuntimeDir,
+				agentCfg.LogsDir,
 				path.Dir(agentCfg.XrayConfigPath),
 				path.Dir(agentCfg.XrayLastGoodPath),
+				path.Dir(agentCfg.SingboxConfigPath),
+				path.Dir(agentCfg.SingboxLastGoodPath),
+				path.Dir(agentCfg.HAProxyConfigPath),
 				path.Dir(agentCfg.StatePath),
 				agentCfg.CoresDir,
 			},
@@ -328,6 +340,10 @@ func TestSystemdUnitTemplates(t *testing.T) {
 			}
 			for _, p := range tc.mustContainRO {
 				assert.True(t, pathCoveredByAny(p, roPaths), "example config read-only path %q is not covered by ReadOnlyPaths=%v", p, roPaths)
+			}
+			if tc.name == "waygate-agent.service" {
+				assert.Equal(t, "process", svc["KillMode"], "[Service] KillMode must be process for zero-downtime restarts")
+				assert.Equal(t, "768M", svc["MemoryHigh"], "[Service] MemoryHigh")
 			}
 		})
 	}
@@ -483,8 +499,8 @@ func TestCloudInitTemplate(t *testing.T) {
 	// 2. Verify write_files entries and zero drift with deploy/systemd/waygate-agent.service.
 	files := parseCloudInitWriteFiles(t, raw)
 	require.Contains(t, files, "/etc/systemd/system/waygate-agent.service")
-	require.Contains(t, files, "/etc/systemd/system/xray.service")
-	require.Contains(t, files, "/etc/polkit-1/rules.d/50-waygate-agent.rules")
+	assert.NotContains(t, files, "/etc/systemd/system/xray.service")
+	assert.NotContains(t, files, "/etc/polkit-1/rules.d/50-waygate-agent.rules")
 
 	for p, f := range files {
 		assert.Equalf(t, "root:root", f.Owner, "write_files[%s] owner", p)
@@ -495,37 +511,17 @@ func TestCloudInitTemplate(t *testing.T) {
 	embeddedUnit := parseSystemdUnitContent(t, "cloud-init:waygate-agent.service", files["/etc/systemd/system/waygate-agent.service"].Content)
 	assert.Equal(t, canonicalUnit, embeddedUnit, "cloud-init waygate-agent.service drifted from deploy/systemd/waygate-agent.service")
 
-	xrayUnit := parseSystemdUnitContent(t, "cloud-init:xray.service", files["/etc/systemd/system/xray.service"].Content)
-	assert.Equal(t, "xray", xrayUnit["Service"]["User"])
-	assert.Equal(t, "xray", xrayUnit["Service"]["Group"])
-	assert.Equal(t, "/var/lib/waygate-agent/cores/xray/current run -c /etc/xray/config.json", xrayUnit["Service"]["ExecStart"])
-	assert.Equal(t, "yes", xrayUnit["Service"]["NoNewPrivileges"])
-	assert.Equal(t, "strict", xrayUnit["Service"]["ProtectSystem"])
-	assert.Equal(t, "CAP_NET_BIND_SERVICE", xrayUnit["Service"]["CapabilityBoundingSet"])
-	assert.Equal(t, "CAP_NET_BIND_SERVICE", xrayUnit["Service"]["AmbientCapabilities"])
-
-	polkit := files["/etc/polkit-1/rules.d/50-waygate-agent.rules"].Content
-	assert.Contains(t, polkit, `action.id == "org.freedesktop.systemd1.manage-units"`)
-	assert.Contains(t, polkit, `subject.user == "waygate-agent"`)
-	assert.Contains(t, polkit, `"xray.service"`)
-	assert.Contains(t, polkit, `"haproxy.service"`)
-	assert.Contains(t, polkit, `"sing-box.service"`)
-	for _, verb := range []string{`"start"`, `"stop"`, `"restart"`, `"reload"`} {
-		assert.Contains(t, polkit, verb)
-	}
-
 	// 3. Verify packages, runcmd hardening, directory permissions, SHA256SUMS check, bash syntax, and non-root join.
 	assert.Contains(t, raw, "  - ca-certificates\n")
 	assert.Contains(t, raw, "  - curl\n")
 	assert.Contains(t, raw, "  - sudo\n")
 
 	runcmd := extractCloudInitRunCmdScript(t, raw)
-	assert.Contains(t, runcmd, "groupadd --system xray")
+	assert.NotContains(t, runcmd, "groupadd --system xray")
+	assert.NotContains(t, runcmd, "/etc/xray")
 	assert.Contains(t, runcmd, "groupadd --system waygate-agent")
-	assert.Contains(t, runcmd, "useradd --system --gid xray")
 	assert.Contains(t, runcmd, "useradd --system --gid waygate-agent")
-	assert.Contains(t, runcmd, "install -d -m 0700 -o waygate-agent -g waygate-agent /etc/waygate-agent")
-	assert.Contains(t, runcmd, "install -d -m 0750 -o waygate-agent -g xray /var/lib/waygate-agent /etc/xray")
+	assert.Contains(t, runcmd, "install -d -m 0700 -o waygate-agent -g waygate-agent /etc/waygate-agent /var/lib/waygate-agent")
 	assert.Contains(t, runcmd, "amd64")
 	assert.Contains(t, runcmd, "arm64")
 	assert.Contains(t, runcmd, "WORKDIR=\"$(mktemp -d)\"")

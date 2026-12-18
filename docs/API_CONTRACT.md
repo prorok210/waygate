@@ -103,7 +103,7 @@ curl -fsS --max-time 3 \
 
 ---
 
-## 7. Node Agent Multi-Core mTLS Contract (`/agent/v1/*`) & `haproxy.service` Polkit Requirements
+## 7. Node Agent Multi-Core mTLS Contract (`/agent/v1/*`) & Embedded Process Supervisor
 
 `waygate-agent` serves an internal mTLS-only HTTP/JSON API (`TLS 1.3`, `RequireAndVerifyClientCert`, `DisallowUnknownFields`, default bind `127.0.0.1:9223`, configurable to `:port`, `0.0.0.0:port`, `[::]:port`, or any valid private/public IP):
 
@@ -111,32 +111,17 @@ curl -fsS --max-time 3 \
   - `GET /agent/v1/health`: returns `core_type` (`"xray"` | `"haproxy"` | `"singbox"`), `core_version`, `core_running`, `capabilities` (`CoreCapabilities`), `config_hash`, `active_inbounds`, `uptime_sec`, `role`, `cert_expiry_days`, plus legacy `xray_version` and `xray_running` for rolling-upgrade compatibility (`xray_running` is `false` on non-Xray nodes).
   - `GET /agent/v1/metrics`: returns `/proc` host telemetry (`system`) and per-user traffic + active client IPs (`user_online_ips`) for both `xray` and `singbox` nodes (on `singbox`, queried via strictly loopback-only `experimental.v2ray_api` on `127.0.0.1:10085` for entry-hop client users and `experimental.clash_api` on `127.0.0.1:9090` `/connections`, requiring `with_v2ray_api` and `with_clash_api` build tags with graceful fallback when absent). When `waygated` sends `X-Waygate-Traffic-Mode: cumulative`, capable `xray` and `singbox` nodes respond statelessly with `traffic_accounting_mode: "cumulative"`, `core_instance_id`, and raw cumulative counters in `user_traffic_totals` (with `user_traffic: []`) so `waygated` reconciles baselines atomically in PostgreSQL; older `waygated` instances without the header receive legacy incremental deltas in `user_traffic` without the optional fields (`DisallowUnknownFields`-safe), and stopped/unsupported/errored polls omit `traffic_accounting_mode`.
   - `GET /agent/v1/core/config`: safely reads the active config (refusing symlinks and world-accessible permissions) along with SHA-256 `config_hash`, `last_good_hash`, and `active_inbounds`.
-  - `PUT /agent/v1/core/config`: validates `expected_hash` and candidate syntax (`xray run -test -c <tmp>`, `haproxy -c -f <tmp>`, or `sing-box check -c <tmp>` in a `0600` temp file), backs up the previous config (`last-good.json` / `last-good.cfg`), atomically writes the active config (`0600`/`0640` for Xray/sing-box; `0640` for `/etc/haproxy/haproxy.cfg`), gracefully reloads (`systemctl reload haproxy` / `systemctl reload sing-box` when active) or restarts the service, and immediately rolls back on failure.
+  - `PUT /agent/v1/core/config`: validates `expected_hash` and candidate syntax (`xray run -test -c <tmp>`, `haproxy -c -f <tmp>`, or `sing-box check -c <tmp>` in a `0600` temp file), backs up the previous config (`last-good.json` / `last-good.cfg`), atomically writes the active config (`0600` inside `0700` `/var/lib/waygate-agent/runtime/<core>/`), gracefully reloads via signal (`SIGHUP` for `sing-box`, `SIGUSR2` for `haproxy -W` when active) or restarts the supervised child process, and immediately rolls back on failure.
   - `POST /agent/v1/core/validate`: dry-run validates a candidate config in a `0600` temp file (always deleted afterward) without mutating disk state.
   - `POST /agent/v1/core/restart`: accepts optional `{"graceful_reload": true|false}` (empty body or `{}` supported) to restart or gracefully reload the active core.
   - `POST /agent/v1/core/activate` / `POST /agent/v1/core/stop`: dynamically activates (`none` / `xray` / `haproxy` / `singbox`) or stops the active core on agent-first nodes and persists active core state.
-  - `POST /agent/v1/core/install`: accepts `InstallCoreRequest` (`core_type`: `"xray"` or `"singbox"`, semver `version`, 64-char hex `sha256`, allowlisted GitHub `source_url`, optional `format` & `reinstall`), returns `202 Accepted` (`job_id`) or `409 Conflict` (`install_in_progress` / `version_already_installed`), and asynchronously downloads, verifies SHA-256, extracts with path-traversal protection (`.zip` for Xray, `.tar.gz` for sing-box), runs `<bin> version` + dry-run config check, atomically swaps `/var/lib/waygate-agent/cores/<core>/current` (keeping `previous`), and restarts/rolls back the corresponding systemd service without root.
+  - `POST /agent/v1/core/install`: accepts `InstallCoreRequest` (`core_type`: `"xray"` or `"singbox"`, semver `version`, 64-char hex `sha256`, allowlisted GitHub `source_url`, optional `format` & `reinstall`), returns `202 Accepted` (`job_id`) or `409 Conflict` (`install_in_progress` / `version_already_installed`), and asynchronously downloads, verifies SHA-256, extracts with path-traversal protection (`.zip` for Xray, `.tar.gz` for sing-box), runs `<bin> version` + dry-run config check, atomically swaps `/var/lib/waygate-agent/cores/<core>/current` (keeping `previous`), and restarts/rolls back the supervised core process without root.
   - `POST /agent/v1/core/install/upload`: accepts streaming `application/octet-stream` (`<= 64 MiB`) with `X-Waygate-Core-*` metadata headers for `proxy_via_cp` delivery from `waygated` over mTLS, verifying SHA-256 fail-closed before returning `202 Accepted`.
   - `GET /agent/v1/core/install/status`: returns `InstallCoreStatusResponse` (`idle` | `downloading` | `verifying` | `testing` | `switching` | `restarting` | `succeeded` | `rolled_back` | `failed`, `version`, `previous_version`, `reinstall`, `progress_pct`, `error`, `started_at`, `finished_at`).
 - **Backward-compatible Xray routes (`/agent/v1/xray/*`):**
   - `PUT /agent/v1/xray/config`, `POST /agent/v1/xray/users/sync`, and `POST /agent/v1/xray/restart` continue proxying to `XrayManager` when `core_type == "xray"` and fail closed with **`409 Conflict` (`core_type_mismatch`)** on `haproxy` or `none` nodes.
-- **Host deployment requirements for managed Xray (`cores/xray/current`) & `haproxy.service`:**
-  - `waygate-agent.service` keeps `NoNewPrivileges=yes` and `RestrictSUIDSGID=yes` (no SUID `sudo` or `root`).
-  - For agent-managed Xray binaries, `xray.service` runs `ExecStart=/var/lib/waygate-agent/cores/xray/current run -c /etc/xray/config.json` (with `Group=waygate-agent` or shared group traversal over `0750` `/var/lib/waygate-agent/cores/xray`) and sets `AmbientCapabilities=CAP_NET_BIND_SERVICE` + `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` on `xray.service` (instead of `setcap` on the binary file).
-  - On `haproxy` nodes, host provisioning MUST configure directory/file ownership so `waygate-agent` can write `/etc/haproxy/haproxy.cfg` (`0640`, parent `/etc/haproxy` `0750` without world bits) and include `/etc/haproxy` in `ReadWritePaths=/etc/haproxy /var/lib/waygate-agent`.
-  - Polkit MUST authorize `subject.user == "waygate-agent"` on `org.freedesktop.systemd1.manage-units` **exclusively** for `xray.service`, `haproxy.service`, and `sing-box.service` with verbs `start`, `stop`, `restart`, and `reload` (`stop` is required for dynamic core switching via `/agent/v1/core/activate` and `/agent/v1/core/stop`):
-
-```javascript
-// /etc/polkit-1/rules.d/50-waygate-agent.rules
-polkit.addRule(function(action, subject) {
-    if (action.id == "org.freedesktop.systemd1.manage-units" &&
-        subject.user == "waygate-agent") {
-        var unit = action.lookup("unit");
-        var verb = action.lookup("verb");
-        if ((unit == "xray.service" || unit == "haproxy.service" || unit == "sing-box.service") &&
-            (verb == "start" || verb == "stop" || verb == "restart" || verb == "reload")) {
-            return polkit.Result.YES;
-        }
-    }
-});
-```
+- **Host deployment requirements (embedded `ProcessSupervisor`):**
+  - `waygate-agent` runs as a single unprivileged user (`waygate-agent:waygate-agent`) with zero `polkit` rules, zero per-core systemd units, and zero `/etc/{xray,sing-box,haproxy}` directories.
+  - All managed runtime files live strictly under `/var/lib/waygate-agent` (`0700` dirs / `0600` files, symlinks refused): `state.json`, `cores/`, `runtime/` (`xray/`, `singbox/`, `haproxy/`, `proc.json`), `logs/core.log` (+ `core.log.1`), `tls-certs/`, and `mirrors/`.
+  - `waygate-agent.service` sets `KillMode=process`, `ExecStart=... --keep-core-on-exit`, `AmbientCapabilities=CAP_NET_BIND_SERVICE`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`, `ReadWritePaths=/var/lib/waygate-agent`, and `ReadOnlyPaths=/etc/waygate-agent` so agent restarts/upgrades keep active VPN connections alive via `runtime/proc.json` re-attachment.
+  - In Docker (`deploy/docker/Dockerfile.waygate-agent`), `/var/lib/waygate-agent` is pre-created owned by `65532:65532` (`0700`), and `keep_core_on_exit` defaults to `false` so container shutdown stops the child core cleanly.

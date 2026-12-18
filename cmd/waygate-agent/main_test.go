@@ -127,46 +127,63 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 	_, err = parseServeConfig([]string{"--config", cfgFile, "--xray-grpc-addr", "0.0.0.0:10085"}, func(string) string { return "" }, &errBuf)
 	require.Error(t, err, "expected wildcard xray_grpc_addr to be rejected")
 
-	// Default xray_group_readable must be false (strict 0700/0600).
-	assert.False(t, cfg.XrayGroupReadable, "expected XrayGroupReadable default false")
+	// Default keep_core_on_exit must be false; JSON/env/CLI override cleanly.
+	assert.False(t, cfg.KeepCoreOnExit, "expected KeepCoreOnExit default false")
 
-	// JSON config enables xray_group_readable; env and CLI flag override cleanly.
-	groupCfgFile := filepath.Join(dir, "agent-group.json")
-	groupCfgJSON := `{
+	customDataCfgFile := filepath.Join(dir, "agent-datadir.json")
+	customDataCfgJSON := `{
 		"listen_addr": "127.0.0.1:9223",
 		"role": "node",
+		"data_dir": "` + filepath.Join(dir, "custom-data") + `",
 		"ca_cert_path": "/tmp/ca.crt",
 		"server_cert_path": "/tmp/node.crt",
 		"server_key_path": "/tmp/node.key",
-		"xray_config_path": "/tmp/xray.json",
-		"xray_group_readable": true
+		"keep_core_on_exit": true
 	}`
-	require.NoError(t, os.WriteFile(groupCfgFile, []byte(groupCfgJSON), 0o600))
+	require.NoError(t, os.WriteFile(customDataCfgFile, []byte(customDataCfgJSON), 0o600))
 
-	parsedGroup, err := parseServeConfig([]string{"--config", groupCfgFile}, func(string) string { return "" }, &errBuf)
+	parsedStateOnly, err := parseServeConfig([]string{
+		"--listen", "127.0.0.1:9223",
+		"--ca-cert", "/tmp/ca.crt",
+		"--cert", "/tmp/node.crt",
+		"--key", "/tmp/node.key",
+		"--state-path", filepath.Join(dir, "state-only", "state.json"),
+	}, func(string) string { return "" }, &errBuf)
 	require.NoError(t, err)
-	assert.True(t, parsedGroup.XrayGroupReadable)
+	assert.Equal(t, filepath.Join(dir, "state-only"), parsedStateOnly.DataDir)
+	assert.Equal(t, filepath.Join(dir, "state-only", "runtime"), parsedStateOnly.RuntimeDir)
+	assert.Equal(t, filepath.Join(dir, "state-only", "logs"), parsedStateOnly.LogsDir)
 
-	parsedEnvFalse, err := parseServeConfig([]string{"--config", groupCfgFile}, func(k string) string {
-		if k == "WAYGATE_AGENT_XRAY_GROUP_READABLE" {
+	parsedKeep, err := parseServeConfig([]string{"--config", customDataCfgFile}, func(string) string { return "" }, &errBuf)
+	require.NoError(t, err)
+	assert.True(t, parsedKeep.KeepCoreOnExit)
+	assert.Equal(t, filepath.Join(dir, "custom-data", "state.json"), parsedKeep.StatePath)
+	assert.Equal(t, filepath.Join(dir, "custom-data", "runtime"), parsedKeep.RuntimeDir)
+	assert.Equal(t, filepath.Join(dir, "custom-data", "logs"), parsedKeep.LogsDir)
+	assert.Equal(t, filepath.Join(dir, "custom-data", "runtime", "xray", "config.json"), parsedKeep.XrayConfigPath)
+	assert.Equal(t, filepath.Join(dir, "custom-data", "runtime", "singbox", "config.json"), parsedKeep.SingboxConfigPath)
+	assert.Equal(t, filepath.Join(dir, "custom-data", "runtime", "haproxy", "haproxy.cfg"), parsedKeep.HAProxyConfigPath)
+
+	parsedEnvFalse, err := parseServeConfig([]string{"--config", customDataCfgFile}, func(k string) string {
+		if k == "WAYGATE_AGENT_KEEP_CORE_ON_EXIT" {
 			return "false"
 		}
 		return ""
 	}, &errBuf)
 	require.NoError(t, err)
-	assert.False(t, parsedEnvFalse.XrayGroupReadable, "env false should override JSON true")
+	assert.False(t, parsedEnvFalse.KeepCoreOnExit, "env false should override JSON true")
 
-	parsedFlagTrue, err := parseServeConfig([]string{"--config", cfgFile, "--xray-group-readable"}, func(string) string { return "" }, &errBuf)
+	parsedFlagTrue, err := parseServeConfig([]string{"--config", cfgFile, "--keep-core-on-exit"}, func(string) string { return "" }, &errBuf)
 	require.NoError(t, err)
-	assert.True(t, parsedFlagTrue.XrayGroupReadable, "--xray-group-readable flag should enable option")
+	assert.True(t, parsedFlagTrue.KeepCoreOnExit, "--keep-core-on-exit flag should enable option")
 
 	_, err = parseServeConfig([]string{"--config", cfgFile}, func(k string) string {
-		if k == "WAYGATE_AGENT_XRAY_GROUP_READABLE" {
+		if k == "WAYGATE_AGENT_KEEP_CORE_ON_EXIT" {
 			return "not-a-bool"
 		}
 		return ""
 	}, &errBuf)
-	require.Error(t, err, "expected invalid WAYGATE_AGENT_XRAY_GROUP_READABLE to fail")
+	require.Error(t, err, "expected invalid WAYGATE_AGENT_KEEP_CORE_ON_EXIT to fail")
 
 	// Default role when omitted is "node"; explicit "node" passes; invalid role fails closed.
 	noRoleCfgFile := filepath.Join(dir, "agent-norole.json")
@@ -191,11 +208,11 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 		require.Error(t, err, "expected role %q to be rejected", badRole)
 	}
 
-	// Default core_type is "xray"; haproxy fields respect JSON < env < CLI precedence and reject invalid core_type.
+	// Default core_type is "xray" when only xray_config_path is explicitly provided;
+	// haproxy fields respect JSON < env < CLI precedence and reject invalid core_type.
 	assert.Equal(t, "xray", parsedNoRole.CoreType)
 	assert.Equal(t, "haproxy", parsedNoRole.HAProxyBin)
-	assert.Equal(t, "/etc/haproxy/haproxy.cfg", parsedNoRole.HAProxyConfigPath)
-	assert.Equal(t, "haproxy", parsedNoRole.HAProxyServiceName)
+	assert.Equal(t, "/var/lib/waygate-agent/runtime/haproxy/haproxy.cfg", parsedNoRole.HAProxyConfigPath)
 
 	hpCfgFile := filepath.Join(dir, "agent-haproxy.json")
 	hpCfgJSON := `{
@@ -205,35 +222,29 @@ func TestParseServeConfigPrecedenceAndStrictJSON(t *testing.T) {
 		"server_cert_path": "/tmp/node.crt",
 		"server_key_path": "/tmp/node.key",
 		"haproxy_bin": "/usr/sbin/haproxy",
-		"haproxy_config_path": "/etc/haproxy/haproxy.cfg",
-		"haproxy_service_name": "haproxy"
+		"haproxy_config_path": "/var/lib/waygate-agent/runtime/haproxy/haproxy.cfg"
 	}`
 	require.NoError(t, os.WriteFile(hpCfgFile, []byte(hpCfgJSON), 0o600))
 
 	hpEnv := map[string]string{
-		"WAYGATE_AGENT_HAPROXY_BIN":          "/usr/local/sbin/haproxy-env",
-		"WAYGATE_AGENT_HAPROXY_CONFIG_PATH":  "/etc/haproxy/env.cfg",
-		"WAYGATE_AGENT_HAPROXY_SERVICE_NAME": "haproxy-env",
+		"WAYGATE_AGENT_HAPROXY_BIN":         "/usr/local/sbin/haproxy-env",
+		"WAYGATE_AGENT_HAPROXY_CONFIG_PATH": "/tmp/haproxy-env.cfg",
 	}
 	parsedHP, err := parseServeConfig(
-		[]string{"--config", hpCfgFile, "--haproxy-service-name", "haproxy-cli"},
+		[]string{"--config", hpCfgFile},
 		func(k string) string { return hpEnv[k] },
 		&errBuf,
 	)
 	require.NoError(t, err)
 	assert.Equal(t, "haproxy", parsedHP.CoreType)
 	assert.Equal(t, "/usr/local/sbin/haproxy-env", parsedHP.HAProxyBin)
-	assert.Equal(t, "/etc/haproxy/env.cfg", parsedHP.HAProxyConfigPath)
-	assert.Equal(t, "haproxy-cli", parsedHP.HAProxyServiceName)
+	assert.Equal(t, "/tmp/haproxy-env.cfg", parsedHP.HAProxyConfigPath)
 
 	_, err = parseServeConfig([]string{"--config", hpCfgFile, "--core-type", "nginx"}, func(string) string { return "" }, &errBuf)
 	require.Error(t, err, "expected invalid core_type to fail closed")
 
 	_, err = parseServeConfig([]string{"--config", hpCfgFile, "--haproxy-config-path", " "}, func(string) string { return "" }, &errBuf)
 	require.Error(t, err, "expected empty haproxy_config_path to fail closed")
-
-	_, err = parseServeConfig([]string{"--config", hpCfgFile, "--haproxy-service-name", "bad;svc"}, func(string) string { return "" }, &errBuf)
-	require.Error(t, err, "expected invalid haproxy_service_name to fail closed")
 }
 
 func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
@@ -273,9 +284,9 @@ func TestRunServeMTLSAndGracefulShutdown(t *testing.T) {
 		ServerCertPath:  nodeCertPath,
 		ServerKeyPath:   nodeKeyPath,
 		AllowedClientCN: pki.DefaultClientCN,
+		DataDir:         filepath.Join(dir, "data"),
 		XrayConfigPath:  filepath.Join(dir, "xray", "config.json"),
 		XrayBin:         "true",
-		XrayService:     "xray",
 		XrayGRPCAddr:    "127.0.0.1:10085",
 		ProcRoot:        "/proc",
 		DiskPath:        "/",
@@ -381,9 +392,9 @@ func TestRunServeSIGHUPHotReloadAndTransitProbeWiring(t *testing.T) {
 		ServerCertPath:  nodeCertPath,
 		ServerKeyPath:   nodeKeyPath,
 		AllowedClientCN: pki.DefaultClientCN,
+		DataDir:         filepath.Join(dir, "data"),
 		XrayConfigPath:  filepath.Join(dir, "xray", "config.json"),
 		XrayBin:         "true",
-		XrayService:     "xray",
 		XrayGRPCAddr:    "127.0.0.1:10085",
 		ProcRoot:        "/proc",
 		DiskPath:        "/",
@@ -553,29 +564,29 @@ func TestRunServeHAProxyCoreModeOverMTLS(t *testing.T) {
 	_ = ln.Close()
 
 	hpDir := filepath.Join(dir, "haproxy")
-	require.NoError(t, os.MkdirAll(hpDir, 0o750))
-	require.NoError(t, os.Chmod(hpDir, 0o750))
+	require.NoError(t, os.MkdirAll(hpDir, 0o700))
+	require.NoError(t, os.Chmod(hpDir, 0o700))
 	hpCfgPath := filepath.Join(hpDir, "haproxy.cfg")
-	require.NoError(t, os.WriteFile(hpCfgPath, []byte("frontend sni_443\n  bind 192.0.2.10:443\n"), 0o640))
+	require.NoError(t, os.WriteFile(hpCfgPath, []byte("frontend sni_443\n  bind 192.0.2.10:443\n"), 0o600))
 
 	fakeHAProxy := filepath.Join(dir, "fake-haproxy.sh")
 	require.NoError(t, os.WriteFile(fakeHAProxy, []byte("#!/bin/sh\nif [ \"$1\" = \"-v\" ]; then echo 'HAProxy version 2.8.10 2024/06/14'; exit 0; fi\nexit 0\n"), 0o700))
 
 	cfgFile := filepath.Join(dir, "serve-haproxy.json")
 	cfgPayload, err := json.Marshal(AgentConfig{
-		ListenAddr:         listenAddr,
-		Role:               "node",
-		CoreType:           "haproxy",
-		CACertPath:         caCertPath,
-		ServerCertPath:     nodeCertPath,
-		ServerKeyPath:      nodeKeyPath,
-		AllowedClientCN:    pki.DefaultClientCN,
-		HAProxyBin:         fakeHAProxy,
-		HAProxyConfigPath:  hpCfgPath,
-		HAProxyServiceName: "haproxy",
-		ProcRoot:           "/proc",
-		DiskPath:           "/",
-		ProbeDefaultURL:    "https://example.com/ip",
+		ListenAddr:        listenAddr,
+		Role:              "node",
+		CoreType:          "haproxy",
+		DataDir:           filepath.Join(dir, "data"),
+		CACertPath:        caCertPath,
+		ServerCertPath:    nodeCertPath,
+		ServerKeyPath:     nodeKeyPath,
+		AllowedClientCN:   pki.DefaultClientCN,
+		HAProxyBin:        fakeHAProxy,
+		HAProxyConfigPath: hpCfgPath,
+		ProcRoot:          "/proc",
+		DiskPath:          "/",
+		ProbeDefaultURL:   "https://example.com/ip",
 	})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(cfgFile, cfgPayload, 0o600))
@@ -734,25 +745,24 @@ func TestRunServeAgentFirstNoneModeOverMTLS(t *testing.T) {
 
 	cfgFile := filepath.Join(dir, "serve-none.json")
 	cfgPayload, err := json.Marshal(AgentConfig{
-		ListenAddr:         listenAddr,
-		Role:               "node",
-		CoreType:           "none",
-		StatePath:          statePath,
-		CoresDir:           coresDir,
-		CACertPath:         caCertPath,
-		ServerCertPath:     nodeCertPath,
-		ServerKeyPath:      nodeKeyPath,
-		AllowedClientCN:    pki.DefaultClientCN,
-		XrayConfigPath:     filepath.Join(dir, "missing-xray-dir", "config.json"),
-		XrayBin:            missingXrayBin,
-		XrayService:        "xray",
-		XrayGRPCAddr:       "127.0.0.1:10085",
-		HAProxyBin:         fakeHAProxy,
-		HAProxyConfigPath:  hpCfgPath,
-		HAProxyServiceName: "haproxy",
-		ProcRoot:           "/proc",
-		DiskPath:           "/",
-		ProbeDefaultURL:    "https://example.com/ip",
+		ListenAddr:        listenAddr,
+		Role:              "node",
+		CoreType:          "none",
+		DataDir:           filepath.Join(dir, "data"),
+		StatePath:         statePath,
+		CoresDir:          coresDir,
+		CACertPath:        caCertPath,
+		ServerCertPath:    nodeCertPath,
+		ServerKeyPath:     nodeKeyPath,
+		AllowedClientCN:   pki.DefaultClientCN,
+		XrayConfigPath:    filepath.Join(dir, "missing-xray-dir", "config.json"),
+		XrayBin:           missingXrayBin,
+		XrayGRPCAddr:      "127.0.0.1:10085",
+		HAProxyBin:        fakeHAProxy,
+		HAProxyConfigPath: hpCfgPath,
+		ProcRoot:          "/proc",
+		DiskPath:          "/",
+		ProbeDefaultURL:   "https://example.com/ip",
 	})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(cfgFile, cfgPayload, 0o600))
@@ -1165,7 +1175,7 @@ func TestParseJoinFlagsSplitDirsAndTokenFile(t *testing.T) {
 	var errBuf bytes.Buffer
 	noEnv := func(string) string { return "" }
 
-	// 1. Default flags match systemd layout (/etc/waygate-agent + /var/lib/waygate-agent, xray_group_readable=true).
+	// 1. Default flags match self-contained layout (/etc/waygate-agent + /var/lib/waygate-agent).
 	jfDefault, err := parseJoinFlags([]string{
 		"--server", "tls://tunnel.example.com:9443",
 		"--ca-sha256", caFP,
@@ -1178,7 +1188,6 @@ func TestParseJoinFlagsSplitDirsAndTokenFile(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, defaultJoinConfigDir, jfDefault.configDir)
 	assert.Equal(t, defaultJoinDataDir, jfDefault.dataDir)
-	assert.True(t, jfDefault.xrayGroupReadable)
 	assert.Equal(t, "wgj_env_token_example", jfDefault.token)
 
 	// 2. Custom --data-dir alone falls back configDir to dataDir for isolated runs.
@@ -1204,7 +1213,7 @@ func TestParseJoinFlagsSplitDirsAndTokenFile(t *testing.T) {
 	assert.Equal(t, defaultJoinConfigDir, jfExplicitDefaultData.configDir)
 	assert.Equal(t, defaultJoinDataDir, jfExplicitDefaultData.dataDir)
 
-	// 4. Explicit --config-dir + --data-dir + --xray-group-readable=false keeps directories split.
+	// 4. Explicit --config-dir + --data-dir keeps directories split.
 	customCfgDir := filepath.Join(dir, "etc-agent")
 	jfSplit, err := parseJoinFlags([]string{
 		"--server", "tls://tunnel.example.com:9443",
@@ -1212,12 +1221,10 @@ func TestParseJoinFlagsSplitDirsAndTokenFile(t *testing.T) {
 		"--ca-sha256", caFP,
 		"--config-dir", customCfgDir,
 		"--data-dir", customDataDir,
-		"--xray-group-readable=false",
 	}, noEnv, &errBuf)
 	require.NoError(t, err)
 	assert.Equal(t, customCfgDir, jfSplit.configDir)
 	assert.Equal(t, customDataDir, jfSplit.dataDir)
-	assert.False(t, jfSplit.xrayGroupReadable)
 
 	// 5. Explicit --config-out with custom --data-dir keeps default --config-dir.
 	customCfgOut := filepath.Join(dir, "out", "agent.json")
@@ -1384,13 +1391,13 @@ func TestRunJoinSplitConfigAndDataDirsAndNextSteps(t *testing.T) {
 		assert.NoError(t, <-srvErrCh)
 	}()
 
-	// Pre-create configDir as 0700 and dataDir as 0750 (matching systemd waygate-agent:xray layout).
+	// Pre-create configDir and dataDir strictly as 0700.
 	configDir := filepath.Join(dir, "etc-waygate-agent")
 	dataDir := filepath.Join(dir, "var-lib-waygate-agent")
 	require.NoError(t, os.MkdirAll(configDir, 0o700))
 	require.NoError(t, os.Chmod(configDir, 0o700))
-	require.NoError(t, os.MkdirAll(dataDir, 0o750))
-	require.NoError(t, os.Chmod(dataDir, 0o750))
+	require.NoError(t, os.MkdirAll(dataDir, 0o700))
+	require.NoError(t, os.Chmod(dataDir, 0o700))
 
 	tokenFile := filepath.Join(dir, "join-token.txt")
 	require.NoError(t, os.WriteFile(tokenFile, []byte(token1+"\n"), 0o600))
@@ -1432,19 +1439,26 @@ func TestRunJoinSplitConfigAndDataDirsAndNextSteps(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "reverse", parsed.Mode)
 	assert.Equal(t, 20, parsed.TunnelKeepaliveSec)
-	assert.True(t, parsed.XrayGroupReadable)
+	assert.False(t, parsed.KeepCoreOnExit)
 	assert.True(t, parsed.MirrorCacheEnabled)
 	assert.Equal(t, int(agent.DefaultMirrorCacheStaleTTL/time.Second), parsed.MirrorCacheStaleTTLSec)
 	assert.Equal(t, agent.DefaultMirrorCacheMaxEntries, parsed.MirrorCacheMaxEntries)
 	assert.Equal(t, int(agent.DefaultMirrorCacheMaxBytes), parsed.MirrorCacheMaxBytes)
+	assert.Equal(t, dataDir, parsed.DataDir)
 	assert.Equal(t, filepath.Join(dataDir, "state.json"), parsed.StatePath)
 	assert.Equal(t, filepath.Join(dataDir, "cores"), parsed.CoresDir)
-	assert.Equal(t, filepath.Join(dataDir, "xray-last-good.json"), parsed.XrayLastGoodPath)
+	assert.Equal(t, filepath.Join(dataDir, "runtime"), parsed.RuntimeDir)
+	assert.Equal(t, filepath.Join(dataDir, "logs"), parsed.LogsDir)
+	assert.Equal(t, filepath.Join(dataDir, "runtime", "xray", "config.json"), parsed.XrayConfigPath)
+	assert.Equal(t, filepath.Join(dataDir, "runtime", "xray", "last-good.json"), parsed.XrayLastGoodPath)
+	assert.Equal(t, filepath.Join(dataDir, "runtime", "singbox", "config.json"), parsed.SingboxConfigPath)
+	assert.Equal(t, filepath.Join(dataDir, "runtime", "singbox", "last-good.json"), parsed.SingboxLastGoodPath)
+	assert.Equal(t, filepath.Join(dataDir, "runtime", "haproxy", "haproxy.cfg"), parsed.HAProxyConfigPath)
 	assert.Equal(t, filepath.Join(configDir, "pki", "ca.crt"), parsed.CACertPath)
 	assert.Equal(t, filepath.Join(configDir, "pki", "node.crt"), parsed.ServerCertPath)
 	assert.Equal(t, filepath.Join(configDir, "pki", "node.key"), parsed.ServerKeyPath)
 
-	// Root join with --xray-group-readable=false prints chown warning and persists false.
+	// Root join prints chown warning.
 	configDir2 := filepath.Join(dir, "etc-waygate-agent-2")
 	var rootOut bytes.Buffer
 	err = runJoinWithEUID(context.Background(), []string{
@@ -1454,15 +1468,13 @@ func TestRunJoinSplitConfigAndDataDirsAndNextSteps(t *testing.T) {
 		"--name", "edge-split-02",
 		"--config-dir", configDir2,
 		"--data-dir", dataDir,
-		"--xray-group-readable=false",
 	}, func(string) string { return "" }, func() int { return 0 }, &rootOut, &errBuf)
 	require.NoError(t, err)
 	assert.Contains(t, rootOut.String(), "warning: join ran as root")
 	assert.Contains(t, rootOut.String(), "chown -R waygate-agent:waygate-agent "+configDir2)
 
-	parsed2, err := parseServeConfig([]string{"--config", filepath.Join(configDir2, "agent.json")}, func(string) string { return "" }, &errBuf)
+	_, err = parseServeConfig([]string{"--config", filepath.Join(configDir2, "agent.json")}, func(string) string { return "" }, &errBuf)
 	require.NoError(t, err)
-	assert.False(t, parsed2.XrayGroupReadable)
 
 	// Verify writeJoinNextSteps for default systemd path (root vs non-root) and custom --config-out.
 	var defRoot, defUser, customOut bytes.Buffer

@@ -33,8 +33,7 @@ func TestTLSCertStoreSyncPrunePermissionsAndSecurity(t *testing.T) {
 	certsDir := filepath.Join(base, "tls-certs")
 
 	store, err := NewTLSCertStore(TLSCertStoreConfig{
-		CertsDir:       certsDir,
-		AllowGroupRead: true,
+		CertsDir: certsDir,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, certsDir, store.Dir())
@@ -42,7 +41,7 @@ func TestTLSCertStoreSyncPrunePermissionsAndSecurity(t *testing.T) {
 	cert1, key1 := issueTestDomainCertPair(t, "edge1.example.com")
 	cert2, key2 := issueTestDomainCertPair(t, "edge2.example.com")
 
-	// Initial sync writes 0750 dir and 0640 PEM files when AllowGroupRead is enabled.
+	// Initial sync writes strict 0700 dir and 0600 PEM files.
 	resp1, err := store.Sync(proto.SyncTLSCertsRequest{
 		Certs: []proto.TLSCertSyncItem{
 			{Domain: "edge1.example.com", CertPEM: cert1, KeyPEM: key1},
@@ -56,11 +55,11 @@ func TestTLSCertStoreSyncPrunePermissionsAndSecurity(t *testing.T) {
 
 	dirInfo, err := os.Stat(certsDir)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o750), dirInfo.Mode().Perm())
+	assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
 
 	keyInfo, err := os.Stat(resp1.Synced[0].KeyPath)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o640), keyInfo.Mode().Perm())
+	assert.Equal(t, os.FileMode(0o600), keyInfo.Mode().Perm())
 
 	// Identical sync is idempotent and reports changed=false.
 	resp2, err := store.Sync(proto.SyncTLSCertsRequest{
@@ -168,11 +167,10 @@ func TestServerSyncTLSCertsEndpointAndReloadBehavior(t *testing.T) {
 	}
 
 	srv, err := NewServer(ServerConfig{
-		TunnelOnly:    true,
-		Role:          "node",
-		CoreManager:   coreMgr,
-		TLSCertsDir:   certsDir,
-		XrayGroupRead: false,
+		TunnelOnly:  true,
+		Role:        "node",
+		CoreManager: coreMgr,
+		TLSCertsDir: certsDir,
 	})
 	require.NoError(t, err)
 
@@ -221,7 +219,7 @@ func TestServerSyncTLSCertsEndpointAndReloadBehavior(t *testing.T) {
 	assert.False(t, resp2.CoreReloaded)
 	assert.Equal(t, 1, coreMgr.restartCall)
 
-	// Permissive 0600 file permissions when XrayGroupRead=false.
+	// Strict 0600 file permissions.
 	st, err := os.Stat(filepath.Join(certsDir, "node1.example.com.key"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), st.Mode().Perm())

@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -30,16 +30,19 @@ const (
 type persistedAgentState struct {
 	Version        int    `json:"version"`
 	ActiveCoreType string `json:"active_core_type"`
+	Stopped        bool   `json:"stopped,omitempty"`
 	UpdatedAt      string `json:"updated_at,omitempty"`
 }
 
 // CoreControllerConfig configures a thread-safe multi-core CoreController managing
-// none, xray, and haproxy lifecycles with lazy manager initialization and atomic
-// 0600 state persistence.
+// none, xray, haproxy, and singbox lifecycles with lazy manager initialization,
+// embedded process supervision, and atomic 0600 state persistence.
 type CoreControllerConfig struct {
 	InitialCoreType string
 	StatePath       string
 	CoresDir        string
+	Supervisor      *ProcessSupervisor
+	ErrorLog        *log.Logger
 	Clock           func() time.Time
 
 	XrayRunner              XrayRunner
@@ -47,7 +50,6 @@ type CoreControllerConfig struct {
 	XrayConfigPath          string
 	XrayLastGoodPath        string
 	XrayTempBaseDir         string
-	XrayAllowGroupRead      bool
 	XrayGRPCAddr            string
 	XrayGRPCClient          GRPCClient
 	XrayUserSyncer          *UserSyncer
@@ -70,7 +72,6 @@ type CoreControllerConfig struct {
 	SingboxConfigPath          string
 	SingboxLastGoodPath        string
 	SingboxTempBaseDir         string
-	SingboxAllowGroupRead      bool
 	SingboxReadinessCheck      func(ctx context.Context) error
 	SingboxHealthCheckAttempts int
 	SingboxHealthCheckInterval time.Duration
@@ -83,13 +84,14 @@ type CoreControllerConfig struct {
 // CoreController manages runtime core selection ("none", "xray", "haproxy", "singbox"),
 // installed-core detection, serialized switching/stopping, and atomic state persistence.
 type CoreController struct {
-	cfg          CoreControllerConfig
-	statePath    string
-	stateDirPerm os.FileMode
-	clock        func() time.Time
+	cfg       CoreControllerConfig
+	statePath string
+	errorLog  *log.Logger
+	clock     func() time.Time
 
 	opMu            sync.RWMutex
 	activeType      string
+	stopped         bool
 	activeMgr       CoreManager
 	noneMgr         *NoneCoreManager
 	xrayMgr         *XrayManager
@@ -126,23 +128,28 @@ func NewCoreController(cfg CoreControllerConfig) (*CoreController, error) {
 		clock = time.Now
 	}
 
-	initialType, err := resolveStartupCoreType(cleanStatePath, cfg.InitialCoreType)
+	initialType, stopped, err := resolveStartupCoreState(cleanStatePath, cfg.InitialCoreType)
 	if err != nil {
 		return nil, err
+	}
+	errLog := cfg.ErrorLog
+	if errLog == nil {
+		errLog = log.New(io.Discard, "", 0)
 	}
 
 	noneMgr := NewNoneCoreManager()
 	c := &CoreController{
-		cfg:          cfg,
-		statePath:    cleanStatePath,
-		stateDirPerm: resolveStateDirPerm(cleanStatePath, cfg.CoresDir),
-		clock:        clock,
-		activeType:   CoreTypeNone,
-		activeMgr:    noneMgr,
-		noneMgr:      noneMgr,
-		xrayMgr:      cfg.XrayManager,
-		haproxyMgr:   cfg.HAProxyManager,
-		singboxMgr:   cfg.SingboxManager,
+		cfg:        cfg,
+		statePath:  cleanStatePath,
+		errorLog:   errLog,
+		clock:      clock,
+		activeType: CoreTypeNone,
+		stopped:    stopped,
+		activeMgr:  noneMgr,
+		noneMgr:    noneMgr,
+		xrayMgr:    cfg.XrayManager,
+		haproxyMgr: cfg.HAProxyManager,
+		singboxMgr: cfg.SingboxManager,
 	}
 
 	if initialType != CoreTypeNone {
@@ -157,19 +164,101 @@ func NewCoreController(cfg CoreControllerConfig) (*CoreController, error) {
 	return c, nil
 }
 
-func resolveStartupCoreType(statePath, configuredCoreType string) (string, error) {
+func resolveStartupCoreState(statePath, configuredCoreType string) (string, bool, error) {
 	// Precedence: persisted state.json (if present and valid) > explicit config > "none".
-	persisted, found, err := loadPersistedCoreState(statePath)
+	persisted, stopped, found, err := loadPersistedCoreState(statePath)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if found {
-		return persisted, nil
+		return persisted, stopped, nil
 	}
 	if strings.TrimSpace(configuredCoreType) != "" {
-		return NormalizeCoreType(configuredCoreType)
+		ct, err := NormalizeCoreType(configuredCoreType)
+		return ct, false, err
 	}
-	return CoreTypeNone, nil
+	return CoreTypeNone, false, nil
+}
+
+// StartRuntime re-attaches to any surviving supervised core process from proc.json
+// or auto-starts the active core on boot when it was not intentionally stopped.
+// Errors are logged and never fail agent startup so the control plane remains reachable.
+func (c *CoreController) StartRuntime(ctx context.Context) {
+	if c == nil || c.cfg.Supervisor == nil {
+		return
+	}
+	c.opMu.Lock()
+	defer c.opMu.Unlock()
+
+	expected := c.activeType
+	if c.stopped {
+		expected = CoreTypeNone
+	}
+	reattached, err := c.cfg.Supervisor.Reattach(ctx, expected, c.processSpecForCore)
+	if err != nil {
+		c.errorLog.Printf("core runtime: reattach warning: %s", SanitizeError(err))
+	}
+	if reattached || c.activeType == CoreTypeNone || c.stopped {
+		return
+	}
+	cfgPath := c.activeConfigPathLocked()
+	if !isNonEmptyRegularFile(cfgPath) {
+		return
+	}
+	info := c.probeCoreLocked(ctx, c.activeType, c.activeType)
+	if !info.Available {
+		return
+	}
+	startCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	resp, rerr := c.activeMgr.Restart(startCtx, proto.RestartCoreRequest{})
+	if rerr != nil {
+		c.errorLog.Printf("core runtime: boot auto-start %s failed: %s", c.activeType, SanitizeError(rerr))
+	} else if !resp.Restarted && resp.Error != "" {
+		c.errorLog.Printf("core runtime: boot auto-start %s failed: %s", c.activeType, SanitizeText(resp.Error, 200))
+	}
+}
+
+func (c *CoreController) processSpecForCore(coreType string) (CoreProcessSpec, bool) {
+	switch coreType {
+	case CoreTypeXray:
+		if r, ok := c.effectiveXrayRunnerLocked().(*ExecXrayRunner); ok {
+			return r.processSpec()
+		}
+	case CoreTypeSingbox:
+		if r, ok := c.effectiveSingboxRunnerLocked().(*ExecSingboxRunner); ok {
+			return r.processSpec()
+		}
+	case CoreTypeHAProxy:
+		if r, ok := c.effectiveHAProxyRunnerLocked().(*ExecHAProxyRunner); ok {
+			return r.processSpec()
+		}
+	}
+	return CoreProcessSpec{}, false
+}
+
+func (c *CoreController) activeConfigPathLocked() string {
+	switch c.activeType {
+	case CoreTypeXray:
+		return c.cfg.XrayConfigPath
+	case CoreTypeSingbox:
+		return c.cfg.SingboxConfigPath
+	case CoreTypeHAProxy:
+		return c.cfg.HAProxyConfigPath
+	default:
+		return ""
+	}
+}
+
+func isNonEmptyRegularFile(p string) bool {
+	if strings.TrimSpace(p) == "" {
+		return false
+	}
+	fi, err := os.Lstat(p)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return false
+	}
+	return fi.Size() > 0
 }
 
 // ConfigureLiveTelemetry attaches gRPC traffic polling and live UserSyncer tracking
@@ -268,14 +357,22 @@ func (c *CoreController) ValidateConfig(ctx context.Context, req proto.ValidateC
 func (c *CoreController) ApplyConfig(ctx context.Context, req proto.ApplyCoreConfigRequest) (proto.ApplyCoreConfigResponse, error) {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
-	return c.activeMgr.ApplyConfig(ctx, req)
+	resp, err := c.activeMgr.ApplyConfig(ctx, req)
+	if err == nil && resp.Applied && !req.NoRestart && c.activeType != CoreTypeNone {
+		c.clearStoppedFlagLocked()
+	}
+	return resp, err
 }
 
 // Restart restarts the active core, serialized against core switches.
 func (c *CoreController) Restart(ctx context.Context, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error) {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
-	return c.activeMgr.Restart(ctx, req)
+	resp, err := c.activeMgr.Restart(ctx, req)
+	if err == nil && resp.Restarted && c.activeType != CoreTypeNone {
+		c.clearStoppedFlagLocked()
+	}
+	return resp, err
 }
 
 // RestartForCoreType atomically verifies that the active core matches expectedCoreType
@@ -288,7 +385,22 @@ func (c *CoreController) RestartForCoreType(ctx context.Context, expectedCoreTyp
 	if err := checkTargetCoreType(expectedCoreType, c.activeType); err != nil {
 		return proto.RestartCoreResponse{}, err
 	}
-	return c.activeMgr.Restart(ctx, req)
+	resp, err := c.activeMgr.Restart(ctx, req)
+	if err == nil && resp.Restarted && c.activeType != CoreTypeNone {
+		c.clearStoppedFlagLocked()
+	}
+	return resp, err
+}
+
+func (c *CoreController) clearStoppedFlagLocked() {
+	if !c.stopped {
+		return
+	}
+	if err := savePersistedCoreState(c.statePath, c.activeType, false, c.clock()); err != nil {
+		c.errorLog.Printf("core runtime: clear stopped flag failed: %s", SanitizeError(err))
+		return
+	}
+	c.stopped = false
 }
 
 // Reload gracefully reloads the active core, serialized against core switches.
@@ -382,7 +494,7 @@ func (c *CoreController) Activate(ctx context.Context, targetCore string) (proto
 	}
 
 	if target == prevType {
-		if err := savePersistedCoreState(c.statePath, target, c.clock(), c.stateDirPerm); err != nil {
+		if err := savePersistedCoreState(c.statePath, target, c.stopped, c.clock()); err != nil {
 			return proto.ActivateCoreResponse{}, err
 		}
 		return c.buildActivateResponseLocked(ctx, target, prevType, false), nil
@@ -393,7 +505,7 @@ func (c *CoreController) Activate(ctx context.Context, targetCore string) (proto
 		return proto.ActivateCoreResponse{}, err
 	}
 
-	if err := savePersistedCoreState(c.statePath, target, c.clock(), c.stateDirPerm); err != nil {
+	if err := savePersistedCoreState(c.statePath, target, false, c.clock()); err != nil {
 		// Fail closed: keep previous active core and attempt best-effort restart if we stopped it.
 		if stoppedPrevious {
 			c.rollbackRestartLocked(ctx, prevType)
@@ -402,11 +514,13 @@ func (c *CoreController) Activate(ctx context.Context, targetCore string) (proto
 	}
 
 	c.activeType = target
+	c.stopped = false
 	c.activeMgr = targetMgr
 	return c.buildActivateResponseLocked(ctx, target, prevType, stoppedPrevious), nil
 }
 
-// Stop stops the currently active core's systemd service without changing active core_type.
+// Stop stops the currently active core process without changing active core_type,
+// persisting stopped=true so agent restarts do not auto-start an intentionally stopped core.
 func (c *CoreController) Stop(ctx context.Context) (proto.StopCoreResponse, error) {
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
@@ -418,6 +532,7 @@ func (c *CoreController) Stop(ctx context.Context) (proto.StopCoreResponse, erro
 		}, nil
 	}
 	if err := c.stopCoreLocked(ctx, c.activeType); err != nil {
+		c.errorLog.Printf("core runtime: stop %s failed: %s", c.activeType, SanitizeError(err))
 		resp := proto.StopCoreResponse{
 			Stopped:  false,
 			CoreType: c.activeType,
@@ -427,6 +542,11 @@ func (c *CoreController) Stop(ctx context.Context) (proto.StopCoreResponse, erro
 			return resp, err
 		}
 		return resp, nil
+	}
+	if err := savePersistedCoreState(c.statePath, c.activeType, true, c.clock()); err != nil {
+		c.errorLog.Printf("core runtime: persist stopped flag failed: %s", SanitizeError(err))
+	} else {
+		c.stopped = true
 	}
 	return proto.StopCoreResponse{
 		Stopped:  true,
@@ -588,14 +708,16 @@ func (c *CoreController) stopPreviousIfRunningLocked(ctx context.Context, prevTy
 	if prevType == CoreTypeNone {
 		return false, nil
 	}
-	running := c.isCoreRunningLocked(ctx, prevType)
-	if !running {
+	wasRunning := c.isCoreRunningLocked(ctx, prevType)
+	// Always call stopCoreLocked even when not currently running so any pending
+	// crash-backoff auto-restart timer for prevType is unconditionally canceled.
+	if err := c.stopCoreLocked(ctx, prevType); err != nil {
+		if wasRunning || !errors.Is(err, ErrUnsupportedCoreOperation) {
+			return false, fmt.Errorf("agent: stop previous core %s: %w", prevType, err)
+		}
 		return false, nil
 	}
-	if err := c.stopCoreLocked(ctx, prevType); err != nil {
-		return false, fmt.Errorf("agent: stop previous core %s: %w", prevType, err)
-	}
-	return true, nil
+	return wasRunning, nil
 }
 
 func (c *CoreController) rollbackRestartLocked(ctx context.Context, prevType string) {
@@ -739,7 +861,6 @@ func (c *CoreController) ensureXrayManagerLocked() (*XrayManager, error) {
 		ConfigPath:          c.cfg.XrayConfigPath,
 		LastGoodPath:        c.cfg.XrayLastGoodPath,
 		TempBaseDir:         c.cfg.XrayTempBaseDir,
-		AllowGroupRead:      c.cfg.XrayAllowGroupRead,
 		Runner:              c.cfg.XrayRunner,
 		GRPCClient:          grpcClient,
 		UserSyncer:          c.cfg.XrayUserSyncer,
@@ -807,7 +928,6 @@ func (c *CoreController) ensureSingboxManagerLocked() (*SingboxManager, error) {
 		ConfigPath:          c.cfg.SingboxConfigPath,
 		LastGoodPath:        c.cfg.SingboxLastGoodPath,
 		TempBaseDir:         c.cfg.SingboxTempBaseDir,
-		AllowGroupRead:      c.cfg.SingboxAllowGroupRead,
 		Runner:              c.cfg.SingboxRunner,
 		ReadinessCheck:      c.cfg.SingboxReadinessCheck,
 		HealthCheckAttempts: c.cfg.SingboxHealthCheckAttempts,
@@ -972,56 +1092,39 @@ func (c *CoreController) probeCoreLocked(ctx context.Context, coreType, activeTy
 	return info
 }
 
-func loadPersistedCoreState(statePath string) (string, bool, error) {
+func loadPersistedCoreState(statePath string) (string, bool, bool, error) {
 	if strings.TrimSpace(statePath) == "" {
-		return "", false, nil
+		return "", false, false, nil
 	}
 	data, err := readFileNoSymlinkWithMaxPerm(statePath, maxStateFileBytes, fileMode)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", false, nil
+			return "", false, false, nil
 		}
-		return "", false, fmt.Errorf("agent: read state file: %w", err)
+		return "", false, false, fmt.Errorf("agent: read state file: %w", err)
 	}
 	var st persistedAgentState
 	if err := proto.DecodeStrict(bytes.NewReader(data), &st, maxStateFileBytes); err != nil {
-		return "", false, fmt.Errorf("agent: parse state file: %w", err)
+		return "", false, false, fmt.Errorf("agent: parse state file: %w", err)
 	}
 	if st.Version != persistedStateVersion {
-		return "", false, fmt.Errorf("agent: unsupported state file version %d", st.Version)
+		return "", false, false, fmt.Errorf("agent: unsupported state file version %d", st.Version)
 	}
 	coreType, err := NormalizeCoreType(st.ActiveCoreType)
 	if err != nil {
-		return "", false, fmt.Errorf("agent: invalid state file core_type: %w", err)
+		return "", false, false, fmt.Errorf("agent: invalid state file core_type: %w", err)
 	}
-	return coreType, true, nil
+	return coreType, st.Stopped, true, nil
 }
 
-func resolveStateDirPerm(cleanStatePath, coresDir string) os.FileMode {
-	if cleanStatePath == "" || strings.TrimSpace(coresDir) == "" {
-		return dirMode
-	}
-	stateDir := filepath.Clean(filepath.Dir(cleanStatePath))
-	if stateDir == "" || stateDir == "." || stateDir == string(filepath.Separator) {
-		return dirMode
-	}
-	cleanCores := filepath.Clean(strings.TrimSpace(coresDir))
-	if cleanCores == stateDir || strings.HasPrefix(cleanCores, stateDir+string(filepath.Separator)) {
-		return groupReadDirMode
-	}
-	return dirMode
-}
-
-func savePersistedCoreState(statePath, coreType string, now time.Time, maxDirPerm os.FileMode) error {
+func savePersistedCoreState(statePath, coreType string, stopped bool, now time.Time) error {
 	if strings.TrimSpace(statePath) == "" {
 		return nil
-	}
-	if maxDirPerm == 0 {
-		maxDirPerm = dirMode
 	}
 	payload := persistedAgentState{
 		Version:        persistedStateVersion,
 		ActiveCoreType: coreType,
+		Stopped:        stopped,
 		UpdatedAt:      now.UTC().Format(time.RFC3339),
 	}
 	data, err := json.Marshal(payload)
@@ -1029,7 +1132,7 @@ func savePersistedCoreState(statePath, coreType string, now time.Time, maxDirPer
 		return fmt.Errorf("agent: encode state file: %w", err)
 	}
 	data = append(data, '\n')
-	if err := writeFileAtomicWithMode(statePath, data, maxDirPerm, fileMode); err != nil {
+	if err := writeFileAtomicWithMode(statePath, data, dirMode, fileMode); err != nil {
 		return fmt.Errorf("agent: persist state file: %w", err)
 	}
 	return nil

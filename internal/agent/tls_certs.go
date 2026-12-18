@@ -26,12 +26,11 @@ var (
 
 // TLSCertStoreConfig configures deterministic non-symlink storage for node-scoped TLS certs.
 type TLSCertStoreConfig struct {
-	CertsDir       string
-	AllowGroupRead bool
+	CertsDir string
 }
 
 // TLSCertStore persists and prunes control-plane-managed ACME TLS certificates on disk
-// with strict symlink refusal and 0600/0640 permissions.
+// with strict symlink refusal and 0700/0600 permissions.
 type TLSCertStore struct {
 	certsDir string
 	dirPerm  os.FileMode
@@ -51,10 +50,6 @@ func NewTLSCertStore(cfg TLSCertStoreConfig) (*TLSCertStore, error) {
 	}
 	dirPerm := dirMode
 	filePerm := fileMode
-	if cfg.AllowGroupRead {
-		dirPerm = groupReadDirMode
-		filePerm = groupReadFileMode
-	}
 	if _, statErr := os.Lstat(cleanDir); statErr == nil {
 		if err := ensureDirNoSymlinkWithMaxPerm(cleanDir, dirPerm); err != nil {
 			return nil, err

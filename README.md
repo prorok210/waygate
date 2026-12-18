@@ -103,17 +103,17 @@ waygate-agent version
 waygate-agent join --server <tls://host:port|wss://host/path> \
   [--token-file <0600-path> | --token <one-time-token>] --ca-sha256 <hex-fingerprint> \
   [--name <node>] [--config-dir /etc/waygate-agent] \
-  [--data-dir /var/lib/waygate-agent] [--config-out <path>] \
-  [--xray-group-readable=true] [--serve]
+  [--data-dir /var/lib/waygate-agent] [--config-out <path>] [--serve]
 waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
-  [--core-type none|xray|haproxy] [--state-path <path>] \
+  [--core-type none|xray|singbox|haproxy] [--data-dir /var/lib/waygate-agent] \
+  [--state-path <path>] [--runtime-dir <path>] [--logs-dir <path>] \
+  [--keep-core-on-exit] \
   --ca-cert <path> --cert <path> --key <path> \
-  [--allowed-client-cn waygated] [--xray-config /etc/xray/config.json] \
-  [--xray-last-good <path>] [--xray-group-readable] \
-  [--xray-bin xray] [--xray-service xray] \
+  [--allowed-client-cn waygated] [--xray-config <path>] \
+  [--xray-last-good <path>] [--xray-bin xray] \
   [--xray-grpc-addr 127.0.0.1:10085] \
-  [--haproxy-bin /usr/sbin/haproxy] [--haproxy-config-path /etc/haproxy/haproxy.cfg] \
-  [--haproxy-service-name haproxy] \
+  [--singbox-bin sing-box] [--singbox-config <path>] [--singbox-last-good <path>] \
+  [--haproxy-bin haproxy] [--haproxy-config-path <path>] \
   [--proc-root /proc] [--disk-path /] \
   [--probe-default-url https://api.ipify.org]
 ```
@@ -123,7 +123,8 @@ waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \
 - `--role` (`role`) accepts `node` (default `node`).
 - `listen_addr` defaults to `127.0.0.1:9223` and accepts `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal private/public IPv4/IPv6 address (protected by strict TLS 1.3 mTLS; hostnames, link-local, multicast, zoned IPs, and invalid ports are rejected).
 - `xray_grpc_addr` accepts loopback only (default `127.0.0.1:10085`, since Xray gRPC has no built-in authentication).
-- `--xray-group-readable` (`xray_group_readable`) enables `0750`/`0640` permissions for Xray config directories and files under `root:xray` privilege separation (default `0700`/`0600`).
+- `--data-dir` (`data_dir`, default `/var/lib/waygate-agent`) stores all runtime state strictly with `0700`/`0600` permissions: `state.json`, `cores/`, `runtime/` (configs, `last-good`, `proc.json`), `logs/core.log` (`core.log.1`), `tls-certs/`, and `mirrors/`. No `polkit` rules, `/etc/{xray,sing-box,haproxy}` directories, or per-core systemd units are needed.
+- `--keep-core-on-exit` (`keep_core_on_exit`, default `false`) leaves the supervised proxy core running across `waygate-agent` restarts when paired with `KillMode=process` in `waygate-agent.service`; the restarted agent re-attaches via `runtime/proc.json`.
 - `SIGHUP` hot-reloads server mTLS certificates and CA without dropping the listener.
 
 ## Topologies & Transports
@@ -198,20 +199,25 @@ Key constraints:
   "listen_addr": "10.250.0.2:9223",
   "role": "node",
   "core_type": "xray",
+  "data_dir": "/var/lib/waygate-agent",
   "state_path": "/var/lib/waygate-agent/state.json",
+  "cores_dir": "/var/lib/waygate-agent/cores",
+  "runtime_dir": "/var/lib/waygate-agent/runtime",
+  "logs_dir": "/var/lib/waygate-agent/logs",
+  "keep_core_on_exit": false,
   "ca_cert_path": "/etc/waygate-agent/pki/ca.crt",
   "server_cert_path": "/etc/waygate-agent/pki/node.crt",
   "server_key_path": "/etc/waygate-agent/pki/node.key",
   "allowed_client_cn": "waygated",
-  "xray_config_path": "/etc/xray/config.json",
-  "xray_last_good_path": "/var/lib/waygate-agent/xray-last-good.json",
-  "xray_group_readable": true,
+  "xray_config_path": "/var/lib/waygate-agent/runtime/xray/config.json",
+  "xray_last_good_path": "/var/lib/waygate-agent/runtime/xray/last-good.json",
   "xray_bin": "/usr/local/bin/xray",
-  "xray_service": "xray",
   "xray_grpc_addr": "127.0.0.1:10085",
   "haproxy_bin": "/usr/sbin/haproxy",
-  "haproxy_config_path": "/etc/haproxy/haproxy.cfg",
-  "haproxy_service_name": "haproxy",
+  "haproxy_config_path": "/var/lib/waygate-agent/runtime/haproxy/haproxy.cfg",
+  "singbox_bin": "/usr/local/bin/sing-box",
+  "singbox_config_path": "/var/lib/waygate-agent/runtime/singbox/config.json",
+  "singbox_last_good_path": "/var/lib/waygate-agent/runtime/singbox/last-good.json",
   "proc_root": "/proc",
   "disk_path": "/",
   "probe_default_url": "https://api.ipify.org"

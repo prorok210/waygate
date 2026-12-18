@@ -107,14 +107,14 @@ type CumulativeTrafficCollector interface {
 	CollectCumulativeTraffic(ctx context.Context) (CumulativeTrafficMetrics, error)
 }
 
-// InstanceInspector is an optional runner interface exposing a unique systemd/process
-// invocation identity so callers can detect external restarts or crashes.
+// InstanceInspector is an optional runner interface exposing a unique supervised process
+// instance identity so callers can detect external restarts, reloads, or crashes.
 type InstanceInspector interface {
 	InstanceID(ctx context.Context) (string, error)
 }
 
 // ServiceStopper is an optional interface implemented by runners and core managers
-// that support stopping the underlying systemd unit (`systemctl stop <service>`).
+// that support stopping the managed proxy core process.
 type ServiceStopper interface {
 	Stop(ctx context.Context) error
 }
@@ -189,75 +189,9 @@ func runBoundedCommand(ctx context.Context, timeout time.Duration, bin string, a
 	return out.String(), err
 }
 
-func checkSystemdServiceActive(ctx context.Context, timeout time.Duration, systemctlBin, serviceName string) (bool, error) {
-	_, err := runBoundedCommand(ctx, timeout, systemctlBin, "is-active", "--quiet", serviceName)
-	if err == nil {
-		return true, nil
-	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
-		return false, nil
-	}
-	return false, err
-}
-
-func inspectSystemdInstanceID(ctx context.Context, timeout time.Duration, systemctlBin, serviceName string) (string, error) {
-	out, err := runBoundedCommand(
-		ctx,
-		timeout,
-		systemctlBin,
-		"show",
-		"-p", "InvocationID",
-		"-p", "MainPID",
-		"-p", "ExecMainStartTimestampMonotonic",
-		serviceName,
-	)
-	if err != nil {
-		return "", fmt.Errorf("instance inspect failed: %w", err)
-	}
-	return parseSystemdInstanceID(out), nil
-}
-
-func parseSystemdInstanceID(out string) string {
-	var invID, mainPID, startMono string
-	for _, rawLine := range strings.Split(out, "\n") {
-		line := strings.TrimSpace(rawLine)
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		v = strings.TrimSpace(v)
-		switch k {
-		case "InvocationID":
-			invID = v
-		case "MainPID":
-			mainPID = v
-		case "ExecMainStartTimestampMonotonic":
-			startMono = v
-		}
-	}
-	if mainPID == "" || mainPID == "0" {
-		return ""
-	}
-	return SanitizeText(fmt.Sprintf("%s:%s:%s", invID, mainPID, startMono), 160)
-}
-
 func validateExecutableToken(s string) error {
 	if strings.TrimSpace(s) == "" || strings.TrimSpace(s) != s || containsControl(s) || strings.ContainsRune(s, 0) {
 		return errors.New("must be non-empty without control characters")
-	}
-	return nil
-}
-
-func validateServiceName(s string) error {
-	if s == "" || len(s) > 128 || strings.HasPrefix(s, "-") {
-		return errors.New("must be 1..128 chars and not start with '-'")
-	}
-	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' || r == '@' {
-			continue
-		}
-		return errors.New("contains forbidden characters")
 	}
 	return nil
 }
