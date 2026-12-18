@@ -365,7 +365,19 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(5500), gotSub.TrafficUsedBytes)
 	assert.Equal(t, xray.UserStatusLimited, gotSub.Status)
-	assert.Greater(t, entryRunner.reloadCount(), reloadsBefore, "singbox node must gracefully reload when quota disables user")
+	assert.Equal(t, reloadsBefore, entryRunner.reloadCount(), "quota transition must not silently reload singbox")
+
+	pending, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.True(t, pending.HasPending)
+	require.Len(t, pending.Nodes, 1)
+	assert.Equal(t, entryNode.ID, pending.Nodes[0].NodeID)
+	assert.Equal(t, RestartModeReloadDisruptive, pending.Nodes[0].RestartMode)
+
+	applyRes, err := syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, applyRes.AppliedCount)
+	assert.Greater(t, entryRunner.reloadCount(), reloadsBefore, "explicit ApplyPendingChanges must reload singbox and disable limited user")
 
 	entryCfgAfterQuota, err := entryMgr.GetConfig(ctx)
 	require.NoError(t, err)

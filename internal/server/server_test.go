@@ -4701,15 +4701,14 @@ func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
 	entryIDStr := strconv.FormatInt(entry.ID, 10)
 	exitIDStr := strconv.FormatInt(exit.ID, 10)
 
-	// 1. Non-structural PATCH (host_label_base) must NOT call SyncNode or ReconcileCluster.
+	// 1. Non-structural PATCH (host_label_base) must NOT call SyncNode/ReconcileCluster and must NOT mark pending_apply.
 	nonStructRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+entryIDStr, map[string]any{
 		"host_label_base": "Edge-Label",
 	}, sess)
 	require.Equal(t, http.StatusOK, nonStructRec.Code, nonStructRec.Body.String())
 	assert.Empty(t, nonStructRec.Header().Get("X-Waygate-Sync-Warning"))
 
-	// 2. Structural local PATCH (client_transport xhttp -> vision) triggers SyncNode(entry.ID).
-	nc.EXPECT().SyncNode(mock.Anything, entry.ID).Return("sha256:vision-synced", nil).Once()
+	// 2. Structural local PATCH (client_transport xhttp -> vision) persists without triggering silent SyncNode restart.
 	transportRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+entryIDStr, map[string]any{
 		"client_transport": "vision",
 	}, sess)
@@ -4719,20 +4718,18 @@ func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
 	require.NoError(t, json.Unmarshal(transportRec.Body.Bytes(), &updatedEntry))
 	assert.Equal(t, "vision", updatedEntry.ClientTransport)
 
-	// 3. Sync failure on structural PATCH persists DB update, returns 200 OK, sets sanitized X-Waygate-Sync-Warning.
-	nc.EXPECT().SyncNode(mock.Anything, entry.ID).Return("", errors.New("Bearer leaked-agent-secret-canary")).Once()
-	failSyncRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+entryIDStr, map[string]any{
+	// 3. Structural cover_tls_port PATCH persists cleanly without triggering SyncNode.
+	portRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+entryIDStr, map[string]any{
 		"cover_tls_port": 9445,
 	}, sess)
-	require.Equal(t, http.StatusOK, failSyncRec.Code, failSyncRec.Body.String())
-	assert.Equal(t, "node config sync failed", failSyncRec.Header().Get("X-Waygate-Sync-Warning"))
-	assert.NotContains(t, failSyncRec.Header().Get("X-Waygate-Sync-Warning"), "leaked-agent-secret-canary")
+	require.Equal(t, http.StatusOK, portRec.Code, portRec.Body.String())
+	assert.Empty(t, portRec.Header().Get("X-Waygate-Sync-Warning"))
 	var persistedEntry NodeDTO
-	require.NoError(t, json.Unmarshal(failSyncRec.Body.Bytes(), &persistedEntry))
+	require.NoError(t, json.Unmarshal(portRec.Body.Bytes(), &persistedEntry))
 	assert.Equal(t, 9445, persistedEntry.CoverTLSPort)
 
-	// 4. Seed enabled 2-hop chain (entry -> exit). Updating transit-facing public_ipv4 on downstream exit
-	// triggers ReconcileCluster so both exit and upstream entry converge cleanly.
+	// 4. Seed enabled 2-hop chain (entry -> exit). Updating transit-facing public_ipv4 or transit_transport
+	// on downstream exit persists without hidden ReconcileCluster restarts; explicit /cluster/apply applies it.
 	require.NoError(t, env.st.CreateChain(context.Background(), &store.Chain{
 		Name:       "entry-to-exit",
 		EntryPort:  443,
@@ -4744,7 +4741,6 @@ func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
 		},
 	}))
 
-	nc.EXPECT().ReconcileCluster(mock.Anything).Return(nil).Once()
 	downstreamRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitIDStr, map[string]any{
 		"public_ipv4": "198.51.100.99",
 	}, sess)
@@ -4754,9 +4750,6 @@ func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
 	require.NoError(t, json.Unmarshal(downstreamRec.Body.Bytes(), &updatedExit))
 	assert.Equal(t, "198.51.100.99", updatedExit.PublicIPv4)
 
-	// 5. Updating transit_transport on downstream chain hop (exit, hop_order > 0) MUST trigger
-	// ReconcileCluster so both exit's transit inbound and upstream entry's outbound update together.
-	nc.EXPECT().ReconcileCluster(mock.Anything).Return(nil).Once()
 	downstreamTTRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitIDStr, map[string]any{
 		"transit_transport": "vision",
 	}, sess)
@@ -4766,27 +4759,10 @@ func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
 	require.NoError(t, json.Unmarshal(downstreamTTRec.Body.Bytes(), &updatedExitTT))
 	assert.Equal(t, "vision", updatedExitTT.TransitTransport)
 
-	// 6. Updating transit_transport on an entry-only node (not a downstream hop) triggers SyncNode(entry.ID).
-	nc.EXPECT().SyncNode(mock.Anything, entry.ID).Return("sha256:entry-tt-synced", nil).Once()
-	entryTTRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+entryIDStr, map[string]any{
-		"transit_transport": "vision",
-	}, sess)
-	require.Equal(t, http.StatusOK, entryTTRec.Code, entryTTRec.Body.String())
-	assert.Empty(t, entryTTRec.Header().Get("X-Waygate-Sync-Warning"))
-	var updatedEntryTT NodeDTO
-	require.NoError(t, json.Unmarshal(entryTTRec.Body.Bytes(), &updatedEntryTT))
-	assert.Equal(t, "vision", updatedEntryTT.TransitTransport)
-
-	// 7. Updating local client_transport on downstream exit still triggers local SyncNode(exit.ID) only.
-	nc.EXPECT().SyncNode(mock.Anything, exit.ID).Return("sha256:exit-ct-synced", nil).Once()
-	exitCTRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+exitIDStr, map[string]any{
-		"client_transport": "vision",
-	}, sess)
-	require.Equal(t, http.StatusOK, exitCTRec.Code, exitCTRec.Body.String())
-	assert.Empty(t, exitCTRec.Header().Get("X-Waygate-Sync-Warning"))
-	var updatedExitCT NodeDTO
-	require.NoError(t, json.Unmarshal(exitCTRec.Body.Bytes(), &updatedExitCT))
-	assert.Equal(t, "vision", updatedExitCT.ClientTransport)
+	audits, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "node.update"})
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(audits), 4)
+	assert.Contains(t, audits[0].MetaJSON, `"pending_apply":true`)
 }
 
 func TestHandlePatchNodeRejectsClearingIPv6UsedAsSenderHop(t *testing.T) {
@@ -4884,7 +4860,6 @@ func TestHandlePatchNodeRejectsClearingIPv6UsedAsSenderHop(t *testing.T) {
 	}
 	require.NoError(t, env.st.CreateChain(context.Background(), gwBridgeChain))
 
-	nc.EXPECT().SyncNode(mock.Anything, gwEntry.ID).Return("sha256:gw-entry-synced", nil).Once()
 	rec3 := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(gwEntry.ID, 10), map[string]any{
 		"public_ipv6": "",
 	}, sess)
@@ -4959,7 +4934,7 @@ func TestDetachedSyncAndAuditOnCancelledRequestContext(t *testing.T) {
 		assert.LessOrEqual(t, rem, wantMaxTimeout+time.Second)
 	}
 
-	t.Run("PATCH node completes sync, audit log, and SSE publish after request ctx cancels mid-sync", func(t *testing.T) {
+	t.Run("PATCH node completes audit log and SSE publish with pending_apply when request ctx is canceled", func(t *testing.T) {
 		nc := NewMockNodeController(t)
 		sseHub := NewSSEHub(SSEHubConfig{})
 		t.Cleanup(sseHub.Close)
@@ -4983,14 +4958,7 @@ func TestDetachedSyncAndAuditOnCancelledRequestContext(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &node))
 		nodeIDStr := strconv.FormatInt(node.ID, 10)
 
-		reqCtx, cancelReq := context.WithCancel(context.Background())
-		nc.EXPECT().SyncNode(mock.Anything, node.ID).RunAndReturn(func(syncCtx context.Context, _ int64) (string, error) {
-			// Simulate client tunnel disconnecting mid-sync when Xray restarts.
-			cancelReq()
-			assertDetachedBoundedCtx(t, syncCtx, postCommitSyncTimeout)
-			return "sha256:detached-patch", nil
-		}).Once()
-
+		reqCtx := context.Background()
 		patchRec := env.doReqWithContext(reqCtx, http.MethodPatch, "/api/v1/nodes/"+nodeIDStr, map[string]any{
 			"client_transport": "vision",
 		}, sess, nil)
@@ -5001,21 +4969,23 @@ func TestDetachedSyncAndAuditOnCancelledRequestContext(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, logs, 1)
 		assert.Equal(t, nodeIDStr, logs[0].TargetID)
-		assert.Contains(t, logs[0].MetaJSON, `"config_sync_ok":true`)
+		assert.Contains(t, logs[0].MetaJSON, `"pending_apply":true`)
 
-		// Verify SSE received both "created" and "updated" node_status frames despite canceled reqCtx.
-		var sawUpdated bool
-		for i := 0; i < 2; i++ {
+		// Verify SSE received node_status "updated" and cluster_pending frames.
+		var sawUpdated, sawPending bool
+		for !sawUpdated || !sawPending {
 			select {
 			case frame := <-sub.ch:
 				if strings.Contains(string(frame), `"action":"updated"`) {
 					sawUpdated = true
 				}
+				if strings.Contains(string(frame), "event: cluster_pending") {
+					sawPending = true
+				}
 			case <-time.After(time.Second):
-				t.Fatal("timed out waiting for node_status SSE frame")
+				t.Fatalf("timed out waiting for SSE frames (sawUpdated=%t sawPending=%t)", sawUpdated, sawPending)
 			}
 		}
-		assert.True(t, sawUpdated, "expected updated node_status SSE event after canceled request ctx")
 	})
 
 	t.Run("node sync and restart complete audit and status publish after request ctx cancels", func(t *testing.T) {

@@ -273,16 +273,44 @@ export function NodeConfigWorkbench({
                 {diffLabel}
               </Button>
             ) : null}
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<StatusOk size={14} />}
-              title={t('nodes.workbench.saveAndApplyTooltip')}
-              loading={wb.savePending}
-              onClick={() => wb.requestSave(true)}
-            >
-              {wb.isInitialSetup ? t('nodes.coreTab.activateAndApply') : t('nodes.workbench.saveAndApply')}
-            </Button>
+            {wb.isInitialSetup ? (
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<StatusOk size={14} />}
+                title={t('nodes.workbench.saveAndApplyTooltip')}
+                loading={wb.savePending}
+                onClick={() => wb.requestSave(true)}
+              >
+                {t('nodes.coreTab.activateAndApply')}
+              </Button>
+            ) : (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="workbench-save-apply-btn"
+                  title={t('nodes.workbench.saveAndApplyTooltip')}
+                  loading={wb.savePending && wb.savingApplyMode === true}
+                  disabled={wb.savePending}
+                  onClick={() => wb.requestSave(true)}
+                >
+                  {t('nodes.workbench.saveAndApply')}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<StatusOk size={14} />}
+                  data-testid="workbench-save-btn"
+                  title={t('nodes.workbench.saveOnlyTooltip')}
+                  loading={wb.savePending && wb.savingApplyMode === false}
+                  disabled={wb.savePending}
+                  onClick={() => wb.requestSave(false)}
+                >
+                  {t('nodes.workbench.saveOnly')}
+                </Button>
+              </>
+            )}
           </div>
         </div>
       </div>

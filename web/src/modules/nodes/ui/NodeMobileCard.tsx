@@ -19,12 +19,19 @@ import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodeMobileCardProps {
   node: NodeDTO;
+  pendingBadge?: ReactNode;
   mirrorBadge?: ReactNode;
   ipBadges?: ReactNode;
   extraErrors?: readonly NodeErrorEntry[];
 }
 
-export function NodeMobileCard({ node, mirrorBadge, ipBadges, extraErrors = [] }: NodeMobileCardProps) {
+export function NodeMobileCard({
+  node,
+  pendingBadge,
+  mirrorBadge,
+  ipBadges,
+  extraErrors = [],
+}: NodeMobileCardProps) {
   const { t } = useI18n();
   const linkStatus = getNodeAgentLinkStatus(node);
   const linkTone: StatusTone = linkStatus === 'online' ? 'ok' : linkStatus === 'pending' ? 'info' : 'crit';
@@ -74,8 +81,9 @@ export function NodeMobileCard({ node, mirrorBadge, ipBadges, extraErrors = [] }
           </span>
         )}
         <NodeTransportBadges node={node} />
-        {mirrorBadge || ipBadges ? (
+        {pendingBadge || mirrorBadge || ipBadges ? (
           <div className="flex flex-wrap items-center gap-1.5">
+            {pendingBadge}
             {mirrorBadge}
             {ipBadges}
           </div>

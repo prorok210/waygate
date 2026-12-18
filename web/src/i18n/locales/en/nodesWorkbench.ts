@@ -63,8 +63,9 @@ export const nodesWorkbenchEn = {
   validateDryRun: 'Validate',
   validateDryRunTooltip:
     'Check schema on the control plane and run xray -test / haproxy -c on the live agent without applying',
-  saveOnly: 'Save Only',
-  saveOnlyTooltip: 'Store draft in control-plane database without syncing to the agent',
+  saveOnly: 'Save',
+  saveOnlyTooltip:
+    'Save configuration in the control plane without restarting the proxy core. Apply later from Pending Changes.',
   saveAndApply: 'Save & Apply',
   saveAndApplyTooltip: 'Save draft, deploy rendered config to the agent, and reload the proxy core',
   resetDialogTitle: 'Reset to Builder Configuration?',
@@ -86,7 +87,7 @@ export const nodesWorkbenchEn = {
   operationFailedTitle: 'Operation failed',
   codeEditorHint: 'Tab to indent · Shift+Tab to outdent · Esc to exit',
   savedAppliedToast: 'Configuration saved & applied',
-  savedPendingToast: 'Configuration saved (pending sync)',
+  savedPendingToast: 'Configuration saved — awaiting Apply',
   renderedHashDesc: 'Rendered hash {{hash}}',
   applyDeferredFallback:
     'Configuration was saved in the control-plane database, but applying to the live agent failed.',

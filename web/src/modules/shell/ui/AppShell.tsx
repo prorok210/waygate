@@ -2,10 +2,17 @@ import { useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { SSEConnectionState } from '@/api/sseClient';
-import type { AdminIdentity, AlertEventDTO, AlertMuteDTO, IPRotationDTO } from '@/api/types';
+import type {
+  AdminIdentity,
+  AlertEventDTO,
+  AlertMuteDTO,
+  ClusterPendingChangesResponse,
+  IPRotationDTO,
+} from '@/api/types';
 import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { countUnmutedFiringAlerts } from '@/modules/alerts';
+import { ApplyChangesModal, PendingChangesBar, useClusterPending } from '@/modules/cluster';
 import { SSEContext } from '@/modules/live';
 import { useShellLiveData } from '../hooks/useShellLiveData';
 import { useSidebarExpanded } from '../hooks/useSidebarExpanded';
@@ -32,6 +39,7 @@ export interface AppShellProps {
   commandActions?: CommandPaletteAction[];
   defaultSidebarExpanded?: boolean;
   liveSync?: boolean;
+  pendingChanges?: ClusterPendingChangesResponse | null;
   onToast?: (input: ToastInput) => void;
   children: ReactNode;
 }
@@ -41,6 +49,11 @@ interface AppShellInternalProps extends AppShellProps {
   onNotificationsOpenChange: React.Dispatch<React.SetStateAction<boolean>>;
   commandOpen: boolean;
   onCommandOpenChange: React.Dispatch<React.SetStateAction<boolean>>;
+  applyModalOpen: boolean;
+  onApplyModalOpenChange: (open: boolean) => void;
+  applyingPending?: boolean;
+  applyPendingError?: string | null;
+  onConfirmApplyPending?: () => void;
   commandLoading?: boolean;
   mutingAlertIds?: ReadonlySet<number>;
   mutedAlertIds?: ReadonlySet<number>;
@@ -64,10 +77,16 @@ function AppShellLayout({
   commandEntities = [],
   commandActions,
   defaultSidebarExpanded = true,
+  pendingChanges,
   notificationsOpen,
   onNotificationsOpenChange,
   commandOpen,
   onCommandOpenChange,
+  applyModalOpen,
+  onApplyModalOpenChange,
+  applyingPending = false,
+  applyPendingError = null,
+  onConfirmApplyPending,
   commandLoading,
   mutingAlertIds,
   mutedAlertIds,
@@ -112,6 +131,12 @@ function AppShellLayout({
         mobileMenuButtonRef={mobileMenuButtonRef}
         activeRotation={activeRotation}
         onSignOut={onSignOut}
+      />
+
+      <PendingChangesBar
+        pending={pendingChanges}
+        applying={applyingPending}
+        onOpenModal={() => onApplyModalOpenChange(true)}
       />
 
       <div className="flex min-w-0 flex-1">
@@ -161,6 +186,15 @@ function AppShellLayout({
         quickActions={commandActions}
         loading={commandLoading}
       />
+
+      <ApplyChangesModal
+        open={applyModalOpen}
+        onOpenChange={onApplyModalOpenChange}
+        pending={pendingChanges}
+        applying={applyingPending}
+        applyError={applyPendingError}
+        onConfirmApply={() => onConfirmApplyPending?.()}
+      />
     </div>
   );
 }
@@ -168,6 +202,7 @@ function AppShellLayout({
 function AppShellView(props: AppShellProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [applyModalOpen, setApplyModalOpen] = useState(false);
 
   return (
     <AppShellLayout
@@ -176,6 +211,8 @@ function AppShellView(props: AppShellProps) {
       onNotificationsOpenChange={setNotificationsOpen}
       commandOpen={commandOpen}
       onCommandOpenChange={setCommandOpen}
+      applyModalOpen={applyModalOpen}
+      onApplyModalOpenChange={setApplyModalOpen}
     />
   );
 }
@@ -183,6 +220,21 @@ function AppShellView(props: AppShellProps) {
 function LiveAppShell(props: AppShellProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [applyModalOpen, setApplyModalOpen] = useState(false);
+
+  const pendingState = useClusterPending({
+    enabled: props.pendingChanges === undefined,
+    pendingOverride: props.pendingChanges ?? undefined,
+    onToast: props.onToast,
+    onApplySuccess: () => setApplyModalOpen(false),
+  });
+
+  const handleApplyModalOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      pendingState.clearError();
+    }
+    setApplyModalOpen(nextOpen);
+  };
 
   const live = useShellLiveData({
     notificationsOpen,
@@ -223,6 +275,12 @@ function LiveAppShell(props: AppShellProps) {
       onNotificationsOpenChange={setNotificationsOpen}
       commandOpen={commandOpen}
       onCommandOpenChange={setCommandOpen}
+      pendingChanges={props.pendingChanges !== undefined ? props.pendingChanges : pendingState.pending}
+      applyModalOpen={applyModalOpen}
+      onApplyModalOpenChange={handleApplyModalOpenChange}
+      applyingPending={pendingState.isApplying}
+      applyPendingError={pendingState.applyError}
+      onConfirmApplyPending={pendingState.applyChanges}
     />
   );
 }

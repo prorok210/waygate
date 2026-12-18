@@ -7,6 +7,7 @@ import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { clusterKeys } from '@/modules/cluster';
 import { providersKeys } from '@/modules/providers';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
 
@@ -74,6 +75,7 @@ export function useNodeDetail(rawId: string | undefined) {
     mutationFn: () => nodesApi.sync(validNodeId!),
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(validNodeId!) });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       toast({
         severity: 'success',
         title: t('nodes.toasts.syncedTitle'),
@@ -94,6 +96,7 @@ export function useNodeDetail(rawId: string | undefined) {
     onSuccess: (res) => {
       setRestartOpen(false);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(validNodeId!) });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       toast({
         severity: 'success',
         title: t('nodes.toasts.restartedTitle'),
@@ -138,6 +141,7 @@ export function useNodeDetail(rawId: string | undefined) {
     onSuccess: () => {
       setDeleteOpen(false);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       toast({ severity: 'success', title: t('nodes.toasts.nodeDeletedGeneric') });
       void navigate({ to: '/nodes' });
@@ -227,6 +231,7 @@ export function useNodeDetail(rawId: string | undefined) {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(validNodeId!, false) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.config(validNodeId!, true) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
 
       const resolvedCore = res.core_type || res.node.core_type || coreType;
       if (resolvedCore === 'none') {

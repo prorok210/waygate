@@ -11,6 +11,7 @@ import { MOCK_PROVIDER_CATALOG, STORY_NOW_UNIX } from './fixtures';
 import { MOCK_CLOUD_SERVERS, MOCK_CLOUD_SERVERS_BY_KIND } from './fixturesProviders';
 import { listMockIpChecks } from './ipStore';
 import { buildMockNodeMetricSummary, getMockNode, isMockNodeConfigured } from './nodeStore';
+import { isMockNodePending } from './pendingStore';
 import { listMockProviders } from './providerStore';
 
 export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
@@ -422,7 +423,7 @@ export function buildMockNodeConfig(nodeId: number): NodeConfigSnapshotDTO | nul
     rendered_hash: node.last_config_hash,
     deployed_config: rendered,
     deployed_hash: node.last_config_hash,
-    in_sync: node.last_error === '',
+    in_sync: node.last_error === '' && !isMockNodePending(node.id),
     secrets_masked: true,
   };
 }

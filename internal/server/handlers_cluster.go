@@ -435,6 +435,7 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 	s.reconcileNodeTLSCertsBestEffort(auditCtx, *node, "create")
 	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.create", "node", strconv.FormatInt(node.ID, 10), nodeAuditMeta(node))
 	s.publishNodeStatusFromModel("created", *node, false, "")
+	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusCreated, s.enrichNodeDTO(*node))
 }
 
@@ -705,11 +706,10 @@ func (s *Server) notifyNodePostUpdate(prevConnMode, prevAgentAddr, prevIPv4, pre
 }
 
 type lockedNodePatchResult struct {
-	prevNode  store.Node
-	node      *store.Node
-	auditMeta map[string]any
-	synced    bool
-	syncErr   error
+	prevNode       store.Node
+	node           *store.Node
+	auditMeta      map[string]any
+	pendingChanged bool
 }
 
 func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
@@ -727,18 +727,12 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 
 	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelPost()
-	if res.synced {
-		if refreshed, rerr := s.store.GetNodeByID(postCtx, node.ID); rerr == nil && refreshed != nil {
-			node = refreshed
-		}
-	}
 
 	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "node.update", "node", strconv.FormatInt(node.ID, 10), res.auditMeta)
 	s.notifyMirrorsAfterNodePatch(postCtx, res.prevNode, *node)
-	if res.synced {
-		s.publishNodeActionStatusIfNeeded(postCtx, node.ID, res.syncErr)
-	} else {
-		s.publishPatchedNodeStatus(postCtx, *node)
+	s.publishPatchedNodeStatus(postCtx, *node)
+	if res.pendingChanged || res.prevNode.Enabled != node.Enabled || normalizeCoreTypeForDiff(res.prevNode.CoreType) != normalizeCoreTypeForDiff(node.CoreType) {
+		s.publishClusterPendingUpdated()
 	}
 	writeJSON(w, http.StatusOK, s.enrichNodeDTO(*node))
 }
@@ -789,13 +783,12 @@ func (s *Server) executeLockedNodePatch(
 	s.reconcileNodeTLSCertsBestEffort(r.Context(), *node, "update")
 	s.notifyNodePostUpdate(prevNode.ConnectionMode, prevAgentAddr, prevIPv4, prevIPv6, node)
 	auditMeta := nodeAuditMeta(node)
-	synced, syncErr := s.maybeSyncNodeAfterPatch(w, r, prevNode, node, auditMeta)
+	pendingChanged := s.markNodePendingAfterPatch(prevNode, node, auditMeta)
 	return lockedNodePatchResult{
-		prevNode:  prevNode,
-		node:      node,
-		auditMeta: auditMeta,
-		synced:    synced,
-		syncErr:   syncErr,
+		prevNode:       prevNode,
+		node:           node,
+		auditMeta:      auditMeta,
+		pendingChanged: pendingChanged,
 	}, true
 }
 
@@ -1033,73 +1026,24 @@ func nodeLocalConfigChanged(prev, cur store.Node) bool {
 		prev.Enabled != cur.Enabled
 }
 
-func (s *Server) nodeIsDownstreamChainHop(ctx context.Context, nodeID int64) bool {
-	chains, err := s.store.ListChainsUsingNode(ctx, nodeID, true)
-	if err != nil {
-		return false
-	}
-	for _, c := range chains {
-		for _, h := range c.Hops {
-			if h.IsNode() && h.NodeID != nil && *h.NodeID == nodeID && h.HopOrder > 0 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// maybeSyncNodeAfterPatch pushes updated Xray configuration when structural node fields
-// change on an enabled node. Failures are logged and surfaced via X-Waygate-Sync-Warning
-// and audit metadata without rolling back the persisted node update.
-func (s *Server) maybeSyncNodeAfterPatch(
-	w http.ResponseWriter,
-	r *http.Request,
+// markNodePendingAfterPatch records audit metadata when structural node fields change
+// on an enabled configured node without triggering a hidden core restart.
+func (s *Server) markNodePendingAfterPatch(
 	prevNode store.Node,
 	node *store.Node,
 	auditMeta map[string]any,
-) (bool, error) {
-	if s.nodes == nil || node == nil || !node.Enabled || normalizeCoreTypeForDiff(node.CoreType) == core.CoreTypeNone {
-		return false, nil
+) bool {
+	if node == nil || !node.Enabled || normalizeCoreTypeForDiff(node.CoreType) == core.CoreTypeNone {
+		return false
 	}
-	changed, transitFacingChanged := nodeStructuralConfigChanged(prevNode, *node)
+	changed, _ := nodeStructuralConfigChanged(prevNode, *node)
 	if !changed {
-		return false, nil
-	}
-
-	var err error
-	syncCtx, cancelSync := detachedTimeoutContext(r.Context(), postCommitSyncTimeout)
-	defer cancelSync()
-	if (transitFacingChanged || !prevNode.Enabled) && s.nodeIsDownstreamChainHop(syncCtx, node.ID) {
-		err = s.nodes.ReconcileCluster(syncCtx)
-	} else {
-		_, err = s.nodes.SyncNode(syncCtx, node.ID)
-	}
-	if err != nil {
-		diag := extractReconcileDiagnostics(err, false)
-		logNodeID := node.ID
-		logNodeName := node.Name
-		if diag.NodeID > 0 {
-			logNodeID = diag.NodeID
-		}
-		if diag.NodeName != "" {
-			logNodeName = diag.NodeName
-		}
-		s.effectiveLogger().WarnContext(syncCtx, "node config sync failed after node update",
-			slog.Int64("node_id", logNodeID),
-			slog.String("node_name", logNodeName),
-			slog.String("stage", diag.Stage),
-			slog.String("err", diag.LogErr),
-		)
-		w.Header().Set("X-Waygate-Sync-Warning", "node config sync failed")
-		if auditMeta != nil {
-			auditMeta["config_sync_ok"] = false
-		}
-		return true, err
+		return false
 	}
 	if auditMeta != nil {
-		auditMeta["config_sync_ok"] = true
+		auditMeta["pending_apply"] = true
 	}
-	return true, nil
+	return true
 }
 
 func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Request, node *store.Node) bool {
@@ -1501,6 +1445,7 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *au
 	deletedNode := *existing
 	deletedNode.Enabled = false
 	s.publishNodeStatusFromModel("deleted", deletedNode, false, "")
+	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 
@@ -1550,6 +1495,7 @@ func (s *Server) routeNodeSync(w http.ResponseWriter, r *http.Request) {
 	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.sync", "node", strconv.FormatInt(id, 10), map[string]any{
 		"config_hash": hash,
 	})
+	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusOK, NodeSyncResponse{
 		OK:         true,
 		NodeID:     id,
@@ -1603,6 +1549,7 @@ func (s *Server) routeNodeRestart(w http.ResponseWriter, r *http.Request) {
 	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.restart", "node", strconv.FormatInt(id, 10), map[string]any{
 		"xray_version": ver,
 	})
+	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusOK, NodeRestartResponse{
 		OK:          true,
 		NodeID:      id,
@@ -2188,6 +2135,7 @@ func (s *Server) maybeSyncUsersLive(w http.ResponseWriter, r *http.Request, acti
 	if auditMeta != nil {
 		auditMeta["live_sync_ok"] = true
 	}
+	s.publishClusterPendingUpdated()
 }
 
 func (s *Server) validateNodeModel(ctx context.Context, n *store.Node) error {

@@ -33,26 +33,34 @@ func (a *App) wireTelegramControl() {
 		audit = a.authMgr.Audit()
 	}
 	a.telegramMgr.SetControlProvider(&telegramControlProvider{
-		store:           a.store,
-		syncer:          a.syncer,
-		settings:        a.settingsMgr,
-		audit:           audit,
-		latestSnapshot:  a.latestNodeSnapshot,
-		reconcileMu:     a.sharedReconcileMu(),
-		onChainsChanged: a.reconcileIPMonitorTargets,
-		now:             a.clock,
+		store:            a.store,
+		syncer:           a.syncer,
+		settings:         a.settingsMgr,
+		audit:            audit,
+		latestSnapshot:   a.latestNodeSnapshot,
+		reconcileMu:      a.sharedReconcileMu(),
+		onChainsChanged:  a.reconcileIPMonitorTargets,
+		onPendingChanged: a.publishClusterPending,
+		now:              a.clock,
 	})
 }
 
 type telegramControlProvider struct {
-	store           *store.Store
-	syncer          *clustersync.ClusterSyncer
-	settings        *server.RuntimeSettingsManager
-	audit           *auth.AuditLogger
-	latestSnapshot  func(nodeID int64) (metrics.NodeSnapshot, bool)
-	reconcileMu     *sync.Mutex
-	onChainsChanged func(context.Context)
-	now             func() time.Time
+	store            *store.Store
+	syncer           *clustersync.ClusterSyncer
+	settings         *server.RuntimeSettingsManager
+	audit            *auth.AuditLogger
+	latestSnapshot   func(nodeID int64) (metrics.NodeSnapshot, bool)
+	reconcileMu      *sync.Mutex
+	onChainsChanged  func(context.Context)
+	onPendingChanged func()
+	now              func() time.Time
+}
+
+func (p *telegramControlProvider) notifyPendingChanged() {
+	if p != nil && p.onPendingChanged != nil {
+		p.onPendingChanged()
+	}
 }
 
 func (p *telegramControlProvider) notifyChainsChanged(ctx context.Context) {
@@ -446,16 +454,17 @@ func (p *telegramControlProvider) ToggleChain(ctx context.Context, actor notify.
 		return notify.ChainDetail{}, err
 	}
 	if (prev.Enabled || next.Enabled) && p.syncer != nil {
-		if err := p.syncer.ReconcileCluster(ctx); err != nil {
+		if err := p.syncer.ValidateCluster(ctx); err != nil {
 			if rbErr := p.rollbackChain(ctx, prev); rbErr != nil {
 				p.notifyChainsChanged(ctx)
-				return notify.ChainDetail{}, fmt.Errorf("chain reconcile failed (%w) and rollback failed (%w)", err, rbErr)
+				return notify.ChainDetail{}, fmt.Errorf("chain validation failed (%w) and rollback failed (%w)", err, rbErr)
 			}
-			return notify.ChainDetail{}, fmt.Errorf("chain reconcile failed (rolled back): %w", err)
+			return notify.ChainDetail{}, fmt.Errorf("chain validation failed (rolled back): %w", err)
 		}
 	}
 
 	p.notifyChainsChanged(ctx)
+	p.notifyPendingChanged()
 	p.recordAudit(ctx, actor, "chain.update", "chain", strconv.FormatInt(chainID, 10), map[string]any{
 		"name":             next.Name,
 		"previous_enabled": prev.Enabled,
@@ -568,11 +577,6 @@ func (p *telegramControlProvider) rollbackChain(ctx context.Context, prev *store
 	defer cancel()
 	if err := p.store.UpdateChain(revertCtx, prev); err != nil {
 		return fmt.Errorf("restore db: %w", err)
-	}
-	if p.syncer != nil {
-		if err := p.syncer.ReconcileCluster(revertCtx); err != nil {
-			return fmt.Errorf("reconcile rollback: %w", err)
-		}
 	}
 	return nil
 }

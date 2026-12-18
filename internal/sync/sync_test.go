@@ -2178,7 +2178,16 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	require.NoError(t, st.SetSubscriptionChains(ctx, charlie.ID, []store.SubscriptionChain{
 		{ChainID: chainDirect.ID, ClientUUID: charlie.VLESSUUID},
 	}))
-	require.Error(t, syncer.ReconcileDrift(ctx))
+	// Background ReconcileDrift never silently pushes/restarts running nodes with structural drift
+	// (relay-1 gets user-only NoRestart config update for charlie; exit-1 is left pending).
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+	orderMu.Lock()
+	assert.Equal(t, []string{"relay-1"}, applyOrder)
+	applyOrder = nil
+	orderMu.Unlock()
+	// Explicit ApplyPendingChanges attempts exit-1 first, fails closed, and does NOT push relay-1.
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.Error(t, err)
 
 	orderMu.Lock()
 	gotOrder = append([]string(nil), applyOrder...)
@@ -2873,15 +2882,25 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	assert.Contains(t, string(exitAgent.runner.lastConfig()), xray.FormatChainUserEmail("carol", chainExit.ID))
 	assert.Contains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("carol", chainRelay.ID))
 
-	// 3. Structural change (relay CoverTLSPort changed) MUST trigger full ApplyConfig with restart on relay ONLY!
+	// 3. Structural change (relay CoverTLSPort changed) must NOT silently restart during ReconcileDrift;
+	//    instead PendingChanges surfaces relay-1 and explicit ApplyPendingChanges restarts relay ONLY!
 	relayNode.CoverTLSPort = 9444
 	require.NoError(t, st.UpdateNode(ctx, relayNode))
 	require.NoError(t, coldSyncer.ReconcileDrift(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	pending, err := coldSyncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.True(t, pending.HasPending)
+	require.Len(t, pending.Nodes, 1)
+	assert.Equal(t, relayNode.ID, pending.Nodes[0].NodeID)
+	_, err = coldSyncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 	relayRestarts = relayAgent.runner.restartCount()
 
-	// 4. Stopped Xray MUST trigger full ApplyConfig with restart even when structural & full config match!
+	// 4. Stopped Xray MUST trigger recovery restart on existing on-disk config during ReconcileDrift!
 	exitAgent.runner.mu.Lock()
 	exitAgent.runner.running = false
 	exitAgent.runner.recoverOnRestart = true
@@ -2891,7 +2910,7 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	exitRestarts = exitAgent.runner.restartCount()
 
-	// 5. Cold boot with drifted disk hash (unknown structural baseline) must fail closed with full restart!
+	// 5. Cold boot with user-only drifted disk hash uses persisted last_structural_hash -> 0 restarts!
 	dave := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail: "dave",
 		VLESSUUID: testUUID(t),
@@ -2910,9 +2929,14 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 		Clock:         clock,
 	})
 	require.NoError(t, err)
+	pendingCold, err := coldDriftedSyncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	assert.False(t, pendingCold.HasPending, "user-only drift after cold boot must not require restart")
 	require.NoError(t, coldDriftedSyncer.ReconcileDrift(ctx))
-	assert.Equal(t, exitRestarts+1, exitAgent.runner.restartCount())
-	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	assert.Contains(t, string(exitAgent.runner.lastConfig()), xray.FormatChainUserEmail("dave", chainExit.ID))
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("dave", chainRelay.ID))
 }
 
 type realMTLSAgentOptions struct {
@@ -3287,16 +3311,24 @@ func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 	assert.Equal(t, exit1Restarts, exit1Agent.runner.restartCount())
 	assert.Equal(t, exit2Restarts, exit2Agent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount(), "ReconcileDrift must not silently restart on secondary chain routing change")
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, exit1Restarts, exit1Agent.runner.restartCount())
+	assert.Equal(t, exit2Restarts, exit2Agent.runner.restartCount())
 	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 	assert.Contains(t, string(relayAgent.runner.lastConfig()), carolSecEmail)
 	relayRestarts = relayAgent.runner.restartCount()
 
-	// Unbinding carol from secondary chain removes the routing rule -> triggers relay restart, 0 exit restarts!
+	// Unbinding carol from secondary chain removes the routing rule -> pending on relay, applied explicitly with 0 exit restarts!
 	require.NoError(t, st.SetSubscriptionChains(ctx, carol.ID, []store.SubscriptionChain{
 		{ChainID: chainExit1.ID, ClientUUID: carol.VLESSUUID},
 		{ChainID: chainExit2.ID, ClientUUID: carol.VLESSUUID},
 	}))
 	require.NoError(t, syncer.ReconcileDrift(ctx))
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 	assert.Equal(t, exit1Restarts, exit1Agent.runner.restartCount())
 	assert.Equal(t, exit2Restarts, exit2Agent.runner.restartCount())
 	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
@@ -3908,8 +3940,8 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("bob", cPrimary.ID))
 
-	// 2. Adding a user on secondary chain sharing port 443 MUST push full config on relay-1
-	//    while keeping exit-1 restart-free!
+	// 2. Adding a user on secondary chain sharing port 443 marks relay-1 pending without silent restart;
+	//    explicit ApplyPendingChanges applies relay-1 while keeping exit-1 restart-free!
 	carol := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail: "carol",
 		VLESSUUID: testUUID(t),
@@ -3921,6 +3953,16 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 		{ChainID: cSecondary.ID, ClientUUID: carol.VLESSUUID},
 	}))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	pendingRelay, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.True(t, pendingRelay.HasPending)
+	require.Len(t, pendingRelay.Nodes, 1)
+	assert.Equal(t, relayNode.ID, pendingRelay.Nodes[0].NodeID)
+
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assertRelayChainRule(t, xray.FormatChainUserEmail("carol", cSecondary.ID), fmt.Sprintf("egress-c%d", cSecondary.ID))
@@ -3942,17 +3984,22 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("dave", cPrimary.ID))
 
-	// 4. Moving carol from cSecondary -> dedicated port cOtherPort removes the secondary routing rule -> triggers relay restart!
+	// 4. Moving carol from cSecondary -> dedicated port cOtherPort marks relay-1 pending without silent restart;
+	//    explicit ApplyPendingChanges removes the secondary routing rule!
 	require.NoError(t, st.SetSubscriptionChains(ctx, carol.ID, []store.SubscriptionChain{
 		{ChainID: cOtherPort.ID, ClientUUID: carol.VLESSUUID},
 	}))
 	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assertRelayChainRule(t, xray.FormatChainUserEmail("carol", cSecondary.ID), "")
 	relayRestarts = relayAgent.runner.restartCount()
 
-	// 5. Quota re-activation of a limited user on cSecondary via ApplyTrafficAndQuotas triggers relay restart!
+	// 5. Quota re-activation of a limited user on cSecondary via ApplyTrafficAndQuotas queues relay pending (no silent restart),
+	//    and explicit ApplyPendingChanges applies the rule!
 	quotaUser := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail:            "quotasecondary",
 		VLESSUUID:            testUUID(t),
@@ -3971,13 +4018,16 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	curNow = nextDay
 	nowMu.Unlock()
 	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextDay))
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assertRelayChainRule(t, xray.FormatChainUserEmail("quotasecondary", cSecondary.ID), fmt.Sprintf("egress-c%d", cSecondary.ID))
 	relayRestarts = relayAgent.runner.restartCount()
 
-	// 6. Cold-boot syncer (unknown baseline) with an active cSecondary user fails closed with relay ApplyConfig restart;
-	//    after disabling the cSecondary user, a cold-boot syncer with only primary users stays restart-free!
+	// 6. Cold-boot syncer uses persisted last_structural_hash: unchanged secondary user stays restart-free;
+	//    disabling the cSecondary user surfaces in PendingChanges without silent restart.
 	coldWithSecondary, err := NewClusterSyncer(SyncerConfig{
 		Store:         st,
 		Box:           box,
@@ -3986,9 +4036,8 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, coldWithSecondary.SyncUsersLive(ctx))
-	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
+	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
-	relayRestarts = relayAgent.runner.restartCount()
 
 	quotaUser.Status = "disabled"
 	require.NoError(t, st.UpdateSubscription(ctx, quotaUser))
@@ -4002,6 +4051,12 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	require.NoError(t, coldPrimaryOnly.SyncUsersLive(ctx))
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
+	pendingAfterDisable, err := coldPrimaryOnly.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.True(t, pendingAfterDisable.HasPending)
+	_, err = coldPrimaryOnly.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 }
 
 type mockTransitProbeClient struct {
@@ -5171,7 +5226,8 @@ func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testin
 	assert.Empty(t, gotNode.LastError)
 
 	// 3. Flip client_transport vision -> xhttp and call SyncUsersLive:
-	// MUST detect structural drift and apply full config instead of pushing mismatched Flow over gRPC.
+	// Must NOT silently restart Xray or push mismatched Flow over gRPC; instead surfaces in PendingChanges
+	// until explicit ApplyPendingChanges.
 	orderMu.Lock()
 	applyOrder = nil
 	orderMu.Unlock()
@@ -5181,9 +5237,17 @@ func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testin
 	require.NoError(t, st.UpdateNode(ctx, node))
 
 	require.NoError(t, syncer.SyncUsersLive(ctx))
+	assert.Equal(t, restartsBefore, nodeAgent.runner.restartCount())
+	assert.Empty(t, nodeAgent.grpc.snapshotCalls())
+	pendingEdge, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.True(t, pendingEdge.HasPending)
+
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
 	assert.Equal(t, restartsBefore+1, nodeAgent.runner.restartCount())
 	orderMu.Lock()
-	assert.Equal(t, []string{"edge-1"}, applyOrder, "SyncUsersLive must apply full config on client_transport drift")
+	assert.Equal(t, []string{"edge-1"}, applyOrder, "ApplyPendingChanges must apply full config on client_transport drift")
 	orderMu.Unlock()
 	assert.Contains(t, string(nodeAgent.runner.lastConfig()), `"network":"xhttp"`)
 	assert.NotContains(t, string(nodeAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
@@ -5193,11 +5257,15 @@ func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testin
 	require.NoError(t, err)
 	assert.Empty(t, gotNode.LastError)
 
-	// 4. Structural drift via ReconcileDrift pushes full config without a redundant post-restart SyncUsers call.
+	// 4. Structural drift does NOT silently push on ReconcileDrift; explicit ApplyPendingChanges pushes without redundant SyncUsers.
 	node.CoverTLSPort = 9445
 	require.NoError(t, st.UpdateNode(ctx, node))
 	require.NoError(t, syncer.ReconcileDrift(ctx))
-	assert.Empty(t, nodeAgent.grpc.snapshotCalls(), "ReconcileDrift full ApplyConfig must not issue redundant post-restart SyncUsers calls")
+	assert.Equal(t, restartsBefore+1, nodeAgent.runner.restartCount())
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, restartsBefore+2, nodeAgent.runner.restartCount())
+	assert.Empty(t, nodeAgent.grpc.snapshotCalls(), "ApplyPendingChanges full ApplyConfig must not issue redundant post-restart SyncUsers calls")
 }
 
 func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T) {
@@ -5299,7 +5367,8 @@ func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T)
 	assert.NotContains(t, string(relayAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
 
 	// 2. Flip target node exit-stand transit_transport xhttp -> vision and run SyncUsersLive:
-	// Structural drift MUST trigger full config apply on BOTH exit-stand AND upstream relay-stand.
+	// SyncUsersLive must NOT silently restart; PendingChanges lists both nodes in topo order,
+	// and explicit ApplyPendingChanges updates BOTH exit-stand AND upstream relay-stand.
 	orderMu.Lock()
 	applyOrder = nil
 	orderMu.Unlock()
@@ -5309,7 +5378,20 @@ func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T)
 
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	orderMu.Lock()
-	assert.ElementsMatch(t, []string{"exit-stand", "relay-stand"}, applyOrder, "SyncUsersLive must detect transit_transport drift on both target and upstream sender")
+	assert.Empty(t, applyOrder, "SyncUsersLive must not silently restart on transit_transport drift")
+	orderMu.Unlock()
+
+	pendingFlip, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.True(t, pendingFlip.HasPending)
+	require.Len(t, pendingFlip.Nodes, 2)
+	assert.Equal(t, "exit-stand", pendingFlip.Nodes[0].NodeName)
+	assert.Equal(t, "relay-stand", pendingFlip.Nodes[1].NodeName)
+
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	orderMu.Lock()
+	assert.Equal(t, []string{"exit-stand", "relay-stand"}, applyOrder, "ApplyPendingChanges must update target before upstream sender")
 	orderMu.Unlock()
 
 	assert.Contains(t, string(exitAgent.runner.lastConfig()), `"network":"tcp"`)

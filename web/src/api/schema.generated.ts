@@ -502,6 +502,50 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cluster/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply all pending structural changes across affected cluster nodes
+         * @description Pushes desired configurations in reverse topological order (`exit -> relay -> entry`)
+         *     with explicit core restart or reload. On failure, applied nodes are persisted and
+         *     remaining affected nodes stay in pending state with `last_error` for retry.
+         */
+        post: operations["applyClusterChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cluster/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inspect enabled nodes awaiting explicit cluster apply
+         * @description Returns the ordered list (`exit -> relay -> entry`) of enabled nodes whose desired
+         *     structural core configuration requires explicit apply/restart or reload, along with
+         *     disruption impact metadata and any prior apply failure.
+         */
+        get: operations["getClusterPendingChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cores": {
         parameters: {
             query?: never;
@@ -535,6 +579,7 @@ export type paths = {
          *     - `node_status`: `SSENodeStatusEvent`
          *     - `alert_transition`: `SSEAlertTransitionEvent`
          *     - `mirrors.updated`: `SSEMirrorsUpdatedEvent`
+         *     - `cluster_pending`: `SSEClusterPendingEvent`
          *     Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
          */
         get: operations["streamEvents"];
@@ -2351,6 +2396,55 @@ export type components = {
             server_type?: string;
             /** @example running */
             status: string;
+        };
+        ClusterApplyResponse: {
+            /** @example 2 */
+            applied_count: number;
+            /**
+             * @example [
+             *       2,
+             *       1
+             *     ]
+             */
+            applied_nodes: number[];
+            pending: components["schemas"]["ClusterPendingChangesResponse"];
+        };
+        ClusterPendingChangesResponse: {
+            /** @example 1 */
+            disruptive_count: number;
+            /** @example true */
+            has_pending: boolean;
+            nodes: components["schemas"]["ClusterPendingNodeDTO"][];
+            /** @example 2 */
+            pending_count: number;
+        };
+        ClusterPendingNodeDTO: {
+            /**
+             * @example xray
+             * @enum {string}
+             */
+            core_type: "xray" | "haproxy" | "singbox";
+            /** @example true */
+            disruptive: boolean;
+            /** @example  */
+            last_error?: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            node_id: number;
+            /** @example exit-eu */
+            node_name: string;
+            /**
+             * @example config_changed
+             * @enum {string}
+             */
+            reason: "not_applied" | "config_changed";
+            /**
+             * @example restart
+             * @enum {string}
+             */
+            restart_mode: "restart" | "reload_disruptive" | "reload_graceful";
         };
         CoreCapabilities: {
             supports_client_termination: boolean;
@@ -4681,6 +4775,13 @@ export type components = {
              */
             ts: number;
         };
+        SSEClusterPendingEvent: {
+            /**
+             * Format: int64
+             * @example 1700000000
+             */
+            timestamp: number;
+        };
         SSEMetricTickEvent: {
             /** @example 2 */
             active_alerts_count: number;
@@ -6502,6 +6603,59 @@ export interface operations {
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    applyClusterChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description Pending cluster changes applied across affected nodes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterApplyResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getClusterPendingChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current pending structural changes across enabled cluster nodes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterPendingChangesResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
         };
     };
     listCores: {

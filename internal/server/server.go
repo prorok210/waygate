@@ -375,6 +375,8 @@ func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 }
 
 func (s *Server) registerClusterRoutes(m *http.ServeMux) {
+	m.HandleFunc("/api/v1/cluster/pending", s.routeClusterPending)
+	m.HandleFunc("/api/v1/cluster/apply", s.routeClusterApply)
 	m.HandleFunc("/api/v1/cores", s.routeCores)
 	m.HandleFunc("/api/v1/nodes", s.routeNodes)
 	m.HandleFunc("/api/v1/node-join-tokens", s.routeNodeJoinTokens)

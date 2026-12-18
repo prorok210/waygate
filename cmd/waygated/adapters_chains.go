@@ -37,16 +37,23 @@ func detachedTimeoutContext(ctx context.Context, timeout time.Duration) (context
 }
 
 type gatewayServiceAdapter struct {
-	store           *store.Store
-	cipher          auth.Cipher
-	syncer          *clustersync.ClusterSyncer
-	audit           *auth.AuditLogger
-	resolveIPs      func(context.Context, string) ([]netip.Addr, error)
-	defaultProbeURL string
-	probeTimeout    time.Duration
-	revertTimeout   time.Duration
-	now             func() time.Time
-	reconcileMu     *sync.Mutex
+	store            *store.Store
+	cipher           auth.Cipher
+	syncer           *clustersync.ClusterSyncer
+	audit            *auth.AuditLogger
+	resolveIPs       func(context.Context, string) ([]netip.Addr, error)
+	defaultProbeURL  string
+	probeTimeout     time.Duration
+	revertTimeout    time.Duration
+	now              func() time.Time
+	reconcileMu      *sync.Mutex
+	onPendingChanged func()
+}
+
+func (g *gatewayServiceAdapter) notifyPendingChanged() {
+	if g != nil && g.onPendingChanged != nil {
+		g.onPendingChanged()
+	}
 }
 
 func (g *gatewayServiceAdapter) CreateGateway(ctx context.Context, actor, name, rawConfig string) (*store.ExternalGateway, error) {
@@ -165,20 +172,20 @@ func (g *gatewayServiceAdapter) persistGatewayWithOptionalReconcileLocked(ctx co
 	if !needReconcile {
 		return nil
 	}
-	syncCtx, cancelSync := detachedTimeoutContext(ctx, postCommitSyncTimeout)
-	err := g.syncer.ReconcileCluster(syncCtx)
-	cancelSync()
-	if err != nil {
-		revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.effectiveRevertTimeout())
-		defer cancel()
-		if rbErr := g.store.UpdateExternalGateway(revertCtx, prev); rbErr != nil {
-			return wrapChainRevertError(err, fmt.Errorf("rollback db: %w", rbErr))
+	if g.syncer != nil {
+		valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
+		err := g.syncer.ValidateCluster(valCtx)
+		cancelVal()
+		if err != nil {
+			revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.effectiveRevertTimeout())
+			defer cancel()
+			if rbErr := g.store.UpdateExternalGateway(revertCtx, prev); rbErr != nil {
+				return wrapChainRevertError(err, fmt.Errorf("rollback db: %w", rbErr))
+			}
+			return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, err)
 		}
-		if rbRecErr := g.syncer.ReconcileCluster(revertCtx); rbRecErr != nil {
-			return wrapChainRevertError(err, fmt.Errorf("rollback reconcile: %w", rbRecErr))
-		}
-		return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, err)
 	}
+	g.notifyPendingChanged()
 	return nil
 }
 
@@ -285,17 +292,24 @@ func (g *gatewayServiceAdapter) recordAuditTarget(ctx context.Context, actor, ac
 }
 
 type chainServiceAdapter struct {
-	store           *store.Store
-	cipher          auth.Cipher
-	syncer          *clustersync.ClusterSyncer
-	audit           *auth.AuditLogger
-	resolveIPs      func(context.Context, string) ([]netip.Addr, error)
-	defaultProbeURL string
-	probeTimeout    time.Duration
-	revertTimeout   time.Duration
-	now             func() time.Time
-	reconcileMu     *sync.Mutex
-	onChainsChanged func(context.Context)
+	store            *store.Store
+	cipher           auth.Cipher
+	syncer           *clustersync.ClusterSyncer
+	audit            *auth.AuditLogger
+	resolveIPs       func(context.Context, string) ([]netip.Addr, error)
+	defaultProbeURL  string
+	probeTimeout     time.Duration
+	revertTimeout    time.Duration
+	now              func() time.Time
+	reconcileMu      *sync.Mutex
+	onChainsChanged  func(context.Context)
+	onPendingChanged func()
+}
+
+func (c *chainServiceAdapter) notifyPendingChanged() {
+	if c != nil && c.onPendingChanged != nil {
+		c.onPendingChanged()
+	}
 }
 
 func (c *chainServiceAdapter) notifyChainsChanged(ctx context.Context) {
@@ -319,9 +333,9 @@ func (c *chainServiceAdapter) CreateChain(ctx context.Context, actor string, cha
 		return nil, err
 	}
 	if chain.Enabled && c.syncer != nil {
-		syncCtx, cancelSync := detachedTimeoutContext(ctx, postCommitSyncTimeout)
-		err := c.syncer.ReconcileCluster(syncCtx)
-		cancelSync()
+		valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
+		err := c.syncer.ValidateCluster(valCtx)
+		cancelVal()
 		if err != nil {
 			if rbErr := c.rollbackCreatedChain(ctx, chain.ID); rbErr != nil {
 				c.notifyChainsChanged(ctx)
@@ -331,6 +345,7 @@ func (c *chainServiceAdapter) CreateChain(ctx context.Context, actor string, cha
 		}
 	}
 	c.notifyChainsChanged(ctx)
+	c.notifyPendingChanged()
 	c.recordAudit(ctx, actor, "chain.create", chain.ID, chainAuditMeta(chain))
 	readCtx, cancelRead := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelRead()
@@ -342,9 +357,6 @@ func (c *chainServiceAdapter) rollbackCreatedChain(ctx context.Context, chainID 
 	defer cancel()
 	if err := c.store.DeleteChain(revertCtx, chainID); err != nil {
 		return fmt.Errorf("rollback delete: %w", err)
-	}
-	if err := c.syncer.ReconcileCluster(revertCtx); err != nil {
-		return fmt.Errorf("reconcile rollback: %w", err)
 	}
 	return nil
 }
@@ -389,11 +401,11 @@ func (c *chainServiceAdapter) UpdateChain(ctx context.Context, actor string, cha
 		return nil, err
 	}
 	if (prev.Enabled || chain.Enabled) && c.syncer != nil {
-		syncCtx, cancelSync := detachedTimeoutContext(ctx, postCommitSyncTimeout)
-		err := c.syncer.ReconcileCluster(syncCtx)
-		cancelSync()
+		valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
+		err := c.syncer.ValidateCluster(valCtx)
+		cancelVal()
 		if err != nil {
-			if rbErr := c.rollbackUpdatedChain(ctx, prev, appliedChanges); rbErr != nil {
+			if rbErr := c.rollbackUpdatedChainDB(ctx, prev, appliedChanges); rbErr != nil {
 				c.notifyChainsChanged(ctx)
 				return nil, wrapChainRevertError(err, rbErr)
 			}
@@ -401,22 +413,11 @@ func (c *chainServiceAdapter) UpdateChain(ctx context.Context, actor string, cha
 		}
 	}
 	c.notifyChainsChanged(ctx)
+	c.notifyPendingChanged()
 	c.recordAudit(ctx, actor, "chain.update", chain.ID, chainAuditMeta(chain))
 	readCtx, cancelRead := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelRead()
 	return c.store.GetChainByID(readCtx, chain.ID)
-}
-
-func (c *chainServiceAdapter) rollbackUpdatedChain(ctx context.Context, prev *store.Chain, changes []subscriptionBindingChange) error {
-	revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.effectiveRevertTimeout())
-	defer cancel()
-	if err := c.restoreUpdatedChainDB(revertCtx, prev, changes); err != nil {
-		return err
-	}
-	if err := c.syncer.ReconcileCluster(revertCtx); err != nil {
-		return fmt.Errorf("reconcile rollback: %w", err)
-	}
-	return nil
 }
 
 func (c *chainServiceAdapter) rollbackUpdatedChainDB(ctx context.Context, prev *store.Chain, changes []subscriptionBindingChange) error {
@@ -642,9 +643,9 @@ func (c *chainServiceAdapter) DeleteChain(ctx context.Context, actor string, id 
 		return err
 	}
 	if prev.Enabled && c.syncer != nil {
-		syncCtx, cancelSync := detachedTimeoutContext(ctx, postCommitSyncTimeout)
-		err := c.syncer.ReconcileCluster(syncCtx)
-		cancelSync()
+		valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
+		err := c.syncer.ValidateCluster(valCtx)
+		cancelVal()
 		if err != nil {
 			if rbErr := c.rollbackDeletedChain(ctx, prev, bindings); rbErr != nil {
 				c.notifyChainsChanged(ctx)
@@ -654,6 +655,7 @@ func (c *chainServiceAdapter) DeleteChain(ctx context.Context, actor string, id 
 		}
 	}
 	c.notifyChainsChanged(ctx)
+	c.notifyPendingChanged()
 	c.recordAudit(ctx, actor, "chain.delete", id, chainAuditMeta(prev))
 	return nil
 }
@@ -677,9 +679,6 @@ func (c *chainServiceAdapter) rollbackDeletedChain(ctx context.Context, prev *st
 	defer cancel()
 	if err := c.store.RestoreChainWithBindings(revertCtx, prev, bindings); err != nil {
 		return fmt.Errorf("restore deleted chain: %w", err)
-	}
-	if err := c.syncer.ReconcileCluster(revertCtx); err != nil {
-		return fmt.Errorf("reconcile rollback: %w", err)
 	}
 	return nil
 }

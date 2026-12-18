@@ -1,16 +1,12 @@
 import { HttpResponse, http } from 'msw';
 import type {
   CreateChainRequest,
-  CreateGatewayRequest,
   CreateProviderRequest,
   CreateSubscriptionRequest,
   CreateUserRequest,
   ListProviderZonesRequest,
   PatchChainRequest,
-  PatchGatewayRequest,
   PatchProviderRequest,
-  ProbeGatewayRequest,
-  ProbeRawGatewayRequest,
   SubscriptionDTO,
   TestProviderRequest,
   UserDetailDTO,
@@ -34,17 +30,9 @@ import {
 } from './fixtures';
 import { MOCK_QR_SVG } from './fixturesNodeDetail';
 import { MOCK_CLOUD_SERVERS, MOCK_CLOUD_SERVERS_BY_KIND } from './fixturesProviders';
-import {
-  createMockGateway,
-  deleteMockGateway,
-  getMockGateway,
-  listMockGateways,
-  patchMockGateway,
-  probeMockRawGateway,
-  probeMockSavedGateway,
-  resetMockGatewayStore,
-} from './gatewayStore';
+import { resetMockGatewayStore } from './gatewayStore';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
+import { clusterHandlers } from './handlersCluster';
 import { mirrorHandlers } from './handlersMirrors';
 import { nodeHandlers } from './handlersNodes';
 import {
@@ -56,6 +44,7 @@ import {
 import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
 import { resetMockIpStore } from './ipStore';
 import { listMockNodes, resetMockNodeStore } from './nodeStore';
+import { markAllEnabledMockNodesPending, resetMockPendingStore } from './pendingStore';
 import {
   createMockProvider,
   deleteMockProvider,
@@ -76,6 +65,7 @@ export function resetMockState(): void {
   resetMockMirrorStore();
   resetMockProviderStore();
   resetMockGeneralSettings();
+  resetMockPendingStore();
 }
 
 function buildMockEffectiveMirrorOrigins(): string[] {
@@ -184,35 +174,7 @@ const coreHandlers = [
     });
   }),
 
-  // Gateways, Providers & Chains
-  http.get('/api/v1/gateways', () => HttpResponse.json({ items: listMockGateways() })),
-  http.post('/api/v1/gateways/probe', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<ProbeRawGatewayRequest>;
-    const res = probeMockRawGateway(body);
-    return HttpResponse.json(res.data, { status: res.status });
-  }),
-  http.get('/api/v1/gateways/:id', ({ params }) => {
-    const gw = getMockGateway(parseId(params.id));
-    return gw ? HttpResponse.json(gw) : notFound('gateway');
-  }),
-  http.post('/api/v1/gateways', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateGatewayRequest>;
-    const res = createMockGateway(body);
-    return HttpResponse.json(res.data, { status: res.status });
-  }),
-  http.patch('/api/v1/gateways/:id', async ({ params, request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<PatchGatewayRequest>;
-    const res = patchMockGateway(parseId(params.id), body);
-    return HttpResponse.json(res.data, { status: res.status });
-  }),
-  http.delete('/api/v1/gateways/:id', ({ params }) =>
-    deleteMockGateway(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('gateway'),
-  ),
-  http.post('/api/v1/gateways/:id/probe', async ({ params, request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<ProbeGatewayRequest>;
-    const res = probeMockSavedGateway(parseId(params.id), body);
-    return HttpResponse.json(res.data, { status: res.status });
-  }),
+  // Providers & Chains
   http.get('/api/v1/providers/catalog', ({ request }) => {
     const category = new URL(request.url).searchParams.get('category');
     const items = category
@@ -284,17 +246,23 @@ const coreHandlers = [
     return chain ? HttpResponse.json(chain) : notFound('chain');
   }),
   http.post('/api/v1/chains', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateChainRequest>;
-    return HttpResponse.json(createMockChain(body), { status: 201 });
+    const created = createMockChain((await request.json().catch(() => ({}))) as Partial<CreateChainRequest>);
+    markAllEnabledMockNodesPending('config_changed');
+    return HttpResponse.json(created, { status: 201 });
   }),
   http.patch('/api/v1/chains/:id', async ({ params, request }) => {
-    const patch = (await request.json().catch(() => ({}))) as Partial<PatchChainRequest>;
-    const updated = patchMockChain(parseId(params.id), patch);
+    const updated = patchMockChain(
+      parseId(params.id),
+      (await request.json().catch(() => ({}))) as Partial<PatchChainRequest>,
+    );
+    if (updated) markAllEnabledMockNodesPending('config_changed');
     return updated ? HttpResponse.json(updated) : notFound('chain');
   }),
-  http.delete('/api/v1/chains/:id', ({ params }) =>
-    deleteMockChain(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('chain'),
-  ),
+  http.delete('/api/v1/chains/:id', ({ params }) => {
+    if (!deleteMockChain(parseId(params.id))) return notFound('chain');
+    markAllEnabledMockNodesPending('config_changed');
+    return HttpResponse.json({ ok: true });
+  }),
   http.post('/api/v1/chains/:id/probe', ({ params }) =>
     HttpResponse.json({
       chain_id: parseId(params.id),
@@ -427,4 +395,10 @@ const coreHandlers = [
   }),
 ];
 
-export const handlers = [...coreHandlers, ...nodeHandlers, ...mirrorHandlers, ...opsHandlers];
+export const handlers = [
+  ...coreHandlers,
+  ...clusterHandlers,
+  ...nodeHandlers,
+  ...mirrorHandlers,
+  ...opsHandlers,
+];

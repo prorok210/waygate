@@ -108,8 +108,7 @@ func TestListCoresAndMultiCoreNodeCRUDAndChainConflict(t *testing.T) {
 	assert.Equal(t, 8443, xrayDTO.DirectPort)
 	assert.Contains(t, string(xrayDTO.CoreConfig), `"client_transport":"ws"`)
 
-	// 4. Legacy PATCH updates core_config bidirectionally and triggers SyncNode(exit.ID).
-	nc.EXPECT().SyncNode(mock.Anything, xrayDTO.ID).Return("sha256:synced-vision", nil).Once()
+	// 4. Legacy PATCH updates core_config bidirectionally without triggering a silent SyncNode restart.
 	patchLegacyRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(xrayDTO.ID, 10), map[string]any{
 		"client_transport": "vision",
 	}, sess)

@@ -174,6 +174,7 @@ func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, use
 	if s.mirrors != nil {
 		s.mirrors.OnNodeChanged(postCtx, id)
 	}
+	s.publishClusterPendingUpdated()
 	var nodeDTO NodeDTO
 	if res.Node != nil {
 		nodeDTO = s.enrichNodeDTO(*res.Node)
@@ -350,6 +351,7 @@ func (s *Server) routeNodeConfigReset(w http.ResponseWriter, r *http.Request) {
 	if s.mirrors != nil {
 		s.mirrors.OnNodeChanged(postCtx, id)
 	}
+	s.publishClusterPendingUpdated()
 	var nodeDTO NodeDTO
 	if res.Node != nil {
 		nodeDTO = s.enrichNodeDTO(*res.Node)
@@ -503,6 +505,7 @@ func (s *Server) routeNodeCoreSwitch(w http.ResponseWriter, r *http.Request) {
 		s.mirrors.OnNodeChanged(postCtx, id)
 	}
 
+	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusOK, buildNodeCoreSwitchResponse(id, res))
 }
 

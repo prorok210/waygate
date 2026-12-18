@@ -917,4 +917,63 @@ describe('NodeConfigWorkbench', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText('BAD_REQUEST')).not.toBeInTheDocument();
   });
+
+  it('saves configuration with apply:false when clicking Save, showing pending toast and calling onSaveSuccess(false)', async () => {
+    const user = userEvent.setup();
+    const onSaveSuccess = vi.fn();
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
+      makeSnapshot({
+        secrets_masked: false,
+        config_template: '{"inbounds":[{"port":8443,"privateKey":"unmasked-test-key"}]}',
+      }),
+    );
+    const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
+      applied: false,
+      config_mode: 'template',
+      core_type: 'xray',
+      core_config: { client_transport: 'xhttp' },
+      node: makeNode(),
+      rendered_hash: 'abcd1234deadbeef',
+    });
+
+    const { wrapper } = renderWithProviders(
+      <NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" onSaveSuccess={onSaveSuccess} />,
+    );
+    render(wrapper);
+
+    await user.click(await screen.findByTestId('workbench-save-btn'));
+
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith(1, expect.objectContaining({ apply: false })));
+    expect(await screen.findByText(/Configuration saved — awaiting Apply/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Configuration saved & applied/i)).not.toBeInTheDocument();
+    expect(onSaveSuccess).toHaveBeenCalledWith(false);
+  });
+
+  it('shows Activate & Apply without deferred Save button during initial core setup', async () => {
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
+      makeSnapshot({
+        core_type: 'none',
+        config_mode: 'managed',
+        config_template: '',
+        rendered_config: '',
+        rendered_hash: '',
+        deployed_config: '',
+        deployed_hash: '',
+        core_config: {},
+      }),
+    );
+
+    const { wrapper } = renderWithProviders(
+      <NodeConfigWorkbench
+        nodeId={1}
+        node={makeNode({ core_type: 'none', core_configured: false })}
+        initialDriver="xray"
+        agentAddr="10.250.0.11:9223"
+      />,
+    );
+    render(wrapper);
+
+    expect(await screen.findByRole('button', { name: 'Activate & Apply' })).toBeInTheDocument();
+    expect(screen.queryByTestId('workbench-save-btn')).not.toBeInTheDocument();
+  });
 });

@@ -114,6 +114,7 @@ func (s *Server) handleCreateChain(w http.ResponseWriter, r *http.Request, ac *a
 	}
 	postCtx, cancelPost := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelPost()
+	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusCreated, chainToDTO(*created, s.nodeNameMap(postCtx), s.gatewayNameMap(postCtx)))
 }
 
@@ -197,6 +198,7 @@ func (s *Server) handlePatchChain(w http.ResponseWriter, r *http.Request, ac *au
 	}
 	postCtx, cancelPost := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelPost()
+	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusOK, chainToDTO(*updated, s.nodeNameMap(postCtx), s.gatewayNameMap(postCtx)))
 }
 
@@ -209,6 +211,7 @@ func (s *Server) handleDeleteChain(w http.ResponseWriter, r *http.Request, ac *a
 		s.writeChainError(w, r, err)
 		return
 	}
+	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 

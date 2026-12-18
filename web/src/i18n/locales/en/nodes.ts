@@ -51,6 +51,7 @@ export const nodesEn = {
   nodeIpProbeInspectLink: 'IP tab',
   enable: 'Enable',
   disable: 'Disable',
+  pendingApplyBadge: 'Pending apply',
   decommissionedBadge: 'Out of service',
   decommissionedHint: 'Node is disabled and excluded from routing and config sync.',
   delete: 'Delete',

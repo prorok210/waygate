@@ -77,6 +77,7 @@ type Node struct {
 	LastXrayVersion      string
 	LastCoreVersion      string
 	LastConfigHash       string
+	LastStructuralHash   string
 	LastError            string
 	CreatedAt            time.Time
 	UpdatedAt            time.Time

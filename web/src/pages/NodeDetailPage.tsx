@@ -15,6 +15,7 @@ import {
 import type { TabItem } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
+import { clusterQueries } from '@/modules/cluster';
 import { MirrorFormDrawer, NodeMirrorsCompactList } from '@/modules/mirrors';
 import {
   EditNodeDrawer,
@@ -47,6 +48,7 @@ export function NodeDetailPage() {
   const coreInstall = useNodeCoreInstall(state.validNodeId, Boolean(state.detailQuery.data));
   const hostInfo = useNodeHostDiagnostics(state.validNodeId ?? 0, Boolean(state.detailQuery.data));
   const coreReleases = useNodeCoreReleases(state.validNodeId, installCoreTarget, hostInfo.info?.arch);
+  const pendingQuery = useQuery(clusterQueries.pending());
 
   const timeseriesQuery = useQuery({
     ...metricsQueries.timeseries(state.validNodeId ?? 0, state.chartRange),
@@ -130,6 +132,9 @@ export function NodeDetailPage() {
   if (!detail) return null;
 
   const { node, chains, ip_provider } = detail;
+  const isNodePendingApply =
+    Array.isArray(pendingQuery.data?.nodes) &&
+    pendingQuery.data.nodes.some((entry) => entry.node_id === node.id);
   const canRebootVm = Boolean(ip_provider?.capabilities.can_reboot_server);
   const xrayInfo = resolveInstalledCoreInfo(node, 'xray');
   const singboxInfo = resolveInstalledCoreInfo(node, 'singbox');
@@ -265,8 +270,17 @@ export function NodeDetailPage() {
         ]}
         title={node.name}
         titleExtra={
-          !node.enabled ? (
-            <StatusBadge variant="disabled" label={t('nodes.decommissionedBadge')} size="sm" />
+          isNodePendingApply || !node.enabled ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isNodePendingApply ? (
+                <span data-testid="node-pending-apply-badge" className="inline-flex">
+                  <StatusBadge variant="drifted" label={t('nodes.pendingApplyBadge')} size="sm" />
+                </span>
+              ) : null}
+              {!node.enabled ? (
+                <StatusBadge variant="disabled" label={t('nodes.decommissionedBadge')} size="sm" />
+              ) : null}
+            </div>
           ) : null
         }
         freshness={t('nodes.detail.freshness', {

@@ -389,6 +389,7 @@ func (s *ClusterSyncer) persistCoreSwitchLocked(
 	updated.ConfigTemplateEnc = ""
 	updated.CoreRunning = serviceActiveForCore(actResp.InstalledCores, targetCore)
 	updated.LastConfigHash = ""
+	updated.LastStructuralHash = ""
 	updated.LastError = ""
 	updated.LastSeenAt = &now
 
