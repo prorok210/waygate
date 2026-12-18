@@ -1,0 +1,224 @@
+{
+  "components": {
+    "subscriptions-subscriptionformdrawer": {
+      "id": "subscriptions-subscriptionformdrawer",
+      "name": "SubscriptionFormDrawer",
+      "path": "./src/modules/subscriptions/ui/SubscriptionFormDrawer.stories.tsx",
+      "import": "import { SubscriptionFormDrawer } from './SubscriptionFormDrawer';\nimport { fn } from 'storybook/test';\nimport { MOCK_USERS, MOCK_CHAINS, MOCK_NODES, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';",
+      "stories": {
+        "subscriptions-subscriptionformdrawer--with-default-entry-port-chains": {
+          "id": "subscriptions-subscriptionformdrawer--with-default-entry-port-chains",
+          "name": "With Default Entry Port Chains",
+          "snippet": "const WithDefaultEntryPortChains = () => (\n  <SubscriptionFormDrawer\n    open\n    onOpenChange={fn()}\n    mode=\"create\"\n    defaultUserId={1}\n    users={MOCK_USERS}\n    chains={[MOCK_CHAINS[0]!, {\n      ...MOCK_CHAINS[2]!,\n      entry_port: 0,\n    }, {\n      ...MOCK_CHAINS[0]!,\n      id: 4,\n      name: 'nl-haproxy-auto-8443',\n      label: 'NL HAProxy Default',\n      entry_port: 0,\n      hops: [\n        {\n          id: 41,\n          hop_order: 0,\n          kind: 'node',\n          node_id: 20,\n          node_name: 'edge-ha-8443',\n          gateway_id: null,\n          gateway_name: '',\n          transit_family: 'wg0',\n          transit_uuid: '',\n        },\n        MOCK_CHAINS[0]!.hops[1]!,\n      ],\n    }]}\n    nodes={[...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE]}\n  />\n);",
+          "template": [
+            "const WithDefaultEntryPortChains = () => (\n  <SubscriptionFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"create\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "defaultUserId",
+              "text": "\n    defaultUserId={1}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "users",
+              "text": "\n    users={MOCK_USERS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={[MOCK_CHAINS[0]!, {\n      ...MOCK_CHAINS[2]!,\n      entry_port: 0,\n    }, {\n      ...MOCK_CHAINS[0]!,\n      id: 4,\n      name: 'nl-haproxy-auto-8443',\n      label: 'NL HAProxy Default',\n      entry_port: 0,\n      hops: [\n        {\n          id: 41,\n          hop_order: 0,\n          kind: 'node',\n          node_id: 20,\n          node_name: 'edge-ha-8443',\n          gateway_id: null,\n          gateway_name: '',\n          transit_family: 'wg0',\n          transit_uuid: '',\n        },\n        MOCK_CHAINS[0]!.hops[1]!,\n      ],\n    }]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={[...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "mode",
+                "defaultUserId",
+                "users",
+                "chains",
+                "nodes"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_CHAINS[2]!`, `...MOCK_CHAINS[0]!`, `HAPROXY_CUSTOM_DEFAULT_NODE` could not be resolved statically."
+        },
+        "subscriptions-subscriptionformdrawer--edit-existing-subscription": {
+          "id": "subscriptions-subscriptionformdrawer--edit-existing-subscription",
+          "name": "Edit Existing Subscription",
+          "snippet": "const EditExistingSubscription = () => (\n  <SubscriptionFormDrawer\n    open\n    onOpenChange={fn()}\n    mode=\"edit\"\n    defaultUserId={1}\n    users={MOCK_USERS}\n    chains={[MOCK_CHAINS[0]!, {\n      ...MOCK_CHAINS[2]!,\n      entry_port: 0,\n    }, {\n      ...MOCK_CHAINS[0]!,\n      id: 4,\n      name: 'nl-haproxy-auto-8443',\n      label: 'NL HAProxy Default',\n      entry_port: 0,\n      hops: [\n        {\n          id: 41,\n          hop_order: 0,\n          kind: 'node',\n          node_id: 20,\n          node_name: 'edge-ha-8443',\n          gateway_id: null,\n          gateway_name: '',\n          transit_family: 'wg0',\n          transit_uuid: '',\n        },\n        MOCK_CHAINS[0]!.hops[1]!,\n      ],\n    }]}\n    nodes={[...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE]}\n    subscription={MOCK_SUBSCRIPTIONS[0]}\n  />\n);",
+          "template": [
+            "const EditExistingSubscription = () => (\n  <SubscriptionFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"edit\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "defaultUserId",
+              "text": "\n    defaultUserId={1}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "users",
+              "text": "\n    users={MOCK_USERS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={[MOCK_CHAINS[0]!, {\n      ...MOCK_CHAINS[2]!,\n      entry_port: 0,\n    }, {\n      ...MOCK_CHAINS[0]!,\n      id: 4,\n      name: 'nl-haproxy-auto-8443',\n      label: 'NL HAProxy Default',\n      entry_port: 0,\n      hops: [\n        {\n          id: 41,\n          hop_order: 0,\n          kind: 'node',\n          node_id: 20,\n          node_name: 'edge-ha-8443',\n          gateway_id: null,\n          gateway_name: '',\n          transit_family: 'wg0',\n          transit_uuid: '',\n        },\n        MOCK_CHAINS[0]!.hops[1]!,\n      ],\n    }]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={[...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "subscription",
+              "text": "\n    subscription={MOCK_SUBSCRIPTIONS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "mode",
+                "defaultUserId",
+                "users",
+                "chains",
+                "nodes",
+                "subscription"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_CHAINS[2]!`, `...MOCK_CHAINS[0]!`, `HAPROXY_CUSTOM_DEFAULT_NODE` could not be resolved statically."
+        },
+        "subscriptions-subscriptionformdrawer--russian-locale": {
+          "id": "subscriptions-subscriptionformdrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <SubscriptionFormDrawer\n    open\n    onOpenChange={fn()}\n    mode=\"create\"\n    defaultUserId={1}\n    users={MOCK_USERS}\n    chains={[MOCK_CHAINS[0]!, {\n      ...MOCK_CHAINS[2]!,\n      entry_port: 0,\n    }, {\n      ...MOCK_CHAINS[0]!,\n      id: 4,\n      name: 'nl-haproxy-auto-8443',\n      label: 'NL HAProxy Default',\n      entry_port: 0,\n      hops: [\n        {\n          id: 41,\n          hop_order: 0,\n          kind: 'node',\n          node_id: 20,\n          node_name: 'edge-ha-8443',\n          gateway_id: null,\n          gateway_name: '',\n          transit_family: 'wg0',\n          transit_uuid: '',\n        },\n        MOCK_CHAINS[0]!.hops[1]!,\n      ],\n    }]}\n    nodes={[...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE]}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <SubscriptionFormDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"create\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "defaultUserId",
+              "text": "\n    defaultUserId={1}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "users",
+              "text": "\n    users={MOCK_USERS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={[MOCK_CHAINS[0]!, {\n      ...MOCK_CHAINS[2]!,\n      entry_port: 0,\n    }, {\n      ...MOCK_CHAINS[0]!,\n      id: 4,\n      name: 'nl-haproxy-auto-8443',\n      label: 'NL HAProxy Default',\n      entry_port: 0,\n      hops: [\n        {\n          id: 41,\n          hop_order: 0,\n          kind: 'node',\n          node_id: 20,\n          node_name: 'edge-ha-8443',\n          gateway_id: null,\n          gateway_name: '',\n          transit_family: 'wg0',\n          transit_uuid: '',\n        },\n        MOCK_CHAINS[0]!.hops[1]!,\n      ],\n    }]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={[...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "mode",
+                "defaultUserId",
+                "users",
+                "chains",
+                "nodes"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_CHAINS[2]!`, `...MOCK_CHAINS[0]!`, `HAPROXY_CUSTOM_DEFAULT_NODE` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
