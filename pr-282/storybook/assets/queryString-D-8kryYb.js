@@ -1,1 +1,0 @@
-import{n as e}from"./rolldown-runtime-Dxh6kD9_.js";function t(e){return e}function n(){return(n=e((()=>{})))()}function r(e){let t=new URLSearchParams;for(let[n,r]of Object.entries(e))r!==void 0&&r!==``&&t.set(n,String(r));let n=t.toString();return n?`?${n}`:``}function i(){return(i=e((()=>{})))()}export{t as i,r as n,n as r,i as t};
