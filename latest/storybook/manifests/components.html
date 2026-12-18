@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/81 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">79/81 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/81 without API description</a><span class="filter-pill ok" aria-disabled="true">438 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">176/438 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/81 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">79/81 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/81 without API description</a><span class="filter-pill ok" aria-disabled="true">441 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">176/441 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -2880,7 +2880,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-8-nodes-coreinstallprogressbanner-props" class="badge ok as-toggle">3 prop types</label>
         <label for="c-8-nodes-coreinstallprogressbanner-info" class="badge info as-toggle">1 info</label>
-        <label for="c-8-nodes-coreinstallprogressbanner-stories" class="badge ok as-toggle">6 stories</label>
+        <label for="c-8-nodes-coreinstallprogressbanner-stories" class="badge ok as-toggle">7 stories</label>
         
         
       </div>
@@ -3065,6 +3065,28 @@ status: { core_type?: string | undefined; error?: string | undefined; finished_a
       previous_version: &#39;v25.4.0&#39;,
       progress_pct: 100,
       error: &#39;candidate xray -test validation failed: exit status 23&#39;,
+    }}
+    onDismiss={() =&gt; {}}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Failed</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const SingboxFailed = () =&gt; (
+  &lt;CoreInstallProgressBanner
+    status={{
+      job_id: &#39;inst-story-07&#39;,
+      core_type: &#39;singbox&#39;,
+      state: &#39;failed&#39;,
+      version: &#39;1.12.2&#39;,
+      progress_pct: 50,
+      error: &#39;agent: artifact SHA-256 mismatch&#39;,
     }}
     onDismiss={() =&gt; {}}
   /&gt;
@@ -7782,7 +7804,7 @@ import { buildCoreAvailabilityBuckets, classifyCoreUptime, computeCoreUptimePct 
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeCoreSetupView</h2>
       <div class="badges">
-        <label for="c-33-nodes-nodecoresetupview-props" class="badge ok as-toggle">6 prop types</label>
+        <label for="c-33-nodes-nodecoresetupview-props" class="badge ok as-toggle">8 prop types</label>
         <label for="c-33-nodes-nodecoresetupview-info" class="badge info as-toggle">1 info</label>
         <label for="c-33-nodes-nodecoresetupview-stories" class="badge ok as-toggle">4 stories · 4 incomplete</label>
         
@@ -7818,7 +7840,7 @@ import { buildCoreAvailabilityBuckets, classifyCoreUptime, computeCoreUptimePct 
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">6 prop types</span>
+              <span class="badge ok">8 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodeCoreSetupView.tsx::NodeCoreSetupView</code></pre>
             <pre><code>Props:</code></pre>
@@ -7832,7 +7854,11 @@ onActivateCore?: (coreType: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singb
 
 onOpenSingboxInstall?: () =&gt; void
 
-onOpenXrayInstall?: () =&gt; void</code></pre>
+onOpenXrayInstall?: () =&gt; void
+
+onRefreshNode?: () =&gt; void
+
+refreshingNode?: boolean = false</code></pre>
           </div>
         </div>
     
@@ -8275,7 +8301,7 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeCoreTab</h2>
       <div class="badges">
-        <label for="c-35-nodes-nodecoretab-props" class="badge ok as-toggle">17 prop types</label>
+        <label for="c-35-nodes-nodecoretab-props" class="badge ok as-toggle">19 prop types</label>
         <label for="c-35-nodes-nodecoretab-info" class="badge info as-toggle">1 info</label>
         <label for="c-35-nodes-nodecoretab-stories" class="badge ok as-toggle">10 stories · 10 incomplete</label>
         
@@ -8311,7 +8337,7 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">17 prop types</span>
+              <span class="badge ok">19 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodeCoreTab.tsx::NodeCoreTab</code></pre>
             <pre><code>Props:</code></pre>
@@ -8341,9 +8367,13 @@ onOpenSingboxInstall?: () =&gt; void
 
 onOpenXrayInstall: () =&gt; void
 
+onRefreshNode?: () =&gt; void
+
 onRestart: () =&gt; void
 
 onSync: () =&gt; void
+
+refreshingNode?: boolean = false
 
 restartPending: boolean
 
@@ -16342,7 +16372,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SegmentedControl</h2>
       <div class="badges">
-        <label for="c-63-ui-segmentedcontrol-props" class="badge ok as-toggle">8 prop types</label>
+        <label for="c-63-ui-segmentedcontrol-props" class="badge ok as-toggle">9 prop types</label>
         <label for="c-63-ui-segmentedcontrol-info" class="badge info as-toggle">1 info</label>
         <label for="c-63-ui-segmentedcontrol-stories" class="badge ok as-toggle">3 stories</label>
         
@@ -16378,7 +16408,7 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">8 prop types</span>
+              <span class="badge ok">9 prop types</span>
             </div>
             <pre><code>Component: src/common/ui/index.ts::SegmentedControl</code></pre>
             <pre><code>Props:</code></pre>
@@ -16387,6 +16417,8 @@ import { fn } from 'storybook/test';</code></pre>
 className?: string
 
 disabled?: boolean = false
+
+fullWidth?: boolean = false
 
 onValueChange: (value: string) =&gt; void
 
@@ -20163,9 +20195,9 @@ import { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></p
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> XrayInstallDialog</h2>
       <div class="badges">
-        <label for="c-80-nodes-xrayinstalldialog-props" class="badge ok as-toggle">10 prop types</label>
+        <label for="c-80-nodes-xrayinstalldialog-props" class="badge ok as-toggle">11 prop types</label>
         <label for="c-80-nodes-xrayinstalldialog-info" class="badge info as-toggle">1 info</label>
-        <label for="c-80-nodes-xrayinstalldialog-stories" class="badge ok as-toggle">5 stories</label>
+        <label for="c-80-nodes-xrayinstalldialog-stories" class="badge ok as-toggle">7 stories</label>
         
         
       </div>
@@ -20199,7 +20231,7 @@ import { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></p
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">10 prop types</span>
+              <span class="badge ok">11 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/XrayInstallDialog.tsx::XrayInstallDialog</code></pre>
             <pre><code>Props:</code></pre>
@@ -20215,9 +20247,11 @@ onClearError?: () =&gt; void
 
 onOpenChange: (open: boolean) =&gt; void
 
-onSubmit: (request: { core_type: &quot;xray&quot; | &quot;singbox&quot;; delivery: &quot;direct&quot; | &quot;proxy_via_cp&quot;; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) =&gt; void | Promise&lt;...&gt;
+onSubmit: (request: { core_type: &quot;xray&quot; | &quot;singbox&quot;; delivery: &quot;direct&quot; | &quot;proxy_via_cp&quot;; reinstall: boolean; sha256?: string | undefined; source_url?: string | undefined; version: string; }) =&gt; void | Promise&lt;...&gt;
 
 open: boolean
+
+releaseCatalog?: CoreReleaseCatalogState
 
 submitError?: unknown
 
@@ -20344,6 +20378,88 @@ import { ApiError } from '@/api/client';</code></pre>
     onSubmit={() =&gt; {}}
     installedVersion=&quot;25.4.0&quot;
     managed
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Release Picker</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const SingboxReleasePicker = () =&gt; (
+  &lt;XrayInstallDialog
+    open
+    nodeName=&quot;edge-eu-01&quot;
+    submitting={false}
+    onOpenChange={() =&gt; {}}
+    onSubmit={() =&gt; {}}
+    coreType=&quot;singbox&quot;
+    installedVersion=&quot;1.11.4&quot;
+    managed
+    releaseCatalog={{
+      items: [
+        {
+          version: &#39;1.12.2&#39;,
+          tag: &#39;v1.12.2&#39;,
+          published_at: &#39;2026-12-10T10:00:00Z&#39;,
+          latest: true,
+          prerelease: false,
+          asset_name: &#39;sing-box-1.12.2-linux-amd64.tar.gz&#39;,
+          sha256: &#39;a3f9c81e72b04d6f81c2e5a9b4d70f3e6c8a1b2d9e4f7a0c3b6d8e1f49b2d710&#39;,
+          download_url:
+            &#39;https://github.com/SagerNet/sing-box/releases/download/v1.12.2/sing-box-1.12.2-linux-amd64.tar.gz&#39;,
+        },
+        {
+          version: &#39;1.11.4&#39;,
+          tag: &#39;v1.11.4&#39;,
+          published_at: &#39;2026-10-14T10:00:00Z&#39;,
+          latest: false,
+          prerelease: false,
+          asset_name: &#39;sing-box-1.11.4-linux-amd64.tar.gz&#39;,
+          sha256: &#39;9c1d4e7f2a8b5c0d3e6f9a2b5c8d1e4f7a0b3c6d9e2f5a8b1c4d7e0f3a6b9c84&#39;,
+          download_url:
+            &#39;https://github.com/SagerNet/sing-box/releases/download/v1.11.4/sing-box-1.11.4-linux-amd64.tar.gz&#39;,
+        },
+      ],
+      loading: false,
+      error: false,
+      arch: &#39;amd64&#39;,
+      repo: &#39;SagerNet/sing-box&#39;,
+      includePrerelease: false,
+      onIncludePrereleaseChange: () =&gt; {},
+      onRefresh: () =&gt; {},
+    }}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Git Hub Unavailable Fallback</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const GitHubUnavailableFallback = () =&gt; (
+  &lt;XrayInstallDialog
+    open
+    nodeName=&quot;edge-eu-01&quot;
+    submitting={false}
+    onOpenChange={() =&gt; {}}
+    onSubmit={() =&gt; {}}
+    coreType=&quot;singbox&quot;
+    releaseCatalog={{
+      items: [],
+      loading: false,
+      error: true,
+      arch: &#39;amd64&#39;,
+      includePrerelease: false,
+      onIncludePrereleaseChange: () =&gt; {},
+      onRefresh: () =&gt; {},
+    }}
   /&gt;
 );</code></pre>
               

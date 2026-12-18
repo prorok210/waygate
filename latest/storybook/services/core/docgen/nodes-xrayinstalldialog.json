@@ -177,11 +177,30 @@
               }
             ]
           },
+          "releaseCatalog": {
+            "name": "releaseCatalog",
+            "required": false,
+            "type": {
+              "name": "CoreReleaseCatalogState"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "XrayInstallDialogProps",
+              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayInstallDialogProps",
+                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              }
+            ]
+          },
           "onSubmit": {
             "name": "onSubmit",
             "required": true,
             "type": {
-              "name": "(request: { core_type: \"xray\" | \"singbox\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) => void | Promise<...>"
+              "name": "(request: { core_type: \"xray\" | \"singbox\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256?: string | undefined; source_url?: string | undefined; version: string; }) => void | Promise<...>"
             },
             "description": "",
             "defaultValue": null,
@@ -338,17 +357,31 @@
             }
           }
         },
+        "releaseCatalog": {
+          "name": "releaseCatalog",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "CoreReleaseCatalogState"
+          },
+          "table": {
+            "type": {
+              "summary": "CoreReleaseCatalogState"
+            }
+          }
+        },
         "onSubmit": {
           "name": "onSubmit",
           "description": "",
           "type": {
             "required": true,
             "name": "function",
-            "value": "(request: { core_type: \"xray\" | \"singbox\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) => void | Promise<...>"
+            "value": "(request: { core_type: \"xray\" | \"singbox\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256?: string | undefined; source_url?: string | undefined; version: string; }) => void | Promise<...>"
           },
           "table": {
             "type": {
-              "summary": "(request: { core_type: \"xray\" | \"singbox\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256: string; source_url?: string | undefined; version: string; }) => void | Promise<...>"
+              "summary": "(request: { core_type: \"xray\" | \"singbox\"; delivery: \"direct\" | \"proxy_via_cp\"; reinstall: boolean; sha256?: string | undefined; source_url?: string | undefined; version: string; }) => void | Promise<...>"
             }
           }
         },

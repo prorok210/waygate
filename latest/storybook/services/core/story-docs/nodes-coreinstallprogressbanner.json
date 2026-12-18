@@ -183,6 +183,38 @@
             },
             "\n  />\n);"
           ]
+        },
+        "nodes-coreinstallprogressbanner--singbox-failed": {
+          "id": "nodes-coreinstallprogressbanner--singbox-failed",
+          "name": "Singbox Failed",
+          "snippet": "const SingboxFailed = () => (\n  <CoreInstallProgressBanner\n    status={{\n      job_id: 'inst-story-07',\n      core_type: 'singbox',\n      state: 'failed',\n      version: '1.12.2',\n      progress_pct: 50,\n      error: 'agent: artifact SHA-256 mismatch',\n    }}\n    onDismiss={() => {}}\n  />\n);",
+          "template": [
+            "const SingboxFailed = () => (\n  <CoreInstallProgressBanner",
+            {
+              "kind": "attr",
+              "arg": "status",
+              "text": "\n    status={{\n      job_id: 'inst-story-07',\n      core_type: 'singbox',\n      state: 'failed',\n      version: '1.12.2',\n      progress_pct: 50,\n      error: 'agent: artifact SHA-256 mismatch',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDismiss",
+              "text": "\n    onDismiss={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "status",
+                "onDismiss"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
         }
       }
     }

@@ -149,6 +149,27 @@
               }
             ]
           },
+          "fullWidth": {
+            "name": "fullWidth",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "SegmentedControlProps",
+              "fileName": "src/common/ui/SegmentedControl.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SegmentedControlProps",
+                "fileName": "src/common/ui/SegmentedControl.tsx"
+              }
+            ]
+          },
           "disabled": {
             "name": "disabled",
             "required": false,
@@ -289,6 +310,22 @@
             },
             "defaultValue": {
               "summary": "'sm'"
+            }
+          }
+        },
+        "fullWidth": {
+          "name": "fullWidth",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
             }
           }
         },

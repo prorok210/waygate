@@ -320,6 +320,46 @@
               }
             ]
           },
+          "onRefreshNode": {
+            "name": "onRefreshNode",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeCoreTabProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreTabProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              }
+            ]
+          },
+          "refreshingNode": {
+            "name": "refreshingNode",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeCoreTabProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreTabProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              }
+            ]
+          },
           "onDirtyChange": {
             "name": "onDirtyChange",
             "required": false,
@@ -567,6 +607,36 @@
           "table": {
             "type": {
               "summary": "() => void"
+            }
+          }
+        },
+        "onRefreshNode": {
+          "name": "onRefreshNode",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "refreshingNode": {
+          "name": "refreshingNode",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
             }
           }
         },

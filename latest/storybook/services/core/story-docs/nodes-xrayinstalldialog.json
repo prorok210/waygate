@@ -354,6 +354,154 @@
             },
             "\n  />\n);"
           ]
+        },
+        "nodes-xrayinstalldialog--singbox-release-picker": {
+          "id": "nodes-xrayinstalldialog--singbox-release-picker",
+          "name": "Singbox Release Picker",
+          "snippet": "const SingboxReleasePicker = () => (\n  <XrayInstallDialog\n    open\n    nodeName=\"edge-eu-01\"\n    submitting={false}\n    onOpenChange={() => {}}\n    onSubmit={() => {}}\n    coreType=\"singbox\"\n    installedVersion=\"1.11.4\"\n    managed\n    releaseCatalog={{\n      items: [\n        {\n          version: '1.12.2',\n          tag: 'v1.12.2',\n          published_at: '2026-12-10T10:00:00Z',\n          latest: true,\n          prerelease: false,\n          asset_name: 'sing-box-1.12.2-linux-amd64.tar.gz',\n          sha256: 'a3f9c81e72b04d6f81c2e5a9b4d70f3e6c8a1b2d9e4f7a0c3b6d8e1f49b2d710',\n          download_url:\n            'https://github.com/SagerNet/sing-box/releases/download/v1.12.2/sing-box-1.12.2-linux-amd64.tar.gz',\n        },\n        {\n          version: '1.11.4',\n          tag: 'v1.11.4',\n          published_at: '2026-10-14T10:00:00Z',\n          latest: false,\n          prerelease: false,\n          asset_name: 'sing-box-1.11.4-linux-amd64.tar.gz',\n          sha256: '9c1d4e7f2a8b5c0d3e6f9a2b5c8d1e4f7a0b3c6d9e2f5a8b1c4d7e0f3a6b9c84',\n          download_url:\n            'https://github.com/SagerNet/sing-box/releases/download/v1.11.4/sing-box-1.11.4-linux-amd64.tar.gz',\n        },\n      ],\n      loading: false,\n      error: false,\n      arch: 'amd64',\n      repo: 'SagerNet/sing-box',\n      includePrerelease: false,\n      onIncludePrereleaseChange: () => {},\n      onRefresh: () => {},\n    }}\n  />\n);",
+          "template": [
+            "const SingboxReleasePicker = () => (\n  <XrayInstallDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitting",
+              "text": "\n    submitting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSubmit",
+              "text": "\n    onSubmit={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreType",
+              "text": "\n    coreType=\"singbox\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "installedVersion",
+              "text": "\n    installedVersion=\"1.11.4\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "managed",
+              "text": "\n    managed",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "releaseCatalog",
+              "text": "\n    releaseCatalog={{\n      items: [\n        {\n          version: '1.12.2',\n          tag: 'v1.12.2',\n          published_at: '2026-12-10T10:00:00Z',\n          latest: true,\n          prerelease: false,\n          asset_name: 'sing-box-1.12.2-linux-amd64.tar.gz',\n          sha256: 'a3f9c81e72b04d6f81c2e5a9b4d70f3e6c8a1b2d9e4f7a0c3b6d8e1f49b2d710',\n          download_url:\n            'https://github.com/SagerNet/sing-box/releases/download/v1.12.2/sing-box-1.12.2-linux-amd64.tar.gz',\n        },\n        {\n          version: '1.11.4',\n          tag: 'v1.11.4',\n          published_at: '2026-10-14T10:00:00Z',\n          latest: false,\n          prerelease: false,\n          asset_name: 'sing-box-1.11.4-linux-amd64.tar.gz',\n          sha256: '9c1d4e7f2a8b5c0d3e6f9a2b5c8d1e4f7a0b3c6d9e2f5a8b1c4d7e0f3a6b9c84',\n          download_url:\n            'https://github.com/SagerNet/sing-box/releases/download/v1.11.4/sing-box-1.11.4-linux-amd64.tar.gz',\n        },\n      ],\n      loading: false,\n      error: false,\n      arch: 'amd64',\n      repo: 'SagerNet/sing-box',\n      includePrerelease: false,\n      onIncludePrereleaseChange: () => {},\n      onRefresh: () => {},\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "nodeName",
+                "submitting",
+                "onOpenChange",
+                "onSubmit",
+                "coreType",
+                "installedVersion",
+                "managed",
+                "releaseCatalog"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-xrayinstalldialog--git-hub-unavailable-fallback": {
+          "id": "nodes-xrayinstalldialog--git-hub-unavailable-fallback",
+          "name": "Git Hub Unavailable Fallback",
+          "snippet": "const GitHubUnavailableFallback = () => (\n  <XrayInstallDialog\n    open\n    nodeName=\"edge-eu-01\"\n    submitting={false}\n    onOpenChange={() => {}}\n    onSubmit={() => {}}\n    coreType=\"singbox\"\n    releaseCatalog={{\n      items: [],\n      loading: false,\n      error: true,\n      arch: 'amd64',\n      includePrerelease: false,\n      onIncludePrereleaseChange: () => {},\n      onRefresh: () => {},\n    }}\n  />\n);",
+          "template": [
+            "const GitHubUnavailableFallback = () => (\n  <XrayInstallDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodeName",
+              "text": "\n    nodeName=\"edge-eu-01\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "submitting",
+              "text": "\n    submitting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSubmit",
+              "text": "\n    onSubmit={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreType",
+              "text": "\n    coreType=\"singbox\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "releaseCatalog",
+              "text": "\n    releaseCatalog={{\n      items: [],\n      loading: false,\n      error: true,\n      arch: 'amd64',\n      includePrerelease: false,\n      onIncludePrereleaseChange: () => {},\n      onRefresh: () => {},\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "nodeName",
+                "submitting",
+                "onOpenChange",
+                "onSubmit",
+                "coreType",
+                "releaseCatalog"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
         }
       }
     }
