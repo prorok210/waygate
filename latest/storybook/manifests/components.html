@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/79 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">77/79 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/79 without API description</a><span class="filter-pill ok" aria-disabled="true">422 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">172/422 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/79 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">77/79 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/79 without API description</a><span class="filter-pill ok" aria-disabled="true">423 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">173/423 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -7890,7 +7890,7 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
       <div class="badges">
         <label for="c-34-nodes-nodecoretab-props" class="badge ok as-toggle">17 prop types</label>
         <label for="c-34-nodes-nodecoretab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-34-nodes-nodecoretab-stories" class="badge ok as-toggle">9 stories · 9 incomplete</label>
+        <label for="c-34-nodes-nodecoretab-stories" class="badge ok as-toggle">10 stories · 10 incomplete</label>
         
         
       </div>
@@ -8359,6 +8359,46 @@ import { fn } from 'storybook/test';</code></pre>
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...xrayDetail`, `xrayDetail`, `singboxMultiprotocolConfig` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Active Xray Flexible Grpc Tls</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const ActiveXrayFlexibleGrpcTls = () =&gt; (
+  &lt;NodeCoreTab
+    detail={{
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        core_type: &#39;xray&#39;,
+        core_configured: true,
+        core_running: true,
+        last_core_version: &#39;25.5.1&#39;,
+        core_config: flexibleGrpcTlsConfig,
+        client_inbounds: undefined,
+      },
+    }}
+    chains={MOCK_CHAINS}
+    nodes={MOCK_NODES}
+    activatingCore={null}
+    coreSwitchPending={false}
+    syncPending={false}
+    restartPending={false}
+    coreInstallStatus={null}
+    coreInstallActive={false}
+    onActivateCore={fn()}
+    onDeactivateCore={fn()}
+    onSync={fn()}
+    onRestart={fn()}
+    onOpenXrayInstall={fn()}
+    onDismissCoreInstall={fn()}
+    onDirtyChange={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...xrayDetail`, `xrayDetail`, `flexibleGrpcTlsConfig` could not be resolved statically.</div>
             </div>
         </div>
     
