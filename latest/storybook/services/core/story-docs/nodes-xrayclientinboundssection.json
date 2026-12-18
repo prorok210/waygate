@@ -289,6 +289,45 @@
             "\n  />\n);"
           ],
           "warning": "Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically."
+        },
+        "nodes-xrayclientinboundssection--zero-inbounds-exit-only": {
+          "id": "nodes-xrayclientinboundssection--zero-inbounds-exit-only",
+          "name": "Zero Inbounds Exit Only",
+          "snippet": "const ZeroInboundsExitOnly = () => (\n  <XrayClientInboundsSection\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      primary_inbound_enabled: false,\n    }}\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      primary_inbound_enabled: false,\n    }}\n    chains={[]}\n  />\n);",
+          "template": [
+            "const ZeroInboundsExitOnly = () => (\n  <XrayClientInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      primary_inbound_enabled: false,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{\n      client_transport: 'xhttp',\n      transit_transport: 'xhttp',\n      direct_port: 8443,\n      transit_port: 8444,\n      primary_inbound_enabled: false,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig",
+                "chains"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
         }
       }
     }

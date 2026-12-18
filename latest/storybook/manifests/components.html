@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/79 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">77/79 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/79 without API description</a><span class="filter-pill ok" aria-disabled="true">423 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">173/423 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/79 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">77/79 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/79 without API description</a><span class="filter-pill ok" aria-disabled="true">424 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">173/424 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -5409,7 +5409,7 @@ title?: string</code></pre>
       <div class="badges">
         <label for="c-23-nodes-xrayclientinboundssection-props" class="badge ok as-toggle">9 prop types</label>
         <label for="c-23-nodes-xrayclientinboundssection-info" class="badge info as-toggle">1 info</label>
-        <label for="c-23-nodes-xrayclientinboundssection-stories" class="badge ok as-toggle">8 stories · 7 incomplete</label>
+        <label for="c-23-nodes-xrayclientinboundssection-stories" class="badge ok as-toggle">9 stories · 7 incomplete</label>
         
         
       </div>
@@ -5668,6 +5668,34 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Zero Inbounds Exit Only</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const ZeroInboundsExitOnly = () =&gt; (
+  &lt;XrayClientInboundsSection
+    initialConfig={{
+      client_transport: &#39;xhttp&#39;,
+      transit_transport: &#39;xhttp&#39;,
+      direct_port: 8443,
+      transit_port: 8444,
+      primary_inbound_enabled: false,
+    }}
+    savedConfig={{
+      client_transport: &#39;xhttp&#39;,
+      transit_transport: &#39;xhttp&#39;,
+      direct_port: 8443,
+      transit_port: 8444,
+      primary_inbound_enabled: false,
+    }}
+    chains={[]}
+  /&gt;
+);</code></pre>
+              
             </div>
         </div>
     
@@ -11601,7 +11629,7 @@ compact?: boolean = false
 
 inline?: boolean = false
 
-node: Pick&lt;{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 38 more ...; wg_ip: string; }, &quot;core_type&quot; | ... 3 more ... | &quot;...
+node: NodeTransportBadgesNode
 
 showPorts?: boolean = false</code></pre>
           </div>
