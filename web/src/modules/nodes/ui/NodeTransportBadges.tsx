@@ -216,13 +216,15 @@ export function NodeTransportBadges({
       ? firstSingboxInbound.protocol || firstSingboxInbound.transport || 'hysteria2'
       : '—'
     : node.client_transport || 'xhttp';
-  const singboxTransitRaw = node.core_config?.transit_transport;
-  const singboxTransitPortRaw = node.core_config?.transit_port;
+  const coreTransitRaw = node.core_config?.transit_transport;
+  const coreTransitPortRaw = node.core_config?.transit_port;
   const transit = isSingbox
-    ? typeof singboxTransitRaw === 'string' && singboxTransitRaw.trim()
-      ? singboxTransitRaw.trim()
+    ? typeof coreTransitRaw === 'string' && coreTransitRaw.trim()
+      ? coreTransitRaw.trim()
       : 'vision'
-    : node.transit_transport || 'xhttp';
+    : typeof coreTransitRaw === 'string' && coreTransitRaw.trim()
+      ? coreTransitRaw.trim()
+      : node.transit_transport || 'xhttp';
 
   if (!coreConfigured) {
     const unconfiguredLabel = t('nodes.transport.unconfigured');
@@ -256,9 +258,7 @@ export function NodeTransportBadges({
   const clientPort =
     showPorts && !hasMultipleInbounds && rawClientPort && rawClientPort > 0 ? rawClientPort : null;
   const rawTransitPort =
-    isSingbox && typeof singboxTransitPortRaw === 'number' && singboxTransitPortRaw > 0
-      ? singboxTransitPortRaw
-      : node.transit_port;
+    typeof coreTransitPortRaw === 'number' && coreTransitPortRaw > 0 ? coreTransitPortRaw : node.transit_port;
   const transitPort = showPorts && rawTransitPort && rawTransitPort > 0 ? rawTransitPort : null;
 
   return (

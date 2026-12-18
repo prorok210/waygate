@@ -35,6 +35,13 @@ func syncCoreSecurityDefaults(cfg *XrayCoreConfig) error {
 	if cfg.SecurityMode == xray.SecurityModeNone && cfg.ClientTransport == xray.ClientTransportVision {
 		return fmt.Errorf("core: client_transport %q is incompatible with security_mode %q", xray.ClientTransportVision, xray.SecurityModeNone)
 	}
+	cfg.TransitSecurityMode = firstNonEmpty(cfg.TransitSecurityMode, xray.SecurityModeReality)
+	if cfg.TransitSecurityMode == xray.SecurityModeNone && cfg.TransitNoneListenAddr == "" {
+		cfg.TransitNoneListenAddr = xray.DefaultNoneListenAddr
+	}
+	if cfg.TransitSecurityMode == xray.SecurityModeNone && cfg.TransitTransport == xray.TransitTransportVision {
+		return fmt.Errorf("core: transit_transport %q is incompatible with transit_security_mode %q", xray.TransitTransportVision, xray.SecurityModeNone)
+	}
 	if cfg.XHTTPDownload != nil && cfg.XHTTPDownload.Enabled && cfg.ClientTransport != xray.ClientTransportXHTTP {
 		return fmt.Errorf("core: xhttp_download requires client_transport %q (got %q)", xray.ClientTransportXHTTP, cfg.ClientTransport)
 	}
@@ -54,6 +61,9 @@ func validateXrayCoreSecurityAndDownload(cfg *XrayCoreConfig) error {
 		return err
 	}
 	if err := validateXrayCoreNoneAndCDN(cfg, secMode); err != nil {
+		return err
+	}
+	if err := validateXrayCoreTransitSecurityAndTransport(cfg); err != nil {
 		return err
 	}
 	return validateXrayCoreXHTTPDownload(cfg)
@@ -148,6 +158,179 @@ func validateXrayCoreNoneAndCDN(cfg *XrayCoreConfig, secMode string) error {
 			return err
 		}
 		cfg.XHTTPHost = strings.ToLower(cfg.XHTTPHost)
+	}
+	return nil
+}
+
+func validateXrayCoreTransitSecurityAndTransport(cfg *XrayCoreConfig) error {
+	tSecMode, err := xray.NormalizeSecurityMode(cfg.TransitSecurityMode)
+	if err != nil {
+		return fmt.Errorf("core: transit_security_mode: %w", err)
+	}
+	if cfg.TransitSecurityMode != "" {
+		cfg.TransitSecurityMode = tSecMode
+	}
+	if err := validateXrayCoreTransitTLSFields(cfg, tSecMode); err != nil {
+		return err
+	}
+	if err := validateXrayCoreTransitNoneAndCDN(cfg, tSecMode); err != nil {
+		return err
+	}
+	if err := validateXrayCoreTransitTransportFields(cfg); err != nil {
+		return err
+	}
+	return validateXrayCoreTransitPortConflicts(cfg, tSecMode)
+}
+
+func validateXrayCoreTransitTLSFields(cfg *XrayCoreConfig, tSecMode string) error {
+	if cfg.TransitTLSCertSource != "" {
+		certSrc, err := xray.NormalizeTLSCertSource(cfg.TransitTLSCertSource)
+		if err != nil {
+			return fmt.Errorf("core: transit_tls_cert_source: %w", err)
+		}
+		cfg.TransitTLSCertSource = certSrc
+	}
+	if cfg.TransitTLSACMEChallenge != "" {
+		ch, err := xray.NormalizeTLSACMEChallenge(cfg.TransitTLSACMEChallenge)
+		if err != nil {
+			return fmt.Errorf("core: transit_tls_acme_challenge: %w", err)
+		}
+		cfg.TransitTLSACMEChallenge = ch
+	}
+	if cfg.TransitSNI != "" {
+		if err := xray.ValidateTLSSNI(cfg.TransitSNI, "transit_sni"); err != nil {
+			return err
+		}
+		cfg.TransitSNI = strings.ToLower(cfg.TransitSNI)
+	}
+	if len(cfg.TransitALPN) > 0 {
+		alpn, err := xray.NormalizeTLSALPN(cfg.TransitALPN)
+		if err != nil {
+			return fmt.Errorf("core: transit_alpn: %w", err)
+		}
+		cfg.TransitALPN = alpn
+	}
+	return validateCoreTransitTLSFilePaths(cfg, tSecMode)
+}
+
+func validateCoreTransitTLSFilePaths(cfg *XrayCoreConfig, tSecMode string) error {
+	certSrc, err := xray.NormalizeTLSCertSource(cfg.TransitTLSCertSource)
+	if err != nil {
+		return fmt.Errorf("core: transit_tls_cert_source: %w", err)
+	}
+	if cfg.TransitTLSCertFile != "" {
+		if err := xray.ValidateLocalFilePath(cfg.TransitTLSCertFile, "transit_tls_cert_file"); err != nil {
+			return err
+		}
+	}
+	if cfg.TransitTLSKeyFile != "" {
+		if err := xray.ValidateLocalFilePath(cfg.TransitTLSKeyFile, "transit_tls_key_file"); err != nil {
+			return err
+		}
+	}
+	if tSecMode == xray.SecurityModeTLS && certSrc == xray.TLSCertSourceCustom {
+		if err := xray.ValidateLocalFilePath(cfg.TransitTLSCertFile, "transit_tls_cert_file"); err != nil {
+			return err
+		}
+		if err := xray.ValidateLocalFilePath(cfg.TransitTLSKeyFile, "transit_tls_key_file"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateXrayCoreTransitNoneAndCDN(cfg *XrayCoreConfig, tSecMode string) error {
+	if cfg.TransitNoneListenAddr != "" && tSecMode != xray.SecurityModeNone {
+		return fmt.Errorf("core: transit_none_listen_addr is only allowed with transit_security_mode %q", xray.SecurityModeNone)
+	}
+	if cfg.TransitNoneListenAddr != "" || tSecMode == xray.SecurityModeNone {
+		listen, err := xray.NormalizeNoneListenAddr(cfg.TransitNoneListenAddr)
+		if err != nil {
+			return fmt.Errorf("core: transit_none_listen_addr: %w", err)
+		}
+		cfg.TransitNoneListenAddr = listen
+	}
+	effTransit := firstNonEmpty(cfg.TransitTransport, xray.TransitTransportXHTTP)
+	if tSecMode == xray.SecurityModeNone && effTransit == xray.TransitTransportVision {
+		return fmt.Errorf("core: transit_transport %q is incompatible with transit_security_mode %q", xray.TransitTransportVision, xray.SecurityModeNone)
+	}
+	if cfg.TransitCDNHost != "" {
+		addr, _, err := xray.ValidatePublicEndpointAddress(cfg.TransitCDNHost, "transit_cdn_host")
+		if err != nil {
+			return err
+		}
+		cfg.TransitCDNHost = addr
+	}
+	return xray.ValidateExplicitPort(cfg.TransitCDNPort, "transit_cdn_port")
+}
+
+func validateXrayCoreTransitTransportFields(cfg *XrayCoreConfig) error {
+	if err := validateXrayCoreTransitXHTTPAndWS(cfg); err != nil {
+		return err
+	}
+	if cfg.TransitGRPCServiceName != "" {
+		svc := strings.TrimSpace(cfg.TransitGRPCServiceName)
+		if svc == "" || strings.ContainsAny(svc, " \t\r\n\x00") || len(svc) > 256 {
+			return fmt.Errorf("core: invalid transit_grpc_service_name %q", cfg.TransitGRPCServiceName)
+		}
+		cfg.TransitGRPCServiceName = svc
+	}
+	if cfg.TransitHTTPUpgradePath != "" {
+		if err := xray.ValidateXHTTPPath(cfg.TransitHTTPUpgradePath, "transit_httpupgrade_path"); err != nil {
+			return err
+		}
+	}
+	if cfg.TransitHTTPUpgradeHost != "" {
+		if err := xray.ValidateHTTPHostHeader(cfg.TransitHTTPUpgradeHost, "transit_httpupgrade_host"); err != nil {
+			return err
+		}
+		cfg.TransitHTTPUpgradeHost = strings.ToLower(cfg.TransitHTTPUpgradeHost)
+	}
+	return nil
+}
+
+func validateXrayCoreTransitXHTTPAndWS(cfg *XrayCoreConfig) error {
+	if cfg.TransitXHTTPPath != "" {
+		if err := xray.ValidateXHTTPPath(cfg.TransitXHTTPPath, "transit_xhttp_path"); err != nil {
+			return err
+		}
+	}
+	if cfg.TransitXHTTPMode != "" {
+		mode, err := xray.NormalizeXHTTPMode(cfg.TransitXHTTPMode)
+		if err != nil {
+			return err
+		}
+		cfg.TransitXHTTPMode = mode
+	}
+	if cfg.TransitXHTTPHost != "" {
+		if err := xray.ValidateHTTPHostHeader(cfg.TransitXHTTPHost, "transit_xhttp_host"); err != nil {
+			return err
+		}
+		cfg.TransitXHTTPHost = strings.ToLower(cfg.TransitXHTTPHost)
+	}
+	if cfg.TransitWSPath != "" {
+		if err := xray.ValidateXHTTPPath(cfg.TransitWSPath, "transit_ws_path"); err != nil {
+			return err
+		}
+	}
+	if cfg.TransitWSHost != "" {
+		if err := xray.ValidateHTTPHostHeader(cfg.TransitWSHost, "transit_ws_host"); err != nil {
+			return err
+		}
+		cfg.TransitWSHost = strings.ToLower(cfg.TransitWSHost)
+	}
+	return nil
+}
+
+func validateXrayCoreTransitPortConflicts(cfg *XrayCoreConfig, tSecMode string) error {
+	primaryListenPort, transitPort, primaryCoverPort, _ := effectivePrimaryPorts(cfg)
+	if transitPort == primaryListenPort {
+		return fmt.Errorf("core: transit_port (%d) collides with primary inbound listen port (%d)", transitPort, primaryListenPort)
+	}
+	if tSecMode == xray.SecurityModeReality &&
+		firstNonEmpty(cfg.RealityMode, xray.RealityModeSelfSteal) == xray.RealityModeSelfSteal &&
+		cfg.CoverTLSPort > 0 && transitPort == primaryCoverPort {
+		return fmt.Errorf("core: transit_port (%d) collides with cover_tls_port (%d)", transitPort, primaryCoverPort)
 	}
 	return nil
 }

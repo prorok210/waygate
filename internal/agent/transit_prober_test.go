@@ -1276,9 +1276,61 @@ func TestActiveTransitProberTCPModeAndSSRF(t *testing.T) {
 		`{"target_ip":"198.51.100.20","port":443,"sni":"","mode":"tcp"}`,
 		`{"target_ip":"10.250.0.2","port":8444,"sni":"","mode":"bogus"}`,
 		`{"target_ip":"10.250.0.2","port":8444,"sni":"","mode":"tcp","dialer_outbound_json":{"protocol":"socks"}}`,
+		`{"target_host":"cdn.example.com","port":8444,"sni":"","mode":"tcp"}`,
+		`{"target_ip":"198.51.100.20","target_host":"cdn.example.com","port":443,"sni":"cdn.example.com"}`,
 	} {
 		recBad := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(recBad, httptest.NewRequest(http.MethodPost, proto.PathProbeTransit, strings.NewReader(badBody)))
 		assert.Equal(t, http.StatusBadRequest, recBad.Code, "body=%s", badBody)
 	}
+}
+
+func TestActiveTransitProberTargetHostSSRFAndALPN(t *testing.T) {
+	tls13Addr, seenSNI := startTestTLSServer(t, tls.VersionTLS13, tls.VersionTLS13)
+
+	var dialedAddr string
+	prober := NewTransitProber(TransitProberConfig{
+		DefaultTimeout: 2 * time.Second,
+		LookupIP: func(_ context.Context, host string) ([]netip.Addr, error) {
+			switch host {
+			case "cdn.example.com":
+				return []netip.Addr{
+					netip.MustParseAddr("198.51.100.55"),
+					netip.MustParseAddr("2001:db8::55"),
+				}, nil
+			case "ssrf.example.com":
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			default:
+				return nil, errors.New("no such host")
+			}
+		},
+		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
+			dialedAddr = addr
+			return (&net.Dialer{}).DialContext(ctx, "tcp", tls13Addr)
+		},
+	})
+
+	ctx := context.Background()
+
+	// TargetHost + TargetFamily ipv6 resolves and picks the IPv6 address + passes SNI & ALPN.
+	resp, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetHost:   "cdn.example.com",
+		TargetFamily: "ipv6",
+		Port:         443,
+		SNI:          "cdn.example.com",
+		ALPN:         []string{"h2"},
+	})
+	require.NoError(t, err)
+	assert.True(t, resp.OK)
+	assert.Equal(t, "[2001:db8::55]:443", dialedAddr)
+	gotSNI, _ := seenSNI.Load().(string)
+	assert.Equal(t, "cdn.example.com", gotSNI)
+
+	// SSRF fail-closed: TargetHost resolving to loopback/private IP returns ErrInvalidTransitProbeRequest.
+	_, err = prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetHost: "ssrf.example.com",
+		Port:       443,
+		SNI:        "ssrf.example.com",
+	})
+	require.ErrorIs(t, err, ErrInvalidTransitProbeRequest)
 }

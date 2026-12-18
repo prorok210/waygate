@@ -311,36 +311,6 @@ func applyVLESSInboundTransport(stream *StreamSettings, opts vlessInboundOptions
 	}
 }
 
-func buildVLESSInbound(
-	tag, listen string,
-	port int,
-	clients []VLESSClient,
-	transport string,
-	dest, sni, privateKey, shortID string,
-	xhttpMode, xhttpPath, xPadding string,
-	xmux *XHTTPXMuxSettings,
-	sockopt *SockoptSettings,
-	sniffing *SniffingConfig,
-) InboundConfig {
-	return buildVLESSInboundWithOptions(vlessInboundOptions{
-		tag:        tag,
-		listen:     listen,
-		port:       port,
-		clients:    clients,
-		transport:  transport,
-		dest:       dest,
-		sni:        sni,
-		privateKey: privateKey,
-		shortIDs:   []string{shortID},
-		xhttpMode:  xhttpMode,
-		xhttpPath:  xhttpPath,
-		xPadding:   xPadding,
-		xmux:       xmux,
-		sockopt:    sockopt,
-		sniffing:   sniffing,
-	})
-}
-
 func resolveRealityDest(node NodeConfig, clusterIPs []netip.Addr) (string, error) {
 	mode := node.RealityMode
 	if mode == "" {
@@ -571,16 +541,36 @@ func marshalBlackholeOutbound(tag string) (json.RawMessage, error) {
 	return json.Marshal(obj)
 }
 
-func marshalTransitOutboundWithPaths(
-	tag, address string,
-	port int,
-	transitUUID, transitTransport, fp, spx, sni, publicKey, shortID string,
-	xhttpMode, xhttpPath, xPadding string,
-	xmux *XHTTPXMuxSettings,
-	dialerTag string,
-	tcpKeepAlive int,
-	wsPath, grpcServiceName string,
-) (json.RawMessage, error) {
+type transitOutboundOptions struct {
+	tag              string
+	address          string
+	port             int
+	transitUUID      string
+	transitTransport string
+	securityMode     string
+	fp               string
+	spx              string
+	realitySNI       string
+	realityPublicKey string
+	realityShortID   string
+	tlsSNI           string
+	tlsALPN          []string
+	xhttpMode        string
+	xhttpPath        string
+	xhttpHost        string
+	xPadding         string
+	xmux             *XHTTPXMuxSettings
+	dialerTag        string
+	domainStrategy   string
+	tcpKeepAlive     int
+	wsPath           string
+	wsHost           string
+	grpcServiceName  string
+	httpUpgradePath  string
+	httpUpgradeHost  string
+}
+
+func marshalTransitOutbound(opts transitOutboundOptions) (json.RawMessage, error) {
 	type vnextUser struct {
 		ID         string `json:"id"`
 		Encryption string `json:"encryption"`
@@ -594,27 +584,23 @@ func marshalTransitOutboundWithPaths(
 	type vlessOutboundSettings struct {
 		Vnext []vnextEntry `json:"vnext"`
 	}
-	stream, flow := buildTransitOutboundStream(
-		transitTransport, fp, spx, sni, publicKey, shortID,
-		xhttpMode, xhttpPath, xPadding, xmux, dialerTag, tcpKeepAlive,
-		wsPath, grpcServiceName,
-	)
+	stream, flow := buildTransitOutboundStream(opts)
 	obj := struct {
 		Tag            string                  `json:"tag"`
 		Protocol       string                  `json:"protocol"`
 		Settings       vlessOutboundSettings   `json:"settings"`
 		StreamSettings *OutboundStreamSettings `json:"streamSettings"`
 	}{
-		Tag:      tag,
+		Tag:      opts.tag,
 		Protocol: "vless",
 		Settings: vlessOutboundSettings{
 			Vnext: []vnextEntry{
 				{
-					Address: address,
-					Port:    port,
+					Address: opts.address,
+					Port:    opts.port,
 					Users: []vnextUser{
 						{
-							ID:         transitUUID,
+							ID:         opts.transitUUID,
 							Encryption: "none",
 							Flow:       flow,
 						},
@@ -627,53 +613,87 @@ func marshalTransitOutboundWithPaths(
 	return json.Marshal(obj)
 }
 
-func buildTransitOutboundStream(
-	transitTransport, fp, spx, sni, publicKey, shortID string,
-	xhttpMode, xhttpPath, xPadding string,
-	xmux *XHTTPXMuxSettings,
-	dialerTag string,
-	tcpKeepAlive int,
-	wsPath, grpcServiceName string,
-) (*OutboundStreamSettings, string) {
+func buildTransitOutboundStream(opts transitOutboundOptions) (*OutboundStreamSettings, string) {
+	stream := &OutboundStreamSettings{
+		Network: "xhttp",
+	}
+	applyTransitOutboundSecurity(stream, opts)
+	flow := applyTransitOutboundTransport(stream, opts)
+	return stream, flow
+}
+
+func applyTransitOutboundSecurity(stream *OutboundStreamSettings, opts transitOutboundOptions) {
+	if opts.securityMode == SecurityModeTLS || opts.securityMode == SecurityModeNone {
+		stream.Security = SecurityModeTLS
+		tlsCfg := &TLSClientSettings{
+			ServerName:  opts.tlsSNI,
+			Fingerprint: opts.fp,
+		}
+		if len(opts.tlsALPN) > 0 {
+			tlsCfg.ALPN = append([]string(nil), opts.tlsALPN...)
+		}
+		stream.TLSSettings = tlsCfg
+		return
+	}
+	spx := opts.spx
 	if spx == "" {
 		spx = DefaultSpiderX
 	}
-	stream := &OutboundStreamSettings{
-		Network:  "xhttp",
-		Security: "reality",
-		RealitySettings: &RealityClientSettings{
-			Show:        false,
-			Fingerprint: fp,
-			ServerName:  sni,
-			PublicKey:   publicKey,
-			ShortID:     shortID,
-			SpiderX:     spx,
-		},
+	stream.Security = SecurityModeReality
+	stream.RealitySettings = &RealityClientSettings{
+		Show:        false,
+		Fingerprint: opts.fp,
+		ServerName:  opts.realitySNI,
+		PublicKey:   opts.realityPublicKey,
+		ShortID:     opts.realityShortID,
+		SpiderX:     spx,
 	}
-	flow := ""
-	switch transitTransport {
+}
+
+func applyTransitOutboundTransport(stream *OutboundStreamSettings, opts transitOutboundOptions) string {
+	var baseSockopt *SockoptSettings
+	if opts.domainStrategy != "" {
+		baseSockopt = &SockoptSettings{DomainStrategy: opts.domainStrategy}
+	}
+	switch opts.transitTransport {
 	case TransitTransportVision:
-		flow = VLESSFlowVision
 		stream.Network = "tcp"
-		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, 0)
+		stream.Sockopt = mergeSockoptKeepAlive(baseSockopt, opts.dialerTag, 0)
+		return VLESSFlowVision
 	case TransitTransportWS:
 		stream.Network = "ws"
-		stream.WSSettings = &WSSettings{Path: firstSubNonEmpty(wsPath, DefaultWSPath)}
-		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, tcpKeepAlive)
+		stream.WSSettings = &WSSettings{
+			Path: firstSubNonEmpty(opts.wsPath, DefaultWSPath),
+			Host: opts.wsHost,
+		}
+		stream.Sockopt = mergeSockoptKeepAlive(baseSockopt, opts.dialerTag, opts.tcpKeepAlive)
+		return ""
 	case TransitTransportGRPC:
 		stream.Network = "grpc"
-		stream.GRPCSettings = &GRPCSettings{ServiceName: firstSubNonEmpty(grpcServiceName, DefaultGRPCServiceName)}
-		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, tcpKeepAlive)
+		stream.GRPCSettings = &GRPCSettings{
+			ServiceName: firstSubNonEmpty(opts.grpcServiceName, DefaultGRPCServiceName),
+		}
+		stream.Sockopt = mergeSockoptKeepAlive(baseSockopt, opts.dialerTag, opts.tcpKeepAlive)
+		return ""
+	case TransitTransportHTTPUpgrade:
+		stream.Network = "httpupgrade"
+		stream.HTTPUpgradeSettings = &HTTPUpgradeSettings{
+			Path: firstSubNonEmpty(opts.httpUpgradePath, DefaultHTTPUpgradePath),
+			Host: opts.httpUpgradeHost,
+		}
+		stream.Sockopt = mergeSockoptKeepAlive(baseSockopt, opts.dialerTag, opts.tcpKeepAlive)
+		return ""
 	default:
 		stream.XHTTPSettings = &XHTTPSettings{
-			Mode:          xhttpMode,
-			Path:          xhttpPath,
-			XPaddingBytes: xPadding,
-			XMux:          cloneXHTTPXMux(xmux),
+			Host:          opts.xhttpHost,
+			Mode:          opts.xhttpMode,
+			Path:          opts.xhttpPath,
+			XPaddingBytes: opts.xPadding,
+			XMux:          cloneXHTTPXMux(opts.xmux),
 		}
-		stream.Sockopt = mergeSockoptKeepAlive(nil, dialerTag, tcpKeepAlive)
+		stream.Sockopt = mergeSockoptKeepAlive(baseSockopt, opts.dialerTag, opts.tcpKeepAlive)
+		return ""
 	}
-	return stream, flow
 }
 
 func parseCanonicalOutboundMap(raw json.RawMessage) (map[string]any, error) {

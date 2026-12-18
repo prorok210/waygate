@@ -380,26 +380,48 @@ func renderSingboxNextHopOutbound(nh xray.SingboxNextHopOutboundPlan) map[string
 	if nh.IsWG0 {
 		return ob
 	}
+	switch nh.DomainStrategy {
+	case "UseIPv4":
+		ob["domain_resolver"] = map[string]any{"server": "local", "strategy": "ipv4_only"}
+	case "UseIPv6":
+		ob["domain_resolver"] = map[string]any{"server": "local", "strategy": "ipv6_only"}
+	}
 	if nh.Transport == xray.TransitTransportVision {
 		ob["flow"] = xray.VLESSFlowVision
 	}
-	ob["tls"] = map[string]any{
+	ob["tls"] = buildSingboxNextHopTLS(nh)
+	if tr := buildSingboxOutboundTransport(nh.Transport, nh.WSPath, nh.WSHost, nh.GRPCServiceName); tr != nil {
+		ob["transport"] = tr
+	}
+	return ob
+}
+
+func buildSingboxNextHopTLS(nh xray.SingboxNextHopOutboundPlan) map[string]any {
+	utls := map[string]any{
+		"enabled":     true,
+		"fingerprint": firstNonEmpty(nh.Fingerprint, xray.DefaultFingerprint),
+	}
+	if nh.SecurityMode == xray.SecurityModeTLS || nh.SecurityMode == xray.SecurityModeNone {
+		tlsCfg := map[string]any{
+			"enabled":     true,
+			"server_name": nh.TLSSNI,
+			"utls":        utls,
+		}
+		if len(nh.TLSALPN) > 0 {
+			tlsCfg["alpn"] = append([]string(nil), nh.TLSALPN...)
+		}
+		return tlsCfg
+	}
+	return map[string]any{
 		"enabled":     true,
 		"server_name": nh.RealitySNI,
-		"utls": map[string]any{
-			"enabled":     true,
-			"fingerprint": firstNonEmpty(nh.Fingerprint, xray.DefaultFingerprint),
-		},
+		"utls":        utls,
 		"reality": map[string]any{
 			"enabled":    true,
 			"public_key": nh.RealityPubKey,
 			"short_id":   nh.RealityShortID,
 		},
 	}
-	if tr := buildSingboxOutboundTransport(nh.Transport, nh.WSPath, "", nh.GRPCServiceName); tr != nil {
-		ob["transport"] = tr
-	}
-	return ob
 }
 
 func buildSingboxOutboundTransport(network, path, host, grpcSvc string) map[string]any {

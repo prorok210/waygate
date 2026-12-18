@@ -452,19 +452,19 @@ func (s *ClusterSyncer) applyUpdatedNodeConfigDetached(ctx context.Context, save
 	result.Applied = true
 	result.AppliedHash = appliedHash
 
-	// Propagate terminating Xray inbound/SNI/port changes to upstream HAProxy nodes in reverse topo order
+	// Propagate transit-facing config changes (transport, security mode, TLS/CDN, port) to upstream peers
 	// while keeping syncMu held (never re-acquiring syncMu via ReconcileCluster/SyncNode).
-	if upstreamErr := s.reconcileUpstreamHAProxyPeersLocked(applyCtx, saved.ID); upstreamErr != nil {
+	if upstreamErr := s.reconcileUpstreamPeersLocked(applyCtx, saved.ID); upstreamErr != nil {
 		result.ApplyError = sanitizeSyncError(upstreamErr)
 	}
 }
 
-func (s *ClusterSyncer) reconcileUpstreamHAProxyPeersLocked(ctx context.Context, targetNodeID int64) error {
+func (s *ClusterSyncer) reconcileUpstreamPeersLocked(ctx context.Context, targetNodeID int64) error {
 	loaded, err := s.loadClusterState(ctx, true, 0)
 	if err != nil {
-		return fmt.Errorf("reload cluster state for upstream haproxy sync: %w", err)
+		return fmt.Errorf("reload cluster state for upstream peer sync: %w", err)
 	}
-	upstreamIDs := collectUpstreamHAProxyNodeIDs(targetNodeID, loaded.storeNodes, loaded.state.Chains)
+	upstreamIDs := collectUpstreamPeerNodeIDs(targetNodeID, loaded.storeNodes, loaded.state.Chains)
 	if len(upstreamIDs) == 0 {
 		return nil
 	}
@@ -476,17 +476,17 @@ func (s *ClusterSyncer) reconcileUpstreamHAProxyPeersLocked(ctx context.Context,
 		}
 		peerItem, rerr := s.renderClusterNodeConfig(loaded, peer)
 		if rerr != nil {
-			peerErrs = append(peerErrs, fmt.Errorf("render upstream haproxy %q: %w", peer.Name, rerr))
+			peerErrs = append(peerErrs, fmt.Errorf("render upstream peer %q: %w", peer.Name, rerr))
 			continue
 		}
 		if _, _, perr := s.pushItemWithOptions(ctx, peerItem, false); perr != nil {
-			peerErrs = append(peerErrs, fmt.Errorf("push upstream haproxy %q: %w", peer.Name, perr))
+			peerErrs = append(peerErrs, fmt.Errorf("push upstream peer %q: %w", peer.Name, perr))
 		}
 	}
 	return errors.Join(peerErrs...)
 }
 
-func collectUpstreamHAProxyNodeIDs(targetNodeID int64, storeNodes []store.Node, chains []xray.ChainConfig) map[int64]struct{} {
+func collectUpstreamPeerNodeIDs(targetNodeID int64, storeNodes []store.Node, chains []xray.ChainConfig) map[int64]struct{} {
 	coreByID := make(map[int64]string, len(storeNodes))
 	enabledByID := make(map[int64]bool, len(storeNodes))
 	for _, n := range storeNodes {
@@ -514,7 +514,7 @@ func collectUpstreamHAProxyNodeIDs(targetNodeID int64, storeNodes []store.Node, 
 			if h.Kind == xray.ChainHopKindGateway || h.NodeID <= 0 || h.NodeID == targetNodeID {
 				continue
 			}
-			if enabledByID[h.NodeID] && coreByID[h.NodeID] == core.CoreTypeHAProxy {
+			if enabledByID[h.NodeID] && coreByID[h.NodeID] != core.CoreTypeNone {
 				out[h.NodeID] = struct{}{}
 			}
 		}

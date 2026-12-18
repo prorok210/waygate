@@ -160,7 +160,21 @@ export function resolveHopDisplayPort({
     return { port: DEFAULT_PUBLIC_PORT, isDefault: hopIndex === 0 };
   }
 
-  return { port: node.transit_port || DEFAULT_TRANSIT_PORT, isDefault: false };
+  const cfg = (node.core_config ?? {}) as Record<string, unknown>;
+  const transitCdnPort =
+    typeof cfg.transit_cdn_port === 'number' && cfg.transit_cdn_port > 0 ? cfg.transit_cdn_port : 0;
+  if (transitCdnPort > 0) {
+    return { port: transitCdnPort, isDefault: false };
+  }
+  const transitSecMode =
+    typeof cfg.transit_security_mode === 'string'
+      ? cfg.transit_security_mode.trim().toLowerCase()
+      : 'reality';
+  if (transitSecMode === 'none') {
+    return { port: DEFAULT_PUBLIC_PORT, isDefault: true };
+  }
+  const coreTransitPort = typeof cfg.transit_port === 'number' && cfg.transit_port > 0 ? cfg.transit_port : 0;
+  return { port: coreTransitPort || node.transit_port || DEFAULT_TRANSIT_PORT, isDefault: false };
 }
 
 export interface FormatHopMetadataLineInput {

@@ -85,12 +85,17 @@ type SingboxNextHopOutboundPlan struct {
 	Port            int
 	UUID            string
 	IsWG0           bool
+	SecurityMode    string
 	Transport       string
 	WSPath          string
+	WSHost          string
 	GRPCServiceName string
 	RealitySNI      string
 	RealityPubKey   string
 	RealityShortID  string
+	TLSSNI          string
+	TLSALPN         []string
+	DomainStrategy  string
 	Fingerprint     string
 }
 
@@ -571,33 +576,29 @@ func (a *singboxPlanAccumulator) addNextHopOutbound(tag string, nextHop ChainHop
 		return nil
 	}
 
+	ep, err := resolvePublicTransitDialEndpoint(nextVN, family)
+	if err != nil {
+		return err
+	}
 	nextNode := nextVN.cfg
-	if err := ValidateSNI(nextNode.RealitySNI); err != nil {
-		return fmt.Errorf("xray: next hop node %q: %w", nextNode.Name, err)
-	}
-	if strings.TrimSpace(nextNode.RealityPublicKey) == "" {
-		return fmt.Errorf("xray: next hop node %q missing reality_public_key", nextNode.Name)
-	}
-	if err := validateShortID(nextNode.RealityShortID); err != nil {
-		return fmt.Errorf("xray: next hop node %q: %w", nextNode.Name, err)
-	}
-	addr := nextNode.PublicIPv4
-	if family == TransitFamilyIPv6 {
-		addr = nextNode.PublicIPv6
-	}
 	fp := firstSubNonEmpty(a.plan.Fingerprint, nextVN.fingerprint, DefaultFingerprint)
 	a.seenOut[tag] = struct{}{}
 	a.plan.NextHopOutbounds = append(a.plan.NextHopOutbounds, SingboxNextHopOutboundPlan{
 		Tag:             tag,
-		Address:         addr,
-		Port:            nextPort,
+		Address:         ep.address,
+		Port:            ep.port,
 		UUID:            nextHop.TransitUUID,
+		SecurityMode:    ep.securityMode,
 		Transport:       nextVN.transitTransport,
 		WSPath:          nextVN.hints.transitWSPath,
+		WSHost:          nextVN.hints.transitWSHost,
 		GRPCServiceName: nextVN.hints.transitGRPCServiceName,
 		RealitySNI:      nextNode.RealitySNI,
 		RealityPubKey:   nextNode.RealityPublicKey,
 		RealityShortID:  nextNode.RealityShortID,
+		TLSSNI:          ep.tlsSNI,
+		TLSALPN:         ep.tlsALPN,
+		DomainStrategy:  ep.domainStrategy,
 		Fingerprint:     fp,
 	})
 	return nil

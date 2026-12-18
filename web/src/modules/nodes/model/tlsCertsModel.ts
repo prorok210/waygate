@@ -63,6 +63,12 @@ export function hasNodeManagedAcmeTls(node: NodeDTO, coreConfig?: Record<string,
   if (normalizeTlsCertSource(cfg.tls_cert_source) === 'managed_acme' && cfg.security_mode === 'tls') {
     return true;
   }
+  if (
+    normalizeTlsCertSource(cfg.transit_tls_cert_source) === 'managed_acme' &&
+    cfg.transit_security_mode === 'tls'
+  ) {
+    return true;
+  }
   const inbounds = Array.isArray(cfg.client_inbounds) ? cfg.client_inbounds : [];
   return inbounds.some(
     (entry) =>

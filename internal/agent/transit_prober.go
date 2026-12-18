@@ -129,6 +129,9 @@ func (p *ActiveTransitProber) ProbeTransit(ctx context.Context, req proto.ProbeT
 }
 
 func (p *ActiveTransitProber) probeTransitTCP(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+	if strings.TrimSpace(req.TargetHost) != "" {
+		return nil, fmt.Errorf("%w: target_host is not supported in tcp probe mode", ErrInvalidTransitProbeRequest)
+	}
 	if len(req.DialerOutboundJSON) > 0 || len(req.DialerChainJSON) > 0 {
 		return nil, fmt.Errorf("%w: dialers are not supported in tcp probe mode", ErrInvalidTransitProbeRequest)
 	}
@@ -143,10 +146,6 @@ func (p *ActiveTransitProber) probeTransitTCP(ctx context.Context, req proto.Pro
 }
 
 func (p *ActiveTransitProber) probeTransitTLS(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
-	ip, err := validateTransitTargetIP(req.TargetIP, p.allowPrivateForTest)
-	if err != nil {
-		return nil, err
-	}
 	sni, err := validateTransitSNI(req.SNI)
 	if err != nil {
 		return nil, err
@@ -155,15 +154,85 @@ func (p *ActiveTransitProber) probeTransitTLS(ctx context.Context, req proto.Pro
 	if err != nil {
 		return nil, err
 	}
-
 	timeout := p.resolveTransitTimeout(req.TimeoutSec)
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	if len(dialers) == 0 {
-		return p.probeTransitDirect(probeCtx, ip, req.Port, sni)
+	ip, failResp, err := p.resolveTransitTargetIP(probeCtx, req)
+	if err != nil {
+		return nil, err
 	}
-	return p.probeTransitViaDialers(probeCtx, ip, req.Port, sni, dialers)
+	if failResp != nil {
+		return failResp, nil
+	}
+
+	if len(dialers) == 0 {
+		return p.probeTransitDirect(probeCtx, ip, req.Port, sni, req.ALPN)
+	}
+	return p.probeTransitViaDialers(probeCtx, ip, req.Port, sni, req.ALPN, dialers)
+}
+
+func (p *ActiveTransitProber) resolveTransitTargetIP(probeCtx context.Context, req proto.ProbeTransitRequest) (netip.Addr, *proto.ProbeTransitResponse, error) {
+	hasIP := strings.TrimSpace(req.TargetIP) != ""
+	hasHost := strings.TrimSpace(req.TargetHost) != ""
+	if hasIP && hasHost {
+		return netip.Addr{}, nil, fmt.Errorf("%w: target_ip and target_host cannot both be set", ErrInvalidTransitProbeRequest)
+	}
+	if !hasHost {
+		ip, err := validateTransitTargetIP(req.TargetIP, p.allowPrivateForTest)
+		return ip, nil, err
+	}
+	trimmed := strings.TrimSpace(req.TargetHost)
+	if trimmed != req.TargetHost || containsControl(trimmed) {
+		return netip.Addr{}, nil, fmt.Errorf("%w: target_host must not have surrounding whitespace or control characters", ErrInvalidTransitProbeRequest)
+	}
+	lookupKey := strings.ToLower(strings.TrimSuffix(trimmed, "."))
+	if err := validatePublicFQDN(lookupKey); err != nil {
+		return netip.Addr{}, nil, fmt.Errorf("%w: %w", ErrInvalidTransitProbeRequest, err)
+	}
+	if req.TargetFamily != "" && req.TargetFamily != "ipv4" && req.TargetFamily != "ipv6" {
+		return netip.Addr{}, nil, fmt.Errorf("%w: unsupported target_family", ErrInvalidTransitProbeRequest)
+	}
+	start := time.Now()
+	lookupCtx, cancel := context.WithTimeout(probeCtx, defaultProbeDNSTimeout)
+	ips, lerr := p.lookupIP(lookupCtx, lookupKey)
+	cancel()
+	if lerr != nil || len(ips) == 0 {
+		return netip.Addr{}, &proto.ProbeTransitResponse{ //nolint:nilerr // reachability failures return ProbeTransitResponse{OK: false}
+			OK:    false,
+			RTTMs: time.Since(start).Milliseconds(),
+			Error: "target_host DNS resolution failed",
+		}, nil
+	}
+	return p.pickResolvedTransitTargetIP(ips, req.TargetFamily, start)
+}
+
+func (p *ActiveTransitProber) pickResolvedTransitTargetIP(ips []netip.Addr, targetFamily string, start time.Time) (netip.Addr, *proto.ProbeTransitResponse, error) {
+	var picked netip.Addr
+	for _, raw := range ips {
+		ip := raw.Unmap()
+		if !ip.IsValid() || ip.Zone() != "" || (!p.allowPrivateForTest && !isAllowedPublicProbeIP(ip)) {
+			return netip.Addr{}, nil, fmt.Errorf("%w: target_host resolved to private, loopback, or reserved IP", ErrInvalidTransitProbeRequest)
+		}
+		if picked.IsValid() {
+			continue
+		}
+		if targetFamily == "ipv4" && !ip.Is4() {
+			continue
+		}
+		if targetFamily == "ipv6" && !ip.Is6() {
+			continue
+		}
+		picked = ip
+	}
+	if !picked.IsValid() {
+		return netip.Addr{}, &proto.ProbeTransitResponse{
+			OK:    false,
+			RTTMs: time.Since(start).Milliseconds(),
+			Error: "no public IP matching requested address family",
+		}, nil
+	}
+	return picked, nil, nil
 }
 
 func normalizeTransitProbeMode(raw string) (string, error) {
@@ -221,6 +290,7 @@ func (p *ActiveTransitProber) probeTransitDirect(
 	ip netip.Addr,
 	port int,
 	sni string,
+	alpn []string,
 ) (*proto.ProbeTransitResponse, error) {
 	start := time.Now()
 	select {
@@ -245,7 +315,7 @@ func (p *ActiveTransitProber) probeTransitDirect(
 	}
 	defer func() { _ = conn.Close() }()
 
-	return performTransitTLSHandshake(probeCtx, conn, sni, start), nil
+	return performTransitTLSHandshake(probeCtx, conn, sni, alpn, start), nil
 }
 
 func (p *ActiveTransitProber) probeTransitDirectTCP(
@@ -287,6 +357,7 @@ func (p *ActiveTransitProber) probeTransitViaDialers(
 	ip netip.Addr,
 	port int,
 	sni string,
+	alpn []string,
 	dialers []map[string]any,
 ) (*proto.ProbeTransitResponse, error) {
 	start := time.Now()
@@ -329,7 +400,7 @@ func (p *ActiveTransitProber) probeTransitViaDialers(
 				}, nil
 			}
 			defer func() { _ = conn.Close() }()
-			return performTransitTLSHandshake(probeCtx, conn, sni, dialStart), nil
+			return performTransitTLSHandshake(probeCtx, conn, sni, alpn, dialStart), nil
 		},
 	)
 	if err != nil {
@@ -346,7 +417,7 @@ func (p *ActiveTransitProber) probeTransitViaDialers(
 	return resp, nil
 }
 
-func performTransitTLSHandshake(probeCtx context.Context, conn net.Conn, sni string, start time.Time) *proto.ProbeTransitResponse {
+func performTransitTLSHandshake(probeCtx context.Context, conn net.Conn, sni string, alpn []string, start time.Time) *proto.ProbeTransitResponse {
 	if deadline, ok := probeCtx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
@@ -356,6 +427,7 @@ func performTransitTLSHandshake(probeCtx context.Context, conn net.Conn, sni str
 	// Zero credentials, session tokens, or user data are transmitted over this connection.
 	tlsConn := tls.Client(conn, &tls.Config{
 		ServerName:         sni,
+		NextProtos:         alpn,
 		MinVersion:         tls.VersionTLS13,
 		InsecureSkipVerify: true, //nolint:gosec // liveness-only REALITY/TLS reachability probe; zero credentials/data sent
 	})

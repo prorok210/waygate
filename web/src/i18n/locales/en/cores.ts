@@ -1,3 +1,5 @@
+import { coresTransitEn } from './coresTransit';
+
 export const coresEn = {
   title: 'Cores & Templates',
   subtitle: 'Registered proxy drivers, node assignment matrix, and default client templates',
@@ -182,6 +184,7 @@ export const coresEn = {
     validationSplitRequiresXhttp: 'XHTTP Split (downloadSettings) requires client transport "xhttp".',
     validationSplitAddressRequired: 'Download Address is required for explicit XHTTP Split mode.',
     validationSplitNodeRequired: 'Select a target cluster node for managed-node XHTTP Split mode.',
+    ...coresTransitEn,
     realityTitle: 'REALITY & X25519 Keys',
     realitySubtitle: 'Stealth TLS camouflage, SNI target, short IDs, and X25519 keys',
     realityMode: 'REALITY Mode',
@@ -211,7 +214,7 @@ export const coresEn = {
     keepaliveSubtitle: 'XHTTP stream pooling, TCP keepalive, and TCP Fast Open (blank = default)',
     transitIdentityTitle: 'Inter-Node Transit & Node Identity',
     transitIdentitySubtitle:
-      'Hop-to-hop transit transport between Waygate nodes and shared REALITY keypair inherited by client inbounds.',
+      'Hop-to-hop transit transport, transit security (REALITY / TLS / Reverse Proxy), and node identity.',
     transitCoverPortHint: 'Local self-steal cover site port.',
     nodeRealityKeypairTitle: 'Node REALITY Keypair (X25519)',
     nodeRealityKeypairUnset: 'No REALITY keypair configured on this node yet.',

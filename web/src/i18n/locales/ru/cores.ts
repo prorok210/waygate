@@ -1,6 +1,8 @@
 import type { DeepStringify } from '../../types';
 import type { coresEn } from '../en/cores';
 
+import { coresTransitRu } from './coresTransit';
+
 export const coresRu = {
   title: 'Ядра и шаблоны',
   subtitle: 'Зарегистрированные прокси-драйверы, матрица назначения узлов и шаблоны клиентов',
@@ -188,6 +190,7 @@ export const coresRu = {
       'XHTTP Split (downloadSettings) доступен только для клиентского транспорта «xhttp».',
     validationSplitAddressRequired: 'Укажите адрес download для режима явного эндпоинта XHTTP Split.',
     validationSplitNodeRequired: 'Выберите целевой узел кластера для XHTTP Split.',
+    ...coresTransitRu,
     realityTitle: 'REALITY и ключи X25519',
     realitySubtitle: 'Маскировка TLS, целевой SNI, short IDs и ключи X25519',
     realityMode: 'Режим REALITY',
@@ -217,7 +220,7 @@ export const coresRu = {
     keepaliveSubtitle: 'Пул потоков XHTTP, TCP keepalive и TCP Fast Open (пусто — по умолчанию)',
     transitIdentityTitle: 'Межнодовый транзит и ключи узла',
     transitIdentitySubtitle:
-      'Транспорт для пересылки между узлами Waygate и общая пара ключей REALITY, наследуемая клиентскими входами.',
+      'Транспорт межузловой пересылки, режим безопасности транзита (REALITY / TLS / Reverse Proxy) и ключи узла.',
     transitCoverPortHint: 'Локальный порт сайта-прикрытия для self-steal.',
     nodeRealityKeypairTitle: 'Пара ключей REALITY узла (X25519)',
     nodeRealityKeypairUnset: 'На этом узле ещё не настроена пара ключей REALITY.',

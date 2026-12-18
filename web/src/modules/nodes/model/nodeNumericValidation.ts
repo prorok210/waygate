@@ -61,6 +61,11 @@ export function findXrayNumericValidationError(
     const err = formatNodePortError(cp, t, { forbidApiPort: true });
     if (err) return `${t('cores.xrayForm.coverTlsPort')}: ${err}`;
   }
+  if (coreConfig.transit_cdn_port !== undefined && coreConfig.transit_cdn_port !== 0) {
+    const tcp = typeof coreConfig.transit_cdn_port === 'number' ? coreConfig.transit_cdn_port : Number.NaN;
+    const err = formatNodePortError(tcp, t);
+    if (err) return `${t('cores.xrayForm.transitCdnPort')}: ${err}`;
+  }
   if (typeof coreConfig.x_padding_bytes === 'string' && coreConfig.x_padding_bytes !== '') {
     const err = formatXMuxRangeError(coreConfig.x_padding_bytes, t);
     if (err) return `${t('cores.xrayForm.xPaddingBytes')}: ${err}`;

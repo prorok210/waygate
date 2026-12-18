@@ -297,8 +297,8 @@ func (c *AgentClient) ProbeTransit(ctx context.Context, req ProbeTransitRequest)
 }
 
 func validateProbeTransitRequest(req ProbeTransitRequest) error {
-	if strings.TrimSpace(req.TargetIP) == "" {
-		return fmt.Errorf("%w: target_ip is required", ErrInvalidRequest)
+	if err := validateProbeTransitTarget(req); err != nil {
+		return err
 	}
 	if req.Port < 1 || req.Port > 65535 {
 		return fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidRequest)
@@ -318,6 +318,21 @@ func validateProbeTransitRequest(req ProbeTransitRequest) error {
 	return validateJSONChainField("dialer_chain_json", req.DialerChainJSON)
 }
 
+func validateProbeTransitTarget(req ProbeTransitRequest) error {
+	hasIP := strings.TrimSpace(req.TargetIP) != ""
+	hasHost := strings.TrimSpace(req.TargetHost) != ""
+	if !hasIP && !hasHost {
+		return fmt.Errorf("%w: target_ip or target_host is required", ErrInvalidRequest)
+	}
+	if hasIP && hasHost {
+		return fmt.Errorf("%w: target_ip and target_host cannot both be set", ErrInvalidRequest)
+	}
+	if req.TargetFamily != "" && req.TargetFamily != "ipv4" && req.TargetFamily != "ipv6" {
+		return fmt.Errorf("%w: unsupported target_family", ErrInvalidRequest)
+	}
+	return nil
+}
+
 func validateProbeTransitMode(req ProbeTransitRequest) error {
 	switch req.Mode {
 	case "", TransitProbeModeTLS:
@@ -326,6 +341,9 @@ func validateProbeTransitMode(req ProbeTransitRequest) error {
 		}
 		return nil
 	case TransitProbeModeTCP:
+		if strings.TrimSpace(req.TargetHost) != "" {
+			return fmt.Errorf("%w: target_host is not supported in tcp transit probe mode", ErrInvalidRequest)
+		}
 		if len(req.DialerOutboundJSON) > 0 || len(req.DialerChainJSON) > 0 {
 			return fmt.Errorf("%w: dialers are not supported in tcp transit probe mode", ErrInvalidRequest)
 		}

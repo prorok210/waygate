@@ -105,6 +105,10 @@ export function NodeCoreForm({
             onChangeConfig={onChangeConfig}
           />
           <XrayTransitIdentitySection
+            node={node}
+            dnsProvider={dnsProvider}
+            dnsZones={dnsZones}
+            dnsZonesError={dnsZonesError}
             values={xrayValues}
             realityPublicKey={realityPublicKey ?? node?.reality_public_key}
             coreConfig={coreConfig}

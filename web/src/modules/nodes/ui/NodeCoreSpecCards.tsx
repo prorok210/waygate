@@ -83,11 +83,86 @@ export function NodeXraySpecView({ node, snapshot, chains = [], nodes = [] }: No
                 {values.transit_transport}
               </Pill>
             </SpecRow>
+            <SpecRow label={t('cores.xrayForm.transitSecurityModeLabel')}>
+              <Pill size="sm" translate="no" className="mono border-transparent bg-capsule text-fg">
+                {values.transit_security_mode}
+              </Pill>
+            </SpecRow>
             <SpecRow label={t('cores.xrayForm.transitPort')}>
               <span translate="no" className="type-mono-sm text-fg tabular-nums">
                 :{values.transit_port}
               </span>
             </SpecRow>
+            {values.transit_transport === 'ws' && (values.transit_ws_path || values.transit_ws_host) ? (
+              <SpecRow label={t('cores.xrayForm.transitWsPath')}>
+                <span translate="no" className="type-mono-sm text-fg">
+                  {values.transit_ws_path || '/ws'}
+                  {values.transit_ws_host ? ` · ${values.transit_ws_host}` : ''}
+                </span>
+              </SpecRow>
+            ) : null}
+            {values.transit_transport === 'grpc' && values.transit_grpc_service_name ? (
+              <SpecRow label={t('cores.xrayForm.transitGrpcServiceName')}>
+                <span translate="no" className="type-mono-sm text-fg">
+                  {values.transit_grpc_service_name}
+                </span>
+              </SpecRow>
+            ) : null}
+            {values.transit_transport === 'httpupgrade' &&
+            (values.transit_httpupgrade_path || values.transit_httpupgrade_host) ? (
+              <SpecRow label={t('cores.xrayForm.transitHttpUpgradePath')}>
+                <span translate="no" className="type-mono-sm text-fg">
+                  {values.transit_httpupgrade_path || '/httpupgrade'}
+                  {values.transit_httpupgrade_host ? ` · ${values.transit_httpupgrade_host}` : ''}
+                </span>
+              </SpecRow>
+            ) : null}
+            {values.transit_transport === 'xhttp' &&
+            (values.transit_xhttp_path || values.transit_xhttp_mode || values.transit_xhttp_host) ? (
+              <SpecRow label={t('cores.xrayForm.transitXhttpPath')}>
+                <span translate="no" className="type-mono-sm text-fg">
+                  {values.transit_xhttp_path || values.xhttp_path}
+                  {values.transit_xhttp_mode ? ` · ${values.transit_xhttp_mode}` : ''}
+                  {values.transit_xhttp_host ? ` · ${values.transit_xhttp_host}` : ''}
+                </span>
+              </SpecRow>
+            ) : null}
+            {values.transit_security_mode === 'none' ? (
+              <SpecRow label={t('cores.xrayForm.transitNoneListenAddr')}>
+                <span translate="no" className="type-mono-sm text-fg">
+                  {values.transit_none_listen_addr}
+                </span>
+              </SpecRow>
+            ) : null}
+            {values.transit_security_mode !== 'reality' && values.transit_sni ? (
+              <SpecRow label={t('cores.xrayForm.transitTlsSni')}>
+                <CopyableSpecValue label={t('cores.xrayForm.transitTlsSni')} value={values.transit_sni} />
+              </SpecRow>
+            ) : null}
+            {values.transit_security_mode === 'tls' ? (
+              <SpecRow label={t('cores.xrayForm.tlsCertSourceLabel')}>
+                <span translate="no" className="type-mono-sm text-fg">
+                  {values.transit_tls_cert_source === 'managed_acme'
+                    ? `managed_acme (${values.transit_tls_acme_challenge || 'dns01'})`
+                    : 'custom'}
+                </span>
+              </SpecRow>
+            ) : null}
+            {values.transit_cdn_host || values.transit_cdn_port ? (
+              <SpecRow label={t('cores.xrayForm.transitCdnHost')}>
+                <CopyableSpecValue
+                  label={t('cores.xrayForm.transitCdnHost')}
+                  value={`${values.transit_cdn_host || node.public_domain || '—'}${values.transit_cdn_port ? `:${values.transit_cdn_port}` : ''}`}
+                />
+              </SpecRow>
+            ) : null}
+            {values.transit_alpn.length > 0 ? (
+              <SpecRow label={t('cores.xrayForm.transitTlsAlpn')}>
+                <span translate="no" className="type-mono-sm text-fg">
+                  {values.transit_alpn.join(', ')}
+                </span>
+              </SpecRow>
+            ) : null}
             <SpecRow label={t('cores.xrayForm.coverTlsPort')}>
               <span translate="no" className="type-mono-sm text-fg tabular-nums">
                 :{values.cover_tls_port}

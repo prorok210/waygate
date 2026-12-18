@@ -232,19 +232,40 @@ function validateHops(
         const tf = hop.transitFamily;
         const needV4 = tf === 'ipv4' || tf === 'ipv6_prefer' || tf === 'ipv4_prefer';
         const needV6 = tf === 'ipv6' || tf === 'ipv6_prefer' || tf === 'ipv4_prefer';
-        if (needV4 && !(node.public_ipv4 ?? '').trim()) {
-          issues.push({
-            hopIndex: i,
-            severity: 'error',
-            message: `Hop ${i} (${node.name}): ${tf} transit requires public_ipv4 on ${node.name}.`,
-          });
-        }
-        if (needV6 && !(node.public_ipv6 ?? '').trim()) {
-          issues.push({
-            hopIndex: i,
-            severity: 'error',
-            message: `Hop ${i} (${node.name}): ${tf} transit requires public_ipv6 on ${node.name}.`,
-          });
+        const cfg = (node.core_config ?? {}) as Record<string, unknown>;
+        const transitSecMode =
+          typeof cfg.transit_security_mode === 'string'
+            ? cfg.transit_security_mode.trim().toLowerCase()
+            : 'reality';
+        const transitCdnHost = typeof cfg.transit_cdn_host === 'string' ? cfg.transit_cdn_host.trim() : '';
+        const usesDomainOrCdnDial =
+          (!node.core_type || node.core_type === 'xray') &&
+          (transitSecMode === 'none' || transitCdnHost !== '');
+        const effectiveDialHost = transitCdnHost || (node.public_domain ?? '').trim();
+
+        if (usesDomainOrCdnDial && tf !== 'wg0') {
+          if (!effectiveDialHost) {
+            issues.push({
+              hopIndex: i,
+              severity: 'error',
+              message: `Hop ${i} (${node.name}): ${transitSecMode === 'none' ? 'none' : 'CDN'} transit requires transit_cdn_host or public_domain on ${node.name}.`,
+            });
+          }
+        } else {
+          if (needV4 && !(node.public_ipv4 ?? '').trim()) {
+            issues.push({
+              hopIndex: i,
+              severity: 'error',
+              message: `Hop ${i} (${node.name}): ${tf} transit requires public_ipv4 on ${node.name}.`,
+            });
+          }
+          if (needV6 && !(node.public_ipv6 ?? '').trim()) {
+            issues.push({
+              hopIndex: i,
+              severity: 'error',
+              message: `Hop ${i} (${node.name}): ${tf} transit requires public_ipv6 on ${node.name}.`,
+            });
+          }
         }
         if (prevHop?.kind === 'node' && prevHop.nodeId !== null) {
           const prevNode = nodesById.get(prevHop.nodeId);

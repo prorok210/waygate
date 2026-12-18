@@ -337,6 +337,9 @@ func ExtractNodeManagedTLSSpecs(n NodeConfig) ([]ManagedTLSSpec, error) {
 	if hints.securityMode == SecurityModeTLS && hints.tlsCertSource == TLSCertSourceManagedACME {
 		addSpec(hints.tlsSNI, hints.tlsACMEChallenge, hints.cdnPort)
 	}
+	if hints.transitSecurityMode == SecurityModeTLS && hints.transitTLSCertSource == TLSCertSourceManagedACME {
+		addSpec(hints.transitSNI, hints.transitTLSACMEChallenge, hints.transitCDNPort)
+	}
 	for _, inb := range hints.clientInbounds {
 		if !inb.enabled || inb.securityMode != SecurityModeTLS {
 			continue

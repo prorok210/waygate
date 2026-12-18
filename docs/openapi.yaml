@@ -9139,14 +9139,63 @@ components:
     XrayCoreConfig:
       type: object
       additionalProperties: true
-      description: 'Structured configuration schema for `xray` core nodes (`core_config`). Omitted fields fall back to safe defaults (`security_mode: "reality"`).'
+      description: 'Structured configuration schema for `xray` core nodes (`core_config`). Omitted fields fall back to safe defaults (`security_mode: "reality"`, `transit_transport: "xhttp"`, `transit_security_mode: "reality"`).'
       properties:
         client_transport:
           type: string
           enum: [xhttp, vision, ws, grpc, httpupgrade]
         transit_transport:
           type: string
-          enum: [xhttp, vision]
+          enum: [xhttp, vision, ws, grpc, httpupgrade]
+        transit_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        transit_security_mode:
+          $ref: "#/components/schemas/XraySecurityMode"
+        transit_tls_cert_source:
+          $ref: "#/components/schemas/XrayTLSCertSource"
+        transit_tls_acme_challenge:
+          $ref: "#/components/schemas/XrayTLSACMEChallenge"
+        transit_tls_cert_file:
+          type: string
+          description: Absolute path to PEM certificate chain for inter-node transit on the node host (required when `transit_security_mode` is `tls` and `transit_tls_cert_source` is `custom`).
+        transit_tls_key_file:
+          type: string
+          description: Absolute path to PEM private key for inter-node transit on the node host (required when `transit_security_mode` is `tls` and `transit_tls_cert_source` is `custom`).
+        transit_sni:
+          type: string
+        transit_alpn:
+          type: array
+          items:
+            type: string
+            enum: [h2, "http/1.1", h3]
+        transit_none_listen_addr:
+          type: string
+          enum: ["127.0.0.1", "::1"]
+        transit_cdn_host:
+          type: string
+        transit_cdn_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        transit_xhttp_path:
+          type: string
+        transit_xhttp_mode:
+          type: string
+          enum: [auto, packet-up, stream-up, stream-one]
+        transit_xhttp_host:
+          type: string
+        transit_ws_path:
+          type: string
+        transit_ws_host:
+          type: string
+        transit_grpc_service_name:
+          type: string
+        transit_httpupgrade_path:
+          type: string
+        transit_httpupgrade_host:
+          type: string
         client_fingerprint:
           type: string
         xhttp_host:

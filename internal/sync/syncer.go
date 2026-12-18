@@ -2183,8 +2183,11 @@ func (s *ClusterSyncer) withAgentTimeout(ctx context.Context) (context.Context, 
 
 type transitProbeTarget struct {
 	IP             string
+	Host           string
+	TargetFamily   string
 	Port           int
 	SNI            string
+	ALPN           []string
 	Mode           string
 	DialerChain    []json.RawMessage
 	Fallback       *transitProbeTarget
@@ -2787,47 +2790,128 @@ func resolveHopDialerChain(chainID int64, gwHops []store.ChainHop, resolveDialer
 }
 
 func buildHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget, bool, bool) {
+	var xCfg core.XrayCoreConfig
+	if normalizeNodeCoreType(nextNode.CoreType) == core.CoreTypeXray {
+		raw := strings.TrimSpace(nextNode.CoreConfigJSON)
+		if raw != "" && raw != "{}" {
+			_ = json.Unmarshal([]byte(raw), &xCfg)
+		}
+	}
 	transitPort := nextNode.TransitPort
+	if xCfg.TransitPort > 0 {
+		transitPort = xCfg.TransitPort
+	}
 	if transitPort == 0 {
 		transitPort = xray.DefaultTransitPort
 	}
 	if transitPort < 1 || transitPort > 65535 {
 		return transitProbeTarget{}, false, false
 	}
-
-	switch family {
-	case xray.TransitFamilyWG0:
+	if family == xray.TransitFamilyWG0 {
 		ip := strings.TrimSpace(nextNode.WGIP)
 		if ip == "" {
 			return transitProbeTarget{}, false, false
 		}
 		return transitProbeTarget{IP: ip, Port: transitPort, Mode: proto.TransitProbeModeTCP}, true, true
-	case xray.TransitFamilyIPv4:
-		ip := strings.TrimSpace(nextNode.PublicIPv4)
-		sni := strings.TrimSpace(nextNode.RealitySNI)
-		if ip == "" || sni == "" {
-			return transitProbeTarget{}, false, false
-		}
-		return transitProbeTarget{IP: ip, Port: transitPort, SNI: sni}, true, true
-	case xray.TransitFamilyIPv6:
-		ip := strings.TrimSpace(nextNode.PublicIPv6)
-		sni := strings.TrimSpace(nextNode.RealitySNI)
-		if ip == "" || sni == "" {
-			return transitProbeTarget{}, false, false
-		}
-		return transitProbeTarget{IP: ip, Port: transitPort, SNI: sni}, true, true
-	default:
+	}
+	return buildPublicHopProbeTarget(nextNode, xCfg, transitPort, family)
+}
+
+func buildPublicHopProbeTarget(nextNode store.Node, xCfg core.XrayCoreConfig, transitPort int, family string) (transitProbeTarget, bool, bool) {
+	secMode := strings.ToLower(strings.TrimSpace(xCfg.TransitSecurityMode))
+	if secMode == "" {
+		secMode = xray.SecurityModeReality
+	}
+	port := transitPort
+	if xCfg.TransitCDNPort > 0 {
+		port = xCfg.TransitCDNPort
+	} else if secMode == xray.SecurityModeNone {
+		port = xray.DefaultPublicPort
+	}
+	if port < 1 || port > 65535 {
 		return transitProbeTarget{}, false, false
 	}
+
+	sni := resolveHopProbeSNI(nextNode, xCfg, secMode)
+	if sni == "" {
+		return transitProbeTarget{}, false, false
+	}
+
+	target := transitProbeTarget{
+		Port: port,
+		SNI:  sni,
+		ALPN: append([]string(nil), xCfg.TransitALPN...),
+	}
+	if !populateHopProbeEndpoint(&target, nextNode, xCfg, secMode, family) {
+		return transitProbeTarget{}, false, false
+	}
+	return target, true, true
+}
+
+func resolveHopProbeSNI(nextNode store.Node, xCfg core.XrayCoreConfig, secMode string) string {
+	if secMode == xray.SecurityModeTLS || secMode == xray.SecurityModeNone {
+		cdnHost := strings.TrimSpace(xCfg.TransitCDNHost)
+		cdnDomain := ""
+		if cdnHost != "" && !xray.IsPublicEndpointIP(cdnHost) {
+			cdnDomain = strings.ToLower(cdnHost)
+		}
+		return firstNonEmpty(
+			strings.ToLower(strings.TrimSpace(xCfg.TransitSNI)),
+			strings.ToLower(strings.TrimSpace(nextNode.PublicDomain)),
+			cdnDomain,
+		)
+	}
+	return firstNonEmpty(strings.TrimSpace(nextNode.RealitySNI), strings.TrimSpace(xCfg.RealitySNI))
+}
+
+func populateHopProbeEndpoint(target *transitProbeTarget, nextNode store.Node, xCfg core.XrayCoreConfig, secMode, family string) bool {
+	if family != xray.TransitFamilyIPv4 && family != xray.TransitFamilyIPv6 {
+		return false
+	}
+	cdnHost := strings.TrimSpace(xCfg.TransitCDNHost)
+	if cdnHost != "" {
+		if addr, err := netip.ParseAddr(cdnHost); err == nil {
+			addr = addr.Unmap()
+			if (family == xray.TransitFamilyIPv4 && !addr.Is4()) || (family == xray.TransitFamilyIPv6 && !addr.Is6()) {
+				return false
+			}
+			target.IP = addr.String()
+			return true
+		}
+		target.Host = cdnHost
+		target.TargetFamily = family
+		return true
+	}
+	if secMode == xray.SecurityModeNone {
+		domain := strings.TrimSpace(nextNode.PublicDomain)
+		if domain == "" {
+			return false
+		}
+		target.Host = domain
+		target.TargetFamily = family
+		return true
+	}
+	ip := strings.TrimSpace(nextNode.PublicIPv4)
+	if family == xray.TransitFamilyIPv6 {
+		ip = strings.TrimSpace(nextNode.PublicIPv6)
+	}
+	if ip == "" {
+		return false
+	}
+	target.IP = ip
+	return true
 }
 
 func buildTransitProbeRequest(t transitProbeTarget, timeoutSec int) proto.ProbeTransitRequest {
 	req := proto.ProbeTransitRequest{
-		TargetIP:   t.IP,
-		Port:       t.Port,
-		SNI:        t.SNI,
-		Mode:       t.Mode,
-		TimeoutSec: timeoutSec,
+		TargetIP:     t.IP,
+		TargetHost:   t.Host,
+		TargetFamily: t.TargetFamily,
+		Port:         t.Port,
+		SNI:          t.SNI,
+		ALPN:         t.ALPN,
+		Mode:         t.Mode,
+		TimeoutSec:   timeoutSec,
 	}
 	if len(t.DialerChain) == 1 {
 		req.DialerOutboundJSON = t.DialerChain[0]
@@ -2932,7 +3016,7 @@ func (s *ClusterSyncer) probeTransitTargetWithFallback(
 	}
 	targetName := strings.TrimSpace(t.TargetNodeName)
 	if targetName == "" {
-		targetName = t.IP
+		targetName = firstNonEmpty(t.IP, t.Host)
 	}
 	return true, true, fmt.Sprintf("primary %s transit failed to %s; using fallback %s", t.PrimaryFamily, targetName, t.FallbackFamily)
 }

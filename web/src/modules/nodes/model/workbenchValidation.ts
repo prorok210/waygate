@@ -18,6 +18,7 @@ import {
 import { findHAProxyNumericValidationError, findXrayNumericValidationError } from './nodeNumericValidation';
 import { validateSingboxConfig } from './singboxModel';
 import { findXraySecurityValidationCode } from './xraySecurityModel';
+import { findXrayTransitValidationCode } from './xrayTransitModel';
 
 export function buildWorkbenchDiffState(input: {
   snapshot?: NodeConfigSnapshotDTO;
@@ -164,6 +165,31 @@ export function findWorkbenchValidationIssue(
         severity: 'error',
         title: t('nodes.workbench.validationFailedTitle'),
         description: descMap[xrayCode],
+      };
+    }
+    const transitCode = findXrayTransitValidationCode(
+      input.draftCoreConfig,
+      input.node?.transit_transport || 'xhttp',
+      input.node?.public_domain,
+      input.node,
+      input.dnsZones,
+    );
+    if (transitCode) {
+      const transitDescMap = {
+        transit_tls_cert_required: t('cores.xrayForm.validationTransitTlsCertRequired'),
+        transit_tls_key_required: t('cores.xrayForm.validationTransitTlsKeyRequired'),
+        transit_tls_acme_domain_required: t('cores.xrayForm.validationTransitTlsAcmeDomainRequired'),
+        transit_tls_acme_dns_provider_required: t(
+          'cores.xrayForm.validationTransitTlsAcmeDnsProviderRequired',
+        ),
+        transit_tls_acme_domain_outside_zones: t('cores.xrayForm.validationTransitTlsAcmeDomainOutsideZones'),
+        transit_tls_alpn_port_443_required: t('cores.xrayForm.validationTransitTlsAlpnPort443Required'),
+        transit_none_vision_incompatible: t('cores.xrayForm.validationTransitNoneVisionIncompatible'),
+      };
+      return {
+        severity: 'error',
+        title: t('nodes.workbench.validationFailedTitle'),
+        description: transitDescMap[transitCode],
       };
     }
     const inboundErr = validateAllClientInbounds(input.draftCoreConfig, input.node, t, input.dnsZones);

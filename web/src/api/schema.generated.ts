@@ -5168,7 +5168,7 @@ export type components = {
                 [key: string]: unknown;
             };
         };
-        /** @description Structured configuration schema for `xray` core nodes (`core_config`). Omitted fields fall back to safe defaults (`security_mode: "reality"`). */
+        /** @description Structured configuration schema for `xray` core nodes (`core_config`). Omitted fields fall back to safe defaults (`security_mode: "reality"`, `transit_transport: "xhttp"`, `transit_security_mode: "reality"`). */
         XrayCoreConfig: {
             cdn_host?: string;
             cdn_port?: number;
@@ -5189,8 +5189,31 @@ export type components = {
             tls_key_file?: string;
             tls_reject_unknown_sni?: boolean;
             tls_sni?: string;
+            transit_alpn?: ("h2" | "http/1.1" | "h3")[];
+            transit_cdn_host?: string;
+            transit_cdn_port?: number;
+            transit_grpc_service_name?: string;
+            transit_httpupgrade_host?: string;
+            transit_httpupgrade_path?: string;
             /** @enum {string} */
-            transit_transport?: "xhttp" | "vision";
+            transit_none_listen_addr?: "127.0.0.1" | "::1";
+            transit_port?: number;
+            transit_security_mode?: components["schemas"]["XraySecurityMode"];
+            transit_sni?: string;
+            transit_tls_acme_challenge?: components["schemas"]["XrayTLSACMEChallenge"];
+            /** @description Absolute path to PEM certificate chain for inter-node transit on the node host (required when `transit_security_mode` is `tls` and `transit_tls_cert_source` is `custom`). */
+            transit_tls_cert_file?: string;
+            transit_tls_cert_source?: components["schemas"]["XrayTLSCertSource"];
+            /** @description Absolute path to PEM private key for inter-node transit on the node host (required when `transit_security_mode` is `tls` and `transit_tls_cert_source` is `custom`). */
+            transit_tls_key_file?: string;
+            /** @enum {string} */
+            transit_transport?: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
+            transit_ws_host?: string;
+            transit_ws_path?: string;
+            transit_xhttp_host?: string;
+            /** @enum {string} */
+            transit_xhttp_mode?: "auto" | "packet-up" | "stream-up" | "stream-one";
+            transit_xhttp_path?: string;
             xhttp_download?: components["schemas"]["XrayXHTTPDownloadConfig"];
             xhttp_host?: string;
             /** @enum {string} */
