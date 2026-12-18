@@ -1,0 +1,949 @@
+{
+  "components": {
+    "nodes-providerserverpicker": {
+      "id": "nodes-providerserverpicker",
+      "name": "ProviderServerPicker",
+      "path": "./src/modules/nodes/ui/ProviderServerPicker.stories.tsx",
+      "import": "import { ProviderServerPicker } from './ProviderServerPicker';\nimport { MOCK_CLOUD_SERVERS } from '@/app/mocks/fixturesProviders';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "nodes-providerserverpicker--with-bound-and-free-servers": {
+          "id": "nodes-providerserverpicker--with-bound-and-free-servers",
+          "name": "With Bound And Free Servers",
+          "snippet": "const WithBoundAndFreeServers = () => <InteractivePicker\n  idPrefix=\"story-picker\"\n  servers={MOCK_CLOUD_SERVERS[1] ?? []}\n  boundServers={new Map<string, BoundServerInfo>([\n    ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n    ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n  ])}\n  selectedServerId=\"100401\"\n  nodePublicIpv4=\"198.51.100.105\"\n  nodePublicIpv6=\"2001:db8::105\"\n  loading={false}\n  refreshing={false}\n  error={null}\n  fillingIps={false}\n  onRefresh={fn()}\n  onSelectServer={fn()}\n  onClearServer={fn()}\n  onFillNodeIps={fn()}\n/>;",
+          "template": [
+            "const WithBoundAndFreeServers = () => <InteractivePicker",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n  idPrefix=\"story-picker\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "servers",
+              "text": "\n  servers={MOCK_CLOUD_SERVERS[1] ?? []}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundServers",
+              "text": "\n  boundServers={new Map<string, BoundServerInfo>([\n    ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n    ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n  ])}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedServerId",
+              "text": "\n  selectedServerId=\"100401\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv4",
+              "text": "\n  nodePublicIpv4=\"198.51.100.105\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv6",
+              "text": "\n  nodePublicIpv6=\"2001:db8::105\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n  loading={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshing",
+              "text": "\n  refreshing={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n  error={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "fillingIps",
+              "text": "\n  fillingIps={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefresh",
+              "text": "\n  onRefresh={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectServer",
+              "text": "\n  onSelectServer={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClearServer",
+              "text": "\n  onClearServer={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onFillNodeIps",
+              "text": "\n  onFillNodeIps={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "servers",
+                "boundServers",
+                "selectedServerId",
+                "nodePublicIpv4",
+                "nodePublicIpv6",
+                "loading",
+                "refreshing",
+                "error",
+                "fillingIps",
+                "onRefresh",
+                "onSelectServer",
+                "onClearServer",
+                "onFillNodeIps"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ],
+          "warning": "Incomplete snippet: `BoundServerInfo` could not be resolved statically."
+        },
+        "nodes-providerserverpicker--all-servers-bound": {
+          "id": "nodes-providerserverpicker--all-servers-bound",
+          "name": "All Servers Bound",
+          "snippet": "const AllServersBound = () => <InteractivePicker\n  idPrefix=\"story-picker\"\n  servers={MOCK_CLOUD_SERVERS[1] ?? []}\n  boundServers={new Map<string, BoundServerInfo>(\n    SAMPLE_SERVERS.map((srv, idx) => [srv.id, { nodeId: idx + 1, nodeName: `node-0${idx + 1}` }]),\n  )}\n  selectedServerId=\"\"\n  nodePublicIpv4=\"\"\n  nodePublicIpv6=\"\"\n  loading={false}\n  refreshing={false}\n  error={null}\n  fillingIps={false}\n  onRefresh={fn()}\n  onSelectServer={fn()}\n  onClearServer={fn()}\n  onFillNodeIps={fn()}\n/>;",
+          "template": [
+            "const AllServersBound = () => <InteractivePicker",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n  idPrefix=\"story-picker\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "servers",
+              "text": "\n  servers={MOCK_CLOUD_SERVERS[1] ?? []}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundServers",
+              "text": "\n  boundServers={new Map<string, BoundServerInfo>(\n    SAMPLE_SERVERS.map((srv, idx) => [srv.id, { nodeId: idx + 1, nodeName: `node-0${idx + 1}` }]),\n  )}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedServerId",
+              "text": "\n  selectedServerId=\"\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv4",
+              "text": "\n  nodePublicIpv4=\"\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv6",
+              "text": "\n  nodePublicIpv6=\"\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n  loading={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshing",
+              "text": "\n  refreshing={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n  error={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "fillingIps",
+              "text": "\n  fillingIps={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefresh",
+              "text": "\n  onRefresh={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectServer",
+              "text": "\n  onSelectServer={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClearServer",
+              "text": "\n  onClearServer={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onFillNodeIps",
+              "text": "\n  onFillNodeIps={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "servers",
+                "boundServers",
+                "selectedServerId",
+                "nodePublicIpv4",
+                "nodePublicIpv6",
+                "loading",
+                "refreshing",
+                "error",
+                "fillingIps",
+                "onRefresh",
+                "onSelectServer",
+                "onClearServer",
+                "onFillNodeIps"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ],
+          "warning": "Incomplete snippet: `BoundServerInfo`, `SAMPLE_SERVERS` could not be resolved statically."
+        },
+        "nodes-providerserverpicker--empty-node-i-ps-behind-nat": {
+          "id": "nodes-providerserverpicker--empty-node-i-ps-behind-nat",
+          "name": "Empty Node I Ps Behind NAT",
+          "snippet": "const EmptyNodeIPsBehindNAT = () => <InteractivePicker\n  idPrefix=\"story-picker\"\n  servers={MOCK_CLOUD_SERVERS[1] ?? []}\n  boundServers={new Map<string, BoundServerInfo>([\n    ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n    ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n  ])}\n  selectedServerId=\"100401\"\n  nodePublicIpv4=\"\"\n  nodePublicIpv6=\"\"\n  loading={false}\n  refreshing={false}\n  error={null}\n  fillingIps={false}\n  onRefresh={fn()}\n  onSelectServer={fn()}\n  onClearServer={fn()}\n  onFillNodeIps={fn()}\n/>;",
+          "template": [
+            "const EmptyNodeIPsBehindNAT = () => <InteractivePicker",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n  idPrefix=\"story-picker\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "servers",
+              "text": "\n  servers={MOCK_CLOUD_SERVERS[1] ?? []}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundServers",
+              "text": "\n  boundServers={new Map<string, BoundServerInfo>([\n    ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n    ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n  ])}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedServerId",
+              "text": "\n  selectedServerId=\"100401\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv4",
+              "text": "\n  nodePublicIpv4=\"\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv6",
+              "text": "\n  nodePublicIpv6=\"\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n  loading={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshing",
+              "text": "\n  refreshing={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n  error={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "fillingIps",
+              "text": "\n  fillingIps={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefresh",
+              "text": "\n  onRefresh={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectServer",
+              "text": "\n  onSelectServer={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClearServer",
+              "text": "\n  onClearServer={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onFillNodeIps",
+              "text": "\n  onFillNodeIps={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "servers",
+                "boundServers",
+                "selectedServerId",
+                "nodePublicIpv4",
+                "nodePublicIpv6",
+                "loading",
+                "refreshing",
+                "error",
+                "fillingIps",
+                "onRefresh",
+                "onSelectServer",
+                "onClearServer",
+                "onFillNodeIps"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ],
+          "warning": "Incomplete snippet: `BoundServerInfo` could not be resolved statically."
+        },
+        "nodes-providerserverpicker--loading": {
+          "id": "nodes-providerserverpicker--loading",
+          "name": "Loading",
+          "snippet": "const Loading = () => (\n  <ProviderServerPicker\n    idPrefix=\"story-picker\"\n    servers={[]}\n    boundServers={new Map<string, BoundServerInfo>([\n      ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n      ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n    ])}\n    selectedServerId=\"\"\n    nodePublicIpv4=\"198.51.100.105\"\n    nodePublicIpv6=\"2001:db8::105\"\n    loading\n    refreshing={false}\n    error={null}\n    fillingIps={false}\n    onRefresh={fn()}\n    onSelectServer={fn()}\n    onClearServer={fn()}\n    onFillNodeIps={fn()}\n  />\n);",
+          "template": [
+            "const Loading = () => (\n  <ProviderServerPicker",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-picker\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "servers",
+              "text": "\n    servers={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundServers",
+              "text": "\n    boundServers={new Map<string, BoundServerInfo>([\n      ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n      ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n    ])}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedServerId",
+              "text": "\n    selectedServerId=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv4",
+              "text": "\n    nodePublicIpv4=\"198.51.100.105\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv6",
+              "text": "\n    nodePublicIpv6=\"2001:db8::105\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshing",
+              "text": "\n    refreshing={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "fillingIps",
+              "text": "\n    fillingIps={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefresh",
+              "text": "\n    onRefresh={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectServer",
+              "text": "\n    onSelectServer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClearServer",
+              "text": "\n    onClearServer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onFillNodeIps",
+              "text": "\n    onFillNodeIps={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "servers",
+                "boundServers",
+                "selectedServerId",
+                "nodePublicIpv4",
+                "nodePublicIpv6",
+                "loading",
+                "refreshing",
+                "error",
+                "fillingIps",
+                "onRefresh",
+                "onSelectServer",
+                "onClearServer",
+                "onFillNodeIps"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `BoundServerInfo` could not be resolved statically."
+        },
+        "nodes-providerserverpicker--provider-error": {
+          "id": "nodes-providerserverpicker--provider-error",
+          "name": "Provider Error",
+          "snippet": "const ProviderError = () => (\n  <ProviderServerPicker\n    idPrefix=\"story-picker\"\n    servers={[]}\n    boundServers={new Map<string, BoundServerInfo>([\n      ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n      ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n    ])}\n    selectedServerId=\"\"\n    nodePublicIpv4=\"198.51.100.105\"\n    nodePublicIpv6=\"2001:db8::105\"\n    loading={false}\n    refreshing={false}\n    error=\"bad_gateway: failed to list servers from provider\"\n    fillingIps={false}\n    onRefresh={fn()}\n    onSelectServer={fn()}\n    onClearServer={fn()}\n    onFillNodeIps={fn()}\n  />\n);",
+          "template": [
+            "const ProviderError = () => (\n  <ProviderServerPicker",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-picker\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "servers",
+              "text": "\n    servers={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundServers",
+              "text": "\n    boundServers={new Map<string, BoundServerInfo>([\n      ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n      ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n    ])}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedServerId",
+              "text": "\n    selectedServerId=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv4",
+              "text": "\n    nodePublicIpv4=\"198.51.100.105\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv6",
+              "text": "\n    nodePublicIpv6=\"2001:db8::105\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshing",
+              "text": "\n    refreshing={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error=\"bad_gateway: failed to list servers from provider\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "fillingIps",
+              "text": "\n    fillingIps={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefresh",
+              "text": "\n    onRefresh={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectServer",
+              "text": "\n    onSelectServer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClearServer",
+              "text": "\n    onClearServer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onFillNodeIps",
+              "text": "\n    onFillNodeIps={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "servers",
+                "boundServers",
+                "selectedServerId",
+                "nodePublicIpv4",
+                "nodePublicIpv6",
+                "loading",
+                "refreshing",
+                "error",
+                "fillingIps",
+                "onRefresh",
+                "onSelectServer",
+                "onClearServer",
+                "onFillNodeIps"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `BoundServerInfo` could not be resolved statically."
+        },
+        "nodes-providerserverpicker--empty-servers": {
+          "id": "nodes-providerserverpicker--empty-servers",
+          "name": "Empty Servers",
+          "snippet": "const EmptyServers = () => (\n  <ProviderServerPicker\n    idPrefix=\"story-picker\"\n    servers={[]}\n    boundServers={new Map<string, BoundServerInfo>([\n      ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n      ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n    ])}\n    selectedServerId=\"\"\n    nodePublicIpv4=\"198.51.100.105\"\n    nodePublicIpv6=\"2001:db8::105\"\n    loading={false}\n    refreshing={false}\n    error={null}\n    fillingIps={false}\n    onRefresh={fn()}\n    onSelectServer={fn()}\n    onClearServer={fn()}\n    onFillNodeIps={fn()}\n  />\n);",
+          "template": [
+            "const EmptyServers = () => (\n  <ProviderServerPicker",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-picker\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "servers",
+              "text": "\n    servers={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundServers",
+              "text": "\n    boundServers={new Map<string, BoundServerInfo>([\n      ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n      ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n    ])}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedServerId",
+              "text": "\n    selectedServerId=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv4",
+              "text": "\n    nodePublicIpv4=\"198.51.100.105\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv6",
+              "text": "\n    nodePublicIpv6=\"2001:db8::105\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshing",
+              "text": "\n    refreshing={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "fillingIps",
+              "text": "\n    fillingIps={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefresh",
+              "text": "\n    onRefresh={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectServer",
+              "text": "\n    onSelectServer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClearServer",
+              "text": "\n    onClearServer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onFillNodeIps",
+              "text": "\n    onFillNodeIps={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "servers",
+                "boundServers",
+                "selectedServerId",
+                "nodePublicIpv4",
+                "nodePublicIpv6",
+                "loading",
+                "refreshing",
+                "error",
+                "fillingIps",
+                "onRefresh",
+                "onSelectServer",
+                "onClearServer",
+                "onFillNodeIps"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `BoundServerInfo` could not be resolved statically."
+        },
+        "nodes-providerserverpicker--mobile-narrow": {
+          "id": "nodes-providerserverpicker--mobile-narrow",
+          "name": "Mobile Narrow",
+          "snippet": "const MobileNarrow = () => <div className=\"max-w-[345px]\">\n  <InteractivePicker\n    idPrefix=\"story-picker\"\n    servers={MOCK_CLOUD_SERVERS[1] ?? []}\n    boundServers={new Map<string, BoundServerInfo>([\n      ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n      ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n    ])}\n    selectedServerId=\"100401\"\n    nodePublicIpv4=\"\"\n    nodePublicIpv6=\"\"\n    loading={false}\n    refreshing={false}\n    error={null}\n    fillingIps={false}\n    onRefresh={fn()}\n    onSelectServer={fn()}\n    onClearServer={fn()}\n    onFillNodeIps={fn()}\n  />\n</div>;",
+          "template": [
+            "const MobileNarrow = () => <div className=\"max-w-[345px]\">\n  <InteractivePicker",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-picker\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "servers",
+              "text": "\n    servers={MOCK_CLOUD_SERVERS[1] ?? []}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundServers",
+              "text": "\n    boundServers={new Map<string, BoundServerInfo>([\n      ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n      ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n    ])}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedServerId",
+              "text": "\n    selectedServerId=\"100401\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv4",
+              "text": "\n    nodePublicIpv4=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv6",
+              "text": "\n    nodePublicIpv6=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshing",
+              "text": "\n    refreshing={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "fillingIps",
+              "text": "\n    fillingIps={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefresh",
+              "text": "\n    onRefresh={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectServer",
+              "text": "\n    onSelectServer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClearServer",
+              "text": "\n    onClearServer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onFillNodeIps",
+              "text": "\n    onFillNodeIps={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "servers",
+                "boundServers",
+                "selectedServerId",
+                "nodePublicIpv4",
+                "nodePublicIpv6",
+                "loading",
+                "refreshing",
+                "error",
+                "fillingIps",
+                "onRefresh",
+                "onSelectServer",
+                "onClearServer",
+                "onFillNodeIps"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n</div>;"
+          ],
+          "warning": "Incomplete snippet: `BoundServerInfo` could not be resolved statically."
+        },
+        "nodes-providerserverpicker--russian-locale": {
+          "id": "nodes-providerserverpicker--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <InteractivePicker\n  idPrefix=\"story-picker\"\n  servers={MOCK_CLOUD_SERVERS[1] ?? []}\n  boundServers={new Map<string, BoundServerInfo>([\n    ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n    ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n  ])}\n  selectedServerId=\"100401\"\n  nodePublicIpv4=\"\"\n  nodePublicIpv6=\"\"\n  loading={false}\n  refreshing={false}\n  error={null}\n  fillingIps={false}\n  onRefresh={fn()}\n  onSelectServer={fn()}\n  onClearServer={fn()}\n  onFillNodeIps={fn()}\n/>;",
+          "template": [
+            "const RussianLocale = () => <InteractivePicker",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n  idPrefix=\"story-picker\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "servers",
+              "text": "\n  servers={MOCK_CLOUD_SERVERS[1] ?? []}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundServers",
+              "text": "\n  boundServers={new Map<string, BoundServerInfo>([\n    ['100201', { nodeId: 1, nodeName: 'core-de-02' }],\n    ['100101', { nodeId: 2, nodeName: 'edge-eu-01' }],\n  ])}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedServerId",
+              "text": "\n  selectedServerId=\"100401\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv4",
+              "text": "\n  nodePublicIpv4=\"\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodePublicIpv6",
+              "text": "\n  nodePublicIpv6=\"\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n  loading={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "refreshing",
+              "text": "\n  refreshing={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n  error={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "fillingIps",
+              "text": "\n  fillingIps={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRefresh",
+              "text": "\n  onRefresh={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectServer",
+              "text": "\n  onSelectServer={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClearServer",
+              "text": "\n  onClearServer={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onFillNodeIps",
+              "text": "\n  onFillNodeIps={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "servers",
+                "boundServers",
+                "selectedServerId",
+                "nodePublicIpv4",
+                "nodePublicIpv6",
+                "loading",
+                "refreshing",
+                "error",
+                "fillingIps",
+                "onRefresh",
+                "onSelectServer",
+                "onClearServer",
+                "onFillNodeIps"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ],
+          "warning": "Incomplete snippet: `BoundServerInfo` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
