@@ -1,6 +1,6 @@
 import type { NodeDTO, TransitInboundDescriptor, XraySecurityMode } from '@/api/types';
 import type { ChainDraft, ChainHopDraft, GraphValidationIssue } from './chainDraft';
-import { getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
+import { getNodeCoreType, isClientTerminatingCore, isNodeCoreConfiguredForChain } from './chainDraft';
 import { resolveTerminatingHopIdx } from './haproxyValidation';
 
 const DEFAULT_TRANSIT_PORT = 8444;
@@ -75,7 +75,7 @@ export function synthesizePrimaryTransitInbound(node: NodeDTO): TransitInboundDe
 export function getNodeTransitInbounds(node: NodeDTO | null | undefined): TransitInboundDescriptor[] {
   if (!node || !isNodeCoreConfiguredForChain(node)) return [];
   const coreType = getNodeCoreType(node);
-  if (coreType !== 'xray' && coreType !== 'singbox') return [];
+  if (!isClientTerminatingCore(coreType)) return [];
   if (Array.isArray(node.transit_inbounds) && node.transit_inbounds.length > 0) {
     return node.transit_inbounds;
   }
@@ -146,6 +146,84 @@ export function findFirstCompatibleTransitInboundTag(
     (t) => !t.is_default && t.tag !== '' && t.enabled && isCompatibleSingboxToXrayTransport(t.transport),
   );
   return compat ? compat.tag : null;
+}
+
+export interface AutoSelectedTransitInbound {
+  hopIndex: number;
+  tag: string;
+  transport: string;
+}
+
+function isActiveSingboxToXrayEdge(
+  hops: readonly ChainHopDraft[],
+  idx: number,
+  termIdx: number,
+  nodesById: ReadonlyMap<number, NodeDTO>,
+): boolean {
+  if (idx <= 0 || termIdx < 0 || idx <= termIdx) return false;
+  const hop = hops[idx];
+  const prevHop = hops[idx - 1];
+  if (!hop || !prevHop || hop.kind !== 'node' || prevHop.kind !== 'node') return false;
+  if (hop.nodeId === null || prevHop.nodeId === null) return false;
+  if (hop.transitFamily === 'wg0') return false;
+  const prevNode = nodesById.get(prevHop.nodeId);
+  const targetNode = nodesById.get(hop.nodeId);
+  return getNodeCoreType(prevNode) === 'singbox' && getNodeCoreType(targetNode) === 'xray';
+}
+
+export function autoSelectCompatibleTransitInbounds(
+  prevHops: readonly ChainHopDraft[],
+  nextHops: ChainHopDraft[],
+  nodesById: ReadonlyMap<number, NodeDTO>,
+): { hops: ChainHopDraft[]; autoSelected: AutoSelectedTransitInbound[] } {
+  const prevTermIdx = resolveTerminatingHopIdx(prevHops, nodesById);
+  const nextTermIdx = resolveTerminatingHopIdx(nextHops, nodesById);
+
+  const prevEdgeByKey = new Map<
+    string,
+    { prevNodeId: number | null; nodeId: number | null; active: boolean }
+  >();
+  prevHops.forEach((hop, idx) => {
+    const prevHop = idx > 0 ? prevHops[idx - 1] : undefined;
+    prevEdgeByKey.set(hop.clientKey, {
+      prevNodeId: prevHop?.kind === 'node' ? prevHop.nodeId : null,
+      nodeId: hop.kind === 'node' ? hop.nodeId : null,
+      active: isActiveSingboxToXrayEdge(prevHops, idx, prevTermIdx, nodesById),
+    });
+  });
+
+  const autoSelected: AutoSelectedTransitInbound[] = [];
+  let changed = false;
+
+  const updated = nextHops.map((hop, idx) => {
+    if (hop.transitInboundTag.trim() !== '') return hop;
+    if (!isActiveSingboxToXrayEdge(nextHops, idx, nextTermIdx, nodesById)) return hop;
+
+    const prevHop = nextHops[idx - 1]!;
+    const prevState = prevEdgeByKey.get(hop.clientKey);
+    const edgeJustBecameActive =
+      !prevState ||
+      !prevState.active ||
+      prevState.prevNodeId !== prevHop.nodeId ||
+      prevState.nodeId !== hop.nodeId;
+    if (!edgeJustBecameActive) return hop;
+
+    const prevNode = nodesById.get(prevHop.nodeId!);
+    const targetNode = nodesById.get(hop.nodeId!);
+    const autoTag = findFirstCompatibleTransitInboundTag(prevNode, targetNode);
+    if (!autoTag) return hop;
+
+    const autoDesc = resolveNodeTransitInbound(targetNode, autoTag);
+    changed = true;
+    autoSelected.push({
+      hopIndex: idx,
+      tag: autoTag,
+      transport: autoDesc?.transport ?? '',
+    });
+    return { ...hop, transitInboundTag: autoTag };
+  });
+
+  return { hops: changed ? updated : nextHops, autoSelected };
 }
 
 export function sanitizeHopTransitInboundTags(

@@ -87,6 +87,7 @@ export function TransitPatchbay({
       nodeId: hop.nodeId,
       gatewayId: hop.gatewayId,
       transitFamily: hop.transitFamily,
+      transitInboundTag: hop.transitInboundTag,
       role: analysis.hopRoles[idx] ?? 'egress',
       fallbackName: hop.kind === 'node' ? chainHop?.node_name : chainHop?.gateway_name,
     };

@@ -317,7 +317,7 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
       issues.push({
         field: 'hops',
         severity: 'error',
-        message: 'Chain requires at least one Xray node to terminate client sessions.',
+        message: 'Chain requires at least one Xray or sing-box node to terminate client sessions.',
       });
     }
 

@@ -4,6 +4,7 @@ import { MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { type ChainDraft, buildCreateChainPayload, draftFromChain, isDraftDirty } from '../model/chainDraft';
 import { analyzeChainDraft } from '../model/graphValidation';
 import {
+  autoSelectCompatibleTransitInbounds,
   findFirstCompatibleTransitInboundTag,
   getNodeTransitInbounds,
   resolveNodeTransitInbound,
@@ -472,5 +473,88 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
     );
     expect(afterHAProxyAtHop0[1]?.transitInboundTag).toBe('');
     expect(afterHAProxyAtHop0[2]?.transitInboundTag).toBe('sb-grpc');
+  });
+
+  it('auto-selects compatible transit inbound on reverse assembly order without overriding explicit Primary', () => {
+    const haEntry: NodeDTO = {
+      ...MOCK_NODES[1]!,
+      id: 111,
+      name: 'ha-entry-03',
+      core_type: 'haproxy',
+      public_ipv4: '198.51.100.21',
+      wg_ip: '10.250.0.21',
+      core_config: { default_listen_port: 443, sni_routing_mode: 'auto', send_proxy_v2: false },
+    };
+    const nodesById = new Map<number, NodeDTO>([
+      [singboxEntry.id, singboxEntry],
+      [xrayMultiTransit.id, xrayMultiTransit],
+      [xrayPrimaryXhttpOnly.id, xrayPrimaryXhttpOnly],
+      [haEntry.id, haEntry],
+    ]);
+
+    const hXray = {
+      clientKey: 'h-xray',
+      kind: 'node' as const,
+      nodeId: xrayMultiTransit.id,
+      gatewayId: null,
+      transitFamily: 'ipv4' as const,
+      transitInboundTag: '',
+      transitUuid: '',
+    };
+    const hSb = {
+      clientKey: 'h-sb',
+      kind: 'node' as const,
+      nodeId: singboxEntry.id,
+      gatewayId: null,
+      transitFamily: 'ipv4' as const,
+      transitInboundTag: '',
+      transitUuid: '',
+    };
+
+    // 1. Reorder [xray, singbox] -> [singbox, xray]
+    const reordered = autoSelectCompatibleTransitInbounds([hXray, hSb], [hSb, hXray], nodesById);
+    expect(reordered.hops[1]?.transitInboundTag).toBe('sb-grpc');
+    expect(reordered.autoSelected).toEqual([{ hopIndex: 1, tag: 'sb-grpc', transport: 'grpc' }]);
+
+    // 2. Replace Hop 0 (haproxy -> singbox) when Hop 1 is already xray(xhttp)
+    const hHa = { ...hSb, clientKey: 'h-ha', nodeId: haEntry.id };
+    const hop0Replaced = autoSelectCompatibleTransitInbounds([hHa, hXray], [hSb, hXray], nodesById);
+    expect(hop0Replaced.hops[1]?.transitInboundTag).toBe('sb-grpc');
+    expect(hop0Replaced.autoSelected).toHaveLength(1);
+
+    // 3. Insert singbox at index 0 before [xray]
+    const insertedBefore = autoSelectCompatibleTransitInbounds([hXray], [hSb, hXray], nodesById);
+    expect(insertedBefore.hops[1]?.transitInboundTag).toBe('sb-grpc');
+    expect(insertedBefore.autoSelected).toHaveLength(1);
+
+    // 4. Delete intermediate xray hop in [singbox, xrayMid, xrayMulti]
+    const hMid = { ...hXray, clientKey: 'h-mid', nodeId: xrayPrimaryXhttpOnly.id };
+    const deletedMid = autoSelectCompatibleTransitInbounds([hSb, hMid, hXray], [hSb, hXray], nodesById);
+    expect(deletedMid.hops[1]?.transitInboundTag).toBe('sb-grpc');
+
+    // 5. Switch Hop 1 transitFamily from wg0 to ipv4 / ipv6 / ipv6_prefer
+    for (const nextFamily of ['ipv4', 'ipv6', 'ipv6_prefer'] as const) {
+      const wg0Edge = [hSb, { ...hXray, transitFamily: 'wg0' as const }];
+      const nextEdge = [hSb, { ...hXray, transitFamily: nextFamily }];
+      const res = autoSelectCompatibleTransitInbounds(wg0Edge, nextEdge, nodesById);
+      expect(res.hops[1]?.transitInboundTag).toBe('sb-grpc');
+      expect(res.autoSelected).toEqual([{ hopIndex: 1, tag: 'sb-grpc', transport: 'grpc' }]);
+    }
+
+    // 6. Explicit user switch back to Primary ('') on the same singbox -> xray non-wg0 edge is preserved
+    const prevSelected = [hSb, { ...hXray, transitInboundTag: 'sb-grpc' }];
+    const userChosePrimary = [hSb, { ...hXray, transitInboundTag: '' }];
+    const preserved = autoSelectCompatibleTransitInbounds(prevSelected, userChosePrimary, nodesById);
+    expect(preserved.hops[1]?.transitInboundTag).toBe('');
+    expect(preserved.autoSelected).toHaveLength(0);
+
+    // 7. Changing ipv4 -> ipv6 while already explicitly on Primary keeps Primary
+    const familyWhilePrimary = autoSelectCompatibleTransitInbounds(
+      [hSb, { ...hXray, transitFamily: 'ipv4', transitInboundTag: '' }],
+      [hSb, { ...hXray, transitFamily: 'ipv6', transitInboundTag: '' }],
+      nodesById,
+    );
+    expect(familyWhilePrimary.hops[1]?.transitInboundTag).toBe('');
+    expect(familyWhilePrimary.autoSelected).toHaveLength(0);
   });
 });

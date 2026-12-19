@@ -162,7 +162,43 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     expect(primaryInb?.streamSettings?.network).toBe('xhttp');
     expect(namedInb?.streamSettings?.network).toBe('tcp');
 
-    // 5. Verify delete button is blocked (aria-disabled) on Xray exit node while referenced by the saved chain.
+    // 5. Verify reverse assembly order auto-selects compatible transit inbound without overriding explicit Primary.
+    await page.goto(`${isolated.baseURL}/chains/new`);
+    await page.locator('#chain-name-input').fill(uniqueSuffix('sb-reverse-order'));
+    await selectRadixOption(page, page.locator('#hop-target-0'), String(xrayExit.id));
+    await page.getByRole('button', { name: /Add hop/i }).click();
+    await selectRadixOption(page, page.locator('#hop-target-1'), String(sbEntry.id));
+
+    // Reorder [xrayExit, sbEntry] -> [sbEntry, xrayExit] via Hop 1 move-left button.
+    await page.getByRole('button', { name: /Move Hop 1 left/i }).click();
+    const reverseSelect = page.locator('#hop-transit-inbound-1');
+    await expect(reverseSelect).toBeVisible();
+    await expect(reverseSelect).toContainText('sb-vision');
+    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+
+    // Switching Hop 1 transit family wg0 -> ipv4 auto-selects sb-vision again.
+    await selectRadixOption(page, page.locator('#hop-transit-1'), 'wg0');
+    await expect(reverseSelect).toHaveCount(0);
+    await selectRadixOption(page, page.locator('#hop-transit-1'), 'ipv4');
+    await expect(reverseSelect).toBeVisible();
+    await expect(reverseSelect).toContainText('sb-vision');
+    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+
+    // Changing Hop 0 from xrayEntry -> sbEntry while Hop 1 is xrayExit on Primary auto-selects sb-vision.
+    await selectRadixOption(page, page.locator('#hop-target-0'), String(xrayEntry.id));
+    await selectRadixOptionByLabel(page, reverseSelect, /Primary/i);
+    await expect(reverseSelect).toContainText(/Primary/i);
+    await selectRadixOption(page, page.locator('#hop-target-0'), String(sbEntry.id));
+    await expect(reverseSelect).toContainText('sb-vision');
+    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+
+    // Explicit switch back to Primary is preserved and shows the xhttp incompatibility error.
+    await selectRadixOptionByLabel(page, reverseSelect, /Primary/i);
+    await expect(reverseSelect).toContainText(/Primary/i);
+    await expect(page.getByText(/Routing graph valid/i)).toHaveCount(0);
+    await expect(page.getByText(/xhttp/i).first()).toBeVisible();
+
+    // 6. Verify delete button is blocked (aria-disabled) on Xray exit node while referenced by the saved chain.
     await page.goto(`${isolated.baseURL}/nodes/${xrayExit.id}/core/edit`);
     await expect(page.getByTestId('xray-transit-inbound-delete-sb-vision')).toHaveAttribute(
       'aria-disabled',

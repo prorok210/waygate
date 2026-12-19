@@ -234,6 +234,7 @@ export function WrappingPatchbay({
                 entryPort,
                 role: hop.role,
                 clientInboundTag,
+                transitInboundTag: hop.transitInboundTag,
               });
               port = hopPort.port;
               isDefaultPort = hopPort.isDefault;

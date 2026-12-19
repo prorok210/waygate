@@ -279,4 +279,88 @@ describe('chainEntryPort', () => {
     ).toBe('vless · :443 · 203.0.113.60');
     expect(formatHopMetadataLine({ hopIndex: 0, entryPort: 0 })).toBe('—');
   });
+
+  it('resolves sing-box primary client inbound port and named transit inbound port', () => {
+    const sbNode = makeNode({
+      id: 40,
+      name: 'sb-hy2-8443',
+      core_type: 'singbox',
+      client_inbounds: [
+        {
+          tag: 'hy2-8443',
+          is_default: true,
+          enabled: true,
+          protocol: 'hysteria2',
+          network: 'udp',
+          transport: 'hysteria2',
+          security_mode: 'tls',
+          listen_port: 8443,
+          listen_scope: 'public',
+          published_port: 8443,
+          behind_sni_mux: false,
+          supports_l4_passthrough: false,
+          sni_routable: false,
+          wire_tag_prefix: 'client-in-hy2-8443',
+        },
+      ],
+      transit_inbounds: [
+        {
+          tag: '',
+          is_default: true,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'vision',
+          security_mode: 'reality',
+          listen_port: 8444,
+          listen_scope: 'public',
+          published_port: 8444,
+          wire_tag_prefix: 'transit',
+        },
+        {
+          tag: 'sb-grpc',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'grpc',
+          security_mode: 'tls',
+          listen_port: 9446,
+          listen_scope: 'public',
+          published_port: 9446,
+          wire_tag_prefix: 'transit-sb-grpc',
+        },
+      ],
+    });
+    const nodesById = new Map<number, NodeDTO>([[sbNode.id, sbNode]]);
+
+    expect(
+      resolveChainEntryPort({
+        entryPort: 0,
+        hops: [{ hop_order: 0, kind: 'node', node_id: sbNode.id }],
+        nodesById,
+      }),
+    ).toEqual({ port: 8443, isDefault: true, source: 'inbound', entryNodeName: 'sb-hy2-8443' });
+
+    expect(resolveHopDisplayPort({ node: sbNode, hopIndex: 0, entryPort: 0 })).toEqual({
+      port: 8443,
+      isDefault: true,
+    });
+    expect(
+      resolveHopDisplayPort({
+        node: sbNode,
+        hopIndex: 1,
+        entryPort: 443,
+        role: 'client_termination',
+      }),
+    ).toEqual({ port: 8443, isDefault: false });
+    expect(
+      resolveHopDisplayPort({
+        node: sbNode,
+        hopIndex: 1,
+        entryPort: 0,
+        transitInboundTag: 'sb-grpc',
+      }),
+    ).toEqual({ port: 9446, isDefault: false });
+  });
 });

@@ -70,10 +70,12 @@ export {
   filterCatalogNodes,
   formatEgressLabel,
   formatLocalizedEgressLabel,
+  formatNodeCoreLabel,
   getChainCoreBadges,
   getEffectiveNodeSNI,
   getNodeCoreType,
   getXrayAcceptProxyProtocol,
+  isClientTerminatingCore,
   isDraftDirty,
   isDropInvalidForIndex,
   isHAProxySourceHop,
@@ -101,6 +103,7 @@ export {
   validateChainClientInbound,
 } from './model/clientInboundValidation';
 export {
+  autoSelectCompatibleTransitInbounds,
   findFirstCompatibleTransitInboundTag,
   getNodeTransitInbounds,
   isCompatibleSingboxToXrayTransport,
@@ -108,6 +111,7 @@ export {
   synthesizePrimaryTransitInbound,
   validateHopTransitInbounds,
 } from './model/transitInboundValidation';
+export type { AutoSelectedTransitInbound } from './model/transitInboundValidation';
 
 export {
   CANVAS_DROPZONE_ID,

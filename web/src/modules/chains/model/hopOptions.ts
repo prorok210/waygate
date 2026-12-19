@@ -1,6 +1,11 @@
 import type { GatewayDTO, NodeDTO } from '@/api/types';
 import type { ChainDraft, HopTargetOption } from './chainDraft';
-import { getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
+import {
+  formatNodeCoreLabel,
+  getNodeCoreType,
+  isClientTerminatingCore,
+  isNodeCoreConfiguredForChain,
+} from './chainDraft';
 
 export interface HopNodeOptionLabels {
   unconfiguredCoreReason?: string;
@@ -20,11 +25,17 @@ export function getHopNodeOptions(
     }
   });
 
-  const firstOtherXrayIdx = draft.hops.findIndex((h, idx) => {
+  const firstOtherTermIdx = draft.hops.findIndex((h, idx) => {
     if (idx === hopIndex || h.kind !== 'node' || h.nodeId === null) return false;
     const otherNode = nodesById.get(h.nodeId);
-    return isNodeCoreConfiguredForChain(otherNode) && getNodeCoreType(otherNode) !== 'haproxy';
+    return isNodeCoreConfiguredForChain(otherNode) && isClientTerminatingCore(getNodeCoreType(otherNode));
   });
+  const firstOtherTermHop = firstOtherTermIdx !== -1 ? draft.hops[firstOtherTermIdx] : undefined;
+  const firstOtherTermNode =
+    firstOtherTermHop && firstOtherTermHop.nodeId !== null
+      ? nodesById.get(firstOtherTermHop.nodeId)
+      : undefined;
+  const firstOtherTermLabel = formatNodeCoreLabel(getNodeCoreType(firstOtherTermNode));
 
   const nextHop = hopIndex + 1 < draft.hops.length ? draft.hops[hopIndex + 1] : undefined;
   const isLastHop = hopIndex === draft.hops.length - 1;
@@ -48,11 +59,11 @@ export function getHopNodeOptions(
       if (isLastHop) {
         return { item: node, disabled: true, reason: 'HAProxy cannot be last hop' };
       }
-      if (firstOtherXrayIdx !== -1 && hopIndex > firstOtherXrayIdx) {
+      if (firstOtherTermIdx !== -1 && hopIndex > firstOtherTermIdx) {
         return {
           item: node,
           disabled: true,
-          reason: `HAProxy cannot follow terminating Xray Hop ${firstOtherXrayIdx}`,
+          reason: `HAProxy cannot follow terminating ${firstOtherTermLabel} Hop ${firstOtherTermIdx}`,
         };
       }
       if (nextHop?.kind === 'gateway') {

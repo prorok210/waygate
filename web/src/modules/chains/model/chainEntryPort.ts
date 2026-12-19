@@ -1,6 +1,7 @@
 import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
 import { getNodeCoreType, parseHAProxyCoreConfig } from './chainDraft';
 import { resolveNodeClientInbound } from './clientInboundValidation';
+import { resolveNodeTransitInbound } from './transitInboundValidation';
 
 export const DEFAULT_PUBLIC_PORT = 443;
 export const DEFAULT_DIRECT_PORT = 8443;
@@ -35,6 +36,7 @@ export interface ResolveHopDisplayPortInput {
   entryPort: number;
   role?: 'entry_relay' | 'client_termination' | 'egress';
   clientInboundTag?: string;
+  transitInboundTag?: string;
 }
 
 export interface HopDisplayPortInfo {
@@ -116,6 +118,21 @@ export function resolveChainEntryPort({
     };
   }
 
+  if (entryNode && getNodeCoreType(entryNode) === 'singbox') {
+    const primary = resolveNodeClientInbound(entryNode, '');
+    if (primary) {
+      const port = primary.published_port > 0 ? primary.published_port : primary.listen_port;
+      if (port > 0) {
+        return {
+          port,
+          isDefault: true,
+          source: 'inbound',
+          entryNodeName,
+        };
+      }
+    }
+  }
+
   return {
     port: DEFAULT_PUBLIC_PORT,
     isDefault: true,
@@ -134,6 +151,7 @@ export function resolveHopDisplayPort({
   entryPort,
   role,
   clientInboundTag,
+  transitInboundTag,
 }: ResolveHopDisplayPortInput): HopDisplayPortInfo {
   if (getNodeCoreType(node) === 'haproxy') {
     if ((hopIndex === 0 || role === 'entry_relay') && Number.isFinite(entryPort) && entryPort > 0) {
@@ -150,6 +168,15 @@ export function resolveHopDisplayPort({
         return { port: inbound.listen_port, isDefault: false };
       }
     }
+    if (
+      getNodeCoreType(node) === 'singbox' &&
+      ((role === 'client_termination' && hopIndex > 0) || !(Number.isFinite(entryPort) && entryPort > 0))
+    ) {
+      const primary = resolveNodeClientInbound(node, '');
+      if (primary && primary.listen_port > 0) {
+        return { port: primary.listen_port, isDefault: hopIndex === 0 };
+      }
+    }
     const usesSniMux = Boolean(node.exit_sni_mux || node.behind_sni_mux);
     if (usesSniMux && (entryPort === 0 || (hopIndex === 0 && entryPort === DEFAULT_PUBLIC_PORT))) {
       return { port: node.direct_port || DEFAULT_DIRECT_PORT, isDefault: false };
@@ -160,21 +187,14 @@ export function resolveHopDisplayPort({
     return { port: DEFAULT_PUBLIC_PORT, isDefault: hopIndex === 0 };
   }
 
-  const cfg = (node.core_config ?? {}) as Record<string, unknown>;
-  const transitCdnPort =
-    typeof cfg.transit_cdn_port === 'number' && cfg.transit_cdn_port > 0 ? cfg.transit_cdn_port : 0;
-  if (transitCdnPort > 0) {
-    return { port: transitCdnPort, isDefault: false };
+  const tin = resolveNodeTransitInbound(node, transitInboundTag);
+  if (tin) {
+    const port = tin.published_port > 0 ? tin.published_port : tin.listen_port;
+    if (port > 0) {
+      return { port, isDefault: tin.security_mode === 'none' && !tin.cdn_port };
+    }
   }
-  const transitSecMode =
-    typeof cfg.transit_security_mode === 'string'
-      ? cfg.transit_security_mode.trim().toLowerCase()
-      : 'reality';
-  if (transitSecMode === 'none') {
-    return { port: DEFAULT_PUBLIC_PORT, isDefault: true };
-  }
-  const coreTransitPort = typeof cfg.transit_port === 'number' && cfg.transit_port > 0 ? cfg.transit_port : 0;
-  return { port: coreTransitPort || node.transit_port || DEFAULT_TRANSIT_PORT, isDefault: false };
+  return { port: node.transit_port || DEFAULT_TRANSIT_PORT, isDefault: false };
 }
 
 export interface FormatHopMetadataLineInput {
@@ -184,6 +204,7 @@ export interface FormatHopMetadataLineInput {
   entryPort: number;
   role?: 'entry_relay' | 'client_termination' | 'egress';
   clientInboundTag?: string;
+  transitInboundTag?: string;
 }
 
 /**
@@ -196,6 +217,7 @@ export function formatHopMetadataLine({
   entryPort,
   role,
   clientInboundTag,
+  transitInboundTag,
 }: FormatHopMetadataLineInput): string {
   if (selectedNode) {
     const coreType = getNodeCoreType(selectedNode);
@@ -205,6 +227,7 @@ export function formatHopMetadataLine({
       entryPort,
       role,
       clientInboundTag,
+      transitInboundTag,
     });
     const host = selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—';
     return `${coreType} · :${port} · ${host}`;
