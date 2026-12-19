@@ -55,6 +55,10 @@ func TestListCoresAndMultiCoreNodeCRUDAndChainConflict(t *testing.T) {
 	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsGracefulReload)
 	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsRawTemplate)
 	assert.NotEmpty(t, byType[core.CoreTypeSingbox].DefaultConfig)
+	assert.Equal(t, xray.SingboxDefaultURLTestInterval, byType[core.CoreTypeSingbox].DefaultConfig["urltest_interval"])
+	tolRaw, ok := byType[core.CoreTypeSingbox].DefaultConfig["urltest_tolerance"].(float64)
+	require.True(t, ok)
+	assert.Equal(t, xray.SingboxDefaultURLTestTolerance, int(tolRaw))
 	assert.NotEmpty(t, byType[core.CoreTypeSingbox].Fields)
 
 	assert.True(t, byType[core.CoreTypeXray].Capabilities.SupportsClientTermination)
@@ -567,6 +571,8 @@ func TestSingboxNodeCRUDAndChainAPI(t *testing.T) {
 		"core_config": map[string]any{
 			"transit_port":      8444,
 			"transit_transport": "vision",
+			"urltest_interval":  "90s",
+			"urltest_tolerance": 75,
 			"client_inbounds": []map[string]any{
 				{
 					"tag":           "hy2-8443",

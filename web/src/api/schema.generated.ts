@@ -4764,6 +4764,16 @@ export type components = {
             /** @enum {string} */
             transit_transport?: "vision" | "ws" | "grpc";
             transit_ws_path?: string;
+            /**
+             * @description Periodic probe interval for sing-box `urltest` dual-stack prefer balancers (Go duration between `10s` and `24h`, default `60s`).
+             * @example 60s
+             */
+            urltest_interval?: string;
+            /**
+             * @description Latency hysteresis threshold in milliseconds for sing-box `urltest` dual-stack prefer balancers (`0` uses the default `100` ms).
+             * @example 100
+             */
+            urltest_tolerance?: number;
         } & {
             [key: string]: unknown;
         };

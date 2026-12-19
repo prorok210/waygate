@@ -462,13 +462,22 @@ func buildSingboxOutboundsAndEndpoints(plan *xray.SingboxCompiledNodePlan) ([]an
 	var outbounds []any
 	var endpoints []any
 
+	defaultInterval := plan.Config.EffectiveURLTestInterval()
+	defaultTolerance := plan.Config.EffectiveURLTestTolerance()
 	for _, bal := range plan.PreferBalancers {
+		interval := firstNonEmpty(bal.Interval, defaultInterval)
+		tolerance := bal.Tolerance
+		if tolerance <= 0 {
+			tolerance = defaultTolerance
+		}
 		outbounds = append(outbounds, map[string]any{
-			"type":      "urltest",
-			"tag":       bal.Tag,
-			"outbounds": append([]string(nil), bal.Outbounds...),
-			"url":       xray.DefaultObservatoryProbeURL,
-			"interval":  xray.DefaultObservatoryProbeInterval,
+			"type":                        "urltest",
+			"tag":                         bal.Tag,
+			"outbounds":                   append([]string(nil), bal.Outbounds...),
+			"url":                         xray.DefaultObservatoryProbeURL,
+			"interval":                    interval,
+			"tolerance":                   tolerance,
+			"interrupt_exist_connections": false,
 		})
 	}
 	for _, nh := range plan.NextHopOutbounds {
