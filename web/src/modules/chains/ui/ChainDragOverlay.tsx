@@ -182,10 +182,14 @@ export function ChainDragOverlay({
               <span className="inline-flex items-center gap-1">
                 {coreType === 'haproxy' ? (
                   <CoreHaproxy size={11} className="text-series-orchid" />
+                ) : coreType === 'singbox' ? (
+                  <CoreSingbox size={11} className="text-series-violet" />
                 ) : (
                   <CoreXray size={11} className="text-series-teal" />
                 )}
-                <span translate="no">{coreType === 'haproxy' ? 'HAProxy' : 'Xray'}</span>
+                <span translate="no">
+                  {coreType === 'haproxy' ? 'HAProxy' : coreType === 'singbox' ? 'sing-box' : 'Xray'}
+                </span>
               </span>
               <span translate="no" className="mono truncate">
                 · {addr}

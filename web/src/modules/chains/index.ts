@@ -101,6 +101,7 @@ export {
   validateChainClientInbound,
 } from './model/clientInboundValidation';
 export {
+  autoSelectCompatibleTransitInbounds,
   findFirstCompatibleTransitInboundTag,
   getNodeTransitInbounds,
   isCompatibleSingboxToXrayTransport,
@@ -108,6 +109,7 @@ export {
   synthesizePrimaryTransitInbound,
   validateHopTransitInbounds,
 } from './model/transitInboundValidation';
+export type { AutoSelectedTransitInbound } from './model/transitInboundValidation';
 
 export {
   CANVAS_DROPZONE_ID,

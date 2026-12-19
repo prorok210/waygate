@@ -41,7 +41,8 @@ export function validateHAProxySharedPorts(
     const nextHop = draft.hops[i + 1];
     if (nextHop && nextHop.kind === 'node' && nextHop.nodeId !== null) {
       const nextNode = nodesById.get(nextHop.nodeId);
-      if (nextNode && getNodeCoreType(nextNode) === 'xray') {
+      const nextCore = nextNode ? getNodeCoreType(nextNode) : null;
+      if (nextNode && (nextCore === 'xray' || nextCore === 'singbox')) {
         const downstreamAccept = getInboundAcceptProxyProtocol(
           nextNode,
           draft.clientInboundTag,

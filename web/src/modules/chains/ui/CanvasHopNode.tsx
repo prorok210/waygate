@@ -14,10 +14,7 @@ import { formatHopMetadataLine } from '../model/chainEntryPort';
 import { type ChainDragItemData, scaleSortableTransform } from '../model/dragHelpers';
 import { getHopGatewayOptions, getHopNodeOptions } from '../model/graphValidation';
 import { type InlineProbeState, stateToDataAttr } from '../model/probeStates';
-import {
-  findFirstCompatibleTransitInboundTag,
-  getNodeTransitInbounds,
-} from '../model/transitInboundValidation';
+import { getNodeTransitInbounds } from '../model/transitInboundValidation';
 import { CanvasHopTargetSelect } from './CanvasHopTargetSelect';
 import { CanvasHopTransitInboundSelect } from './CanvasHopTransitInboundSelect';
 
@@ -150,17 +147,13 @@ export function CanvasHopNode({
       });
     } else {
       const firstNode = nodeOptions.find((o) => !o.disabled)?.item ?? null;
-      const prevHop = index > 0 ? draft.hops[index - 1] : undefined;
-      const prevNode =
-        prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
-      const autoTag = !isTerminating ? findFirstCompatibleTransitInboundTag(prevNode, firstNode) : null;
       onChange(index, {
         ...hop,
         kind: 'node',
         nodeId: firstNode ? firstNode.id : null,
         gatewayId: null,
         transitFamily: 'ipv4',
-        transitInboundTag: autoTag ?? '',
+        transitInboundTag: '',
         transitUuid: '',
       });
     }
@@ -323,21 +316,13 @@ export function CanvasHopNode({
         nodeOptions={nodeOptions}
         gatewayOptions={gatewayOptions}
         onKindChange={handleKindChange}
-        onSelectNode={(nodeId) => {
-          const nextNode = nodeId !== null ? nodesById.get(nodeId) : undefined;
-          const prevHop = index > 0 ? draft.hops[index - 1] : undefined;
-          const prevNode =
-            prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
-          const autoTag =
-            index > 0 && !isTerminating && hop.transitFamily !== 'wg0'
-              ? findFirstCompatibleTransitInboundTag(prevNode, nextNode)
-              : null;
+        onSelectNode={(nodeId) =>
           onChange(index, {
             ...hop,
             nodeId,
-            transitInboundTag: autoTag ?? '',
-          });
-        }}
+            transitInboundTag: '',
+          })
+        }
         onSelectGateway={(gatewayId) => onChange(index, { ...hop, gatewayId, transitInboundTag: '' })}
       />
 

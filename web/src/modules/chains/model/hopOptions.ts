@@ -20,11 +20,16 @@ export function getHopNodeOptions(
     }
   });
 
-  const firstOtherXrayIdx = draft.hops.findIndex((h, idx) => {
+  const firstOtherTermIdx = draft.hops.findIndex((h, idx) => {
     if (idx === hopIndex || h.kind !== 'node' || h.nodeId === null) return false;
     const otherNode = nodesById.get(h.nodeId);
     return isNodeCoreConfiguredForChain(otherNode) && getNodeCoreType(otherNode) !== 'haproxy';
   });
+  const firstOtherTermNode =
+    firstOtherTermIdx !== -1 && draft.hops[firstOtherTermIdx]?.nodeId != null
+      ? nodesById.get(draft.hops[firstOtherTermIdx].nodeId)
+      : undefined;
+  const firstOtherTermLabel = getNodeCoreType(firstOtherTermNode) === 'singbox' ? 'sing-box' : 'Xray';
 
   const nextHop = hopIndex + 1 < draft.hops.length ? draft.hops[hopIndex + 1] : undefined;
   const isLastHop = hopIndex === draft.hops.length - 1;
@@ -48,11 +53,11 @@ export function getHopNodeOptions(
       if (isLastHop) {
         return { item: node, disabled: true, reason: 'HAProxy cannot be last hop' };
       }
-      if (firstOtherXrayIdx !== -1 && hopIndex > firstOtherXrayIdx) {
+      if (firstOtherTermIdx !== -1 && hopIndex > firstOtherTermIdx) {
         return {
           item: node,
           disabled: true,
-          reason: `HAProxy cannot follow terminating Xray Hop ${firstOtherXrayIdx}`,
+          reason: `HAProxy cannot follow terminating ${firstOtherTermLabel} Hop ${firstOtherTermIdx}`,
         };
       }
       if (nextHop?.kind === 'gateway') {
