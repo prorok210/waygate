@@ -22,7 +22,7 @@ const (
 	githubSingboxRepo           = "SagerNet/sing-box"
 	defaultCoreReleasesTimeout  = 15 * time.Second
 	defaultCoreReleasesCacheTTL = 15 * time.Minute
-	maxCoreReleasesBodyBytes    = 4 << 20 // 4 MiB JSON response cap
+	maxCoreReleasesBodyBytes    = 16 << 20 // 16 MiB JSON response cap
 	maxCoreReleasesPerPage      = 25
 	maxCoreReleasesRedirects    = 3
 )
@@ -260,19 +260,45 @@ func (s *ClusterSyncer) fetchGitHubReleasesFromAPI(ctx context.Context, coreType
 		return nil, fmt.Errorf("%w: github api returned HTTP %d", ErrCoreReleasesUnavailable, resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxCoreReleasesBodyBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("%w: read response failed", ErrCoreReleasesUnavailable)
-	}
-	if int64(len(body)) > maxCoreReleasesBodyBytes {
-		return nil, fmt.Errorf("%w: response exceeded size limit", ErrCoreReleasesUnavailable)
+	if resp.ContentLength > maxCoreReleasesBodyBytes {
+		return nil, fmt.Errorf("%w: response exceeded %d-byte size limit", ErrCoreReleasesUnavailable, maxCoreReleasesBodyBytes)
 	}
 
+	return readCoreReleasesResponse(resp.Body, maxCoreReleasesBodyBytes)
+}
+
+func readCoreReleasesResponse(body io.Reader, limit int64) ([]githubRelease, error) {
+	limited := &io.LimitedReader{R: body, N: limit + 1}
+	dec := json.NewDecoder(limited)
 	var releases []githubRelease
-	if err := json.Unmarshal(body, &releases); err != nil {
-		return nil, fmt.Errorf("%w: invalid json response", ErrCoreReleasesUnavailable)
+	if err := dec.Decode(&releases); err != nil {
+		if limited.N == 0 {
+			return nil, fmt.Errorf("%w: response exceeded %d-byte size limit", ErrCoreReleasesUnavailable, limit)
+		}
+		if isJSONDecodeError(err) {
+			return nil, fmt.Errorf("%w: invalid json response", ErrCoreReleasesUnavailable)
+		}
+		return nil, fmt.Errorf("%w: read response failed", ErrCoreReleasesUnavailable)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		if limited.N == 0 {
+			return nil, fmt.Errorf("%w: response exceeded %d-byte size limit", ErrCoreReleasesUnavailable, limit)
+		}
+		if err == nil || isJSONDecodeError(err) {
+			return nil, fmt.Errorf("%w: invalid json response", ErrCoreReleasesUnavailable)
+		}
+		return nil, fmt.Errorf("%w: read response failed", ErrCoreReleasesUnavailable)
+	}
+	if limited.N == 0 {
+		return nil, fmt.Errorf("%w: response exceeded %d-byte size limit", ErrCoreReleasesUnavailable, limit)
 	}
 	return releases, nil
+}
+
+func isJSONDecodeError(err error) bool {
+	var syntaxErr *json.SyntaxError
+	var unmarshalTypeErr *json.UnmarshalTypeError
+	return errors.As(err, &syntaxErr) || errors.As(err, &unmarshalTypeErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func (s *ClusterSyncer) newCPReleasesHTTPClient(timeout time.Duration) *http.Client {
