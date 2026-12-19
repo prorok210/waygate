@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/81 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">79/81 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/81 without API description</a><span class="filter-pill ok" aria-disabled="true">441 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">176/441 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/81 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">79/81 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/81 without API description</a><span class="filter-pill ok" aria-disabled="true">443 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">178/443 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -7806,7 +7806,7 @@ import { buildCoreAvailabilityBuckets, classifyCoreUptime, computeCoreUptimePct 
       <div class="badges">
         <label for="c-33-nodes-nodecoresetupview-props" class="badge ok as-toggle">8 prop types</label>
         <label for="c-33-nodes-nodecoresetupview-info" class="badge info as-toggle">1 info</label>
-        <label for="c-33-nodes-nodecoresetupview-stories" class="badge ok as-toggle">4 stories · 4 incomplete</label>
+        <label for="c-33-nodes-nodecoresetupview-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
         
         
       </div>
@@ -7920,6 +7920,42 @@ refreshingNode?: boolean = false</code></pre>
         { type: &#39;xray&#39;, available: true, version: &#39;25.5.1&#39;, service_active: false, managed: true },
         { type: &#39;haproxy&#39;, available: true, version: &#39;2.8.5&#39;, service_active: false, managed: false },
         { type: &#39;singbox&#39;, available: true, version: &#39;1.12.0&#39;, service_active: false, managed: true },
+      ],
+    }}
+    activatingCore={null}
+    installActive={false}
+    onActivateCore={() =&gt; {}}
+    onOpenXrayInstall={() =&gt; {}}
+    onOpenSingboxInstall={() =&gt; {}}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...baseNode`, `baseNode` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Official Build</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxOfficialBuild = () =&gt; (
+  &lt;NodeCoreSetupView
+    node={{
+      ...baseNode,
+      core_type: &#39;none&#39;,
+      core_configured: false,
+      core_running: false,
+      installed_cores: [
+        { type: &#39;xray&#39;, available: true, version: &#39;25.5.1&#39;, service_active: false, managed: true },
+        { type: &#39;haproxy&#39;, available: true, version: &#39;2.8.5&#39;, service_active: false, managed: false },
+        {
+          type: &#39;singbox&#39;,
+          available: true,
+          version: &#39;1.12.0&#39;,
+          service_active: false,
+          managed: true,
+          build_tags: { known: true, has_v2ray_api: false, has_clash_api: true },
+        },
       ],
     }}
     activatingCore={null}
@@ -11532,7 +11568,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-43-nodes-nodetelemetrytab-props" class="badge ok as-toggle">7 prop types</label>
         <label for="c-43-nodes-nodetelemetrytab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-43-nodes-nodetelemetrytab-stories" class="badge ok as-toggle">7 stories · 1 incomplete</label>
+        <label for="c-43-nodes-nodetelemetrytab-stories" class="badge ok as-toggle">8 stories · 2 incomplete</label>
         
         
       </div>
@@ -11656,6 +11692,59 @@ import { fn } from 'storybook/test';</code></pre>
       core_running: true,
       last_core_version: &#39;1.12.0&#39;,
       last_xray_version: &#39;&#39;,
+      installed_cores: [
+        {
+          type: &#39;singbox&#39;,
+          available: true,
+          version: &#39;1.12.0&#39;,
+          service_active: true,
+          managed: true,
+          build_tags: { known: true, has_v2ray_api: true, has_clash_api: true },
+        },
+      ],
+    },
+    xray_status: {
+      ...xrayDetail.xray_status,
+      xray_up: true,
+      last_xray_version: &#39;&#39;,
+    },
+  }}
+  points={buildMockTimeseries(1, &#39;24h&#39;).points}
+  range=&quot;24h&quot;
+  onRangeChange={fn()}
+  loading={false}
+  error={null}
+  onRetry={fn()}
+/&gt;;</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...xrayDetail`, `xrayDetail` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Official Build Telemetry</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxOfficialBuildTelemetry = () =&gt; &lt;NodeTelemetryTabDemo
+  detail={{
+    ...xrayDetail,
+    node: {
+      ...xrayDetail.node,
+      core_type: &#39;singbox&#39;,
+      core_configured: true,
+      core_running: true,
+      last_core_version: &#39;1.12.0&#39;,
+      last_xray_version: &#39;&#39;,
+      installed_cores: [
+        {
+          type: &#39;singbox&#39;,
+          available: true,
+          version: &#39;1.12.0&#39;,
+          service_active: true,
+          managed: true,
+          build_tags: { known: true, has_v2ray_api: false, has_clash_api: true },
+        },
+      ],
     },
     xray_status: {
       ...xrayDetail.xray_status,
