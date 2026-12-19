@@ -3025,23 +3025,7 @@ func buildNamedHopProbeTarget(nextNode store.Node, tag, family string) (transitP
 	if family == xray.TransitFamilyWG0 {
 		return transitProbeTarget{}, false, false
 	}
-	nc := xray.NodeConfig{
-		ID:             nextNode.ID,
-		Name:           nextNode.Name,
-		CoreType:       normalizeNodeCoreType(nextNode.CoreType),
-		CoreConfigJSON: nextNode.CoreConfigJSON,
-		PublicIPv4:     nextNode.PublicIPv4,
-		PublicIPv6:     nextNode.PublicIPv6,
-		PublicDomain:   nextNode.PublicDomain,
-		WGIP:           nextNode.WGIP,
-		RealityMode:    nextNode.RealityMode,
-		RealitySNI:     nextNode.RealitySNI,
-		RealityDest:    nextNode.RealityDest,
-		CoverTLSPort:   nextNode.CoverTLSPort,
-		TransitPort:    nextNode.TransitPort,
-		Enabled:        nextNode.Enabled,
-	}
-	inbounds, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(nc))
+	inbounds, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToXrayNodeConfig(nextNode)))
 	if err != nil {
 		return transitProbeTarget{}, false, false
 	}

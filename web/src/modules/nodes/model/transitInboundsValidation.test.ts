@@ -4,8 +4,10 @@ import { translate, type TranslateFn } from '@/i18n';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import {
   createEmptyTransitInboundDraft,
+  draftFromTransitInboundConfig,
   parseTransitInbounds,
   suggestNextTransitPort,
+  transitInboundConfigFromDraft,
   writeTransitInbounds,
 } from './transitInboundsModel';
 import {
@@ -39,9 +41,20 @@ const SINGBOX_NODE: NodeDTO = {
   id: 22,
   core_type: 'singbox',
   transit_port: 8444,
+  reality_mode: 'self_steal',
+  cover_tls_port: 9443,
   core_config: {
     transit_port: 8444,
-    inbounds: [{ tag: 'sb-in', type: 'vless', listen_port: 2053, enabled: true }],
+    client_inbounds: [
+      {
+        tag: 'sb-in',
+        protocol: 'vless',
+        port: 2053,
+        security_mode: 'reality',
+        cover_tls_port: 9447,
+        enabled: true,
+      },
+    ],
   },
 };
 
@@ -114,6 +127,46 @@ describe('transitInboundsModel & validation', () => {
       t,
     });
     expect(sbErr.port).toMatch(/9090/);
+
+    // Explicit sing-box TCP client port, client cover_tls_port, and node cover_tls_port collisions.
+    expect(
+      validateTransitInboundDraft({
+        draft: { ...createEmptyTransitInboundDraft(2053), tag: 'sb-c', port: '2053' },
+        coreConfig: sbCfg,
+        coreKind: 'singbox',
+        node: SINGBOX_NODE,
+        t,
+      }).port,
+    ).toMatch(/client inbound/i);
+    expect(
+      validateTransitInboundDraft({
+        draft: { ...createEmptyTransitInboundDraft(9447), tag: 'sb-cov', port: '9447' },
+        coreConfig: sbCfg,
+        coreKind: 'singbox',
+        node: SINGBOX_NODE,
+        t,
+      }).port,
+    ).toMatch(/cover/i);
+    expect(
+      validateTransitInboundDraft({
+        draft: { ...createEmptyTransitInboundDraft(9443), tag: 'sb-ncov', port: '9443' },
+        coreConfig: sbCfg,
+        coreKind: 'singbox',
+        node: SINGBOX_NODE,
+        t,
+      }).port,
+    ).toMatch(/cover/i);
+
+    // Implicit :443 sing-box client inbound collision when client_inbounds is omitted.
+    expect(
+      validateTransitInboundDraft({
+        draft: { ...createEmptyTransitInboundDraft(443), tag: 'sb-443', port: '443' },
+        coreConfig: { transit_port: 8444 },
+        coreKind: 'singbox',
+        node: { ...SINGBOX_NODE, core_config: { transit_port: 8444 } },
+        t,
+      }).port,
+    ).toMatch(/client inbound/i);
 
     expect(suggestNextTransitPort(xrayCfg, 'xray', XRAY_NODE)).toBe(8446);
   });
@@ -245,5 +298,50 @@ describe('transitInboundsModel & validation', () => {
       ],
     };
     expect(hasNodeManagedAcmeTls(projectedNode)).toBe(true);
+  });
+
+  it('preserves advanced non-drawer fields (short_ids, spider_x, xmux, client_fingerprint, none tls_sni/tls_alpn) on edit', () => {
+    const existingRealityXhttp = {
+      tag: 'adv-xh',
+      port: 8446,
+      enabled: true,
+      transport: 'xhttp' as const,
+      security_mode: 'reality' as const,
+      reality_sni: 'r.example.com',
+      short_ids: ['a1b2c3d4'],
+      spider_x: '/custom-spider',
+      client_fingerprint: 'firefox',
+      xmux: { maxConcurrency: '4-8' },
+    };
+    const draftReality = draftFromTransitInboundConfig(existingRealityXhttp, 'xray');
+    const savedReality = transitInboundConfigFromDraft(
+      { ...draftReality, port: '8448' },
+      'xray',
+      existingRealityXhttp,
+    );
+    expect(savedReality.port).toBe(8448);
+    expect(savedReality.short_ids).toEqual(['a1b2c3d4']);
+    expect((savedReality as { spider_x?: string }).spider_x).toBe('/custom-spider');
+    expect(savedReality.client_fingerprint).toBe('firefox');
+    expect((savedReality as { xmux?: Record<string, unknown> }).xmux).toEqual({ maxConcurrency: '4-8' });
+
+    // Switching away from reality/xhttp drops incompatible advanced fields cleanly.
+    const switchedToNone = transitInboundConfigFromDraft(
+      {
+        ...draftReality,
+        security_mode: 'none',
+        transport: 'ws',
+        tls_sni: 'edge-cdn.example.com',
+        tls_alpn: ['h2'],
+      },
+      'xray',
+      existingRealityXhttp,
+    );
+    expect(switchedToNone.short_ids).toBeUndefined();
+    expect((switchedToNone as { spider_x?: string }).spider_x).toBeUndefined();
+    expect((switchedToNone as { xmux?: unknown }).xmux).toBeUndefined();
+    expect(switchedToNone.tls_sni).toBe('edge-cdn.example.com');
+    expect(switchedToNone.tls_alpn).toEqual(['h2']);
+    expect(switchedToNone.client_fingerprint).toBe('firefox');
   });
 });

@@ -29,6 +29,7 @@ import {
 import {
   findFirstCompatibleTransitInboundTag,
   resolveNodeTransitInbound,
+  sanitizeHopTransitInboundTags,
 } from '../model/transitInboundValidation';
 import { useChainDnd } from './useChainDnd';
 
@@ -97,8 +98,9 @@ export function useChainBuilder({
       let inboundReset = false;
       let entryPortCleared = false;
       setDraft((prev) => {
-        const nextHops = computeNextHops(prev);
-        if (!nextHops) return prev;
+        const rawNextHops = computeNextHops(prev);
+        if (!rawNextHops) return prev;
+        const nextHops = sanitizeHopTransitInboundTags(rawNextHops, nodesById);
         let nextInboundTag = prev.clientInboundTag;
         let nextEntryPort = prev.entryPort;
 
@@ -151,10 +153,7 @@ export function useChainBuilder({
         if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.hops.length || toIdx >= prev.hops.length) {
           return null;
         }
-        const moved = arrayMove(prev.hops, fromIdx, toIdx);
-        return moved.map((h, i) =>
-          i === 0 && h.transitInboundTag !== '' ? { ...h, transitInboundTag: '' } : h,
-        );
+        return arrayMove(prev.hops, fromIdx, toIdx);
       });
     },
     [applyHopsUpdate, draft.hops.length],

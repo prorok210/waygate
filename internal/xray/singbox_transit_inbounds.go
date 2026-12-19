@@ -102,13 +102,13 @@ func validateSingboxTransitInboundSecurity(tin *SingboxTransitInboundConfig, sec
 		CDNHost:           tin.CDNHost,
 		CDNPort:           tin.CDNPort,
 	}
-	if err := validateSingboxInboundTLSSettings(tmp, sec); err != nil {
+	if err := validateSingboxInboundTLSSettings(tmp, sec, "transit_inbound"); err != nil {
 		return err
 	}
-	if err := validateSingboxInboundRealitySettings(tmp, sec); err != nil {
+	if err := validateSingboxInboundRealitySettings(tmp, sec, "transit_inbound"); err != nil {
 		return err
 	}
-	if err := validateSingboxInboundCDN(tmp); err != nil {
+	if err := validateSingboxInboundCDN(tmp, "transit_inbound"); err != nil {
 		return err
 	}
 	tin.TLSCertSource = tmp.TLSCertSource
@@ -156,16 +156,14 @@ func validateSingboxTransitInboundTransportFields(tin *SingboxTransitInboundConf
 }
 
 func validateSingboxTransitInboundCrossCollisions(cfg *SingboxCoreConfig, transitPort int, transitPorts map[int]string) error {
-	enabledTCPClientPorts := make(map[int]string, len(cfg.ClientInbounds))
-	for _, ci := range cfg.ClientInbounds {
-		if ci.EffectiveEnabled() && SingboxInboundNetwork(ci.Protocol) == "tcp" {
-			enabledTCPClientPorts[ci.Port] = ci.Tag
-		}
-	}
+	enabledTCPClientPorts, activeClientCoverPorts := collectSingboxClientCollisionPorts(cfg)
 	for _, tin := range cfg.TransitInbounds {
 		if tin.EffectiveEnabled() {
 			if ciTag, hit := enabledTCPClientPorts[tin.Port]; hit {
 				return fmt.Errorf("xray: singbox transit_inbound %q tcp port %d collides with client_inbound %q", tin.Tag, tin.Port, ciTag)
+			}
+			if ciTag, hit := activeClientCoverPorts[tin.Port]; hit {
+				return fmt.Errorf("xray: singbox transit_inbound %q port %d collides with client_inbound %q cover_tls_port", tin.Tag, tin.Port, ciTag)
 			}
 		}
 		if err := validateSingboxTransitCoverPort(tin, transitPort, transitPorts, enabledTCPClientPorts); err != nil {
@@ -173,6 +171,27 @@ func validateSingboxTransitInboundCrossCollisions(cfg *SingboxCoreConfig, transi
 		}
 	}
 	return nil
+}
+
+func collectSingboxClientCollisionPorts(cfg *SingboxCoreConfig) (map[int]string, map[int]string) {
+	enabledTCPClientPorts := make(map[int]string, max(1, len(cfg.ClientInbounds)))
+	activeClientCoverPorts := make(map[int]string)
+	if len(cfg.ClientInbounds) == 0 {
+		enabledTCPClientPorts[DefaultPublicPort] = "default"
+		return enabledTCPClientPorts, activeClientCoverPorts
+	}
+	for _, ci := range cfg.ClientInbounds {
+		if !ci.EffectiveEnabled() {
+			continue
+		}
+		if SingboxInboundNetwork(ci.Protocol) == "tcp" {
+			enabledTCPClientPorts[ci.Port] = ci.Tag
+		}
+		if ci.SecurityMode == SecurityModeReality && ci.CoverTLSPort > 0 && (ci.RealityMode == "" || ci.RealityMode == RealityModeSelfSteal) {
+			activeClientCoverPorts[ci.CoverTLSPort] = ci.Tag
+		}
+	}
+	return enabledTCPClientPorts, activeClientCoverPorts
 }
 
 func validateSingboxTransitCoverPort(

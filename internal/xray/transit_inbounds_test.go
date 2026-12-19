@@ -408,6 +408,29 @@ func TestSingboxTransitInboundsConfigValidation(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, cfg.TransitInbounds, 1)
 	assert.Equal(t, "sb-grpc", cfg.TransitInbounds[0].Tag)
+
+	// Implicit :443 client inbound collision when client_inbounds is omitted.
+	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"hit-443","port":443,"transport":"vision"}]}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "443")
+
+	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"cover-443","port":8445,"transport":"vision","cover_tls_port":443}]}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cover_tls_port")
+
+	// Explicit enabled REALITY client_inbound cover_tls_port collision.
+	_, err = ParseSingboxCoreConfig(`{
+		"client_inbounds":[{"tag":"c-real","protocol":"vless","port":2443,"security_mode":"reality","cover_tls_port":9447}],
+		"transit_inbounds":[{"tag":"hit-cover","port":9447,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_sni":"ws.example.com"}]
+	}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cover_tls_port")
+
+	// Error labels refer to transit_inbound rather than client_inbound.
+	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"bad-tls-sni","port":8445,"transport":"ws","security_mode":"tls","tls_sni":"bad host!"}]}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "transit_inbound")
+	assert.NotContains(t, err.Error(), "client_inbound")
 }
 
 func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {

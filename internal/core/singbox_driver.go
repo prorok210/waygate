@@ -141,7 +141,11 @@ func (d *SingboxDriver) TransitInbounds(nc NodeContext) ([]TransitInboundDescrip
 		sni := firstNonEmpty(tin.RealitySNI, nc.Node.RealitySNI)
 		var certSrc, challenge string
 		if sec != xray.SecurityModeReality {
-			sni = firstNonEmpty(tin.TLSSNI, strings.ToLower(strings.TrimSpace(nc.Node.PublicDomain)))
+			cdnDomain := ""
+			if tin.CDNHost != "" && !xray.IsPublicEndpointIP(tin.CDNHost) {
+				cdnDomain = strings.ToLower(tin.CDNHost)
+			}
+			sni = firstNonEmpty(tin.TLSSNI, strings.ToLower(strings.TrimSpace(nc.Node.PublicDomain)), cdnDomain)
 			if sec == xray.SecurityModeTLS {
 				certSrc = xray.EffectiveInboundTLSCertSource(tin.TLSCertSource, tin.TLSCertFile, tin.TLSKeyFile, "")
 				if certSrc == xray.TLSCertSourceManagedACME {
@@ -223,6 +227,9 @@ func (d *SingboxDriver) ValidateNode(nc NodeContext) error {
 	if err != nil {
 		return err
 	}
+	if err := validateSingboxNodeCoverPortCollisions(nc, &cfg); err != nil {
+		return err
+	}
 	if _, err := xray.ExtractNodeManagedTLSSpecs(nc.NormalizedNode()); err != nil {
 		return err
 	}
@@ -237,6 +244,18 @@ func (d *SingboxDriver) ValidateNode(nc NodeContext) error {
 	}
 	if mode == ConfigModeRaw {
 		return d.ValidateWireConfig([]byte(nc.EffectiveConfigTemplate()))
+	}
+	return nil
+}
+
+func validateSingboxNodeCoverPortCollisions(nc NodeContext, cfg *SingboxCoreConfig) error {
+	if nc.Node.CoverTLSPort <= 0 || (nc.Node.RealityMode != "" && nc.Node.RealityMode != xray.RealityModeSelfSteal) {
+		return nil
+	}
+	for _, tin := range cfg.TransitInbounds {
+		if tin.EffectiveEnabled() && tin.Port == nc.Node.CoverTLSPort {
+			return fmt.Errorf("core: singbox transit_inbound %q port %d collides with node cover_tls_port (%d)", tin.Tag, tin.Port, nc.Node.CoverTLSPort)
+		}
 	}
 	return nil
 }

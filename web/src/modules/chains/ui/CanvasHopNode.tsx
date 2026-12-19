@@ -153,7 +153,7 @@ export function CanvasHopNode({
       const prevHop = index > 0 ? draft.hops[index - 1] : undefined;
       const prevNode =
         prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
-      const autoTag = findFirstCompatibleTransitInboundTag(prevNode, firstNode);
+      const autoTag = !isTerminating ? findFirstCompatibleTransitInboundTag(prevNode, firstNode) : null;
       onChange(index, {
         ...hop,
         kind: 'node',

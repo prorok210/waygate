@@ -446,10 +446,10 @@ func validateSingboxInboundSecurity(inb *SingboxInboundConfig) error {
 	}
 	inb.SecurityMode = sec
 
-	if err := validateSingboxInboundTLSSettings(inb, sec); err != nil {
+	if err := validateSingboxInboundTLSSettings(inb, sec, "client_inbound"); err != nil {
 		return err
 	}
-	if err := validateSingboxInboundRealitySettings(inb, sec); err != nil {
+	if err := validateSingboxInboundRealitySettings(inb, sec, "client_inbound"); err != nil {
 		return err
 	}
 	if sec == SecurityModeNone {
@@ -460,7 +460,7 @@ func validateSingboxInboundSecurity(inb *SingboxInboundConfig) error {
 			return fmt.Errorf("xray: singbox client_inbound %q with security_mode %q requires loopback listen (127.0.0.1 or ::1)", inb.Tag, SecurityModeNone)
 		}
 	}
-	return validateSingboxInboundCDN(inb)
+	return validateSingboxInboundCDN(inb, "client_inbound")
 }
 
 func normalizeSingboxInboundSecurityMode(proto, rawSec string) (string, error) {
@@ -483,80 +483,80 @@ func normalizeSingboxInboundSecurityMode(proto, rawSec string) (string, error) {
 	}
 }
 
-func validateSingboxInboundTLSSettings(inb *SingboxInboundConfig, sec string) error {
+func validateSingboxInboundTLSSettings(inb *SingboxInboundConfig, sec, kind string) error {
 	if inb.TLSSNI != "" {
 		if err := ValidateTLSSNI(inb.TLSSNI, "tls_sni"); err != nil {
-			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.TLSSNI = strings.ToLower(strings.TrimSpace(inb.TLSSNI))
 	}
 	if len(inb.TLSALPN) > 0 {
 		alpn, err := NormalizeTLSALPN(inb.TLSALPN)
 		if err != nil {
-			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.TLSALPN = alpn
 	}
 	if sec == SecurityModeTLS {
-		return validateSingboxInboundTLSCertConfig(inb)
+		return validateSingboxInboundTLSCertConfig(inb, kind)
 	}
 	if inb.TLSCertSource != "" || inb.TLSACMEChallenge != "" || inb.TLSCertFile != "" || inb.TLSKeyFile != "" {
-		return fmt.Errorf("xray: singbox client_inbound %q tls certificate fields require security_mode %q", inb.Tag, SecurityModeTLS)
+		return fmt.Errorf("xray: singbox %s %q tls certificate fields require security_mode %q", kind, inb.Tag, SecurityModeTLS)
 	}
 	return nil
 }
 
-func validateSingboxInboundTLSCertConfig(inb *SingboxInboundConfig) error {
+func validateSingboxInboundTLSCertConfig(inb *SingboxInboundConfig, kind string) error {
 	if inb.TLSCertSource != "" {
 		src, err := NormalizeTLSCertSource(inb.TLSCertSource)
 		if err != nil {
-			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.TLSCertSource = src
 	}
 	if inb.TLSACMEChallenge != "" {
 		ch, err := NormalizeTLSACMEChallenge(inb.TLSACMEChallenge)
 		if err != nil {
-			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.TLSACMEChallenge = ch
 	}
 	effSrc := EffectiveInboundTLSCertSource(inb.TLSCertSource, inb.TLSCertFile, inb.TLSKeyFile, "")
 	if effSrc == TLSCertSourceManagedACME {
 		if strings.TrimSpace(inb.TLSCertFile) != "" || strings.TrimSpace(inb.TLSKeyFile) != "" {
-			return fmt.Errorf("xray: singbox client_inbound %q tls_cert_file/tls_key_file must be empty when tls_cert_source is %q", inb.Tag, TLSCertSourceManagedACME)
+			return fmt.Errorf("xray: singbox %s %q tls_cert_file/tls_key_file must be empty when tls_cert_source is %q", kind, inb.Tag, TLSCertSourceManagedACME)
 		}
 		return nil
 	}
 	if inb.TLSACMEChallenge != "" {
-		return fmt.Errorf("xray: singbox client_inbound %q tls_acme_challenge requires tls_cert_source %q", inb.Tag, TLSCertSourceManagedACME)
+		return fmt.Errorf("xray: singbox %s %q tls_acme_challenge requires tls_cert_source %q", kind, inb.Tag, TLSCertSourceManagedACME)
 	}
 	if err := ValidateLocalFilePath(inb.TLSCertFile, "tls_cert_file"); err != nil {
-		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 	}
 	if err := ValidateLocalFilePath(inb.TLSKeyFile, "tls_key_file"); err != nil {
-		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 	}
 	return nil
 }
 
-func validateSingboxInboundRealitySettings(inb *SingboxInboundConfig, sec string) error {
+func validateSingboxInboundRealitySettings(inb *SingboxInboundConfig, sec, kind string) error {
 	if sec != SecurityModeReality {
 		if hasRealityFields(inb) {
-			return fmt.Errorf("xray: singbox client_inbound %q reality fields are only allowed with vless security_mode %q", inb.Tag, SecurityModeReality)
+			return fmt.Errorf("xray: singbox %s %q reality fields are only allowed with vless security_mode %q", kind, inb.Tag, SecurityModeReality)
 		}
 	}
 	if inb.RealityMode != "" && inb.RealityMode != RealityModeSelfSteal && inb.RealityMode != RealityModeExternal {
-		return fmt.Errorf("xray: singbox client_inbound %q invalid reality_mode %q", inb.Tag, inb.RealityMode)
+		return fmt.Errorf("xray: singbox %s %q invalid reality_mode %q", kind, inb.Tag, inb.RealityMode)
 	}
 	if inb.RealitySNI != "" {
 		if err := ValidateSNI(inb.RealitySNI); err != nil {
-			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.RealitySNI = strings.TrimSpace(inb.RealitySNI)
 	}
 	inb.RealityDest = strings.TrimSpace(inb.RealityDest)
-	return validateSingboxRealityPeerSettings(inb)
+	return validateSingboxRealityPeerSettings(inb, kind)
 }
 
 func hasRealityFields(inb *SingboxInboundConfig) bool {
@@ -564,41 +564,41 @@ func hasRealityFields(inb *SingboxInboundConfig) bool {
 		inb.CoverTLSPort != 0 || len(inb.ShortIDs) > 0
 }
 
-func validateSingboxRealityPeerSettings(inb *SingboxInboundConfig) error {
+func validateSingboxRealityPeerSettings(inb *SingboxInboundConfig, kind string) error {
 	if err := ValidateExplicitPort(inb.CoverTLSPort, "cover_tls_port"); err != nil {
-		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 	}
 	if inb.CoverTLSPort == DefaultAPIPort {
-		return fmt.Errorf("xray: singbox client_inbound %q cover_tls_port %d collides with v2ray_api port (%d)", inb.Tag, inb.CoverTLSPort, DefaultAPIPort)
+		return fmt.Errorf("xray: singbox %s %q cover_tls_port %d collides with v2ray_api port (%d)", kind, inb.Tag, inb.CoverTLSPort, DefaultAPIPort)
 	}
 	if inb.CoverTLSPort == DefaultSingboxClashAPIPort {
-		return fmt.Errorf("xray: singbox client_inbound %q cover_tls_port %d collides with clash_api port (%d)", inb.Tag, inb.CoverTLSPort, DefaultSingboxClashAPIPort)
+		return fmt.Errorf("xray: singbox %s %q cover_tls_port %d collides with clash_api port (%d)", kind, inb.Tag, inb.CoverTLSPort, DefaultSingboxClashAPIPort)
 	}
 	for _, sid := range inb.ShortIDs {
 		if err := validateShortID(sid); err != nil {
-			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 		}
 	}
 	if inb.ClientFingerprint != "" {
 		fp, err := NormalizeFingerprint(inb.ClientFingerprint)
 		if err != nil {
-			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.ClientFingerprint = fp
 	}
 	return nil
 }
 
-func validateSingboxInboundCDN(inb *SingboxInboundConfig) error {
+func validateSingboxInboundCDN(inb *SingboxInboundConfig, kind string) error {
 	if inb.CDNHost != "" {
 		addr, _, err := ValidatePublicEndpointAddress(inb.CDNHost, "cdn_host")
 		if err != nil {
-			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.CDNHost = addr
 	}
 	if err := ValidateExplicitPort(inb.CDNPort, "cdn_port"); err != nil {
-		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		return fmt.Errorf("xray: singbox %s %q: %w", kind, inb.Tag, err)
 	}
 	return nil
 }

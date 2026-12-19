@@ -227,8 +227,10 @@ export function draftFromTransitInboundConfig(
 export function transitInboundConfigFromDraft(
   draft: TransitInboundDraft,
   coreKind: TransitInboundCoreKind,
+  existing?: AnyTransitInboundConfig,
 ): AnyTransitInboundConfig {
   const port = parseStrictPortString(draft.port) ?? 8445;
+  const prev = existing as Record<string, unknown> | undefined;
   const out: Record<string, unknown> = {
     tag: draft.tag.trim().toLowerCase(),
     enabled: draft.enabled,
@@ -237,13 +239,20 @@ export function transitInboundConfigFromDraft(
     security_mode: draft.security_mode,
   };
   if (draft.label.trim()) out.label = draft.label.trim();
+  if (draft.client_fingerprint.trim()) out.client_fingerprint = draft.client_fingerprint.trim();
   if (draft.security_mode === 'reality') {
     if (draft.reality_mode) out.reality_mode = draft.reality_mode;
     if (draft.reality_sni.trim()) out.reality_sni = draft.reality_sni.trim();
     if (draft.reality_dest.trim()) out.reality_dest = draft.reality_dest.trim();
     const cover = parseStrictPortString(draft.cover_tls_port);
     if (cover !== null) out.cover_tls_port = cover;
-    if (draft.client_fingerprint.trim()) out.client_fingerprint = draft.client_fingerprint.trim();
+    if (Array.isArray(prev?.short_ids)) {
+      const sids = prev.short_ids.filter((x): x is string => typeof x === 'string' && x.trim() !== '');
+      if (sids.length > 0) out.short_ids = sids;
+    }
+    if (coreKind === 'xray' && typeof prev?.spider_x === 'string' && prev.spider_x.trim()) {
+      out.spider_x = prev.spider_x.trim();
+    }
   } else if (draft.security_mode === 'tls') {
     if (draft.tls_cert_source) out.tls_cert_source = draft.tls_cert_source;
     if (draft.tls_cert_source === 'managed_acme' && draft.tls_acme_challenge) {
@@ -257,6 +266,8 @@ export function transitInboundConfigFromDraft(
     if (draft.tls_alpn.length > 0) out.tls_alpn = [...draft.tls_alpn];
   } else {
     out.none_listen_addr = draft.none_listen_addr;
+    if (draft.tls_sni.trim()) out.tls_sni = draft.tls_sni.trim();
+    if (draft.tls_alpn.length > 0) out.tls_alpn = [...draft.tls_alpn];
   }
   if (draft.security_mode !== 'reality') {
     if (draft.cdn_host.trim()) out.cdn_host = draft.cdn_host.trim();
@@ -267,6 +278,9 @@ export function transitInboundConfigFromDraft(
     if (draft.xhttp_path.trim()) out.xhttp_path = draft.xhttp_path.trim();
     if (draft.xhttp_mode) out.xhttp_mode = draft.xhttp_mode;
     if (draft.xhttp_host.trim()) out.xhttp_host = draft.xhttp_host.trim();
+    if (isRecord(prev?.xmux) && Object.keys(prev.xmux).length > 0) {
+      out.xmux = JSON.parse(JSON.stringify(prev.xmux)) as Record<string, unknown>;
+    }
   } else if (draft.transport === 'ws') {
     if (draft.ws_path.trim()) out.ws_path = draft.ws_path.trim();
     if (draft.ws_host.trim()) out.ws_host = draft.ws_host.trim();
@@ -315,10 +329,34 @@ export function resolveTransitOccupiedPorts(
   }
 
   const primaryTransitPort = asPosInt(coreConfig.transit_port) || node?.transit_port || 8444;
-  for (const ib of parseSingboxClientInbounds(coreConfig)) {
-    if (ib.enabled !== false && !isSingboxInboundUDP(ib.protocol) && ib.port > 0) {
-      clientPorts.add(ib.port);
+  const sbClientInbounds = parseSingboxClientInbounds(coreConfig);
+  if (sbClientInbounds.length === 0) {
+    clientPorts.add(443);
+  } else {
+    for (const ib of sbClientInbounds) {
+      if (ib.enabled === false) continue;
+      if (!isSingboxInboundUDP(ib.protocol) && ib.port > 0) {
+        clientPorts.add(ib.port);
+      }
+      const sec = ib.security_mode || (ib.protocol === 'vless' ? 'reality' : 'tls');
+      const rMode = ib.reality_mode || '';
+      if (
+        sec === 'reality' &&
+        (rMode === '' || rMode === 'self_steal') &&
+        typeof ib.cover_tls_port === 'number' &&
+        ib.cover_tls_port > 0
+      ) {
+        coverPorts.add(ib.cover_tls_port);
+      }
     }
+  }
+  if (
+    node &&
+    (!node.reality_mode || node.reality_mode === 'self_steal') &&
+    typeof node.cover_tls_port === 'number' &&
+    node.cover_tls_port > 0
+  ) {
+    coverPorts.add(node.cover_tls_port);
   }
   return { primaryTransitPort, clientPorts, otherTransitPorts, coverPorts };
 }

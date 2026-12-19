@@ -1337,11 +1337,7 @@ func formatNodeTransitTargetForInbound(n store.Node, tf, tag string) string {
 			if tin.PublishedPort > 0 {
 				portNum = tin.PublishedPort
 			}
-			if tin.CDNHost != "" {
-				host = strings.TrimSpace(tin.CDNHost)
-			} else if tin.SecurityMode == xray.SecurityModeNone && strings.TrimSpace(n.PublicDomain) != "" {
-				host = strings.TrimSpace(n.PublicDomain)
-			}
+			host = overrideTransitProbeHost("", &tin, n)
 		}
 	}
 	port := strconv.Itoa(portNum)

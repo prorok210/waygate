@@ -211,3 +211,44 @@ func TestXrayTransitInboundsDriverPortConflicts(t *testing.T) {
 	assert.Contains(t, err.Error(), "transit_inbound")
 	require.Error(t, errors.Unwrap(err))
 }
+
+func TestSingboxTransitInboundsCDNSNIFallbackAndNodeCoverPortCollision(t *testing.T) {
+	t.Parallel()
+
+	drv := NewSingboxDriver()
+	node := xray.NodeConfig{
+		ID:           51,
+		Name:         "sb-cdn-sni",
+		CoreType:     CoreTypeSingbox,
+		PublicIPv4:   "198.51.100.51",
+		RealityMode:  xray.RealityModeSelfSteal,
+		RealitySNI:   "reality.example.com",
+		CoverTLSPort: 9443,
+		CoreConfigJSON: `{
+			"transit_port": 8444,
+			"transit_inbounds": [
+				{"tag":"cdn-dom","port":8445,"transport":"ws","security_mode":"none","cdn_host":"edge-cdn.example.com","cdn_port":443},
+				{"tag":"cdn-ip","port":8446,"transport":"ws","security_mode":"none","cdn_host":"203.0.113.55","cdn_port":443}
+			]
+		}`,
+		Enabled: true,
+	}
+
+	descs, err := drv.TransitInbounds(NodeContextFromNode(node))
+	require.NoError(t, err)
+	require.Len(t, descs, 3)
+	assert.Equal(t, "edge-cdn.example.com", descs[1].SNI)
+	assert.Empty(t, descs[2].SNI)
+
+	// Colliding with node cover_tls_port fails ValidateNode fail-closed.
+	badNode := node
+	badNode.CoreConfigJSON = `{
+		"transit_port": 8444,
+		"transit_inbounds": [
+			{"tag":"hit-node-cover","port":9443,"transport":"ws","security_mode":"none"}
+		]
+	}`
+	err = drv.ValidateNode(NodeContextFromNode(badNode))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cover_tls_port")
+}

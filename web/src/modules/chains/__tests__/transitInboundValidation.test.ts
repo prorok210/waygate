@@ -7,6 +7,7 @@ import {
   findFirstCompatibleTransitInboundTag,
   getNodeTransitInbounds,
   resolveNodeTransitInbound,
+  sanitizeHopTransitInboundTags,
 } from '../model/transitInboundValidation';
 
 const singboxEntry: NodeDTO = {
@@ -390,5 +391,86 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
     );
     expect(analysis.valid).toBe(false);
     expect(analysis.issues.some((i) => i.hopIndex === 1 && /client termination/i.test(i.message))).toBe(true);
+  });
+
+  it('clears stale transitInboundTag when a hop becomes hop 0 or moves into the terminating position', () => {
+    const haEntry: NodeDTO = {
+      ...MOCK_NODES[1]!,
+      id: 110,
+      name: 'ha-entry-02',
+      core_type: 'haproxy',
+      public_ipv4: '198.51.100.20',
+      wg_ip: '10.250.0.20',
+      core_config: { default_listen_port: 443, sni_routing_mode: 'auto', send_proxy_v2: false },
+    };
+    const nodesById = new Map<number, NodeDTO>([
+      [singboxEntry.id, singboxEntry],
+      [xrayMultiTransit.id, xrayMultiTransit],
+      [xrayPrimaryXhttpOnly.id, xrayPrimaryXhttpOnly],
+      [haEntry.id, haEntry],
+    ]);
+
+    // Deleting hop 0 shifts the previously named hop to index 0; its tag must clear while hop 1 stays intact.
+    const afterDeleteHop0 = sanitizeHopTransitInboundTags(
+      [
+        {
+          clientKey: 'h1',
+          kind: 'node',
+          nodeId: xrayMultiTransit.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: 'sb-grpc',
+          transitUuid: '',
+        },
+        {
+          clientKey: 'h2',
+          kind: 'node',
+          nodeId: xrayPrimaryXhttpOnly.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: 'alt-in',
+          transitUuid: '',
+        },
+      ],
+      nodesById,
+    );
+    expect(afterDeleteHop0[0]?.transitInboundTag).toBe('');
+    expect(afterDeleteHop0[1]?.transitInboundTag).toBe('alt-in');
+
+    // Selecting/inserting HAProxy at hop 0 makes hop 1 the terminating hop; its tag must clear while hop 2 stays intact.
+    const afterHAProxyAtHop0 = sanitizeHopTransitInboundTags(
+      [
+        {
+          clientKey: 'h0',
+          kind: 'node',
+          nodeId: haEntry.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: '',
+          transitUuid: '',
+        },
+        {
+          clientKey: 'h1',
+          kind: 'node',
+          nodeId: xrayMultiTransit.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: 'sb-grpc',
+          transitUuid: '',
+        },
+        {
+          clientKey: 'h2',
+          kind: 'node',
+          nodeId: xrayMultiTransit.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: 'sb-grpc',
+          transitUuid: '',
+        },
+      ],
+      nodesById,
+    );
+    expect(afterHAProxyAtHop0[1]?.transitInboundTag).toBe('');
+    expect(afterHAProxyAtHop0[2]?.transitInboundTag).toBe('sb-grpc');
   });
 });

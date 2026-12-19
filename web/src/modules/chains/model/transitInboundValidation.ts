@@ -1,6 +1,7 @@
 import type { NodeDTO, TransitInboundDescriptor, XraySecurityMode } from '@/api/types';
-import type { ChainDraft, GraphValidationIssue } from './chainDraft';
+import type { ChainDraft, ChainHopDraft, GraphValidationIssue } from './chainDraft';
 import { getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
+import { resolveTerminatingHopIdx } from './haproxyValidation';
 
 const DEFAULT_TRANSIT_PORT = 8444;
 const DEFAULT_PUBLIC_PORT = 443;
@@ -145,6 +146,23 @@ export function findFirstCompatibleTransitInboundTag(
     (t) => !t.is_default && t.tag !== '' && t.enabled && isCompatibleSingboxToXrayTransport(t.transport),
   );
   return compat ? compat.tag : null;
+}
+
+export function sanitizeHopTransitInboundTags(
+  hops: ChainHopDraft[],
+  nodesById: ReadonlyMap<number, NodeDTO>,
+): ChainHopDraft[] {
+  const termIdx = resolveTerminatingHopIdx(hops, nodesById);
+  let changed = false;
+  const next = hops.map((hop, idx) => {
+    if (hop.transitInboundTag.trim() === '') return hop;
+    const mustClear =
+      idx === 0 || (termIdx >= 0 && idx <= termIdx) || hop.kind === 'gateway' || hop.transitFamily === 'wg0';
+    if (!mustClear) return hop;
+    changed = true;
+    return { ...hop, transitInboundTag: '' };
+  });
+  return changed ? next : hops;
 }
 
 export function validateHopTransitInbounds(params: {

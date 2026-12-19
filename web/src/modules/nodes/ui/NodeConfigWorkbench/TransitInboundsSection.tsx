@@ -91,7 +91,11 @@ export function TransitInboundsSection({
   };
 
   const handleApplyDraft = (nextDraft: TransitInboundDraft) => {
-    const nextItem = transitInboundConfigFromDraft(nextDraft, coreKind);
+    const existing =
+      drawer?.mode === 'edit' && drawer.editingIndex !== undefined
+        ? inbounds[drawer.editingIndex]
+        : undefined;
+    const nextItem = transitInboundConfigFromDraft(nextDraft, coreKind, existing);
     const nextList = [...inbounds];
     if (drawer?.mode === 'edit' && drawer.editingIndex !== undefined) {
       nextList[drawer.editingIndex] = nextItem;
