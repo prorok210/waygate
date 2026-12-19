@@ -233,6 +233,16 @@
         "$ref": "../services/core/story-docs/chains-chaincanvas.json#/components/chains-chaincanvas"
       }
     },
+    "modules-chains-chainprobetable": {
+      "id": "modules-chains-chainprobetable",
+      "name": "ChainProbeTable",
+      "docgen": {
+        "$ref": "../services/core/docgen/modules-chains-chainprobetable.json#/components/modules-chains-chainprobetable"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/modules-chains-chainprobetable.json#/components/modules-chains-chainprobetable"
+      }
+    },
     "chains-chainstable": {
       "id": "chains-chainstable",
       "name": "ChainsTable",

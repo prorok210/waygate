@@ -134,7 +134,7 @@
             "name": "probeResultsByChainId",
             "required": true,
             "type": {
-              "name": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; hops: { ...; }[]; ok: boolean; status?: \"failed\" | ... 2 mo..."
+              "name": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefi..."
             },
             "description": "",
             "defaultValue": null,
@@ -508,11 +508,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; hops: { ...; }[]; ok: boolean; status?: \"failed\" | ... 2 mo..."
+            "value": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefi..."
           },
           "table": {
             "type": {
-              "summary": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; hops: { ...; }[]; ok: boolean; status?: \"failed\" | ... 2 mo..."
+              "summary": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefi..."
             }
           }
         },
