@@ -10,7 +10,7 @@ import { MAX_CHAIN_HOPS, draftFromChain, getNodeCoreType, isNodeCoreConfiguredFo
 import { validateChainClientInbound } from './clientInboundValidation';
 import { resolveTerminatingHopIdx, validateHAProxySharedPorts } from './haproxyValidation';
 import { validateSNIMuxEntryPort } from './sniMuxValidation';
-import { resolveNodeTransitInbound, validateHopTransitInbounds } from './transitInboundValidation';
+import { resolveEffectiveNodeTransitInbound, validateHopTransitInbounds } from './transitInboundValidation';
 
 export { resolveTerminatingHopIdx } from './haproxyValidation';
 export { createEmptyDraft, getHopGatewayOptions, getHopNodeOptions } from './hopOptions';
@@ -233,7 +233,14 @@ function validateHops(
         const tf = hop.transitFamily;
         const needV4 = tf === 'ipv4' || tf === 'ipv6_prefer' || tf === 'ipv4_prefer';
         const needV6 = tf === 'ipv6' || tf === 'ipv6_prefer' || tf === 'ipv4_prefer';
-        const selectedTransit = resolveNodeTransitInbound(node, hop.transitInboundTag);
+        const prevNode =
+          prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
+        const selectedTransit = resolveEffectiveNodeTransitInbound({
+          prevNode,
+          targetNode: node,
+          transitFamily: tf,
+          tag: hop.transitInboundTag,
+        }).descriptor;
         const transitSecMode = selectedTransit?.security_mode ?? 'reality';
         const transitCdnHost = (selectedTransit?.cdn_host ?? '').trim();
         const usesDomainOrCdnDial =

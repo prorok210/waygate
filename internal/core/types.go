@@ -357,6 +357,51 @@ func FindTransitInbound(inbounds []TransitInboundDescriptor, tag string) (Transi
 	return TransitInboundDescriptor{}, false
 }
 
+// ResolveEffectiveTransitInbound resolves an explicit transit inbound tag or, in auto mode (tag=""),
+// checks primary compatibility with prevCoreType and deterministically falls back to the best enabled
+// compatible transit inbound for sing-box -> Xray non-wg0 edges (priority: grpc -> ws -> vision, then tag ASC).
+func ResolveEffectiveTransitInbound(
+	inbounds []TransitInboundDescriptor,
+	prevCoreType, curCoreType, transitFamily, tag string,
+) (TransitInboundDescriptor, bool) {
+	trimmed := strings.TrimSpace(tag)
+	if trimmed != "" {
+		return FindTransitInbound(inbounds, trimmed)
+	}
+	defDesc, defFound := FindTransitInbound(inbounds, "")
+	if prevCoreType != CoreTypeSingbox || curCoreType != CoreTypeXray || transitFamily == xray.TransitFamilyWG0 {
+		return defDesc, defFound
+	}
+	if defFound && defDesc.Enabled {
+		if _, ok := xray.CompatibleSingboxToXrayTransitPriority(defDesc.Transport); ok {
+			return defDesc, true
+		}
+	}
+	if bestIdx := pickBestCompatibleTransitInbound(inbounds); bestIdx >= 0 {
+		return inbounds[bestIdx], true
+	}
+	return defDesc, defFound
+}
+
+func pickBestCompatibleTransitInbound(inbounds []TransitInboundDescriptor) int {
+	bestIdx := -1
+	bestPrio := 0
+	for i, tin := range inbounds {
+		if !tin.Enabled {
+			continue
+		}
+		prio, ok := xray.CompatibleSingboxToXrayTransitPriority(tin.Transport)
+		if !ok {
+			continue
+		}
+		if bestIdx == -1 || prio < bestPrio || (prio == bestPrio && tin.Tag < inbounds[bestIdx].Tag) {
+			bestIdx = i
+			bestPrio = prio
+		}
+	}
+	return bestIdx
+}
+
 // CoreDriver defines the extensible interface implemented by each proxy/relay core.
 //
 //nolint:revive // CoreDriver is the explicit exported API interface specified by Issue #145.

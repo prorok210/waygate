@@ -1,7 +1,7 @@
-import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
+import type { ChainHopKind, ChainHopTransitFamily, GatewayDTO, NodeDTO } from '@/api/types';
 import { getNodeCoreType, parseHAProxyCoreConfig } from './chainDraft';
 import { resolveNodeClientInbound } from './clientInboundValidation';
-import { resolveNodeTransitInbound } from './transitInboundValidation';
+import { resolveEffectiveNodeTransitInbound } from './transitInboundValidation';
 
 export const DEFAULT_PUBLIC_PORT = 443;
 export const DEFAULT_DIRECT_PORT = 8443;
@@ -37,6 +37,8 @@ export interface ResolveHopDisplayPortInput {
   role?: 'entry_relay' | 'client_termination' | 'egress';
   clientInboundTag?: string;
   transitInboundTag?: string;
+  prevNode?: NodeDTO;
+  transitFamily?: ChainHopTransitFamily;
 }
 
 export interface HopDisplayPortInfo {
@@ -152,6 +154,8 @@ export function resolveHopDisplayPort({
   role,
   clientInboundTag,
   transitInboundTag,
+  prevNode,
+  transitFamily,
 }: ResolveHopDisplayPortInput): HopDisplayPortInfo {
   if (getNodeCoreType(node) === 'haproxy') {
     if ((hopIndex === 0 || role === 'entry_relay') && Number.isFinite(entryPort) && entryPort > 0) {
@@ -187,7 +191,12 @@ export function resolveHopDisplayPort({
     return { port: DEFAULT_PUBLIC_PORT, isDefault: hopIndex === 0 };
   }
 
-  const tin = resolveNodeTransitInbound(node, transitInboundTag);
+  const tin = resolveEffectiveNodeTransitInbound({
+    prevNode,
+    targetNode: node,
+    transitFamily,
+    tag: transitInboundTag,
+  }).descriptor;
   if (tin) {
     const port = tin.published_port > 0 ? tin.published_port : tin.listen_port;
     if (port > 0) {
@@ -205,6 +214,8 @@ export interface FormatHopMetadataLineInput {
   role?: 'entry_relay' | 'client_termination' | 'egress';
   clientInboundTag?: string;
   transitInboundTag?: string;
+  prevNode?: NodeDTO;
+  transitFamily?: ChainHopTransitFamily;
 }
 
 /**
@@ -218,6 +229,8 @@ export function formatHopMetadataLine({
   role,
   clientInboundTag,
   transitInboundTag,
+  prevNode,
+  transitFamily,
 }: FormatHopMetadataLineInput): string {
   if (selectedNode) {
     const coreType = getNodeCoreType(selectedNode);
@@ -228,6 +241,8 @@ export function formatHopMetadataLine({
       role,
       clientInboundTag,
       transitInboundTag,
+      prevNode,
+      transitFamily,
     });
     const host = selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—';
     return `${coreType} · :${port} · ${host}`;
