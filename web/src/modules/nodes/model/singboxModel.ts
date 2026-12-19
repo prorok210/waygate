@@ -1,7 +1,13 @@
-import type { NodeDTO, SingboxInboundConfig } from '@/api/types';
+import type { NodeDTO, ProviderZoneDTO, SingboxInboundConfig } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { isDomainHostname } from './clientInboundsModel';
 import { cloneConfigObject, isRecord } from './nodeCoreModel';
+import {
+  normalizeOptionalTlsCertSource,
+  normalizeTlsAcmeChallenge,
+  resolveEffectiveInboundTlsCertSource,
+  validateManagedAcmeTlsFields,
+} from './tlsCertsModel';
 
 export type SingboxProtocol = 'hysteria2' | 'tuic' | 'anytls' | 'vless';
 
@@ -236,7 +242,11 @@ export function resolveSingboxInboundDisplay(
   };
 }
 
-export function validateSingboxConfig(coreConfig: Record<string, unknown>, t: TranslateFn): string | null {
+export function validateSingboxConfig(
+  coreConfig: Record<string, unknown>,
+  t: TranslateFn,
+  options?: { node?: NodeDTO; dnsZones?: readonly ProviderZoneDTO[] },
+): string | null {
   const global = resolveSingboxGlobalValues(coreConfig);
   if (!Number.isInteger(global.transit_port) || global.transit_port < 1 || global.transit_port > 65535) {
     return t('cores.singboxForm.validationTransitPort');
@@ -279,11 +289,39 @@ export function validateSingboxConfig(coreConfig: Record<string, unknown>, t: Tr
       return t('cores.singboxForm.validationProtocolRequiresTls', { tag, protocol: ib.protocol });
     }
     if (sec === 'tls') {
-      if (!ib.tls_cert_file?.trim()) {
-        return t('cores.singboxForm.validationTlsCertRequired', { tag });
-      }
-      if (!ib.tls_key_file?.trim()) {
-        return t('cores.singboxForm.validationTlsKeyRequired', { tag });
+      const effSource = resolveEffectiveInboundTlsCertSource({
+        inboundSource: normalizeOptionalTlsCertSource(ib.tls_cert_source),
+        inboundCertFile: ib.tls_cert_file ?? '',
+        inboundKeyFile: ib.tls_key_file ?? '',
+        parentSource: 'custom',
+      });
+      if (effSource === 'managed_acme') {
+        const issue = validateManagedAcmeTlsFields({
+          tlsSni: ib.tls_sni ?? '',
+          challenge: normalizeTlsAcmeChallenge(ib.tls_acme_challenge),
+          cdnPort: ib.cdn_port,
+          node: options?.node,
+          dnsZones: options?.dnsZones,
+        });
+        if (issue === 'dns_provider_required') {
+          return t('cores.xrayForm.validationTlsAcmeDnsProviderRequired');
+        }
+        if (issue === 'domain_required') {
+          return t('cores.xrayForm.validationTlsAcmeDomainRequired');
+        }
+        if (issue === 'domain_outside_zones') {
+          return t('cores.xrayForm.validationTlsAcmeDomainOutsideZones');
+        }
+        if (issue === 'alpn_port_443_required') {
+          return t('cores.xrayForm.validationTlsAlpnPort443Required');
+        }
+      } else {
+        if (!ib.tls_cert_file?.trim()) {
+          return t('cores.singboxForm.validationTlsCertRequired', { tag });
+        }
+        if (!ib.tls_key_file?.trim()) {
+          return t('cores.singboxForm.validationTlsKeyRequired', { tag });
+        }
       }
     }
     if (

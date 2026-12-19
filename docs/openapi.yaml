@@ -9792,6 +9792,10 @@ components:
           type: string
         security_mode:
           $ref: "#/components/schemas/XraySecurityMode"
+        tls_cert_source:
+          $ref: "#/components/schemas/XrayTLSCertSource"
+        tls_acme_challenge:
+          $ref: "#/components/schemas/XrayTLSACMEChallenge"
         tls_cert_file:
           type: string
         tls_key_file:

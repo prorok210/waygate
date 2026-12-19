@@ -9,8 +9,13 @@ import (
 	"github.com/prorok210/waygate/internal/xray"
 )
 
-// SingboxDriver implements CoreDriver and ClientInboundProvider for sing-box multiprotocol nodes.
+// SingboxDriver implements CoreDriver, ClientInboundProvider, and ManagedTLSProvider for sing-box multiprotocol nodes.
 type SingboxDriver struct{}
+
+var (
+	_ ClientInboundProvider = (*SingboxDriver)(nil)
+	_ ManagedTLSProvider    = (*SingboxDriver)(nil)
+)
 
 // NewSingboxDriver constructs a SingboxDriver.
 func NewSingboxDriver() *SingboxDriver {
@@ -71,6 +76,13 @@ func (d *SingboxDriver) ClientInbounds(nc NodeContext) ([]ClientInboundDescripto
 		} else if sni == "" {
 			sni = nc.Node.RealitySNI
 		}
+		var certSource, acmeChallenge string
+		if secMode == xray.SecurityModeTLS {
+			certSource = xray.EffectiveInboundTLSCertSource(inb.TLSCertSource, inb.TLSCertFile, inb.TLSKeyFile, "")
+			if certSource == xray.TLSCertSourceManagedACME {
+				acmeChallenge = firstNonEmpty(inb.TLSACMEChallenge, xray.TLSACMEChallengeDNS01)
+			}
+		}
 		out[i] = ClientInboundDescriptor{
 			Tag:                   inb.Tag,
 			Label:                 inb.Label,
@@ -85,6 +97,8 @@ func (d *SingboxDriver) ClientInbounds(nc NodeContext) ([]ClientInboundDescripto
 			SecurityMode:          secMode,
 			SNI:                   sni,
 			ALPN:                  append([]string(nil), inb.TLSALPN...),
+			TLSCertSource:         certSource,
+			TLSACMEChallenge:      acmeChallenge,
 			SupportsL4Passthrough: netName == InboundNetworkTCP && secMode != xray.SecurityModeNone,
 			SNIRoutable:           netName == InboundNetworkTCP && secMode != xray.SecurityModeNone,
 			AcceptProxyProtocol:   inb.AcceptProxyProtocol,
@@ -136,6 +150,9 @@ func (d *SingboxDriver) ValidateNode(nc NodeContext) error {
 	if err != nil {
 		return err
 	}
+	if _, err := xray.ExtractNodeManagedTLSSpecs(nc.NormalizedNode()); err != nil {
+		return err
+	}
 	if mode == ConfigModeTemplate {
 		tmplObj, err := parseJSONObjectStrict(nc.EffectiveConfigTemplate(), MaxTemplateBytes, ErrInvalidTemplate)
 		if err != nil {
@@ -149,6 +166,26 @@ func (d *SingboxDriver) ValidateNode(nc NodeContext) error {
 		return d.ValidateWireConfig([]byte(nc.EffectiveConfigTemplate()))
 	}
 	return nil
+}
+
+// ManagedTLSSpecs returns deduplicated managed ACME TLS certificate specs declared on a sing-box node.
+func (d *SingboxDriver) ManagedTLSSpecs(nc NodeContext) ([]ManagedTLSCertSpec, error) {
+	if nc.EffectiveCoreType() != CoreTypeSingbox {
+		return nil, fmt.Errorf("core: singbox driver cannot inspect core_type %q", nc.EffectiveCoreType())
+	}
+	specs, err := xray.ExtractNodeManagedTLSSpecs(nc.NormalizedNode())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ManagedTLSCertSpec, 0, len(specs))
+	for _, spec := range specs {
+		out = append(out, ManagedTLSCertSpec{
+			Domain:        spec.Domain,
+			ChallengeType: spec.ChallengeType,
+			CDNPort:       spec.CDNPort,
+		})
+	}
+	return out, nil
 }
 
 // ValidateWireConfig validates raw sing-box JSON bytes fail-closed.

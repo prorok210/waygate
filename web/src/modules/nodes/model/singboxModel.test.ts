@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import type { NodeDTO, ProviderZoneDTO } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
+import {
+  draftFromSingboxInbound,
+  singboxInboundFromDraft,
+  switchSingboxDraftProtocol,
+  validateSingboxInboundDraft,
+} from './singboxInboundDraft';
 import {
   createDefaultSingboxInbound,
   parseSingboxClientInbounds,
   resolveSingboxGlobalValues,
   validateSingboxConfig,
 } from './singboxModel';
+import { hasNodeManagedAcmeTls } from './tlsCertsModel';
 
 const passthroughT = ((key: string, params?: Record<string, unknown>) =>
   params ? `${key}:${JSON.stringify(params)}` : key) as unknown as TranslateFn;
@@ -193,5 +201,215 @@ describe('singboxModel', () => {
         passthroughT,
       ),
     ).toContain('validationTransitPortCollision');
+  });
+
+  it('supports managed_acme TLS validation, draft round-trip, and node detection', () => {
+    const zones: ProviderZoneDTO[] = [{ id: 'zone-1', name: 'example.com', status: 'active' }];
+    const boundNode = {
+      id: 5,
+      name: 'sb-edge',
+      core_type: 'singbox',
+      public_domain: 'sb.example.com',
+      dns_provider_id: 2,
+      dns_provider_meta: { zone_id: 'zone-1', zone_name: 'example.com' },
+    } as unknown as NodeDTO;
+    const unboundNode = {
+      ...boundNode,
+      dns_provider_id: null,
+      dns_provider_meta: {},
+    } as unknown as NodeDTO;
+
+    // Valid managed_acme across hysteria2 (dns01), anytls (tls_alpn01), and vless tls.
+    expect(
+      validateSingboxConfig(
+        {
+          client_inbounds: [
+            {
+              tag: 'hy2-acme',
+              protocol: 'hysteria2',
+              port: 443,
+              security_mode: 'tls',
+              tls_cert_source: 'managed_acme',
+              tls_acme_challenge: 'dns01',
+              tls_sni: 'hy2.example.com',
+            },
+            {
+              tag: 'anytls-alpn',
+              protocol: 'anytls',
+              port: 9443,
+              security_mode: 'tls',
+              tls_cert_source: 'managed_acme',
+              tls_acme_challenge: 'tls_alpn01',
+            },
+            {
+              tag: 'vless-tls',
+              protocol: 'vless',
+              port: 10443,
+              security_mode: 'tls',
+              transport: 'ws',
+              tls_cert_source: 'managed_acme',
+              tls_acme_challenge: 'dns01',
+              tls_sni: 'ws.example.com',
+            },
+          ],
+        },
+        passthroughT,
+        { node: boundNode, dnsZones: zones },
+      ),
+    ).toBeNull();
+
+    // Missing dns_provider_id on dns01 fails closed.
+    expect(
+      validateSingboxConfig(
+        {
+          client_inbounds: [
+            {
+              tag: 'hy2-acme',
+              protocol: 'hysteria2',
+              port: 443,
+              tls_cert_source: 'managed_acme',
+              tls_acme_challenge: 'dns01',
+              tls_sni: 'hy2.example.com',
+            },
+          ],
+        },
+        passthroughT,
+        { node: unboundNode },
+      ),
+    ).toContain('validationTlsAcmeDnsProviderRequired');
+
+    // Domain outside owned DNS zones fails closed.
+    expect(
+      validateSingboxConfig(
+        {
+          client_inbounds: [
+            {
+              tag: 'hy2-acme',
+              protocol: 'hysteria2',
+              port: 443,
+              tls_cert_source: 'managed_acme',
+              tls_acme_challenge: 'dns01',
+              tls_sni: 'evil.invalid.test',
+            },
+          ],
+        },
+        passthroughT,
+        { node: boundNode, dnsZones: zones },
+      ),
+    ).toContain('validationTlsAcmeDomainOutsideZones');
+
+    // Non-443 cdn_port with tls_alpn01 fails closed.
+    expect(
+      validateSingboxConfig(
+        {
+          client_inbounds: [
+            {
+              tag: 'hy2-alpn',
+              protocol: 'hysteria2',
+              port: 443,
+              tls_cert_source: 'managed_acme',
+              tls_acme_challenge: 'tls_alpn01',
+              tls_sni: 'hy2.example.com',
+              cdn_port: 8443,
+            },
+          ],
+        },
+        passthroughT,
+        { node: boundNode, dnsZones: zones },
+      ),
+    ).toContain('validationTlsAlpnPort443Required');
+
+    // Draft round-trip omits custom PEM paths for managed_acme and preserves legacy custom JSON.
+    const managedDraft = draftFromSingboxInbound({
+      tag: 'hy2-acme',
+      enabled: true,
+      protocol: 'hysteria2',
+      port: 443,
+      security_mode: 'tls',
+      tls_cert_source: 'managed_acme',
+      tls_acme_challenge: 'dns01',
+      tls_sni: 'hy2.example.com',
+    });
+    const managedOut = singboxInboundFromDraft(managedDraft);
+    expect(managedOut.tls_cert_source).toBe('managed_acme');
+    expect(managedOut.tls_acme_challenge).toBe('dns01');
+    expect(managedOut.tls_cert_file).toBeUndefined();
+    expect(managedOut.tls_key_file).toBeUndefined();
+
+    // Switching protocol preserves managed_acme without restoring default PEM paths.
+    const switched = switchSingboxDraftProtocol(managedDraft, 'tuic', [], { tag: false, port: false });
+    expect(switched.tls_cert_source).toBe('managed_acme');
+    expect(switched.tls_cert_file).toBe('');
+    expect(switched.tls_key_file).toBe('');
+
+    const legacyDraft = draftFromSingboxInbound({
+      tag: 'hy2-old',
+      enabled: true,
+      protocol: 'hysteria2',
+      port: 8443,
+      tls_cert_file: '/etc/sing-box/cert.pem',
+      tls_key_file: '/etc/sing-box/key.pem',
+    });
+    const legacyOut = singboxInboundFromDraft(legacyDraft);
+    expect(legacyOut.tls_cert_source).toBeUndefined();
+    expect(legacyOut.tls_acme_challenge).toBeUndefined();
+    expect(legacyOut.tls_cert_file).toBe('/etc/sing-box/cert.pem');
+
+    expect(
+      validateSingboxInboundDraft({
+        draft: managedDraft,
+        existingInbounds: [],
+        transitPort: 8444,
+        node: boundNode,
+        dnsZones: zones,
+        t: passthroughT,
+      }),
+    ).toEqual({});
+
+    expect(
+      validateSingboxInboundDraft({
+        draft: { ...managedDraft, tls_sni: 'outside.other.test' },
+        existingInbounds: [],
+        transitPort: 8444,
+        node: boundNode,
+        dnsZones: zones,
+        t: passthroughT,
+      }).tls_sni,
+    ).toContain('validationTlsAcmeDomainOutsideZones');
+
+    // hasNodeManagedAcmeTls detects sing-box managed_acme even when security_mode is omitted.
+    expect(
+      hasNodeManagedAcmeTls(boundNode, {
+        client_inbounds: [
+          { tag: 'hy2-acme', protocol: 'hysteria2', port: 443, tls_cert_source: 'managed_acme' },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      hasNodeManagedAcmeTls(boundNode, {
+        client_inbounds: [
+          {
+            tag: 'hy2-custom',
+            protocol: 'hysteria2',
+            port: 443,
+            tls_cert_file: '/etc/sing-box/cert.pem',
+            tls_key_file: '/etc/sing-box/key.pem',
+          },
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      hasNodeManagedAcmeTls(boundNode, {
+        client_inbounds: [
+          {
+            tag: 'vless-reality',
+            protocol: 'vless',
+            port: 443,
+            security_mode: 'reality',
+            tls_cert_source: 'managed_acme',
+          },
+        ],
+      }),
+    ).toBe(false);
   });
 });

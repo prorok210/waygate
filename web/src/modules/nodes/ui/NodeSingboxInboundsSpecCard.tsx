@@ -22,6 +22,10 @@ const GRID_COLS_CLASS =
 
 function buildInboundSecurityFlags(ib: SingboxInboundConfig, t: TranslateFn): string[] {
   const flags: string[] = [];
+  const secMode = ib.protocol === 'vless' ? (ib.security_mode || 'reality').toLowerCase() : 'tls';
+  if (secMode === 'tls' && ib.tls_cert_source === 'managed_acme') {
+    flags.push(t('nodes.coreTab.clientInboundsAcmeBadge'));
+  }
   if (ib.protocol === 'hysteria2') {
     if (ib.obfs === 'salamander') flags.push('salamander');
     if (ib.masquerade) flags.push('masquerade');

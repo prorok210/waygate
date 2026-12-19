@@ -224,3 +224,45 @@ func TestServerSyncTLSCertsEndpointAndReloadBehavior(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), st.Mode().Perm())
 }
+
+func TestServerSyncTLSCertsGracefulReloadOnSingbox(t *testing.T) {
+	certsDir := filepath.Join(t.TempDir(), "tls-certs")
+	coreMgr := &mockReloadCoreManager{
+		coreType: CoreTypeSingbox,
+		running:  true,
+	}
+
+	srv, err := NewServer(ServerConfig{
+		TunnelOnly:  true,
+		Role:        "node",
+		CoreManager: coreMgr,
+		TLSCertsDir: certsDir,
+	})
+	require.NoError(t, err)
+
+	certPEM, keyPEM := issueTestDomainCertPair(t, "sb.example.com")
+	body, err := json.Marshal(proto.SyncTLSCertsRequest{
+		Certs: []proto.TLSCertSyncItem{{Domain: "sb.example.com", CertPEM: certPEM, KeyPEM: keyPEM}},
+	})
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, proto.PathTLSCertsSync, bytes.NewReader(body))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var resp proto.SyncTLSCertsResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.True(t, resp.Changed)
+	assert.True(t, resp.CoreReloaded)
+	assert.Empty(t, resp.CoreReloadError)
+	assert.Equal(t, 1, coreMgr.reloadCalls)
+	assert.Equal(t, 0, coreMgr.restartCall)
+
+	dirInfo, err := os.Stat(certsDir)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), dirInfo.Mode().Perm())
+	keyInfo, err := os.Stat(filepath.Join(certsDir, "sb.example.com.key"))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), keyInfo.Mode().Perm())
+}

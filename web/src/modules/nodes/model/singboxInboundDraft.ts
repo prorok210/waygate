@@ -1,4 +1,10 @@
-import type { SingboxInboundConfig } from '@/api/types';
+import type {
+  NodeDTO,
+  ProviderZoneDTO,
+  SingboxInboundConfig,
+  XrayTLSACMEChallenge,
+  XrayTLSCertSource,
+} from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { stableJson } from './configSyntax';
 import { parseShortIdsInput } from './nodeCoreModel';
@@ -10,6 +16,12 @@ import {
   isSingboxInboundUDP,
   isValidSingboxPortHopping,
 } from './singboxModel';
+import {
+  normalizeOptionalTlsCertSource,
+  normalizeTlsAcmeChallenge,
+  resolveEffectiveInboundTlsCertSource,
+  validateManagedAcmeTlsFields,
+} from './tlsCertsModel';
 
 export interface SingboxInboundDraft {
   tag: string;
@@ -20,6 +32,8 @@ export interface SingboxInboundDraft {
   listen: string;
   accept_proxy_protocol: boolean;
   security_mode: 'tls' | 'reality' | 'none';
+  tls_cert_source: '' | XrayTLSCertSource;
+  tls_acme_challenge: '' | XrayTLSACMEChallenge;
   tls_cert_file: string;
   tls_key_file: string;
   tls_sni: string;
@@ -61,6 +75,7 @@ export interface SingboxInboundFieldErrors {
   transport?: string;
   tls_cert_file?: string;
   tls_key_file?: string;
+  tls_sni?: string;
   cover_tls_port?: string;
   cdn_port?: string;
   port_hopping?: string;
@@ -109,6 +124,8 @@ export function draftFromSingboxInbound(ib: SingboxInboundConfig): SingboxInboun
     listen: ib.listen ?? '',
     accept_proxy_protocol: ib.accept_proxy_protocol === true,
     security_mode: sec,
+    tls_cert_source: normalizeOptionalTlsCertSource(ib.tls_cert_source),
+    tls_acme_challenge: normalizeTlsAcmeChallenge(ib.tls_acme_challenge),
     tls_cert_file: ib.tls_cert_file ?? '',
     tls_key_file: ib.tls_key_file ?? '',
     tls_sni: ib.tls_sni ?? '',
@@ -168,8 +185,10 @@ export function switchSingboxDraftProtocol(
     label: prev.label,
     enabled: prev.enabled,
     listen: prev.listen,
-    tls_cert_file: prev.tls_cert_file || fresh.tls_cert_file,
-    tls_key_file: prev.tls_key_file || fresh.tls_key_file,
+    tls_cert_source: prev.tls_cert_source,
+    tls_acme_challenge: prev.tls_acme_challenge,
+    tls_cert_file: prev.tls_cert_source === 'managed_acme' ? '' : prev.tls_cert_file || fresh.tls_cert_file,
+    tls_key_file: prev.tls_cert_source === 'managed_acme' ? '' : prev.tls_key_file || fresh.tls_key_file,
     tls_sni: prev.tls_sni,
     cdn_host: prev.cdn_host,
     cdn_port: prev.cdn_port,
@@ -194,8 +213,20 @@ export function singboxInboundFromDraft(draft: SingboxInboundDraft): SingboxInbo
   if (cdnPort) out.cdn_port = cdnPort;
 
   if (out.security_mode === 'tls') {
-    if (draft.tls_cert_file.trim()) out.tls_cert_file = draft.tls_cert_file.trim();
-    if (draft.tls_key_file.trim()) out.tls_key_file = draft.tls_key_file.trim();
+    const certSource = resolveEffectiveInboundTlsCertSource({
+      inboundSource: draft.tls_cert_source,
+      inboundCertFile: draft.tls_cert_file,
+      inboundKeyFile: draft.tls_key_file,
+      parentSource: 'custom',
+    });
+    if (certSource === 'managed_acme') {
+      out.tls_cert_source = 'managed_acme';
+      out.tls_acme_challenge = draft.tls_acme_challenge === 'tls_alpn01' ? 'tls_alpn01' : 'dns01';
+    } else {
+      if (draft.tls_cert_source === 'custom') out.tls_cert_source = 'custom';
+      if (draft.tls_cert_file.trim()) out.tls_cert_file = draft.tls_cert_file.trim();
+      if (draft.tls_key_file.trim()) out.tls_key_file = draft.tls_key_file.trim();
+    }
     if (draft.tls_sni.trim()) out.tls_sni = draft.tls_sni.trim();
     if (draft.tls_alpn.length > 0) out.tls_alpn = [...draft.tls_alpn];
     if (draft.tls_insecure) out.tls_insecure = true;
@@ -270,12 +301,16 @@ export function validateSingboxInboundDraft({
   existingInbounds,
   transitPort,
   editingIndex,
+  node,
+  dnsZones,
   t,
 }: {
   draft: SingboxInboundDraft;
   existingInbounds: readonly SingboxInboundConfig[];
   transitPort: number;
   editingIndex?: number;
+  node?: NodeDTO;
+  dnsZones?: readonly ProviderZoneDTO[];
   t: TranslateFn;
 }): SingboxInboundFieldErrors {
   const errs: SingboxInboundFieldErrors = {};
@@ -314,11 +349,36 @@ export function validateSingboxInboundDraft({
   }
 
   if (draft.protocol !== 'vless' || draft.security_mode === 'tls') {
-    if (!draft.tls_cert_file.trim()) {
-      errs.tls_cert_file = t('cores.singboxForm.validationTlsCertRequired', { tag: tag || 'inbound' });
-    }
-    if (!draft.tls_key_file.trim()) {
-      errs.tls_key_file = t('cores.singboxForm.validationTlsKeyRequired', { tag: tag || 'inbound' });
+    const effSource = resolveEffectiveInboundTlsCertSource({
+      inboundSource: draft.tls_cert_source,
+      inboundCertFile: draft.tls_cert_file,
+      inboundKeyFile: draft.tls_key_file,
+      parentSource: 'custom',
+    });
+    if (effSource === 'managed_acme') {
+      const issue = validateManagedAcmeTlsFields({
+        tlsSni: draft.tls_sni,
+        challenge: draft.tls_acme_challenge,
+        cdnPort: draft.cdn_port,
+        node,
+        dnsZones,
+      });
+      if (issue === 'dns_provider_required') {
+        errs.tls_sni = t('cores.xrayForm.validationTlsAcmeDnsProviderRequired');
+      } else if (issue === 'domain_required') {
+        errs.tls_sni = t('cores.xrayForm.validationTlsAcmeDomainRequired');
+      } else if (issue === 'domain_outside_zones') {
+        errs.tls_sni = t('cores.xrayForm.validationTlsAcmeDomainOutsideZones');
+      } else if (issue === 'alpn_port_443_required') {
+        errs.cdn_port = t('cores.xrayForm.validationTlsAlpnPort443Required');
+      }
+    } else {
+      if (!draft.tls_cert_file.trim()) {
+        errs.tls_cert_file = t('cores.singboxForm.validationTlsCertRequired', { tag: tag || 'inbound' });
+      }
+      if (!draft.tls_key_file.trim()) {
+        errs.tls_key_file = t('cores.singboxForm.validationTlsKeyRequired', { tag: tag || 'inbound' });
+      }
     }
   }
 

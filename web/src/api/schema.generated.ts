@@ -4762,8 +4762,10 @@ export type components = {
             short_ids?: string[];
             /** @example hy2-8443 */
             tag: string;
+            tls_acme_challenge?: components["schemas"]["XrayTLSACMEChallenge"];
             tls_alpn?: ("h2" | "http/1.1" | "h3")[];
             tls_cert_file?: string;
+            tls_cert_source?: components["schemas"]["XrayTLSCertSource"];
             tls_insecure?: boolean;
             tls_key_file?: string;
             tls_sni?: string;

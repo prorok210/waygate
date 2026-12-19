@@ -141,12 +141,19 @@ export function NodeSingboxInboundDetailDrawer({
             </>
           ) : secMode === 'tls' ? (
             <>
+              <SpecRow label={t('cores.xrayForm.tlsCertSourceLabel')}>
+                <span translate="no" className="type-mono-sm text-fg">
+                  {inbound.tls_cert_source === 'managed_acme'
+                    ? `managed_acme (${inbound.tls_acme_challenge || 'dns01'})`
+                    : 'custom'}
+                </span>
+              </SpecRow>
               {primarySni ? (
                 <SpecRow label={t('cores.xrayForm.tlsSni')}>
                   <CopyableSpecValue label={t('cores.xrayForm.tlsSni')} value={primarySni} />
                 </SpecRow>
               ) : null}
-              {inbound.tls_cert_file ? (
+              {inbound.tls_cert_source !== 'managed_acme' && inbound.tls_cert_file ? (
                 <SpecRow label={t('cores.xrayForm.tlsCertFile')}>
                   <CopyableSpecValue label={t('cores.xrayForm.tlsCertFile')} value={inbound.tls_cert_file} />
                 </SpecRow>

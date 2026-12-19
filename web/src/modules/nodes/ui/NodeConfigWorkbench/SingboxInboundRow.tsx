@@ -19,6 +19,10 @@ export interface SingboxInboundRowProps {
 
 function buildSecurityFlags(ib: SingboxInboundConfig, t: ReturnType<typeof useI18n>['t']): string[] {
   const flags: string[] = [];
+  const secMode = ib.protocol === 'vless' ? (ib.security_mode || 'reality').toLowerCase() : 'tls';
+  if (secMode === 'tls' && ib.tls_cert_source === 'managed_acme') {
+    flags.push(t('nodes.coreTab.clientInboundsAcmeBadge'));
+  }
   if (ib.protocol === 'hysteria2' && ib.obfs === 'salamander') flags.push('salamander');
   if (ib.protocol === 'tuic') {
     if (ib.congestion_control) flags.push(ib.congestion_control);

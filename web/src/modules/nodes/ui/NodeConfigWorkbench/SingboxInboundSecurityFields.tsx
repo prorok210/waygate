@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { NodeDTO } from '@/api/types';
+import type { NodeDTO, ProviderDTO, ProviderZoneDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { FormField, InlineAlertBanner, SegmentedControl, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -12,12 +12,16 @@ import {
   toggleSingboxAlpn,
 } from '../../model/singboxModel';
 import { UnsignedIntInput } from './NumericFieldInput';
+import { XrayTlsCertSourceFields } from './XrayTlsCertSourceFields';
 
 export interface SingboxInboundSecurityFieldsProps {
   idPrefix: string;
   draft: SingboxInboundDraft;
   errors: SingboxInboundFieldErrors;
   node?: NodeDTO;
+  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly ProviderZoneDTO[];
+  dnsZonesError?: string | null;
   onChange: (updater: (prev: SingboxInboundDraft) => SingboxInboundDraft) => void;
 }
 
@@ -38,6 +42,9 @@ export function SingboxInboundSecurityFields({
   draft,
   errors,
   node,
+  dnsProvider,
+  dnsZones,
+  dnsZonesError,
   onChange,
 }: SingboxInboundSecurityFieldsProps) {
   const { t } = useI18n();
@@ -134,54 +141,22 @@ export function SingboxInboundSecurityFields({
       ) : null}
 
       {effectiveSec === 'tls' ? (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1.5">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FormField
-                id={`${idPrefix}-tls-cert`}
-                label={t('cores.xrayForm.tlsCertFile')}
-                required
-                error={errors.tls_cert_file}
-              >
-                <TextInput
-                  id={`${idPrefix}-tls-cert`}
-                  monospace
-                  hasError={Boolean(errors.tls_cert_file)}
-                  placeholder="/etc/sing-box/cert.pem"
-                  value={draft.tls_cert_file}
-                  onChange={(e) => onChange((p) => ({ ...p, tls_cert_file: e.target.value }))}
-                />
-              </FormField>
-
-              <FormField
-                id={`${idPrefix}-tls-key`}
-                label={t('cores.xrayForm.tlsKeyFile')}
-                required
-                error={errors.tls_key_file}
-              >
-                <TextInput
-                  id={`${idPrefix}-tls-key`}
-                  monospace
-                  hasError={Boolean(errors.tls_key_file)}
-                  placeholder="/etc/sing-box/key.pem"
-                  value={draft.tls_key_file}
-                  onChange={(e) => onChange((p) => ({ ...p, tls_key_file: e.target.value }))}
-                />
-              </FormField>
-            </div>
-            <p className="type-meta text-fg-muted">{t('cores.xrayForm.tlsPathsHint')}</p>
-          </div>
-
-          <FormField id={`${idPrefix}-tls-sni`} label={t('cores.xrayForm.tlsSni')}>
-            <TextInput
-              id={`${idPrefix}-tls-sni`}
-              monospace
-              placeholder={node?.public_domain || t('cores.xrayForm.tlsSniPlaceholder')}
-              value={draft.tls_sni}
-              onChange={(e) => onChange((p) => ({ ...p, tls_sni: e.target.value }))}
-            />
-          </FormField>
-        </div>
+        <XrayTlsCertSourceFields
+          idPrefix={idPrefix}
+          isPrimary
+          draft={draft}
+          errors={errors}
+          node={node}
+          dnsProvider={dnsProvider}
+          dnsZones={dnsZones}
+          dnsZonesError={dnsZonesError}
+          coreConfig={{}}
+          certPathPlaceholder="/etc/sing-box/cert.pem"
+          keyPathPlaceholder="/etc/sing-box/key.pem"
+          testIdPrefix="singbox-inbound-tls-acme"
+          isUdpProtocol={!isTcp}
+          onChange={onChange}
+        />
       ) : null}
 
       {effectiveSec === 'none' ? (

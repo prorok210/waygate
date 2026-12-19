@@ -220,7 +220,10 @@ export function findWorkbenchValidationIssue(
     }
   }
   if (input.draftMode === 'managed' && input.draftCoreType === 'singbox' && input.draftCoreConfig) {
-    const singboxErr = validateSingboxConfig(input.draftCoreConfig, t);
+    const singboxErr = validateSingboxConfig(input.draftCoreConfig, t, {
+      node: input.node,
+      dnsZones: input.dnsZones,
+    });
     if (singboxErr) {
       return {
         severity: 'error',

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { ChainDTO, NodeDTO, ProviderDTO, ProviderZoneDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, InlineAlertBanner, Plus } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -22,6 +22,9 @@ import { SINGBOX_INBOUNDS_GRID_COLS_CLASS, SingboxInboundRow } from './SingboxIn
 
 export interface SingboxInboundsSectionProps {
   node?: NodeDTO;
+  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly ProviderZoneDTO[];
+  dnsZonesError?: string | null;
   nodes?: readonly NodeDTO[];
   chains?: readonly ChainDTO[];
   coreConfig: Record<string, unknown>;
@@ -40,6 +43,9 @@ interface DrawerState {
 
 export function SingboxInboundsSection({
   node,
+  dnsProvider,
+  dnsZones,
+  dnsZonesError,
   nodes = [],
   chains = [],
   coreConfig,
@@ -205,6 +211,9 @@ export function SingboxInboundsSection({
               : []
           }
           node={node}
+          dnsProvider={dnsProvider}
+          dnsZones={dnsZones}
+          dnsZonesError={dnsZonesError}
           onOpenChange={(open) => setDrawer((prev) => (prev ? { ...prev, open } : null))}
           onApplyDraft={handleApplyDraft}
         />
