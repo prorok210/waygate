@@ -131,6 +131,104 @@
             "\n  />\n);"
           ],
           "warning": "Incomplete snippet: `...XRAY_EXIT_NODE`, `XRAY_EXIT_NODE` could not be resolved statically."
+        },
+        "nodes-transitinboundssection--drawer-validation-errors": {
+          "id": "nodes-transitinboundssection--drawer-validation-errors",
+          "name": "Drawer Validation Errors",
+          "snippet": "const DrawerValidationErrors = () => (\n  <TransitInboundsSection\n    initialConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n      ],\n    }}\n    savedConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const DrawerValidationErrors = () => (\n  <TransitInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-transitinboundssection--russian-locale": {
+          "id": "nodes-transitinboundssection--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <TransitInboundsSection\n    initialConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        ...(XRAY_SAVED.transit_inbounds as unknown[]),\n        {\n          tag: 'sb-grpc-8446',\n          label: 'sing-box gRPC ACME',\n          enabled: true,\n          port: 8446,\n          transport: 'grpc',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'grpc-tr.example.com',\n          tls_alpn: ['h2'],\n        },\n      ],\n    }}\n    savedConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <TransitInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        ...(XRAY_SAVED.transit_inbounds as unknown[]),\n        {\n          tag: 'sb-grpc-8446',\n          label: 'sing-box gRPC ACME',\n          enabled: true,\n          port: 8446,\n          transport: 'grpc',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'grpc-tr.example.com',\n          tls_alpn: ['h2'],\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `XRAY_SAVED` could not be resolved statically."
+        },
+        "nodes-transitinboundssection--mobile-viewport": {
+          "id": "nodes-transitinboundssection--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => (\n  <TransitInboundsSection\n    initialConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        ...(XRAY_SAVED.transit_inbounds as unknown[]),\n        {\n          tag: 'sb-grpc-8446',\n          label: 'sing-box gRPC ACME',\n          enabled: true,\n          port: 8446,\n          transport: 'grpc',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'grpc-tr.example.com',\n          tls_alpn: ['h2'],\n        },\n      ],\n    }}\n    savedConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const MobileViewport = () => (\n  <TransitInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        ...(XRAY_SAVED.transit_inbounds as unknown[]),\n        {\n          tag: 'sb-grpc-8446',\n          label: 'sing-box gRPC ACME',\n          enabled: true,\n          port: 8446,\n          transport: 'grpc',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'grpc-tr.example.com',\n          tls_alpn: ['h2'],\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `XRAY_SAVED` could not be resolved statically."
         }
       }
     }

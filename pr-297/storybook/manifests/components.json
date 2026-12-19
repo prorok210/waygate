@@ -563,6 +563,16 @@
         "$ref": "../services/core/story-docs/nodes-nodetlscertscard.json#/components/nodes-nodetlscertscard"
       }
     },
+    "nodes-nodetransitinboundsspeccard": {
+      "id": "nodes-nodetransitinboundsspeccard",
+      "name": "NodeTransitInboundsSpecCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodetransitinboundsspeccard.json#/components/nodes-nodetransitinboundsspeccard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodetransitinboundsspeccard.json#/components/nodes-nodetransitinboundsspeccard"
+      }
+    },
     "nodes-nodetransportbadges": {
       "id": "nodes-nodetransportbadges",
       "name": "NodeTransportBadges",

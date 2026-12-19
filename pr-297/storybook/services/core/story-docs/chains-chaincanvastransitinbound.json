@@ -21,6 +21,22 @@
           "template": [
             "const IncompatiblePrimaryXhttpError = () => renderCrossCore('');"
           ]
+        },
+        "chains-chaincanvastransitinbound--missing-tag-error": {
+          "id": "chains-chaincanvastransitinbound--missing-tag-error",
+          "name": "Missing Tag Error",
+          "snippet": "const MissingTagError = () => renderCrossCore('removed-tag');",
+          "template": [
+            "const MissingTagError = () => renderCrossCore('removed-tag');"
+          ]
+        },
+        "chains-chaincanvastransitinbound--russian-locale": {
+          "id": "chains-chaincanvastransitinbound--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => renderCrossCore('sb-vision-8445');",
+          "template": [
+            "const RussianLocale = () => renderCrossCore('sb-vision-8445');"
+          ]
         }
       }
     }
