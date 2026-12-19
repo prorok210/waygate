@@ -121,6 +121,7 @@ export function CanvasHopNode({
   const transitInbounds = getNodeTransitInbounds(selectedNode);
   const showTransitInboundSelect =
     index > 0 &&
+    !isTerminating &&
     hop.kind === 'node' &&
     hop.transitFamily !== 'wg0' &&
     (transitInbounds.length > 1 || hop.transitInboundTag.trim() !== '');
@@ -328,7 +329,7 @@ export function CanvasHopNode({
           const prevNode =
             prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
           const autoTag =
-            index > 0 && hop.transitFamily !== 'wg0'
+            index > 0 && !isTerminating && hop.transitFamily !== 'wg0'
               ? findFirstCompatibleTransitInboundTag(prevNode, nextNode)
               : null;
           onChange(index, {

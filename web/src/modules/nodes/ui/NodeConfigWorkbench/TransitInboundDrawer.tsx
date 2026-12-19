@@ -1,12 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import type {
-  ChainDTO,
-  NodeDTO,
-  ProviderZoneDTO,
-  XraySecurityMode,
-  XrayTLSACMEChallenge,
-  XrayTLSCertSource,
-} from '@/api/types';
+import type { ChainDTO, NodeDTO, ProviderZoneDTO, XraySecurityMode } from '@/api/types';
 import { Button, Drawer, FormField, InlineAlertBanner, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { stableJson } from '../../model/configSyntax';
@@ -17,6 +10,7 @@ import type {
 } from '../../model/transitInboundsModel';
 import { validateTransitInboundDraft } from '../../model/transitInboundsValidation';
 import { UnsignedIntInput } from './NumericFieldInput';
+import { TransitInboundDrawerFields } from './TransitInboundDrawerFields';
 
 export interface TransitInboundDrawerProps {
   open: boolean;
@@ -182,7 +176,6 @@ export function TransitInboundDrawer({
           >
             <Select
               id={`${idPrefix}-transport`}
-              data-testid="transit-inbound-transport-select"
               value={draft.transport}
               onValueChange={(val) => setDraft((p) => ({ ...p, transport: val as TransitInboundTransport }))}
               options={transportOptions}
@@ -192,13 +185,12 @@ export function TransitInboundDrawer({
           <FormField id={`${idPrefix}-security`} label={t('transitInbounds.securityLabel')}>
             <Select
               id={`${idPrefix}-security`}
-              data-testid="transit-inbound-security-select"
               value={draft.security_mode}
               onValueChange={(val) => setDraft((p) => ({ ...p, security_mode: val as XraySecurityMode }))}
               options={[
-                { value: 'reality', label: 'REALITY' },
-                { value: 'tls', label: 'TLS' },
-                { value: 'none', label: 'Plaintext (Loopback / Reverse Proxy)' },
+                { value: 'reality', label: t('cores.xrayForm.securityModeReality') },
+                { value: 'tls', label: t('cores.xrayForm.securityModeTls') },
+                { value: 'none', label: t('cores.xrayForm.securityModeNone') },
               ]}
             />
           </FormField>
@@ -216,228 +208,14 @@ export function TransitInboundDrawer({
           </div>
         </div>
 
-        {draft.security_mode === 'reality' ? (
-          <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
-            <FormField id={`${idPrefix}-rmode`} label={t('cores.xrayForm.realityMode')}>
-              <Select
-                id={`${idPrefix}-rmode`}
-                value={draft.reality_mode}
-                onValueChange={(val) =>
-                  setDraft((p) => ({ ...p, reality_mode: val as '' | 'self_steal' | 'external' }))
-                }
-                options={[
-                  { value: '', label: t('nodes.coreTab.defaultValue') },
-                  { value: 'self_steal', label: 'self_steal' },
-                  { value: 'external', label: 'external' },
-                ]}
-              />
-            </FormField>
-            <FormField id={`${idPrefix}-rsni`} label={t('cores.xrayForm.realitySni')}>
-              <TextInput
-                id={`${idPrefix}-rsni`}
-                monospace
-                placeholder={node?.reality_sni || 'cdn.example.com'}
-                value={draft.reality_sni}
-                onChange={(e) => setDraft((p) => ({ ...p, reality_sni: e.target.value }))}
-              />
-            </FormField>
-            {draft.reality_mode === 'external' ? (
-              <FormField id={`${idPrefix}-rdest`} label={t('cores.xrayForm.realityDest')}>
-                <TextInput
-                  id={`${idPrefix}-rdest`}
-                  monospace
-                  placeholder="cdn.example.com:443"
-                  value={draft.reality_dest}
-                  onChange={(e) => setDraft((p) => ({ ...p, reality_dest: e.target.value }))}
-                />
-              </FormField>
-            ) : (
-              <FormField
-                id={`${idPrefix}-cover`}
-                label={t('cores.xrayForm.coverTlsPort')}
-                error={visibleErrors.cover_tls_port}
-              >
-                <UnsignedIntInput
-                  id={`${idPrefix}-cover`}
-                  allowClearToDefault
-                  maxLength={5}
-                  placeholder="9443"
-                  hasError={Boolean(visibleErrors.cover_tls_port)}
-                  value={draft.cover_tls_port}
-                  onValueChange={(digits) => setDraft((p) => ({ ...p, cover_tls_port: digits }))}
-                />
-              </FormField>
-            )}
-          </div>
-        ) : null}
-
-        {draft.security_mode === 'tls' ? (
-          <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
-            <FormField id={`${idPrefix}-cert-src`} label={t('cores.xrayForm.tlsCertSourceLabel')}>
-              <Select
-                id={`${idPrefix}-cert-src`}
-                data-testid="transit-inbound-tls-cert-source-select"
-                value={draft.tls_cert_source}
-                onValueChange={(val) =>
-                  setDraft((p) => ({ ...p, tls_cert_source: val as '' | XrayTLSCertSource }))
-                }
-                options={[
-                  { value: '', label: t('nodes.coreTab.defaultValue') },
-                  { value: 'custom', label: 'custom' },
-                  { value: 'managed_acme', label: 'managed_acme' },
-                ]}
-              />
-            </FormField>
-            {draft.tls_cert_source === 'managed_acme' ? (
-              <FormField id={`${idPrefix}-acme-ch`} label={t('cores.xrayForm.tlsAcmeChallengeLabel')}>
-                <Select
-                  id={`${idPrefix}-acme-ch`}
-                  value={draft.tls_acme_challenge}
-                  onValueChange={(val) =>
-                    setDraft((p) => ({ ...p, tls_acme_challenge: val as '' | XrayTLSACMEChallenge }))
-                  }
-                  options={[
-                    { value: '', label: 'dns01 (default)' },
-                    { value: 'dns01', label: 'dns01' },
-                    { value: 'tls_alpn01', label: 'tls_alpn01' },
-                  ]}
-                />
-              </FormField>
-            ) : (
-              <>
-                <FormField
-                  id={`${idPrefix}-cert-file`}
-                  label={t('cores.xrayForm.tlsCertFile')}
-                  error={visibleErrors.tls_cert_file}
-                >
-                  <TextInput
-                    id={`${idPrefix}-cert-file`}
-                    monospace
-                    hasError={Boolean(visibleErrors.tls_cert_file)}
-                    placeholder="/etc/xray/cert.pem"
-                    value={draft.tls_cert_file}
-                    onChange={(e) => setDraft((p) => ({ ...p, tls_cert_file: e.target.value }))}
-                  />
-                </FormField>
-                <FormField
-                  id={`${idPrefix}-key-file`}
-                  label={t('cores.xrayForm.tlsKeyFile')}
-                  error={visibleErrors.tls_key_file}
-                >
-                  <TextInput
-                    id={`${idPrefix}-key-file`}
-                    monospace
-                    hasError={Boolean(visibleErrors.tls_key_file)}
-                    placeholder="/etc/xray/key.pem"
-                    value={draft.tls_key_file}
-                    onChange={(e) => setDraft((p) => ({ ...p, tls_key_file: e.target.value }))}
-                  />
-                </FormField>
-              </>
-            )}
-            <FormField
-              id={`${idPrefix}-tls-sni`}
-              label={t('cores.xrayForm.transitTlsSni')}
-              error={visibleErrors.tls_sni}
-            >
-              <TextInput
-                id={`${idPrefix}-tls-sni`}
-                monospace
-                hasError={Boolean(visibleErrors.tls_sni)}
-                placeholder={node?.public_domain || 'transit.example.com'}
-                value={draft.tls_sni}
-                onChange={(e) => setDraft((p) => ({ ...p, tls_sni: e.target.value }))}
-              />
-            </FormField>
-          </div>
-        ) : null}
-
-        {draft.security_mode === 'none' ? (
-          <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
-            <FormField id={`${idPrefix}-none-listen`} label={t('cores.xrayForm.transitNoneListenAddr')}>
-              <Select
-                id={`${idPrefix}-none-listen`}
-                value={draft.none_listen_addr}
-                onValueChange={(val) =>
-                  setDraft((p) => ({ ...p, none_listen_addr: val === '::1' ? '::1' : '127.0.0.1' }))
-                }
-                options={[
-                  { value: '127.0.0.1', label: '127.0.0.1' },
-                  { value: '::1', label: '::1' },
-                ]}
-              />
-            </FormField>
-            <FormField id={`${idPrefix}-cdn-host`} label={t('cores.xrayForm.transitCdnHost')}>
-              <TextInput
-                id={`${idPrefix}-cdn-host`}
-                monospace
-                placeholder="edge.example.com"
-                value={draft.cdn_host}
-                onChange={(e) => setDraft((p) => ({ ...p, cdn_host: e.target.value }))}
-              />
-            </FormField>
-          </div>
-        ) : null}
-
-        {draft.transport === 'ws' ? (
-          <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
-            <FormField id={`${idPrefix}-ws-path`} label={t('cores.xrayForm.transitWsPath')}>
-              <TextInput
-                id={`${idPrefix}-ws-path`}
-                monospace
-                placeholder="/ws"
-                value={draft.ws_path}
-                onChange={(e) => setDraft((p) => ({ ...p, ws_path: e.target.value }))}
-              />
-            </FormField>
-            <FormField id={`${idPrefix}-ws-host`} label={t('cores.xrayForm.transitWsHost')}>
-              <TextInput
-                id={`${idPrefix}-ws-host`}
-                monospace
-                placeholder="transit.example.com"
-                value={draft.ws_host}
-                onChange={(e) => setDraft((p) => ({ ...p, ws_host: e.target.value }))}
-              />
-            </FormField>
-          </div>
-        ) : null}
-
-        {draft.transport === 'grpc' ? (
-          <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
-            <FormField id={`${idPrefix}-grpc-svc`} label={t('cores.xrayForm.transitGrpcServiceName')}>
-              <TextInput
-                id={`${idPrefix}-grpc-svc`}
-                monospace
-                placeholder="grpc"
-                value={draft.grpc_service_name}
-                onChange={(e) => setDraft((p) => ({ ...p, grpc_service_name: e.target.value }))}
-              />
-            </FormField>
-          </div>
-        ) : null}
-
-        {coreKind === 'xray' && draft.transport === 'xhttp' ? (
-          <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
-            <FormField id={`${idPrefix}-xhttp-path`} label={t('cores.xrayForm.transitXhttpPath')}>
-              <TextInput
-                id={`${idPrefix}-xhttp-path`}
-                monospace
-                placeholder="/xhttp"
-                value={draft.xhttp_path}
-                onChange={(e) => setDraft((p) => ({ ...p, xhttp_path: e.target.value }))}
-              />
-            </FormField>
-            <FormField id={`${idPrefix}-xhttp-host`} label={t('cores.xrayForm.transitXhttpHost')}>
-              <TextInput
-                id={`${idPrefix}-xhttp-host`}
-                monospace
-                placeholder="transit.example.com"
-                value={draft.xhttp_host}
-                onChange={(e) => setDraft((p) => ({ ...p, xhttp_host: e.target.value }))}
-              />
-            </FormField>
-          </div>
-        ) : null}
+        <TransitInboundDrawerFields
+          idPrefix={idPrefix}
+          coreKind={coreKind}
+          draft={draft}
+          visibleErrors={visibleErrors}
+          node={node}
+          setDraft={setDraft}
+        />
       </div>
     </Drawer>
   );

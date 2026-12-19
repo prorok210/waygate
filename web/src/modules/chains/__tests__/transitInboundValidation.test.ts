@@ -348,4 +348,47 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
     const payload = buildCreateChainPayload(draft);
     expect(payload.hops[1]?.transit_inbound_tag).toBe('sb-grpc');
   });
+
+  it('rejects non-empty transit_inbound_tag on the terminating hop behind an HAProxy entry node', () => {
+    const haEntry: NodeDTO = {
+      ...MOCK_NODES[1]!,
+      id: 109,
+      name: 'ha-entry-01',
+      core_type: 'haproxy',
+      public_ipv4: '198.51.100.19',
+      wg_ip: '10.250.0.19',
+      core_config: { default_listen_port: 443, sni_routing_mode: 'auto', send_proxy_v2: false },
+    };
+    const analysis = analyzeChainDraft(
+      makeDraft({
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: haEntry.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+          {
+            clientKey: 'h1',
+            kind: 'node',
+            nodeId: xrayMultiTransit.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: 'sb-grpc',
+            transitUuid: '',
+          },
+        ],
+      }),
+      {
+        nodes: [haEntry, xrayMultiTransit],
+        gateways: MOCK_GATEWAYS,
+        editingChainId: null,
+      },
+    );
+    expect(analysis.valid).toBe(false);
+    expect(analysis.issues.some((i) => i.hopIndex === 1 && /client termination/i.test(i.message))).toBe(true);
+  });
 });

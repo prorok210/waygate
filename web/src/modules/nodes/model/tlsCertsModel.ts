@@ -68,25 +68,48 @@ export function hasNodeManagedAcmeTls(node: NodeDTO, coreConfig?: Record<string,
   ) {
     return true;
   }
+  if (
+    node.transit_inbounds?.some((tb) => tb.security_mode === 'tls' && tb.tls_cert_source === 'managed_acme')
+  ) {
+    return true;
+  }
   const cfg = coreConfig ?? node.core_config ?? {};
   const coreType = typeof node.core_type === 'string' ? node.core_type.trim().toLowerCase() : undefined;
   if (normalizeTlsCertSource(cfg.tls_cert_source) === 'managed_acme' && cfg.security_mode === 'tls') {
     return true;
   }
-  if (
-    normalizeTlsCertSource(cfg.transit_tls_cert_source) === 'managed_acme' &&
-    cfg.transit_security_mode === 'tls'
-  ) {
+  const parentTransitSource = normalizeTlsCertSource(cfg.transit_tls_cert_source);
+  if (parentTransitSource === 'managed_acme' && cfg.transit_security_mode === 'tls') {
     return true;
   }
   const inbounds = Array.isArray(cfg.client_inbounds) ? cfg.client_inbounds : [];
-  return inbounds.some(
-    (entry) =>
-      typeof entry === 'object' &&
-      entry !== null &&
-      isInboundSecurityTls(entry as Record<string, unknown>, coreType) &&
-      normalizeTlsCertSource((entry as Record<string, unknown>).tls_cert_source) === 'managed_acme',
-  );
+  if (
+    inbounds.some(
+      (entry) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        isInboundSecurityTls(entry as Record<string, unknown>, coreType) &&
+        normalizeTlsCertSource((entry as Record<string, unknown>).tls_cert_source) === 'managed_acme',
+    )
+  ) {
+    return true;
+  }
+  const transitInbounds = Array.isArray(cfg.transit_inbounds) ? cfg.transit_inbounds : [];
+  return transitInbounds.some((entry) => {
+    if (typeof entry !== 'object' || entry === null) return false;
+    const rec = entry as Record<string, unknown>;
+    if (!isInboundSecurityTls(rec)) return false;
+    const rawSrc = typeof rec.tls_cert_source === 'string' ? rec.tls_cert_source.trim().toLowerCase() : '';
+    const inboundSource: '' | XrayTLSCertSource =
+      rawSrc === 'managed_acme' || rawSrc === 'custom' ? rawSrc : '';
+    const effSource = resolveEffectiveInboundTlsCertSource({
+      inboundSource,
+      inboundCertFile: typeof rec.tls_cert_file === 'string' ? rec.tls_cert_file : '',
+      inboundKeyFile: typeof rec.tls_key_file === 'string' ? rec.tls_key_file : '',
+      parentSource: coreType === 'xray' ? parentTransitSource : 'custom',
+    });
+    return effSource === 'managed_acme';
+  });
 }
 
 export type TlsCertStatusTone = 'ok' | 'warn' | 'info' | 'err';

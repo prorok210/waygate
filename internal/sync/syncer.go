@@ -2462,7 +2462,7 @@ func checkNodeInboundsForSingleChain(
 		if i <= termIdx && !hasEntryInboundForChain(coreType, activeInbounds, c.EntryPort, c.ClientInboundTag) {
 			return false
 		}
-		if i > termIdx && !hasTransitInboundForFamily(activeInbounds, h.TransitFamily) {
+		if i > termIdx && !hasTransitInboundForFamilyAndTag(activeInbounds, h.TransitFamily, h.TransitInboundTag) {
 			return false
 		}
 	}
@@ -2607,14 +2607,24 @@ func hasEntryInboundForPort(activeInbounds []string, entryPort int) bool {
 }
 
 func hasTransitInboundForFamily(activeInbounds []string, family string) bool {
+	return hasTransitInboundForFamilyAndTag(activeInbounds, family, "")
+}
+
+func hasTransitInboundForFamilyAndTag(activeInbounds []string, family, transitInboundTag string) bool {
+	prefix := "transit"
+	if trimmed := strings.TrimSpace(transitInboundTag); trimmed != "" {
+		prefix = xray.NamedTransitInboundWireTagPrefix(trimmed)
+	}
+	v4 := prefix + "-v4"
+	v6 := prefix + "-v6"
 	switch family {
 	case "", xray.TransitFamilyIPv4:
-		return slices.Contains(activeInbounds, "transit") || slices.Contains(activeInbounds, "transit-v4")
+		return slices.Contains(activeInbounds, prefix) || slices.Contains(activeInbounds, v4)
 	case xray.TransitFamilyIPv6:
-		return slices.Contains(activeInbounds, "transit") || slices.Contains(activeInbounds, "transit-v6")
+		return slices.Contains(activeInbounds, prefix) || slices.Contains(activeInbounds, v6)
 	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
-		return slices.Contains(activeInbounds, "transit") ||
-			(slices.Contains(activeInbounds, "transit-v4") && slices.Contains(activeInbounds, "transit-v6"))
+		return slices.Contains(activeInbounds, prefix) ||
+			(slices.Contains(activeInbounds, v4) && slices.Contains(activeInbounds, v6))
 	case xray.TransitFamilyWG0:
 		return slices.Contains(activeInbounds, "transit-wg") || slices.Contains(activeInbounds, "transit-wg-tcp")
 	default:

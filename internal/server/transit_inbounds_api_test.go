@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -120,4 +121,47 @@ func TestNodeTransitInboundsDTOAndChainHopTransitInboundAPI(t *testing.T) {
 	require.NoError(t, json.Unmarshal(okRec.Body.Bytes(), &chDTO))
 	require.Len(t, chDTO.Hops, 2)
 	assert.Equal(t, "sb-vision", chDTO.Hops[1].TransitInboundTag)
+
+	// PATCH /api/v1/nodes/{id} rejects removing a named transit inbound referenced even by a disabled chain (409 conflict).
+	require.NoError(t, env.st.CreateChain(t.Context(), &store.Chain{
+		Name:       "disabled-sb-vision",
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    false,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitInboundTag: "sb-vision", TransitUUID: "55555555-5555-4555-8555-555555555555"},
+		},
+	}))
+	patchRemove := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", exitNode.ID), map[string]any{
+		"core_config": map[string]any{
+			"transit_transport": "xhttp",
+			"transit_port":      8444,
+		},
+	}, sess)
+	assert.Equal(t, http.StatusConflict, patchRemove.Code, patchRemove.Body.String())
+
+	// PATCH /api/v1/nodes/{id} rejects adding a named transit inbound colliding with an enabled dedicated mirror port (409 conflict).
+	_, err = env.st.CreateMirror(t.Context(), &store.SubscriptionMirror{
+		NodeID:     exitNode.ID,
+		Domain:     "mirror-tr.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 8449,
+		TLSMode:    store.MirrorTLSModeCustomPEM,
+		CertPEM:    "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----",
+		KeyPEMEnc:  []byte("enc-key"),
+		Enabled:    true,
+		Status:     store.MirrorStatusActive,
+	})
+	require.NoError(t, err)
+	patchMirrorHit := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", exitNode.ID), map[string]any{
+		"core_config": map[string]any{
+			"transit_transport": "xhttp",
+			"transit_port":      8444,
+			"transit_inbounds": []map[string]any{
+				{"tag": "sb-vision", "port": 8445, "transport": "vision"},
+				{"tag": "mirror-hit", "port": 8449, "transport": "grpc"},
+			},
+		},
+	}, sess)
+	assert.Equal(t, http.StatusConflict, patchMirrorHit.Code, patchMirrorHit.Body.String())
 }

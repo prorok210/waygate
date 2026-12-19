@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
+import type { NodeDTO } from '../../src/api/types';
 import { selectRadixOption, selectRadixOptionByLabel } from '../fixtures/radix-select';
-import { RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
-import { type ApiTestClient, apiSeed, expect, test } from '../fixtures/waygated-harness';
+import { buildCreateNodePayload, RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
+import { ApiTestClient, apiSeed, expect, loginViaAPI, test } from '../fixtures/waygated-harness';
 
 async function injectSessionCookies(page: Page, api: ApiTestClient): Promise<void> {
   await page.context().addCookies(api.toPlaywrightCookies());
@@ -23,17 +24,21 @@ function attachPageErrorGuards(page: Page): () => void {
 test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
   test.setTimeout(90_000);
 
-  test('validates sing-box -> Xray(xhttp) error, adds named vision transit inbound, saves mixed chain with reload persistence, and protects referenced inbound', async ({
-    api,
-    harness,
-    resetState,
+  test('serves concurrent xray -> xray (primary xhttp :8444) and sing-box -> xray (named sb-vision :8445) chains on one exit node, validates errors, and protects referenced inbound', async ({
+    startIsolated,
     page,
   }) => {
-    await resetState();
+    const isolated = await startIsolated();
+    const extraAgent = await isolated.startAdditionalMockAgent({
+      certName: 'mock-node-3',
+      initialOptions: { coreType: 'xray', hostname: 'mock-node-3.example.com' },
+    });
+    const api = new ApiTestClient(isolated.baseURL);
+    await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
     const assertNoErrors = attachPageErrorGuards(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    const sbEntry = await apiSeed.createNode(api, harness.agentAddr, {
+    const sbEntry = await apiSeed.createNode(api, isolated.agentAddr, {
       name: uniqueSuffix('sb-entry-tr'),
       core_type: 'none',
       public_domain: 'sb-tr.example.com',
@@ -41,7 +46,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
       public_ipv6: RFC_NODES.alpha.public_ipv6,
       wg_ip: RFC_NODES.alpha.wg_ip,
     });
-    const xrayExit = await apiSeed.createNode(api, harness.secondaryAgentAddr, {
+    const xrayExit = await apiSeed.createNode(api, isolated.secondaryAgentAddr, {
       name: uniqueSuffix('xray-exit-tr'),
       core_type: 'xray',
       public_domain: 'exit-tr.example.com',
@@ -50,11 +55,36 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
       wg_ip: RFC_NODES.beta.wg_ip,
       reality_sni: 'xhttp-exit.example.com',
     });
+    const xrayEntry = await api.post<NodeDTO>(
+      '/api/v1/nodes',
+      buildCreateNodePayload(extraAgent.addr, {
+        name: uniqueSuffix('xray-entry-tr'),
+        core_type: 'xray',
+        public_domain: 'xray-entry-tr.example.com',
+        public_ipv4: RFC_NODES.gamma.public_ipv4,
+        public_ipv6: RFC_NODES.gamma.public_ipv6,
+        wg_ip: RFC_NODES.gamma.wg_ip,
+        reality_sni: 'xray-entry.example.com',
+      }),
+    );
+
+    // Seed concurrent xray -> xray chain over primary xhttp (:8444) targeting the same Xray exit node.
+    await api.post('/api/v1/chains', {
+      name: uniqueSuffix('xray-to-xray-xhttp'),
+      label: 'Xray Primary XHTTP',
+      entry_port: 0,
+      enabled: true,
+      egress_mode: 'direct',
+      hops: [
+        { kind: 'node', node_id: xrayEntry.id },
+        { kind: 'node', node_id: xrayExit.id, transit_family: 'ipv4' },
+      ],
+    });
 
     await injectSessionCookies(page, api);
 
     // Activate sing-box on sbEntry via the real core-setup UI so mockAgent runs sing-box too.
-    await page.goto(`/nodes/${sbEntry.id}?tab=core`);
+    await page.goto(`${isolated.baseURL}/nodes/${sbEntry.id}?tab=core`);
     await page.getByTestId('activate-core-singbox').click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${sbEntry.id}/core/edit\\?driver=singbox`));
     await expect(page.getByTestId('singbox-transit-inbounds-section')).toBeVisible();
@@ -62,7 +92,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
 
     // 1. Before adding a named transit inbound, Chain Builder must reject sing-box -> Xray (primary xhttp).
-    await page.goto('/chains/new');
+    await page.goto(`${isolated.baseURL}/chains/new`);
     await page.locator('#chain-name-input').fill(uniqueSuffix('sb-xhttp-fail'));
     await selectRadixOption(page, page.locator('#hop-target-0'), String(sbEntry.id));
     await page.getByRole('button', { name: /Add hop/i }).click();
@@ -71,7 +101,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await expect(page.getByText(/xhttp/i).first()).toBeVisible();
 
     // 2. Add named transit inbound "sb-vision" (vision, :8445) on the Xray exit node.
-    await page.goto(`/nodes/${xrayExit.id}/core/edit`);
+    await page.goto(`${isolated.baseURL}/nodes/${xrayExit.id}/core/edit`);
     await expect(page.getByRole('heading', { name: 'Configure Xray' })).toBeVisible();
     await page.getByTestId('xray-add-transit-inbound-btn').click();
     const drawer = page.getByTestId('transit-inbound-drawer-form');
@@ -94,7 +124,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
 
     // 3. Create sing-box -> Xray chain; smart auto-select picks "sb-vision" and graph validates cleanly.
     const chainName = uniqueSuffix('sb-to-xray-vision');
-    await page.goto('/chains/new');
+    await page.goto(`${isolated.baseURL}/chains/new`);
     await page.locator('#chain-name-input').fill(chainName);
     await selectRadixOption(page, page.locator('#hop-target-0'), String(sbEntry.id));
     await page.getByRole('button', { name: /Add hop/i }).click();
@@ -118,17 +148,22 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await page.reload();
     await expect(page.locator('#hop-transit-inbound-1')).toContainText('sb-vision');
 
-    // 4. Verify rendered Xray exit config has isolated transit-sb-vision listener on :8445.
+    // 4. Verify rendered Xray exit config hosts BOTH primary xhttp (:8444) AND named transit-sb-vision (:8445) concurrently.
     const exitCfgRes = await api.get<{ rendered_config?: string }>(`/api/v1/nodes/${xrayExit.id}/config`);
     const parsedExit = JSON.parse(exitCfgRes.rendered_config || '{}') as {
-      inbounds?: Array<{ tag?: string; port?: number }>;
+      inbounds?: Array<{ tag?: string; port?: number; streamSettings?: { network?: string } }>;
     };
-    expect(
-      parsedExit.inbounds?.some((inb) => inb.tag?.startsWith('transit-sb-vision') && inb.port === 8445),
-    ).toBe(true);
+    const primaryInb = parsedExit.inbounds?.find(
+      (inb) => (inb.tag === 'transit' || inb.tag === 'transit-v4') && inb.port === 8444,
+    );
+    const namedInb = parsedExit.inbounds?.find(
+      (inb) => inb.tag?.startsWith('transit-sb-vision') && inb.port === 8445,
+    );
+    expect(primaryInb?.streamSettings?.network).toBe('xhttp');
+    expect(namedInb?.streamSettings?.network).toBe('tcp');
 
     // 5. Verify delete button is blocked (aria-disabled) on Xray exit node while referenced by the saved chain.
-    await page.goto(`/nodes/${xrayExit.id}/core/edit`);
+    await page.goto(`${isolated.baseURL}/nodes/${xrayExit.id}/core/edit`);
     await expect(page.getByTestId('xray-transit-inbound-delete-sb-vision')).toHaveAttribute(
       'aria-disabled',
       'true',

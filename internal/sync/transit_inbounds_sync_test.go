@@ -128,3 +128,39 @@ func TestValidateCandidateTransitInboundRefsAndMirrorCollision(t *testing.T) {
 	require.NotNil(t, col)
 	assert.Equal(t, "port_conflicts_xray_transit_inbound_port", col.code)
 }
+
+func TestCheckNodeInboundsForSingleChainNamedTransit(t *testing.T) {
+	t.Parallel()
+
+	entryID := int64(10)
+	exitID := int64(11)
+	entryNode := store.Node{ID: entryID, Name: "sb-entry", CoreType: core.CoreTypeSingbox, Enabled: true}
+	exitNode := store.Node{ID: exitID, Name: "xray-exit", CoreType: core.CoreTypeXray, Enabled: true}
+	nodeByID := map[int64]store.Node{entryID: entryNode, exitID: exitNode}
+
+	namedChain := store.Chain{
+		ID:         1,
+		Name:       "sb-to-xray-named",
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitID, TransitFamily: xray.TransitFamilyIPv4, TransitInboundTag: "sb-vision"},
+		},
+	}
+	primaryChain := store.Chain{
+		ID:         2,
+		Name:       "xray-to-xray-primary",
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	}
+
+	assert.True(t, checkNodeInboundsForSingleChain(&exitNode, core.CoreTypeXray, namedChain, nodeByID, []string{"transit-sb-vision-v4"}))
+	assert.False(t, checkNodeInboundsForSingleChain(&exitNode, core.CoreTypeXray, namedChain, nodeByID, []string{"transit-v4"}))
+	assert.False(t, checkNodeInboundsForSingleChain(&exitNode, core.CoreTypeXray, primaryChain, nodeByID, []string{"transit-sb-vision-v4"}))
+	assert.True(t, checkNodeInboundsForSingleChain(&exitNode, core.CoreTypeXray, primaryChain, nodeByID, []string{"transit-v4"}))
+}

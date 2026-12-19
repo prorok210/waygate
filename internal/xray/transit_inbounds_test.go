@@ -409,3 +409,111 @@ func TestSingboxTransitInboundsConfigValidation(t *testing.T) {
 	require.Len(t, cfg.TransitInbounds, 1)
 	assert.Equal(t, "sb-grpc", cfg.TransitInbounds[0].Tag)
 }
+
+func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
+	t.Parallel()
+
+	kp, err := GenerateRealityKeypair()
+	require.NoError(t, err)
+
+	xrayEntry := NodeConfig{
+		ID:                1,
+		Name:              "xray-entry-sb-dial",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.81",
+		RealitySNI:        "entry.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		CoverTLSPort:      9443,
+		Enabled:           true,
+	}
+	sbEntry := NodeConfig{
+		ID:                2,
+		Name:              "sb-entry-sb-dial",
+		CoreType:          CoreTypeSingbox,
+		PublicIPv4:        "198.51.100.82",
+		RealitySNI:        "sb-entry.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		CoverTLSPort:      9443,
+		Enabled:           true,
+	}
+	sbExit := NodeConfig{
+		ID:                3,
+		Name:              "sb-exit-named-ws-grpc",
+		CoreType:          CoreTypeSingbox,
+		PublicIPv4:        "198.51.100.83",
+		RealitySNI:        "sb-exit.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		CoverTLSPort:      9443,
+		CoreConfigJSON: `{
+			"transit_port": 8444,
+			"transit_transport": "vision",
+			"transit_inbounds": [
+				{"tag":"sb-ws","port":8445,"transport":"ws","security_mode":"reality"},
+				{"tag":"sb-grpc","port":8446,"transport":"grpc","security_mode":"reality"}
+			]
+		}`,
+		Enabled: true,
+	}
+
+	state := ClusterState{
+		Nodes: []NodeConfig{xrayEntry, sbEntry, sbExit},
+		Chains: []ChainConfig{
+			{
+				ID: 1, Name: "xray-to-sb-ws", EgressMode: ChainModeDirect, Enabled: true,
+				Hops: []ChainHopConfig{
+					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: xrayEntry.ID},
+					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: sbExit.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "sb-ws", TransitUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+				},
+			},
+			{
+				ID: 2, Name: "sb-to-sb-grpc", EgressMode: ChainModeDirect, Enabled: true,
+				Hops: []ChainHopConfig{
+					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbEntry.ID},
+					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: sbExit.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "sb-grpc", TransitUUID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"},
+				},
+			},
+		},
+	}
+
+	exitPlan, err := BuildSingboxNodePlan(state, sbExit.Name)
+	require.NoError(t, err)
+	inbByTag := map[string]SingboxTransitInboundPlan{}
+	for _, tin := range exitPlan.TransitInbounds {
+		inbByTag[tin.Tag] = tin
+	}
+	require.Contains(t, inbByTag, "transit-sb-ws-v4")
+	require.Contains(t, inbByTag, "transit-sb-grpc-v4")
+	assert.Equal(t, SingboxDefaultTransitWSPath, inbByTag["transit-sb-ws-v4"].WSPath)
+	assert.Equal(t, SingboxDefaultTransitGRPC, inbByTag["transit-sb-grpc-v4"].GRPCServiceName)
+
+	xrayCfg, err := BuildNodeConfig(state, xrayEntry.Name)
+	require.NoError(t, err)
+	var hopWSPath string
+	for _, raw := range xrayCfg.Outbounds {
+		var ob struct {
+			Tag            string `json:"tag"`
+			StreamSettings *struct {
+				WSSettings *struct {
+					Path string `json:"path"`
+				} `json:"wsSettings"`
+			} `json:"streamSettings"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &ob))
+		if ob.Tag == "hop-c1-h1" && ob.StreamSettings != nil && ob.StreamSettings.WSSettings != nil {
+			hopWSPath = ob.StreamSettings.WSSettings.Path
+			break
+		}
+	}
+	assert.Equal(t, SingboxDefaultTransitWSPath, hopWSPath)
+
+	sbEntryPlan, err := BuildSingboxNodePlan(state, sbEntry.Name)
+	require.NoError(t, err)
+	require.Len(t, sbEntryPlan.NextHopOutbounds, 1)
+	assert.Equal(t, SingboxDefaultTransitGRPC, sbEntryPlan.NextHopOutbounds[0].GRPCServiceName)
+}

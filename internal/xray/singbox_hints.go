@@ -82,9 +82,9 @@ func singboxTransitInboundToParsed(tin SingboxTransitInboundConfig) parsedTransi
 		cdnHost:          tin.CDNHost,
 		cdnHostIsIP:      tin.CDNHost != "" && IsPublicEndpointIP(tin.CDNHost),
 		cdnPort:          tin.CDNPort,
-		wsPath:           tin.WSPath,
+		wsPath:           firstSubNonEmpty(tin.WSPath, SingboxDefaultTransitWSPath),
 		wsHost:           tin.WSHost,
-		grpcServiceName:  tin.GRPCServiceName,
+		grpcServiceName:  firstSubNonEmpty(tin.GRPCServiceName, SingboxDefaultTransitGRPC),
 	}
 }
 

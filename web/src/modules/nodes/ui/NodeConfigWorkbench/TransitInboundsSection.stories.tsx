@@ -171,3 +171,31 @@ export const SingboxWithCreateDrawer: Story = {
     await expect(await doc.findByTestId('transit-inbound-drawer-form')).toBeVisible();
   },
 };
+
+export const DrawerValidationErrors: Story = {
+  args: {
+    initialConfig: XRAY_SAVED,
+    savedConfig: XRAY_SAVED,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByTestId('xray-add-transit-inbound-btn'));
+    const doc = within(document.body);
+    const form = await doc.findByTestId('transit-inbound-drawer-form');
+    await userEvent.type(within(form).getByTestId('transit-inbound-tag-input'), 'alt-v4');
+    await userEvent.click(doc.getByTestId('transit-inbound-drawer-apply-btn'));
+    await expect(within(form).getByText(/reserved/i)).toBeVisible();
+  },
+};
+
+export const RussianLocale: Story = {
+  ...XrayBoundAndStagedTlsAcme,
+  globals: { locale: 'ru' },
+};
+
+export const MobileViewport: Story = {
+  ...XrayBoundAndStagedTlsAcme,
+  parameters: {
+    viewport: { defaultViewport: 'mobile1' },
+  },
+};

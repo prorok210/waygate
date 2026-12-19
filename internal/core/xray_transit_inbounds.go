@@ -199,8 +199,8 @@ func validateSingleXrayTransitReality(parent *XrayCoreConfig, tin *XrayTransitIn
 		ClientFingerprint: tin.ClientFingerprint,
 		SpiderX:           tin.SpiderX,
 	}
-	if err := validateSingleXrayInboundRealityClientOpts(&tmp); err != nil {
-		return stringsReplaceInboundKind(err)
+	if err := validateSingleXrayInboundRealityClientOpts(&tmp, "transit_inbound"); err != nil {
+		return err
 	}
 	tin.ClientFingerprint = tmp.ClientFingerprint
 	tin.SpiderX = tmp.SpiderX
@@ -217,8 +217,8 @@ func validateSingleXrayTransitTLS(parent *XrayCoreConfig, tin *XrayTransitInboun
 		TLSSNI:           tin.TLSSNI,
 		TLSALPN:          tin.TLSALPN,
 	}
-	if err := normalizeSingleXrayInboundTLSFields(&tmp); err != nil {
-		return stringsReplaceInboundKind(err)
+	if err := normalizeSingleXrayInboundTLSFields(&tmp, "transit_inbound"); err != nil {
+		return err
 	}
 	tin.TLSCertSource = tmp.TLSCertSource
 	tin.TLSACMEChallenge = tmp.TLSACMEChallenge
@@ -262,8 +262,8 @@ func validateSingleXrayTransitTransport(tin *XrayTransitInboundConfig) error {
 		HTTPUpgradePath: tin.HTTPUpgradePath,
 		HTTPUpgradeHost: tin.HTTPUpgradeHost,
 	}
-	if err := validateSingleXrayInboundTransport(&tmp); err != nil {
-		return stringsReplaceInboundKind(err)
+	if err := validateSingleXrayInboundTransport(&tmp, "transit_inbound"); err != nil {
+		return err
 	}
 	tin.XHTTPMode = tmp.XHTTPMode
 	tin.XHTTPHost = tmp.XHTTPHost
@@ -271,10 +271,6 @@ func validateSingleXrayTransitTransport(tin *XrayTransitInboundConfig) error {
 	tin.GRPCServiceName = tmp.GRPCServiceName
 	tin.HTTPUpgradeHost = tmp.HTTPUpgradeHost
 	return nil
-}
-
-func stringsReplaceInboundKind(err error) error {
-	return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), "client_inbound", "transit_inbound"))
 }
 
 func validateXrayTransitInboundPortConflicts(cfg *XrayCoreConfig, transitPorts map[int]string) error {
@@ -287,6 +283,8 @@ func validateXrayTransitInboundPortConflicts(cfg *XrayCoreConfig, transitPorts m
 	for _, ci := range cfg.ClientInbounds {
 		allClientPorts[ci.Port] = fmt.Sprintf("client_inbound %q", ci.Tag)
 	}
+	primaryRealityMode := firstNonEmpty(cfg.RealityMode, xray.RealityModeSelfSteal)
+	coverPorts := collectXrayActiveCoverPorts(cfg, primaryCoverPort, primaryRealityMode, primaryEnabled)
 	allTransitPorts := make(map[int]string, len(transitPorts)+1)
 	allTransitPorts[transitPort] = "primary transit"
 	for port, tag := range transitPorts {
@@ -296,15 +294,44 @@ func validateXrayTransitInboundPortConflicts(cfg *XrayCoreConfig, transitPorts m
 		if owner, hit := allClientPorts[port]; hit {
 			return fmt.Errorf("core: transit_inbound %q port %d collides with %s (%d)", tag, port, owner, port)
 		}
+		if owner, hit := coverPorts[port]; hit {
+			return fmt.Errorf("core: transit_inbound %q port %d collides with %s (%d)", tag, port, owner, port)
+		}
 		allTransitPorts[port] = fmt.Sprintf("transit_inbound %q", tag)
 	}
-	primaryRealityMode := firstNonEmpty(cfg.RealityMode, xray.RealityModeSelfSteal)
 	for _, tin := range cfg.TransitInbounds {
 		if err := validateNamedTransitCoverPort(tin, primaryCoverPort, primaryRealityMode, allClientPorts, allTransitPorts); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func collectXrayActiveCoverPorts(cfg *XrayCoreConfig, primaryCoverPort int, primaryRealityMode string, primaryEnabled bool) map[int]string {
+	out := make(map[int]string)
+	primaryClientReality := primaryEnabled && firstNonEmpty(cfg.SecurityMode, xray.SecurityModeReality) == xray.SecurityModeReality
+	primaryTransitReality := firstNonEmpty(cfg.TransitSecurityMode, xray.SecurityModeReality) == xray.SecurityModeReality
+	if primaryCoverPort > 0 && primaryRealityMode == xray.RealityModeSelfSteal && (primaryClientReality || primaryTransitReality) {
+		out[primaryCoverPort] = "cover_tls_port"
+	}
+	for _, ci := range cfg.ClientInbounds {
+		if firstNonEmpty(ci.SecurityMode, xray.SecurityModeReality) != xray.SecurityModeReality {
+			continue
+		}
+		if firstNonEmpty(ci.RealityMode, primaryRealityMode) != xray.RealityModeSelfSteal {
+			continue
+		}
+		cPort := ci.CoverTLSPort
+		if cPort == 0 {
+			cPort = primaryCoverPort
+		}
+		if cPort > 0 {
+			if _, exists := out[cPort]; !exists {
+				out[cPort] = fmt.Sprintf("client_inbound %q cover_tls_port", ci.Tag)
+			}
+		}
+	}
+	return out
 }
 
 func validateNamedTransitCoverPort(

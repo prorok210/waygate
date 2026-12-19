@@ -147,3 +147,20 @@ export const IncompatiblePrimaryXhttpError = meta.story({
     await expect(alerts.some((el) => /xhttp/i.test(el.textContent ?? ''))).toBe(true);
   },
 });
+
+export const MissingTagError = meta.story({
+  render: () => renderCrossCore('removed-tag'),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('hop-transit-inbound-1')).toBeVisible();
+    const alerts = canvas.getAllByRole('alert');
+    await expect(alerts.some((el) => /removed-tag/i.test(el.textContent ?? ''))).toBe(true);
+  },
+});
+
+export const RussianLocale = meta.story({
+  globals: { locale: 'ru' },
+  render: () => renderCrossCore('sb-vision-8445'),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('hop-transit-inbound-1')).toBeVisible();
+  },
+});

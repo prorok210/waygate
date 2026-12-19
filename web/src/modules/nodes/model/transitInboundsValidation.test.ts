@@ -13,6 +13,7 @@ import {
   validateAllTransitInbounds,
   validateTransitInboundDraft,
 } from './transitInboundsValidation';
+import { hasNodeManagedAcmeTls } from './tlsCertsModel';
 
 const t: TranslateFn = (key, vars) => translate('en', key, vars);
 
@@ -185,5 +186,64 @@ describe('transitInboundsModel & validation', () => {
     ];
     const counts = countBoundChainsByTransitInboundTag(21, chains);
     expect(counts.get('sb-vision')?.map((c) => c.name)).toEqual(['sb-to-xray-vision']);
+  });
+
+  it('detects Managed ACME TLS on named transit_inbounds in hasNodeManagedAcmeTls', () => {
+    const plainNode: NodeDTO = {
+      ...XRAY_NODE,
+      client_inbounds: [],
+      transit_inbounds: [],
+      core_config: {
+        security_mode: 'reality',
+        transit_security_mode: 'reality',
+        transit_inbounds: [
+          {
+            tag: 'sb-grpc',
+            port: 8446,
+            transport: 'grpc',
+            security_mode: 'tls',
+            tls_cert_source: 'managed_acme',
+            tls_sni: 'grpc-tr.example.com',
+          },
+        ],
+      },
+    };
+    expect(hasNodeManagedAcmeTls(plainNode)).toBe(true);
+
+    const inheritedNode: NodeDTO = {
+      ...XRAY_NODE,
+      client_inbounds: [],
+      transit_inbounds: [],
+      core_config: {
+        security_mode: 'reality',
+        transit_security_mode: 'reality',
+        transit_tls_cert_source: 'managed_acme',
+        transit_inbounds: [{ tag: 'sb-ws', port: 8447, transport: 'ws', security_mode: 'tls' }],
+      },
+    };
+    expect(hasNodeManagedAcmeTls(inheritedNode)).toBe(true);
+
+    const projectedNode: NodeDTO = {
+      ...XRAY_NODE,
+      client_inbounds: [],
+      core_config: { security_mode: 'reality', transit_security_mode: 'reality' },
+      transit_inbounds: [
+        {
+          tag: 'sb-grpc',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'grpc',
+          security_mode: 'tls',
+          tls_cert_source: 'managed_acme',
+          listen_port: 8446,
+          listen_scope: 'public',
+          published_port: 8446,
+          wire_tag_prefix: 'transit-sb-grpc',
+        },
+      ],
+    };
+    expect(hasNodeManagedAcmeTls(projectedNode)).toBe(true);
   });
 });

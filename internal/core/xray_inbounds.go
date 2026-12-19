@@ -106,7 +106,7 @@ func normalizeAndValidateSingleXrayInbound(parent *XrayCoreConfig, inb *XrayClie
 	if err := validateSingleXrayInboundSecurity(parent, inb, secMode); err != nil {
 		return err
 	}
-	return validateSingleXrayInboundTransport(inb)
+	return validateSingleXrayInboundTransport(inb, "client_inbound")
 }
 
 func validateXrayInboundIdentityAndPort(inb *XrayClientInboundConfig, idx int) error {
@@ -216,31 +216,31 @@ func validateSingleXrayInboundReality(parent *XrayCoreConfig, inb *XrayClientInb
 	if inb.CoverTLSPort < 0 || inb.CoverTLSPort > 65535 {
 		return fmt.Errorf("core: client_inbound %q: invalid cover_tls_port %d", inb.Tag, inb.CoverTLSPort)
 	}
-	return validateSingleXrayInboundRealityClientOpts(inb)
+	return validateSingleXrayInboundRealityClientOpts(inb, "client_inbound")
 }
 
-func validateSingleXrayInboundRealityClientOpts(inb *XrayClientInboundConfig) error {
+func validateSingleXrayInboundRealityClientOpts(inb *XrayClientInboundConfig, kind string) error {
 	if inb.ShortIDs != nil {
 		if len(inb.ShortIDs) == 0 {
-			return fmt.Errorf("core: client_inbound %q: short_ids must not be empty when specified", inb.Tag)
+			return fmt.Errorf("core: %s %q: short_ids must not be empty when specified", kind, inb.Tag)
 		}
 		for _, sid := range inb.ShortIDs {
 			if err := xray.ValidateShortID(sid); err != nil {
-				return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+				return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 			}
 		}
 	}
 	if inb.ClientFingerprint != "" {
 		fp, err := xray.NormalizeFingerprint(inb.ClientFingerprint)
 		if err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.ClientFingerprint = fp
 	}
 	if inb.SpiderX != "" {
 		spx, err := xray.NormalizeSpiderX(inb.SpiderX)
 		if err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.SpiderX = spx
 	}
@@ -248,7 +248,7 @@ func validateSingleXrayInboundRealityClientOpts(inb *XrayClientInboundConfig) er
 }
 
 func validateSingleXrayInboundTLS(parent *XrayCoreConfig, inb *XrayClientInboundConfig, secMode string) error {
-	if err := normalizeSingleXrayInboundTLSFields(inb); err != nil {
+	if err := normalizeSingleXrayInboundTLSFields(inb, "client_inbound"); err != nil {
 		return err
 	}
 	if secMode != xray.SecurityModeTLS {
@@ -261,54 +261,54 @@ func validateSingleXrayInboundTLS(parent *XrayCoreConfig, inb *XrayClientInbound
 	return validateSingleXrayInboundCustomPaths(parent, inb)
 }
 
-func normalizeSingleXrayInboundTLSFields(inb *XrayClientInboundConfig) error {
-	if err := normalizeSingleXrayInboundTLSSource(inb); err != nil {
+func normalizeSingleXrayInboundTLSFields(inb *XrayClientInboundConfig, kind string) error {
+	if err := normalizeSingleXrayInboundTLSSource(inb, kind); err != nil {
 		return err
 	}
 	if inb.TLSSNI != "" {
 		if err := xray.ValidateTLSSNI(inb.TLSSNI, "tls_sni"); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.TLSSNI = strings.ToLower(strings.TrimSpace(inb.TLSSNI))
 	}
 	if len(inb.TLSALPN) > 0 {
 		alpn, err := xray.NormalizeTLSALPN(inb.TLSALPN)
 		if err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.TLSALPN = alpn
 	}
-	return normalizeSingleXrayInboundCertPathSyntax(inb)
+	return normalizeSingleXrayInboundCertPathSyntax(inb, kind)
 }
 
-func normalizeSingleXrayInboundTLSSource(inb *XrayClientInboundConfig) error {
+func normalizeSingleXrayInboundTLSSource(inb *XrayClientInboundConfig, kind string) error {
 	if inb.TLSCertSource != "" {
 		certSrc, err := xray.NormalizeTLSCertSource(inb.TLSCertSource)
 		if err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.TLSCertSource = certSrc
 	}
 	if inb.TLSACMEChallenge != "" {
 		ch, err := xray.NormalizeTLSACMEChallenge(inb.TLSACMEChallenge)
 		if err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.TLSACMEChallenge = ch
 	}
 	return nil
 }
 
-func normalizeSingleXrayInboundCertPathSyntax(inb *XrayClientInboundConfig) error {
+func normalizeSingleXrayInboundCertPathSyntax(inb *XrayClientInboundConfig, kind string) error {
 	if inb.TLSCertFile != "" {
 		if err := xray.ValidateLocalFilePath(inb.TLSCertFile, "tls_cert_file"); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.TLSCertFile = strings.TrimSpace(inb.TLSCertFile)
 	}
 	if inb.TLSKeyFile != "" {
 		if err := xray.ValidateLocalFilePath(inb.TLSKeyFile, "tls_key_file"); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.TLSKeyFile = strings.TrimSpace(inb.TLSKeyFile)
 	}
@@ -331,72 +331,72 @@ func validateSingleXrayInboundCustomPaths(parent *XrayCoreConfig, inb *XrayClien
 	return nil
 }
 
-func validateSingleXrayInboundTransport(inb *XrayClientInboundConfig) error {
-	if err := validateSingleXrayInboundXHTTP(inb); err != nil {
+func validateSingleXrayInboundTransport(inb *XrayClientInboundConfig, kind string) error {
+	if err := validateSingleXrayInboundXHTTP(inb, kind); err != nil {
 		return err
 	}
 	if inb.WSPath != "" {
 		if err := xray.ValidateXHTTPPath(inb.WSPath, "ws_path"); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 	}
 	if inb.WSHost != "" {
 		if err := xray.ValidateHTTPHostHeader(inb.WSHost, "ws_host"); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.WSHost = strings.ToLower(inb.WSHost)
 	}
 	inb.GRPCServiceName = strings.TrimSpace(inb.GRPCServiceName)
 	if inb.HTTPUpgradePath != "" {
 		if err := xray.ValidateXHTTPPath(inb.HTTPUpgradePath, "httpupgrade_path"); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 	}
 	if inb.HTTPUpgradeHost != "" {
 		if err := xray.ValidateHTTPHostHeader(inb.HTTPUpgradeHost, "httpupgrade_host"); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.HTTPUpgradeHost = strings.ToLower(inb.HTTPUpgradeHost)
 	}
 	return nil
 }
 
-func validateSingleXrayInboundXHTTP(inb *XrayClientInboundConfig) error {
+func validateSingleXrayInboundXHTTP(inb *XrayClientInboundConfig, kind string) error {
 	if inb.XHTTPPath != "" {
 		if err := xray.ValidateXHTTPPath(inb.XHTTPPath, "xhttp_path"); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 	}
 	if inb.XHTTPMode != "" {
 		mode, err := xray.NormalizeXHTTPMode(inb.XHTTPMode)
 		if err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.XHTTPMode = mode
 	}
 	if inb.XHTTPHost != "" {
 		if err := xray.ValidateHTTPHostHeader(inb.XHTTPHost, "xhttp_host"); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 		inb.XHTTPHost = strings.ToLower(inb.XHTTPHost)
 	}
 	if inb.XPaddingBytes != "" {
 		if err := xray.ValidateXPaddingBytes(inb.XPaddingBytes); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 	}
 	if inb.XMux != nil {
 		if _, err := xray.NormalizeXHTTPXMux(fromCoreXMux(inb.XMux)); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 	}
 	if inb.XHTTPDownload != nil && inb.XHTTPDownload.Enabled {
 		if inb.Transport != xray.ClientTransportXHTTP {
-			return fmt.Errorf("core: client_inbound %q: xhttp_download requires transport %q", inb.Tag, xray.ClientTransportXHTTP)
+			return fmt.Errorf("core: %s %q: xhttp_download requires transport %q", kind, inb.Tag, xray.ClientTransportXHTTP)
 		}
 		tmp := &XrayCoreConfig{ClientTransport: inb.Transport, XHTTPDownload: inb.XHTTPDownload}
 		if err := validateXrayCoreXHTTPDownload(tmp); err != nil {
-			return fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
+			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
 	}
 	return nil

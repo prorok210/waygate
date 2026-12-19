@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -188,4 +189,25 @@ func TestXrayTransitInboundsDriverPortConflicts(t *testing.T) {
 
 	_, err = drv.NormalizeCoreConfig(`{"transit_inbounds":[{"tag":"api-hit","port":10085,"transport":"vision"}]}`)
 	require.Error(t, err)
+
+	// Non-REALITY (TLS / none) transit inbound must still fail when colliding with primary or client cover_tls_port.
+	_, err = drv.NormalizeCoreConfig(`{
+		"cover_tls_port": 9443,
+		"transit_inbounds": [{"tag":"tls-hit-cover","port":9443,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_sni":"tr.example.com"}]
+	}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cover_tls_port")
+
+	_, err = drv.NormalizeCoreConfig(`{
+		"client_inbounds": [{"tag":"c-real","port":2443,"transport":"vision","security_mode":"reality","cover_tls_port":9447}],
+		"transit_inbounds": [{"tag":"none-hit-cover","port":9447,"transport":"ws","security_mode":"none"}]
+	}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cover_tls_port")
+
+	// Underlying xray validation errors remain wrapped via %w.
+	_, err = drv.NormalizeCoreConfig(`{"transit_inbounds":[{"tag":"bad-sni","port":8445,"transport":"ws","security_mode":"tls","tls_sni":"bad host!"}]}`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "transit_inbound")
+	require.Error(t, errors.Unwrap(err))
 }
