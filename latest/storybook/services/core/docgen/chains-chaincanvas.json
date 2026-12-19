@@ -117,7 +117,7 @@
             "name": "probeResult",
             "required": false,
             "type": {
-              "name": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; hops: { ...; }[]; ok: boolean; status?: \"failed\" | ... 2 more ... | undefined; } | ..."
+              "name": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefined; } | null | undefined"
             },
             "description": "",
             "defaultValue": {
@@ -552,11 +552,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; hops: { ...; }[]; ok: boolean; status?: \"failed\" | ... 2 more ... | undefined; } | ..."
+            "value": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefined; } | null | undefined"
           },
           "table": {
             "type": {
-              "summary": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; hops: { ...; }[]; ok: boolean; status?: \"failed\" | ... 2 more ... | undefined; } | ..."
+              "summary": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefined; } | null | undefined"
             }
           }
         },
