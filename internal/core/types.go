@@ -293,6 +293,70 @@ func FindClientInbound(inbounds []ClientInboundDescriptor, tag string) (ClientIn
 	return ClientInboundDescriptor{}, false
 }
 
+// TransitInboundDescriptor is a core-agnostic projection of a node's transit listener
+// (primary default tag="" or additional named transit inbound).
+type TransitInboundDescriptor struct {
+	Tag              string   `json:"tag"`
+	Label            string   `json:"label,omitempty"`
+	IsDefault        bool     `json:"is_default"`
+	Enabled          bool     `json:"enabled"`
+	Protocol         string   `json:"protocol"`
+	Network          string   `json:"network"`
+	Transport        string   `json:"transport"`
+	SecurityMode     string   `json:"security_mode"`
+	ListenPort       int      `json:"listen_port"`
+	ListenScope      string   `json:"listen_scope"`
+	PublishedPort    int      `json:"published_port"`
+	SNI              string   `json:"sni,omitempty"`
+	ALPN             []string `json:"alpn,omitempty"`
+	TLSCertSource    string   `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge string   `json:"tls_acme_challenge,omitempty"`
+	CDNHost          string   `json:"cdn_host,omitempty"`
+	CDNPort          int      `json:"cdn_port,omitempty"`
+	WireTagPrefix    string   `json:"wire_tag_prefix"`
+}
+
+// TransitInboundProvider is an optional interface implemented by CoreDriver implementations
+// whose nodes terminate multi-hop transit sessions (Xray, sing-box).
+type TransitInboundProvider interface {
+	TransitInbounds(nc NodeContext) ([]TransitInboundDescriptor, error)
+}
+
+// ResolveNodeTransitInbounds projects all transit inbounds for nc using reg (returning an
+// empty slice for cores that do not terminate transit traffic such as haproxy or none).
+func ResolveNodeTransitInbounds(reg *Registry, nc NodeContext) ([]TransitInboundDescriptor, error) {
+	ct := nc.EffectiveCoreType()
+	if ct == CoreTypeNone {
+		return []TransitInboundDescriptor{}, nil
+	}
+	if reg == nil {
+		reg = DefaultRegistry()
+	}
+	drv, err := reg.Resolve(ct)
+	if err != nil {
+		return nil, err
+	}
+	provider, ok := drv.(TransitInboundProvider)
+	if !ok {
+		return []TransitInboundDescriptor{}, nil
+	}
+	return provider.TransitInbounds(nc)
+}
+
+// FindTransitInbound returns the descriptor matching tag ("" matches the primary/default transit inbound).
+func FindTransitInbound(inbounds []TransitInboundDescriptor, tag string) (TransitInboundDescriptor, bool) {
+	trimmed := strings.TrimSpace(tag)
+	for _, tin := range inbounds {
+		if trimmed == "" && tin.IsDefault {
+			return tin, true
+		}
+		if trimmed != "" && tin.Tag == trimmed {
+			return tin, true
+		}
+	}
+	return TransitInboundDescriptor{}, false
+}
+
 // CoreDriver defines the extensible interface implemented by each proxy/relay core.
 //
 //nolint:revive // CoreDriver is the explicit exported API interface specified by Issue #145.

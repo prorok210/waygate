@@ -25,8 +25,24 @@ const HAPROXY_AUTO_DRAFT: ChainDraft = {
   name: 'eu-ha-auto-8443',
   entryPort: 0,
   hops: [
-    { clientKey: 'h1', kind: 'node', nodeId: 20, gatewayId: null, transitFamily: 'wg0', transitUuid: '' },
-    { clientKey: 'h2', kind: 'node', nodeId: 1, gatewayId: null, transitFamily: 'ipv4', transitUuid: '' },
+    {
+      clientKey: 'h1',
+      kind: 'node',
+      nodeId: 20,
+      gatewayId: null,
+      transitFamily: 'wg0',
+      transitInboundTag: '',
+      transitUuid: '',
+    },
+    {
+      clientKey: 'h2',
+      kind: 'node',
+      nodeId: 1,
+      gatewayId: null,
+      transitFamily: 'ipv4',
+      transitInboundTag: '',
+      transitUuid: '',
+    },
   ],
 };
 
@@ -37,8 +53,24 @@ const INVALID_DRAFT: ChainDraft = {
   egressMode: 'direct',
   gatewayId: null,
   hops: [
-    { clientKey: 'h1', kind: 'node', nodeId: 20, gatewayId: null, transitFamily: 'wg0', transitUuid: '' },
-    { clientKey: 'h2', kind: 'node', nodeId: null, gatewayId: null, transitFamily: 'ipv4', transitUuid: '' },
+    {
+      clientKey: 'h1',
+      kind: 'node',
+      nodeId: 20,
+      gatewayId: null,
+      transitFamily: 'wg0',
+      transitInboundTag: '',
+      transitUuid: '',
+    },
+    {
+      clientKey: 'h2',
+      kind: 'node',
+      nodeId: null,
+      gatewayId: null,
+      transitFamily: 'ipv4',
+      transitInboundTag: '',
+      transitUuid: '',
+    },
   ],
 };
 

@@ -5319,6 +5319,11 @@ components:
           description: 'Core-agnostic projection of client-facing inbound listeners available on this node (primary default inbound `tag: ""` followed by named `core_config.client_inbounds[]` on Xray nodes, `core_config.client_inbounds[]` on sing-box nodes; empty array on `haproxy` and `none` nodes).'
           items:
             $ref: "#/components/schemas/ClientInboundDescriptor"
+        transit_inbounds:
+          type: array
+          description: 'Core-agnostic projection of inter-node transit listeners available on this node (primary default transit inbound `tag: ""` followed by named `core_config.transit_inbounds[]` on Xray and sing-box nodes; empty array on `haproxy` and `none` nodes).'
+          items:
+            $ref: "#/components/schemas/TransitInboundDescriptor"
         config_mode:
           $ref: "#/components/schemas/NodeConfigMode"
         public_ipv4:
@@ -8875,6 +8880,7 @@ components:
         - gateway_id
         - gateway_name
         - transit_family
+        - transit_inbound_tag
         - transit_uuid
       properties:
         id:
@@ -8906,6 +8912,10 @@ components:
           example: ""
         transit_family:
           $ref: "#/components/schemas/ChainHopTransitFamily"
+        transit_inbound_tag:
+          type: string
+          description: 'Target node named transit inbound slug (`""` selects the primary/default transit inbound). Always empty on hop 0, gateway hops, and `wg0` hops.'
+          example: ""
         transit_uuid:
           type: string
           example: ""
@@ -8933,6 +8943,10 @@ components:
         transit_family:
           $ref: "#/components/schemas/ChainHopTransitFamily"
           description: "Applies to the incoming transit edge from `hop_order - 1` to this hop; must be empty on `hop_order: 0`."
+        transit_inbound_tag:
+          type: string
+          maxLength: 32
+          description: 'Optional named transit inbound slug on the target node (`""` or omitted selects the primary/default transit inbound). Must be empty on `hop_order: 0`, gateway hops, and `wg0` hops.'
         transit_uuid:
           type: string
 
@@ -9531,6 +9545,12 @@ components:
           description: Additional named client inbound listeners hosted on this Xray node alongside the primary inbound.
           items:
             $ref: "#/components/schemas/XrayClientInboundConfig"
+        transit_inbounds:
+          type: array
+          maxItems: 16
+          description: Additional named inter-node transit inbound listeners hosted on this Xray node alongside the primary transit inbound.
+          items:
+            $ref: "#/components/schemas/XrayTransitInboundConfig"
 
     ClientInboundDescriptor:
       type: object
@@ -9727,6 +9747,173 @@ components:
         httpupgrade_host:
           type: string
 
+    TransitInboundDescriptor:
+      type: object
+      required:
+        - tag
+        - is_default
+        - enabled
+        - protocol
+        - network
+        - transport
+        - security_mode
+        - listen_port
+        - listen_scope
+        - published_port
+        - wire_tag_prefix
+      properties:
+        tag:
+          type: string
+          description: Transit inbound tag slug (`""` for the node's primary/default transit inbound).
+          example: vision-8445
+        label:
+          type: string
+          maxLength: 64
+          example: Vision Transit
+        is_default:
+          type: boolean
+          example: false
+        enabled:
+          type: boolean
+          example: true
+        protocol:
+          type: string
+          example: vless
+        network:
+          type: string
+          enum: [tcp, udp, both]
+          example: tcp
+        transport:
+          type: string
+          example: vision
+        security_mode:
+          $ref: "#/components/schemas/XraySecurityMode"
+        listen_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 8445
+        listen_scope:
+          type: string
+          enum: [public, loopback]
+          example: public
+        published_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 8445
+        sni:
+          type: string
+          example: transit.example.com
+        alpn:
+          type: array
+          items:
+            type: string
+        tls_cert_source:
+          $ref: "#/components/schemas/XrayTLSCertSource"
+        tls_acme_challenge:
+          $ref: "#/components/schemas/XrayTLSACMEChallenge"
+        cdn_host:
+          type: string
+        cdn_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        wire_tag_prefix:
+          type: string
+          example: transit-vision-8445
+
+    XrayTransitInboundConfig:
+      type: object
+      required:
+        - tag
+        - port
+        - transport
+      properties:
+        tag:
+          type: string
+          minLength: 1
+          maxLength: 32
+          pattern: "^[a-z0-9](?:[a-z0-9_]|-[a-z0-9_])*$"
+          example: vision-8445
+        label:
+          type: string
+          maxLength: 64
+        enabled:
+          type: boolean
+          default: true
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 8445
+        transport:
+          type: string
+          enum: [xhttp, vision, ws, grpc, httpupgrade]
+        security_mode:
+          $ref: "#/components/schemas/XraySecurityMode"
+        reality_mode:
+          type: string
+          enum: [self_steal, external]
+        reality_sni:
+          type: string
+        reality_dest:
+          type: string
+        cover_tls_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        short_ids:
+          type: array
+          items:
+            type: string
+        client_fingerprint:
+          type: string
+        spider_x:
+          type: string
+        tls_cert_source:
+          $ref: "#/components/schemas/XrayTLSCertSource"
+        tls_acme_challenge:
+          $ref: "#/components/schemas/XrayTLSACMEChallenge"
+        tls_cert_file:
+          type: string
+        tls_key_file:
+          type: string
+        tls_sni:
+          type: string
+        tls_alpn:
+          type: array
+          items:
+            type: string
+        none_listen_addr:
+          type: string
+          enum: ["127.0.0.1", "::1"]
+        cdn_host:
+          type: string
+        cdn_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        xhttp_path:
+          type: string
+        xhttp_mode:
+          type: string
+        xhttp_host:
+          type: string
+        xmux:
+          type: object
+          additionalProperties: true
+        ws_path:
+          type: string
+        ws_host:
+          type: string
+        grpc_service_name:
+          type: string
+        httpupgrade_path:
+          type: string
+        httpupgrade_host:
+          type: string
+
     SingboxCoreConfig:
       type: object
       additionalProperties: true
@@ -9760,6 +9947,12 @@ components:
           description: Client-facing inbound listeners hosted on this sing-box node (`hysteria2`, `tuic`, `anytls`, `vless`).
           items:
             $ref: "#/components/schemas/SingboxInboundConfig"
+        transit_inbounds:
+          type: array
+          maxItems: 16
+          description: Additional named inter-node transit inbound listeners hosted on this sing-box node alongside the primary transit inbound.
+          items:
+            $ref: "#/components/schemas/SingboxTransitInboundConfig"
 
     SingboxInboundConfig:
       type: object
@@ -9881,6 +10074,81 @@ components:
         min_idle_session:
           type: integer
           minimum: 0
+
+    SingboxTransitInboundConfig:
+      type: object
+      required:
+        - tag
+        - port
+      properties:
+        tag:
+          type: string
+          minLength: 1
+          maxLength: 32
+          pattern: "^[a-z0-9](?:[a-z0-9_]|-[a-z0-9_])*$"
+          example: grpc-8445
+        label:
+          type: string
+          maxLength: 64
+        enabled:
+          type: boolean
+          default: true
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          example: 8445
+        transport:
+          type: string
+          enum: [vision, ws, grpc]
+        security_mode:
+          $ref: "#/components/schemas/XraySecurityMode"
+        tls_cert_source:
+          $ref: "#/components/schemas/XrayTLSCertSource"
+        tls_acme_challenge:
+          $ref: "#/components/schemas/XrayTLSACMEChallenge"
+        tls_cert_file:
+          type: string
+        tls_key_file:
+          type: string
+        tls_sni:
+          type: string
+        tls_alpn:
+          type: array
+          items:
+            type: string
+        reality_mode:
+          type: string
+          enum: [self_steal, external]
+        reality_sni:
+          type: string
+        reality_dest:
+          type: string
+        cover_tls_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        short_ids:
+          type: array
+          items:
+            type: string
+        client_fingerprint:
+          type: string
+        none_listen_addr:
+          type: string
+          enum: ["127.0.0.1", "::1"]
+        cdn_host:
+          type: string
+        cdn_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        ws_path:
+          type: string
+        ws_host:
+          type: string
+        grpc_service_name:
+          type: string
 
     NodeSubscriptionPreviewsDTO:
       type: object

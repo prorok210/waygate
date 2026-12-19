@@ -10,6 +10,7 @@ import { MAX_CHAIN_HOPS, draftFromChain, getNodeCoreType, isNodeCoreConfiguredFo
 import { validateChainClientInbound } from './clientInboundValidation';
 import { resolveTerminatingHopIdx, validateHAProxySharedPorts } from './haproxyValidation';
 import { validateSNIMuxEntryPort } from './sniMuxValidation';
+import { resolveNodeTransitInbound, validateHopTransitInbounds } from './transitInboundValidation';
 
 export { resolveTerminatingHopIdx } from './haproxyValidation';
 export { createEmptyDraft, getHopGatewayOptions, getHopNodeOptions } from './hopOptions';
@@ -232,14 +233,11 @@ function validateHops(
         const tf = hop.transitFamily;
         const needV4 = tf === 'ipv4' || tf === 'ipv6_prefer' || tf === 'ipv4_prefer';
         const needV6 = tf === 'ipv6' || tf === 'ipv6_prefer' || tf === 'ipv4_prefer';
-        const cfg = (node.core_config ?? {}) as Record<string, unknown>;
-        const transitSecMode =
-          typeof cfg.transit_security_mode === 'string'
-            ? cfg.transit_security_mode.trim().toLowerCase()
-            : 'reality';
-        const transitCdnHost = typeof cfg.transit_cdn_host === 'string' ? cfg.transit_cdn_host.trim() : '';
+        const selectedTransit = resolveNodeTransitInbound(node, hop.transitInboundTag);
+        const transitSecMode = selectedTransit?.security_mode ?? 'reality';
+        const transitCdnHost = (selectedTransit?.cdn_host ?? '').trim();
         const usesDomainOrCdnDial =
-          (!node.core_type || node.core_type === 'xray') &&
+          (!node.core_type || node.core_type === 'xray' || node.core_type === 'singbox') &&
           (transitSecMode === 'none' || transitCdnHost !== '');
         const effectiveDialHost = transitCdnHost || (node.public_domain ?? '').trim();
 
@@ -354,6 +352,7 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
     }
 
     validateSNIMuxEntryPort(draft, terminatingHopIdx, terminatingNode, issues);
+    validateHopTransitInbounds({ draft, nodesById, terminatingHopIdx, issues });
     validateChainClientInbound({
       draft,
       terminatingHopIdx,

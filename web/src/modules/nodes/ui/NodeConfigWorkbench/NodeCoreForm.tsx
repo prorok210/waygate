@@ -17,6 +17,7 @@ import { HAProxyRoutingSection } from './HAProxyRoutingSection';
 import { SingboxInboundsSection } from './SingboxInboundsSection';
 import { SingboxRoutingSection } from './SingboxRoutingSection';
 import { SingboxTransitIdentitySection } from './SingboxTransitIdentitySection';
+import { TransitInboundsSection } from './TransitInboundsSection';
 import { XrayClientInboundsSection } from './XrayClientInboundsSection';
 import { XrayKeepaliveSection } from './XrayKeepaliveSection';
 import { XrayRoutingSniffingSection } from './XrayRoutingSniffingSection';
@@ -116,6 +117,15 @@ export function NodeCoreForm({
             keygenPending={keygenPending}
             onGenerateKeypair={onGenerateKeypair}
           />
+          <TransitInboundsSection
+            coreKind="xray"
+            node={node}
+            dnsZones={dnsZones}
+            chains={chains}
+            coreConfig={coreConfig}
+            savedCoreConfig={savedCoreConfig}
+            onChangeConfig={onChangeConfig}
+          />
           <XrayKeepaliveSection values={xrayValues} coreConfig={coreConfig} onChangeConfig={onChangeConfig} />
           <XrayRoutingSniffingSection
             values={xrayValues}
@@ -159,6 +169,15 @@ export function NodeCoreForm({
             realityPublicKey={realityPublicKey ?? node?.reality_public_key}
             keygenPending={keygenPending}
             onGenerateKeypair={onGenerateKeypair}
+            onChangeConfig={onChangeConfig}
+          />
+          <TransitInboundsSection
+            coreKind="singbox"
+            node={node}
+            dnsZones={dnsZones}
+            chains={chains}
+            coreConfig={coreConfig}
+            savedCoreConfig={savedCoreConfig}
             onChangeConfig={onChangeConfig}
           />
           <SingboxRoutingSection coreConfig={coreConfig} onChangeConfig={onChangeConfig} />

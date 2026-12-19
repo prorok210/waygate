@@ -1001,7 +1001,7 @@ func (c *chainServiceAdapter) probeGatewayToNodeTransition(
 		edge := newTransitionProbeResult(to.hop.HopOrder, from, to, tf)
 		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
 		edge.ViaGatewayName = from.gw.Name
-		edge.Target = formatNodeTransitTarget(to.node, tf)
+		edge.Target = formatNodeTransitTargetForInbound(to.node, tf, to.hop.TransitInboundTag)
 		edge.OK = false
 		edge.Status = "failed"
 		edge.Error = "wg0 transit cannot follow a gateway hop"
@@ -1010,7 +1010,7 @@ func (c *chainServiceAdapter) probeGatewayToNodeTransition(
 		edge := newTransitionProbeResult(to.hop.HopOrder, from, to, tf)
 		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
 		edge.ViaGatewayName = from.gw.Name
-		edge.Target = formatNodeTransitTarget(to.node, tf)
+		edge.Target = formatNodeTransitTargetForInbound(to.node, tf, to.hop.TransitInboundTag)
 		edge.OK = false
 		edge.Status = "skipped"
 		edge.Skipped = true
@@ -1134,6 +1134,31 @@ func (c *chainServiceAdapter) probeConcreteTransitTarget(
 	return addr, resp.OK, resp.RTTMs, errStr
 }
 
+func resolveHopProbeEndpointMeta(
+	entryPort int,
+	clientInboundTag string,
+	anchorNode store.Node,
+	to resolvedProbeHop,
+	tf string,
+) (int, *core.TransitInboundDescriptor, bool) {
+	isL4Passthrough := strings.EqualFold(strings.TrimSpace(anchorNode.CoreType), core.CoreTypeHAProxy)
+	if isL4Passthrough {
+		return effectiveL4TargetPortForInbound(entryPort, clientInboundTag, to.node), nil, true
+	}
+	port := effectiveNodeTransitPort(to.node)
+	if tf == xray.TransitFamilyWG0 {
+		return port, nil, false
+	}
+	resolved, ok := resolveNodeTransitInboundDescriptor(to.node, to.hop.TransitInboundTag)
+	if !ok {
+		return port, nil, false
+	}
+	if resolved.PublishedPort > 0 {
+		port = resolved.PublishedPort
+	}
+	return port, &resolved, false
+}
+
 func resolveTransitProbeTarget(
 	entryPort int,
 	clientInboundTag string,
@@ -1142,11 +1167,7 @@ func resolveTransitProbeTarget(
 	tf string,
 	dialers []json.RawMessage,
 ) (targetIP string, port int, sni, mode, targetAddr, errMsg string) {
-	isL4Passthrough := strings.EqualFold(strings.TrimSpace(anchorNode.CoreType), core.CoreTypeHAProxy)
-	port = effectiveNodeTransitPort(to.node)
-	if isL4Passthrough {
-		port = effectiveL4TargetPortForInbound(entryPort, clientInboundTag, to.node)
-	}
+	port, tin, isL4Passthrough := resolveHopProbeEndpointMeta(entryPort, clientInboundTag, anchorNode, to, tf)
 
 	switch tf {
 	case xray.TransitFamilyWG0:
@@ -1158,24 +1179,48 @@ func resolveTransitProbeTarget(
 		if targetIP == "" {
 			return "", port, "", "", targetAddr, fmt.Sprintf("node %q has no wg_ip for wg0 transit", to.node.Name)
 		}
-		mode = proto.TransitProbeModeTCP
-		return targetIP, port, "", mode, targetAddr, ""
+		return targetIP, port, "", proto.TransitProbeModeTCP, targetAddr, ""
 	case xray.TransitFamilyIPv6:
 		targetIP = strings.TrimSpace(to.node.PublicIPv6)
 	default:
 		targetIP = strings.TrimSpace(to.node.PublicIPv4)
 	}
 
+	targetIP = overrideTransitProbeHost(targetIP, tin, to.node)
 	targetAddr = net.JoinHostPort(targetIP, strconv.Itoa(port))
 	if targetIP == "" {
 		return "", port, "", "", targetAddr, fmt.Sprintf("node %q has no %s address for transit", to.node.Name, tf)
 	}
-	if isL4Passthrough {
+	switch {
+	case isL4Passthrough:
 		mode = proto.TransitProbeModeTCP
-	} else {
+	case tin != nil && tin.SNI != "":
+		sni = strings.TrimSpace(tin.SNI)
+	default:
 		sni = strings.TrimSpace(to.node.RealitySNI)
 	}
 	return targetIP, port, sni, mode, targetAddr, ""
+}
+
+func overrideTransitProbeHost(targetIP string, tin *core.TransitInboundDescriptor, node store.Node) string {
+	if tin == nil {
+		return targetIP
+	}
+	if tin.CDNHost != "" {
+		return strings.TrimSpace(tin.CDNHost)
+	}
+	if tin.SecurityMode == xray.SecurityModeNone && strings.TrimSpace(node.PublicDomain) != "" {
+		return strings.TrimSpace(node.PublicDomain)
+	}
+	return targetIP
+}
+
+func resolveNodeTransitInboundDescriptor(n store.Node, tag string) (core.TransitInboundDescriptor, bool) {
+	descs, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphNodeConfig(n)))
+	if err != nil {
+		return core.TransitInboundDescriptor{}, false
+	}
+	return core.FindTransitInbound(descs, tag)
 }
 
 func (c *chainServiceAdapter) probeGatewayOutboundWithDialers(
@@ -1284,8 +1329,25 @@ func effectiveNodeTransitPort(n store.Node) int {
 	return xray.DefaultTransitPort
 }
 
-func formatNodeTransitTarget(n store.Node, tf string) string {
-	port := strconv.Itoa(effectiveNodeTransitPort(n))
+func formatNodeTransitTargetForInbound(n store.Node, tf, tag string) string {
+	portNum := effectiveNodeTransitPort(n)
+	host := ""
+	if tf != xray.TransitFamilyWG0 {
+		if tin, ok := resolveNodeTransitInboundDescriptor(n, tag); ok {
+			if tin.PublishedPort > 0 {
+				portNum = tin.PublishedPort
+			}
+			if tin.CDNHost != "" {
+				host = strings.TrimSpace(tin.CDNHost)
+			} else if tin.SecurityMode == xray.SecurityModeNone && strings.TrimSpace(n.PublicDomain) != "" {
+				host = strings.TrimSpace(n.PublicDomain)
+			}
+		}
+	}
+	port := strconv.Itoa(portNum)
+	if host != "" {
+		return net.JoinHostPort(host, port)
+	}
 	switch xray.PrimaryTransitFamily(tf) {
 	case xray.TransitFamilyIPv6:
 		return net.JoinHostPort(strings.TrimSpace(n.PublicIPv6), port)
@@ -1322,7 +1384,8 @@ func isUntouchedPersistedHop0(hops []store.ChainHop, prev *store.Chain) bool {
 	cur := hops[0]
 	old := prev.Hops[0]
 	return cur.ID > 0 && cur.ChainID == prev.ID &&
-		strings.EqualFold(strings.TrimSpace(cur.TransitFamily), strings.TrimSpace(old.TransitFamily))
+		strings.EqualFold(strings.TrimSpace(cur.TransitFamily), strings.TrimSpace(old.TransitFamily)) &&
+		strings.TrimSpace(cur.TransitInboundTag) == strings.TrimSpace(old.TransitInboundTag)
 }
 
 func (c *chainServiceAdapter) prepareAndValidateChain(ctx context.Context, chain *store.Chain) error {
@@ -1447,7 +1510,11 @@ func (c *chainServiceAdapter) validateAndNormalizeGatewayHop(
 	if tf != "" && tf != xray.TransitFamilyAuto {
 		return fmt.Errorf("%w: gateway hop %d transit_family must be 'auto'", store.ErrInvalidInput, h.HopOrder)
 	}
+	if strings.TrimSpace(h.TransitInboundTag) != "" {
+		return fmt.Errorf("%w: gateway hop %d must not set transit_inbound_tag", store.ErrInvalidInput, h.HopOrder)
+	}
 	h.TransitFamily = xray.TransitFamilyAuto
+	h.TransitInboundTag = ""
 	h.TransitUUID = ""
 	return nil
 }
@@ -1484,7 +1551,16 @@ func (c *chainServiceAdapter) validateAndNormalizeNodeHop(
 		return nil, fmt.Errorf("%w: hop %d node %q is disabled", store.ErrInvalidInput, h.HopOrder, n.Name)
 	}
 
-	tf, err := validateNodeHopTransit(prevNode, *n, idx, h.TransitFamily, prevIsGateway, chain.Enabled)
+	if trimmed := strings.TrimSpace(h.TransitInboundTag); trimmed != "" {
+		normTag, tagErr := xray.ValidateTransitInboundTag(trimmed)
+		if tagErr != nil {
+			return nil, fmt.Errorf("%w: %w", store.ErrInvalidInput, tagErr)
+		}
+		h.TransitInboundTag = normTag
+	} else {
+		h.TransitInboundTag = ""
+	}
+	tf, err := validateNodeHopTransit(prevNode, *n, idx, h.TransitFamily, h.TransitInboundTag, prevIsGateway, chain.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -1657,12 +1733,13 @@ func storeChainToXrayChain(c store.Chain) xray.ChainConfig {
 			}
 		}
 		cc.Hops[i] = xray.ChainHopConfig{
-			HopOrder:      h.HopOrder,
-			Kind:          kind,
-			NodeID:        h.NodeIDValue(),
-			GatewayID:     h.GatewayIDValue(),
-			TransitFamily: h.TransitFamily,
-			TransitUUID:   h.TransitUUID,
+			HopOrder:          h.HopOrder,
+			Kind:              kind,
+			NodeID:            h.NodeIDValue(),
+			GatewayID:         h.GatewayIDValue(),
+			TransitFamily:     h.TransitFamily,
+			TransitInboundTag: h.TransitInboundTag,
+			TransitUUID:       h.TransitUUID,
 		}
 	}
 	return cc
@@ -1705,10 +1782,13 @@ func effectiveL4TargetPort(entryPort int, to store.Node) int {
 	return xray.DefaultPublicPort
 }
 
-func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily string, prevIsGateway, requireEnabled bool) (string, error) {
+func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily, transitInboundTag string, prevIsGateway, requireEnabled bool) (string, error) {
 	if idx == 0 {
 		if strings.TrimSpace(rawFamily) != "" {
 			return "", fmt.Errorf("%w: hop 0 must not set transit_family: transit_family applies to the incoming transit edge and must be set on the target hop (hop_order >= 1)", store.ErrInvalidInput)
+		}
+		if transitInboundTag != "" {
+			return "", fmt.Errorf("%w: hop 0 must not set transit_inbound_tag", store.ErrInvalidInput)
 		}
 		return xray.TransitFamilyIPv4, nil
 	}
@@ -1722,11 +1802,14 @@ func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily 
 	default:
 		return "", fmt.Errorf("%w: unsupported transit_family %q", store.ErrInvalidInput, tf)
 	}
+	if tf == xray.TransitFamilyWG0 && transitInboundTag != "" {
+		return "", fmt.Errorf("%w: hop %d transit_inbound_tag must be empty when transit_family is 'wg0'", store.ErrInvalidInput, idx)
+	}
 	if prevIsGateway && tf == xray.TransitFamilyWG0 {
 		return "", fmt.Errorf("%w: hop %d wg0 transit cannot immediately follow a gateway hop", store.ErrInvalidInput, idx)
 	}
 	if requireEnabled {
-		if err := validateTransitFamilyNodes(from, to, tf); err != nil {
+		if err := validateTransitFamilyNodes(from, to, tf, transitInboundTag); err != nil {
 			return "", err
 		}
 	}
@@ -1756,7 +1839,14 @@ func (c *chainServiceAdapter) validateChainGateway(ctx context.Context, chain *s
 	}
 }
 
-func validateTransitFamilyNodes(from *store.Node, to store.Node, tf string) error {
+func validateTransitFamilyNodes(from *store.Node, to store.Node, tf, transitInboundTag string) error {
+	if tf != xray.TransitFamilyWG0 {
+		if tin, ok := resolveNodeTransitInboundDescriptor(to, transitInboundTag); ok {
+			if tin.SecurityMode == xray.SecurityModeNone || tin.CDNHost != "" {
+				return nil
+			}
+		}
+	}
 	switch tf {
 	case xray.TransitFamilyIPv4:
 		if strings.TrimSpace(to.PublicIPv4) == "" {

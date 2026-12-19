@@ -206,6 +206,7 @@ describe('clientInboundsModel & validation', () => {
             gateway_id: null,
             gateway_name: '',
             transit_family: 'ipv4',
+            transit_inbound_tag: '',
             transit_uuid: '',
           },
         ],

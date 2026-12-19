@@ -156,50 +156,51 @@ type ListNodeJoinTokensResponse struct {
 
 // NodeDTO represents a cluster node without any encrypted private keys.
 type NodeDTO struct {
-	ID               int64                          `json:"id"`
-	Name             string                         `json:"name"`
-	ConnectionMode   string                         `json:"connection_mode"`
-	AgentID          string                         `json:"agent_id,omitempty"`
-	Tunnel           *NodeTunnelStatusDTO           `json:"tunnel,omitempty"`
-	AgentAddr        string                         `json:"agent_addr"`
-	CoreType         string                         `json:"core_type"`
-	CoreConfigured   bool                           `json:"core_configured"`
-	CoreRunning      bool                           `json:"core_running"`
-	AgentVersion     string                         `json:"agent_version"`
-	InstalledCores   []proto.InstalledCoreInfo      `json:"installed_cores"`
-	CoreConfig       json.RawMessage                `json:"core_config"`
-	ClientInbounds   []core.ClientInboundDescriptor `json:"client_inbounds"`
-	ConfigMode       string                         `json:"config_mode"`
-	PublicIPv4       string                         `json:"public_ipv4"`
-	PublicIPv6       string                         `json:"public_ipv6"`
-	PublicDomain     string                         `json:"public_domain"`
-	PublishIPv6      bool                           `json:"publish_ipv6"`
-	WGIP             string                         `json:"wg_ip"`
-	RealityMode      string                         `json:"reality_mode"`
-	RealitySNI       string                         `json:"reality_sni"`
-	RealityDest      string                         `json:"reality_dest"`
-	CoverTLSPort     int                            `json:"cover_tls_port"`
-	ExitSNIMux       bool                           `json:"exit_sni_mux"`
-	BehindSNIMux     bool                           `json:"behind_sni_mux"`
-	DirectPort       int                            `json:"direct_port"`
-	TransitPort      int                            `json:"transit_port"`
-	RealityPublicKey string                         `json:"reality_public_key"`
-	RealityShortID   string                         `json:"reality_short_id"`
-	HostLabelBase    string                         `json:"host_label_base"`
-	ClientTransport  string                         `json:"client_transport"`
-	TransitTransport string                         `json:"transit_transport"`
-	IPProviderID     *int64                         `json:"ip_provider_id"`
-	IPProviderMeta   map[string]string              `json:"ip_provider_meta"`
-	DNSProviderID    *int64                         `json:"dns_provider_id"`
-	DNSProviderMeta  map[string]string              `json:"dns_provider_meta"`
-	Enabled          bool                           `json:"enabled"`
-	LastSeenAt       *time.Time                     `json:"last_seen_at"`
-	LastXrayVersion  string                         `json:"last_xray_version"`
-	LastCoreVersion  string                         `json:"last_core_version"`
-	LastConfigHash   string                         `json:"last_config_hash"`
-	LastError        string                         `json:"last_error"`
-	CreatedAt        time.Time                      `json:"created_at"`
-	UpdatedAt        time.Time                      `json:"updated_at"`
+	ID               int64                           `json:"id"`
+	Name             string                          `json:"name"`
+	ConnectionMode   string                          `json:"connection_mode"`
+	AgentID          string                          `json:"agent_id,omitempty"`
+	Tunnel           *NodeTunnelStatusDTO            `json:"tunnel,omitempty"`
+	AgentAddr        string                          `json:"agent_addr"`
+	CoreType         string                          `json:"core_type"`
+	CoreConfigured   bool                            `json:"core_configured"`
+	CoreRunning      bool                            `json:"core_running"`
+	AgentVersion     string                          `json:"agent_version"`
+	InstalledCores   []proto.InstalledCoreInfo       `json:"installed_cores"`
+	CoreConfig       json.RawMessage                 `json:"core_config"`
+	ClientInbounds   []core.ClientInboundDescriptor  `json:"client_inbounds"`
+	TransitInbounds  []core.TransitInboundDescriptor `json:"transit_inbounds"`
+	ConfigMode       string                          `json:"config_mode"`
+	PublicIPv4       string                          `json:"public_ipv4"`
+	PublicIPv6       string                          `json:"public_ipv6"`
+	PublicDomain     string                          `json:"public_domain"`
+	PublishIPv6      bool                            `json:"publish_ipv6"`
+	WGIP             string                          `json:"wg_ip"`
+	RealityMode      string                          `json:"reality_mode"`
+	RealitySNI       string                          `json:"reality_sni"`
+	RealityDest      string                          `json:"reality_dest"`
+	CoverTLSPort     int                             `json:"cover_tls_port"`
+	ExitSNIMux       bool                            `json:"exit_sni_mux"`
+	BehindSNIMux     bool                            `json:"behind_sni_mux"`
+	DirectPort       int                             `json:"direct_port"`
+	TransitPort      int                             `json:"transit_port"`
+	RealityPublicKey string                          `json:"reality_public_key"`
+	RealityShortID   string                          `json:"reality_short_id"`
+	HostLabelBase    string                          `json:"host_label_base"`
+	ClientTransport  string                          `json:"client_transport"`
+	TransitTransport string                          `json:"transit_transport"`
+	IPProviderID     *int64                          `json:"ip_provider_id"`
+	IPProviderMeta   map[string]string               `json:"ip_provider_meta"`
+	DNSProviderID    *int64                          `json:"dns_provider_id"`
+	DNSProviderMeta  map[string]string               `json:"dns_provider_meta"`
+	Enabled          bool                            `json:"enabled"`
+	LastSeenAt       *time.Time                      `json:"last_seen_at"`
+	LastXrayVersion  string                          `json:"last_xray_version"`
+	LastCoreVersion  string                          `json:"last_core_version"`
+	LastConfigHash   string                          `json:"last_config_hash"`
+	LastError        string                          `json:"last_error"`
+	CreatedAt        time.Time                       `json:"created_at"`
+	UpdatedAt        time.Time                       `json:"updated_at"`
 }
 
 // CoreFieldOptionDTO describes an allowed enum option for a core config field.
@@ -702,15 +703,16 @@ type GatewayDTO struct {
 
 // ChainHopDTO represents one ordered hop within a ChainDTO.
 type ChainHopDTO struct {
-	ID            int64  `json:"id"`
-	HopOrder      int    `json:"hop_order"`
-	Kind          string `json:"kind"`
-	NodeID        *int64 `json:"node_id"`
-	NodeName      string `json:"node_name"`
-	GatewayID     *int64 `json:"gateway_id"`
-	GatewayName   string `json:"gateway_name"`
-	TransitFamily string `json:"transit_family"`
-	TransitUUID   string `json:"transit_uuid"`
+	ID                int64  `json:"id"`
+	HopOrder          int    `json:"hop_order"`
+	Kind              string `json:"kind"`
+	NodeID            *int64 `json:"node_id"`
+	NodeName          string `json:"node_name"`
+	GatewayID         *int64 `json:"gateway_id"`
+	GatewayName       string `json:"gateway_name"`
+	TransitFamily     string `json:"transit_family"`
+	TransitInboundTag string `json:"transit_inbound_tag"`
+	TransitUUID       string `json:"transit_uuid"`
 }
 
 // ChainDTO represents a multi-hop proxy chain and its ordered hops.
@@ -911,6 +913,7 @@ func NodeToDTO(n store.Node) NodeDTO {
 		InstalledCores:   parseInstalledCoresOrEmpty(n.InstalledCoresJSON),
 		CoreConfig:       normalizeNodeCoreConfigDTO(n, coreType, clientTransport, transitTransport),
 		ClientInbounds:   resolveNodeClientInboundsDTO(n, coreType),
+		TransitInbounds:  resolveNodeTransitInboundsDTO(n, coreType),
 		ConfigMode:       configMode,
 		PublicIPv4:       n.PublicIPv4,
 		PublicIPv6:       n.PublicIPv6,
@@ -958,6 +961,19 @@ func resolveNodeClientInboundsDTO(n store.Node, coreType string) []core.ClientIn
 	descs, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(nc))
 	if err != nil || len(descs) == 0 {
 		return []core.ClientInboundDescriptor{}
+	}
+	return descs
+}
+
+func resolveNodeTransitInboundsDTO(n store.Node, coreType string) []core.TransitInboundDescriptor {
+	if coreType == core.CoreTypeNone || coreType == core.CoreTypeHAProxy {
+		return []core.TransitInboundDescriptor{}
+	}
+	nc := storeNodeToGraphConfig(n)
+	nc.CoreType = coreType
+	descs, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(nc))
+	if err != nil || len(descs) == 0 {
+		return []core.TransitInboundDescriptor{}
 	}
 	return descs
 }
@@ -1236,15 +1252,16 @@ func chainToDTO(c store.Chain, nodeNames, gatewayNames map[int64]string) ChainDT
 			}
 		}
 		hops = append(hops, ChainHopDTO{
-			ID:            h.ID,
-			HopOrder:      h.HopOrder,
-			Kind:          kind,
-			NodeID:        nodeIDPtr,
-			NodeName:      nodeName,
-			GatewayID:     gwIDPtr,
-			GatewayName:   gwName,
-			TransitFamily: tf,
-			TransitUUID:   h.TransitUUID,
+			ID:                h.ID,
+			HopOrder:          h.HopOrder,
+			Kind:              kind,
+			NodeID:            nodeIDPtr,
+			NodeName:          nodeName,
+			GatewayID:         gwIDPtr,
+			GatewayName:       gwName,
+			TransitFamily:     tf,
+			TransitInboundTag: h.TransitInboundTag,
+			TransitUUID:       h.TransitUUID,
 		})
 	}
 	var gwID *int64

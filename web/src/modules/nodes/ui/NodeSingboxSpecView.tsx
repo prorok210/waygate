@@ -8,6 +8,7 @@ import { resolveSingboxGlobalValues } from '../model/singboxModel';
 import { getProtocolToneClass } from '../model/transportTone';
 import { CopyableSpecValue, SpecCard, SpecRow } from './NodeCoreReadOnlyParts';
 import { NodeSingboxInboundsSpecCard } from './NodeSingboxInboundsSpecCard';
+import { NodeTransitInboundsSpecCard } from './NodeTransitInboundsSpecCard';
 
 function truncateMiddle(value: string, head = 16, tail = 6): string {
   if (value.length <= head + tail + 1) return value;
@@ -56,6 +57,7 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
   return (
     <div data-testid="node-singbox-spec-view" className="flex flex-col gap-4">
       <NodeSingboxInboundsSpecCard node={node} coreConfig={coreConfig} chains={chains} nodes={nodes} />
+      <NodeTransitInboundsSpecCard coreKind="singbox" node={node} coreConfig={coreConfig} chains={chains} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <SpecCard title={t('cores.xrayForm.transitIdentityTitle')}>

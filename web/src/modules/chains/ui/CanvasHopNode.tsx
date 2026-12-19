@@ -14,7 +14,12 @@ import { formatHopMetadataLine } from '../model/chainEntryPort';
 import { type ChainDragItemData, scaleSortableTransform } from '../model/dragHelpers';
 import { getHopGatewayOptions, getHopNodeOptions } from '../model/graphValidation';
 import { type InlineProbeState, stateToDataAttr } from '../model/probeStates';
+import {
+  findFirstCompatibleTransitInboundTag,
+  getNodeTransitInbounds,
+} from '../model/transitInboundValidation';
 import { CanvasHopTargetSelect } from './CanvasHopTargetSelect';
+import { CanvasHopTransitInboundSelect } from './CanvasHopTransitInboundSelect';
 
 export interface CanvasHopNodeProps {
   hop: ChainHopDraft;
@@ -113,6 +118,12 @@ export function CanvasHopNode({
   const hopIssues = issues.filter((issue) => issue.hopIndex === index);
   const wg0BlockedByGateway = isWg0ForbiddenAt(draft.hops, index);
   const recommendIpv6 = hop.kind === 'node' && isHAProxySourceHop(draft.hops, index, nodesById);
+  const transitInbounds = getNodeTransitInbounds(selectedNode);
+  const showTransitInboundSelect =
+    index > 0 &&
+    hop.kind === 'node' &&
+    hop.transitFamily !== 'wg0' &&
+    (transitInbounds.length > 1 || hop.transitInboundTag.trim() !== '');
 
   const roleLabel =
     role === 'client_termination'
@@ -133,16 +144,22 @@ export function CanvasHopNode({
         nodeId: null,
         gatewayId: firstGw ? firstGw.id : null,
         transitFamily: 'auto',
+        transitInboundTag: '',
         transitUuid: '',
       });
     } else {
       const firstNode = nodeOptions.find((o) => !o.disabled)?.item ?? null;
+      const prevHop = index > 0 ? draft.hops[index - 1] : undefined;
+      const prevNode =
+        prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
+      const autoTag = findFirstCompatibleTransitInboundTag(prevNode, firstNode);
       onChange(index, {
         ...hop,
         kind: 'node',
         nodeId: firstNode ? firstNode.id : null,
         gatewayId: null,
         transitFamily: 'ipv4',
+        transitInboundTag: autoTag ?? '',
         transitUuid: '',
       });
     }
@@ -305,8 +322,22 @@ export function CanvasHopNode({
         nodeOptions={nodeOptions}
         gatewayOptions={gatewayOptions}
         onKindChange={handleKindChange}
-        onSelectNode={(nodeId) => onChange(index, { ...hop, nodeId })}
-        onSelectGateway={(gatewayId) => onChange(index, { ...hop, gatewayId })}
+        onSelectNode={(nodeId) => {
+          const nextNode = nodeId !== null ? nodesById.get(nodeId) : undefined;
+          const prevHop = index > 0 ? draft.hops[index - 1] : undefined;
+          const prevNode =
+            prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
+          const autoTag =
+            index > 0 && hop.transitFamily !== 'wg0'
+              ? findFirstCompatibleTransitInboundTag(prevNode, nextNode)
+              : null;
+          onChange(index, {
+            ...hop,
+            nodeId,
+            transitInboundTag: autoTag ?? '',
+          });
+        }}
+        onSelectGateway={(gatewayId) => onChange(index, { ...hop, gatewayId, transitInboundTag: '' })}
       />
 
       <span
@@ -341,6 +372,7 @@ export function CanvasHopNode({
                 onChange(index, {
                   ...hop,
                   transitFamily: nextVal as ChainHopTransitFamily,
+                  transitInboundTag: nextVal === 'wg0' ? '' : hop.transitInboundTag,
                 })
               }
             >
@@ -355,6 +387,15 @@ export function CanvasHopNode({
           </div>
         )}
       </div>
+
+      {showTransitInboundSelect ? (
+        <CanvasHopTransitInboundSelect
+          index={index}
+          value={hop.transitInboundTag}
+          transitInbounds={transitInbounds}
+          onChange={(nextTag) => onChange(index, { ...hop, transitInboundTag: nextTag })}
+        />
+      ) : null}
 
       {recommendIpv6 ? (
         <Pill size="xs" className="w-fit border-info/35 bg-info-tint text-info">

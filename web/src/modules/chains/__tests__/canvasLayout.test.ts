@@ -47,9 +47,33 @@ const EDGE_LABELS: CanvasEdgeLabels = {
 };
 
 const THREE_HOPS: ChainHopDraft[] = [
-  { clientKey: 'h0', kind: 'node', nodeId: 1, gatewayId: null, transitFamily: 'ipv4', transitUuid: '' },
-  { clientKey: 'h1', kind: 'node', nodeId: 2, gatewayId: null, transitFamily: 'wg0', transitUuid: '' },
-  { clientKey: 'h2', kind: 'gateway', nodeId: null, gatewayId: 10, transitFamily: 'auto', transitUuid: '' },
+  {
+    clientKey: 'h0',
+    kind: 'node',
+    nodeId: 1,
+    gatewayId: null,
+    transitFamily: 'ipv4',
+    transitInboundTag: '',
+    transitUuid: '',
+  },
+  {
+    clientKey: 'h1',
+    kind: 'node',
+    nodeId: 2,
+    gatewayId: null,
+    transitFamily: 'wg0',
+    transitInboundTag: '',
+    transitUuid: '',
+  },
+  {
+    clientKey: 'h2',
+    kind: 'gateway',
+    nodeId: null,
+    gatewayId: 10,
+    transitFamily: 'auto',
+    transitInboundTag: '',
+    transitUuid: '',
+  },
 ];
 
 describe('canvasLayout zoom & auto-fit math', () => {

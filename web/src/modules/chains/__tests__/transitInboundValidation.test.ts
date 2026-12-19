@@ -1,0 +1,351 @@
+import { describe, expect, it } from 'vitest';
+import type { NodeDTO } from '@/api/types';
+import { MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
+import { type ChainDraft, buildCreateChainPayload, draftFromChain, isDraftDirty } from '../model/chainDraft';
+import { analyzeChainDraft } from '../model/graphValidation';
+import {
+  findFirstCompatibleTransitInboundTag,
+  getNodeTransitInbounds,
+  resolveNodeTransitInbound,
+} from '../model/transitInboundValidation';
+
+const singboxEntry: NodeDTO = {
+  ...MOCK_NODES[0]!,
+  id: 101,
+  name: 'sb-entry-01',
+  core_type: 'singbox',
+  public_ipv4: '198.51.100.11',
+  public_ipv6: '2001:db8::11',
+  wg_ip: '10.250.0.11',
+  core_config: {
+    transit_port: 8444,
+    transit_transport: 'vision',
+  },
+  transit_inbounds: undefined,
+};
+
+const xrayPrimaryXhttpOnly: NodeDTO = {
+  ...MOCK_NODES[0]!,
+  id: 102,
+  name: 'xray-exit-xhttp',
+  core_type: 'xray',
+  public_ipv4: '198.51.100.12',
+  public_ipv6: '2001:db8::12',
+  wg_ip: '10.250.0.12',
+  transit_port: 8444,
+  transit_transport: 'xhttp',
+  core_config: {
+    transit_transport: 'xhttp',
+    transit_port: 8444,
+  },
+  transit_inbounds: undefined,
+};
+
+const xrayMultiTransit: NodeDTO = {
+  ...xrayPrimaryXhttpOnly,
+  id: 103,
+  name: 'xray-exit-multi',
+  transit_inbounds: [
+    {
+      tag: '',
+      is_default: true,
+      enabled: true,
+      protocol: 'vless',
+      network: 'tcp',
+      transport: 'xhttp',
+      security_mode: 'reality',
+      listen_port: 8444,
+      listen_scope: 'public',
+      published_port: 8444,
+      sni: 'exit.example.com',
+      wire_tag_prefix: 'transit',
+    },
+    {
+      tag: 'sb-off',
+      is_default: false,
+      enabled: false,
+      protocol: 'vless',
+      network: 'tcp',
+      transport: 'vision',
+      security_mode: 'reality',
+      listen_port: 8445,
+      listen_scope: 'public',
+      published_port: 8445,
+      sni: 'off.example.com',
+      wire_tag_prefix: 'transit-sb-off',
+    },
+    {
+      tag: 'sb-grpc',
+      label: 'Singbox gRPC',
+      is_default: false,
+      enabled: true,
+      protocol: 'vless',
+      network: 'tcp',
+      transport: 'grpc',
+      security_mode: 'tls',
+      listen_port: 8446,
+      listen_scope: 'public',
+      published_port: 8446,
+      sni: 'grpc.example.com',
+      wire_tag_prefix: 'transit-sb-grpc',
+    },
+  ],
+};
+
+function makeDraft(overrides: Partial<ChainDraft> = {}): ChainDraft {
+  return {
+    name: 'sb-to-xray',
+    label: 'SB to Xray',
+    entryPort: 0,
+    clientInboundTag: '',
+    egressMode: 'direct',
+    gatewayId: null,
+    enabled: true,
+    hops: [
+      {
+        clientKey: 'h0',
+        kind: 'node',
+        nodeId: singboxEntry.id,
+        gatewayId: null,
+        transitFamily: 'ipv4',
+        transitInboundTag: '',
+        transitUuid: '',
+      },
+      {
+        clientKey: 'h1',
+        kind: 'node',
+        nodeId: xrayPrimaryXhttpOnly.id,
+        gatewayId: null,
+        transitFamily: 'ipv4',
+        transitInboundTag: '',
+        transitUuid: '',
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe('transitInboundValidation & cross-core chain graph validation', () => {
+  it('flags sing-box -> Xray (primary xhttp) as invalid with an actionable hint', () => {
+    const analysis = analyzeChainDraft(makeDraft(), {
+      nodes: [singboxEntry, xrayPrimaryXhttpOnly],
+      gateways: MOCK_GATEWAYS,
+      editingChainId: null,
+    });
+
+    expect(analysis.valid).toBe(false);
+    const err = analysis.issues.find((i) => i.severity === 'error');
+    expect(err).toBeDefined();
+    expect(err?.message).toMatch(/xhttp/i);
+    expect(err?.message).toMatch(/vision|ws|grpc/i);
+    expect(err?.message).toMatch(/wg0/i);
+  });
+
+  it('accepts sing-box -> Xray when hop selects an enabled compatible named transit inbound', () => {
+    const draft = makeDraft({
+      hops: [
+        {
+          clientKey: 'h0',
+          kind: 'node',
+          nodeId: singboxEntry.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: '',
+          transitUuid: '',
+        },
+        {
+          clientKey: 'h1',
+          kind: 'node',
+          nodeId: xrayMultiTransit.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: 'sb-grpc',
+          transitUuid: '',
+        },
+      ],
+    });
+    const analysis = analyzeChainDraft(draft, {
+      nodes: [singboxEntry, xrayMultiTransit],
+      gateways: MOCK_GATEWAYS,
+      editingChainId: null,
+    });
+
+    expect(analysis.valid).toBe(true);
+    expect(analysis.issues.filter((i) => i.severity === 'error')).toHaveLength(0);
+  });
+
+  it('auto-selects the first enabled compatible transit inbound for sing-box -> Xray(xhttp)', () => {
+    expect(findFirstCompatibleTransitInboundTag(singboxEntry, xrayPrimaryXhttpOnly)).toBeNull();
+    expect(findFirstCompatibleTransitInboundTag(singboxEntry, xrayMultiTransit)).toBe('sb-grpc');
+    // Xray -> Xray keeps primary (returns null).
+    expect(findFirstCompatibleTransitInboundTag(xrayPrimaryXhttpOnly, xrayMultiTransit)).toBeNull();
+  });
+
+  it('rejects unknown, disabled, hop0, wg0, and gateway transit_inbound_tag values', () => {
+    const baseOpts = {
+      nodes: [singboxEntry, xrayMultiTransit],
+      gateways: MOCK_GATEWAYS,
+      editingChainId: null,
+    };
+
+    const unknown = analyzeChainDraft(
+      makeDraft({
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: singboxEntry.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+          {
+            clientKey: 'h1',
+            kind: 'node',
+            nodeId: xrayMultiTransit.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: 'missing-inb',
+            transitUuid: '',
+          },
+        ],
+      }),
+      baseOpts,
+    );
+    expect(unknown.valid).toBe(false);
+    expect(unknown.issues.some((i) => /missing-inb/i.test(i.message))).toBe(true);
+
+    const disabled = analyzeChainDraft(
+      makeDraft({
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: singboxEntry.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+          {
+            clientKey: 'h1',
+            kind: 'node',
+            nodeId: xrayMultiTransit.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: 'sb-off',
+            transitUuid: '',
+          },
+        ],
+      }),
+      baseOpts,
+    );
+    expect(disabled.valid).toBe(false);
+    expect(disabled.issues.some((i) => /disabled/i.test(i.message))).toBe(true);
+
+    const onWg0 = analyzeChainDraft(
+      makeDraft({
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: singboxEntry.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+          {
+            clientKey: 'h1',
+            kind: 'node',
+            nodeId: xrayMultiTransit.id,
+            gatewayId: null,
+            transitFamily: 'wg0',
+            transitInboundTag: 'sb-grpc',
+            transitUuid: '',
+          },
+        ],
+      }),
+      baseOpts,
+    );
+    expect(onWg0.valid).toBe(false);
+    expect(onWg0.issues.some((i) => /wg0/i.test(i.message))).toBe(true);
+
+    const onHop0 = analyzeChainDraft(
+      makeDraft({
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: xrayMultiTransit.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: 'sb-grpc',
+            transitUuid: '',
+          },
+        ],
+      }),
+      baseOpts,
+    );
+    expect(onHop0.valid).toBe(false);
+    expect(onHop0.issues.some((i) => /entry hop/i.test(i.message))).toBe(true);
+  });
+
+  it('synthesizes primary descriptor when NodeDTO.transit_inbounds is absent and round-trips draft payload', () => {
+    const list = getNodeTransitInbounds(xrayPrimaryXhttpOnly);
+    expect(list).toHaveLength(1);
+    expect(resolveNodeTransitInbound(xrayPrimaryXhttpOnly, '')?.transport).toBe('xhttp');
+
+    const chain = {
+      id: 9,
+      name: 'sb-grpc-chain',
+      label: 'SB gRPC',
+      entry_port: 0,
+      client_inbound_tag: '',
+      egress_mode: 'direct' as const,
+      gateway_id: null,
+      enabled: true,
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+      hops: [
+        {
+          id: 1,
+          hop_order: 0,
+          kind: 'node' as const,
+          node_id: singboxEntry.id,
+          node_name: singboxEntry.name,
+          gateway_id: null,
+          gateway_name: '',
+          transit_family: 'ipv4' as const,
+          transit_inbound_tag: '',
+          transit_uuid: '',
+        },
+        {
+          id: 2,
+          hop_order: 1,
+          kind: 'node' as const,
+          node_id: xrayMultiTransit.id,
+          node_name: xrayMultiTransit.name,
+          gateway_id: null,
+          gateway_name: '',
+          transit_family: 'ipv4' as const,
+          transit_inbound_tag: 'sb-grpc',
+          transit_uuid: '',
+        },
+      ],
+    };
+    const draft = draftFromChain(chain);
+    expect(draft.hops[1]?.transitInboundTag).toBe('sb-grpc');
+    expect(isDraftDirty(draft, draft)).toBe(false);
+
+    const edited: ChainDraft = {
+      ...draft,
+      hops: [draft.hops[0]!, { ...draft.hops[1]!, transitInboundTag: '' }],
+    };
+    expect(isDraftDirty(edited, draft)).toBe(true);
+
+    const payload = buildCreateChainPayload(draft);
+    expect(payload.hops[1]?.transit_inbound_tag).toBe('sb-grpc');
+  });
+});

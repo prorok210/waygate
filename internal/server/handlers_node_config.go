@@ -645,6 +645,7 @@ func xrayDefaultConfigMap() map[string]any {
 		"x_padding_bytes":         xray.DefaultXPaddingBytes,
 		"domain_strategy":         xray.DomainStrategyAsIs,
 		"block_private_ips":       "auto",
+		"transit_inbounds":        []any{},
 	}
 }
 
@@ -766,6 +767,7 @@ func xrayCoreAdvancedFields() []CoreFieldMetadataDTO {
 		{Name: "sockopt", Label: "Socket Options", Type: "object"},
 		{Name: "sniffing", Label: "Inbound Sniffing", Type: "object"},
 		{Name: "client_inbounds", Label: "Additional Client Inbounds", Type: "array"},
+		{Name: "transit_inbounds", Label: "Additional Transit Inbounds", Type: "array"},
 	}
 }
 
@@ -823,6 +825,7 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 		"block_private_ips":         "auto",
 		"sniff":                     true,
 		"client_inbounds":           []any{},
+		"transit_inbounds":          []any{},
 	}
 	dto.Fields = []CoreFieldMetadataDTO{
 		{
@@ -868,5 +871,6 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 		},
 		{Name: "sniff", Label: "Sniff Connections", Type: "boolean", Default: true},
 		{Name: "client_inbounds", Label: "Client Inbounds", Type: "array"},
+		{Name: "transit_inbounds", Label: "Transit Inbounds", Type: "array"},
 	}
 }

@@ -1032,7 +1032,41 @@ func (s *ClusterSyncer) validateCandidatePostDriverChecks(
 	if err := validateCandidateClientInboundRefs(reg, candidateNode, candidateCtx, prevNodes, mergedNodes, chains); err != nil {
 		return err
 	}
+	if err := validateCandidateTransitInboundRefs(reg, candidateNode, candidateCtx, chains); err != nil {
+		return err
+	}
 	return s.validateCandidateDedicatedMirrorPorts(ctx, candidateNode)
+}
+
+func validateCandidateTransitInboundRefs(
+	reg *core.Registry,
+	candidateNode store.Node,
+	candidateCtx core.NodeContext,
+	chains []store.Chain,
+) error {
+	if len(chains) == 0 {
+		return nil
+	}
+	inbounds, err := core.ResolveNodeTransitInbounds(reg, candidateCtx)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrConfigValidation, err)
+	}
+	for _, ch := range chains {
+		for _, hop := range ch.Hops {
+			tag := strings.TrimSpace(hop.TransitInboundTag)
+			if tag == "" || !hop.IsNode() || hop.NodeIDValue() != candidateNode.ID {
+				continue
+			}
+			desc, found := core.FindTransitInbound(inbounds, tag)
+			if !found {
+				return fmt.Errorf("%w: cannot remove or rename transit_inbound %q on node %q while chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
+			}
+			if !desc.Enabled && ch.Enabled && ch.EgressMode != xray.ChainModeBlackhole {
+				return fmt.Errorf("%w: cannot disable transit_inbound %q on node %q while enabled chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
+			}
+		}
+	}
+	return nil
 }
 
 func validateCandidateClientInboundRefs(

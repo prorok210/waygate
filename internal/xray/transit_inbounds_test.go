@@ -1,0 +1,411 @@
+package xray
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestValidateTransitInboundTag(t *testing.T) {
+	t.Parallel()
+
+	valid := []string{"a", "sb-vision-8445", "grpc_tls_1", "edge2exit"}
+	for _, tag := range valid {
+		got, err := ValidateTransitInboundTag(tag)
+		require.NoError(t, err, "tag=%q", tag)
+		assert.Equal(t, tag, got)
+	}
+
+	invalid := []string{
+		"",
+		"default",
+		"primary",
+		"api",
+		"client",
+		"transit",
+		"direct",
+		"block",
+		"blackhole",
+		"v4",
+		"v6",
+		"wg",
+		"wg-tcp",
+		"client-a",
+		"transit-a",
+		"transit2",
+		"api-1",
+		"egress-1",
+		"chain-1",
+		"edge-v4",
+		"edge-v6",
+		"edge-wg",
+		"edge-wg-tcp",
+		"a--b",
+		"edge-",
+		"-edge",
+		"UPPER",
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}
+	for _, tag := range invalid {
+		_, err := ValidateTransitInboundTag(tag)
+		assert.Error(t, err, "expected tag %q to be rejected", tag)
+	}
+}
+
+func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
+	t.Parallel()
+
+	kp1, err := GenerateRealityKeypair()
+	require.NoError(t, err)
+	kp2, err := GenerateRealityKeypair()
+	require.NoError(t, err)
+	kp3, err := GenerateRealityKeypair()
+	require.NoError(t, err)
+
+	xrayEntry := NodeConfig{
+		ID:                1,
+		Name:              "xray-entry",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.1",
+		PublicIPv6:        "2001:db8::1",
+		RealityMode:       RealityModeSelfSteal,
+		RealitySNI:        "entry.example.com",
+		CoverTLSPort:      9443,
+		TransitPort:       8444,
+		ClientTransport:   ClientTransportXHTTP,
+		TransitTransport:  TransitTransportXHTTP,
+		RealityPrivateKey: kp1.PrivateKey,
+		RealityPublicKey:  kp1.PublicKey,
+		RealityShortID:    kp1.ShortID,
+		Enabled:           true,
+	}
+
+	sbEntry := NodeConfig{
+		ID:                2,
+		Name:              "sb-entry",
+		CoreType:          CoreTypeSingbox,
+		PublicIPv4:        "198.51.100.2",
+		PublicIPv6:        "2001:db8::2",
+		RealityMode:       RealityModeSelfSteal,
+		RealitySNI:        "sb.example.com",
+		CoverTLSPort:      9443,
+		TransitPort:       8444,
+		RealityPrivateKey: kp2.PrivateKey,
+		RealityPublicKey:  kp2.PublicKey,
+		RealityShortID:    kp2.ShortID,
+		CoreConfigJSON: `{
+			"transit_port": 8444,
+			"transit_transport": "vision",
+			"client_inbounds": [{"tag":"hy2-8443","protocol":"hysteria2","port":8443,"security_mode":"tls","tls_cert_file":"/etc/ssl/hy2.crt","tls_key_file":"/etc/ssl/hy2.key"}]
+		}`,
+		Enabled: true,
+	}
+
+	exitNode := NodeConfig{
+		ID:                3,
+		Name:              "xray-exit",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.3",
+		PublicIPv6:        "2001:db8::3",
+		PublicDomain:      "exit.example.com",
+		RealityMode:       RealityModeSelfSteal,
+		RealitySNI:        "exit.example.com",
+		CoverTLSPort:      9443,
+		TransitPort:       8444,
+		ClientTransport:   ClientTransportXHTTP,
+		TransitTransport:  TransitTransportXHTTP,
+		RealityPrivateKey: kp3.PrivateKey,
+		RealityPublicKey:  kp3.PublicKey,
+		RealityShortID:    kp3.ShortID,
+		TLSCertsDir:       "/var/lib/waygate/tls",
+		CoreConfigJSON: `{
+			"transit_transport": "xhttp",
+			"transit_port": 8444,
+			"transit_inbounds": [
+				{
+					"tag": "sb-vision",
+					"label": "Singbox Vision",
+					"port": 8445,
+					"transport": "vision",
+					"security_mode": "reality",
+					"reality_mode": "external",
+					"reality_sni": "vision.example.com",
+					"reality_dest": "vision.example.com:443",
+					"client_fingerprint": "chrome"
+				},
+				{
+					"tag": "sb-grpc",
+					"label": "Singbox gRPC TLS",
+					"port": 8446,
+					"transport": "grpc",
+					"security_mode": "tls",
+					"tls_cert_source": "managed_acme",
+					"tls_acme_challenge": "dns01",
+					"tls_sni": "grpc-tr.example.com",
+					"tls_alpn": ["h2"]
+				}
+			]
+		}`,
+		Enabled: true,
+	}
+
+	state := ClusterState{
+		Nodes: []NodeConfig{xrayEntry, sbEntry, exitNode},
+		Chains: []ChainConfig{
+			{
+				ID:         1,
+				Name:       "xray-to-exit-xhttp",
+				EgressMode: ChainModeDirect,
+				Enabled:    true,
+				Hops: []ChainHopConfig{
+					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: xrayEntry.ID},
+					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exitNode.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+				},
+			},
+			{
+				ID:         2,
+				Name:       "sb-to-exit-vision",
+				EgressMode: ChainModeDirect,
+				Enabled:    true,
+				Hops: []ChainHopConfig{
+					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbEntry.ID},
+					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exitNode.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "sb-vision", TransitUUID: "22222222-2222-4222-8222-222222222222"},
+				},
+			},
+			{
+				ID:         3,
+				Name:       "sb-to-exit-grpc",
+				EgressMode: ChainModeDirect,
+				Enabled:    true,
+				Hops: []ChainHopConfig{
+					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbEntry.ID},
+					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exitNode.ID, TransitFamily: TransitFamilyIPv6, TransitInboundTag: "sb-grpc", TransitUUID: "33333333-3333-4333-8333-333333333333"},
+				},
+			},
+		},
+		Bindings: []SubscriptionBinding{
+			{XrayEmail: "alice@example.com", SubToken: "tok1", ChainID: 1, ClientUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Status: UserStatusActive, Enabled: true},
+			{XrayEmail: "alice@example.com", SubToken: "tok1", ChainID: 2, ClientUUID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", Status: UserStatusActive, Enabled: true},
+		},
+	}
+
+	// Managed ACME TLS specs include named transit inbound.
+	specs, err := ExtractNodeManagedTLSSpecs(exitNode)
+	require.NoError(t, err)
+	require.Len(t, specs, 1)
+	assert.Equal(t, "grpc-tr.example.com", specs[0].Domain)
+	assert.Equal(t, TLSACMEChallengeDNS01, specs[0].ChallengeType)
+
+	// External REALITY dests include named transit inbound.
+	assert.Contains(t, CollectNodeExternalRealityDests(exitNode), "vision.example.com:443")
+
+	// Exit node renders 3 distinct transit listeners with isolated routing rules.
+	exitCfg, err := BuildNodeConfig(state, exitNode.Name)
+	require.NoError(t, err)
+	inbByTag := make(map[string]InboundConfig, len(exitCfg.Inbounds))
+	for _, inb := range exitCfg.Inbounds {
+		inbByTag[inb.Tag] = inb
+		assert.NotEqual(t, "alice@example.com", inb.Tag)
+	}
+	require.Contains(t, inbByTag, "transit-v4")
+	require.Contains(t, inbByTag, "transit-sb-vision-v4")
+	require.Contains(t, inbByTag, "transit-sb-grpc-v6")
+	assert.Equal(t, 8444, inbByTag["transit-v4"].Port)
+	assert.Equal(t, "xhttp", inbByTag["transit-v4"].StreamSettings.Network)
+	assert.Equal(t, 8445, inbByTag["transit-sb-vision-v4"].Port)
+	assert.Equal(t, "tcp", inbByTag["transit-sb-vision-v4"].StreamSettings.Network)
+	assert.Equal(t, "reality", inbByTag["transit-sb-vision-v4"].StreamSettings.Security)
+	assert.Equal(t, 8446, inbByTag["transit-sb-grpc-v6"].Port)
+	assert.Equal(t, "grpc", inbByTag["transit-sb-grpc-v6"].StreamSettings.Network)
+	assert.Equal(t, "tls", inbByTag["transit-sb-grpc-v6"].StreamSettings.Security)
+	require.NotNil(t, inbByTag["transit-sb-grpc-v6"].StreamSettings.TLSSettings)
+	assert.Contains(t, inbByTag["transit-sb-grpc-v6"].StreamSettings.TLSSettings.Certificates[0].CertificateFile, "grpc-tr.example.com")
+
+	// Verify routing rules isolate each transit inbound group.
+	foundPrimaryRule, foundVisionRule, foundGRPCRule := false, false, false
+	for _, r := range exitCfg.Routing.Rules {
+		if len(r.User) == 1 && r.User[0] == "transit-c1-h1" {
+			assert.Equal(t, []string{"transit-v4"}, r.InboundTag)
+			foundPrimaryRule = true
+		}
+		if len(r.User) == 1 && r.User[0] == "transit-c2-h1" {
+			assert.Equal(t, []string{"transit-sb-vision-v4"}, r.InboundTag)
+			foundVisionRule = true
+		}
+		if len(r.User) == 1 && r.User[0] == "transit-c3-h1" {
+			assert.Equal(t, []string{"transit-sb-grpc-v6"}, r.InboundTag)
+			foundGRPCRule = true
+		}
+	}
+	assert.True(t, foundPrimaryRule)
+	assert.True(t, foundVisionRule)
+	assert.True(t, foundGRPCRule)
+
+	// Verify sing-box entry node plans dial ports 8445 (vision, chrome fp) and 8446 (grpc, tls).
+	sbPlan, err := BuildSingboxNodePlan(state, sbEntry.Name)
+	require.NoError(t, err)
+	outByTag := make(map[string]SingboxNextHopOutboundPlan, len(sbPlan.NextHopOutbounds))
+	for _, ob := range sbPlan.NextHopOutbounds {
+		outByTag[ob.Tag] = ob
+	}
+	require.Contains(t, outByTag, "hop-c2-h1")
+	assert.Equal(t, 8445, outByTag["hop-c2-h1"].Port)
+	assert.Equal(t, TransitTransportVision, outByTag["hop-c2-h1"].Transport)
+	assert.Equal(t, SecurityModeReality, outByTag["hop-c2-h1"].SecurityMode)
+	assert.Equal(t, "chrome", outByTag["hop-c2-h1"].Fingerprint)
+	assert.Equal(t, "vision.example.com", outByTag["hop-c2-h1"].RealitySNI)
+
+	require.Contains(t, outByTag, "hop-c3-h1")
+	assert.Equal(t, 8446, outByTag["hop-c3-h1"].Port)
+	assert.Equal(t, TransitTransportGRPC, outByTag["hop-c3-h1"].Transport)
+	assert.Equal(t, SecurityModeTLS, outByTag["hop-c3-h1"].SecurityMode)
+	assert.Equal(t, "grpc-tr.example.com", outByTag["hop-c3-h1"].TLSSNI)
+	assert.Equal(t, "2001:db8::3", outByTag["hop-c3-h1"].Address)
+
+	// Subscriptions strictly exclude transit inbounds (only entry node endpoints are published).
+	eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+	for _, ep := range eps {
+		assert.NotEqual(t, exitNode.Name, ep.NodeName, "exit transit node must never leak into subscriptions")
+		assert.NotEqual(t, 8445, ep.Port)
+		assert.NotEqual(t, 8446, ep.Port)
+	}
+
+	// Verify Xray exit node has zero client users on transit inbounds.
+	for _, inb := range exitCfg.Inbounds {
+		if inb.Tag == "api" {
+			continue
+		}
+		rawSettings, _ := json.Marshal(inb.Settings)
+		assert.NotContains(t, string(rawSettings), "alice@example.com")
+	}
+}
+
+func TestMultiTransitInboundsFailClosedValidation(t *testing.T) {
+	t.Parallel()
+
+	kp, err := GenerateRealityKeypair()
+	require.NoError(t, err)
+
+	sbNode := NodeConfig{
+		ID:                1,
+		Name:              "sb-entry",
+		CoreType:          CoreTypeSingbox,
+		PublicIPv4:        "198.51.100.1",
+		RealitySNI:        "sb.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		Enabled:           true,
+	}
+	xrayExit := NodeConfig{
+		ID:                2,
+		Name:              "xray-exit",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.2",
+		WGIP:              "10.250.0.2",
+		RealitySNI:        "exit.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		TransitTransport:  TransitTransportXHTTP,
+		CoreConfigJSON: `{
+			"transit_transport": "xhttp",
+			"transit_inbounds": [
+				{"tag":"alt-xhttp","port":8445,"transport":"xhttp","security_mode":"reality"},
+				{"tag":"off-vision","port":8446,"transport":"vision","security_mode":"reality","enabled":false}
+			]
+		}`,
+		Enabled: true,
+	}
+
+	cases := []struct {
+		name string
+		hop1 ChainHopConfig
+		want string
+	}{
+		{
+			name: "singbox to primary xhttp rejected",
+			hop1: ChainHopConfig{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			want: "requires transit_transport vision, ws, or grpc",
+		},
+		{
+			name: "singbox to named xhttp rejected",
+			hop1: ChainHopConfig{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "alt-xhttp", TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			want: "alt-xhttp",
+		},
+		{
+			name: "disabled named transit inbound rejected",
+			hop1: ChainHopConfig{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "off-vision", TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			want: "disabled",
+		},
+		{
+			name: "unknown named transit inbound rejected",
+			hop1: ChainHopConfig{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "missing", TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			want: "has no transit_inbound",
+		},
+		{
+			name: "wg0 with non-empty transit inbound tag rejected",
+			hop1: ChainHopConfig{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyWG0, TransitInboundTag: "alt-xhttp", TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			want: "transit_inbound_tag",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			state := ClusterState{
+				Nodes: []NodeConfig{sbNode, xrayExit},
+				Chains: []ChainConfig{{
+					ID:         1,
+					Name:       "c1",
+					EgressMode: ChainModeDirect,
+					Enabled:    true,
+					Hops: []ChainHopConfig{
+						{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbNode.ID},
+						tc.hop1,
+					},
+				}},
+			}
+			_, err := BuildSingboxNodePlan(state, sbNode.Name)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+		})
+	}
+}
+
+func TestSingboxTransitInboundsConfigValidation(t *testing.T) {
+	t.Parallel()
+
+	_, err := ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"api-collision","port":10085,"transport":"vision"}]}`)
+	require.Error(t, err)
+
+	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"clash-col","port":9090,"transport":"vision"}]}`)
+	require.Error(t, err)
+
+	_, err = ParseSingboxCoreConfig(`{"transit_port":8444,"transit_inbounds":[{"tag":"primary-col","port":8444,"transport":"vision"}]}`)
+	require.Error(t, err)
+
+	_, err = ParseSingboxCoreConfig(`{
+		"client_inbounds":[{"tag":"vless-in","protocol":"vless","port":8445}],
+		"transit_inbounds":[{"tag":"tr-col","port":8445,"transport":"vision"}]
+	}`)
+	require.Error(t, err)
+
+	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"xhttp-bad","port":8445,"transport":"xhttp"}]}`)
+	require.Error(t, err)
+
+	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"bad-v4","port":8445,"transport":"vision"}]}`)
+	require.Error(t, err)
+
+	cfg, err := ParseSingboxCoreConfig(`{
+		"transit_port": 8444,
+		"transit_inbounds": [
+			{"tag":"sb-grpc","port":8445,"transport":"grpc","security_mode":"tls","tls_cert_source":"managed_acme","tls_sni":"sb-tr.example.com"}
+		]
+	}`)
+	require.NoError(t, err)
+	require.Len(t, cfg.TransitInbounds, 1)
+	assert.Equal(t, "sb-grpc", cfg.TransitInbounds[0].Tag)
+}

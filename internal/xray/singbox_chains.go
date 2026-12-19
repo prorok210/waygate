@@ -53,14 +53,21 @@ type SingboxUserRoutePlan struct {
 	IsBlackhole bool
 }
 
-// SingboxTransitInboundPlan represents a sing-box transit listener (public REALITY or wg0 tcp).
+// SingboxTransitInboundPlan represents a sing-box transit listener (public REALITY/TLS/none or wg0 tcp).
 type SingboxTransitInboundPlan struct {
 	Tag               string
 	Listen            string
 	Port              int
 	IsWG0             bool
+	SecurityMode      string
+	TLSCertSource     string
+	TLSCertFile       string
+	TLSKeyFile        string
+	TLSSNI            string
+	TLSALPN           []string
 	Transport         string
 	WSPath            string
+	WSHost            string
 	GRPCServiceName   string
 	RealitySNI        string
 	RealityPrivateKey string
@@ -382,18 +389,59 @@ func (a *singboxPlanAccumulator) buildTransit(edges []transitEdge) error {
 	if len(edges) == 0 {
 		return nil
 	}
-	needV4, needV6, needWG0 := inspectTransitFamilies(edges)
-	if netKey := fmt.Sprintf("tcp:%d", a.plan.TransitPort); a.usedNetPt[netKey] != "" {
-		return fmt.Errorf("xray: node %q tcp port %d collision between %s and transit", a.vn.cfg.Name, a.plan.TransitPort, a.usedNetPt[netKey])
+	byTag := make(map[string][]transitEdge)
+	for _, edge := range edges {
+		tag := strings.TrimSpace(edge.hop.TransitInboundTag)
+		byTag[tag] = append(byTag[tag], edge)
 	}
-	a.usedNetPt[fmt.Sprintf("tcp:%d", a.plan.TransitPort)] = "transit"
+	tags := make([]string, 0, len(byTag))
+	for tag := range byTag {
+		tags = append(tags, tag)
+	}
+	sort.Slice(tags, func(i, j int) bool {
+		if tags[i] == "" {
+			return true
+		}
+		if tags[j] == "" {
+			return false
+		}
+		return tags[i] < tags[j]
+	})
+
+	seenUUIDs := make(map[string]struct{}, len(edges))
+	for _, tag := range tags {
+		if err := a.buildTransitGroup(tag, byTag[tag], seenUUIDs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *singboxPlanAccumulator) buildTransitGroup(tag string, edges []transitEdge, seenUUIDs map[string]struct{}) error {
+	tin, err := resolveNodeTransitInbound(a.vn, tag, a.compiled.defaults)
+	if err != nil {
+		return err
+	}
+	if !tin.enabled {
+		return fmt.Errorf("xray: node %q transit_inbound %q is disabled", a.vn.cfg.Name, tin.tag)
+	}
+	port := a.plan.TransitPort
+	wirePfx := "transit"
+	if tag != "" {
+		port = tin.port
+		wirePfx = NamedTransitInboundWireTagPrefix(tag)
+	}
+	netKey := fmt.Sprintf("tcp:%d", port)
+	if prev := a.usedNetPt[netKey]; prev != "" {
+		return fmt.Errorf("xray: node %q tcp port %d collision between %s and %s", a.vn.cfg.Name, port, prev, wirePfx)
+	}
+	a.usedNetPt[netKey] = wirePfx
 
 	publicFlow := ""
-	if a.plan.TransitTransport == TransitTransportVision {
+	if tin.transport == TransitTransportVision {
 		publicFlow = VLESSFlowVision
 	}
 	var publicClients, wgClients []VLESSClient
-	seenUUIDs := make(map[string]struct{}, len(edges))
 	for _, edge := range edges {
 		if _, dup := seenUUIDs[edge.hop.TransitUUID]; dup {
 			return fmt.Errorf("xray: duplicate transit_uuid on node %q", a.vn.cfg.Name)
@@ -411,11 +459,18 @@ func (a *singboxPlanAccumulator) buildTransit(edges []transitEdge) error {
 		}
 	}
 
-	specs, err := resolveTransitListeners(a.vn.cfg, a.plan.TransitPort, needV4, needV6, needWG0)
+	needV4, needV6, needWG0 := inspectTransitFamilies(edges)
+	secMode := SecurityModeReality
+	noneListen := ""
+	if tag != "" {
+		secMode = tin.securityMode
+		noneListen = tin.noneListenAddr
+	}
+	specs, err := resolveTransitListenersWithPrefix(a.vn.cfg, port, needV4, needV6, needWG0, secMode, noneListen, wirePfx)
 	if err != nil {
 		return err
 	}
-	transitTags, err := a.appendTransitInboundPlans(specs, publicClients, wgClients, needV4 || needV6)
+	transitTags, err := a.appendTransitInboundPlansForGroup(specs, tag, tin, publicClients, wgClients, needV4 || needV6)
 	if err != nil {
 		return err
 	}
@@ -434,28 +489,44 @@ func (a *singboxPlanAccumulator) buildTransit(edges []transitEdge) error {
 	return nil
 }
 
-func (a *singboxPlanAccumulator) appendTransitInboundPlans(
+func (a *singboxPlanAccumulator) appendTransitInboundPlansForGroup(
 	specs []transitListenerSpec,
+	tag string,
+	tin resolvedTransitInbound,
 	publicClients, wgClients []VLESSClient,
 	needPublic bool,
 ) ([]string, error) {
+	secMode := SecurityModeReality
+	if tag != "" {
+		secMode = tin.securityMode
+	}
 	var rHost string
 	var rPort int
 	var sids []string
-	if needPublic {
-		dest, err := resolveRealityDest(a.vn.cfg, a.clusterIPs)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateServerRealityParams(a.vn.cfg); err != nil {
-			return nil, err
+	if needPublic && secMode == SecurityModeReality {
+		var dest string
+		var err error
+		if tag == "" {
+			dest, err = resolveRealityDest(a.vn.cfg, a.clusterIPs)
+			if err != nil {
+				return nil, err
+			}
+			if err := validateServerRealityParams(a.vn.cfg); err != nil {
+				return nil, err
+			}
+			if a.vn.cfg.RealityShortID != "" {
+				sids = []string{a.vn.cfg.RealityShortID}
+			}
+		} else {
+			dest, err = resolveTransitInboundRealityDest(a.vn, tin, a.clusterIPs)
+			if err != nil {
+				return nil, err
+			}
+			sids = append([]string(nil), tin.shortIDs...)
 		}
 		rHost, rPort, err = parseHostPortWithDefault(dest, DefaultPublicPort)
 		if err != nil {
 			return nil, err
-		}
-		if a.vn.cfg.RealityShortID != "" {
-			sids = []string{a.vn.cfg.RealityShortID}
 		}
 	}
 
@@ -471,10 +542,17 @@ func (a *singboxPlanAccumulator) appendTransitInboundPlans(
 			inb.Users = wgClients
 		} else {
 			inb.Users = publicClients
-			inb.Transport = a.plan.TransitTransport
-			inb.WSPath = a.plan.TransitWSPath
-			inb.GRPCServiceName = a.plan.TransitGRPC
-			inb.RealitySNI = a.vn.cfg.RealitySNI
+			inb.SecurityMode = secMode
+			inb.TLSCertSource = tin.tlsCertSource
+			inb.TLSCertFile = tin.tlsCertFile
+			inb.TLSKeyFile = tin.tlsKeyFile
+			inb.TLSSNI = tin.tlsSNI
+			inb.TLSALPN = append([]string(nil), tin.tlsALPN...)
+			inb.Transport = tin.transport
+			inb.WSPath = firstSubNonEmpty(tin.wsPath, SingboxDefaultTransitWSPath)
+			inb.WSHost = tin.wsHost
+			inb.GRPCServiceName = firstSubNonEmpty(tin.grpcServiceName, SingboxDefaultTransitGRPC)
+			inb.RealitySNI = tin.realitySNI
 			inb.RealityPrivateKey = a.vn.cfg.RealityPrivateKey
 			inb.RealityShortIDs = sids
 			inb.RealityDestHost = rHost
@@ -578,12 +656,19 @@ func (a *singboxPlanAccumulator) addNextHopOutbound(tag string, nextHop ChainHop
 		return nil
 	}
 
-	ep, err := resolvePublicTransitDialEndpoint(nextVN, family)
+	tin, err := resolveNodeTransitInbound(nextVN, nextHop.TransitInboundTag, a.compiled.defaults)
+	if err != nil {
+		return err
+	}
+	ep, err := resolvePublicTransitDialEndpoint(nextVN, tin, family)
 	if err != nil {
 		return err
 	}
 	nextNode := nextVN.cfg
 	fp := firstSubNonEmpty(a.plan.Fingerprint, nextVN.fingerprint, DefaultFingerprint)
+	if tin.tag != "" {
+		fp = firstSubNonEmpty(tin.fingerprint, fp)
+	}
 	a.seenOut[tag] = struct{}{}
 	a.plan.NextHopOutbounds = append(a.plan.NextHopOutbounds, SingboxNextHopOutboundPlan{
 		Tag:             tag,
@@ -591,13 +676,13 @@ func (a *singboxPlanAccumulator) addNextHopOutbound(tag string, nextHop ChainHop
 		Port:            ep.port,
 		UUID:            nextHop.TransitUUID,
 		SecurityMode:    ep.securityMode,
-		Transport:       nextVN.transitTransport,
-		WSPath:          nextVN.hints.transitWSPath,
-		WSHost:          nextVN.hints.transitWSHost,
-		GRPCServiceName: nextVN.hints.transitGRPCServiceName,
-		RealitySNI:      nextNode.RealitySNI,
+		Transport:       tin.transport,
+		WSPath:          tin.wsPath,
+		WSHost:          tin.wsHost,
+		GRPCServiceName: tin.grpcServiceName,
+		RealitySNI:      tin.realitySNI,
 		RealityPubKey:   nextNode.RealityPublicKey,
-		RealityShortID:  nextNode.RealityShortID,
+		RealityShortID:  firstTransitShortID(tin.shortIDs, nextNode.RealityShortID),
 		TLSSNI:          ep.tlsSNI,
 		TLSALPN:         ep.tlsALPN,
 		DomainStrategy:  ep.domainStrategy,

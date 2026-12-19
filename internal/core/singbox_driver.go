@@ -9,12 +9,13 @@ import (
 	"github.com/prorok210/waygate/internal/xray"
 )
 
-// SingboxDriver implements CoreDriver, ClientInboundProvider, and ManagedTLSProvider for sing-box multiprotocol nodes.
+// SingboxDriver implements CoreDriver, ClientInboundProvider, TransitInboundProvider, and ManagedTLSProvider for sing-box multiprotocol nodes.
 type SingboxDriver struct{}
 
 var (
-	_ ClientInboundProvider = (*SingboxDriver)(nil)
-	_ ManagedTLSProvider    = (*SingboxDriver)(nil)
+	_ ClientInboundProvider  = (*SingboxDriver)(nil)
+	_ TransitInboundProvider = (*SingboxDriver)(nil)
+	_ ManagedTLSProvider     = (*SingboxDriver)(nil)
 )
 
 // NewSingboxDriver constructs a SingboxDriver.
@@ -106,6 +107,78 @@ func (d *SingboxDriver) ClientInbounds(nc NodeContext) ([]ClientInboundDescripto
 			CDNPort:               inb.CDNPort,
 			WireTagPrefix:         xray.NamedInboundWireTagPrefix(inb.Tag),
 		}
+	}
+	return out, nil
+}
+
+// TransitInbounds enumerates the primary and named transit inbounds for a sing-box node.
+func (d *SingboxDriver) TransitInbounds(nc NodeContext) ([]TransitInboundDescriptor, error) {
+	if nc.EffectiveCoreType() != CoreTypeSingbox {
+		return nil, fmt.Errorf("core: singbox driver cannot inspect transit inbounds for core_type %q", nc.EffectiveCoreType())
+	}
+	cfg, err := ParseSingboxCoreConfig(nc.EffectiveCoreConfigJSON())
+	if err != nil {
+		return nil, err
+	}
+	primaryPort := cfg.EffectiveTransitPort()
+	out := make([]TransitInboundDescriptor, 0, 1+len(cfg.TransitInbounds))
+	out = append(out, TransitInboundDescriptor{
+		Tag:           "",
+		IsDefault:     true,
+		Enabled:       true,
+		Protocol:      xray.ClientProtocolVLESS,
+		Network:       InboundNetworkTCP,
+		Transport:     cfg.EffectiveTransitTransport(),
+		SecurityMode:  xray.SecurityModeReality,
+		ListenPort:    primaryPort,
+		ListenScope:   ListenScopePublic,
+		PublishedPort: primaryPort,
+		SNI:           strings.TrimSpace(nc.Node.RealitySNI),
+		WireTagPrefix: "transit",
+	})
+	for _, tin := range cfg.TransitInbounds {
+		sec := tin.EffectiveSecurityMode()
+		sni := firstNonEmpty(tin.RealitySNI, nc.Node.RealitySNI)
+		var certSrc, challenge string
+		if sec != xray.SecurityModeReality {
+			sni = firstNonEmpty(tin.TLSSNI, strings.ToLower(strings.TrimSpace(nc.Node.PublicDomain)))
+			if sec == xray.SecurityModeTLS {
+				certSrc = xray.EffectiveInboundTLSCertSource(tin.TLSCertSource, tin.TLSCertFile, tin.TLSKeyFile, "")
+				if certSrc == xray.TLSCertSourceManagedACME {
+					challenge = firstNonEmpty(tin.TLSACMEChallenge, xray.TLSACMEChallengeDNS01)
+				}
+			}
+		}
+		pubPort := tin.Port
+		if tin.CDNPort > 0 {
+			pubPort = tin.CDNPort
+		} else if sec == xray.SecurityModeNone {
+			pubPort = xray.DefaultPublicPort
+		}
+		scope := ListenScopePublic
+		if sec == xray.SecurityModeNone {
+			scope = ListenScopeLoopback
+		}
+		out = append(out, TransitInboundDescriptor{
+			Tag:              tin.Tag,
+			Label:            tin.Label,
+			IsDefault:        false,
+			Enabled:          tin.EffectiveEnabled(),
+			Protocol:         xray.ClientProtocolVLESS,
+			Network:          InboundNetworkTCP,
+			Transport:        tin.EffectiveTransport(),
+			SecurityMode:     sec,
+			ListenPort:       tin.Port,
+			ListenScope:      scope,
+			PublishedPort:    pubPort,
+			SNI:              sni,
+			ALPN:             append([]string(nil), tin.TLSALPN...),
+			TLSCertSource:    certSrc,
+			TLSACMEChallenge: challenge,
+			CDNHost:          tin.CDNHost,
+			CDNPort:          tin.CDNPort,
+			WireTagPrefix:    xray.NamedTransitInboundWireTagPrefix(tin.Tag),
+		})
 	}
 	return out, nil
 }

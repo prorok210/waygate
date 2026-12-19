@@ -100,6 +100,14 @@ export {
   synthesizePrimaryInboundDescriptor,
   validateChainClientInbound,
 } from './model/clientInboundValidation';
+export {
+  findFirstCompatibleTransitInboundTag,
+  getNodeTransitInbounds,
+  isCompatibleSingboxToXrayTransport,
+  resolveNodeTransitInbound,
+  synthesizePrimaryTransitInbound,
+  validateHopTransitInbounds,
+} from './model/transitInboundValidation';
 
 export {
   CANVAS_DROPZONE_ID,

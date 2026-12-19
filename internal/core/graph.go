@@ -11,10 +11,11 @@ import (
 
 // ResolvedHop describes a validated hop in a chain paired with its resolved node context and driver.
 type ResolvedHop struct {
-	Hop          xray.ChainHopConfig
-	Node         *NodeContext
-	Driver       CoreDriver
-	Capabilities CoreCapabilities
+	Hop                    xray.ChainHopConfig
+	Node                   *NodeContext
+	Driver                 CoreDriver
+	Capabilities           CoreCapabilities
+	ResolvedTransitInbound *TransitInboundDescriptor
 }
 
 // ResolvedChain holds a validated enabled non-blackhole chain with its terminating hop resolved.
@@ -474,14 +475,7 @@ func resolveSingleHop(
 		return ResolvedHop{}, fmt.Errorf("core: chain %d hop 0 must be a managed node", chainID)
 	}
 	if h.Kind == xray.ChainHopKindGateway {
-		if h.GatewayID <= 0 {
-			return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d requires positive gateway_id", chainID, h.HopOrder)
-		}
-		if _, dup := seenGateways[h.GatewayID]; dup {
-			return ResolvedHop{}, fmt.Errorf("core: chain %d contains duplicate gateway_id %d", chainID, h.GatewayID)
-		}
-		seenGateways[h.GatewayID] = struct{}{}
-		return ResolvedHop{Hop: h}, nil
+		return resolveGatewayHop(chainID, h, seenGateways)
 	}
 	if h.Kind != xray.ChainHopKindNode {
 		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d invalid kind %q", chainID, h.HopOrder, h.Kind)
@@ -508,6 +502,11 @@ func resolveSingleHop(
 	if h.TransitFamily == "" {
 		h.TransitFamily = xray.TransitFamilyIPv4
 	}
+	tag, err := normalizeNodeHopTransitInboundTag(chainID, idx, h)
+	if err != nil {
+		return ResolvedHop{}, err
+	}
+	h.TransitInboundTag = tag
 	ncCopy := nc
 	return ResolvedHop{
 		Hop:          h,
@@ -515,6 +514,38 @@ func resolveSingleHop(
 		Driver:       drv,
 		Capabilities: drv.Spec().Capabilities,
 	}, nil
+}
+
+func resolveGatewayHop(chainID int64, h xray.ChainHopConfig, seenGateways map[int64]struct{}) (ResolvedHop, error) {
+	if h.GatewayID <= 0 {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d requires positive gateway_id", chainID, h.HopOrder)
+	}
+	if strings.TrimSpace(h.TransitInboundTag) != "" {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d gateway hop must not specify transit_inbound_tag", chainID, h.HopOrder)
+	}
+	if _, dup := seenGateways[h.GatewayID]; dup {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d contains duplicate gateway_id %d", chainID, h.GatewayID)
+	}
+	seenGateways[h.GatewayID] = struct{}{}
+	return ResolvedHop{Hop: h}, nil
+}
+
+func normalizeNodeHopTransitInboundTag(chainID int64, idx int, h xray.ChainHopConfig) (string, error) {
+	trimmed := strings.TrimSpace(h.TransitInboundTag)
+	if trimmed == "" {
+		return "", nil
+	}
+	tag, err := xray.ValidateTransitInboundTag(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("core: chain %d hop %d: %w", chainID, h.HopOrder, err)
+	}
+	if idx == 0 {
+		return "", fmt.Errorf("core: chain %d hop 0 must not specify transit_inbound_tag", chainID)
+	}
+	if h.TransitFamily == xray.TransitFamilyWG0 {
+		return "", fmt.Errorf("core: chain %d hop %d cannot specify transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, xray.TransitFamilyWG0)
+	}
+	return tag, nil
 }
 
 func validateResolvedChainTopology(chainID int64, hops []ResolvedHop, termIdx int, resolvedInbound *ClientInboundDescriptor) error {
@@ -539,7 +570,7 @@ func validateResolvedChainTopology(chainID int64, hops []ResolvedHop, termIdx in
 			}
 			continue
 		}
-		if err := validateGraphEdge(chainID, hops[i-1], rh, i > termIdx); err != nil {
+		if err := validateGraphEdge(chainID, hops[i-1], &hops[i], i > termIdx); err != nil {
 			return err
 		}
 	}
@@ -567,7 +598,7 @@ func nodeAllowsLoopbackOnlyHop0(rn *NodeContext, isDirectTermination bool, resol
 	return strings.TrimSpace(cfg.CDNHost) != "" || strings.TrimSpace(rn.Node.PublicDomain) != ""
 }
 
-func validateGraphEdge(chainID int64, prev, cur ResolvedHop, requireTransitUUID bool) error {
+func validateGraphEdge(chainID int64, prev ResolvedHop, cur *ResolvedHop, requireTransitUUID bool) error {
 	if cur.Node == nil {
 		return nil
 	}
@@ -577,10 +608,43 @@ func validateGraphEdge(chainID int64, prev, cur ResolvedHop, requireTransitUUID 
 	if requireTransitUUID && strings.TrimSpace(cur.Hop.TransitUUID) == "" {
 		return fmt.Errorf("core: chain %d hop %d missing transit_uuid", chainID, cur.Hop.HopOrder)
 	}
-	if err := validateCrossCoreGraphEdge(chainID, prev, cur, requireTransitUUID); err != nil {
+	if requireTransitUUID {
+		if err := resolveAndAttachTransitInbound(chainID, cur); err != nil {
+			return err
+		}
+	} else if cur.Hop.TransitInboundTag != "" {
+		return fmt.Errorf("core: chain %d hop %d cannot specify transit_inbound_tag before client termination", chainID, cur.Hop.HopOrder)
+	}
+	if err := validateCrossCoreGraphEdge(chainID, prev, *cur, requireTransitUUID); err != nil {
 		return err
 	}
-	return validateGraphEdgeTransitFamily(chainID, prev, cur)
+	return validateGraphEdgeTransitFamily(chainID, prev, *cur)
+}
+
+func resolveAndAttachTransitInbound(chainID int64, cur *ResolvedHop) error {
+	if cur.Node == nil || cur.Driver == nil {
+		return nil
+	}
+	provider, ok := cur.Driver.(TransitInboundProvider)
+	if !ok {
+		if cur.Hop.TransitInboundTag != "" {
+			return fmt.Errorf("core: chain %d hop %d cannot select transit_inbound_tag %q on core_type %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitInboundTag, cur.Node.EffectiveCoreType())
+		}
+		return nil
+	}
+	inbounds, err := provider.TransitInbounds(*cur.Node)
+	if err != nil {
+		return err
+	}
+	desc, found := FindTransitInbound(inbounds, cur.Hop.TransitInboundTag)
+	if !found {
+		return fmt.Errorf("core: chain %d hop %d references unknown transit_inbound_tag %q on node %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitInboundTag, cur.Node.Node.Name)
+	}
+	if !desc.Enabled {
+		return fmt.Errorf("core: chain %d hop %d references disabled transit_inbound_tag %q on node %q", chainID, cur.Hop.HopOrder, desc.Tag, cur.Node.Node.Name)
+	}
+	cur.ResolvedTransitInbound = &desc
+	return nil
 }
 
 func validateCrossCoreGraphEdge(chainID int64, prev, cur ResolvedHop, isTransit bool) error {
@@ -590,16 +654,26 @@ func validateCrossCoreGraphEdge(chainID int64, prev, cur ResolvedHop, isTransit 
 	if prev.Node.EffectiveCoreType() == CoreTypeSingbox &&
 		cur.Node.EffectiveCoreType() == CoreTypeXray &&
 		cur.Hop.TransitFamily != xray.TransitFamilyWG0 {
-		xCfg, err := XrayCoreConfigFromNode(cur.Node.NormalizedNode())
-		if err != nil {
-			return err
+		transport := ""
+		scope := "primary"
+		if cur.ResolvedTransitInbound != nil {
+			transport = cur.ResolvedTransitInbound.Transport
+			if cur.ResolvedTransitInbound.Tag != "" {
+				scope = fmt.Sprintf("transit_inbound %q", cur.ResolvedTransitInbound.Tag)
+			}
+		} else {
+			xCfg, err := XrayCoreConfigFromNode(cur.Node.NormalizedNode())
+			if err != nil {
+				return err
+			}
+			transport = xCfg.TransitTransport
 		}
-		switch xCfg.TransitTransport {
+		switch transport {
 		case xray.TransitTransportVision, xray.TransitTransportWS, xray.TransitTransportGRPC:
 		default:
 			return fmt.Errorf(
-				"core: chain %d hop %d from singbox node %q to xray node %q requires transit_transport vision, ws, or grpc (got %q) or %s",
-				chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, xCfg.TransitTransport, xray.TransitFamilyWG0,
+				"core: chain %d hop %d from singbox node %q to xray node %q (%s) requires transit_transport vision, ws, or grpc (got %q) or %s",
+				chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, scope, transport, xray.TransitFamilyWG0,
 			)
 		}
 	}
@@ -613,13 +687,35 @@ func validateGraphEdgeTransitFamily(chainID int64, prev, cur ResolvedHop) error 
 		}
 		return nil
 	}
-	if cur.Node.EffectiveCoreType() == CoreTypeXray {
+	if cur.ResolvedTransitInbound != nil {
+		handled, err := validateGraphResolvedTransitTarget(chainID, prev, cur, *cur.ResolvedTransitInbound)
+		if err != nil || handled {
+			return err
+		}
+	} else if cur.Node.EffectiveCoreType() == CoreTypeXray {
 		handled, err := validateGraphXrayTransitTarget(chainID, prev, cur)
 		if err != nil || handled {
 			return err
 		}
 	}
 	return validateGraphStandardTransitFamily(chainID, prev, cur)
+}
+
+func validateGraphResolvedTransitTarget(chainID int64, prev, cur ResolvedHop, tin TransitInboundDescriptor) (bool, error) {
+	if prev.Node != nil && (tin.SecurityMode == xray.SecurityModeTLS || tin.SecurityMode == xray.SecurityModeNone) {
+		cdnDomain := ""
+		if tin.CDNHost != "" && !xray.IsPublicEndpointIP(tin.CDNHost) {
+			cdnDomain = tin.CDNHost
+		}
+		tlsSNI := firstNonEmpty(tin.SNI, strings.ToLower(strings.TrimSpace(cur.Node.Node.PublicDomain)), cdnDomain)
+		if tlsSNI == "" {
+			return false, fmt.Errorf("core: chain %d hop %d requires transit_sni or public_domain on node %q for %s transit", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, tin.SecurityMode)
+		}
+	}
+	if tin.SecurityMode == xray.SecurityModeNone || tin.CDNHost != "" {
+		return true, validateGraphCDNOrNoneEdge(chainID, prev, cur, tin.CDNHost)
+	}
+	return false, nil
 }
 
 func validateGraphXrayTransitTarget(chainID int64, prev, cur ResolvedHop) (bool, error) {
@@ -675,7 +771,11 @@ func validateGraphXrayPublicTransitSNI(chainID int64, cur ResolvedHop, xCfg Xray
 }
 
 func validateGraphXrayCDNOrNoneEdge(chainID int64, prev, cur ResolvedHop, xCfg XrayCoreConfig) error {
-	dialHost := firstNonEmpty(xCfg.TransitCDNHost, strings.TrimSpace(cur.Node.Node.PublicDomain))
+	return validateGraphCDNOrNoneEdge(chainID, prev, cur, xCfg.TransitCDNHost)
+}
+
+func validateGraphCDNOrNoneEdge(chainID int64, prev, cur ResolvedHop, cdnHost string) error {
+	dialHost := firstNonEmpty(cdnHost, strings.TrimSpace(cur.Node.Node.PublicDomain))
 	if dialHost == "" {
 		return fmt.Errorf("core: chain %d hop %d requires transit_cdn_host or public_domain on node %q for transit_security_mode %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, xray.SecurityModeNone)
 	}

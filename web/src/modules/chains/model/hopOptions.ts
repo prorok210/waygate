@@ -103,6 +103,7 @@ export function createEmptyDraft(nodes: NodeDTO[], seq = 1): ChainDraft {
         nodeId: null,
         gatewayId: null,
         transitFamily: 'ipv4',
+        transitInboundTag: '',
         transitUuid: '',
       },
     ],

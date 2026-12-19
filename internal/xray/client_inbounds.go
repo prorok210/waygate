@@ -729,32 +729,47 @@ func checkInboundCoverPortConflict(nodeName string, inb resolvedClientInbound, p
 	return nil
 }
 
-// NodeHasEnabledRealityInbound reports whether n's primary profile or any enabled named client inbound uses REALITY.
+// NodeHasEnabledRealityInbound reports whether n's primary profile, any enabled named client inbound,
+// or any enabled named transit inbound uses REALITY.
 func NodeHasEnabledRealityInbound(n NodeConfig) bool {
 	hints, err := parseNodeCoreHints(n)
 	if err != nil {
 		return true
 	}
+	if hasEnabledRealityTransitInbound(hints.transitInbounds) {
+		return true
+	}
 	if hints.coreType == CoreTypeSingbox && hints.singboxExplicitInb {
-		for _, inb := range hints.clientInbounds {
-			if inb.enabled && inb.securityMode == SecurityModeReality {
-				return true
-			}
-		}
-		return false
+		return hasEnabledRealityInboundList(hints.clientInbounds, true)
 	}
 	if hints.primaryInboundEnabled && (hints.securityMode == "" || hints.securityMode == SecurityModeReality) {
 		return true
 	}
-	for _, inb := range hints.clientInbounds {
-		if inb.enabled && (inb.securityMode == "" || inb.securityMode == SecurityModeReality) {
+	return hasEnabledRealityInboundList(hints.clientInbounds, false)
+}
+
+func hasEnabledRealityTransitInbound(inbounds []parsedTransitInbound) bool {
+	for _, tin := range inbounds {
+		if tin.enabled && (tin.securityMode == "" || tin.securityMode == SecurityModeReality) {
 			return true
 		}
 	}
 	return false
 }
 
-// CollectNodeExternalRealityDests returns all non-empty external reality_dest values across primary and client_inbounds.
+func hasEnabledRealityInboundList(inbounds []parsedClientInbound, strict bool) bool {
+	for _, inb := range inbounds {
+		if !inb.enabled {
+			continue
+		}
+		if inb.securityMode == SecurityModeReality || (!strict && inb.securityMode == "") {
+			return true
+		}
+	}
+	return false
+}
+
+// CollectNodeExternalRealityDests returns all non-empty external reality_dest values across primary, client_inbounds, and transit_inbounds.
 func CollectNodeExternalRealityDests(n NodeConfig) []string {
 	var out []string
 	if strings.TrimSpace(n.RealityMode) == RealityModeExternal && strings.TrimSpace(n.RealityDest) != "" {
@@ -770,6 +785,16 @@ func CollectNodeExternalRealityDests(n NodeConfig) []string {
 			mode = strings.TrimSpace(n.RealityMode)
 		}
 		dest := strings.TrimSpace(inb.realityDest)
+		if mode == RealityModeExternal && dest != "" {
+			out = append(out, dest)
+		}
+	}
+	for _, tin := range hints.transitInbounds {
+		mode := strings.TrimSpace(tin.realityMode)
+		if mode == "" {
+			mode = strings.TrimSpace(n.RealityMode)
+		}
+		dest := strings.TrimSpace(tin.realityDest)
 		if mode == RealityModeExternal && dest != "" {
 			out = append(out, dest)
 		}

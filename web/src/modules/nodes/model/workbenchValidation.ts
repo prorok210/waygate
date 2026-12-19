@@ -7,6 +7,7 @@ import type {
 } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { validateAllClientInbounds } from './clientInboundsValidation';
+import { validateAllTransitInbounds } from './transitInboundsValidation';
 import {
   buildSideBySideRows,
   computeLineDiff,
@@ -200,6 +201,20 @@ export function findWorkbenchValidationIssue(
         description: inboundErr,
       };
     }
+    const transitInboundErr = validateAllTransitInbounds(
+      input.draftCoreConfig,
+      'xray',
+      input.node,
+      t,
+      input.dnsZones,
+    );
+    if (transitInboundErr) {
+      return {
+        severity: 'error',
+        title: t('nodes.workbench.validationFailedTitle'),
+        description: transitInboundErr,
+      };
+    }
     const xrayNumericErr = findXrayNumericValidationError(input.draftCoreConfig, t);
     if (xrayNumericErr) {
       return {
@@ -229,6 +244,20 @@ export function findWorkbenchValidationIssue(
         severity: 'error',
         title: t('nodes.workbench.validationFailedTitle'),
         description: singboxErr,
+      };
+    }
+    const singboxTransitErr = validateAllTransitInbounds(
+      input.draftCoreConfig,
+      'singbox',
+      input.node,
+      t,
+      input.dnsZones,
+    );
+    if (singboxTransitErr) {
+      return {
+        severity: 'error',
+        title: t('nodes.workbench.validationFailedTitle'),
+        description: singboxTransitErr,
       };
     }
   }

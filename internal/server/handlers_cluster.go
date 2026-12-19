@@ -1279,12 +1279,13 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 				}
 			}
 			cc.Hops[i] = xray.ChainHopConfig{
-				HopOrder:      h.HopOrder,
-				Kind:          kind,
-				NodeID:        h.NodeIDValue(),
-				GatewayID:     h.GatewayIDValue(),
-				TransitFamily: h.TransitFamily,
-				TransitUUID:   h.TransitUUID,
+				HopOrder:          h.HopOrder,
+				Kind:              kind,
+				NodeID:            h.NodeIDValue(),
+				GatewayID:         h.GatewayIDValue(),
+				TransitFamily:     h.TransitFamily,
+				TransitInboundTag: h.TransitInboundTag,
+				TransitUUID:       h.TransitUUID,
 			}
 		}
 		chainConfigs = append(chainConfigs, cc)

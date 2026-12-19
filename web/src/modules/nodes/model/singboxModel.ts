@@ -283,6 +283,20 @@ export function validateSingboxConfig(
     if (ib.port === global.transit_port && net === 'tcp') {
       return t('cores.singboxForm.validationTransitPortCollision', { tag, port: ib.port });
     }
+    if (
+      net === 'tcp' &&
+      ib.enabled !== false &&
+      Array.isArray(coreConfig.transit_inbounds) &&
+      coreConfig.transit_inbounds.some(
+        (tin) =>
+          typeof tin === 'object' &&
+          tin !== null &&
+          (tin as { enabled?: unknown }).enabled !== false &&
+          (tin as { port?: unknown }).port === ib.port,
+      )
+    ) {
+      return t('cores.singboxForm.validationTransitPortCollision', { tag, port: ib.port });
+    }
 
     const sec = (ib.security_mode || (ib.protocol === 'vless' ? 'reality' : 'tls')).toLowerCase();
     if (ib.protocol !== 'vless' && sec !== 'tls') {

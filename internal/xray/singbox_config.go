@@ -28,15 +28,65 @@ const (
 
 // SingboxCoreConfig represents the structured JSON configuration schema for sing-box nodes.
 type SingboxCoreConfig struct {
-	LogLevel               string                 `json:"log_level,omitempty"`
-	TransitPort            int                    `json:"transit_port,omitempty"`
-	TransitTransport       string                 `json:"transit_transport,omitempty"`
-	TransitWSPath          string                 `json:"transit_ws_path,omitempty"`
-	TransitGRPCServiceName string                 `json:"transit_grpc_service_name,omitempty"`
-	DomainStrategy         string                 `json:"domain_strategy,omitempty"`
-	BlockPrivateIPs        string                 `json:"block_private_ips,omitempty"`
-	Sniff                  *bool                  `json:"sniff,omitempty"`
-	ClientInbounds         []SingboxInboundConfig `json:"client_inbounds,omitempty"`
+	LogLevel               string                        `json:"log_level,omitempty"`
+	TransitPort            int                           `json:"transit_port,omitempty"`
+	TransitTransport       string                        `json:"transit_transport,omitempty"`
+	TransitWSPath          string                        `json:"transit_ws_path,omitempty"`
+	TransitGRPCServiceName string                        `json:"transit_grpc_service_name,omitempty"`
+	DomainStrategy         string                        `json:"domain_strategy,omitempty"`
+	BlockPrivateIPs        string                        `json:"block_private_ips,omitempty"`
+	Sniff                  *bool                         `json:"sniff,omitempty"`
+	ClientInbounds         []SingboxInboundConfig        `json:"client_inbounds,omitempty"`
+	TransitInbounds        []SingboxTransitInboundConfig `json:"transit_inbounds,omitempty"`
+}
+
+// SingboxTransitInboundConfig configures an additional named sing-box transit listener.
+type SingboxTransitInboundConfig struct {
+	Tag               string   `json:"tag"`
+	Label             string   `json:"label,omitempty"`
+	Enabled           *bool    `json:"enabled,omitempty"`
+	Port              int      `json:"port"`
+	Transport         string   `json:"transport,omitempty"`
+	SecurityMode      string   `json:"security_mode,omitempty"`
+	TLSCertSource     string   `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge  string   `json:"tls_acme_challenge,omitempty"`
+	TLSCertFile       string   `json:"tls_cert_file,omitempty"`
+	TLSKeyFile        string   `json:"tls_key_file,omitempty"`
+	TLSSNI            string   `json:"tls_sni,omitempty"`
+	TLSALPN           []string `json:"tls_alpn,omitempty"`
+	RealityMode       string   `json:"reality_mode,omitempty"`
+	RealitySNI        string   `json:"reality_sni,omitempty"`
+	RealityDest       string   `json:"reality_dest,omitempty"`
+	CoverTLSPort      int      `json:"cover_tls_port,omitempty"`
+	ShortIDs          []string `json:"short_ids,omitempty"`
+	ClientFingerprint string   `json:"client_fingerprint,omitempty"`
+	NoneListenAddr    string   `json:"none_listen_addr,omitempty"`
+	CDNHost           string   `json:"cdn_host,omitempty"`
+	CDNPort           int      `json:"cdn_port,omitempty"`
+	WSPath            string   `json:"ws_path,omitempty"`
+	WSHost            string   `json:"ws_host,omitempty"`
+	GRPCServiceName   string   `json:"grpc_service_name,omitempty"`
+}
+
+// EffectiveEnabled reports whether the transit inbound is enabled (nil defaults to true).
+func (c SingboxTransitInboundConfig) EffectiveEnabled() bool {
+	return c.Enabled == nil || *c.Enabled
+}
+
+// EffectiveSecurityMode returns the normalized transit security mode ("reality" default).
+func (c SingboxTransitInboundConfig) EffectiveSecurityMode() string {
+	if c.SecurityMode != "" {
+		return c.SecurityMode
+	}
+	return SecurityModeReality
+}
+
+// EffectiveTransport returns the normalized transit transport ("vision" default).
+func (c SingboxTransitInboundConfig) EffectiveTransport() string {
+	if c.Transport != "" {
+		return c.Transport
+	}
+	return TransitTransportVision
 }
 
 // SingboxInboundConfig configures a single client-facing sing-box inbound listener.
@@ -162,7 +212,10 @@ func normalizeAndValidateSingboxConfig(cfg *SingboxCoreConfig) error {
 	if err := normalizeSingboxNodeSettings(cfg); err != nil {
 		return err
 	}
-	return validateSingboxClientInbounds(cfg)
+	if err := validateSingboxClientInbounds(cfg); err != nil {
+		return err
+	}
+	return validateSingboxTransitInbounds(cfg)
 }
 
 func normalizeSingboxNodeSettings(cfg *SingboxCoreConfig) error {
