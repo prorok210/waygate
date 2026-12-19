@@ -9110,7 +9110,7 @@ components:
         payload_url:
           type: string
           maxLength: 2048
-          description: Optional HTTP(S) URL whose host and path are requested over the pinned TLS transit connection during payload probing.
+          description: Optional https:// URL or relative /path requested over the pinned TLS transit connection during payload probing. Full https:// hostnames align TLS SNI and HTTP Host.
 
     ChainHopProbeResultDTO:
       type: object

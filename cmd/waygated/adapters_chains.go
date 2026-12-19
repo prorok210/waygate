@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -792,15 +793,29 @@ func (c *chainServiceAdapter) resolveChainPayloadProbeOptions(ctx context.Contex
 		rawURL = strings.TrimSpace(c.defaultTransitPayloadURL)
 	}
 	if rawURL != "" {
-		valOpts, err := buildGatewayValidateOpts(ctx, c.store, c.resolveIPs)
-		if err != nil {
-			return chainPayloadProbeConfig{}, err
+		if strings.HasPrefix(rawURL, "/") {
+			if len(rawURL) > 2048 || strings.HasPrefix(rawURL, "//") || strings.ContainsAny(rawURL, " \t\r\n\\") {
+				return chainPayloadProbeConfig{}, fmt.Errorf("%w: invalid relative payload_url", store.ErrInvalidInput)
+			}
+			parsed, err := url.ParseRequestURI(rawURL)
+			if err != nil || parsed.Scheme != "" || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/") {
+				return chainPayloadProbeConfig{}, fmt.Errorf("%w: invalid relative payload_url", store.ErrInvalidInput)
+			}
+		} else {
+			valOpts, err := buildGatewayValidateOpts(ctx, c.store, c.resolveIPs)
+			if err != nil {
+				return chainPayloadProbeConfig{}, err
+			}
+			validURL, err := upstream.ValidateProbeURL(rawURL, valOpts)
+			if err != nil {
+				return chainPayloadProbeConfig{}, err
+			}
+			parsed, err := url.Parse(validURL)
+			if err != nil || parsed.Scheme != "https" {
+				return chainPayloadProbeConfig{}, fmt.Errorf("%w: payload_url must use https:// or a relative /path", store.ErrInvalidInput)
+			}
+			rawURL = validURL
 		}
-		validURL, err := upstream.ValidateProbeURL(rawURL, valOpts)
-		if err != nil {
-			return chainPayloadProbeConfig{}, err
-		}
-		rawURL = validURL
 	}
 	return chainPayloadProbeConfig{
 		enabled:      true,

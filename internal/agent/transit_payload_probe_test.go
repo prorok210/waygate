@@ -245,22 +245,35 @@ func TestTransitPayloadProbeDetectsMidStreamStallAndEOF(t *testing.T) {
 	assert.True(t, hdrStallResp.PayloadStall)
 	assert.Zero(t, hdrStallResp.BytesRead)
 
-	// 5. Abrupt EOF (unexpected or truncated Content-Length) after 16 KiB reports payload stall.
-	for _, ip := range []string{"198.51.100.14", "198.51.100.15"} {
-		eofResp, eofErr := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
-			TargetIP:     ip,
-			Port:         443,
-			SNI:          "transit.example.com",
-			PayloadBytes: proto.MinTransitPayloadBytes,
-			TimeoutSec:   2,
-		})
-		require.NoError(t, eofErr)
-		assert.False(t, eofResp.OK, "ip=%s", ip)
-		assert.Equal(t, proto.TransitProbeStagePayload, eofResp.FailureStage, "ip=%s", ip)
-		assert.True(t, eofResp.PayloadStall, "ip=%s", ip)
-		assert.Equal(t, int64(16<<10), eofResp.BytesRead, "ip=%s", ip)
-		assert.Contains(t, eofResp.Error, "interrupted after 16384/32768 bytes", "ip=%s", ip)
-	}
+	// 5. Abrupt EOF (truncated Content-Length) after 16 KiB reports payload stall,
+	//    whereas a cleanly framed shorter 200 body reports PayloadStall=false.
+	eofResp, eofErr := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP:     "198.51.100.14",
+		Port:         443,
+		SNI:          "transit.example.com",
+		PayloadBytes: proto.MinTransitPayloadBytes,
+		TimeoutSec:   2,
+	})
+	require.NoError(t, eofErr)
+	assert.False(t, eofResp.OK)
+	assert.Equal(t, proto.TransitProbeStagePayload, eofResp.FailureStage)
+	assert.True(t, eofResp.PayloadStall)
+	assert.Equal(t, int64(16<<10), eofResp.BytesRead)
+	assert.Contains(t, eofResp.Error, "interrupted after 16384/32768 bytes")
+
+	shortResp, shortErr := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP:     "198.51.100.15",
+		Port:         443,
+		SNI:          "transit.example.com",
+		PayloadBytes: proto.MinTransitPayloadBytes,
+		TimeoutSec:   2,
+	})
+	require.NoError(t, shortErr)
+	assert.False(t, shortResp.OK)
+	assert.Equal(t, proto.TransitProbeStagePayload, shortResp.FailureStage)
+	assert.False(t, shortResp.PayloadStall)
+	assert.Equal(t, int64(16<<10), shortResp.BytesRead)
+	assert.Contains(t, shortResp.Error, "too short (16384/32768 bytes)")
 
 	// 6. Non-2xx status and disabled redirect fail at payload stage with PayloadStall=false.
 	for _, tc := range []struct {
@@ -365,14 +378,17 @@ func TestTransitPayloadProbeDialersLimitsAndHTTPValidation(t *testing.T) {
 	}
 	require.NoError(t, err)
 	assert.False(t, satResp.OK)
-	assert.Equal(t, proto.TransitProbeStageHandshake, satResp.FailureStage)
-	assert.Contains(t, satResp.Error, "context deadline exceeded")
+	assert.Empty(t, satResp.FailureStage)
+	assert.Contains(t, satResp.Error, "concurrency limit reached")
 
 	// Invalid payload specs fail closed with ErrInvalidTransitProbeRequest.
 	for _, bad := range []proto.ProbeTransitRequest{
 		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadBytes: -10},
 		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadBytes: 1024},
 		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadBytes: proto.MaxTransitPayloadBytes + 1},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadURL: "http://example.com/probe"},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadURL: "//example.com/probe"},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadURL: "/bad path"},
 		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadURL: "https://127.0.0.1/probe"},
 		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadURL: "https://169.254.169.254/latest"},
 		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadURL: "ftp://example.com/file"},
@@ -436,4 +452,91 @@ func TestTransitPayloadProbeDialersLimitsAndHTTPValidation(t *testing.T) {
 		strings.NewReader(`{"target_ip":"198.51.100.21","port":443,"sni":"transit.example.com","payload_bytes":1024}`),
 	))
 	assert.Equal(t, http.StatusBadRequest, recBad.Code)
+}
+
+func TestTransitPayloadProbeURLSNIAndRelativePath(t *testing.T) {
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	leaf, err := pki.IssueNodeCert(
+		ca,
+		"transit-sni-align",
+		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
+		[]string{"transit.example.com", "other.example.com"},
+	)
+	require.NoError(t, err)
+	tlsCert, err := tls.X509KeyPair(leaf.CertPEM, leaf.KeyPEM)
+	require.NoError(t, err)
+
+	var (
+		mu       sync.Mutex
+		gotSNI   string
+		gotHost  string
+		gotPath  string
+		gotQuery string
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		gotHost = r.Host
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		if r.TLS != nil {
+			gotSNI = r.TLS.ServerName
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(bytes.Repeat([]byte("Z"), proto.MinTransitPayloadBytes))
+	})
+	ts := httptest.NewUnstartedServer(mux)
+	ts.TLS = &tls.Config{
+		Certificates: []tls.Certificate{tlsCert},
+		MinVersion:   tls.VersionTLS13,
+	}
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+
+	prober := NewTransitProber(TransitProberConfig{
+		DefaultTimeout: 2 * time.Second,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", ts.Listener.Addr().String())
+		},
+	})
+	ctx := context.Background()
+
+	// 1. Full https:// URL on another hostname aligns TLS ServerName and HTTP Host.
+	resp, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP:     "198.51.100.30",
+		Port:         443,
+		SNI:          "transit.example.com",
+		PayloadBytes: proto.MinTransitPayloadBytes,
+		PayloadURL:   "https://other.example.com/assets/blob.bin?k=1",
+		TimeoutSec:   2,
+	})
+	require.NoError(t, err)
+	assert.True(t, resp.OK)
+	mu.Lock()
+	assert.Equal(t, "other.example.com", gotSNI)
+	assert.Equal(t, "other.example.com", gotHost)
+	assert.Equal(t, "/assets/blob.bin", gotPath)
+	assert.Equal(t, "k=1", gotQuery)
+	mu.Unlock()
+
+	// 2. Relative /path keeps the node SNI for both TLS ServerName and HTTP Host.
+	relResp, err := prober.ProbeTransit(ctx, proto.ProbeTransitRequest{
+		TargetIP:     "198.51.100.30",
+		Port:         443,
+		SNI:          "transit.example.com",
+		PayloadBytes: proto.MinTransitPayloadBytes,
+		PayloadURL:   "/cover/file.bin?r=2",
+		TimeoutSec:   2,
+	})
+	require.NoError(t, err)
+	assert.True(t, relResp.OK)
+	mu.Lock()
+	assert.Equal(t, "transit.example.com", gotSNI)
+	assert.Equal(t, "transit.example.com", gotHost)
+	assert.Equal(t, "/cover/file.bin", gotPath)
+	assert.Equal(t, "r=2", gotQuery)
+	mu.Unlock()
 }

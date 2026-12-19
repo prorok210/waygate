@@ -72,6 +72,9 @@ func TestRouteChainProbePayloadOptionsAndValidation(t *testing.T) {
 	for _, badBody := range []map[string]any{
 		{"payload_bytes": 1024},
 		{"payload_bytes": proto.MaxTransitPayloadBytes + 1},
+		{"payload_url": "http://probe.example.com/64k"},
+		{"payload_url": "//probe.example.com/64k"},
+		{"payload_url": "/bad path"},
 		{"payload_url": "https://probe.example.com/\x00bad"},
 	} {
 		rec := env.doReq(http.MethodPost, chainPath, badBody, sess)

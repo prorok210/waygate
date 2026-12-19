@@ -171,9 +171,19 @@ func (s *ClusterSyncer) runBackgroundPayloadProbe(
 			hsResp, hsErr := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(t, timeoutSec))
 			return singleTransitOutcome{ok: hsErr == nil && hsResp != nil && hsResp.OK}
 		}
+		s.payloadProbeCacheStore(key, payloadProbeCacheEntry{
+			checkedAt: now,
+			ok:        false,
+			degraded:  false,
+		})
 		return singleTransitOutcome{ok: false}
 	}
 	if resp == nil {
+		s.payloadProbeCacheStore(key, payloadProbeCacheEntry{
+			checkedAt: now,
+			ok:        false,
+			degraded:  false,
+		})
 		return singleTransitOutcome{ok: false}
 	}
 	if resp.OK {
@@ -184,21 +194,37 @@ func (s *ClusterSyncer) runBackgroundPayloadProbe(
 		return singleTransitOutcome{ok: true}
 	}
 	if resp.FailureStage == proto.TransitProbeStagePayload {
-		targetLabel := firstNonEmpty(t.TargetNodeName, t.IP, t.Host)
-		detail := formatBackgroundPayloadDetail(targetLabel, resp, req.PayloadBytes)
-		s.payloadProbeCacheStore(key, payloadProbeCacheEntry{
-			checkedAt:    now,
-			ok:           false,
-			degraded:     true,
-			payloadStall: resp.PayloadStall,
-			detail:       detail,
-		})
-		return singleTransitOutcome{
-			ok:              true,
-			payloadDegraded: true,
-			detail:          detail,
+		if resp.PayloadStall {
+			targetLabel := firstNonEmpty(t.TargetNodeName, t.IP, t.Host)
+			detail := formatBackgroundPayloadDetail(targetLabel, resp, req.PayloadBytes)
+			s.payloadProbeCacheStore(key, payloadProbeCacheEntry{
+				checkedAt:    now,
+				ok:           false,
+				degraded:     true,
+				payloadStall: true,
+				detail:       detail,
+			})
+			return singleTransitOutcome{
+				ok:              true,
+				payloadDegraded: true,
+				detail:          detail,
+			}
 		}
+		// Non-stall payload responses (e.g., 301/302 redirect, 404, or a cleanly completed
+		// body shorter than minBytes) do not indicate a mid-stream stall; keep the link healthy
+		// and cache the check time to honor the configured interval.
+		s.payloadProbeCacheStore(key, payloadProbeCacheEntry{
+			checkedAt: now,
+			ok:        true,
+			degraded:  false,
+		})
+		return singleTransitOutcome{ok: true}
 	}
+	s.payloadProbeCacheStore(key, payloadProbeCacheEntry{
+		checkedAt: now,
+		ok:        false,
+		degraded:  false,
+	})
 	return singleTransitOutcome{ok: false}
 }
 

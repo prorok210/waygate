@@ -24,11 +24,12 @@ const (
 )
 
 type transitPayloadSpec struct {
-	enabled  bool
-	minBytes int
-	host     string
-	path     string
-	rawQuery string
+	enabled       bool
+	minBytes      int
+	host          string
+	tlsServerName string
+	path          string
+	rawQuery      string
 }
 
 func resolveTransitPayloadSpec(req proto.ProbeTransitRequest, sni string, allowPrivate bool) (transitPayloadSpec, error) {
@@ -51,17 +52,38 @@ func resolveTransitPayloadSpec(req proto.ProbeTransitRequest, sni string, allowP
 	}
 
 	spec := transitPayloadSpec{
-		enabled:  true,
-		minBytes: minBytes,
-		host:     sni,
-		path:     "/",
+		enabled:       true,
+		minBytes:      minBytes,
+		host:          sni,
+		tlsServerName: sni,
+		path:          "/",
 	}
 	if trimmedURL != "" {
+		if strings.HasPrefix(trimmedURL, "/") {
+			parsed, err := validateRelativePayloadPath(rawURL)
+			if err != nil {
+				return transitPayloadSpec{}, fmt.Errorf("%w: %w", ErrInvalidTransitProbeRequest, err)
+			}
+			spec.path = parsed.Path
+			spec.rawQuery = parsed.RawQuery
+			return spec, nil
+		}
 		parsed, err := ValidateProbeURL(rawURL, allowPrivate)
 		if err != nil {
 			return transitPayloadSpec{}, fmt.Errorf("%w: %w", ErrInvalidTransitProbeRequest, err)
 		}
-		spec.host = parsed.Host
+		if parsed.Scheme != "https" {
+			return transitPayloadSpec{}, fmt.Errorf("%w: payload_url must use https:// or a relative /path", ErrInvalidTransitProbeRequest)
+		}
+		if host := parsed.Hostname(); host != "" && net.ParseIP(host) == nil {
+			spec.tlsServerName = host
+			spec.host = parsed.Host
+		} else if sni != "" {
+			spec.tlsServerName = sni
+			spec.host = sni
+		} else {
+			spec.host = parsed.Host
+		}
 		if parsed.Path != "" {
 			spec.path = parsed.Path
 		}
@@ -70,16 +92,31 @@ func resolveTransitPayloadSpec(req proto.ProbeTransitRequest, sni string, allowP
 	return spec, nil
 }
 
+func validateRelativePayloadPath(raw string) (*url.URL, error) {
+	if len(raw) == 0 || len(raw) > 2048 || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
+		return nil, errors.New("payload_url relative path must start with a single /")
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] <= 0x20 || raw[i] == 0x7f || raw[i] == '\\' {
+			return nil, errors.New("payload_url contains invalid characters")
+		}
+	}
+	parsed, err := url.ParseRequestURI(raw)
+	if err != nil || parsed.Scheme != "" || parsed.Host != "" || parsed.Path == "" || !strings.HasPrefix(parsed.Path, "/") {
+		return nil, errors.New("invalid relative payload_url path")
+	}
+	return parsed, nil
+}
+
 func (p *ActiveTransitProber) acquirePayloadSlot(probeCtx context.Context, start time.Time) (func(), *proto.ProbeTransitResponse) {
 	select {
 	case p.payloadSem <- struct{}{}:
 		return func() { <-p.payloadSem }, nil
 	case <-probeCtx.Done():
 		return nil, &proto.ProbeTransitResponse{
-			OK:           false,
-			RTTMs:        time.Since(start).Milliseconds(),
-			Error:        SanitizeError(probeCtx.Err()),
-			FailureStage: proto.TransitProbeStageHandshake,
+			OK:    false,
+			RTTMs: time.Since(start).Milliseconds(),
+			Error: "agent payload probe concurrency limit reached",
 		}
 	}
 }
@@ -119,7 +156,11 @@ func performTransitPayloadProbe(
 		},
 	}
 
-	transport := newTransitPayloadTransport(dialFn, pinnedAddr, sni, alpn, remainingContextBudget(probeCtx))
+	serverName := spec.tlsServerName
+	if serverName == "" {
+		serverName = sni
+	}
+	transport := newTransitPayloadTransport(dialFn, pinnedAddr, serverName, alpn, remainingContextBudget(probeCtx))
 	defer transport.CloseIdleConnections()
 
 	httpClient := &http.Client{
@@ -157,6 +198,16 @@ func performTransitPayloadProbe(
 
 	bytesRead, readErr := readBoundedPayload(resp.Body, int64(spec.minBytes))
 	if readErr != nil {
+		if errors.Is(readErr, io.EOF) && (resp.ContentLength < 0 || bytesRead == resp.ContentLength) {
+			return &proto.ProbeTransitResponse{
+				OK:           false,
+				RTTMs:        time.Since(start).Milliseconds(),
+				Error:        fmt.Sprintf("payload response too short (%d/%d bytes); configure a larger payload_url", bytesRead, spec.minBytes),
+				FailureStage: proto.TransitProbeStagePayload,
+				BytesRead:    bytesRead,
+				PayloadStall: false,
+			}
+		}
 		return &proto.ProbeTransitResponse{
 			OK:           false,
 			RTTMs:        time.Since(start).Milliseconds(),

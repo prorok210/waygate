@@ -94,7 +94,7 @@ func TestProbeChainWithOptionsDetectsPayloadStallAndFailover(t *testing.T) {
 	plRes, err := svc.ProbeChainWithOptions(ctx, "admin", chV6.ID, server.ChainProbeOptions{
 		PayloadProbe: true,
 		PayloadBytes: proto.DefaultTransitPayloadBytes,
-		PayloadURL:   "http://198.51.100.99/payload",
+		PayloadURL:   "https://198.51.100.99/payload",
 	})
 	require.NoError(t, err)
 	assert.False(t, plRes.OK)
@@ -150,7 +150,7 @@ func TestProbeChainWithOptionsDetectsPayloadStallAndFailover(t *testing.T) {
 	wgRes, err := svc.ProbeChainWithOptions(ctx, "admin", chWG.ID, server.ChainProbeOptions{
 		PayloadProbe: true,
 		PayloadBytes: proto.DefaultTransitPayloadBytes,
-		PayloadURL:   "http://198.51.100.99/payload",
+		PayloadURL:   "https://198.51.100.99/payload",
 	})
 	require.NoError(t, err)
 	assert.True(t, wgRes.OK)
@@ -158,4 +158,23 @@ func TestProbeChainWithOptionsDetectsPayloadStallAndFailover(t *testing.T) {
 	assert.Equal(t, proto.TransitProbeModeTCP, recorded[0].Mode)
 	assert.Zero(t, recorded[0].PayloadBytes)
 	assert.Empty(t, recorded[0].PayloadURL)
+
+	// 5. Reject http:// payload_url with ErrInvalidInput while accepting relative /path.
+	_, err = svc.ProbeChainWithOptions(ctx, "admin", chV6.ID, server.ChainProbeOptions{
+		PayloadProbe: true,
+		PayloadBytes: proto.DefaultTransitPayloadBytes,
+		PayloadURL:   "http://198.51.100.99/payload",
+	})
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+
+	recorded = nil
+	relRes, err := svc.ProbeChainWithOptions(ctx, "admin", chV6.ID, server.ChainProbeOptions{
+		PayloadProbe: true,
+		PayloadBytes: proto.DefaultTransitPayloadBytes,
+		PayloadURL:   "/assets/probe.bin?v=1",
+	})
+	require.NoError(t, err)
+	assert.False(t, relRes.OK)
+	require.NotEmpty(t, recorded)
+	assert.Equal(t, "/assets/probe.bin?v=1", recorded[0].PayloadURL)
 }

@@ -282,6 +282,137 @@ func TestTransitPayloadProbePreferFailoverAndCacheEviction(t *testing.T) {
 	syncer.payloadProbeMu.Unlock()
 }
 
+func TestTransitPayloadProbeNoFalseDegradedAndCachesHandshakeFailure(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	entry := seedChainNode(t, st, box, "entry-pl-fp", "10.250.3.1:9223", "192.0.2.50", "", "10.250.3.1", false)
+	exit := seedChainNode(t, st, box, "exit-pl-fp", "10.250.3.2:9223", "198.51.100.50", "", "10.250.3.2", false)
+
+	ch := &store.Chain{
+		Name:       "pl-fp-v4",
+		Label:      "Payload FP V4",
+		EntryPort:  443,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "77777777-7777-4777-8777-777777777777"},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, ch))
+
+	mockAgent := NewMockAgentClient(t)
+	mockAgent.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{
+		XrayRunning:    true,
+		CoreRunning:    true,
+		CoreType:       core.CoreTypeXray,
+		ActiveInbounds: []string{"client"},
+	}, nil).Maybe()
+	mockAgent.EXPECT().Metrics(mock.Anything).Return(&proto.MetricsResponse{
+		Timestamp: time.Now().Unix(),
+	}, nil).Maybe()
+
+	var (
+		mu             sync.Mutex
+		now            = time.Date(2026, 12, 20, 4, 0, 0, 0, time.UTC)
+		payloadCalls   int
+		handshakeCalls int
+		mode           = "short_200"
+	)
+	stub := &transitStubAgent{
+		MockAgentClient: mockAgent,
+		probeFn: func(_ context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if req.PayloadBytes > 0 || req.PayloadURL != "" {
+				payloadCalls++
+				switch mode {
+				case "short_200":
+					return &proto.ProbeTransitResponse{
+						OK:           false,
+						FailureStage: proto.TransitProbeStagePayload,
+						PayloadStall: false,
+						BytesRead:    4096,
+						Error:        "payload response too short (4096/65536 bytes)",
+					}, nil
+				case "http_302":
+					return &proto.ProbeTransitResponse{
+						OK:           false,
+						FailureStage: proto.TransitProbeStagePayload,
+						PayloadStall: false,
+						Error:        "payload probe returned HTTP 302",
+					}, nil
+				case "handshake_fail":
+					return &proto.ProbeTransitResponse{
+						OK:           false,
+						FailureStage: proto.TransitProbeStageHandshake,
+						PayloadStall: false,
+						Error:        "tls handshake timeout",
+					}, nil
+				}
+			}
+			handshakeCalls++
+			return &proto.ProbeTransitResponse{OK: true, RTTMs: 8}, nil
+		},
+	}
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:                       st,
+		Box:                         box,
+		ClientFactory:               &transitStubFactory{client: stub},
+		TransitPayloadProbeInterval: 10 * time.Minute,
+		TransitPayloadProbeBytes:    proto.DefaultTransitPayloadBytes,
+		Clock: func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return now
+		},
+	})
+	require.NoError(t, err)
+
+	// 1. Clean short 200 body does NOT raise false-positive TransitDegraded.
+	snapShort, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: entry.ID})
+	require.NoError(t, err)
+	assert.True(t, snapShort.TransitOK)
+	assert.False(t, snapShort.TransitDegraded)
+	assert.Empty(t, snapShort.TransitDetail)
+
+	// 2. HTTP 302 redirect does NOT raise false-positive TransitDegraded.
+	mu.Lock()
+	mode = "http_302"
+	now = now.Add(11 * time.Minute)
+	mu.Unlock()
+	snapRedirect, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: entry.ID})
+	require.NoError(t, err)
+	assert.True(t, snapRedirect.TransitOK)
+	assert.False(t, snapRedirect.TransitDegraded)
+	assert.Empty(t, snapRedirect.TransitDetail)
+
+	// 3. Handshake failure advances cache timestamp so next poll honors interval rate limit.
+	mu.Lock()
+	mode = "handshake_fail"
+	now = now.Add(11 * time.Minute)
+	mu.Unlock()
+	snapHSFail, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: entry.ID})
+	require.NoError(t, err)
+	assert.False(t, snapHSFail.TransitOK)
+	assert.False(t, snapHSFail.TransitDegraded)
+
+	mu.Lock()
+	callsAfterHSFail := payloadCalls
+	hsBeforeRetry := handshakeCalls
+	now = now.Add(2 * time.Minute)
+	mu.Unlock()
+	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: entry.ID})
+	require.NoError(t, err)
+	mu.Lock()
+	assert.Equal(t, callsAfterHSFail, payloadCalls, "handshake failure must respect background payload probe interval")
+	assert.Equal(t, hsBeforeRetry+1, handshakeCalls)
+	mu.Unlock()
+}
+
 type payloadTestAlertStore struct {
 	rules  []metrics.AlertRule
 	events []metrics.AlertEvent

@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -268,11 +270,27 @@ func (s *Server) routeChainProbe(w http.ResponseWriter, r *http.Request) {
 
 func parseChainProbeOptions(req probeChainRequest) (ChainProbeOptions, error) {
 	if req.PayloadBytes != 0 && (req.PayloadBytes < proto.MinTransitPayloadBytes || req.PayloadBytes > proto.MaxTransitPayloadBytes) {
-		return ChainProbeOptions{}, errors.New("payload_bytes must be between 32768 and 262144")
+		return ChainProbeOptions{}, fmt.Errorf("payload_bytes must be between %d and %d", proto.MinTransitPayloadBytes, proto.MaxTransitPayloadBytes)
 	}
 	payloadURL := strings.TrimSpace(req.PayloadURL)
-	if payloadURL != "" && (hasControlChars(payloadURL) || len(payloadURL) > 2048) {
-		return ChainProbeOptions{}, errors.New("invalid payload_url")
+	if payloadURL != "" {
+		if hasControlChars(payloadURL) || len(payloadURL) > 2048 {
+			return ChainProbeOptions{}, errors.New("invalid payload_url")
+		}
+		if strings.HasPrefix(payloadURL, "/") {
+			if strings.HasPrefix(payloadURL, "//") || strings.ContainsAny(payloadURL, " \t\\") {
+				return ChainProbeOptions{}, errors.New("invalid payload_url")
+			}
+			parsed, err := url.ParseRequestURI(payloadURL)
+			if err != nil || parsed.Scheme != "" || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/") {
+				return ChainProbeOptions{}, errors.New("invalid payload_url")
+			}
+		} else {
+			parsed, err := url.Parse(payloadURL)
+			if err != nil || parsed.Scheme != "https" || strings.TrimSpace(parsed.Host) == "" {
+				return ChainProbeOptions{}, errors.New("payload_url must use https:// or a relative /path")
+			}
+		}
 	}
 	enabled := req.PayloadProbe || req.PayloadBytes > 0 || payloadURL != ""
 	payloadBytes := req.PayloadBytes
@@ -733,6 +751,8 @@ func writeChainProbeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, upstream.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "chain not found")
+	case errors.Is(err, store.ErrInvalidInput):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	case isUpstreamValidationError(err):
 		writeUpstreamError(w, err)
 	default:
