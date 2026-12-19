@@ -3,6 +3,7 @@ import type { ChainDTO, NodeConfigSnapshotDTO, NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { resolveSingboxTelemetrySupport } from '../model/coreInstall';
 import { resolveSingboxGlobalValues } from '../model/singboxModel';
 import { getProtocolToneClass } from '../model/transportTone';
 import { CopyableSpecValue, SpecCard, SpecRow } from './NodeCoreReadOnlyParts';
@@ -27,6 +28,20 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
     [node.core_config, snapshot?.core_config],
   );
   const globals = useMemo(() => resolveSingboxGlobalValues(coreConfig), [coreConfig]);
+  const telemetry = useMemo(() => resolveSingboxTelemetrySupport(node), [node]);
+  const statsEndpoints = [
+    telemetry.v2rayApi ? '127.0.0.1:10085' : null,
+    telemetry.clashApi ? '127.0.0.1:9090' : null,
+  ].filter((ep): ep is string => ep !== null);
+  const statsNote = !telemetry.tagsKnown
+    ? t('nodes.coreTab.singboxTagsPendingNote')
+    : !telemetry.v2rayApi && !telemetry.clashApi
+      ? t('nodes.coreTab.singboxBothDisabledNote')
+      : !telemetry.v2rayApi
+        ? t('nodes.coreTab.singboxTrafficDisabledNote')
+        : !telemetry.clashApi
+          ? t('nodes.coreTab.singboxClashDisabledNote')
+          : null;
 
   const domainStrategyValue =
     globals.domain_strategy === 'auto' ? t('nodes.coreTab.autoValue') : globals.domain_strategy;
@@ -109,9 +124,25 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
               </span>
             </SpecRow>
             <SpecRow label={t('nodes.coreSetup.singboxCaps.userStats')}>
-              <span translate="no" className="type-mono-sm text-fg">
-                127.0.0.1:10085 · 127.0.0.1:9090
-              </span>
+              <div className="flex flex-col items-end gap-0.5 text-right">
+                {statsEndpoints.length > 0 ? (
+                  <span translate="no" className="type-mono-sm text-fg">
+                    {statsEndpoints.join(' · ')}
+                  </span>
+                ) : (
+                  <span className="text-[0.8125rem] text-fg-secondary">
+                    {t('nodes.coreTab.singboxStatsUnavailable')}
+                  </span>
+                )}
+                {statsNote ? (
+                  <span
+                    data-testid="singbox-spec-telemetry-note"
+                    className="type-meta max-w-xs text-fg-muted"
+                  >
+                    {statsNote}
+                  </span>
+                ) : null}
+              </div>
             </SpecRow>
           </dl>
         </SpecCard>

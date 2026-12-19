@@ -115,6 +115,30 @@ export function resolveInstalledCoreInfo(
   return { state: 'unknown', managed: false };
 }
 
+export interface SingboxTelemetrySupport {
+  tagsKnown: boolean;
+  v2rayApi: boolean;
+  clashApi: boolean;
+}
+
+export function resolveSingboxTelemetrySupport(
+  node: Pick<
+    NodeDTO,
+    'core_type' | 'installed_cores' | 'last_core_version' | 'last_xray_version' | 'last_seen_at'
+  >,
+): SingboxTelemetrySupport {
+  const tags = resolveInstalledCoreInfo(node, 'singbox').entry?.build_tags;
+  if (!tags || !tags.known) {
+    // Match backend default: official SagerNet/sing-box builds omit with_v2ray_api and include with_clash_api.
+    return { tagsKnown: false, v2rayApi: false, clashApi: true };
+  }
+  return {
+    tagsKnown: true,
+    v2rayApi: Boolean(tags.has_v2ray_api),
+    clashApi: Boolean(tags.has_clash_api),
+  };
+}
+
 export function resolveInstalledXrayInfo(
   node: Pick<
     NodeDTO,

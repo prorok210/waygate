@@ -17,6 +17,12 @@ export interface MockUserOnlineIp {
   last_seen?: number;
 }
 
+export interface MockBuildTags {
+  known: boolean;
+  has_v2ray_api: boolean;
+  has_clash_api: boolean;
+}
+
 export interface MockInstalledCore {
   type: string;
   available: boolean;
@@ -24,6 +30,7 @@ export interface MockInstalledCore {
   service_active?: boolean;
   binary_path?: string;
   managed?: boolean;
+  build_tags?: MockBuildTags;
 }
 
 export interface MockAgentFaultOptions {
@@ -130,6 +137,7 @@ const DEFAULT_OPTIONS: MockAgentFaultOptions = {
       version: '1.12.0',
       binary_path: '/usr/local/bin/sing-box',
       managed: true,
+      build_tags: { known: true, has_v2ray_api: true, has_clash_api: true },
     },
   ],
   role: 'node',
@@ -449,10 +457,23 @@ export class MockAgentServer implements MockAgentHandle {
       const uptimeSec = Math.max(1, Math.floor((Date.now() - this.startedAtMs) / 1000));
       const coreConfigured = this.options.coreType !== 'none';
       const coreRunning = coreConfigured && this.coreRunning;
-      const installedCores = this.options.installedCores.map((entry) => ({
-        ...entry,
-        service_active: coreRunning && entry.type === this.options.coreType,
-      }));
+      const includeBuildTagsHeader = String(req.headers['x-waygate-include-build-tags'] ?? '')
+        .trim()
+        .toLowerCase();
+      const includeBuildTags = includeBuildTagsHeader === '1' || includeBuildTagsHeader === 'true';
+      const singboxEntry = this.options.installedCores.find((c) => c.type === 'singbox');
+      const singboxTrafficStats =
+        singboxEntry?.build_tags?.known === true ? singboxEntry.build_tags.has_v2ray_api : true;
+      const installedCores = this.options.installedCores.map((entry) => {
+        const cloned: MockInstalledCore = {
+          ...entry,
+          service_active: coreRunning && entry.type === this.options.coreType,
+        };
+        if (!includeBuildTags) {
+          delete cloned.build_tags;
+        }
+        return cloned;
+      });
       respond(200, {
         agent_version: '2.0.0-mock',
         xray_version: this.options.coreType === 'xray' ? this.options.coreVersion : '',
@@ -467,7 +488,8 @@ export class MockAgentServer implements MockAgentHandle {
             this.options.coreType === 'xray' || this.options.coreType === 'singbox',
           supports_l4_passthrough: this.options.coreType === 'haproxy',
           supports_live_user_sync: this.options.coreType === 'xray',
-          supports_traffic_stats: this.options.coreType === 'xray' || this.options.coreType === 'singbox',
+          supports_traffic_stats:
+            this.options.coreType === 'xray' || (this.options.coreType === 'singbox' && singboxTrafficStats),
           supports_graceful_reload: true,
           supports_raw_config: true,
           supports_template_mode: true,
@@ -755,10 +777,24 @@ export class MockAgentServer implements MockAgentHandle {
       }
       const activeEntry = this.options.installedCores.find((c) => c.type === targetCore);
       const version = targetCore === 'none' ? '' : (activeEntry?.version ?? this.options.coreVersion);
-      const installedCores = this.options.installedCores.map((entry) => ({
-        ...entry,
-        service_active: this.coreRunning && entry.type === targetCore,
-      }));
+      const includeBuildTagsHeader = String(req.headers['x-waygate-include-build-tags'] ?? '')
+        .trim()
+        .toLowerCase();
+      const includeBuildTags = includeBuildTagsHeader === '1' || includeBuildTagsHeader === 'true';
+      const singboxTrafficStats =
+        activeEntry?.type === 'singbox' && activeEntry.build_tags?.known === true
+          ? activeEntry.build_tags.has_v2ray_api
+          : true;
+      const installedCores = this.options.installedCores.map((entry) => {
+        const cloned: MockInstalledCore = {
+          ...entry,
+          service_active: this.coreRunning && entry.type === targetCore,
+        };
+        if (!includeBuildTags) {
+          delete cloned.build_tags;
+        }
+        return cloned;
+      });
       respond(200, {
         core_type: targetCore,
         previous_core_type: prevCore,
@@ -770,7 +806,7 @@ export class MockAgentServer implements MockAgentHandle {
           supports_client_termination: targetCore === 'xray' || targetCore === 'singbox',
           supports_l4_passthrough: targetCore === 'haproxy',
           supports_live_user_sync: targetCore === 'xray',
-          supports_traffic_stats: targetCore === 'xray' || targetCore === 'singbox',
+          supports_traffic_stats: targetCore === 'xray' || (targetCore === 'singbox' && singboxTrafficStats),
           supports_graceful_reload: true,
           supports_raw_config: true,
           supports_template_mode: true,

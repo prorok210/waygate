@@ -948,11 +948,12 @@ func (c *CoreController) effectiveSingboxRunnerLocked() SingboxRunner {
 }
 
 type coreProbeDeps struct {
-	coreType    string
-	binToken    string
-	isExec      bool
-	isRunningFn func(context.Context) (bool, error)
-	versionFn   func(context.Context) (string, error)
+	coreType      string
+	binToken      string
+	isExec        bool
+	isRunningFn   func(context.Context) (bool, error)
+	versionFn     func(context.Context) (string, error)
+	versionTagsFn func(context.Context) (string, *proto.CoreBuildTags, error)
 }
 
 type coreProbeRunner interface {
@@ -987,11 +988,13 @@ func (c *CoreController) probeDepsLocked(coreType string) (coreProbeDeps, bool) 
 		if runner == nil {
 			return coreProbeDeps{}, false
 		}
-		_, isExec := runner.(*ExecSingboxRunner)
-		return buildCoreProbeDeps(
+		execRunner, isExec := runner.(*ExecSingboxRunner)
+		deps := buildCoreProbeDeps(
 			CoreTypeSingbox, c.cfg.SingboxBin, runner, isExec, c.cfg.CoresDir,
 			ResolveManagedSingboxBinary, parseSingboxVersionOutput,
-		), true
+		)
+		deps.versionTagsFn = buildSingboxVersionTagsProbeFn(execRunner, runner, deps.binToken, deps.versionFn)
+		return deps, true
 	default:
 		return coreProbeDeps{}, false
 	}
@@ -1072,24 +1075,75 @@ func (c *CoreController) probeCoreLocked(ctx context.Context, coreType, activeTy
 			return info
 		}
 		info.BinaryPath = resolved
-		ver, verr := deps.versionFn(versionCtx)
+		ver, tags, verr := runCoreVersionTagsProbe(versionCtx, deps)
 		if verr != nil {
 			return info
 		}
 		info.Available = true
 		info.Version = ver
+		info.BuildTags = tags
 		return info
 	}
 
 	// Non-exec test runners without LookPathFn: rely on runner.Version directly.
-	ver, verr := deps.versionFn(versionCtx)
+	ver, tags, verr := runCoreVersionTagsProbe(versionCtx, deps)
 	if verr != nil || strings.TrimSpace(ver) == "" {
 		return info
 	}
 	info.Available = true
 	info.Version = ver
 	info.BinaryPath = deps.binToken
+	info.BuildTags = tags
 	return info
+}
+
+func runCoreVersionTagsProbe(ctx context.Context, deps coreProbeDeps) (string, *proto.CoreBuildTags, error) {
+	if deps.versionTagsFn != nil {
+		return deps.versionTagsFn(ctx)
+	}
+	ver, err := deps.versionFn(ctx)
+	return ver, nil, err
+}
+
+func buildSingboxVersionTagsProbeFn(
+	execRunner *ExecSingboxRunner,
+	runner SingboxRunner,
+	binToken string,
+	fallbackVersionFn func(context.Context) (string, error),
+) func(context.Context) (string, *proto.CoreBuildTags, error) {
+	if execRunner != nil && strings.TrimSpace(binToken) != "" {
+		return func(vctx context.Context) (string, *proto.CoreBuildTags, error) {
+			out, err := runBoundedCommand(vctx, coreProbeTimeout, binToken, "version")
+			if err != nil {
+				return "", nil, err
+			}
+			ver, tags := parseSingboxVersionAndBuildTags(out)
+			return ver, &proto.CoreBuildTags{
+				Known:       tags.Known,
+				HasV2RayAPI: tags.HasV2RayAPI,
+				HasClashAPI: tags.HasClashAPI,
+			}, nil
+		}
+	}
+	inspector, ok := runner.(SingboxBuildTagInspector)
+	if !ok {
+		return nil
+	}
+	return func(vctx context.Context) (string, *proto.CoreBuildTags, error) {
+		ver, err := fallbackVersionFn(vctx)
+		if err != nil {
+			return "", nil, err
+		}
+		tags, terr := inspector.BuildTags(vctx)
+		if terr == nil {
+			return ver, &proto.CoreBuildTags{
+				Known:       tags.Known,
+				HasV2RayAPI: tags.HasV2RayAPI,
+				HasClashAPI: tags.HasClashAPI,
+			}, nil
+		}
+		return ver, nil, nil
+	}
 }
 
 func loadPersistedCoreState(statePath string) (string, bool, bool, error) {

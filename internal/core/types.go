@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -91,11 +92,12 @@ type CoreSpec struct {
 
 // NodeContext carries a node's legacy and multi-core configuration into drivers and graph synthesis.
 type NodeContext struct {
-	Node           xray.NodeConfig `json:"node"`
-	CoreType       string          `json:"core_type,omitempty"`
-	CoreConfigJSON string          `json:"core_config_json,omitempty"`
-	ConfigMode     string          `json:"config_mode,omitempty"`
-	ConfigTemplate string          `json:"config_template,omitempty"`
+	Node           xray.NodeConfig      `json:"node"`
+	CoreType       string               `json:"core_type,omitempty"`
+	CoreConfigJSON string               `json:"core_config_json,omitempty"`
+	ConfigMode     string               `json:"config_mode,omitempty"`
+	ConfigTemplate string               `json:"config_template,omitempty"`
+	BuildTags      *proto.CoreBuildTags `json:"build_tags,omitempty"`
 }
 
 // NodeContextFromNode constructs a NodeContext from an xray.NodeConfig.

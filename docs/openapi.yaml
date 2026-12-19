@@ -5780,6 +5780,20 @@ components:
           items:
             $ref: "#/components/schemas/NodeTLSCertDTO"
 
+    CoreBuildTagsDTO:
+      type: object
+      required: [known, has_v2ray_api, has_clash_api]
+      properties:
+        known:
+          type: boolean
+          example: true
+        has_v2ray_api:
+          type: boolean
+          example: false
+        has_clash_api:
+          type: boolean
+          example: true
+
     InstalledCoreInfoDTO:
       type: object
       required: [type, available, service_active, managed]
@@ -5802,6 +5816,8 @@ components:
         managed:
           type: boolean
           example: false
+        build_tags:
+          $ref: "#/components/schemas/CoreBuildTagsDTO"
 
     AgentCapabilitiesDTO:
       type: object

@@ -15,6 +15,16 @@ describe('NodeSingboxSpecView unified table & detail drawer', () => {
       core_running: true,
       public_domain: 'edge-nl-05.example.com',
       reality_public_key: 'example-reality-public-key-edge-nl-05-00005',
+      installed_cores: [
+        {
+          type: 'singbox',
+          available: true,
+          version: '1.12.0',
+          service_active: true,
+          managed: true,
+          build_tags: { known: true, has_v2ray_api: true, has_clash_api: true },
+        },
+      ],
       core_config: {
         log_level: 'warn',
         transit_port: 8444,

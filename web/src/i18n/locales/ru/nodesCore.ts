@@ -24,6 +24,15 @@ export const nodesCoreRu = {
     derivedFromChainsEyebrow: 'ИЗ ЦЕПОЧЕК',
     builderModeMeta: 'Конструктор',
     rawModeMeta: 'Raw-конфиг',
+    singboxStatsUnavailable: 'Недоступно (нет with_v2ray_api / with_clash_api)',
+    singboxTrafficDisabledNote:
+      'Учёт трафика требует сборку sing-box с тегом with_v2ray_api. Онлайн IP клиентов продолжают работать через clash_api.',
+    singboxBothDisabledNote:
+      'Эта сборка sing-box без тегов with_v2ray_api и with_clash_api: учёт трафика и онлайн IP клиентов недоступны.',
+    singboxClashDisabledNote:
+      'Онлайн IP клиентов требуют сборку sing-box с тегом with_clash_api; учёт трафика работает через v2ray_api.',
+    singboxTagsPendingNote:
+      'Ожидание build-тегов sing-box. Учёт трафика (v2ray_api) по умолчанию выключен для совместимости с официальными сборками SagerNet; онлайн IP работают через clash_api.',
     templateModeMeta: 'Режим шаблона',
     managedByAgentMeta: 'Управляется waygate-agent',
     systemPackageMeta: 'Системный пакет',
@@ -164,6 +173,7 @@ export const nodesCoreRu = {
       multiHop: 'Транзит цепочек',
       gracefulReload: 'Плавная перезагрузка',
       userStats: 'Учёт трафика',
+      onlineIPsOnly: 'Онлайн IP (clash_api)',
     },
     configureXray: 'Настроить Xray',
     configureHaproxy: 'Настроить HAProxy',

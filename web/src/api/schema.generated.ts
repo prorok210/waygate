@@ -2446,6 +2446,14 @@ export type components = {
              */
             restart_mode: "restart" | "reload_disruptive" | "reload_graceful";
         };
+        CoreBuildTagsDTO: {
+            /** @example true */
+            has_clash_api: boolean;
+            /** @example false */
+            has_v2ray_api: boolean;
+            /** @example true */
+            known: boolean;
+        };
         CoreCapabilities: {
             supports_client_termination: boolean;
             supports_graceful_reload: boolean;
@@ -3098,6 +3106,7 @@ export type components = {
             available: boolean;
             /** @example /usr/local/bin/xray */
             binary_path?: string;
+            build_tags?: components["schemas"]["CoreBuildTagsDTO"];
             /** @example false */
             managed: boolean;
             /** @example false */

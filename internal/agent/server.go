@@ -436,7 +436,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		TLSCertsDir:    s.effectiveTLSCertsDir(),
 	}
 	if ctrl, ok := s.core.(CoreLifecycleController); ok {
-		resp.InstalledCores = ctrl.InstalledCores(r.Context())
+		cores := ctrl.InstalledCores(r.Context())
+		if !wantsBuildTags(r) {
+			cores = stripInstalledCoreBuildTags(cores)
+		}
+		resp.InstalledCores = cores
 	}
 	if status.CoreType == CoreTypeXray {
 		resp.XrayVersion = status.CoreVersion
@@ -650,7 +654,12 @@ func (s *Server) handleCumulativeMetrics(
 		return
 	}
 	if !cm.Supported {
-		s.writeEmptyTrafficMetrics(w, sys, "")
+		proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+			Timestamp:     s.clock().UTC().Unix(),
+			System:        sys,
+			UserTraffic:   []proto.UserTrafficDelta{},
+			UserOnlineIPs: cm.UserOnlineIPs,
+		})
 		return
 	}
 
@@ -811,7 +820,30 @@ func (s *Server) handleActivateCore(w http.ResponseWriter, r *http.Request) {
 		enriched := s.enrichCapabilities(*resp.Capabilities)
 		resp.Capabilities = &enriched
 	}
+	if !wantsBuildTags(r) {
+		resp.InstalledCores = stripInstalledCoreBuildTags(resp.InstalledCores)
+	}
 	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func wantsBuildTags(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	val := strings.TrimSpace(r.Header.Get(proto.HeaderIncludeBuildTags))
+	return val == "1" || strings.EqualFold(val, "true")
+}
+
+func stripInstalledCoreBuildTags(cores []proto.InstalledCoreInfo) []proto.InstalledCoreInfo {
+	if len(cores) == 0 {
+		return cores
+	}
+	out := make([]proto.InstalledCoreInfo, len(cores))
+	copy(out, cores)
+	for i := range out {
+		out[i].BuildTags = nil
+	}
+	return out
 }
 
 func (s *Server) handleStopCore(w http.ResponseWriter, r *http.Request) {

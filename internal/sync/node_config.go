@@ -271,6 +271,7 @@ func (s *ClusterSyncer) ValidateNodeConfig(ctx context.Context, nodeID int64, ca
 		ConfigMode:   prep.configMode,
 		RenderedHash: prep.rendered.FullHash,
 	}
+	appendSingboxBuildTagWarnings(prep, res)
 
 	if prep.configMode != core.ConfigModeManaged && strings.TrimSpace(prep.templatePlain) == "" {
 		res.Valid = false
@@ -429,17 +430,18 @@ func (s *ClusterSyncer) applyUpdatedNodeConfigDetached(ctx context.Context, save
 	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 
-	if err := s.primeNodeTLSCertsDir(applyCtx, *saved); err != nil {
-		result.ApplyError = sanitizeSyncError(err)
-		return
-	}
-
-	loaded, err := s.loadClusterState(applyCtx, true, saved.ID)
+	primedNode, _, err := s.primeNodeRuntimeInfo(applyCtx, *saved)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
 		return
 	}
-	item, err := s.renderClusterNodeConfig(loaded, *saved)
+
+	loaded, err := s.loadClusterState(applyCtx, true, primedNode.ID)
+	if err != nil {
+		result.ApplyError = sanitizeSyncError(err)
+		return
+	}
+	item, err := s.renderClusterNodeConfig(loaded, primedNode)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
 		return
@@ -1114,6 +1116,31 @@ func (s *ClusterSyncer) validateCandidateDedicatedMirrorPorts(ctx context.Contex
 		}
 	}
 	return nil
+}
+
+func appendSingboxBuildTagWarnings(prep *preparedCandidate, res *NodeConfigValidation) {
+	if prep == nil || res == nil || prep.coreType != core.CoreTypeSingbox || prep.configMode == core.ConfigModeManaged {
+		return
+	}
+	tags := singboxBuildTagsFromNode(prep.node)
+	if tags == nil || !tags.Known {
+		return
+	}
+	var parsed struct {
+		Experimental *struct {
+			V2RayAPI any `json:"v2ray_api"`
+			ClashAPI any `json:"clash_api"`
+		} `json:"experimental"`
+	}
+	if err := json.Unmarshal(prep.rendered.WireConfig, &parsed); err != nil || parsed.Experimental == nil {
+		return
+	}
+	if parsed.Experimental.V2RayAPI != nil && !tags.HasV2RayAPI {
+		res.Warnings = append(res.Warnings, "experimental.v2ray_api is configured, but the node's sing-box binary lacks the with_v2ray_api build tag")
+	}
+	if parsed.Experimental.ClashAPI != nil && !tags.HasClashAPI {
+		res.Warnings = append(res.Warnings, "experimental.clash_api is configured, but the node's sing-box binary lacks the with_clash_api build tag")
+	}
 }
 
 func sha256HexBytes(b []byte) string {

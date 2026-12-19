@@ -1711,3 +1711,82 @@ func TestAgentClientMetricsNegotiatesCumulativeHeaderAndLegacyCompatibility(t *t
 	assert.NotContains(t, keys, "core_instance_id")
 	assert.NotContains(t, keys, "user_traffic_totals")
 }
+
+func TestHeaderIncludeBuildTagsRollingUpgradeCompatibility(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu             sync.Mutex
+		healthHeader   string
+		activateHeader string
+		legacyAgent    bool
+	)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc(PathHealth, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		healthHeader = r.Header.Get(HeaderIncludeBuildTags)
+		isLegacy := legacyAgent
+		mu.Unlock()
+		info := InstalledCoreInfo{Type: CoreTypeSingbox, Available: true, Version: "1.12.0"}
+		if !isLegacy && healthHeader == "1" {
+			info.BuildTags = &CoreBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true}
+		}
+		WriteJSON(w, http.StatusOK, HealthResponse{
+			AgentVersion:   "2.0.0",
+			CoreType:       CoreTypeSingbox,
+			InstalledCores: []InstalledCoreInfo{info},
+			ActiveInbounds: []string{},
+		})
+	})
+	mux.HandleFunc(PathCoreActivate, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		activateHeader = r.Header.Get(HeaderIncludeBuildTags)
+		isLegacy := legacyAgent
+		mu.Unlock()
+		info := InstalledCoreInfo{Type: CoreTypeSingbox, Available: true, Version: "1.12.0"}
+		if !isLegacy && activateHeader == "1" {
+			info.BuildTags = &CoreBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true}
+		}
+		WriteJSON(w, http.StatusOK, ActivateCoreResponse{
+			CoreType:       CoreTypeSingbox,
+			Active:         true,
+			InstalledCores: []InstalledCoreInfo{info},
+		})
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+	health, err := client.Health(ctx)
+	require.NoError(t, err)
+	require.Len(t, health.InstalledCores, 1)
+	require.NotNil(t, health.InstalledCores[0].BuildTags)
+	assert.Equal(t, CoreBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true}, *health.InstalledCores[0].BuildTags)
+
+	act, err := client.ActivateCore(ctx, &ActivateCoreRequest{CoreType: CoreTypeSingbox})
+	require.NoError(t, err)
+	require.Len(t, act.InstalledCores, 1)
+	require.NotNil(t, act.InstalledCores[0].BuildTags)
+
+	mu.Lock()
+	assert.Equal(t, "1", healthHeader)
+	assert.Equal(t, "1", activateHeader)
+	legacyAgent = true
+	mu.Unlock()
+
+	legHealth, err := client.Health(ctx)
+	require.NoError(t, err)
+	require.Len(t, legHealth.InstalledCores, 1)
+	assert.Nil(t, legHealth.InstalledCores[0].BuildTags)
+
+	// Omitting BuildTags keeps JSON strictly compatible with older DecodeStrict(DisallowUnknownFields).
+	encoded, err := json.Marshal(InstalledCoreInfo{Type: CoreTypeSingbox, Available: true, Version: "1.12.0"})
+	require.NoError(t, err)
+	var keys map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(encoded, &keys))
+	assert.NotContains(t, keys, "build_tags")
+}

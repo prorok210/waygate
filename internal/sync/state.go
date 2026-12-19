@@ -404,8 +404,12 @@ func (s *ClusterSyncer) buildClusterNodeConfigsWithOpts(
 			HostLabelBase:     n.HostLabelBase,
 			Enabled:           n.Enabled,
 		}
+		nctx := core.NodeContextFromNode(nc)
+		if coreType == core.CoreTypeSingbox {
+			nctx.BuildTags = singboxBuildTagsFromNode(n)
+		}
 		nodeConfigs = append(nodeConfigs, nc)
-		nodeContexts[n.ID] = core.NodeContextFromNode(nc)
+		nodeContexts[n.ID] = nctx
 	}
 	return nodeConfigs, nodeContexts, nil
 }
@@ -712,6 +716,12 @@ func computeNodeStructuralSigWithMirrors(
 	writeField("xpadding_bytes", strings.TrimSpace(state.XPaddingBytes))
 	writeField("fingerprint", strings.TrimSpace(state.Fingerprint))
 	writeField("chain_routing_sig", chainRoutingSig)
+	writeOptionalNodeSigExtras(writeField, node, haMirrors)
+	writeRelevantChainTopologySig(writeField, node.ID, state)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func writeOptionalNodeSigExtras(writeField func(string, string), node store.Node, haMirrors core.HAProxyMirrorConfig) {
 	if len(haMirrors.Domains) > 0 {
 		domains := append([]string(nil), haMirrors.Domains...)
 		sort.Strings(domains)
@@ -721,9 +731,29 @@ func computeNodeStructuralSigWithMirrors(
 		}
 		writeField("haproxy_mirrors", fmt.Sprintf("%s:%d:%s", haMirrors.BackendAddr, port, strings.Join(domains, ",")))
 	}
+	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeSingbox {
+		includeV2Ray, includeClash := core.ResolveSingboxAPIFeatures(singboxBuildTagsFromNode(node))
+		writeField("singbox_v2ray_api", strconv.FormatBool(includeV2Ray))
+		writeField("singbox_clash_api", strconv.FormatBool(includeClash))
+	}
+}
 
-	writeRelevantChainTopologySig(writeField, node.ID, state)
-	return hex.EncodeToString(h.Sum(nil))
+func singboxBuildTagsFromNode(n store.Node) *proto.CoreBuildTags {
+	raw := strings.TrimSpace(n.InstalledCoresJSON)
+	if raw == "" || raw == "[]" {
+		return nil
+	}
+	var cores []proto.InstalledCoreInfo
+	if err := json.Unmarshal([]byte(raw), &cores); err != nil {
+		return nil
+	}
+	for _, c := range cores {
+		if strings.EqualFold(strings.TrimSpace(c.Type), proto.CoreTypeSingbox) && c.BuildTags != nil {
+			cp := *c.BuildTags
+			return &cp
+		}
+	}
+	return nil
 }
 
 func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64, state xray.ClusterState) {
