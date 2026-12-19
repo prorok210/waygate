@@ -534,6 +534,29 @@ describe('graphValidation', () => {
     const haBeforeGwOpt = haBeforeGwOpts.find((o) => o.item.id === haproxy1.id);
     expect(haBeforeGwOpt?.disabled).toBe(true);
     expect(haBeforeGwOpt?.reason).toContain('HAProxy cannot precede gateway hop');
+
+    const singboxTerm = makeNode({ id: 7, name: 'sb-term-07', core_type: 'singbox' });
+    const haAfterSingboxDraft: ChainDraft = {
+      ...validHaChain,
+      hops: [
+        { ...validHaChain.hops[0]!, nodeId: singboxTerm.id },
+        { ...validHaChain.hops[1]!, nodeId: haproxy1.id },
+        {
+          clientKey: 'h2',
+          kind: 'node',
+          nodeId: xray3.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: '',
+          transitUuid: '',
+        },
+      ],
+    };
+    const haAfterSingboxOpt = getHopNodeOptions(1, haAfterSingboxDraft, [...allNodes, singboxTerm]).find(
+      (o) => o.item.id === haproxy1.id,
+    );
+    expect(haAfterSingboxOpt?.disabled).toBe(true);
+    expect(haAfterSingboxOpt?.reason).toContain('HAProxy cannot follow terminating sing-box Hop 0');
   });
 
   it('enforces HAProxy shared (nodeId, port) SNI uniqueness and sni_routing_mode=off conflict', () => {

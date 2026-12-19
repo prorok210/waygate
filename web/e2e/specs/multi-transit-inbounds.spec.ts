@@ -141,6 +141,14 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await expect(transitSelect).toContainText('sb-vision');
     await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
 
+    // Switching Hop 1 transit family wg0 -> ipv4 auto-selects sb-vision again.
+    await selectRadixOption(page, page.locator('#hop-transit-1'), 'wg0');
+    await expect(transitSelect).toHaveCount(0);
+    await selectRadixOption(page, page.locator('#hop-transit-1'), 'ipv4');
+    await expect(transitSelect).toBeVisible();
+    await expect(transitSelect).toContainText('sb-vision');
+    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+
     // Change Hop 0 to xrayEntry (resets transit inbound choice cleanly), then change Hop 0 back to sbEntry -> re-auto-selects sb-vision
     await selectRadixOption(page, page.locator('#hop-target-0'), String(xrayEntry.id));
     await selectRadixOptionByLabel(page, transitSelect, /Primary/i);

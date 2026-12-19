@@ -336,179 +336,218 @@ describe('clientInboundValidation & port resolution', () => {
     expect(nonWg0Clash.valid).toBe(false);
     expect(nonWg0Clash.issues.some((i) => i.message.includes('non-wg0'))).toBe(true);
   });
+});
 
-  it('validates named and default client inbounds on sing-box terminating nodes', () => {
-    const singboxNode: NodeDTO = {
-      ...MOCK_NODES[0]!,
-      id: 3,
-      name: 'sb-edge-01',
-      core_type: 'singbox',
-      client_inbounds: [
-        {
-          tag: 'hy2-8443',
-          label: 'Hysteria2 Main',
-          is_default: true,
-          enabled: true,
-          protocol: 'hysteria2',
-          network: 'udp',
-          transport: 'hysteria2',
-          security_mode: 'tls',
-          listen_port: 8443,
-          listen_scope: 'public',
-          published_port: 8443,
-          sni: 'sb.example.com',
-          behind_sni_mux: false,
-          supports_l4_passthrough: false,
-          sni_routable: false,
-          wire_tag_prefix: 'client-in-hy2-8443',
-        },
-        {
-          tag: 'tuic-9443',
-          label: 'TUIC Secondary',
-          is_default: false,
-          enabled: true,
-          protocol: 'tuic',
-          network: 'udp',
-          transport: 'tuic',
-          security_mode: 'tls',
-          listen_port: 9443,
-          listen_scope: 'public',
-          published_port: 9443,
-          sni: 'sb.example.com',
-          behind_sni_mux: false,
-          supports_l4_passthrough: false,
-          sni_routable: false,
-          wire_tag_prefix: 'client-in-tuic-9443',
-        },
-        {
-          tag: 'anytls-443',
-          label: 'AnyTLS TCP',
-          is_default: false,
-          enabled: true,
-          protocol: 'anytls',
-          network: 'tcp',
-          transport: 'anytls',
-          security_mode: 'tls',
-          listen_port: 443,
-          listen_scope: 'public',
-          published_port: 443,
-          sni: 'anytls.example.com',
-          behind_sni_mux: false,
-          supports_l4_passthrough: true,
-          sni_routable: true,
-          wire_tag_prefix: 'client-in-anytls-443',
-        },
-      ],
+const singboxMulti: NodeDTO = {
+  ...MOCK_NODES[0]!,
+  id: 30,
+  name: 'sb-edge-01',
+  core_type: 'singbox',
+  public_domain: 'sb.example.com',
+  public_ipv4: '198.51.100.30',
+  public_ipv6: '2001:db8::30',
+  wg_ip: '10.250.0.30',
+  behind_sni_mux: false,
+  exit_sni_mux: false,
+  client_inbounds: [
+    {
+      tag: 'anytls',
+      is_default: true,
+      enabled: true,
+      protocol: 'anytls',
+      network: 'tcp',
+      transport: 'anytls',
+      security_mode: 'tls',
+      listen_port: 443,
+      listen_scope: 'public',
+      published_port: 443,
+      sni: 'sb.example.com',
+      behind_sni_mux: false,
+      accept_proxy_protocol: false,
+      supports_l4_passthrough: true,
+      sni_routable: true,
+      wire_tag_prefix: 'client-in-anytls',
+    },
+    {
+      tag: 'hy2-443',
+      is_default: false,
+      enabled: true,
+      protocol: 'hysteria2',
+      network: 'udp',
+      transport: 'hysteria2',
+      security_mode: 'tls',
+      listen_port: 443,
+      listen_scope: 'public',
+      published_port: 443,
+      sni: 'sb.example.com',
+      behind_sni_mux: false,
+      supports_l4_passthrough: false,
+      sni_routable: false,
+      wire_tag_prefix: 'client-in-hy2-443',
+    },
+    {
+      tag: 'vless-2443',
+      is_default: false,
+      enabled: true,
+      protocol: 'vless',
+      network: 'tcp',
+      transport: 'vision',
+      security_mode: 'reality',
+      listen_port: 2443,
+      listen_scope: 'public',
+      published_port: 2443,
+      sni: 'vision-sb.example.com',
+      behind_sni_mux: false,
+      supports_l4_passthrough: true,
+      sni_routable: true,
+      wire_tag_prefix: 'client-in-vless-2443',
+    },
+    {
+      tag: 'disabled-tcp-3443',
+      is_default: false,
+      enabled: false,
+      protocol: 'vless',
+      network: 'tcp',
+      transport: 'vision',
+      security_mode: 'reality',
+      listen_port: 3443,
+      listen_scope: 'public',
+      published_port: 3443,
+      sni: 'off-sb.example.com',
+      behind_sni_mux: false,
+      supports_l4_passthrough: true,
+      sni_routable: true,
+      wire_tag_prefix: 'client-in-disabled-tcp-3443',
+    },
+  ],
+};
+
+function makeHop(nodeId: number, idx: number) {
+  return {
+    clientKey: `h${idx}`,
+    kind: 'node' as const,
+    nodeId,
+    gatewayId: null,
+    transitFamily: 'ipv4' as const,
+    transitInboundTag: '',
+    transitUuid: '',
+  };
+}
+
+describe('sing-box clientInboundValidation', () => {
+  const sbNodes = [singboxMulti, haNode];
+
+  it('accepts direct named TCP/UDP client inbounds on sing-box with entryPort=0 and rejects non-zero port', () => {
+    for (const tag of ['anytls', 'hy2-443']) {
+      const ok = analyzeChainDraft(
+        makeDirectDraft({ name: `sb-${tag}`, entryPort: 0, clientInboundTag: tag, hops: [makeHop(30, 0)] }),
+        { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+      );
+      expect(ok.valid, `expected ${tag} to be valid`).toBe(true);
+    }
+
+    const nonZero = analyzeChainDraft(
+      makeDirectDraft({
+        name: 'sb-hy2-port',
+        entryPort: 443,
+        clientInboundTag: 'hy2-443',
+        hops: [makeHop(30, 0)],
+      }),
+      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+    );
+    expect(nonZero.valid).toBe(false);
+    expect(nonZero.issues.some((i) => i.field === 'entryPort')).toBe(true);
+  });
+
+  it('checks direct entryPort collisions by network and skips disabled named inbounds', () => {
+    const noUdpTcpCollision = analyzeChainDraft(
+      makeDirectDraft({ name: 'sb-tcp-443', entryPort: 443, clientInboundTag: '', hops: [makeHop(30, 0)] }),
+      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+    );
+    expect(noUdpTcpCollision.valid).toBe(true);
+
+    const tcpCollision = analyzeChainDraft(
+      makeDirectDraft({ name: 'sb-tcp-2443', entryPort: 2443, clientInboundTag: '', hops: [makeHop(30, 0)] }),
+      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+    );
+    expect(tcpCollision.valid).toBe(false);
+    expect(tcpCollision.issues.some((i) => i.field === 'entryPort' && i.message.includes('vless-2443'))).toBe(
+      true,
+    );
+
+    const disabledNoCollision = analyzeChainDraft(
+      makeDirectDraft({ name: 'sb-tcp-3443', entryPort: 3443, clientInboundTag: '', hops: [makeHop(30, 0)] }),
+      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+    );
+    expect(disabledNoCollision.valid).toBe(true);
+  });
+
+  it('reports network and protocol when UDP sing-box inbound (named or primary) is placed behind HAProxy', () => {
+    const udpBehindHa = analyzeChainDraft(
+      makeDirectDraft({
+        name: 'ha-sb-hy2',
+        entryPort: 443,
+        clientInboundTag: 'hy2-443',
+        hops: [makeHop(haNode.id, 0), makeHop(30, 1)],
+      }),
+      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+    );
+    expect(udpBehindHa.valid).toBe(false);
+    const udpErr = udpBehindHa.issues.find((i) => i.field === 'clientInboundTag');
+    expect(udpErr?.message).toContain('network "udp"');
+    expect(udpErr?.message).toContain('hysteria2');
+    expect(udpErr?.message).not.toContain('security_mode');
+
+    const sbPrimaryUdp: NodeDTO = {
+      ...singboxMulti,
+      id: 31,
+      name: 'sb-udp-primary',
+      client_inbounds: [{ ...singboxMulti.client_inbounds![1]!, is_default: true }],
     };
-
-    const sbNodes = [singboxNode, haNode];
-
-    // Direct sing-box chain selecting 2nd named client inbound (tuic-9443) is valid
-    const directTuic = analyzeChainDraft(
+    const primaryUdpBehindHa = analyzeChainDraft(
       makeDirectDraft({
-        name: 'sb-tuic-direct',
-        entryPort: 0,
-        clientInboundTag: 'tuic-9443',
-        hops: [
-          {
-            clientKey: 'h0',
-            kind: 'node',
-            nodeId: singboxNode.id,
-            gatewayId: null,
-            transitFamily: 'ipv4',
-            transitInboundTag: '',
-            transitUuid: '',
-          },
-        ],
-      }),
-      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
-    );
-    expect(directTuic.valid).toBe(true);
-
-    // Direct sing-box chain with non-zero entryPort on named inbound is rejected
-    const badPort = analyzeChainDraft(
-      makeDirectDraft({
-        name: 'sb-tuic-badport',
-        entryPort: 9443,
-        clientInboundTag: 'tuic-9443',
-        hops: [
-          {
-            clientKey: 'h0',
-            kind: 'node',
-            nodeId: singboxNode.id,
-            gatewayId: null,
-            transitFamily: 'ipv4',
-            transitInboundTag: '',
-            transitUuid: '',
-          },
-        ],
-      }),
-      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
-    );
-    expect(badPort.valid).toBe(false);
-    expect(badPort.issues.some((i) => i.field === 'entryPort')).toBe(true);
-
-    // UDP sing-box inbound behind HAProxy is rejected (both default hy2-8443 and named tuic-9443)
-    const udpDefaultBehindHa = analyzeChainDraft(
-      makeDirectDraft({
-        name: 'ha-to-sb-hy2',
+        name: 'ha-sb-udp-primary',
         entryPort: 443,
         clientInboundTag: '',
-        hops: [
-          {
-            clientKey: 'h0',
-            kind: 'node',
-            nodeId: haNode.id,
-            gatewayId: null,
-            transitFamily: 'ipv4',
-            transitInboundTag: '',
-            transitUuid: '',
-          },
-          {
-            clientKey: 'h1',
-            kind: 'node',
-            nodeId: singboxNode.id,
-            gatewayId: null,
-            transitFamily: 'wg0',
-            transitInboundTag: '',
-            transitUuid: '',
-          },
-        ],
+        hops: [makeHop(haNode.id, 0), makeHop(sbPrimaryUdp.id, 1)],
       }),
-      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+      { nodes: [sbPrimaryUdp, haNode], gateways: MOCK_GATEWAYS },
     );
-    expect(udpDefaultBehindHa.valid).toBe(false);
-    expect(udpDefaultBehindHa.issues.some((i) => i.message.includes('UDP protocol'))).toBe(true);
+    expect(primaryUdpBehindHa.valid).toBe(false);
+    expect(
+      primaryUdpBehindHa.issues.some((i) => i.message.includes('network "udp", protocol "hysteria2"')),
+    ).toBe(true);
+  });
 
-    // TCP sing-box inbound (anytls-443) behind HAProxy is valid
-    const tcpBehindHa = analyzeChainDraft(
+  it('flags HAProxy send_proxy_v2 mismatches on sing-box TCP inbounds and mentions both cores on HAProxy-only named inbound', () => {
+    const haProxyV2: NodeDTO = {
+      ...haNode,
+      id: 32,
+      name: 'edge-proxy-v2',
+      core_config: { default_listen_port: 443, sni_routing_mode: 'auto', send_proxy_v2: true },
+    };
+    const proxyMismatch = analyzeChainDraft(
       makeDirectDraft({
-        name: 'ha-to-sb-anytls',
+        name: 'ha-v2-sb-mismatch',
         entryPort: 443,
-        clientInboundTag: 'anytls-443',
-        hops: [
-          {
-            clientKey: 'h0',
-            kind: 'node',
-            nodeId: haNode.id,
-            gatewayId: null,
-            transitFamily: 'ipv4',
-            transitInboundTag: '',
-            transitUuid: '',
-          },
-          {
-            clientKey: 'h1',
-            kind: 'node',
-            nodeId: singboxNode.id,
-            gatewayId: null,
-            transitFamily: 'wg0',
-            transitInboundTag: '',
-            transitUuid: '',
-          },
-        ],
+        clientInboundTag: 'anytls',
+        hops: [makeHop(haProxyV2.id, 0), makeHop(30, 1)],
       }),
-      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+      { nodes: [singboxMulti, haProxyV2], gateways: MOCK_GATEWAYS },
     );
-    expect(tcpBehindHa.valid).toBe(true);
+    expect(proxyMismatch.valid).toBe(false);
+    expect(proxyMismatch.issues.some((i) => i.message.includes('send_proxy_v2=true'))).toBe(true);
+
+    const haOnly = analyzeChainDraft(
+      makeDirectDraft({
+        name: 'ha-only-named',
+        entryPort: 0,
+        clientInboundTag: 'anytls',
+        hops: [makeHop(haNode.id, 0)],
+      }),
+      { nodes: [haNode], gateways: MOCK_GATEWAYS },
+    );
+    expect(haOnly.valid).toBe(false);
+    expect(haOnly.issues.some((i) => i.message.includes('Xray or sing-box'))).toBe(true);
   });
 });

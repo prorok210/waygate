@@ -21,6 +21,40 @@ function attachPageErrorGuards(page: Page): () => void {
   };
 }
 
+async function createChainViaUI(
+  page: Page,
+  opts: {
+    name: string;
+    label?: string;
+    nodeId: number;
+    clientInboundTag?: string;
+    entryPort?: string;
+  },
+): Promise<{ id: number }> {
+  await page.goto('/chains/new');
+  await page.locator('#chain-name-input').fill(opts.name);
+  if (opts.label) {
+    await page.locator('#chain-label-input').fill(opts.label);
+  }
+  await selectRadixOption(page, page.locator('#hop-target-0'), String(opts.nodeId));
+  if (opts.clientInboundTag) {
+    await selectRadixOption(page, page.locator('#chain-client-inbound-select'), opts.clientInboundTag);
+    await expect(page.locator('#chain-entry-port-input')).toBeDisabled();
+  } else if (opts.entryPort) {
+    await page.locator('#chain-entry-port-input').fill(opts.entryPort);
+  }
+  await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+  await page.getByRole('button', { name: 'Save & Apply' }).click();
+  await expect(page).toHaveURL(/\/chains\/\d+/);
+  const match = page.url().match(/\/chains\/(\d+)/);
+  expect(match, `Expected created chain id in URL: ${page.url()}`).not.toBeNull();
+  if (opts.clientInboundTag) {
+    await page.reload();
+    await expect(page.locator('#chain-client-inbound-select')).toContainText(opts.clientInboundTag);
+  }
+  return { id: Number(match![1]) };
+}
+
 test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscriptions (#263)', () => {
   test.setTimeout(90_000);
 
@@ -87,37 +121,20 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toContainText('20000-20020');
     await page.keyboard.press('Escape');
 
-    // 4. Create BOTH chains through the real /chains/new UI (default hy2-8443 + named 2nd inbound tuic-9443)
-    // so clientInboundValidation.ts and ChainMetadataForm are exercised end-to-end.
-    const hyChainName = uniqueSuffix('sb-hy2');
-    await page.goto('/chains/new');
-    await page.locator('#chain-name-input').fill(hyChainName);
-    await page.locator('#chain-label-input').fill('Hy2 Edge');
-    await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
-    await expect(page.locator('#chain-client-inbound-select')).toBeVisible();
-    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
-    await expect(page).toHaveURL(/\/chains\/\d+$/);
-
-    const tuicChainName = uniqueSuffix('sb-tuic');
-    await page.goto('/chains/new');
-    await page.locator('#chain-name-input').fill(tuicChainName);
-    await page.locator('#chain-label-input').fill('TUIC Edge');
-    await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
-    await selectRadixOption(page, page.locator('#chain-client-inbound-select'), 'tuic-9443');
-    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
-    await expect(page).toHaveURL(/\/chains\/\d+$/);
+    // 4. Create chains via /chains/new UI (including named sing-box client inbound "tuic-9443") + user + subscription.
+    const hyChain = await createChainViaUI(page, {
+      name: uniqueSuffix('sb-hy2'),
+      label: 'Hy2 Edge',
+      nodeId: node.id,
+    });
     await page.reload();
-    await expect(page.locator('#chain-client-inbound-select')).toContainText('tuic-9443');
-
-    const chainsList = await api.get<{
-      items: Array<{ id: number; name: string; client_inbound_tag?: string }>;
-    }>('/api/v1/chains');
-    const hyChain = chainsList.items.find((c) => c.name === hyChainName)!;
-    const tuicChain = chainsList.items.find((c) => c.name === tuicChainName)!;
-    expect(hyChain).toBeDefined();
-    expect(tuicChain?.client_inbound_tag).toBe('tuic-9443');
+    await expect(page.locator('#chain-client-inbound-select')).toContainText(/hysteria2.*8443/);
+    const tuicChain = await createChainViaUI(page, {
+      name: uniqueSuffix('sb-tuic'),
+      label: 'TUIC Edge',
+      nodeId: node.id,
+      clientInboundTag: 'tuic-9443',
+    });
 
     const user = await api.post<{ id: number }>('/api/v1/users', { username: uniqueSuffix('sbuser') });
     const subRes = await api.post<{ id: number; sub_token: string; xray_email: string }>(
@@ -274,15 +291,13 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page.getByTestId('node-singbox-spec-view')).toContainText('127.0.0.1:9090');
     await expect(page.getByTestId('singbox-spec-telemetry-note')).toContainText('with_v2ray_api');
 
-    const chain = await api.post<{ id: number }>('/api/v1/chains', {
+    const chain = await createChainViaUI(page, {
       name: uniqueSuffix('sb-off-hy2'),
       label: 'Official Hy2',
-      entry_port: 0,
-      client_inbound_tag: 'hy2-8443',
-      enabled: true,
-      egress_mode: 'direct',
-      hops: [{ kind: 'node', node_id: node.id }],
+      nodeId: node.id,
     });
+    await page.reload();
+    await expect(page.getByTestId('chain-client-inbound-default-hint')).toContainText(/hysteria2.*8443/);
     const user = await api.post<{ id: number }>('/api/v1/users', { username: uniqueSuffix('sboffuser') });
     const subRes = await api.post<{ id: number; sub_token: string; xray_email: string }>(
       '/api/v1/subscriptions',
@@ -312,6 +327,87 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await page.goto(`/nodes/${node.id}?tab=telemetry`);
     await expect(page.getByTestId('singbox-telemetry-notice')).toContainText('with_v2ray_api');
     await expect(page.getByText('Active Users')).toHaveCount(0);
+
+    assertNoErrors();
+  });
+
+  test('allows coexisting anytls (:443/tcp) and named hy2-443 (:443/udp) client inbounds created via /chains/new UI without false collision', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const node = await apiSeed.createNode(api, harness.agentAddr, {
+      name: uniqueSuffix('sb-dual-443'),
+      core_type: 'none',
+      public_domain: 'sb-dual.example.com',
+      public_ipv4: RFC_NODES.alpha.public_ipv4,
+      public_ipv6: RFC_NODES.alpha.public_ipv6,
+      wg_ip: RFC_NODES.alpha.wg_ip,
+    });
+
+    await injectSessionCookies(page, api);
+
+    await page.goto(`/nodes/${node.id}?tab=core`);
+    await page.getByTestId('activate-core-singbox').click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit\\?driver=singbox`));
+
+    // Add anytls on :443/tcp.
+    await page.getByTestId('singbox-add-inbound-btn').click();
+    const drawer = page.getByTestId('singbox-inbound-drawer-form');
+    await expect(drawer).toBeVisible();
+    await selectRadixOption(page, drawer.getByRole('combobox', { name: /protocol/i }), 'anytls');
+    await drawer.getByLabel(/Inbound Tag/i).fill('anytls');
+    await drawer.getByLabel(/Listen Port/i).fill('443');
+    await page.getByTestId('singbox-inbound-drawer-apply-btn').click();
+    await expect(page.getByTestId('singbox-inbound-row-anytls')).toBeVisible();
+
+    // Add named hy2-443 on :443/udp.
+    await page.getByTestId('singbox-add-inbound-btn').click();
+    await expect(drawer).toBeVisible();
+    await selectRadixOption(page, drawer.getByRole('combobox', { name: /protocol/i }), 'hysteria2');
+    await drawer.getByLabel(/Inbound Tag/i).fill('hy2-443');
+    await drawer.getByLabel(/Listen Port/i).fill('443');
+    await page.getByTestId('singbox-inbound-drawer-apply-btn').click();
+    await expect(page.getByTestId('singbox-inbound-row-hy2-443')).toBeVisible();
+
+    // Remove starter hy2-8443 so anytls (:443/tcp) is primary and hy2-443 (:443/udp) is named.
+    await page.getByTestId('singbox-inbound-delete-hy2-8443').click();
+    await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toHaveCount(0);
+
+    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+    await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
+    await expect(page.getByTestId('singbox-spec-inbound-anytls')).toBeVisible();
+    await expect(page.getByTestId('singbox-spec-inbound-hy2-443')).toBeVisible();
+
+    // Create TCP :443 chain on primary anytls with explicit entry_port=443 -> must not falsely collide with hy2-443 UDP :443.
+    await createChainViaUI(page, {
+      name: uniqueSuffix('sb-anytls-443'),
+      label: 'AnyTLS 443',
+      nodeId: node.id,
+      entryPort: '443',
+    });
+
+    // Create named UDP :443 chain selecting hy2-443 explicitly via /chains/new UI.
+    await createChainViaUI(page, {
+      name: uniqueSuffix('sb-hy2-443'),
+      label: 'Hy2 443',
+      nodeId: node.id,
+      clientInboundTag: 'hy2-443',
+    });
+    await expect(page.locator('#chain-entry-port-input')).toBeDisabled();
+    await expect(page.locator('#chain-entry-port-input')).toHaveValue('443');
+
+    const cfgRes = await api.get<{ rendered_config?: string }>(`/api/v1/nodes/${node.id}/config`);
+    const parsed = JSON.parse(cfgRes.rendered_config || '{}') as {
+      inbounds?: Array<{ type?: string; listen_port?: number }>;
+    };
+    expect(parsed.inbounds?.some((inb) => inb.type === 'anytls' && inb.listen_port === 443)).toBe(true);
+    expect(parsed.inbounds?.some((inb) => inb.type === 'hysteria2' && inb.listen_port === 443)).toBe(true);
 
     assertNoErrors();
   });

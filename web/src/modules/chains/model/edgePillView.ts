@@ -21,6 +21,7 @@ export interface PatchbayHopSpec {
   nodeId: number | null;
   gatewayId: number | null;
   transitFamily: ChainHopTransitFamily;
+  transitInboundTag?: string;
   role: ChainHopRole;
   fallbackName?: string;
 }

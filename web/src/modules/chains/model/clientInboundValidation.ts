@@ -4,6 +4,7 @@ import {
   getEffectiveNodeSNI,
   getNodeCoreType,
   getXrayAcceptProxyProtocol,
+  isClientTerminatingCore,
   isNodeCoreConfiguredForChain,
   parseHAProxyCoreConfig,
 } from './chainDraft';
@@ -91,7 +92,7 @@ export function getNodeClientInbounds(node: NodeDTO | null | undefined): ClientI
     return [];
   }
   const coreType = getNodeCoreType(node);
-  if (coreType !== 'xray' && coreType !== 'singbox') {
+  if (!isClientTerminatingCore(coreType)) {
     return [];
   }
   if (Array.isArray(node.client_inbounds)) {
@@ -138,6 +139,14 @@ export function getEffectiveInboundSNI(node: NodeDTO | null | undefined, tag?: s
   return trimmed ? '' : getEffectiveNodeSNI(node);
 }
 
+function formatL4UnsupportedReason(inbound: ClientInboundDescriptor): string {
+  if (inbound.behind_sni_mux) return 'behind_sni_mux';
+  if ((inbound.network ?? '').trim().toLowerCase() === 'udp') {
+    return inbound.protocol ? `network "udp", protocol "${inbound.protocol}"` : 'network "udp"';
+  }
+  return `security_mode "${inbound.security_mode}"`;
+}
+
 export function getInboundAcceptProxyProtocol(
   node: NodeDTO | null | undefined,
   tag: string | null | undefined,
@@ -149,7 +158,7 @@ export function getInboundAcceptProxyProtocol(
   if (inbound && typeof inbound.accept_proxy_protocol === 'boolean') {
     return inbound.accept_proxy_protocol;
   }
-  if (trimmed) {
+  if (trimmed || getNodeCoreType(node) !== 'xray') {
     return fallback;
   }
   return getXrayAcceptProxyProtocol(node, fallback);
@@ -163,7 +172,7 @@ function resolveTerminatingIdxRaw(
     const hop = hops[i];
     if (!hop || hop.kind !== 'node' || hop.nodeId === null) continue;
     const node = nodesById.get(hop.nodeId);
-    if (isNodeCoreConfiguredForChain(node) && getNodeCoreType(node) !== 'haproxy') {
+    if (isNodeCoreConfiguredForChain(node) && isClientTerminatingCore(getNodeCoreType(node))) {
       return i;
     }
   }
@@ -190,10 +199,11 @@ export function validateChainClientInbound({
   issues,
 }: ValidateChainClientInboundParams): void {
   const tag = draft.clientInboundTag.trim();
+  const supportsClientInbounds =
+    terminatingNode !== null && isClientTerminatingCore(getNodeCoreType(terminatingNode));
 
   if (tag !== '') {
-    const termCore = terminatingNode ? getNodeCoreType(terminatingNode) : null;
-    if (!terminatingNode || (termCore !== 'xray' && termCore !== 'singbox')) {
+    if (!terminatingNode || !supportsClientInbounds) {
       issues.push({
         field: 'clientInboundTag',
         severity: 'error',
@@ -229,12 +239,7 @@ export function validateChainClientInbound({
     }
 
     if (terminatingHopIdx > 0 && !inbound.supports_l4_passthrough) {
-      const reason =
-        inbound.network === 'udp'
-          ? `UDP protocol "${inbound.protocol}"`
-          : inbound.behind_sni_mux
-            ? 'behind_sni_mux'
-            : `security_mode "${inbound.security_mode}"`;
+      const reason = formatL4UnsupportedReason(inbound);
       issues.push({
         field: 'clientInboundTag',
         severity: 'error',
@@ -257,19 +262,13 @@ export function validateChainClientInbound({
     return;
   }
 
-  // Primary / default inbound checks
-  const termCore = terminatingNode ? getNodeCoreType(terminatingNode) : null;
-  if (!terminatingNode || (termCore !== 'xray' && termCore !== 'singbox')) return;
+  // Primary inbound checks
+  if (!terminatingNode || !supportsClientInbounds) return;
   const inbounds = getNodeClientInbounds(terminatingNode);
   const primary = resolveNodeClientInbound(terminatingNode, '');
 
   if (terminatingHopIdx > 0 && primary && !primary.supports_l4_passthrough) {
-    const reason =
-      primary.network === 'udp'
-        ? `UDP protocol "${primary.protocol}"`
-        : primary.behind_sni_mux
-          ? 'behind_sni_mux'
-          : `security_mode "${primary.security_mode}"`;
+    const reason = formatL4UnsupportedReason(primary);
     issues.push({
       hopIndex: terminatingHopIdx,
       severity: 'error',
@@ -278,15 +277,12 @@ export function validateChainClientInbound({
   }
 
   if (terminatingHopIdx === 0 && Number.isInteger(draft.entryPort) && draft.entryPort > 0) {
-    const entryNet = primary?.network || 'tcp';
-    const colliding = inbounds.find(
-      (ib) =>
-        !ib.is_default &&
-        ib.tag !== '' &&
-        ib.enabled &&
-        (ib.network || 'tcp') === entryNet &&
-        ib.listen_port === draft.entryPort,
-    );
+    const entryNet = (primary?.network || 'tcp').trim().toLowerCase();
+    const colliding = inbounds.find((ib) => {
+      if (ib.is_default || ib.tag === '' || !ib.enabled) return false;
+      const ibNet = (ib.network || 'tcp').trim().toLowerCase();
+      return ibNet === entryNet && ib.listen_port === draft.entryPort;
+    });
     if (colliding) {
       issues.push({
         field: 'entryPort',

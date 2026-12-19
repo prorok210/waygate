@@ -57,16 +57,10 @@ export function ChainMetadataForm({
   const primaryInbound = nodeInbounds.find((ib) => ib.is_default || ib.tag === '') ?? nodeInbounds[0] ?? null;
   const namedInbounds = nodeInbounds.filter((ib) => !ib.is_default && ib.tag !== '');
   const selectedTag = draft.clientInboundTag.trim();
-  const primaryTag = primaryInbound?.tag ?? '';
-  const selectValue = selectedTag !== '' && selectedTag === primaryTag ? '' : selectedTag;
   const selectedInbound = resolveNodeClientInbound(terminatingNode, selectedTag);
-  const primaryTransportLabel =
-    primaryInbound && primaryInbound.tag
-      ? `${primaryInbound.tag} · ${primaryInbound.transport}`
-      : (primaryInbound?.transport ?? 'xhttp');
   const showInboundControl =
     draft.egressMode !== 'blackhole' && terminatingNode !== null && nodeInbounds.length > 0;
-  const showInboundSelect = showInboundControl && (namedInbounds.length > 0 || selectValue !== '');
+  const showInboundSelect = showInboundControl && (namedInbounds.length > 0 || selectedTag !== '');
   const isDirectNamedInbound = selectedTag !== '' && terminatingHopIdx === 0;
   const isHaproxyNamedInbound = selectedTag !== '' && terminatingHopIdx > 0;
 
@@ -255,12 +249,12 @@ export function ChainMetadataForm({
               id="chain-client-inbound-select"
               data-testid="chain-client-inbound-select"
               hasError={Boolean(inboundError)}
-              value={selectValue}
+              value={selectedTag}
               onValueChange={(val) => onClientInboundTagChange?.(val)}
             >
               <option value="">
                 {t('chains.clientInboundDefaultOption', {
-                  transport: primaryTransportLabel,
+                  transport: primaryInbound?.transport ?? 'xhttp',
                   port: primaryInbound?.listen_port ?? 443,
                 })}
               </option>

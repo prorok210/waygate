@@ -7,7 +7,7 @@ import { CoreHaproxy, CoreSingbox, CoreXray, EgressBlackhole, GatewayHex, Pill }
 import { useI18n } from '@/i18n';
 import { CANVAS_HOP_WIDTH } from '../model/canvasLayout';
 import type { ChainDraft, GraphAnalysis } from '../model/chainDraft';
-import { getNodeCoreType } from '../model/chainDraft';
+import { formatNodeCoreLabel, getNodeCoreType } from '../model/chainDraft';
 import { formatHopMetadataLine } from '../model/chainEntryPort';
 import type { ChainDragItemData } from '../model/dragHelpers';
 import { formatTransitFamilyLabel } from '../model/probeStates';
@@ -16,6 +16,16 @@ const TRACK_DROP_ANIMATION: DropAnimation = {
   duration: 150,
   easing: 'cubic-bezier(0.2, 0, 0, 1)',
 };
+
+function renderNodeCoreIcon(coreType: 'xray' | 'haproxy' | 'singbox', size: number) {
+  if (coreType === 'haproxy') {
+    return <CoreHaproxy size={size} className="shrink-0 text-series-orchid" />;
+  }
+  if (coreType === 'singbox') {
+    return <CoreSingbox size={size} className="shrink-0 text-series-violet" />;
+  }
+  return <CoreXray size={size} className="shrink-0 text-series-teal" />;
+}
 
 export interface ChainDragOverlayProps {
   activeDrag: ChainDragItemData | null;
@@ -85,6 +95,7 @@ export function ChainDragOverlay({
         entryPort: draft.entryPort,
         role,
         clientInboundTag: draft.clientInboundTag,
+        transitInboundTag: hop.transitInboundTag,
       });
 
       const safeScale = Number.isFinite(canvasScale) && canvasScale > 0 ? canvasScale : 1;
@@ -132,12 +143,8 @@ export function ChainDragOverlay({
               <EgressBlackhole size={14} className="shrink-0 text-fg-secondary" />
             ) : hop.kind === 'gateway' ? (
               <GatewayHex size={14} className="shrink-0 text-series-orchid" />
-            ) : coreType === 'haproxy' ? (
-              <CoreHaproxy size={14} className="shrink-0 text-series-orchid" />
-            ) : coreType === 'singbox' ? (
-              <CoreSingbox size={14} className="shrink-0 text-series-violet" />
             ) : (
-              <CoreXray size={14} className="shrink-0 text-series-teal" />
+              renderNodeCoreIcon(coreType, 14)
             )}
             <span translate="no" className="type-mono-sm truncate font-semibold text-fg">
               {targetLabel}
@@ -180,12 +187,8 @@ export function ChainDragOverlay({
             </span>
             <div className="flex items-center gap-1.5 text-[0.6875rem] text-fg-muted">
               <span className="inline-flex items-center gap-1">
-                {coreType === 'haproxy' ? (
-                  <CoreHaproxy size={11} className="text-series-orchid" />
-                ) : (
-                  <CoreXray size={11} className="text-series-teal" />
-                )}
-                <span translate="no">{coreType === 'haproxy' ? 'HAProxy' : 'Xray'}</span>
+                {renderNodeCoreIcon(coreType, 11)}
+                <span translate="no">{formatNodeCoreLabel(coreType)}</span>
               </span>
               <span translate="no" className="mono truncate">
                 · {addr}
