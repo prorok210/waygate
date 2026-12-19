@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/85 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">83/85 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/85 without API description</a><span class="filter-pill ok" aria-disabled="true">460 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">185/460 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/85 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">83/85 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/85 without API description</a><span class="filter-pill ok" aria-disabled="true">463 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">185/463 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -1485,9 +1485,9 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ChainCanvas</h2>
       <div class="badges">
-        <label for="c-3-chains-chaincanvastransitinbound-props" class="badge ok as-toggle">21 prop types</label>
+        <label for="c-3-chains-chaincanvastransitinbound-props" class="badge ok as-toggle">23 prop types</label>
         <label for="c-3-chains-chaincanvastransitinbound-info" class="badge info as-toggle">1 info</label>
-        <label for="c-3-chains-chaincanvastransitinbound-stories" class="badge ok as-toggle">4 stories</label>
+        <label for="c-3-chains-chaincanvastransitinbound-stories" class="badge ok as-toggle">7 stories</label>
         
         
       </div>
@@ -1521,13 +1521,15 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">21 prop types</span>
+              <span class="badge ok">23 prop types</span>
             </div>
             <pre><code>Component: src/modules/chains/ui/ChainCanvas.tsx::ChainCanvas</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>analysis: GraphAnalysis
 
 chain?: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined = null
+
+creatingTransitNodeId?: number | null | undefined = null
 
 defaultContainerWidth?: number
 
@@ -1552,6 +1554,8 @@ nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: stri
 onAddHop: () =&gt; void
 
 onClearProbe?: (chainId: number) =&gt; void
+
+onCreateCompatibleTransit?: (nodeId: number) =&gt; void
 
 onHopChange: (index: number, next: ChainHopDraft) =&gt; void
 
@@ -1594,12 +1598,39 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
             </div>
             <div class="note ok">
               <div class="row">
-                <span class="ex-name">Incompatible Primary Xhttp Error</span>
+                <span class="ex-name">Auto Mode Resolved Compatible</span>
                 <span class="badge ok">story ok</span>
               </div>
               
               
-              <pre><code>const IncompatiblePrimaryXhttpError = () =&gt; renderCrossCore(&#39;&#39;);</code></pre>
+              <pre><code>const AutoModeResolvedCompatible = () =&gt; renderCrossCore(&#39;&#39;);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">No Compatible Transit Create Action</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const NoCompatibleTransitCreateAction = () =&gt;
+  renderCrossCore(&#39;&#39;, XRAY_EXIT_XHTTP_ONLY, {
+    onCreateCompatibleTransit: fn(),
+  });</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Creating Compatible Transit Loading</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const CreatingCompatibleTransitLoading = () =&gt;
+  renderCrossCore(&#39;&#39;, XRAY_EXIT_XHTTP_ONLY, {
+    onCreateCompatibleTransit: fn(),
+    creatingTransitNodeId: XRAY_EXIT_XHTTP_ONLY.id,
+  });</code></pre>
               
             </div>
             <div class="note ok">
@@ -1619,7 +1650,20 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
               </div>
               
               
-              <pre><code>const RussianLocale = () =&gt; renderCrossCore(&#39;sb-vision-8445&#39;);</code></pre>
+              <pre><code>const RussianLocale = () =&gt; renderCrossCore(&#39;&#39;);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale Create Action</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocaleCreateAction = () =&gt;
+  renderCrossCore(&#39;&#39;, XRAY_EXIT_XHTTP_ONLY, {
+    onCreateCompatibleTransit: fn(),
+  });</code></pre>
               
             </div>
         </div>
@@ -1642,7 +1686,7 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ChainCanvas</h2>
       <div class="badges">
-        <label for="c-4-chains-chaincanvas-props" class="badge ok as-toggle">21 prop types</label>
+        <label for="c-4-chains-chaincanvas-props" class="badge ok as-toggle">23 prop types</label>
         <label for="c-4-chains-chaincanvas-info" class="badge info as-toggle">1 info</label>
         <label for="c-4-chains-chaincanvas-stories" class="badge ok as-toggle">5 stories</label>
         
@@ -1678,13 +1722,15 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">21 prop types</span>
+              <span class="badge ok">23 prop types</span>
             </div>
             <pre><code>Component: src/modules/chains/ui/ChainCanvas.tsx::ChainCanvas</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>analysis: GraphAnalysis
 
 chain?: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined = null
+
+creatingTransitNodeId?: number | null | undefined = null
 
 defaultContainerWidth?: number
 
@@ -1709,6 +1755,8 @@ nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: stri
 onAddHop: () =&gt; void
 
 onClearProbe?: (chainId: number) =&gt; void
+
+onCreateCompatibleTransit?: (nodeId: number) =&gt; void
 
 onHopChange: (index: number, next: ChainHopDraft) =&gt; void
 
