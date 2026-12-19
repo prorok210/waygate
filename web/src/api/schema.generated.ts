@@ -4416,7 +4416,7 @@ export type components = {
             payload_bytes?: number;
             /** @description When true, downloads a bounded test payload (>= 32 KiB, default 64 KiB) over TLS transit hops to detect mid-stream connection stalls. */
             payload_probe?: boolean;
-            /** @description Optional HTTP(S) URL whose host and path are requested over the pinned TLS transit connection during payload probing. */
+            /** @description Optional https:// URL or relative /path requested over the pinned TLS transit connection during payload probing. Full https:// hostnames align TLS SNI and HTTP Host. */
             payload_url?: string;
             probe_url?: string;
         };
