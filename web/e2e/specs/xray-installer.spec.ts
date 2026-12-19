@@ -1,30 +1,19 @@
-import type { Page } from '@playwright/test';
 import { RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
-import { ApiTestClient, apiSeed, expect, loginViaAPI, test } from '../fixtures/waygated-harness';
+import { apiSeed, expect, test } from '../fixtures/waygated-harness';
 
 const VALID_SHA = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
-async function openAuthedPage(
-  page: Page,
-  baseURL: string,
-  username: string,
-  password: string,
-  urlPath: string,
-) {
-  const api = new ApiTestClient(baseURL);
-  await loginViaAPI(api, username, password);
-  await page.context().addCookies(api.toPlaywrightCookies());
-  await page.goto(`${baseURL}${urlPath}`);
-  return api;
-}
-
 test.describe('Core Binary Installer Lifecycle (#180)', () => {
   test('installs Xray via release catalog, gates uninstalled cores, auto-reinstalls same version, falls back to manual on GitHub error, and renders rolled_back', async ({
-    startIsolated,
+    harness,
+    api,
+    mockAgent,
+    secondaryMockAgent,
+    resetState,
     page,
   }) => {
     test.setTimeout(90_000);
-    const isolated = await startIsolated({ withAgentControlServer: true });
+    await resetState();
     const consoleErrors: string[] = [];
     const pageErrors: string[] = [];
     page.on('console', (msg) => {
@@ -87,7 +76,7 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
     });
 
     // Configure primary mock agent as clean agent-only host (core_type=none, xray & singbox not installed)
-    await isolated.mockAgent.setOptions({
+    await mockAgent.setOptions({
       coreType: 'none',
       coreVersion: '',
       installedCores: [
@@ -104,7 +93,7 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
     });
 
     // Configure secondary mock agent as HAProxy node
-    await isolated.secondaryMockAgent.setOptions({
+    await secondaryMockAgent.setOptions({
       coreType: 'haproxy',
       coreVersion: '2.8.5',
       installedCores: [
@@ -118,15 +107,9 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
       ],
     });
 
-    const api = await openAuthedPage(
-      page,
-      isolated.baseURL,
-      isolated.adminCredentials.username,
-      isolated.adminCredentials.password,
-      '/nodes',
-    );
+    await page.context().addCookies(api.toPlaywrightCookies());
 
-    const agentOnlyNode = await apiSeed.createNode(api, isolated.agentAddr, {
+    const agentOnlyNode = await apiSeed.createNode(api, harness.agentAddr, {
       name: uniqueSuffix('inst-xray'),
       core_type: 'none',
       wg_ip: RFC_NODES.alpha.wg_ip,
@@ -135,7 +118,7 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
       enabled: true,
     });
 
-    const haproxyNode = await apiSeed.createNode(api, isolated.secondaryAgentAddr, {
+    const haproxyNode = await apiSeed.createNode(api, harness.secondaryAgentAddr, {
       name: uniqueSuffix('inst-haproxy'),
       core_type: 'haproxy',
       wg_ip: RFC_NODES.beta.wg_ip,
@@ -144,7 +127,7 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
     });
 
     // Trigger one poll via /detail reload after agent reports installed_cores, or inspect directly once polled
-    await page.goto(`${isolated.baseURL}/nodes/${agentOnlyNode.id}?tab=core`);
+    await page.goto(`${harness.baseURL}/nodes/${agentOnlyNode.id}?tab=core`);
     const setupView = page.getByTestId('node-core-setup-view');
     await expect(setupView).toBeVisible();
 
@@ -180,10 +163,10 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
     ).toHaveCount(0);
 
     // Verify direct URL guard for uninstalled sing-box
-    await page.goto(`${isolated.baseURL}/nodes/${agentOnlyNode.id}/core/edit?driver=singbox`);
+    await page.goto(`${harness.baseURL}/nodes/${agentOnlyNode.id}/core/edit?driver=singbox`);
     await expect(page.getByTestId('node-core-uninstalled-guard')).toBeVisible();
     await expect(page.getByTestId('guard-install-core-btn')).toHaveText('Install sing-box');
-    await page.goto(`${isolated.baseURL}/nodes/${agentOnlyNode.id}?tab=core`);
+    await page.goto(`${harness.baseURL}/nodes/${agentOnlyNode.id}?tab=core`);
 
     // 2. Configure & Activate Xray on /nodes/:id/core/edit, then test automatic same-version Reinstall
     await setupView.getByTestId('activate-core-xray').click();
@@ -206,7 +189,7 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
 
     // 3. Simulate GitHub catalog outage -> manual fallback validation + rollback to v25.6.0 on v25.7.0 failure
     simulateReleasesOutage = true;
-    await isolated.mockAgent.setOptions({
+    await mockAgent.setOptions({
       installOutcome: 'rolled_back',
       installError: 'candidate xray -test failed with exit status 23',
     });
@@ -232,7 +215,7 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
     await expect(rollbackBanner).toContainText('candidate xray -test failed with exit status 23');
 
     // 4. Inspect HAProxy node Core tab -> HAProxy runtime card and NO binary install button
-    await page.goto(`${isolated.baseURL}/nodes/${haproxyNode.id}?tab=core`);
+    await page.goto(`${harness.baseURL}/nodes/${haproxyNode.id}?tab=core`);
     await expect(page.getByTestId('core-runtime-card')).toContainText('HAProxy');
     await expect(page.getByTestId('core-runtime-card')).not.toContainText('vpn-stack');
     await expect(page.getByTestId('core-xray-install-btn')).toHaveCount(0);

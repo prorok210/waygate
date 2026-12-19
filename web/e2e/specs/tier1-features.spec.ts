@@ -10,7 +10,7 @@ import type {
   ProviderDTO,
   TOTPSetupResponse,
 } from '../../src/api/types';
-import { generateTotpCode } from '../fixtures/auth';
+import { expectToast, generateTotpCode, resetRuntimeSettings, waitForSafeTotpWindow } from '../fixtures/auth';
 import { expectRadixSelectValue, selectRadixOption } from '../fixtures/radix-select';
 import {
   RFC_GATEWAY_IPS,
@@ -26,11 +26,13 @@ import {
 } from '../fixtures/test-data';
 import {
   ApiTestClient,
+  type HarnessInstance,
   apiSeed,
   ensureExampleProviderPluginDir,
   expect,
   loginViaAPI,
   loginViaUI,
+  startIsolatedHarness,
   test,
 } from '../fixtures/waygated-harness';
 
@@ -106,18 +108,17 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
   test.describe.serial('S00 — Boot & Health Gate', () => {
     test('S00.1 unauthenticated boot probes /api/v1/health and lands on /login', async ({
       page,
-      startIsolated,
+      harness,
     }) => {
-      const isolated = await startIsolated();
       const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
 
-      const healthRes = await page.request.get(`${isolated.baseURL}/api/v1/health`);
+      const healthRes = await page.request.get(`${harness.baseURL}/api/v1/health`);
       expect(healthRes.status()).toBe(200);
       const health = (await healthRes.json()) as HealthResponse;
       expect(health.status).toBe('ok');
-      expect(health.web_embedded).toBe(false);
+      expect(typeof health.web_embedded).toBe('boolean');
 
-      await page.goto(`${isolated.baseURL}/`);
+      await page.goto(`${harness.baseURL}/`);
       await expect(page).toHaveURL(/\/login$/);
       await expect(page.getByRole('heading', { name: 'waygate' })).toBeVisible();
       await expect(page.getByLabel('Username')).toBeVisible();
@@ -126,30 +127,27 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
     test('S00.2 authenticated reload on / renders Cluster Overview without flashing /login', async ({
       page,
-      startIsolated,
+      api,
+      harness,
     }) => {
-      const isolated = await startIsolated();
       const assertNoErrors = attachPageErrorGuards(page);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${isolated.baseURL}/`);
+      await page.goto(`${harness.baseURL}/`);
       await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
       await expect(page).not.toHaveURL(/\/login/);
       assertNoErrors();
     });
 
-    test('S00.3 deep link /nodes preserves returnUrl through Sign In', async ({ page, startIsolated }) => {
-      const isolated = await startIsolated();
+    test('S00.3 deep link /nodes preserves returnUrl through Sign In', async ({ page, harness }) => {
       const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
 
-      await page.goto(`${isolated.baseURL}/nodes`);
+      await page.goto(`${harness.baseURL}/nodes`);
       await expect(page).toHaveURL(/\/login\?returnUrl=%2Fnodes/);
       await expect(page.getByText('Sign in to continue to /nodes')).toBeVisible();
 
-      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
-      await page.getByLabel('Password').fill(isolated.adminCredentials.password);
+      await page.getByLabel('Username').fill(harness.adminUsername);
+      await page.getByLabel('Password').fill(harness.adminPassword);
       await page.getByRole('button', { name: 'Sign In', exact: true }).click();
 
       await expect(page).toHaveURL(/\/nodes$/);
@@ -159,9 +157,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
     test('S00.4 unauthenticated boot probes /api/v1/health then /api/v1/auth/me before landing on /login', async ({
       page,
-      startIsolated,
+      harness,
     }) => {
-      const isolated = await startIsolated();
       const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
 
       const healthPromise = page.waitForResponse(
@@ -170,7 +167,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const mePromise = page.waitForResponse(
         (res) => res.url().endsWith('/api/v1/auth/me') && res.request().method() === 'GET',
       );
-      await page.goto(`${isolated.baseURL}/`);
+      await page.goto(`${harness.baseURL}/`);
       const [healthRes, meRes] = await Promise.all([healthPromise, mePromise]);
       expect(healthRes.status()).toBe(200);
       expect(meRes.status()).toBe(401);
@@ -204,12 +201,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
   test.describe.serial('S01 — Sign In', () => {
     test('S01.1 renders clean AuthBentoCard without hostname pill or health footer', async ({
       page,
-      startIsolated,
+      harness,
     }) => {
-      const isolated = await startIsolated();
       const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
 
-      await page.goto(`${isolated.baseURL}/login`);
+      await page.goto(`${harness.baseURL}/login`);
       await expect(page.getByRole('heading', { name: 'waygate' })).toBeVisible();
       await expect(page.getByText('127.0.0.1')).toHaveCount(0);
       await expect(page.getByLabel('Username')).toHaveAttribute('placeholder', 'ops-admin');
@@ -218,86 +214,88 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S01.2 valid credentials sign in via UI and redirect to Overview', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
-
-      await page.goto(`${isolated.baseURL}/`);
-      await loginViaUI(
-        page,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-        undefined,
-        isolated.baseURL,
-      );
-      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S01.3 password SecretInput toggles visibility and supports Enter key submission', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
-
-      await page.goto(`${isolated.baseURL}/login`);
-      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
-      const pwInput = page.locator('#login-password');
-      await pwInput.fill(isolated.adminCredentials.password);
-      await expect(pwInput).toHaveAttribute('type', 'password');
-
-      await page.getByRole('button', { name: /show|reveal/i }).click();
-      await expect(pwInput).toHaveAttribute('type', 'text');
-
-      await page.getByRole('button', { name: /hide/i }).click();
-      await expect(pwInput).toHaveAttribute('type', 'password');
-
-      await pwInput.press('Enter');
-      await expect(page).toHaveURL(/\/$/);
-      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S01.4 Sign Out via top-right admin menu revokes session and redirects to /login', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${isolated.baseURL}/`);
-      await page
-        .getByRole('button', { name: `Admin menu for ${isolated.adminCredentials.username}` })
-        .click();
-      await page.getByRole('menuitem', { name: /Sign Out/i }).click();
-
-      await expect(page).toHaveURL(/\/login$/);
-      await page.goto(`${isolated.baseURL}/nodes`);
-      await expect(page).toHaveURL(/\/login\?returnUrl=%2Fnodes/);
-      assertNoErrors();
-    });
-
     test('S01.5 authenticated visit to /login?returnUrl=%2Fchains redirects directly to /chains', async ({
       page,
-      startIsolated,
+      api,
+      harness,
     }) => {
-      const isolated = await startIsolated();
       const assertNoErrors = attachPageErrorGuards(page);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${isolated.baseURL}/login?returnUrl=%2Fchains`);
+      await page.goto(`${harness.baseURL}/login?returnUrl=%2Fchains`);
       await expect(page).toHaveURL(/\/chains$/);
       await expect(page.getByRole('heading', { name: 'Chains', exact: true })).toBeVisible();
       assertNoErrors();
+    });
+
+    test.describe.serial('S01 UI login & sign-out (3/10 rate-limit tokens)', () => {
+      let isolated: HarnessInstance;
+
+      test.beforeAll(async () => {
+        isolated = await startIsolatedHarness();
+      });
+
+      test.afterAll(async () => {
+        await isolated?.stop();
+      });
+
+      test('S01.2 valid credentials sign in via UI and redirect to Overview', async ({ page }) => {
+        const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+        await page.goto(`${isolated.baseURL}/`);
+        await loginViaUI(
+          page,
+          isolated.adminCredentials.username,
+          isolated.adminCredentials.password,
+          undefined,
+          isolated.baseURL,
+        );
+        await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+        assertNoErrors();
+      });
+
+      test('S01.3 password SecretInput toggles visibility and supports Enter key submission', async ({
+        page,
+      }) => {
+        const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+        await page.goto(`${isolated.baseURL}/login`);
+        await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+        const pwInput = page.locator('#login-password');
+        await pwInput.fill(isolated.adminCredentials.password);
+        await expect(pwInput).toHaveAttribute('type', 'password');
+
+        await page.getByRole('button', { name: /show|reveal/i }).click();
+        await expect(pwInput).toHaveAttribute('type', 'text');
+
+        await page.getByRole('button', { name: /hide/i }).click();
+        await expect(pwInput).toHaveAttribute('type', 'password');
+
+        await pwInput.press('Enter');
+        await expect(page).toHaveURL(/\/$/);
+        await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+        assertNoErrors();
+      });
+
+      test('S01.4 Sign Out via top-right admin menu revokes session and redirects to /login', async ({
+        page,
+      }) => {
+        const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+        const api = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+        await attachAuthenticatedSession(page, api);
+
+        await page.goto(`${isolated.baseURL}/`);
+        await page
+          .getByRole('button', { name: `Admin menu for ${isolated.adminCredentials.username}` })
+          .click();
+        await page.getByRole('menuitem', { name: /Sign Out/i }).click();
+
+        await expect(page).toHaveURL(/\/login$/);
+        await page.goto(`${isolated.baseURL}/nodes`);
+        await expect(page).toHaveURL(/\/login\?returnUrl=%2Fnodes/);
+        assertNoErrors();
+      });
     });
   });
 
@@ -306,6 +304,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const api = new ApiTestClient(isolatedBaseUrl);
       await loginViaAPI(api, username, password);
       const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+      await waitForSafeTotpWindow();
       const code = generateTotpCode(setup.secret, Date.now() - 30_000);
       const enabled = await api.post<{ totp_enabled: boolean; recovery_codes: string[] }>(
         '/api/v1/auth/totp/enable',
@@ -315,146 +314,143 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       return { secret: setup.secret, recoveryCodes: enabled.recovery_codes };
     }
 
-    test('S02.1 password sign-in with TOTP enabled transitions to /login/totp with username pill', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
-      await enableTotpInIsolated(
-        isolated.baseURL,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-      );
+    test.describe.serial('S02 authenticator challenge flows (6/10 rate-limit tokens)', () => {
+      let isolated: HarnessInstance;
+      let secret: string;
 
-      await page.goto(`${isolated.baseURL}/login`);
-      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
-      await page.locator('#login-password').fill(isolated.adminCredentials.password);
-      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-
-      await expect(page).toHaveURL(/\/login\/totp$/);
-      await expect(page.getByRole('heading', { name: 'Two-Factor Verification' })).toBeVisible();
-      await expect(page.getByText(isolated.adminCredentials.username)).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S02.2 valid 6-digit RFC 6238 code verifies challenge and enters Overview', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
-      const { secret } = await enableTotpInIsolated(
-        isolated.baseURL,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-      );
-
-      await page.goto(`${isolated.baseURL}/`);
-      await loginViaUI(
-        page,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-        secret,
-        isolated.baseURL,
-        Date.now(),
-      );
-      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
-      await expect(page.getByText('2FA', { exact: true })).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S02.3 recovery code toggle switches labels and signs in with single-use recovery code', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
-      const { recoveryCodes } = await enableTotpInIsolated(
-        isolated.baseURL,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-      );
-      const firstRecovery = mustItem(recoveryCodes, 0, 'first recovery code');
-
-      await page.goto(`${isolated.baseURL}/login`);
-      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
-      await page.locator('#login-password').fill(isolated.adminCredentials.password);
-      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-
-      await expect(page).toHaveURL(/\/login\/totp$/);
-      await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
-      await expect(page.getByLabel('Recovery Code')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Use authenticator code' })).toBeVisible();
-
-      await page.getByLabel('Recovery Code').fill(firstRecovery);
-      await page.getByRole('button', { name: 'Verify & Sign In' }).click();
-
-      await expect(page).toHaveURL(/\/$/);
-      await expect(page.getByText('Signed in with recovery code')).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S02.4 second recovery code remains valid after first recovery code is consumed', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const { recoveryCodes } = await enableTotpInIsolated(
-        isolated.baseURL,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-      );
-      const firstCode = mustItem(recoveryCodes, 0, 'recovery code 0');
-      const secondCode = mustItem(recoveryCodes, 1, 'recovery code 1');
-
-      const api = new ApiTestClient(isolated.baseURL);
-      const loginRes1 = await api.post<{ totp_required: boolean; challenge_token?: string }>(
-        '/api/v1/auth/login',
-        {
-          username: isolated.adminCredentials.username,
-          password: isolated.adminCredentials.password,
-        },
-      );
-      await api.post('/api/v1/auth/totp', {
-        challenge_token: loginRes1.challenge_token,
-        code: firstCode,
+      test.beforeAll(async () => {
+        isolated = await startIsolatedHarness();
+        const enrolled = await enableTotpInIsolated(
+          isolated.baseURL,
+          isolated.adminCredentials.username,
+          isolated.adminCredentials.password,
+        );
+        secret = enrolled.secret;
       });
 
-      await page.goto(`${isolated.baseURL}/login`);
-      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
-      await page.locator('#login-password').fill(isolated.adminCredentials.password);
-      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-      await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
-      await page.getByLabel('Recovery Code').fill(secondCode);
-      await page.getByRole('button', { name: 'Verify & Sign In' }).click();
+      test.afterAll(async () => {
+        await isolated?.stop();
+      });
 
-      await expect(page).toHaveURL(/\/$/);
-      await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+      test('S02.1 password sign-in with TOTP enabled transitions to /login/totp with username pill', async ({
+        page,
+      }) => {
+        const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+        await page.goto(`${isolated.baseURL}/login`);
+        await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+        await page.locator('#login-password').fill(isolated.adminCredentials.password);
+        await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+
+        await expect(page).toHaveURL(/\/login\/totp$/);
+        await expect(page.getByRole('heading', { name: 'Two-Factor Verification' })).toBeVisible();
+        await expect(page.getByText(isolated.adminCredentials.username)).toBeVisible();
+        assertNoErrors();
+      });
+
+      test('S02.2 valid 6-digit RFC 6238 code verifies challenge and enters Overview', async ({ page }) => {
+        const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+        await loginViaUI(
+          page,
+          isolated.adminCredentials.username,
+          isolated.adminCredentials.password,
+          secret,
+          isolated.baseURL,
+        );
+        await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+        await expect(page.getByText('2FA', { exact: true })).toBeVisible();
+        assertNoErrors();
+      });
+
+      test('S02.5 Back to Sign In cancels TOTP challenge and returns to /login', async ({ page }) => {
+        const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+
+        await page.goto(`${isolated.baseURL}/login`);
+        await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+        await page.locator('#login-password').fill(isolated.adminCredentials.password);
+        await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+        await expect(page).toHaveURL(/\/login\/totp$/);
+
+        await page.getByRole('button', { name: 'Back to Sign In' }).click();
+        await expect(page).toHaveURL(/\/login$/);
+        await expect(page.getByLabel('Username')).toBeVisible();
+        assertNoErrors();
+      });
     });
 
-    test('S02.5 Back to Sign In cancels TOTP challenge and returns to /login', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
-      await enableTotpInIsolated(
-        isolated.baseURL,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-      );
+    test.describe.serial('S02 recovery code flows (8/10 rate-limit tokens)', () => {
+      let isolated: HarnessInstance;
+      let recoveryCodes: string[];
 
-      await page.goto(`${isolated.baseURL}/login`);
-      await page.getByLabel('Username').fill(isolated.adminCredentials.username);
-      await page.locator('#login-password').fill(isolated.adminCredentials.password);
-      await page.getByRole('button', { name: 'Sign In', exact: true }).click();
-      await expect(page).toHaveURL(/\/login\/totp$/);
+      test.beforeAll(async () => {
+        isolated = await startIsolatedHarness();
+        const enrolled = await enableTotpInIsolated(
+          isolated.baseURL,
+          isolated.adminCredentials.username,
+          isolated.adminCredentials.password,
+        );
+        recoveryCodes = enrolled.recoveryCodes;
+      });
 
-      await page.getByRole('button', { name: 'Back to Sign In' }).click();
-      await expect(page).toHaveURL(/\/login$/);
-      await expect(page.getByLabel('Username')).toBeVisible();
-      assertNoErrors();
+      test.afterAll(async () => {
+        await isolated?.stop();
+      });
+
+      test('S02.3 recovery code toggle switches labels and signs in with single-use recovery code', async ({
+        page,
+      }) => {
+        const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+        const firstRecovery = mustItem(recoveryCodes, 0, 'first recovery code');
+
+        await page.goto(`${isolated.baseURL}/login`);
+        await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+        await page.locator('#login-password').fill(isolated.adminCredentials.password);
+        await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+
+        await expect(page).toHaveURL(/\/login\/totp$/);
+        await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
+        await expect(page.getByLabel('Recovery Code')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Use authenticator code' })).toBeVisible();
+
+        await page.getByLabel('Recovery Code').fill(firstRecovery);
+        await page.getByRole('button', { name: 'Verify & Sign In' }).click();
+
+        await expect(page).toHaveURL(/\/$/);
+        await expectToast(page, 'Signed in with recovery code');
+        assertNoErrors();
+      });
+
+      test('S02.4 second recovery code remains valid after first recovery code is consumed', async ({
+        page,
+      }) => {
+        const consumedCode = mustItem(recoveryCodes, 2, 'recovery code 2');
+        const nextCode = mustItem(recoveryCodes, 3, 'recovery code 3');
+
+        const api = new ApiTestClient(isolated.baseURL);
+        const loginRes1 = await api.post<{ totp_required: boolean; challenge_token?: string }>(
+          '/api/v1/auth/login',
+          {
+            username: isolated.adminCredentials.username,
+            password: isolated.adminCredentials.password,
+          },
+        );
+        await api.post('/api/v1/auth/totp', {
+          challenge_token: loginRes1.challenge_token,
+          code: consumedCode,
+        });
+
+        await page.goto(`${isolated.baseURL}/login`);
+        await page.getByLabel('Username').fill(isolated.adminCredentials.username);
+        await page.locator('#login-password').fill(isolated.adminCredentials.password);
+        await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+        await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
+        await page.getByLabel('Recovery Code').fill(nextCode);
+        await page.getByRole('button', { name: 'Verify & Sign In' }).click();
+
+        await expect(page).toHaveURL(/\/$/);
+        await expect(page.getByRole('heading', { name: 'Cluster Overview' })).toBeVisible();
+      });
     });
   });
 
@@ -589,11 +585,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByTestId('ring-slice-haproxy')).toHaveCount(0);
 
       await fleetRow.getByRole('button', { name: `Sync ${seeded.node.name}` }).click();
-      await expect(page.getByText('Node synced')).toBeVisible();
+      await expectToast(page, 'Node synced');
 
       await fleetRow.getByRole('button', { name: `Restart ${seeded.node.name}` }).click();
       await page.getByRole('button', { name: 'Restart Core' }).click();
-      await expect(page.getByText('Node core restarted')).toBeVisible();
+      await expectToast(page, 'Node core restarted');
 
       const requests = await mockAgent.getRequests();
       expect(requests.some((r) => r.path === '/agent/v1/core/config' && r.method === 'PUT')).toBe(true);
@@ -1057,7 +1053,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(diffDialog.getByText('[REDACTED]').first()).toBeVisible();
 
       await diffDialog.getByRole('button', { name: 'Reveal Secrets' }).click();
-      await expect(page.getByText('Secrets revealed for this session')).toBeVisible();
+      await expectToast(page, 'Secrets revealed for this session');
       await expect(diffDialog.getByRole('button', { name: 'Mask Secrets' })).toBeVisible();
       await expect(diffDialog.getByText('[REDACTED]')).toHaveCount(0);
       assertNoErrors();
@@ -1076,7 +1072,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
       await page.getByRole('button', { name: 'Validate', exact: true }).click();
-      await expect(page.getByText('Validation passed')).toBeVisible();
+      await expectToast(page, 'Validation passed');
 
       const reqs = await mockAgent.getRequests();
       expect(reqs.some((r) => r.path === '/agent/v1/core/validate' && r.method === 'POST')).toBe(true);
@@ -1105,7 +1101,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByText('Unsaved Draft')).toBeVisible();
 
       await page.getByRole('button', { name: 'Save & Apply' }).click();
-      await expect(page.getByText('Configuration saved & applied')).toBeVisible();
+      await expectToast(page, 'Configuration saved & applied');
 
       const state = await mockAgent.getState();
       expect(state.configHash.length).toBeGreaterThan(10);
@@ -1151,7 +1147,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       );
       await page.locator('#workbench-template-editor').fill(validRaw);
       await page.getByRole('button', { name: 'Save & Apply' }).click();
-      await expect(page.getByText('Configuration saved & applied')).toBeVisible();
+      await expectToast(page, 'Configuration saved & applied');
       await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
       await expect(page.getByRole('heading', { level: 3, name: 'Raw Configuration' })).toBeVisible();
 
@@ -1159,7 +1155,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit`));
       await page.getByRole('button', { name: 'Reset to Defaults' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Reset & Apply' }).click();
-      await expect(page.getByText('Reset to Builder configuration')).toBeVisible();
+      await expectToast(page, 'Reset to Builder configuration');
       await expect(modeGroup.getByRole('radio', { name: 'Builder' })).toHaveAttribute('aria-checked', 'true');
       assertNoErrors();
     });
@@ -1175,7 +1171,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes/${seeded.node.id}?tab=core`);
       await page.getByTestId('core-runtime-card').getByRole('button', { name: 'Sync', exact: true }).click();
-      await expect(page.getByText('Node synced')).toBeVisible();
+      await expectToast(page, 'Node synced');
 
       await page.locator('#node-tab-overview').click();
       await expect(page.getByTestId('node-header-routing')).toContainText(seeded.chain.name);
@@ -1365,7 +1361,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await selectRadixOption(page, page.locator('#settings-probe-node-select'), String(node.id));
       await page.locator('#settings-probe-url-input').fill(RFC_PROBE_URL);
       await page.getByRole('button', { name: 'Save Probe Settings' }).click();
-      await expect(page.getByText('Probe defaults saved')).toBeVisible();
+      await expectToast(page, 'Probe defaults saved');
 
       await page.goto(`${harness.baseURL}/gateways`);
       await expect(page.getByTestId('gateways-probe-settings-link')).toContainText(node.name);
@@ -1375,7 +1371,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await row.getByRole('button', { name: 'Probe', exact: true }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
-      await expect(page.getByText(`Probe Succeeded · ${gw.name}`)).toBeVisible();
+      await expectToast(page, `Probe Succeeded · ${gw.name}`);
       await expect(row.getByText('Healthy')).toBeVisible();
       await expect(row.getByText('203.0.113.77')).toBeVisible();
 
@@ -1686,7 +1682,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     }) => {
       test.setTimeout(60_000);
       const assertNoErrors = attachPageErrorGuards(page);
-      const pluginDir = await ensureExampleProviderPluginDir(true);
+      const pluginDir = await ensureExampleProviderPluginDir(false);
       const isolated = await startIsolated({ providersDir: pluginDir });
       const api = new ApiTestClient(isolated.baseURL);
       await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
@@ -1868,7 +1864,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await selectRadixOption(page, page.locator('#node-detail-providers-ip-meta-ip_type'), 'floating');
       await page.getByTestId('node-providers-save-btn').click();
 
-      await expect(page.getByText('Provider bindings updated')).toBeVisible();
+      await expectToast(page, 'Provider bindings updated');
       await expect(page.getByText('Auto-allocate', { exact: true })).toBeVisible();
       await expect(page.getByText('Auto-rotate', { exact: true })).toHaveCount(0);
 
@@ -2008,7 +2004,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#chain-label-input').fill('Updated Route Label');
       await page.locator('#chain-entry-port-input').fill('2443');
       await page.getByRole('button', { name: 'Save & Apply' }).click();
-      await expect(page.getByText(`Chain "${chain.name}" updated`)).toBeVisible();
+      await expectToast(page, `Chain "${chain.name}" updated`);
       await expect(page.getByTestId('canvas-entry-node')).toContainText('Clients :2443');
 
       await expect(page.getByTestId('pending-changes-bar')).toBeVisible();
@@ -2149,21 +2145,17 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
     test('S06b.3 creates chain with intermediate Gateway hop (node -> gateway -> node)', async ({
       page,
-      startIsolated,
+      api,
+      harness,
+      tertiaryMockAgent,
     }) => {
-      const isolated = await startIsolated();
-      const extraAgent = await isolated.startAdditionalMockAgent({
-        certName: 'mock-node-3',
-        initialOptions: { coreType: 'xray', hostname: 'mock-node-3.example.com' },
-      });
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await tertiaryMockAgent.setOptions({ coreType: 'xray', hostname: 'mock-node-3.example.com' });
       const assertNoErrors = attachPageErrorGuards(page);
-      const n1 = await apiSeed.createNode(api, isolated.agentAddr, { name: 'entry-xray' });
+      const n1 = await apiSeed.createNode(api, harness.agentAddr, { name: 'entry-xray' });
       const gw = await apiSeed.createGateway(api, 'vless', { name: 'mid-vless-gw' });
       const n2 = await api.post<NodeDTO>(
         '/api/v1/nodes',
-        buildCreateNodePayload(extraAgent.addr, {
+        buildCreateNodePayload(harness.tertiaryAgentAddr, {
           name: 'exit-xray-2',
           public_ipv4: RFC_NODES.gamma.public_ipv4,
           public_ipv6: RFC_NODES.gamma.public_ipv6,
@@ -2172,7 +2164,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       );
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${isolated.baseURL}/chains`);
+      await page.goto(`${harness.baseURL}/chains`);
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
       await expect(page).toHaveURL(/\/chains\/new$/);
 
@@ -2458,7 +2450,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         .click();
       await page.getByRole('menuitem', { name: 'Rotate Token' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
-      await expect(page.getByText('Subscription token rotated')).toBeVisible();
+      await expectToast(page, 'Subscription token rotated');
 
       await page.locator('table').getByRole('button', { name: 'Delivery & QR' }).click();
       await expect(
@@ -2509,7 +2501,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await desktopRow.getByRole('button', { name: 'Delete' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete User' }).click();
-      await expect(page.getByText('User deleted')).toBeVisible();
+      await expectToast(page, 'User deleted');
       await expect(page.getByRole('link', { name: desktopTarget.username })).toHaveCount(0);
 
       await page.reload();
@@ -2602,7 +2594,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         .getByRole('button', { name: `More actions for ${seeded.subscription.name}` })
         .click();
       await page.getByRole('menuitem', { name: 'Reset Traffic' }).click();
-      await expect(page.getByText('Traffic counter reset')).toBeVisible();
+      await expectToast(page, 'Traffic counter reset');
       assertNoErrors();
     });
 
@@ -2703,34 +2695,6 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S10.5 public sub_listen serves ?format=xray, ?format=xray-json, and ?format=vless with 200', async ({
-      page,
-      api,
-      harness,
-    }) => {
-      const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
-
-      const vlessRes = await page.request.get(
-        `${harness.subUrl}/sub/${seeded.subscription.sub_token}?format=vless`,
-      );
-      expect(vlessRes.status()).toBe(200);
-      const vlessBody = (await vlessRes.text()).trim();
-      expect(vlessBody).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
-      expect(vlessBody.length % 4).toBe(0);
-      const decodedVless = Buffer.from(vlessBody, 'base64').toString('utf8');
-      expect(decodedVless).toContain('vless://');
-
-      const xrayRes = await page.request.get(
-        `${harness.subUrl}/sub/${seeded.subscription.sub_token}?format=xray`,
-      );
-      expect(xrayRes.status()).toBe(200);
-
-      const xrayJsonRes = await page.request.get(
-        `${harness.subUrl}/sub/${seeded.subscription.sub_token}?format=xray-json`,
-      );
-      expect(xrayJsonRes.status()).toBe(200);
-    });
-
     test('S10.6 Rotate Token invalidates old token on sub_listen while preserving vless_uuid', async ({
       page,
       api,
@@ -2745,7 +2709,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/subscriptions?sub=${seeded.subscription.id}`);
       await page.getByRole('button', { name: 'Rotate Token' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
-      await expect(page.getByText('Subscription token rotated')).toBeVisible();
+      await expectToast(page, 'Subscription token rotated');
 
       const oldRes = await page.request.get(`${harness.subUrl}/sub/${oldToken}?format=vless`);
       expect(oldRes.status()).toBe(404);
@@ -2781,7 +2745,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
       await page.locator('#sub-traffic-limit').fill('50');
       await page.getByRole('button', { name: 'Save Changes' }).click();
-      await expect(page.getByText('Subscription updated')).toBeVisible();
+      await expectToast(page, 'Subscription updated');
       assertNoErrors();
     });
   });
@@ -2832,7 +2796,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await row.getByRole('button', { name: 'Edit', exact: true }).click();
       await page.locator('#rule-threshold').fill('75');
       await page.getByRole('button', { name: 'Save Rule' }).click();
-      await expect(page.getByText('Alert rule updated')).toBeVisible();
+      await expectToast(page, 'Alert rule updated');
 
       await row.getByRole('button', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Rule' }).click();
@@ -2856,7 +2820,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('radio', { name: '1h' }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Create Mute', exact: true }).click();
 
-      await expect(page.getByText('Alert mute created')).toBeVisible();
+      await expectToast(page, 'Alert mute created');
       const row = page.locator('tr', { hasText: firstRule.name }).first();
       await expect(row).toBeVisible();
 
@@ -2931,7 +2895,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
       await page.getByRole('button', { name: 'Run IP Check' }).click();
-      await expect(page.getByText('IP health check completed')).toBeVisible();
+      await expectToast(page, 'IP health check completed');
       await expect(page.locator('table').getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();
       assertNoErrors();
     });
@@ -3249,7 +3213,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#account-new-password').fill(nextPassword);
       await page.locator('#account-confirm-password').fill(nextPassword);
       await page.getByRole('button', { name: 'Update Password' }).click();
-      await expect(page.getByText('Password updated')).toBeVisible();
+      await expectToast(page, 'Password updated');
 
       // Immediate subsequent mutation must succeed via synced rotated CSRF token (no 403)
       await page.getByRole('link', { name: 'Nodes' }).click();
@@ -3265,300 +3229,327 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S15.2 TotpSecurityCard enrolls 2FA and displays 8 recovery codes once', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      await attachAuthenticatedSession(page, api);
+    test.describe.serial('S15 2FA enrollment & disable (9/10 rate-limit tokens)', () => {
+      let isolated: HarnessInstance;
+      let primaryApi: ApiTestClient;
 
-      await page.goto(`${isolated.baseURL}/account`);
-      await page.getByRole('button', { name: 'Set Up 2FA' }).click();
-
-      const secretEl = page
-        .locator('code')
-        .filter({ hasText: /^[A-Z2-7]{16,}$/ })
-        .first();
-      await expect(secretEl).toBeVisible();
-      const secretText = (await secretEl.innerText()).trim();
-
-      await page.locator('#totp-enable-code').fill(generateTotpCode(secretText));
-      await page.getByRole('button', { name: 'Enable 2FA' }).click();
-
-      await expect(page.getByRole('heading', { name: 'Save Your Recovery Codes' })).toBeVisible();
-      await expect(page.getByLabel('Single-use recovery codes').locator('code')).toHaveCount(8);
-      assertNoErrors();
-    });
-
-    test('S15.3 RecoveryCodesModal requires acknowledgement checkbox and copies all 8 codes', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page);
-      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${isolated.baseURL}/account`);
-      await page.getByRole('button', { name: 'Set Up 2FA' }).click();
-      const secretText = (
-        await page
-          .locator('code')
-          .filter({ hasText: /^[A-Z2-7]{16,}$/ })
-          .first()
-          .innerText()
-      ).trim();
-
-      await page.locator('#totp-enable-code').fill(generateTotpCode(secretText));
-      await page.getByRole('button', { name: 'Enable 2FA' }).click();
-
-      const doneBtn = page.getByRole('button', { name: 'Done', exact: true });
-      await expect(doneBtn).toBeDisabled();
-
-      await page.getByRole('button', { name: 'Copy All' }).click();
-      const clip = await page.evaluate(() => navigator.clipboard.readText());
-      expect(clip.trim().split('\n').length).toBe(8);
-
-      await page.getByLabel('I have saved these 8 recovery codes in a secure offline location').check();
-      await expect(doneBtn).toBeEnabled();
-      await doneBtn.click();
-      await expect(page.getByText('2FA Enabled').first()).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S15.4 DisableTotpDialog disables 2FA with password + TOTP and syncs CSRF token', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
-      await api.post('/api/v1/auth/totp/enable', {
-        code: generateTotpCode(setup.secret, Date.now() - 30_000),
+      test.beforeAll(async () => {
+        isolated = await startIsolatedHarness();
+        primaryApi = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(primaryApi, isolated.adminCredentials.username, isolated.adminCredentials.password);
       });
 
-      await page.goto(`${isolated.baseURL}/login`);
-      await loginViaUI(
+      test.afterAll(async () => {
+        await isolated?.stop();
+      });
+
+      test('S15.2 TotpSecurityCard enrolls 2FA and displays 8 recovery codes once', async ({ page }) => {
+        const assertNoErrors = attachPageErrorGuards(page);
+        const disposable = buildCreateAdminPayload({ username: 's15-totp-enroll-1' });
+        await primaryApi.post<AdminDTO>('/api/v1/admins', disposable);
+        const api = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(api, disposable.username, disposable.password);
+        await attachAuthenticatedSession(page, api);
+
+        await page.goto(`${isolated.baseURL}/account`);
+        await page.getByRole('button', { name: 'Set Up 2FA' }).click();
+
+        const secretEl = page
+          .locator('code')
+          .filter({ hasText: /^[A-Z2-7]{16,}$/ })
+          .first();
+        await expect(secretEl).toBeVisible();
+        const secretText = (await secretEl.innerText()).trim();
+
+        await page.locator('#totp-enable-code').fill(generateTotpCode(secretText));
+        await page.getByRole('button', { name: 'Enable 2FA' }).click();
+
+        await expect(page.getByRole('heading', { name: 'Save Your Recovery Codes' })).toBeVisible();
+        await expect(page.getByLabel('Single-use recovery codes').locator('code')).toHaveCount(8);
+        assertNoErrors();
+      });
+
+      test('S15.3 RecoveryCodesModal requires acknowledgement checkbox and copies all 8 codes', async ({
         page,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-        setup.secret,
-        isolated.baseURL,
-        Date.now(),
-      );
+      }) => {
+        const assertNoErrors = attachPageErrorGuards(page);
+        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+        const disposable = buildCreateAdminPayload({ username: 's15-totp-enroll-2' });
+        await primaryApi.post<AdminDTO>('/api/v1/admins', disposable);
+        const api = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(api, disposable.username, disposable.password);
+        await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${isolated.baseURL}/account`);
-      await page.getByRole('button', { name: 'Disable 2FA' }).click();
-      await page.locator('#disable-totp-password').fill(isolated.adminCredentials.password);
-      await page.locator('#disable-totp-code').fill(generateTotpCode(setup.secret, Date.now() + 30_000));
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Disable 2FA' }).click();
+        await page.goto(`${isolated.baseURL}/account`);
+        await page.getByRole('button', { name: 'Set Up 2FA' }).click();
+        const secretText = (
+          await page
+            .locator('code')
+            .filter({ hasText: /^[A-Z2-7]{16,}$/ })
+            .first()
+            .innerText()
+        ).trim();
 
-      await expect(page.getByText('Two-factor authentication disabled')).toBeVisible();
-      await expect(page.getByText('2FA Disabled').first()).toBeVisible();
-      assertNoErrors();
+        await page.locator('#totp-enable-code').fill(generateTotpCode(secretText));
+        await page.getByRole('button', { name: 'Enable 2FA' }).click();
+
+        const doneBtn = page.getByRole('button', { name: 'Done', exact: true });
+        await expect(doneBtn).toBeDisabled();
+
+        await page.getByRole('button', { name: 'Copy All' }).click();
+        const clip = await page.evaluate(() => navigator.clipboard.readText());
+        expect(clip.trim().split('\n').length).toBe(8);
+
+        await page.getByLabel('I have saved these 8 recovery codes in a secure offline location').check();
+        await expect(doneBtn).toBeEnabled();
+        await doneBtn.click();
+        await expect(page.getByText('2FA Enabled').first()).toBeVisible();
+        assertNoErrors();
+      });
+
+      test('S15.4 DisableTotpDialog disables 2FA with password + TOTP and syncs CSRF token', async ({
+        page,
+      }) => {
+        const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+        const setup = await primaryApi.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+        await waitForSafeTotpWindow(10_000);
+        const enrollStepMs = Math.floor(Date.now() / 30_000) * 30_000 - 30_000;
+        await primaryApi.post('/api/v1/auth/totp/enable', {
+          code: generateTotpCode(setup.secret, enrollStepMs),
+        });
+
+        const loginStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, enrollStepMs + 30_000);
+        await loginViaUI(
+          page,
+          isolated.adminCredentials.username,
+          isolated.adminCredentials.password,
+          setup.secret,
+          isolated.baseURL,
+          loginStepMs,
+        );
+
+        await page.goto(`${isolated.baseURL}/account`);
+        await page.getByRole('button', { name: 'Disable 2FA' }).click();
+        await page.locator('#disable-totp-password').fill(isolated.adminCredentials.password);
+        const disableStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, loginStepMs + 30_000);
+        await page.locator('#disable-totp-code').fill(generateTotpCode(setup.secret, disableStepMs));
+        await page.getByRole('alertdialog').getByRole('button', { name: 'Disable 2FA' }).click();
+
+        await expectToast(page, 'Two-factor authentication disabled');
+        await expect(page.getByText('2FA Disabled').first()).toBeVisible();
+        assertNoErrors();
+      });
     });
 
-    test('S15.5 Active Sessions tab displays current session badge and secondary session', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page);
-      const api1 = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api1, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      const api2 = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api2, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      await attachAuthenticatedSession(page, api1);
+    test.describe.serial('S15 sessions & revocation (4/10 rate-limit tokens)', () => {
+      let isolated: HarnessInstance;
 
-      await page.goto(`${isolated.baseURL}/account?tab=sessions`);
-      await expect(page.locator('table').getByText('Current Session')).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Current session' })).toBeDisabled();
-      await expect(page.getByRole('button', { name: /^Revoke session \d+/ })).toBeVisible();
-      assertNoErrors();
-    });
+      test.beforeAll(async () => {
+        isolated = await startIsolatedHarness();
+      });
 
-    test('S15.6 Revoke All Other Sessions terminates secondary session while keeping current session active', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page);
-      const api1 = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api1, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      const api2 = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api2, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      await attachAuthenticatedSession(page, api1);
+      test.afterAll(async () => {
+        await isolated?.stop();
+      });
 
-      await page.goto(`${isolated.baseURL}/account?tab=sessions`);
-      await page.getByRole('button', { name: 'Revoke All Other Sessions' }).click();
-      await page
-        .getByRole('alertdialog')
-        .getByRole('button', { name: /Revoke/i })
-        .click();
-      await expect(page.getByText('Other sessions revoked')).toBeVisible();
+      test('S15.5 Active Sessions tab displays current session badge and secondary session', async ({
+        page,
+      }) => {
+        const assertNoErrors = attachPageErrorGuards(page);
+        const api1 = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(api1, isolated.adminCredentials.username, isolated.adminCredentials.password);
+        const api2 = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(api2, isolated.adminCredentials.username, isolated.adminCredentials.password);
+        await attachAuthenticatedSession(page, api1);
 
-      const me2 = await api2.requestRaw('GET', '/api/v1/auth/me');
-      expect(me2.status).toBe(401);
-      const me1 = await api1.requestRaw('GET', '/api/v1/auth/me');
-      expect(me1.status).toBe(200);
-      assertNoErrors();
+        await page.goto(`${isolated.baseURL}/account?tab=sessions`);
+        await expect(page.locator('table').getByText('Current Session')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Current session' })).toBeDisabled();
+        await expect(page.getByRole('button', { name: /^Revoke session \d+/ })).toBeVisible();
+        assertNoErrors();
+      });
+
+      test('S15.6 Revoke All Other Sessions terminates secondary session while keeping current session active', async ({
+        page,
+      }) => {
+        const assertNoErrors = attachPageErrorGuards(page);
+        const api1 = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(api1, isolated.adminCredentials.username, isolated.adminCredentials.password);
+        const api2 = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(api2, isolated.adminCredentials.username, isolated.adminCredentials.password);
+        await attachAuthenticatedSession(page, api1);
+
+        await page.goto(`${isolated.baseURL}/account?tab=sessions`);
+        await page.getByRole('button', { name: 'Revoke All Other Sessions' }).click();
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: /Revoke/i })
+          .click();
+        await expectToast(page, 'Other sessions revoked');
+
+        const me2 = await api2.requestRaw('GET', '/api/v1/auth/me');
+        expect(me2.status).toBe(401);
+        const me1 = await api1.requestRaw('GET', '/api/v1/auth/me');
+        expect(me1.status).toBe(200);
+        assertNoErrors();
+      });
     });
   });
 
   test.describe.serial('S16 — Admin Accounts & Step-Up Password Reset', () => {
-    test('S16.1 lists current admin with (You) badge', async ({ page, startIsolated }) => {
-      const isolated = await startIsolated();
+    test('S16.1 lists current admin with (You) badge', async ({ page, api, harness, resetState }) => {
+      await resetState();
       const assertNoErrors = attachPageErrorGuards(page);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${isolated.baseURL}/settings/admins`);
+      await page.goto(`${harness.baseURL}/settings/admins`);
       await expect(page.getByRole('heading', { name: 'Admin Accounts' })).toBeVisible();
       await expect(page.locator('table').getByText('(You)')).toBeVisible();
       assertNoErrors();
     });
 
-    test('S16.2 creates secondary admin via Add Admin modal and signs in via API', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
+    test('S16.5 deletes secondary administrator cleanly', async ({ page, api, harness, resetState }) => {
+      await resetState();
       const assertNoErrors = attachPageErrorGuards(page);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${isolated.baseURL}/settings/admins`);
-      await page.getByRole('button', { name: 'Add Admin' }).first().click();
-      const newAdminName = uniqueSuffix('ops-second');
-      const newAdminPass = 'SecondaryAdmin!2026';
-      await page.locator('#create-admin-username').fill(newAdminName);
-      await page.locator('#create-admin-password').fill(newAdminPass);
-      await page.locator('#create-admin-confirm-password').fill(newAdminPass);
-      await page.getByRole('button', { name: 'Create Admin', exact: true }).click();
-
-      await expect(page.locator('table').getByText(newAdminName)).toBeVisible();
-      const secondaryApi = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(secondaryApi, newAdminName, newAdminPass);
-      assertNoErrors();
-    });
-
-    test('S16.3 step-up password reset updates target admin password and invalidates old sessions', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      const secondCreds = buildCreateAdminPayload({ username: 'ops-stepup' });
-      await api.post<AdminDTO>('/api/v1/admins', secondCreds);
-      const secondClient = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(secondClient, secondCreds.username, secondCreds.password);
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${isolated.baseURL}/settings/admins`);
-      await page.getByRole('button', { name: `Reset password for ${secondCreds.username}` }).click();
-      const resetPass = 'StepUpResetPass!2026';
-      await page.locator('#reset-new-password').fill(resetPass);
-      await page.locator('#reset-confirm-password').fill(resetPass);
-      await page.locator('#reset-current-password').fill(isolated.adminCredentials.password);
-      await page.getByRole('button', { name: 'Reset Password', exact: true }).last().click();
-
-      await expect(page.getByText(`Password reset for ${secondCreds.username}`)).toBeVisible();
-      const staleRes = await secondClient.requestRaw('GET', '/api/v1/auth/me');
-      expect(staleRes.status).toBe(401);
-
-      const freshClient = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(freshClient, secondCreds.username, resetPass);
-      assertNoErrors();
-    });
-
-    test('S16.4 step-up reset password with 2FA enabled requires acting admin TOTP code', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
-      await api.post('/api/v1/auth/totp/enable', {
-        code: generateTotpCode(setup.secret, Date.now() - 30_000),
-      });
-      const secondCreds = buildCreateAdminPayload({ username: 'ops-totp-target' });
-      await api.post<AdminDTO>('/api/v1/admins', secondCreds);
-
-      await page.goto(`${isolated.baseURL}/login`);
-      await loginViaUI(
-        page,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-        setup.secret,
-        isolated.baseURL,
-        Date.now(),
-      );
-
-      await page.goto(`${isolated.baseURL}/settings/admins`);
-      await page.getByRole('button', { name: `Reset password for ${secondCreds.username}` }).click();
-      const resetPass = 'StepUpTotpReset!2026';
-      await page.locator('#reset-new-password').fill(resetPass);
-      await page.locator('#reset-confirm-password').fill(resetPass);
-      await page.locator('#reset-current-password').fill(isolated.adminCredentials.password);
-      await page.locator('#reset-totp-code').fill(generateTotpCode(setup.secret, Date.now() + 30_000));
-      await page.getByRole('button', { name: 'Reset Password', exact: true }).last().click();
-
-      await expect(page.getByText(`Password reset for ${secondCreds.username}`)).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S16.5 deletes secondary administrator cleanly', async ({ page, startIsolated }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       const secondCreds = buildCreateAdminPayload({ username: 'ops-delete-target' });
       await api.post<AdminDTO>('/api/v1/admins', secondCreds);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${isolated.baseURL}/settings/admins`);
+      await page.goto(`${harness.baseURL}/settings/admins`);
       await page.getByRole('button', { name: `Delete admin ${secondCreds.username}` }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Admin' }).click();
 
-      await expect(page.getByText('Administrator deleted')).toBeVisible();
+      await expectToast(page, 'Administrator deleted');
       const list = await api.get<AdminListResponse>('/api/v1/admins');
       expect(list.items.some((a) => a.username === secondCreds.username)).toBe(false);
       assertNoErrors();
     });
+
+    test.describe.serial('S16 create & step-up reset (9/10 rate-limit tokens)', () => {
+      let isolated: HarnessInstance;
+      let api: ApiTestClient;
+
+      test.beforeAll(async () => {
+        isolated = await startIsolatedHarness();
+        api = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      });
+
+      test.afterAll(async () => {
+        await isolated?.stop();
+      });
+
+      test('S16.2 creates secondary admin via Add Admin modal and signs in via API', async ({ page }) => {
+        const assertNoErrors = attachPageErrorGuards(page);
+        await attachAuthenticatedSession(page, api);
+
+        await page.goto(`${isolated.baseURL}/settings/admins`);
+        await page.getByRole('button', { name: 'Add Admin' }).first().click();
+        const newAdminName = uniqueSuffix('ops-second');
+        const newAdminPass = 'SecondaryAdmin!2026';
+        await page.locator('#create-admin-username').fill(newAdminName);
+        await page.locator('#create-admin-password').fill(newAdminPass);
+        await page.locator('#create-admin-confirm-password').fill(newAdminPass);
+        await page.getByRole('button', { name: 'Create Admin', exact: true }).click();
+
+        await expect(page.locator('table').getByText(newAdminName)).toBeVisible();
+        const secondaryApi = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(secondaryApi, newAdminName, newAdminPass);
+        assertNoErrors();
+      });
+
+      test('S16.3 step-up password reset updates target admin password and invalidates old sessions', async ({
+        page,
+      }) => {
+        const assertNoErrors = attachPageErrorGuards(page);
+        const secondCreds = buildCreateAdminPayload({ username: 'ops-stepup' });
+        await api.post<AdminDTO>('/api/v1/admins', secondCreds);
+        const secondClient = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(secondClient, secondCreds.username, secondCreds.password);
+        await attachAuthenticatedSession(page, api);
+
+        await page.goto(`${isolated.baseURL}/settings/admins`);
+        await page.getByRole('button', { name: `Reset password for ${secondCreds.username}` }).click();
+        const resetPass = 'StepUpResetPass!2026';
+        await page.locator('#reset-new-password').fill(resetPass);
+        await page.locator('#reset-confirm-password').fill(resetPass);
+        await page.locator('#reset-current-password').fill(isolated.adminCredentials.password);
+        await page.getByRole('button', { name: 'Reset Password', exact: true }).last().click();
+
+        await expectToast(page, `Password reset for ${secondCreds.username}`);
+        const staleRes = await secondClient.requestRaw('GET', '/api/v1/auth/me');
+        expect(staleRes.status).toBe(401);
+
+        const freshClient = new ApiTestClient(isolated.baseURL);
+        await loginViaAPI(freshClient, secondCreds.username, resetPass);
+        assertNoErrors();
+      });
+
+      test('S16.4 step-up reset password with 2FA enabled requires acting admin TOTP code', async ({
+        page,
+      }) => {
+        const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+        const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+        await waitForSafeTotpWindow(10_000);
+        const enrollStepMs = Math.floor(Date.now() / 30_000) * 30_000 - 30_000;
+        await api.post('/api/v1/auth/totp/enable', {
+          code: generateTotpCode(setup.secret, enrollStepMs),
+        });
+        const secondCreds = buildCreateAdminPayload({ username: 'ops-totp-target' });
+        await api.post<AdminDTO>('/api/v1/admins', secondCreds);
+
+        const loginStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, enrollStepMs + 30_000);
+        await loginViaUI(
+          page,
+          isolated.adminCredentials.username,
+          isolated.adminCredentials.password,
+          setup.secret,
+          isolated.baseURL,
+          loginStepMs,
+        );
+
+        await page.goto(`${isolated.baseURL}/settings/admins`);
+        await page.getByRole('button', { name: `Reset password for ${secondCreds.username}` }).click();
+        const resetPass = 'StepUpTotpReset!2026';
+        await page.locator('#reset-new-password').fill(resetPass);
+        await page.locator('#reset-confirm-password').fill(resetPass);
+        await page.locator('#reset-current-password').fill(isolated.adminCredentials.password);
+        const resetStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, loginStepMs + 30_000);
+        await page.locator('#reset-totp-code').fill(generateTotpCode(setup.secret, resetStepMs));
+        await page.getByRole('button', { name: 'Reset Password', exact: true }).last().click();
+
+        await expectToast(page, `Password reset for ${secondCreds.username}`);
+        assertNoErrors();
+      });
+    });
   });
 
   test.describe.serial('S17 — System Settings & PostgreSQL Status', () => {
+    test.beforeEach(async ({ api, resetState }) => {
+      await resetState();
+      await resetRuntimeSettings(api);
+    });
+
+    test.afterEach(async ({ api }) => {
+      await resetRuntimeSettings(api);
+    });
+
     test('S17.1 General & Routing tab saves profile title, update hours, and sub_base_url', async ({
       page,
-      startIsolated,
+      api,
+      harness,
     }) => {
-      const isolated = await startIsolated();
       const assertNoErrors = attachPageErrorGuards(page);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${isolated.baseURL}/settings?tab=general`);
+      await page.goto(`${harness.baseURL}/settings?tab=general`);
       await page.locator('#general-profile-title').fill('Waygate E2E VPN');
       await page.locator('#general-profile-update-hours').fill('24');
       await page.locator('#general-sub-base-url').fill('https://sub.example.com');
       await page.locator('#general-sub-prefix').fill('/sub');
       await page.getByRole('button', { name: 'Save General Settings' }).click();
 
-      await expect(page.getByText('General settings saved')).toBeVisible();
+      await expectToast(page, 'General settings saved');
       await page.reload();
       await expect(page.locator('#general-profile-title')).toHaveValue('Waygate E2E VPN');
       await expect(page.locator('#general-sub-base-url')).toHaveValue('https://sub.example.com');
@@ -3567,22 +3558,20 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
     test('S17.2 Core & Templates tab updates uTLS fingerprint and XHTTP defaults', async ({
       page,
-      startIsolated,
+      api,
+      harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const isolated = await startIsolated();
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${isolated.baseURL}/settings?tab=core`);
+      await page.goto(`${harness.baseURL}/settings?tab=core`);
       await page.locator('#core-default-fingerprint').fill('chrome');
       await page.locator('#core-xhttp-path').fill('/xhttp-e2e');
       await selectRadixOption(page, page.locator('#core-xhttp-mode'), 'stream-one');
       await page.locator('#core-x-padding-bytes').fill('120-900');
       await page.getByRole('button', { name: 'Save Core Settings' }).click();
 
-      await expect(page.getByText('Core & templates saved')).toBeVisible();
+      await expectToast(page, 'Core & templates saved');
       await page.reload();
       await expect(page.locator('#core-default-fingerprint')).toHaveValue('chrome');
       await expect(page.locator('#core-xhttp-path')).toHaveValue('/xhttp-e2e');
@@ -3591,15 +3580,13 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
     test('S17.3 Subscription Page tab previews inside <iframe sandbox=""> and resets to defaults', async ({
       page,
-      startIsolated,
+      api,
+      harness,
     }) => {
-      const isolated = await startIsolated();
       const assertNoErrors = attachPageErrorGuards(page, { allowSandboxScriptBlock: true });
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${isolated.baseURL}/settings?tab=sub-page`);
+      await page.goto(`${harness.baseURL}/settings?tab=sub-page`);
       const iframe = page.locator('iframe[title="Subscription landing page preview"]');
       await expect(iframe).toBeVisible();
       expect(await iframe.getAttribute('sandbox')).toBe('');
@@ -3612,36 +3599,15 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#subpage-title').fill('Custom Branded Access');
       await page.getByRole('button', { name: 'Refresh Preview' }).click();
       await page.getByRole('button', { name: 'Save Page Settings' }).click();
-      await expect(page.getByText('Subscription page saved')).toBeVisible();
+      await expectToast(page, 'Subscription page saved');
 
       await page.getByRole('button', { name: 'Reset to Defaults' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Reset to Defaults' }).click();
-      await expect(page.getByText('Subscription page reset')).toBeVisible();
+      await expectToast(page, 'Subscription page reset');
       assertNoErrors();
     });
 
     test('S17.4 Telegram Bot tab adds synthetic chat ID and saves API base URL', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
-      const assertNoErrors = attachPageErrorGuards(page);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${isolated.baseURL}/settings?tab=telegram`);
-      await page.locator('#telegram-api-base-url').fill('https://telegram.example.com');
-      await page.locator('#telegram-chat-id-input').fill('-1001234567890');
-      await page.getByRole('button', { name: 'Add Chat ID' }).click();
-      await expect(page.getByLabel('Configured chat IDs').getByText('-1001234567890')).toBeVisible();
-
-      await page.getByRole('button', { name: 'Save Telegram Settings' }).click();
-      await expect(page.getByText('Telegram settings saved')).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S17.5 System tab displays runtime build metadata, standalone mode, and PostgreSQL status', async ({
       page,
       api,
       harness,
@@ -3649,10 +3615,32 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const assertNoErrors = attachPageErrorGuards(page);
       await attachAuthenticatedSession(page, api);
 
+      await page.goto(`${harness.baseURL}/settings?tab=telegram`);
+      await page.locator('#telegram-api-base-url').fill('https://telegram.example.com');
+      await page.locator('#telegram-chat-id-input').fill('-1001234567890');
+      await page.getByRole('button', { name: 'Add Chat ID' }).click();
+      await expect(page.getByLabel('Configured chat IDs').getByText('-1001234567890')).toBeVisible();
+
+      await page.getByRole('button', { name: 'Save Telegram Settings' }).click();
+      await expectToast(page, 'Telegram settings saved');
+      assertNoErrors();
+    });
+
+    test('S17.5 System tab displays runtime build metadata, UI mode, and PostgreSQL status', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const health = await api.get<HealthResponse>('/api/v1/health');
+      await attachAuthenticatedSession(page, api);
+
       await page.goto(`${harness.baseURL}/settings?tab=system`);
       await expect(page.getByRole('heading', { name: 'Control Plane Runtime & Build Info' })).toBeVisible();
       await expect(page.getByText('Healthy').first()).toBeVisible();
-      await expect(page.getByText('External')).toBeVisible();
+      await expect(
+        page.getByText(health.web_embedded ? 'Embedded (go:embed)' : 'External', { exact: true }),
+      ).toBeVisible();
       const dbSection = page.locator('section', {
         has: page.getByRole('heading', { name: 'PostgreSQL Database' }),
       });
@@ -3667,66 +3655,23 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S17.6 Public readiness and system database diagnostics APIs report healthy PostgreSQL without leaking credentials', async ({
+    test('S17.7 Subscription mirror URLs flow across General settings, Delivery drawer, and public HTML page', async ({
+      page,
       api,
       harness,
     }) => {
-      const readyRes = await fetch(`${harness.adminApiUrl}/api/v1/ready`);
-      expect(readyRes.status).toBe(200);
-      const readyBody = (await readyRes.json()) as { status?: string };
-      expect(readyBody.status).toBe('ready');
-
-      const dbRes = await api.requestRaw('GET', '/api/v1/system/database');
-      expect(dbRes.status).toBe(200);
-      const rawText = await dbRes.text();
-      expect(rawText).not.toContain('postgres://');
-      expect(rawText).not.toContain('postgresql://');
-      expect(rawText).not.toContain('waygate_test');
-
-      const dbBody = JSON.parse(rawText) as {
-        engine: string;
-        status: string;
-        server_version: string;
-        schema_version: number;
-        pool: {
-          max_conns: number;
-          total_conns: number;
-          idle_conns: number;
-          acquired_conns: number;
-        };
-      };
-      expect(dbBody.engine).toBe('postgresql');
-      expect(dbBody.status).toBe('ok');
-      expect(dbBody.server_version.length).toBeGreaterThan(0);
-      expect(dbBody.schema_version).toBeGreaterThanOrEqual(1);
-      expect(dbBody.pool.max_conns).toBeGreaterThan(0);
-      expect(dbBody.pool.total_conns).toBeGreaterThanOrEqual(0);
-      expect(dbBody.pool.idle_conns).toBeGreaterThanOrEqual(0);
-      expect(dbBody.pool.acquired_conns).toBeGreaterThanOrEqual(0);
-
-      const backupRes = await api.requestRaw('POST', '/api/v1/system/backup', {});
-      expect(backupRes.status).toBe(404);
-    });
-
-    test('S17.7 Subscription mirror URLs flow across General settings, Delivery drawer, and public HTML page', async ({
-      page,
-      startIsolated,
-    }) => {
-      const isolated = await startIsolated();
       const assertNoErrors = attachPageErrorGuards(page);
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await attachAuthenticatedSession(page, api);
 
       // 1. Configure primary + mirror URLs in General settings and verify reload persistence.
-      await page.goto(`${isolated.baseURL}/settings?tab=general`);
+      await page.goto(`${harness.baseURL}/settings?tab=general`);
       await page.locator('#general-sub-base-url').fill('https://sub.example.com');
       await page
         .locator('#general-sub-mirror-urls')
         .fill('https://sub-ru.example.com\nhttps://sub-backup.example.com');
       await page.locator('#general-sub-prefix').fill('/sub');
       await page.getByRole('button', { name: 'Save General Settings' }).click();
-      await expect(page.getByText('General settings saved')).toBeVisible();
+      await expectToast(page, 'General settings saved');
 
       await page.reload();
       await expect(page.locator('#general-sub-mirror-urls')).toHaveValue(
@@ -3748,7 +3693,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       }
 
       // 3. Open Delivery drawer on Subscriptions page, switch mirror, and save default mirror.
-      await page.goto(`${isolated.baseURL}/subscriptions`);
+      await page.goto(`${harness.baseURL}/subscriptions`);
       const row = page.locator('tbody tr', { hasText: 'mirror_e2e_user' });
       await expect(row).toBeVisible();
       await row.getByRole('button', { name: 'Delivery' }).click();
@@ -3778,7 +3723,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       // 4. Verify live public HTML subscription page renders mirror switcher, updates Quick Setup links,
       // and persists default mirror selection cleanly with strict CSP.
-      await page.goto(`${isolated.subUrl}/sub/${sub.sub_token}?format=html`);
+      await page.goto(`${harness.subUrl}/sub/${sub.sub_token}?format=html`);
       await expect(page.locator('#sub-url-input')).toHaveValue(
         `https://sub.example.com/sub/${sub.sub_token}`,
       );

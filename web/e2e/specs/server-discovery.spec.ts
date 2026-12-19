@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
-import { ApiTestClient, expect, loginViaAPI, test } from '../fixtures/waygated-harness';
+import { ApiTestClient, expect, expectToast, loginViaAPI, test } from '../fixtures/waygated-harness';
 
 async function attachErrorGuards(page: Page): Promise<() => void> {
   const errors: string[] = [];
@@ -196,7 +196,7 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       await page.getByTestId('node-providers-edit-btn').click();
       await page.getByTestId('node-detail-providers-unbind-vm-provider').click();
       await page.getByTestId('node-providers-save-btn').click();
-      await expect(page.getByText('Provider bindings updated')).toBeVisible();
+      await expectToast(page, 'Provider bindings updated');
       await expect(page.getByTestId('node-providers-edit-btn')).toBeVisible();
       await expect(cloudCard).toHaveCount(0);
 
@@ -207,25 +207,24 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       page.off('request', listener);
     } finally {
       verifyClean();
-      await isolated.stop();
     }
   });
 
   test('Sprintbox official API provider supports Server Discovery, Find by IP, Cloud VM card, Reboot VM, and manual IP rotation', async ({
-    startIsolated,
+    harness,
+    api,
+    resetState,
     page,
   }) => {
     test.setTimeout(90_000);
-    const isolated = await startIsolated();
+    await resetState();
     const verifyClean = await attachErrorGuards(page);
 
     try {
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await page.context().addCookies(api.toPlaywrightCookies());
 
       // 1. Verify Sprintbox catalog card capabilities and create provider with AUTH-LOGIN + AUTH-KEY.
-      await page.goto(`${isolated.baseURL}/providers/new`);
+      await page.goto(`${harness.baseURL}/providers/new`);
       const sbCard = page.getByTestId('provider-catalog-card-sprintbox');
       await expect(sbCard).toBeVisible();
       await expect(sbCard.getByText('Server Discovery')).toBeVisible();
@@ -280,7 +279,7 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
 
       // 2. Open AddNodeDrawer, bind Sprintbox provider + select box-4869 from searchable Combobox,
       //    verify IPv4/IPv6 auto-fill & lock, and create the node.
-      await page.goto(`${isolated.baseURL}/nodes`);
+      await page.goto(`${harness.baseURL}/nodes`);
       await page.getByRole('button', { name: 'Add Node' }).first().click();
       const nodeDialog = page.getByRole('dialog');
       await expect(nodeDialog).toBeVisible();
@@ -291,7 +290,7 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
 
       const nodeName = uniqueSuffix('sb-node');
       await nodeDialog.locator('#add-node-name').fill(nodeName);
-      await nodeDialog.locator('#add-node-agent-addr').fill(isolated.agentAddr);
+      await nodeDialog.locator('#add-node-agent-addr').fill(harness.agentAddr);
 
       await nodeDialog.getByTestId('add-node-bind-provider-btn').click();
       await page.getByRole('menuitem', { name: new RegExp(sbProvName) }).click();
@@ -356,7 +355,7 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       });
 
       // 3. Open NodeDetailPage IP & Providers tab -> verify Cloud VM card, Reboot VM action, and manual-only Change IP.
-      await page.goto(`${isolated.baseURL}/nodes/${createdNode.id}?tab=ip`);
+      await page.goto(`${harness.baseURL}/nodes/${createdNode.id}?tab=ip`);
       const cloudCard = page.getByTestId('node-cloud-status-card');
       await expect(cloudCard).toBeVisible();
       await expect(cloudCard.getByText('debian12-32gb-2gb-1core')).toBeVisible();
@@ -377,7 +376,6 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       await expect(changeIpDialog.getByRole('radio', { name: 'Via Provider (Auto)' })).toHaveCount(0);
     } finally {
       verifyClean();
-      await isolated.stop();
     }
   });
 
@@ -483,7 +481,6 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       expect(created.dns_provider_meta?.proxied).toBe('true');
     } finally {
       verifyClean();
-      await isolated.stop();
     }
   });
 });

@@ -87,25 +87,37 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toContainText('20000-20020');
     await page.keyboard.press('Escape');
 
-    // 4. Create chains + user + subscription binding the sing-box inbounds.
-    const hyChain = await api.post<{ id: number }>('/api/v1/chains', {
-      name: uniqueSuffix('sb-hy2'),
-      label: 'Hy2 Edge',
-      entry_port: 0,
-      client_inbound_tag: 'hy2-8443',
-      enabled: true,
-      egress_mode: 'direct',
-      hops: [{ kind: 'node', node_id: node.id }],
-    });
-    const tuicChain = await api.post<{ id: number }>('/api/v1/chains', {
-      name: uniqueSuffix('sb-tuic'),
-      label: 'TUIC Edge',
-      entry_port: 0,
-      client_inbound_tag: 'tuic-9443',
-      enabled: true,
-      egress_mode: 'direct',
-      hops: [{ kind: 'node', node_id: node.id }],
-    });
+    // 4. Create BOTH chains through the real /chains/new UI (default hy2-8443 + named 2nd inbound tuic-9443)
+    // so clientInboundValidation.ts and ChainMetadataForm are exercised end-to-end.
+    const hyChainName = uniqueSuffix('sb-hy2');
+    await page.goto('/chains/new');
+    await page.locator('#chain-name-input').fill(hyChainName);
+    await page.locator('#chain-label-input').fill('Hy2 Edge');
+    await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
+    await expect(page.locator('#chain-client-inbound-select')).toBeVisible();
+    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await expect(page).toHaveURL(/\/chains\/\d+$/);
+
+    const tuicChainName = uniqueSuffix('sb-tuic');
+    await page.goto('/chains/new');
+    await page.locator('#chain-name-input').fill(tuicChainName);
+    await page.locator('#chain-label-input').fill('TUIC Edge');
+    await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
+    await selectRadixOption(page, page.locator('#chain-client-inbound-select'), 'tuic-9443');
+    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await expect(page).toHaveURL(/\/chains\/\d+$/);
+    await page.reload();
+    await expect(page.locator('#chain-client-inbound-select')).toContainText('tuic-9443');
+
+    const chainsList = await api.get<{
+      items: Array<{ id: number; name: string; client_inbound_tag?: string }>;
+    }>('/api/v1/chains');
+    const hyChain = chainsList.items.find((c) => c.name === hyChainName)!;
+    const tuicChain = chainsList.items.find((c) => c.name === tuicChainName)!;
+    expect(hyChain).toBeDefined();
+    expect(tuicChain?.client_inbound_tag).toBe('tuic-9443');
 
     const user = await api.post<{ id: number }>('/api/v1/users', { username: uniqueSuffix('sbuser') });
     const subRes = await api.post<{ id: number; sub_token: string; xray_email: string }>(

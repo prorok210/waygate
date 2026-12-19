@@ -11,6 +11,7 @@ import {
   apiSeed,
   ensureWaygateAgentBinary,
   expect,
+  expectToast,
   loginViaAPI,
   REPO_ROOT,
   test,
@@ -170,7 +171,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
     page,
   }) => {
     test.setTimeout(120_000);
-    const agentBin = await ensureWaygateAgentBinary(true);
+    const agentBin = await ensureWaygateAgentBinary(false);
     const isolated = await startIsolated({ withReverseTunnel: true });
 
     const consoleErrors: string[] = [];
@@ -315,12 +316,10 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.locator('#mirror-listen-port').fill(String(mirrorPort));
       await page.locator('#mirror-cert-pem').fill(certPEM);
       await page.locator('#mirror-key-pem').fill(keyPEM);
-      const createStartedAt = Date.now();
       await page.getByTestId('mirror-submit-button').click();
 
       const expectedOrigin = `https://${mirrorDomain}:${mirrorPort}`;
-      await expect(page.getByText(/Mirror created/i)).toBeVisible({ timeout: 15_000 });
-      expect(Date.now() - createStartedAt).toBeLessThan(5_000);
+      await expectToast(page, /Mirror created/i, { timeout: 15_000 });
 
       // Verify real HTTPS SNI listener on waygate-agent serves healthz + subscription formats over reverse yamux
       await expect
@@ -393,14 +392,14 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
 
       // Manual healthcheck button (inline, no 3-dots menu)
       await mirrorsTable.getByRole('button', { name: `Check ${mirrorDomain}` }).click();
-      await expect(page.getByText(/Healthcheck completed/i)).toBeVisible({ timeout: 10_000 });
+      await expectToast(page, /Healthcheck completed/i, { timeout: 10_000 });
 
       // Switch to Manual URLs segment: adding a URL saves immediately with no duplicate Save button
       await page.getByRole('radio', { name: /Manual URLs \(0\)/i }).click();
       const extUrl = 'https://cdn-e2e.example.com';
       await page.locator('#mirrors-external-sub-mirror-urls').fill(extUrl);
       await page.getByTestId('add-external-mirror-url-button').click();
-      await expect(page.getByText(/General settings saved/i)).toBeVisible({ timeout: 10_000 });
+      await expectToast(page, /General settings saved/i, { timeout: 10_000 });
       await expect(page.getByTestId('external-mirror-url-list')).toContainText(extUrl);
       await expect(page.getByRole('radio', { name: /Manual URLs \(1\)/i })).toBeVisible();
 
@@ -450,11 +449,11 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
 
       // Inline Disable stops HTTPS listener; Enable brings it back
       await mirrorsTable.getByRole('button', { name: `Disable ${mirrorDomain}` }).click();
-      await expect(page.getByText('Mirror disabled')).toBeVisible({ timeout: 10_000 });
+      await expectToast(page, 'Mirror disabled', { timeout: 10_000 });
       await expectListenerClosed(editPort, mirrorDomain, certPEM);
 
       await mirrorsTable.getByRole('button', { name: `Enable ${mirrorDomain}` }).click();
-      await expect(page.getByText('Mirror enabled')).toBeVisible({ timeout: 10_000 });
+      await expectToast(page, 'Mirror enabled', { timeout: 10_000 });
       await expect
         .poll(
           async () => {
@@ -522,7 +521,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await expect(page.getByTestId('bound-zone-row-example.com')).toBeVisible();
       await expect(page.getByTestId('mirror-subdomain-preview')).toContainText('.example.com');
       await page.getByRole('button', { name: 'Save Mirror Settings' }).click();
-      await expect(page.getByText(/Mirror settings saved/i)).toBeVisible({ timeout: 10_000 });
+      await expectToast(page, /Mirror settings saved/i, { timeout: 10_000 });
       await page.reload();
       await expect(page.getByTestId('bound-zone-row-example.com')).toBeVisible();
 

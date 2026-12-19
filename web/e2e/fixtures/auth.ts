@@ -610,7 +610,7 @@ export async function resetRuntimeSettings(api: ApiTestClient): Promise<void> {
     (general.profile_title !== 'Waygate' ||
       general.profile_update_hours !== 12 ||
       general.sub_base_url !== '' ||
-      general.sub_prefix !== '' ||
+      general.sub_prefix !== '/sub' ||
       (general.sub_mirror_urls?.length ?? 0) > 0)
   ) {
     await api.put('/api/v1/settings/general', {
@@ -618,7 +618,7 @@ export async function resetRuntimeSettings(api: ApiTestClient): Promise<void> {
       profile_update_hours: 12,
       sub_base_url: '',
       sub_mirror_urls: [],
-      sub_prefix: '',
+      sub_prefix: '/sub',
     });
   }
   await api

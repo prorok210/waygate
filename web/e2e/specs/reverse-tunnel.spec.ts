@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
+import { expectToast } from '../fixtures/auth';
 import { RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
 import {
   ApiTestClient,
@@ -223,7 +224,7 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
       await expect(page.getByTestId('node-host-network-settings')).toBeVisible();
       await page.locator('#edit-node-ipv4').fill(RFC_NODES.beta.public_ipv4);
       await page.getByTestId('edit-node-save-btn').click();
-      await expect(page.getByText(/settings saved/i)).toBeVisible({ timeout: 10_000 });
+      await expectToast(page, /settings saved/i, { timeout: 10_000 });
       await page.reload();
       await page.getByTestId('node-edit-button').click();
       await expect(page.locator('#edit-node-ipv4')).toHaveValue(RFC_NODES.beta.public_ipv4);
