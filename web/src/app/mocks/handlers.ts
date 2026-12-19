@@ -263,15 +263,23 @@ const coreHandlers = [
     markAllEnabledMockNodesPending('config_changed');
     return HttpResponse.json({ ok: true });
   }),
-  http.post('/api/v1/chains/:id/probe', ({ params }) =>
-    HttpResponse.json({
+  http.post('/api/v1/chains/:id/probe', async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as {
+      payload_probe?: boolean;
+      payload_bytes?: number;
+    };
+    const isPayload = Boolean(body.payload_probe || (body.payload_bytes && body.payload_bytes > 0));
+    const payloadBytes = isPayload ? (body.payload_bytes ?? 65536) : undefined;
+    return HttpResponse.json({
       chain_id: parseId(params.id),
       ok: true,
+      ...(isPayload ? { payload_probe: true, payload_bytes: payloadBytes } : {}),
       hops: [
         {
           hop_order: 0,
           ok: true,
-          rtt_ms: 12,
+          rtt_ms: isPayload ? 34 : 12,
+          ...(isPayload ? { bytes_read: payloadBytes } : {}),
           target: '10.250.0.2:8444',
           from_kind: 'node',
           from_node_id: 2,
@@ -286,8 +294,8 @@ const coreHandlers = [
           transit_family: 'wg0',
         },
       ],
-    }),
-  ),
+    });
+  }),
 
   // Users & Subscriptions
   http.get('/api/v1/users', ({ request }) => {

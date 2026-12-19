@@ -58,10 +58,14 @@ export function useChainProbes() {
     async ({
       chainId,
       probeUrl,
+      payloadProbe = false,
+      payloadBytes,
       silent = false,
     }: {
       chainId: number;
       probeUrl?: string;
+      payloadProbe?: boolean;
+      payloadBytes?: number;
       silent?: boolean;
     }): Promise<RunProbeOutcome> => {
       const existing = inFlightProbesRef.current.get(chainId);
@@ -78,7 +82,15 @@ export function useChainProbes() {
       const promise: Promise<RunProbeOutcome> = (async () => {
         try {
           const resolvedUrl = probeUrl?.trim() || readProbePreferences().probeUrl || undefined;
-          const result = await chainsApi.probe(chainId, resolvedUrl ? { probe_url: resolvedUrl } : undefined);
+          const body: {
+            probe_url?: string;
+            payload_probe?: boolean;
+            payload_bytes?: number;
+          } = {};
+          if (resolvedUrl) body.probe_url = resolvedUrl;
+          if (payloadProbe) body.payload_probe = true;
+          if (typeof payloadBytes === 'number' && payloadBytes > 0) body.payload_bytes = payloadBytes;
+          const result = await chainsApi.probe(chainId, Object.keys(body).length > 0 ? body : undefined);
           if (!mountedRef.current) {
             return { ok: result.ok, result };
           }

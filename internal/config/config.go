@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/sub"
 )
 
@@ -43,6 +44,8 @@ const (
 	MaxMetricsRetentionDays           = 365
 	MinIPCheckIntervalSec             = 10
 	MaxIPCheckIntervalSec             = 3600
+	MinTransitPayloadProbeIntervalSec = 60
+	MaxTransitPayloadProbeIntervalSec = 86400
 	MinAgentTimeoutSec                = 1
 	MaxAgentTimeoutSec                = 60
 	MinSessionTTLHours                = 1
@@ -214,11 +217,14 @@ type Config struct {
 	ProfileUpdateHours  int      `json:"profile_update_hours"`
 	SubPageTemplateFile string   `json:"sub_page_template_file"`
 
-	MetricsIntervalSec   int    `json:"metrics_interval_sec"`
-	MetricsRetentionDays int    `json:"metrics_retention_days"`
-	IPCheckIntervalSec   int    `json:"ip_check_interval_sec"`
-	AgentTimeoutSec      int    `json:"agent_timeout_sec"`
-	ProbeURL             string `json:"probe_url"`
+	MetricsIntervalSec             int    `json:"metrics_interval_sec"`
+	MetricsRetentionDays           int    `json:"metrics_retention_days"`
+	IPCheckIntervalSec             int    `json:"ip_check_interval_sec"`
+	AgentTimeoutSec                int    `json:"agent_timeout_sec"`
+	ProbeURL                       string `json:"probe_url"`
+	TransitPayloadProbeIntervalSec int    `json:"transit_payload_probe_interval_sec,omitempty"`
+	TransitPayloadProbeBytes       int    `json:"transit_payload_probe_bytes,omitempty"`
+	TransitPayloadProbeURL         string `json:"transit_payload_probe_url,omitempty"`
 
 	SessionTTLHours  int      `json:"session_ttl_hours"`
 	SecureCookies    string   `json:"secure_cookies"`
@@ -461,6 +467,38 @@ func (c *Config) validatePollingAndProbe() error {
 	if err := ValidatePublicURL(c.ProbeURL); err != nil {
 		return fmt.Errorf("probe_url: %w", err)
 	}
+	return c.validateTransitPayloadProbe()
+}
+
+func (c *Config) validateTransitPayloadProbe() error {
+	if c.TransitPayloadProbeIntervalSec != 0 {
+		if err := validateIntRange(
+			"transit_payload_probe_interval_sec",
+			c.TransitPayloadProbeIntervalSec,
+			MinTransitPayloadProbeIntervalSec,
+			MaxTransitPayloadProbeIntervalSec,
+		); err != nil {
+			return err
+		}
+	}
+	if c.TransitPayloadProbeBytes != 0 {
+		if err := validateIntRange(
+			"transit_payload_probe_bytes",
+			c.TransitPayloadProbeBytes,
+			proto.MinTransitPayloadBytes,
+			proto.MaxTransitPayloadBytes,
+		); err != nil {
+			return err
+		}
+	}
+	if trimmed := strings.TrimSpace(c.TransitPayloadProbeURL); trimmed != "" {
+		if trimmed != c.TransitPayloadProbeURL {
+			return fmt.Errorf("%w: transit_payload_probe_url must not have surrounding whitespace", ErrInvalidConfig)
+		}
+		if err := ValidatePublicURL(trimmed); err != nil {
+			return fmt.Errorf("transit_payload_probe_url: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -573,13 +611,14 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, Telegram:%s, SecurityWebhook:%s}",
+		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, TransitPayloadProbeIntervalSec:%d, TransitPayloadProbeBytes:%d, TransitPayloadProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, Telegram:%s, SecurityWebhook:%s}",
 		c.DataDir, c.Database.String(), c.MasterKeyPath, c.PKIDir, c.ProvidersDir,
 		c.AdminListen, c.SubListen, c.AgentTunnelListen, c.AgentTunnelPublicURL,
 		c.SubBaseURL, c.SubMirrorURLs, subPrefixDisplay,
 		c.ProfileTitle, c.ProfileUpdateHours, c.SubPageTemplateFile,
 		c.MetricsIntervalSec, c.MetricsRetentionDays, c.IPCheckIntervalSec,
 		c.AgentTimeoutSec, c.ProbeURL,
+		c.TransitPayloadProbeIntervalSec, c.TransitPayloadProbeBytes, c.TransitPayloadProbeURL,
 		c.SessionTTLHours, c.SecureCookies, c.TrustProxyClient, c.TrustedProxies,
 		c.Telegram.String(), c.SecurityWebhook.String(),
 	)
@@ -613,6 +652,9 @@ func (c Config) LogValue() slog.Value {
 		slog.Int("ip_check_interval_sec", c.IPCheckIntervalSec),
 		slog.Int("agent_timeout_sec", c.AgentTimeoutSec),
 		slog.String("probe_url", c.ProbeURL),
+		slog.Int("transit_payload_probe_interval_sec", c.TransitPayloadProbeIntervalSec),
+		slog.Int("transit_payload_probe_bytes", c.TransitPayloadProbeBytes),
+		slog.String("transit_payload_probe_url", c.TransitPayloadProbeURL),
 		slog.Int("session_ttl_hours", c.SessionTTLHours),
 		slog.String("secure_cookies", c.SecureCookies),
 		slog.Bool("trust_proxy_client", c.TrustProxyClient),
@@ -635,6 +677,11 @@ func (c *Config) MetricsRetention() time.Duration {
 // IPCheckInterval returns IPCheckIntervalSec as a time.Duration.
 func (c *Config) IPCheckInterval() time.Duration {
 	return time.Duration(c.IPCheckIntervalSec) * time.Second
+}
+
+// TransitPayloadProbeInterval returns TransitPayloadProbeIntervalSec as a time.Duration.
+func (c *Config) TransitPayloadProbeInterval() time.Duration {
+	return time.Duration(c.TransitPayloadProbeIntervalSec) * time.Second
 }
 
 // AgentTimeout returns AgentTimeoutSec as a time.Duration.
@@ -662,32 +709,35 @@ type rawSecurityWebhookConfig struct {
 }
 
 type rawConfig struct {
-	DataDir              *string                   `json:"data_dir"`
-	Database             *rawDatabaseConfig        `json:"database"`
-	MasterKeyPath        *string                   `json:"master_key_path"`
-	PKIDir               *string                   `json:"pki_dir"`
-	ProvidersDir         *string                   `json:"providers_dir"`
-	AdminListen          *string                   `json:"admin_listen"`
-	SubListen            *string                   `json:"sub_listen"`
-	AgentTunnelListen    *string                   `json:"agent_tunnel_listen"`
-	AgentTunnelPublicURL *string                   `json:"agent_tunnel_public_url"`
-	SubBaseURL           *string                   `json:"sub_base_url"`
-	SubMirrorURLs        *[]string                 `json:"sub_mirror_urls"`
-	SubPrefix            *string                   `json:"sub_prefix"`
-	ProfileTitle         *string                   `json:"profile_title"`
-	ProfileUpdateHours   *int                      `json:"profile_update_hours"`
-	SubPageTemplateFile  *string                   `json:"sub_page_template_file"`
-	MetricsIntervalSec   *int                      `json:"metrics_interval_sec"`
-	MetricsRetentionDays *int                      `json:"metrics_retention_days"`
-	IPCheckIntervalSec   *int                      `json:"ip_check_interval_sec"`
-	AgentTimeoutSec      *int                      `json:"agent_timeout_sec"`
-	ProbeURL             *string                   `json:"probe_url"`
-	SessionTTLHours      *int                      `json:"session_ttl_hours"`
-	SecureCookies        *string                   `json:"secure_cookies"`
-	TrustProxyClient     *bool                     `json:"trust_proxy_client"`
-	TrustedProxies       *[]string                 `json:"trusted_proxies"`
-	Telegram             *rawTelegramConfig        `json:"telegram"`
-	SecurityWebhook      *rawSecurityWebhookConfig `json:"security_webhook"`
+	DataDir                        *string                   `json:"data_dir"`
+	Database                       *rawDatabaseConfig        `json:"database"`
+	MasterKeyPath                  *string                   `json:"master_key_path"`
+	PKIDir                         *string                   `json:"pki_dir"`
+	ProvidersDir                   *string                   `json:"providers_dir"`
+	AdminListen                    *string                   `json:"admin_listen"`
+	SubListen                      *string                   `json:"sub_listen"`
+	AgentTunnelListen              *string                   `json:"agent_tunnel_listen"`
+	AgentTunnelPublicURL           *string                   `json:"agent_tunnel_public_url"`
+	SubBaseURL                     *string                   `json:"sub_base_url"`
+	SubMirrorURLs                  *[]string                 `json:"sub_mirror_urls"`
+	SubPrefix                      *string                   `json:"sub_prefix"`
+	ProfileTitle                   *string                   `json:"profile_title"`
+	ProfileUpdateHours             *int                      `json:"profile_update_hours"`
+	SubPageTemplateFile            *string                   `json:"sub_page_template_file"`
+	MetricsIntervalSec             *int                      `json:"metrics_interval_sec"`
+	MetricsRetentionDays           *int                      `json:"metrics_retention_days"`
+	IPCheckIntervalSec             *int                      `json:"ip_check_interval_sec"`
+	AgentTimeoutSec                *int                      `json:"agent_timeout_sec"`
+	ProbeURL                       *string                   `json:"probe_url"`
+	TransitPayloadProbeIntervalSec *int                      `json:"transit_payload_probe_interval_sec"`
+	TransitPayloadProbeBytes       *int                      `json:"transit_payload_probe_bytes"`
+	TransitPayloadProbeURL         *string                   `json:"transit_payload_probe_url"`
+	SessionTTLHours                *int                      `json:"session_ttl_hours"`
+	SecureCookies                  *string                   `json:"secure_cookies"`
+	TrustProxyClient               *bool                     `json:"trust_proxy_client"`
+	TrustedProxies                 *[]string                 `json:"trusted_proxies"`
+	Telegram                       *rawTelegramConfig        `json:"telegram"`
+	SecurityWebhook                *rawSecurityWebhookConfig `json:"security_webhook"`
 }
 
 func decodeStrictJSON(data []byte, dst *rawConfig) error {
@@ -759,6 +809,7 @@ func applyStringEnvOverrides(raw *rawConfig, lookup func(string) (string, bool))
 		{"WAYGATE_PROFILE_TITLE", &raw.ProfileTitle},
 		{"WAYGATE_SUB_PAGE_TEMPLATE_FILE", &raw.SubPageTemplateFile},
 		{"WAYGATE_PROBE_URL", &raw.ProbeURL},
+		{"WAYGATE_TRANSIT_PAYLOAD_PROBE_URL", &raw.TransitPayloadProbeURL},
 		{"WAYGATE_SECURE_COOKIES", &raw.SecureCookies},
 	}
 	for _, b := range bindings {
@@ -779,6 +830,8 @@ func applyIntEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) er
 		{"WAYGATE_METRICS_RETENTION_DAYS", &raw.MetricsRetentionDays},
 		{"WAYGATE_IP_CHECK_INTERVAL_SEC", &raw.IPCheckIntervalSec},
 		{"WAYGATE_AGENT_TIMEOUT_SEC", &raw.AgentTimeoutSec},
+		{"WAYGATE_TRANSIT_PAYLOAD_PROBE_INTERVAL_SEC", &raw.TransitPayloadProbeIntervalSec},
+		{"WAYGATE_TRANSIT_PAYLOAD_PROBE_BYTES", &raw.TransitPayloadProbeBytes},
 		{"WAYGATE_SESSION_TTL_HOURS", &raw.SessionTTLHours},
 	}
 	for _, b := range bindings {
@@ -971,6 +1024,9 @@ func materializeConfig(raw rawConfig) Config {
 	applyOpt(&cfg.IPCheckIntervalSec, raw.IPCheckIntervalSec)
 	applyOpt(&cfg.AgentTimeoutSec, raw.AgentTimeoutSec)
 	applyOpt(&cfg.ProbeURL, raw.ProbeURL)
+	applyOpt(&cfg.TransitPayloadProbeIntervalSec, raw.TransitPayloadProbeIntervalSec)
+	applyOpt(&cfg.TransitPayloadProbeBytes, raw.TransitPayloadProbeBytes)
+	applyOpt(&cfg.TransitPayloadProbeURL, raw.TransitPayloadProbeURL)
 	applyOpt(&cfg.SessionTTLHours, raw.SessionTTLHours)
 	applyOpt(&cfg.SecureCookies, raw.SecureCookies)
 	applyOpt(&cfg.TrustProxyClient, raw.TrustProxyClient)

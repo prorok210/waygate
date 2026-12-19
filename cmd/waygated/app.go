@@ -494,12 +494,15 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 	a.agentClientFactory = clientFactory
 
 	syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
-		Store:           a.store,
-		Box:             a.box,
-		ClientFactory:   clientFactory,
-		DefaultProbeURL: a.cfg.ProbeURL,
-		AgentTimeout:    a.cfg.AgentTimeout(),
-		Clock:           a.clock,
+		Store:                       a.store,
+		Box:                         a.box,
+		ClientFactory:               clientFactory,
+		DefaultProbeURL:             a.cfg.ProbeURL,
+		TransitPayloadProbeInterval: a.cfg.TransitPayloadProbeInterval(),
+		TransitPayloadProbeBytes:    a.cfg.TransitPayloadProbeBytes,
+		TransitPayloadProbeURL:      a.cfg.TransitPayloadProbeURL,
+		AgentTimeout:                a.cfg.AgentTimeout(),
+		Clock:                       a.clock,
 		CoreDefaultsFunc: func() clustersync.CoreDefaults {
 			if a.settingsMgr == nil {
 				return clustersync.CoreDefaults{}
@@ -843,18 +846,20 @@ func (a *App) publishClusterPending() {
 
 func (a *App) newChainServiceAdapter(reconcileMu *sync.Mutex, resolveIPs func(context.Context, string) ([]netip.Addr, error)) *chainServiceAdapter {
 	return &chainServiceAdapter{
-		store:            a.store,
-		cipher:           a.box,
-		syncer:           a.syncer,
-		audit:            a.authMgr.Audit(),
-		resolveIPs:       resolveIPs,
-		defaultProbeURL:  a.cfg.ProbeURL,
-		probeTimeout:     upstream.DefaultProbeTimeout,
-		revertTimeout:    upstream.DefaultRevertTimeout,
-		now:              a.clock,
-		reconcileMu:      reconcileMu,
-		onChainsChanged:  a.reconcileIPMonitorTargets,
-		onPendingChanged: a.publishClusterPending,
+		store:                      a.store,
+		cipher:                     a.box,
+		syncer:                     a.syncer,
+		audit:                      a.authMgr.Audit(),
+		resolveIPs:                 resolveIPs,
+		defaultProbeURL:            a.cfg.ProbeURL,
+		defaultTransitPayloadURL:   a.cfg.TransitPayloadProbeURL,
+		defaultTransitPayloadBytes: a.cfg.TransitPayloadProbeBytes,
+		probeTimeout:               upstream.DefaultProbeTimeout,
+		revertTimeout:              upstream.DefaultRevertTimeout,
+		now:                        a.clock,
+		reconcileMu:                reconcileMu,
+		onChainsChanged:            a.reconcileIPMonitorTargets,
+		onPendingChanged:           a.publishClusterPending,
 	}
 }
 

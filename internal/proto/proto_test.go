@@ -1790,3 +1790,89 @@ func TestHeaderIncludeBuildTagsRollingUpgradeCompatibility(t *testing.T) {
 	require.NoError(t, json.Unmarshal(encoded, &keys))
 	assert.NotContains(t, keys, "build_tags")
 }
+
+func TestAgentClientProbeTransitPayloadValidationAndResponse(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		lastBody string
+		reply    ProbeTransitResponse
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+PathProbeTransit, func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "read_error", "failed to read body")
+			return
+		}
+		var req ProbeTransitRequest
+		if err := DecodeStrict(bytes.NewReader(raw), &req, 4096); err != nil {
+			WriteError(w, http.StatusBadRequest, "invalid_json", err.Error())
+			return
+		}
+		mu.Lock()
+		lastBody = string(raw)
+		out := reply
+		mu.Unlock()
+		WriteJSON(w, http.StatusOK, out)
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+	ctx := context.Background()
+
+	// 1. Omitted payload fields are absent on the wire (backwards-compatible with older agents).
+	mu.Lock()
+	reply = ProbeTransitResponse{OK: true, RTTMs: 9}
+	mu.Unlock()
+	respPlain, err := client.ProbeTransit(ctx, ProbeTransitRequest{
+		TargetIP: "198.51.100.20",
+		Port:     443,
+		SNI:      "transit.example.com",
+	})
+	require.NoError(t, err)
+	assert.True(t, respPlain.OK)
+	mu.Lock()
+	assert.NotContains(t, lastBody, "payload_bytes")
+	assert.NotContains(t, lastBody, "payload_url")
+	mu.Unlock()
+
+	// 2. Payload request & stall response fields round-trip strictly.
+	mu.Lock()
+	reply = ProbeTransitResponse{
+		OK:           false,
+		RTTMs:        2010,
+		Error:        "payload transfer stalled after 16384/65536 bytes: context deadline exceeded",
+		FailureStage: TransitProbeStagePayload,
+		BytesRead:    16384,
+		PayloadStall: true,
+	}
+	mu.Unlock()
+	respStall, err := client.ProbeTransit(ctx, ProbeTransitRequest{
+		TargetIP:     "198.51.100.20",
+		Port:         443,
+		SNI:          "transit.example.com",
+		PayloadBytes: DefaultTransitPayloadBytes,
+		PayloadURL:   "https://transit.example.com/probe.bin",
+	})
+	require.NoError(t, err)
+	assert.False(t, respStall.OK)
+	assert.Equal(t, TransitProbeStagePayload, respStall.FailureStage)
+	assert.Equal(t, int64(16384), respStall.BytesRead)
+	assert.True(t, respStall.PayloadStall)
+
+	// 3. Invalid payload parameters fail closed on the client before making any RPC.
+	for _, bad := range []ProbeTransitRequest{
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadBytes: -1},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadBytes: MinTransitPayloadBytes - 1},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadBytes: MaxTransitPayloadBytes + 1},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadURL: " https://transit.example.com/p"},
+		{TargetIP: "198.51.100.20", Port: 443, SNI: "transit.example.com", PayloadURL: "https://transit.example.com/" + strings.Repeat("a", 2048)},
+		{TargetIP: "10.250.0.2", Port: 8444, Mode: TransitProbeModeTCP, PayloadBytes: MinTransitPayloadBytes},
+		{TargetIP: "10.250.0.2", Port: 8444, Mode: TransitProbeModeTCP, PayloadURL: "https://transit.example.com/p"},
+	} {
+		_, err = client.ProbeTransit(ctx, bad)
+		require.ErrorIsf(t, err, ErrInvalidRequest, "ProbeTransit(%+v)", bad)
+	}
+}

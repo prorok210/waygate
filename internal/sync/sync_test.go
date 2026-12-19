@@ -3600,8 +3600,8 @@ func TestActiveChainTransitProbeAndAlertEngine(t *testing.T) {
 	}, allNodes)
 	require.True(t, ok)
 	assert.Equal(t, []transitProbeTarget{
-		{IP: "2001:db8::20", Port: 9444, SNI: "next-v6.example.com"},
-		{IP: "10.250.0.3", Port: 8444, Mode: proto.TransitProbeModeTCP},
+		{FromNodeID: 1, IP: "2001:db8::20", Port: 9444, SNI: "next-v6.example.com", TargetNodeName: "next-v6"},
+		{FromNodeID: 1, IP: "10.250.0.3", Port: 8444, Mode: proto.TransitProbeModeTCP, TargetNodeName: "next-wg"},
 	}, tgts)
 
 	_, okDisabled := collectGraphOutgoingProbeTargets(1, []store.Chain{

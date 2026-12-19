@@ -38,6 +38,7 @@ export interface MockAgentFaultOptions {
   failValidate: boolean;
   failRestart: boolean;
   failProbe: boolean;
+  stallPayloadBytes: number;
   failHostInfo: boolean;
   failMetrics: boolean;
   installOutcome: 'succeeded' | 'rolled_back' | 'failed';
@@ -119,6 +120,7 @@ const DEFAULT_OPTIONS: MockAgentFaultOptions = {
   failValidate: false,
   failRestart: false,
   failProbe: false,
+  stallPayloadBytes: 0,
   failHostInfo: false,
   failMetrics: false,
   installOutcome: 'succeeded',
@@ -1121,7 +1123,16 @@ export class MockAgentServer implements MockAgentHandle {
         respond(405, { code: 'method_not_allowed', error: 'method not allowed' });
         return;
       }
-      const reqBody = body as { target_ip?: string; port?: number; sni?: string; mode?: string } | undefined;
+      const reqBody = body as
+        | {
+            target_ip?: string;
+            port?: number;
+            sni?: string;
+            mode?: string;
+            payload_bytes?: number;
+            payload_url?: string;
+          }
+        | undefined;
       if (!reqBody?.target_ip || !reqBody?.port) {
         respond(400, { code: 'invalid_request', error: 'target_ip and port are required' });
         return;
@@ -1135,13 +1146,27 @@ export class MockAgentServer implements MockAgentHandle {
         respond(200, {
           ok: false,
           rtt_ms: 0,
+          failure_stage: 'handshake',
           error: 'simulated transit probe failure',
+        });
+        return;
+      }
+      const payloadBytes = reqBody.payload_bytes ?? 0;
+      if (payloadBytes > 0 && this.options.stallPayloadBytes > 0) {
+        respond(200, {
+          ok: false,
+          rtt_ms: 1005,
+          failure_stage: 'payload',
+          bytes_read: this.options.stallPayloadBytes,
+          payload_stall: true,
+          error: `payload transfer stalled after ${this.options.stallPayloadBytes}/${payloadBytes} bytes: context deadline exceeded`,
         });
         return;
       }
       respond(200, {
         ok: true,
         rtt_ms: this.options.rttMs,
+        ...(payloadBytes > 0 ? { bytes_read: payloadBytes } : {}),
       });
       return;
     }

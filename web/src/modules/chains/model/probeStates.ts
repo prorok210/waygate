@@ -119,8 +119,46 @@ export interface ProbeRowLabels {
   detailEgressIp: (ip: string) => string;
   detailFailed: string;
   detailGatewayFailed: string;
+  stageHandshake: string;
+  stagePayloadStall: string;
+  stagePayloadStallBytes: (bytes: number) => string;
+  stagePayloadError: string;
   egressGatewayFallback: string;
   privateOverlay: string;
+}
+
+function formatHopFailureDetail(
+  edge: ChainHopProbeResultDTO,
+  fallbackError: string,
+  labels: ProbeRowLabels,
+): string {
+  const base = edge.error || fallbackError || labels.detailFailed;
+  if (edge.failure_stage === 'payload') {
+    if (edge.payload_stall) {
+      const prefix =
+        typeof edge.bytes_read === 'number' && edge.bytes_read > 0
+          ? labels.stagePayloadStallBytes(edge.bytes_read)
+          : labels.stagePayloadStall;
+      return `${prefix} · ${base}`;
+    }
+    return `${labels.stagePayloadError} · ${base}`;
+  }
+  if (edge.failure_stage === 'handshake') {
+    return `${labels.stageHandshake} · ${base}`;
+  }
+  return base;
+}
+
+function formatHopDegradedDetail(edge: ChainHopProbeResultDTO, labels: ProbeRowLabels): string {
+  const base = edge.error || edge.target || labels.detailVerified;
+  if (edge.primary_failure_stage === 'payload' && edge.primary_payload_stall) {
+    const prefix =
+      typeof edge.primary_bytes_read === 'number' && edge.primary_bytes_read > 0
+        ? labels.stagePayloadStallBytes(edge.primary_bytes_read)
+        : labels.stagePayloadStall;
+    return `${prefix} · ${base}`;
+  }
+  return base;
 }
 
 export function buildProbeRows(
@@ -199,9 +237,9 @@ export function buildProbeRows(
             : 'pass';
 
       const detailText = !edge.ok
-        ? edge.error || probeResult.error || labels.detailFailed
+        ? formatHopFailureDetail(edge, probeResult.error ?? '', labels)
         : isDegraded
-          ? edge.error || edge.target || labels.detailVerified
+          ? formatHopDegradedDetail(edge, labels)
           : isRelay
             ? labels.detailPassthrough
             : isTerm
