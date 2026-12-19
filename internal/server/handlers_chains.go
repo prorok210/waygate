@@ -273,24 +273,8 @@ func parseChainProbeOptions(req probeChainRequest) (ChainProbeOptions, error) {
 		return ChainProbeOptions{}, fmt.Errorf("payload_bytes must be between %d and %d", proto.MinTransitPayloadBytes, proto.MaxTransitPayloadBytes)
 	}
 	payloadURL := strings.TrimSpace(req.PayloadURL)
-	if payloadURL != "" {
-		if hasControlChars(payloadURL) || len(payloadURL) > 2048 {
-			return ChainProbeOptions{}, errors.New("invalid payload_url")
-		}
-		if strings.HasPrefix(payloadURL, "/") {
-			if strings.HasPrefix(payloadURL, "//") || strings.ContainsAny(payloadURL, " \t\\") {
-				return ChainProbeOptions{}, errors.New("invalid payload_url")
-			}
-			parsed, err := url.ParseRequestURI(payloadURL)
-			if err != nil || parsed.Scheme != "" || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/") {
-				return ChainProbeOptions{}, errors.New("invalid payload_url")
-			}
-		} else {
-			parsed, err := url.Parse(payloadURL)
-			if err != nil || parsed.Scheme != "https" || strings.TrimSpace(parsed.Host) == "" {
-				return ChainProbeOptions{}, errors.New("payload_url must use https:// or a relative /path")
-			}
-		}
+	if err := validateChainPayloadURL(payloadURL); err != nil {
+		return ChainProbeOptions{}, err
 	}
 	enabled := req.PayloadProbe || req.PayloadBytes > 0 || payloadURL != ""
 	payloadBytes := req.PayloadBytes
@@ -303,6 +287,30 @@ func parseChainProbeOptions(req probeChainRequest) (ChainProbeOptions, error) {
 		PayloadBytes: payloadBytes,
 		PayloadURL:   payloadURL,
 	}, nil
+}
+
+func validateChainPayloadURL(payloadURL string) error {
+	if payloadURL == "" {
+		return nil
+	}
+	if hasControlChars(payloadURL) || len(payloadURL) > 2048 {
+		return errors.New("invalid payload_url")
+	}
+	if strings.HasPrefix(payloadURL, "/") {
+		if strings.HasPrefix(payloadURL, "//") || strings.ContainsAny(payloadURL, " \t\\") {
+			return errors.New("invalid payload_url")
+		}
+		parsed, err := url.ParseRequestURI(payloadURL)
+		if err != nil || parsed.Scheme != "" || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/") {
+			return errors.New("invalid payload_url")
+		}
+		return nil
+	}
+	parsed, err := url.Parse(payloadURL)
+	if err != nil || parsed.Scheme != "https" || strings.TrimSpace(parsed.Host) == "" {
+		return errors.New("payload_url must use https:// or a relative /path")
+	}
+	return nil
 }
 
 func buildChainFromCreateRequest(req createChainRequest) (*store.Chain, error) {
