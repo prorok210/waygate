@@ -128,6 +128,7 @@ func TestMultiprotocolSingBoxRender(t *testing.T) {
 
 	out, err := RenderSingBoxAt(p, now)
 	require.NoError(t, err)
+	assertSingBox112Schema(t, out)
 
 	var doc struct {
 		Outbounds []map[string]any `json:"outbounds"`
@@ -149,8 +150,12 @@ func TestMultiprotocolSingBoxRender(t *testing.T) {
 	assert.EqualValues(t, 200, hy2["down_mbps"])
 	assert.Equal(t, []any{"20000:20010"}, hy2["server_ports"])
 	assert.Equal(t, map[string]any{"type": "salamander", "password": "obfs-secret-value"}, hy2["obfs"])
-	hy2TLS, _ := hy2["tls"].(map[string]any)
+	hy2TLS := requireSubMap(t, hy2["tls"])
+	assert.Equal(t, true, hy2TLS["enabled"])
+	assert.Equal(t, "edge.example.com", hy2TLS["server_name"])
 	assert.Equal(t, true, hy2TLS["insecure"])
+	assert.Equal(t, []any{"h3"}, hy2TLS["alpn"])
+	assert.NotContains(t, hy2TLS, "utls", "QUIC hysteria2 outbound must omit tls.utls")
 
 	tuic := byTag["TUIC Edge"]
 	require.NotNil(t, tuic)
@@ -160,6 +165,11 @@ func TestMultiprotocolSingBoxRender(t *testing.T) {
 	assert.Equal(t, "bbr", tuic["congestion_control"])
 	assert.Equal(t, "native", tuic["udp_relay_mode"])
 	assert.Equal(t, true, tuic["zero_rtt_handshake"])
+	tuicTLS := requireSubMap(t, tuic["tls"])
+	assert.Equal(t, true, tuicTLS["enabled"])
+	assert.Equal(t, "tuic.example.com", tuicTLS["server_name"])
+	assert.Equal(t, []any{"h3"}, tuicTLS["alpn"])
+	assert.NotContains(t, tuicTLS, "utls", "QUIC tuic outbound must omit tls.utls")
 
 	anytls := byTag["AnyTLS Edge"]
 	require.NotNil(t, anytls)
@@ -168,10 +178,14 @@ func TestMultiprotocolSingBoxRender(t *testing.T) {
 	assert.Equal(t, "30s", anytls["idle_session_check_interval"])
 	assert.Equal(t, "30s", anytls["idle_session_timeout"])
 	assert.EqualValues(t, 5, anytls["min_idle_session"])
+	anyTLSObj := requireSubMap(t, anytls["tls"])
+	assert.Equal(t, map[string]any{"enabled": true, "fingerprint": "chrome"}, anyTLSObj["utls"])
 
 	vless := byTag["VLESS Reality"]
 	require.NotNil(t, vless)
 	assert.Equal(t, "vless", vless["type"])
+	vlessTLSObj := requireSubMap(t, vless["tls"])
+	assert.Equal(t, map[string]any{"enabled": true, "fingerprint": "firefox"}, vlessTLSObj["utls"])
 }
 
 func TestMultiprotocolClashAndHTML(t *testing.T) {
@@ -180,18 +194,47 @@ func TestMultiprotocolClashAndHTML(t *testing.T) {
 
 	clashYAML, err := RenderClashAt(p, now)
 	require.NoError(t, err)
-	assert.Contains(t, clashYAML, `type: "hysteria2"`)
-	assert.Contains(t, clashYAML, `ports: "20000-20010"`)
-	assert.Contains(t, clashYAML, `obfs: "salamander"`)
-	assert.Contains(t, clashYAML, `obfs-password: "obfs-secret-value"`)
-	assert.Contains(t, clashYAML, "skip-cert-verify: true")
-	assert.Contains(t, clashYAML, `type: "tuic"`)
-	assert.Contains(t, clashYAML, `congestion-controller: "bbr"`)
-	assert.Contains(t, clashYAML, "reduce-rtt: true")
-	assert.Contains(t, clashYAML, `type: "anytls"`)
-	assert.Contains(t, clashYAML, "idle-session-check-interval: 30")
-	assert.Contains(t, clashYAML, "min-idle-session: 5")
-	assert.Contains(t, clashYAML, `type: "vless"`)
+	parsed, err := parseStrictClashYAML(clashYAML)
+	require.NoErrorf(t, err, "strict Clash YAML parse failed:\n%s", clashYAML)
+	require.Len(t, parsed.proxies, 4)
+
+	hy2 := parsed.proxies[0]
+	assert.Equal(t, "hysteria2", hy2["type"])
+	assert.Equal(t, "20000-20010", hy2["ports"])
+	assert.Equal(t, "100 Mbps", hy2["up"])
+	assert.Equal(t, "200 Mbps", hy2["down"])
+	assert.Equal(t, "salamander", hy2["obfs"])
+	assert.Equal(t, "obfs-secret-value", hy2["obfs-password"])
+	assert.Equal(t, "edge.example.com", hy2["sni"])
+	assert.Equal(t, "true", hy2["skip-cert-verify"])
+	assert.Equal(t, []string{"h3"}, parsed.proxyLists[0]["alpn"])
+	assert.NotContains(t, hy2, "fingerprint", "hysteria2 must not emit uTLS fingerprint into Mihomo cert-pinning field")
+	assert.NotContains(t, hy2, "client-fingerprint", "QUIC hysteria2 must not emit client-fingerprint")
+
+	tuic := parsed.proxies[1]
+	assert.Equal(t, "tuic", tuic["type"])
+	assert.Equal(t, "bbr", tuic["congestion-controller"])
+	assert.Equal(t, "native", tuic["udp-relay-mode"])
+	assert.Equal(t, "true", tuic["reduce-rtt"])
+	assert.Equal(t, "tuic.example.com", tuic["sni"])
+	assert.Equal(t, "true", tuic["udp"])
+	assert.Equal(t, []string{"h3"}, parsed.proxyLists[1]["alpn"])
+	assert.NotContains(t, tuic, "fingerprint")
+	assert.NotContains(t, tuic, "client-fingerprint")
+
+	anytls := parsed.proxies[2]
+	assert.Equal(t, "anytls", anytls["type"])
+	assert.Equal(t, "30", anytls["idle-session-check-interval"])
+	assert.Equal(t, "30", anytls["idle-session-timeout"])
+	assert.Equal(t, "5", anytls["min-idle-session"])
+	assert.Equal(t, "chrome", anytls["client-fingerprint"])
+	assert.Equal(t, "true", anytls["udp"])
+	assert.NotContains(t, anytls, "fingerprint")
+
+	vless := parsed.proxies[3]
+	assert.Equal(t, "vless", vless["type"])
+	assert.Equal(t, "firefox", vless["client-fingerprint"])
+	assert.NotContains(t, vless, "fingerprint")
 
 	htmlDoc, err := RenderHTMLAt(p, now)
 	require.NoError(t, err)
@@ -199,6 +242,102 @@ func TestMultiprotocolClashAndHTML(t *testing.T) {
 	assert.Contains(t, htmlDoc, "TUIC")
 	assert.Contains(t, htmlDoc, "ANYTLS")
 	assert.NotContains(t, htmlDoc, `<span class="ep-badge"></span>`)
+}
+
+func TestMultiprotocolQUICOmitsFingerprintAndUTLS(t *testing.T) {
+	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	p := &Profile{
+		Username:     "alice",
+		ProfileTitle: "Waygate QUIC",
+		VLESSUUID:    "11111111-1111-4111-8111-111111111111",
+		Status:       StatusActive,
+		Endpoints: []Endpoint{
+			{
+				Protocol:    ProtocolHysteria2,
+				Label:       "Hy2 Explicit FP",
+				Host:        "198.51.100.20",
+				Port:        443,
+				SNI:         "hy2.example.com",
+				Security:    SecurityTLS,
+				Fingerprint: "chrome",
+				Obfs:        "salamander",
+				// Empty ObfsPassword must omit obfs instead of emitting invalid Mihomo YAML.
+			},
+			{
+				Protocol:    ProtocolTUIC,
+				Label:       "TUIC Explicit FP",
+				Host:        "198.51.100.21",
+				Port:        8443,
+				SNI:         "tuic.example.com",
+				Security:    SecurityTLS,
+				Fingerprint: "safari",
+			},
+			{
+				Protocol: ProtocolAnyTLS,
+				Label:    "AnyTLS Default FP",
+				Host:     "198.51.100.22",
+				Port:     443,
+				SNI:      "anytls.example.com",
+				Security: SecurityTLS,
+			},
+		},
+	}
+
+	clashYAML, err := RenderClashAt(p, now)
+	require.NoError(t, err)
+	parsed, err := parseStrictClashYAML(clashYAML)
+	require.NoErrorf(t, err, "strict Clash YAML parse failed:\n%s", clashYAML)
+	require.Len(t, parsed.proxies, 3)
+
+	assert.NotContains(t, parsed.proxies[0], "fingerprint")
+	assert.NotContains(t, parsed.proxies[0], "client-fingerprint")
+	assert.NotContains(t, parsed.proxies[0], "obfs")
+	assert.NotContains(t, parsed.proxies[0], "obfs-password")
+
+	assert.NotContains(t, parsed.proxies[1], "fingerprint")
+	assert.NotContains(t, parsed.proxies[1], "client-fingerprint")
+
+	assert.Equal(t, "firefox", parsed.proxies[2]["client-fingerprint"])
+	assert.NotContains(t, parsed.proxies[2], "fingerprint")
+
+	sbOut, err := RenderSingBoxAt(p, now)
+	require.NoError(t, err)
+	sbDoc := assertSingBox112Schema(t, sbOut)
+	byTag := make(map[string]map[string]any)
+	for _, item := range requireSubSlice(t, sbDoc["outbounds"]) {
+		ob := requireSubMap(t, item)
+		byTag[requireSubString(t, ob["tag"])] = ob
+	}
+
+	assert.NotContains(t, byTag["Hy2 Explicit FP"], "obfs")
+	assert.NotContains(t, requireSubMap(t, byTag["Hy2 Explicit FP"]["tls"]), "utls")
+	assert.NotContains(t, requireSubMap(t, byTag["TUIC Explicit FP"]["tls"]), "utls")
+	assert.Equal(t,
+		map[string]any{"enabled": true, "fingerprint": "firefox"},
+		requireSubMap(t, byTag["AnyTLS Default FP"]["tls"])["utls"],
+	)
+
+	// Invalid control characters in Fingerprint must still fail closed on QUIC protocols.
+	for _, proto := range []string{ProtocolHysteria2, ProtocolTUIC} {
+		bad := &Profile{
+			Username:  "alice",
+			VLESSUUID: p.VLESSUUID,
+			Status:    StatusActive,
+			Endpoints: []Endpoint{
+				{
+					Protocol:    proto,
+					Label:       "Bad FP",
+					Host:        "198.51.100.30",
+					Port:        443,
+					SNI:         "bad.example.com",
+					Security:    SecurityTLS,
+					Fingerprint: "chrome\npwned: true",
+				},
+			},
+		}
+		_, err := RenderClashAt(bad, now)
+		require.ErrorIsf(t, err, ErrInvalidProfile, "protocol %s must still reject control chars in fingerprint", proto)
+	}
 }
 
 func TestFormatXraySkipsNonXrayWithWarningHeader(t *testing.T) {

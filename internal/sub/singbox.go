@@ -324,10 +324,12 @@ func buildSingBoxTLS(ep normalizedEndpoint) singBoxMap {
 	case SecurityTLS:
 		tls := singBoxMap{
 			"enabled": true,
-			"utls": singBoxMap{
+		}
+		if ep.supportsUTLS() && ep.fingerprint != "" {
+			tls["utls"] = singBoxMap{
 				"enabled":     true,
 				"fingerprint": ep.fingerprint,
-			},
+			}
 		}
 		if ep.sni != "" {
 			tls["server_name"] = ep.sni

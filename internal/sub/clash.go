@@ -279,13 +279,11 @@ func writeClashHysteria2Opts(y *yamlBuilder, vlessUUID string, ep normalizedEndp
 	if ep.downMbps > 0 {
 		y.kvStr(2, "down", strconv.Itoa(ep.downMbps)+" Mbps")
 	}
-	if ep.obfs != "" {
+	if ep.obfs != "" && ep.obfsPassword != "" {
 		y.kvStr(2, "obfs", ep.obfs)
-		if ep.obfsPassword != "" {
-			y.kvStr(2, "obfs-password", ep.obfsPassword)
-		}
+		y.kvStr(2, "obfs-password", ep.obfsPassword)
 	}
-	writeClashCommonTLSFields(y, ep, true)
+	writeClashCommonTLSFields(y, ep)
 }
 
 func writeClashTUICOpts(y *yamlBuilder, vlessUUID string, ep normalizedEndpoint) {
@@ -300,7 +298,7 @@ func writeClashTUICOpts(y *yamlBuilder, vlessUUID string, ep normalizedEndpoint)
 	if ep.zeroRTTHandshake {
 		y.kvBool(2, "reduce-rtt", true)
 	}
-	writeClashCommonTLSFields(y, ep, false)
+	writeClashCommonTLSFields(y, ep)
 	y.kvBool(2, "udp", true)
 }
 
@@ -315,22 +313,19 @@ func writeClashAnyTLSOpts(y *yamlBuilder, vlessUUID string, ep normalizedEndpoin
 	if ep.minIdleSession > 0 {
 		y.kvInt(2, "min-idle-session", ep.minIdleSession)
 	}
-	writeClashCommonTLSFields(y, ep, false)
+	writeClashCommonTLSFields(y, ep)
 	if ep.fingerprint != "" {
 		y.kvStr(2, "client-fingerprint", ep.fingerprint)
 	}
 	y.kvBool(2, "udp", true)
 }
 
-func writeClashCommonTLSFields(y *yamlBuilder, ep normalizedEndpoint, includeFingerprint bool) {
+func writeClashCommonTLSFields(y *yamlBuilder, ep normalizedEndpoint) {
 	if ep.sni != "" {
 		y.kvStr(2, "sni", ep.sni)
 	}
 	if ep.tlsInsecure {
 		y.kvBool(2, "skip-cert-verify", true)
-	}
-	if includeFingerprint && ep.fingerprint != "" {
-		y.kvStr(2, "fingerprint", ep.fingerprint)
 	}
 	if len(ep.alpn) > 0 {
 		y.section(2, "alpn")
