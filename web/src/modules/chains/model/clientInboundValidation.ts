@@ -172,7 +172,7 @@ function resolveTerminatingIdxRaw(
     const hop = hops[i];
     if (!hop || hop.kind !== 'node' || hop.nodeId === null) continue;
     const node = nodesById.get(hop.nodeId);
-    if (isNodeCoreConfiguredForChain(node) && getNodeCoreType(node) !== 'haproxy') {
+    if (isNodeCoreConfiguredForChain(node) && isClientTerminatingCore(getNodeCoreType(node))) {
       return i;
     }
   }

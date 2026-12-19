@@ -1,6 +1,11 @@
 import type { GatewayDTO, NodeDTO } from '@/api/types';
 import type { ChainDraft, HopTargetOption } from './chainDraft';
-import { formatNodeCoreLabel, getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
+import {
+  formatNodeCoreLabel,
+  getNodeCoreType,
+  isClientTerminatingCore,
+  isNodeCoreConfiguredForChain,
+} from './chainDraft';
 
 export interface HopNodeOptionLabels {
   unconfiguredCoreReason?: string;
@@ -23,7 +28,7 @@ export function getHopNodeOptions(
   const firstOtherTermIdx = draft.hops.findIndex((h, idx) => {
     if (idx === hopIndex || h.kind !== 'node' || h.nodeId === null) return false;
     const otherNode = nodesById.get(h.nodeId);
-    return isNodeCoreConfiguredForChain(otherNode) && getNodeCoreType(otherNode) !== 'haproxy';
+    return isNodeCoreConfiguredForChain(otherNode) && isClientTerminatingCore(getNodeCoreType(otherNode));
   });
   const firstOtherTermHop = firstOtherTermIdx !== -1 ? draft.hops[firstOtherTermIdx] : undefined;
   const firstOtherTermNode =

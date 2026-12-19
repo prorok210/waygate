@@ -196,9 +196,10 @@ export function useChainBuilder({
   const handleInsertCatalogResource = useCallback(
     (kind: ChainHopKind, id: number, insertAt?: number) => {
       setSubmitError(null);
+      const current = latestDraftRef.current;
       const targetIdx =
-        insertAt !== undefined ? Math.max(0, Math.min(insertAt, draft.hops.length)) : draft.hops.length;
-      const blockedReason = validateCatalogInsert(kind, id, targetIdx, draft, nodesById);
+        insertAt !== undefined ? Math.max(0, Math.min(insertAt, current.hops.length)) : current.hops.length;
+      const blockedReason = validateCatalogInsert(kind, id, targetIdx, current, nodesById);
       if (blockedReason) {
         toast({ severity: 'warning', title: t(blockedReason.key, blockedReason.vars) });
         return;
@@ -211,7 +212,7 @@ export function useChainBuilder({
         id,
         seq,
         targetIdx,
-        draft,
+        draft: current,
         nodesById,
       });
 
@@ -234,7 +235,7 @@ export function useChainBuilder({
         toast({ severity: 'info', title: t('chains.recommendedIpv6Notice') });
       }
     },
-    [applyHopsUpdate, draft, nodesById, t, toast],
+    [applyHopsUpdate, nodesById, t, toast],
   );
 
   const dnd = useChainDnd({
@@ -346,9 +347,11 @@ export function useChainBuilder({
   };
 
   const handleRemoveHop = (index: number) => {
-    if (draft.hops.length <= 1) return;
     setSubmitError(null);
-    applyHopsUpdate((prev) => prev.hops.filter((_, i) => i !== index));
+    applyHopsUpdate((prev) => {
+      if (prev.hops.length <= 1) return null;
+      return prev.hops.filter((_, i) => i !== index);
+    });
   };
 
   const handleAddHop = () => {
@@ -423,7 +426,7 @@ export function useChainBuilder({
     isSaving: saveMutation.isPending,
     submit: () => {
       setSubmitError(null);
-      saveMutation.mutate(draft);
+      saveMutation.mutate(latestDraftRef.current);
     },
     nameError,
     labelError: analysis.issues.find((i) => i.field === 'label')?.message,
