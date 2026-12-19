@@ -334,6 +334,7 @@ export function useChainBuilder({
     setSubmitError(null);
     const seq = hopSeqRef.current + 1;
     hopSeqRef.current = seq;
+    let autoSelected: { tag: string; transport: string } | null = null;
     applyHopsUpdate((prev) => {
       if (prev.hops.length >= MAX_CHAIN_HOPS) return null;
       const placeholderHop: ChainHopDraft = {
@@ -357,19 +358,19 @@ export function useChainBuilder({
         prev.hops.length > 0 && candidate ? findFirstCompatibleTransitInboundTag(prevNode, candidate) : null;
       const autoDesc = autoTag ? resolveNodeTransitInbound(candidate, autoTag) : null;
       if (autoTag && autoDesc) {
-        toast({
-          severity: 'info',
-          title: t('chains.transitInboundAutoSelectedNotice', {
-            tag: autoTag,
-            transport: autoDesc.transport,
-          }),
-        });
+        autoSelected = { tag: autoTag, transport: autoDesc.transport };
       }
       return [
         ...prev.hops,
         { ...placeholderHop, nodeId: candidate?.id ?? null, transitInboundTag: autoTag ?? '' },
       ];
     });
+    if (autoSelected) {
+      toast({
+        severity: 'info',
+        title: t('chains.transitInboundAutoSelectedNotice', autoSelected),
+      });
+    }
   };
 
   const handleClientInboundTagChange = (nextTag: string) => {

@@ -332,6 +332,9 @@ func XrayCoreConfigFromNode(n xray.NodeConfig) (XrayCoreConfig, error) {
 	if err := validateXrayInboundPortConflicts(&cfg); err != nil {
 		return XrayCoreConfig{}, err
 	}
+	if err := validateXrayTransitInboundPortConflictsPostMerge(&cfg); err != nil {
+		return XrayCoreConfig{}, err
+	}
 	return cfg, nil
 }
 

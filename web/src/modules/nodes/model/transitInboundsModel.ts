@@ -18,6 +18,7 @@ import {
 } from './clientInboundsModel';
 import { cloneConfigObject, isRecord } from './nodeCoreModel';
 import { parseSingboxClientInbounds, isSingboxInboundUDP } from './singboxModel';
+import { normalizeTlsCertSource, resolveEffectiveInboundTlsCertSource } from './tlsCertsModel';
 
 export const MAX_TRANSIT_INBOUNDS = 16;
 export const SINGBOX_CLASH_API_PORT = 9090;
@@ -224,10 +225,26 @@ export function draftFromTransitInboundConfig(
   };
 }
 
+export function resolveTransitInboundEffectiveTlsCertSource(
+  draft: Pick<TransitInboundDraft, 'tls_cert_source' | 'tls_cert_file' | 'tls_key_file'>,
+  coreKind: TransitInboundCoreKind,
+  coreConfig?: Record<string, unknown>,
+): XrayTLSCertSource {
+  const parentSource =
+    coreKind === 'xray' ? normalizeTlsCertSource(coreConfig?.transit_tls_cert_source) : 'custom';
+  return resolveEffectiveInboundTlsCertSource({
+    inboundSource: draft.tls_cert_source,
+    inboundCertFile: draft.tls_cert_file,
+    inboundKeyFile: draft.tls_key_file,
+    parentSource,
+  });
+}
+
 export function transitInboundConfigFromDraft(
   draft: TransitInboundDraft,
   coreKind: TransitInboundCoreKind,
   existing?: AnyTransitInboundConfig,
+  coreConfig?: Record<string, unknown>,
 ): AnyTransitInboundConfig {
   const port = parseStrictPortString(draft.port) ?? 8445;
   const prev = existing as Record<string, unknown> | undefined;
@@ -254,11 +271,11 @@ export function transitInboundConfigFromDraft(
       out.spider_x = prev.spider_x.trim();
     }
   } else if (draft.security_mode === 'tls') {
+    const effCertSource = resolveTransitInboundEffectiveTlsCertSource(draft, coreKind, coreConfig);
     if (draft.tls_cert_source) out.tls_cert_source = draft.tls_cert_source;
-    if (draft.tls_cert_source === 'managed_acme' && draft.tls_acme_challenge) {
-      out.tls_acme_challenge = draft.tls_acme_challenge;
-    }
-    if (draft.tls_cert_source !== 'managed_acme') {
+    if (effCertSource === 'managed_acme') {
+      if (draft.tls_acme_challenge) out.tls_acme_challenge = draft.tls_acme_challenge;
+    } else {
       if (draft.tls_cert_file.trim()) out.tls_cert_file = draft.tls_cert_file.trim();
       if (draft.tls_key_file.trim()) out.tls_key_file = draft.tls_key_file.trim();
     }

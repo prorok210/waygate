@@ -1116,11 +1116,11 @@ func (c *chainServiceAdapter) probeConcreteTransitTarget(
 	concreteFamily string,
 	dialers []json.RawMessage,
 ) (targetAddr string, ok bool, rttMs int64, errMsg string) {
-	targetIP, port, sni, mode, addr, resolveErr := resolveTransitProbeTarget(entryPort, clientInboundTag, anchorNode, to, concreteFamily, dialers)
+	req, addr, resolveErr := resolveTransitProbeTarget(entryPort, clientInboundTag, anchorNode, to, concreteFamily, dialers)
 	if resolveErr != "" {
 		return addr, false, 0, resolveErr
 	}
-	resp, err := c.syncer.ProbeTransitEdgeWithMode(ctx, anchorNode, targetIP, port, sni, mode, dialers)
+	resp, err := c.syncer.ProbeTransitEdgeWithRequest(ctx, anchorNode, req, dialers)
 	if err != nil {
 		return addr, false, 0, sanitizeShortError(err.Error())
 	}
@@ -1166,40 +1166,63 @@ func resolveTransitProbeTarget(
 	to resolvedProbeHop,
 	tf string,
 	dialers []json.RawMessage,
-) (targetIP string, port int, sni, mode, targetAddr, errMsg string) {
+) (req proto.ProbeTransitRequest, targetAddr, errMsg string) {
 	port, tin, isL4Passthrough := resolveHopProbeEndpointMeta(entryPort, clientInboundTag, anchorNode, to, tf)
 
+	var host string
 	switch tf {
 	case xray.TransitFamilyWG0:
-		targetIP = strings.TrimSpace(to.node.WGIP)
-		targetAddr = net.JoinHostPort(targetIP, strconv.Itoa(port))
+		host = strings.TrimSpace(to.node.WGIP)
+		targetAddr = net.JoinHostPort(host, strconv.Itoa(port))
 		if len(dialers) > 0 {
-			return "", port, "", "", targetAddr, "wg0 transit cannot use gateway dialers"
+			return proto.ProbeTransitRequest{}, targetAddr, "wg0 transit cannot use gateway dialers"
 		}
-		if targetIP == "" {
-			return "", port, "", "", targetAddr, fmt.Sprintf("node %q has no wg_ip for wg0 transit", to.node.Name)
+		if host == "" {
+			return proto.ProbeTransitRequest{}, targetAddr, fmt.Sprintf("node %q has no wg_ip for wg0 transit", to.node.Name)
 		}
-		return targetIP, port, "", proto.TransitProbeModeTCP, targetAddr, ""
+		return proto.ProbeTransitRequest{TargetIP: host, Port: port, Mode: proto.TransitProbeModeTCP}, targetAddr, ""
 	case xray.TransitFamilyIPv6:
-		targetIP = strings.TrimSpace(to.node.PublicIPv6)
+		host = strings.TrimSpace(to.node.PublicIPv6)
 	default:
-		targetIP = strings.TrimSpace(to.node.PublicIPv4)
+		host = strings.TrimSpace(to.node.PublicIPv4)
 	}
 
-	targetIP = overrideTransitProbeHost(targetIP, tin, to.node)
-	targetAddr = net.JoinHostPort(targetIP, strconv.Itoa(port))
-	if targetIP == "" {
-		return "", port, "", "", targetAddr, fmt.Sprintf("node %q has no %s address for transit", to.node.Name, tf)
+	host = overrideTransitProbeHost(host, tin, to.node)
+	targetAddr = net.JoinHostPort(host, strconv.Itoa(port))
+	if host == "" {
+		return proto.ProbeTransitRequest{}, targetAddr, fmt.Sprintf("node %q has no %s address for transit", to.node.Name, tf)
+	}
+	req = proto.ProbeTransitRequest{Port: port}
+	populateTransitProbeTargetHostAndTLS(&req, host, tf, isL4Passthrough, tin, to.node)
+	return req, targetAddr, ""
+}
+
+func populateTransitProbeTargetHostAndTLS(
+	req *proto.ProbeTransitRequest,
+	host, tf string,
+	isL4Passthrough bool,
+	tin *core.TransitInboundDescriptor,
+	node store.Node,
+) {
+	if _, err := netip.ParseAddr(host); err == nil {
+		req.TargetIP = host
+	} else {
+		req.TargetHost = host
+		if tf == xray.TransitFamilyIPv6 || tf == xray.TransitFamilyIPv4 {
+			req.TargetFamily = tf
+		}
 	}
 	switch {
 	case isL4Passthrough:
-		mode = proto.TransitProbeModeTCP
+		req.Mode = proto.TransitProbeModeTCP
 	case tin != nil && tin.SNI != "":
-		sni = strings.TrimSpace(tin.SNI)
+		req.SNI = strings.TrimSpace(tin.SNI)
 	default:
-		sni = strings.TrimSpace(to.node.RealitySNI)
+		req.SNI = strings.TrimSpace(node.RealitySNI)
 	}
-	return targetIP, port, sni, mode, targetAddr, ""
+	if req.Mode != proto.TransitProbeModeTCP && tin != nil && len(tin.ALPN) > 0 {
+		req.ALPN = append([]string(nil), tin.ALPN...)
+	}
 }
 
 func overrideTransitProbeHost(targetIP string, tin *core.TransitInboundDescriptor, node store.Node) string {

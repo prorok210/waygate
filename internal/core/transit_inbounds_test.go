@@ -251,4 +251,58 @@ func TestSingboxTransitInboundsCDNSNIFallbackAndNodeCoverPortCollision(t *testin
 	err = drv.ValidateNode(NodeContextFromNode(badNode))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cover_tls_port")
+
+	// Template mode experimental API ports must not collide with named sing-box transit inbounds.
+	tmplNode := node
+	tmplNode.ConfigMode = ConfigModeTemplate
+	tmplNode.CoreConfigJSON = `{
+		"transit_port": 8444,
+		"transit_inbounds": [
+			{"tag":"sb-vision","port":8445,"transport":"vision","security_mode":"reality","cover_tls_port":9455}
+		]
+	}`
+	tmplNode.ConfigTemplate = `{"experimental":{"v2ray_api":{"listen":"127.0.0.1:8445","stats":{"enabled":true}}}}`
+	err = drv.ValidateNode(NodeContextFromNode(tmplNode))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "8445")
+
+	tmplNode.ConfigTemplate = `{"experimental":{"clash_api":{"external_controller":"127.0.0.1:9455"}}}`
+	err = drv.ValidateNode(NodeContextFromNode(tmplNode))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "9455")
+}
+
+func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
+	t.Parallel()
+
+	// Legacy TransitPort on NodeConfig colliding with named transit_inbound when JSON omits transit_port.
+	_, err := XrayCoreConfigFromNode(xray.NodeConfig{
+		Name:           "legacy-tr-col",
+		CoreType:       CoreTypeXray,
+		TransitPort:    8445,
+		CoreConfigJSON: `{"transit_inbounds":[{"tag":"sb-vision","port":8445,"transport":"vision"}]}`,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "transit_port")
+
+	// Legacy CoverTLSPort on NodeConfig colliding with named TLS transit_inbound when JSON omits cover_tls_port.
+	_, err = XrayCoreConfigFromNode(xray.NodeConfig{
+		Name:           "legacy-cover-col",
+		CoreType:       CoreTypeXray,
+		CoverTLSPort:   9448,
+		CoreConfigJSON: `{"transit_inbounds":[{"tag":"sb-ws","port":9448,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_sni":"ws.example.com"}]}`,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cover_tls_port")
+
+	// Legacy ExitSNIMux + DirectPort colliding with named transit_inbound.
+	_, err = XrayCoreConfigFromNode(xray.NodeConfig{
+		Name:           "legacy-direct-col",
+		CoreType:       CoreTypeXray,
+		ExitSNIMux:     true,
+		DirectPort:     8447,
+		CoreConfigJSON: `{"transit_inbounds":[{"tag":"sb-grpc","port":8447,"transport":"grpc"}]}`,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "primary client")
 }

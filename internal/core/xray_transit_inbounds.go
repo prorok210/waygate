@@ -273,6 +273,17 @@ func validateSingleXrayTransitTransport(tin *XrayTransitInboundConfig) error {
 	return nil
 }
 
+func validateXrayTransitInboundPortConflictsPostMerge(cfg *XrayCoreConfig) error {
+	if len(cfg.TransitInbounds) == 0 {
+		return nil
+	}
+	seenPorts := make(map[int]string, len(cfg.TransitInbounds))
+	for _, tin := range cfg.TransitInbounds {
+		seenPorts[tin.Port] = tin.Tag
+	}
+	return validateXrayTransitInboundPortConflicts(cfg, seenPorts)
+}
+
 func validateXrayTransitInboundPortConflicts(cfg *XrayCoreConfig, transitPorts map[int]string) error {
 	primaryListenPort, transitPort, primaryCoverPort, _ := effectivePrimaryPorts(cfg)
 	primaryEnabled := cfg.EffectivePrimaryInboundEnabled()

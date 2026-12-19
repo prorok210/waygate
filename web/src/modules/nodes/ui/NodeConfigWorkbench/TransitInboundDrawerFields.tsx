@@ -2,16 +2,18 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { NodeDTO, XrayTLSACMEChallenge, XrayTLSCertSource } from '@/api/types';
 import { FormField, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import type {
-  TransitInboundCoreKind,
-  TransitInboundDraft,
-  TransitInboundFieldErrors,
+import {
+  type TransitInboundCoreKind,
+  type TransitInboundDraft,
+  type TransitInboundFieldErrors,
+  resolveTransitInboundEffectiveTlsCertSource,
 } from '../../model/transitInboundsModel';
 import { UnsignedIntInput } from './NumericFieldInput';
 
 export interface TransitInboundDrawerFieldsProps {
   idPrefix: string;
   coreKind: TransitInboundCoreKind;
+  coreConfig: Record<string, unknown>;
   draft: TransitInboundDraft;
   visibleErrors: TransitInboundFieldErrors;
   node?: NodeDTO;
@@ -21,12 +23,14 @@ export interface TransitInboundDrawerFieldsProps {
 export function TransitInboundDrawerFields({
   idPrefix,
   coreKind,
+  coreConfig,
   draft,
   visibleErrors,
   node,
   setDraft,
 }: TransitInboundDrawerFieldsProps) {
   const { t } = useI18n();
+  const effectiveTlsCertSource = resolveTransitInboundEffectiveTlsCertSource(draft, coreKind, coreConfig);
 
   return (
     <>
@@ -101,7 +105,7 @@ export function TransitInboundDrawerFields({
               ]}
             />
           </FormField>
-          {draft.tls_cert_source === 'managed_acme' ? (
+          {effectiveTlsCertSource === 'managed_acme' ? (
             <FormField id={`${idPrefix}-acme-ch`} label={t('cores.xrayForm.tlsAcmeChallengeLabel')}>
               <Select
                 id={`${idPrefix}-acme-ch`}
@@ -162,30 +166,6 @@ export function TransitInboundDrawerFields({
               onChange={(e) => setDraft((p) => ({ ...p, tls_sni: e.target.value }))}
             />
           </FormField>
-          <FormField id={`${idPrefix}-tls-cdn-host`} label={t('cores.xrayForm.transitCdnHost')}>
-            <TextInput
-              id={`${idPrefix}-tls-cdn-host`}
-              monospace
-              placeholder="edge.example.com"
-              value={draft.cdn_host}
-              onChange={(e) => setDraft((p) => ({ ...p, cdn_host: e.target.value }))}
-            />
-          </FormField>
-          <FormField
-            id={`${idPrefix}-tls-cdn-port`}
-            label={t('cores.xrayForm.transitCdnPort')}
-            error={visibleErrors.cdn_port}
-          >
-            <UnsignedIntInput
-              id={`${idPrefix}-tls-cdn-port`}
-              allowClearToDefault
-              maxLength={5}
-              placeholder={t('cores.xrayForm.cdnPortPlaceholder')}
-              hasError={Boolean(visibleErrors.cdn_port)}
-              value={draft.cdn_port}
-              onValueChange={(digits) => setDraft((p) => ({ ...p, cdn_port: digits }))}
-            />
-          </FormField>
         </div>
       ) : null}
 
@@ -204,6 +184,11 @@ export function TransitInboundDrawerFields({
               ]}
             />
           </FormField>
+        </div>
+      ) : null}
+
+      {draft.security_mode !== 'reality' ? (
+        <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
           <FormField id={`${idPrefix}-cdn-host`} label={t('cores.xrayForm.transitCdnHost')}>
             <TextInput
               id={`${idPrefix}-cdn-host`}
@@ -214,12 +199,12 @@ export function TransitInboundDrawerFields({
             />
           </FormField>
           <FormField
-            id={`${idPrefix}-none-cdn-port`}
+            id={`${idPrefix}-cdn-port`}
             label={t('cores.xrayForm.transitCdnPort')}
             error={visibleErrors.cdn_port}
           >
             <UnsignedIntInput
-              id={`${idPrefix}-none-cdn-port`}
+              id={`${idPrefix}-cdn-port`}
               allowClearToDefault
               maxLength={5}
               placeholder={t('cores.xrayForm.cdnPortPlaceholder')}

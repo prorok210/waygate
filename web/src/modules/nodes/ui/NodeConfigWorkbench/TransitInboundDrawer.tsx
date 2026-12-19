@@ -211,6 +211,7 @@ export function TransitInboundDrawer({
         <TransitInboundDrawerFields
           idPrefix={idPrefix}
           coreKind={coreKind}
+          coreConfig={coreConfig}
           draft={draft}
           visibleErrors={visibleErrors}
           node={node}

@@ -13,12 +13,12 @@ import {
   isReservedTransitInboundTag,
   isValidTransitInboundTag,
   parseTransitInbounds,
+  resolveTransitInboundEffectiveTlsCertSource,
   resolveTransitOccupiedPorts,
 } from './transitInboundsModel';
 import {
   normalizeTlsAcmeChallenge,
   normalizeTlsCertSource,
-  resolveEffectiveInboundTlsCertSource,
   validateManagedAcmeTlsFields,
 } from './tlsCertsModel';
 
@@ -91,12 +91,7 @@ export function validateTransitInboundDraft(params: {
   if (draft.security_mode === 'tls') {
     const parentSource =
       coreKind === 'xray' ? normalizeTlsCertSource(coreConfig.transit_tls_cert_source) : 'custom';
-    const effSource = resolveEffectiveInboundTlsCertSource({
-      inboundSource: draft.tls_cert_source,
-      inboundCertFile: draft.tls_cert_file,
-      inboundKeyFile: draft.tls_key_file,
-      parentSource,
-    });
+    const effSource = resolveTransitInboundEffectiveTlsCertSource(draft, coreKind, coreConfig);
     if (effSource === 'managed_acme') {
       const parentChallenge =
         coreKind === 'xray' ? normalizeTlsAcmeChallenge(coreConfig.transit_tls_acme_challenge) : '';

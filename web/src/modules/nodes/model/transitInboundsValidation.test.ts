@@ -6,6 +6,7 @@ import {
   createEmptyTransitInboundDraft,
   draftFromTransitInboundConfig,
   parseTransitInbounds,
+  resolveTransitInboundEffectiveTlsCertSource,
   suggestNextTransitPort,
   transitInboundConfigFromDraft,
   writeTransitInbounds,
@@ -343,5 +344,29 @@ describe('transitInboundsModel & validation', () => {
     expect(switchedToNone.tls_sni).toBe('edge-cdn.example.com');
     expect(switchedToNone.tls_alpn).toEqual(['h2']);
     expect(switchedToNone.client_fingerprint).toBe('firefox');
+  });
+
+  it('inherits managed_acme from Xray transit_tls_cert_source when tls_cert_source is empty and preserves tls_acme_challenge', () => {
+    const parentCoreCfg: Record<string, unknown> = {
+      ...XRAY_NODE.core_config,
+      transit_tls_cert_source: 'managed_acme',
+    };
+    const draft = {
+      ...createEmptyTransitInboundDraft(8446),
+      tag: 'inh-acme',
+      transport: 'grpc' as const,
+      security_mode: 'tls' as const,
+      tls_cert_source: '' as const,
+      tls_acme_challenge: 'dns01' as const,
+      tls_sni: 'tr.example.com',
+    };
+    expect(resolveTransitInboundEffectiveTlsCertSource(draft, 'xray', parentCoreCfg)).toBe('managed_acme');
+    expect(resolveTransitInboundEffectiveTlsCertSource(draft, 'singbox', parentCoreCfg)).toBe('custom');
+
+    const saved = transitInboundConfigFromDraft(draft, 'xray', undefined, parentCoreCfg);
+    expect(saved.tls_cert_source).toBeUndefined();
+    expect(saved.tls_acme_challenge).toBe('dns01');
+    expect(saved.tls_cert_file).toBeUndefined();
+    expect(saved.tls_key_file).toBeUndefined();
   });
 });

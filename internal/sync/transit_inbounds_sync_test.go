@@ -164,3 +164,90 @@ func TestCheckNodeInboundsForSingleChainNamedTransit(t *testing.T) {
 	assert.False(t, checkNodeInboundsForSingleChain(&exitNode, core.CoreTypeXray, primaryChain, nodeByID, []string{"transit-sb-vision-v4"}))
 	assert.True(t, checkNodeInboundsForSingleChain(&exitNode, core.CoreTypeXray, primaryChain, nodeByID, []string{"transit-v4"}))
 }
+
+func TestCoreSwitchBlockedByTransitInboundRefAndProbeDedupKeepsDistinctTags(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	priv, pub, sid := testRealityKeyPair(t)
+	encPriv, err := box.EncryptString(priv)
+	require.NoError(t, err)
+
+	entryNode := &store.Node{
+		Name:                 "sb-switch-entry",
+		AgentAddr:            "10.250.0.61:9223",
+		CoreType:             core.CoreTypeSingbox,
+		ConfigMode:           core.ConfigModeManaged,
+		PublicIPv4:           "198.51.100.61",
+		RealitySNI:           "sb.example.com",
+		RealityPrivateKeyEnc: encPriv,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, entryNode))
+
+	exitNode := &store.Node{
+		Name:       "xray-switch-exit",
+		AgentAddr:  "10.250.0.62:9223",
+		CoreType:   core.CoreTypeXray,
+		ConfigMode: core.ConfigModeManaged,
+		CoreConfigJSON: `{
+			"transit_port": 8444,
+			"transit_transport": "xhttp",
+			"transit_inbounds": [
+				{"tag":"cdn-a","port":8445,"transport":"ws","security_mode":"none","cdn_host":"cdn-a.example.com","cdn_port":443,"tls_sni":"cdn-a.example.com"},
+				{"tag":"cdn-b","port":8446,"transport":"ws","security_mode":"none","cdn_host":"cdn-b.example.com","cdn_port":443,"tls_sni":"cdn-b.example.com"}
+			]
+		}`,
+		PublicIPv4:           "198.51.100.62",
+		RealitySNI:           "exit.example.com",
+		TransitPort:          8444,
+		TransitTransport:     xray.TransitTransportXHTTP,
+		RealityPrivateKeyEnc: encPriv,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, exitNode))
+
+	// Disabled chain referencing named transit_inbound_tag must still block SwitchNodeCore.
+	disabledChain := &store.Chain{
+		Name:       "disabled-cdn-a",
+		EgressMode: xray.ChainModeBlackhole,
+		Enabled:    false,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitInboundTag: "cdn-a", TransitUUID: "55555555-5555-4555-8555-555555555555"},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, disabledChain))
+
+	syncer := &ClusterSyncer{store: st}
+	_, err = syncer.checkCoreSwitchNamedInboundRefs(ctx, *exitNode, core.CoreTypeSingbox, []store.Node{*entryNode, *exitNode})
+	require.ErrorIs(t, err, ErrConfigConflict)
+	assert.Contains(t, err.Error(), "cdn-a")
+
+	// Two chains sharing published port :443 on distinct named transit inbounds must produce two distinct probe targets.
+	chainB := store.Chain{
+		ID:         2,
+		Name:       "active-cdn-b",
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitInboundTag: "cdn-b", TransitUUID: "66666666-6666-4666-8666-666666666666"},
+		},
+	}
+	nodeByID := map[int64]store.Node{entryNode.ID: *entryNode, exitNode.ID: *exitNode}
+	seenEdges := make(map[transitEdgeKey]struct{})
+	var targets []transitProbeTarget
+	require.True(t, collectChainOutgoingProbeTargets(entryNode.ID, *disabledChain, nodeByID, seenEdges, &targets, nil))
+	require.True(t, collectChainOutgoingProbeTargets(entryNode.ID, chainB, nodeByID, seenEdges, &targets, nil))
+	require.Len(t, targets, 2)
+	assert.Equal(t, "cdn-a.example.com", targets[0].Host)
+	assert.Equal(t, "cdn-b.example.com", targets[1].Host)
+}

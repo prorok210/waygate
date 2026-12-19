@@ -1778,3 +1778,65 @@ func TestGatewayServiceAdapterProbeRawGatewayDryRun(t *testing.T) {
 	_, err = gwSvc.ProbeRawGateway(ctx, "admin", rawVLESS, nNone.ID, "")
 	require.ErrorIs(t, err, clustersync.ErrCoreNotConfigured)
 }
+
+func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
+	t.Parallel()
+
+	anchor := store.Node{ID: 1, Name: "sb-entry", CoreType: "singbox"}
+	exitNode := store.Node{
+		ID:           2,
+		Name:         "xray-exit",
+		CoreType:     "xray",
+		PublicIPv4:   "198.51.100.20",
+		PublicIPv6:   "2001:db8::20",
+		PublicDomain: "exit.example.com",
+		RealitySNI:   "exit.example.com",
+		TransitPort:  8444,
+		CoreConfigJSON: `{
+			"transit_port": 8444,
+			"transit_transport": "xhttp",
+			"transit_inbounds": [
+				{"tag":"cdn-dom","port":8445,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_sni":"cdn-tr.example.com","tls_alpn":["h2","http/1.1"],"cdn_host":"edge-cdn.example.com","cdn_port":443},
+				{"tag":"cdn-ip","port":8446,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_sni":"ip-tr.example.com","cdn_host":"203.0.113.44","cdn_port":8446},
+				{"tag":"sb-vis","port":8447,"transport":"vision","security_mode":"reality","reality_sni":"vis.example.com"}
+			]
+		}`,
+		Enabled: true,
+	}
+
+	// Domain cdn_host populates TargetHost + TargetFamily + ALPN with empty TargetIP.
+	reqDom, addrDom, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "cdn-dom"},
+		node: exitNode,
+	}, xray.TransitFamilyIPv6, nil)
+	require.Empty(t, errMsg)
+	assert.Equal(t, "edge-cdn.example.com:443", addrDom)
+	assert.Empty(t, reqDom.TargetIP)
+	assert.Equal(t, "edge-cdn.example.com", reqDom.TargetHost)
+	assert.Equal(t, xray.TransitFamilyIPv6, reqDom.TargetFamily)
+	assert.Equal(t, 443, reqDom.Port)
+	assert.Equal(t, "cdn-tr.example.com", reqDom.SNI)
+	assert.Equal(t, []string{"h2", "http/1.1"}, reqDom.ALPN)
+
+	// IP literal cdn_host populates TargetIP with empty TargetHost.
+	reqIP, addrIP, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "cdn-ip"},
+		node: exitNode,
+	}, xray.TransitFamilyIPv4, nil)
+	require.Empty(t, errMsg)
+	assert.Equal(t, "203.0.113.44:8446", addrIP)
+	assert.Equal(t, "203.0.113.44", reqIP.TargetIP)
+	assert.Empty(t, reqIP.TargetHost)
+	assert.Empty(t, reqIP.TargetFamily)
+
+	// Direct IP named REALITY inbound uses node IP + named port + named SNI.
+	reqVis, addrVis, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "sb-vis"},
+		node: exitNode,
+	}, xray.TransitFamilyIPv4, nil)
+	require.Empty(t, errMsg)
+	assert.Equal(t, "198.51.100.20:8447", addrVis)
+	assert.Equal(t, "198.51.100.20", reqVis.TargetIP)
+	assert.Empty(t, reqVis.TargetHost)
+	assert.Equal(t, "vis.example.com", reqVis.SNI)
+}

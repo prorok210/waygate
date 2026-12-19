@@ -1650,17 +1650,35 @@ func (s *ClusterSyncer) ProbeTransitEdgeWithMode(
 	mode string,
 	dialers []json.RawMessage,
 ) (*proto.ProbeTransitResponse, error) {
+	return s.ProbeTransitEdgeWithRequest(ctx, fromNode, proto.ProbeTransitRequest{
+		TargetIP: targetIP,
+		Port:     port,
+		SNI:      sni,
+		Mode:     mode,
+	}, dialers)
+}
+
+// ProbeTransitEdgeWithRequest asks fromNode's agent to probe the transit target
+// described by req (supporting either TargetIP or TargetHost + TargetFamily + ALPN),
+// optionally dialing through ordered gateway outbound(s) in dialers ([G1, ..., Gk])
+// when in TLS mode.
+func (s *ClusterSyncer) ProbeTransitEdgeWithRequest(
+	ctx context.Context,
+	fromNode store.Node,
+	req proto.ProbeTransitRequest,
+	dialers []json.RawMessage,
+) (*proto.ProbeTransitResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	switch mode {
+	switch req.Mode {
 	case "", proto.TransitProbeModeTLS:
 	case proto.TransitProbeModeTCP:
 		if len(dialers) > 0 {
 			return nil, fmt.Errorf("%w: dialers are not supported in tcp transit probe mode", ErrInvalidConfig)
 		}
 	default:
-		return nil, fmt.Errorf("%w: unsupported transit probe mode %q", ErrInvalidConfig, mode)
+		return nil, fmt.Errorf("%w: unsupported transit probe mode %q", ErrInvalidConfig, req.Mode)
 	}
 	var cleanDialers []json.RawMessage
 	if len(dialers) > 0 {
@@ -1688,16 +1706,12 @@ func (s *ClusterSyncer) ProbeTransitEdgeWithMode(
 	probeCtx, cancel := context.WithTimeout(ctx, rpcTimeout)
 	defer cancel()
 
-	req := proto.ProbeTransitRequest{
-		TargetIP:   targetIP,
-		Port:       port,
-		SNI:        sni,
-		Mode:       mode,
-		TimeoutSec: timeoutSec,
-	}
+	req.TimeoutSec = timeoutSec
 	if len(cleanDialers) == 1 {
 		req.DialerOutboundJSON = cleanDialers[0]
+		req.DialerChainJSON = nil
 	} else if len(cleanDialers) > 1 {
+		req.DialerOutboundJSON = nil
 		req.DialerChainJSON = cleanDialers
 	}
 	return prober.ProbeTransit(probeCtx, req)
@@ -2635,10 +2649,11 @@ func hasTransitInboundForFamilyAndTag(activeInbounds []string, family, transitIn
 type dialerOutboundResolver func(chainID int64, hop store.ChainHop) (json.RawMessage, error)
 
 type transitEdgeKey struct {
-	nextNodeID  int64
-	family      string
-	port        int
-	gatewayPath string
+	nextNodeID        int64
+	family            string
+	port              int
+	transitInboundTag string
+	gatewayPath       string
 }
 
 func nodeHasGatewayHopBetweenNodes(nodeID int64, chains []store.Chain) bool {
@@ -2778,10 +2793,11 @@ func collectSingleOutgoingEdge(
 		edgePort = resolveHopProbePortForKey(nextNode, transitInboundTag, fam)
 	}
 	key := transitEdgeKey{
-		nextNodeID:  nextNodeID,
-		family:      fam,
-		port:        edgePort,
-		gatewayPath: formatGatewayPathKey(gwIDs),
+		nextNodeID:        nextNodeID,
+		family:            fam,
+		port:              edgePort,
+		transitInboundTag: transitInboundTag,
+		gatewayPath:       formatGatewayPathKey(gwIDs),
 	}
 	if _, dup := seenEdges[key]; dup {
 		return true
