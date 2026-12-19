@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest';
 import {
   assertNoSymlinksOnPath,
   DEFAULT_RUNTIME_FILE_PATH,
+  REPO_ROOT,
   resolveRuntimeFilePath,
   resolveScratchTmpDir,
+  resolveWorkspaceId,
   SCRATCH_TMP_DIR,
   SCREENSHOT_DIR,
   WAYGATED_BIN_PATH,
@@ -36,8 +38,15 @@ describe('E2E portable temp directory resolution (H-02)', () => {
       expect(() => assertNoSymlinksOnPath(resolvedTeamwork)).not.toThrow();
 
       const resolvedDefault = resolveScratchTmpDir({});
-      expect(resolvedDefault).toBe(path.join(realTmpRoot, 'waygate-e2e'));
+      expect(resolvedDefault).toBe(path.join(realTmpRoot, 'waygate-e2e', resolveWorkspaceId(REPO_ROOT)));
       expect(() => assertNoSymlinksOnPath(resolvedDefault)).not.toThrow();
+
+      // Sibling git worktrees must resolve to distinct scratch roots so concurrent runs never collide.
+      const worktreeA = resolveScratchTmpDir({}, path.join(probeDir, 'wt-a'));
+      const worktreeB = resolveScratchTmpDir({}, path.join(probeDir, 'wt-b'));
+      expect(worktreeA).not.toBe(worktreeB);
+      expect(worktreeA.startsWith(path.join(realTmpRoot, 'waygate-e2e') + path.sep)).toBe(true);
+      expect(worktreeB.startsWith(path.join(realTmpRoot, 'waygate-e2e') + path.sep)).toBe(true);
 
       expect(resolveRuntimeFilePath({}, resolvedDefault)).toBe(
         path.join(resolvedDefault, 'e2e-runtime.json'),

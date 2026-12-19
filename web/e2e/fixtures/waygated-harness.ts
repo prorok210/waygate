@@ -88,6 +88,7 @@ export interface RuntimeMetadata {
   adminPassword: string;
   waygatedPid?: number;
   vitePid?: number;
+  ownerPid?: number;
 }
 
 export interface StartHarnessOptions {
@@ -351,23 +352,39 @@ async function ensureCachedPkiDir(binPath: string): Promise<string> {
   }
   if (!pkiCacheReadyPromise) {
     pkiCacheReadyPromise = (async () => {
-      fs.rmSync(PKI_CACHE_DIR, { recursive: true, force: true });
-      const initDataDir = path.join(SCRATCH_TMP_DIR, 'pki-cache-data');
+      const uniqueTag = `${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+      const stagingPkiDir = path.join(SCRATCH_TMP_DIR, `pki-cache-staging-${uniqueTag}`);
+      const initDataDir = path.join(SCRATCH_TMP_DIR, `pki-cache-data-${uniqueTag}`);
       fs.mkdirSync(initDataDir, { recursive: true, mode: 0o700 });
-      const baseEnv = buildWaygatedEnv({
-        WAYGATE_DATA_DIR: initDataDir,
-        WAYGATE_PKI_DIR: PKI_CACHE_DIR,
-      });
-      await runWaygatedCli(binPath, ['pki', 'init', '--pki-dir', PKI_CACHE_DIR], baseEnv);
-      for (const certName of DEFAULT_CERT_NAMES) {
-        await runWaygatedCli(
-          binPath,
-          ['pki', 'issue-node', '--pki-dir', PKI_CACHE_DIR, '--name', certName, '--ip', '127.0.0.1'],
-          baseEnv,
-        );
+      try {
+        const baseEnv = buildWaygatedEnv({
+          WAYGATE_DATA_DIR: initDataDir,
+          WAYGATE_PKI_DIR: stagingPkiDir,
+        });
+        await runWaygatedCli(binPath, ['pki', 'init', '--pki-dir', stagingPkiDir], baseEnv);
+        for (const certName of DEFAULT_CERT_NAMES) {
+          await runWaygatedCli(
+            binPath,
+            ['pki', 'issue-node', '--pki-dir', stagingPkiDir, '--name', certName, '--ip', '127.0.0.1'],
+            baseEnv,
+          );
+        }
+        enforcePkiPermissions(stagingPkiDir);
+        try {
+          fs.renameSync(stagingPkiDir, PKI_CACHE_DIR);
+        } catch (renameErr) {
+          // Another concurrent run may have populated PKI_CACHE_DIR first.
+          if (!fs.existsSync(readyMarker)) {
+            throw renameErr;
+          }
+          fs.rmSync(stagingPkiDir, { recursive: true, force: true });
+        }
+      } catch (err) {
+        fs.rmSync(stagingPkiDir, { recursive: true, force: true });
+        throw err;
+      } finally {
+        fs.rmSync(initDataDir, { recursive: true, force: true });
       }
-      enforcePkiPermissions(PKI_CACHE_DIR);
-      fs.rmSync(initDataDir, { recursive: true, force: true });
     })().catch((err) => {
       pkiCacheReadyPromise = null;
       throw err;
@@ -640,6 +657,42 @@ export async function terminatePid(pid: number | undefined, timeoutMs = 5_000): 
     process.kill(pid, 'SIGKILL');
   } catch {
     // Already exited.
+  }
+}
+
+function isPidAlive(pid: number | undefined): boolean {
+  if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
+export async function cleanupStaleRuntimeFiles(scratchDir: string = SCRATCH_TMP_DIR): Promise<void> {
+  if (!fs.existsSync(scratchDir)) return;
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(scratchDir);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    if (name !== 'e2e-runtime.json' && !(name.startsWith('e2e-shared-') && name.endsWith('.runtime.json'))) {
+      continue;
+    }
+    const filePath = path.join(scratchDir, name);
+    try {
+      const meta = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<RuntimeMetadata>;
+      const ownerPid = meta.ownerPid ?? meta.waygatedPid;
+      if (isPidAlive(ownerPid)) {
+        continue;
+      }
+      await cleanupRuntimeFile(filePath, meta.runId);
+    } catch {
+      await cleanupRuntimeFile(filePath);
+    }
   }
 }
 
@@ -1389,7 +1442,7 @@ async function recycleSharedWaygated(
   agents: MockAgentHandle[],
 ): Promise<void> {
   const metadata = readSharedRuntimeMetadata();
-  if (metadata.runId !== 'e2e-shared') {
+  if (!metadata.runId.startsWith('e2e-shared')) {
     throw new Error(`Refusing shared recycle for unexpected runId: ${metadata.runId}`);
   }
 
