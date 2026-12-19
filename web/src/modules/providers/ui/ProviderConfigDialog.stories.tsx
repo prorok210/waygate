@@ -12,6 +12,7 @@ const CF_PROVIDER = MOCK_PROVIDERS[1]!;
 const meta = preview.meta({
   title: 'Providers/ProviderConfigDialog',
   component: ProviderConfigDialog,
+  parameters: { useMsw: true },
   args: {
     mode: 'create',
     open: true,

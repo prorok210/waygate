@@ -195,7 +195,7 @@ export const RussianLocale: Story = {
 
 export const MobileViewport: Story = {
   ...XrayBoundAndStagedTlsAcme,
-  parameters: {
-    viewport: { defaultViewport: 'mobile1' },
+  globals: {
+    viewport: { value: 'mobile390', isRotated: false },
   },
 };

@@ -46,6 +46,7 @@ const meta = preview.meta({
   component: UsersPage,
   parameters: {
     layout: 'padded',
+    useMsw: true,
   },
   beforeEach({ msw }) {
     msw.use(...handlers);
@@ -68,6 +69,7 @@ export const Default = meta.story({
 });
 
 export const Loading = meta.story({
+  parameters: { skipQuerySettle: true },
   beforeEach({ msw }) {
     msw.use(
       http.get('/api/v1/users', () => new Promise(() => {})),

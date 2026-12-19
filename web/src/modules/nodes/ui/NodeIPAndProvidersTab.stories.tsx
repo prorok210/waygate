@@ -55,17 +55,19 @@ const MIXED_LONG_ERROR_CHECKS: IPCheckDTO[] = [
 ];
 
 async function waitForButtonsSettled(canvasElement: HTMLElement) {
-  await waitFor(() => {
-    const busyButtons = canvasElement.querySelectorAll('button[disabled][aria-busy="true"]');
-    expect(busyButtons.length).toBe(0);
-  });
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  await waitFor(
+    () => {
+      const busyButtons = canvasElement.querySelectorAll('button[disabled][aria-busy="true"]');
+      expect(busyButtons.length).toBe(0);
+    },
+    { timeout: 5_000 },
+  );
 }
 
 const meta = preview.meta({
   title: 'Nodes/NodeIPAndProvidersTab',
   component: NodeIPAndProvidersTab,
-  parameters: { layout: 'padded' },
+  parameters: { layout: 'padded', useMsw: true },
   beforeEach({ msw }) {
     msw.use(...handlers);
   },

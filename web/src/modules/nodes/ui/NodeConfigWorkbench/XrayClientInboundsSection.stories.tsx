@@ -146,7 +146,7 @@ export const EditBoundDrawerInteractive: Story = {
 };
 
 export const RussianLocale: Story = {
-  globals: { lang: 'ru' },
+  globals: { locale: 'ru' },
   args: {
     initialConfig: PopulatedWithDraftAndBound.args?.initialConfig ?? POPULATED_SAVED,
     savedConfig: POPULATED_SAVED,

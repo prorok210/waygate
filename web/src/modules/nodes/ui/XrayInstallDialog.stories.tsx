@@ -62,7 +62,7 @@ export const ConflictInstallInProgress = meta.story({
 
 export const RussianLocale = meta.story({
   globals: {
-    lang: 'ru',
+    locale: 'ru',
   },
   args: {
     open: true,

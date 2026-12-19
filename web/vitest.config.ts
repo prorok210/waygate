@@ -153,6 +153,7 @@ export default defineConfig({
             headless: true,
             provider: playwright({
               launchOptions: executablePath ? { executablePath } : {},
+              contextOptions: { reducedMotion: 'reduce' },
             }),
             instances: [{ browser: 'chromium' }],
           },

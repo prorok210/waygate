@@ -77,7 +77,7 @@ export const Failed = meta.story({
 
 export const RussianRolledBack = meta.story({
   globals: {
-    lang: 'ru',
+    locale: 'ru',
   },
   args: {
     status: {

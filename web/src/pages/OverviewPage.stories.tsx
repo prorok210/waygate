@@ -10,6 +10,7 @@ const meta = preview.meta({
   component: OverviewPage,
   parameters: {
     layout: 'padded',
+    useMsw: true,
   },
   decorators: [
     (Story) => (

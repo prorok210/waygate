@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   RouterProvider,
   createMemoryHistory,
@@ -14,20 +15,22 @@ import { handlers } from '@/app/mocks/handlers';
 import { UserDetailPage } from './UserDetailPage';
 
 function UserDetailRouteHarness({ path }: { path: string }) {
-  const rootRoute = createRootRoute();
-  const detailRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/users/$id',
-    component: UserDetailPage,
-  });
-  const usersRoute = createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/users',
-    component: () => null,
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([detailRoute, usersRoute]),
-    history: createMemoryHistory({ initialEntries: [path] }),
+  const [router] = useState(() => {
+    const rootRoute = createRootRoute();
+    const detailRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/users/$id',
+      component: UserDetailPage,
+    });
+    const usersRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: '/users',
+      component: () => null,
+    });
+    return createRouter({
+      routeTree: rootRoute.addChildren([detailRoute, usersRoute]),
+      history: createMemoryHistory({ initialEntries: [path] }),
+    });
   });
   return <RouterProvider router={router} />;
 }
@@ -72,6 +75,7 @@ const meta = preview.meta({
   component: UserDetailRouteHarness,
   parameters: {
     layout: 'padded',
+    useMsw: true,
   },
   args: {
     path: '/users/1',
@@ -89,6 +93,7 @@ export const Default = meta.story({
 });
 
 export const Loading = meta.story({
+  parameters: { skipQuerySettle: true },
   beforeEach({ msw }) {
     msw.use(
       http.get('/api/v1/users/1', () => new Promise(() => {})),

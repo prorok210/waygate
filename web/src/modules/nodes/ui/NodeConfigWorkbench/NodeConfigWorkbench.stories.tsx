@@ -11,7 +11,6 @@ const primaryNode = MOCK_NODES[0]!;
 function withCoreConfigHandler(coreConfig: Record<string, unknown>, coreType: 'xray' | 'singbox' = 'xray') {
   const base = buildMockNodeConfig(primaryNode.id)!;
   return [
-    ...handlers,
     http.get(`/api/v1/nodes/${primaryNode.id}/config`, () =>
       HttpResponse.json({
         ...base,
@@ -20,6 +19,7 @@ function withCoreConfigHandler(coreConfig: Record<string, unknown>, coreType: 'x
         core_config: coreConfig,
       }),
     ),
+    ...handlers,
   ];
 }
 
@@ -72,6 +72,7 @@ const noneVisionErrorConfig: Record<string, unknown> = {
 const meta = preview.meta({
   title: 'Nodes/NodeConfigWorkbench',
   component: NodeConfigWorkbench,
+  parameters: { useMsw: true },
   beforeEach({ msw }) {
     msw.use(...handlers);
   },

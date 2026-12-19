@@ -9,6 +9,7 @@ import { SystemTab } from './SystemTab';
 const meta = preview.meta({
   title: 'Settings/SystemTab',
   component: SystemTab,
+  parameters: { useMsw: true },
   decorators: [
     (Story) => (
       <AuthProvider skipInitialBoot>
@@ -88,6 +89,7 @@ export const RussianLocale = meta.story({
 });
 
 export const Loading = meta.story({
+  parameters: { skipQuerySettle: true },
   beforeEach({ msw }) {
     msw.use(
       http.get('/api/v1/system/database', async () => {

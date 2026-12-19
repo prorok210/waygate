@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { MirrorPreflightResult, NodeDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
@@ -193,9 +193,12 @@ export function useMirrorForm({
     setSubmitError(null);
   };
 
+  const preflightSeqRef = useRef(0);
+
   const updateField = <K extends keyof MirrorFormValues>(field: K, value: MirrorFormValues[K]) => {
     if (field === 'listen_mode') setListenModeTouched(true);
     if (field === 'node_id' || field === 'listen_mode') {
+      preflightSeqRef.current += 1;
       setPreflightResult(null);
       setPreflightError(null);
     }
@@ -220,8 +223,13 @@ export function useMirrorForm({
   };
 
   const preflightMutation = useMutation({
-    mutationFn: (payload: ReturnType<typeof buildMirrorPreflightPayload>) => mirrorsApi.preflight(payload),
-    onSuccess: (res) => {
+    mutationFn: async (payload: ReturnType<typeof buildMirrorPreflightPayload>) => {
+      const seq = ++preflightSeqRef.current;
+      const res = await mirrorsApi.preflight(payload);
+      return { seq, res };
+    },
+    onSuccess: ({ seq, res }) => {
+      if (seq !== preflightSeqRef.current) return;
       setPreflightError(null);
       setPreflightResult(res);
     },
