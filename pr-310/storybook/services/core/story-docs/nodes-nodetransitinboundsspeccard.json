@@ -1,0 +1,107 @@
+{
+  "components": {
+    "nodes-nodetransitinboundsspeccard": {
+      "id": "nodes-nodetransitinboundsspeccard",
+      "name": "NodeTransitInboundsSpecCard",
+      "path": "./src/modules/nodes/ui/NodeTransitInboundsSpecCard.stories.tsx",
+      "import": "import { NodeTransitInboundsSpecCard } from './NodeTransitInboundsSpecCard';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';",
+      "stories": {
+        "nodes-nodetransitinboundsspeccard--populated-xray": {
+          "id": "nodes-nodetransitinboundsspeccard--populated-xray",
+          "name": "Populated Xray",
+          "snippet": "const PopulatedXray = () => (\n  <NodeTransitInboundsSpecCard\n    coreKind=\"xray\"\n    node={{\n      ...MOCK_NODES[0]!,\n      id: 350,\n      name: 'xray-exit-spec',\n      core_type: 'xray',\n      public_domain: 'exit.example.com',\n      reality_sni: 'exit.example.com',\n    }}\n    chains={[BOUND_CHAIN]}\n    coreConfig={{\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n        {\n          tag: 'sb-grpc-8446',\n          enabled: false,\n          port: 8446,\n          transport: 'grpc',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'grpc-tr.example.com',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const PopulatedXray = () => (\n  <NodeTransitInboundsSpecCard",
+            {
+              "kind": "attr",
+              "arg": "coreKind",
+              "text": "\n    coreKind=\"xray\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      id: 350,\n      name: 'xray-exit-spec',\n      core_type: 'xray',\n      public_domain: 'exit.example.com',\n      reality_sni: 'exit.example.com',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={[BOUND_CHAIN]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreConfig",
+              "text": "\n    coreConfig={{\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n        {\n          tag: 'sb-grpc-8446',\n          enabled: false,\n          port: 8446,\n          transport: 'grpc',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'grpc-tr.example.com',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "coreKind",
+                "node",
+                "chains",
+                "coreConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_CHAIN` could not be resolved statically."
+        },
+        "nodes-nodetransitinboundsspeccard--russian-locale": {
+          "id": "nodes-nodetransitinboundsspeccard--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <NodeTransitInboundsSpecCard\n    coreKind=\"xray\"\n    node={{\n      ...MOCK_NODES[0]!,\n      id: 350,\n      name: 'xray-exit-spec',\n      core_type: 'xray',\n      public_domain: 'exit.example.com',\n      reality_sni: 'exit.example.com',\n    }}\n    chains={[BOUND_CHAIN]}\n    coreConfig={{\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n        {\n          tag: 'sb-grpc-8446',\n          enabled: false,\n          port: 8446,\n          transport: 'grpc',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'grpc-tr.example.com',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <NodeTransitInboundsSpecCard",
+            {
+              "kind": "attr",
+              "arg": "coreKind",
+              "text": "\n    coreKind=\"xray\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      id: 350,\n      name: 'xray-exit-spec',\n      core_type: 'xray',\n      public_domain: 'exit.example.com',\n      reality_sni: 'exit.example.com',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={[BOUND_CHAIN]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreConfig",
+              "text": "\n    coreConfig={{\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n        {\n          tag: 'sb-grpc-8446',\n          enabled: false,\n          port: 8446,\n          transport: 'grpc',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'grpc-tr.example.com',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "coreKind",
+                "node",
+                "chains",
+                "coreConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_CHAIN` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
