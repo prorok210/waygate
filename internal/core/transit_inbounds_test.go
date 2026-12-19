@@ -305,4 +305,32 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "primary client")
+
+	// Chain entry_port colliding with a configured enabled named transit_inbound fails graph validation.
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	entryNode := xray.NodeConfig{
+		ID:                71,
+		Name:              "xray-entry-port-col",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.71",
+		RealitySNI:        "entry.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		CoreConfigJSON: `{
+			"transit_port": 8444,
+			"transit_inbounds": [{"tag":"sb-vision","port":8445,"transport":"vision","security_mode":"reality"}]
+		}`,
+		Enabled: true,
+	}
+	_, err = ResolveChainGraph(DefaultRegistry(), xray.ClusterState{
+		Nodes: []xray.NodeConfig{entryNode},
+		Chains: []xray.ChainConfig{{
+			ID: 71, Name: "c-entry-col", EntryPort: 8445, EgressMode: xray.ChainModeDirect, Enabled: true,
+			Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: entryNode.ID}},
+		}},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "transit_inbound")
 }

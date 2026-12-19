@@ -539,4 +539,17 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, sbEntryPlan.NextHopOutbounds, 1)
 	assert.Equal(t, SingboxDefaultTransitGRPC, sbEntryPlan.NextHopOutbounds[0].GRPCServiceName)
+
+	// Direct chain entry_port colliding with a configured enabled named transit_inbound fails closed.
+	xrayWithNamedTransit := xrayEntry
+	xrayWithNamedTransit.CoreConfigJSON = `{"transit_port":8444,"transit_inbounds":[{"tag":"sb-vis","port":8445,"transport":"vision","security_mode":"reality"}]}`
+	_, err = BuildNodeConfig(ClusterState{
+		Nodes: []NodeConfig{xrayWithNamedTransit},
+		Chains: []ChainConfig{{
+			ID: 9, Name: "c-port-hit", EntryPort: 8445, EgressMode: ChainModeDirect, Enabled: true,
+			Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: xrayWithNamedTransit.ID}},
+		}},
+	}, xrayWithNamedTransit.Name)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "transit_inbound")
 }

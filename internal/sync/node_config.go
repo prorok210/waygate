@@ -1061,8 +1061,8 @@ func validateCandidateTransitInboundRefs(
 			if !found {
 				return fmt.Errorf("%w: cannot remove or rename transit_inbound %q on node %q while chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
 			}
-			if !desc.Enabled && ch.Enabled && ch.EgressMode != xray.ChainModeBlackhole {
-				return fmt.Errorf("%w: cannot disable transit_inbound %q on node %q while enabled chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
+			if !desc.Enabled {
+				return fmt.Errorf("%w: cannot disable transit_inbound %q on node %q while chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
 			}
 		}
 	}

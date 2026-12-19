@@ -152,20 +152,6 @@ export function TransitInboundDrawerFields({
               </FormField>
             </>
           )}
-          <FormField
-            id={`${idPrefix}-tls-sni`}
-            label={t('cores.xrayForm.transitTlsSni')}
-            error={visibleErrors.tls_sni}
-          >
-            <TextInput
-              id={`${idPrefix}-tls-sni`}
-              monospace
-              hasError={Boolean(visibleErrors.tls_sni)}
-              placeholder={node?.public_domain || 'transit.example.com'}
-              value={draft.tls_sni}
-              onChange={(e) => setDraft((p) => ({ ...p, tls_sni: e.target.value }))}
-            />
-          </FormField>
         </div>
       ) : null}
 
@@ -189,6 +175,20 @@ export function TransitInboundDrawerFields({
 
       {draft.security_mode !== 'reality' ? (
         <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
+          <FormField
+            id={`${idPrefix}-tls-sni`}
+            label={t('cores.xrayForm.transitTlsSni')}
+            error={visibleErrors.tls_sni}
+          >
+            <TextInput
+              id={`${idPrefix}-tls-sni`}
+              monospace
+              hasError={Boolean(visibleErrors.tls_sni)}
+              placeholder={node?.public_domain || 'transit.example.com'}
+              value={draft.tls_sni}
+              onChange={(e) => setDraft((p) => ({ ...p, tls_sni: e.target.value }))}
+            />
+          </FormField>
           <FormField id={`${idPrefix}-cdn-host`} label={t('cores.xrayForm.transitCdnHost')}>
             <TextInput
               id={`${idPrefix}-cdn-host`}

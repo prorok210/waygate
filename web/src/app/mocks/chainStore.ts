@@ -155,7 +155,7 @@ export function findMockInboundReferenceConflict(
       if (!allTransitTags.has(tTag)) {
         return `cannot remove transit_inbound "${tTag}": referenced by chain "${chain.name}"`;
       }
-      if (!enabledTransitTags.has(tTag) && chain.enabled && chain.egress_mode !== 'blackhole') {
+      if (!enabledTransitTags.has(tTag)) {
         return `cannot disable transit_inbound "${tTag}": referenced by chain "${chain.name}"`;
       }
     }

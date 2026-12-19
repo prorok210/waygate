@@ -27,17 +27,18 @@ type MirrorPreflightHint struct {
 }
 
 type nodeMirrorPorts struct {
-	coreType              string
-	primaryInboundEnabled bool
-	exitSNIMux            bool
-	directPort            int
-	transitPort           int
-	coverTLSPort          int
-	haproxyDefaultPort    int
-	namedClientPorts      map[int]string
-	namedTransitPorts     map[int]string
-	namedCoverTLSPorts    map[int]string
-	serverNames           []string
+	coreType                  string
+	primaryInboundEnabled     bool
+	exitSNIMux                bool
+	directPort                int
+	transitPort               int
+	coverTLSPort              int
+	haproxyDefaultPort        int
+	namedClientPorts          map[int]string
+	namedTransitPorts         map[int]string
+	namedCoverTLSPorts        map[int]string
+	namedTransitCoverTLSPorts map[int]string
+	serverNames               []string
 }
 
 type nodePortCollision struct {
@@ -138,10 +139,10 @@ func collectXrayNamedTransitMirrorPorts(cfg *nodeMirrorPorts, inbounds []core.Xr
 		sec := firstNonEmpty(strings.ToLower(strings.TrimSpace(tin.SecurityMode)), xray.SecurityModeReality)
 		rm := firstNonEmpty(strings.ToLower(strings.TrimSpace(tin.RealityMode)), primaryRealityMode)
 		if sec == xray.SecurityModeReality && rm == xray.RealityModeSelfSteal && tin.CoverTLSPort > 0 {
-			if cfg.namedCoverTLSPorts == nil {
-				cfg.namedCoverTLSPorts = make(map[int]string)
+			if cfg.namedTransitCoverTLSPorts == nil {
+				cfg.namedTransitCoverTLSPorts = make(map[int]string)
 			}
-			cfg.namedCoverTLSPorts[tin.CoverTLSPort] = tin.Tag
+			cfg.namedTransitCoverTLSPorts[tin.CoverTLSPort] = tin.Tag
 		}
 	}
 }
@@ -227,6 +228,10 @@ func checkXrayStaticPortCollision(nodeName string, cfg nodeMirrorPorts, listenPo
 			hint:    "Choose a dedicated_port that does not collide with Xray cover_tls_port.",
 		}
 	}
+	return checkXrayNamedStaticPortCollision(nodeName, cfg, listenPort)
+}
+
+func checkXrayNamedStaticPortCollision(nodeName string, cfg nodeMirrorPorts, listenPort int) *nodePortCollision {
 	if tag, hit := cfg.namedClientPorts[listenPort]; hit {
 		return &nodePortCollision{
 			code:    "port_conflicts_xray_client_inbound_port",
@@ -245,6 +250,13 @@ func checkXrayStaticPortCollision(nodeName string, cfg nodeMirrorPorts, listenPo
 		return &nodePortCollision{
 			code:    "port_conflicts_xray_cover_tls_port",
 			message: fmt.Sprintf("port %d on xray node %q conflicts with Xray client_inbound %q cover_tls_port", listenPort, nodeName, tag),
+			hint:    "Choose a dedicated_port that does not collide with Xray cover_tls_port.",
+		}
+	}
+	if tag, hit := cfg.namedTransitCoverTLSPorts[listenPort]; hit {
+		return &nodePortCollision{
+			code:    "port_conflicts_xray_cover_tls_port",
+			message: fmt.Sprintf("port %d on xray node %q conflicts with Xray transit_inbound %q cover_tls_port", listenPort, nodeName, tag),
 			hint:    "Choose a dedicated_port that does not collide with Xray cover_tls_port.",
 		}
 	}

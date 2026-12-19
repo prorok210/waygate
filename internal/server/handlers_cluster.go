@@ -1199,8 +1199,8 @@ func (s *Server) checkNodeTransitInboundRefs(candidate *store.Node, chains []sto
 			if !found {
 				return fmt.Sprintf("cannot remove or rename transit_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
 			}
-			if !desc.Enabled && c.Enabled && c.EgressMode != xray.ChainModeBlackhole {
-				return fmt.Sprintf("cannot disable transit_inbound %q on node %q while enabled chain %q references it", tag, candidate.Name, c.Name), nil
+			if !desc.Enabled {
+				return fmt.Sprintf("cannot disable transit_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
 			}
 		}
 	}

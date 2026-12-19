@@ -295,23 +295,61 @@ func validateResolvedChainInboundRules(
 		return fmt.Errorf("core: chain %d cannot route L4 passthrough to terminating node %q inbound %q (security_mode %q, behind_sni_mux=%t, network=%s)", c.ID, termNode.Node.Name, scope, inb.SecurityMode, inb.BehindSNIMux, inb.Network)
 	}
 	if termIdx == 0 && resolvedHops[0].Node != nil {
-		return validateDirectChainInboundPort(c, *resolvedHops[0].Node, inb, allInbounds)
+		transitInbounds, err := resolveHopTransitInboundsForPortCheck(resolvedHops[0])
+		if err != nil {
+			return err
+		}
+		return validateDirectChainInboundPort(c, *resolvedHops[0].Node, inb, allInbounds, transitInbounds)
 	}
 	if termIdx > 0 && strings.TrimSpace(c.ClientInboundTag) == "" {
-		return validateL4PrimaryInboundPortCollision(c, termNode, allInbounds)
+		transitInbounds, err := resolveHopTransitInboundsForPortCheck(resolvedHops[termIdx])
+		if err != nil {
+			return err
+		}
+		return validateL4PrimaryInboundPortCollision(c, termNode, allInbounds, transitInbounds)
 	}
 	return nil
+}
+
+func resolveHopTransitInboundsForPortCheck(hop ResolvedHop) ([]TransitInboundDescriptor, error) {
+	if hop.Node == nil || hop.Driver == nil {
+		return nil, nil
+	}
+	provider, ok := hop.Driver.(TransitInboundProvider)
+	if !ok {
+		return nil, nil
+	}
+	return provider.TransitInbounds(*hop.Node)
 }
 
 func validateL4PrimaryInboundPortCollision(
 	c xray.ChainConfig,
 	termNode *NodeContext,
 	allInbounds []ClientInboundDescriptor,
+	transitInbounds []TransitInboundDescriptor,
 ) error {
 	targetPort := resolvePrimaryL4TargetPort(termNode.Node, c.EntryPort)
 	for _, extra := range allInbounds {
 		if !extra.IsDefault && extra.Enabled && extra.Network != InboundNetworkUDP && extra.ListenPort == targetPort {
 			return fmt.Errorf("core: chain %d L4 target port %d collides with named client_inbound %q on node %q", c.ID, targetPort, extra.Tag, termNode.Node.Name)
+		}
+	}
+	if err := checkChainPortAgainstTransitInbounds(c.ID, "L4 target port", targetPort, termNode.Node.Name, transitInbounds); err != nil {
+		return err
+	}
+	return nil
+}
+
+func checkChainPortAgainstTransitInbounds(
+	chainID int64,
+	portLabel string,
+	port int,
+	nodeName string,
+	transitInbounds []TransitInboundDescriptor,
+) error {
+	for _, tin := range transitInbounds {
+		if !tin.IsDefault && tin.Enabled && tin.ListenPort == port {
+			return fmt.Errorf("core: chain %d %s %d collides with named transit_inbound %q on node %q", chainID, portLabel, port, tin.Tag, nodeName)
 		}
 	}
 	return nil
@@ -335,6 +373,7 @@ func validateDirectChainInboundPort(
 	entryNode NodeContext,
 	inb *ClientInboundDescriptor,
 	allInbounds []ClientInboundDescriptor,
+	transitInbounds []TransitInboundDescriptor,
 ) error {
 	if strings.TrimSpace(c.ClientInboundTag) != "" {
 		if c.EntryPort != 0 {
@@ -352,6 +391,21 @@ func validateDirectChainInboundPort(
 	if inb != nil && inb.Network != "" {
 		entryNet = inb.Network
 	}
+	if err := checkDirectEntryPortAgainstClientInbounds(c, entryNode, entryNet, allInbounds); err != nil {
+		return err
+	}
+	if entryNet == InboundNetworkTCP {
+		return checkChainPortAgainstTransitInbounds(c.ID, "entry_port", c.EntryPort, entryNode.Node.Name, transitInbounds)
+	}
+	return nil
+}
+
+func checkDirectEntryPortAgainstClientInbounds(
+	c xray.ChainConfig,
+	entryNode NodeContext,
+	entryNet string,
+	allInbounds []ClientInboundDescriptor,
+) error {
 	for _, extra := range allInbounds {
 		if extra.IsDefault && entryNode.EffectiveCoreType() == CoreTypeSingbox && c.EntryPort == extra.ListenPort {
 			continue

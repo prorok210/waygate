@@ -612,6 +612,11 @@ func validateL4PrimaryTargetPortCollision(c ChainConfig, termVN validatedNode) e
 			return fmt.Errorf("xray: chain %d L4 target port %d collides with named client_inbound %q on node %q", c.ID, targetPort, extra.tag, termVN.cfg.Name)
 		}
 	}
+	for _, tin := range termVN.hints.transitInbounds {
+		if tin.enabled && tin.port == targetPort {
+			return fmt.Errorf("xray: chain %d L4 target port %d collides with named transit_inbound %q on node %q", c.ID, targetPort, tin.tag, termVN.cfg.Name)
+		}
+	}
 	return nil
 }
 
@@ -622,6 +627,11 @@ func validateDirectPrimaryPortCollision(c ChainConfig, entryVN validatedNode) er
 	for _, extra := range entryVN.hints.clientInbounds {
 		if extra.enabled && extra.port == c.EntryPort {
 			return fmt.Errorf("xray: chain %d entry_port %d collides with named client_inbound %q on node %q", c.ID, c.EntryPort, extra.tag, entryVN.cfg.Name)
+		}
+	}
+	for _, tin := range entryVN.hints.transitInbounds {
+		if tin.enabled && tin.port == c.EntryPort {
+			return fmt.Errorf("xray: chain %d entry_port %d collides with named transit_inbound %q on node %q", c.ID, c.EntryPort, tin.tag, entryVN.cfg.Name)
 		}
 	}
 	return nil
@@ -1753,6 +1763,11 @@ func (b *graphNodeBuilder) validateAndResolveClientGroup(
 ) (string, error) {
 	if g.listenPort == transitPort {
 		return "", fmt.Errorf("xray: node %q client port %d collides with transit_port (%d)", b.vn.cfg.Name, g.listenPort, transitPort)
+	}
+	for _, tin := range b.vn.hints.transitInbounds {
+		if tin.enabled && g.listenPort == tin.port {
+			return "", fmt.Errorf("xray: node %q client port %d collides with transit_inbound %q (%d)", b.vn.cfg.Name, g.listenPort, tin.tag, tin.port)
+		}
 	}
 	if prev, exists := b.usedPorts[g.listenPort]; exists {
 		return "", fmt.Errorf("xray: node %q client port %d collides with %s (%d)", b.vn.cfg.Name, g.listenPort, prev, g.listenPort)
