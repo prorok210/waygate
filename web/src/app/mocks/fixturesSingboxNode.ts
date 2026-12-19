@@ -31,6 +31,7 @@ export const MOCK_SINGBOX_NODE: NodeDTO = {
         tls_cert_file: '/etc/sing-box/cert.pem',
         tls_key_file: '/etc/sing-box/key.pem',
         tls_sni: 'edge-nl-05.example.com',
+        masquerade: 'file:///var/lib/cover-site',
         port_hopping: '20000-20020',
         up_mbps: 200,
         down_mbps: 500,

@@ -4,6 +4,7 @@ import { cn } from '@/common/cn';
 import { formatHostPort } from '@/common/format';
 import { Drawer, NavChains, Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { formatSingboxMasqueradeSummary } from '../model/singboxMasquerade';
 import { resolveSingboxInboundDisplay } from '../model/singboxModel';
 import { getProtocolToneClass } from '../model/transportTone';
 import { CopyableSpecValue, SpecRow } from './NodeCoreReadOnlyParts';
@@ -231,7 +232,7 @@ export function NodeSingboxInboundDetailDrawer({
                 <SpecRow label={t('cores.singboxForm.masqueradeLabel')}>
                   <CopyableSpecValue
                     label={t('cores.singboxForm.masqueradeLabel')}
-                    value={inbound.masquerade}
+                    value={formatSingboxMasqueradeSummary(inbound.masquerade)}
                   />
                 </SpecRow>
               ) : null}

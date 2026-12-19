@@ -140,7 +140,7 @@ type parsedClientInbound struct {
 	protocol                 string
 	listen                   string
 	tlsInsecure              bool
-	masquerade               string
+	masquerade               *SingboxMasquerade
 	obfs                     string
 	obfsPassword             string
 	portHopping              string
@@ -199,7 +199,7 @@ type resolvedClientInbound struct {
 	protocol                 string
 	listen                   string
 	tlsInsecure              bool
-	masquerade               string
+	masquerade               *SingboxMasquerade
 	obfs                     string
 	obfsPassword             string
 	portHopping              string
@@ -678,7 +678,7 @@ func resolveNamedClientInbound(vn validatedNode, item parsedClientInbound, td tr
 		grpcServiceName:          firstSubNonEmpty(item.grpcServiceName, DefaultGRPCServiceName),
 		httpUpgradePath:          firstSubNonEmpty(item.httpUpgradePath, DefaultHTTPUpgradePath),
 		httpUpgradeHost:          item.httpUpgradeHost,
-		masquerade:               item.masquerade,
+		masquerade:               item.masquerade.Clone(),
 		obfs:                     item.obfs,
 		obfsPassword:             item.obfsPassword,
 		portHopping:              item.portHopping,

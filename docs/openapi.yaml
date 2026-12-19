@@ -10036,7 +10036,7 @@ components:
           minimum: 0
           maximum: 65535
         masquerade:
-          type: string
+          $ref: "#/components/schemas/SingboxMasquerade"
         obfs:
           type: string
           enum: ["", salamander]
@@ -10074,6 +10074,75 @@ components:
         min_idle_session:
           type: integer
           minimum: 0
+
+    SingboxMasqueradeFile:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - directory
+      properties:
+        type:
+          type: string
+          enum: [file]
+        directory:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: Absolute local filesystem directory serving static files for unauthenticated HTTP/3 requests.
+          example: /var/lib/cover-site
+
+    SingboxMasqueradeProxy:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - url
+      properties:
+        type:
+          type: string
+          enum: [proxy]
+        url:
+          type: string
+          minLength: 1
+          description: Upstream http:// or https:// URL for unauthenticated HTTP/3 requests.
+          example: https://example.com
+        rewrite_host:
+          type: boolean
+          description: Rewrite the outbound Host header to match the target proxy URL hostname (defaults to false).
+
+    SingboxMasqueradeString:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+      properties:
+        type:
+          type: string
+          enum: [string]
+        status_code:
+          type: integer
+          minimum: 100
+          maximum: 599
+          example: 200
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Optional HTTP response headers returned for unauthenticated HTTP/3 requests.
+        content:
+          type: string
+          maxLength: 65536
+          description: Optional static response body returned for unauthenticated HTTP/3 requests.
+
+    SingboxMasquerade:
+      description: Hysteria 2 HTTP/3 masquerade configuration for active-probing resilience as a URL string (`http://`, `https://`, or `file:///`) or a structured sing-box masquerade object (`file`, `proxy`, or `string`).
+      oneOf:
+        - type: string
+          example: https://example.com
+        - $ref: "#/components/schemas/SingboxMasqueradeFile"
+        - $ref: "#/components/schemas/SingboxMasqueradeProxy"
+        - $ref: "#/components/schemas/SingboxMasqueradeString"
 
     SingboxTransitInboundConfig:
       type: object

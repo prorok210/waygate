@@ -2,6 +2,7 @@ import { FormField, InlineAlertBanner, Select, Switch, TextInput } from '@/commo
 import { useI18n } from '@/i18n';
 import type { SingboxInboundDraft, SingboxInboundFieldErrors } from '../../model/singboxInboundDraft';
 import { UnsignedIntInput } from './NumericFieldInput';
+import { SingboxMasqueradeFields } from './SingboxMasqueradeFields';
 
 export interface SingboxInboundProtocolFieldsProps {
   idPrefix: string;
@@ -42,23 +43,6 @@ export function SingboxInboundProtocolFields({
             />
           </FormField>
 
-          <FormField
-            id={`${idPrefix}-masquerade`}
-            label={t('cores.singboxForm.masqueradeLabel')}
-            optional
-            optionalLabel={t('common.optional')}
-            error={errors.masquerade}
-          >
-            <TextInput
-              id={`${idPrefix}-masquerade`}
-              monospace
-              hasError={Boolean(errors.masquerade)}
-              placeholder="https://example.com"
-              value={draft.masquerade}
-              onChange={(e) => onChange((p) => ({ ...p, masquerade: e.target.value }))}
-            />
-          </FormField>
-
           <FormField id={`${idPrefix}-obfs`} label={t('cores.singboxForm.obfsLabel')}>
             <Select
               id={`${idPrefix}-obfs`}
@@ -94,6 +78,8 @@ export function SingboxInboundProtocolFields({
             </FormField>
           ) : null}
         </div>
+
+        <SingboxMasqueradeFields idPrefix={idPrefix} draft={draft} errors={errors} onChange={onChange} />
 
         <details
           data-testid="singbox-inbound-advanced-protocol"
@@ -189,6 +175,8 @@ export function SingboxInboundProtocolFields({
             />
           </div>
         </div>
+
+        <SingboxMasqueradeFields idPrefix={idPrefix} draft={draft} errors={errors} onChange={onChange} />
 
         <details
           data-testid="singbox-inbound-advanced-protocol"

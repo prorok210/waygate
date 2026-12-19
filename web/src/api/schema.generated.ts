@@ -4755,7 +4755,7 @@ export type components = {
             ignore_client_bandwidth?: boolean;
             label?: string;
             listen?: string;
-            masquerade?: string;
+            masquerade?: components["schemas"]["SingboxMasquerade"];
             min_idle_session?: number;
             /** @enum {string} */
             obfs?: "" | "salamander";
@@ -4786,6 +4786,40 @@ export type components = {
             ws_host?: string;
             ws_path?: string;
             zero_rtt_handshake?: boolean;
+        };
+        /** @description Hysteria 2 HTTP/3 masquerade configuration for active-probing resilience as a URL string (`http://`, `https://`, or `file:///`) or a structured sing-box masquerade object (`file`, `proxy`, or `string`). */
+        SingboxMasquerade: string | components["schemas"]["SingboxMasqueradeFile"] | components["schemas"]["SingboxMasqueradeProxy"] | components["schemas"]["SingboxMasqueradeString"];
+        SingboxMasqueradeFile: {
+            /**
+             * @description Absolute local filesystem directory serving static files for unauthenticated HTTP/3 requests.
+             * @example /var/lib/cover-site
+             */
+            directory: string;
+            /** @enum {string} */
+            type: "file";
+        };
+        SingboxMasqueradeProxy: {
+            /** @description Rewrite the outbound Host header to match the target proxy URL hostname (defaults to false). */
+            rewrite_host?: boolean;
+            /** @enum {string} */
+            type: "proxy";
+            /**
+             * @description Upstream http:// or https:// URL for unauthenticated HTTP/3 requests.
+             * @example https://example.com
+             */
+            url: string;
+        };
+        SingboxMasqueradeString: {
+            /** @description Optional static response body returned for unauthenticated HTTP/3 requests. */
+            content?: string;
+            /** @description Optional HTTP response headers returned for unauthenticated HTTP/3 requests. */
+            headers?: {
+                [key: string]: string;
+            };
+            /** @example 200 */
+            status_code?: number;
+            /** @enum {string} */
+            type: "string";
         };
         SingboxTransitInboundConfig: {
             cdn_host?: string;
