@@ -213,6 +213,16 @@
         "$ref": "../services/core/story-docs/ui-telemetrychart.json#/components/ui-telemetrychart"
       }
     },
+    "chains-chaincanvastransitinbound": {
+      "id": "chains-chaincanvastransitinbound",
+      "name": "ChainCanvas",
+      "docgen": {
+        "$ref": "../services/core/docgen/chains-chaincanvastransitinbound.json#/components/chains-chaincanvastransitinbound"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/chains-chaincanvastransitinbound.json#/components/chains-chaincanvastransitinbound"
+      }
+    },
     "chains-chaincanvas": {
       "id": "chains-chaincanvas",
       "name": "ChainCanvas",
@@ -413,6 +423,16 @@
         "$ref": "../services/core/story-docs/nodes-singboxinboundssection.json#/components/nodes-singboxinboundssection"
       }
     },
+    "nodes-transitinboundssection": {
+      "id": "nodes-transitinboundssection",
+      "name": "InteractiveWrapper",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-transitinboundssection.json#/components/nodes-transitinboundssection"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-transitinboundssection.json#/components/nodes-transitinboundssection"
+      }
+    },
     "nodes-xrayclientinboundssection": {
       "id": "nodes-xrayclientinboundssection",
       "name": "InteractiveWrapper",
@@ -541,6 +561,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/nodes-nodetlscertscard.json#/components/nodes-nodetlscertscard"
+      }
+    },
+    "nodes-nodetransitinboundsspeccard": {
+      "id": "nodes-nodetransitinboundsspeccard",
+      "name": "NodeTransitInboundsSpecCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodetransitinboundsspeccard.json#/components/nodes-nodetransitinboundsspeccard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodetransitinboundsspeccard.json#/components/nodes-nodetransitinboundsspeccard"
       }
     },
     "nodes-nodetransportbadges": {
