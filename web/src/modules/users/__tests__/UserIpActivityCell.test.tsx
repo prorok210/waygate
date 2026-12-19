@@ -34,7 +34,7 @@ describe('UserIpActivityCell', () => {
   });
 
   it('renders compact single IP without subscription suffix and opens HoverPopover on hover and keyboard', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<UserIpActivityCell entries={[multiEntries[0]!]} />);
 
     const primary = screen.getByTestId('user-ip-activity-primary');
@@ -69,7 +69,7 @@ describe('UserIpActivityCell', () => {
   });
 
   it('renders +N more pill for multiple IPs and lists every entry with subscription and status in popover', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<UserIpActivityCell entries={multiEntries} />);
 
     expect(screen.getByTestId('user-ip-activity-primary')).toHaveTextContent('192.0.2.84');

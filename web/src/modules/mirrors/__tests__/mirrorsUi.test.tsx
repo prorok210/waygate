@@ -44,7 +44,7 @@ describe('Mirrors UI flows (MSW)', () => {
   });
 
   it('deploys via bound zone + auto-generated Mirror Subdomain, edits on row click, and exposes direct Check/Disable/Delete actions without 3-dots or table Renew TLS', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<MirrorsSettingsTab nodes={MIXED_NODES} />, {
       route: '/',
       routes: [
@@ -131,7 +131,7 @@ describe('Mirrors UI flows (MSW)', () => {
   });
 
   it('supports Renew TLS inside Edit Drawer, manual domain mode, and hides Cloudflare proxy for non-Cloudflare DNS', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<MirrorsSettingsTab nodes={MIXED_NODES} />, {
       route: '/',
       routes: [
@@ -170,7 +170,7 @@ describe('Mirrors UI flows (MSW)', () => {
   });
 
   it('auto-selects :443 listen modes by core_type and renders Stage 3 preflight drop-in & exit_sni_mux hints', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const xrayMuxNode: NodeDTO = {
       ...MOCK_NODES[0]!,
       id: 1,
@@ -230,7 +230,7 @@ describe('Mirrors UI flows (MSW)', () => {
   });
 
   it('binds Cloudflare zones in Settings → Mirrors and saves directly with Save Mirror Settings (auto-closing picker)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<MirrorDefaultsSettingsTab />, {
       route: '/settings',
       routes: [
@@ -263,7 +263,7 @@ describe('Mirrors UI flows (MSW)', () => {
   });
 
   it('smoothly transitions mirror row from Provisioning to Active and Error when mirrors query refreshes after SSE update', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let currentMirror: MirrorDTO | null = null;
 
     server.use(

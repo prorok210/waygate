@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,9 +27,26 @@ export function resolveExistingAncestorRealpath(targetPath: string): string {
   return missingSegments.length > 0 ? path.join(realBase, ...missingSegments) : realBase;
 }
 
-export function resolveScratchTmpDir(env: NodeJS.ProcessEnv = process.env): string {
+/**
+ * Derives a short deterministic identifier for a repository checkout or git worktree
+ * so concurrent E2E runs across sibling worktrees never overwrite each other's
+ * cached binaries, PKI directory, or shared runtime metadata.
+ */
+export function resolveWorkspaceId(repoRoot: string = REPO_ROOT): string {
+  return crypto
+    .createHash('sha256')
+    .update(resolveExistingAncestorRealpath(repoRoot))
+    .digest('hex')
+    .slice(0, 12);
+}
+
+export function resolveScratchTmpDir(
+  env: NodeJS.ProcessEnv = process.env,
+  repoRoot: string = REPO_ROOT,
+): string {
   const configured = env.WAYGATE_E2E_TMP?.trim() || env.TEAMWORK_TMP?.trim();
-  const rawTarget = configured || path.join(fs.realpathSync(os.tmpdir()), 'waygate-e2e');
+  const rawTarget =
+    configured || path.join(fs.realpathSync(os.tmpdir()), 'waygate-e2e', resolveWorkspaceId(repoRoot));
   return resolveExistingAncestorRealpath(rawTarget);
 }
 

@@ -132,7 +132,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('renders 3-column Identity header (OS | Agent | Core), Endpoints & Associations, host-only SubHeaderStrip actions, and 4-tab roving order', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const detailSpy = vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         node: makeNode({
@@ -317,7 +317,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('degrades host info section gracefully on 502 with Retry Host Info while keeping other tabs working', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     const hostSpy = vi.spyOn(nodesApi, 'hostinfo').mockRejectedValueOnce(
       new ApiError({
@@ -343,7 +343,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('shows Reboot solely in SubHeaderStrip when provider supports it and triggers IP check + rotate-ip on Providers tab', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         ip_provider: {
@@ -401,7 +401,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('renders a single Reboot button solely in SubHeaderStrip when can_reboot_server is true and gates reboot behind ConfirmDialog', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(ipApi, 'listChecks').mockResolvedValue({ items: [] });
     vi.spyOn(ipApi, 'listRotations').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
@@ -460,7 +460,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('uses /chains?chain= deep links in Associations card and 409 delete conflict dialog', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     vi.spyOn(nodesApi, 'remove').mockRejectedValue(
       new ApiError({ status: 409, code: 'conflict', error: 'node referenced by chain eu-transit-01' }),
@@ -486,7 +486,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('hosts Sync, Restart (behind ConfirmDialog), Preview drawer, and Edit Configuration link inside Core tab', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     const syncSpy = vi.spyOn(nodesApi, 'sync').mockResolvedValue({
       ok: true,
@@ -539,7 +539,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('re-initializes EditNodeDrawer fields when navigating directly between cached nodes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const detail1 = makeNodeDetail({
       node: makeNode({ id: 1, name: 'edge-eu-01', host_label_base: 'DE Edge', public_ipv4: '198.51.100.11' }),
     });
@@ -604,7 +604,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('resets Telemetry chart data table view mode when switching directly between cached nodes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const detail1 = makeNodeDetail({ node: makeNode({ id: 1, name: 'edge-eu-01' }) });
     const detail2 = makeNodeDetail({
       node: makeNode({ id: 2, name: 'edge-us-02', public_ipv4: '198.51.100.22' }),
@@ -686,7 +686,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('deactivates active core via ConfirmDialog and surfaces localized 409 Conflict dialog with blocking chain links', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     const switchCoreSpy = vi
       .spyOn(nodesApi, 'switchCore')
@@ -742,7 +742,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('uses distinct localized deletion heading, close label, and chain enabled/disabled labels in RU delete 409 dialog', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         chains: [
@@ -802,7 +802,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('shows Core Setup on core_type="none" node with links to dedicated /nodes/$id/core/edit?driver=... pages', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const unconfiguredNode = makeNode({
       id: 1,
       name: 'agent-only-01',
@@ -857,7 +857,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('shows clickable active install notice when viewing Overview and switches to Core tab on click', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     vi.spyOn(nodesApi, 'getCoreInstallStatus').mockResolvedValue({
       job_id: 'inst-active-1',
@@ -883,7 +883,7 @@ describe('NodeDetailPage (S05)', () => {
   });
 
   it('keeps 4 clean tabs on reverse-tunnel nodes and opens Deploy Subscription Mirror drawer from Associations card', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const reverseNode = makeNode({
       id: 4,
       name: 'standby-fi-04',

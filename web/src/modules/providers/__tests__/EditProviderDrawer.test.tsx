@@ -24,7 +24,7 @@ describe('EditProviderDrawer', () => {
   });
 
   it('auto-loads Cloudflare zones with stored provider_id, shows scopes note, guards secret, and patches selected zone without touching token', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onClose = vi.fn();
     const onUpdated = vi.fn();
     const onSelectNode = vi.fn();
@@ -105,7 +105,7 @@ describe('EditProviderDrawer', () => {
   });
 
   it('supports explicit secret replacement with autocomplete="new-password" and visible secondary Cancel replacement button', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(
       <EditProviderDrawer provider={CF_PROVIDER} descriptor={CF_DESCRIPTOR} onClose={vi.fn()} />,
     );
@@ -130,7 +130,7 @@ describe('EditProviderDrawer', () => {
   });
 
   it('runs Test Connection with provider_id (sending "" when zone cleared) and still allows Save Changes when connection test fails', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onClose = vi.fn();
     const onConnectionTested = vi.fn();
 
@@ -281,7 +281,7 @@ describe('EditProviderDrawer', () => {
   });
 
   it('shows retryable catalog load error, preserves edits on background updated_at change, and resets state when switching provider instances', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onRetryCatalog = vi.fn();
 
     const { rerender } = renderWithProviders(
@@ -355,7 +355,7 @@ describe('EditProviderDrawer', () => {
   });
 
   it('auto-expands collapsed Advanced section when a required advanced field fails validation', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const pluginWithRequiredAdvanced = {
       ...CF_DESCRIPTOR,
       kind: 'adv-plugin',

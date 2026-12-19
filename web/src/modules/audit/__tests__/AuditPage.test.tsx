@@ -30,7 +30,7 @@ function makeAuditEntries(count: number, startId = 1): AuditDTO[] {
 function renderAuditPage(initialEntry = '/audit') {
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: false },
+      queries: { retry: false, gcTime: 0 },
     },
   });
 
@@ -54,7 +54,7 @@ describe('AuditPage (S14)', () => {
   });
 
   it('uses limit+1 pagination (requests 51 for pageSize 50), enables Next on 51 items, and never fabricates total', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const listSpy = vi
       .spyOn(auditApi, 'list')
       .mockResolvedValueOnce({ items: makeAuditEntries(51, 1) })
@@ -104,7 +104,7 @@ describe('AuditPage (S14)', () => {
   });
 
   it('offers only 50/100/250 page sizes (never 500), demotes Apply Filters to Secondary, and resets page to 0 when filters change', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const listSpy = vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(51, 1) });
 
     renderAuditPage('/audit?limit=50&offset=100');
@@ -136,7 +136,7 @@ describe('AuditPage (S14)', () => {
   });
 
   it('opens 480px AuditDetailDrawer JSON meta drawer on Inspect click', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(1, 77) });
 
     renderAuditPage('/audit');
@@ -153,7 +153,7 @@ describe('AuditPage (S14)', () => {
   });
 
   it('resets applied filters and offset to 0 when Clear is clicked', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const listSpy = vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(5, 1) });
 
     renderAuditPage('/audit?actor=ops-admin&target_kind=node&limit=50&offset=50');
@@ -177,11 +177,11 @@ describe('AuditPage (S14)', () => {
   });
 
   it('resynchronizes pagination when URL ?offset=0 changes externally and avoids double fetch on pageSize change', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const listSpy = vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(51, 1) });
     const queryClient = new QueryClient({
       defaultOptions: {
-        queries: { retry: false },
+        queries: { retry: false, gcTime: 0 },
       },
     });
 
@@ -256,7 +256,7 @@ describe('AuditPage (S14)', () => {
   });
 
   it('renders compact always-visible AuditFiltersBar with custom Select, zero raw selects, and conditional ghost Clear', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(3, 1) });
 
     renderAuditPage('/audit');

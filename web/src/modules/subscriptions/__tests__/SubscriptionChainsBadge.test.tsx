@@ -59,7 +59,7 @@ describe('SubscriptionChainsBadge', () => {
   });
 
   it('shows first maxVisible chain names and opens popover on hover over +N more showing remaining chains without UUIDs', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<SubscriptionChainsBadge chains={sampleChains} />);
 
     expect(screen.getByRole('link', { name: 'eu-xhttp-relay' })).toHaveAttribute('href', '/chains/7');
@@ -104,7 +104,7 @@ describe('SubscriptionChainsBadge', () => {
   });
 
   it('toggles popover on click/tap without bubbling to parent row click and stops propagation on direct chain links', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onParentClick = vi.fn();
 
     renderWithProviders(
@@ -134,7 +134,7 @@ describe('SubscriptionChainsBadge', () => {
   });
 
   it('opens on keyboard Enter, allows Tab focus onto every hidden chain link, and restores trigger focus on Escape', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<SubscriptionChainsBadge chains={sampleChains} />);
 
     const trigger = screen.getByTestId('subscription-chains-trigger');
@@ -167,7 +167,7 @@ describe('SubscriptionChainsBadge', () => {
   });
 
   it('localizes 0-chain pill, +more trigger, and popover heading in Russian', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { unmount } = renderWithProviders(<SubscriptionChainsBadge chains={[]} />, { lang: 'ru' });
     expect(screen.getByTestId('subscription-chains-empty')).toHaveTextContent('0 цепочек');
     unmount();

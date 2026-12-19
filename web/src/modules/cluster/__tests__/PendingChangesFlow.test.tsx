@@ -48,7 +48,7 @@ function jsonResp(payload: unknown, status = 200): Response {
 function renderHarness() {
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: false },
+      queries: { retry: false, gcTime: 0 },
       mutations: { retry: false },
     },
   });
@@ -96,7 +96,7 @@ describe('Cluster explicit pending changes flow', () => {
   });
 
   it('shows bar, opens modal with node details, and clears bar on Apply & Restart', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     markAllEnabledMockNodesPending('config_changed');
     renderHarness();
 
@@ -118,7 +118,7 @@ describe('Cluster explicit pending changes flow', () => {
   });
 
   it('keeps modal open with error on partial/apply failure and allows retry', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     markAllEnabledMockNodesPending('config_changed');
     setMockClusterApplyError('dial tcp 198.51.100.10:9223: connect: connection refused');
     renderHarness();

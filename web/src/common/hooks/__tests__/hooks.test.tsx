@@ -1,10 +1,13 @@
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useDiscardConfirm } from '../useDiscardConfirm';
 import { useLimitPlusOnePagination } from '../useLimitPlusOnePagination';
 import { useReducedMotion } from '../useReducedMotion';
 
 describe('common/hooks', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('useLimitPlusOnePagination slices limit+1 rows and clamps pageSize', () => {
     const { result } = renderHook(() => useLimitPlusOnePagination({ pageSize: 2 }));
     expect(result.current.requestLimit).toBe(3);

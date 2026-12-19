@@ -97,7 +97,7 @@ export const ManagedAcmeMobile390 = meta.story({
 });
 
 export const ManagedAcmeRussian = meta.story({
-  globals: { lang: 'ru' },
+  globals: { locale: 'ru' },
   render: () => <StatefulSingboxInbounds initialConfig={managedAcmeConfig} />,
 });
 

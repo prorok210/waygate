@@ -43,7 +43,7 @@ function HAProxySectionsHarness({ initial = {} }: { initial?: Record<string, unk
 
 describe('Node Core numeric and range inputs', () => {
   it('uses clean explicit placeholders (no Default(...) wrappers) and rejects letters in all Keepalive inputs', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<XraySectionsHarness />);
 
     const keepAlive = screen.getByLabelText(/XMux hKeepAlivePeriod/i) as HTMLInputElement;
@@ -81,7 +81,7 @@ describe('Node Core numeric and range inputs', () => {
   });
 
   it('allows clearing and retyping Transit Port and Cover TLS Port while blocking letters and validating bounds', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<XraySectionsHarness initial={{ transit_port: 9444 }} />);
 
     const transitPort = screen.getByLabelText(/Transit Port/i) as HTMLInputElement;
@@ -99,7 +99,7 @@ describe('Node Core numeric and range inputs', () => {
   });
 
   it('blocks letters in Inbound Drawer port, x_padding_bytes, cover_tls_port, and cdn_port', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onApply = vi.fn();
     renderWithProviders(
       <XrayClientInboundDrawer
@@ -140,7 +140,7 @@ describe('Node Core numeric and range inputs', () => {
   });
 
   it('blocks letters and allows clearing in HAProxy port and limit fields', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<HAProxySectionsHarness />);
 
     const portInput = screen.getByLabelText(/Default Listen Port/i) as HTMLInputElement;

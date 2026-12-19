@@ -41,7 +41,7 @@ function renderAccountPage(options?: {
 }) {
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: false },
+      queries: { retry: false, gcTime: 0 },
       mutations: { retry: false },
     },
   });
@@ -93,7 +93,7 @@ describe('AccountPage (S15)', () => {
   });
 
   it('defaults to security tab and supports keyboard tab navigation via common Tabs', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       jsonResponse({
         items: [
@@ -137,7 +137,7 @@ describe('AccountPage (S15)', () => {
   });
 
   it('prompts dirty guard dialog when switching tabs with unsaved password input', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ items: [] }));
 
     renderAccountPage();
@@ -157,7 +157,7 @@ describe('AccountPage (S15)', () => {
   });
 
   it('validates password strength, conditionally renders totp_code, and syncs CSRF on change-password', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let latestSnap: {
       admin: AdminIdentity | null;
       csrfToken: string | null;
@@ -217,7 +217,7 @@ describe('AccountPage (S15)', () => {
   });
 
   it('handles TOTP setup QR safely, syncs admin.totp_enabled + CSRF, and enforces blocking 8 recovery codes dialog', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let latestSnap: {
       admin: AdminIdentity | null;
       csrfToken: string | null;
@@ -333,7 +333,7 @@ describe('AccountPage (S15)', () => {
   });
 
   it('keeps disable 2FA dialog open on 400 error and syncs AuthContext on 200', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let latestSnap: {
       admin: AdminIdentity | null;
       csrfToken: string | null;
@@ -391,7 +391,7 @@ describe('AccountPage (S15)', () => {
   });
 
   it('lists active sessions, guards current session, revokes single session with string ID, and revokes others', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/auth/sessions') && (!init?.method || init.method === 'GET')) {

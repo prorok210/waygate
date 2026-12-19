@@ -51,7 +51,7 @@ const sampleCerts: NodeTLSCertDTO[] = [
 const meta = preview.meta({
   title: 'Nodes/NodeTlsCertsCard',
   component: NodeTlsCertsCard,
-  parameters: { layout: 'padded' },
+  parameters: { layout: 'padded', useMsw: true },
   args: {
     node: baseNode,
     coreConfig: baseNode.core_config,
@@ -143,7 +143,7 @@ export const LongDomainAndErrorMobile = meta.story({
 });
 
 export const RussianLocale = meta.story({
-  globals: { lang: 'ru' },
+  globals: { locale: 'ru' },
   beforeEach({ msw }) {
     msw.use(
       http.get(`/api/v1/nodes/${baseNode.id}/tls-certs`, () => HttpResponse.json({ items: sampleCerts })),

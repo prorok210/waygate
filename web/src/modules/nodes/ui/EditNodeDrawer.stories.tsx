@@ -10,7 +10,7 @@ const reverseNode = MOCK_NODES[3]!;
 const meta = preview.meta({
   title: 'Nodes/EditNodeDrawer',
   component: EditNodeDrawer,
-  parameters: { layout: 'fullscreen' },
+  parameters: { layout: 'fullscreen', useMsw: true },
   beforeEach({ msw }) {
     msw.use(...handlers);
   },

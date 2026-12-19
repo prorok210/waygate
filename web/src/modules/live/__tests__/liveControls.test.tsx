@@ -12,7 +12,7 @@ function SyncWarningHost() {
 
 describe('LiveStatusPill', () => {
   it('renders Live state and invokes onTogglePaused when Pause is clicked', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onTogglePaused = vi.fn();
 
     renderWithProviders(<LiveStatusPill state="live" paused={false} onTogglePaused={onTogglePaused} />);
@@ -26,7 +26,7 @@ describe('LiveStatusPill', () => {
   });
 
   it('renders Paused state with localized RU copy when lang is ru', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onTogglePaused = vi.fn();
 
     renderWithProviders(<LiveStatusPill state="paused" paused onTogglePaused={onTogglePaused} />, {
@@ -42,7 +42,7 @@ describe('LiveStatusPill', () => {
   });
 
   it('shows Reconnect button in polling state and calls onReconnect', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onReconnect = vi.fn();
 
     renderWithProviders(<LiveStatusPill state="polling" onReconnect={onReconnect} />);

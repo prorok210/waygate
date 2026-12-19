@@ -99,7 +99,7 @@ describe('TelemetryChart responsive width (Recharts ResponsiveContainer)', () =>
   });
 
   it('adapts Recharts SVG width, plot geometry, and ResizeObserver lifecycle across container resizes and view toggles', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let mockWidth = 960;
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
       configurable: true,

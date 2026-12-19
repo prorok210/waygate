@@ -1,12 +1,16 @@
 import type { ReactElement, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within, type RenderOptions, type RenderResult } from '@testing-library/react';
-import type { UserEvent } from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider, type Lang } from '@/i18n';
 import { TestMemoryRouter, type TestRouteDef } from './TestMemoryRouter';
 
 export type { TestRouteDef };
+
+export function createUser(): UserEvent {
+  return userEvent.setup({ delay: null });
+}
 
 export function createTestQueryClient(): QueryClient {
   return new QueryClient({

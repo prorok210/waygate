@@ -7,7 +7,19 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test as base, type BrowserContext, type Page, type Request } from '@playwright/test';
 import { Client as PgClient } from 'pg';
-import { ApiTestClient, ApiTestError, apiSeed, loginViaAPI, loginViaUI, resetTestState } from './auth';
+import {
+  ApiTestClient,
+  ApiTestError,
+  apiSeed,
+  dismissAllToasts,
+  expectToast,
+  generateInvalidTotpCode,
+  loginViaAPI,
+  loginViaUI,
+  resetRuntimeSettings,
+  resetTestState,
+  waitForSafeTotpWindow,
+} from './auth';
 import {
   createMockAgentClient,
   MockAgentServer,
@@ -67,12 +79,16 @@ export interface RuntimeMetadata {
   agentAddr: string;
   secondaryAgentPort: number;
   secondaryAgentAddr: string;
+  tertiaryAgentPort: number;
+  tertiaryAgentAddr: string;
   mockAgentControlUrl?: string;
   secondaryMockAgentControlUrl?: string;
+  tertiaryMockAgentControlUrl?: string;
   adminUsername: string;
   adminPassword: string;
   waygatedPid?: number;
   vitePid?: number;
+  ownerPid?: number;
 }
 
 export interface StartHarnessOptions {
@@ -106,11 +122,13 @@ export interface HarnessInstance {
   readonly subUrl: string;
   readonly agentAddr: string;
   readonly secondaryAgentAddr: string;
+  readonly tertiaryAgentAddr: string;
   readonly adminCredentials: { username: string; password: string };
   readonly pkiDir: string;
   readonly dataDir: string;
   readonly mockAgent: MockAgentHandle;
   readonly secondaryMockAgent: MockAgentHandle;
+  readonly tertiaryMockAgent: MockAgentHandle;
   readonly isUnreachableMode: boolean;
   startAdditionalMockAgent(options?: AdditionalMockAgentOptions): Promise<MockAgentServer>;
   setUnreachableApi(unreachable: boolean): Promise<void>;
@@ -238,26 +256,211 @@ export async function allocateDistinctPorts(count: number): Promise<number[]> {
   }
 }
 
+const REPO_WAYGATED_BIN_PATH = path.join(REPO_ROOT, 'bin', 'waygated');
+const PKI_CACHE_DIR = path.join(SCRATCH_TMP_DIR, 'pki-cache');
+
+const STATIC_MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.txt': 'text/plain; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+};
+
+let cachedWaygatedEmbedInfo: { binPath: string; embedded: boolean } | null = null;
+let pkiCacheReadyPromise: Promise<void> | null = null;
+
+async function isBinaryEmbedweb(binPath: string): Promise<boolean> {
+  if (cachedWaygatedEmbedInfo && cachedWaygatedEmbedInfo.binPath === binPath) {
+    return cachedWaygatedEmbedInfo.embedded;
+  }
+  try {
+    const { stdout } = await execFileAsync(binPath, ['--version'], { cwd: REPO_ROOT, timeout: 10_000 });
+    const embedded = stdout.includes('web_embedded=true');
+    cachedWaygatedEmbedInfo = { binPath, embedded };
+    return embedded;
+  } catch {
+    return false;
+  }
+}
+
+function isExecutableFile(filePath: string): boolean {
+  if (!fs.existsSync(filePath)) return false;
+  const stat = fs.statSync(filePath);
+  return stat.isFile() && (stat.mode & 0o111) !== 0;
+}
+
 export async function ensureWaygatedBinary(forceRebuild = false): Promise<string> {
   fs.mkdirSync(SCRATCH_TMP_DIR, { recursive: true, mode: 0o700 });
   assertNoSymlinksOnPath(SCRATCH_TMP_DIR);
 
-  if (!forceRebuild && fs.existsSync(WAYGATED_BIN_PATH)) {
-    const stat = fs.statSync(WAYGATED_BIN_PATH);
-    if (stat.isFile() && (stat.mode & 0o111) !== 0) {
-      return WAYGATED_BIN_PATH;
+  const hasWebDist = fs.existsSync(path.join(WEB_ROOT, 'dist', 'index.html'));
+  const configuredBin = process.env.WAYGATE_E2E_BIN?.trim();
+  if (configuredBin && isExecutableFile(configuredBin)) {
+    return configuredBin;
+  }
+
+  if (!forceRebuild) {
+    if (isExecutableFile(WAYGATED_BIN_PATH)) {
+      if (!hasWebDist || (await isBinaryEmbedweb(WAYGATED_BIN_PATH))) {
+        return WAYGATED_BIN_PATH;
+      }
+    }
+    if (isExecutableFile(REPO_WAYGATED_BIN_PATH)) {
+      if (!hasWebDist || (await isBinaryEmbedweb(REPO_WAYGATED_BIN_PATH))) {
+        return REPO_WAYGATED_BIN_PATH;
+      }
     }
   }
 
-  await execFileAsync('go', ['build', '-trimpath', '-o', WAYGATED_BIN_PATH, './cmd/waygated'], {
+  const buildArgs = hasWebDist
+    ? ['build', '-trimpath', '-tags', 'embedweb', '-o', WAYGATED_BIN_PATH, './cmd/waygated']
+    : ['build', '-trimpath', '-o', WAYGATED_BIN_PATH, './cmd/waygated'];
+
+  await execFileAsync('go', buildArgs, {
     cwd: REPO_ROOT,
     timeout: 120_000,
   });
+  cachedWaygatedEmbedInfo = { binPath: WAYGATED_BIN_PATH, embedded: hasWebDist };
 
   return WAYGATED_BIN_PATH;
 }
 
+function enforcePkiPermissions(rootDir: string): void {
+  fs.chmodSync(rootDir, 0o700);
+  for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
+    const full = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      enforcePkiPermissions(full);
+    } else if (entry.isFile()) {
+      fs.chmodSync(full, 0o600);
+    }
+  }
+}
+
+async function ensureCachedPkiDir(binPath: string): Promise<string> {
+  const readyMarker = path.join(PKI_CACHE_DIR, 'nodes', 'mock-node-3.crt');
+  if (fs.existsSync(readyMarker)) {
+    return PKI_CACHE_DIR;
+  }
+  if (!pkiCacheReadyPromise) {
+    pkiCacheReadyPromise = (async () => {
+      const uniqueTag = `${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+      const stagingPkiDir = path.join(SCRATCH_TMP_DIR, `pki-cache-staging-${uniqueTag}`);
+      const initDataDir = path.join(SCRATCH_TMP_DIR, `pki-cache-data-${uniqueTag}`);
+      fs.mkdirSync(initDataDir, { recursive: true, mode: 0o700 });
+      try {
+        const baseEnv = buildWaygatedEnv({
+          WAYGATE_DATA_DIR: initDataDir,
+          WAYGATE_PKI_DIR: stagingPkiDir,
+        });
+        await runWaygatedCli(binPath, ['pki', 'init', '--pki-dir', stagingPkiDir], baseEnv);
+        for (const certName of DEFAULT_CERT_NAMES) {
+          await runWaygatedCli(
+            binPath,
+            ['pki', 'issue-node', '--pki-dir', stagingPkiDir, '--name', certName, '--ip', '127.0.0.1'],
+            baseEnv,
+          );
+        }
+        enforcePkiPermissions(stagingPkiDir);
+        try {
+          fs.renameSync(stagingPkiDir, PKI_CACHE_DIR);
+        } catch (renameErr) {
+          // Another concurrent run may have populated PKI_CACHE_DIR first.
+          if (!fs.existsSync(readyMarker)) {
+            throw renameErr;
+          }
+          fs.rmSync(stagingPkiDir, { recursive: true, force: true });
+        }
+      } catch (err) {
+        fs.rmSync(stagingPkiDir, { recursive: true, force: true });
+        throw err;
+      } finally {
+        fs.rmSync(initDataDir, { recursive: true, force: true });
+      }
+    })().catch((err) => {
+      pkiCacheReadyPromise = null;
+      throw err;
+    });
+  }
+  await pkiCacheReadyPromise;
+  return PKI_CACHE_DIR;
+}
+
+async function startStaticSpaProxy(
+  distDir: string,
+  apiTargetPort: number,
+  listenPort: number,
+): Promise<http.Server> {
+  const indexHtmlPath = path.join(distDir, 'index.html');
+  const resolvedDist = path.resolve(distDir);
+  const srv = http.createServer((req, res) => {
+    const rawUrl = req.url ?? '/';
+    const urlPath = rawUrl.split('?', 1)[0] ?? '/';
+    if (urlPath.startsWith('/api/') || urlPath.startsWith('/sub/')) {
+      const proxyReq = http.request(
+        {
+          hostname: '127.0.0.1',
+          port: apiTargetPort,
+          path: rawUrl,
+          method: req.method,
+          headers: { ...req.headers, host: `127.0.0.1:${apiTargetPort}` },
+        },
+        (proxyRes) => {
+          res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
+          proxyRes.pipe(res);
+        },
+      );
+      proxyReq.on('error', () => {
+        if (!res.headersSent) {
+          const payload = JSON.stringify({ code: 'service_unavailable', error: 'control plane unreachable' });
+          res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(payload);
+        } else {
+          res.end();
+        }
+      });
+      req.pipe(proxyReq);
+      return;
+    }
+
+    const rel = urlPath.replace(/^\/+/, '');
+    const candidate = path.resolve(resolvedDist, rel || 'index.html');
+    let targetFile = indexHtmlPath;
+    if (candidate.startsWith(resolvedDist) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      targetFile = candidate;
+    }
+    const ext = path.extname(targetFile).toLowerCase();
+    res.writeHead(200, { 'Content-Type': STATIC_MIME_TYPES[ext] ?? 'application/octet-stream' });
+    fs.createReadStream(targetFile).pipe(res);
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    srv.once('error', reject);
+    srv.listen(listenPort, '127.0.0.1', () => {
+      srv.off('error', reject);
+      resolve();
+    });
+  });
+  return srv;
+}
+
 export async function ensureWaygateAgentBinary(forceRebuild = false): Promise<string> {
+  const overridePath = process.env.WAYGATE_E2E_AGENT_BIN?.trim();
+  if (!forceRebuild && overridePath && fs.existsSync(overridePath)) {
+    const stat = fs.statSync(overridePath);
+    if (stat.isFile() && (stat.mode & 0o111) !== 0) {
+      return overridePath;
+    }
+  }
+
   fs.mkdirSync(SCRATCH_TMP_DIR, { recursive: true, mode: 0o700 });
   assertNoSymlinksOnPath(SCRATCH_TMP_DIR);
 
@@ -457,6 +660,42 @@ export async function terminatePid(pid: number | undefined, timeoutMs = 5_000): 
   }
 }
 
+function isPidAlive(pid: number | undefined): boolean {
+  if (!pid || !Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
+export async function cleanupStaleRuntimeFiles(scratchDir: string = SCRATCH_TMP_DIR): Promise<void> {
+  if (!fs.existsSync(scratchDir)) return;
+  let entries: string[];
+  try {
+    entries = fs.readdirSync(scratchDir);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    if (name !== 'e2e-runtime.json' && !(name.startsWith('e2e-shared-') && name.endsWith('.runtime.json'))) {
+      continue;
+    }
+    const filePath = path.join(scratchDir, name);
+    try {
+      const meta = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<RuntimeMetadata>;
+      const ownerPid = meta.ownerPid ?? meta.waygatedPid;
+      if (isPidAlive(ownerPid)) {
+        continue;
+      }
+      await cleanupRuntimeFile(filePath, meta.runId);
+    } catch {
+      await cleanupRuntimeFile(filePath);
+    }
+  }
+}
+
 export async function cleanupRuntimeFile(runtimeFile: string, fallbackRunId?: string): Promise<void> {
   if (fs.existsSync(runtimeFile)) {
     try {
@@ -504,18 +743,26 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
   assertNoSymlinksOnPath(runDir);
   await createIsolatedSchema(baseDatabaseUrl, dbSchema);
 
-  const withVite = options.withVite ?? true;
+  const hasWebDist = fs.existsSync(path.join(WEB_ROOT, 'dist', 'index.html'));
+  const embeddedWaygated = await isBinaryEmbedweb(binPath);
+  const needsStaticProxy = Boolean(options.unreachableApi) || (!embeddedWaygated && hasWebDist);
+  const needsViteDev = !embeddedWaygated && !hasWebDist;
+  const withFrontendProxy =
+    options.withVite === true
+      ? !embeddedWaygated || Boolean(options.unreachableApi)
+      : needsStaticProxy || needsViteDev;
   const withReverseTunnel = options.withReverseTunnel ?? false;
   const withExamplePlugins = options.withExamplePlugins ?? false;
   const providersDir = withExamplePlugins ? path.join(runDir, 'providers.d') : undefined;
-  const portCount = 4 + (withVite ? 1 : 0) + (withReverseTunnel ? 1 : 0);
+  const portCount = 5 + (withFrontendProxy ? 1 : 0) + (withReverseTunnel ? 1 : 0);
   const ports = await allocateDistinctPorts(portCount);
   const adminPort = ports[0]!;
   const subPort = ports[1]!;
   const agentPort = ports[2]!;
   const secondaryAgentPort = ports[3]!;
-  let nextPortIdx = 4;
-  const vitePort = withVite ? ports[nextPortIdx++]! : 0;
+  const tertiaryAgentPort = ports[4]!;
+  let nextPortIdx = 5;
+  const vitePort = withFrontendProxy ? ports[nextPortIdx++]! : 0;
   const tunnelPort = withReverseTunnel ? ports[nextPortIdx++]! : undefined;
   const tunnelUrl = tunnelPort ? `tls://127.0.0.1:${tunnelPort}` : undefined;
 
@@ -524,17 +771,18 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
   const metricsIntervalSec = options.metricsIntervalSec ?? 5;
   const agentTimeoutSec = options.agentTimeoutSec ?? 5;
   const certNames = Array.from(
-    new Set([...(options.certNames ?? DEFAULT_CERT_NAMES), 'mock-node-1', 'mock-node-2']),
+    new Set([...(options.certNames ?? DEFAULT_CERT_NAMES), 'mock-node-1', 'mock-node-2', 'mock-node-3']),
   );
 
   const adminApiUrl = `http://127.0.0.1:${adminPort}`;
   const subUrl = `http://127.0.0.1:${subPort}`;
-  const baseURL = withVite ? `http://127.0.0.1:${vitePort}` : adminApiUrl;
+  const baseURL = withFrontendProxy ? `http://127.0.0.1:${vitePort}` : adminApiUrl;
 
   const runtimeState: {
     waygatedBootstrapped: boolean;
     waygatedChild: ChildProcess | null;
     viteChild: ChildProcess | null;
+    staticProxyServer: http.Server | null;
     unreachableStub: http.Server | null;
     unreachableMode: boolean;
     waygatedLog: string;
@@ -543,6 +791,7 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
     waygatedBootstrapped: false,
     waygatedChild: null,
     viteChild: null,
+    staticProxyServer: null,
     unreachableStub: null,
     unreachableMode: Boolean(options.unreachableApi),
     waygatedLog: '',
@@ -569,6 +818,18 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
     },
   });
 
+  const tertiaryMockAgentServer = new MockAgentServer({
+    pkiDir,
+    certName: 'mock-node-3',
+    port: tertiaryAgentPort,
+    withControlServer: options.withAgentControlServer ?? false,
+    initialOptions: {
+      coreType: 'xray',
+      role: 'exit',
+      hostname: 'mock-node-3.example.com',
+    },
+  });
+
   const additionalMockAgents: MockAgentServer[] = [];
 
   const bootstrapWaygatedStorage = async (): Promise<void> => {
@@ -581,10 +842,13 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       WAYGATE_DB_MIN_CONNS: '0',
     });
 
-    await runWaygatedCli(binPath, ['pki', 'init', '--pki-dir', pkiDir], baseEnv);
-    fs.chmodSync(pkiDir, 0o700);
+    const cachedPki = await ensureCachedPkiDir(binPath);
+    fs.cpSync(cachedPki, pkiDir, { recursive: true });
+    enforcePkiPermissions(pkiDir);
 
+    const defaultSet = new Set<string>(DEFAULT_CERT_NAMES);
     for (const certName of certNames) {
+      if (defaultSet.has(certName)) continue;
       await runWaygatedCli(
         binPath,
         ['pki', 'issue-node', '--pki-dir', pkiDir, '--name', certName, '--ip', '127.0.0.1'],
@@ -599,8 +863,11 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       `${adminPassword}\n`,
     );
 
-    await mockAgentServer.start();
-    await secondaryMockAgentServer.start();
+    await Promise.all([
+      mockAgentServer.start(),
+      secondaryMockAgentServer.start(),
+      tertiaryMockAgentServer.start(),
+    ]);
 
     if (providersDir) {
       const exampleBin = await ensureExampleProviderBinary();
@@ -714,13 +981,18 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
     });
   };
 
-  const spawnVite = async (): Promise<void> => {
-    if (!withVite) return;
+  const spawnFrontendProxy = async (): Promise<void> => {
+    if (!withFrontendProxy) return;
+    if (hasWebDist) {
+      runtimeState.staticProxyServer = await startStaticSpaProxy(
+        path.join(WEB_ROOT, 'dist'),
+        adminPort,
+        vitePort,
+      );
+      return;
+    }
     const viteBin = path.join(WEB_ROOT, 'node_modules', '.bin', 'vite');
-    const distIndex = path.join(WEB_ROOT, 'dist', 'index.html');
-    const args = fs.existsSync(distIndex)
-      ? ['preview', '--host', '127.0.0.1', '--port', String(vitePort), '--strictPort', '--bypass-lock']
-      : ['--host', '127.0.0.1', '--port', String(vitePort), '--strictPort', '--bypass-lock'];
+    const args = ['--host', '127.0.0.1', '--port', String(vitePort), '--strictPort', '--bypass-lock'];
 
     runtimeState.viteLog = '';
     const child = spawn(viteBin, args, {
@@ -747,20 +1019,32 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
     }
   };
 
+  const stopStaticProxy = async (): Promise<void> => {
+    if (!runtimeState.staticProxyServer) return;
+    const srv = runtimeState.staticProxyServer;
+    runtimeState.staticProxyServer = null;
+    srv.closeAllConnections?.();
+    await new Promise<void>((resolve) => {
+      srv.close(() => resolve());
+    });
+  };
+
   try {
     if (runtimeState.unreachableMode) {
       await startUnreachableStub();
     } else {
       await spawnWaygatedServe();
     }
-    await spawnVite();
+    await spawnFrontendProxy();
   } catch (err) {
+    await stopStaticProxy();
     await terminateChildProcess(runtimeState.viteChild);
     await terminateChildProcess(runtimeState.waygatedChild);
     await stopUnreachableStub();
     for (const extraAgent of additionalMockAgents.splice(0).reverse()) {
       await extraAgent.stop();
     }
+    await tertiaryMockAgentServer.stop();
     await secondaryMockAgentServer.stop();
     await mockAgentServer.stop();
     await dropIsolatedSchema(baseDatabaseUrl, dbSchema).catch(() => undefined);
@@ -790,8 +1074,11 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
     agentAddr: `127.0.0.1:${agentPort}`,
     secondaryAgentPort,
     secondaryAgentAddr: `127.0.0.1:${secondaryAgentPort}`,
+    tertiaryAgentPort,
+    tertiaryAgentAddr: `127.0.0.1:${tertiaryAgentPort}`,
     mockAgentControlUrl: mockAgentServer.controlUrl,
     secondaryMockAgentControlUrl: secondaryMockAgentServer.controlUrl,
+    tertiaryMockAgentControlUrl: tertiaryMockAgentServer.controlUrl,
     adminUsername,
     adminPassword,
     waygatedPid: runtimeState.waygatedChild?.pid,
@@ -857,8 +1144,11 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
         agentAddr: `127.0.0.1:${mockAgentServer.port || agentPort}`,
         secondaryAgentPort: secondaryMockAgentServer.port || secondaryAgentPort,
         secondaryAgentAddr: `127.0.0.1:${secondaryMockAgentServer.port || secondaryAgentPort}`,
+        tertiaryAgentPort: tertiaryMockAgentServer.port || tertiaryAgentPort,
+        tertiaryAgentAddr: `127.0.0.1:${tertiaryMockAgentServer.port || tertiaryAgentPort}`,
         mockAgentControlUrl: mockAgentServer.controlUrl,
         secondaryMockAgentControlUrl: secondaryMockAgentServer.controlUrl,
+        tertiaryMockAgentControlUrl: tertiaryMockAgentServer.controlUrl,
         waygatedPid: runtimeState.waygatedChild?.pid,
         vitePid: runtimeState.viteChild?.pid,
       };
@@ -872,11 +1162,15 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
     get secondaryAgentAddr(): string {
       return `127.0.0.1:${secondaryMockAgentServer.port || secondaryAgentPort}`;
     },
+    get tertiaryAgentAddr(): string {
+      return `127.0.0.1:${tertiaryMockAgentServer.port || tertiaryAgentPort}`;
+    },
     adminCredentials: { username: adminUsername, password: adminPassword },
     pkiDir,
     dataDir,
     mockAgent: mockAgentServer,
     secondaryMockAgent: secondaryMockAgentServer,
+    tertiaryMockAgent: tertiaryMockAgentServer,
     get isUnreachableMode(): boolean {
       return runtimeState.unreachableMode;
     },
@@ -889,6 +1183,7 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       return { waygated: runtimeState.waygatedLog, vite: runtimeState.viteLog };
     },
     async stop(): Promise<void> {
+      await stopStaticProxy();
       await terminateChildProcess(runtimeState.viteChild);
       runtimeState.viteChild = null;
       await terminateChildProcess(runtimeState.waygatedChild);
@@ -897,6 +1192,7 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       for (const extraAgent of additionalMockAgents.splice(0).reverse()) {
         await extraAgent.stop();
       }
+      await tertiaryMockAgentServer.stop();
       await secondaryMockAgentServer.stop();
       await mockAgentServer.stop();
       await dropIsolatedSchema(baseDatabaseUrl, dbSchema).catch(() => undefined);
@@ -932,6 +1228,7 @@ export interface E2EWorkerFixtures {
   harness: RuntimeMetadata;
   mockAgent: MockAgentHandle;
   secondaryMockAgent: MockAgentHandle;
+  tertiaryMockAgent: MockAgentHandle;
   workerApi: ApiTestClient;
 }
 
@@ -1145,7 +1442,7 @@ async function recycleSharedWaygated(
   agents: MockAgentHandle[],
 ): Promise<void> {
   const metadata = readSharedRuntimeMetadata();
-  if (metadata.runId !== 'e2e-shared') {
+  if (!metadata.runId.startsWith('e2e-shared')) {
     throw new Error(`Refusing shared recycle for unexpected runId: ${metadata.runId}`);
   }
 
@@ -1277,6 +1574,16 @@ export const test = base.extend<E2ETestFixtures, E2EWorkerFixtures>({
     },
     { scope: 'worker' },
   ],
+  tertiaryMockAgent: [
+    async ({ harness }, provide) => {
+      if (!harness.tertiaryMockAgentControlUrl) {
+        throw new Error('Shared runtime missing tertiaryMockAgentControlUrl');
+      }
+      const client = createMockAgentClient(harness.tertiaryMockAgentControlUrl, harness.tertiaryAgentPort);
+      await provide(client);
+    },
+    { scope: 'worker' },
+  ],
   workerApi: [
     async ({ harness }, provide) => {
       const client = new ApiTestClient(harness.baseURL);
@@ -1358,9 +1665,9 @@ export const test = base.extend<E2ETestFixtures, E2EWorkerFixtures>({
     client.setCsrfToken(me.csrf_token);
     await provide(client);
   },
-  resetState: async ({ api, workerApi, mockAgent, secondaryMockAgent }, provide) => {
+  resetState: async ({ api, workerApi, mockAgent, secondaryMockAgent, tertiaryMockAgent }, provide) => {
     await provide(async () => {
-      const agents = [mockAgent, secondaryMockAgent];
+      const agents = [mockAgent, secondaryMockAgent, tertiaryMockAgent];
       try {
         await resetTestState(api, agents);
       } catch (err) {
@@ -1386,4 +1693,16 @@ export const test = base.extend<E2ETestFixtures, E2EWorkerFixtures>({
   },
 });
 
-export { ApiTestClient, apiSeed, expect, loginViaAPI, loginViaUI, resetTestState };
+export {
+  ApiTestClient,
+  apiSeed,
+  dismissAllToasts,
+  expect,
+  expectToast,
+  generateInvalidTotpCode,
+  loginViaAPI,
+  loginViaUI,
+  resetRuntimeSettings,
+  resetTestState,
+  waitForSafeTotpWindow,
+};

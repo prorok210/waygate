@@ -12,6 +12,7 @@ const haproxyDetail = buildMockNodeDetail(2)!;
 const meta = preview.meta({
   title: 'Nodes/NodeCoreTab',
   component: NodeCoreTab,
+  parameters: { useMsw: true },
   beforeEach({ msw }) {
     msw.use(...handlers);
   },
@@ -134,10 +135,10 @@ export const ActiveXrayTlsCdnSplit = meta.story({
   beforeEach({ msw }) {
     const snap = buildMockNodeConfig(1)!;
     msw.use(
-      ...handlers,
       http.get('/api/v1/nodes/1/config', () =>
         HttpResponse.json({ ...snap, core_config: tlsSplitCoreConfig }),
       ),
+      ...handlers,
     );
   },
   args: {
@@ -176,10 +177,10 @@ export const ActiveXrayNoneLoopback = meta.story({
   beforeEach({ msw }) {
     const snap = buildMockNodeConfig(1)!;
     msw.use(
-      ...handlers,
       http.get('/api/v1/nodes/1/config', () =>
         HttpResponse.json({ ...snap, core_config: noneLoopbackCoreConfig }),
       ),
+      ...handlers,
     );
   },
   args: {
@@ -236,7 +237,6 @@ const singboxMultiprotocolConfig: Record<string, unknown> = {
 };
 
 const singboxMswHandlers = [
-  ...handlers,
   http.get('/api/v1/nodes/1/config', () => {
     const snap = buildMockNodeConfig(1)!;
     return HttpResponse.json({
@@ -250,6 +250,7 @@ const singboxMswHandlers = [
       ),
     });
   }),
+  ...handlers,
 ];
 
 const singboxStoryArgs = {
@@ -317,7 +318,6 @@ export const ActiveSingboxManagedAcme = meta.story({
   beforeEach({ msw }) {
     const snap = buildMockNodeConfig(1)!;
     msw.use(
-      ...handlers,
       http.get('/api/v1/nodes/1/config', () =>
         HttpResponse.json({
           ...snap,
@@ -361,6 +361,7 @@ export const ActiveSingboxManagedAcme = meta.story({
           ],
         }),
       ),
+      ...handlers,
     );
   },
   args: {
@@ -393,10 +394,10 @@ export const ActiveXrayFlexibleGrpcTls = meta.story({
   beforeEach({ msw }) {
     const snap = buildMockNodeConfig(1)!;
     msw.use(
-      ...handlers,
       http.get('/api/v1/nodes/1/config', () =>
         HttpResponse.json({ ...snap, core_config: flexibleGrpcTlsConfig }),
       ),
+      ...handlers,
     );
   },
   args: {

@@ -3,6 +3,7 @@ import { PNG } from 'pngjs';
 import { unionRect, type Rect } from './diff.ts';
 
 const CELL = 16;
+const MIN_REGION_PIXELS = 4;
 
 function pad(png: PNG, width: number, height: number): PNG {
   if (png.width === width && png.height === height) return png;
@@ -30,28 +31,31 @@ export function diffPixels(
 
   const cols = Math.ceil(width / CELL);
   const rows = Math.ceil(height / CELL);
-  const cells = new Uint8Array(cols * rows);
+  const cellCounts = new Uint16Array(cols * rows);
+  const visited = new Uint8Array(cols * rows);
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const i = (y * width + x) * 4;
       const red = diff.data[i] === 255 && diff.data[i + 1] === 0 && diff.data[i + 2] === 0;
       const blue = diff.data[i] === 0 && diff.data[i + 1] === 160 && diff.data[i + 2] === 255;
-      if (red || blue) cells[Math.floor(y / CELL) * cols + Math.floor(x / CELL)] = 1;
+      if (red || blue) cellCounts[Math.floor(y / CELL) * cols + Math.floor(x / CELL)] += 1;
     }
   }
 
   const regions: Rect[] = [];
   const stack: number[] = [];
-  for (let start = 0; start < cells.length; start += 1) {
-    if (cells[start] !== 1) continue;
+  for (let start = 0; start < cellCounts.length; start += 1) {
+    if (cellCounts[start] === 0 || visited[start] === 1) continue;
     let minX = cols;
     let minY = rows;
     let maxX = 0;
     let maxY = 0;
+    let regionPixels = 0;
     stack.push(start);
-    cells[start] = 2;
+    visited[start] = 1;
     while (stack.length > 0) {
       const cell = stack.pop()!;
+      regionPixels += cellCounts[cell]!;
       const cx = cell % cols;
       const cy = Math.floor(cell / cols);
       minX = Math.min(minX, cx);
@@ -64,13 +68,14 @@ export function diffPixels(
           const ny = cy + dy;
           if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
           const next = ny * cols + nx;
-          if (cells[next] === 1) {
-            cells[next] = 2;
+          if (cellCounts[next]! > 0 && visited[next] === 0) {
+            visited[next] = 1;
             stack.push(next);
           }
         }
       }
     }
+    if (regionPixels < MIN_REGION_PIXELS) continue;
     regions.push({
       x: minX * CELL,
       y: minY * CELL,

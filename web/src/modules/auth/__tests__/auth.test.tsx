@@ -107,7 +107,7 @@ describe('Auth screens (S00, S01, S02)', () => {
   });
 
   it('BootScreen unreachable displays error, toggles Check wg0 checklist, and retries boot probe', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/health') {
@@ -163,7 +163,7 @@ describe('Auth screens (S00, S01, S02)', () => {
   });
 
   it('SignInPage mounts LangSwitcher and switches copy live between EN and RU', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<AuthTestHarness initialPath="/login" skipInitialBoot />);
 
     expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
@@ -179,7 +179,7 @@ describe('Auth screens (S00, S01, S02)', () => {
   });
 
   it('SignInPage authenticates 1FA, omits CSRF header, renders no HealthFooter, and navigates to returnUrl', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/health') {
@@ -293,7 +293,7 @@ describe('Auth screens (S00, S01, S02)', () => {
   });
 
   it('SignInPage -> TotpChallengePage 2FA flow stores challenge only in memory and verifies 6-digit code', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/auth/login') {
@@ -354,7 +354,7 @@ describe('Auth screens (S00, S01, S02)', () => {
   });
 
   it('TotpChallengePage supports recovery mode, fires warning toast, and handles 5-attempt lockout + Back to Sign In', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let totpCalls = 0;
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -437,7 +437,7 @@ describe('Auth screens (S00, S01, S02)', () => {
   });
 
   it('SignInPage enforces accessible validation, landmarks, and allows pasting into password input', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<AuthTestHarness initialPath="/login" skipInitialBoot />);
 
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
@@ -454,7 +454,7 @@ describe('Auth screens (S00, S01, S02)', () => {
   });
 
   it('TotpChallengePage locks verification on 401 invalid_challenge (expired challenge)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/auth/login') {
@@ -564,7 +564,7 @@ describe('Auth screens (S00, S01, S02)', () => {
   });
 
   it('TotpChallengePage pastes whitespace-padded 6-digit TOTP codes without truncation', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/auth/login') {

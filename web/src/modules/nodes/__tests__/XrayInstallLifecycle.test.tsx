@@ -28,7 +28,7 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
   });
 
   it('validates semver, 64-hex sha256, source_url allowlist, delivery toggle, and reinstall checkbox', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn();
 
     const { wrapper } = renderWithProviders(
@@ -102,7 +102,7 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
   });
 
   it('auto-selects latest sing-box release and SHA-256 from catalog and collapses advanced options', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn();
     const catalogSha = 'a3f9c81e72b04d6f81c2e5a9b4d70f3e6c8a1b2d9e4f7a0c3b6d8e1f49b2d710';
 
@@ -197,7 +197,7 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
   });
 
   it('handles 409 version_already_installed with one-click Reinstall anyway and 409 install_in_progress', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onClearError = vi.fn();
 
     const { wrapper } = renderWithProviders(

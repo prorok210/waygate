@@ -11,6 +11,7 @@ const SB_DESCRIPTOR = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')!
 const meta = preview.meta({
   title: 'Providers/EditProviderDrawer',
   component: EditProviderDrawer,
+  parameters: { useMsw: true },
   args: {
     provider: CF_PROVIDER,
     descriptor: CF_DESCRIPTOR,

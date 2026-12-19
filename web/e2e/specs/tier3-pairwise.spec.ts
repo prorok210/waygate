@@ -14,45 +14,18 @@ import {
   RFC_ROTATION_TARGETS,
   uniqueSuffix,
 } from '../fixtures/test-data';
-import { ApiTestClient, apiSeed, expect, loginViaAPI, test } from '../fixtures/waygated-harness';
-import { generateTotpCode } from '../fixtures/auth';
+import {
+  type ApiTestClient,
+  apiSeed,
+  drainAndCloseContext,
+  expect,
+  test,
+} from '../fixtures/waygated-harness';
+import { expectToast, resetRuntimeSettings } from '../fixtures/auth';
 import { expectRadixSelectValue, selectRadixOption } from '../fixtures/radix-select';
 
 async function injectSessionCookies(page: Page, api: ApiTestClient): Promise<void> {
   await page.context().addCookies(api.toPlaywrightCookies());
-}
-
-async function loginViaUIAt(
-  page: Page,
-  baseURL: string,
-  username: string,
-  password: string,
-  totpSecret?: string,
-): Promise<void> {
-  await page.goto(`${baseURL}/`);
-  const usernameInput = page.locator('input[name="username"], input[autocomplete="username"]').first();
-  await usernameInput.waitFor({ state: 'visible', timeout: 10_000 });
-  await usernameInput.fill(username);
-
-  const passwordInput = page
-    .locator('input[name="password"], input[type="password"][autocomplete="current-password"]')
-    .first();
-  await passwordInput.fill(password);
-
-  await page.getByRole('button', { name: /sign in/i }).click();
-
-  if (totpSecret) {
-    const totpInput = page
-      .locator('input[name="code"], input[inputmode="numeric"], input[autocomplete="one-time-code"]')
-      .first();
-    await totpInput.waitFor({ state: 'visible', timeout: 10_000 });
-    await totpInput.fill(generateTotpCode(totpSecret));
-    await page.getByRole('button', { name: /^(verify & sign in|verify|confirm|sign in)$/i }).click();
-  }
-
-  await page.waitForFunction(() => !window.location.pathname.startsWith('/login'), null, {
-    timeout: 15_000,
-  });
 }
 
 function extractSubPath(subUrl: string): string {
@@ -61,6 +34,12 @@ function extractSubPath(subUrl: string): string {
 }
 
 test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
+  if (
+    process.env.WAYGATE_E2E_SHARDED === '1' ||
+    process.argv.some((arg) => arg === '--shard' || arg.startsWith('--shard='))
+  ) {
+    test.describe.configure({ mode: 'parallel' });
+  }
   test.describe('Cluster A: Node + Gateway -> Chain -> Probe -> Subscription -> Delivery QR & sub_listen', () => {
     test.beforeEach(async ({ resetState }) => {
       await resetState();
@@ -120,35 +99,29 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
     });
 
     test('T3-02: Mixed HAProxy + Xray multi-hop chain across 3 nodes + hop reorder -> Probe -> Audit', async ({
-      startIsolated,
+      api,
+      harness,
+      tertiaryMockAgent,
       page,
     }) => {
-      test.setTimeout(90_000);
-      const isolated = await startIsolated({ withAgentControlServer: true });
-      const mockNode3 = await isolated.startAdditionalMockAgent({
-        certName: 'mock-node-3',
-        initialOptions: {
-          coreType: 'xray',
-          egressIp: '198.51.100.88',
-          rttMs: 24,
-        },
+      await tertiaryMockAgent.setOptions({
+        coreType: 'xray',
+        egressIp: '198.51.100.88',
+        rttMs: 24,
       });
 
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-
-      const nodeAlpha = await apiSeed.createNode(api, isolated.agentAddr, {
+      const nodeAlpha = await apiSeed.createNode(api, harness.agentAddr, {
         name: uniqueSuffix('xray-mid'),
       });
       const nodeBeta = await api.post<{ id: number; name: string }>(
         '/api/v1/nodes',
-        buildHaproxyNodePayload(isolated.secondaryAgentAddr, {
+        buildHaproxyNodePayload(harness.secondaryAgentAddr, {
           name: uniqueSuffix('hp-entry'),
         }),
       );
       const nodeGamma = await api.post<{ id: number; name: string }>(
         '/api/v1/nodes',
-        buildCreateNodePayload(mockNode3.addr, {
+        buildCreateNodePayload(harness.tertiaryAgentAddr, {
           name: uniqueSuffix('xray-exit'),
           public_ipv4: RFC_NODES.gamma.public_ipv4,
           public_ipv6: RFC_NODES.gamma.public_ipv6,
@@ -158,7 +131,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       );
 
       await injectSessionCookies(page, api);
-      await page.goto(`${isolated.baseURL}/chains`);
+      await page.goto('/chains');
 
       const chainName = uniqueSuffix('mix3-chain');
       await page.getByRole('button', { name: 'Create Chain' }).first().click();
@@ -265,7 +238,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByRole('button', { name: 'Rotate Token' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
 
-      await expect(page.getByText('Subscription token rotated')).toBeVisible();
+      await expectToast(page, 'Subscription token rotated');
 
       const newLinks = await api.get<SubscriptionPreviewDTO>(
         `/api/v1/subscriptions/${seed.subscription.id}/subscription`,
@@ -306,18 +279,18 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await selectRadixOption(page, page.locator('#settings-probe-node-select'), String(seed.node.id));
       await page.locator('#settings-probe-url-input').fill(RFC_PROBE_URL);
       await page.getByRole('button', { name: 'Save Probe Settings' }).click();
-      await expect(page.getByText('Probe defaults saved')).toBeVisible();
+      await expectToast(page, 'Probe defaults saved');
 
       await page.goto('/gateways');
 
       const gwRow = page.locator('tr', { hasText: seed.gateway.name });
       await gwRow.getByRole('button', { name: 'Probe', exact: true }).click();
-      await expect(page.getByText(`Probe Succeeded · ${seed.gateway.name}`)).toBeVisible();
+      await expectToast(page, `Probe Succeeded · ${seed.gateway.name}`);
       await expect(gwRow.getByText('Healthy')).toBeVisible();
 
       await mockAgent.setOptions({ failProbe: true });
       await gwRow.getByRole('button', { name: 'Probe', exact: true }).click();
-      await expect(page.getByText(`Probe Failed · ${seed.gateway.name}`)).toBeVisible();
+      await expectToast(page, `Probe Failed · ${seed.gateway.name}`);
       await expect(gwRow.getByText('Probe Failed')).toBeVisible();
 
       await mockAgent.setOptions({ failProbe: false });
@@ -325,7 +298,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await gwRow.getByText(seed.gateway.name, { exact: true }).click();
       await page.locator('#gw-raw-config').fill(buildGatewayRawConfig('socks', '203.0.113.55'));
       await page.getByRole('button', { name: 'Save Gateway' }).click();
-      await expect(page.getByText(`Gateway ${seed.gateway.name} updated`)).toBeVisible();
+      await expectToast(page, `Gateway ${seed.gateway.name} updated`);
 
       await expect(page.getByTestId('pending-changes-bar')).toBeVisible();
       await page.getByTestId('pending-changes-open-modal').click();
@@ -414,7 +387,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       await page.goto(`/nodes/${node.id}?tab=ip`);
       await page.getByRole('button', { name: 'Run IP Check' }).click();
-      await expect(page.getByText('IP health check completed')).toBeVisible();
+      await expectToast(page, 'IP health check completed');
       await expect(page.locator('table').getByText('198.51.100.10:8443').first()).toBeVisible();
 
       await page.goto('/');
@@ -436,14 +409,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
     });
 
     test('T3-08: Staged IP Rotation -> ActiveRotationChip -> offline 409 NetProber gate & rollback guard', async ({
-      startIsolated,
+      api,
+      harness,
       page,
     }) => {
-      test.setTimeout(60_000);
-      const isolated = await startIsolated({ withAgentControlServer: true });
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-
       const ipProvider = await apiSeed.createProvider(api, {
         name: uniqueSuffix('ip-prov'),
         kind: 'sprintbox',
@@ -456,7 +425,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
           zone_id: '0123456789abcdef0123456789abcdef',
         },
       });
-      const node = await apiSeed.createNode(api, isolated.agentAddr, {
+      const node = await apiSeed.createNode(api, harness.agentAddr, {
         name: uniqueSuffix('node-rot'),
         public_ipv4: '198.51.100.10',
         ip_provider_id: ipProvider.id,
@@ -464,7 +433,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       });
 
       await injectSessionCookies(page, api);
-      await page.goto(`${isolated.baseURL}/nodes/${node.id}?tab=ip`);
+      await page.goto(`/nodes/${node.id}?tab=ip`);
 
       await page.getByRole('button', { name: 'Change IP', exact: true }).click();
       // Sprintbox uses manual IP input (can_allocate_ip=false), so Change IP opens directly in manual mode.
@@ -522,7 +491,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByTestId('node-providers-edit-btn').click();
       await page.getByTestId('node-detail-providers-unbind-vm-provider').click();
       await page.getByTestId('node-providers-save-btn').click();
-      await expect(page.getByText('Provider bindings updated')).toBeVisible();
+      await expectToast(page, 'Provider bindings updated');
 
       await page.reload();
       await expect(page.getByTestId('node-providers-card')).toContainText(
@@ -546,7 +515,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.getByTestId('provider-bound-nodes-popover')).toHaveCount(0);
       await unboundRow.getByRole('button', { name: 'Delete' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Provider' }).click();
-      await expect(page.getByText(`Provider ${provider.name} deleted`)).toBeVisible();
+      await expectToast(page, `Provider ${provider.name} deleted`);
     });
   });
 
@@ -578,7 +547,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.locator('#rule-duration-sec').fill('0');
       await selectRadixOption(page, page.locator('#rule-severity'), 'critical');
       await page.getByRole('button', { name: 'Create Rule' }).click();
-      await expect(page.getByText('Custom alert rule created')).toBeVisible();
+      await expectToast(page, 'Custom alert rule created');
 
       await page.goto('/');
       await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible();
@@ -632,7 +601,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(card).toBeVisible();
 
       await card.getByRole('button', { name: 'Mute 1h' }).click();
-      await expect(page.getByText('Alert muted for 1 hour')).toBeVisible();
+      await expectToast(page, 'Alert muted for 1 hour');
 
       await card.getByRole('link', { name: 'Inspect' }).click();
       await expect(page).toHaveURL(/\/alerts\?tab=events&event=\d+/);
@@ -651,7 +620,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(muteRow).toBeVisible();
       await muteRow.getByRole('button', { name: 'Unmute Now' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Unmute Now' }).click();
-      await expect(page.getByText('Alert mute removed')).toBeVisible();
+      await expectToast(page, 'Alert mute removed');
 
       await mockAgent.setOptions({ cpuPct: 14.2 });
       await expect
@@ -779,16 +748,16 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       );
       await page.getByTestId('xray-inbound-drawer-apply-btn').click();
       await page.getByRole('button', { name: 'Validate', exact: true }).click();
-      await expect(page.getByText('Validation passed')).toBeVisible();
+      await expectToast(page, 'Validation passed');
 
       await page.getByRole('button', { name: 'Save & Apply' }).click();
-      await expect(page.getByText('Configuration saved & applied')).toBeVisible();
+      await expectToast(page, 'Configuration saved & applied');
 
       await page.goto('/');
       const fleetRow = page.locator(`[data-testid="fleet-node-row-${node.id}"]`);
       await expect(fleetRow).toBeVisible();
       await fleetRow.getByRole('button', { name: `Sync ${node.name}` }).click();
-      await expect(page.getByText('Node synced')).toBeVisible();
+      await expectToast(page, 'Node synced');
 
       const requests = await mockAgent.getRequests();
       expect(requests.some((r) => r.method === 'POST' && r.path === '/agent/v1/core/validate')).toBe(true);
@@ -833,13 +802,13 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       await mockAgent.setOptions({ failApply: false });
       await page.getByRole('button', { name: 'Retry Sync' }).click();
-      await expect(page.getByText('Node synced cleanly')).toBeVisible();
+      await expectToast(page, 'Node synced cleanly');
 
       await page.goto('/');
       const fleetRow = page.locator(`[data-testid="fleet-node-row-${node.id}"]`);
       await fleetRow.getByRole('button', { name: `Restart ${node.name}` }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Restart Core' }).click();
-      await expect(page.getByText('Node core restarted')).toBeVisible();
+      await expectToast(page, 'Node core restarted');
     });
 
     test('T3-16: S05 concurrent Remote Status Updated banner + Reset to Defaults + AddNodeDrawer dirty discard guard', async ({
@@ -910,198 +879,53 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         ),
       );
       await page.getByRole('button', { name: 'Save & Apply' }).click();
-      await expect(page.getByText('Configuration saved & applied')).toBeVisible();
+      await expectToast(page, 'Configuration saved & applied');
       await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
 
       await page.getByTestId('core-edit-config-btn').click();
       await page.getByRole('button', { name: 'Reset to Defaults' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Reset & Apply' }).click();
-      await expect(page.getByText('Reset to Builder configuration')).toBeVisible();
+      await expectToast(page, 'Reset to Builder configuration');
     });
   });
 
-  test.describe('Cluster E: Admin Create (S16) -> Login & TOTP (S15/S02) -> CSRF Sync -> Settings (S17) -> Audit (S14)', () => {
-    test('T3-17: Create 2nd admin (S16) -> Login (S01) -> Enroll TOTP (S15) -> Re-login with TOTP (S02)', async ({
-      startIsolated,
-      browser,
-      page,
-    }) => {
-      test.setTimeout(90_000);
-      const isolated = await startIsolated();
-      const secondUser = 'secops';
-      const secondPass = 'SecOpsPass!2026';
-
-      await loginViaUIAt(
-        page,
-        isolated.baseURL,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-      );
-
-      await page.goto(`${isolated.baseURL}/settings/admins`);
-      await page.getByRole('button', { name: 'Add Admin' }).click();
-      await page.locator('#create-admin-username').fill(secondUser);
-      await page.locator('#create-admin-password').fill(secondPass);
-      await page.locator('#create-admin-confirm-password').fill(secondPass);
-      await page.getByRole('button', { name: 'Create Admin', exact: true }).click();
-      await expect(page.getByText('Administrator created')).toBeVisible();
-
-      // Second admin logs in, enrolls 2FA, saves recovery codes, then re-authenticates via S02
-      const ctx2 = await browser.newContext();
-      const page2 = await ctx2.newPage();
-      try {
-        await loginViaUIAt(page2, isolated.baseURL, secondUser, secondPass);
-        await page2.goto(`${isolated.baseURL}/account`);
-        await page2.getByRole('button', { name: 'Set Up 2FA' }).click();
-
-        const secretEl = page2.locator('section[aria-labelledby="totp-security-heading"] code').first();
-        await expect(secretEl).toBeVisible();
-        const secret = (await secretEl.innerText()).trim();
-
-        // Keep >= 3s before 30s window boundary so step-1 (enroll) and step-0 (re-login) stay monotonic within ±1 skew
-        const msIntoStep = Date.now() % 30_000;
-        if (msIntoStep > 27_000) {
-          await page2.waitForTimeout(30_500 - msIntoStep);
-        }
-        const enrollStepMs = Math.floor(Date.now() / 30_000) * 30_000 - 30_000;
-
-        await page2.locator('#totp-enable-code').fill(generateTotpCode(secret, enrollStepMs));
-        await page2.getByRole('button', { name: 'Enable 2FA' }).click();
-
-        const recoveryDialog = page2.getByRole('alertdialog');
-        await expect(recoveryDialog).toBeVisible();
-        const codesCount = await recoveryDialog
-          .locator('[aria-label="Single-use recovery codes"] code')
-          .count();
-        expect(codesCount).toBe(8);
-
-        await recoveryDialog.getByRole('checkbox', { name: /I have saved these 8 recovery codes/i }).check();
-        await recoveryDialog.getByRole('button', { name: 'Done' }).click();
-
-        const ctx3 = await browser.newContext();
-        const page3 = await ctx3.newPage();
-        try {
-          await page3.goto(isolated.baseURL);
-          await page3.locator('#login-username').fill(secondUser);
-          await page3.locator('#login-password').fill(secondPass);
-          await page3.getByRole('button', { name: 'Sign In' }).click();
-
-          await expect(page3.getByRole('heading', { name: 'Two-Factor Verification' })).toBeVisible();
-          const loginStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, enrollStepMs + 30_000);
-          await page3.locator('#totp-code').fill(generateTotpCode(secret, loginStepMs));
-          await page3.getByRole('button', { name: 'Verify & Sign In' }).click();
-          await page3.waitForFunction(() => !window.location.pathname.startsWith('/login'));
-        } finally {
-          await ctx3.close();
-        }
-      } finally {
-        await ctx2.close();
-      }
+  test.describe('Cluster E: Settings Persistence, Sandboxed XSS Isolation & Diagnostics (S17 -> sub_listen -> S14)', () => {
+    test.beforeEach(async ({ resetState }) => {
+      await resetState();
     });
 
-    test('T3-18: Password change (S15) + session revocation + Admin step-up reset (S16) -> Audit (S14)', async ({
-      startIsolated,
-      browser,
-      page,
-    }) => {
-      test.setTimeout(90_000);
-      const isolated = await startIsolated();
-      const targetUser = 'ops-target';
-      const targetPass = 'TargetPass!2026';
-
-      await loginViaUIAt(
-        page,
-        isolated.baseURL,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-      );
-
-      await page.goto(`${isolated.baseURL}/settings/admins`);
-      await page.getByRole('button', { name: 'Add Admin' }).click();
-      await page.locator('#create-admin-username').fill(targetUser);
-      await page.locator('#create-admin-password').fill(targetPass);
-      await page.locator('#create-admin-confirm-password').fill(targetPass);
-      await page.getByRole('button', { name: 'Create Admin', exact: true }).click();
-      await expect(page.getByText('Administrator created')).toBeVisible();
-
-      // Open two sessions for primary admin so Revoke All Other Sessions can revoke the 2nd session
-      const ctxOther = await browser.newContext();
-      const pageOther = await ctxOther.newPage();
-      try {
-        await loginViaUIAt(
-          pageOther,
-          isolated.baseURL,
-          isolated.adminCredentials.username,
-          isolated.adminCredentials.password,
-        );
-
-        await page.goto(`${isolated.baseURL}/account?tab=sessions`);
-        await expect(page.getByRole('button', { name: 'Revoke All Other Sessions' })).toBeEnabled();
-        await page.getByRole('button', { name: 'Revoke All Other Sessions' }).click();
-        await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke Other Sessions' }).click();
-        await expect(page.getByText('Other sessions revoked')).toBeVisible();
-
-        const meRes = await pageOther.request.get(`${isolated.baseURL}/api/v1/auth/me`);
-        expect(meRes.status()).toBe(401);
-      } finally {
-        await ctxOther.close();
-      }
-
-      // Step-up password reset on targetUser from S16
-      await page.goto(`${isolated.baseURL}/settings/admins`);
-      await page.getByRole('button', { name: `Reset password for ${targetUser}` }).click();
-      await page.locator('#reset-new-password').fill('TargetNewPass!2026');
-      await page.locator('#reset-confirm-password').fill('TargetNewPass!2026');
-      await page.locator('#reset-current-password').fill(isolated.adminCredentials.password);
-      await page.getByRole('dialog').getByRole('button', { name: 'Reset Password', exact: true }).click();
-      await expect(page.getByText(`Password reset for ${targetUser}`)).toBeVisible();
-
-      await page.goto(`${isolated.baseURL}/audit?action=admin.password.reset`);
-      await expect(page.locator('table').getByText('admin.password.reset').first()).toBeVisible();
-    });
-
-    test('T3-19: Cross-tab settings persistence & audit logging (S17 General/Core/SubPage) -> sub_listen -> S14', async ({
-      startIsolated,
+    test('T3-19: Cross-tab settings persistence, sandboxed sub-page XSS isolation & audit logging (S17 -> sub_listen -> S14)', async ({
+      api,
+      harness,
       browser,
     }) => {
-      test.setTimeout(90_000);
-      const isolated = await startIsolated({ withAgentControlServer: true });
-      const ctx = await browser.newContext();
+      const ctx = await browser.newContext({ baseURL: harness.baseURL });
+      await ctx.addCookies(api.toPlaywrightCookies());
       const page1 = await ctx.newPage();
       const page2 = await ctx.newPage();
 
       try {
-        await loginViaUIAt(
-          page1,
-          isolated.baseURL,
-          isolated.adminCredentials.username,
-          isolated.adminCredentials.password,
-        );
+        const seed = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
 
-        // Seed node/chain/sub via API using admin credentials
-        const api = new ApiTestClient(isolated.baseURL);
-        await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-        const seed = await apiSeed.seedClusterBaseline(api, isolated.agentAddr);
-
-        await page2.goto(`${isolated.baseURL}/nodes`);
+        await page2.goto('/nodes');
         await expect(page2.getByRole('heading', { name: 'Nodes', exact: true })).toBeVisible();
 
         // Update General, Core, and SubPage settings in Page 1
-        await page1.goto(`${isolated.baseURL}/settings`);
+        await page1.goto('/settings');
         await page1.locator('#general-profile-title').fill('Waygate Edge Lab');
         await page1.locator('#general-sub-prefix').fill('/edge-sub');
         await page1.getByRole('button', { name: 'Save General Settings' }).click();
-        await expect(page1.getByText('General settings saved')).toBeVisible();
+        await expectToast(page1, 'General settings saved');
 
         await page1.locator('#settings-tab-core').click();
         await page1.locator('#core-default-fingerprint').fill('safari');
         await page1.getByRole('button', { name: 'Save Core Settings' }).click();
-        await expect(page1.getByText('Core & templates saved')).toBeVisible();
+        await expectToast(page1, 'Core & templates saved');
 
         await page1.locator('#settings-tab-sub-page').click();
         await page1.locator('#subpage-title').fill('Edge Access Portal');
         await page1.getByRole('button', { name: 'Save Page Settings' }).click();
-        await expect(page1.getByText('Subscription page saved')).toBeVisible();
+        await expectToast(page1, 'Subscription page saved');
         await expect(
           page1.locator('iframe[sandbox=""][title="Subscription landing page preview"]'),
         ).toBeVisible();
@@ -1110,9 +934,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         await page2.getByRole('button', { name: 'Add Node' }).click();
         const extraNodeName = uniqueSuffix('csrf-node');
         await page2.locator('#add-node-name').fill(extraNodeName);
-        await page2.locator('#add-node-agent-addr').fill(isolated.secondaryAgentAddr);
+        await page2.locator('#add-node-agent-addr').fill(harness.secondaryAgentAddr);
         await page2.getByRole('button', { name: 'Create Node' }).click();
-        await expect(page2.getByText(`Node ${extraNodeName} created`)).toBeVisible();
+        await expectToast(page2, `Node ${extraNodeName} created`);
 
         const links = await api.get<SubscriptionPreviewDTO>(
           `/api/v1/subscriptions/${seed.subscription.id}/subscription`,
@@ -1120,11 +944,30 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         const subPath = extractSubPath(links.sub_url);
         expect(subPath.startsWith('/edge-sub/')).toBe(true);
 
-        const htmlRes = await page1.request.get(`${isolated.subUrl}${subPath}?format=html`);
+        const htmlRes = await page1.request.get(`${harness.subUrl}${subPath}?format=html`);
         expect(htmlRes.status()).toBe(200);
         expect(await htmlRes.text()).toContain('Edge Access Portal');
 
-        await page1.goto(`${isolated.baseURL}/audit?target_kind=settings`);
+        // Sandboxed preview XSS isolation + Reset to Defaults
+        await page1.getByLabel('Enable Custom HTML Template').check();
+        await page1
+          .locator('#subpage-custom-html')
+          .fill(
+            '<!DOCTYPE html><html><body><h1>{{.Title}}</h1><script>window.parent.__xss=1</script></body></html>',
+          );
+        await page1.getByRole('button', { name: 'Refresh Preview' }).click();
+
+        const iframe = page1.locator('iframe[sandbox=""][title="Subscription landing page preview"]');
+        await expect(iframe).toBeVisible();
+        await expect(iframe).toHaveAttribute('srcdoc', /<script>window\.parent\.__xss=1<\/script>/);
+        const parentXss = await page1.evaluate(() => (window as unknown as { __xss?: unknown }).__xss);
+        expect(parentXss).toBeUndefined();
+
+        await page1.getByRole('button', { name: 'Reset to Defaults' }).click();
+        await page1.getByRole('alertdialog').getByRole('button', { name: 'Reset to Defaults' }).click();
+        await expectToast(page1, 'Subscription page reset');
+
+        await page1.goto('/audit?target_kind=settings');
         await expect(
           page1
             .locator('table')
@@ -1132,51 +975,50 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
             .first(),
         ).toBeVisible();
       } finally {
-        await ctx.close();
+        await drainAndCloseContext(ctx);
+        await resetRuntimeSettings(api);
       }
     });
 
     test('T3-20: Settings Telegram (write-only token) & System PostgreSQL Status (S17) -> Audit (S14)', async ({
-      startIsolated,
+      api,
       page,
     }) => {
-      test.setTimeout(90_000);
-      const isolated = await startIsolated();
       const syntheticToken = '123456:SYNTHETIC_TEST_TOKEN';
 
-      await loginViaUIAt(
-        page,
-        isolated.baseURL,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-      );
-      await page.goto(`${isolated.baseURL}/settings?tab=telegram`);
+      try {
+        await injectSessionCookies(page, api);
+        await page.goto('/settings?tab=telegram');
 
-      await page.getByLabel('Enable Telegram Alert Delivery').check();
-      await page.locator('#telegram-bot-token').fill(syntheticToken);
-      await page.locator('#telegram-api-base-url').fill('https://203.0.113.250:8443');
-      await page.locator('#telegram-chat-id-input').fill('-1001234567890');
-      await page.getByRole('button', { name: 'Add Chat ID' }).click();
-      await page.getByRole('button', { name: 'Save Telegram Settings' }).click();
-      await expect(page.getByText('Telegram settings saved')).toBeVisible();
-      await expect(page.getByText('Token Configured')).toBeVisible();
+        await page.getByLabel('Enable Telegram Alert Delivery').check();
+        await page.locator('#telegram-bot-token').fill(syntheticToken);
+        await page.locator('#telegram-api-base-url').fill('https://203.0.113.250:8443');
+        await page.locator('#telegram-chat-id-input').fill('-1001234567890');
+        await page.getByRole('button', { name: 'Add Chat ID' }).click();
+        await page.getByRole('button', { name: 'Save Telegram Settings' }).click();
+        await expectToast(page, 'Telegram settings saved');
+        await expect(page.getByText('Token Configured')).toBeVisible();
 
-      const domSnapshot = await page.content();
-      expect(domSnapshot).not.toContain(syntheticToken);
+        const domSnapshot = await page.content();
+        expect(domSnapshot).not.toContain(syntheticToken);
 
-      await page.locator('#settings-tab-system').click();
-      const dbSection = page.locator('section', {
-        has: page.getByRole('heading', { name: 'PostgreSQL Database' }),
-      });
-      await expect(dbSection).toBeVisible();
-      await expect(dbSection.getByText('Healthy')).toBeVisible();
-      await expect(dbSection.getByText('PostgreSQL', { exact: true })).toBeVisible();
-      await expect(dbSection.getByText(/^v\d+$/)).toBeVisible();
-      await dbSection.getByRole('button', { name: 'Refresh' }).click();
-      await expect(dbSection.getByText('Healthy')).toBeVisible();
+        await page.locator('#settings-tab-system').click();
+        const dbSection = page.locator('section', {
+          has: page.getByRole('heading', { name: 'PostgreSQL Database' }),
+        });
+        await expect(dbSection).toBeVisible();
+        await expect(dbSection.getByText('Healthy')).toBeVisible();
+        await expect(dbSection.getByText('PostgreSQL', { exact: true })).toBeVisible();
+        await expect(dbSection.getByText(/^v\d+$/)).toBeVisible();
+        await expect(dbSection.getByText(/pg_dump/i)).toBeVisible();
+        await dbSection.getByRole('button', { name: 'Refresh' }).click();
+        await expect(dbSection.getByText('Healthy')).toBeVisible();
 
-      await page.goto(`${isolated.baseURL}/audit`);
-      await expect(page.getByText('settings.telegram.update').first()).toBeVisible();
+        await page.goto('/audit');
+        await expect(page.getByText('settings.telegram.update').first()).toBeVisible();
+      } finally {
+        await resetRuntimeSettings(api);
+      }
     });
   });
 

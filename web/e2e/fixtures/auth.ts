@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import type {
+  AdminListResponse,
   AlertMuteDTO,
   AlertMuteListResponse,
   AlertRuleDTO,
@@ -18,6 +19,7 @@ import type {
   CreateUserRequest,
   GatewayDTO,
   GatewayListResponse,
+  GeneralSettingsDTO,
   LoginResponse,
   MeResponse,
   NodeDTO,
@@ -96,6 +98,59 @@ export function generateTotpCode(base32Secret: string, timestampMs: number = Dat
     ((hmac[offset + 3] ?? 0) & 0xff);
 
   return (binary % 1_000_000).toString(10).padStart(6, '0');
+}
+
+/**
+ * Waits if the current 30-second RFC 6238 TOTP step has fewer than `minRemainingMs` left,
+ * preventing step-boundary rollover races across `step - 1 / step 0 / step + 1` checks.
+ */
+export async function waitForSafeTotpWindow(minRemainingMs = 8_000): Promise<void> {
+  const periodMs = 30_000;
+  const msIntoStep = Date.now() % periodMs;
+  const remainingMs = periodMs - msIntoStep;
+  if (remainingMs < minRemainingMs) {
+    await new Promise((resolve) => setTimeout(resolve, remainingMs + 500));
+  }
+}
+
+/**
+ * Returns a 6-digit code guaranteed NOT to match any of the 3 accepted skew steps (-1, 0, +1).
+ */
+export function generateInvalidTotpCode(base32Secret: string, timestampMs: number = Date.now()): string {
+  const validCodes = new Set([
+    generateTotpCode(base32Secret, timestampMs - 30_000),
+    generateTotpCode(base32Secret, timestampMs),
+    generateTotpCode(base32Secret, timestampMs + 30_000),
+  ]);
+  for (const candidate of ['000000', '111111', '222222', '333333', '444444']) {
+    if (!validCodes.has(candidate)) {
+      return candidate;
+    }
+  }
+  return '999999';
+}
+
+/**
+ * Asserts a toast notification matching `matcher` is visible without colliding with
+ * previously stacked toasts or unrelated page copy.
+ */
+export async function expectToast(
+  page: Page,
+  matcher: string | RegExp,
+  options?: { timeout?: number },
+): Promise<void> {
+  const toast = page.locator('[data-slot="toast"]').filter({ hasText: matcher }).first();
+  await expect(toast).toBeVisible(options);
+}
+
+export async function dismissAllToasts(page: Page): Promise<void> {
+  const buttons = page.locator('[data-slot="toast"] button[aria-label="Dismiss notification"]');
+  while ((await buttons.count()) > 0) {
+    await buttons
+      .first()
+      .click()
+      .catch(() => undefined);
+  }
 }
 
 export class ApiTestError extends Error {
@@ -513,6 +568,8 @@ export async function resetTestState(
   for (const rule of rules.items) {
     if (!rule.is_builtin) {
       await api.delete(`/api/v1/alerts/rules/${rule.id}`);
+    } else if (!rule.enabled) {
+      await api.patch(`/api/v1/alerts/rules/${rule.id}`, { enabled: true });
     }
   }
 
@@ -531,10 +588,58 @@ export async function resetTestState(
     await api.delete(`/api/v1/providers/${provider.id}`);
   }
 
+  const admins = await api.get<AdminListResponse>('/api/v1/admins').catch(() => ({ items: [] }));
+  for (const admin of admins.items) {
+    if (admin.username !== 'e2eadmin') {
+      await api.delete(`/api/v1/admins/${admin.id}`).catch(() => undefined);
+    }
+  }
+
   if (mockAgent) {
     const agents = Array.isArray(mockAgent) ? mockAgent : [mockAgent];
     for (const agent of agents) {
       await agent.reset();
     }
   }
+}
+
+export async function resetRuntimeSettings(api: ApiTestClient): Promise<void> {
+  const general = await api.get<GeneralSettingsDTO>('/api/v1/settings/general').catch(() => null);
+  if (
+    general &&
+    (general.profile_title !== 'Waygate' ||
+      general.profile_update_hours !== 12 ||
+      general.sub_base_url !== '' ||
+      general.sub_prefix !== '/sub' ||
+      (general.sub_mirror_urls?.length ?? 0) > 0)
+  ) {
+    await api.put('/api/v1/settings/general', {
+      profile_title: 'Waygate',
+      profile_update_hours: 12,
+      sub_base_url: '',
+      sub_mirror_urls: [],
+      sub_prefix: '/sub',
+    });
+  }
+  await api
+    .put('/api/v1/settings/telegram', {
+      enabled: false,
+      bot_token: '',
+      clear_token: true,
+      allowed_chat_ids: [],
+      api_base_url: '',
+    })
+    .catch(() => undefined);
+  await api.post('/api/v1/settings/subscription-page/reset', {}).catch(() => undefined);
+  await api
+    .put('/api/v1/settings', {
+      default_fingerprint: 'chrome',
+      xhttp_path: '/ws',
+      xhttp_mode: 'auto',
+      x_padding_bytes: '100-1000',
+      clash_template: '',
+      singbox_template: '',
+      xray_json_template: '',
+    })
+    .catch(() => undefined);
 }

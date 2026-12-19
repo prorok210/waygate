@@ -146,7 +146,7 @@ describe('GatewaysPage (S07)', () => {
   });
 
   it('maps 400 SSRF / insecure TLS validation errors inline and handles 409 delete guard', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({
       items: [makeGateway(1, 'vless')],
     });
@@ -194,7 +194,7 @@ describe('GatewaysPage (S07)', () => {
   });
 
   it('runs one-click probe using Settings probe preferences without opening a modal for both ok:true and ok:false', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     writeProbePreferences({ nodeId: 1, probeUrl: 'https://probe.example.com/trace' });
     let currentGw = makeGateway(1, 'vless');
     vi.spyOn(gatewaysApi, 'list').mockImplementation(async () => ({
@@ -267,7 +267,7 @@ describe('GatewaysPage (S07)', () => {
   });
 
   it('renders always-visible inline search and custom protocol Select without toolbar Reset or raw selects', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({
       items: [makeGateway(1, 'vless'), makeGateway(2, 'trojan')],
     });
@@ -289,7 +289,7 @@ describe('GatewaysPage (S07)', () => {
   });
 
   it('opens Add Gateway in From URI mode by default, syncs bidirectionally with Manual Config, and supports direct manual submit', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [] });
     const createSpy = vi.spyOn(gatewaysApi, 'create').mockResolvedValue(makeGateway(10, 'socks'));
 
@@ -327,7 +327,7 @@ describe('GatewaysPage (S07)', () => {
   });
 
   it('runs pre-save Probe inside GatewayFormDrawer for create (dry-run) and edit (saved vs replacement) modes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     writeProbePreferences({ nodeId: 1, probeUrl: 'https://probe.example.com/ip' });
     const existingGw = makeGateway(5, 'vless');
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [existingGw] });
@@ -410,7 +410,7 @@ describe('GatewaysPage (S07)', () => {
   });
 
   it('allows switching Manual Config -> From URI freely across protocols/transports, preserves raw URI unedited, and resets dirty on clear', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [] });
     const rawWithExtras =
       'vless://11111111-2222-4333-8444-555555555555@198.51.100.40:443?type=xhttp&security=tls&sni=up.example.com&mode=packet-up#edge-raw';
@@ -484,7 +484,7 @@ describe('GatewaysPage (S07)', () => {
   });
 
   it('formats IPv6 gateway endpoints with RFC 3986 brackets in table, mobile card, edit drawer, and update toast', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ipv6Gateway = makeGateway(9, 'vless', {
       name: 'gw-ipv6-edge',
       summary: {

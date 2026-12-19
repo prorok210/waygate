@@ -6244,3 +6244,90 @@ func TestProviderConnectionStatusPersistenceAndReset(t *testing.T) {
 	assert.False(t, *persistedFail.LastTestOK)
 	assert.NotEmpty(t, persistedFail.LastTestDetail)
 }
+
+func TestAuthTOTPForgedChallengeAndReplayHTTP(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	// Enable TOTP for admin.
+	setupRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, sess)
+	require.Equal(t, http.StatusOK, setupRec.Code, setupRec.Body.String())
+	var setupResp TOTPSetupResponse
+	require.NoError(t, json.Unmarshal(setupRec.Body.Bytes(), &setupResp))
+
+	enableCode, err := auth.GenerateTOTPCode(setupResp.Secret, env.currentTime())
+	require.NoError(t, err)
+	enableRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/enable", map[string]string{
+		"code": enableCode,
+	}, sess)
+	require.Equal(t, http.StatusOK, enableRec.Code, enableRec.Body.String())
+
+	// Forged challenge_token is rejected with 401 invalid_challenge.
+	forgedRec := env.doReq(http.MethodPost, "/api/v1/auth/totp", map[string]string{
+		"challenge_token": "forged-nonexistent-challenge-token-0123456789abcdef",
+		"code":            enableCode,
+	}, nil)
+	require.Equal(t, http.StatusUnauthorized, forgedRec.Code, forgedRec.Body.String())
+	var forgedErr ErrorEnvelope
+	require.NoError(t, json.Unmarshal(forgedRec.Body.Bytes(), &forgedErr))
+	assert.Equal(t, "invalid_challenge", forgedErr.Code)
+
+	// Advance to next 30s TOTP step, sign in and verify once, then replay the exact same code on a fresh challenge.
+	env.advance(35 * time.Second)
+	login1 := env.doReq(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": env.adminPwd,
+	}, nil)
+	require.Equal(t, http.StatusOK, login1.Code, login1.Body.String())
+	var ch1 LoginResponse
+	require.NoError(t, json.Unmarshal(login1.Body.Bytes(), &ch1))
+	require.True(t, ch1.TOTPRequired)
+
+	liveCode, err := auth.GenerateTOTPCode(setupResp.Secret, env.currentTime())
+	require.NoError(t, err)
+	verify1 := env.doReq(http.MethodPost, "/api/v1/auth/totp", map[string]string{
+		"challenge_token": ch1.ChallengeToken,
+		"code":            liveCode,
+	}, nil)
+	require.Equal(t, http.StatusOK, verify1.Code, verify1.Body.String())
+
+	// Second login within the same 30s window attempting to replay liveCode returns 401 totp_replayed.
+	login2 := env.doReq(http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "admin",
+		"password": env.adminPwd,
+	}, nil)
+	require.Equal(t, http.StatusOK, login2.Code, login2.Body.String())
+	var ch2 LoginResponse
+	require.NoError(t, json.Unmarshal(login2.Body.Bytes(), &ch2))
+	require.True(t, ch2.TOTPRequired)
+
+	replayRec := env.doReq(http.MethodPost, "/api/v1/auth/totp", map[string]string{
+		"challenge_token": ch2.ChallengeToken,
+		"code":            liveCode,
+	}, nil)
+	require.Equal(t, http.StatusUnauthorized, replayRec.Code, replayRec.Body.String())
+	var replayErr ErrorEnvelope
+	require.NoError(t, json.Unmarshal(replayRec.Body.Bytes(), &replayErr))
+	assert.Equal(t, "totp_replayed", replayErr.Code)
+}
+
+func TestAuditLogPaginationBounds(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	for _, query := range []string{"offset=-1", "limit=0", "limit=-5"} {
+		rec := env.doReq(http.MethodGet, "/api/v1/audit?"+query, nil, sess)
+		require.Equal(t, http.StatusBadRequest, rec.Code, query+": "+rec.Body.String())
+		var errResp ErrorEnvelope
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &errResp))
+		assert.Equal(t, "bad_request", errResp.Code)
+	}
+
+	rec := env.doReq(http.MethodGet, "/api/v1/audit?limit=999", nil, sess)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var list struct {
+		Items []AuditDTO `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	assert.LessOrEqual(t, len(list.Items), 500)
+}

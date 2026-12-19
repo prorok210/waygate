@@ -69,6 +69,7 @@ const ALL_STATUS_MIRRORS: MirrorDTO[] = [
 const meta = preview.meta({
   title: 'Mirrors/ManagedMirrors',
   component: MirrorsSettingsTab,
+  parameters: { useMsw: true },
   args: {
     nodes: STORY_NODES,
   },
@@ -143,22 +144,33 @@ export const DrawerCreatePreflight = meta.story({
   ),
   play: async ({ userEvent }) => {
     const body = document.body;
-    const subInput = await waitFor(() => {
-      const el = body.querySelector<HTMLInputElement>('#mirror-subdomain');
-      expect(el).toBeTruthy();
-      return el!;
-    });
-    expect(subInput.value.length).toBeGreaterThan(0);
-    await userEvent.click(
-      await waitFor(() => {
-        const el = body.querySelector<HTMLButtonElement>('[data-testid="mirror-regenerate-subdomain"]');
+    const subInput = await waitFor(
+      () => {
+        const el = body.querySelector<HTMLInputElement>('#mirror-subdomain');
         expect(el).toBeTruthy();
         return el!;
-      }),
+      },
+      { timeout: 5_000 },
     );
-    await waitFor(() => {
-      expect(body.querySelector('[data-testid="mirror-url-preview"]')?.textContent).toContain('.example.com');
-    });
+    expect(subInput.value.length).toBeGreaterThan(0);
+    await userEvent.click(
+      await waitFor(
+        () => {
+          const el = body.querySelector<HTMLButtonElement>('[data-testid="mirror-regenerate-subdomain"]');
+          expect(el).toBeTruthy();
+          return el!;
+        },
+        { timeout: 5_000 },
+      ),
+    );
+    await waitFor(
+      () => {
+        expect(body.querySelector('[data-testid="mirror-url-preview"]')?.textContent).toContain(
+          '.example.com',
+        );
+      },
+      { timeout: 5_000 },
+    );
   },
 });
 
@@ -185,9 +197,12 @@ export const DrawerEditACMEWithError = meta.story({
     />
   ),
   play: async () => {
-    await waitFor(() => {
-      expect(document.body.textContent).toContain('Cloudflare TXT propagation timed out');
-    });
+    await waitFor(
+      () => {
+        expect(document.body.textContent).toContain('Cloudflare TXT propagation timed out');
+      },
+      { timeout: 5_000 },
+    );
   },
 });
 
@@ -201,9 +216,12 @@ export const DeleteDialogWithAutoDnsCleanup = meta.story({
     />
   ),
   play: async () => {
-    await waitFor(() => {
-      expect(document.body.querySelector('[data-testid="mirror-delete-cleanup-dns"]')).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(document.body.querySelector('[data-testid="mirror-delete-cleanup-dns"]')).toBeTruthy();
+      },
+      { timeout: 5_000 },
+    );
   },
 });
 
@@ -262,17 +280,23 @@ export const DrawerStage3PreflightHints = meta.story({
   ),
   play: async ({ userEvent }) => {
     const body = document.body;
-    const portInput = await waitFor(() => {
-      const el = body.querySelector<HTMLInputElement>('#mirror-listen-port');
-      expect(el).toBeTruthy();
-      return el!;
-    });
+    const portInput = await waitFor(
+      () => {
+        const el = body.querySelector<HTMLInputElement>('#mirror-listen-port');
+        expect(el).toBeTruthy();
+        return el!;
+      },
+      { timeout: 5_000 },
+    );
     await userEvent.clear(portInput);
     await userEvent.type(portInput, '443');
-    await waitFor(() => {
-      const panel = body.querySelector('[data-testid="mirror-preflight-result"]');
-      expect(panel).toBeTruthy();
-      expect(panel?.textContent).toMatch(/occupied by Xray/i);
-    });
+    await waitFor(
+      () => {
+        const panel = body.querySelector('[data-testid="mirror-preflight-result"]');
+        expect(panel).toBeTruthy();
+        expect(panel?.textContent).toMatch(/occupied by Xray/i);
+      },
+      { timeout: 5_000 },
+    );
   },
 });

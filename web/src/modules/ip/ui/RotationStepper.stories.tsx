@@ -24,6 +24,7 @@ const BASE_ROTATION: IPRotationDTO = {
 const meta = preview.meta({
   title: 'IP/RotationStepper',
   component: RotationStepper,
+  parameters: { useMsw: true },
   args: {
     rotation: BASE_ROTATION,
     showNodeLink: false,

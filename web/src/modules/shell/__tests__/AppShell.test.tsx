@@ -75,7 +75,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
   });
 
   it('renders docked expanded desktop sidebar by default, supports explicit collapse/pin toggle, and auto-expands on hover/focus when collapsed', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/nodes']}>
@@ -157,7 +157,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(window.localStorage.getItem('waygate.sidebar.expanded')).toBe('true');
   });
   it('renders FloatingIconRail (without /cores, with Users & Subscriptions), TopPillNavBar with LiveStatusPill & LangSwitcher, and 5-slot mobile quick nav', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/']}>
@@ -225,7 +225,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
   });
 
   it('excludes muted firing alerts from Bell count and renders Muted until badge inside NotificationsDrawer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(
       <I18nProvider initialLang="en">
         <TestMemoryRouter>
@@ -256,7 +256,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
   });
 
   it('opens NotificationsDrawer with aria-modal=true, traps focus, switches tabs via keyboard, shows empty state, and restores focus on Escape', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { rerender } = render(
       <I18nProvider initialLang="en">
         <TestMemoryRouter>
@@ -355,7 +355,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
   });
 
   it('opens CommandPalette via Cmd/Ctrl+K on common/ui Dialog, filters entities, and navigates with keyboard', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(
       <I18nProvider initialLang="en">
         <TestMemoryRouter>
@@ -398,7 +398,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
   });
 
   it('resets CommandPalette query and activeIndex across controlled open transitions', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { rerender } = render(
       <I18nProvider initialLang="en">
         <TestMemoryRouter>
@@ -435,7 +435,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
   });
 
   it('moves focus into Mobile navigation Drawer, traps Tab, and restores focus to trigger on Escape and Close', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/']}>
@@ -488,7 +488,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
   });
 
   it('keeps pinned sidebar open on nav clicks, restores collapsed state on remount, and dismisses floating hover overlay on nav click', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { unmount } = render(
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/']}>

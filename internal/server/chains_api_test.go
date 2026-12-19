@@ -835,3 +835,64 @@ func TestChainHop0TransitFamilyValidation(t *testing.T) {
 	require.Len(t, patched.Hops, 2)
 	assert.Equal(t, xray.TransitFamilyIPv4Prefer, patched.Hops[1].TransitFamily)
 }
+
+func TestGatewaysSSRFAndUnsupportedSchemeValidation(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	cases := []struct {
+		name string
+		raw  string
+	}{
+		{name: "loopback", raw: "vless://11111111-2222-4333-8444-555555555555@127.0.0.1:443?type=tcp"},
+		{name: "rfc1918", raw: "vless://11111111-2222-4333-8444-555555555555@10.250.0.10:443?type=tcp"},
+		{name: "metadata", raw: "socks5://169.254.169.254:1080"},
+		{name: "unsupported_scheme", raw: "ftp://203.0.113.55:21/path"},
+		{name: "malformed_uri", raw: "not-a-valid-gateway-uri"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{
+				"name":       "bad-gw-" + tc.name,
+				"raw_config": tc.raw,
+			}, sess)
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+		})
+	}
+}
+
+func TestSubscriptionAPIInputValidationAndNotFound(t *testing.T) {
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	node := &store.Node{Name: "sub-val-n1", AgentAddr: "10.250.0.21:9223", PublicIPv4: "198.51.100.21", Enabled: true}
+	require.NoError(t, env.st.CreateNode(ctx, node))
+	chain := &store.Chain{
+		Name:       "sub-val-c1",
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4}},
+	}
+	require.NoError(t, env.st.CreateChain(ctx, chain))
+	user := &store.User{Username: "sub-val-user", DisplayName: "Sub Val", Status: "active"}
+	require.NoError(t, env.st.CreateUser(ctx, user))
+
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+	}{
+		{name: "zero_user_id", body: map[string]any{"user_id": 0, "name": "s0", "chain_ids": []int64{chain.ID}}},
+		{name: "negative_chain_id", body: map[string]any{"user_id": user.ID, "name": "s1", "chain_ids": []int64{-1}}},
+		{name: "duplicate_chain_ids", body: map[string]any{"user_id": user.ID, "name": "s2", "chain_ids": []int64{chain.ID, chain.ID}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := env.doReq(http.MethodPost, "/api/v1/subscriptions", tc.body, sess)
+			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
+		})
+	}
+
+	notFoundRec := env.doReq(http.MethodGet, "/api/v1/subscriptions/999999", nil, sess)
+	require.Equal(t, http.StatusNotFound, notFoundRec.Code, notFoundRec.Body.String())
+}

@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
@@ -14,7 +15,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser } from '@playwright/test';
+import { chromium, type Browser, type Page } from '@playwright/test';
 import { PNG } from 'pngjs';
 import { auditPage, type PageAudit, type Violation } from './audit.ts';
 import {
@@ -39,6 +40,29 @@ import {
 
 const normalise = (text: string) => text.replace(/127\.0\.0\.1:\d+/g, 'localhost:PORT');
 const EMPTY_AUDIT: PageAudit = { elements: [], violations: [], docWidth: 0, docHeight: 0 };
+
+function resolveVerifyConcurrency(): number {
+  const raw = Number.parseInt(process.env.VERIFY_CONCURRENCY ?? '4', 10);
+  return Number.isFinite(raw) && raw >= 1 ? Math.min(raw, 8) : 4;
+}
+
+async function mapPool<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (true) {
+      const idx = nextIdx++;
+      if (idx >= items.length) return;
+      results[idx] = await fn(items[idx]!, idx);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
 
 interface Report {
   fingerprint: string;
@@ -209,33 +233,37 @@ async function runAuditOnly(
       args: ['--disable-gpu'],
     });
 
-    const perScenario: { scenario: string; findings: Finding[] }[] = [];
-    for (const scenario of selected) {
-      for (const viewport of scenario.viewports ?? (Object.keys(viewports) as ViewportName[])) {
-        for (const theme of themes) {
-          const name = `${scenario.name}-${viewport}-${theme}`;
-          console.log(`Auditing ${name}`);
-          const head = await capture(browser, headServer.url, scenario, viewport, theme);
-          writeFileSync(join(images, `${name}-head.png`), head.png);
-          writeFileSync(
-            join(dir, `${name}.json`),
-            JSON.stringify({ head: head.audit, errors: head.errors }, null, 2),
-          );
+    const tasks = selected.flatMap((scenario) =>
+      (scenario.viewports ?? (Object.keys(viewports) as ViewportName[])).flatMap((viewport) =>
+        themes.map((theme) => ({ scenario, viewport, theme, name: `${scenario.name}-${viewport}-${theme}` })),
+      ),
+    );
+    const activeBrowser = browser;
+    const perScenario = await mapPool(
+      tasks,
+      resolveVerifyConcurrency(),
+      async ({ scenario, viewport, theme, name }) => {
+        console.log(`Auditing ${name}`);
+        const head = await capture(activeBrowser, headServer.url, scenario, viewport, theme);
+        writeFileSync(join(images, `${name}-head.png`), head.png);
+        writeFileSync(
+          join(dir, `${name}.json`),
+          JSON.stringify({ head: head.audit, errors: head.errors }, null, 2),
+        );
 
-          const violations = diffViolations(EMPTY_AUDIT, head.audit);
-          const findings: Finding[] = [
-            ...violations.introduced,
-            ...[...new Set(head.errors)].map((error): Finding => ({
-              id: shortHash('console', error),
-              kind: 'console',
-              title: `ERROR: ${error}`,
-              detail: error,
-            })),
-          ];
-          perScenario.push({ scenario: name, findings });
-        }
-      }
-    }
+        const violations = diffViolations(EMPTY_AUDIT, head.audit);
+        const findings: Finding[] = [
+          ...violations.introduced,
+          ...[...new Set(head.errors)].map((error): Finding => ({
+            id: shortHash('console', error),
+            kind: 'console',
+            title: `ERROR: ${error}`,
+            detail: error,
+          })),
+        ];
+        return { scenario: name, findings };
+      },
+    );
 
     const report: Report = {
       fingerprint,
@@ -355,12 +383,30 @@ async function runVerify(args: string[], dir: string, reportPath: string): Promi
   try {
     git(['worktree', 'add', '--detach', worktree, sha]);
     const baseScenarioNames = readBaseScenarioNames(worktree);
-    console.log(`Base ${baseRef} (${sha.slice(0, 8)}). Installing base dependencies...`);
-    execFileSync('npm', ['ci', '--ignore-scripts', '--prefer-offline'], {
-      cwd: join(worktree, 'web'),
-      stdio: 'inherit',
-      timeout: 180_000,
-    });
+    const headLock = join(repoRoot(), 'web', 'package-lock.json');
+    const baseLock = join(worktree, 'web', 'package-lock.json');
+    const headNodeModules = join(repoRoot(), 'web', 'node_modules');
+    const lockMatches =
+      existsSync(headNodeModules) &&
+      existsSync(headLock) &&
+      existsSync(baseLock) &&
+      readFileSync(headLock).equals(readFileSync(baseLock));
+    if (lockMatches) {
+      console.log(`Base ${baseRef} (${sha.slice(0, 8)}). Reusing matching node_modules.`);
+      const baseNodeModules = join(worktree, 'web', 'node_modules');
+      mkdirSync(baseNodeModules, { recursive: true });
+      for (const entry of readdirSync(headNodeModules)) {
+        if (entry === '.vite' || entry === '.vite-temp' || entry === '.cache') continue;
+        symlinkSync(join(headNodeModules, entry), join(baseNodeModules, entry));
+      }
+    } else {
+      console.log(`Base ${baseRef} (${sha.slice(0, 8)}). Installing base dependencies...`);
+      execFileSync('npm', ['ci', '--ignore-scripts', '--prefer-offline'], {
+        cwd: join(worktree, 'web'),
+        stdio: 'inherit',
+        timeout: 180_000,
+      });
+    }
     const baseServer = await startServer(join(worktree, 'web'), join(dir, 'base-server.log'));
     stopServers.push(baseServer.stop);
     const headServer = await startServer(join(repoRoot(), 'web'), join(dir, 'head-server.log'));
@@ -372,80 +418,100 @@ async function runVerify(args: string[], dir: string, reportPath: string): Promi
       args: ['--disable-gpu'],
     });
 
-    const perScenario: { scenario: string; findings: Finding[] }[] = [];
-    const preexisting: Report['preexisting'] = [];
-    const fixed: Report['fixed'] = [];
-
-    for (const scenario of selected) {
+    const tasks = selected.flatMap((scenario) => {
       const isNewScenario = baseScenarioNames !== undefined && !baseScenarioNames.has(scenario.name);
-      for (const viewport of scenario.viewports ?? (Object.keys(viewports) as ViewportName[])) {
-        for (const theme of themes) {
-          const name = `${scenario.name}-${viewport}-${theme}`;
-          console.log(`Checking ${name}`);
-          const base = await captureBase(browser, baseServer.url, scenario, viewport, theme, isNewScenario);
-          const head = await capture(browser, headServer.url, scenario, viewport, theme);
-          writeFileSync(join(images, `${name}-head.png`), head.png);
+      return (scenario.viewports ?? (Object.keys(viewports) as ViewportName[])).flatMap((viewport) =>
+        themes.map((theme) => ({
+          scenario,
+          viewport,
+          theme,
+          isNewScenario,
+          name: `${scenario.name}-${viewport}-${theme}`,
+        })),
+      );
+    });
 
-          if (!base) {
-            const violations = diffViolations(EMPTY_AUDIT, head.audit);
-            const findings: Finding[] = [
-              {
-                id: shortHash('new-scenario', name),
-                kind: 'added',
-                title: `NEW SCENARIO ${name}: absent in base`,
-                detail: `Inspect images/${name}-head.png manually and accept this new scenario`,
-              },
-              ...violations.introduced,
-              ...[...new Set(head.errors)].map((error): Finding => ({
-                id: shortHash('console', error),
-                kind: 'console',
-                title: `ERROR: ${error}`,
-                detail: error,
-              })),
-            ];
-            perScenario.push({ scenario: name, findings });
-            writeFileSync(
-              join(dir, `${name}.json`),
-              JSON.stringify({ base: null, head: head.audit }, null, 2),
-            );
-            continue;
-          }
+    const activeBrowser = browser;
+    const taskResults = await mapPool(
+      tasks,
+      resolveVerifyConcurrency(),
+      async ({ scenario, viewport, theme, isNewScenario, name }) => {
+        console.log(`Checking ${name}`);
+        const [base, head] = await Promise.all([
+          captureBase(activeBrowser, baseServer.url, scenario, viewport, theme, isNewScenario),
+          capture(activeBrowser, headServer.url, scenario, viewport, theme),
+        ]);
+        writeFileSync(join(images, `${name}-head.png`), head.png);
 
-          writeFileSync(join(images, `${name}-base.png`), base.png);
-          const findings = diffLayout(base.audit, head.audit);
-          const violations = diffViolations(base.audit, head.audit);
-          findings.push(...violations.introduced);
-          preexisting.push({ scenario: name, violations: violations.preexisting });
-          fixed.push({ scenario: name, violations: violations.fixed });
-          for (const error of new Set(head.errors.filter((e) => !base.errors.includes(e)))) {
-            findings.push({
+        if (!base) {
+          const violations = diffViolations(EMPTY_AUDIT, head.audit);
+          const findings: Finding[] = [
+            {
+              id: shortHash('new-scenario', name),
+              kind: 'added',
+              title: `NEW SCENARIO ${name}: absent in base`,
+              detail: `Inspect images/${name}-head.png manually and accept this new scenario`,
+            },
+            ...violations.introduced,
+            ...[...new Set(head.errors)].map((error): Finding => ({
               id: shortHash('console', error),
               kind: 'console',
               title: `ERROR: ${error}`,
               detail: error,
-            });
-          }
-          const pixels = diffPixels(base.png, head.png);
-          writeFileSync(join(images, `${name}-diff.png`), PNG.sync.write(pixels.diff));
-          if (pixels.changed > 0) {
-            findings.push(...pixelFindings(name, head.audit, pixels.regions));
-          }
-          for (const finding of findings) {
-            if (finding.base || finding.head) {
-              writeFileSync(
-                join(images, `${finding.id}-${name}.png`),
-                beforeAfter(base.png, head.png, finding.base, finding.head),
-              );
-            }
-          }
-          perScenario.push({ scenario: name, findings });
-          writeFileSync(
-            join(dir, `${name}.json`),
-            JSON.stringify({ base: base.audit, head: head.audit }, null, 2),
-          );
+            })),
+          ];
+          writeFileSync(join(dir, `${name}.json`), JSON.stringify({ base: null, head: head.audit }, null, 2));
+          return {
+            scenarioEntry: { scenario: name, findings },
+            preexistingEntry: null as { scenario: string; violations: Violation[] } | null,
+            fixedEntry: null as { scenario: string; violations: Violation[] } | null,
+          };
         }
-      }
-    }
+
+        writeFileSync(join(images, `${name}-base.png`), base.png);
+        const findings = diffLayout(base.audit, head.audit);
+        const violations = diffViolations(base.audit, head.audit);
+        findings.push(...violations.introduced);
+        for (const error of new Set(head.errors.filter((e) => !base.errors.includes(e)))) {
+          findings.push({
+            id: shortHash('console', error),
+            kind: 'console',
+            title: `ERROR: ${error}`,
+            detail: error,
+          });
+        }
+        const pixels = diffPixels(base.png, head.png);
+        if (pixels.changed > 0) {
+          writeFileSync(join(images, `${name}-diff.png`), PNG.sync.write(pixels.diff));
+          findings.push(...pixelFindings(name, head.audit, pixels.regions));
+        }
+        for (const finding of findings) {
+          if (finding.base || finding.head) {
+            writeFileSync(
+              join(images, `${finding.id}-${name}.png`),
+              beforeAfter(base.png, head.png, finding.base, finding.head),
+            );
+          }
+        }
+        writeFileSync(
+          join(dir, `${name}.json`),
+          JSON.stringify({ base: base.audit, head: head.audit }, null, 2),
+        );
+        return {
+          scenarioEntry: { scenario: name, findings },
+          preexistingEntry: { scenario: name, violations: violations.preexisting },
+          fixedEntry: { scenario: name, violations: violations.fixed },
+        };
+      },
+    );
+
+    const perScenario = taskResults.map((r) => r.scenarioEntry);
+    const preexisting = taskResults
+      .map((r) => r.preexistingEntry)
+      .filter((entry): entry is { scenario: string; violations: Violation[] } => entry !== null);
+    const fixed = taskResults
+      .map((r) => r.fixedEntry)
+      .filter((entry): entry is { scenario: string; violations: Violation[] } => entry !== null);
 
     if (fingerprint !== uiFingerprint('worktree')) {
       throw new Error('Code changed during verification. Results are stale.');
@@ -542,6 +608,21 @@ async function captureBase(
   }
 }
 
+async function waitForDocumentSettled(page: Page, timeoutMs = 15_000): Promise<void> {
+  await page
+    .waitForFunction(
+      () => {
+        if (!document.querySelector('main')) return false;
+        if (document.querySelector('[aria-busy="true"]')) return false;
+        if (document.querySelector('.animate-shimmer')) return false;
+        return true;
+      },
+      undefined,
+      { timeout: timeoutMs },
+    )
+    .catch(() => undefined);
+}
+
 async function capture(
   browser: Browser,
   url: string,
@@ -560,6 +641,25 @@ async function capture(
   try {
     await context.addInitScript(() => {
       window.localStorage.setItem('waygate.lang', 'en');
+      let state = 0x57415947;
+      const nextU32 = () => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return (t ^ (t >>> 14)) >>> 0;
+      };
+      Math.random = () => nextU32() / 4294967296;
+      if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        crypto.getRandomValues = <T extends ArrayBufferView | null>(array: T): T => {
+          if (array) {
+            const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+            for (let i = 0; i < bytes.length; i += 1) {
+              bytes[i] = nextU32() & 0xff;
+            }
+          }
+          return array;
+        };
+      }
     });
     const page = await context.newPage();
     await page.clock.setFixedTime(new Date('2026-12-02T15:00:00Z'));
@@ -575,20 +675,7 @@ async function capture(
     await page.goto(`${url}${scenario.path}`, { waitUntil: 'load', timeout: 60_000 });
     await page.locator('main').waitFor({ state: 'visible', timeout: 30_000 });
     await page.locator('main h1, main h2').first().waitFor({ state: 'visible', timeout: 30_000 });
-    await page
-      .waitForFunction(
-        () => {
-          const main = document.querySelector('main');
-          if (!main) return false;
-          if (main.querySelector('[aria-busy="true"]')) return false;
-          if (main.querySelector('.animate-shimmer')) return false;
-          return true;
-        },
-        undefined,
-        { timeout: 15_000 },
-      )
-      .catch(() => undefined);
-    await delay(200);
+    await waitForDocumentSettled(page);
 
     await page.addStyleTag({
       content:
@@ -598,6 +685,7 @@ async function capture(
     if (scenario.steps) {
       if (stepTimeoutMs !== undefined) page.setDefaultTimeout(stepTimeoutMs);
       await scenario.steps(page);
+      await waitForDocumentSettled(page, 8_000);
     }
 
     await page.evaluate(async () => {

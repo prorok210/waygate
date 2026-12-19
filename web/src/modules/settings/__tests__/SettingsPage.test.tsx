@@ -13,7 +13,7 @@ import { selectRadixOption } from '@/test/testUtils';
 function renderSettingsPage(initialEntry = '/settings') {
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: false },
+      queries: { retry: false, gcTime: 0 },
       mutations: { retry: false },
     },
   });
@@ -54,7 +54,7 @@ describe('SettingsPage (S17)', () => {
   });
 
   it('supports accessible Tabs keyboard navigation across all 5 settings sections', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/settings/general')) {
@@ -136,7 +136,7 @@ describe('SettingsPage (S17)', () => {
   });
 
   it('displays placeholder warning on general tab, enforces dirty tab guard, and saves general settings', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/settings/general') && (!init?.method || init.method === 'GET')) {
@@ -204,7 +204,7 @@ describe('SettingsPage (S17)', () => {
   });
 
   it('validates sub_mirror_urls for https origin, path, and duplicates before API submission', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/settings/general')) {
@@ -253,7 +253,7 @@ describe('SettingsPage (S17)', () => {
   });
 
   it('enforces 256 KiB byte budget on all three core templates including xray_json_template before API call', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/settings') && (!init?.method || init.method === 'GET')) {
@@ -302,7 +302,7 @@ describe('SettingsPage (S17)', () => {
   });
 
   it('renders subscription-page preview inside sandbox="" iframe with Desktop/Mobile toggle and handles 400 sanitizer errors', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let previewCalls = 0;
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -380,7 +380,7 @@ describe('SettingsPage (S17)', () => {
   });
 
   it('handles telegram write-only token, clear_token mutual exclusion, negative chat IDs, and 503 notify test', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let notifyAttempt = 0;
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -458,7 +458,7 @@ describe('SettingsPage (S17)', () => {
   });
 
   it('displays health build info tiles and PostgreSQL status card with refresh and degraded state', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let dbCallCount = 0;
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -532,7 +532,7 @@ describe('SettingsPage (S17)', () => {
   });
 
   it('configures default probe node and URL on General & Routing tab with validation and dirty guard', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/settings/general')) {
@@ -635,7 +635,7 @@ describe('SettingsPage (S17)', () => {
 
     const mirrorsTab = screen.getByRole('tab', { name: 'Mirrors' });
     expect(mirrorsTab).toBeInTheDocument();
-    await userEvent.setup().click(mirrorsTab);
+    await userEvent.setup({ delay: null }).click(mirrorsTab);
     expect(await screen.findByTestId('settings-mirror-defaults-tab')).toBeInTheDocument();
     expect(await screen.findByTestId('bound-zone-row-example.com')).toBeInTheDocument();
   });

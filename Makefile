@@ -33,6 +33,7 @@ web-check: ## Run Web UI lint, format check, design-token check, OpenAPI drift c
 	$(NPM) --prefix web run api:check
 	$(NPM) --prefix web run typecheck
 	$(NPM) --prefix web run $(WEB_TEST_SCRIPT)
+	$(NPM) --prefix web run test:verify:unit
 	$(NPM) --prefix web run build
 
 test-db-up: ## Start local ephemeral PostgreSQL 17 test container (127.0.0.1:55432)
@@ -43,7 +44,7 @@ test-db-down: ## Stop and remove local PostgreSQL test container
 
 web-e2e: build ## Run Playwright Chromium UI/UX E2E tests against live waygated
 	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
-	$(NPM) --prefix web run test:e2e
+	WAYGATE_E2E_BIN="$(CURDIR)/bin/waygated" WAYGATE_E2E_AGENT_BIN="$(CURDIR)/bin/waygate-agent" WAYGATE_E2E_REBUILD=0 $(NPM) --prefix web run test:e2e
 
 test: ## Run gofmt check, go vet, and go test -race (plus embedweb on affected packages)
 	@unformatted="$$(gofmt -l cmd configs internal $(wildcard web/*.go))"; \

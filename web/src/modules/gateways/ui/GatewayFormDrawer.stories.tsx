@@ -11,6 +11,7 @@ const SAMPLE_VLESS_URI =
 const meta = preview.meta({
   title: 'Gateways/GatewayFormDrawer',
   component: GatewayFormDrawer,
+  parameters: { useMsw: true },
   args: {
     open: true,
     onOpenChange: fn(),

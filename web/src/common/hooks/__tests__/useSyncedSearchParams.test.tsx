@@ -69,7 +69,7 @@ describe('useSyncedSearchParams', () => {
   });
 
   it('preserves pending ref across interleaved urgent state updates and syncs after external Link navigation', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(
       <TestMemoryRouter
         initialEntries={['/test?status=disabled']}

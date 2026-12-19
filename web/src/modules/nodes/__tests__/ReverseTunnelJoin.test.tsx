@@ -24,7 +24,7 @@ describe('Reverse tunnel UI & onboarding', () => {
   });
 
   it('defaults AddNodeDrawer to reverse tunnel when tunnel_enabled is true and generates/revokes join command', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'listJoinTokens').mockResolvedValue({
       items: [],
       total: 0,
@@ -77,7 +77,7 @@ describe('Reverse tunnel UI & onboarding', () => {
   });
 
   it('keeps One-Command node settings & providers collapsed by default and surfaces configured presets on generate', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'listJoinTokens').mockResolvedValue({
       items: [],
@@ -147,7 +147,7 @@ describe('Reverse tunnel UI & onboarding', () => {
   });
 
   it('does not auto-fill locked Public IPv4/IPv6 from Check Agent when Server Discovery provider is bound', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'listJoinTokens').mockResolvedValue({
       items: [],
@@ -263,7 +263,7 @@ describe('Reverse tunnel UI & onboarding', () => {
   });
 
   it('allows editing and saving a reverse-tunnel node with empty agent_addr in EditNodeDrawer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: [] });
     const revNode = makeNode({
       id: 21,
@@ -301,7 +301,7 @@ describe('Reverse tunnel UI & onboarding', () => {
   });
 
   it('handles unavailable or rejected clipboard gracefully without falsely showing Copied', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'listJoinTokens').mockResolvedValue({
       items: [],
       total: 0,
@@ -329,7 +329,9 @@ describe('Reverse tunnel UI & onboarding', () => {
       const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={() => {}} />);
       render(wrapper);
       expect(await screen.findByTestId('reverse-tunnel-join-section')).toBeInTheDocument();
-      await user.click(screen.getByTestId('generate-join-command-btn'));
+      const generateBtn = screen.getByTestId('generate-join-command-btn');
+      await waitFor(() => expect(generateBtn).toBeEnabled());
+      await user.click(generateBtn);
       await screen.findByTestId('reverse-join-command-box');
       await user.click(screen.getByTestId('copy-join-command-btn'));
       expect(await screen.findByText(/Clipboard is unavailable/i)).toBeInTheDocument();

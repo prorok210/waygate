@@ -386,7 +386,7 @@ function LocationProbe() {
 function renderOverview(props: { onAddNode?: () => void } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: false },
+      queries: { retry: false, gcTime: 0 },
     },
   });
 
@@ -432,7 +432,7 @@ describe('OverviewPage (S03)', () => {
   });
 
   it('renders 0-node fresh cluster empty state without fake telemetry or Filters button', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onAddNode = vi.fn();
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -487,7 +487,7 @@ describe('OverviewPage (S03)', () => {
   });
 
   it('enforces C1/C2/C4, nodes-only donut + separate gateways pill, and RecentAuditCard', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
@@ -884,7 +884,7 @@ describe('OverviewPage (S03)', () => {
   });
 
   it('handles Sync (in-flight lock + 502 error), Restart ConfirmDialog, and Alert Mute 1h payload', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let resolveSync: ((res: Response) => void) | null = null;
     let syncCount = 0;
 
@@ -1155,7 +1155,7 @@ describe('OverviewPage (S03)', () => {
   });
 
   it('renders Total Traffic KPI card (clickable to /subscriptions) in balanced 5-card grid and navigates on whole-card/node clicks without hijacking Sync/Restart/Mute', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
@@ -1294,7 +1294,7 @@ describe('OverviewPage (S03)', () => {
   });
 
   it('aggregates cluster timeseries across nodes and tolerates partial node timeseries errors', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
@@ -1475,7 +1475,7 @@ describe('OverviewPage (S03)', () => {
       within(standbyRow).queryByRole('button', { name: /Restart standby-fi-04/i }),
     ).not.toBeInTheDocument();
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const chartRegion = screen.getByRole('region', { name: 'Cluster Telemetry' });
     await user.click(within(chartRegion).getByRole('combobox', { name: 'Telemetry node' }));
     expect(await screen.findByRole('option', { name: 'standby-fi-04 (agent only)' })).toBeInTheDocument();

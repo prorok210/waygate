@@ -37,7 +37,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('renders syntax-highlighted editor, conditional Reveal Secrets button, and reveals secrets with toast warning', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const getConfigSpy = vi
       .spyOn(nodesApi, 'getConfig')
       .mockResolvedValueOnce(makeSnapshot())
@@ -66,7 +66,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('enforces 256 KiB byte budget on config_template via toast before calling API', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({ secrets_masked: false, config_template: '{"inbounds":[]}' }),
     );
@@ -85,7 +85,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('surfaces warning toast with Retry Sync (no success toast) when PUT /config returns 200 applied:false', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
         secrets_masked: false,
@@ -120,7 +120,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('protects dirty draft from remote node_status SSE updates without clobbering buffer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(makeSnapshot());
 
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
@@ -139,7 +139,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('sends dry_run_agent: true inside validateConfig JSON body', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(makeSnapshot({ config_mode: 'managed' }));
     const validateSpy = vi.spyOn(nodesApi, 'validateConfig').mockResolvedValue({
       valid: true,
@@ -167,7 +167,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('renders Builder -> Raw live preview sync and omits legacy Template option on managed nodes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
         core_type: 'xray',
@@ -208,7 +208,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('confirms core driver switch on Save & Apply and clears incompatible core_config keys (xray -> haproxy & haproxy -> xray)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const coresWithDefaults: CoreSpecDTO[] = [
       SAMPLE_CORES[0]!,
       {
@@ -321,7 +321,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('blocks Validate and Save & Apply with toast when raw buffer is cleared and restores cleanly once refilled', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
         config_mode: 'raw',
@@ -367,7 +367,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('opens Diff modal with zero add/del lines when compact rendered JSON matches pretty-printed deployed config', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const deployedPretty =
       '{\n  "api": {\n    "tag": "api"\n  },\n  "inbounds": [\n    {\n      "port": 8443\n    }\n  ]\n}';
     const renderedCompact = '{"api":{"tag":"api"},"inbounds":[{"port":8443}]}';
@@ -394,7 +394,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('blocks Validate and Save & Apply on masked haproxy raw config until Reveal Secrets is clicked (H-01)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const getConfigSpy = vi
       .spyOn(nodesApi, 'getConfig')
       .mockResolvedValueOnce(
@@ -464,7 +464,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('blocks saving masked xray template until Reveal Secrets and preserves unmasked key (H-01)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig')
       .mockResolvedValueOnce(
         makeSnapshot({
@@ -518,7 +518,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('allows authoring new raw config from managed mode without [REDACTED] and blocks literal [REDACTED] (H-01)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
         config_mode: 'managed',
@@ -566,7 +566,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('validates object, string_array, and integer fields in GenericCoreFieldsSection without coercing 1e3 or decimals (M-01)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const customCore: CoreSpecDTO = {
       type: 'customcore',
       display_name: 'Custom Core',
@@ -683,7 +683,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('supports specialized Xray form without Chrome warning banner: inline REALITY keygen + Apply keys to node & Sniffing chips', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
         config_mode: 'managed',
@@ -771,7 +771,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('supports specialized HAProxy form mutual-off bind warning and HAProxyActiveRoutesTable derivation', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const haproxyNode = makeNode({
       id: 2,
       name: 'edge-ha-01',
@@ -863,7 +863,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('supports Format button and icon-only JSON syntax status indicator in Raw mode', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
         config_mode: 'raw',
@@ -892,7 +892,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('humanizes Go validation errors into toast without raw BAD_REQUEST pill', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
         config_mode: 'raw',
@@ -921,7 +921,7 @@ describe('NodeConfigWorkbench', () => {
   });
 
   it('saves configuration with apply:false when clicking Save, showing pending toast and calling onSaveSuccess(false)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSaveSuccess = vi.fn();
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({

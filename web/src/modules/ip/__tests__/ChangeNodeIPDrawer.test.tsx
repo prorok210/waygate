@@ -112,7 +112,7 @@ describe('ChangeNodeIPDrawer & RotationStepper', () => {
   });
 
   it('supports automatic quick rotate with rotation_flow and ConfirmDialog, plus switching to manual staged mode without provider_id', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onQuickRotate = vi.fn().mockResolvedValue({
       ok: true,
       node_id: 3,
@@ -219,7 +219,7 @@ describe('ChangeNodeIPDrawer & RotationStepper', () => {
   });
 
   it('supports staged provider allocation when can_rotate_ip is false and can_allocate_ip is true', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const planSpy = vi.spyOn(ipApi, 'planRotation').mockResolvedValue({
       id: 41,
       node_id: 3,
@@ -265,7 +265,7 @@ describe('ChangeNodeIPDrawer & RotationStepper', () => {
   });
 
   it('walks RotationStepper Gate -> Cutover -> Verify and clears stale actionError when rotation prop changes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const rot14: IPRotationDTO = {
       id: 14,
       node_id: 3,

@@ -36,7 +36,7 @@ function renderAdminsPage(options?: {
 }) {
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: false },
+      queries: { retry: false, gcTime: 0 },
       mutations: { retry: false },
     },
   });
@@ -148,7 +148,7 @@ describe('AdminsPage (S16)', () => {
   });
 
   it('surfaces 409 conflict on race delete', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/admins') && (!init?.method || init.method === 'GET')) {
@@ -193,7 +193,7 @@ describe('AdminsPage (S16)', () => {
   });
 
   it('creates an admin with validation, handles 503 service_busy retry preserving inputs and 409 conflict', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let createAttempt = 0;
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -289,7 +289,7 @@ describe('AdminsPage (S16)', () => {
   });
 
   it('requires step-up current_password + conditional totp_code, handles 400 inline, and clears session on self reset', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let latestStatus = 'booting';
     let resetAttempt = 0;
 
@@ -393,7 +393,7 @@ describe('AdminsPage (S16)', () => {
   });
 
   it('prevents Escape dismissal while CreateAdminDialog or StepUpResetPasswordDialog mutations are pending', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let resolveCreate!: (value: Response) => void;
     let resolveReset!: (value: Response) => void;
 
@@ -496,7 +496,7 @@ describe('AdminsPage (S16)', () => {
   });
 
   it('exposes accessible Dialog semantics (aria-modal, labelled title, Escape close when idle)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       jsonResponse({
         items: [

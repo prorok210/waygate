@@ -51,3 +51,29 @@ test('pads mismatched screenshot dimensions and creates enlarged before/after cr
   assert.ok(cropPng.width > 100);
   assert.ok(cropPng.height > 100);
 });
+
+test('ignores isolated subpixel corner jitter (<4 px) while detecting small real visual changes', () => {
+  const base = new PNG({ width: 32, height: 32 });
+  base.data.fill(255);
+  const baseBuf = PNG.sync.write(base);
+
+  // Single-pixel AA jitter should not produce a noisy region
+  const jitter = PNG.sync.read(baseBuf);
+  const jitterOffset = (10 * 32 + 10) * 4;
+  jitter.data[jitterOffset] = 0;
+  jitter.data[jitterOffset + 1] = 0;
+  jitter.data[jitterOffset + 2] = 0;
+  assert.equal(diffPixels(baseBuf, PNG.sync.write(jitter)).regions.length, 0);
+
+  // Real 3x3 (9px) dot change must still be reported
+  const dot = PNG.sync.read(baseBuf);
+  for (let y = 10; y < 13; y += 1) {
+    for (let x = 10; x < 13; x += 1) {
+      const off = (y * 32 + x) * 4;
+      dot.data[off] = 0;
+      dot.data[off + 1] = 0;
+      dot.data[off + 2] = 0;
+    }
+  }
+  assert.equal(diffPixels(baseBuf, PNG.sync.write(dot)).regions.length, 1);
+});

@@ -13,6 +13,7 @@ const GENERAL_WITH_MIRRORS = {
 const meta = preview.meta({
   title: 'Settings/GeneralSettingsTab',
   component: GeneralSettingsTab,
+  parameters: { useMsw: true },
   args: {
     onDirtyChange: fn(),
   },

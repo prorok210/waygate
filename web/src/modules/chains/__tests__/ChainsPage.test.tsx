@@ -263,7 +263,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
   });
 
   it('supports direct inline Probe and Delete -> ConfirmDialog without row navigation, while clicking row opens canvas', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
     const probeSpy = vi.spyOn(chainsApi, 'probe').mockResolvedValue({
       chain_id: 1,
@@ -307,7 +307,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
   });
 
   it('localizes EGRESS column (desktop + mobile) and fallback probe errors in RU mode', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const blackholeChain: ChainDTO = {
       ...SAMPLE_CHAINS[1]!,
       id: 3,

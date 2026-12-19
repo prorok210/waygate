@@ -7,7 +7,7 @@ import { IngressConfigForm } from '../ui/IngressConfigForm';
 
 describe('IngressConfigForm', () => {
   it('starts with empty form values, shows RFC 5737 / example.com strictly as placeholders, and never injects sample values on protocol switch (C3 fix)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<IngressConfigForm initialProtocol="vless" onGenerateRawConfig={vi.fn()} />);
 
     const hostInput = screen.getByLabelText(/Host \/ IP/i);
@@ -43,7 +43,7 @@ describe('IngressConfigForm', () => {
   });
 
   it('shows Confirmed Node Ingress for VLESS and Gateway / Raw Ingress for SS, VMess, and WireGuard, serializing valid URIs', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onGenerate = vi.fn();
 
     render(<IngressConfigForm initialProtocol="vless" onGenerateRawConfig={onGenerate} />);
@@ -85,7 +85,7 @@ describe('IngressConfigForm', () => {
   });
 
   it('omits httpupgrade from VLESS transport options and rejects it plus mismatched socks/http auth in serializer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<IngressConfigForm initialProtocol="vless" onGenerateRawConfig={vi.fn()} />);
 
     const transportSelect = screen.getByLabelText('Transport');
@@ -143,7 +143,7 @@ describe('IngressConfigForm', () => {
   });
 
   it('keeps trojan default password empty and renders role=alert buildError near Apply to Raw Config (S07.2)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onGenerate = vi.fn();
 
     expect(createDefaultIngressState('trojan').password).toBe('');

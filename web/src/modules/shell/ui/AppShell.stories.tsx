@@ -10,6 +10,7 @@ const meta = preview.meta({
   component: AppShell,
   parameters: {
     layout: 'fullscreen',
+    useMsw: true,
   },
   args: {
     admin: MOCK_ME.admin,

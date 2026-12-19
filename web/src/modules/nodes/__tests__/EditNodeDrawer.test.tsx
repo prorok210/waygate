@@ -102,7 +102,7 @@ describe('EditNodeDrawer', () => {
   });
 
   it('validates agent_addr, surfaces 409 errors as toast, and patches host/network + provider fields', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     const patchSpy = vi
       .spyOn(nodesApi, 'patch')
@@ -174,7 +174,7 @@ describe('EditNodeDrawer', () => {
   });
 
   it('locks Public IPv4/IPv6 when a server-discovery cloud provider is bound and locks Public Hostname when a DNS provider is bound', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: PROVIDERS });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: CLOUD_CATALOG });
     vi.spyOn(providersApi, 'servers').mockResolvedValue({

@@ -35,7 +35,7 @@ describe('NodeCoreEditPage (/nodes/$id/core/edit)', () => {
   });
 
   it('renders Configure Xray heading, guards dirty back navigation with discard dialog, and returns to Core tab on confirm', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
 
     const { wrapper } = renderWithProviders(
