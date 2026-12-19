@@ -1,0 +1,139 @@
+{
+  "components": {
+    "nodes-transitinboundssection": {
+      "id": "nodes-transitinboundssection",
+      "name": "InteractiveWrapper",
+      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.stories.tsx",
+      "import": "import { TransitInboundsSection } from './TransitInboundsSection';",
+      "stories": {
+        "nodes-transitinboundssection--empty": {
+          "id": "nodes-transitinboundssection--empty",
+          "name": "Empty",
+          "snippet": "const Empty = () => (\n  <TransitInboundsSection\n    initialConfig={{ transit_transport: 'xhttp', transit_port: 8444 }}\n    savedConfig={{ transit_transport: 'xhttp', transit_port: 8444 }}\n    chains={[]}\n  />\n);",
+          "template": [
+            "const Empty = () => (\n  <TransitInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{ transit_transport: 'xhttp', transit_port: 8444 }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{ transit_transport: 'xhttp', transit_port: 8444 }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig",
+                "chains"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-transitinboundssection--xray-bound-and-staged-tls-acme": {
+          "id": "nodes-transitinboundssection--xray-bound-and-staged-tls-acme",
+          "name": "Xray Bound And Staged Tls Acme",
+          "snippet": "const XrayBoundAndStagedTlsAcme = () => (\n  <TransitInboundsSection\n    initialConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        ...(XRAY_SAVED.transit_inbounds as unknown[]),\n        {\n          tag: 'sb-grpc-8446',\n          label: 'sing-box gRPC ACME',\n          enabled: true,\n          port: 8446,\n          transport: 'grpc',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'grpc-tr.example.com',\n          tls_alpn: ['h2'],\n        },\n      ],\n    }}\n    savedConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const XrayBoundAndStagedTlsAcme = () => (\n  <TransitInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        ...(XRAY_SAVED.transit_inbounds as unknown[]),\n        {\n          tag: 'sb-grpc-8446',\n          label: 'sing-box gRPC ACME',\n          enabled: true,\n          port: 8446,\n          transport: 'grpc',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'grpc-tr.example.com',\n          tls_alpn: ['h2'],\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{\n      transit_transport: 'xhttp',\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'sb-vision-8445',\n          label: 'sing-box Vision',\n          enabled: true,\n          port: 8445,\n          transport: 'vision',\n          security_mode: 'reality',\n          reality_sni: 'vision.example.com',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "initialConfig",
+                "savedConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `XRAY_SAVED` could not be resolved statically."
+        },
+        "nodes-transitinboundssection--singbox-with-create-drawer": {
+          "id": "nodes-transitinboundssection--singbox-with-create-drawer",
+          "name": "Singbox With Create Drawer",
+          "snippet": "const SingboxWithCreateDrawer = () => (\n  <TransitInboundsSection\n    coreKind=\"singbox\"\n    node={{ ...XRAY_EXIT_NODE, core_type: 'singbox' }}\n    initialConfig={{\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'alt-grpc',\n          label: 'Backup gRPC',\n          enabled: true,\n          port: 8445,\n          transport: 'grpc',\n          security_mode: 'reality',\n          reality_sni: 'alt.example.com',\n        },\n      ],\n    }}\n    savedConfig={{ transit_port: 8444 }}\n    chains={[]}\n  />\n);",
+          "template": [
+            "const SingboxWithCreateDrawer = () => (\n  <TransitInboundsSection",
+            {
+              "kind": "attr",
+              "arg": "coreKind",
+              "text": "\n    coreKind=\"singbox\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{ ...XRAY_EXIT_NODE, core_type: 'singbox' }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "initialConfig",
+              "text": "\n    initialConfig={{\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'alt-grpc',\n          label: 'Backup gRPC',\n          enabled: true,\n          port: 8445,\n          transport: 'grpc',\n          security_mode: 'reality',\n          reality_sni: 'alt.example.com',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "savedConfig",
+              "text": "\n    savedConfig={{ transit_port: 8444 }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "coreKind",
+                "node",
+                "initialConfig",
+                "savedConfig",
+                "chains"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...XRAY_EXIT_NODE`, `XRAY_EXIT_NODE` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

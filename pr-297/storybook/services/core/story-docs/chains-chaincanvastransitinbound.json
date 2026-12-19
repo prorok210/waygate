@@ -1,0 +1,29 @@
+{
+  "components": {
+    "chains-chaincanvastransitinbound": {
+      "id": "chains-chaincanvastransitinbound",
+      "name": "ChainCanvas",
+      "path": "./src/modules/chains/ui/CanvasHopTransitInboundSelect.stories.tsx",
+      "import": "import { ChainCanvas } from './ChainCanvas';\nimport { DndContext } from '@dnd-kit/core';",
+      "stories": {
+        "chains-chaincanvastransitinbound--compatible-named-transit": {
+          "id": "chains-chaincanvastransitinbound--compatible-named-transit",
+          "name": "Compatible Named Transit",
+          "snippet": "const CompatibleNamedTransit = () => renderCrossCore('sb-vision-8445');",
+          "template": [
+            "const CompatibleNamedTransit = () => renderCrossCore('sb-vision-8445');"
+          ]
+        },
+        "chains-chaincanvastransitinbound--incompatible-primary-xhttp-error": {
+          "id": "chains-chaincanvastransitinbound--incompatible-primary-xhttp-error",
+          "name": "Incompatible Primary Xhttp Error",
+          "snippet": "const IncompatiblePrimaryXhttpError = () => renderCrossCore('');",
+          "template": [
+            "const IncompatiblePrimaryXhttpError = () => renderCrossCore('');"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
