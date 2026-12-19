@@ -1,6 +1,6 @@
 import type { GatewayDTO, NodeDTO } from '@/api/types';
 import type { ChainDraft, HopTargetOption } from './chainDraft';
-import { getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
+import { formatNodeCoreLabel, getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
 
 export interface HopNodeOptionLabels {
   unconfiguredCoreReason?: string;
@@ -25,11 +25,12 @@ export function getHopNodeOptions(
     const otherNode = nodesById.get(h.nodeId);
     return isNodeCoreConfiguredForChain(otherNode) && getNodeCoreType(otherNode) !== 'haproxy';
   });
+  const firstOtherTermHop = firstOtherTermIdx !== -1 ? draft.hops[firstOtherTermIdx] : undefined;
   const firstOtherTermNode =
-    firstOtherTermIdx !== -1 && draft.hops[firstOtherTermIdx]?.nodeId != null
-      ? nodesById.get(draft.hops[firstOtherTermIdx].nodeId)
+    firstOtherTermHop && firstOtherTermHop.nodeId !== null
+      ? nodesById.get(firstOtherTermHop.nodeId)
       : undefined;
-  const firstOtherTermLabel = getNodeCoreType(firstOtherTermNode) === 'singbox' ? 'sing-box' : 'Xray';
+  const firstOtherTermLabel = formatNodeCoreLabel(getNodeCoreType(firstOtherTermNode));
 
   const nextHop = hopIndex + 1 < draft.hops.length ? draft.hops[hopIndex + 1] : undefined;
   const isLastHop = hopIndex === draft.hops.length - 1;

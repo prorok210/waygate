@@ -183,6 +183,7 @@ export function CanvasHopNode({
     entryPort: draft.entryPort,
     role,
     clientInboundTag: draft.clientInboundTag,
+    transitInboundTag: hop.transitInboundTag,
   });
 
   const cardBorderClass = dragging

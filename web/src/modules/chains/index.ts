@@ -70,6 +70,7 @@ export {
   filterCatalogNodes,
   formatEgressLabel,
   formatLocalizedEgressLabel,
+  formatNodeCoreLabel,
   getChainCoreBadges,
   getEffectiveNodeSNI,
   getNodeCoreType,

@@ -1,6 +1,6 @@
 import type { NodeDTO, TransitInboundDescriptor, XraySecurityMode } from '@/api/types';
 import type { ChainDraft, ChainHopDraft, GraphValidationIssue } from './chainDraft';
-import { getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
+import { getNodeCoreType, isClientTerminatingCore, isNodeCoreConfiguredForChain } from './chainDraft';
 import { resolveTerminatingHopIdx } from './haproxyValidation';
 
 const DEFAULT_TRANSIT_PORT = 8444;
@@ -75,7 +75,7 @@ export function synthesizePrimaryTransitInbound(node: NodeDTO): TransitInboundDe
 export function getNodeTransitInbounds(node: NodeDTO | null | undefined): TransitInboundDescriptor[] {
   if (!node || !isNodeCoreConfiguredForChain(node)) return [];
   const coreType = getNodeCoreType(node);
-  if (coreType !== 'xray' && coreType !== 'singbox') return [];
+  if (!isClientTerminatingCore(coreType)) return [];
   if (Array.isArray(node.transit_inbounds) && node.transit_inbounds.length > 0) {
     return node.transit_inbounds;
   }

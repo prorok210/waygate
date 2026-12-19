@@ -92,7 +92,7 @@ export function getNodeClientInbounds(node: NodeDTO | null | undefined): ClientI
     return [];
   }
   const coreType = getNodeCoreType(node);
-  if (coreType !== 'xray' && coreType !== 'singbox') {
+  if (!isClientTerminatingCore(coreType)) {
     return [];
   }
   if (Array.isArray(node.client_inbounds)) {
@@ -265,7 +265,7 @@ export function validateChainClientInbound({
   // Primary inbound checks
   if (!terminatingNode || !supportsClientInbounds) return;
   const inbounds = getNodeClientInbounds(terminatingNode);
-  const primary = inbounds.find((ib) => ib.is_default || ib.tag === '');
+  const primary = resolveNodeClientInbound(terminatingNode, '');
 
   if (terminatingHopIdx > 0 && primary && !primary.supports_l4_passthrough) {
     const reason = formatL4UnsupportedReason(primary);

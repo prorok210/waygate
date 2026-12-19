@@ -7,7 +7,7 @@ import { CoreHaproxy, CoreSingbox, CoreXray, EgressBlackhole, GatewayHex, Pill }
 import { useI18n } from '@/i18n';
 import { CANVAS_HOP_WIDTH } from '../model/canvasLayout';
 import type { ChainDraft, GraphAnalysis } from '../model/chainDraft';
-import { getNodeCoreType } from '../model/chainDraft';
+import { formatNodeCoreLabel, getNodeCoreType } from '../model/chainDraft';
 import { formatHopMetadataLine } from '../model/chainEntryPort';
 import type { ChainDragItemData } from '../model/dragHelpers';
 import { formatTransitFamilyLabel } from '../model/probeStates';
@@ -25,12 +25,6 @@ function renderNodeCoreIcon(coreType: 'xray' | 'haproxy' | 'singbox', size: numb
     return <CoreSingbox size={size} className="shrink-0 text-series-violet" />;
   }
   return <CoreXray size={size} className="shrink-0 text-series-teal" />;
-}
-
-function formatNodeCoreLabel(coreType: 'xray' | 'haproxy' | 'singbox'): string {
-  if (coreType === 'haproxy') return 'HAProxy';
-  if (coreType === 'singbox') return 'sing-box';
-  return 'Xray';
 }
 
 export interface ChainDragOverlayProps {
@@ -101,6 +95,7 @@ export function ChainDragOverlay({
         entryPort: draft.entryPort,
         role,
         clientInboundTag: draft.clientInboundTag,
+        transitInboundTag: hop.transitInboundTag,
       });
 
       const safeScale = Number.isFinite(canvasScale) && canvasScale > 0 ? canvasScale : 1;

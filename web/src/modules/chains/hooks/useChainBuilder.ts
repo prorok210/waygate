@@ -133,7 +133,13 @@ export function useChainBuilder({
   );
 
   const [baselineDraft, setBaselineDraft] = useState<ChainDraft>(computeBaseline);
-  const [draft, setDraft] = useState<ChainDraft>(computeBaseline);
+  const [draft, setDraftState] = useState<ChainDraft>(computeBaseline);
+  const latestDraftRef = useRef<ChainDraft>(draft);
+  const updateDraft = useCallback((next: ChainDraft | ((prev: ChainDraft) => ChainDraft)) => {
+    const resolved = typeof next === 'function' ? next(latestDraftRef.current) : next;
+    latestDraftRef.current = resolved;
+    setDraftState(resolved);
+  }, []);
   const [entryPortInput, setEntryPortInput] = useState<string>(() =>
     formatEntryPortInput(baselineDraft.entryPort),
   );
@@ -144,20 +150,17 @@ export function useChainBuilder({
 
   const applyHopsUpdate = useCallback(
     (computeNextHops: (prev: ChainDraft) => ChainHopDraft[] | null) => {
-      const rawNextHops = computeNextHops(draft);
+      const prev = latestDraftRef.current;
+      const rawNextHops = computeNextHops(prev);
       if (!rawNextHops) return;
       const { nextDraft, inboundReset, entryPortCleared, autoSelected } = applyHopsTransition(
-        draft,
+        prev,
         rawNextHops,
         nodesById,
       );
-      setDraft(nextDraft);
-      if (entryPortCleared) {
-        setEntryPortInput('');
-      }
-      if (inboundReset) {
-        toast({ severity: 'info', title: t('chains.clientInboundResetNotice') });
-      }
+      updateDraft(nextDraft);
+      if (entryPortCleared) setEntryPortInput('');
+      if (inboundReset) toast({ severity: 'info', title: t('chains.clientInboundResetNotice') });
       for (const item of autoSelected) {
         toast({
           severity: 'info',
@@ -168,29 +171,26 @@ export function useChainBuilder({
         });
       }
     },
-    [draft, nodesById, t, toast],
+    [nodesById, t, toast, updateDraft],
   );
 
   const reorderHops = useCallback(
     (fromIdx: number, toIdx: number) => {
-      if (
-        fromIdx === toIdx ||
-        fromIdx < 0 ||
-        toIdx < 0 ||
-        fromIdx >= draft.hops.length ||
-        toIdx >= draft.hops.length
-      ) {
-        return;
-      }
       setSubmitError(null);
       applyHopsUpdate((prev) => {
-        if (fromIdx < 0 || toIdx < 0 || fromIdx >= prev.hops.length || toIdx >= prev.hops.length) {
+        if (
+          fromIdx === toIdx ||
+          fromIdx < 0 ||
+          toIdx < 0 ||
+          fromIdx >= prev.hops.length ||
+          toIdx >= prev.hops.length
+        ) {
           return null;
         }
         return arrayMove(prev.hops, fromIdx, toIdx);
       });
     },
-    [applyHopsUpdate, draft.hops.length],
+    [applyHopsUpdate],
   );
 
   const handleInsertCatalogResource = useCallback(
@@ -266,12 +266,12 @@ export function useChainBuilder({
       : createEmptyDraft(nodes, hopSeqRef.current);
     initializedKeyRef.current = syncKey;
     setBaselineDraft(nextInitial);
-    setDraft(nextInitial);
+    updateDraft(nextInitial);
     setEntryPortInput(formatEntryPortInput(nextInitial.entryPort));
     setNameTouched(false);
     setSubmitError(null);
     resetDragState();
-  }, [ready, initialChain, nodes, draft, baselineDraft, resetDragState]);
+  }, [ready, initialChain, nodes, draft, baselineDraft, resetDragState, updateDraft]);
 
   const isDirty = ready && isDraftDirty(draft, baselineDraft);
   useDirtyGuard({ isDirty });
@@ -296,7 +296,7 @@ export function useChainBuilder({
       const savedDraft = draftFromChain(saved);
       initializedKeyRef.current = `edit:${saved.id}:${saved.updated_at}`;
       setBaselineDraft(savedDraft);
-      setDraft(savedDraft);
+      updateDraft(savedDraft);
       setEntryPortInput(formatEntryPortInput(savedDraft.entryPort));
       setSubmitError(null);
       void queryClient.invalidateQueries({ queryKey: chainsKeys.all() });
@@ -333,7 +333,7 @@ export function useChainBuilder({
 
   const handleEgressModeChange = (mode: ChainEgressMode) => {
     setSubmitError(null);
-    setDraft((prev) => ({
+    updateDraft((prev) => ({
       ...prev,
       egressMode: mode,
       gatewayId: mode === 'gateway' ? (prev.gatewayId ?? gateways[0]?.id ?? null) : null,
@@ -378,11 +378,9 @@ export function useChainBuilder({
   const handleClientInboundTagChange = (nextTag: string) => {
     setSubmitError(null);
     const trimmed = nextTag.trim();
-    const isDirect = resolveTerminatingHopIdx(draft.hops, nodesById) === 0;
-    if (trimmed !== '' && isDirect) {
-      setEntryPortInput('');
-    }
-    setDraft((prev) => ({
+    const isDirect = resolveTerminatingHopIdx(latestDraftRef.current.hops, nodesById) === 0;
+    if (trimmed !== '' && isDirect) setEntryPortInput('');
+    updateDraft((prev) => ({
       ...prev,
       clientInboundTag: trimmed,
       entryPort: trimmed !== '' && isDirect ? 0 : prev.entryPort,
@@ -393,7 +391,7 @@ export function useChainBuilder({
     setSubmitError(null);
     setEntryPortInput(rawValue);
     const check = parseChainEntryPortInput(rawValue);
-    setDraft((prev) => ({ ...prev, entryPort: check.value !== null ? check.value : Number.NaN }));
+    updateDraft((prev) => ({ ...prev, entryPort: check.value !== null ? check.value : Number.NaN }));
   };
 
   const defaultEntryPort = useMemo(
@@ -414,7 +412,7 @@ export function useChainBuilder({
   return {
     isEditMode,
     draft,
-    setDraft,
+    setDraft: updateDraft,
     entryPortInput,
     defaultEntryPort,
     setNameTouched,

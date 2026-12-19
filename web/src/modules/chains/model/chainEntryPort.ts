@@ -204,6 +204,7 @@ export interface FormatHopMetadataLineInput {
   entryPort: number;
   role?: 'entry_relay' | 'client_termination' | 'egress';
   clientInboundTag?: string;
+  transitInboundTag?: string;
 }
 
 /**
@@ -216,6 +217,7 @@ export function formatHopMetadataLine({
   entryPort,
   role,
   clientInboundTag,
+  transitInboundTag,
 }: FormatHopMetadataLineInput): string {
   if (selectedNode) {
     const coreType = getNodeCoreType(selectedNode);
@@ -225,6 +227,7 @@ export function formatHopMetadataLine({
       entryPort,
       role,
       clientInboundTag,
+      transitInboundTag,
     });
     const host = selectedNode.public_ipv4 || selectedNode.public_ipv6 || selectedNode.wg_ip || '—';
     return `${coreType} · :${port} · ${host}`;

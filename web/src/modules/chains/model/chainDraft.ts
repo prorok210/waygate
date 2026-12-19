@@ -95,6 +95,12 @@ export function isClientTerminatingCore(coreType: 'xray' | 'haproxy' | 'singbox'
   return coreType === 'xray' || coreType === 'singbox';
 }
 
+export function formatNodeCoreLabel(coreType: 'xray' | 'haproxy' | 'singbox'): string {
+  if (coreType === 'haproxy') return 'HAProxy';
+  if (coreType === 'singbox') return 'sing-box';
+  return 'Xray';
+}
+
 export function parseHAProxyCoreConfig(node: NodeDTO | null | undefined): HAProxyCoreConfigView {
   const cfg = node?.core_config ?? {};
   const rawPort = typeof cfg.default_listen_port === 'number' ? cfg.default_listen_port : 443;
