@@ -462,7 +462,7 @@ func (a *singboxPlanAccumulator) inboundConfigFromGroup(g clientListenerGroup) S
 		WSHost:                   inb.wsHost,
 		GRPCServiceName:          inb.grpcServiceName,
 		AcceptProxyProtocol:      inb.acceptProxyProtocol,
-		Masquerade:               inb.masquerade,
+		Masquerade:               inb.masquerade.Clone(),
 		Obfs:                     inb.obfs,
 		ObfsPassword:             inb.obfsPassword,
 		PortHopping:              inb.portHopping,

@@ -114,10 +114,13 @@ describe('SingboxConfigWorkbench', () => {
     const addBtn = screen.getByTestId('singbox-add-inbound-btn');
     expect(addBtn).toHaveTextContent(/^Add Inbound$/);
 
-    // 1. Add Hysteria2 inbound via drawer (auto-default tag hy2-8443, port 8443) + ALPN pill h3
+    // 1. Add Hysteria2 inbound via drawer (auto-default tag hy2-8443, port 8443) + local file:// masquerade + ALPN pill h3
     await user.click(addBtn);
     expect(await screen.findByTestId('singbox-inbound-drawer-form')).toBeInTheDocument();
     await user.type(screen.getByLabelText(/Port Hopping Range/i), '20000-20020');
+    await user.click(screen.getByRole('combobox', { name: /^Masquerade$/i }));
+    await user.click(await screen.findByRole('option', { name: /Local directory/i }));
+    await user.type(screen.getByRole('textbox', { name: /Local directory/i }), '/var/lib/cover-site');
     const advSec = screen.getByTestId('singbox-inbound-advanced-security');
     await user.click(within(advSec).getByText(/Advanced security/i));
     await user.click(screen.getByTestId('tls-alpn-h3'));
@@ -130,16 +133,18 @@ describe('SingboxConfigWorkbench', () => {
     await user.click(await screen.findByRole('option', { name: /TUIC v5/i }));
     expect(screen.getByLabelText(/Inbound Tag/i)).toHaveValue('tuic-9443');
     expect(screen.getByLabelText(/Listen Port/i)).toHaveValue('9443');
+    expect(screen.queryByRole('combobox', { name: /^Masquerade$/i })).not.toBeInTheDocument();
     const advProto = screen.getByTestId('singbox-inbound-advanced-protocol');
     await user.click(within(advProto).getByText(/Advanced protocol options/i));
     await user.type(screen.getByLabelText(/Heartbeat Interval/i), '10s');
     await user.click(screen.getByTestId('singbox-inbound-drawer-apply-btn'));
     expect(await screen.findByTestId('singbox-inbound-row-tuic-9443')).toBeInTheDocument();
 
-    // 3. Edit existing inbound -> protocol is locked (shown as read-only badge)
+    // 3. Edit existing inbound -> protocol is locked (shown as read-only badge) and masquerade remains absent on TUIC
     await user.click(screen.getByTestId('singbox-inbound-edit-tuic-9443'));
     expect(await screen.findByTestId('singbox-inbound-protocol-locked')).toHaveTextContent('tuic');
     expect(screen.queryByRole('combobox', { name: /^Protocol$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /^Masquerade$/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     await user.click(screen.getByRole('button', { name: 'Save & Apply' }));
@@ -155,6 +160,7 @@ describe('SingboxConfigWorkbench', () => {
       protocol: 'hysteria2',
       port: 8443,
       port_hopping: '20000-20020',
+      masquerade: 'file:///var/lib/cover-site',
       tls_alpn: ['h3'],
     });
     expect(savedInbounds[1]).toMatchObject({

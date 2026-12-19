@@ -43,6 +43,7 @@ describe('NodeSingboxSpecView unified table & detail drawer', () => {
             tls_cert_file: '/etc/sing-box/cert.pem',
             tls_key_file: '/etc/sing-box/key.pem',
             tls_sni: 'edge-nl-05.example.com',
+            masquerade: 'file:///var/lib/cover-site',
             port_hopping: '20000-20020',
             up_mbps: 200,
             down_mbps: 500,
@@ -162,6 +163,7 @@ describe('NodeSingboxSpecView unified table & detail drawer', () => {
     await user.click(screen.getByTestId('singbox-spec-inbound-details-hy2-8443'));
     const hyDrawer = await screen.findByTestId('node-singbox-inbound-detail-drawer');
     expect(within(hyDrawer).getByText('20000-20020')).toBeInTheDocument();
+    expect(within(hyDrawer).getByText('file:///var/lib/cover-site')).toBeInTheDocument();
     expect(within(hyDrawer).getByText('/etc/sing-box/cert.pem')).toBeInTheDocument();
     expect(within(hyDrawer).getByText('200 Mbps')).toBeInTheDocument();
     expect(within(hyDrawer).getByText('500 Mbps')).toBeInTheDocument();

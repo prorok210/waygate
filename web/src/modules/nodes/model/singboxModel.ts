@@ -2,6 +2,7 @@ import type { NodeDTO, ProviderZoneDTO, SingboxInboundConfig } from '@/api/types
 import type { TranslateFn } from '@/i18n';
 import { isDomainHostname } from './clientInboundsModel';
 import { cloneConfigObject, isRecord } from './nodeCoreModel';
+import { validateSingboxMasqueradeValue } from './singboxMasquerade';
 import {
   normalizeOptionalTlsCertSource,
   normalizeTlsAcmeChallenge,
@@ -347,6 +348,10 @@ export function validateSingboxConfig(
     }
     if (ib.protocol === 'hysteria2' && ib.obfs === 'salamander' && !ib.obfs_password?.trim()) {
       return t('cores.singboxForm.validationObfsPasswordRequired', { tag });
+    }
+    if (ib.protocol === 'hysteria2') {
+      const masqErr = validateSingboxMasqueradeValue(ib.masquerade, t);
+      if (masqErr) return masqErr;
     }
   }
 

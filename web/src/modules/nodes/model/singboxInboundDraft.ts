@@ -9,6 +9,12 @@ import type { TranslateFn } from '@/i18n';
 import { stableJson } from './configSyntax';
 import { parseShortIdsInput } from './nodeCoreModel';
 import {
+  type SingboxMasqueradeFormState,
+  buildSingboxMasqueradeFromForm,
+  masqueradeFormStateFromValue,
+  validateSingboxMasqueradeForm,
+} from './singboxMasquerade';
+import {
   SINGBOX_ALPN_OPTIONS,
   type SingboxAlpnToken,
   type SingboxProtocol,
@@ -23,7 +29,7 @@ import {
   validateManagedAcmeTlsFields,
 } from './tlsCertsModel';
 
-export interface SingboxInboundDraft {
+export interface SingboxInboundDraft extends SingboxMasqueradeFormState {
   tag: string;
   label: string;
   enabled: boolean;
@@ -52,7 +58,6 @@ export interface SingboxInboundDraft {
   cdn_host: string;
   cdn_port: string;
   port_hopping: string;
-  masquerade: string;
   obfs: '' | 'salamander';
   obfs_password: string;
   up_mbps: string;
@@ -145,7 +150,7 @@ export function draftFromSingboxInbound(ib: SingboxInboundConfig): SingboxInboun
     cdn_host: ib.cdn_host ?? '',
     cdn_port: ib.cdn_port ? String(ib.cdn_port) : '',
     port_hopping: ib.port_hopping ?? '',
-    masquerade: ib.masquerade ?? '',
+    ...masqueradeFormStateFromValue(ib.masquerade),
     obfs: ib.obfs === 'salamander' ? 'salamander' : '',
     obfs_password: ib.obfs_password ?? '',
     up_mbps: ib.up_mbps ? String(ib.up_mbps) : '',
@@ -253,7 +258,8 @@ export function singboxInboundFromDraft(draft: SingboxInboundDraft): SingboxInbo
 function applyProtocolFieldsToInbound(out: SingboxInboundConfig, draft: SingboxInboundDraft) {
   if (draft.protocol === 'hysteria2') {
     if (draft.port_hopping.trim()) out.port_hopping = draft.port_hopping.trim();
-    if (draft.masquerade.trim()) out.masquerade = draft.masquerade.trim();
+    const masq = buildSingboxMasqueradeFromForm(draft);
+    if (masq !== undefined) out.masquerade = masq;
     if (draft.obfs === 'salamander') {
       out.obfs = 'salamander';
       out.obfs_password = draft.obfs_password;
@@ -398,16 +404,8 @@ export function validateSingboxInboundDraft({
     if (draft.obfs === 'salamander' && !draft.obfs_password.trim()) {
       errs.obfs_password = t('cores.singboxForm.validationObfsPasswordRequired', { tag: tag || 'inbound' });
     }
-    if (draft.masquerade.trim()) {
-      try {
-        const u = new URL(draft.masquerade.trim());
-        if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-          errs.masquerade = t('cores.singboxForm.validationMasqueradeUrl');
-        }
-      } catch {
-        errs.masquerade = t('cores.singboxForm.validationMasqueradeUrl');
-      }
-    }
+    const masqErr = validateSingboxMasqueradeForm(draft, t);
+    if (masqErr) errs.masquerade = masqErr;
   }
 
   if (draft.protocol === 'tuic') {

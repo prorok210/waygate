@@ -198,8 +198,8 @@ func populateSingboxHysteria2Inbound(m map[string]any, grp xray.SingboxClientGro
 			"password": inb.ObfsPassword,
 		}
 	}
-	if inb.Masquerade != "" {
-		m["masquerade"] = inb.Masquerade
+	if wireMasq := inb.Masquerade.ToWireValue(); wireMasq != nil {
+		m["masquerade"] = wireMasq
 	}
 	return nil
 }
