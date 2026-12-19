@@ -292,6 +292,27 @@
               }
             ]
           },
+          "creatingTransitNodeId": {
+            "name": "creatingTransitNodeId",
+            "required": false,
+            "type": {
+              "name": "number | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
           "onAddHop": {
             "name": "onAddHop",
             "required": true,
@@ -373,6 +394,25 @@
             "required": true,
             "type": {
               "name": "(index: number) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
+          "onCreateCompatibleTransit": {
+            "name": "onCreateCompatibleTransit",
+            "required": false,
+            "type": {
+              "name": "(nodeId: number) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -636,6 +676,20 @@
             }
           }
         },
+        "creatingTransitNodeId": {
+          "name": "creatingTransitNodeId",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "number | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "number | null | undefined"
+            }
+          }
+        },
         "onAddHop": {
           "name": "onAddHop",
           "description": "",
@@ -703,6 +757,20 @@
           "table": {
             "type": {
               "summary": "(index: number) => void"
+            }
+          }
+        },
+        "onCreateCompatibleTransit": {
+          "name": "onCreateCompatibleTransit",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(nodeId: number) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(nodeId: number) => void"
             }
           }
         },
