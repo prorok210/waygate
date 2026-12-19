@@ -210,10 +210,14 @@ func (c *AgentClient) CloseIdleConnections() {
 	}
 }
 
-// Health calls GET /agent/v1/health.
+// Health calls GET /agent/v1/health with X-Waygate-Include-Build-Tags so compatible
+// agents include optional InstalledCoreInfo.BuildTags while legacy agents ignore the header.
 func (c *AgentClient) Health(ctx context.Context) (*HealthResponse, error) {
 	var resp HealthResponse
-	if err := c.doJSON(ctx, http.MethodGet, PathHealth, nil, &resp); err != nil {
+	headers := map[string]string{
+		HeaderIncludeBuildTags: "1",
+	}
+	if err := c.doJSONWithHeaders(ctx, http.MethodGet, PathHealth, nil, headers, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -441,7 +445,10 @@ func (c *AgentClient) ActivateCore(ctx context.Context, req *ActivateCoreRequest
 	}
 	payload := &ActivateCoreRequest{CoreType: coreType}
 	var resp ActivateCoreResponse
-	if err := c.doJSON(ctx, http.MethodPost, PathCoreActivate, payload, &resp); err != nil {
+	headers := map[string]string{
+		HeaderIncludeBuildTags: "1",
+	}
+	if err := c.doJSONWithHeaders(ctx, http.MethodPost, PathCoreActivate, payload, headers, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil

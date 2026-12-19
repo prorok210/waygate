@@ -21,6 +21,15 @@ export const nodesCoreEn = {
     derivedFromChainsEyebrow: 'DERIVED FROM CHAINS',
     builderModeMeta: 'Builder mode',
     rawModeMeta: 'Raw config',
+    singboxStatsUnavailable: 'Unavailable (missing with_v2ray_api / with_clash_api)',
+    singboxTrafficDisabledNote:
+      'Traffic stats require a sing-box build with with_v2ray_api. Online client IPs remain active via clash_api.',
+    singboxBothDisabledNote:
+      'This sing-box build lacks with_v2ray_api and with_clash_api; traffic stats and online client IPs are unavailable.',
+    singboxClashDisabledNote:
+      'Online client IPs require a sing-box build with with_clash_api; traffic stats remain active via v2ray_api.',
+    singboxTagsPendingNote:
+      'Waiting for sing-box build tags. Traffic stats (v2ray_api) stay off by default for compatibility with official SagerNet builds; online IPs use clash_api.',
     templateModeMeta: 'Template mode',
     managedByAgentMeta: 'Managed by waygate-agent',
     systemPackageMeta: 'System package',
@@ -159,6 +168,7 @@ export const nodesCoreEn = {
       multiHop: 'Multi-hop Transit',
       gracefulReload: 'Graceful Reload',
       userStats: 'User Stats',
+      onlineIPsOnly: 'Online IPs (clash_api)',
     },
     configureXray: 'Configure Xray',
     configureHaproxy: 'Configure HAProxy',

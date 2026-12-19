@@ -181,4 +181,126 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
 
     assertNoErrors();
   });
+
+  test('official SagerNet sing-box build without with_v2ray_api omits v2ray_api and keeps clash_api online IPs', async ({
+    api,
+    harness,
+    mockAgent,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await mockAgent.setOptions({
+      coreType: 'none',
+      installedCores: [
+        {
+          type: 'xray',
+          available: true,
+          version: '25.1.1',
+          binary_path: '/usr/local/bin/xray',
+          managed: true,
+        },
+        {
+          type: 'haproxy',
+          available: true,
+          version: '2.8.5',
+          binary_path: '/usr/sbin/haproxy',
+          managed: false,
+        },
+        {
+          type: 'singbox',
+          available: true,
+          version: '1.12.0',
+          binary_path: '/usr/local/bin/sing-box',
+          managed: true,
+          build_tags: { known: true, has_v2ray_api: false, has_clash_api: true },
+        },
+      ],
+    });
+
+    const node = await apiSeed.createNode(api, harness.agentAddr, {
+      name: uniqueSuffix('sb-official'),
+      core_type: 'none',
+      public_domain: 'sb-official.example.com',
+      public_ipv4: RFC_NODES.alpha.public_ipv4,
+      public_ipv6: RFC_NODES.alpha.public_ipv6,
+      wg_ip: RFC_NODES.alpha.wg_ip,
+    });
+
+    await expect
+      .poll(
+        async () => {
+          const detail = await api.get<{
+            node: {
+              installed_cores?: Array<{
+                type: string;
+                build_tags?: { known: boolean; has_v2ray_api: boolean };
+              }>;
+            };
+          }>(`/api/v1/nodes/${node.id}/detail`);
+          const sb = detail.node.installed_cores?.find((c) => c.type === 'singbox');
+          return Boolean(sb?.build_tags?.known && !sb.build_tags.has_v2ray_api);
+        },
+        { timeout: 20_000, intervals: [300, 600, 1_000] },
+      )
+      .toBe(true);
+
+    await injectSessionCookies(page, api);
+    await page.goto(`/nodes/${node.id}?tab=core`);
+    await expect(page.getByTestId('core-setup-card-singbox')).toContainText('Online IPs (clash_api)');
+    await expect(page.getByTestId('core-setup-card-singbox')).not.toContainText('User Stats');
+
+    await page.getByTestId('activate-core-singbox').click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit\\?driver=singbox`));
+    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+
+    await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
+    await expect(page.getByTestId('node-singbox-spec-view')).not.toContainText('127.0.0.1:10085');
+    await expect(page.getByTestId('node-singbox-spec-view')).toContainText('127.0.0.1:9090');
+    await expect(page.getByTestId('singbox-spec-telemetry-note')).toContainText('with_v2ray_api');
+
+    const chain = await api.post<{ id: number }>('/api/v1/chains', {
+      name: uniqueSuffix('sb-off-hy2'),
+      label: 'Official Hy2',
+      entry_port: 0,
+      client_inbound_tag: 'hy2-8443',
+      enabled: true,
+      egress_mode: 'direct',
+      hops: [{ kind: 'node', node_id: node.id }],
+    });
+    const user = await api.post<{ id: number }>('/api/v1/users', { username: uniqueSuffix('sboffuser') });
+    const subRes = await api.post<{ id: number; sub_token: string; xray_email: string }>(
+      '/api/v1/subscriptions',
+      {
+        user_id: user.id,
+        name: 'default',
+        chain_ids: [chain.id],
+      },
+    );
+
+    await mockAgent.setOptions({
+      userOnlineIps: [{ email: `${subRes.xray_email}#c${chain.id}`, ip: '198.51.100.77' }],
+    });
+    await expect
+      .poll(
+        async () => {
+          const subs = await api.get<{
+            items: Array<{ id: number; connected_ip?: string }>;
+          }>('/api/v1/subscriptions');
+          const item = subs.items.find((s) => s.id === subRes.id);
+          return item?.connected_ip === '198.51.100.77';
+        },
+        { timeout: 20_000, intervals: [400, 800, 1_000] },
+      )
+      .toBe(true);
+
+    await page.goto(`/nodes/${node.id}?tab=telemetry`);
+    await expect(page.getByTestId('singbox-telemetry-notice')).toContainText('with_v2ray_api');
+    await expect(page.getByText('Active Users')).toHaveCount(0);
+
+    assertNoErrors();
+  });
 });

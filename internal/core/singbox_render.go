@@ -8,10 +8,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
-func buildSingboxWireConfig(plan *xray.SingboxCompiledNodePlan) (map[string]any, error) {
+func buildSingboxWireConfig(plan *xray.SingboxCompiledNodePlan, buildTags *proto.CoreBuildTags) (map[string]any, error) {
 	doc := map[string]any{
 		"log": map[string]any{
 			"level":     plan.Config.EffectiveLogLevel(),
@@ -59,23 +60,44 @@ func buildSingboxWireConfig(plan *xray.SingboxCompiledNodePlan) (map[string]any,
 		"auto_detect_interface":   true,
 		"default_domain_resolver": "local",
 	}
-	doc["experimental"] = buildSingboxExperimental(plan)
+	if exp := buildSingboxExperimental(plan, buildTags); len(exp) > 0 {
+		doc["experimental"] = exp
+	}
 	return doc, nil
 }
 
-func buildSingboxExperimental(plan *xray.SingboxCompiledNodePlan) map[string]any {
-	return map[string]any{
-		"v2ray_api": map[string]any{
+// ResolveSingboxAPIFeatures determines whether managed sing-box configs should emit
+// experimental.v2ray_api and experimental.clash_api based on inspected build tags.
+// When build tags are unknown (before the first agent health check or on older agents),
+// it defaults to omitting v2ray_api and keeping clash_api to match official SagerNet releases.
+func ResolveSingboxAPIFeatures(tags *proto.CoreBuildTags) (includeV2Ray, includeClash bool) {
+	if tags == nil || !tags.Known {
+		return false, true
+	}
+	return tags.HasV2RayAPI, tags.HasClashAPI
+}
+
+func buildSingboxExperimental(plan *xray.SingboxCompiledNodePlan, buildTags *proto.CoreBuildTags) map[string]any {
+	includeV2Ray, includeClash := ResolveSingboxAPIFeatures(buildTags)
+	if !includeV2Ray && !includeClash {
+		return nil
+	}
+	exp := make(map[string]any, 2)
+	if includeV2Ray {
+		exp["v2ray_api"] = map[string]any{
 			"listen": fmt.Sprintf("127.0.0.1:%d", xray.DefaultAPIPort),
 			"stats": map[string]any{
 				"enabled": true,
 				"users":   collectSingboxStatsUsers(plan),
 			},
-		},
-		"clash_api": map[string]any{
-			"external_controller": fmt.Sprintf("127.0.0.1:%d", xray.DefaultSingboxClashAPIPort),
-		},
+		}
 	}
+	if includeClash {
+		exp["clash_api"] = map[string]any{
+			"external_controller": fmt.Sprintf("127.0.0.1:%d", xray.DefaultSingboxClashAPIPort),
+		}
+	}
+	return exp
 }
 
 // collectSingboxStatsUsers collects sorted unique entry-hop client user emails

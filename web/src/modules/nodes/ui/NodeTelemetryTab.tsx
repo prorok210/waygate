@@ -3,6 +3,7 @@ import type { MetricPointDTO, NodeDetailDTO, TimeseriesRange } from '@/api/types
 import { formatBytes, formatThroughputBitsPerSec } from '@/common/format';
 import { SegmentedControl, TelemetryChart } from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
+import { resolveSingboxTelemetrySupport } from '../model/coreInstall';
 import { buildNodeTelemetryViewModel } from '../model/nodeTelemetry';
 import { getNodeCoreStatus, isNodeCoreConfigured } from '../model/nodeValidation';
 import { NodeCoreAvailabilityStrip } from './NodeCoreAvailabilityStrip';
@@ -35,8 +36,19 @@ export function NodeTelemetryTab({
 
   const coreConfigured = isNodeCoreConfigured(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
+  const singboxTelemetry = coreStatus.coreType === 'singbox' ? resolveSingboxTelemetrySupport(node) : null;
   const showActiveUsers =
-    coreConfigured && (coreStatus.coreType === 'xray' || coreStatus.coreType === 'singbox');
+    coreConfigured &&
+    (coreStatus.coreType === 'xray' ||
+      (coreStatus.coreType === 'singbox' && Boolean(singboxTelemetry?.v2rayApi)));
+  const singboxTelemetryNote =
+    coreConfigured && singboxTelemetry && !singboxTelemetry.v2rayApi
+      ? !singboxTelemetry.tagsKnown
+        ? t('nodes.coreTab.singboxTagsPendingNote')
+        : singboxTelemetry.clashApi
+          ? t('nodes.coreTab.singboxTrafficDisabledNote')
+          : t('nodes.coreTab.singboxBothDisabledNote')
+      : null;
 
   const { series, scales, memParts, memTotalFormatted, netTotalParts, coreAvailability, coreUptime } =
     useMemo(
@@ -247,6 +259,15 @@ export function NodeTelemetryTab({
           loading={loading}
           error={error}
         />
+      ) : null}
+
+      {singboxTelemetryNote ? (
+        <p
+          data-testid="singbox-telemetry-notice"
+          className="type-meta rounded-lg border border-line-hairline bg-canvas/50 px-4 py-2.5 text-fg-secondary"
+        >
+          {singboxTelemetryNote}
+        </p>
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

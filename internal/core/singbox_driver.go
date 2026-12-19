@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -140,7 +141,7 @@ func (d *SingboxDriver) ValidateNode(nc NodeContext) error {
 		if err != nil {
 			return err
 		}
-		if err := validateSingboxTemplateExperimental(tmplObj, &cfg); err != nil {
+		if err := validateSingboxTemplateExperimental(tmplObj, &cfg, nc.BuildTags); err != nil {
 			return err
 		}
 	}
@@ -249,12 +250,12 @@ func (d *SingboxDriver) Render(ctx RenderContext) (RenderedConfig, error) {
 	if err != nil {
 		return RenderedConfig{}, err
 	}
-	doc, err := buildSingboxWireConfig(plan)
+	doc, err := buildSingboxWireConfig(plan, nc.BuildTags)
 	if err != nil {
 		return RenderedConfig{}, err
 	}
 	if mode == ConfigModeTemplate {
-		doc, err = mergeSingboxTemplateDoc(doc, nc.EffectiveConfigTemplate())
+		doc, err = mergeSingboxTemplateDoc(doc, nc.EffectiveConfigTemplate(), nc.BuildTags)
 		if err != nil {
 			return RenderedConfig{}, err
 		}
@@ -345,12 +346,12 @@ func prepareSingboxRenderState(ctx RenderContext) (xray.ClusterState, NodeContex
 	return state, targetNC, nil
 }
 
-func mergeSingboxTemplateDoc(managed map[string]any, rawTemplate string) (map[string]any, error) {
+func mergeSingboxTemplateDoc(managed map[string]any, rawTemplate string, buildTags *proto.CoreBuildTags) (map[string]any, error) {
 	tmplObj, err := parseJSONObjectStrict(rawTemplate, MaxTemplateBytes, ErrInvalidTemplate)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateSingboxTemplateDocExperimental(tmplObj, sliceOfMaps(managed["inbounds"])); err != nil {
+	if err := validateSingboxTemplateDocExperimental(tmplObj, sliceOfMaps(managed["inbounds"]), buildTags); err != nil {
 		return nil, err
 	}
 	merged := cloneJSONMap(tmplObj)
@@ -369,8 +370,10 @@ func mergeSingboxTemplateDoc(managed map[string]any, rawTemplate string) (map[st
 		}
 		merged["log"] = mergedLog
 	}
-	if mergedExp := mergeSingboxExperimental(mapVal(tmplObj["experimental"]), mapVal(managed["experimental"])); mergedExp != nil {
+	if mergedExp := mergeSingboxExperimental(mapVal(tmplObj["experimental"]), mapVal(managed["experimental"])); len(mergedExp) > 0 {
 		merged["experimental"] = mergedExp
+	} else {
+		delete(merged, "experimental")
 	}
 	return merged, nil
 }
