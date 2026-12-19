@@ -24,7 +24,6 @@ function attachPageErrorGuards(page: Page): () => void {
 async function createChainViaUI(
   page: Page,
   opts: {
-    baseUrl?: string;
     name: string;
     label?: string;
     nodeId: number;
@@ -32,8 +31,7 @@ async function createChainViaUI(
     entryPort?: string;
   },
 ): Promise<{ id: number }> {
-  const prefix = opts.baseUrl ?? '';
-  await page.goto(`${prefix}/chains/new`);
+  await page.goto('/chains/new');
   await page.locator('#chain-name-input').fill(opts.name);
   if (opts.label) {
     await page.locator('#chain-label-input').fill(opts.label);
@@ -129,6 +127,8 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
       label: 'Hy2 Edge',
       nodeId: node.id,
     });
+    await page.reload();
+    await expect(page.locator('#chain-client-inbound-select')).toContainText(/hysteria2.*8443/);
     const tuicChain = await createChainViaUI(page, {
       name: uniqueSuffix('sb-tuic'),
       label: 'TUIC Edge',
@@ -296,6 +296,8 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
       label: 'Official Hy2',
       nodeId: node.id,
     });
+    await page.reload();
+    await expect(page.getByTestId('chain-client-inbound-default-hint')).toContainText(/hysteria2.*8443/);
     const user = await api.post<{ id: number }>('/api/v1/users', { username: uniqueSuffix('sboffuser') });
     const subRes = await api.post<{ id: number; sub_token: string; xray_email: string }>(
       '/api/v1/subscriptions',

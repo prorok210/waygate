@@ -1,6 +1,11 @@
 import type { ChainDTO, NodeDTO } from '@/api/types';
 import type { ChainDraft, GraphValidationIssue } from './chainDraft';
-import { getNodeCoreType, isNodeCoreConfiguredForChain, parseHAProxyCoreConfig } from './chainDraft';
+import {
+  getNodeCoreType,
+  isClientTerminatingCore,
+  isNodeCoreConfiguredForChain,
+  parseHAProxyCoreConfig,
+} from './chainDraft';
 import { getEffectiveInboundSNI, getInboundAcceptProxyProtocol } from './clientInboundValidation';
 
 export function resolveTerminatingHopIdx(
@@ -41,8 +46,7 @@ export function validateHAProxySharedPorts(
     const nextHop = draft.hops[i + 1];
     if (nextHop && nextHop.kind === 'node' && nextHop.nodeId !== null) {
       const nextNode = nodesById.get(nextHop.nodeId);
-      const nextCore = nextNode ? getNodeCoreType(nextNode) : null;
-      if (nextNode && (nextCore === 'xray' || nextCore === 'singbox')) {
+      if (nextNode && isClientTerminatingCore(getNodeCoreType(nextNode))) {
         const downstreamAccept = getInboundAcceptProxyProtocol(
           nextNode,
           draft.clientInboundTag,

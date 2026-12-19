@@ -56,6 +56,55 @@ function formatEntryPortInput(port: number): string {
   return port > 0 ? String(port) : '';
 }
 
+function applyHopsTransition(
+  prev: ChainDraft,
+  rawNextHops: ChainHopDraft[],
+  nodesById: ReadonlyMap<number, NodeDTO>,
+): {
+  nextDraft: ChainDraft;
+  inboundReset: boolean;
+  entryPortCleared: boolean;
+  autoSelected: AutoSelectedTransitInbound[];
+} {
+  const sanitizedHops = sanitizeHopTransitInboundTags(rawNextHops, nodesById);
+  const { hops: nextHops, autoSelected } = autoSelectCompatibleTransitInbounds(
+    prev.hops,
+    sanitizedHops,
+    nodesById,
+  );
+  let nextInboundTag = prev.clientInboundTag;
+  let nextEntryPort = prev.entryPort;
+  let inboundReset = false;
+  let entryPortCleared = false;
+
+  if (prev.clientInboundTag.trim() !== '') {
+    const prevTermIdx = resolveTerminatingHopIdx(prev.hops, nodesById);
+    const nextTermIdx = resolveTerminatingHopIdx(nextHops, nodesById);
+    const prevTermNodeId = prevTermIdx >= 0 ? (prev.hops[prevTermIdx]?.nodeId ?? null) : null;
+    const nextTermNodeId = nextTermIdx >= 0 ? (nextHops[nextTermIdx]?.nodeId ?? null) : null;
+
+    if (prevTermNodeId !== nextTermNodeId) {
+      nextInboundTag = '';
+      inboundReset = true;
+    } else if (prevTermIdx > 0 && nextTermIdx === 0 && prev.entryPort !== 0) {
+      nextEntryPort = 0;
+      entryPortCleared = true;
+    }
+  }
+
+  return {
+    nextDraft: {
+      ...prev,
+      hops: nextHops,
+      clientInboundTag: nextInboundTag,
+      entryPort: nextEntryPort,
+    },
+    inboundReset,
+    entryPortCleared,
+    autoSelected,
+  };
+}
+
 function parseChainEntryPortInput(raw: string): { value: number | null; error: string | null } {
   if (raw.trim() === '') return { value: 0, error: null };
   return parseStrictPort(raw, { label: 'Entry port', allowZero: true });
@@ -95,49 +144,21 @@ export function useChainBuilder({
 
   const applyHopsUpdate = useCallback(
     (computeNextHops: (prev: ChainDraft) => ChainHopDraft[] | null) => {
-      let inboundReset = false;
-      let entryPortCleared = false;
-      let autoSelectedList: AutoSelectedTransitInbound[] = [];
-      setDraft((prev) => {
-        const rawNextHops = computeNextHops(prev);
-        if (!rawNextHops) return prev;
-        const sanitizedHops = sanitizeHopTransitInboundTags(rawNextHops, nodesById);
-        const autoRes = autoSelectCompatibleTransitInbounds(prev.hops, sanitizedHops, nodesById);
-        const nextHops = autoRes.hops;
-        autoSelectedList = autoRes.autoSelected;
-        let nextInboundTag = prev.clientInboundTag;
-        let nextEntryPort = prev.entryPort;
-
-        if (prev.clientInboundTag.trim() !== '') {
-          const prevTermIdx = resolveTerminatingHopIdx(prev.hops, nodesById);
-          const nextTermIdx = resolveTerminatingHopIdx(nextHops, nodesById);
-          const prevTermNodeId = prevTermIdx >= 0 ? (prev.hops[prevTermIdx]?.nodeId ?? null) : null;
-          const nextTermNodeId = nextTermIdx >= 0 ? (nextHops[nextTermIdx]?.nodeId ?? null) : null;
-
-          if (prevTermNodeId !== nextTermNodeId) {
-            nextInboundTag = '';
-            inboundReset = true;
-          } else if (prevTermIdx > 0 && nextTermIdx === 0 && prev.entryPort !== 0) {
-            nextEntryPort = 0;
-            entryPortCleared = true;
-          }
-        }
-
-        return {
-          ...prev,
-          hops: nextHops,
-          clientInboundTag: nextInboundTag,
-          entryPort: nextEntryPort,
-        };
-      });
-
+      const rawNextHops = computeNextHops(draft);
+      if (!rawNextHops) return;
+      const { nextDraft, inboundReset, entryPortCleared, autoSelected } = applyHopsTransition(
+        draft,
+        rawNextHops,
+        nodesById,
+      );
+      setDraft(nextDraft);
       if (entryPortCleared) {
         setEntryPortInput('');
       }
       if (inboundReset) {
         toast({ severity: 'info', title: t('chains.clientInboundResetNotice') });
       }
-      for (const item of autoSelectedList) {
+      for (const item of autoSelected) {
         toast({
           severity: 'info',
           title: t('chains.transitInboundAutoSelectedNotice', {
@@ -147,7 +168,7 @@ export function useChainBuilder({
         });
       }
     },
-    [nodesById, t, toast],
+    [draft, nodesById, t, toast],
   );
 
   const reorderHops = useCallback(
@@ -205,7 +226,7 @@ export function useChainBuilder({
           return [{ ...prev.hops[0], nodeId: id, transitInboundTag: '' }];
         }
         const next = [...prev.hops];
-        next.splice(targetIdx, 0, { ...newHop, transitInboundTag: '' });
+        next.splice(targetIdx, 0, newHop);
         return next;
       });
 

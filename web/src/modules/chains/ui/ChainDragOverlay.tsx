@@ -17,6 +17,22 @@ const TRACK_DROP_ANIMATION: DropAnimation = {
   easing: 'cubic-bezier(0.2, 0, 0, 1)',
 };
 
+function renderNodeCoreIcon(coreType: 'xray' | 'haproxy' | 'singbox', size: number) {
+  if (coreType === 'haproxy') {
+    return <CoreHaproxy size={size} className="shrink-0 text-series-orchid" />;
+  }
+  if (coreType === 'singbox') {
+    return <CoreSingbox size={size} className="shrink-0 text-series-violet" />;
+  }
+  return <CoreXray size={size} className="shrink-0 text-series-teal" />;
+}
+
+function formatNodeCoreLabel(coreType: 'xray' | 'haproxy' | 'singbox'): string {
+  if (coreType === 'haproxy') return 'HAProxy';
+  if (coreType === 'singbox') return 'sing-box';
+  return 'Xray';
+}
+
 export interface ChainDragOverlayProps {
   activeDrag: ChainDragItemData | null;
   draft: ChainDraft;
@@ -132,12 +148,8 @@ export function ChainDragOverlay({
               <EgressBlackhole size={14} className="shrink-0 text-fg-secondary" />
             ) : hop.kind === 'gateway' ? (
               <GatewayHex size={14} className="shrink-0 text-series-orchid" />
-            ) : coreType === 'haproxy' ? (
-              <CoreHaproxy size={14} className="shrink-0 text-series-orchid" />
-            ) : coreType === 'singbox' ? (
-              <CoreSingbox size={14} className="shrink-0 text-series-violet" />
             ) : (
-              <CoreXray size={14} className="shrink-0 text-series-teal" />
+              renderNodeCoreIcon(coreType, 14)
             )}
             <span translate="no" className="type-mono-sm truncate font-semibold text-fg">
               {targetLabel}
@@ -180,16 +192,8 @@ export function ChainDragOverlay({
             </span>
             <div className="flex items-center gap-1.5 text-[0.6875rem] text-fg-muted">
               <span className="inline-flex items-center gap-1">
-                {coreType === 'haproxy' ? (
-                  <CoreHaproxy size={11} className="text-series-orchid" />
-                ) : coreType === 'singbox' ? (
-                  <CoreSingbox size={11} className="text-series-violet" />
-                ) : (
-                  <CoreXray size={11} className="text-series-teal" />
-                )}
-                <span translate="no">
-                  {coreType === 'haproxy' ? 'HAProxy' : coreType === 'singbox' ? 'sing-box' : 'Xray'}
-                </span>
+                {renderNodeCoreIcon(coreType, 11)}
+                <span translate="no">{formatNodeCoreLabel(coreType)}</span>
               </span>
               <span translate="no" className="mono truncate">
                 · {addr}

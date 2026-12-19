@@ -74,6 +74,7 @@ export {
   getEffectiveNodeSNI,
   getNodeCoreType,
   getXrayAcceptProxyProtocol,
+  isClientTerminatingCore,
   isDraftDirty,
   isDropInvalidForIndex,
   isHAProxySourceHop,

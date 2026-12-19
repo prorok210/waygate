@@ -4,6 +4,7 @@ import {
   getEffectiveNodeSNI,
   getNodeCoreType,
   getXrayAcceptProxyProtocol,
+  isClientTerminatingCore,
   isNodeCoreConfiguredForChain,
   parseHAProxyCoreConfig,
 } from './chainDraft';
@@ -198,8 +199,8 @@ export function validateChainClientInbound({
   issues,
 }: ValidateChainClientInboundParams): void {
   const tag = draft.clientInboundTag.trim();
-  const termCoreType = terminatingNode ? getNodeCoreType(terminatingNode) : null;
-  const supportsClientInbounds = termCoreType === 'xray' || termCoreType === 'singbox';
+  const supportsClientInbounds =
+    terminatingNode !== null && isClientTerminatingCore(getNodeCoreType(terminatingNode));
 
   if (tag !== '') {
     if (!terminatingNode || !supportsClientInbounds) {
