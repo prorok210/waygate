@@ -257,3 +257,45 @@ func TestCoreSwitchBlockedByTransitInboundRefAndProbeDedupKeepsDistinctTags(t *t
 	assert.Equal(t, "cdn-a.example.com", targets[0].Host)
 	assert.Equal(t, "cdn-b.example.com", targets[1].Host)
 }
+
+func TestAutoTransitInboundResolutionInSync(t *testing.T) {
+	t.Parallel()
+
+	sbNode := store.Node{ID: 1, Name: "sb-entry", CoreType: core.CoreTypeSingbox, PublicIPv4: "198.51.100.1", Enabled: true}
+	xrayExit := store.Node{
+		ID:               2,
+		Name:             "xray-exit",
+		CoreType:         core.CoreTypeXray,
+		PublicIPv4:       "198.51.100.2",
+		TransitPort:      8444,
+		TransitTransport: xray.TransitTransportXHTTP,
+		CoreConfigJSON: `{
+			"transit_port": 8444,
+			"transit_transport": "xhttp",
+			"transit_inbounds": [
+				{"tag":"sb-vision","port":8445,"transport":"vision","security_mode":"reality"},
+				{"tag":"sb-grpc","port":8447,"transport":"grpc","security_mode":"reality"}
+			]
+		}`,
+		Enabled: true,
+	}
+
+	assert.Equal(t, "sb-grpc", resolveEffectiveTransitTagForSync(core.CoreTypeSingbox, xrayExit, xray.TransitFamilyIPv4, ""))
+	assert.Equal(t, "sb-vision", resolveEffectiveTransitTagForSync(core.CoreTypeSingbox, xrayExit, xray.TransitFamilyIPv4, "sb-vision"))
+	assert.Empty(t, resolveEffectiveTransitTagForSync(core.CoreTypeXray, xrayExit, xray.TransitFamilyIPv4, ""))
+	assert.Empty(t, resolveEffectiveTransitTagForSync(core.CoreTypeSingbox, xrayExit, xray.TransitFamilyWG0, ""))
+
+	chain := store.Chain{
+		ID:         1,
+		Name:       "auto-sb-xray",
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &sbNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xrayExit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "77777777-7777-4777-8777-777777777777"},
+		},
+	}
+	nodeByID := map[int64]store.Node{sbNode.ID: sbNode, xrayExit.ID: xrayExit}
+	assert.True(t, checkNodeInboundsForSingleChain(&xrayExit, core.CoreTypeXray, chain, nodeByID, []string{"transit-sb-grpc-v4"}))
+	assert.False(t, checkNodeInboundsForSingleChain(&xrayExit, core.CoreTypeXray, chain, nodeByID, []string{"transit-v4"}))
+}

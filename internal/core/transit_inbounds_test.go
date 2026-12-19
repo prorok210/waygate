@@ -72,21 +72,42 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 		Enabled:           true,
 	}
 
-	// Primary xhttp rejected from sing-box.
-	_, err = ResolveChainGraph(reg, xray.ClusterState{
+	// Primary xhttp with compatible enabled named inbounds auto-selects by priority grpc -> ws -> vision.
+	autoGraph, err := ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{sbEntry, xrayExit},
 		Chains: []xray.ChainConfig{{
-			ID: 1, Name: "bad-sb-xhttp", EgressMode: xray.ChainModeDirect, Enabled: true,
+			ID: 1, Name: "auto-sb-ws", EgressMode: xray.ChainModeDirect, Enabled: true,
 			Hops: []xray.ChainHopConfig{
 				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: sbEntry.ID},
 				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 			},
 		}},
 	})
+	require.NoError(t, err)
+	require.Len(t, autoGraph.Chains, 1)
+	require.NotNil(t, autoGraph.Chains[0].Hops[1].ResolvedTransitInbound)
+	assert.Equal(t, "sb-ws", autoGraph.Chains[0].Hops[1].ResolvedTransitInbound.Tag)
+	assert.Empty(t, autoGraph.Chains[0].Hops[1].Hop.TransitInboundTag)
+
+	// Primary xhttp with no compatible enabled transit inbounds fails closed.
+	xrayExitOnlyXhttp := xrayExit
+	xrayExitOnlyXhttp.ID = 3
+	xrayExitOnlyXhttp.Name = "xray-exit-xhttp-only"
+	xrayExitOnlyXhttp.CoreConfigJSON = `{"transit_transport":"xhttp","transit_port":8444}`
+	_, err = ResolveChainGraph(reg, xray.ClusterState{
+		Nodes: []xray.NodeConfig{sbEntry, xrayExitOnlyXhttp},
+		Chains: []xray.ChainConfig{{
+			ID: 3, Name: "bad-sb-xhttp", EgressMode: xray.ChainModeDirect, Enabled: true,
+			Hops: []xray.ChainHopConfig{
+				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: sbEntry.ID},
+				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: xrayExitOnlyXhttp.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "33333333-3333-4333-8333-333333333333"},
+			},
+		}},
+	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "vision, ws, or grpc")
 
-	// Named vision inbound accepted from sing-box.
+	// Named vision inbound explicitly selected is preserved without auto-override.
 	graph, err := ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{sbEntry, xrayExit},
 		Chains: []xray.ChainConfig{{
@@ -101,6 +122,165 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	require.Len(t, graph.Chains, 1)
 	require.NotNil(t, graph.Chains[0].Hops[1].ResolvedTransitInbound)
 	assert.Equal(t, "sb-vision", graph.Chains[0].Hops[1].ResolvedTransitInbound.Tag)
+}
+
+func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) {
+	t.Parallel()
+
+	reg := DefaultRegistry()
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+
+	sbEntry := xray.NodeConfig{
+		ID: 1, Name: "sb-entry", CoreType: CoreTypeSingbox, PublicIPv4: "198.51.100.10", WGIP: "10.250.0.10",
+		RealitySNI: "sb.example.com", RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID, Enabled: true,
+	}
+	xrayEntry := xray.NodeConfig{
+		ID: 2, Name: "xray-entry", CoreType: CoreTypeXray, PublicIPv4: "198.51.100.11", WGIP: "10.250.0.11",
+		RealitySNI: "xe.example.com", RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID, Enabled: true,
+	}
+	makeExit := func(id int64, name, coreJSON, primaryTr string) xray.NodeConfig {
+		return xray.NodeConfig{
+			ID: id, Name: name, CoreType: CoreTypeXray, PublicIPv4: "198.51.100.20", WGIP: "10.250.0.20",
+			PublicDomain: "exit.example.com", RealitySNI: "exit.example.com",
+			RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
+			TransitPort: 8444, TransitTransport: primaryTr, CoreConfigJSON: coreJSON, Enabled: true,
+		}
+	}
+
+	cases := []struct {
+		name      string
+		prevNode  xray.NodeConfig
+		exitNode  xray.NodeConfig
+		family    string
+		explicit  string
+		wantTag   string
+		wantErr   string
+		wantIsDef bool
+	}{
+		{
+			name:     "prefers grpc over ws and vision with lexical tag tie-break",
+			prevNode: sbEntry,
+			exitNode: makeExit(10, "xr-prio", `{
+				"transit_transport":"xhttp","transit_port":8444,
+				"transit_inbounds":[
+					{"tag":"z-vision","port":8445,"transport":"vision","security_mode":"reality"},
+					{"tag":"a-ws","port":8446,"transport":"ws","security_mode":"reality"},
+					{"tag":"grpc-b","port":8447,"transport":"grpc","security_mode":"reality"},
+					{"tag":"grpc-a","port":8448,"transport":"grpc","security_mode":"reality"}
+				]
+			}`, xray.TransitTransportXHTTP),
+			family:  xray.TransitFamilyIPv4,
+			wantTag: "grpc-a",
+		},
+		{
+			name:     "skips disabled grpc and selects enabled ws over vision",
+			prevNode: sbEntry,
+			exitNode: makeExit(11, "xr-skip-disabled", `{
+				"transit_transport":"xhttp","transit_port":8444,
+				"transit_inbounds":[
+					{"tag":"off-grpc","port":8445,"transport":"grpc","security_mode":"reality","enabled":false},
+					{"tag":"on-vision","port":8446,"transport":"vision","security_mode":"reality"},
+					{"tag":"on-ws","port":8447,"transport":"ws","security_mode":"reality"}
+				]
+			}`, xray.TransitTransportXHTTP),
+			family:  xray.TransitFamilyIPv4,
+			wantTag: "on-ws",
+		},
+		{
+			name:     "uses primary when default is already compatible even if grpc exists",
+			prevNode: sbEntry,
+			exitNode: makeExit(12, "xr-primary-ok", `{
+				"transit_transport":"vision","transit_port":8444,
+				"transit_inbounds":[
+					{"tag":"sb-grpc","port":8445,"transport":"grpc","security_mode":"reality"}
+				]
+			}`, xray.TransitTransportVision),
+			family:    xray.TransitFamilyIPv4,
+			wantTag:   "",
+			wantIsDef: true,
+		},
+		{
+			name:     "xray to xray keeps primary xhttp in auto mode",
+			prevNode: xrayEntry,
+			exitNode: makeExit(13, "xr-same-core", `{
+				"transit_transport":"xhttp","transit_port":8444,
+				"transit_inbounds":[
+					{"tag":"sb-grpc","port":8445,"transport":"grpc","security_mode":"reality"}
+				]
+			}`, xray.TransitTransportXHTTP),
+			family:    xray.TransitFamilyIPv4,
+			wantTag:   "",
+			wantIsDef: true,
+		},
+		{
+			name:     "wg0 keeps primary without falling back to named transit",
+			prevNode: sbEntry,
+			exitNode: makeExit(14, "xr-wg0", `{
+				"transit_transport":"xhttp","transit_port":8444,
+				"transit_inbounds":[
+					{"tag":"sb-grpc","port":8445,"transport":"grpc","security_mode":"reality"}
+				]
+			}`, xray.TransitTransportXHTTP),
+			family:    xray.TransitFamilyWG0,
+			wantTag:   "",
+			wantIsDef: true,
+		},
+		{
+			name:     "fails closed when all compatible named inbounds are disabled",
+			prevNode: sbEntry,
+			exitNode: makeExit(15, "xr-all-disabled", `{
+				"transit_transport":"xhttp","transit_port":8444,
+				"transit_inbounds":[
+					{"tag":"off-grpc","port":8445,"transport":"grpc","security_mode":"reality","enabled":false},
+					{"tag":"alt-xhttp","port":8446,"transport":"xhttp","security_mode":"reality"}
+				]
+			}`, xray.TransitTransportXHTTP),
+			family:  xray.TransitFamilyIPv4,
+			wantErr: "vision, ws, or grpc",
+		},
+		{
+			name:     "explicit incompatible named tag is not overridden by auto mode",
+			prevNode: sbEntry,
+			exitNode: makeExit(16, "xr-explicit-bad", `{
+				"transit_transport":"xhttp","transit_port":8444,
+				"transit_inbounds":[
+					{"tag":"alt-xhttp","port":8445,"transport":"xhttp","security_mode":"reality"},
+					{"tag":"sb-grpc","port":8446,"transport":"grpc","security_mode":"reality"}
+				]
+			}`, xray.TransitTransportXHTTP),
+			family:   xray.TransitFamilyIPv4,
+			explicit: "alt-xhttp",
+			wantErr:  "alt-xhttp",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			graph, err := ResolveChainGraph(reg, xray.ClusterState{
+				Nodes: []xray.NodeConfig{tc.prevNode, tc.exitNode},
+				Chains: []xray.ChainConfig{{
+					ID: 1, Name: "c-auto", EgressMode: xray.ChainModeDirect, Enabled: true,
+					Hops: []xray.ChainHopConfig{
+						{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: tc.prevNode.ID},
+						{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: tc.exitNode.ID, TransitFamily: tc.family, TransitInboundTag: tc.explicit, TransitUUID: "44444444-4444-4444-8444-444444444444"},
+					},
+				}},
+			})
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, graph.Chains, 1)
+			resolved := graph.Chains[0].Hops[1].ResolvedTransitInbound
+			require.NotNil(t, resolved)
+			assert.Equal(t, tc.wantTag, resolved.Tag)
+			assert.Equal(t, tc.wantIsDef, resolved.IsDefault)
+		})
+	}
 }
 
 func TestSingboxNamedTransitManagedACMERender(t *testing.T) {

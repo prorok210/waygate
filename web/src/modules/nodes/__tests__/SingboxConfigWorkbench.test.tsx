@@ -133,16 +133,18 @@ describe('SingboxConfigWorkbench', () => {
     await user.click(await screen.findByRole('option', { name: /TUIC v5/i }));
     expect(screen.getByLabelText(/Inbound Tag/i)).toHaveValue('tuic-9443');
     expect(screen.getByLabelText(/Listen Port/i)).toHaveValue('9443');
+    expect(screen.queryByRole('combobox', { name: /^Masquerade$/i })).not.toBeInTheDocument();
     const advProto = screen.getByTestId('singbox-inbound-advanced-protocol');
     await user.click(within(advProto).getByText(/Advanced protocol options/i));
     await user.type(screen.getByLabelText(/Heartbeat Interval/i), '10s');
     await user.click(screen.getByTestId('singbox-inbound-drawer-apply-btn'));
     expect(await screen.findByTestId('singbox-inbound-row-tuic-9443')).toBeInTheDocument();
 
-    // 3. Edit existing inbound -> protocol is locked (shown as read-only badge)
+    // 3. Edit existing inbound -> protocol is locked (shown as read-only badge) and masquerade remains absent on TUIC
     await user.click(screen.getByTestId('singbox-inbound-edit-tuic-9443'));
     expect(await screen.findByTestId('singbox-inbound-protocol-locked')).toHaveTextContent('tuic');
     expect(screen.queryByRole('combobox', { name: /^Protocol$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /^Masquerade$/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
     await user.click(screen.getByRole('button', { name: 'Save & Apply' }));

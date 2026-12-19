@@ -176,8 +176,6 @@ export function SingboxInboundProtocolFields({
           </div>
         </div>
 
-        <SingboxMasqueradeFields idPrefix={idPrefix} draft={draft} errors={errors} onChange={onChange} />
-
         <details
           data-testid="singbox-inbound-advanced-protocol"
           open={hasTuicAdvanced || undefined}

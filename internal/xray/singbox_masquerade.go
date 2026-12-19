@@ -219,6 +219,9 @@ func validateSingboxMasqueradeFileURL(raw, tag string) error {
 	if !strings.HasPrefix(raw, "file:///") {
 		return fmt.Errorf("xray: singbox client_inbound %q masquerade file:// URL must use an absolute path starting with file:///", tag)
 	}
+	if strings.ContainsAny(raw, "?#") {
+		return fmt.Errorf("xray: singbox client_inbound %q masquerade file:// URL must not include host, userinfo, query, or fragment", tag)
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "file" || u.Host != "" || u.Opaque != "" || u.User != nil ||
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
