@@ -120,6 +120,7 @@ export const coresRu = {
       'Waygate автоматически выпускает, продлевает (за 30 дней до истечения) и атомарно доставляет PEM-файлы на агент узла.',
     tlsAcmeAlpnPort443Notice:
       'Для TLS-ALPN-01 записи DNS A/AAAA этого домена должны указывать на данный узел, а порт TCP 443 должен быть доступен извне.',
+    tlsAcmeUdpAlpnNotice: 'UDP: TLS-ALPN-01 временно занимает TCP 443; иначе выберите DNS-01.',
     tlsAcmeZonesLoadWarn:
       'Не удалось загрузить DNS-зоны провайдера ({{error}}); принадлежность домена будет проверена по привязанной зоне узла.',
     tlsAcmeMissingDnsProviderWarn:

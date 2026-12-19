@@ -145,6 +145,9 @@ export function NodeCoreForm({
         <>
           <SingboxInboundsSection
             node={node}
+            dnsProvider={dnsProvider}
+            dnsZones={dnsZones}
+            dnsZonesError={dnsZonesError}
             nodes={nodes}
             chains={chains}
             coreConfig={coreConfig}

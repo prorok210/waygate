@@ -48,6 +48,8 @@ type SingboxInboundConfig struct {
 	Port                     int      `json:"port"`
 	Listen                   string   `json:"listen,omitempty"`
 	SecurityMode             string   `json:"security_mode,omitempty"`
+	TLSCertSource            string   `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge         string   `json:"tls_acme_challenge,omitempty"`
 	TLSCertFile              string   `json:"tls_cert_file,omitempty"`
 	TLSKeyFile               string   `json:"tls_key_file,omitempty"`
 	TLSSNI                   string   `json:"tls_sni,omitempty"`
@@ -443,16 +445,44 @@ func validateSingboxInboundTLSSettings(inb *SingboxInboundConfig, sec string) er
 		inb.TLSALPN = alpn
 	}
 	if sec == SecurityModeTLS {
-		if err := ValidateLocalFilePath(inb.TLSCertFile, "tls_cert_file"); err != nil {
+		return validateSingboxInboundTLSCertConfig(inb)
+	}
+	if inb.TLSCertSource != "" || inb.TLSACMEChallenge != "" || inb.TLSCertFile != "" || inb.TLSKeyFile != "" {
+		return fmt.Errorf("xray: singbox client_inbound %q tls certificate fields require security_mode %q", inb.Tag, SecurityModeTLS)
+	}
+	return nil
+}
+
+func validateSingboxInboundTLSCertConfig(inb *SingboxInboundConfig) error {
+	if inb.TLSCertSource != "" {
+		src, err := NormalizeTLSCertSource(inb.TLSCertSource)
+		if err != nil {
 			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
 		}
-		if err := ValidateLocalFilePath(inb.TLSKeyFile, "tls_key_file"); err != nil {
+		inb.TLSCertSource = src
+	}
+	if inb.TLSACMEChallenge != "" {
+		ch, err := NormalizeTLSACMEChallenge(inb.TLSACMEChallenge)
+		if err != nil {
 			return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		inb.TLSACMEChallenge = ch
+	}
+	effSrc := EffectiveInboundTLSCertSource(inb.TLSCertSource, inb.TLSCertFile, inb.TLSKeyFile, "")
+	if effSrc == TLSCertSourceManagedACME {
+		if strings.TrimSpace(inb.TLSCertFile) != "" || strings.TrimSpace(inb.TLSKeyFile) != "" {
+			return fmt.Errorf("xray: singbox client_inbound %q tls_cert_file/tls_key_file must be empty when tls_cert_source is %q", inb.Tag, TLSCertSourceManagedACME)
 		}
 		return nil
 	}
-	if inb.TLSCertFile != "" || inb.TLSKeyFile != "" {
-		return fmt.Errorf("xray: singbox client_inbound %q tls_cert_file/tls_key_file require security_mode %q", inb.Tag, SecurityModeTLS)
+	if inb.TLSACMEChallenge != "" {
+		return fmt.Errorf("xray: singbox client_inbound %q tls_acme_challenge requires tls_cert_source %q", inb.Tag, TLSCertSourceManagedACME)
+	}
+	if err := ValidateLocalFilePath(inb.TLSCertFile, "tls_cert_file"); err != nil {
+		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
+	}
+	if err := ValidateLocalFilePath(inb.TLSKeyFile, "tls_key_file"); err != nil {
+		return fmt.Errorf("xray: singbox client_inbound %q: %w", inb.Tag, err)
 	}
 	return nil
 }

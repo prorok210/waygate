@@ -73,4 +73,42 @@ describe('XrayTlsCertSourceFields', () => {
     expect(screen.getByText(/Target hostname for ACME certificate issuance/i)).toBeInTheDocument();
     expect(screen.queryByText(/Must belong to the bound DNS provider zone/i)).not.toBeInTheDocument();
   });
+
+  it('shows UDP-specific TLS-ALPN-01 notice and supports custom testIdPrefix', async () => {
+    const user = userEvent.setup();
+    const singboxNode: NodeDTO = {
+      ...MOCK_NODES[0]!,
+      core_type: 'singbox',
+      public_domain: 'hy2.example.com',
+      dns_provider_id: null,
+    };
+
+    function UdpHarness() {
+      const [draft, setDraft] = useState<XrayClientInboundDraft>({
+        ...BASE_DRAFT,
+        tls_acme_challenge: 'dns01',
+      });
+      return (
+        <XrayTlsCertSourceFields
+          idPrefix="sb-udp"
+          isPrimary
+          draft={draft}
+          errors={{}}
+          node={singboxNode}
+          coreConfig={{}}
+          testIdPrefix="singbox-inbound-tls-acme"
+          isUdpProtocol
+          onChange={setDraft}
+        />
+      );
+    }
+
+    renderWithProviders(<UdpHarness />);
+    expect(screen.getByTestId('singbox-inbound-tls-acme-challenge')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('combobox', { name: /ACME Challenge/i }));
+    await user.click(await screen.findByRole('option', { name: /TLS-ALPN-01/i }));
+    expect(screen.getByText(/This inbound runs over UDP/i)).toBeInTheDocument();
+    expect(screen.getByText(/TCP port 443/i)).toBeInTheDocument();
+  });
 });

@@ -53,6 +53,15 @@ export function resolveEffectiveManagedTlsDomain(tlsSni: string, publicDomain?: 
   return candidate.toLowerCase();
 }
 
+function isInboundSecurityTls(entry: Record<string, unknown>, coreType?: string): boolean {
+  const rawSec = typeof entry.security_mode === 'string' ? entry.security_mode.trim().toLowerCase() : '';
+  if (rawSec === 'tls') return true;
+  if (rawSec !== '') return false;
+  if (coreType !== 'singbox') return false;
+  const proto = typeof entry.protocol === 'string' ? entry.protocol.trim().toLowerCase() : '';
+  return proto === 'hysteria2' || proto === 'tuic' || proto === 'anytls';
+}
+
 export function hasNodeManagedAcmeTls(node: NodeDTO, coreConfig?: Record<string, unknown>): boolean {
   if (
     node.client_inbounds?.some((ib) => ib.security_mode === 'tls' && ib.tls_cert_source === 'managed_acme')
@@ -60,6 +69,7 @@ export function hasNodeManagedAcmeTls(node: NodeDTO, coreConfig?: Record<string,
     return true;
   }
   const cfg = coreConfig ?? node.core_config ?? {};
+  const coreType = typeof node.core_type === 'string' ? node.core_type.trim().toLowerCase() : undefined;
   if (normalizeTlsCertSource(cfg.tls_cert_source) === 'managed_acme' && cfg.security_mode === 'tls') {
     return true;
   }
@@ -74,7 +84,7 @@ export function hasNodeManagedAcmeTls(node: NodeDTO, coreConfig?: Record<string,
     (entry) =>
       typeof entry === 'object' &&
       entry !== null &&
-      (entry as Record<string, unknown>).security_mode === 'tls' &&
+      isInboundSecurityTls(entry as Record<string, unknown>, coreType) &&
       normalizeTlsCertSource((entry as Record<string, unknown>).tls_cert_source) === 'managed_acme',
   );
 }

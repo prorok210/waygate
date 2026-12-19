@@ -117,6 +117,8 @@ export const coresEn = {
       'Waygate issues, renews (30 days before expiry), and atomically syncs PEM files to the node agent before applying config.',
     tlsAcmeAlpnPort443Notice:
       'TLS-ALPN-01 requires DNS A/AAAA for this domain to resolve to this node and TCP port 443 to be reachable.',
+    tlsAcmeUdpAlpnNotice:
+      'This inbound runs over UDP. TLS-ALPN-01 still binds TCP port 443 temporarily on the node (must be free and reachable externally). Use DNS-01 if TCP port 443 is unavailable.',
     tlsAcmeZonesLoadWarn:
       'Could not refresh provider DNS zones ({{error}}); domain ownership will be checked against bound node zone metadata.',
     tlsAcmeMissingDnsProviderWarn:

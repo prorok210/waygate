@@ -287,6 +287,94 @@ export const ActiveSingboxRussian = meta.story({
   },
 });
 
+const singboxManagedAcmeConfig: Record<string, unknown> = {
+  ...singboxMultiprotocolConfig,
+  client_inbounds: [
+    {
+      tag: 'hy2-443',
+      label: 'Hysteria2 ACME',
+      protocol: 'hysteria2',
+      port: 443,
+      security_mode: 'tls',
+      tls_cert_source: 'managed_acme',
+      tls_acme_challenge: 'dns01',
+      tls_sni: 'hy2.example.com',
+    },
+    {
+      tag: 'anytls-9443',
+      label: 'AnyTLS ALPN',
+      protocol: 'anytls',
+      port: 9443,
+      security_mode: 'tls',
+      tls_cert_source: 'managed_acme',
+      tls_acme_challenge: 'tls_alpn01',
+      tls_sni: 'any.example.com',
+    },
+  ],
+};
+
+export const ActiveSingboxManagedAcme = meta.story({
+  beforeEach({ msw }) {
+    const snap = buildMockNodeConfig(1)!;
+    msw.use(
+      ...handlers,
+      http.get('/api/v1/nodes/1/config', () =>
+        HttpResponse.json({
+          ...snap,
+          core_type: 'singbox',
+          core_config: singboxManagedAcmeConfig,
+          rendered_config: JSON.stringify(
+            { log: { level: 'warn' }, inbounds: [{ type: 'hysteria2', tag: 'client-in-hy2-443' }] },
+            null,
+            2,
+          ),
+        }),
+      ),
+      http.get('/api/v1/nodes/1/tls-certs', () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 501,
+              node_id: 1,
+              domain: 'hy2.example.com',
+              challenge_type: 'dns01',
+              dns_provider_id: 2,
+              status: 'valid',
+              not_after: '2026-09-30T00:00:00Z',
+              issuer: "Let's Encrypt",
+              has_cert: true,
+              created_at: '2026-06-01T00:00:00Z',
+              updated_at: '2026-06-01T00:00:00Z',
+            },
+            {
+              id: 502,
+              node_id: 1,
+              domain: 'any.example.com',
+              challenge_type: 'tls_alpn01',
+              status: 'expiring',
+              not_after: '2026-06-25T00:00:00Z',
+              issuer: "Let's Encrypt",
+              has_cert: true,
+              created_at: '2026-03-25T00:00:00Z',
+              updated_at: '2026-06-01T00:00:00Z',
+            },
+          ],
+        }),
+      ),
+    );
+  },
+  args: {
+    ...singboxStoryArgs,
+    detail: {
+      ...singboxStoryArgs.detail,
+      node: {
+        ...singboxStoryArgs.detail.node,
+        core_config: singboxManagedAcmeConfig,
+      },
+    },
+  },
+});
+
 const flexibleGrpcTlsConfig: Record<string, unknown> = {
   client_transport: 'xhttp',
   transit_transport: 'grpc',

@@ -30,7 +30,11 @@ func buildSingboxWireConfig(plan *xray.SingboxCompiledNodePlan) (map[string]any,
 	}
 
 	for _, grp := range plan.ClientGroups {
-		inbounds = append(inbounds, renderSingboxClientInbound(grp))
+		renderedInb, err := renderSingboxClientInbound(grp, plan.Node.TLSCertsDir, plan.Node.PublicDomain)
+		if err != nil {
+			return nil, err
+		}
+		inbounds = append(inbounds, renderedInb)
 		rules = append(rules, renderSingboxClientRules(grp)...)
 	}
 	for _, tin := range plan.TransitInbounds {
@@ -113,7 +117,7 @@ func buildSingboxDNS(strategy string) map[string]any {
 	return dnsCfg
 }
 
-func renderSingboxClientInbound(grp xray.SingboxClientGroupPlan) map[string]any {
+func renderSingboxClientInbound(grp xray.SingboxClientGroupPlan, certsDir, publicDomain string) (map[string]any, error) {
 	inb := grp.Inbound
 	m := map[string]any{
 		"type":        inb.Protocol,
@@ -121,20 +125,24 @@ func renderSingboxClientInbound(grp xray.SingboxClientGroupPlan) map[string]any 
 		"listen":      grp.Listen,
 		"listen_port": grp.Port,
 	}
+	var err error
 	switch inb.Protocol {
 	case xray.ClientProtocolHysteria2:
-		populateSingboxHysteria2Inbound(m, grp)
+		err = populateSingboxHysteria2Inbound(m, grp, certsDir, publicDomain)
 	case xray.ClientProtocolTUIC:
-		populateSingboxTUICInbound(m, grp)
+		err = populateSingboxTUICInbound(m, grp, certsDir, publicDomain)
 	case xray.ClientProtocolAnyTLS:
-		populateSingboxAnyTLSInbound(m, grp)
+		err = populateSingboxAnyTLSInbound(m, grp, certsDir, publicDomain)
 	default:
-		populateSingboxVLESSInbound(m, grp)
+		err = populateSingboxVLESSInbound(m, grp, certsDir, publicDomain)
 	}
-	return m
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
 }
 
-func populateSingboxHysteria2Inbound(m map[string]any, grp xray.SingboxClientGroupPlan) {
+func populateSingboxHysteria2Inbound(m map[string]any, grp xray.SingboxClientGroupPlan, certsDir, publicDomain string) error {
 	inb := grp.Inbound
 	users := make([]any, 0, len(grp.Users))
 	for _, u := range grp.Users {
@@ -144,7 +152,11 @@ func populateSingboxHysteria2Inbound(m map[string]any, grp xray.SingboxClientGro
 		})
 	}
 	m["users"] = users
-	m["tls"] = buildSingboxServerTLS(inb, []string{"h3"})
+	tlsCfg, err := buildSingboxServerTLS(inb, []string{"h3"}, certsDir, publicDomain)
+	if err != nil {
+		return err
+	}
+	m["tls"] = tlsCfg
 	if inb.UpMbps > 0 {
 		m["up_mbps"] = inb.UpMbps
 	}
@@ -163,9 +175,10 @@ func populateSingboxHysteria2Inbound(m map[string]any, grp xray.SingboxClientGro
 	if inb.Masquerade != "" {
 		m["masquerade"] = inb.Masquerade
 	}
+	return nil
 }
 
-func populateSingboxTUICInbound(m map[string]any, grp xray.SingboxClientGroupPlan) {
+func populateSingboxTUICInbound(m map[string]any, grp xray.SingboxClientGroupPlan, certsDir, publicDomain string) error {
 	inb := grp.Inbound
 	users := make([]any, 0, len(grp.Users))
 	for _, u := range grp.Users {
@@ -190,10 +203,15 @@ func populateSingboxTUICInbound(m map[string]any, grp xray.SingboxClientGroupPla
 	if inb.Heartbeat != "" {
 		m["heartbeat"] = inb.Heartbeat
 	}
-	m["tls"] = buildSingboxServerTLS(inb, []string{"h3"})
+	tlsCfg, err := buildSingboxServerTLS(inb, []string{"h3"}, certsDir, publicDomain)
+	if err != nil {
+		return err
+	}
+	m["tls"] = tlsCfg
+	return nil
 }
 
-func populateSingboxAnyTLSInbound(m map[string]any, grp xray.SingboxClientGroupPlan) {
+func populateSingboxAnyTLSInbound(m map[string]any, grp xray.SingboxClientGroupPlan, certsDir, publicDomain string) error {
 	inb := grp.Inbound
 	users := make([]any, 0, len(grp.Users))
 	for _, u := range grp.Users {
@@ -206,10 +224,15 @@ func populateSingboxAnyTLSInbound(m map[string]any, grp xray.SingboxClientGroupP
 	if len(inb.PaddingScheme) > 0 {
 		m["padding_scheme"] = append([]string(nil), inb.PaddingScheme...)
 	}
-	m["tls"] = buildSingboxServerTLS(inb, nil)
+	tlsCfg, err := buildSingboxServerTLS(inb, nil, certsDir, publicDomain)
+	if err != nil {
+		return err
+	}
+	m["tls"] = tlsCfg
+	return nil
 }
 
-func populateSingboxVLESSInbound(m map[string]any, grp xray.SingboxClientGroupPlan) {
+func populateSingboxVLESSInbound(m map[string]any, grp xray.SingboxClientGroupPlan, certsDir, publicDomain string) error {
 	inb := grp.Inbound
 	users := make([]any, 0, len(grp.Users))
 	for _, u := range grp.Users {
@@ -240,22 +263,39 @@ func populateSingboxVLESSInbound(m map[string]any, grp xray.SingboxClientGroupPl
 			},
 		}
 	case xray.SecurityModeTLS:
-		m["tls"] = buildSingboxServerTLS(inb, nil)
+		tlsCfg, err := buildSingboxServerTLS(inb, nil, certsDir, publicDomain)
+		if err != nil {
+			return err
+		}
+		m["tls"] = tlsCfg
 	}
 
 	if tr := buildSingboxInboundTransport(inb.Transport, inb.WSPath, inb.WSHost, inb.GRPCServiceName); tr != nil {
 		m["transport"] = tr
 	}
+	return nil
 }
 
-func buildSingboxServerTLS(inb xray.SingboxInboundConfig, defaultALPN []string) map[string]any {
+func buildSingboxServerTLS(inb xray.SingboxInboundConfig, defaultALPN []string, certsDir, publicDomain string) (map[string]any, error) {
+	certPath := inb.TLSCertFile
+	keyPath := inb.TLSKeyFile
+	serverName := inb.TLSSNI
+	if inb.TLSCertSource == xray.TLSCertSourceManagedACME && (strings.TrimSpace(certPath) == "" || strings.TrimSpace(keyPath) == "") {
+		resolvedCert, resolvedKey, domain, err := xray.ResolveManagedTLSCertPaths(certsDir, inb.TLSSNI, publicDomain)
+		if err != nil {
+			return nil, fmt.Errorf("core: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		certPath = resolvedCert
+		keyPath = resolvedKey
+		serverName = domain
+	}
 	tlsCfg := map[string]any{
 		"enabled":          true,
-		"certificate_path": inb.TLSCertFile,
-		"key_path":         inb.TLSKeyFile,
+		"certificate_path": certPath,
+		"key_path":         keyPath,
 	}
-	if inb.TLSSNI != "" {
-		tlsCfg["server_name"] = inb.TLSSNI
+	if serverName != "" {
+		tlsCfg["server_name"] = serverName
 	}
 	alpn := inb.TLSALPN
 	if len(alpn) == 0 {
@@ -264,7 +304,7 @@ func buildSingboxServerTLS(inb xray.SingboxInboundConfig, defaultALPN []string) 
 	if len(alpn) > 0 {
 		tlsCfg["alpn"] = append([]string(nil), alpn...)
 	}
-	return tlsCfg
+	return tlsCfg, nil
 }
 
 func buildSingboxInboundTransport(transport, wsPath, wsHost, grpcSvc string) map[string]any {

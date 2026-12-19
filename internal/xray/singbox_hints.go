@@ -40,6 +40,9 @@ func parseSingboxCoreHints(n NodeConfig) (parsedNodeHints, error) {
 		}
 	}
 	hints.clientInbounds = parsed
+	if err := applyNodeManagedTLSHints(n, &hints); err != nil {
+		return parsedNodeHints{}, err
+	}
 	return hints, nil
 }
 
@@ -60,6 +63,8 @@ func singboxInboundToParsed(inb SingboxInboundConfig) parsedClientInbound {
 		coverTLSPort:             inb.CoverTLSPort,
 		shortIDs:                 append([]string(nil), inb.ShortIDs...),
 		fingerprint:              inb.ClientFingerprint,
+		tlsCertSource:            inb.TLSCertSource,
+		tlsACMEChallenge:         inb.TLSACMEChallenge,
 		tlsCertFile:              inb.TLSCertFile,
 		tlsKeyFile:               inb.TLSKeyFile,
 		tlsSNI:                   inb.TLSSNI,

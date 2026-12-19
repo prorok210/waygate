@@ -27,11 +27,19 @@ function extractDomainsFromNode(
     if (dom) specs.set(dom, parentChallenge);
   }
 
+  const coreType = typeof node.core_type === 'string' ? node.core_type.trim().toLowerCase() : '';
   const rawList = Array.isArray(cfg.client_inbounds) ? cfg.client_inbounds : [];
   for (const item of rawList) {
     if (typeof item !== 'object' || item === null) continue;
     const rec = item as Record<string, unknown>;
-    if (rec.enabled === false || rec.security_mode !== 'tls') continue;
+    const rawSec = typeof rec.security_mode === 'string' ? rec.security_mode.trim().toLowerCase() : '';
+    const proto = typeof rec.protocol === 'string' ? rec.protocol.trim().toLowerCase() : '';
+    const isTls =
+      rawSec === 'tls' ||
+      (rawSec === '' &&
+        coreType === 'singbox' &&
+        (proto === 'hysteria2' || proto === 'tuic' || proto === 'anytls'));
+    if (rec.enabled === false || !isTls) continue;
     const hasCustomPaths =
       (typeof rec.tls_cert_file === 'string' && rec.tls_cert_file.trim() !== '') ||
       (typeof rec.tls_key_file === 'string' && rec.tls_key_file.trim() !== '');

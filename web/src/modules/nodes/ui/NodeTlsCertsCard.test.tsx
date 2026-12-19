@@ -71,4 +71,45 @@ describe('NodeTlsCertsCard', () => {
     await user.click(screen.getByTestId('node-tls-cert-renew-11'));
     expect(await screen.findByText(/DNS propagation failed/i)).toBeInTheDocument();
   });
+
+  it('renders for sing-box nodes whose hysteria2 inbound omits security_mode', async () => {
+    const singboxNode: NodeDTO = {
+      ...MOCK_NODES[0]!,
+      id: 22,
+      core_type: 'singbox',
+      public_domain: 'hy2.example.com',
+      core_config: {
+        client_inbounds: [
+          {
+            tag: 'hy2-443',
+            protocol: 'hysteria2',
+            port: 443,
+            tls_cert_source: 'managed_acme',
+            tls_acme_challenge: 'tls_alpn01',
+          },
+        ],
+      },
+      client_inbounds: [],
+    };
+    vi.spyOn(nodesApi, 'listTlsCerts').mockResolvedValue({
+      items: [
+        {
+          id: 22,
+          node_id: 22,
+          domain: 'hy2.example.com',
+          challenge_type: 'tls_alpn01',
+          status: 'valid',
+          not_after: '2026-09-30T00:00:00Z',
+          issuer: "Let's Encrypt",
+          has_cert: true,
+          created_at: '2026-06-01T00:00:00Z',
+          updated_at: '2026-06-01T00:00:00Z',
+        },
+      ],
+    });
+
+    renderWithProviders(<NodeTlsCertsCard node={singboxNode} coreConfig={singboxNode.core_config} />);
+    expect(await screen.findByText('hy2.example.com')).toBeInTheDocument();
+    expect(screen.getByText('TLS-ALPN-01')).toBeInTheDocument();
+  });
 });

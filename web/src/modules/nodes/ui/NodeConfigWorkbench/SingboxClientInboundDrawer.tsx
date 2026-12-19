@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import type { ChainDTO, NodeDTO, SingboxInboundConfig } from '@/api/types';
+import type { ChainDTO, NodeDTO, ProviderDTO, ProviderZoneDTO, SingboxInboundConfig } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, Drawer, FormField, InlineAlertBanner, Pill, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -25,6 +25,9 @@ export interface SingboxClientInboundDrawerProps {
   transitPort: number;
   boundChains: readonly ChainDTO[];
   node?: NodeDTO;
+  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly ProviderZoneDTO[];
+  dnsZonesError?: string | null;
   onOpenChange: (open: boolean) => void;
   onApplyDraft: (draft: SingboxInboundDraft) => void;
 }
@@ -39,6 +42,9 @@ export function SingboxClientInboundDrawer({
   transitPort,
   boundChains,
   node,
+  dnsProvider,
+  dnsZones,
+  dnsZonesError,
   onOpenChange,
   onApplyDraft,
 }: SingboxClientInboundDrawerProps) {
@@ -56,9 +62,11 @@ export function SingboxClientInboundDrawer({
         existingInbounds,
         transitPort,
         editingIndex,
+        node,
+        dnsZones,
         t,
       }),
-    [draft, existingInbounds, transitPort, editingIndex, t],
+    [draft, existingInbounds, transitPort, editingIndex, node, dnsZones, t],
   );
   const visibleErrors = submitted ? rawErrors : {};
   const hasErrors = Object.values(rawErrors).some(Boolean);
@@ -228,6 +236,9 @@ export function SingboxClientInboundDrawer({
             draft={draft}
             errors={visibleErrors}
             node={node}
+            dnsProvider={dnsProvider}
+            dnsZones={dnsZones}
+            dnsZonesError={dnsZonesError}
             onChange={setDraft}
           />
         </div>

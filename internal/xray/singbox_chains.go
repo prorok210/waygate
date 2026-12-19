@@ -278,6 +278,8 @@ func (a *singboxPlanAccumulator) inboundConfigFromGroup(g clientListenerGroup) S
 		Port:                     g.listenPort,
 		Listen:                   inb.listen,
 		SecurityMode:             inb.securityMode,
+		TLSCertSource:            inb.tlsCertSource,
+		TLSACMEChallenge:         inb.tlsACMEChallenge,
 		TLSCertFile:              inb.tlsCertFile,
 		TLSKeyFile:               inb.tlsKeyFile,
 		TLSSNI:                   inb.tlsSNI,

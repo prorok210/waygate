@@ -8,7 +8,6 @@ import type {
 } from '@/api/types';
 import { FormField, InlineAlertBanner, SegmentedControl, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import type { InboundFieldErrors, XrayClientInboundDraft } from '../../model/clientInboundsModel';
 import { composeFqdnForZone, findMatchingZoneForDomain, splitRecordNameForZone } from '../../model/dnsConfig';
 import {
   isValidManagedTlsDomain,
@@ -18,20 +17,38 @@ import {
   resolveEffectiveManagedTlsDomain,
 } from '../../model/tlsCertsModel';
 
-export interface XrayTlsCertSourceFieldsProps {
+export interface TlsCertSourceDraftFields {
+  tls_cert_source: '' | XrayTLSCertSource;
+  tls_acme_challenge: '' | XrayTLSACMEChallenge;
+  tls_sni: string;
+  tls_cert_file: string;
+  tls_key_file: string;
+}
+
+export interface TlsCertSourceFieldErrors {
+  tls_sni?: string;
+  tls_cert_file?: string;
+  tls_key_file?: string;
+}
+
+export interface XrayTlsCertSourceFieldsProps<T extends TlsCertSourceDraftFields> {
   idPrefix: string;
   isPrimary: boolean;
-  draft: XrayClientInboundDraft;
-  errors: InboundFieldErrors;
+  draft: T;
+  errors: TlsCertSourceFieldErrors;
   node?: NodeDTO;
   dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
   dnsZones?: readonly ProviderZoneDTO[];
   dnsZonesError?: string | null;
   coreConfig: Record<string, unknown>;
-  onChange: (updater: (prev: XrayClientInboundDraft) => XrayClientInboundDraft) => void;
+  certPathPlaceholder?: string;
+  keyPathPlaceholder?: string;
+  testIdPrefix?: string;
+  isUdpProtocol?: boolean;
+  onChange: (updater: (prev: T) => T) => void;
 }
 
-export function XrayTlsCertSourceFields({
+export function XrayTlsCertSourceFields<T extends TlsCertSourceDraftFields>({
   idPrefix,
   isPrimary,
   draft,
@@ -41,8 +58,12 @@ export function XrayTlsCertSourceFields({
   dnsZones = [],
   dnsZonesError,
   coreConfig,
+  certPathPlaceholder,
+  keyPathPlaceholder,
+  testIdPrefix = 'xray-inbound-tls-acme',
+  isUdpProtocol = false,
   onChange,
-}: XrayTlsCertSourceFieldsProps) {
+}: XrayTlsCertSourceFieldsProps<T>) {
   const { t } = useI18n();
 
   const parentSource = normalizeTlsCertSource(coreConfig.tls_cert_source);
@@ -179,7 +200,9 @@ export function XrayTlsCertSourceFields({
                 id={`${idPrefix}-tls-cert`}
                 monospace
                 hasError={Boolean(errors.tls_cert_file)}
-                placeholder={inheritedCert || t('cores.xrayForm.tlsCertFilePlaceholder')}
+                placeholder={
+                  inheritedCert || certPathPlaceholder || t('cores.xrayForm.tlsCertFilePlaceholder')
+                }
                 value={draft.tls_cert_file}
                 onChange={(e) => onChange((p) => ({ ...p, tls_cert_file: e.target.value }))}
               />
@@ -195,7 +218,7 @@ export function XrayTlsCertSourceFields({
                 id={`${idPrefix}-tls-key`}
                 monospace
                 hasError={Boolean(errors.tls_key_file)}
-                placeholder={inheritedKey || t('cores.xrayForm.tlsKeyFilePlaceholder')}
+                placeholder={inheritedKey || keyPathPlaceholder || t('cores.xrayForm.tlsKeyFilePlaceholder')}
                 value={draft.tls_key_file}
                 onChange={(e) => onChange((p) => ({ ...p, tls_key_file: e.target.value }))}
               />
@@ -206,7 +229,7 @@ export function XrayTlsCertSourceFields({
       ) : (
         <div
           className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input/40 p-3"
-          data-testid="xray-inbound-tls-acme-challenge"
+          data-testid={`${testIdPrefix}-challenge`}
         >
           {showZonePicker && activeZone ? (
             <FormField
@@ -222,7 +245,7 @@ export function XrayTlsCertSourceFields({
             >
               <div
                 className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center"
-                data-testid="xray-inbound-tls-acme-zone-picker"
+                data-testid={`${testIdPrefix}-zone-picker`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
                   <TextInput
@@ -319,7 +342,14 @@ export function XrayTlsCertSourceFields({
           <p className="type-meta text-fg-muted">{t('cores.xrayForm.tlsAcmeManagedHint')}</p>
 
           {effectiveChallenge === 'tls_alpn01' ? (
-            <InlineAlertBanner severity="info" message={t('cores.xrayForm.tlsAcmeAlpnPort443Notice')} />
+            <InlineAlertBanner
+              severity="info"
+              message={t(
+                isUdpProtocol
+                  ? 'cores.xrayForm.tlsAcmeUdpAlpnNotice'
+                  : 'cores.xrayForm.tlsAcmeAlpnPort443Notice',
+              )}
+            />
           ) : null}
 
           {missingDnsProvider ? (

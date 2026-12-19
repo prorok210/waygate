@@ -52,6 +52,18 @@ export function projectMockNodeClientInbounds(node: NodeDTO): ClientInboundDescr
         listen_scope: sec === 'none' ? 'loopback' : 'public',
         published_port: asPosInt(item.cdn_port, port),
         sni: asStr(item.tls_sni || item.reality_sni).trim() || node.public_domain || undefined,
+        tls_cert_source:
+          sec === 'tls'
+            ? asStr(item.tls_cert_source) === 'managed_acme'
+              ? 'managed_acme'
+              : 'custom'
+            : undefined,
+        tls_acme_challenge:
+          sec === 'tls' && asStr(item.tls_cert_source) === 'managed_acme'
+            ? asStr(item.tls_acme_challenge) === 'tls_alpn01'
+              ? 'tls_alpn01'
+              : 'dns01'
+            : undefined,
         behind_sni_mux: false,
         supports_l4_passthrough: !isUdp && sec !== 'none',
         sni_routable: !isUdp && sec !== 'none',

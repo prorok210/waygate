@@ -174,6 +174,8 @@ type resolvedClientInbound struct {
 	shortIDs                 []string
 	fingerprint              string
 	spiderX                  string
+	tlsCertSource            string
+	tlsACMEChallenge         string
 	tlsCertFile              string
 	tlsKeyFile               string
 	tlsSNI                   string
@@ -653,6 +655,8 @@ func resolveNamedClientInbound(vn validatedNode, item parsedClientInbound, td tr
 		shortIDs:                 shortIDs,
 		fingerprint:              firstSubNonEmpty(item.fingerprint, vn.fingerprint, td.fp, DefaultFingerprint),
 		spiderX:                  firstSubNonEmpty(item.spiderX, vn.spiderX, td.spiderX, DefaultSpiderX),
+		tlsCertSource:            item.tlsCertSource,
+		tlsACMEChallenge:         item.tlsACMEChallenge,
 		tlsCertFile:              tlsCert,
 		tlsKeyFile:               tlsKey,
 		tlsSNI:                   effSNI,
