@@ -1,0 +1,435 @@
+{
+  "components": {
+    "cluster-applychangesmodal": {
+      "id": "cluster-applychangesmodal",
+      "name": "ApplyChangesModal",
+      "path": "./src/modules/cluster/ui/ApplyChangesModal.stories.tsx",
+      "import": "import { ApplyChangesModal } from './ApplyChangesModal';",
+      "stories": {
+        "cluster-applychangesmodal--mixed-cores-reverse-topo": {
+          "id": "cluster-applychangesmodal--mixed-cores-reverse-topo",
+          "name": "Mixed Cores Reverse Topo",
+          "snippet": "const MixedCoresReverseTopo = () => (\n  <ApplyChangesModal\n    open\n    pending={{\n      has_pending: true,\n      pending_count: 3,\n      disruptive_count: 2,\n      nodes: [\n        {\n          node_id: 3,\n          node_name: 'exit-eu-01',\n          core_type: 'xray',\n          restart_mode: 'restart',\n          disruptive: true,\n          reason: 'config_changed',\n        },\n        {\n          node_id: 2,\n          node_name: 'relay-sb-02',\n          core_type: 'singbox',\n          restart_mode: 'reload_disruptive',\n          disruptive: true,\n          reason: 'not_applied',\n        },\n        {\n          node_id: 1,\n          node_name: 'entry-ha-03',\n          core_type: 'haproxy',\n          restart_mode: 'reload_graceful',\n          disruptive: false,\n          reason: 'config_changed',\n        },\n      ],\n    }}\n    applying={false}\n    applyError={null}\n    onOpenChange={() => {}}\n    onConfirmApply={() => {}}\n  />\n);",
+          "template": [
+            "const MixedCoresReverseTopo = () => (\n  <ApplyChangesModal",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "pending",
+              "text": "\n    pending={{\n      has_pending: true,\n      pending_count: 3,\n      disruptive_count: 2,\n      nodes: [\n        {\n          node_id: 3,\n          node_name: 'exit-eu-01',\n          core_type: 'xray',\n          restart_mode: 'restart',\n          disruptive: true,\n          reason: 'config_changed',\n        },\n        {\n          node_id: 2,\n          node_name: 'relay-sb-02',\n          core_type: 'singbox',\n          restart_mode: 'reload_disruptive',\n          disruptive: true,\n          reason: 'not_applied',\n        },\n        {\n          node_id: 1,\n          node_name: 'entry-ha-03',\n          core_type: 'haproxy',\n          restart_mode: 'reload_graceful',\n          disruptive: false,\n          reason: 'config_changed',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applying",
+              "text": "\n    applying={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyError",
+              "text": "\n    applyError={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmApply",
+              "text": "\n    onConfirmApply={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "pending",
+                "applying",
+                "applyError",
+                "onOpenChange",
+                "onConfirmApply"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "cluster-applychangesmodal--graceful-ha-proxy-only": {
+          "id": "cluster-applychangesmodal--graceful-ha-proxy-only",
+          "name": "Graceful HA Proxy Only",
+          "snippet": "const GracefulHAProxyOnly = () => (\n  <ApplyChangesModal\n    open\n    pending={{\n      has_pending: true,\n      pending_count: 1,\n      disruptive_count: 0,\n      nodes: [mixedPending.nodes[2]!],\n    }}\n    applying={false}\n    applyError={null}\n    onOpenChange={() => {}}\n    onConfirmApply={() => {}}\n  />\n);",
+          "template": [
+            "const GracefulHAProxyOnly = () => (\n  <ApplyChangesModal",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "pending",
+              "text": "\n    pending={{\n      has_pending: true,\n      pending_count: 1,\n      disruptive_count: 0,\n      nodes: [mixedPending.nodes[2]!],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applying",
+              "text": "\n    applying={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyError",
+              "text": "\n    applyError={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmApply",
+              "text": "\n    onConfirmApply={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "pending",
+                "applying",
+                "applyError",
+                "onOpenChange",
+                "onConfirmApply"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `mixedPending` could not be resolved statically."
+        },
+        "cluster-applychangesmodal--partial-failure-retry": {
+          "id": "cluster-applychangesmodal--partial-failure-retry",
+          "name": "Partial Failure Retry",
+          "snippet": "const PartialFailureRetry = () => (\n  <ApplyChangesModal\n    open\n    pending={{\n      has_pending: true,\n      pending_count: 2,\n      disruptive_count: 1,\n      nodes: [{\n        ...mixedPending.nodes[1]!,\n        last_error: 'dial tcp 198.51.100.20:9223: connect: connection refused',\n      }, mixedPending.nodes[2]!],\n    }}\n    applying={false}\n    applyError=\"cluster reconcile failed on node relay-sb-02 (apply): dial tcp 198.51.100.20:9223: connect: connection refused\"\n    onOpenChange={() => {}}\n    onConfirmApply={() => {}}\n  />\n);",
+          "template": [
+            "const PartialFailureRetry = () => (\n  <ApplyChangesModal",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "pending",
+              "text": "\n    pending={{\n      has_pending: true,\n      pending_count: 2,\n      disruptive_count: 1,\n      nodes: [{\n        ...mixedPending.nodes[1]!,\n        last_error: 'dial tcp 198.51.100.20:9223: connect: connection refused',\n      }, mixedPending.nodes[2]!],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applying",
+              "text": "\n    applying={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyError",
+              "text": "\n    applyError=\"cluster reconcile failed on node relay-sb-02 (apply): dial tcp 198.51.100.20:9223: connect: connection refused\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmApply",
+              "text": "\n    onConfirmApply={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "pending",
+                "applying",
+                "applyError",
+                "onOpenChange",
+                "onConfirmApply"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...mixedPending.nodes[1]!`, `mixedPending` could not be resolved statically."
+        },
+        "cluster-applychangesmodal--empty-state": {
+          "id": "cluster-applychangesmodal--empty-state",
+          "name": "Empty State",
+          "snippet": "const EmptyState = () => (\n  <ApplyChangesModal\n    open\n    pending={{\n      has_pending: false,\n      pending_count: 0,\n      disruptive_count: 0,\n      nodes: [],\n    }}\n    applying={false}\n    applyError={null}\n    onOpenChange={() => {}}\n    onConfirmApply={() => {}}\n  />\n);",
+          "template": [
+            "const EmptyState = () => (\n  <ApplyChangesModal",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "pending",
+              "text": "\n    pending={{\n      has_pending: false,\n      pending_count: 0,\n      disruptive_count: 0,\n      nodes: [],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applying",
+              "text": "\n    applying={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyError",
+              "text": "\n    applyError={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmApply",
+              "text": "\n    onConfirmApply={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "pending",
+                "applying",
+                "applyError",
+                "onOpenChange",
+                "onConfirmApply"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "cluster-applychangesmodal--applying-loading": {
+          "id": "cluster-applychangesmodal--applying-loading",
+          "name": "Applying Loading",
+          "snippet": "const ApplyingLoading = () => (\n  <ApplyChangesModal\n    open\n    pending={{\n      has_pending: true,\n      pending_count: 3,\n      disruptive_count: 2,\n      nodes: [\n        {\n          node_id: 3,\n          node_name: 'exit-eu-01',\n          core_type: 'xray',\n          restart_mode: 'restart',\n          disruptive: true,\n          reason: 'config_changed',\n        },\n        {\n          node_id: 2,\n          node_name: 'relay-sb-02',\n          core_type: 'singbox',\n          restart_mode: 'reload_disruptive',\n          disruptive: true,\n          reason: 'not_applied',\n        },\n        {\n          node_id: 1,\n          node_name: 'entry-ha-03',\n          core_type: 'haproxy',\n          restart_mode: 'reload_graceful',\n          disruptive: false,\n          reason: 'config_changed',\n        },\n      ],\n    }}\n    applying\n    applyError={null}\n    onOpenChange={() => {}}\n    onConfirmApply={() => {}}\n  />\n);",
+          "template": [
+            "const ApplyingLoading = () => (\n  <ApplyChangesModal",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "pending",
+              "text": "\n    pending={{\n      has_pending: true,\n      pending_count: 3,\n      disruptive_count: 2,\n      nodes: [\n        {\n          node_id: 3,\n          node_name: 'exit-eu-01',\n          core_type: 'xray',\n          restart_mode: 'restart',\n          disruptive: true,\n          reason: 'config_changed',\n        },\n        {\n          node_id: 2,\n          node_name: 'relay-sb-02',\n          core_type: 'singbox',\n          restart_mode: 'reload_disruptive',\n          disruptive: true,\n          reason: 'not_applied',\n        },\n        {\n          node_id: 1,\n          node_name: 'entry-ha-03',\n          core_type: 'haproxy',\n          restart_mode: 'reload_graceful',\n          disruptive: false,\n          reason: 'config_changed',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applying",
+              "text": "\n    applying",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyError",
+              "text": "\n    applyError={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmApply",
+              "text": "\n    onConfirmApply={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "pending",
+                "applying",
+                "applyError",
+                "onOpenChange",
+                "onConfirmApply"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "cluster-applychangesmodal--mobile-viewport": {
+          "id": "cluster-applychangesmodal--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => (\n  <ApplyChangesModal\n    open\n    pending={{\n      has_pending: true,\n      pending_count: 3,\n      disruptive_count: 2,\n      nodes: [\n        {\n          node_id: 3,\n          node_name: 'exit-eu-01',\n          core_type: 'xray',\n          restart_mode: 'restart',\n          disruptive: true,\n          reason: 'config_changed',\n        },\n        {\n          node_id: 2,\n          node_name: 'relay-sb-02',\n          core_type: 'singbox',\n          restart_mode: 'reload_disruptive',\n          disruptive: true,\n          reason: 'not_applied',\n        },\n        {\n          node_id: 1,\n          node_name: 'entry-ha-03',\n          core_type: 'haproxy',\n          restart_mode: 'reload_graceful',\n          disruptive: false,\n          reason: 'config_changed',\n        },\n      ],\n    }}\n    applying={false}\n    applyError={null}\n    onOpenChange={() => {}}\n    onConfirmApply={() => {}}\n  />\n);",
+          "template": [
+            "const MobileViewport = () => (\n  <ApplyChangesModal",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "pending",
+              "text": "\n    pending={{\n      has_pending: true,\n      pending_count: 3,\n      disruptive_count: 2,\n      nodes: [\n        {\n          node_id: 3,\n          node_name: 'exit-eu-01',\n          core_type: 'xray',\n          restart_mode: 'restart',\n          disruptive: true,\n          reason: 'config_changed',\n        },\n        {\n          node_id: 2,\n          node_name: 'relay-sb-02',\n          core_type: 'singbox',\n          restart_mode: 'reload_disruptive',\n          disruptive: true,\n          reason: 'not_applied',\n        },\n        {\n          node_id: 1,\n          node_name: 'entry-ha-03',\n          core_type: 'haproxy',\n          restart_mode: 'reload_graceful',\n          disruptive: false,\n          reason: 'config_changed',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applying",
+              "text": "\n    applying={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyError",
+              "text": "\n    applyError={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmApply",
+              "text": "\n    onConfirmApply={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "pending",
+                "applying",
+                "applyError",
+                "onOpenChange",
+                "onConfirmApply"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "cluster-applychangesmodal--russian-locale": {
+          "id": "cluster-applychangesmodal--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <ApplyChangesModal\n    open\n    pending={{\n      has_pending: true,\n      pending_count: 3,\n      disruptive_count: 2,\n      nodes: [\n        {\n          node_id: 3,\n          node_name: 'exit-eu-01',\n          core_type: 'xray',\n          restart_mode: 'restart',\n          disruptive: true,\n          reason: 'config_changed',\n        },\n        {\n          node_id: 2,\n          node_name: 'relay-sb-02',\n          core_type: 'singbox',\n          restart_mode: 'reload_disruptive',\n          disruptive: true,\n          reason: 'not_applied',\n        },\n        {\n          node_id: 1,\n          node_name: 'entry-ha-03',\n          core_type: 'haproxy',\n          restart_mode: 'reload_graceful',\n          disruptive: false,\n          reason: 'config_changed',\n        },\n      ],\n    }}\n    applying={false}\n    applyError={null}\n    onOpenChange={() => {}}\n    onConfirmApply={() => {}}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <ApplyChangesModal",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "pending",
+              "text": "\n    pending={{\n      has_pending: true,\n      pending_count: 3,\n      disruptive_count: 2,\n      nodes: [\n        {\n          node_id: 3,\n          node_name: 'exit-eu-01',\n          core_type: 'xray',\n          restart_mode: 'restart',\n          disruptive: true,\n          reason: 'config_changed',\n        },\n        {\n          node_id: 2,\n          node_name: 'relay-sb-02',\n          core_type: 'singbox',\n          restart_mode: 'reload_disruptive',\n          disruptive: true,\n          reason: 'not_applied',\n        },\n        {\n          node_id: 1,\n          node_name: 'entry-ha-03',\n          core_type: 'haproxy',\n          restart_mode: 'reload_graceful',\n          disruptive: false,\n          reason: 'config_changed',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applying",
+              "text": "\n    applying={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyError",
+              "text": "\n    applyError={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmApply",
+              "text": "\n    onConfirmApply={() => {}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "pending",
+                "applying",
+                "applyError",
+                "onOpenChange",
+                "onConfirmApply"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
