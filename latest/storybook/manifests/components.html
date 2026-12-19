@@ -19826,6 +19826,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="note-body"><pre><code>No component file found for the &quot;UserDetailRouteHarness&quot; component.
 
 ./src/pages/UserDetailPage.stories.tsx:
+import { useState } from &#39;react&#39;;
 import {
   RouterProvider,
   createMemoryHistory,
@@ -19842,20 +19843,22 @@ import { handlers } from &#39;@/app/mocks/handlers&#39;;
 import { UserDetailPage } from &#39;./UserDetailPage&#39;;
 
 function UserDetailRouteHarness({ path }: { path: string }) {
-  const rootRoute = createRootRoute();
-  const detailRoute = createRoute({
-    getParentRoute: () =&gt; rootRoute,
-    path: &#39;/users/$id&#39;,
-    component: UserDetailPage,
-  });
-  const usersRoute = createRoute({
-    getParentRoute: () =&gt; rootRoute,
-    path: &#39;/users&#39;,
-    component: () =&gt; null,
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([detailRoute, usersRoute]),
-    history: createMemoryHistory({ initialEntries: [path] }),
+  const [router] = useState(() =&gt; {
+    const rootRoute = createRootRoute();
+    const detailRoute = createRoute({
+      getParentRoute: () =&gt; rootRoute,
+      path: &#39;/users/$id&#39;,
+      component: UserDetailPage,
+    });
+    const usersRoute = createRoute({
+      getParentRoute: () =&gt; rootRoute,
+      path: &#39;/users&#39;,
+      component: () =&gt; null,
+    });
+    return createRouter({
+      routeTree: rootRoute.addChildren([detailRoute, usersRoute]),
+      history: createMemoryHistory({ initialEntries: [path] }),
+    });
   });
   return &lt;RouterProvider router={router} /&gt;;
 }
@@ -19900,6 +19903,7 @@ const meta = preview.meta({
   component: UserDetailRouteHarness,
   parameters: {
     layout: &#39;padded&#39;,
+    useMsw: true,
   },
   args: {
     path: &#39;/users/1&#39;,
@@ -19917,6 +19921,7 @@ export const Default = meta.story({
 });
 
 export const Loading = meta.story({
+  parameters: { skipQuerySettle: true },
   beforeEach({ msw }) {
     msw.use(
       http.get(&#39;/api/v1/users/1&#39;, () =&gt; new Promise(() =&gt; {})),
@@ -21436,6 +21441,7 @@ import { ApiError } from '@/api/client';</code></pre>
       <div class="note-body"><pre><code>No component file found for the &quot;UserDetailRouteHarness&quot; component.
 
 ./src/pages/UserDetailPage.stories.tsx:
+import { useState } from &#39;react&#39;;
 import {
   RouterProvider,
   createMemoryHistory,
@@ -21452,20 +21458,22 @@ import { handlers } from &#39;@/app/mocks/handlers&#39;;
 import { UserDetailPage } from &#39;./UserDetailPage&#39;;
 
 function UserDetailRouteHarness({ path }: { path: string }) {
-  const rootRoute = createRootRoute();
-  const detailRoute = createRoute({
-    getParentRoute: () =&gt; rootRoute,
-    path: &#39;/users/$id&#39;,
-    component: UserDetailPage,
-  });
-  const usersRoute = createRoute({
-    getParentRoute: () =&gt; rootRoute,
-    path: &#39;/users&#39;,
-    component: () =&gt; null,
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([detailRoute, usersRoute]),
-    history: createMemoryHistory({ initialEntries: [path] }),
+  const [router] = useState(() =&gt; {
+    const rootRoute = createRootRoute();
+    const detailRoute = createRoute({
+      getParentRoute: () =&gt; rootRoute,
+      path: &#39;/users/$id&#39;,
+      component: UserDetailPage,
+    });
+    const usersRoute = createRoute({
+      getParentRoute: () =&gt; rootRoute,
+      path: &#39;/users&#39;,
+      component: () =&gt; null,
+    });
+    return createRouter({
+      routeTree: rootRoute.addChildren([detailRoute, usersRoute]),
+      history: createMemoryHistory({ initialEntries: [path] }),
+    });
   });
   return &lt;RouterProvider router={router} /&gt;;
 }
@@ -21510,6 +21518,7 @@ const meta = preview.meta({
   component: UserDetailRouteHarness,
   parameters: {
     layout: &#39;padded&#39;,
+    useMsw: true,
   },
   args: {
     path: &#39;/users/1&#39;,
@@ -21527,6 +21536,7 @@ export const Default = meta.story({
 });
 
 export const Loading = meta.story({
+  parameters: { skipQuerySettle: true },
   beforeEach({ msw }) {
     msw.use(
       http.get(&#39;/api/v1/users/1&#39;, () =&gt; new Promise(() =&gt; {})),
