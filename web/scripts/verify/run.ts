@@ -393,7 +393,12 @@ async function runVerify(args: string[], dir: string, reportPath: string): Promi
       readFileSync(headLock).equals(readFileSync(baseLock));
     if (lockMatches) {
       console.log(`Base ${baseRef} (${sha.slice(0, 8)}). Reusing matching node_modules.`);
-      symlinkSync(headNodeModules, join(worktree, 'web', 'node_modules'), 'dir');
+      const baseNodeModules = join(worktree, 'web', 'node_modules');
+      mkdirSync(baseNodeModules, { recursive: true });
+      for (const entry of readdirSync(headNodeModules)) {
+        if (entry === '.vite' || entry === '.vite-temp' || entry === '.cache') continue;
+        symlinkSync(join(headNodeModules, entry), join(baseNodeModules, entry));
+      }
     } else {
       console.log(`Base ${baseRef} (${sha.slice(0, 8)}). Installing base dependencies...`);
       execFileSync('npm', ['ci', '--ignore-scripts', '--prefer-offline'], {
@@ -636,6 +641,25 @@ async function capture(
   try {
     await context.addInitScript(() => {
       window.localStorage.setItem('waygate.lang', 'en');
+      let state = 0x57415947;
+      const nextU32 = () => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return (t ^ (t >>> 14)) >>> 0;
+      };
+      Math.random = () => nextU32() / 4294967296;
+      if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+        crypto.getRandomValues = <T extends ArrayBufferView | null>(array: T): T => {
+          if (array) {
+            const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+            for (let i = 0; i < bytes.length; i += 1) {
+              bytes[i] = nextU32() & 0xff;
+            }
+          }
+          return array;
+        };
+      }
     });
     const page = await context.newPage();
     await page.clock.setFixedTime(new Date('2026-12-02T15:00:00Z'));
