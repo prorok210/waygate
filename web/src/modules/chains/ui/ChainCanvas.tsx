@@ -50,11 +50,13 @@ export interface ChainCanvasProps {
   disableSlotDroppables?: boolean;
   dropSlot: { index: number; state: 'valid' | 'invalid' } | null;
   dropCardIdx: { index: number; state: 'valid' | 'invalid' } | null;
+  creatingTransitNodeId?: number | null;
   onAddHop: () => void;
   onHopChange: (index: number, next: ChainHopDraft) => void;
   onMoveLeft: (index: number) => void;
   onMoveRight: (index: number) => void;
   onRemoveHop: (index: number) => void;
+  onCreateCompatibleTransit?: (nodeId: number) => void;
   onZoomScaleChange?: (scale: number) => void;
   onClearProbe?: (chainId: number) => void;
 }
@@ -74,11 +76,13 @@ export function ChainCanvas({
   disableSlotDroppables = false,
   dropSlot,
   dropCardIdx,
+  creatingTransitNodeId = null,
   onAddHop,
   onHopChange,
   onMoveLeft,
   onMoveRight,
   onRemoveHop,
+  onCreateCompatibleTransit,
   onZoomScaleChange,
   onClearProbe,
 }: ChainCanvasProps) {
@@ -246,10 +250,12 @@ export function ChainCanvas({
                     probeState={hopProbeState}
                     isDragging={draggingHopIdx === idx}
                     dropState={cardDropState}
+                    creatingTransitNodeId={creatingTransitNodeId}
                     onChange={onHopChange}
                     onMoveLeft={onMoveLeft}
                     onMoveRight={onMoveRight}
                     onRemove={onRemoveHop}
+                    onCreateCompatibleTransit={onCreateCompatibleTransit}
                   />
                 </Fragment>
               );

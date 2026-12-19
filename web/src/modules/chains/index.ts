@@ -106,12 +106,18 @@ export {
   autoSelectCompatibleTransitInbounds,
   findFirstCompatibleTransitInboundTag,
   getNodeTransitInbounds,
+  getSingboxToXrayTransitPriority,
   isCompatibleSingboxToXrayTransport,
+  resolveEffectiveNodeTransitInbound,
   resolveNodeTransitInbound,
+  selectBestCompatibleTransitInbound,
   synthesizePrimaryTransitInbound,
   validateHopTransitInbounds,
 } from './model/transitInboundValidation';
-export type { AutoSelectedTransitInbound } from './model/transitInboundValidation';
+export type {
+  AutoSelectedTransitInbound,
+  EffectiveTransitInboundResult,
+} from './model/transitInboundValidation';
 
 export {
   CANVAS_DROPZONE_ID,

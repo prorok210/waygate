@@ -148,6 +148,16 @@ export { useProviderZones } from './hooks/useProviderZones';
 export type { UseProviderZonesResult } from './hooks/useProviderZones';
 export { useAddNodeForm } from './hooks/useAddNodeForm';
 export { useReverseJoinToken, formatCountdown } from './hooks/useReverseJoinToken';
+export { buildQuickCompatibleTransitInbound } from './model/quickTransitInbound';
+export type {
+  QuickCompatibleTransitResult,
+  QuickCompatibleTransitTransport,
+} from './model/quickTransitInbound';
+export { useQuickCreateTransitInbound } from './hooks/useQuickCreateTransitInbound';
+export type {
+  QuickCreateTransitInput,
+  UseQuickCreateTransitInboundParams,
+} from './hooks/useQuickCreateTransitInbound';
 export { useNodeConfigWorkbench } from './hooks/useNodeConfigWorkbench';
 
 export { NodesTable } from './ui/NodesTable';

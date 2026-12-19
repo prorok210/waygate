@@ -3,12 +3,15 @@ import type { NodeDTO } from '@/api/types';
 import { MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { type ChainDraft, buildCreateChainPayload, draftFromChain, isDraftDirty } from '../model/chainDraft';
 import { analyzeChainDraft } from '../model/graphValidation';
+import { resolveHopDisplayPort } from '../model/chainEntryPort';
 import {
   autoSelectCompatibleTransitInbounds,
   findFirstCompatibleTransitInboundTag,
   getNodeTransitInbounds,
+  resolveEffectiveNodeTransitInbound,
   resolveNodeTransitInbound,
   sanitizeHopTransitInboundTags,
+  selectBestCompatibleTransitInbound,
 } from '../model/transitInboundValidation';
 
 const singboxEntry: NodeDTO = {
@@ -556,5 +559,211 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
     );
     expect(familyWhilePrimary.hops[1]?.transitInboundTag).toBe('');
     expect(familyWhilePrimary.autoSelected).toHaveLength(0);
+  });
+
+  it('resolves auto mode in grpc -> ws -> vision priority with lexical tag tie-break and updates display port', () => {
+    const xrayPriority: NodeDTO = {
+      ...xrayPrimaryXhttpOnly,
+      id: 120,
+      name: 'xray-exit-prio',
+      transit_inbounds: [
+        ...getNodeTransitInbounds(xrayPrimaryXhttpOnly),
+        {
+          tag: 'z-vision',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'vision',
+          security_mode: 'reality',
+          listen_port: 8445,
+          listen_scope: 'public',
+          published_port: 8445,
+          wire_tag_prefix: 'transit-z-vision',
+        },
+        {
+          tag: 'a-ws',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'ws',
+          security_mode: 'reality',
+          listen_port: 8446,
+          listen_scope: 'public',
+          published_port: 8446,
+          wire_tag_prefix: 'transit-a-ws',
+        },
+        {
+          tag: 'grpc-b',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'grpc',
+          security_mode: 'reality',
+          listen_port: 8447,
+          listen_scope: 'public',
+          published_port: 8447,
+          wire_tag_prefix: 'transit-grpc-b',
+        },
+        {
+          tag: 'grpc-a',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'grpc',
+          security_mode: 'reality',
+          listen_port: 8448,
+          listen_scope: 'public',
+          published_port: 8448,
+          wire_tag_prefix: 'transit-grpc-a',
+        },
+      ],
+    };
+
+    expect(selectBestCompatibleTransitInbound(xrayPriority)?.tag).toBe('grpc-a');
+    expect(findFirstCompatibleTransitInboundTag(singboxEntry, xrayPriority)).toBe('grpc-a');
+
+    const effective = resolveEffectiveNodeTransitInbound({
+      prevNode: singboxEntry,
+      targetNode: xrayPriority,
+      transitFamily: 'ipv4',
+      tag: '',
+    });
+    expect(effective.isAutoMode).toBe(true);
+    expect(effective.isAutoFallback).toBe(true);
+    expect(effective.hasCompatibleTransit).toBe(true);
+    expect(effective.descriptor?.tag).toBe('grpc-a');
+
+    // Chain draft left in Auto mode (transitInboundTag = '') validates cleanly.
+    const analysis = analyzeChainDraft(
+      makeDraft({
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: singboxEntry.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+          {
+            clientKey: 'h1',
+            kind: 'node',
+            nodeId: xrayPriority.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+        ],
+      }),
+      {
+        nodes: [singboxEntry, xrayPriority],
+        gateways: MOCK_GATEWAYS,
+        editingChainId: null,
+      },
+    );
+    expect(analysis.valid).toBe(true);
+    expect(
+      resolveHopDisplayPort({
+        node: xrayPriority,
+        hopIndex: 1,
+        entryPort: 0,
+        role: 'egress',
+        prevNode: singboxEntry,
+        transitFamily: 'ipv4',
+        transitInboundTag: '',
+      }),
+    ).toEqual({ port: 8448, isDefault: false });
+
+    // wg0 ignores auto fallback and keeps primary.
+    const wg0Eff = resolveEffectiveNodeTransitInbound({
+      prevNode: singboxEntry,
+      targetNode: xrayPriority,
+      transitFamily: 'wg0',
+      tag: '',
+    });
+    expect(wg0Eff.isAutoFallback).toBe(false);
+    expect(wg0Eff.descriptor?.is_default).toBe(true);
+
+    // Primary compatible skips fallback even if grpc exists.
+    const xrayPrimaryVision: NodeDTO = {
+      ...xrayPriority,
+      transit_transport: 'vision',
+      core_config: { transit_transport: 'vision', transit_port: 8444 },
+      transit_inbounds: [
+        {
+          ...xrayPriority.transit_inbounds![0]!,
+          transport: 'vision',
+        },
+        xrayPriority.transit_inbounds![3]!,
+      ],
+    };
+    const primaryOkEff = resolveEffectiveNodeTransitInbound({
+      prevNode: singboxEntry,
+      targetNode: xrayPrimaryVision,
+      transitFamily: 'ipv4',
+      tag: '',
+    });
+    expect(primaryOkEff.isAutoFallback).toBe(false);
+    expect(primaryOkEff.descriptor?.is_default).toBe(true);
+
+    // Explicit incompatible tag stays fail-closed.
+    const xrayAltXhttp: NodeDTO = {
+      ...xrayPrimaryXhttpOnly,
+      id: 121,
+      transit_inbounds: [
+        ...getNodeTransitInbounds(xrayPrimaryXhttpOnly),
+        {
+          tag: 'alt-xhttp',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'xhttp',
+          security_mode: 'reality',
+          listen_port: 8449,
+          listen_scope: 'public',
+          published_port: 8449,
+          wire_tag_prefix: 'transit-alt-xhttp',
+        },
+        xrayPriority.transit_inbounds![4]!,
+      ],
+    };
+    const badExplicit = analyzeChainDraft(
+      makeDraft({
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: singboxEntry.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+          {
+            clientKey: 'h1',
+            kind: 'node',
+            nodeId: xrayAltXhttp.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: 'alt-xhttp',
+            transitUuid: '',
+          },
+        ],
+      }),
+      {
+        nodes: [singboxEntry, xrayAltXhttp],
+        gateways: MOCK_GATEWAYS,
+        editingChainId: null,
+      },
+    );
+    expect(badExplicit.valid).toBe(false);
+    expect(badExplicit.issues.some((i) => /alt-xhttp/i.test(i.message))).toBe(true);
   });
 });

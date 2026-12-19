@@ -375,6 +375,82 @@ func TestMultiTransitInboundsFailClosedValidation(t *testing.T) {
 	}
 }
 
+func TestSingboxToXrayAutoSelectsCompatibleTransitInbound(t *testing.T) {
+	t.Parallel()
+
+	kp, err := GenerateRealityKeypair()
+	require.NoError(t, err)
+
+	sbNode := NodeConfig{
+		ID:                1,
+		Name:              "sb-entry",
+		CoreType:          CoreTypeSingbox,
+		PublicIPv4:        "198.51.100.1",
+		RealityMode:       RealityModeSelfSteal,
+		CoverTLSPort:      9443,
+		RealitySNI:        "sb.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		Enabled:           true,
+	}
+	xrayExit := NodeConfig{
+		ID:                2,
+		Name:              "xray-exit",
+		CoreType:          CoreTypeXray,
+		PublicIPv4:        "198.51.100.2",
+		RealityMode:       RealityModeSelfSteal,
+		CoverTLSPort:      9443,
+		RealitySNI:        "exit.example.com",
+		RealityPrivateKey: kp.PrivateKey,
+		RealityPublicKey:  kp.PublicKey,
+		RealityShortID:    kp.ShortID,
+		TransitPort:       8444,
+		TransitTransport:  TransitTransportXHTTP,
+		CoreConfigJSON: `{
+			"transit_transport": "xhttp",
+			"transit_inbounds": [
+				{"tag":"sb-vision","port":8445,"transport":"vision","security_mode":"reality"},
+				{"tag":"sb-ws","port":8446,"transport":"ws","security_mode":"reality"},
+				{"tag":"sb-grpc","port":8447,"transport":"grpc","security_mode":"reality"}
+			]
+		}`,
+		Enabled: true,
+	}
+	state := ClusterState{
+		Nodes: []NodeConfig{sbNode, xrayExit},
+		Chains: []ChainConfig{{
+			ID:         1,
+			Name:       "auto-sb-xray",
+			EgressMode: ChainModeDirect,
+			Enabled:    true,
+			Hops: []ChainHopConfig{
+				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbNode.ID},
+				{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			},
+		}},
+	}
+
+	plan, err := BuildSingboxNodePlan(state, sbNode.Name)
+	require.NoError(t, err)
+	require.Len(t, plan.NextHopOutbounds, 1)
+	assert.Equal(t, TransitTransportGRPC, plan.NextHopOutbounds[0].Transport)
+	assert.Equal(t, 8447, plan.NextHopOutbounds[0].Port)
+
+	xrayCfg, err := BuildNodeConfig(state, xrayExit.Name)
+	require.NoError(t, err)
+	var found bool
+	for _, inb := range xrayCfg.Inbounds {
+		if inb.Tag == "transit-sb-grpc-v4" && inb.Port == 8447 {
+			found = true
+			break
+		}
+	}
+	assert.True(t, found, "expected xray config to render transit-sb-grpc-v4 on port 8447")
+	// Original caller input slice must remain unmutated.
+	assert.Empty(t, state.Chains[0].Hops[1].TransitInboundTag)
+}
+
 func TestSingboxTransitInboundsConfigValidation(t *testing.T) {
 	t.Parallel()
 

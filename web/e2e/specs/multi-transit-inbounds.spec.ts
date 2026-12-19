@@ -156,10 +156,10 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await expect(transitSelect).toContainText('sb-vision');
     await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
 
-    // Switching explicitly to primary xhttp immediately shows the client-side error again.
-    await selectRadixOptionByLabel(page, transitSelect, /Primary/i);
-    await expect(page.getByText(/Routing graph valid/i)).toHaveCount(0);
-    await expect(page.getByText(/xhttp/i).first()).toBeVisible();
+    // Switching back to Auto ('') resolves to compatible sb-vision and stays valid (#305).
+    await selectRadixOptionByLabel(page, transitSelect, /Auto/i);
+    await expect(page.getByTestId('hop-transit-inbound-auto-resolved-1')).toContainText('sb-vision');
+    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
 
     // Switch back to sb-vision, select 2nd Client Inbound (tuic-9443) on sing-box, save, and reload to confirm persistence.
     await selectRadixOption(page, transitSelect, 'sb-vision');
@@ -191,6 +191,97 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
       'aria-disabled',
       'true',
     );
+
+    assertNoErrors();
+  });
+
+  test('creates a compatible transit inbound in one click and saves sing-box -> xray in Auto mode (#305)', async ({
+    harness,
+    api,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const sbEntry = await apiSeed.createNode(api, harness.agentAddr, {
+      name: uniqueSuffix('sb-entry-auto'),
+      core_type: 'none',
+      public_domain: 'sb-auto.example.com',
+      public_ipv4: RFC_NODES.alpha.public_ipv4,
+      public_ipv6: RFC_NODES.alpha.public_ipv6,
+      wg_ip: RFC_NODES.alpha.wg_ip,
+    });
+    const xrayExit = await apiSeed.createNode(api, harness.secondaryAgentAddr, {
+      name: uniqueSuffix('xray-exit-auto'),
+      core_type: 'xray',
+      public_domain: 'exit-auto.example.com',
+      public_ipv4: RFC_NODES.beta.public_ipv4,
+      public_ipv6: RFC_NODES.beta.public_ipv6,
+      wg_ip: RFC_NODES.beta.wg_ip,
+      reality_sni: 'xhttp-auto.example.com',
+    });
+
+    await injectSessionCookies(page, api);
+
+    // Activate sing-box on sbEntry via UI.
+    await page.goto(`${harness.baseURL}/nodes/${sbEntry.id}?tab=core`);
+    await page.getByTestId('activate-core-singbox').click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${sbEntry.id}/core/edit\\?driver=singbox`));
+    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+    await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
+
+    // Open Chain Builder for sing-box -> Xray (only primary xhttp exists).
+    const chainName = uniqueSuffix('sb-auto-grpc');
+    await page.goto(`${harness.baseURL}/chains/new`);
+    await page.locator('#chain-name-input').fill(chainName);
+    await selectRadixOption(page, page.locator('#hop-target-0'), String(sbEntry.id));
+    await page.getByRole('button', { name: /Add hop/i }).click();
+    await selectRadixOption(page, page.locator('#hop-target-1'), String(xrayExit.id));
+
+    await expect(page.getByText(/Routing graph valid/i)).toHaveCount(0);
+    const createBtn = page.getByTestId('hop-create-compatible-transit-1');
+    await expect(createBtn).toBeVisible();
+    await createBtn.click();
+
+    // Auto mode immediately resolves to newly created sb-grpc on :8445 and validates the graph.
+    await expect(page.getByTestId('hop-transit-inbound-auto-resolved-1')).toContainText('sb-grpc');
+    await expect(page.getByTestId('hop-transit-inbound-auto-resolved-1')).toContainText('grpc');
+    await expect(page.getByTestId('hop-transit-inbound-auto-resolved-1')).toContainText(':8445');
+    await expect(page.getByTestId('hop-create-compatible-transit-1')).toHaveCount(0);
+    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+
+    // Save in Auto mode (transit_inbound_tag === ""), reload, and confirm both UI and rendered configs match.
+    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await expect(page).toHaveURL(/\/chains\/\d+/);
+    const chainId = page.url().match(/\/chains\/(\d+)/)?.[1];
+    expect(chainId).toBeTruthy();
+
+    await page.reload();
+    await expect(page.getByTestId('hop-transit-inbound-auto-resolved-1')).toContainText('sb-grpc');
+    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+
+    const savedChain = await api.get<{ hops: Array<{ transit_inbound_tag: string }> }>(
+      `/api/v1/chains/${chainId}`,
+    );
+    expect(savedChain.hops[1]?.transit_inbound_tag).toBe('');
+
+    const exitCfgRes = await api.get<{ rendered_config?: string }>(`/api/v1/nodes/${xrayExit.id}/config`);
+    const parsedExit = JSON.parse(exitCfgRes.rendered_config || '{}') as {
+      inbounds?: Array<{ tag?: string; port?: number; streamSettings?: { network?: string } }>;
+    };
+    const namedGrpc = parsedExit.inbounds?.find(
+      (inb) => inb.tag?.startsWith('transit-sb-grpc') && inb.port === 8445,
+    );
+    expect(namedGrpc?.streamSettings?.network).toBe('grpc');
+
+    const sbCfgRes = await api.get<{ rendered_config?: string }>(`/api/v1/nodes/${sbEntry.id}/config`);
+    const parsedSb = JSON.parse(sbCfgRes.rendered_config || '{}') as {
+      outbounds?: Array<{ server_port?: number; transport?: { type?: string } }>;
+    };
+    const hopOut = parsedSb.outbounds?.find((out) => out.server_port === 8445);
+    expect(hopOut?.transport?.type).toBe('grpc');
 
     assertNoErrors();
   });
