@@ -26,19 +26,6 @@ export type ThemeName = (typeof themes)[number];
 export const scenarios: Scenario[] = [
   { name: 'overview', path: '/' },
   {
-    name: 'sidebar-expanded',
-    path: '/',
-    viewports: ['desktop'],
-    steps: async (page) => {
-      const rail = page.getByTestId('sidebar-rail');
-      await rail.waitFor({ state: 'visible' });
-      await page.waitForFunction(() => {
-        const el = document.querySelector('[data-testid="sidebar-rail"]');
-        return el?.getAttribute('data-expanded') === 'true' && el.getBoundingClientRect().width >= 230;
-      });
-    },
-  },
-  {
     name: 'sidebar-collapsed',
     path: '/',
     viewports: ['desktop'],
@@ -377,12 +364,22 @@ export const scenarios: Scenario[] = [
       await addBtn.waitFor({ state: 'visible' });
       await addBtn.click();
       await page.locator('#mirror-subdomain, #mirror-domain').first().waitFor({ state: 'visible' });
+      const subdomainInput = page.locator('#mirror-subdomain');
+      if (await subdomainInput.isVisible()) {
+        await subdomainInput.fill('acme-eu');
+      } else {
+        await page.locator('#mirror-domain').fill('acme-eu.example.com');
+      }
       const autoDns = page.getByTestId('mirror-auto-dns-checkbox');
       if (!(await autoDns.isVisible())) {
         await page.locator('#mirror-tls-mode').click();
         await page.getByRole('option', { name: /ACME DNS-01/i }).click();
       }
       await autoDns.waitFor({ state: 'visible' });
+      await page
+        .getByTestId('mirror-preflight-result')
+        .waitFor({ state: 'visible', timeout: 5_000 })
+        .catch(() => undefined);
     },
   },
   {

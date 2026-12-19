@@ -33,6 +33,7 @@ web-check: ## Run Web UI lint, format check, design-token check, OpenAPI drift c
 	$(NPM) --prefix web run api:check
 	$(NPM) --prefix web run typecheck
 	$(NPM) --prefix web run $(WEB_TEST_SCRIPT)
+	$(NPM) --prefix web run test:verify
 	$(NPM) --prefix web run build
 
 test-db-up: ## Start local ephemeral PostgreSQL 17 test container (127.0.0.1:55432)
