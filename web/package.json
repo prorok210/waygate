@@ -26,6 +26,7 @@
     "test:coverage": "vitest run --project=unit-node --project=unit-jsdom --coverage",
     "test:e2e": "playwright test",
     "test:verify": "node --test scripts/verify/*.test.ts",
+    "test:verify:unit": "node --test scripts/verify/diff.test.ts scripts/verify/gate.test.ts scripts/verify/pixels.test.ts",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
     "verify:ui": "node scripts/verify/run.ts"

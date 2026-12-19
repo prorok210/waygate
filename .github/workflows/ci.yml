@@ -231,6 +231,9 @@ jobs:
           fi
           npx --prefix web playwright install-deps chromium
 
+      - name: Run visual verifier self-tests (Chromium + pure Node)
+        run: npm --prefix web run test:verify
+
       - name: Run Storybook stories and a11y checks
         run: npm --prefix web run test:stories
 
