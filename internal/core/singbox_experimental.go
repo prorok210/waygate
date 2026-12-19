@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -15,8 +16,9 @@ type singboxAPIPorts struct {
 	clashPort int
 }
 
-func validateSingboxTemplateExperimental(tmplObj map[string]any, cfg *xray.SingboxCoreConfig) error {
-	ports, err := validateSingboxExperimentalObject(tmplObj, false, ErrInvalidTemplate)
+func validateSingboxTemplateExperimental(tmplObj map[string]any, cfg *xray.SingboxCoreConfig, buildTags *proto.CoreBuildTags) error {
+	includeV2Ray, includeClash := ResolveSingboxAPIFeatures(buildTags)
+	ports, err := validateSingboxExperimentalObject(tmplObj, false, includeV2Ray, includeClash, ErrInvalidTemplate)
 	if err != nil {
 		return err
 	}
@@ -38,8 +40,9 @@ func validateSingboxTemplateExperimental(tmplObj map[string]any, cfg *xray.Singb
 	return nil
 }
 
-func validateSingboxTemplateDocExperimental(tmplObj map[string]any, managedInbs []map[string]any) error {
-	ports, err := validateSingboxExperimentalObject(tmplObj, false, ErrInvalidTemplate)
+func validateSingboxTemplateDocExperimental(tmplObj map[string]any, managedInbs []map[string]any, buildTags *proto.CoreBuildTags) error {
+	includeV2Ray, includeClash := ResolveSingboxAPIFeatures(buildTags)
+	ports, err := validateSingboxExperimentalObject(tmplObj, false, includeV2Ray, includeClash, ErrInvalidTemplate)
 	if err != nil {
 		return err
 	}
@@ -47,14 +50,14 @@ func validateSingboxTemplateDocExperimental(tmplObj map[string]any, managedInbs 
 }
 
 func validateRawSingboxExperimental(obj map[string]any, inbList []any) error {
-	ports, err := validateSingboxExperimentalObject(obj, true, ErrInvalidRawConfig)
+	ports, err := validateSingboxExperimentalObject(obj, true, false, false, ErrInvalidRawConfig)
 	if err != nil {
 		return err
 	}
 	return validateSingboxAPIPortsAgainstWireInbounds(ports, sliceOfMapsFromAny(inbList), ErrInvalidRawConfig)
 }
 
-func validateSingboxExperimentalObject(obj map[string]any, isRaw bool, sentinel error) (singboxAPIPorts, error) {
+func validateSingboxExperimentalObject(obj map[string]any, isRaw, includeV2Ray, includeClash bool, sentinel error) (singboxAPIPorts, error) {
 	expVal, hasExp := obj["experimental"]
 	if !hasExp || expVal == nil {
 		return singboxAPIPorts{}, nil
@@ -72,11 +75,11 @@ func validateSingboxExperimentalObject(obj map[string]any, isRaw bool, sentinel 
 		return singboxAPIPorts{}, err
 	}
 	effV2 := v2Port
-	if !isRaw && effV2 == 0 {
+	if !isRaw && includeV2Ray && effV2 == 0 {
 		effV2 = xray.DefaultAPIPort
 	}
 	effClash := clashPort
-	if !isRaw && effClash == 0 {
+	if !isRaw && includeClash && effClash == 0 {
 		effClash = xray.DefaultSingboxClashAPIPort
 	}
 	if effV2 > 0 && effClash > 0 && effV2 == effClash {
@@ -234,6 +237,9 @@ func sliceOfMapsFromAny(in []any) []map[string]any {
 
 func mergeSingboxExperimental(tmplExp, managedExp map[string]any) map[string]any {
 	if len(tmplExp) == 0 {
+		if len(managedExp) == 0 {
+			return nil
+		}
 		return managedExp
 	}
 	out := cloneJSONMap(tmplExp)

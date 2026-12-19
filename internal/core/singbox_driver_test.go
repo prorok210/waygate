@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -550,8 +551,18 @@ func TestSingboxDriverLoopbackAPIsMultiHopUsersAndFailClosed(t *testing.T) {
 		},
 	}
 
+	bothTags := &proto.CoreBuildTags{Known: true, HasV2RayAPI: true, HasClashAPI: true}
+	entryCtx := NodeContextFromNode(sbEntry)
+	entryCtx.BuildTags = bothTags
+	exitCtx := NodeContextFromNode(sbExit)
+	exitCtx.BuildTags = bothTags
+
 	// Entry hop (hop_order=0) tracks alice@example.com#c7 in experimental.v2ray_api.stats.users + loopback APIs.
-	entryRendered, err := drv.Render(RenderContext{State: state, NodeName: "sb-entry"})
+	entryRendered, err := drv.Render(RenderContext{
+		State:    state,
+		NodeName: "sb-entry",
+		Nodes:    map[int64]NodeContext{sbEntry.ID: entryCtx, sbExit.ID: exitCtx},
+	})
 	require.NoError(t, err)
 	var entryDoc map[string]any
 	require.NoError(t, json.Unmarshal(entryRendered.WireConfig, &entryDoc))
@@ -568,7 +579,11 @@ func TestSingboxDriverLoopbackAPIsMultiHopUsersAndFailClosed(t *testing.T) {
 	assert.Equal(t, "127.0.0.1:9090", clash["external_controller"])
 
 	// Transit exit hop (hop_order=1) must NOT add transit-c7-h1 to stats.users (zero double-counting).
-	exitRendered, err := drv.Render(RenderContext{State: state, NodeName: "sb-exit"})
+	exitRendered, err := drv.Render(RenderContext{
+		State:    state,
+		NodeName: "sb-exit",
+		Nodes:    map[int64]NodeContext{sbEntry.ID: entryCtx, sbExit.ID: exitCtx},
+	})
 	require.NoError(t, err)
 	var exitDoc map[string]any
 	require.NoError(t, json.Unmarshal(exitRendered.WireConfig, &exitDoc))
@@ -606,11 +621,124 @@ func TestSingboxDriverLoopbackAPIsMultiHopUsersAndFailClosed(t *testing.T) {
 	tplGood := sbEntry
 	tplGood.ConfigMode = ConfigModeTemplate
 	tplGood.ConfigTemplate = `{"experimental":{"clash_api":{"external_controller":"127.0.0.1:9091","secret":"clash-secret-token"}}}`
-	require.NoError(t, drv.ValidateNode(NodeContextFromNode(tplGood)))
-	tplRes, err := drv.Render(RenderContext{State: xray.ClusterState{Nodes: []xray.NodeConfig{tplGood, sbExit}, Chains: state.Chains, Bindings: state.Bindings}, NodeName: "sb-entry"})
+	tplGoodCtx := NodeContextFromNode(tplGood)
+	tplGoodCtx.BuildTags = bothTags
+	require.NoError(t, drv.ValidateNode(tplGoodCtx))
+	tplRes, err := drv.Render(RenderContext{
+		State:    xray.ClusterState{Nodes: []xray.NodeConfig{tplGood, sbExit}, Chains: state.Chains, Bindings: state.Bindings},
+		NodeName: "sb-entry",
+		Nodes:    map[int64]NodeContext{tplGood.ID: tplGoodCtx, sbExit.ID: exitCtx},
+	})
 	require.NoError(t, err)
 	assert.Contains(t, string(tplRes.WireConfig), `"external_controller": "127.0.0.1:9091"`)
 	assert.Contains(t, string(tplRes.WireConfig), `"listen": "127.0.0.1:10085"`)
 	assert.Contains(t, string(tplRes.WireConfig), `"clash-secret-token"`)
 	assert.NotContains(t, string(tplRes.RedactedWireConfig), `"clash-secret-token"`)
+}
+
+func TestSingboxDriverBuildTagsOptionalAPIs(t *testing.T) {
+	drv := NewSingboxDriver()
+	priv, pub := testSingboxKeys(t)
+	sb := xray.NodeConfig{
+		ID: 1, Name: "sb-1", Enabled: true, CoreType: CoreTypeSingbox,
+		PublicIPv4: "198.51.100.1", WGIP: "10.250.0.1",
+		RealityMode: xray.RealityModeExternal, RealitySNI: "sb.example.com", RealityDest: "sb.example.com:443",
+		RealityPrivateKey: priv, RealityPublicKey: pub, RealityShortID: "1122aabb",
+		CoreConfigJSON: `{"client_inbounds":[{"tag":"hy2-in","protocol":"hysteria2","port":443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"sb.example.com"}]}`,
+	}
+	state := xray.ClusterState{
+		Nodes: []xray.NodeConfig{sb},
+		Chains: []xray.ChainConfig{{
+			ID: 1, Name: "direct", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-in",
+			Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+		}},
+		Bindings: []xray.SubscriptionBinding{
+			{ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
+		},
+	}
+
+	renderWithTags := func(node xray.NodeConfig, tags *proto.CoreBuildTags) map[string]any {
+		t.Helper()
+		nc := NodeContextFromNode(node)
+		nc.BuildTags = tags
+		res, err := drv.Render(RenderContext{
+			State:    xray.ClusterState{Nodes: []xray.NodeConfig{node}, Chains: state.Chains, Bindings: state.Bindings},
+			NodeName: node.Name,
+			Nodes:    map[int64]NodeContext{node.ID: nc},
+		})
+		require.NoError(t, err)
+		var doc map[string]any
+		require.NoError(t, json.Unmarshal(res.WireConfig, &doc))
+		return doc
+	}
+
+	// Unknown tags (nil and Known=false): omit v2ray_api, keep clash_api (matches official SagerNet binaries).
+	for _, unknown := range []*proto.CoreBuildTags{nil, {Known: false}} {
+		exp := mapVal(renderWithTags(sb, unknown)["experimental"])
+		require.NotNil(t, exp)
+		assert.Nil(t, exp["v2ray_api"])
+		assert.Equal(t, "127.0.0.1:9090", mapVal(exp["clash_api"])["external_controller"])
+	}
+
+	// Official SagerNet tags: omit v2ray_api, keep clash_api.
+	official := &proto.CoreBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true}
+	offExp := mapVal(renderWithTags(sb, official)["experimental"])
+	require.NotNil(t, offExp)
+	assert.Nil(t, offExp["v2ray_api"])
+	assert.Equal(t, "127.0.0.1:9090", mapVal(offExp["clash_api"])["external_controller"])
+
+	// Minimal build without either API omits experimental completely.
+	minimal := &proto.CoreBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: false}
+	minDoc := renderWithTags(sb, minimal)
+	_, hasMinExp := minDoc["experimental"]
+	assert.False(t, hasMinExp)
+
+	// V2Ray-only build keeps v2ray_api and omits clash_api.
+	v2Only := &proto.CoreBuildTags{Known: true, HasV2RayAPI: true, HasClashAPI: false}
+	v2Exp := mapVal(renderWithTags(sb, v2Only)["experimental"])
+	require.NotNil(t, v2Exp)
+	assert.Equal(t, "127.0.0.1:10085", mapVal(v2Exp["v2ray_api"])["listen"])
+	assert.Nil(t, v2Exp["clash_api"])
+
+	// Template mode on official build omits v2ray_api, allows clash_api on 10085 without false collision,
+	// and preserves cache_file on minimal build.
+	tplOfficial := sb
+	tplOfficial.ConfigMode = ConfigModeTemplate
+	tplOfficial.ConfigTemplate = `{"experimental":{"clash_api":{"external_controller":"127.0.0.1:10085"}}}`
+	tplOffCtx := NodeContextFromNode(tplOfficial)
+	tplOffCtx.BuildTags = official
+	require.NoError(t, drv.ValidateNode(tplOffCtx))
+	tplOffExp := mapVal(renderWithTags(tplOfficial, official)["experimental"])
+	assert.Nil(t, tplOffExp["v2ray_api"])
+	assert.Equal(t, "127.0.0.1:10085", mapVal(tplOffExp["clash_api"])["external_controller"])
+
+	tplMinimal := sb
+	tplMinimal.ConfigMode = ConfigModeTemplate
+	tplMinimal.ConfigTemplate = `{"experimental":{"cache_file":{"enabled":true}}}`
+	tplMinExp := mapVal(renderWithTags(tplMinimal, minimal)["experimental"])
+	require.NotNil(t, tplMinExp)
+	assert.Equal(t, true, mapVal(tplMinExp["cache_file"])["enabled"])
+	assert.Nil(t, tplMinExp["v2ray_api"])
+	assert.Nil(t, tplMinExp["clash_api"])
+
+	tplMinimalEmpty := sb
+	tplMinimalEmpty.ConfigMode = ConfigModeTemplate
+	tplMinimalEmpty.ConfigTemplate = `{}`
+	_, hasTplMinEmptyExp := renderWithTags(tplMinimalEmpty, minimal)["experimental"]
+	assert.False(t, hasTplMinEmptyExp)
+
+	// Explicit user-supplied v2ray_api in template on official build is preserved (never silently stripped)
+	// and still validated for loopback / stats.enabled.
+	tplExplicitV2 := sb
+	tplExplicitV2.ConfigMode = ConfigModeTemplate
+	tplExplicitV2.ConfigTemplate = `{"experimental":{"v2ray_api":{"listen":"127.0.0.1:10085","stats":{"enabled":true}}}}`
+	tplExplicitExp := mapVal(renderWithTags(tplExplicitV2, official)["experimental"])
+	assert.Equal(t, "127.0.0.1:10085", mapVal(tplExplicitExp["v2ray_api"])["listen"])
+
+	tplBadStats := sb
+	tplBadStats.ConfigMode = ConfigModeTemplate
+	tplBadStats.ConfigTemplate = `{"experimental":{"v2ray_api":{"listen":"127.0.0.1:10085","stats":{"enabled":false}}}}`
+	tplBadStatsCtx := NodeContextFromNode(tplBadStats)
+	tplBadStatsCtx.BuildTags = official
+	require.ErrorIs(t, drv.ValidateNode(tplBadStatsCtx), ErrInvalidTemplate)
 }

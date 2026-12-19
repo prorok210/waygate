@@ -63,6 +63,11 @@ const (
 	TrafficAccountingModeCumulative = "cumulative"
 )
 
+// HeaderIncludeBuildTags opts into optional build_tags metadata on InstalledCoreInfo
+// returned by PathHealth and PathCoreActivate so older waygated instances enforcing
+// DisallowUnknownFields never receive unexpected JSON fields during rolling upgrades.
+const HeaderIncludeBuildTags = "X-Waygate-Include-Build-Tags"
+
 // Artifact format values accepted for core binary installation.
 const (
 	CoreInstallFormatBinary = "binary"
@@ -106,14 +111,22 @@ type CoreCapabilities struct {
 	SupportsCoreInstall       bool `json:"supports_core_install"`
 }
 
+// CoreBuildTags describes compile-time API build tags inspected from a core binary (e.g. sing-box).
+type CoreBuildTags struct {
+	Known       bool `json:"known"`
+	HasV2RayAPI bool `json:"has_v2ray_api"`
+	HasClashAPI bool `json:"has_clash_api"`
+}
+
 // InstalledCoreInfo describes a proxy/routing core detected on the node host.
 type InstalledCoreInfo struct {
-	Type          string `json:"type"`
-	Available     bool   `json:"available"`
-	Version       string `json:"version,omitempty"`
-	ServiceActive bool   `json:"service_active"`
-	BinaryPath    string `json:"binary_path,omitempty"`
-	Managed       bool   `json:"managed"`
+	Type          string         `json:"type"`
+	Available     bool           `json:"available"`
+	Version       string         `json:"version,omitempty"`
+	ServiceActive bool           `json:"service_active"`
+	BinaryPath    string         `json:"binary_path,omitempty"`
+	Managed       bool           `json:"managed"`
+	BuildTags     *CoreBuildTags `json:"build_tags,omitempty"`
 }
 
 // HealthResponse is returned by GET /agent/v1/health.

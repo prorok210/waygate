@@ -14,7 +14,7 @@ import {
   useToast,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { resolveInstalledCoreInfo } from '../model/coreInstall';
+import { resolveInstalledCoreInfo, resolveSingboxTelemetrySupport } from '../model/coreInstall';
 
 export interface NodeCoreSetupViewProps {
   node: NodeDTO;
@@ -48,6 +48,14 @@ export function NodeCoreSetupView({
       .catch(() => {});
   };
 
+  const singboxTelemetry = resolveSingboxTelemetrySupport(node);
+  const singboxStatsCap =
+    singboxTelemetry.tagsKnown && !singboxTelemetry.v2rayApi
+      ? singboxTelemetry.clashApi
+        ? t('nodes.coreSetup.singboxCaps.onlineIPsOnly')
+        : null
+      : t('nodes.coreSetup.singboxCaps.userStats');
+
   const cards = [
     {
       type: 'xray' as const,
@@ -70,7 +78,7 @@ export function NodeCoreSetupView({
         t('nodes.coreSetup.singboxCaps.multiprotocol'),
         t('nodes.coreSetup.singboxCaps.multiHop'),
         t('nodes.coreSetup.singboxCaps.gracefulReload'),
-        t('nodes.coreSetup.singboxCaps.userStats'),
+        ...(singboxStatsCap ? [singboxStatsCap] : []),
       ],
     },
     {

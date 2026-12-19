@@ -6,7 +6,7 @@ import { NodeCoreSetupView, NodeOverviewTab, NodeSingboxSpecView, NodeTelemetryT
 import { makeNode, renderWithProviders } from './testHelpers';
 
 describe('sing-box telemetry & capability UI (#264)', () => {
-  it('displays User Stats capability pill on sing-box core setup card', () => {
+  it('displays User Stats capability pill when with_v2ray_api is enabled', () => {
     const node = makeNode({
       id: 12,
       name: 'sb-setup-12',
@@ -14,7 +14,14 @@ describe('sing-box telemetry & capability UI (#264)', () => {
       core_configured: false,
       core_running: false,
       installed_cores: [
-        { type: 'singbox', available: true, version: '1.12.0', service_active: false, managed: true },
+        {
+          type: 'singbox',
+          available: true,
+          version: '1.12.0',
+          service_active: false,
+          managed: true,
+          build_tags: { known: true, has_v2ray_api: true, has_clash_api: true },
+        },
       ],
     });
 
@@ -27,7 +34,7 @@ describe('sing-box telemetry & capability UI (#264)', () => {
     expect(card).toHaveTextContent('User Stats');
   });
 
-  it('shows Active Users chart on telemetry and overview tabs and loopback endpoints on spec view for singbox', () => {
+  it('displays honest online-IPs-only status on official SagerNet build without with_v2ray_api', () => {
     const baseDetail = buildMockNodeDetail(1)!;
     const sbNode = makeNode({
       ...baseDetail.node,
@@ -36,6 +43,129 @@ describe('sing-box telemetry & capability UI (#264)', () => {
       core_running: true,
       last_core_version: '1.12.0',
       last_xray_version: '',
+      installed_cores: [
+        {
+          type: 'singbox',
+          available: true,
+          version: '1.12.0',
+          service_active: true,
+          managed: true,
+          build_tags: { known: true, has_v2ray_api: false, has_clash_api: true },
+        },
+      ],
+    });
+    const detail = {
+      ...baseDetail,
+      node: sbNode,
+      xray_status: { ...baseDetail.xray_status, xray_up: true, last_xray_version: '' },
+    };
+
+    const setup = renderWithProviders(
+      <NodeCoreSetupView
+        node={sbNode}
+        activatingCore={null}
+        installActive={false}
+        onActivateCore={vi.fn()}
+      />,
+    );
+    const setupRender = render(setup.wrapper);
+    expect(screen.getByTestId('core-setup-card-singbox')).toHaveTextContent('Online IPs (clash_api)');
+    expect(screen.getByTestId('core-setup-card-singbox')).not.toHaveTextContent('User Stats');
+    setupRender.unmount();
+
+    const tel = renderWithProviders(
+      <NodeTelemetryTab
+        detail={detail}
+        points={buildMockTimeseries(1, '24h').points}
+        range="24h"
+        onRangeChange={vi.fn()}
+        loading={false}
+      />,
+    );
+    const telRender = render(tel.wrapper);
+    expect(screen.queryByText('Active Users')).not.toBeInTheDocument();
+    expect(screen.getByTestId('singbox-telemetry-notice')).toHaveTextContent('with_v2ray_api');
+    expect(screen.getByTestId('singbox-telemetry-notice')).toHaveTextContent('clash_api');
+    telRender.unmount();
+
+    const ov = renderWithProviders(<NodeOverviewTab detail={detail} />);
+    const ovRender = render(ov.wrapper);
+    expect(screen.queryByText('Active Users')).not.toBeInTheDocument();
+    ovRender.unmount();
+
+    const spec = renderWithProviders(<NodeSingboxSpecView node={sbNode} />);
+    render(spec.wrapper);
+    expect(screen.getByTestId('node-singbox-spec-view')).not.toHaveTextContent('127.0.0.1:10085');
+    expect(screen.getByTestId('node-singbox-spec-view')).toHaveTextContent('127.0.0.1:9090');
+    expect(screen.getByTestId('singbox-spec-telemetry-note')).toHaveTextContent('with_v2ray_api');
+  });
+
+  it('handles minimal build without either API tag and unknown tags safely', () => {
+    const minimalNode = makeNode({
+      id: 14,
+      name: 'sb-minimal',
+      core_type: 'singbox',
+      core_configured: true,
+      core_running: true,
+      installed_cores: [
+        {
+          type: 'singbox',
+          available: true,
+          version: '1.12.0',
+          service_active: true,
+          managed: false,
+          build_tags: { known: true, has_v2ray_api: false, has_clash_api: false },
+        },
+      ],
+    });
+    const minSpec = renderWithProviders(<NodeSingboxSpecView node={minimalNode} />);
+    const minRender = render(minSpec.wrapper);
+    expect(screen.getByTestId('node-singbox-spec-view')).toHaveTextContent('Unavailable');
+    expect(screen.getByTestId('singbox-spec-telemetry-note')).toHaveTextContent('with_clash_api');
+    minRender.unmount();
+
+    const unknownNode = makeNode({
+      id: 15,
+      name: 'sb-unknown',
+      core_type: 'singbox',
+      core_configured: true,
+      core_running: true,
+      installed_cores: [
+        {
+          type: 'singbox',
+          available: true,
+          version: '1.12.0',
+          service_active: true,
+          managed: true,
+        },
+      ],
+    });
+    const unkSpec = renderWithProviders(<NodeSingboxSpecView node={unknownNode} />);
+    render(unkSpec.wrapper);
+    expect(screen.getByTestId('node-singbox-spec-view')).not.toHaveTextContent('127.0.0.1:10085');
+    expect(screen.getByTestId('node-singbox-spec-view')).toHaveTextContent('127.0.0.1:9090');
+    expect(screen.getByTestId('singbox-spec-telemetry-note')).toHaveTextContent('SagerNet');
+  });
+
+  it('shows Active Users chart on telemetry and overview tabs and loopback endpoints on spec view for singbox with v2ray_api', () => {
+    const baseDetail = buildMockNodeDetail(1)!;
+    const sbNode = makeNode({
+      ...baseDetail.node,
+      core_type: 'singbox',
+      core_configured: true,
+      core_running: true,
+      last_core_version: '1.12.0',
+      last_xray_version: '',
+      installed_cores: [
+        {
+          type: 'singbox',
+          available: true,
+          version: '1.12.0',
+          service_active: true,
+          managed: true,
+          build_tags: { known: true, has_v2ray_api: true, has_clash_api: true },
+        },
+      ],
       core_config: {
         log_level: 'warn',
         transit_port: 8444,

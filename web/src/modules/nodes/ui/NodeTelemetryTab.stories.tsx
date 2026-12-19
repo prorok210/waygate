@@ -51,6 +51,49 @@ export const SingboxTelemetry = meta.story({
         core_running: true,
         last_core_version: '1.12.0',
         last_xray_version: '',
+        installed_cores: [
+          {
+            type: 'singbox',
+            available: true,
+            version: '1.12.0',
+            service_active: true,
+            managed: true,
+            build_tags: { known: true, has_v2ray_api: true, has_clash_api: true },
+          },
+        ],
+      },
+      xray_status: {
+        ...xrayDetail.xray_status,
+        xray_up: true,
+        last_xray_version: '',
+      },
+    },
+    points: buildMockTimeseries(1, '24h').points,
+  },
+  render: (args) => <NodeTelemetryTabDemo {...args} />,
+});
+
+export const SingboxOfficialBuildTelemetry = meta.story({
+  args: {
+    detail: {
+      ...xrayDetail,
+      node: {
+        ...xrayDetail.node,
+        core_type: 'singbox',
+        core_configured: true,
+        core_running: true,
+        last_core_version: '1.12.0',
+        last_xray_version: '',
+        installed_cores: [
+          {
+            type: 'singbox',
+            available: true,
+            version: '1.12.0',
+            service_active: true,
+            managed: true,
+            build_tags: { known: true, has_v2ray_api: false, has_clash_api: true },
+          },
+        ],
       },
       xray_status: {
         ...xrayDetail.xray_status,

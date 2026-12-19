@@ -282,20 +282,43 @@ func (s *ClusterSyncer) nodeTLSCertsDir(nodeID int64) string {
 	return dir
 }
 
-func (s *ClusterSyncer) primeNodeTLSCertsDir(ctx context.Context, node store.Node) error {
+func (s *ClusterSyncer) needsTLSCertsDirPrime(node store.Node) bool {
 	if s == nil || node.ID <= 0 || s.clientFactory == nil || s.nodeTLSCertsDir(node.ID) != "" {
-		return nil
+		return false
 	}
 	nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
 	specs, err := core.ResolveNodeManagedTLSSpecs(s.registry, nc)
-	if err != nil {
-		return err
+	return err == nil && len(specs) > 0
+}
+
+func needsSingboxBuildTagsPrime(node store.Node) bool {
+	return normalizeNodeCoreType(node.CoreType) == core.CoreTypeSingbox && singboxBuildTagsFromNode(node) == nil
+}
+
+func (s *ClusterSyncer) primeNodeRuntimeInfo(ctx context.Context, node store.Node) (store.Node, bool, error) {
+	if s == nil || node.ID <= 0 || s.clientFactory == nil {
+		return node, false, nil
 	}
-	if len(specs) == 0 {
-		return nil
+	needCerts := s.needsTLSCertsDirPrime(node)
+	needTags := needsSingboxBuildTagsPrime(node)
+	if !needCerts && !needTags {
+		return node, false, nil
 	}
-	_, _, herr := s.fetchNodeHealth(ctx, node, "tls_certs_dir")
-	return herr
+	_, health, herr := s.fetchNodeHealth(ctx, node, "runtime_info")
+	if herr != nil {
+		return node, false, herr
+	}
+	updated := node
+	changed := needCerts && s.nodeTLSCertsDir(node.ID) != ""
+	if needTags && health != nil {
+		if installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores); hasInstalled {
+			updated.InstalledCoresJSON = installedJSON
+			if singboxBuildTagsFromNode(updated) != nil {
+				changed = true
+			}
+		}
+	}
+	return updated, changed, nil
 }
 
 // Close releases any idle connections held by the underlying client factory.
@@ -712,23 +735,22 @@ func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatc
 func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
 	matchKind, prevFullHash := s.classifyTopoNodeMatch(item)
 	if matchKind == topoMatchChanged {
-		if s.nodeTLSCertsDir(item.node.ID) == "" {
-			if err := s.primeNodeTLSCertsDir(ctx, item.node); err != nil {
-				return err
-			}
-			if s.nodeTLSCertsDir(item.node.ID) != "" {
-				reloaded, rerr := s.loadClusterState(ctx, true, item.node.ID)
-				if rerr != nil {
-					return rerr
-				}
-				updatedItem, rerr := s.renderClusterNodeConfig(reloaded, item.node)
-				if rerr != nil {
-					return rerr
-				}
-				item = updatedItem
-			}
+		updatedNode, primed, err := s.primeNodeRuntimeInfo(ctx, item.node)
+		if err != nil {
+			return err
 		}
-		_, _, err := s.pushItemWithOptions(ctx, item, false)
+		if primed {
+			reloaded, rerr := s.loadClusterState(ctx, true, 0)
+			if rerr != nil {
+				return rerr
+			}
+			updatedItem, rerr := s.renderClusterNodeConfig(reloaded, updatedNode)
+			if rerr != nil {
+				return rerr
+			}
+			item = updatedItem
+		}
+		_, _, err = s.pushItemWithOptions(ctx, item, false)
 		return err
 	}
 
@@ -822,7 +844,33 @@ func (s *ClusterSyncer) fetchNodeHealth(ctx context.Context, node store.Node, op
 		return nil, nil, newNodeApplyError(node, ConciseTransportReason(err), wrapped)
 	}
 	s.recordNodeTLSCertsDir(node.ID, health.TLSCertsDir)
+	s.maybePersistNodeInstalledCores(ctx, node, health)
 	return client, health, nil
+}
+
+func (s *ClusterSyncer) maybePersistNodeInstalledCores(ctx context.Context, node store.Node, health *proto.HealthResponse) {
+	if s == nil || s.store == nil || node.ID <= 0 || health == nil || len(health.InstalledCores) == 0 {
+		return
+	}
+	installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores)
+	if !hasInstalled {
+		return
+	}
+	if canonicalJSONForHash(installedJSON) == canonicalJSONForHash(node.InstalledCoresJSON) {
+		return
+	}
+	ver := firstNonEmpty(healthCoreVersion(health), node.LastCoreVersion, node.LastXrayVersion)
+	hash := firstNonEmpty(health.ConfigHash, node.LastConfigHash)
+	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+		LastSeenAt:         s.now().UTC(),
+		AgentVersion:       strings.TrimSpace(health.AgentVersion),
+		LastXrayVersion:    ver,
+		LastCoreVersion:    ver,
+		LastConfigHash:     hash,
+		InstalledCoresJSON: installedJSON,
+		HasInstalledCores:  true,
+		CoreRunning:        healthCoreRunning(health, normalizeNodeCoreType(node.CoreType)),
+	})
 }
 
 func (s *ClusterSyncer) effectiveLogger() *slog.Logger {
@@ -913,15 +961,16 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
 		return "", fmt.Errorf("%w: %s", ErrCoreNotConfigured, node.Name)
 	}
-	if err := s.primeNodeTLSCertsDir(ctx, *node); err != nil {
-		return "", err
-	}
-
-	loaded, err := s.loadClusterState(ctx, true, node.ID)
+	primedNode, _, err := s.primeNodeRuntimeInfo(ctx, *node)
 	if err != nil {
 		return "", err
 	}
-	item, err := s.renderClusterNodeConfig(loaded, *node)
+
+	loaded, err := s.loadClusterState(ctx, true, primedNode.ID)
+	if err != nil {
+		return "", err
+	}
+	item, err := s.renderClusterNodeConfig(loaded, primedNode)
 	if err != nil {
 		return "", fmt.Errorf("sync: build config for node %q: %w", node.Name, err)
 	}
@@ -1758,17 +1807,11 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 		CoreRunning:        coreRunning,
 	})
 
-	var traffic []metrics.TrafficDelta
-	var activeUsers int
-	var trafficSnap *metrics.NodeTrafficSnapshot
-	var onlineIPs []metrics.UserOnlineIP
-	if !coreUnconfigured && spec.Capabilities.SupportsTrafficStats && strings.TrimSpace(mresp.TrafficError) == "" {
-		var trafficErr error
-		traffic, activeUsers, trafficSnap, trafficErr = s.extractNodeTrafficSnapshot(ctx, node.ID, coreRunning, mresp, now)
-		if trafficErr != nil {
-			return metrics.NodeSnapshot{}, trafficErr
-		}
-		onlineIPs = extractUserOnlineIPs(mresp.UserOnlineIPs, ts)
+	traffic, activeUsers, trafficSnap, onlineIPs, err := s.collectSnapshotTrafficAndOnlineIPs(
+		ctx, node.ID, coreUnconfigured, coreRunning, spec, health, mresp, now, ts,
+	)
+	if err != nil {
+		return metrics.NodeSnapshot{}, err
 	}
 
 	transitEval := transitEvalResult{ok: true}
@@ -1886,6 +1929,38 @@ func (s *ClusterSyncer) fetchAgentHealthAndMetrics(ctx context.Context, node *st
 		return nil, nil, fmt.Errorf("sync: fetch metrics node %q: %w", node.Name, err)
 	}
 	return health, mresp, nil
+}
+
+func (s *ClusterSyncer) collectSnapshotTrafficAndOnlineIPs(
+	ctx context.Context,
+	nodeID int64,
+	coreUnconfigured, coreRunning bool,
+	spec core.CoreSpec,
+	health *proto.HealthResponse,
+	mresp *proto.MetricsResponse,
+	now time.Time,
+	ts int64,
+) ([]metrics.TrafficDelta, int, *metrics.NodeTrafficSnapshot, []metrics.UserOnlineIP, error) {
+	if coreUnconfigured || strings.TrimSpace(mresp.TrafficError) != "" || !spec.Capabilities.SupportsTrafficStats {
+		return nil, 0, nil, nil, nil
+	}
+	var (
+		traffic     []metrics.TrafficDelta
+		activeUsers int
+		trafficSnap *metrics.NodeTrafficSnapshot
+		err         error
+	)
+	if health.Capabilities == nil || health.Capabilities.SupportsTrafficStats {
+		traffic, activeUsers, trafficSnap, err = s.extractNodeTrafficSnapshot(ctx, nodeID, coreRunning, mresp, now)
+		if err != nil {
+			return nil, 0, nil, nil, err
+		}
+	}
+	var onlineIPs []metrics.UserOnlineIP
+	if len(mresp.UserOnlineIPs) > 0 {
+		onlineIPs = extractUserOnlineIPs(mresp.UserOnlineIPs, ts)
+	}
+	return traffic, activeUsers, trafficSnap, onlineIPs, nil
 }
 
 func (s *ClusterSyncer) extractNodeTrafficSnapshot(

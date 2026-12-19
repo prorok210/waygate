@@ -206,6 +206,10 @@ func (r *ExecSingboxRunner) InstanceID(_ context.Context) (string, error) {
 	return r.supervisor.InstanceID(CoreTypeSingbox), nil
 }
 
+func parseSingboxVersionAndBuildTags(out string) (string, SingboxBuildTags) {
+	return parseSingboxVersionOutput(out), parseSingboxBuildTagsOutput(out)
+}
+
 func parseSingboxVersionOutput(out string) string {
 	firstLine, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
 	fields := strings.Fields(firstLine)
@@ -444,7 +448,11 @@ func (m *SingboxManager) buildDiagnostics(tags SingboxBuildTags) []string {
 	}
 	var diags []string
 	if !tags.HasV2RayAPI {
-		diags = append(diags, "sing-box binary lacks with_v2ray_api build tag; per-user traffic stats unavailable")
+		msg := "sing-box binary lacks with_v2ray_api build tag; per-user traffic stats unavailable"
+		if tags.HasClashAPI {
+			msg += " (online client IPs remain active via clash_api)"
+		}
+		diags = append(diags, msg)
 	}
 	if !tags.HasClashAPI {
 		diags = append(diags, "sing-box binary lacks with_clash_api build tag; online client IP tracking unavailable")
@@ -823,7 +831,11 @@ func (m *SingboxManager) CollectCumulativeTraffic(ctx context.Context) (Cumulati
 	}
 	tags := m.inspectBuildTags(ctx)
 	if !isSingboxV2RayStatsActive(apiCfg, tags) {
-		return CumulativeTrafficMetrics{}, nil
+		onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
+		return CumulativeTrafficMetrics{
+			Supported:     false,
+			UserOnlineIPs: onlineIPs,
+		}, nil
 	}
 
 	idBefore, errBefore := m.InstanceID(ctx)

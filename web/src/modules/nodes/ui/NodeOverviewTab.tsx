@@ -4,6 +4,7 @@ import { cn } from '@/common/cn';
 import { formatBps, formatBytes } from '@/common/format';
 import { Button, RingGauge } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { resolveSingboxTelemetrySupport } from '../model/coreInstall';
 import { classifyDiskUsage } from '../model/nodeTelemetry';
 import { getNodeCoreStatus, isNodeCoreConfigured } from '../model/nodeValidation';
 import { NodeDetailHeader } from './NodeDetailHeader';
@@ -43,7 +44,9 @@ export function NodeOverviewTab({
   const coreConfigured = isNodeCoreConfigured(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
   const showActiveUsers =
-    coreConfigured && (coreStatus.coreType === 'xray' || coreStatus.coreType === 'singbox');
+    coreConfigured &&
+    (coreStatus.coreType === 'xray' ||
+      (coreStatus.coreType === 'singbox' && resolveSingboxTelemetrySupport(node).v2rayApi));
   const isCoreLive = node.enabled && coreStatus.running;
 
   const diskSummary = classifyDiskUsage(latest_metrics);

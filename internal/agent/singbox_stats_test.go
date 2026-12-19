@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -421,4 +422,121 @@ func TestSingboxManagerBuildTagDiagnosticsAndFallback(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, valResp.Valid)
 	assert.Contains(t, valResp.Error, "with_v2ray_api")
+}
+
+func TestSingboxOfficialBuildKeepsClashOnlineIPsAndGatesBuildTagsHeader(t *testing.T) {
+	t.Parallel()
+
+	clashSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"connections":[{"start":"2026-01-02T00:00:00Z","metadata":{"sourceIP":"198.51.100.88","authUser":"alice@example.com#c1"}}]}`)
+	}))
+	defer clashSrv.Close()
+
+	dir := filepath.Join(t.TempDir(), "singbox")
+	runner := &singboxStatsTestRunner{
+		running:   true,
+		buildTags: SingboxBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true},
+	}
+	mgr, err := NewSingboxManager(SingboxManagerConfig{
+		ConfigPath:   filepath.Join(dir, "config.json"),
+		LastGoodPath: filepath.Join(dir, "last-good.json"),
+		TempBaseDir:  dir,
+		Runner:       runner,
+	})
+	require.NoError(t, err)
+	defer func() { _ = mgr.Close() }()
+
+	clashOnlyCfg, _ := json.Marshal(map[string]any{
+		"inbounds":  []map[string]any{{"type": "hysteria2", "tag": "hy2-in", "listen": "::", "listen_port": 8443}},
+		"outbounds": []map[string]any{{"type": "direct", "tag": "direct"}},
+		"experimental": map[string]any{
+			"clash_api": map[string]any{"external_controller": clashSrv.Listener.Addr().String()},
+		},
+	})
+	applySingboxStatsTestConfig(t, mgr, clashOnlyCfg)
+
+	status := mgr.Status(context.Background())
+	require.NotNil(t, status.Capabilities)
+	assert.False(t, status.Capabilities.SupportsTrafficStats)
+	require.Len(t, status.Diagnostics, 1)
+	assert.Contains(t, status.Diagnostics[0], "with_v2ray_api")
+	assert.Contains(t, status.Diagnostics[0], "clash_api")
+
+	ctrl, err := NewCoreController(CoreControllerConfig{
+		InitialCoreType: CoreTypeSingbox,
+		SingboxRunner:   runner,
+		SingboxManager:  mgr,
+	})
+	require.NoError(t, err)
+	defer func() { _ = ctrl.Close() }()
+
+	srv, err := NewServer(ServerConfig{
+		TunnelOnly:  true,
+		CoreManager: ctrl,
+		SysMetrics:  newTestCumulativeSysMetrics(t, time.Now),
+	})
+	require.NoError(t, err)
+
+	// Cumulative metrics omit traffic_accounting_mode yet still deliver online IPs from clash_api.
+	metricsReq := httptest.NewRequest(http.MethodGet, proto.PathMetrics, nil)
+	metricsReq.Header.Set(proto.HeaderTrafficMode, proto.TrafficAccountingModeCumulative)
+	metricsRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(metricsRec, metricsReq)
+	require.Equal(t, http.StatusOK, metricsRec.Code)
+
+	var mresp proto.MetricsResponse
+	require.NoError(t, proto.DecodeStrict(metricsRec.Body, &mresp, proto.DefaultMaxBodyBytes))
+	assert.Empty(t, mresp.TrafficAccountingMode)
+	assert.Empty(t, mresp.CoreInstanceID)
+	assert.Empty(t, mresp.UserTrafficTotals)
+	require.Len(t, mresp.UserOnlineIPs, 1)
+	assert.Equal(t, "198.51.100.88", mresp.UserOnlineIPs[0].IP)
+
+	// Without X-Waygate-Include-Build-Tags, /agent/v1/health omits build_tags for older waygated compatibility.
+	oldHealthReq := httptest.NewRequest(http.MethodGet, proto.PathHealth, nil)
+	oldHealthRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(oldHealthRec, oldHealthReq)
+	require.Equal(t, http.StatusOK, oldHealthRec.Code)
+	assert.NotContains(t, oldHealthRec.Body.String(), `"build_tags"`)
+
+	// With X-Waygate-Include-Build-Tags: 1, /agent/v1/health exposes singbox build_tags.
+	newHealthReq := httptest.NewRequest(http.MethodGet, proto.PathHealth, nil)
+	newHealthReq.Header.Set(proto.HeaderIncludeBuildTags, "1")
+	newHealthRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(newHealthRec, newHealthReq)
+	require.Equal(t, http.StatusOK, newHealthRec.Code)
+
+	var hresp proto.HealthResponse
+	require.NoError(t, proto.DecodeStrict(newHealthRec.Body, &hresp, proto.DefaultMaxBodyBytes))
+	require.NotNil(t, hresp.Capabilities)
+	assert.False(t, hresp.Capabilities.SupportsTrafficStats)
+	var sbInfo *proto.InstalledCoreInfo
+	for i := range hresp.InstalledCores {
+		if hresp.InstalledCores[i].Type == CoreTypeSingbox {
+			sbInfo = &hresp.InstalledCores[i]
+		}
+	}
+	require.NotNil(t, sbInfo)
+	require.NotNil(t, sbInfo.BuildTags)
+	assert.Equal(t, proto.CoreBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true}, *sbInfo.BuildTags)
+
+	// ActivateCore respects X-Waygate-Include-Build-Tags identically.
+	actPayload, _ := json.Marshal(proto.ActivateCoreRequest{CoreType: CoreTypeSingbox})
+	actOldReq := httptest.NewRequest(http.MethodPost, proto.PathCoreActivate, bytes.NewReader(actPayload))
+	actOldRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(actOldRec, actOldReq)
+	require.Equal(t, http.StatusOK, actOldRec.Code)
+	assert.NotContains(t, actOldRec.Body.String(), `"build_tags"`)
+
+	actNewReq := httptest.NewRequest(http.MethodPost, proto.PathCoreActivate, bytes.NewReader(actPayload))
+	actNewReq.Header.Set(proto.HeaderIncludeBuildTags, "1")
+	actNewRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(actNewRec, actNewReq)
+	require.Equal(t, http.StatusOK, actNewRec.Code)
+	var aresp proto.ActivateCoreResponse
+	require.NoError(t, proto.DecodeStrict(actNewRec.Body, &aresp, proto.DefaultMaxBodyBytes))
+	require.Len(t, aresp.InstalledCores, 3)
+	require.NotNil(t, aresp.InstalledCores[2].BuildTags)
+	assert.Equal(t, proto.CoreBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true}, *aresp.InstalledCores[2].BuildTags)
 }
