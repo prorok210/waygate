@@ -9941,6 +9941,16 @@ components:
           enum: [auto, "true", "false"]
         sniff:
           type: boolean
+        urltest_interval:
+          type: string
+          description: Periodic probe interval for sing-box `urltest` dual-stack prefer balancers (Go duration between `10s` and `24h`, default `60s`).
+          example: 60s
+        urltest_tolerance:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          description: Latency hysteresis threshold in milliseconds for sing-box `urltest` dual-stack prefer balancers (`0` uses the default `100` ms).
+          example: 100
         client_inbounds:
           type: array
           maxItems: 16

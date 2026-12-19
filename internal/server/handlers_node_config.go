@@ -824,6 +824,8 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 		"domain_strategy":           xray.SingboxDomainStrategyAuto,
 		"block_private_ips":         "auto",
 		"sniff":                     true,
+		"urltest_interval":          xray.SingboxDefaultURLTestInterval,
+		"urltest_tolerance":         xray.SingboxDefaultURLTestTolerance,
 		"client_inbounds":           []any{},
 		"transit_inbounds":          []any{},
 	}
@@ -870,6 +872,8 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 			},
 		},
 		{Name: "sniff", Label: "Sniff Connections", Type: "boolean", Default: true},
+		{Name: "urltest_interval", Label: "URLTest Probe Interval", Type: "string", Default: xray.SingboxDefaultURLTestInterval},
+		{Name: "urltest_tolerance", Label: "URLTest Tolerance (ms)", Type: "integer", Default: xray.SingboxDefaultURLTestTolerance},
 		{Name: "client_inbounds", Label: "Client Inbounds", Type: "array"},
 		{Name: "transit_inbounds", Label: "Transit Inbounds", Type: "array"},
 	}

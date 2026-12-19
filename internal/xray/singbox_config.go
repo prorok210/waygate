@@ -21,6 +21,11 @@ const (
 	SingboxDomainStrategyPreferV6  = "prefer_ipv6"
 	SingboxDomainStrategyIPv4Only  = "ipv4_only"
 	SingboxDomainStrategyIPv6Only  = "ipv6_only"
+	SingboxDefaultURLTestInterval  = "60s"
+	SingboxDefaultURLTestTolerance = 100
+	minSingboxURLTestInterval      = 10 * time.Second
+	maxSingboxURLTestInterval      = 24 * time.Hour
+	maxSingboxURLTestToleranceMS   = 65535
 	maxSingboxBandwidthMbps        = 100000
 	maxSingboxPaddingSchemeEntries = 64
 )
@@ -35,6 +40,8 @@ type SingboxCoreConfig struct {
 	DomainStrategy         string                        `json:"domain_strategy,omitempty"`
 	BlockPrivateIPs        string                        `json:"block_private_ips,omitempty"`
 	Sniff                  *bool                         `json:"sniff,omitempty"`
+	URLTestInterval        string                        `json:"urltest_interval,omitempty"`
+	URLTestTolerance       int                           `json:"urltest_tolerance,omitempty"`
 	ClientInbounds         []SingboxInboundConfig        `json:"client_inbounds,omitempty"`
 	TransitInbounds        []SingboxTransitInboundConfig `json:"transit_inbounds,omitempty"`
 }
@@ -168,6 +175,24 @@ func (c SingboxCoreConfig) EffectiveTransitTransport() string {
 	return TransitTransportVision
 }
 
+// EffectiveURLTestInterval returns the configured sing-box urltest probe interval
+// or SingboxDefaultURLTestInterval ("60s").
+func (c SingboxCoreConfig) EffectiveURLTestInterval() string {
+	if c.URLTestInterval != "" {
+		return c.URLTestInterval
+	}
+	return SingboxDefaultURLTestInterval
+}
+
+// EffectiveURLTestTolerance returns the configured sing-box urltest latency hysteresis
+// threshold in milliseconds or SingboxDefaultURLTestTolerance (100).
+func (c SingboxCoreConfig) EffectiveURLTestTolerance() int {
+	if c.URLTestTolerance > 0 {
+		return c.URLTestTolerance
+	}
+	return SingboxDefaultURLTestTolerance
+}
+
 // SingboxInboundNetwork returns "udp" for QUIC protocols (hysteria2, tuic) and "tcp" otherwise.
 func SingboxInboundNetwork(protocol string) string {
 	switch strings.ToLower(strings.TrimSpace(protocol)) {
@@ -241,6 +266,32 @@ func normalizeSingboxNodeSettings(cfg *SingboxCoreConfig) error {
 			return err
 		}
 		cfg.BlockPrivateIPs = bpi
+	}
+	return normalizeSingboxURLTestSettings(cfg)
+}
+
+func normalizeSingboxURLTestSettings(cfg *SingboxCoreConfig) error {
+	trimmed := strings.TrimSpace(cfg.URLTestInterval)
+	if trimmed == "" {
+		cfg.URLTestInterval = ""
+	} else {
+		d, err := time.ParseDuration(trimmed)
+		if err != nil || d < minSingboxURLTestInterval || d > maxSingboxURLTestInterval {
+			return fmt.Errorf(
+				"xray: invalid singbox urltest_interval %q (expected duration between %s and %s)",
+				cfg.URLTestInterval,
+				minSingboxURLTestInterval,
+				maxSingboxURLTestInterval,
+			)
+		}
+		cfg.URLTestInterval = trimmed
+	}
+	if cfg.URLTestTolerance < 0 || cfg.URLTestTolerance > maxSingboxURLTestToleranceMS {
+		return fmt.Errorf(
+			"xray: invalid singbox urltest_tolerance %d (expected 0..%d ms)",
+			cfg.URLTestTolerance,
+			maxSingboxURLTestToleranceMS,
+		)
 	}
 	return nil
 }

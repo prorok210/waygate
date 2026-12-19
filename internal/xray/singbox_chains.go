@@ -1,6 +1,8 @@
 package xray
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -112,10 +114,19 @@ type SingboxGatewayOutboundPlan struct {
 	GatewayOutbound json.RawMessage
 }
 
-// SingboxBalancerPlan describes a urltest balancer between IPv6/IPv4 prefer outbounds.
+// SingboxBalancerPlan describes a urltest balancer between primary and fallback
+// address-family outbounds for dual-stack prefer transit hops.
+//
+// Upstream sing-box does not expose a strict priority-only fallback group outbound
+// (unlike Xray's leastPing + fallbackTag). Ordering Outbounds as [primary, fallback],
+// setting an explicit latency hysteresis Tolerance, and using a calmer probe Interval
+// keeps the primary family sticky during normal jitter while failing over on outage or
+// significant degradation.
 type SingboxBalancerPlan struct {
 	Tag       string
 	Outbounds []string
+	Interval  string
+	Tolerance int
 }
 
 // BuildSingboxNodePlan validates cluster state and builds a deterministic SingboxCompiledNodePlan for nodeName.
@@ -158,12 +169,18 @@ func BuildSingboxNodePlan(state ClusterState, nodeName string) (*SingboxCompiled
 	}
 
 	acc := newSingboxPlanAccumulator(state, &compiled, vn, plan)
+	if err := acc.initCanonicalPreferEdges(groups, transitEdges); err != nil {
+		return nil, err
+	}
 	if err := acc.buildClientGroups(groups); err != nil {
 		return nil, err
 	}
 	if err := acc.buildTransit(transitEdges); err != nil {
 		return nil, err
 	}
+	sort.Slice(plan.PreferBalancers, func(i, j int) bool {
+		return plan.PreferBalancers[i].Tag < plan.PreferBalancers[j].Tag
+	})
 	return plan, nil
 }
 
@@ -179,28 +196,170 @@ func resolveSingboxBlockPrivateIPs(vn validatedNode, chains []validatedChain) bo
 	}
 }
 
+type singboxEdgeKey struct {
+	chainID  int64
+	hopOrder int
+}
+
+type singboxPreferKey struct {
+	targetNodeID      int64
+	transitInboundTag string
+	transitFamily     string
+	downstreamSig     string
+}
+
+type singboxCanonicalPrefer struct {
+	balTag      string
+	outPrefix   string
+	transitUUID string
+}
+
+type singboxPreferCandidate struct {
+	chain      validatedChain
+	nextHopIdx int
+}
+
 type singboxPlanAccumulator struct {
-	state      ClusterState
-	compiled   *compiledCluster
-	vn         validatedNode
-	plan       *SingboxCompiledNodePlan
-	clusterIPs []netip.Addr
-	seenOut    map[string]struct{}
-	seenBal    map[string]struct{}
-	usedNetPt  map[string]string
+	state           ClusterState
+	compiled        *compiledCluster
+	vn              validatedNode
+	plan            *SingboxCompiledNodePlan
+	clusterIPs      []netip.Addr
+	seenOut         map[string]struct{}
+	seenBal         map[string]struct{}
+	usedNetPt       map[string]string
+	preferKeyByEdge map[singboxEdgeKey]singboxPreferKey
+	canonicalPrefer map[singboxPreferKey]singboxCanonicalPrefer
+	balTagByEdge    map[singboxEdgeKey]string
 }
 
 func newSingboxPlanAccumulator(state ClusterState, compiled *compiledCluster, vn validatedNode, plan *SingboxCompiledNodePlan) *singboxPlanAccumulator {
 	return &singboxPlanAccumulator{
-		state:      state,
-		compiled:   compiled,
-		vn:         vn,
-		plan:       plan,
-		clusterIPs: CollectClusterIPs(state.Nodes),
-		seenOut:    make(map[string]struct{}),
-		seenBal:    make(map[string]struct{}),
-		usedNetPt:  make(map[string]string),
+		state:           state,
+		compiled:        compiled,
+		vn:              vn,
+		plan:            plan,
+		clusterIPs:      CollectClusterIPs(state.Nodes),
+		seenOut:         make(map[string]struct{}),
+		seenBal:         make(map[string]struct{}),
+		usedNetPt:       make(map[string]string),
+		preferKeyByEdge: make(map[singboxEdgeKey]singboxPreferKey),
+		canonicalPrefer: make(map[singboxPreferKey]singboxCanonicalPrefer),
+		balTagByEdge:    make(map[singboxEdgeKey]string),
 	}
+}
+
+// initCanonicalPreferEdges groups outgoing prefer hops on this node by
+// (target_node, transit_inbound, transit_family, downstream_signature) and
+// selects the lowest (chain_id, hop_order) transit UUID deterministically so
+// wire output does not depend on inbound iteration order. Chains with different
+// downstream routes keep distinct balancers and transit UUIDs so per-chain
+// routing on the target node stays isolated.
+func (a *singboxPlanAccumulator) initCanonicalPreferEdges(groups []clientListenerGroup, transitEdges []transitEdge) error {
+	var candidates []singboxPreferCandidate
+	for _, g := range groups {
+		for _, c := range g.chains {
+			if nextIdx := c.terminatingIdx + 1; isSingboxPreferNodeHop(c, nextIdx) {
+				candidates = append(candidates, singboxPreferCandidate{chain: c, nextHopIdx: nextIdx})
+			}
+		}
+	}
+	for _, edge := range transitEdges {
+		if nextIdx := edge.hop.HopOrder + 1; isSingboxPreferNodeHop(edge.chain, nextIdx) {
+			candidates = append(candidates, singboxPreferCandidate{chain: edge.chain, nextHopIdx: nextIdx})
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		ci, hi := candidates[i].chain.cfg.ID, candidates[i].chain.hops[candidates[i].nextHopIdx].HopOrder
+		cj, hj := candidates[j].chain.cfg.ID, candidates[j].chain.hops[candidates[j].nextHopIdx].HopOrder
+		if ci != cj {
+			return ci < cj
+		}
+		return hi < hj
+	})
+	for _, cand := range candidates {
+		nextHop := cand.chain.hops[cand.nextHopIdx]
+		key, err := singboxPreferDedupKey(cand.chain, cand.nextHopIdx)
+		if err != nil {
+			return err
+		}
+		edgeKey := singboxEdgeKey{chainID: cand.chain.cfg.ID, hopOrder: nextHop.HopOrder}
+		a.preferKeyByEdge[edgeKey] = key
+		canon, exists := a.canonicalPrefer[key]
+		if !exists {
+			balTag, outPrefix := singboxPreferBalancerTags(key)
+			canon = singboxCanonicalPrefer{
+				balTag:      balTag,
+				outPrefix:   outPrefix,
+				transitUUID: nextHop.TransitUUID,
+			}
+			a.canonicalPrefer[key] = canon
+		}
+		a.balTagByEdge[edgeKey] = canon.balTag
+	}
+	return nil
+}
+
+func isSingboxPreferNodeHop(c validatedChain, nextIdx int) bool {
+	return nextIdx < len(c.hops) &&
+		c.hops[nextIdx].Kind == ChainHopKindNode &&
+		IsPreferTransitFamily(c.hops[nextIdx].TransitFamily)
+}
+
+func singboxPreferDedupKey(c validatedChain, nextHopIdx int) (singboxPreferKey, error) {
+	sig, err := singboxDownstreamSignature(c, nextHopIdx)
+	if err != nil {
+		return singboxPreferKey{}, err
+	}
+	nextHop := c.hops[nextHopIdx]
+	return singboxPreferKey{
+		targetNodeID:      nextHop.NodeID,
+		transitInboundTag: strings.TrimSpace(nextHop.TransitInboundTag),
+		transitFamily:     nextHop.TransitFamily,
+		downstreamSig:     sig,
+	}, nil
+}
+
+func singboxDownstreamSignature(c validatedChain, nextHopIdx int) (string, error) {
+	var parts []string
+	for j := nextHopIdx + 1; j < len(c.hops); j++ {
+		h := c.hops[j]
+		if h.Kind == ChainHopKindGateway {
+			canonical, err := canonicalizeUpstreamOutbound("gw", h.GatewayOutbound)
+			if err != nil {
+				return "", err
+			}
+			sum := sha256.Sum256(canonical)
+			parts = append(parts, fmt.Sprintf("gw:%d:%s", h.GatewayID, hex.EncodeToString(sum[:])))
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("node:%d:%s:%s", h.NodeID, strings.TrimSpace(h.TransitInboundTag), h.TransitFamily))
+	}
+	switch c.cfg.EgressMode {
+	case ChainModeGateway:
+		canonical, err := canonicalizeUpstreamOutbound("egress", c.cfg.GatewayOutbound)
+		if err != nil {
+			return "", err
+		}
+		sum := sha256.Sum256(canonical)
+		parts = append(parts, fmt.Sprintf("egress:gateway:%d:%s", c.cfg.GatewayID, hex.EncodeToString(sum[:])))
+	default:
+		parts = append(parts, "egress:"+c.cfg.EgressMode)
+	}
+	return strings.Join(parts, "|"), nil
+}
+
+func singboxPreferBalancerTags(spec singboxPreferKey) (balTag, outPrefix string) {
+	famShort := "v4p"
+	if spec.transitFamily == TransitFamilyIPv6Prefer {
+		famShort = "v6p"
+	}
+	raw := fmt.Sprintf("%d\x00%s\x00%s\x00%s", spec.targetNodeID, spec.transitInboundTag, spec.transitFamily, spec.downstreamSig)
+	sum := sha256.Sum256([]byte(raw))
+	shortHash := hex.EncodeToString(sum[:6])
+	balTag = fmt.Sprintf("bal-n%d-%s-%s", spec.targetNodeID, famShort, shortHash)
+	outPrefix = fmt.Sprintf("hop-n%d-%s-%s", spec.targetNodeID, famShort, shortHash)
+	return balTag, outPrefix
 }
 
 func (a *singboxPlanAccumulator) buildClientGroups(groups []clientListenerGroup) error {
@@ -353,8 +512,7 @@ func (a *singboxPlanAccumulator) populateClientRoutes(grp *SingboxClientGroupPla
 			return err
 		}
 	}
-	primaryTarget := clientChainTarget(chains[0])
-	grp.PrimaryOutboundTag, grp.PrimaryIsBlackhole = resolveSingboxRouteTarget(primaryTarget)
+	grp.PrimaryOutboundTag, grp.PrimaryIsBlackhole = a.routeTargetForChain(chains[0], chains[0].terminatingIdx)
 
 	for _, c := range chains[1:] {
 		users := a.compiled.usersByChain[c.cfg.ID]
@@ -365,7 +523,7 @@ func (a *singboxPlanAccumulator) populateClientRoutes(grp *SingboxClientGroupPla
 		for i, u := range users {
 			emails[i] = u.Email
 		}
-		obTag, isBlackhole := resolveSingboxRouteTarget(clientChainTarget(c))
+		obTag, isBlackhole := a.routeTargetForChain(c, c.terminatingIdx)
 		grp.SecondaryChainUserRoutes = append(grp.SecondaryChainUserRoutes, SingboxUserRoutePlan{
 			Emails:      emails,
 			OutboundTag: obTag,
@@ -373,6 +531,16 @@ func (a *singboxPlanAccumulator) populateClientRoutes(grp *SingboxClientGroupPla
 		})
 	}
 	return nil
+}
+
+func (a *singboxPlanAccumulator) routeTargetForChain(c validatedChain, curHopOrder int) (string, bool) {
+	if nextIdx := curHopOrder + 1; isSingboxPreferNodeHop(c, nextIdx) {
+		edgeKey := singboxEdgeKey{chainID: c.cfg.ID, hopOrder: c.hops[nextIdx].HopOrder}
+		if balTag, ok := a.balTagByEdge[edgeKey]; ok {
+			return balTag, false
+		}
+	}
+	return resolveSingboxRouteTarget(chainHopTarget(c, curHopOrder))
 }
 
 func resolveSingboxRouteTarget(t chainRouteTarget) (string, bool) {
@@ -478,7 +646,7 @@ func (a *singboxPlanAccumulator) buildTransitGroup(tag string, edges []transitEd
 		if err := a.ensureChainTarget(edge.chain, edge.hop.HopOrder); err != nil {
 			return err
 		}
-		obTag, isBlackhole := resolveSingboxRouteTarget(chainHopTarget(edge.chain, edge.hop.HopOrder))
+		obTag, isBlackhole := a.routeTargetForChain(edge.chain, edge.hop.HopOrder)
 		a.plan.TransitRoutes = append(a.plan.TransitRoutes, SingboxTransitRoutePlan{
 			InboundTags: append([]string(nil), transitTags...),
 			UserEmail:   fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder),
@@ -609,28 +777,40 @@ func (a *singboxPlanAccumulator) addGatewayOutbound(tag string, raw json.RawMess
 }
 
 func (a *singboxPlanAccumulator) addPreferNextHopOutbounds(chainID int64, nextHop ChainHopConfig, nextVN validatedNode) error {
+	edgeKey := singboxEdgeKey{chainID: chainID, hopOrder: nextHop.HopOrder}
+	key, ok := a.preferKeyByEdge[edgeKey]
+	if !ok {
+		return fmt.Errorf("xray: missing canonical prefer balancer metadata for chain %d hop %d", chainID, nextHop.HopOrder)
+	}
+	canon := a.canonicalPrefer[key]
+	if _, dup := a.seenBal[canon.balTag]; dup {
+		return nil
+	}
 	primaryFam := PrimaryTransitFamily(nextHop.TransitFamily)
 	fallbackFam := FallbackTransitFamily(nextHop.TransitFamily)
-	primaryTag := fmt.Sprintf("hop-c%d-h%d-%s", chainID, nextHop.HopOrder, transitFamilyTagSuffix(primaryFam))
-	fallbackTag := fmt.Sprintf("hop-c%d-h%d-%s", chainID, nextHop.HopOrder, transitFamilyTagSuffix(fallbackFam))
-	if err := a.addNextHopOutbound(primaryTag, nextHop, nextVN, primaryFam); err != nil {
+	primaryTag := fmt.Sprintf("%s-%s", canon.outPrefix, transitFamilyTagSuffix(primaryFam))
+	fallbackTag := fmt.Sprintf("%s-%s", canon.outPrefix, transitFamilyTagSuffix(fallbackFam))
+	if err := a.addNextHopOutboundWithUUID(primaryTag, nextHop, nextVN, primaryFam, canon.transitUUID); err != nil {
 		return err
 	}
-	if err := a.addNextHopOutbound(fallbackTag, nextHop, nextVN, fallbackFam); err != nil {
+	if err := a.addNextHopOutboundWithUUID(fallbackTag, nextHop, nextVN, fallbackFam, canon.transitUUID); err != nil {
 		return err
 	}
-	balTag := fmt.Sprintf("bal-c%d-h%d", chainID, nextHop.HopOrder)
-	if _, dup := a.seenBal[balTag]; !dup {
-		a.seenBal[balTag] = struct{}{}
-		a.plan.PreferBalancers = append(a.plan.PreferBalancers, SingboxBalancerPlan{
-			Tag:       balTag,
-			Outbounds: []string{primaryTag, fallbackTag},
-		})
-	}
+	a.seenBal[canon.balTag] = struct{}{}
+	a.plan.PreferBalancers = append(a.plan.PreferBalancers, SingboxBalancerPlan{
+		Tag:       canon.balTag,
+		Outbounds: []string{primaryTag, fallbackTag},
+		Interval:  a.plan.Config.EffectiveURLTestInterval(),
+		Tolerance: a.plan.Config.EffectiveURLTestTolerance(),
+	})
 	return nil
 }
 
 func (a *singboxPlanAccumulator) addNextHopOutbound(tag string, nextHop ChainHopConfig, nextVN validatedNode, family string) error {
+	return a.addNextHopOutboundWithUUID(tag, nextHop, nextVN, family, nextHop.TransitUUID)
+}
+
+func (a *singboxPlanAccumulator) addNextHopOutboundWithUUID(tag string, nextHop ChainHopConfig, nextVN validatedNode, family, transitUUID string) error {
 	if _, dup := a.seenOut[tag]; dup {
 		return nil
 	}
@@ -650,7 +830,7 @@ func (a *singboxPlanAccumulator) addNextHopOutbound(tag string, nextHop ChainHop
 			Tag:     tag,
 			Address: nextVN.cfg.WGIP,
 			Port:    nextPort,
-			UUID:    nextHop.TransitUUID,
+			UUID:    transitUUID,
 			IsWG0:   true,
 		})
 		return nil
@@ -674,7 +854,7 @@ func (a *singboxPlanAccumulator) addNextHopOutbound(tag string, nextHop ChainHop
 		Tag:             tag,
 		Address:         ep.address,
 		Port:            ep.port,
-		UUID:            nextHop.TransitUUID,
+		UUID:            transitUUID,
 		SecurityMode:    ep.securityMode,
 		Transport:       tin.transport,
 		WSPath:          tin.wsPath,
