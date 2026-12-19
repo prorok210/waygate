@@ -12,6 +12,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
@@ -50,7 +51,10 @@ type patchChainRequest struct {
 }
 
 type probeChainRequest struct {
-	ProbeURL string `json:"probe_url"`
+	ProbeURL     string `json:"probe_url"`
+	PayloadProbe bool   `json:"payload_probe"`
+	PayloadBytes int    `json:"payload_bytes"`
+	PayloadURL   string `json:"payload_url"`
 }
 
 func (s *Server) routeChains(w http.ResponseWriter, r *http.Request) {
@@ -239,12 +243,48 @@ func (s *Server) routeChainProbe(w http.ResponseWriter, r *http.Request) {
 		writeServiceUnavailable(w, "chain probe service is not configured")
 		return
 	}
-	res, err := s.chains.ProbeChain(r.Context(), ac.Admin.Username, id, strings.TrimSpace(req.ProbeURL))
+	opts, err := parseChainProbeOptions(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	var res *ChainProbeResult
+	if opts.PayloadProbe {
+		pp, ok := s.chains.(ChainPayloadProber)
+		if !ok {
+			writeServiceUnavailable(w, "chain payload probe is not supported")
+			return
+		}
+		res, err = pp.ProbeChainWithOptions(r.Context(), ac.Admin.Username, id, opts)
+	} else {
+		res, err = s.chains.ProbeChain(r.Context(), ac.Admin.Username, id, opts.ProbeURL)
+	}
 	if err != nil {
 		writeChainProbeError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func parseChainProbeOptions(req probeChainRequest) (ChainProbeOptions, error) {
+	if req.PayloadBytes != 0 && (req.PayloadBytes < proto.MinTransitPayloadBytes || req.PayloadBytes > proto.MaxTransitPayloadBytes) {
+		return ChainProbeOptions{}, errors.New("payload_bytes must be between 32768 and 262144")
+	}
+	payloadURL := strings.TrimSpace(req.PayloadURL)
+	if payloadURL != "" && (hasControlChars(payloadURL) || len(payloadURL) > 2048) {
+		return ChainProbeOptions{}, errors.New("invalid payload_url")
+	}
+	enabled := req.PayloadProbe || req.PayloadBytes > 0 || payloadURL != ""
+	payloadBytes := req.PayloadBytes
+	if enabled && payloadBytes == 0 {
+		payloadBytes = proto.DefaultTransitPayloadBytes
+	}
+	return ChainProbeOptions{
+		ProbeURL:     strings.TrimSpace(req.ProbeURL),
+		PayloadProbe: enabled,
+		PayloadBytes: payloadBytes,
+		PayloadURL:   payloadURL,
+	}, nil
 }
 
 func buildChainFromCreateRequest(req createChainRequest) (*store.Chain, error) {

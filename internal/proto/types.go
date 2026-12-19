@@ -480,6 +480,19 @@ const (
 	TransitProbeModeTCP = "tcp"
 )
 
+// Transit probe payload transfer bounds shared between control plane and agent.
+const (
+	MinTransitPayloadBytes     = 32 << 10  // 32 KiB
+	DefaultTransitPayloadBytes = 64 << 10  // 64 KiB
+	MaxTransitPayloadBytes     = 256 << 10 // 256 KiB
+)
+
+// Transit probe failure stage values for ProbeTransitResponse.FailureStage.
+const (
+	TransitProbeStageHandshake = "handshake"
+	TransitProbeStagePayload   = "payload"
+)
+
 // ProbeTransitRequest is sent to POST /agent/v1/probe/transit.
 type ProbeTransitRequest struct {
 	TargetIP           string            `json:"target_ip,omitempty"`
@@ -490,15 +503,20 @@ type ProbeTransitRequest struct {
 	ALPN               []string          `json:"alpn,omitempty"`
 	Mode               string            `json:"mode,omitempty"`
 	TimeoutSec         int               `json:"timeout_sec,omitempty"`
+	PayloadBytes       int               `json:"payload_bytes,omitempty"`
+	PayloadURL         string            `json:"payload_url,omitempty"`
 	DialerOutboundJSON json.RawMessage   `json:"dialer_outbound_json,omitempty"`
 	DialerChainJSON    []json.RawMessage `json:"dialer_chain_json,omitempty"`
 }
 
 // ProbeTransitResponse is returned by POST /agent/v1/probe/transit.
 type ProbeTransitResponse struct {
-	OK    bool   `json:"ok"`
-	RTTMs int64  `json:"rtt_ms"`
-	Error string `json:"error,omitempty"`
+	OK           bool   `json:"ok"`
+	RTTMs        int64  `json:"rtt_ms"`
+	Error        string `json:"error,omitempty"`
+	FailureStage string `json:"failure_stage,omitempty"`
+	BytesRead    int64  `json:"bytes_read,omitempty"`
+	PayloadStall bool   `json:"payload_stall,omitempty"`
 }
 
 // RestartResponse is returned by POST /agent/v1/xray/restart.

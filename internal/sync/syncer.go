@@ -103,19 +103,28 @@ type CoreDefaults struct {
 
 // SyncerConfig configures ClusterSyncer.
 type SyncerConfig struct {
-	Store             *store.Store
-	Box               *crypto.Box
-	ClientFactory     AgentClientFactory
-	Registry          *core.Registry
-	DefaultProbeURL   string
-	AgentTimeout      time.Duration
-	Clock             func() time.Time
-	APIPort           int
-	HAProxyMirrorPort int
-	XHTTPPath         string
-	XHTTPMode         string
-	XPaddingBytes     string
-	Fingerprint       string
+	Store           *store.Store
+	Box             *crypto.Box
+	ClientFactory   AgentClientFactory
+	Registry        *core.Registry
+	DefaultProbeURL string
+	// TransitPayloadProbeInterval enables rate-limited background payload-transfer
+	// transit probes when > 0 (0 disables background payload probing).
+	TransitPayloadProbeInterval time.Duration
+	// TransitPayloadProbeBytes sets the minimum payload bytes downloaded during
+	// background payload probes (0 defaults to proto.DefaultTransitPayloadBytes).
+	TransitPayloadProbeBytes int
+	// TransitPayloadProbeURL optionally overrides the request host/path for
+	// background payload probes.
+	TransitPayloadProbeURL string
+	AgentTimeout           time.Duration
+	Clock                  func() time.Time
+	APIPort                int
+	HAProxyMirrorPort      int
+	XHTTPPath              string
+	XHTTPMode              string
+	XPaddingBytes          string
+	Fingerprint            string
 	// CoreDefaultsFunc optionally returns live global core defaults (default_fingerprint,
 	// xhttp_path, xhttp_mode, x_padding_bytes) from runtime settings, overriding static fields.
 	CoreDefaultsFunc func() CoreDefaults
@@ -144,24 +153,27 @@ type NodeStatusUpdate struct {
 // ClusterSyncer bridges SQLite persistence, encryption, multi-core config generation,
 // gateway probing, metrics collection, traffic/quota enforcement, and mTLS agent RPCs.
 type ClusterSyncer struct {
-	store             *store.Store
-	box               *crypto.Box
-	clientFactory     AgentClientFactory
-	registry          *core.Registry
-	defaultProbeURL   string
-	agentTimeout      time.Duration
-	now               func() time.Time
-	apiPort           int
-	haproxyMirrorPort int
-	xhttpPath         string
-	xhttpMode         string
-	xPaddingBytes     string
-	fingerprint       string
-	coreDefaultsFunc  func() CoreDefaults
-	resolveIPs        func(ctx context.Context, host string) ([]netip.Addr, error)
-	onNodeStatus      func(ctx context.Context, update NodeStatusUpdate)
-	logger            *slog.Logger
-	tlsCertMgr        *NodeTLSCertManager
+	store                  *store.Store
+	box                    *crypto.Box
+	clientFactory          AgentClientFactory
+	registry               *core.Registry
+	defaultProbeURL        string
+	transitPayloadInterval time.Duration
+	transitPayloadBytes    int
+	transitPayloadURL      string
+	agentTimeout           time.Duration
+	now                    func() time.Time
+	apiPort                int
+	haproxyMirrorPort      int
+	xhttpPath              string
+	xhttpMode              string
+	xPaddingBytes          string
+	fingerprint            string
+	coreDefaultsFunc       func() CoreDefaults
+	resolveIPs             func(ctx context.Context, host string) ([]netip.Addr, error)
+	onNodeStatus           func(ctx context.Context, update NodeStatusUpdate)
+	logger                 *slog.Logger
+	tlsCertMgr             *NodeTLSCertManager
 
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
 	coreDownload           coreDownloadHooks  // test-only hooks for proxy_via_cp download tests
@@ -176,6 +188,10 @@ type ClusterSyncer struct {
 
 	releaseCacheMu sync.Mutex
 	releaseCache   map[string]cachedCoreReleases
+
+	payloadProbeMu    sync.Mutex
+	payloadProbeCache map[payloadProbeCacheKey]payloadProbeCacheEntry
+	payloadProbeSem   chan struct{}
 }
 
 type nodeAppliedConfig struct {
@@ -210,27 +226,32 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
 	return &ClusterSyncer{
-		store:                cfg.Store,
-		box:                  cfg.Box,
-		clientFactory:        cfg.ClientFactory,
-		registry:             reg,
-		defaultProbeURL:      strings.TrimSpace(cfg.DefaultProbeURL),
-		agentTimeout:         timeout,
-		now:                  clock,
-		apiPort:              cfg.APIPort,
-		haproxyMirrorPort:    cfg.HAProxyMirrorPort,
-		xhttpPath:            cfg.XHTTPPath,
-		xhttpMode:            cfg.XHTTPMode,
-		xPaddingBytes:        cfg.XPaddingBytes,
-		fingerprint:          cfg.Fingerprint,
-		coreDefaultsFunc:     cfg.CoreDefaultsFunc,
-		resolveIPs:           cfg.ResolveIPs,
-		onNodeStatus:         cfg.OnNodeStatus,
-		logger:               cfg.Logger,
-		appliedNodes:         make(map[int64]nodeAppliedConfig),
-		completedInstallJobs: make(map[int64]string),
-		agentTLSCertsDirs:    make(map[int64]string),
-		releaseCache:         make(map[string]cachedCoreReleases),
+		store:                  cfg.Store,
+		box:                    cfg.Box,
+		clientFactory:          cfg.ClientFactory,
+		registry:               reg,
+		defaultProbeURL:        strings.TrimSpace(cfg.DefaultProbeURL),
+		transitPayloadInterval: cfg.TransitPayloadProbeInterval,
+		transitPayloadBytes:    cfg.TransitPayloadProbeBytes,
+		transitPayloadURL:      strings.TrimSpace(cfg.TransitPayloadProbeURL),
+		agentTimeout:           timeout,
+		now:                    clock,
+		apiPort:                cfg.APIPort,
+		haproxyMirrorPort:      cfg.HAProxyMirrorPort,
+		xhttpPath:              cfg.XHTTPPath,
+		xhttpMode:              cfg.XHTTPMode,
+		xPaddingBytes:          cfg.XPaddingBytes,
+		fingerprint:            cfg.Fingerprint,
+		coreDefaultsFunc:       cfg.CoreDefaultsFunc,
+		resolveIPs:             cfg.ResolveIPs,
+		onNodeStatus:           cfg.OnNodeStatus,
+		logger:                 cfg.Logger,
+		appliedNodes:           make(map[int64]nodeAppliedConfig),
+		completedInstallJobs:   make(map[int64]string),
+		agentTLSCertsDirs:      make(map[int64]string),
+		releaseCache:           make(map[string]cachedCoreReleases),
+		payloadProbeCache:      make(map[payloadProbeCacheKey]payloadProbeCacheEntry),
+		payloadProbeSem:        make(chan struct{}, maxConcurrentBackgroundPayloadProbes),
 	}, nil
 }
 
@@ -2339,6 +2360,7 @@ func (s *ClusterSyncer) withAgentTimeout(ctx context.Context) (context.Context, 
 }
 
 type transitProbeTarget struct {
+	FromNodeID     int64
 	IP             string
 	Host           string
 	TargetFamily   string
@@ -2346,6 +2368,7 @@ type transitProbeTarget struct {
 	SNI            string
 	ALPN           []string
 	Mode           string
+	GatewayPath    string
 	DialerChain    []json.RawMessage
 	Fallback       *transitProbeTarget
 	PrimaryFamily  string
@@ -2809,6 +2832,15 @@ func collectSingleOutgoingEdge(
 		return false
 	}
 	if appendTarget {
+		target.FromNodeID = srcNode.ID
+		target.GatewayPath = key.gatewayPath
+		if target.Fallback != nil {
+			target.Fallback.FromNodeID = srcNode.ID
+			target.Fallback.GatewayPath = key.gatewayPath
+		}
+		if target.TargetNodeName == "" {
+			target.TargetNodeName = nextNode.Name
+		}
 		*targets = append(*targets, target)
 	}
 	return true
@@ -3255,8 +3287,8 @@ func (s *ClusterSyncer) probeTransitTargetWithFallback(
 	rpcTimeout time.Duration,
 ) (ok bool, degraded bool, detail string) {
 	if t.Fallback == nil {
-		resp, err := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(t, timeoutSec))
-		return err == nil && resp != nil && resp.OK, false, ""
+		res := s.probeSingleTransitEdge(probeCtx, prober, t, timeoutSec)
+		return res.ok, res.payloadDegraded, res.detail
 	}
 
 	primaryTimeoutSec := max(1, timeoutSec/2)
@@ -3265,9 +3297,9 @@ func (s *ClusterSyncer) probeTransitTargetWithFallback(
 		primaryRPCTimeout = rpcTimeout
 	}
 	primaryCtx, primaryCancel := context.WithTimeout(probeCtx, primaryRPCTimeout)
-	resp, err := prober.ProbeTransit(primaryCtx, buildTransitProbeRequest(t, primaryTimeoutSec))
+	primary := s.probeSingleTransitEdge(primaryCtx, prober, t, primaryTimeoutSec)
 	primaryCancel()
-	if err == nil && resp != nil && resp.OK {
+	if primary.ok && !primary.payloadDegraded {
 		return true, false, ""
 	}
 	if probeCtx.Err() != nil {
@@ -3275,13 +3307,22 @@ func (s *ClusterSyncer) probeTransitTargetWithFallback(
 	}
 
 	fallbackTimeoutSec, _ := s.transitProbeBudget(probeCtx)
-	fbResp, fbErr := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(*t.Fallback, fallbackTimeoutSec))
-	if fbErr != nil || fbResp == nil || !fbResp.OK {
+	fallback := s.probeSingleTransitEdge(probeCtx, prober, *t.Fallback, fallbackTimeoutSec)
+	if !fallback.ok {
 		return false, false, ""
 	}
 	targetName := strings.TrimSpace(t.TargetNodeName)
 	if targetName == "" {
 		targetName = firstNonEmpty(t.IP, t.Host)
+	}
+	if primary.payloadDegraded {
+		if fallback.payloadDegraded {
+			return true, true, fmt.Sprintf("primary %s and fallback %s payload degraded to %s (%s)", t.PrimaryFamily, t.FallbackFamily, targetName, fallback.detail)
+		}
+		return true, true, fmt.Sprintf("primary %s payload degraded to %s (%s); using fallback %s", t.PrimaryFamily, targetName, primary.detail, t.FallbackFamily)
+	}
+	if fallback.payloadDegraded {
+		return true, true, fmt.Sprintf("primary %s transit failed to %s; fallback %s payload degraded (%s)", t.PrimaryFamily, targetName, t.FallbackFamily, fallback.detail)
 	}
 	return true, true, fmt.Sprintf("primary %s transit failed to %s; using fallback %s", t.PrimaryFamily, targetName, t.FallbackFamily)
 }

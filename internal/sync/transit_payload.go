@@ -1,0 +1,227 @@
+package sync
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/prorok210/waygate/internal/proto"
+)
+
+const (
+	// DefaultTransitPayloadProbeInterval is the recommended cadence for rare background
+	// payload-transfer transit probes when enabled.
+	DefaultTransitPayloadProbeInterval = 10 * time.Minute
+
+	maxConcurrentBackgroundPayloadProbes = 2
+	maxPayloadProbeCacheEntries          = 1024
+)
+
+type payloadProbeCacheKey struct {
+	fromNodeID   int64
+	targetIP     string
+	targetHost   string
+	targetFamily string
+	port         int
+	sni          string
+	gatewayPath  string
+}
+
+type payloadProbeCacheEntry struct {
+	checkedAt    time.Time
+	ok           bool
+	degraded     bool
+	payloadStall bool
+	unsupported  bool
+	detail       string
+}
+
+type singleTransitOutcome struct {
+	ok              bool
+	payloadDegraded bool
+	detail          string
+}
+
+func (s *ClusterSyncer) effectiveTransitPayloadBytes() int {
+	if s.transitPayloadBytes >= proto.MinTransitPayloadBytes && s.transitPayloadBytes <= proto.MaxTransitPayloadBytes {
+		return s.transitPayloadBytes
+	}
+	return proto.DefaultTransitPayloadBytes
+}
+
+func makePayloadProbeCacheKey(t transitProbeTarget) payloadProbeCacheKey {
+	return payloadProbeCacheKey{
+		fromNodeID:   t.FromNodeID,
+		targetIP:     t.IP,
+		targetHost:   t.Host,
+		targetFamily: t.TargetFamily,
+		port:         t.Port,
+		sni:          t.SNI,
+		gatewayPath:  t.GatewayPath,
+	}
+}
+
+func (s *ClusterSyncer) payloadProbeCacheLookup(key payloadProbeCacheKey, now time.Time) (entry payloadProbeCacheEntry, due bool) {
+	if s.transitPayloadInterval <= 0 {
+		return payloadProbeCacheEntry{}, false
+	}
+	s.payloadProbeMu.Lock()
+	defer s.payloadProbeMu.Unlock()
+	if s.payloadProbeCache == nil {
+		return payloadProbeCacheEntry{}, true
+	}
+	entry, ok := s.payloadProbeCache[key]
+	if !ok {
+		return payloadProbeCacheEntry{}, true
+	}
+	return entry, now.Sub(entry.checkedAt) >= s.transitPayloadInterval
+}
+
+func (s *ClusterSyncer) payloadProbeCacheStore(key payloadProbeCacheKey, entry payloadProbeCacheEntry) {
+	s.payloadProbeMu.Lock()
+	defer s.payloadProbeMu.Unlock()
+	if s.payloadProbeCache == nil {
+		s.payloadProbeCache = make(map[payloadProbeCacheKey]payloadProbeCacheEntry)
+	}
+	if _, exists := s.payloadProbeCache[key]; !exists && len(s.payloadProbeCache) >= maxPayloadProbeCacheEntries {
+		evictOldestPayloadProbeEntry(s.payloadProbeCache)
+	}
+	s.payloadProbeCache[key] = entry
+}
+
+func evictOldestPayloadProbeEntry(cache map[payloadProbeCacheKey]payloadProbeCacheEntry) {
+	var (
+		oldestKey payloadProbeCacheKey
+		oldestAt  time.Time
+		found     bool
+	)
+	for k, v := range cache {
+		if !found || v.checkedAt.Before(oldestAt) {
+			oldestKey = k
+			oldestAt = v.checkedAt
+			found = true
+		}
+	}
+	if found {
+		delete(cache, oldestKey)
+	}
+}
+
+func (s *ClusterSyncer) probeSingleTransitEdge(
+	probeCtx context.Context,
+	prober TransitProbeClient,
+	t transitProbeTarget,
+	timeoutSec int,
+) singleTransitOutcome {
+	if s.transitPayloadInterval <= 0 || t.Mode == proto.TransitProbeModeTCP {
+		resp, err := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(t, timeoutSec))
+		return singleTransitOutcome{ok: err == nil && resp != nil && resp.OK}
+	}
+
+	now := s.now().UTC()
+	key := makePayloadProbeCacheKey(t)
+	cached, due := s.payloadProbeCacheLookup(key, now)
+	if due {
+		select {
+		case s.payloadProbeSem <- struct{}{}:
+			defer func() { <-s.payloadProbeSem }()
+			return s.runBackgroundPayloadProbe(probeCtx, prober, key, t, timeoutSec, now)
+		default:
+			// Rate-limited: fall back to lightweight handshake probe and preserve cached degradation.
+		}
+	}
+
+	resp, err := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(t, timeoutSec))
+	if err != nil || resp == nil || !resp.OK {
+		return singleTransitOutcome{ok: false}
+	}
+	if !cached.unsupported && cached.degraded {
+		return singleTransitOutcome{
+			ok:              true,
+			payloadDegraded: true,
+			detail:          cached.detail,
+		}
+	}
+	return singleTransitOutcome{ok: true}
+}
+
+func (s *ClusterSyncer) runBackgroundPayloadProbe(
+	probeCtx context.Context,
+	prober TransitProbeClient,
+	key payloadProbeCacheKey,
+	t transitProbeTarget,
+	timeoutSec int,
+	now time.Time,
+) singleTransitOutcome {
+	req := buildTransitProbeRequest(t, timeoutSec)
+	req.PayloadBytes = s.effectiveTransitPayloadBytes()
+	req.PayloadURL = s.transitPayloadURL
+
+	resp, err := prober.ProbeTransit(probeCtx, req)
+	if err != nil {
+		if isUnsupportedPayloadProbeErr(err) {
+			s.payloadProbeCacheStore(key, payloadProbeCacheEntry{
+				checkedAt:   now,
+				ok:          true,
+				unsupported: true,
+			})
+			hsResp, hsErr := prober.ProbeTransit(probeCtx, buildTransitProbeRequest(t, timeoutSec))
+			return singleTransitOutcome{ok: hsErr == nil && hsResp != nil && hsResp.OK}
+		}
+		return singleTransitOutcome{ok: false}
+	}
+	if resp == nil {
+		return singleTransitOutcome{ok: false}
+	}
+	if resp.OK {
+		s.payloadProbeCacheStore(key, payloadProbeCacheEntry{
+			checkedAt: now,
+			ok:        true,
+		})
+		return singleTransitOutcome{ok: true}
+	}
+	if resp.FailureStage == proto.TransitProbeStagePayload {
+		targetLabel := firstNonEmpty(t.TargetNodeName, t.IP, t.Host)
+		detail := formatBackgroundPayloadDetail(targetLabel, resp, req.PayloadBytes)
+		s.payloadProbeCacheStore(key, payloadProbeCacheEntry{
+			checkedAt:    now,
+			ok:           false,
+			degraded:     true,
+			payloadStall: resp.PayloadStall,
+			detail:       detail,
+		})
+		return singleTransitOutcome{
+			ok:              true,
+			payloadDegraded: true,
+			detail:          detail,
+		}
+	}
+	return singleTransitOutcome{ok: false}
+}
+
+func isUnsupportedPayloadProbeErr(err error) bool {
+	var apiErr *proto.APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+		return false
+	}
+	msg := strings.ToLower(apiErr.Message)
+	return strings.Contains(msg, "unknown field") &&
+		(strings.Contains(msg, "payload_bytes") || strings.Contains(msg, "payload_url"))
+}
+
+func formatBackgroundPayloadDetail(targetLabel string, resp *proto.ProbeTransitResponse, reqBytes int) string {
+	errMsg := sanitizeSyncText(resp.Error)
+	if resp.PayloadStall {
+		if errMsg != "" {
+			return fmt.Sprintf("payload transfer stalled on %s (%d/%d bytes): %s", targetLabel, resp.BytesRead, reqBytes, errMsg)
+		}
+		return fmt.Sprintf("payload transfer stalled on %s (%d/%d bytes)", targetLabel, resp.BytesRead, reqBytes)
+	}
+	if errMsg != "" {
+		return fmt.Sprintf("payload probe failed on %s: %s", targetLabel, errMsg)
+	}
+	return fmt.Sprintf("payload probe failed on %s", targetLabel)
+}

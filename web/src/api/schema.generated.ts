@@ -2235,11 +2235,21 @@ export type components = {
         ChainHopProbeResultDTO: {
             /** @description Concrete address family actively serving this edge (equals fallback family when degraded). */
             active_family?: components["schemas"]["ChainHopTransitFamily"];
+            /**
+             * Format: int64
+             * @description Payload bytes received during a payload-transfer probe before completion or failure.
+             */
+            bytes_read?: number;
             /** @description True when primary family failed on a prefer hop and fallback family succeeded. */
             degraded?: boolean;
             error?: string;
+            failure_stage?: components["schemas"]["ChainProbeFailureStage"];
+            /** Format: int64 */
+            fallback_bytes_read?: number;
             fallback_error?: string;
+            fallback_failure_stage?: components["schemas"]["ChainProbeFailureStage"];
             fallback_ok?: boolean;
+            fallback_payload_stall?: boolean;
             /** Format: int64 */
             fallback_rtt_ms?: number;
             fallback_target?: string;
@@ -2252,8 +2262,14 @@ export type components = {
             from_node_name: string | null;
             hop_order: number;
             ok: boolean;
+            /** @description True when handshake succeeded but payload transfer stalled, timed out, or ended prematurely. */
+            payload_stall?: boolean;
+            /** Format: int64 */
+            primary_bytes_read?: number;
             primary_error?: string;
+            primary_failure_stage?: components["schemas"]["ChainProbeFailureStage"];
             primary_ok?: boolean;
+            primary_payload_stall?: boolean;
             /** Format: int64 */
             primary_rtt_ms?: number;
             primary_target?: string;
@@ -2281,6 +2297,11 @@ export type components = {
         ChainListResponse: {
             items: components["schemas"]["ChainDTO"][];
         };
+        /**
+         * @description Distinguishes connection/TLS handshake failures from mid-stream payload transfer failures.
+         * @enum {string}
+         */
+        ChainProbeFailureStage: "handshake" | "payload";
         ChainProbeResultDTO: {
             /** Format: int64 */
             chain_id: number;
@@ -2290,6 +2311,10 @@ export type components = {
             gateway_probe?: components["schemas"]["ProbeResultDTO"];
             hops: components["schemas"]["ChainHopProbeResultDTO"][];
             ok: boolean;
+            /** @description Target payload download size in bytes when payload_probe is true. */
+            payload_bytes?: number;
+            /** @description True when the probe executed bounded payload transfers on TLS transit edges. */
+            payload_probe?: boolean;
             status?: components["schemas"]["ChainProbeStatus"];
         };
         /** @enum {string} */
@@ -4387,6 +4412,12 @@ export type components = {
             agent_addr: string;
         };
         ProbeChainRequest: {
+            /** @description Optional payload download target size in bytes (32 KiB to 256 KiB). Setting this enables payload_probe. */
+            payload_bytes?: number;
+            /** @description When true, downloads a bounded test payload (>= 32 KiB, default 64 KiB) over TLS transit hops to detect mid-stream connection stalls. */
+            payload_probe?: boolean;
+            /** @description Optional HTTP(S) URL whose host and path are requested over the pinned TLS transit connection during payload probing. */
+            payload_url?: string;
             probe_url?: string;
         };
         ProbeGatewayRequest: {

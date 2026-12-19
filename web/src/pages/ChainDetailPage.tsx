@@ -51,6 +51,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
   const { validChainId, detailQuery, isNotFoundError } = useChainDetail(id, !isCreate);
 
   const [probeUrl, setProbeUrl] = useState(() => readProbePreferences().probeUrl);
+  const [payloadProbe, setPayloadProbe] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<ChainDeleteError | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
@@ -248,6 +249,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
                   void probes.runProbe({
                     chainId: chain.id,
                     probeUrl: probeUrl.trim() || undefined,
+                    payloadProbe,
                   })
                 }
               >
@@ -399,6 +401,8 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
           probeError={visibleProbeError}
           probeUrl={probeUrl}
           onProbeUrlChange={setProbeUrl}
+          payloadProbe={payloadProbe}
+          onPayloadProbeChange={setPayloadProbe}
         />
       ) : null}
 

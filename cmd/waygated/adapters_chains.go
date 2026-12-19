@@ -292,18 +292,20 @@ func (g *gatewayServiceAdapter) recordAuditTarget(ctx context.Context, actor, ac
 }
 
 type chainServiceAdapter struct {
-	store            *store.Store
-	cipher           auth.Cipher
-	syncer           *clustersync.ClusterSyncer
-	audit            *auth.AuditLogger
-	resolveIPs       func(context.Context, string) ([]netip.Addr, error)
-	defaultProbeURL  string
-	probeTimeout     time.Duration
-	revertTimeout    time.Duration
-	now              func() time.Time
-	reconcileMu      *sync.Mutex
-	onChainsChanged  func(context.Context)
-	onPendingChanged func()
+	store                      *store.Store
+	cipher                     auth.Cipher
+	syncer                     *clustersync.ClusterSyncer
+	audit                      *auth.AuditLogger
+	resolveIPs                 func(context.Context, string) ([]netip.Addr, error)
+	defaultProbeURL            string
+	defaultTransitPayloadURL   string
+	defaultTransitPayloadBytes int
+	probeTimeout               time.Duration
+	revertTimeout              time.Duration
+	now                        func() time.Time
+	reconcileMu                *sync.Mutex
+	onChainsChanged            func(context.Context)
+	onPendingChanged           func()
 }
 
 func (c *chainServiceAdapter) notifyPendingChanged() {
@@ -698,6 +700,10 @@ type chainProbeUpstreamContext struct {
 }
 
 func (c *chainServiceAdapter) ProbeChain(ctx context.Context, actor string, id int64, probeURL string) (*server.ChainProbeResult, error) {
+	return c.ProbeChainWithOptions(ctx, actor, id, server.ChainProbeOptions{ProbeURL: probeURL})
+}
+
+func (c *chainServiceAdapter) ProbeChainWithOptions(ctx context.Context, actor string, id int64, opts server.ChainProbeOptions) (*server.ChainProbeResult, error) {
 	if c.syncer == nil {
 		return nil, errors.New("chain probe syncer is not configured")
 	}
@@ -711,21 +717,28 @@ func (c *chainServiceAdapter) ProbeChain(ctx context.Context, actor string, id i
 		return nil, err
 	}
 
+	payloadOpts, err := c.resolveChainPayloadProbeOptions(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+
 	var upCtx chainProbeUpstreamContext
 	if needsUpstream {
-		upCtx, err = c.prepareChainProbeUpstream(ctx, ch, resolved, probeURL)
+		upCtx, err = c.prepareChainProbeUpstream(ctx, ch, resolved, opts.ProbeURL)
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	res := &server.ChainProbeResult{
-		ChainID: ch.ID,
-		OK:      true,
-		Hops:    make([]server.ChainHopProbeResult, 0, max(0, len(resolved)-1)),
+		ChainID:      ch.ID,
+		OK:           true,
+		PayloadProbe: payloadOpts.enabled,
+		PayloadBytes: payloadOpts.payloadBytes,
+		Hops:         make([]server.ChainHopProbeResult, 0, max(0, len(resolved)-1)),
 	}
 
-	anchorNode, pendingGWs, gwSegmentFailed := c.probeStepwiseTransitions(ctx, ch.EntryPort, ch.ClientInboundTag, resolved, upCtx.validURL, res)
+	anchorNode, pendingGWs, gwSegmentFailed := c.probeStepwiseTransitions(ctx, ch.EntryPort, ch.ClientInboundTag, resolved, upCtx.validURL, payloadOpts, res)
 	if ch.EgressMode == xray.ChainModeGateway && upCtx.egressGW != nil {
 		c.probeChainEgressGateway(ctx, anchorNode, upCtx.egressGW, upCtx.egressGWOutbound, pendingGWs, gwSegmentFailed, upCtx.validURL, res)
 	}
@@ -741,13 +754,59 @@ func (c *chainServiceAdapter) ProbeChain(ctx context.Context, actor string, id i
 	}
 
 	c.recordAudit(ctx, actor, "chain.probe", id, map[string]any{
-		"ok":          res.OK,
-		"status":      res.Status,
-		"degraded":    res.Degraded,
-		"egress_mode": ch.EgressMode,
-		"hop_count":   len(resolved),
+		"ok":            res.OK,
+		"status":        res.Status,
+		"degraded":      res.Degraded,
+		"payload_probe": payloadOpts.enabled,
+		"payload_bytes": payloadOpts.payloadBytes,
+		"egress_mode":   ch.EgressMode,
+		"hop_count":     len(resolved),
 	})
 	return res, nil
+}
+
+type chainPayloadProbeConfig struct {
+	enabled      bool
+	payloadBytes int
+	payloadURL   string
+}
+
+func (c *chainServiceAdapter) resolveChainPayloadProbeOptions(ctx context.Context, opts server.ChainProbeOptions) (chainPayloadProbeConfig, error) {
+	rawURL := strings.TrimSpace(opts.PayloadURL)
+	enabled := opts.PayloadProbe || opts.PayloadBytes > 0 || rawURL != ""
+	if !enabled {
+		return chainPayloadProbeConfig{}, nil
+	}
+	payloadBytes := opts.PayloadBytes
+	if payloadBytes == 0 {
+		if c.defaultTransitPayloadBytes >= proto.MinTransitPayloadBytes && c.defaultTransitPayloadBytes <= proto.MaxTransitPayloadBytes {
+			payloadBytes = c.defaultTransitPayloadBytes
+		} else {
+			payloadBytes = proto.DefaultTransitPayloadBytes
+		}
+	}
+	if payloadBytes < proto.MinTransitPayloadBytes || payloadBytes > proto.MaxTransitPayloadBytes {
+		return chainPayloadProbeConfig{}, fmt.Errorf("%w: payload_bytes must be between %d and %d", store.ErrInvalidInput, proto.MinTransitPayloadBytes, proto.MaxTransitPayloadBytes)
+	}
+	if rawURL == "" {
+		rawURL = strings.TrimSpace(c.defaultTransitPayloadURL)
+	}
+	if rawURL != "" {
+		valOpts, err := buildGatewayValidateOpts(ctx, c.store, c.resolveIPs)
+		if err != nil {
+			return chainPayloadProbeConfig{}, err
+		}
+		validURL, err := upstream.ValidateProbeURL(rawURL, valOpts)
+		if err != nil {
+			return chainPayloadProbeConfig{}, err
+		}
+		rawURL = validURL
+	}
+	return chainPayloadProbeConfig{
+		enabled:      true,
+		payloadBytes: payloadBytes,
+		payloadURL:   rawURL,
+	}, nil
 }
 
 func (c *chainServiceAdapter) prepareChainProbeUpstream(
@@ -879,6 +938,7 @@ func (c *chainServiceAdapter) probeStepwiseTransitions(
 	clientInboundTag string,
 	resolved []resolvedProbeHop,
 	validURL string,
+	payloadCfg chainPayloadProbeConfig,
 	res *server.ChainProbeResult,
 ) (store.Node, []json.RawMessage, bool) {
 	anchorNode := resolved[0].node
@@ -893,7 +953,7 @@ func (c *chainServiceAdapter) probeStepwiseTransitions(
 		switch {
 		case from.hop.IsNode() && to.hop.IsNode():
 			tf := normalizedNodeTransitFamily(to.hop.TransitFamily)
-			edge = c.probeSingleTransitEdgeWithDialers(ctx, entryPort, clientInboundTag, to.hop.HopOrder, anchorNode, from, to, tf, nil)
+			edge = c.probeSingleTransitEdgeWithDialers(ctx, entryPort, clientInboundTag, to.hop.HopOrder, anchorNode, from, to, tf, nil, payloadCfg)
 			anchorNode = to.node
 			pendingGWs = nil
 			gwSegmentFailed = false
@@ -911,7 +971,7 @@ func (c *chainServiceAdapter) probeStepwiseTransitions(
 			pendingGWs = append(pendingGWs, to.outboundJSON)
 
 		case from.hop.IsGateway() && to.hop.IsNode():
-			edge = c.probeGatewayToNodeTransition(ctx, anchorNode, from, to, pendingGWs, gwSegmentFailed)
+			edge = c.probeGatewayToNodeTransition(ctx, anchorNode, from, to, pendingGWs, gwSegmentFailed, payloadCfg)
 			anchorNode = to.node
 			pendingGWs = nil
 			gwSegmentFailed = false
@@ -994,6 +1054,7 @@ func (c *chainServiceAdapter) probeGatewayToNodeTransition(
 	to resolvedProbeHop,
 	pendingGWs []json.RawMessage,
 	gwSegmentFailed bool,
+	payloadCfg chainPayloadProbeConfig,
 ) server.ChainHopProbeResult {
 	tf := normalizedNodeTransitFamily(to.hop.TransitFamily)
 	switch {
@@ -1017,11 +1078,21 @@ func (c *chainServiceAdapter) probeGatewayToNodeTransition(
 		edge.Error = "skipped: previous gateway hop failed"
 		return edge
 	default:
-		edge := c.probeSingleTransitEdgeWithDialers(ctx, 0, "", to.hop.HopOrder, anchorNode, from, to, tf, pendingGWs)
+		edge := c.probeSingleTransitEdgeWithDialers(ctx, 0, "", to.hop.HopOrder, anchorNode, from, to, tf, pendingGWs, payloadCfg)
 		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
 		edge.ViaGatewayName = from.gw.Name
 		return edge
 	}
+}
+
+type transitProbeOutcome struct {
+	targetAddr   string
+	ok           bool
+	rttMs        int64
+	errMsg       string
+	failureStage string
+	bytesRead    int64
+	payloadStall bool
 }
 
 func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
@@ -1034,17 +1105,21 @@ func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 	to resolvedProbeHop,
 	tf string,
 	dialers []json.RawMessage,
+	payloadCfg chainPayloadProbeConfig,
 ) server.ChainHopProbeResult {
 	if xray.IsPreferTransitFamily(tf) {
-		return c.probePreferTransitEdgeWithDialers(ctx, entryPort, clientInboundTag, hopOrder, anchorNode, from, to, tf, dialers)
+		return c.probePreferTransitEdgeWithDialers(ctx, entryPort, clientInboundTag, hopOrder, anchorNode, from, to, tf, dialers, payloadCfg)
 	}
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
-	targetAddr, ok, rttMs, errMsg := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, tf, dialers)
-	edge.Target = targetAddr
-	edge.OK = ok
-	edge.RTTMs = rttMs
-	edge.Error = errMsg
-	if ok {
+	out := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, tf, dialers, payloadCfg)
+	edge.Target = out.targetAddr
+	edge.OK = out.ok
+	edge.RTTMs = out.rttMs
+	edge.Error = out.errMsg
+	edge.FailureStage = out.failureStage
+	edge.BytesRead = out.bytesRead
+	edge.PayloadStall = out.payloadStall
+	if out.ok {
 		edge.Status = "ok"
 		edge.ActiveFamily = tf
 	} else {
@@ -1063,48 +1138,70 @@ func (c *chainServiceAdapter) probePreferTransitEdgeWithDialers(
 	to resolvedProbeHop,
 	tf string,
 	dialers []json.RawMessage,
+	payloadCfg chainPayloadProbeConfig,
 ) server.ChainHopProbeResult {
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
 	primaryFam := xray.PrimaryTransitFamily(tf)
 	fallbackFam := xray.FallbackTransitFamily(tf)
 
-	primaryTarget, primaryOK, primaryRTT, primaryErr := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, primaryFam, dialers)
-	fallbackTarget, fallbackOK, fallbackRTT, fallbackErr := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, fallbackFam, dialers)
+	primary := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, primaryFam, dialers, payloadCfg)
+	fallback := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, fallbackFam, dialers, payloadCfg)
 
-	edge.PrimaryTarget = primaryTarget
-	edge.PrimaryOK = probeBoolPtr(primaryOK)
-	edge.PrimaryRTTMs = primaryRTT
-	edge.PrimaryError = primaryErr
-	edge.FallbackTarget = fallbackTarget
-	edge.FallbackOK = probeBoolPtr(fallbackOK)
-	edge.FallbackRTTMs = fallbackRTT
-	edge.FallbackError = fallbackErr
+	edge.PrimaryTarget = primary.targetAddr
+	edge.PrimaryOK = probeBoolPtr(primary.ok)
+	edge.PrimaryRTTMs = primary.rttMs
+	edge.PrimaryError = primary.errMsg
+	edge.PrimaryFailureStage = primary.failureStage
+	edge.PrimaryBytesRead = primary.bytesRead
+	edge.PrimaryPayloadStall = primary.payloadStall
+	edge.FallbackTarget = fallback.targetAddr
+	edge.FallbackOK = probeBoolPtr(fallback.ok)
+	edge.FallbackRTTMs = fallback.rttMs
+	edge.FallbackError = fallback.errMsg
+	edge.FallbackFailureStage = fallback.failureStage
+	edge.FallbackBytesRead = fallback.bytesRead
+	edge.FallbackPayloadStall = fallback.payloadStall
 
 	switch {
-	case primaryOK:
+	case primary.ok:
 		edge.OK = true
 		edge.Degraded = false
 		edge.Status = "ok"
 		edge.ActiveFamily = primaryFam
-		edge.Target = primaryTarget
-		edge.RTTMs = primaryRTT
-	case fallbackOK:
+		edge.Target = primary.targetAddr
+		edge.RTTMs = primary.rttMs
+		edge.BytesRead = primary.bytesRead
+	case fallback.ok:
 		edge.OK = true
 		edge.Degraded = true
 		edge.Status = "degraded"
 		edge.ActiveFamily = fallbackFam
-		edge.Target = fallbackTarget
-		edge.RTTMs = fallbackRTT
-		edge.Error = sanitizeShortError(fmt.Sprintf("primary %s failed (%s); using fallback %s", primaryFam, primaryErr, fallbackFam))
+		edge.Target = fallback.targetAddr
+		edge.RTTMs = fallback.rttMs
+		edge.BytesRead = fallback.bytesRead
+		edge.Error = sanitizeShortError(fmt.Sprintf("primary %s failed (%s); using fallback %s", primaryFam, primary.errMsg, fallbackFam))
 	default:
 		edge.OK = false
 		edge.Degraded = false
 		edge.Status = "failed"
-		edge.Target = primaryTarget
+		edge.Target = primary.targetAddr
 		edge.RTTMs = 0
-		edge.Error = sanitizeShortError(fmt.Sprintf("primary %s failed (%s); fallback %s failed (%s)", primaryFam, primaryErr, fallbackFam, fallbackErr))
+		edge.FailureStage = pickPreferFailureStage(primary, fallback)
+		edge.PayloadStall = primary.payloadStall || fallback.payloadStall
+		edge.BytesRead = max(primary.bytesRead, fallback.bytesRead)
+		edge.Error = sanitizeShortError(fmt.Sprintf("primary %s failed (%s); fallback %s failed (%s)", primaryFam, primary.errMsg, fallbackFam, fallback.errMsg))
 	}
 	return edge
+}
+
+func pickPreferFailureStage(primary, fallback transitProbeOutcome) string {
+	if primary.failureStage == proto.TransitProbeStagePayload || fallback.failureStage == proto.TransitProbeStagePayload {
+		return proto.TransitProbeStagePayload
+	}
+	if primary.failureStage != "" {
+		return primary.failureStage
+	}
+	return fallback.failureStage
 }
 
 func (c *chainServiceAdapter) probeConcreteTransitTarget(
@@ -1115,23 +1212,36 @@ func (c *chainServiceAdapter) probeConcreteTransitTarget(
 	to resolvedProbeHop,
 	concreteFamily string,
 	dialers []json.RawMessage,
-) (targetAddr string, ok bool, rttMs int64, errMsg string) {
+	payloadCfg chainPayloadProbeConfig,
+) transitProbeOutcome {
 	req, addr, resolveErr := resolveTransitProbeTarget(entryPort, clientInboundTag, anchorNode, to, concreteFamily, dialers)
 	if resolveErr != "" {
-		return addr, false, 0, resolveErr
+		return transitProbeOutcome{targetAddr: addr, errMsg: resolveErr}
+	}
+	if payloadCfg.enabled && req.Mode != proto.TransitProbeModeTCP {
+		req.PayloadBytes = payloadCfg.payloadBytes
+		req.PayloadURL = payloadCfg.payloadURL
 	}
 	resp, err := c.syncer.ProbeTransitEdgeWithRequest(ctx, anchorNode, req, dialers)
 	if err != nil {
-		return addr, false, 0, sanitizeShortError(err.Error())
+		return transitProbeOutcome{targetAddr: addr, errMsg: sanitizeShortError(err.Error())}
 	}
 	if resp == nil {
-		return addr, false, 0, "probe returned empty response"
+		return transitProbeOutcome{targetAddr: addr, errMsg: "probe returned empty response"}
 	}
 	errStr := sanitizeShortError(resp.Error)
 	if !resp.OK && errStr == "" {
 		errStr = "probe reported failure"
 	}
-	return addr, resp.OK, resp.RTTMs, errStr
+	return transitProbeOutcome{
+		targetAddr:   addr,
+		ok:           resp.OK,
+		rttMs:        resp.RTTMs,
+		errMsg:       errStr,
+		failureStage: resp.FailureStage,
+		bytesRead:    resp.BytesRead,
+		payloadStall: resp.PayloadStall,
+	}
 }
 
 func resolveHopProbeEndpointMeta(

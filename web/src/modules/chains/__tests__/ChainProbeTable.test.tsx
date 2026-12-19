@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
-import { renderWithProviders } from '@/test/testUtils';
+import { createUser, renderWithProviders } from '@/test/testUtils';
 import { ChainProbeTable } from '../ui/ChainProbeTable';
 import { makeGateway, makeNode } from './fixtures';
 
@@ -347,5 +347,103 @@ describe('ChainProbeTable', () => {
       />,
     );
     expect(screen.getByText('[2001:db8::55]:1080 · socks')).toBeInTheDocument();
+  });
+
+  it('distinguishes payload stall (16 KiB), handshake failure, and non-stall payload error and wires toggle', async () => {
+    const user = createUser();
+    const onPayloadProbeChange = vi.fn();
+    const probeResult: ChainProbeResultDTO = {
+      chain_id: MULTI_CHAIN.id,
+      ok: false,
+      status: 'failed',
+      payload_probe: true,
+      payload_bytes: 65536,
+      error: 'payload transfer stalled after 16384/65536 bytes: context deadline exceeded',
+      hops: [
+        {
+          hop_order: 1,
+          from_kind: 'node',
+          to_kind: 'node',
+          from_node_id: 1,
+          from_gateway_id: null,
+          from_node_name: 'edge-ru-01',
+          from_gateway_name: null,
+          to_node_id: 2,
+          to_gateway_id: null,
+          to_node_name: 'core-nl-02',
+          to_gateway_name: null,
+          transit_family: 'ipv4',
+          target: '198.51.100.2:8444',
+          ok: false,
+          status: 'failed',
+          rtt_ms: 1004,
+          failure_stage: 'payload',
+          bytes_read: 16384,
+          payload_stall: true,
+          error: 'payload transfer stalled after 16384/65536 bytes: context deadline exceeded',
+        },
+        {
+          hop_order: 2,
+          from_kind: 'node',
+          to_kind: 'node',
+          from_node_id: 2,
+          from_gateway_id: null,
+          from_node_name: 'core-nl-02',
+          from_gateway_name: null,
+          to_node_id: 3,
+          to_gateway_id: null,
+          to_node_name: 'exit-de-03',
+          to_gateway_name: null,
+          transit_family: 'ipv4',
+          target: '203.0.113.3:8444',
+          ok: false,
+          status: 'failed',
+          rtt_ms: 25,
+          failure_stage: 'handshake',
+          error: 'tls: protocol version not supported',
+        },
+        {
+          hop_order: 3,
+          from_kind: 'node',
+          to_kind: 'node',
+          from_node_id: 3,
+          from_gateway_id: null,
+          from_node_name: 'exit-de-03',
+          from_gateway_name: null,
+          to_node_id: 4,
+          to_gateway_id: null,
+          to_node_name: 'exit-nl-04',
+          to_gateway_name: null,
+          transit_family: 'ipv4',
+          target: '192.0.2.4:8444',
+          ok: false,
+          status: 'failed',
+          rtt_ms: 40,
+          failure_stage: 'payload',
+          payload_stall: false,
+          error: 'payload probe returned HTTP 404',
+        },
+      ],
+    };
+
+    renderWithProviders(
+      <ChainProbeTable
+        chain={MULTI_CHAIN}
+        nodes={NODES}
+        gateways={GATEWAYS}
+        probeResult={probeResult}
+        payloadProbe={false}
+        onPayloadProbeChange={onPayloadProbeChange}
+      />,
+    );
+
+    const table = screen.getByRole('table');
+    expect(screen.getByText(/Payload 64 KiB/)).toBeInTheDocument();
+    expect(within(table).getByText(/Payload stream stalled \(16384 B\)/)).toBeInTheDocument();
+    expect(within(table).getByText(/Handshake failure/)).toBeInTheDocument();
+    expect(within(table).getByText(/Payload transfer error/)).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('chain-payload-probe-toggle'));
+    expect(onPayloadProbeChange).toHaveBeenCalledWith(true);
   });
 });

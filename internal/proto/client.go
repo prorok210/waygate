@@ -343,7 +343,7 @@ func validateProbeTransitMode(req ProbeTransitRequest) error {
 		if strings.TrimSpace(req.SNI) == "" {
 			return fmt.Errorf("%w: sni is required", ErrInvalidRequest)
 		}
-		return nil
+		return validateProbeTransitPayload(req)
 	case TransitProbeModeTCP:
 		if strings.TrimSpace(req.TargetHost) != "" {
 			return fmt.Errorf("%w: target_host is not supported in tcp transit probe mode", ErrInvalidRequest)
@@ -351,10 +351,26 @@ func validateProbeTransitMode(req ProbeTransitRequest) error {
 		if len(req.DialerOutboundJSON) > 0 || len(req.DialerChainJSON) > 0 {
 			return fmt.Errorf("%w: dialers are not supported in tcp transit probe mode", ErrInvalidRequest)
 		}
+		if req.PayloadBytes != 0 || strings.TrimSpace(req.PayloadURL) != "" {
+			return fmt.Errorf("%w: payload probing is not supported in tcp transit probe mode", ErrInvalidRequest)
+		}
 		return nil
 	default:
 		return fmt.Errorf("%w: unsupported transit probe mode", ErrInvalidRequest)
 	}
+}
+
+func validateProbeTransitPayload(req ProbeTransitRequest) error {
+	if req.PayloadBytes != 0 && (req.PayloadBytes < MinTransitPayloadBytes || req.PayloadBytes > MaxTransitPayloadBytes) {
+		return fmt.Errorf("%w: payload_bytes must be 0 or between %d and %d", ErrInvalidRequest, MinTransitPayloadBytes, MaxTransitPayloadBytes)
+	}
+	trimmedURL := strings.TrimSpace(req.PayloadURL)
+	if trimmedURL != "" {
+		if trimmedURL != req.PayloadURL || len(trimmedURL) > 2048 {
+			return fmt.Errorf("%w: payload_url must be a trimmed URL up to 2048 characters", ErrInvalidRequest)
+		}
+	}
+	return nil
 }
 
 func validateOptionalJSONField(field string, raw json.RawMessage) error {
