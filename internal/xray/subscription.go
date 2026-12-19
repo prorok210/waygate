@@ -356,12 +356,14 @@ func applySingboxNonVLESSFields(base *SubscriptionEndpoint, entryVN validatedNod
 	base.TLSInsecure = inb.tlsInsecure
 	switch inb.protocol {
 	case ClientProtocolHysteria2:
+		base.Fingerprint = ""
 		base.PortHopping = inb.portHopping
 		base.Obfs = inb.obfs
 		base.ObfsPassword = inb.obfsPassword
 		base.UpMbps = inb.upMbps
 		base.DownMbps = inb.downMbps
 	case ClientProtocolTUIC:
+		base.Fingerprint = ""
 		base.CongestionControl = firstSubNonEmpty(inb.congestionControl, SingboxDefaultCongestionCtrl)
 		base.UDPRelayMode = "native"
 		base.ZeroRTTHandshake = inb.zeroRTTHandshake

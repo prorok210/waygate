@@ -570,6 +570,10 @@ type normalizedEndpoint struct {
 	entryCoreType            string
 }
 
+func (ep normalizedEndpoint) supportsUTLS() bool {
+	return ep.protocol != ProtocolHysteria2 && ep.protocol != ProtocolTUIC
+}
+
 func (ep normalizedEndpoint) effectivePassword(fallback string) string {
 	if ep.password != "" {
 		return ep.password
@@ -756,7 +760,9 @@ func populateEndpointSecurityAndTransport(ne *normalizedEndpoint, ep Endpoint) e
 	}
 	ne.security = security
 	ne.sni = ep.SNI
-	ne.fingerprint = fp
+	if ne.supportsUTLS() {
+		ne.fingerprint = fp
+	}
 	ne.publicKey = ep.PublicKey
 	ne.shortID = ep.ShortID
 	ne.spiderX = ep.SpiderX
