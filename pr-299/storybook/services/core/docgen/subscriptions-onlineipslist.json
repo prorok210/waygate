@@ -1,0 +1,159 @@
+{
+  "components": {
+    "subscriptions-onlineipslist": {
+      "id": "subscriptions-onlineipslist",
+      "path": "./src/modules/subscriptions/ui/OnlineIpsList.stories.tsx",
+      "name": "OnlineIpsList",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "OnlineIpsList",
+        "exportName": "OnlineIpsList",
+        "filePath": "src/modules/subscriptions/ui/OnlineIpsList.tsx",
+        "props": {
+          "ips": {
+            "name": "ips",
+            "required": true,
+            "type": {
+              "name": "readonly string[]",
+              "element": {
+                "name": "string"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OnlineIpsListProps",
+              "fileName": "src/modules/subscriptions/ui/OnlineIpsList.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OnlineIpsListProps",
+                "fileName": "src/modules/subscriptions/ui/OnlineIpsList.tsx"
+              }
+            ]
+          },
+          "maxVisible": {
+            "name": "maxVisible",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "3"
+            },
+            "parent": {
+              "name": "OnlineIpsListProps",
+              "fileName": "src/modules/subscriptions/ui/OnlineIpsList.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OnlineIpsListProps",
+                "fileName": "src/modules/subscriptions/ui/OnlineIpsList.tsx"
+              }
+            ]
+          },
+          "offlineLabel": {
+            "name": "offlineLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OnlineIpsListProps",
+              "fileName": "src/modules/subscriptions/ui/OnlineIpsList.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OnlineIpsListProps",
+                "fileName": "src/modules/subscriptions/ui/OnlineIpsList.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OnlineIpsListProps",
+              "fileName": "src/modules/subscriptions/ui/OnlineIpsList.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OnlineIpsListProps",
+                "fileName": "src/modules/subscriptions/ui/OnlineIpsList.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "ips": {
+          "name": "ips",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly string[]",
+            "name": "array",
+            "value": {
+              "name": "string"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly string[]"
+            }
+          }
+        },
+        "maxVisible": {
+          "name": "maxVisible",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            },
+            "defaultValue": {
+              "summary": "3"
+            }
+          }
+        },
+        "offlineLabel": {
+          "name": "offlineLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
