@@ -443,6 +443,21 @@ func applyParsedTransitXHTTP(p *parsedTransitInbound, raw rawTransitInboundHints
 	return nil
 }
 
+// CompatibleSingboxToXrayTransitPriority returns the deterministic auto-selection
+// priority for a sing-box -> Xray transit transport (grpc -> ws -> vision).
+func CompatibleSingboxToXrayTransitPriority(transport string) (int, bool) {
+	switch strings.ToLower(strings.TrimSpace(transport)) {
+	case TransitTransportGRPC:
+		return 0, true
+	case TransitTransportWS:
+		return 1, true
+	case TransitTransportVision:
+		return 2, true
+	default:
+		return 0, false
+	}
+}
+
 func resolveNodeTransitInbound(vn validatedNode, tag string, td transportDefaults) (resolvedTransitInbound, error) {
 	trimmed := strings.TrimSpace(tag)
 	if trimmed == "" {
@@ -454,6 +469,51 @@ func resolveNodeTransitInbound(vn validatedNode, tag string, td transportDefault
 		}
 	}
 	return resolvedTransitInbound{}, fmt.Errorf("xray: node %q has no transit_inbound with tag %q", vn.cfg.Name, trimmed)
+}
+
+func resolveEffectiveNodeTransitInbound(
+	prevCoreType string,
+	vn validatedNode,
+	transitFamily, tag string,
+	td transportDefaults,
+) (resolvedTransitInbound, error) {
+	trimmed := strings.TrimSpace(tag)
+	if trimmed != "" {
+		return resolveNodeTransitInbound(vn, trimmed, td)
+	}
+	primary, err := resolvePrimaryTransitInbound(vn, td)
+	if err != nil {
+		return resolvedTransitInbound{}, err
+	}
+	if prevCoreType != CoreTypeSingbox || vn.coreType != CoreTypeXray || transitFamily == TransitFamilyWG0 {
+		return primary, nil
+	}
+	if _, ok := CompatibleSingboxToXrayTransitPriority(primary.transport); ok && primary.enabled {
+		return primary, nil
+	}
+	if bestIdx := pickBestCompatibleParsedTransitInbound(vn.hints.transitInbounds); bestIdx >= 0 {
+		return resolveNamedTransitInbound(vn, vn.hints.transitInbounds[bestIdx], td)
+	}
+	return primary, nil
+}
+
+func pickBestCompatibleParsedTransitInbound(items []parsedTransitInbound) int {
+	bestIdx := -1
+	bestPrio := 0
+	for i, item := range items {
+		if !item.enabled {
+			continue
+		}
+		prio, ok := CompatibleSingboxToXrayTransitPriority(item.transport)
+		if !ok {
+			continue
+		}
+		if bestIdx == -1 || prio < bestPrio || (prio == bestPrio && item.tag < items[bestIdx].tag) {
+			bestIdx = i
+			bestPrio = prio
+		}
+	}
+	return bestIdx
 }
 
 func resolvePrimaryTransitInbound(vn validatedNode, td transportDefaults) (resolvedTransitInbound, error) {

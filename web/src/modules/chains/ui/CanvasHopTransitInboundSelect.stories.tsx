@@ -65,9 +65,30 @@ const XRAY_EXIT_MULTI: NodeDTO = {
   ],
 };
 
-const ALL_NODES = [SB_ENTRY, XRAY_EXIT_MULTI];
+const XRAY_EXIT_XHTTP_ONLY: NodeDTO = {
+  ...MOCK_NODES[0]!,
+  id: 403,
+  name: 'xray-exit-xhttp-only',
+  core_type: 'xray',
+  public_ipv4: '198.51.100.43',
+  public_ipv6: '2001:db8::43',
+  wg_ip: '10.250.0.43',
+  transit_port: 8444,
+  transit_transport: 'xhttp',
+  core_config: { transit_port: 8444, transit_transport: 'xhttp' },
+  transit_inbounds: undefined,
+};
 
-function renderCrossCore(transitInboundTag: string) {
+const ALL_NODES = [SB_ENTRY, XRAY_EXIT_MULTI, XRAY_EXIT_XHTTP_ONLY];
+
+function renderCrossCore(
+  transitInboundTag: string,
+  targetNode: NodeDTO = XRAY_EXIT_MULTI,
+  options: {
+    onCreateCompatibleTransit?: (nodeId: number) => void;
+    creatingTransitNodeId?: number | null;
+  } = {},
+) {
   const draft: ChainDraft = {
     name: 'sb-to-xray-cross-core',
     label: 'sing-box → Xray',
@@ -89,7 +110,7 @@ function renderCrossCore(transitInboundTag: string) {
       {
         clientKey: 'h1',
         kind: 'node',
-        nodeId: XRAY_EXIT_MULTI.id,
+        nodeId: targetNode.id,
         gatewayId: null,
         transitFamily: 'ipv4',
         transitInboundTag,
@@ -115,11 +136,13 @@ function renderCrossCore(transitInboundTag: string) {
         isDragging={false}
         dropSlot={null}
         dropCardIdx={null}
+        creatingTransitNodeId={options.creatingTransitNodeId ?? null}
         onAddHop={fn()}
         onHopChange={fn()}
         onMoveLeft={fn()}
         onMoveRight={fn()}
         onRemoveHop={fn()}
+        onCreateCompatibleTransit={options.onCreateCompatibleTransit}
       />
     </DndContext>
   );
@@ -139,12 +162,38 @@ export const CompatibleNamedTransit = meta.story({
   },
 });
 
-export const IncompatiblePrimaryXhttpError = meta.story({
+export const AutoModeResolvedCompatible = meta.story({
   render: () => renderCrossCore(''),
   play: async ({ canvas }) => {
     await expect(canvas.getByTestId('hop-transit-inbound-1')).toBeVisible();
+    await expect(canvas.getByTestId('hop-transit-inbound-auto-resolved-1')).toHaveTextContent(
+      /sb-vision-8445/,
+    );
+    await expect(canvas.getByText(/Routing graph valid/i)).toBeVisible();
+  },
+});
+
+export const NoCompatibleTransitCreateAction = meta.story({
+  render: () =>
+    renderCrossCore('', XRAY_EXIT_XHTTP_ONLY, {
+      onCreateCompatibleTransit: fn(),
+    }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('hop-transit-inbound-1')).toBeVisible();
+    await expect(canvas.getByTestId('hop-create-compatible-transit-1')).toBeVisible();
     const alerts = canvas.getAllByRole('alert');
     await expect(alerts.some((el) => /xhttp/i.test(el.textContent ?? ''))).toBe(true);
+  },
+});
+
+export const CreatingCompatibleTransitLoading = meta.story({
+  render: () =>
+    renderCrossCore('', XRAY_EXIT_XHTTP_ONLY, {
+      onCreateCompatibleTransit: fn(),
+      creatingTransitNodeId: XRAY_EXIT_XHTTP_ONLY.id,
+    }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('hop-create-compatible-transit-1')).toBeDisabled();
   },
 });
 
@@ -159,8 +208,20 @@ export const MissingTagError = meta.story({
 
 export const RussianLocale = meta.story({
   globals: { locale: 'ru' },
-  render: () => renderCrossCore('sb-vision-8445'),
+  render: () => renderCrossCore(''),
   play: async ({ canvas }) => {
     await expect(canvas.getByTestId('hop-transit-inbound-1')).toBeVisible();
+    await expect(canvas.getByTestId('hop-transit-inbound-auto-resolved-1')).toBeVisible();
+  },
+});
+
+export const RussianLocaleCreateAction = meta.story({
+  globals: { locale: 'ru' },
+  render: () =>
+    renderCrossCore('', XRAY_EXIT_XHTTP_ONLY, {
+      onCreateCompatibleTransit: fn(),
+    }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('hop-create-compatible-transit-1')).toBeVisible();
   },
 });

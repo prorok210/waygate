@@ -2210,7 +2210,7 @@ export type components = {
             node_name: string;
             transit_family: components["schemas"]["ChainHopTransitFamily"];
             /**
-             * @description Target node named transit inbound slug (`""` selects the primary/default transit inbound). Always empty on hop 0, gateway hops, and `wg0` hops.
+             * @description Target node named transit inbound slug (`""` uses auto mode: primary transit inbound when compatible, or for non-`wg0` `sing-box -> xray` edges the best enabled compatible transit inbound in priority order `grpc -> ws -> vision`). Always empty on hop 0, gateway hops, and `wg0` hops.
              * @example
              */
             transit_inbound_tag: string;
@@ -2226,7 +2226,7 @@ export type components = {
             node_id?: number | null;
             /** @description Applies to the incoming transit edge from `hop_order - 1` to this hop; must be empty on `hop_order: 0`. */
             transit_family?: components["schemas"]["ChainHopTransitFamily"];
-            /** @description Optional named transit inbound slug on the target node (`""` or omitted selects the primary/default transit inbound). Must be empty on `hop_order: 0`, gateway hops, and `wg0` hops. */
+            /** @description Optional named transit inbound slug on the target node (`""` or omitted uses auto mode: primary transit inbound when compatible, or for non-`wg0` `sing-box -> xray` edges the best enabled compatible transit inbound in priority order `grpc -> ws -> vision`). Must be empty on `hop_order: 0`, gateway hops, and `wg0` hops. */
             transit_inbound_tag?: string;
             transit_uuid?: string;
         };

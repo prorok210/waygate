@@ -2499,8 +2499,11 @@ func checkNodeInboundsForSingleChain(
 		if i <= termIdx && !hasEntryInboundForChain(coreType, activeInbounds, c.EntryPort, c.ClientInboundTag) {
 			return false
 		}
-		if i > termIdx && !hasTransitInboundForFamilyAndTag(activeInbounds, h.TransitFamily, h.TransitInboundTag) {
-			return false
+		if i > termIdx {
+			effTag := resolveEffectiveTransitTagForSync(prevHopCoreType(hops, i, nodeByID), *node, h.TransitFamily, h.TransitInboundTag)
+			if !hasTransitInboundForFamilyAndTag(activeInbounds, h.TransitFamily, effTag) {
+				return false
+			}
 		}
 	}
 	return true
@@ -2808,7 +2811,7 @@ func collectSingleOutgoingEdge(
 		return false
 	}
 	srcNode := nodeByID[hops[startIdx].NodeIDValue()]
-	transitInboundTag := strings.TrimSpace(nextHop.TransitInboundTag)
+	transitInboundTag := resolveEffectiveTransitTagForSync(normalizeNodeCoreType(srcNode.CoreType), nextNode, fam, nextHop.TransitInboundTag)
 	edgePort := 0
 	if normalizeNodeCoreType(srcNode.CoreType) == core.CoreTypeHAProxy {
 		edgePort = resolveL4ProbePort(entryPort, clientInboundTag, nextNode)
@@ -2993,6 +2996,33 @@ func resolveHopDialerChain(chainID int64, gwHops []store.ChainHop, resolveDialer
 		dialers = append(dialers, outbound)
 	}
 	return dialers, nil
+}
+
+func prevHopCoreType(hops []store.ChainHop, idx int, nodeByID map[int64]store.Node) string {
+	if idx <= 0 || !hops[idx-1].IsNode() {
+		return ""
+	}
+	prevNode, ok := nodeByID[hops[idx-1].NodeIDValue()]
+	if !ok {
+		return ""
+	}
+	return normalizeNodeCoreType(prevNode.CoreType)
+}
+
+func resolveEffectiveTransitTagForSync(prevCoreType string, nextNode store.Node, family, rawTag string) string {
+	trimmed := strings.TrimSpace(rawTag)
+	if trimmed != "" || prevCoreType != core.CoreTypeSingbox || normalizeNodeCoreType(nextNode.CoreType) != core.CoreTypeXray || family == xray.TransitFamilyWG0 {
+		return trimmed
+	}
+	inbounds, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToXrayNodeConfig(nextNode)))
+	if err != nil {
+		return trimmed
+	}
+	desc, ok := core.ResolveEffectiveTransitInbound(inbounds, prevCoreType, core.CoreTypeXray, family, trimmed)
+	if !ok {
+		return trimmed
+	}
+	return desc.Tag
 }
 
 func resolveHopProbePortForKey(nextNode store.Node, transitInboundTag, family string) int {

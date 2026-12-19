@@ -1274,7 +1274,7 @@ func resolveHopProbeEndpointMeta(
 	if tf == xray.TransitFamilyWG0 {
 		return port, nil, false
 	}
-	resolved, ok := resolveNodeTransitInboundDescriptor(to.node, to.hop.TransitInboundTag)
+	resolved, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, to.hop.TransitInboundTag)
 	if !ok {
 		return port, nil, false
 	}
@@ -1364,11 +1364,20 @@ func overrideTransitProbeHost(targetIP string, tin *core.TransitInboundDescripto
 }
 
 func resolveNodeTransitInboundDescriptor(n store.Node, tag string) (core.TransitInboundDescriptor, bool) {
-	descs, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphNodeConfig(n)))
+	return resolveEffectiveTransitInboundDescriptor(nil, n, "", tag)
+}
+
+func resolveEffectiveTransitInboundDescriptor(from *store.Node, to store.Node, tf, tag string) (core.TransitInboundDescriptor, bool) {
+	descs, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphNodeConfig(to)))
 	if err != nil {
 		return core.TransitInboundDescriptor{}, false
 	}
-	return core.FindTransitInbound(descs, tag)
+	prevCoreType := ""
+	if from != nil {
+		prevCoreType = core.NodeContextFromNode(storeNodeToGraphNodeConfig(*from)).EffectiveCoreType()
+	}
+	curCoreType := core.NodeContextFromNode(storeNodeToGraphNodeConfig(to)).EffectiveCoreType()
+	return core.ResolveEffectiveTransitInbound(descs, prevCoreType, curCoreType, tf, tag)
 }
 
 func (c *chainServiceAdapter) probeGatewayOutboundWithDialers(
@@ -1985,7 +1994,7 @@ func (c *chainServiceAdapter) validateChainGateway(ctx context.Context, chain *s
 
 func validateTransitFamilyNodes(from *store.Node, to store.Node, tf, transitInboundTag string) error {
 	if tf != xray.TransitFamilyWG0 {
-		if tin, ok := resolveNodeTransitInboundDescriptor(to, transitInboundTag); ok {
+		if tin, ok := resolveEffectiveTransitInboundDescriptor(from, to, tf, transitInboundTag); ok {
 			if tin.SecurityMode == xray.SecurityModeNone || tin.CDNHost != "" {
 				return nil
 			}

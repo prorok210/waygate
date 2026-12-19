@@ -1,11 +1,15 @@
-import type { NodeDTO, TransitInboundDescriptor, XraySecurityMode } from '@/api/types';
+import type { ChainHopTransitFamily, NodeDTO, TransitInboundDescriptor, XraySecurityMode } from '@/api/types';
 import type { ChainDraft, ChainHopDraft, GraphValidationIssue } from './chainDraft';
 import { getNodeCoreType, isClientTerminatingCore, isNodeCoreConfiguredForChain } from './chainDraft';
 import { resolveTerminatingHopIdx } from './haproxyValidation';
 
 const DEFAULT_TRANSIT_PORT = 8444;
 const DEFAULT_PUBLIC_PORT = 443;
-const SINGBOX_TO_XRAY_ALLOWED = new Set(['vision', 'ws', 'grpc']);
+const SINGBOX_TO_XRAY_PRIORITY: Readonly<Record<string, number>> = {
+  grpc: 0,
+  ws: 1,
+  vision: 2,
+};
 
 function readPosInt(val: unknown): number | undefined {
   return typeof val === 'number' && Number.isFinite(val) && val > 0 ? Math.trunc(val) : undefined;
@@ -17,8 +21,13 @@ function normalizeSecMode(raw: unknown): XraySecurityMode {
   return 'reality';
 }
 
+export function getSingboxToXrayTransitPriority(transport: string): number | null {
+  const prio = SINGBOX_TO_XRAY_PRIORITY[transport.trim().toLowerCase()];
+  return prio === undefined ? null : prio;
+}
+
 export function isCompatibleSingboxToXrayTransport(transport: string): boolean {
-  return SINGBOX_TO_XRAY_ALLOWED.has(transport.trim().toLowerCase());
+  return getSingboxToXrayTransitPriority(transport) !== null;
 }
 
 export function synthesizePrimaryTransitInbound(node: NodeDTO): TransitInboundDescriptor {
@@ -131,21 +140,106 @@ export function resolveNodeTransitInbound(
   return list.find((t) => t.tag === trimmed) ?? null;
 }
 
+export interface EffectiveTransitInboundResult {
+  descriptor: TransitInboundDescriptor | null;
+  isAutoMode: boolean;
+  isAutoFallback: boolean;
+  hasCompatibleTransit: boolean;
+}
+
+export function selectBestCompatibleTransitInbound(
+  targetNode: NodeDTO | null | undefined,
+): TransitInboundDescriptor | null {
+  const list = getNodeTransitInbounds(targetNode);
+  let best: TransitInboundDescriptor | null = null;
+  let bestPrio = Number.POSITIVE_INFINITY;
+  for (const item of list) {
+    if (!item.enabled) continue;
+    const prio = getSingboxToXrayTransitPriority(item.transport);
+    if (prio === null) continue;
+    if (best === null || prio < bestPrio || (prio === bestPrio && item.tag < best.tag)) {
+      best = item;
+      bestPrio = prio;
+    }
+  }
+  return best;
+}
+
+export function resolveEffectiveNodeTransitInbound(params: {
+  prevNode?: NodeDTO | null;
+  targetNode: NodeDTO | null | undefined;
+  transitFamily?: ChainHopTransitFamily;
+  tag?: string | null;
+}): EffectiveTransitInboundResult {
+  const { prevNode, targetNode, transitFamily, tag } = params;
+  const trimmed = (tag ?? '').trim();
+  if (trimmed !== '') {
+    const explicit = resolveNodeTransitInbound(targetNode, trimmed);
+    return {
+      descriptor: explicit,
+      isAutoMode: false,
+      isAutoFallback: false,
+      hasCompatibleTransit: Boolean(
+        explicit?.enabled &&
+        (getNodeCoreType(prevNode) !== 'singbox' ||
+          getNodeCoreType(targetNode) !== 'xray' ||
+          transitFamily === 'wg0' ||
+          isCompatibleSingboxToXrayTransport(explicit.transport)),
+      ),
+    };
+  }
+  const primary = resolveNodeTransitInbound(targetNode, '');
+  const isCrossCore =
+    Boolean(prevNode) &&
+    getNodeCoreType(prevNode) === 'singbox' &&
+    getNodeCoreType(targetNode) === 'xray' &&
+    transitFamily !== 'wg0';
+  if (!isCrossCore) {
+    return {
+      descriptor: primary,
+      isAutoMode: true,
+      isAutoFallback: false,
+      hasCompatibleTransit: Boolean(primary?.enabled),
+    };
+  }
+  if (primary?.enabled && isCompatibleSingboxToXrayTransport(primary.transport)) {
+    return {
+      descriptor: primary,
+      isAutoMode: true,
+      isAutoFallback: false,
+      hasCompatibleTransit: true,
+    };
+  }
+  const best = selectBestCompatibleTransitInbound(targetNode);
+  if (best) {
+    return {
+      descriptor: best,
+      isAutoMode: true,
+      isAutoFallback: !best.is_default,
+      hasCompatibleTransit: true,
+    };
+  }
+  return {
+    descriptor: primary,
+    isAutoMode: true,
+    isAutoFallback: false,
+    hasCompatibleTransit: false,
+  };
+}
+
 export function findFirstCompatibleTransitInboundTag(
   prevNode: NodeDTO | null | undefined,
   targetNode: NodeDTO | null | undefined,
 ): string | null {
   if (!prevNode || !targetNode) return null;
   if (getNodeCoreType(prevNode) !== 'singbox' || getNodeCoreType(targetNode) !== 'xray') return null;
-  const list = getNodeTransitInbounds(targetNode);
-  const primary = list.find((t) => t.is_default || t.tag === '');
-  if (primary && isCompatibleSingboxToXrayTransport(primary.transport)) {
-    return null;
-  }
-  const compat = list.find(
-    (t) => !t.is_default && t.tag !== '' && t.enabled && isCompatibleSingboxToXrayTransport(t.transport),
-  );
-  return compat ? compat.tag : null;
+  const resolved = resolveEffectiveNodeTransitInbound({
+    prevNode,
+    targetNode,
+    transitFamily: 'ipv4',
+    tag: '',
+  });
+  return resolved.isAutoFallback && resolved.descriptor ? resolved.descriptor.tag : null;
 }
 
 export interface AutoSelectedTransitInbound {
@@ -299,7 +393,16 @@ export function validateHopTransitInbounds(params: {
       continue;
     }
 
-    const selected = resolveNodeTransitInbound(node, tag);
+    const prevHop = draft.hops[i - 1];
+    const prevNode =
+      prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
+    const effective = resolveEffectiveNodeTransitInbound({
+      prevNode,
+      targetNode: node,
+      transitFamily: hop.transitFamily,
+      tag,
+    });
+    const selected = effective.descriptor;
     if (tag !== '' && !selected) {
       issues.push({
         hopIndex: i,
@@ -316,10 +419,6 @@ export function validateHopTransitInbounds(params: {
       });
       continue;
     }
-
-    const prevHop = draft.hops[i - 1];
-    const prevNode =
-      prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
     if (
       prevNode &&
       getNodeCoreType(prevNode) === 'singbox' &&

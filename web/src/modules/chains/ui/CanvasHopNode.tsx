@@ -14,6 +14,7 @@ import { formatHopMetadataLine } from '../model/chainEntryPort';
 import { type ChainDragItemData, scaleSortableTransform } from '../model/dragHelpers';
 import { getHopGatewayOptions, getHopNodeOptions } from '../model/graphValidation';
 import { type InlineProbeState, stateToDataAttr } from '../model/probeStates';
+import { getHopTransitInboundControlState } from '../model/hopTransitInboundControl';
 import { getNodeTransitInbounds } from '../model/transitInboundValidation';
 import { CanvasHopTargetSelect } from './CanvasHopTargetSelect';
 import { CanvasHopTransitInboundSelect } from './CanvasHopTransitInboundSelect';
@@ -30,10 +31,12 @@ export interface CanvasHopNodeProps {
   probeState: InlineProbeState;
   isDragging: boolean;
   dropState: 'none' | 'valid' | 'invalid';
+  creatingTransitNodeId?: number | null;
   onChange: (index: number, next: ChainHopDraft) => void;
   onMoveLeft: (index: number) => void;
   onMoveRight: (index: number) => void;
   onRemove: (index: number) => void;
+  onCreateCompatibleTransit?: (nodeId: number) => void;
 }
 
 export function CanvasHopNode({
@@ -48,10 +51,12 @@ export function CanvasHopNode({
   probeState,
   isDragging,
   dropState,
+  creatingTransitNodeId = null,
   onChange,
   onMoveLeft,
   onMoveRight,
   onRemove,
+  onCreateCompatibleTransit,
 }: CanvasHopNodeProps) {
   const { t } = useI18n();
   const canvasScale = useCanvasScale();
@@ -115,13 +120,25 @@ export function CanvasHopNode({
   const hopIssues = issues.filter((issue) => issue.hopIndex === index);
   const wg0BlockedByGateway = isWg0ForbiddenAt(draft.hops, index);
   const recommendIpv6 = hop.kind === 'node' && isHAProxySourceHop(draft.hops, index, nodesById);
+  const prevHop = index > 0 ? draft.hops[index - 1] : undefined;
+  const prevNode =
+    prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
   const transitInbounds = getNodeTransitInbounds(selectedNode);
-  const showTransitInboundSelect =
-    index > 0 &&
-    !isTerminating &&
-    hop.kind === 'node' &&
-    hop.transitFamily !== 'wg0' &&
-    (transitInbounds.length > 1 || hop.transitInboundTag.trim() !== '');
+  const {
+    effective: effectiveTransit,
+    showSelect: showTransitInboundSelect,
+    showCreateAction: showCreateCompatibleAction,
+  } = getHopTransitInboundControlState({
+    index,
+    isTerminating,
+    hopKind: hop.kind,
+    transitFamily: hop.transitFamily,
+    transitInboundTag: hop.transitInboundTag,
+    transitInboundsCount: transitInbounds.length,
+    prevNode,
+    selectedNode,
+    hasCreateHandler: Boolean(onCreateCompatibleTransit),
+  });
 
   const roleLabel =
     role === 'client_termination'
@@ -184,6 +201,8 @@ export function CanvasHopNode({
     role,
     clientInboundTag: draft.clientInboundTag,
     transitInboundTag: hop.transitInboundTag,
+    prevNode,
+    transitFamily: hop.transitFamily,
   });
 
   const cardBorderClass = dragging
@@ -380,7 +399,16 @@ export function CanvasHopNode({
           index={index}
           value={hop.transitInboundTag}
           transitInbounds={transitInbounds}
+          resolvedInbound={effectiveTransit.descriptor}
+          isAutoFallback={effectiveTransit.isAutoFallback}
+          showCreateCompatibleAction={showCreateCompatibleAction}
+          creatingCompatible={selectedNode !== undefined && creatingTransitNodeId === selectedNode.id}
           onChange={(nextTag) => onChange(index, { ...hop, transitInboundTag: nextTag })}
+          onCreateCompatible={
+            selectedNode && onCreateCompatibleTransit
+              ? () => onCreateCompatibleTransit(selectedNode.id)
+              : undefined
+          }
         />
       ) : null}
 

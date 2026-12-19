@@ -33,7 +33,7 @@ import {
   useChainProbes,
 } from '@/modules/chains';
 import { gatewaysQueries } from '@/modules/gateways';
-import { nodesKeys, nodesQueries } from '@/modules/nodes';
+import { nodesKeys, nodesQueries, useQuickCreateTransitInbound } from '@/modules/nodes';
 import { subscriptionsKeys, subscriptionsQueries } from '@/modules/subscriptions';
 
 export interface ChainDetailPageProps {
@@ -113,6 +113,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
   }, [chain, subscriptions]);
 
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const quickTransit = useQuickCreateTransitInbound({ nodesById });
 
   const handleRequestBack = () => {
     if (builder.isDirty) {
@@ -371,11 +372,13 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
               disableSlotDroppables={builder.dnd.disableSlotDroppables}
               dropSlot={builder.dnd.dropSlot}
               dropCardIdx={builder.dnd.dropCardIdx}
+              creatingTransitNodeId={quickTransit.creatingNodeId}
               onAddHop={builder.handleAddHop}
               onHopChange={builder.handleHopChange}
               onMoveLeft={builder.handleMoveLeft}
               onMoveRight={builder.handleMoveRight}
               onRemoveHop={builder.handleRemoveHop}
+              onCreateCompatibleTransit={(nodeId) => quickTransit.createCompatibleTransit(nodeId)}
               onZoomScaleChange={builder.dnd.setCanvasScale}
               onClearProbe={probes.clearProbe}
             />

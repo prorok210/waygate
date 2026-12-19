@@ -685,7 +685,11 @@ func validateCrossCoreTransitHop(
 	vn validatedNode,
 	td transportDefaults,
 ) error {
-	tin, err := resolveNodeTransitInbound(vn, h.TransitInboundTag, td)
+	prevCoreType := ""
+	if idx > 0 && hops[idx-1].Kind == ChainHopKindNode {
+		prevCoreType = nodesByID[hops[idx-1].NodeID].coreType
+	}
+	tin, err := resolveEffectiveNodeTransitInbound(prevCoreType, vn, h.TransitFamily, h.TransitInboundTag, td)
 	if err != nil {
 		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
 	}
@@ -911,7 +915,7 @@ func validateChainNodeHop(
 	if h.HopOrder == 0 {
 		return validateEntryNodeHop(chainID, h, vn)
 	}
-	return validateChainNodeHopTransit(chainID, prevHop, *h, nodesByID, td)
+	return validateChainNodeHopTransit(chainID, prevHop, h, nodesByID, td)
 }
 
 func validateEntryNodeHop(chainID int64, h *ChainHopConfig, _ validatedNode) error {
@@ -927,32 +931,38 @@ func validateEntryNodeHop(chainID int64, h *ChainHopConfig, _ validatedNode) err
 func validateChainNodeHopTransit(
 	chainID int64,
 	prevHop *ChainHopConfig,
-	h ChainHopConfig,
+	h *ChainHopConfig,
 	nodesByID map[int64]validatedNode,
 	td transportDefaults,
 ) error {
 	var prevNode *NodeConfig
+	prevCoreType := ""
 	if prevHop != nil {
 		if prevHop.Kind == ChainHopKindGateway && h.TransitFamily == TransitFamilyWG0 {
 			return fmt.Errorf("xray: chain %d hop %d cannot use wg0 transit immediately after a gateway hop", chainID, h.HopOrder)
 		}
 		if prevHop.Kind == ChainHopKindNode {
-			prevCfg := nodesByID[prevHop.NodeID].cfg
+			prevVN := nodesByID[prevHop.NodeID]
+			prevCfg := prevVN.cfg
 			prevNode = &prevCfg
+			prevCoreType = prevVN.coreType
 		}
 	}
 	if h.TransitFamily == TransitFamilyWG0 && h.TransitInboundTag != "" {
 		return fmt.Errorf("xray: chain %d hop %d cannot specify transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
 	}
 	hopVN := nodesByID[h.NodeID]
-	tin, err := resolveNodeTransitInbound(hopVN, h.TransitInboundTag, td)
+	tin, err := resolveEffectiveNodeTransitInbound(prevCoreType, hopVN, h.TransitFamily, h.TransitInboundTag, td)
 	if err != nil {
 		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
 	}
 	if !tin.enabled {
 		return fmt.Errorf("xray: chain %d hop %d references disabled transit_inbound %q on node %q", chainID, h.HopOrder, tin.tag, hopVN.cfg.Name)
 	}
-	return validateChainTransitHop(h, prevNode, hopVN, tin, chainID)
+	if h.TransitInboundTag == "" && tin.tag != "" {
+		h.TransitInboundTag = tin.tag
+	}
+	return validateChainTransitHop(*h, prevNode, hopVN, tin, chainID)
 }
 
 func normalizeChainTransitFamily(family string) (string, error) {

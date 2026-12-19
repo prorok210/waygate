@@ -663,7 +663,7 @@ func validateGraphEdge(chainID int64, prev ResolvedHop, cur *ResolvedHop, requir
 		return fmt.Errorf("core: chain %d hop %d missing transit_uuid", chainID, cur.Hop.HopOrder)
 	}
 	if requireTransitUUID {
-		if err := resolveAndAttachTransitInbound(chainID, cur); err != nil {
+		if err := resolveAndAttachTransitInbound(chainID, prev, cur); err != nil {
 			return err
 		}
 	} else if cur.Hop.TransitInboundTag != "" {
@@ -675,7 +675,7 @@ func validateGraphEdge(chainID int64, prev ResolvedHop, cur *ResolvedHop, requir
 	return validateGraphEdgeTransitFamily(chainID, prev, *cur)
 }
 
-func resolveAndAttachTransitInbound(chainID int64, cur *ResolvedHop) error {
+func resolveAndAttachTransitInbound(chainID int64, prev ResolvedHop, cur *ResolvedHop) error {
 	if cur.Node == nil || cur.Driver == nil {
 		return nil
 	}
@@ -690,7 +690,17 @@ func resolveAndAttachTransitInbound(chainID int64, cur *ResolvedHop) error {
 	if err != nil {
 		return err
 	}
-	desc, found := FindTransitInbound(inbounds, cur.Hop.TransitInboundTag)
+	prevCoreType := ""
+	if prev.Node != nil {
+		prevCoreType = prev.Node.EffectiveCoreType()
+	}
+	desc, found := ResolveEffectiveTransitInbound(
+		inbounds,
+		prevCoreType,
+		cur.Node.EffectiveCoreType(),
+		cur.Hop.TransitFamily,
+		cur.Hop.TransitInboundTag,
+	)
 	if !found {
 		return fmt.Errorf("core: chain %d hop %d references unknown transit_inbound_tag %q on node %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitInboundTag, cur.Node.Node.Name)
 	}

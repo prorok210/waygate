@@ -238,10 +238,22 @@ export const chainsEn = {
   transitLabel: 'Transit',
   transitInboundLabel: 'Transit Inbound',
   transitInboundDefaultOption: 'Primary ({{transport}} · :{{port}})',
+  transitInboundAutoPrimaryOption: 'Auto · Primary ({{transport}} · :{{port}})',
+  transitInboundAutoResolvedOption: 'Auto → {{tag}} ({{transport}} · :{{port}})',
+  transitInboundAutoResolvedHint: 'Auto mode uses {{tag}} ({{transport}} · :{{port}})',
   transitInboundMissingOption: '{{tag}} (missing on node)',
   transitInboundDisabledSuffix: 'disabled',
   transitInboundAutoSelectedNotice:
     'Transit inbound auto-selected "{{tag}}" ({{transport}}) for sing-box → Xray compatibility.',
+  createCompatibleTransitBtn: 'Create compatible transit on node',
+  createCompatibleTransitCreating: 'Creating transit…',
+  createCompatibleTransitSuccess:
+    'Created transit inbound "{{tag}}" ({{transport}} · :{{port}}) on {{node}}.',
+  createCompatibleTransitApplyWarning:
+    'Transit inbound "{{tag}}" saved on {{node}}, but live apply reported an error: {{error}}',
+  createCompatibleTransitLimitError:
+    'Node {{node}} already has the maximum number of transit inbounds ({{max}}).',
+  createCompatibleTransitError: 'Failed to create compatible transit inbound on {{node}}: {{error}}',
   transitUuidLabel: 'Transit UUID',
   transitUuidEntryPlaceholder: 'Entry hop (none)',
   transitUuidGatewayPlaceholder: 'Not used for gateway',
