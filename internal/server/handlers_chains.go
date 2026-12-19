@@ -4,14 +4,17 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
@@ -50,7 +53,10 @@ type patchChainRequest struct {
 }
 
 type probeChainRequest struct {
-	ProbeURL string `json:"probe_url"`
+	ProbeURL     string `json:"probe_url"`
+	PayloadProbe bool   `json:"payload_probe"`
+	PayloadBytes int    `json:"payload_bytes"`
+	PayloadURL   string `json:"payload_url"`
 }
 
 func (s *Server) routeChains(w http.ResponseWriter, r *http.Request) {
@@ -239,12 +245,72 @@ func (s *Server) routeChainProbe(w http.ResponseWriter, r *http.Request) {
 		writeServiceUnavailable(w, "chain probe service is not configured")
 		return
 	}
-	res, err := s.chains.ProbeChain(r.Context(), ac.Admin.Username, id, strings.TrimSpace(req.ProbeURL))
+	opts, err := parseChainProbeOptions(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	var res *ChainProbeResult
+	if opts.PayloadProbe {
+		pp, ok := s.chains.(ChainPayloadProber)
+		if !ok {
+			writeServiceUnavailable(w, "chain payload probe is not supported")
+			return
+		}
+		res, err = pp.ProbeChainWithOptions(r.Context(), ac.Admin.Username, id, opts)
+	} else {
+		res, err = s.chains.ProbeChain(r.Context(), ac.Admin.Username, id, opts.ProbeURL)
+	}
 	if err != nil {
 		writeChainProbeError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func parseChainProbeOptions(req probeChainRequest) (ChainProbeOptions, error) {
+	if req.PayloadBytes != 0 && (req.PayloadBytes < proto.MinTransitPayloadBytes || req.PayloadBytes > proto.MaxTransitPayloadBytes) {
+		return ChainProbeOptions{}, fmt.Errorf("payload_bytes must be between %d and %d", proto.MinTransitPayloadBytes, proto.MaxTransitPayloadBytes)
+	}
+	payloadURL := strings.TrimSpace(req.PayloadURL)
+	if err := validateChainPayloadURL(payloadURL); err != nil {
+		return ChainProbeOptions{}, err
+	}
+	enabled := req.PayloadProbe || req.PayloadBytes > 0 || payloadURL != ""
+	payloadBytes := req.PayloadBytes
+	if enabled && payloadBytes == 0 {
+		payloadBytes = proto.DefaultTransitPayloadBytes
+	}
+	return ChainProbeOptions{
+		ProbeURL:     strings.TrimSpace(req.ProbeURL),
+		PayloadProbe: enabled,
+		PayloadBytes: payloadBytes,
+		PayloadURL:   payloadURL,
+	}, nil
+}
+
+func validateChainPayloadURL(payloadURL string) error {
+	if payloadURL == "" {
+		return nil
+	}
+	if hasControlChars(payloadURL) || len(payloadURL) > 2048 {
+		return errors.New("invalid payload_url")
+	}
+	if strings.HasPrefix(payloadURL, "/") {
+		if strings.HasPrefix(payloadURL, "//") || strings.ContainsAny(payloadURL, " \t\\") {
+			return errors.New("invalid payload_url")
+		}
+		parsed, err := url.ParseRequestURI(payloadURL)
+		if err != nil || parsed.Scheme != "" || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/") {
+			return errors.New("invalid payload_url")
+		}
+		return nil
+	}
+	parsed, err := url.Parse(payloadURL)
+	if err != nil || parsed.Scheme != "https" || strings.TrimSpace(parsed.Host) == "" {
+		return errors.New("payload_url must use https:// or a relative /path")
+	}
+	return nil
 }
 
 func buildChainFromCreateRequest(req createChainRequest) (*store.Chain, error) {
@@ -693,6 +759,8 @@ func writeChainProbeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, upstream.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "chain not found")
+	case errors.Is(err, store.ErrInvalidInput):
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	case isUpstreamValidationError(err):
 		writeUpstreamError(w, err)
 	default:

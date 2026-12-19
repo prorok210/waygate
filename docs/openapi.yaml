@@ -9088,12 +9088,29 @@ components:
           items:
             $ref: "#/components/schemas/ChainHopInput"
 
+    ChainProbeFailureStage:
+      type: string
+      enum: [handshake, payload]
+      description: Distinguishes connection/TLS handshake failures from mid-stream payload transfer failures.
+
     ProbeChainRequest:
       type: object
       additionalProperties: false
       properties:
         probe_url:
           type: string
+        payload_probe:
+          type: boolean
+          description: When true, downloads a bounded test payload (>= 32 KiB, default 64 KiB) over TLS transit hops to detect mid-stream connection stalls.
+        payload_bytes:
+          type: integer
+          minimum: 32768
+          maximum: 262144
+          description: Optional payload download target size in bytes (32 KiB to 256 KiB). Setting this enables payload_probe.
+        payload_url:
+          type: string
+          maxLength: 2048
+          description: Optional https:// URL or relative /path requested over the pinned TLS transit connection during payload probing. Full https:// hostnames align TLS SNI and HTTP Host.
 
     ChainHopProbeResultDTO:
       type: object
@@ -9174,6 +9191,15 @@ components:
           type: boolean
         error:
           type: string
+        failure_stage:
+          $ref: "#/components/schemas/ChainProbeFailureStage"
+        bytes_read:
+          type: integer
+          format: int64
+          description: Payload bytes received during a payload-transfer probe before completion or failure.
+        payload_stall:
+          type: boolean
+          description: True when handshake succeeded but payload transfer stalled, timed out, or ended prematurely.
         primary_target:
           type: string
         primary_ok:
@@ -9183,6 +9209,13 @@ components:
           format: int64
         primary_error:
           type: string
+        primary_failure_stage:
+          $ref: "#/components/schemas/ChainProbeFailureStage"
+        primary_bytes_read:
+          type: integer
+          format: int64
+        primary_payload_stall:
+          type: boolean
         fallback_target:
           type: string
         fallback_ok:
@@ -9192,6 +9225,13 @@ components:
           format: int64
         fallback_error:
           type: string
+        fallback_failure_stage:
+          $ref: "#/components/schemas/ChainProbeFailureStage"
+        fallback_bytes_read:
+          type: integer
+          format: int64
+        fallback_payload_stall:
+          type: boolean
 
     ChainProbeResultDTO:
       type: object
@@ -9207,6 +9247,12 @@ components:
         degraded:
           type: boolean
           description: True when all hops remain reachable but at least one prefer hop failed over to its fallback family.
+        payload_probe:
+          type: boolean
+          description: True when the probe executed bounded payload transfers on TLS transit edges.
+        payload_bytes:
+          type: integer
+          description: Target payload download size in bytes when payload_probe is true.
         hops:
           type: array
           items:

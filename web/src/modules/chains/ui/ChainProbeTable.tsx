@@ -8,6 +8,7 @@ import {
   Probe,
   StatusBadge,
   StatusOk,
+  Switch,
   TextInput,
   TwoLineEntityCell,
 } from '@/common/ui';
@@ -28,6 +29,8 @@ export interface ChainProbeTableProps {
   probeError?: { code?: string; message: string } | null;
   probeUrl?: string;
   onProbeUrlChange?: (next: string) => void;
+  payloadProbe?: boolean;
+  onPayloadProbeChange?: (next: boolean) => void;
   className?: string;
 }
 
@@ -39,6 +42,8 @@ export function ChainProbeTable({
   probeError = null,
   probeUrl = '',
   onProbeUrlChange,
+  payloadProbe = false,
+  onPayloadProbeChange,
   className,
 }: ChainProbeTableProps) {
   const { t } = useI18n();
@@ -66,6 +71,10 @@ export function ChainProbeTable({
         detailEgressIp: (ip) => t('chains.probeDetailEgressIp', { ip }),
         detailFailed: t('chains.probeDetailFailed'),
         detailGatewayFailed: t('chains.probeDetailGatewayFailed'),
+        stageHandshake: t('chains.probeStageHandshake'),
+        stagePayloadStall: t('chains.probeStagePayloadStall'),
+        stagePayloadStallBytes: (bytes) => t('chains.probeStagePayloadStallBytes', { bytes }),
+        stagePayloadError: t('chains.probeStagePayloadError'),
         egressGatewayFallback: t('chains.fieldEgressGateway'),
         privateOverlay: t('chains.transitPrivateShort'),
       }),
@@ -189,7 +198,15 @@ export function ChainProbeTable({
   const degradedBase = probeResult?.error
     ? t('chains.probeDegradedSummaryWithError', { rtt: totalProbeRtt ?? 0, error: probeResult.error })
     : t('chains.probeDegradedSummary', { rtt: totalProbeRtt ?? 0 });
-  const summaryText = probeResult
+  const payloadKib =
+    probeResult?.payload_probe && probeResult.payload_bytes
+      ? Math.round(probeResult.payload_bytes / 1024)
+      : probeResult?.payload_probe
+        ? 64
+        : null;
+  const payloadSummaryTag =
+    payloadKib !== null ? t('chains.probePayloadSummaryTag', { kib: payloadKib }) : null;
+  const baseSummaryText = probeResult
     ? probeResult.ok
       ? isDegradedSummary
         ? egressIp
@@ -202,6 +219,8 @@ export function ChainProbeTable({
         ? t('chains.probeFailedSummaryWithError', { error: probeResult.error })
         : t('chains.probeFailedSummary')
     : null;
+  const summaryText =
+    baseSummaryText && payloadSummaryTag ? `${payloadSummaryTag} · ${baseSummaryText}` : baseSummaryText;
 
   const toolbar = (
     <div className="flex w-full flex-wrap items-center justify-end gap-2 md:w-auto">
@@ -215,6 +234,17 @@ export function ChainProbeTable({
         >
           {summaryText}
         </span>
+      ) : null}
+      {onPayloadProbeChange ? (
+        <label className="type-meta flex cursor-pointer items-center gap-2 whitespace-nowrap text-fg-secondary">
+          <Switch
+            checked={payloadProbe}
+            onCheckedChange={(checked) => onPayloadProbeChange(checked)}
+            aria-label={t('chains.probePayloadToggleAria')}
+            data-testid="chain-payload-probe-toggle"
+          />
+          <span>{t('chains.probePayloadToggle')}</span>
+        </label>
       ) : null}
       {onProbeUrlChange ? (
         <TextInput

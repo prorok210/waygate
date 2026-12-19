@@ -41,12 +41,14 @@ type TransitProberConfig struct {
 	LookupIP            func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
-// ActiveTransitProber performs fail-closed TCP + TLS 1.3 ClientHello reachability probes.
+// ActiveTransitProber performs fail-closed TCP + TLS 1.3 ClientHello reachability probes
+// and optional bounded payload transfer probes.
 type ActiveTransitProber struct {
 	dialContext         func(ctx context.Context, network, addr string) (net.Conn, error)
 	allowPrivateForTest bool
 	defaultTimeout      time.Duration
 	sem                 chan struct{}
+	payloadSem          chan struct{}
 	launcher            ProbeProcessLauncher
 	tempBaseDir         string
 	lookupIP            lookupIPFunc
@@ -84,6 +86,7 @@ func NewTransitProber(cfg TransitProberConfig) *ActiveTransitProber {
 		allowPrivateForTest: cfg.AllowPrivateForTest,
 		defaultTimeout:      defaultTimeout,
 		sem:                 make(chan struct{}, maxConcurrentTransitProbes),
+		payloadSem:          make(chan struct{}, maxConcurrentPayloadProbes),
 		launcher:            launcher,
 		tempBaseDir:         cfg.TempBaseDir,
 		lookupIP:            lookupIP,
@@ -135,6 +138,9 @@ func (p *ActiveTransitProber) probeTransitTCP(ctx context.Context, req proto.Pro
 	if len(req.DialerOutboundJSON) > 0 || len(req.DialerChainJSON) > 0 {
 		return nil, fmt.Errorf("%w: dialers are not supported in tcp probe mode", ErrInvalidTransitProbeRequest)
 	}
+	if req.PayloadBytes != 0 || strings.TrimSpace(req.PayloadURL) != "" {
+		return nil, fmt.Errorf("%w: payload probing is not supported in tcp probe mode", ErrInvalidTransitProbeRequest)
+	}
 	ip, err := validateTCPTransitTargetIP(req.TargetIP, p.allowPrivateForTest)
 	if err != nil {
 		return nil, err
@@ -154,6 +160,10 @@ func (p *ActiveTransitProber) probeTransitTLS(ctx context.Context, req proto.Pro
 	if err != nil {
 		return nil, err
 	}
+	payloadSpec, err := resolveTransitPayloadSpec(req, sni, p.allowPrivateForTest)
+	if err != nil {
+		return nil, err
+	}
 	timeout := p.resolveTransitTimeout(req.TimeoutSec)
 	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -167,9 +177,9 @@ func (p *ActiveTransitProber) probeTransitTLS(ctx context.Context, req proto.Pro
 	}
 
 	if len(dialers) == 0 {
-		return p.probeTransitDirect(probeCtx, ip, req.Port, sni, req.ALPN)
+		return p.probeTransitDirect(probeCtx, ip, req.Port, sni, req.ALPN, payloadSpec)
 	}
-	return p.probeTransitViaDialers(probeCtx, ip, req.Port, sni, req.ALPN, dialers)
+	return p.probeTransitViaDialers(probeCtx, ip, req.Port, sni, req.ALPN, dialers, payloadSpec)
 }
 
 func (p *ActiveTransitProber) resolveTransitTargetIP(probeCtx context.Context, req proto.ProbeTransitRequest) (netip.Addr, *proto.ProbeTransitResponse, error) {
@@ -199,9 +209,10 @@ func (p *ActiveTransitProber) resolveTransitTargetIP(probeCtx context.Context, r
 	cancel()
 	if lerr != nil || len(ips) == 0 {
 		return netip.Addr{}, &proto.ProbeTransitResponse{ //nolint:nilerr // reachability failures return ProbeTransitResponse{OK: false}
-			OK:    false,
-			RTTMs: time.Since(start).Milliseconds(),
-			Error: "target_host DNS resolution failed",
+			OK:           false,
+			RTTMs:        time.Since(start).Milliseconds(),
+			Error:        "target_host DNS resolution failed",
+			FailureStage: proto.TransitProbeStageHandshake,
 		}, nil
 	}
 	return p.pickResolvedTransitTargetIP(ips, req.TargetFamily, start)
@@ -227,9 +238,10 @@ func (p *ActiveTransitProber) pickResolvedTransitTargetIP(ips []netip.Addr, targ
 	}
 	if !picked.IsValid() {
 		return netip.Addr{}, &proto.ProbeTransitResponse{
-			OK:    false,
-			RTTMs: time.Since(start).Milliseconds(),
-			Error: "no public IP matching requested address family",
+			OK:           false,
+			RTTMs:        time.Since(start).Milliseconds(),
+			Error:        "no public IP matching requested address family",
+			FailureStage: proto.TransitProbeStageHandshake,
 		}, nil
 	}
 	return picked, nil, nil
@@ -291,26 +303,39 @@ func (p *ActiveTransitProber) probeTransitDirect(
 	port int,
 	sni string,
 	alpn []string,
+	payloadSpec transitPayloadSpec,
 ) (*proto.ProbeTransitResponse, error) {
 	start := time.Now()
+	if payloadSpec.enabled {
+		release, failResp := p.acquirePayloadSlot(probeCtx, start)
+		if failResp != nil {
+			return failResp, nil
+		}
+		defer release()
+	}
 	select {
 	case p.sem <- struct{}{}:
 		defer func() { <-p.sem }()
 	case <-probeCtx.Done():
 		return &proto.ProbeTransitResponse{
-			OK:    false,
-			RTTMs: time.Since(start).Milliseconds(),
-			Error: SanitizeError(probeCtx.Err()),
+			OK:           false,
+			RTTMs:        time.Since(start).Milliseconds(),
+			Error:        SanitizeError(probeCtx.Err()),
+			FailureStage: proto.TransitProbeStageHandshake,
 		}, nil
 	}
 
 	addr := net.JoinHostPort(ip.String(), strconv.Itoa(port))
+	if payloadSpec.enabled {
+		return performTransitPayloadProbe(probeCtx, p.dialContext, addr, sni, alpn, payloadSpec, start), nil
+	}
 	conn, err := p.dialContext(probeCtx, "tcp", addr)
 	if err != nil {
 		return &proto.ProbeTransitResponse{
-			OK:    false,
-			RTTMs: time.Since(start).Milliseconds(),
-			Error: SanitizeError(err),
+			OK:           false,
+			RTTMs:        time.Since(start).Milliseconds(),
+			Error:        SanitizeError(err),
+			FailureStage: proto.TransitProbeStageHandshake,
 		}, nil
 	}
 	defer func() { _ = conn.Close() }()
@@ -359,16 +384,25 @@ func (p *ActiveTransitProber) probeTransitViaDialers(
 	sni string,
 	alpn []string,
 	dialers []map[string]any,
+	payloadSpec transitPayloadSpec,
 ) (*proto.ProbeTransitResponse, error) {
 	start := time.Now()
+	if payloadSpec.enabled {
+		release, failResp := p.acquirePayloadSlot(probeCtx, start)
+		if failResp != nil {
+			return failResp, nil
+		}
+		defer release()
+	}
 	select {
 	case p.xraySem <- struct{}{}:
 		defer func() { <-p.xraySem }()
 	case <-probeCtx.Done():
 		return &proto.ProbeTransitResponse{
-			OK:    false,
-			RTTMs: time.Since(start).Milliseconds(),
-			Error: SanitizeError(probeCtx.Err()),
+			OK:           false,
+			RTTMs:        time.Since(start).Milliseconds(),
+			Error:        SanitizeError(probeCtx.Err()),
+			FailureStage: proto.TransitProbeStageHandshake,
 		}, nil
 	}
 
@@ -391,12 +425,19 @@ func (p *ActiveTransitProber) probeTransitViaDialers(
 		},
 		func(socksAddr string) (*proto.ProbeTransitResponse, error) {
 			dialStart := time.Now()
+			if payloadSpec.enabled {
+				socksDial := func(dctx context.Context, _, targetAddr string) (net.Conn, error) {
+					return dialSOCKS5(dctx, socksAddr, targetAddr)
+				}
+				return performTransitPayloadProbe(probeCtx, socksDial, addr, sni, alpn, payloadSpec, dialStart), nil
+			}
 			conn, dialErr := dialSOCKS5(probeCtx, socksAddr, addr)
 			if dialErr != nil {
 				return &proto.ProbeTransitResponse{
-					OK:    false,
-					RTTMs: time.Since(dialStart).Milliseconds(),
-					Error: SanitizeError(dialErr),
+					OK:           false,
+					RTTMs:        time.Since(dialStart).Milliseconds(),
+					Error:        SanitizeError(dialErr),
+					FailureStage: proto.TransitProbeStageHandshake,
 				}, nil
 			}
 			defer func() { _ = conn.Close() }()
@@ -407,9 +448,10 @@ func (p *ActiveTransitProber) probeTransitViaDialers(
 		var rtErr *probeRuntimeError
 		if errors.As(err, &rtErr) {
 			return &proto.ProbeTransitResponse{
-				OK:    false,
-				RTTMs: time.Since(start).Milliseconds(),
-				Error: rtErr.Error(),
+				OK:           false,
+				RTTMs:        time.Since(start).Milliseconds(),
+				Error:        rtErr.Error(),
+				FailureStage: proto.TransitProbeStageHandshake,
 			}, nil
 		}
 		return nil, err
@@ -433,9 +475,10 @@ func performTransitTLSHandshake(probeCtx context.Context, conn net.Conn, sni str
 	})
 	if err := tlsConn.HandshakeContext(probeCtx); err != nil {
 		return &proto.ProbeTransitResponse{
-			OK:    false,
-			RTTMs: time.Since(start).Milliseconds(),
-			Error: SanitizeError(err),
+			OK:           false,
+			RTTMs:        time.Since(start).Milliseconds(),
+			Error:        SanitizeError(err),
+			FailureStage: proto.TransitProbeStageHandshake,
 		}
 	}
 	_ = tlsConn.Close()

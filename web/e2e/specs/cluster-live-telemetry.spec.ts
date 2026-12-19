@@ -248,6 +248,59 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
     assertNoErrors();
   });
 
+  test('detects mid-stream payload stall via Chain Detail payload probe toggle', async ({
+    api,
+    harness,
+    mockAgent,
+    secondaryMockAgent,
+    page,
+  }) => {
+    const assertNoErrors = attachPageErrorGuards(page);
+    await mockAgent.setOptions({ coreType: 'xray', failProbe: false, stallPayloadBytes: 0, rttMs: 14 });
+    await secondaryMockAgent.setOptions({ coreType: 'xray', failProbe: false, stallPayloadBytes: 0 });
+
+    const entryNode = await apiSeed.createNode(api, harness.agentAddr, {
+      name: uniqueSuffix('pl-entry'),
+      core_type: 'xray',
+      public_ipv4: '192.0.2.81',
+      reality_sni: 'pl-entry.example.com',
+    });
+    const exitNode = await apiSeed.createNode(api, harness.secondaryAgentAddr, {
+      name: uniqueSuffix('pl-exit'),
+      core_type: 'xray',
+      public_ipv4: '198.51.100.82',
+      reality_sni: 'pl-exit.example.com',
+    });
+    const chain = await apiSeed.createChain(
+      api,
+      [
+        { hop_order: 0, kind: 'node', node_id: entryNode.id },
+        { hop_order: 1, kind: 'node', node_id: exitNode.id, transit_family: 'ipv4' },
+      ],
+      { name: uniqueSuffix('pl-chain'), entry_port: 0, enabled: true, egress_mode: 'direct' },
+    );
+
+    try {
+      await mockAgent.setOptions({ stallPayloadBytes: 16384 });
+      await injectSessionCookies(page, api);
+      await page.goto(`/chains/${chain.id}`);
+
+      // Handshake-only probe reports healthy OK even when stream stalls after 16 KiB.
+      await page.getByRole('button', { name: 'Probe Chain' }).click();
+      await expect(page.getByTestId('chain-probe-table')).toContainText(/Total Probe RTT/i);
+
+      // Enabling the 64 KiB payload probe surfaces the mid-stream stall distinctly.
+      await page.getByTestId('chain-payload-probe-toggle').click();
+      await page.getByRole('button', { name: 'Probe Chain' }).click();
+      const probeTable = page.getByTestId('chain-probe-table');
+      await expect(probeTable).toContainText(/Payload 64 KiB/i);
+      await expect(probeTable).toContainText(/Payload stream stalled \(16384 B\)/i);
+      assertNoErrors();
+    } finally {
+      await mockAgent.setOptions({ stallPayloadBytes: 0 });
+    }
+  });
+
   test('displays live mockAgent multi-IP activity in Users popover', async ({
     api,
     harness,
