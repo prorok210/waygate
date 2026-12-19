@@ -44,7 +44,7 @@ test-db-down: ## Stop and remove local PostgreSQL test container
 
 web-e2e: build ## Run Playwright Chromium UI/UX E2E tests against live waygated
 	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
-	$(NPM) --prefix web run test:e2e
+	WAYGATE_E2E_BIN="$(CURDIR)/bin/waygated" WAYGATE_E2E_REBUILD=0 $(NPM) --prefix web run test:e2e
 
 test: ## Run gofmt check, go vet, and go test -race (plus embedweb on affected packages)
 	@unformatted="$$(gofmt -l cmd configs internal $(wildcard web/*.go))"; \

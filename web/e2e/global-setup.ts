@@ -13,7 +13,7 @@ interface GlobalWithHarness {
 }
 
 export default async function globalSetup(): Promise<void> {
-  const forceRebuild = process.env.WAYGATE_E2E_REBUILD !== '0';
+  const forceRebuild = process.env.WAYGATE_E2E_REBUILD === '1';
   await ensureWaygatedBinary(forceRebuild);
 
   const runtimeFile = process.env.WAYGATE_E2E_RUNTIME_FILE?.trim() || DEFAULT_RUNTIME_FILE_PATH;
@@ -22,7 +22,6 @@ export default async function globalSetup(): Promise<void> {
   const harness = await startHarness({
     runId: 'e2e-shared',
     cleanExisting: true,
-    withVite: true,
     withAgentControlServer: true,
   });
 
