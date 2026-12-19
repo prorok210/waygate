@@ -22,9 +22,21 @@ func parseSingboxCoreHints(n NodeConfig) (parsedNodeHints, error) {
 		singboxExplicitInb:     len(cfg.ClientInbounds) > 0,
 	}
 
+	if len(cfg.TransitInbounds) > 0 {
+		tParsed := make([]parsedTransitInbound, len(cfg.TransitInbounds))
+		for i, tin := range cfg.TransitInbounds {
+			tParsed[i] = singboxTransitInboundToParsed(tin)
+		}
+		hints.transitInbounds = tParsed
+	}
 	if len(cfg.ClientInbounds) == 0 {
 		hints.securityMode = SecurityModeReality
 		hints.clientTransport = ClientTransportVision
+		if len(hints.transitInbounds) > 0 {
+			if err := applyNodeManagedTLSHints(n, &hints); err != nil {
+				return parsedNodeHints{}, err
+			}
+		}
 		return hints, nil
 	}
 
@@ -44,6 +56,36 @@ func parseSingboxCoreHints(n NodeConfig) (parsedNodeHints, error) {
 		return parsedNodeHints{}, err
 	}
 	return hints, nil
+}
+
+func singboxTransitInboundToParsed(tin SingboxTransitInboundConfig) parsedTransitInbound {
+	return parsedTransitInbound{
+		tag:              tin.Tag,
+		label:            tin.Label,
+		enabled:          tin.EffectiveEnabled(),
+		port:             tin.Port,
+		transport:        tin.EffectiveTransport(),
+		securityMode:     tin.EffectiveSecurityMode(),
+		realityMode:      tin.RealityMode,
+		realitySNI:       tin.RealitySNI,
+		realityDest:      tin.RealityDest,
+		coverTLSPort:     tin.CoverTLSPort,
+		shortIDs:         append([]string(nil), tin.ShortIDs...),
+		fingerprint:      tin.ClientFingerprint,
+		tlsCertSource:    tin.TLSCertSource,
+		tlsACMEChallenge: tin.TLSACMEChallenge,
+		tlsCertFile:      tin.TLSCertFile,
+		tlsKeyFile:       tin.TLSKeyFile,
+		tlsSNI:           tin.TLSSNI,
+		tlsALPN:          append([]string(nil), tin.TLSALPN...),
+		noneListenAddr:   tin.NoneListenAddr,
+		cdnHost:          tin.CDNHost,
+		cdnHostIsIP:      tin.CDNHost != "" && IsPublicEndpointIP(tin.CDNHost),
+		cdnPort:          tin.CDNPort,
+		wsPath:           firstSubNonEmpty(tin.WSPath, SingboxDefaultTransitWSPath),
+		wsHost:           tin.WSHost,
+		grpcServiceName:  firstSubNonEmpty(tin.GRPCServiceName, SingboxDefaultTransitGRPC),
+	}
 }
 
 func singboxInboundToParsed(inb SingboxInboundConfig) parsedClientInbound {
@@ -154,6 +196,17 @@ func validateSingboxNodeInboundsTLS(n NodeConfig, hints parsedNodeHints) error {
 		}
 		if strings.TrimSpace(inb.tlsKeyFile) == "" {
 			return fmt.Errorf("xray: node %q client_inbound %q (security_mode=tls) requires tls_key_file", n.Name, inb.tag)
+		}
+	}
+	for _, tin := range hints.transitInbounds {
+		if !tin.enabled || tin.securityMode != SecurityModeTLS {
+			continue
+		}
+		if strings.TrimSpace(tin.tlsCertFile) == "" {
+			return fmt.Errorf("xray: node %q transit_inbound %q (security_mode=tls) requires tls_cert_file", n.Name, tin.tag)
+		}
+		if strings.TrimSpace(tin.tlsKeyFile) == "" {
+			return fmt.Errorf("xray: node %q transit_inbound %q (security_mode=tls) requires tls_key_file", n.Name, tin.tag)
 		}
 	}
 	return nil

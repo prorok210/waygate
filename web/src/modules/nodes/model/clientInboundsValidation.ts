@@ -67,6 +67,13 @@ export function validateInboundDraft(params: {
     errors.port = t('cores.xrayForm.inboundsErrPortCover', { port });
   } else if (otherInboundPorts.has(port)) {
     errors.port = t('cores.xrayForm.inboundsErrPortDuplicate', { port });
+  } else if (
+    Array.isArray(coreConfig.transit_inbounds) &&
+    coreConfig.transit_inbounds.some(
+      (item) => typeof item === 'object' && item !== null && (item as { port?: unknown }).port === port,
+    )
+  ) {
+    errors.port = t('cores.xrayForm.inboundsErrPortTransit', { port });
   }
 
   if (draft.security_mode === 'reality' && draft.cover_tls_port.trim() !== '') {

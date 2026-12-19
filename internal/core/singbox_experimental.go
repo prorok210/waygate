@@ -37,6 +37,16 @@ func validateSingboxTemplateExperimental(tmplObj map[string]any, cfg *xray.Singb
 			return err
 		}
 	}
+	for _, tin := range cfg.TransitInbounds {
+		if err := checkSingboxAPIPortCollision(xray.NamedTransitInboundWireTagPrefix(tin.Tag), tin.Port, ports, ErrInvalidTemplate); err != nil {
+			return err
+		}
+		if tin.SecurityMode == xray.SecurityModeReality && tin.CoverTLSPort > 0 && (tin.RealityMode == "" || tin.RealityMode == xray.RealityModeSelfSteal) {
+			if err := checkSingboxAPIPortCollision(xray.NamedTransitInboundWireTagPrefix(tin.Tag)+"-cover", tin.CoverTLSPort, ports, ErrInvalidTemplate); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 

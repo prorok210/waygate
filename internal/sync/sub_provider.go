@@ -544,12 +544,13 @@ func buildSubChainConfigs(chains []store.Chain) []xray.ChainConfig {
 				kind = xray.ChainHopKindNode
 			}
 			cc.Hops[i] = xray.ChainHopConfig{
-				HopOrder:      h.HopOrder,
-				Kind:          kind,
-				NodeID:        h.NodeIDValue(),
-				GatewayID:     h.GatewayIDValue(),
-				TransitFamily: h.TransitFamily,
-				TransitUUID:   h.TransitUUID,
+				HopOrder:          h.HopOrder,
+				Kind:              kind,
+				NodeID:            h.NodeIDValue(),
+				GatewayID:         h.GatewayIDValue(),
+				TransitFamily:     h.TransitFamily,
+				TransitInboundTag: h.TransitInboundTag,
+				TransitUUID:       h.TransitUUID,
 			}
 		}
 		out = append(out, cc)

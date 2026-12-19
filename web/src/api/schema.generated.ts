@@ -2209,6 +2209,11 @@ export type components = {
             /** @example relay-1 */
             node_name: string;
             transit_family: components["schemas"]["ChainHopTransitFamily"];
+            /**
+             * @description Target node named transit inbound slug (`""` selects the primary/default transit inbound). Always empty on hop 0, gateway hops, and `wg0` hops.
+             * @example
+             */
+            transit_inbound_tag: string;
             /** @example  */
             transit_uuid: string;
         };
@@ -2221,6 +2226,8 @@ export type components = {
             node_id?: number | null;
             /** @description Applies to the incoming transit edge from `hop_order - 1` to this hop; must be empty on `hop_order: 0`. */
             transit_family?: components["schemas"]["ChainHopTransitFamily"];
+            /** @description Optional named transit inbound slug on the target node (`""` or omitted selects the primary/default transit inbound). Must be empty on `hop_order: 0`, gateway hops, and `wg0` hops. */
+            transit_inbound_tag?: string;
             transit_uuid?: string;
         };
         /** @enum {string} */
@@ -3821,6 +3828,8 @@ export type components = {
             reality_short_id: string;
             /** @example exit.example.com */
             reality_sni: string;
+            /** @description Core-agnostic projection of inter-node transit listeners available on this node (primary default transit inbound `tag: ""` followed by named `core_config.transit_inbounds[]` on Xray and sing-box nodes; empty array on `haproxy` and `none` nodes). */
+            transit_inbounds?: components["schemas"]["TransitInboundDescriptor"][];
             /** @example 8444 */
             transit_port: number;
             transit_transport: components["schemas"]["TransitTransport"];
@@ -4718,6 +4727,8 @@ export type components = {
             log_level?: "trace" | "debug" | "info" | "warn" | "error" | "fatal" | "panic";
             sniff?: boolean;
             transit_grpc_service_name?: string;
+            /** @description Additional named inter-node transit inbound listeners hosted on this sing-box node alongside the primary transit inbound. */
+            transit_inbounds?: components["schemas"]["SingboxTransitInboundConfig"][];
             transit_port?: number;
             /** @enum {string} */
             transit_transport?: "vision" | "ws" | "grpc";
@@ -4775,6 +4786,38 @@ export type components = {
             ws_host?: string;
             ws_path?: string;
             zero_rtt_handshake?: boolean;
+        };
+        SingboxTransitInboundConfig: {
+            cdn_host?: string;
+            cdn_port?: number;
+            client_fingerprint?: string;
+            cover_tls_port?: number;
+            /** @default true */
+            enabled: boolean;
+            grpc_service_name?: string;
+            label?: string;
+            /** @enum {string} */
+            none_listen_addr?: "127.0.0.1" | "::1";
+            /** @example 8445 */
+            port: number;
+            reality_dest?: string;
+            /** @enum {string} */
+            reality_mode?: "self_steal" | "external";
+            reality_sni?: string;
+            security_mode?: components["schemas"]["XraySecurityMode"];
+            short_ids?: string[];
+            /** @example grpc-8445 */
+            tag: string;
+            tls_acme_challenge?: components["schemas"]["XrayTLSACMEChallenge"];
+            tls_alpn?: string[];
+            tls_cert_file?: string;
+            tls_cert_source?: components["schemas"]["XrayTLSCertSource"];
+            tls_key_file?: string;
+            tls_sni?: string;
+            /** @enum {string} */
+            transport?: "vision" | "ws" | "grpc";
+            ws_host?: string;
+            ws_path?: string;
         };
         SSEAlertTransitionEvent: {
             /** @example 2 */
@@ -5132,6 +5175,47 @@ export type components = {
         TrafficResetStrategy: "none" | "day" | "week" | "month";
         /** @enum {string} */
         TransitFamily: "ipv4" | "ipv6" | "ipv6_prefer" | "ipv4_prefer" | "wg0";
+        TransitInboundDescriptor: {
+            alpn?: string[];
+            cdn_host?: string;
+            cdn_port?: number;
+            /** @example true */
+            enabled: boolean;
+            /** @example false */
+            is_default: boolean;
+            /** @example Vision Transit */
+            label?: string;
+            /** @example 8445 */
+            listen_port: number;
+            /**
+             * @example public
+             * @enum {string}
+             */
+            listen_scope: "public" | "loopback";
+            /**
+             * @example tcp
+             * @enum {string}
+             */
+            network: "tcp" | "udp" | "both";
+            /** @example vless */
+            protocol: string;
+            /** @example 8445 */
+            published_port: number;
+            security_mode: components["schemas"]["XraySecurityMode"];
+            /** @example transit.example.com */
+            sni?: string;
+            /**
+             * @description Transit inbound tag slug (`""` for the node's primary/default transit inbound).
+             * @example vision-8445
+             */
+            tag: string;
+            tls_acme_challenge?: components["schemas"]["XrayTLSACMEChallenge"];
+            tls_cert_source?: components["schemas"]["XrayTLSCertSource"];
+            /** @example vision */
+            transport: string;
+            /** @example transit-vision-8445 */
+            wire_tag_prefix: string;
+        };
         /**
          * @description Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP + `xtls-rprx-vision` + REALITY). WireGuard (`wg0`) transit always remains plaintext `xhttp` without `flow`.
          * @enum {string}
@@ -5383,6 +5467,8 @@ export type components = {
             transit_grpc_service_name?: string;
             transit_httpupgrade_host?: string;
             transit_httpupgrade_path?: string;
+            /** @description Additional named inter-node transit inbound listeners hosted on this Xray node alongside the primary transit inbound. */
+            transit_inbounds?: components["schemas"]["XrayTransitInboundConfig"][];
             /** @enum {string} */
             transit_none_listen_addr?: "127.0.0.1" | "::1";
             transit_port?: number;
@@ -5425,6 +5511,47 @@ export type components = {
          * @enum {string}
          */
         XrayTLSCertSource: "custom" | "managed_acme";
+        XrayTransitInboundConfig: {
+            cdn_host?: string;
+            cdn_port?: number;
+            client_fingerprint?: string;
+            cover_tls_port?: number;
+            /** @default true */
+            enabled: boolean;
+            grpc_service_name?: string;
+            httpupgrade_host?: string;
+            httpupgrade_path?: string;
+            label?: string;
+            /** @enum {string} */
+            none_listen_addr?: "127.0.0.1" | "::1";
+            /** @example 8445 */
+            port: number;
+            reality_dest?: string;
+            /** @enum {string} */
+            reality_mode?: "self_steal" | "external";
+            reality_sni?: string;
+            security_mode?: components["schemas"]["XraySecurityMode"];
+            short_ids?: string[];
+            spider_x?: string;
+            /** @example vision-8445 */
+            tag: string;
+            tls_acme_challenge?: components["schemas"]["XrayTLSACMEChallenge"];
+            tls_alpn?: string[];
+            tls_cert_file?: string;
+            tls_cert_source?: components["schemas"]["XrayTLSCertSource"];
+            tls_key_file?: string;
+            tls_sni?: string;
+            /** @enum {string} */
+            transport: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
+            ws_host?: string;
+            ws_path?: string;
+            xhttp_host?: string;
+            xhttp_mode?: string;
+            xhttp_path?: string;
+            xmux?: {
+                [key: string]: unknown;
+            };
+        };
         XrayXHTTPDownloadConfig: {
             /** @description Public hostname or unicast IP literal (used when `target_mode` is `explicit`; loopback, RFC 1918, ULA, CGNAT, and internal domains are rejected fail-closed). */
             address?: string;

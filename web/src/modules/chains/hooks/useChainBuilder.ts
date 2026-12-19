@@ -26,6 +26,11 @@ import {
   getHopNodeOptions,
   resolveTerminatingHopIdx,
 } from '../model/graphValidation';
+import {
+  findFirstCompatibleTransitInboundTag,
+  resolveNodeTransitInbound,
+  sanitizeHopTransitInboundTags,
+} from '../model/transitInboundValidation';
 import { useChainDnd } from './useChainDnd';
 
 export { computeSlotReorderTarget } from '../model/dragHelpers';
@@ -93,8 +98,9 @@ export function useChainBuilder({
       let inboundReset = false;
       let entryPortCleared = false;
       setDraft((prev) => {
-        const nextHops = computeNextHops(prev);
-        if (!nextHops) return prev;
+        const rawNextHops = computeNextHops(prev);
+        if (!rawNextHops) return prev;
+        const nextHops = sanitizeHopTransitInboundTags(rawNextHops, nodesById);
         let nextInboundTag = prev.clientInboundTag;
         let nextEntryPort = prev.entryPort;
 
@@ -166,7 +172,11 @@ export function useChainBuilder({
 
       const seq = hopSeqRef.current + 1;
       hopSeqRef.current = seq;
-      const { hop: newHop, preferIpv6 } = buildCatalogInsertedHop({
+      const {
+        hop: newHop,
+        preferIpv6,
+        autoSelectedTransitInbound,
+      } = buildCatalogInsertedHop({
         kind,
         id,
         seq,
@@ -183,7 +193,7 @@ export function useChainBuilder({
           prev.hops[0]?.kind === 'node' &&
           prev.hops[0]?.nodeId === null
         ) {
-          return [{ ...prev.hops[0], nodeId: id }];
+          return [{ ...prev.hops[0], nodeId: id, transitInboundTag: '' }];
         }
         const next = [...prev.hops];
         next.splice(targetIdx, 0, newHop);
@@ -192,6 +202,15 @@ export function useChainBuilder({
 
       if (preferIpv6) {
         toast({ severity: 'info', title: t('chains.recommendedIpv6Notice') });
+      }
+      if (autoSelectedTransitInbound) {
+        toast({
+          severity: 'info',
+          title: t('chains.transitInboundAutoSelectedNotice', {
+            tag: autoSelectedTransitInbound.tag,
+            transport: autoSelectedTransitInbound.transport,
+          }),
+        });
       }
     },
     [applyHopsUpdate, draft, nodesById, t, toast],
@@ -315,6 +334,7 @@ export function useChainBuilder({
     setSubmitError(null);
     const seq = hopSeqRef.current + 1;
     hopSeqRef.current = seq;
+    let autoSelected: { tag: string; transport: string } | null = null;
     applyHopsUpdate((prev) => {
       if (prev.hops.length >= MAX_CHAIN_HOPS) return null;
       const placeholderHop: ChainHopDraft = {
@@ -323,6 +343,7 @@ export function useChainBuilder({
         nodeId: null,
         gatewayId: null,
         transitFamily: 'ipv4',
+        transitInboundTag: '',
         transitUuid: '',
       };
       const nextDraft: ChainDraft = { ...prev, hops: [...prev.hops, placeholderHop] };
@@ -330,8 +351,26 @@ export function useChainBuilder({
         .filter((option) => !option.disabled)
         .map((option) => option.item);
       const candidate = eligibleNodes.find((n) => getNodeCoreType(n) === 'xray') ?? eligibleNodes[0] ?? null;
-      return [...prev.hops, { ...placeholderHop, nodeId: candidate ? candidate.id : null }];
+      const prevHop = prev.hops[prev.hops.length - 1];
+      const prevNode =
+        prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
+      const autoTag =
+        prev.hops.length > 0 && candidate ? findFirstCompatibleTransitInboundTag(prevNode, candidate) : null;
+      const autoDesc = autoTag ? resolveNodeTransitInbound(candidate, autoTag) : null;
+      if (autoTag && autoDesc) {
+        autoSelected = { tag: autoTag, transport: autoDesc.transport };
+      }
+      return [
+        ...prev.hops,
+        { ...placeholderHop, nodeId: candidate?.id ?? null, transitInboundTag: autoTag ?? '' },
+      ];
     });
+    if (autoSelected) {
+      toast({
+        severity: 'info',
+        title: t('chains.transitInboundAutoSelectedNotice', autoSelected),
+      });
+    }
   };
 
   const handleClientInboundTagChange = (nextTag: string) => {

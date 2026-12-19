@@ -42,6 +42,7 @@ function hydrateHops(chainId: number, hopsInput: NonNullable<CreateChainRequest[
       gateway_id: kind === 'gateway' ? (h.gateway_id ?? null) : null,
       gateway_name: gw?.name ?? '',
       transit_family: h.transit_family ?? (kind === 'gateway' ? 'auto' : 'ipv4'),
+      transit_inbound_tag: kind === 'node' ? (h.transit_inbound_tag ?? '') : '',
       transit_uuid: h.transit_uuid ?? '',
     };
   });
@@ -134,6 +135,29 @@ export function findMockInboundReferenceConflict(
     }
     if (!enabledTags.has(tag)) {
       return `cannot disable client_inbound "${tag}": referenced by chain "${chain.name}"`;
+    }
+  }
+  const rawTransit = Array.isArray(nextCoreConfig.transit_inbounds) ? nextCoreConfig.transit_inbounds : [];
+  const enabledTransitTags = new Set<string>();
+  const allTransitTags = new Set<string>();
+  for (const item of rawTransit) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+    const rec = item as Record<string, unknown>;
+    const tag = typeof rec.tag === 'string' ? rec.tag.trim().toLowerCase() : '';
+    if (!tag) continue;
+    allTransitTags.add(tag);
+    if (rec.enabled !== false) enabledTransitTags.add(tag);
+  }
+  for (const chain of chainsState) {
+    for (const hop of chain.hops) {
+      const tTag = (hop.transit_inbound_tag ?? '').trim().toLowerCase();
+      if (!tTag || hop.kind !== 'node' || hop.node_id !== nodeId) continue;
+      if (!allTransitTags.has(tTag)) {
+        return `cannot remove transit_inbound "${tTag}": referenced by chain "${chain.name}"`;
+      }
+      if (!enabledTransitTags.has(tTag)) {
+        return `cannot disable transit_inbound "${tTag}": referenced by chain "${chain.name}"`;
+      }
     }
   }
   return null;

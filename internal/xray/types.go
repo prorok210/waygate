@@ -15,7 +15,8 @@ const (
 
 	MaxChainHops = 16
 
-	MaxClientInboundsPerNode = 16
+	MaxClientInboundsPerNode  = 16
+	MaxTransitInboundsPerNode = 16
 
 	ChainModeDirect    = "direct"
 	ChainModeGateway   = "gateway"
@@ -176,13 +177,14 @@ type NodeConfig struct {
 
 // ChainHopConfig describes a single hop in a multi-hop chain (hop_order 0..15).
 type ChainHopConfig struct {
-	HopOrder        int
-	Kind            string // "node" (default when empty) | "gateway"
-	NodeID          int64
-	GatewayID       int64
-	GatewayOutbound json.RawMessage
-	TransitFamily   string // "ipv4" | "ipv6" | "ipv6_prefer" | "ipv4_prefer" | "wg0" | "auto" (gateway hops)
-	TransitUUID     string
+	HopOrder          int
+	Kind              string // "node" (default when empty) | "gateway"
+	NodeID            int64
+	GatewayID         int64
+	GatewayOutbound   json.RawMessage
+	TransitFamily     string // "ipv4" | "ipv6" | "ipv6_prefer" | "ipv4_prefer" | "wg0" | "auto" (gateway hops)
+	TransitInboundTag string // "" = target node primary/default transit inbound; else named transit inbound tag
+	TransitUUID       string
 }
 
 // ChainConfig describes an ordered 1..16-hop proxy chain and its egress mode.

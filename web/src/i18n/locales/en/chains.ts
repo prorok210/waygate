@@ -229,6 +229,12 @@ export const chainsEn = {
   eligibleGatewaysGroup: 'Eligible Gateways',
   unavailableGatewaysGroup: 'Unavailable',
   transitLabel: 'Transit',
+  transitInboundLabel: 'Transit Inbound',
+  transitInboundDefaultOption: 'Primary ({{transport}} · :{{port}})',
+  transitInboundMissingOption: '{{tag}} (missing on node)',
+  transitInboundDisabledSuffix: 'disabled',
+  transitInboundAutoSelectedNotice:
+    'Transit inbound auto-selected "{{tag}}" ({{transport}}) for sing-box → Xray compatibility.',
   transitUuidLabel: 'Transit UUID',
   transitUuidEntryPlaceholder: 'Entry hop (none)',
   transitUuidGatewayPlaceholder: 'Not used for gateway',

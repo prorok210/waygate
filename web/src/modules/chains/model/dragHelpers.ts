@@ -6,6 +6,7 @@ import {
   isDropInvalidForIndex,
   isNodeCoreConfiguredForChain,
 } from './chainDraft';
+import { findFirstCompatibleTransitInboundTag, resolveNodeTransitInbound } from './transitInboundValidation';
 
 export const CANVAS_DROPZONE_ID = 'canvas-dropzone';
 const CATALOG_NODE_PREFIX = 'catalog-node-';
@@ -137,7 +138,11 @@ export function buildCatalogInsertedHop(params: {
   targetIdx: number;
   draft: ChainDraft;
   nodesById: ReadonlyMap<number, NodeDTO>;
-}): { hop: ChainHopDraft; preferIpv6: boolean } {
+}): {
+  hop: ChainHopDraft;
+  preferIpv6: boolean;
+  autoSelectedTransitInbound: { tag: string; transport: string } | null;
+} {
   const { kind, id, seq, targetIdx, draft, nodesById } = params;
   const prevHop = targetIdx > 0 ? draft.hops[targetIdx - 1] : undefined;
   const prevNode =
@@ -149,6 +154,11 @@ export function buildCatalogInsertedHop(params: {
     getNodeCoreType(prevNode) === 'haproxy' &&
     Boolean((prevNode.public_ipv6 ?? '').trim()) &&
     Boolean((insertedNode?.public_ipv6 ?? '').trim());
+  const autoTag =
+    kind === 'node' && targetIdx > 0 ? findFirstCompatibleTransitInboundTag(prevNode, insertedNode) : null;
+  const autoDesc = autoTag ? resolveNodeTransitInbound(insertedNode, autoTag) : null;
+  const autoSelectedTransitInbound =
+    autoTag && autoDesc ? { tag: autoTag, transport: autoDesc.transport } : null;
 
   const hop: ChainHopDraft =
     kind === 'gateway'
@@ -158,6 +168,7 @@ export function buildCatalogInsertedHop(params: {
           nodeId: null,
           gatewayId: id,
           transitFamily: 'auto',
+          transitInboundTag: '',
           transitUuid: '',
         }
       : {
@@ -166,10 +177,11 @@ export function buildCatalogInsertedHop(params: {
           nodeId: id,
           gatewayId: null,
           transitFamily: preferIpv6 ? 'ipv6' : 'ipv4',
+          transitInboundTag: autoTag ?? '',
           transitUuid: '',
         };
 
-  return { hop, preferIpv6 };
+  return { hop, preferIpv6, autoSelectedTransitInbound };
 }
 
 function toValidationPayload(activeData: ChainDragItemData, draft: ChainDraft): PuzzleDragPayload | null {

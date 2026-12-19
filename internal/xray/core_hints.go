@@ -13,64 +13,65 @@ const (
 )
 
 type rawXrayCoreHints struct {
-	ClientTransport         string                  `json:"client_transport"`
-	TransitTransport        string                  `json:"transit_transport"`
-	TransitSecurityMode     string                  `json:"transit_security_mode"`
-	TransitTLSCertSource    string                  `json:"transit_tls_cert_source"`
-	TransitTLSACMEChallenge string                  `json:"transit_tls_acme_challenge"`
-	TransitTLSCertFile      string                  `json:"transit_tls_cert_file"`
-	TransitTLSKeyFile       string                  `json:"transit_tls_key_file"`
-	TransitSNI              string                  `json:"transit_sni"`
-	TransitALPN             []string                `json:"transit_alpn"`
-	TransitNoneListenAddr   string                  `json:"transit_none_listen_addr"`
-	TransitCDNHost          string                  `json:"transit_cdn_host"`
-	TransitCDNPort          int                     `json:"transit_cdn_port"`
-	TransitXHTTPPath        string                  `json:"transit_xhttp_path"`
-	TransitXHTTPMode        string                  `json:"transit_xhttp_mode"`
-	TransitXHTTPHost        string                  `json:"transit_xhttp_host"`
-	TransitWSPath           string                  `json:"transit_ws_path"`
-	TransitWSHost           string                  `json:"transit_ws_host"`
-	TransitGRPCServiceName  string                  `json:"transit_grpc_service_name"`
-	TransitHTTPUpgradePath  string                  `json:"transit_httpupgrade_path"`
-	TransitHTTPUpgradeHost  string                  `json:"transit_httpupgrade_host"`
-	SecurityMode            string                  `json:"security_mode"`
-	TLSCertSource           string                  `json:"tls_cert_source"`
-	TLSACMEChallenge        string                  `json:"tls_acme_challenge"`
-	TLSCertFile             string                  `json:"tls_cert_file"`
-	TLSKeyFile              string                  `json:"tls_key_file"`
-	TLSSNI                  string                  `json:"tls_sni"`
-	TLSALPN                 []string                `json:"tls_alpn"`
-	TLSRejectUnknownSNI     *bool                   `json:"tls_reject_unknown_sni"`
-	NoneListenAddr          string                  `json:"none_listen_addr"`
-	CDNHost                 string                  `json:"cdn_host"`
-	CDNPort                 int                     `json:"cdn_port"`
-	RealityMode             string                  `json:"reality_mode"`
-	RealitySNI              string                  `json:"reality_sni"`
-	RealityDest             string                  `json:"reality_dest"`
-	CoverTLSPort            int                     `json:"cover_tls_port"`
-	ExitSNIMux              *bool                   `json:"exit_sni_mux"`
-	DirectPort              int                     `json:"direct_port"`
-	TransitPort             int                     `json:"transit_port"`
-	ShortIDs                []string                `json:"short_ids"`
-	ClientFingerprint       string                  `json:"client_fingerprint"`
-	SpiderX                 string                  `json:"spider_x"`
-	XHTTPPath               string                  `json:"xhttp_path"`
-	XHTTPMode               string                  `json:"xhttp_mode"`
-	XHTTPHost               string                  `json:"xhttp_host"`
-	XPaddingBytes           string                  `json:"x_padding_bytes"`
-	XHTTPDownload           *rawXHTTPDownloadHints  `json:"xhttp_download"`
-	XMux                    *rawXMuxHints           `json:"xmux"`
-	TransitXMux             *rawXMuxHints           `json:"transit_xmux"`
-	Sockopt                 *rawSockoptHints        `json:"sockopt"`
-	DomainStrategy          string                  `json:"domain_strategy"`
-	BlockPrivateIPs         string                  `json:"block_private_ips"`
-	WSPath                  string                  `json:"ws_path"`
-	WSHost                  string                  `json:"ws_host"`
-	GRPCServiceName         string                  `json:"grpc_service_name"`
-	HTTPUpgradePath         string                  `json:"httpupgrade_path"`
-	HTTPUpgradeHost         string                  `json:"httpupgrade_host"`
-	PrimaryInboundEnabled   *bool                   `json:"primary_inbound_enabled"`
-	ClientInbounds          []rawClientInboundHints `json:"client_inbounds"`
+	ClientTransport         string                   `json:"client_transport"`
+	TransitTransport        string                   `json:"transit_transport"`
+	TransitSecurityMode     string                   `json:"transit_security_mode"`
+	TransitTLSCertSource    string                   `json:"transit_tls_cert_source"`
+	TransitTLSACMEChallenge string                   `json:"transit_tls_acme_challenge"`
+	TransitTLSCertFile      string                   `json:"transit_tls_cert_file"`
+	TransitTLSKeyFile       string                   `json:"transit_tls_key_file"`
+	TransitSNI              string                   `json:"transit_sni"`
+	TransitALPN             []string                 `json:"transit_alpn"`
+	TransitNoneListenAddr   string                   `json:"transit_none_listen_addr"`
+	TransitCDNHost          string                   `json:"transit_cdn_host"`
+	TransitCDNPort          int                      `json:"transit_cdn_port"`
+	TransitXHTTPPath        string                   `json:"transit_xhttp_path"`
+	TransitXHTTPMode        string                   `json:"transit_xhttp_mode"`
+	TransitXHTTPHost        string                   `json:"transit_xhttp_host"`
+	TransitWSPath           string                   `json:"transit_ws_path"`
+	TransitWSHost           string                   `json:"transit_ws_host"`
+	TransitGRPCServiceName  string                   `json:"transit_grpc_service_name"`
+	TransitHTTPUpgradePath  string                   `json:"transit_httpupgrade_path"`
+	TransitHTTPUpgradeHost  string                   `json:"transit_httpupgrade_host"`
+	SecurityMode            string                   `json:"security_mode"`
+	TLSCertSource           string                   `json:"tls_cert_source"`
+	TLSACMEChallenge        string                   `json:"tls_acme_challenge"`
+	TLSCertFile             string                   `json:"tls_cert_file"`
+	TLSKeyFile              string                   `json:"tls_key_file"`
+	TLSSNI                  string                   `json:"tls_sni"`
+	TLSALPN                 []string                 `json:"tls_alpn"`
+	TLSRejectUnknownSNI     *bool                    `json:"tls_reject_unknown_sni"`
+	NoneListenAddr          string                   `json:"none_listen_addr"`
+	CDNHost                 string                   `json:"cdn_host"`
+	CDNPort                 int                      `json:"cdn_port"`
+	RealityMode             string                   `json:"reality_mode"`
+	RealitySNI              string                   `json:"reality_sni"`
+	RealityDest             string                   `json:"reality_dest"`
+	CoverTLSPort            int                      `json:"cover_tls_port"`
+	ExitSNIMux              *bool                    `json:"exit_sni_mux"`
+	DirectPort              int                      `json:"direct_port"`
+	TransitPort             int                      `json:"transit_port"`
+	ShortIDs                []string                 `json:"short_ids"`
+	ClientFingerprint       string                   `json:"client_fingerprint"`
+	SpiderX                 string                   `json:"spider_x"`
+	XHTTPPath               string                   `json:"xhttp_path"`
+	XHTTPMode               string                   `json:"xhttp_mode"`
+	XHTTPHost               string                   `json:"xhttp_host"`
+	XPaddingBytes           string                   `json:"x_padding_bytes"`
+	XHTTPDownload           *rawXHTTPDownloadHints   `json:"xhttp_download"`
+	XMux                    *rawXMuxHints            `json:"xmux"`
+	TransitXMux             *rawXMuxHints            `json:"transit_xmux"`
+	Sockopt                 *rawSockoptHints         `json:"sockopt"`
+	DomainStrategy          string                   `json:"domain_strategy"`
+	BlockPrivateIPs         string                   `json:"block_private_ips"`
+	WSPath                  string                   `json:"ws_path"`
+	WSHost                  string                   `json:"ws_host"`
+	GRPCServiceName         string                   `json:"grpc_service_name"`
+	HTTPUpgradePath         string                   `json:"httpupgrade_path"`
+	HTTPUpgradeHost         string                   `json:"httpupgrade_host"`
+	PrimaryInboundEnabled   *bool                    `json:"primary_inbound_enabled"`
+	ClientInbounds          []rawClientInboundHints  `json:"client_inbounds"`
+	TransitInbounds         []rawTransitInboundHints `json:"transit_inbounds"`
 }
 
 type rawXHTTPDownloadHints struct {
@@ -180,6 +181,7 @@ type parsedNodeHints struct {
 	httpUpgradePath         string
 	httpUpgradeHost         string
 	clientInbounds          []parsedClientInbound
+	transitInbounds         []parsedTransitInbound
 	haDefaultPort           int
 	haSendProxyV2           bool
 	transitPort             int
@@ -301,6 +303,11 @@ func applyXrayCoreHints(hints *parsedNodeHints, xh rawXrayCoreHints, nodeName st
 		return err
 	}
 	hints.clientInbounds = inbounds
+	transitInbounds, err := parseRawTransitInbounds(xh.TransitInbounds, nodeName)
+	if err != nil {
+		return err
+	}
+	hints.transitInbounds = transitInbounds
 	if err := applyXrayCoreDownloadHints(hints, xh.XHTTPDownload, nodeName); err != nil {
 		return err
 	}
@@ -556,6 +563,13 @@ func applyNodeManagedTLSHints(n NodeConfig, hints *parsedNodeHints) error {
 		hints.transitTLSKeyFile = keyPath
 		hints.transitSNI = domain
 	}
+	if err := applyClientInboundsManagedTLSHints(n, hints); err != nil {
+		return err
+	}
+	return applyTransitInboundsManagedTLSHints(n, hints)
+}
+
+func applyClientInboundsManagedTLSHints(n NodeConfig, hints *parsedNodeHints) error {
 	for i := range hints.clientInbounds {
 		inb := &hints.clientInbounds[i]
 		if inb.securityMode != SecurityModeTLS {
@@ -573,6 +587,28 @@ func applyNodeManagedTLSHints(n NodeConfig, hints *parsedNodeHints) error {
 		inb.tlsCertFile = certPath
 		inb.tlsKeyFile = keyPath
 		inb.tlsSNI = domain
+	}
+	return nil
+}
+
+func applyTransitInboundsManagedTLSHints(n NodeConfig, hints *parsedNodeHints) error {
+	for i := range hints.transitInbounds {
+		tin := &hints.transitInbounds[i]
+		if tin.securityMode != SecurityModeTLS {
+			continue
+		}
+		effSrc := EffectiveInboundTLSCertSource(tin.tlsCertSource, tin.tlsCertFile, tin.tlsKeyFile, hints.transitTLSCertSource)
+		if effSrc != TLSCertSourceManagedACME {
+			continue
+		}
+		certPath, keyPath, domain, err := ResolveManagedTLSCertPaths(n.TLSCertsDir, tin.tlsSNI, n.PublicDomain)
+		if err != nil {
+			return fmt.Errorf("xray: node %q transit_inbound %q: %w", n.Name, tin.tag, err)
+		}
+		tin.tlsCertSource = TLSCertSourceManagedACME
+		tin.tlsCertFile = certPath
+		tin.tlsKeyFile = keyPath
+		tin.tlsSNI = domain
 	}
 	return nil
 }

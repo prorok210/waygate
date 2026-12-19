@@ -803,6 +803,7 @@ describe('NodeConfigWorkbench', () => {
           gateway_id: null,
           gateway_name: '',
           transit_family: 'wg0',
+          transit_inbound_tag: '',
           transit_uuid: '',
         },
         {
@@ -814,6 +815,7 @@ describe('NodeConfigWorkbench', () => {
           gateway_id: null,
           gateway_name: '',
           transit_family: 'wg0',
+          transit_inbound_tag: '',
           transit_uuid: '',
         },
       ],

@@ -371,14 +371,15 @@ const (
 
 // ChainHop represents a single polymorphic hop in a Chain (hop_order 0..15).
 type ChainHop struct {
-	ID            int64
-	ChainID       int64
-	HopOrder      int
-	Kind          string // "node" | "gateway"
-	NodeID        *int64
-	GatewayID     *int64
-	TransitFamily string // "ipv4" | "ipv6" | "wg0" | "auto"
-	TransitUUID   string
+	ID                int64
+	ChainID           int64
+	HopOrder          int
+	Kind              string // "node" | "gateway"
+	NodeID            *int64
+	GatewayID         *int64
+	TransitFamily     string // "ipv4" | "ipv6" | "wg0" | "auto"
+	TransitInboundTag string // "" = target node primary/default transit inbound; else named transit inbound tag
+	TransitUUID       string
 }
 
 // IsNode reports whether the hop targets a managed node.

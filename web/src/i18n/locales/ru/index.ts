@@ -18,6 +18,7 @@ import { overviewRu } from './overview';
 import { providersRu } from './providers';
 import { settingsRu } from './settings';
 import { subscriptionsRu } from './subscriptions';
+import { transitInboundsRu } from './transitInbounds';
 import { usersRu } from './users';
 
 export const ru = {
@@ -34,6 +35,7 @@ export const ru = {
   chains: chainsRu,
   users: usersRu,
   subscriptions: subscriptionsRu,
+  transitInbounds: transitInboundsRu,
   alerts: alertsRu,
   ip: ipRu,
   audit: auditRu,

@@ -1062,6 +1062,13 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusConflict, "conflict", reason)
 		return false
 	}
+	if reason, err := s.checkNodeTransitInboundRefs(node, allUsing); err != nil {
+		writeStoreError(w, err, "", "")
+		return false
+	} else if reason != "" {
+		writeError(w, http.StatusConflict, "conflict", reason)
+		return false
+	}
 	chains := make([]store.Chain, 0, len(allUsing))
 	for _, c := range allUsing {
 		if c.Enabled {
@@ -1128,14 +1135,24 @@ func (s *Server) ensureNodeMirrorPortsCompatible(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return false
 	}
-	if msg := findDedicatedMirrorPortCollision(candidate, mirrors, inbounds); msg != "" {
+	transitInbounds, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return false
+	}
+	if msg := findDedicatedMirrorPortCollision(candidate, mirrors, inbounds, transitInbounds); msg != "" {
 		writeError(w, http.StatusConflict, "conflict", msg)
 		return false
 	}
 	return true
 }
 
-func findDedicatedMirrorPortCollision(candidate *store.Node, mirrors []store.SubscriptionMirror, inbounds []core.ClientInboundDescriptor) string {
+func findDedicatedMirrorPortCollision(
+	candidate *store.Node,
+	mirrors []store.SubscriptionMirror,
+	inbounds []core.ClientInboundDescriptor,
+	transitInbounds []core.TransitInboundDescriptor,
+) string {
 	transitPort := resolveCandidateTransitPort(candidate)
 	for _, mir := range mirrors {
 		if !mir.Enabled || mir.ListenMode != store.MirrorListenModeDedicatedPort {
@@ -1147,8 +1164,47 @@ func findDedicatedMirrorPortCollision(candidate *store.Node, mirrors []store.Sub
 		if scope := findInboundPortOwner(inbounds, mir.ListenPort); scope != "" {
 			return fmt.Sprintf("mirror %q dedicated port %d collides with client_inbound %q port %d", mir.Domain, mir.ListenPort, scope, mir.ListenPort)
 		}
+		if scope := findTransitInboundPortOwner(transitInbounds, mir.ListenPort); scope != "" {
+			return fmt.Sprintf("mirror %q dedicated port %d collides with transit_inbound %q port %d", mir.Domain, mir.ListenPort, scope, mir.ListenPort)
+		}
 	}
 	return ""
+}
+
+func findTransitInboundPortOwner(inbounds []core.TransitInboundDescriptor, port int) string {
+	for _, tin := range inbounds {
+		if !tin.IsDefault && tin.ListenPort == port {
+			return tin.Tag
+		}
+	}
+	return ""
+}
+
+func (s *Server) checkNodeTransitInboundRefs(candidate *store.Node, chains []store.Chain) (string, error) {
+	reg := s.coreRegistry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	inbounds, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
+	if err != nil {
+		return "", err
+	}
+	for _, c := range chains {
+		for _, h := range c.Hops {
+			tag := strings.TrimSpace(h.TransitInboundTag)
+			if tag == "" || !h.IsNode() || h.NodeID == nil || *h.NodeID != candidate.ID {
+				continue
+			}
+			desc, found := core.FindTransitInbound(inbounds, tag)
+			if !found {
+				return fmt.Sprintf("cannot remove or rename transit_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
+			}
+			if !desc.Enabled {
+				return fmt.Sprintf("cannot disable transit_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
+			}
+		}
+	}
+	return "", nil
 }
 
 func resolveCandidateTransitPort(candidate *store.Node) int {
@@ -1279,12 +1335,13 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 				}
 			}
 			cc.Hops[i] = xray.ChainHopConfig{
-				HopOrder:      h.HopOrder,
-				Kind:          kind,
-				NodeID:        h.NodeIDValue(),
-				GatewayID:     h.GatewayIDValue(),
-				TransitFamily: h.TransitFamily,
-				TransitUUID:   h.TransitUUID,
+				HopOrder:          h.HopOrder,
+				Kind:              kind,
+				NodeID:            h.NodeIDValue(),
+				GatewayID:         h.GatewayIDValue(),
+				TransitFamily:     h.TransitFamily,
+				TransitInboundTag: h.TransitInboundTag,
+				TransitUUID:       h.TransitUUID,
 			}
 		}
 		chainConfigs = append(chainConfigs, cc)

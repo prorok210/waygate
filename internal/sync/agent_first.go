@@ -301,6 +301,11 @@ func (s *ClusterSyncer) checkCoreSwitchNamedInboundRefs(
 				return nil, fmt.Errorf("%w: cannot switch node %q to %q while chain %q references client_inbound_tag %q", ErrConfigConflict, node.Name, targetCore, ch.Name, ch.ClientInboundTag)
 			}
 		}
+		for _, h := range ch.Hops {
+			if h.IsNode() && h.NodeIDValue() == node.ID && strings.TrimSpace(h.TransitInboundTag) != "" {
+				return nil, fmt.Errorf("%w: cannot switch node %q to %q while chain %q hop %d references transit_inbound_tag %q", ErrConfigConflict, node.Name, targetCore, ch.Name, h.HopOrder, h.TransitInboundTag)
+			}
+		}
 		if ch.Enabled {
 			enabled = append(enabled, ch)
 		}

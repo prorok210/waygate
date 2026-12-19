@@ -336,7 +336,7 @@ func ExtractNodeManagedTLSSpecs(n NodeConfig) ([]ManagedTLSSpec, error) {
 	if err != nil {
 		return nil, err
 	}
-	specs := make([]ManagedTLSSpec, 0, 1+len(hints.clientInbounds))
+	specs := make([]ManagedTLSSpec, 0, 1+len(hints.clientInbounds)+len(hints.transitInbounds))
 	seen := make(map[string]int)
 
 	if hints.primaryInboundEnabled && hints.securityMode == SecurityModeTLS && hints.tlsCertSource == TLSCertSourceManagedACME {
@@ -355,6 +355,17 @@ func ExtractNodeManagedTLSSpecs(n NodeConfig) ([]ManagedTLSSpec, error) {
 		}
 		effChallenge := firstSubNonEmpty(inb.tlsACMEChallenge, hints.tlsACMEChallenge)
 		specs = appendManagedTLSSpec(specs, seen, inb.tlsSNI, effChallenge, inb.cdnPort)
+	}
+	for _, tin := range hints.transitInbounds {
+		if !tin.enabled || tin.securityMode != SecurityModeTLS {
+			continue
+		}
+		effSrc := EffectiveInboundTLSCertSource(tin.tlsCertSource, tin.tlsCertFile, tin.tlsKeyFile, hints.transitTLSCertSource)
+		if effSrc != TLSCertSourceManagedACME {
+			continue
+		}
+		effChallenge := firstSubNonEmpty(tin.tlsACMEChallenge, hints.transitTLSACMEChallenge)
+		specs = appendManagedTLSSpec(specs, seen, tin.tlsSNI, effChallenge, tin.cdnPort)
 	}
 	return specs, nil
 }

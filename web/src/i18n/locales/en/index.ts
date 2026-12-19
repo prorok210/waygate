@@ -18,6 +18,7 @@ import { overviewEn } from './overview';
 import { providersEn } from './providers';
 import { settingsEn } from './settings';
 import { subscriptionsEn } from './subscriptions';
+import { transitInboundsEn } from './transitInbounds';
 import { usersEn } from './users';
 
 export const en = {
@@ -34,6 +35,7 @@ export const en = {
   chains: chainsEn,
   users: usersEn,
   subscriptions: subscriptionsEn,
+  transitInbounds: transitInboundsEn,
   alerts: alertsEn,
   ip: ipEn,
   audit: auditEn,

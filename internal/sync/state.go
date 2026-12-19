@@ -220,13 +220,14 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 				gwOutbound = resolved
 			}
 			cc.Hops[i] = xray.ChainHopConfig{
-				HopOrder:        h.HopOrder,
-				Kind:            kind,
-				NodeID:          h.NodeIDValue(),
-				GatewayID:       h.GatewayIDValue(),
-				GatewayOutbound: gwOutbound,
-				TransitFamily:   h.TransitFamily,
-				TransitUUID:     h.TransitUUID,
+				HopOrder:          h.HopOrder,
+				Kind:              kind,
+				NodeID:            h.NodeIDValue(),
+				GatewayID:         h.GatewayIDValue(),
+				GatewayOutbound:   gwOutbound,
+				TransitFamily:     h.TransitFamily,
+				TransitInboundTag: h.TransitInboundTag,
+				TransitUUID:       h.TransitUUID,
 			}
 		}
 		if decryptSecrets && c.Enabled && c.EgressMode == xray.ChainModeGateway {
@@ -775,8 +776,8 @@ func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64
 	for _, c := range relevantChains {
 		writeField("chain", fmt.Sprintf("%d:%d:%s:%s:%d", c.ID, c.EntryPort, c.ClientInboundTag, c.EgressMode, c.GatewayID))
 		for _, hop := range sortedChainHops(c.Hops) {
-			writeField("hop", fmt.Sprintf("%d:%s:%d:%d:%s:%s",
-				hop.HopOrder, hop.Kind, hop.NodeID, hop.GatewayID, hop.TransitFamily, hop.TransitUUID))
+			writeField("hop", fmt.Sprintf("%d:%s:%d:%d:%s:%s:%s",
+				hop.HopOrder, hop.Kind, hop.NodeID, hop.GatewayID, hop.TransitFamily, hop.TransitInboundTag, hop.TransitUUID))
 			if hop.NodeID > 0 && hop.NodeID != nodeID {
 				if peer, ok := nodeByID[hop.NodeID]; ok {
 					peerTransitTransport := strings.ToLower(strings.TrimSpace(peer.TransitTransport))

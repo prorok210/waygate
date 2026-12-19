@@ -25,6 +25,7 @@ export interface ChainHopDraft {
   nodeId: number | null;
   gatewayId: number | null;
   transitFamily: ChainHopTransitFamily;
+  transitInboundTag: string;
   transitUuid: string;
 }
 
@@ -144,6 +145,7 @@ export function draftFromChain(chain: ChainDTO): ChainDraft {
       gatewayId: hop.kind === 'gateway' ? hop.gateway_id : null,
       transitFamily:
         hop.kind === 'gateway' ? 'auto' : hop.transit_family === 'auto' ? 'ipv4' : hop.transit_family,
+      transitInboundTag: hop.kind === 'node' ? (hop.transit_inbound_tag ?? '') : '',
       transitUuid: hop.kind === 'node' ? hop.transit_uuid : '',
     })),
   };
@@ -172,6 +174,7 @@ export function isDraftDirty(draft: ChainDraft, initial: ChainDraft): boolean {
       a.nodeId !== b.nodeId ||
       a.gatewayId !== b.gatewayId ||
       a.transitFamily !== b.transitFamily ||
+      a.transitInboundTag !== b.transitInboundTag ||
       a.transitUuid !== b.transitUuid
     ) {
       return true;
@@ -201,6 +204,9 @@ function buildHopInputs(hops: ChainHopDraft[]): ChainHopInput[] {
     };
     if (idx > 0) {
       input.transit_family = hop.transitFamily === 'auto' ? 'ipv4' : hop.transitFamily;
+      if (hop.transitFamily !== 'wg0' && hop.transitInboundTag.trim() !== '') {
+        input.transit_inbound_tag = hop.transitInboundTag.trim();
+      }
       if (hop.transitUuid.trim() !== '') {
         input.transit_uuid = hop.transitUuid.trim();
       }

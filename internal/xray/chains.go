@@ -211,7 +211,7 @@ func appendChainRoutingSig(b *strings.Builder, key clientGroupKey, c validatedCh
 		b.WriteByte(':')
 	}
 	for _, h := range c.hops {
-		fmt.Fprintf(b, "%d:%s:%d:%d:%s:", h.HopOrder, h.Kind, h.NodeID, h.GatewayID, h.TransitFamily)
+		fmt.Fprintf(b, "%d:%s:%d:%d:%s:%s:", h.HopOrder, h.Kind, h.NodeID, h.GatewayID, h.TransitFamily, h.TransitInboundTag)
 		if h.Kind == ChainHopKindGateway && h.GatewayID <= 0 && len(bytes.TrimSpace(h.GatewayOutbound)) > 0 {
 			b.WriteString(gatewayOutboundSigHash("gw-sig", h.GatewayOutbound))
 			b.WriteByte(':')
@@ -523,7 +523,7 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]validatedNode, td tr
 		if i > 0 {
 			prevHop = &hops[i-1]
 		}
-		if err := validateChainHopEntry(c.ID, i, len(hops), prevHop, &hops[i], seenNodes, seenGateways, nodesByID, requireGatewayOutbound); err != nil {
+		if err := validateChainHopEntry(c.ID, i, len(hops), prevHop, &hops[i], seenNodes, seenGateways, nodesByID, td, requireGatewayOutbound); err != nil {
 			return validatedChain{}, err
 		}
 	}
@@ -566,7 +566,7 @@ func resolveAndValidateL4Topology(c ChainConfig, hops []ChainHopConfig, nodesByI
 		if h.Kind != ChainHopKindNode {
 			continue
 		}
-		if err := validateL4ChainHop(c.ID, i, terminatingIdx, h, hops, nodesByID, inb); err != nil {
+		if err := validateL4ChainHop(c.ID, i, terminatingIdx, h, hops, nodesByID, inb, td); err != nil {
 			return -1, resolvedClientInbound{}, err
 		}
 	}
@@ -612,6 +612,11 @@ func validateL4PrimaryTargetPortCollision(c ChainConfig, termVN validatedNode) e
 			return fmt.Errorf("xray: chain %d L4 target port %d collides with named client_inbound %q on node %q", c.ID, targetPort, extra.tag, termVN.cfg.Name)
 		}
 	}
+	for _, tin := range termVN.hints.transitInbounds {
+		if tin.enabled && tin.port == targetPort {
+			return fmt.Errorf("xray: chain %d L4 target port %d collides with named transit_inbound %q on node %q", c.ID, targetPort, tin.tag, termVN.cfg.Name)
+		}
+	}
 	return nil
 }
 
@@ -624,10 +629,23 @@ func validateDirectPrimaryPortCollision(c ChainConfig, entryVN validatedNode) er
 			return fmt.Errorf("xray: chain %d entry_port %d collides with named client_inbound %q on node %q", c.ID, c.EntryPort, extra.tag, entryVN.cfg.Name)
 		}
 	}
+	for _, tin := range entryVN.hints.transitInbounds {
+		if tin.enabled && tin.port == c.EntryPort {
+			return fmt.Errorf("xray: chain %d entry_port %d collides with named transit_inbound %q on node %q", c.ID, c.EntryPort, tin.tag, entryVN.cfg.Name)
+		}
+	}
 	return nil
 }
 
-func validateL4ChainHop(chainID int64, idx, terminatingIdx int, h ChainHopConfig, hops []ChainHopConfig, nodesByID map[int64]validatedNode, inb resolvedClientInbound) error {
+func validateL4ChainHop(
+	chainID int64,
+	idx, terminatingIdx int,
+	h ChainHopConfig,
+	hops []ChainHopConfig,
+	nodesByID map[int64]validatedNode,
+	inb resolvedClientInbound,
+	td transportDefaults,
+) error {
 	vn := nodesByID[h.NodeID]
 	if CoreSupportsL4Passthrough(vn.coreType) {
 		return validateHAProxyHopPlacement(chainID, idx, terminatingIdx, hops, vn)
@@ -637,7 +655,7 @@ func validateL4ChainHop(chainID int64, idx, terminatingIdx int, h ChainHopConfig
 		if trimmed == "" || trimmed != h.TransitUUID || containsAnyControl(h.TransitUUID) {
 			return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, h.HopOrder)
 		}
-		if err := validateCrossCoreTransitHop(chainID, idx, h, hops, nodesByID, vn); err != nil {
+		if err := validateCrossCoreTransitHop(chainID, idx, h, hops, nodesByID, vn, td); err != nil {
 			return err
 		}
 		return nil
@@ -658,25 +676,59 @@ func validateL4ChainHop(chainID int64, idx, terminatingIdx int, h ChainHopConfig
 	return nil
 }
 
-func validateCrossCoreTransitHop(chainID int64, idx int, h ChainHopConfig, hops []ChainHopConfig, nodesByID map[int64]validatedNode, vn validatedNode) error {
-	if vn.coreType == CoreTypeSingbox && h.TransitFamily != TransitFamilyWG0 {
-		if err := validateServerRealityParams(vn.cfg); err != nil {
-			return fmt.Errorf("xray: chain %d hop %d singbox transit node %q: %w", chainID, h.HopOrder, vn.cfg.Name, err)
-		}
+func validateCrossCoreTransitHop(
+	chainID int64,
+	idx int,
+	h ChainHopConfig,
+	hops []ChainHopConfig,
+	nodesByID map[int64]validatedNode,
+	vn validatedNode,
+	td transportDefaults,
+) error {
+	tin, err := resolveNodeTransitInbound(vn, h.TransitInboundTag, td)
+	if err != nil {
+		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
+	}
+	if err := validateSingboxTransitReality(chainID, h, vn, tin); err != nil {
+		return err
 	}
 	if idx <= 0 || hops[idx-1].Kind != ChainHopKindNode {
 		return nil
 	}
 	prevVN := nodesByID[hops[idx-1].NodeID]
 	if prevVN.coreType == CoreTypeSingbox && vn.coreType == CoreTypeXray && h.TransitFamily != TransitFamilyWG0 {
-		switch vn.transitTransport {
+		switch tin.transport {
 		case TransitTransportVision, TransitTransportWS, TransitTransportGRPC:
 		default:
+			scope := "primary"
+			if tin.tag != "" {
+				scope = fmt.Sprintf("transit_inbound %q", tin.tag)
+			}
 			return fmt.Errorf(
-				"xray: chain %d hop %d from singbox node %q to xray node %q requires transit_transport vision, ws, or grpc (got %q) or %s",
-				chainID, h.HopOrder, prevVN.cfg.Name, vn.cfg.Name, vn.transitTransport, TransitFamilyWG0,
+				"xray: chain %d hop %d from singbox node %q to xray node %q (%s) requires transit_transport vision, ws, or grpc (got %q) or %s",
+				chainID, h.HopOrder, prevVN.cfg.Name, vn.cfg.Name, scope, tin.transport, TransitFamilyWG0,
 			)
 		}
+	}
+	return nil
+}
+
+func validateSingboxTransitReality(chainID int64, h ChainHopConfig, vn validatedNode, tin resolvedTransitInbound) error {
+	if vn.coreType != CoreTypeSingbox || h.TransitFamily == TransitFamilyWG0 {
+		return nil
+	}
+	if tin.tag != "" && tin.securityMode != SecurityModeReality {
+		return nil
+	}
+	pseudo := vn.cfg
+	if tin.tag != "" {
+		pseudo.RealityMode = tin.realityMode
+		pseudo.RealitySNI = tin.realitySNI
+		pseudo.RealityDest = tin.realityDest
+		pseudo.CoverTLSPort = tin.coverTLSPort
+	}
+	if err := validateServerRealityParams(pseudo); err != nil {
+		return fmt.Errorf("xray: chain %d hop %d singbox transit node %q: %w", chainID, h.HopOrder, vn.cfg.Name, err)
 	}
 	return nil
 }
@@ -749,6 +801,7 @@ func validateChainHopEntry(
 	seenNodes map[int64]struct{},
 	seenGateways map[int64]int,
 	nodesByID map[int64]validatedNode,
+	td transportDefaults,
 	requireGatewayOutbound bool,
 ) error {
 	if h.HopOrder != idx {
@@ -766,7 +819,7 @@ func validateChainHopEntry(
 	if h.Kind == ChainHopKindGateway {
 		return validateChainGatewayHop(chainID, h, seenGateways, requireGatewayOutbound)
 	}
-	return validateChainNodeHop(chainID, prevHop, h, seenNodes, nodesByID)
+	return validateChainNodeHop(chainID, prevHop, h, seenNodes, nodesByID, td)
 }
 
 func validateChainGatewayHop(
@@ -783,6 +836,9 @@ func validateChainGatewayHop(
 	}
 	if strings.TrimSpace(h.TransitUUID) != "" {
 		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify transit_uuid", chainID, h.HopOrder)
+	}
+	if strings.TrimSpace(h.TransitInboundTag) != "" {
+		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify transit_inbound_tag", chainID, h.HopOrder)
 	}
 	if prevHop, dup := seenGateways[h.GatewayID]; dup {
 		return fmt.Errorf("xray: chain %d contains duplicate gateway_id %d (hops %d and %d)", chainID, h.GatewayID, prevHop, h.HopOrder)
@@ -809,6 +865,7 @@ func validateChainNodeHop(
 	h *ChainHopConfig,
 	seenNodes map[int64]struct{},
 	nodesByID map[int64]validatedNode,
+	td transportDefaults,
 ) error {
 	if h.NodeID <= 0 {
 		return fmt.Errorf("xray: chain %d hop %d requires positive node_id", chainID, h.HopOrder)
@@ -841,15 +898,28 @@ func validateChainNodeHop(
 	}
 	h.TransitFamily = tf
 
+	if trimmed := strings.TrimSpace(h.TransitInboundTag); trimmed != "" {
+		tag, tagErr := ValidateTransitInboundTag(trimmed)
+		if tagErr != nil {
+			return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, tagErr)
+		}
+		h.TransitInboundTag = tag
+	} else {
+		h.TransitInboundTag = ""
+	}
+
 	if h.HopOrder == 0 {
 		return validateEntryNodeHop(chainID, h, vn)
 	}
-	return validateChainNodeHopTransit(chainID, prevHop, *h, nodesByID)
+	return validateChainNodeHopTransit(chainID, prevHop, *h, nodesByID, td)
 }
 
 func validateEntryNodeHop(chainID int64, h *ChainHopConfig, _ validatedNode) error {
 	if strings.TrimSpace(h.TransitUUID) != "" {
 		return fmt.Errorf("xray: chain %d hop 0 must not specify transit_uuid", chainID)
+	}
+	if h.TransitInboundTag != "" {
+		return fmt.Errorf("xray: chain %d hop 0 must not specify transit_inbound_tag", chainID)
 	}
 	return nil
 }
@@ -859,6 +929,7 @@ func validateChainNodeHopTransit(
 	prevHop *ChainHopConfig,
 	h ChainHopConfig,
 	nodesByID map[int64]validatedNode,
+	td transportDefaults,
 ) error {
 	var prevNode *NodeConfig
 	if prevHop != nil {
@@ -870,7 +941,18 @@ func validateChainNodeHopTransit(
 			prevNode = &prevCfg
 		}
 	}
-	return validateChainTransitHop(h, prevNode, nodesByID[h.NodeID], chainID)
+	if h.TransitFamily == TransitFamilyWG0 && h.TransitInboundTag != "" {
+		return fmt.Errorf("xray: chain %d hop %d cannot specify transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
+	}
+	hopVN := nodesByID[h.NodeID]
+	tin, err := resolveNodeTransitInbound(hopVN, h.TransitInboundTag, td)
+	if err != nil {
+		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
+	}
+	if !tin.enabled {
+		return fmt.Errorf("xray: chain %d hop %d references disabled transit_inbound %q on node %q", chainID, h.HopOrder, tin.tag, hopVN.cfg.Name)
+	}
+	return validateChainTransitHop(h, prevNode, hopVN, tin, chainID)
 }
 
 func normalizeChainTransitFamily(family string) (string, error) {
@@ -890,7 +972,7 @@ func normalizeChainTransitFamily(family string) (string, error) {
 	}
 }
 
-func validateChainTransitHop(h ChainHopConfig, prevNode *NodeConfig, hopVN validatedNode, chainID int64) error {
+func validateChainTransitHop(h ChainHopConfig, prevNode *NodeConfig, hopVN validatedNode, tin resolvedTransitInbound, chainID int64) error {
 	if h.TransitUUID != "" && (strings.TrimSpace(h.TransitUUID) != h.TransitUUID || containsAnyControl(h.TransitUUID)) {
 		return fmt.Errorf("xray: chain %d hop %d has invalid transit_uuid", chainID, h.HopOrder)
 	}
@@ -899,10 +981,10 @@ func validateChainTransitHop(h ChainHopConfig, prevNode *NodeConfig, hopVN valid
 			return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, h.HopOrder)
 		}
 	}
-	return validateChainTransitFamily(chainID, h, prevNode, hopVN)
+	return validateChainTransitFamily(chainID, h, prevNode, hopVN, tin)
 }
 
-func validateChainTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeConfig, hopVN validatedNode) error {
+func validateChainTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeConfig, hopVN validatedNode, tin resolvedTransitInbound) error {
 	hopNode := hopVN.cfg
 	if h.TransitFamily == TransitFamilyWG0 {
 		if hopNode.WGIP == "" {
@@ -911,12 +993,12 @@ func validateChainTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeC
 		return nil
 	}
 	if prevNode != nil {
-		if err := validateChainPublicTransitSNI(chainID, h.HopOrder, hopVN); err != nil {
+		if err := validateChainPublicTransitSNI(chainID, h.HopOrder, hopVN, tin); err != nil {
 			return err
 		}
 	}
-	if hopVN.transitSecurityMode == SecurityModeNone || hopVN.hints.transitCDNHost != "" {
-		return validateChainCDNOrNoneTransitFamily(chainID, h, prevNode, hopVN)
+	if tin.securityMode == SecurityModeNone || tin.cdnHost != "" {
+		return validateChainCDNOrNoneTransitFamily(chainID, h, prevNode, hopVN, tin)
 	}
 	switch h.TransitFamily {
 	case TransitFamilyIPv4:
@@ -936,24 +1018,24 @@ func validateChainTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeC
 	return nil
 }
 
-func validateChainPublicTransitSNI(chainID int64, hopOrder int, hopVN validatedNode) error {
-	if hopVN.transitSecurityMode != SecurityModeTLS && hopVN.transitSecurityMode != SecurityModeNone {
+func validateChainPublicTransitSNI(chainID int64, hopOrder int, hopVN validatedNode, tin resolvedTransitInbound) error {
+	if tin.securityMode != SecurityModeTLS && tin.securityMode != SecurityModeNone {
 		return nil
 	}
 	cdnDomain := ""
-	if hopVN.hints.transitCDNHost != "" && !hopVN.hints.transitCDNHostIsIP {
-		cdnDomain = hopVN.hints.transitCDNHost
+	if tin.cdnHost != "" && !tin.cdnHostIsIP {
+		cdnDomain = tin.cdnHost
 	}
-	tlsSNI := firstSubNonEmpty(hopVN.hints.transitSNI, strings.ToLower(strings.TrimSpace(hopVN.cfg.PublicDomain)), cdnDomain)
+	tlsSNI := firstSubNonEmpty(tin.tlsSNI, strings.ToLower(strings.TrimSpace(hopVN.cfg.PublicDomain)), cdnDomain)
 	if tlsSNI == "" {
-		return fmt.Errorf("xray: chain %d hop %d requires transit_sni or public_domain on node %q for %s transit", chainID, hopOrder, hopVN.cfg.Name, hopVN.transitSecurityMode)
+		return fmt.Errorf("xray: chain %d hop %d requires transit_sni or public_domain on node %q for %s transit", chainID, hopOrder, hopVN.cfg.Name, tin.securityMode)
 	}
 	return nil
 }
 
-func validateChainCDNOrNoneTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeConfig, hopVN validatedNode) error {
+func validateChainCDNOrNoneTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeConfig, hopVN validatedNode, tin resolvedTransitInbound) error {
 	hopNode := hopVN.cfg
-	dialHost := firstSubNonEmpty(hopVN.hints.transitCDNHost, strings.TrimSpace(hopNode.PublicDomain))
+	dialHost := firstSubNonEmpty(tin.cdnHost, strings.TrimSpace(hopNode.PublicDomain))
 	if dialHost == "" {
 		return fmt.Errorf("xray: chain %d hop %d requires transit_cdn_host or public_domain on node %q for transit_security_mode %q", chainID, h.HopOrder, hopNode.Name, SecurityModeNone)
 	}
@@ -1537,11 +1619,13 @@ func (b *graphNodeBuilder) build() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	needV4Transit, needV6Transit, needWG0Transit := inspectTransitFamilies(b.transitEdges)
-	needTransitReality := (needV4Transit || needV6Transit) && b.vn.transitSecurityMode == SecurityModeReality
-	needPrimaryReality := b.hasPrimaryRealityClientGroup() || needTransitReality
-	realityDest, err := b.prepareRealityAndTransitPorts(transitPort, needTransitReality, needPrimaryReality)
+	groups, err := b.groupTransitEdges()
+	if err != nil {
+		return nil, err
+	}
+	needPrimaryTransitReality := hasPrimaryPublicRealityGroup(groups)
+	needPrimaryReality := b.hasPrimaryRealityClientGroup() || needPrimaryTransitReality
+	realityDest, err := b.prepareRealityAndTransitGroups(groups, transitPort, needPrimaryTransitReality, needPrimaryReality)
 	if err != nil {
 		return nil, err
 	}
@@ -1549,7 +1633,7 @@ func (b *graphNodeBuilder) build() (*Config, error) {
 	if err := b.appendClientSections(realityDest, transitPort, needPrimaryReality); err != nil {
 		return nil, err
 	}
-	if err := b.appendTransitSections(realityDest, transitPort, needV4Transit, needV6Transit, needWG0Transit); err != nil {
+	if err := b.appendTransitGroups(groups, realityDest); err != nil {
 		return nil, err
 	}
 
@@ -1679,6 +1763,14 @@ func (b *graphNodeBuilder) validateAndResolveClientGroup(
 ) (string, error) {
 	if g.listenPort == transitPort {
 		return "", fmt.Errorf("xray: node %q client port %d collides with transit_port (%d)", b.vn.cfg.Name, g.listenPort, transitPort)
+	}
+	for _, tin := range b.vn.hints.transitInbounds {
+		if tin.enabled && g.listenPort == tin.port {
+			return "", fmt.Errorf("xray: node %q client port %d collides with transit_inbound %q (%d)", b.vn.cfg.Name, g.listenPort, tin.tag, tin.port)
+		}
+	}
+	if prev, exists := b.usedPorts[g.listenPort]; exists {
+		return "", fmt.Errorf("xray: node %q client port %d collides with %s (%d)", b.vn.cfg.Name, g.listenPort, prev, g.listenPort)
 	}
 	if g.listenPort == apiPort {
 		return "", fmt.Errorf("xray: node %q client port %d collides with api_port (%d)", b.vn.cfg.Name, g.listenPort, apiPort)
@@ -1821,69 +1913,6 @@ func (b *graphNodeBuilder) appendClientPortRoutingRules(chainsOnPort []validated
 		OutboundTag: primaryTarget.outboundTag,
 		BalancerTag: primaryTarget.balancerTag,
 	})
-}
-
-func (b *graphNodeBuilder) appendTransitSections(realityDest string, transitPort int, needV4, needV6, needWG0 bool) error {
-	if len(b.transitEdges) == 0 {
-		return nil
-	}
-
-	publicFlow := clientFlowForTransport(b.vn.transitTransport)
-	publicTransitClients := make([]VLESSClient, 0, len(b.transitEdges))
-	wgXHTTPClients := make([]VLESSClient, 0, len(b.transitEdges))
-	wgTCPClients := make([]VLESSClient, 0, len(b.transitEdges))
-	seenTransitUUIDs := make(map[string]struct{}, len(b.transitEdges))
-	for _, edge := range b.transitEdges {
-		if _, dup := seenTransitUUIDs[edge.hop.TransitUUID]; dup {
-			return fmt.Errorf("xray: duplicate transit_uuid on node %q", b.vn.cfg.Name)
-		}
-		seenTransitUUIDs[edge.hop.TransitUUID] = struct{}{}
-		client := VLESSClient{
-			ID:    edge.hop.TransitUUID,
-			Email: fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder),
-			Level: 0,
-		}
-		if edge.hop.TransitFamily == TransitFamilyWG0 {
-			// transit-wg uses security: "none" (plaintext over WireGuard); Xray-core
-			// rejects xtls-rprx-vision without TLS/REALITY, so flow must remain empty.
-			if isSingboxTransitEdge(edge, b.compiled.nodesByID) {
-				wgTCPClients = append(wgTCPClients, client)
-			} else {
-				wgXHTTPClients = append(wgXHTTPClients, client)
-			}
-		} else {
-			client.Flow = publicFlow
-			publicTransitClients = append(publicTransitClients, client)
-		}
-	}
-
-	specs, err := resolveTransitListenersWithSecurity(
-		b.vn.cfg, transitPort, needV4, needV6, needWG0, b.vn.transitSecurityMode, b.vn.hints.transitNoneListenAddr,
-	)
-	if err != nil {
-		return err
-	}
-
-	transitTags, err := b.appendResolvedTransitInbounds(specs, transitPort, realityDest, publicTransitClients, wgXHTTPClients, wgTCPClients)
-	if err != nil {
-		return err
-	}
-
-	for _, edge := range b.transitEdges {
-		if err := b.appendChainTargetOutbound(edge.chain, edge.hop.HopOrder); err != nil {
-			return err
-		}
-		userEmail := fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder)
-		target := chainHopTarget(edge.chain, edge.hop.HopOrder)
-		b.rules = append(b.rules, RoutingRule{
-			Type:        "field",
-			InboundTag:  append([]string(nil), transitTags...),
-			User:        []string{userEmail},
-			OutboundTag: target.outboundTag,
-			BalancerTag: target.balancerTag,
-		})
-	}
-	return nil
 }
 
 func (b *graphNodeBuilder) appendOutboundUnique(tag string, raw json.RawMessage) error {
@@ -2051,20 +2080,16 @@ type transitDialEndpoint struct {
 	tlsALPN        []string
 }
 
-func resolvePublicTransitDialEndpoint(nextVN validatedNode, concreteFamily string) (transitDialEndpoint, error) {
-	nextPort, err := effectiveNodeTransitPort(nextVN)
-	if err != nil {
-		return transitDialEndpoint{}, err
-	}
-	secMode := firstSubNonEmpty(nextVN.transitSecurityMode, SecurityModeReality)
-	port := nextPort
-	if nextVN.hints.transitCDNPort > 0 {
-		port = nextVN.hints.transitCDNPort
+func resolvePublicTransitDialEndpoint(nextVN validatedNode, tin resolvedTransitInbound, concreteFamily string) (transitDialEndpoint, error) {
+	secMode := firstSubNonEmpty(tin.securityMode, SecurityModeReality)
+	port := tin.port
+	if tin.cdnPort > 0 {
+		port = tin.cdnPort
 	} else if secMode == SecurityModeNone {
 		port = DefaultPublicPort
 	}
 
-	addr, err := resolvePublicTransitDialAddr(nextVN, secMode, concreteFamily)
+	addr, err := resolvePublicTransitDialAddr(nextVN, tin, secMode, concreteFamily)
 	if err != nil {
 		return transitDialEndpoint{}, err
 	}
@@ -2074,15 +2099,15 @@ func resolvePublicTransitDialEndpoint(nextVN validatedNode, concreteFamily strin
 		securityMode:   secMode,
 		domainStrategy: domainStrategyForDialAddr(addr, concreteFamily),
 	}
-	if err := populateTransitDialSecurity(&ep, nextVN); err != nil {
+	if err := populateTransitDialSecurity(&ep, nextVN, tin); err != nil {
 		return transitDialEndpoint{}, err
 	}
 	return ep, nil
 }
 
-func resolvePublicTransitDialAddr(nextVN validatedNode, secMode, concreteFamily string) (string, error) {
-	if nextVN.hints.transitCDNHost != "" {
-		return nextVN.hints.transitCDNHost, nil
+func resolvePublicTransitDialAddr(nextVN validatedNode, tin resolvedTransitInbound, secMode, concreteFamily string) (string, error) {
+	if tin.cdnHost != "" {
+		return tin.cdnHost, nil
 	}
 	if secMode == SecurityModeNone {
 		addr := strings.TrimSpace(nextVN.cfg.PublicDomain)
@@ -2110,69 +2135,82 @@ func domainStrategyForDialAddr(addr, concreteFamily string) string {
 	return ""
 }
 
-func populateTransitDialSecurity(ep *transitDialEndpoint, nextVN validatedNode) error {
+func populateTransitDialSecurity(ep *transitDialEndpoint, nextVN validatedNode, tin resolvedTransitInbound) error {
 	nextNode := nextVN.cfg
 	if ep.securityMode == SecurityModeTLS || ep.securityMode == SecurityModeNone {
 		cdnDomain := ""
-		if nextVN.hints.transitCDNHost != "" && !nextVN.hints.transitCDNHostIsIP {
-			cdnDomain = nextVN.hints.transitCDNHost
+		if tin.cdnHost != "" && !tin.cdnHostIsIP {
+			cdnDomain = tin.cdnHost
 		}
-		tlsSNI := firstSubNonEmpty(nextVN.hints.transitSNI, strings.ToLower(strings.TrimSpace(nextNode.PublicDomain)), cdnDomain)
+		tlsSNI := firstSubNonEmpty(tin.tlsSNI, strings.ToLower(strings.TrimSpace(nextNode.PublicDomain)), cdnDomain)
 		if tlsSNI == "" {
 			return fmt.Errorf("xray: next hop node %q tls transit requires transit_sni or public_domain", nextNode.Name)
 		}
 		ep.tlsSNI = tlsSNI
-		ep.tlsALPN = append([]string(nil), nextVN.hints.transitALPN...)
+		ep.tlsALPN = append([]string(nil), tin.tlsALPN...)
 		return nil
 	}
-	if err := ValidateSNI(nextNode.RealitySNI); err != nil {
+	if err := ValidateSNI(tin.realitySNI); err != nil {
 		return fmt.Errorf("xray: next hop node %q: %w", nextNode.Name, err)
 	}
 	if strings.TrimSpace(nextNode.RealityPublicKey) == "" {
 		return fmt.Errorf("xray: next hop node %q missing reality_public_key", nextNode.Name)
 	}
-	if err := validateShortID(nextNode.RealityShortID); err != nil {
+	shortID := firstTransitShortID(tin.shortIDs, nextNode.RealityShortID)
+	if err := validateShortID(shortID); err != nil {
 		return fmt.Errorf("xray: next hop node %q: %w", nextNode.Name, err)
 	}
 	return nil
 }
 
 func (b *graphNodeBuilder) buildPublicNextHopOutbound(tag string, nextHop ChainHopConfig, nextVN validatedNode, concreteFamily, dialerTag string) (json.RawMessage, error) {
-	ep, err := resolvePublicTransitDialEndpoint(nextVN, concreteFamily)
+	td := b.compiled.defaults
+	tin, err := resolveNodeTransitInbound(nextVN, nextHop.TransitInboundTag, td)
+	if err != nil {
+		return nil, err
+	}
+	ep, err := resolvePublicTransitDialEndpoint(nextVN, tin, concreteFamily)
 	if err != nil {
 		return nil, err
 	}
 	nextNode := nextVN.cfg
-	td := b.compiled.defaults
 	fp := firstSubNonEmpty(b.vn.fingerprint, nextVN.fingerprint, td.fp)
 	spx := firstSubNonEmpty(b.vn.spiderX, nextVN.spiderX, td.spiderX)
+	if tin.tag != "" {
+		fp = firstSubNonEmpty(tin.fingerprint, fp)
+		spx = firstSubNonEmpty(tin.spiderX, spx)
+	}
+	xmux := b.transitXMux
+	if tin.tag != "" && tin.transitXMux != nil {
+		xmux = tin.transitXMux
+	}
 	return marshalTransitOutbound(transitOutboundOptions{
 		tag:              tag,
 		address:          ep.address,
 		port:             ep.port,
 		transitUUID:      nextHop.TransitUUID,
-		transitTransport: nextVN.transitTransport,
+		transitTransport: tin.transport,
 		securityMode:     ep.securityMode,
 		fp:               fp,
 		spx:              spx,
-		realitySNI:       nextNode.RealitySNI,
+		realitySNI:       tin.realitySNI,
 		realityPublicKey: nextNode.RealityPublicKey,
-		realityShortID:   nextNode.RealityShortID,
+		realityShortID:   firstTransitShortID(tin.shortIDs, nextNode.RealityShortID),
 		tlsSNI:           ep.tlsSNI,
 		tlsALPN:          ep.tlsALPN,
-		xhttpMode:        firstSubNonEmpty(nextVN.hints.transitXHTTPMode, td.xhttpMode),
-		xhttpPath:        firstSubNonEmpty(nextVN.hints.transitXHTTPPath, td.xhttpPath),
-		xhttpHost:        nextVN.hints.transitXHTTPHost,
+		xhttpMode:        firstSubNonEmpty(tin.xhttpMode, td.xhttpMode),
+		xhttpPath:        firstSubNonEmpty(tin.xhttpPath, td.xhttpPath),
+		xhttpHost:        tin.xhttpHost,
 		xPadding:         td.xPadding,
-		xmux:             b.transitXMux,
+		xmux:             xmux,
 		dialerTag:        dialerTag,
 		domainStrategy:   ep.domainStrategy,
 		tcpKeepAlive:     b.transitKeepAlive,
-		wsPath:           nextVN.hints.transitWSPath,
-		wsHost:           nextVN.hints.transitWSHost,
-		grpcServiceName:  nextVN.hints.transitGRPCServiceName,
-		httpUpgradePath:  nextVN.hints.transitHTTPUpgradePath,
-		httpUpgradeHost:  nextVN.hints.transitHTTPUpgradeHost,
+		wsPath:           tin.wsPath,
+		wsHost:           tin.wsHost,
+		grpcServiceName:  tin.grpcServiceName,
+		httpUpgradePath:  tin.httpUpgradePath,
+		httpUpgradeHost:  tin.httpUpgradeHost,
 	})
 }
 
@@ -2201,21 +2239,20 @@ type transitListenerSpec struct {
 	isWG0   bool
 }
 
-func resolveTransitListeners(node NodeConfig, transitPort int, needV4, needV6, needWG0 bool) ([]transitListenerSpec, error) {
-	return resolveTransitListenersWithSecurity(node, transitPort, needV4, needV6, needWG0, SecurityModeReality, "")
-}
-
-func resolveTransitListenersWithSecurity(
+func resolveTransitListenersWithPrefix(
 	node NodeConfig,
 	transitPort int,
 	needV4, needV6, needWG0 bool,
-	transitSecurityMode, transitNoneListenAddr string,
+	transitSecurityMode, transitNoneListenAddr, tagPrefix string,
 ) ([]transitListenerSpec, error) {
+	if tagPrefix == "" {
+		tagPrefix = "transit"
+	}
 	if transitSecurityMode == SecurityModeNone {
-		return resolveNoneTransitListeners(node, transitPort, needV4 || needV6, needWG0, transitNoneListenAddr)
+		return resolveNoneTransitListenersWithPrefix(node, transitPort, needV4 || needV6, needWG0, transitNoneListenAddr, tagPrefix)
 	}
 	if !needWG0 {
-		specs := resolvePublicOnlyTransitListeners(transitPort, needV4, needV6)
+		specs := resolvePublicOnlyTransitListenersWithPrefix(transitPort, needV4, needV6, tagPrefix)
 		if err := validateTransitListenersNoCollision(node.Name, specs); err != nil {
 			return nil, err
 		}
@@ -2228,7 +2265,7 @@ func resolveTransitListenersWithSecurity(
 	}
 	wgAddr = wgAddr.Unmap()
 
-	specs, err := resolveMixedTransitListeners(node, transitPort, needV4, needV6, wgAddr)
+	specs, err := resolveMixedTransitListenersWithPrefix(node, transitPort, needV4, needV6, wgAddr, tagPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -2238,11 +2275,11 @@ func resolveTransitListenersWithSecurity(
 	return specs, nil
 }
 
-func resolveNoneTransitListeners(
+func resolveNoneTransitListenersWithPrefix(
 	node NodeConfig,
 	transitPort int,
 	needPublic, needWG0 bool,
-	transitNoneListenAddr string,
+	transitNoneListenAddr, tagPrefix string,
 ) ([]transitListenerSpec, error) {
 	var specs []transitListenerSpec
 	if needPublic {
@@ -2252,7 +2289,7 @@ func resolveNoneTransitListeners(
 			sockopt = &SockoptSettings{V6Only: true}
 		}
 		specs = append(specs, transitListenerSpec{
-			tag:     "transit",
+			tag:     tagPrefix,
 			listen:  listen,
 			port:    transitPort,
 			sockopt: sockopt,
@@ -2268,7 +2305,7 @@ func resolveNoneTransitListeners(
 			wgSockopt = &SockoptSettings{V6Only: true}
 		}
 		specs = append(specs, transitListenerSpec{
-			tag:     "transit-wg",
+			tag:     tagPrefix + "-wg",
 			listen:  strings.TrimSpace(node.WGIP),
 			port:    transitPort,
 			sockopt: wgSockopt,
@@ -2281,20 +2318,20 @@ func resolveNoneTransitListeners(
 	return specs, nil
 }
 
-func resolvePublicOnlyTransitListeners(transitPort int, needV4, needV6 bool) []transitListenerSpec {
+func resolvePublicOnlyTransitListenersWithPrefix(transitPort int, needV4, needV6 bool, tagPrefix string) []transitListenerSpec {
 	switch {
 	case needV4 && needV6:
-		return []transitListenerSpec{{tag: "transit", listen: "::", port: transitPort}}
+		return []transitListenerSpec{{tag: tagPrefix, listen: "::", port: transitPort}}
 	case needV4:
-		return []transitListenerSpec{{tag: "transit-v4", listen: "0.0.0.0", port: transitPort}}
+		return []transitListenerSpec{{tag: tagPrefix + "-v4", listen: "0.0.0.0", port: transitPort}}
 	case needV6:
-		return []transitListenerSpec{{tag: "transit-v6", listen: "::", port: transitPort, sockopt: &SockoptSettings{V6Only: true}}}
+		return []transitListenerSpec{{tag: tagPrefix + "-v6", listen: "::", port: transitPort, sockopt: &SockoptSettings{V6Only: true}}}
 	default:
 		return nil
 	}
 }
 
-func resolveMixedTransitListeners(node NodeConfig, transitPort int, needV4, needV6 bool, wgAddr netip.Addr) ([]transitListenerSpec, error) {
+func resolveMixedTransitListenersWithPrefix(node NodeConfig, transitPort int, needV4, needV6 bool, wgAddr netip.Addr, tagPrefix string) ([]transitListenerSpec, error) {
 	var specs []transitListenerSpec
 	if needV4 {
 		v4Listen := "0.0.0.0"
@@ -2304,7 +2341,7 @@ func resolveMixedTransitListeners(node NodeConfig, transitPort int, needV4, need
 				return nil, fmt.Errorf("xray: node %q requires public_ipv4 to coexist with IPv4 wg0 transit on port %d", node.Name, transitPort)
 			}
 		}
-		specs = append(specs, transitListenerSpec{tag: "transit-v4", listen: v4Listen, port: transitPort})
+		specs = append(specs, transitListenerSpec{tag: tagPrefix + "-v4", listen: v4Listen, port: transitPort})
 	}
 	if needV6 {
 		v6Listen := "::"
@@ -2315,7 +2352,7 @@ func resolveMixedTransitListeners(node NodeConfig, transitPort int, needV4, need
 			}
 		}
 		specs = append(specs, transitListenerSpec{
-			tag:     "transit-v6",
+			tag:     tagPrefix + "-v6",
 			listen:  v6Listen,
 			port:    transitPort,
 			sockopt: &SockoptSettings{V6Only: true},
@@ -2326,7 +2363,7 @@ func resolveMixedTransitListeners(node NodeConfig, transitPort int, needV4, need
 		wgSockopt = &SockoptSettings{V6Only: true}
 	}
 	specs = append(specs, transitListenerSpec{
-		tag:     "transit-wg",
+		tag:     tagPrefix + "-wg",
 		listen:  strings.TrimSpace(node.WGIP),
 		port:    transitPort,
 		sockopt: wgSockopt,
@@ -2558,62 +2595,6 @@ func isSingboxTransitEdge(edge transitEdge, nodesByID map[int64]validatedNode) b
 		return false
 	}
 	return nodesByID[prev.NodeID].coreType == CoreTypeSingbox
-}
-
-func (b *graphNodeBuilder) appendResolvedTransitInbounds(
-	specs []transitListenerSpec,
-	transitPort int,
-	realityDest string,
-	publicClients, wgXHTTPClients, wgTCPClients []VLESSClient,
-) ([]string, error) {
-	td := b.compiled.defaults
-	transitTags := make([]string, 0, len(specs)+1)
-	for _, spec := range specs {
-		if spec.isWG0 {
-			tags, err := b.appendWG0TransitInbounds(spec, transitPort, wgXHTTPClients, wgTCPClients)
-			if err != nil {
-				return nil, err
-			}
-			transitTags = append(transitTags, tags...)
-			continue
-		}
-		var transitXMux *XHTTPXMuxSettings
-		transitSockopt := spec.sockopt
-		if b.vn.transitTransport != TransitTransportVision {
-			transitXMux = b.transitXMux
-			transitSockopt = mergeSockoptKeepAlive(spec.sockopt, "", b.transitKeepAlive)
-		}
-		b.inbounds = append(b.inbounds, buildVLESSInboundWithOptions(vlessInboundOptions{
-			tag:             spec.tag,
-			listen:          spec.listen,
-			port:            spec.port,
-			clients:         publicClients,
-			transport:       b.vn.transitTransport,
-			securityMode:    b.vn.transitSecurityMode,
-			dest:            realityDest,
-			sni:             b.vn.cfg.RealitySNI,
-			privateKey:      b.vn.cfg.RealityPrivateKey,
-			shortIDs:        []string{b.vn.cfg.RealityShortID},
-			tlsCertFile:     b.vn.hints.transitTLSCertFile,
-			tlsKeyFile:      b.vn.hints.transitTLSKeyFile,
-			tlsSNI:          firstSubNonEmpty(b.vn.hints.transitSNI, strings.ToLower(strings.TrimSpace(b.vn.cfg.PublicDomain))),
-			tlsALPN:         b.vn.hints.transitALPN,
-			xhttpMode:       firstSubNonEmpty(b.vn.hints.transitXHTTPMode, td.xhttpMode),
-			xhttpPath:       firstSubNonEmpty(b.vn.hints.transitXHTTPPath, td.xhttpPath),
-			xhttpHost:       b.vn.hints.transitXHTTPHost,
-			xPadding:        td.xPadding,
-			xmux:            transitXMux,
-			wsPath:          b.vn.hints.transitWSPath,
-			wsHost:          b.vn.hints.transitWSHost,
-			grpcServiceName: b.vn.hints.transitGRPCServiceName,
-			httpUpgradePath: b.vn.hints.transitHTTPUpgradePath,
-			httpUpgradeHost: b.vn.hints.transitHTTPUpgradeHost,
-			sockopt:         transitSockopt,
-			sniffing:        b.sniffing,
-		}))
-		transitTags = append(transitTags, spec.tag)
-	}
-	return transitTags, nil
 }
 
 func (b *graphNodeBuilder) appendWG0TransitInbounds(

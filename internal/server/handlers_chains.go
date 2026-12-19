@@ -18,12 +18,13 @@ import (
 )
 
 type chainHopInput struct {
-	HopOrder      *int   `json:"hop_order"`
-	Kind          string `json:"kind"`
-	NodeID        *int64 `json:"node_id"`
-	GatewayID     *int64 `json:"gateway_id"`
-	TransitFamily string `json:"transit_family"`
-	TransitUUID   string `json:"transit_uuid"`
+	HopOrder          *int   `json:"hop_order"`
+	Kind              string `json:"kind"`
+	NodeID            *int64 `json:"node_id"`
+	GatewayID         *int64 `json:"gateway_id"`
+	TransitFamily     string `json:"transit_family"`
+	TransitInboundTag string `json:"transit_inbound_tag"`
+	TransitUUID       string `json:"transit_uuid"`
 }
 
 type createChainRequest struct {
@@ -543,12 +544,16 @@ func parseGatewayHopInput(
 	if strings.TrimSpace(in.TransitUUID) != "" {
 		return store.ChainHop{}, errors.New("gateway hop must not set transit_uuid")
 	}
+	if strings.TrimSpace(in.TransitInboundTag) != "" {
+		return store.ChainHop{}, errors.New("gateway hop must not set transit_inbound_tag")
+	}
 	return store.ChainHop{
-		HopOrder:      idx,
-		Kind:          store.ChainHopKindGateway,
-		GatewayID:     cloneInt64Ptr(in.GatewayID),
-		TransitFamily: xray.TransitFamilyAuto,
-		TransitUUID:   "",
+		HopOrder:          idx,
+		Kind:              store.ChainHopKindGateway,
+		GatewayID:         cloneInt64Ptr(in.GatewayID),
+		TransitFamily:     xray.TransitFamilyAuto,
+		TransitInboundTag: "",
+		TransitUUID:       "",
 	}, nil
 }
 
@@ -579,17 +584,36 @@ func parseNodeHopInput(
 	if prevIsGateway && tf == xray.TransitFamilyWG0 {
 		return store.ChainHop{}, errors.New("wg0 transit cannot immediately follow a gateway hop")
 	}
+	transitTag, err := parseChainHopTransitInboundTag(idx, tf, in.TransitInboundTag)
+	if err != nil {
+		return store.ChainHop{}, err
+	}
 	tuuid, err := parseChainHopTransitUUID(idx, nodeID, in.TransitUUID, existingUUIDByEdge, existingNodeByOrder)
 	if err != nil {
 		return store.ChainHop{}, err
 	}
 	return store.ChainHop{
-		HopOrder:      idx,
-		Kind:          store.ChainHopKindNode,
-		NodeID:        cloneInt64Ptr(in.NodeID),
-		TransitFamily: tf,
-		TransitUUID:   tuuid,
+		HopOrder:          idx,
+		Kind:              store.ChainHopKindNode,
+		NodeID:            cloneInt64Ptr(in.NodeID),
+		TransitFamily:     tf,
+		TransitInboundTag: transitTag,
+		TransitUUID:       tuuid,
 	}, nil
+}
+
+func parseChainHopTransitInboundTag(idx int, tf, raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if idx == 0 {
+		return "", errors.New("hop 0 must not set transit_inbound_tag")
+	}
+	if tf == xray.TransitFamilyWG0 {
+		return "", errors.New("transit_inbound_tag must be empty when transit_family is 'wg0'")
+	}
+	return xray.ValidateTransitInboundTag(trimmed)
 }
 
 func parseChainHopTransitFamily(idx int, raw string) (string, error) {

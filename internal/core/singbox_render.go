@@ -39,7 +39,11 @@ func buildSingboxWireConfig(plan *xray.SingboxCompiledNodePlan, buildTags *proto
 		rules = append(rules, renderSingboxClientRules(grp)...)
 	}
 	for _, tin := range plan.TransitInbounds {
-		inbounds = append(inbounds, renderSingboxTransitInbound(tin))
+		renderedTin, err := renderSingboxTransitInbound(tin, plan.Node.TLSCertsDir, plan.Node.PublicDomain)
+		if err != nil {
+			return nil, err
+		}
+		inbounds = append(inbounds, renderedTin)
 	}
 	for _, tr := range plan.TransitRoutes {
 		rules = append(rules, renderSingboxTransitRule(tr))
@@ -381,7 +385,7 @@ func renderSingboxClientRules(grp xray.SingboxClientGroupPlan) []any {
 	return rules
 }
 
-func renderSingboxTransitInbound(tin xray.SingboxTransitInboundPlan) map[string]any {
+func renderSingboxTransitInbound(tin xray.SingboxTransitInboundPlan, certsDir, publicDomain string) (map[string]any, error) {
 	users := make([]any, 0, len(tin.Users))
 	for _, u := range tin.Users {
 		uMap := map[string]any{
@@ -401,25 +405,44 @@ func renderSingboxTransitInbound(tin xray.SingboxTransitInboundPlan) map[string]
 		"users":       users,
 	}
 	if tin.IsWG0 {
-		return m
+		return m, nil
 	}
-	m["tls"] = map[string]any{
-		"enabled":     true,
-		"server_name": tin.RealitySNI,
-		"reality": map[string]any{
-			"enabled": true,
-			"handshake": map[string]any{
-				"server":      tin.RealityDestHost,
-				"server_port": tin.RealityDestPort,
+	secMode := firstNonEmpty(tin.SecurityMode, xray.SecurityModeReality)
+	switch secMode {
+	case xray.SecurityModeTLS:
+		tlsCfg, err := buildSingboxServerTLS(xray.SingboxInboundConfig{
+			Tag:           tin.Tag,
+			TLSCertSource: tin.TLSCertSource,
+			TLSCertFile:   tin.TLSCertFile,
+			TLSKeyFile:    tin.TLSKeyFile,
+			TLSSNI:        tin.TLSSNI,
+			TLSALPN:       tin.TLSALPN,
+		}, nil, certsDir, publicDomain)
+		if err != nil {
+			return nil, err
+		}
+		m["tls"] = tlsCfg
+	case xray.SecurityModeNone:
+		// Plaintext loopback-only listener behind an external TLS terminator / CDN.
+	default:
+		m["tls"] = map[string]any{
+			"enabled":     true,
+			"server_name": tin.RealitySNI,
+			"reality": map[string]any{
+				"enabled": true,
+				"handshake": map[string]any{
+					"server":      tin.RealityDestHost,
+					"server_port": tin.RealityDestPort,
+				},
+				"private_key": tin.RealityPrivateKey,
+				"short_id":    append([]string(nil), tin.RealityShortIDs...),
 			},
-			"private_key": tin.RealityPrivateKey,
-			"short_id":    append([]string(nil), tin.RealityShortIDs...),
-		},
+		}
 	}
-	if tr := buildSingboxInboundTransport(tin.Transport, tin.WSPath, "", tin.GRPCServiceName); tr != nil {
+	if tr := buildSingboxInboundTransport(tin.Transport, tin.WSPath, tin.WSHost, tin.GRPCServiceName); tr != nil {
 		m["transport"] = tr
 	}
-	return m
+	return m, nil
 }
 
 func renderSingboxTransitRule(tr xray.SingboxTransitRoutePlan) map[string]any {

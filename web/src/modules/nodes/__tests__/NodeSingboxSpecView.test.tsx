@@ -115,6 +115,7 @@ describe('NodeSingboxSpecView unified table & detail drawer', () => {
           gateway_id: null,
           gateway_name: '',
           transit_family: 'wg0',
+          transit_inbound_tag: '',
           transit_uuid: '',
         },
       ],

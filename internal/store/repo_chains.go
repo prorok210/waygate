@@ -224,43 +224,62 @@ const chainSelectColumns = `
 	c.enabled, c.created_at, c.updated_at`
 
 func validateChainClientInboundTag(raw string) (string, error) {
+	return validateChainNamedInboundTag(raw, "client_inbound_tag", false)
+}
+
+func validateChainTransitInboundTag(raw string) (string, error) {
+	return validateChainNamedInboundTag(raw, "transit_inbound_tag", true)
+}
+
+func validateChainNamedInboundTag(raw, field string, rejectTransitSuffixes bool) (string, error) {
 	tag := strings.TrimSpace(raw)
 	if tag == "" {
 		return "", nil
 	}
 	if len(tag) > 32 {
-		return "", fmt.Errorf("%w: client_inbound_tag must be at most 32 characters", ErrInvalidInput)
+		return "", fmt.Errorf("%w: %s must be at most 32 characters", ErrInvalidInput, field)
 	}
-	if err := validateChainInboundTagChars(tag); err != nil {
+	if err := validateChainInboundTagChars(tag, field); err != nil {
 		return "", err
 	}
-	if isReservedChainInboundTag(tag) {
-		return "", fmt.Errorf("%w: client_inbound_tag %q is reserved", ErrInvalidInput, tag)
+	if isReservedChainInboundTag(tag, rejectTransitSuffixes) {
+		return "", fmt.Errorf("%w: %s %q is reserved", ErrInvalidInput, field, tag)
 	}
 	return tag, nil
 }
 
-func validateChainInboundTagChars(tag string) error {
+func validateChainInboundTagChars(tag, field string) error {
 	for i := 0; i < len(tag); i++ {
 		ch := tag[i]
 		isAlphaNum := (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
 		if !isAlphaNum && ch != '_' && ch != '-' {
-			return fmt.Errorf("%w: client_inbound_tag must contain only lowercase letters, digits, '-' or '_'", ErrInvalidInput)
+			return fmt.Errorf("%w: %s must contain only lowercase letters, digits, '-' or '_'", ErrInvalidInput, field)
 		}
 		if i == 0 && !isAlphaNum {
-			return fmt.Errorf("%w: client_inbound_tag must start with a lowercase letter or digit", ErrInvalidInput)
+			return fmt.Errorf("%w: %s must start with a lowercase letter or digit", ErrInvalidInput, field)
 		}
 		if ch == '-' && (i == len(tag)-1 || tag[i+1] == '-') {
-			return fmt.Errorf("%w: client_inbound_tag must not end with '-' or contain '--'", ErrInvalidInput)
+			return fmt.Errorf("%w: %s must not end with '-' or contain '--'", ErrInvalidInput, field)
 		}
 	}
 	return nil
 }
 
-func isReservedChainInboundTag(tag string) bool {
+func isReservedChainInboundTag(tag string, rejectTransitSuffixes bool) bool {
 	switch tag {
 	case "default", "primary", "api", "client", "transit", "direct", "block", "blackhole":
 		return true
+	}
+	if rejectTransitSuffixes {
+		switch tag {
+		case "v4", "v6", "wg", "wg-tcp":
+			return true
+		}
+		for _, sfx := range []string{"-v4", "-v6", "-wg", "-wg-tcp"} {
+			if strings.HasSuffix(tag, sfx) {
+				return true
+			}
+		}
 	}
 	for _, pfx := range []string{"client-", "transit", "api-", "egress-", "chain-"} {
 		if strings.HasPrefix(tag, pfx) {
@@ -320,12 +339,28 @@ func validateAndNormalizeNodeHop(idx int, prev *ChainHop, h *ChainHop, seenNodes
 	}
 	h.TransitFamily = tf
 
+	transitTag, err := validateChainTransitInboundTag(h.TransitInboundTag)
+	if err != nil {
+		return err
+	}
+	h.TransitInboundTag = transitTag
+
+	return validateNodeHopPlacementFields(idx, h)
+}
+
+func validateNodeHopPlacementFields(idx int, h *ChainHop) error {
 	if idx == 0 {
 		if strings.TrimSpace(h.TransitUUID) != "" {
 			return fmt.Errorf("%w: hop 0 transit_uuid must be empty", ErrInvalidInput)
 		}
+		if h.TransitInboundTag != "" {
+			return fmt.Errorf("%w: hop 0 transit_inbound_tag must be empty", ErrInvalidInput)
+		}
 		h.TransitUUID = ""
 		return nil
+	}
+	if h.TransitFamily == "wg0" && h.TransitInboundTag != "" {
+		return fmt.Errorf("%w: hop %d transit_inbound_tag must be empty when transit_family is 'wg0'", ErrInvalidInput, idx)
 	}
 	if strings.TrimSpace(h.TransitUUID) == "" {
 		return fmt.Errorf("%w: hop %d transit_uuid is required", ErrInvalidInput, idx)
@@ -352,8 +387,12 @@ func validateAndNormalizeGatewayHop(
 	if egressMode == "gateway" && chainGatewayID != nil && *chainGatewayID == *h.GatewayID {
 		return fmt.Errorf("%w: hop %d gateway_id %d duplicates chain egress gateway_id", ErrInvalidInput, idx, *h.GatewayID)
 	}
+	if strings.TrimSpace(h.TransitInboundTag) != "" {
+		return fmt.Errorf("%w: hop %d gateway hop must not specify transit_inbound_tag", ErrInvalidInput, idx)
+	}
 	seenGateways[*h.GatewayID] = true
 	h.TransitFamily = "auto"
+	h.TransitInboundTag = ""
 	h.TransitUUID = ""
 	return nil
 }
@@ -422,11 +461,11 @@ func insertChainHopsTx(ctx context.Context, tx pgx.Tx, chainID int64, hops []Cha
 	for i := range hops {
 		var hopID int64
 		err := tx.QueryRow(ctx, `
-			INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid)
-			VALUES($1, $2, $3, $4, $5, $6, $7)
+			INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, transit_uuid)
+			VALUES($1, $2, $3, $4, $5, $6, $7, $8)
 			RETURNING id`,
 			chainID, hops[i].HopOrder, hops[i].Kind, hops[i].NodeID, hops[i].GatewayID,
-			hops[i].TransitFamily, hops[i].TransitUUID,
+			hops[i].TransitFamily, hops[i].TransitInboundTag, hops[i].TransitUUID,
 		).Scan(&hopID)
 		if err != nil {
 			return mapDBError("store: insert chain hop", err)
@@ -502,7 +541,7 @@ func scanChain(scanner pgx.Row) (*Chain, error) {
 func scanChainHop(scanner pgx.Row) (ChainHop, error) {
 	var h ChainHop
 	if err := scanner.Scan(
-		&h.ID, &h.ChainID, &h.HopOrder, &h.Kind, &h.NodeID, &h.GatewayID, &h.TransitFamily, &h.TransitUUID,
+		&h.ID, &h.ChainID, &h.HopOrder, &h.Kind, &h.NodeID, &h.GatewayID, &h.TransitFamily, &h.TransitInboundTag, &h.TransitUUID,
 	); err != nil {
 		return ChainHop{}, err
 	}
@@ -511,7 +550,7 @@ func scanChainHop(scanner pgx.Row) (ChainHop, error) {
 
 func fetchChainHops(ctx context.Context, q pgQuerier, chainID int64) ([]ChainHop, error) {
 	rows, err := q.Query(ctx, `
-		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid
+		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, transit_uuid
 		FROM chain_hops
 		WHERE chain_id = $1
 		ORDER BY hop_order ASC`, chainID)
@@ -575,7 +614,7 @@ func hydrateChainsHops(ctx context.Context, q pgQuerier, chains []Chain) error {
 		idxByID[chains[i].ID] = i
 	}
 	rows, err := q.Query(ctx, `
-		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_uuid
+		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, transit_uuid
 		FROM chain_hops
 		ORDER BY chain_id ASC, hop_order ASC`)
 	if err != nil {

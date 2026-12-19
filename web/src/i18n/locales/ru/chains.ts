@@ -234,6 +234,12 @@ export const chainsRu = {
   eligibleGatewaysGroup: 'Доступные шлюзы',
   unavailableGatewaysGroup: 'Недоступны',
   transitLabel: 'Транзит',
+  transitInboundLabel: 'Транзитный вход',
+  transitInboundDefaultOption: 'Основной ({{transport}} · :{{port}})',
+  transitInboundMissingOption: '{{tag}} (отсутствует на узле)',
+  transitInboundDisabledSuffix: 'отключён',
+  transitInboundAutoSelectedNotice:
+    'Автоматически выбран транзитный вход «{{tag}}» ({{transport}}) для совместимости sing-box → Xray.',
   transitUuidLabel: 'Transit UUID',
   transitUuidEntryPlaceholder: 'Входной хоп (не требуется)',
   transitUuidGatewayPlaceholder: 'Не используется для шлюза',

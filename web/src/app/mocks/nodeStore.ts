@@ -7,6 +7,7 @@ import type {
   NodeMetricSummaryDTO,
 } from '@/api/types';
 import { projectMockNodeClientInbounds } from './clientInboundsProjection';
+import { projectMockNodeTransitInbounds } from './transitInboundsProjection';
 import { MOCK_NODES, STORY_NOW } from './fixtures';
 import { MOCK_METRICS_SUMMARY } from './fixturesOps';
 
@@ -60,6 +61,7 @@ function cloneNode(node: NodeDTO): NodeDTO {
   return {
     ...base,
     client_inbounds: projectMockNodeClientInbounds(base),
+    transit_inbounds: projectMockNodeTransitInbounds(base),
   };
 }
 
@@ -115,6 +117,7 @@ function defaultCoreConfig(node: NodeDTO, coreType: MockCoreType): Record<string
       block_private_ips: 'auto',
       sniff: true,
       client_inbounds: [],
+      transit_inbounds: [],
     };
   }
   return {};

@@ -37,6 +37,7 @@ const STORY_CHAINS: ChainDTO[] = [
         gateway_id: null,
         gateway_name: '',
         transit_family: 'wg0',
+        transit_inbound_tag: '',
         transit_uuid: '',
       },
       MOCK_CHAINS[0]!.hops[1]!,

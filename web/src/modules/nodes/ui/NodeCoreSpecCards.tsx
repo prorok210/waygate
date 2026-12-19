@@ -11,6 +11,7 @@ import {
 import { getProtocolToneClass } from '../model/transportTone';
 import { HAProxyActiveRoutesTable } from './NodeConfigWorkbench/HAProxyRoutingSection';
 import { CopyableSpecValue, SpecCard, SpecRow } from './NodeCoreReadOnlyParts';
+import { NodeTransitInboundsSpecCard } from './NodeTransitInboundsSpecCard';
 import { NodeXrayInboundsSpecCard } from './NodeXrayInboundsSpecCard';
 
 function truncateMiddle(value: string, head = 16, tail = 6): string {
@@ -70,6 +71,7 @@ export function NodeXraySpecView({ node, snapshot, chains = [], nodes = [] }: No
   return (
     <div className="flex flex-col gap-4">
       <NodeXrayInboundsSpecCard node={node} coreConfig={coreConfig} chains={chains} nodes={nodes} />
+      <NodeTransitInboundsSpecCard coreKind="xray" node={node} coreConfig={coreConfig} chains={chains} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <SpecCard title={t('cores.xrayForm.transitIdentityTitle')}>
