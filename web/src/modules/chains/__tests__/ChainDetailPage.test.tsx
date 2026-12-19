@@ -243,7 +243,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
   });
 
   it('supports @dnd-kit full-card hop dragging, DragOverlay, catalog drop, move buttons, keyboard reorder, and inline transit Select', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const extraXray = makeNode({ id: 3, name: 'exit-nl-03', core_type: 'xray' });
     const extraGw = makeGateway({ id: 11, name: 'gw-transit-02', protocol: 'trojan' });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [...SAMPLE_NODES, extraXray] });
@@ -842,7 +842,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
   });
 
   it('handles HAProxy-only eligibility and invalid/404 chain IDs cleanly', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [SAMPLE_NODES[0]!] });
 
     const createView = renderChainDetail('/chains/new');
@@ -868,7 +868,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
   });
 
   it('localizes catalog insert warnings and unexpected save fallback errors in RU mode', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(chainsApi, 'get').mockResolvedValue(SAMPLE_CHAINS[0]!);
     vi.spyOn(chainsApi, 'patch').mockRejectedValue('unexpected non-error save failure');
 
@@ -901,7 +901,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
   });
 
   it('disables core_type="none" nodes in Resource Catalog and hop target picker with localized hints (EN and RU)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const unconfiguredNode = makeNode({
       id: 99,
       name: 'agent-fresh-99',
@@ -961,7 +961,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
   });
 
   it('brackets IPv6 gateway endpoints in the egress gateway selector', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const ipv6Gw = makeGateway({
       id: 19,
       name: 'gw-ipv6-egress',

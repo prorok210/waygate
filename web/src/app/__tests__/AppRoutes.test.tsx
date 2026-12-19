@@ -357,7 +357,7 @@ describe('AppRoot & routes integration', () => {
   });
 
   it('handles S00 BootScreen unreachable -> Retry -> SignInPage -> TotpChallengePage -> ClusterOverviewPage and clears queryClient on Sign Out', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let healthFails = true;
     let authed = false;
 
@@ -583,7 +583,7 @@ describe('AppRoot & routes integration', () => {
   });
 
   it('preserves deep-link returnUrl /nodes/5?tab=config#section across S01->S03 and S01->S02->S03, clears returnUrl after landing, and suppresses banner on bare /', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let totpMode = false;
 
     function RouterTestProbe() {
@@ -691,7 +691,7 @@ describe('AppRoot & routes integration', () => {
   });
 
   it('clears session and queryClient without unhandled rejection when POST /api/v1/auth/logout returns 500', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const baseFetch = installApiMock({ authenticated: true });
     const prevImpl = baseFetch.getMockImplementation()!;
     baseFetch.mockImplementation(async (input, init) => {
@@ -747,7 +747,7 @@ describe('AppRoot & routes integration', () => {
   });
 
   it('supports direct /login?returnUrl=%2Fchains flow when unauthenticated (1FA and 2FA)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let totpMode = false;
 
     function LocationProbe() {
@@ -825,7 +825,7 @@ describe('AppRoot & routes integration', () => {
   });
 
   it('signs out from /nodes strictly to /login without ?returnUrl= in MemoryRouter and resets suppression for subsequent unauthenticated navigation', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const baseFetch = installApiMock({ authenticated: true });
     let authed = true;
     const prevImpl = baseFetch.getMockImplementation()!;
@@ -887,11 +887,11 @@ describe('AppRoot & routes integration', () => {
   });
 
   it('signs out from /nodes strictly to /login without ?returnUrl= in BrowserRouter (<App />)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     installApiMock({ authenticated: true });
     window.history.replaceState({}, '', '/nodes');
 
-    render(<App />);
+    render(<App queryClient={createTestQueryClient()} />);
 
     expect(await screen.findByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
 
@@ -906,7 +906,7 @@ describe('AppRoot & routes integration', () => {
   });
 
   it('preserves ?returnUrl=%2Fnodes when session expires with 401 on /nodes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const baseFetch = installApiMock({ authenticated: true });
     let return401OnNodes = false;
     const prevImpl = baseFetch.getMockImplementation()!;
@@ -980,7 +980,7 @@ describe('AppRoot & routes integration', () => {
   });
 
   it('localizes DocumentTitleSync dynamically when switching language to RU and redirects /cores to Settings Core & Templates', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     installApiMock({ authenticated: true });
 
     try {

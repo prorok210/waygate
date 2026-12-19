@@ -7,7 +7,7 @@ import { makeNode } from './fixtures';
 
 describe('ProviderBoundNodesCell', () => {
   it('renders zero-node state inside a non-interactive muted Pill matching non-zero pill geometry', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onParentClick = vi.fn();
 
     renderWithProviders(

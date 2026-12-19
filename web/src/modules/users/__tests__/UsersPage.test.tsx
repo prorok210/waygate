@@ -175,7 +175,7 @@ describe('UsersPage', () => {
   });
 
   it('displays compact IP Activity (1 IP + +N more) and opens HoverPopover listing all active IPs', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceMultiSubs });
 
     renderUsersPage('/users');
@@ -202,7 +202,7 @@ describe('UsersPage', () => {
   });
 
   it('filters users by status pills and search query without toolbar Reset button', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderUsersPage('/users');
 
     const table = await screen.findByRole('table');
@@ -267,7 +267,7 @@ describe('UsersPage', () => {
   });
 
   it('opens Add Subscription drawer from row action button without navigating away', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs });
 
     renderUsersPage('/users');
@@ -282,7 +282,7 @@ describe('UsersPage', () => {
   });
 
   it('validates reserved VPN username in UserFormDrawer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderUsersPage('/users');
 
     await screen.findByRole('table');
@@ -296,7 +296,7 @@ describe('UsersPage', () => {
   });
 
   it('submits create user with optional initial_subscription and handles 409 duplicate username inline', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createSpy = vi
       .spyOn(usersApi, 'create')
       .mockRejectedValueOnce(
@@ -335,7 +335,7 @@ describe('UsersPage', () => {
   });
 
   it('navigates to /users/:id when clicking username Link without triggering per-user accordion expand', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const subsSpy = vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs });
 
     renderUsersPage('/users');
@@ -349,7 +349,7 @@ describe('UsersPage', () => {
   });
 
   it('expands and collapses subscriptions on row click / chevron while username link opens /users/:id and inline Delivery/Edit open drawers', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceMultiSubs });
     vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(aliceMultiSubs[0]!);
     vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
@@ -410,7 +410,7 @@ describe('UsersPage', () => {
   });
 
   it('deletes user from desktop and mobile row actions via ConfirmDialog and surfaces API errors inline', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const removeSpy = vi
       .spyOn(usersApi, 'remove')
       .mockRejectedValueOnce(
@@ -456,7 +456,7 @@ describe('UsersPage', () => {
   });
 
   it('shows inline validation error and blocks submit when initial subscription Limit (GiB) is negative', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createSpy = vi.spyOn(usersApi, 'create').mockResolvedValue(sampleUsers[0]!);
 
     renderUsersPage('/users');
@@ -479,7 +479,7 @@ describe('UsersPage', () => {
   });
 
   it('blocks submit when cleared initial subscription Limit (GiB) is empty and allows Unlimited quick-fill for 0 bytes', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createSpy = vi.spyOn(usersApi, 'create').mockResolvedValue(sampleUsers[0]!);
 
     renderUsersPage('/users');

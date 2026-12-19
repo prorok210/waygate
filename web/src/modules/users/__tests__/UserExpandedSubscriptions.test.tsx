@@ -38,7 +38,7 @@ describe('UserExpandedSubscriptions', () => {
   });
 
   it('renders error alert banner and triggers onRetry when Retry is clicked', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onRetry = vi.fn();
 
     renderWithProviders(
@@ -59,7 +59,7 @@ describe('UserExpandedSubscriptions', () => {
   });
 
   it('renders empty state CTA and triggers onAddSubscription with owner user', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onAddSubscription = vi.fn();
 
     renderWithProviders(

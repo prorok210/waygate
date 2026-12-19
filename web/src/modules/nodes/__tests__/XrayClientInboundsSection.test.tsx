@@ -36,7 +36,7 @@ function StatefulHarness({
 
 describe('XrayClientInboundsSection', () => {
   it('allows deleting unbound Primary inbound, shows exit-only banner + restore CTA, and edits Primary via drawer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const initial = { client_transport: 'xhttp', direct_port: 8443, transit_port: 8444, exit_sni_mux: true };
     renderWithProviders(<StatefulHarness initialConfig={initial} savedConfig={initial} chains={[]} />);
 
@@ -67,7 +67,7 @@ describe('XrayClientInboundsSection', () => {
   });
 
   it('blocks deleting Primary inbound when referenced by a chain', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const initial = { client_transport: 'xhttp', direct_port: 8443, transit_port: 8444 };
     const boundPrimaryChain = MOCK_CHAINS.find(
       (c) => !c.client_inbound_tag && c.hops.some((h) => h.node_id === MOCK_NODES[0]!.id),
@@ -87,7 +87,7 @@ describe('XrayClientInboundsSection', () => {
   });
 
   it('adds a new inbound via drawer, shows Draft badge & staged banner, and allows deleting unbound inbounds', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const initial = { client_transport: 'xhttp', direct_port: 8443, transit_port: 8444 };
     renderWithProviders(<StatefulHarness initialConfig={initial} savedConfig={initial} chains={[]} />);
 
@@ -114,7 +114,7 @@ describe('XrayClientInboundsSection', () => {
   });
 
   it('protects bound inbounds from deletion, locks saved tag on edit, and warns when disabling', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const saved = MOCK_NODES[0]!.core_config ?? {};
     renderWithProviders(<StatefulHarness initialConfig={saved} savedConfig={saved} />);
 
@@ -143,7 +143,7 @@ describe('XrayClientInboundsSection', () => {
   });
 
   it('provides a compact copy button beside truncated realityPublicKey in Xray and Sing-box transit sections', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },

@@ -173,7 +173,7 @@ const MOCK_WEBHOOK: SecurityWebhookStatusDTO = {
 function renderAlertsPage(initialEntry = '/alerts') {
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { retry: false },
+      queries: { retry: false, gcTime: 0 },
     },
   });
 
@@ -258,7 +258,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('U3 & U4: keeps firing KPIs non-zero when filtering state=resolved and hides Mute Target in inspector for resolved alerts', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.mocked(alertsApi.listEvents).mockImplementation(async (params) => {
       if (params?.state === 'resolved') {
         return { items: MOCK_EVENTS.filter((e) => e.state === 'resolved') };
@@ -292,7 +292,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('U7: triggers dirty discard confirmation when clicking Cancel on a modified Drawer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderAlertsPage('/alerts?tab=mutes');
     await screen.findByText(/Active Mutes only/);
 
@@ -351,7 +351,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('filters events client-side by node_id and rule_id while passing server params', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderAlertsPage('/alerts?tab=events');
 
     await screen.findByText(/Showing 2 alert events/);
@@ -368,7 +368,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('enforces built-in rule metric/operator immutability, disabled delete, and handles 409 delete conflict', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const removeRuleSpy = vi.spyOn(alertsApi, 'removeRule').mockRejectedValueOnce(
       new ApiError({
         status: 409,
@@ -414,7 +414,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('exposes all 12 AlertMetric and 5 AlertOperator options in custom rule builder Drawer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderAlertsPage('/alerts?tab=rules');
 
     await screen.findByRole('heading', { name: 'Alert Rules' });
@@ -446,7 +446,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('validates MuteDrawer target, preset omission, and custom <= 30d exclusive bounds', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createMuteSpy = vi.spyOn(alertsApi, 'createMute').mockResolvedValue(MOCK_MUTES[0]!);
 
     renderAlertsPage('/alerts?tab=mutes');
@@ -507,7 +507,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('navigates to /nodes/:id when clicking node link in Events DataTable without being clobbered by onRowClick', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderAlertsPage('/alerts?tab=events');
 
     const table = await screen.findByRole('table');
@@ -519,7 +519,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('wires tab id/aria-controls/aria-labelledby on Radix Tabs and closes Unmute dialog cleanly on API error', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(alertsApi, 'removeMute').mockRejectedValueOnce(
       new ApiError({ status: 500, code: 'internal_error', error: 'database busy' }),
     );
@@ -543,7 +543,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('submits MuteDrawer Custom -> Until Timestamp default (:00Z) and timezone-less UTC input cleanly under non-UTC timezone offset', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createMuteSpy = vi.spyOn(alertsApi, 'createMute').mockResolvedValue(MOCK_MUTES[0]!);
     const tzSpy = vi.spyOn(Date.prototype, 'getTimezoneOffset').mockReturnValue(-180);
     const realDateParse = Date.parse;
@@ -598,7 +598,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('rejects empty Threshold and Pending Duration (sec) in RuleBuilderDrawer while allowing explicit 0', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createRuleSpy = vi.spyOn(alertsApi, 'createRule').mockResolvedValue({
       ...MOCK_RULES[1]!,
       id: 99,
@@ -663,7 +663,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('renders always-visible inline Severity/State/Node filters and Search without toolbar Reset or raw selects', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderAlertsPage('/alerts?tab=events');
 
     await screen.findByText(/Showing 2 alert events/);

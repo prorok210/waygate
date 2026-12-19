@@ -83,7 +83,7 @@ function Harness({
 
 describe('NodeDnsProviderEditor', () => {
   it('supports typing multi-label subdomains with dots keystroke-by-keystroke', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { wrapper } = renderWithProviders(<Harness />);
     render(wrapper);
 
@@ -95,7 +95,7 @@ describe('NodeDnsProviderEditor', () => {
   });
 
   it('allows clearing the subdomain even when immutable node publicDomain is provided', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { wrapper } = renderWithProviders(<Harness publicDomain="core-de-02.example.com" />);
     render(wrapper);
 
@@ -110,7 +110,7 @@ describe('NodeDnsProviderEditor', () => {
   });
 
   it('hides Cloudflare Proxied toggle for non-Cloudflare DNS providers without proxied field', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const customProv: ProviderDTO = {
       ...CF_PROVIDER,
       id: 9,
@@ -133,7 +133,7 @@ describe('NodeDnsProviderEditor', () => {
   });
 
   it('preserves inherited publicDomain record_name when toggling Proxied and avoids fabricating apex for unrelated publicDomain', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { wrapper } = renderWithProviders(<Harness publicDomain="edge.example.com" />);
     const { unmount } = render(wrapper);
 

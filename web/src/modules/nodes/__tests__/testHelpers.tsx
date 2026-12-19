@@ -1,24 +1,13 @@
 import type { ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { ChainDTO, CoreSpecDTO, NodeDTO, NodeDetailDTO } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider, type Lang } from '@/i18n';
 import { SSEProvider } from '@/modules/live';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
+import { createTestQueryClient } from '@/test/testUtils';
 
-export function createTestQueryClient() {
-  return new QueryClient({
-    defaultOptions: {
-      queries: {
-        retry: false,
-        gcTime: 0,
-      },
-      mutations: {
-        retry: false,
-      },
-    },
-  });
-}
+export { createTestQueryClient };
 
 export function renderWithProviders(
   ui: ReactNode,

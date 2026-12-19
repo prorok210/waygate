@@ -100,7 +100,7 @@ describe('AppShell live wiring', () => {
 
   it('loads firing alerts and rotations, sets ActiveRotationChip href, sorts rotations, and handles Mute 1h', async () => {
     setCsrfToken('csrf-shell-test');
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onToast = vi.fn();
     let failMute = false;
     const muteBodies: Array<Record<string, unknown>> = [];
@@ -224,7 +224,7 @@ describe('AppShell live wiring', () => {
   });
 
   it('lazily loads all 6 CommandPalette entity groups on open, shows loading state, caps large lists, and renders mobile alerts dot', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let resolveNodes!: (res: Response) => void;
 
     const manyNodes = Array.from({ length: 45 }, (_, idx) => ({
@@ -424,7 +424,7 @@ describe('AppShell live wiring', () => {
   });
 
   it('respects commandEntities override without firing entity queries', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/alerts/events?state=firing&limit=50') {
@@ -479,7 +479,7 @@ describe('AppShell live wiring', () => {
 
   it('prunes mutedAlertIds when firing alert resolves and restores Mute 1h button when it re-fires', async () => {
     setCsrfToken('csrf-shell-refire');
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     let currentAlerts: AlertEventDTO[] = [FIRING_RULE_ALERT];
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -556,7 +556,7 @@ describe('AppShell live wiring', () => {
   });
 
   it('brackets IPv6 gateway host:port subtitles inside CommandPalette results', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/api/v1/gateways') {

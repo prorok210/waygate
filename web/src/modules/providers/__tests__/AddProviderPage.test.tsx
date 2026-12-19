@@ -13,7 +13,7 @@ describe('AddProviderPage (/providers/new)', () => {
   });
 
   it('renders breadcrumbs, logos, and clean cards showing only capabilities and Create button', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<AddProviderPage />, { initialEntries: ['/providers/new'] });
 
     expect(
@@ -73,7 +73,7 @@ describe('AddProviderPage (/providers/new)', () => {
   });
 
   it('creates Sprintbox provider with AUTH-LOGIN and AUTH-KEY (optional auto-sequence name), shows cp.sprintbox.ru hint, and navigates back to /providers', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const testConfigSpy = vi.spyOn(providersApi, 'testConfig').mockResolvedValue({
       ok: true,
       latency_ms: 41,
@@ -144,7 +144,7 @@ describe('AddProviderPage (/providers/new)', () => {
   });
 
   it('shows Cloudflare token scopes note and loads selectable zones only after token is entered (no manual zone input)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const listZonesSpy = vi.spyOn(providersApi, 'listZones').mockResolvedValue({
       items: [
         { id: 'zone-example-001', name: 'example.com', status: 'active' },
@@ -200,7 +200,7 @@ describe('AddProviderPage (/providers/new)', () => {
   });
 
   it('surfaces catalog query failure with working Retry action', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const catalogSpy = vi
       .spyOn(providersApi, 'catalog')
       .mockRejectedValueOnce(new Error('catalog service unavailable'))

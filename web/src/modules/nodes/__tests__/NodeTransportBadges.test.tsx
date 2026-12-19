@@ -159,7 +159,7 @@ describe('NodeTransportBadges', () => {
   });
 
   it('renders up to 3 distinct client transports inline and reveals full inbound breakdown in HoverPopover', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const node = makeNode({
       core_type: 'xray',
       client_transport: 'xhttp',
@@ -319,7 +319,7 @@ describe('NodeTransportBadges', () => {
   });
 
   it('collapses extra transports into a single +N capsule in compact table mode while keeping full popover', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const node = makeNode({
       core_type: 'xray',
       client_transport: 'xhttp',

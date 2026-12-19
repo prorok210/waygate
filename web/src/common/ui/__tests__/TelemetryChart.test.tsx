@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { TelemetryChart, computeSeriesStats, formatChartAxisTimestamp } from '../TelemetryChart';
 import type { TelemetrySeriesPoint } from '../TelemetryChart';
@@ -20,6 +20,9 @@ const POINTS_24H: TelemetrySeriesPoint[] = [
 ];
 
 describe('TelemetryChart & telemetryMath', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('renders honest Window avg reference (never 24h Baseline), clean plot without hatched peak ReferenceArea, and non-colliding 24h X-axis labels', () => {
     const { container } = render(
       <TestMemoryRouter>
@@ -52,7 +55,7 @@ describe('TelemetryChart & telemetryMath', () => {
   });
 
   it('supports range switcher, legend toggles (never hiding both), keyboard scrub, and Table View', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onRangeChange = vi.fn();
 
     const { container } = render(

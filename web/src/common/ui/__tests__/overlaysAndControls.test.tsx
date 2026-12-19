@@ -62,7 +62,7 @@ function ControlledSegmentedHarness({ onChange }: { onChange?: (val: string) => 
 
 describe('common/ui Overlays & Controls', () => {
   it('supports keyboard navigation (ArrowRight, ArrowLeft, Home, End) in Tabs', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<ControlledTabsHarness />);
 
     const overviewTab = screen.getByRole('tab', { name: 'Overview' });
@@ -90,7 +90,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('supports radiogroup semantics and keyboard navigation in SegmentedControl', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     render(<ControlledSegmentedHarness onChange={onChange} />);
 
@@ -119,7 +119,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('renders Dialog with aria-modal="true", traps focus, and closes on Escape', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     render(
       <Dialog
@@ -142,7 +142,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('guards dirty Drawer close with Keep Editing / Discard Changes confirmation', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
 
     render(
@@ -171,7 +171,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('opens DropdownMenu with keyboard navigation and visible focus-ring styling', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onEdit = vi.fn();
     const onDelete = vi.fn();
 
@@ -200,7 +200,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('opens tokenized Radix Select, handles empty-string sentinel options, descriptions, disabled items, and keyboard navigation', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onValueChange = vi.fn();
 
     function ControlledSelectHarness() {
@@ -263,7 +263,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('supports legacy <option>/<optgroup> children, onChange adapter, placeholder, and ariaInvalid in FormSelect', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
 
     function LegacyChildrenHarness() {
@@ -306,7 +306,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('supports custom blockingItemsHeading and closeLabel in conflict-409 ConfirmDialog with sensible defaults', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
 
     const { rerender } = render(
@@ -354,7 +354,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('forwards Button defaults, external form submit attributes, loading state, and CloseButton aria-label', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn((e: FormEvent<HTMLFormElement>) => e.preventDefault());
     const onLoadingClick = vi.fn();
     const onClose = vi.fn();
@@ -395,7 +395,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('guards dirty Dialog close on Escape, keeps z-50 stacking, and restores focus to trigger on close', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
 
     function DialogHarness() {
       const [open, setOpen] = useState(false);
@@ -441,7 +441,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('clears stale discard confirmation in Dialog across programmatic close/reopen and dirty reset', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
 
     function ProgrammaticDialogHarness() {
       const [open, setOpen] = useState(true);
@@ -492,7 +492,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('clears stale discard confirmation in Drawer across programmatic close/reopen and dirty reset', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
 
     function ProgrammaticDrawerHarness() {
       const [open, setOpen] = useState(true);
@@ -593,7 +593,7 @@ describe('common/ui Overlays & Controls', () => {
   });
 
   it('toggles SecretInput visibility, supports redacted lock mode, and copies revealed values', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,

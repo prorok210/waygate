@@ -6,7 +6,7 @@ import { makeChain, makeNode, renderWithProviders } from './testHelpers';
 
 describe('NodeSingboxSpecView unified table & detail drawer', () => {
   it('renders structured Client Inbounds columns, labels, chain pills, and localized bottom spec cards', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const node = makeNode({
       id: 5,
       name: 'edge-nl-05',
@@ -178,7 +178,7 @@ describe('NodeSingboxSpecView unified table & detail drawer', () => {
   });
 
   it('renders VLESS REALITY, None (Loopback), AnyTLS rows, and empty-inbounds state cleanly', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const emptyNode = makeNode({
       id: 6,
       core_type: 'singbox',

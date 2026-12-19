@@ -106,7 +106,7 @@ describe('SubscriptionFormDrawer', () => {
   });
 
   it('omits expire_at when untouched and sends expire_at: null when Clear Expiry is clicked', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const patchSpy = vi.spyOn(subscriptionsApi, 'patch').mockResolvedValue(makeSub());
 
     const { rerender } = renderDrawer({ mode: 'edit', subscription: makeSub() });
@@ -144,7 +144,7 @@ describe('SubscriptionFormDrawer', () => {
   });
 
   it('supports traffic_limit_bytes: 0 (Unlimited) and chain_ids: [] (unbind all)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const patchSpy = vi.spyOn(subscriptionsApi, 'patch').mockResolvedValue(makeSub());
 
     renderDrawer({ mode: 'edit', subscription: makeSub() });
@@ -163,7 +163,7 @@ describe('SubscriptionFormDrawer', () => {
   });
 
   it('displays inline 409 duplicate name conflict error on create', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(subscriptionsApi, 'create').mockRejectedValue(
       new ApiError({
         status: 409,
@@ -181,7 +181,7 @@ describe('SubscriptionFormDrawer', () => {
   });
 
   it('sends RFC3339 expire_at when date is changed and reset_traffic: true when checked', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const patchSpy = vi.spyOn(subscriptionsApi, 'patch').mockResolvedValue(makeSub());
 
     renderDrawer({ mode: 'edit', subscription: makeSub() });
@@ -201,7 +201,7 @@ describe('SubscriptionFormDrawer', () => {
   });
 
   it('rejects cleared Traffic Limit (GiB) instead of silently submitting 0 Unlimited in create and edit modes (M-02)', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const createSpy = vi.spyOn(subscriptionsApi, 'create');
     const patchSpy = vi.spyOn(subscriptionsApi, 'patch').mockResolvedValue(makeSub());
 

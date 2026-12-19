@@ -58,7 +58,7 @@ describe('ChainMetadataForm client inbound progressive disclosure', () => {
   });
 
   it('renders Client Inbound select on multi-inbound node and disables Entry Port for direct named inbound', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onTagChange = vi.fn();
     renderWithProviders(
       <ChainMetadataForm

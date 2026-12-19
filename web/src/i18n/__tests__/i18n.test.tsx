@@ -88,7 +88,7 @@ describe('i18n', () => {
   });
 
   it('switches language interactively with LangSwitcher and persists to storage', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(
       <I18nProvider>
         <SampleConsumer />
@@ -116,7 +116,7 @@ describe('i18n', () => {
   });
 
   it('supports controlled LangSwitcher mode', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onChange = vi.fn();
     render(<LangSwitcher lang="en" onChange={onChange} aria-label="Interface language" />);
 

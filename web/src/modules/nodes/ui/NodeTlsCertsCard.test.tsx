@@ -60,7 +60,7 @@ describe('NodeTlsCertsCard', () => {
     expect(screen.getByText('DNS-01')).toBeInTheDocument();
     expect(screen.getByTestId('node-tls-cert-error-11')).toHaveTextContent('transient timeout');
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     await user.click(screen.getByTestId('node-tls-cert-renew-11'));
 
     await waitFor(() => {

@@ -12,7 +12,7 @@ describe('SingboxConfigWorkbench', () => {
   });
 
   it('pre-populates starter default inbound when initializing sing-box from none/switch and allows deletion', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const unconfiguredNode = makeNode({
       id: 8,
       name: 'sb-fresh-08',
@@ -51,7 +51,7 @@ describe('SingboxConfigWorkbench', () => {
   });
 
   it('adds hysteria2 and tuic client inbounds via drawer with ALPN pills, locks protocol on edit, and saves singbox config', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const sbNode = makeNode({
       id: 7,
       name: 'sb-edge-07',

@@ -39,7 +39,7 @@ function Harness({ node, withZones = true }: { node: NodeDTO; withZones?: boolea
 
 describe('XrayTlsCertSourceFields', () => {
   it('preserves dots while typing multi-label subdomains in the zone picker and hides dot on mobile', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const boundNode: NodeDTO = {
       ...MOCK_NODES[0]!,
       public_domain: '',
@@ -75,7 +75,7 @@ describe('XrayTlsCertSourceFields', () => {
   });
 
   it('shows UDP-specific TLS-ALPN-01 notice and supports custom testIdPrefix', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const singboxNode: NodeDTO = {
       ...MOCK_NODES[0]!,
       core_type: 'singbox',

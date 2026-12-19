@@ -12,7 +12,7 @@ describe('NodeEndpointsCell', () => {
   });
 
   it('renders IPv4, IPv6, and DNS as stacked copyable buttons without mTLS clutter and stops row click propagation', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
 
     const onRowClick = vi.fn();
@@ -60,7 +60,7 @@ describe('NodeEndpointsCell', () => {
   });
 
   it('renders non-interactive text on mobile so card taps propagate to row navigation', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onCardClick = vi.fn();
     const node = makeNode({
       id: 9,
@@ -94,7 +94,7 @@ describe('NodeErrorPopover', () => {
   });
 
   it('shows unified error count trigger, reveals all full error messages, copies each message, and stops propagation', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
 
     const onRowClick = vi.fn();

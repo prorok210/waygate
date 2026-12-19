@@ -29,7 +29,7 @@ describe('NodesPage (S04)', () => {
   });
 
   it('renders clean SubHeaderStrip, Pending First Poll, Core badges, Transport badges without managed noise, and filters', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const nodes = [
       makeNode({ id: 1, name: 'edge-eu-01', core_type: 'xray', last_seen_at: null, enabled: true }),
       makeNode({
@@ -77,7 +77,7 @@ describe('NodesPage (S04)', () => {
   });
 
   it('renders always-visible inline filters (no Filters toggle button), conditional Reset, and clickable desktop rows + mobile cards without hijacking inline actions', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const nodes = [
       makeNode({
         id: 3,
@@ -167,7 +167,7 @@ describe('NodesPage (S04)', () => {
   });
 
   it('shows 409 conflict ConfirmDialog when deleting a node referenced by chains', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [makeNode()] });
     vi.spyOn(nodesApi, 'remove').mockRejectedValue(
       new ApiError({ status: 409, code: 'conflict', error: 'node is referenced by chain eu-transit-01' }),
@@ -191,7 +191,7 @@ describe('NodesPage (S04)', () => {
   });
 
   it('validates agent_addr, probes agent with non-destructive IP auto-fill, validates provider meta, and creates core_type="none" node', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({
       items: [
@@ -365,7 +365,7 @@ describe('NodesPage (S04)', () => {
   });
 
   it('requires ConfirmDialog before restarting node core from inventory row', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [makeNode({ id: 7, name: 'edge-confirm-01' })] });
     const restartSpy = vi.spyOn(nodesApi, 'restart').mockResolvedValue({
       ok: true,
@@ -426,7 +426,7 @@ describe('NodesPage (S04)', () => {
   });
 
   it('renders separate Agent/Core status badges for core_type="none", disables Sync/Restart, and filters by Not configured', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const nodes = [
       makeNode({
         id: 10,
@@ -641,7 +641,7 @@ describe('NodesPage (S04)', () => {
   });
 
   it('supports provider server discovery, IP auto-match, metadata prefill, and empty-IP offer inside AddNodeDrawer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'list').mockResolvedValue({
       items: [
@@ -808,7 +808,7 @@ describe('NodesPage (S04)', () => {
   });
 
   it('disables already-bound provider servers and configures DNS zone, subdomain, synced Public Hostname, and Proxied switch', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({
       items: [
         makeNode({
@@ -988,7 +988,7 @@ describe('NodesPage (S04)', () => {
   });
 
   it('formats failing IPv6 probe endpoints with RFC 3986 brackets in node error details', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({
       items: [makeNode({ id: 1, name: 'edge-v6-01', public_ipv6: '2001:db8::10' })],
     });

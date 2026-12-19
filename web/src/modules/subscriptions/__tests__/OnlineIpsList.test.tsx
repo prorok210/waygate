@@ -26,7 +26,7 @@ describe('OnlineIpsList', () => {
   });
 
   it('hides extra IPs behind +N badge and reveals all IPs in HoverPopover on hover and keyboard without propagating row click', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onParentClick = vi.fn();
     const ips = ['192.0.2.10', '198.51.100.20', '203.0.113.30', '2001:db8::40', '203.0.113.99'];
 

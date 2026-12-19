@@ -6,7 +6,7 @@ import { makeNode, renderWithProviders } from './testHelpers';
 
 describe('NodeXraySpecView TLS / None / XHTTP Split read-only cards', () => {
   it('renders TLS 1.3 cert path, SNI, ALPN, Reject Unknown SNI, CDN host, XHTTP host, and explicit Split pill in detail drawer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const node = makeNode({
       id: 1,
       public_domain: 'origin.example.com',
@@ -54,7 +54,7 @@ describe('NodeXraySpecView TLS / None / XHTTP Split read-only cards', () => {
   });
 
   it('renders None (Loopback) bind address, external CDN fallback, and managed-node XHTTP Split target name', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const primaryNode = makeNode({
       id: 1,
       name: 'cf-tunnel-01',
@@ -93,7 +93,7 @@ describe('NodeXraySpecView TLS / None / XHTTP Split read-only cards', () => {
   });
 
   it('falls back tls_sni to domain cdn_host and omits direct_port when cdn_port is unset in TLS mode', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const node = makeNode({
       id: 3,
       public_domain: '',
@@ -118,7 +118,7 @@ describe('NodeXraySpecView TLS / None / XHTTP Split read-only cards', () => {
   });
 
   it('shows all client inbounds cleanly and opens full low-level details in the read-only drawer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const node = makeNode({
       id: 1,
       client_transport: 'xhttp',

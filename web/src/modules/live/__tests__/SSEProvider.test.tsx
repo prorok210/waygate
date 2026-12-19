@@ -76,7 +76,7 @@ describe('SSEProvider', () => {
   });
 
   it('ignores missing or non-array nodes and invalid active_alerts_count in metric_tick', () => {
-    const queryClient = new QueryClient();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
     const initialSummary: MetricsSummaryResponse = {
       total_users: 2,
       active_users: 2,
@@ -136,8 +136,8 @@ describe('SSEProvider', () => {
   });
 
   it('supports pause/resume toggle, drops events while paused, and invalidates queries on resume', async () => {
-    const user = userEvent.setup();
-    const queryClient = new QueryClient();
+    const user = userEvent.setup({ delay: null });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
     render(
@@ -176,7 +176,7 @@ describe('SSEProvider', () => {
   });
 
   it('starts paused without opening EventSource when initialPaused is true', () => {
-    const queryClient = new QueryClient();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
 
     render(
       <QueryClientProvider client={queryClient}>
@@ -192,7 +192,7 @@ describe('SSEProvider', () => {
   });
 
   it('invalidates mirrors and subscriptions queries on mirrors.updated event', () => {
-    const queryClient = new QueryClient();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
     render(

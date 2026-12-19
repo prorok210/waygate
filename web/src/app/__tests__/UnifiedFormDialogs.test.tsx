@@ -246,7 +246,7 @@ describe('Unified centered resource form dialogs', () => {
   });
 
   it('renders Select portal above a dirty centered Dialog (z-[60] > z-50) without triggering the discard guard', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [SAMPLE_PROVIDER] });
 
@@ -280,7 +280,7 @@ describe('Unified centered resource form dialogs', () => {
   });
 
   it('supports Select inside dirty MuteDrawer centered Dialog and preserves nested ConfirmDialog in ChangeNodeIPDrawer', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
 
     const { unmount } = renderWithProviders(
@@ -337,7 +337,7 @@ describe('Unified centered resource form dialogs', () => {
   });
 
   it('validates GatewayFormDrawer, ProviderConfigDialog, EditProviderDrawer, and ChangeNodeIPDrawer via TanStack Form + Zod schemas', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
 
     // 1. GatewayFormDrawer create requires rawConfig, then clears error on input
     const gwRender = renderWithProviders(
@@ -403,7 +403,7 @@ describe('Unified centered resource form dialogs', () => {
   });
 
   it('validates agent_addr in AddNodeDrawer and resets form and probe state cleanly on close', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
 
     const { rerender } = renderWithProviders(<AddNodeDrawer open onOpenChange={onOpenChange} />);

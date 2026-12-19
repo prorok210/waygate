@@ -98,7 +98,7 @@ describe('SubscriptionsPage', () => {
   });
 
   it('renders Unlimited pill without empty progressbar, always-visible inline filters with no Filters toggle, and conditional Reset', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const unlimitedSub: SubscriptionDTO = {
       ...sampleSubs[0]!,
       id: 12,
@@ -164,14 +164,14 @@ describe('SubscriptionsPage', () => {
     expect(overflow).toHaveTextContent('+1');
     expect(overflow).not.toHaveAttribute('title');
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     await user.hover(within(multiRow).getByTestId('online-ips-trigger'));
     const popover = await screen.findByTestId('online-ips-popover');
     expect(within(popover).getByText('2001:db8::40')).toBeInTheDocument();
   });
 
   it('resets traffic and confirms deletion via ConfirmDialog', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
     const patchSpy = vi
       .spyOn(subscriptionsApi, 'patch')
@@ -200,7 +200,7 @@ describe('SubscriptionsPage', () => {
   });
 
   it('syncs search input when ?search= changes externally while preserving local typing with spaces', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const multiSubs: SubscriptionDTO[] = [
       ...sampleSubs,
       {
@@ -250,7 +250,7 @@ describe('SubscriptionsPage', () => {
   });
 
   it('renders SubscriptionChainsBadge with 0-chain pill, direct chain links, and +more overflow popover', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const subsWithChains: SubscriptionDTO[] = [
       { ...sampleSubs[0]!, id: 201, name: 'sub-unbound', chain_ids: [], chains: [] },
       {
@@ -304,7 +304,7 @@ describe('SubscriptionsPage', () => {
   });
 
   it('opens Delivery Drawer on row click while preserving username link and row action buttons', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
     vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sampleSubs[0]!);
     vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
@@ -352,7 +352,7 @@ describe('SubscriptionsPage', () => {
   });
 
   it('opens ?tab=mirrors, renders managed mirrors and saves manual mirror URLs', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
     vi.spyOn(mirrorsApi, 'list').mockResolvedValue({
       items: [

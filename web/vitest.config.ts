@@ -80,6 +80,15 @@ function resolveChromiumExecutablePath(): string | undefined {
   return undefined;
 }
 
+const DOM_TS_TESTS = [
+  'src/api/__tests__/sseClient.test.ts',
+  'src/common/__tests__/commonUtils.test.ts',
+  'src/common/__tests__/probePreferences.test.ts',
+  'src/common/ui/TelemetryChart/__tests__/telemetryMath.test.ts',
+  'src/modules/chains/__tests__/canvasLayout.test.ts',
+  'src/modules/subscriptions/__tests__/formatters.test.ts',
+];
+
 const executablePath = resolveChromiumExecutablePath();
 
 export default defineConfig({
@@ -110,10 +119,22 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          name: 'unit',
+          name: 'unit-node',
+          environment: 'node',
+          pool: 'threads',
+          include: ['src/**/*.test.ts', 'e2e/**/*.test.ts'],
+          exclude: ['e2e/specs/**', 'node_modules/**', 'dist/**', ...DOM_TS_TESTS],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'unit-jsdom',
           environment: 'jsdom',
+          pool: 'threads',
+          testTimeout: 15_000,
           setupFiles: ['./src/test/setup.ts'],
-          include: ['src/**/*.test.{ts,tsx}', 'e2e/**/*.test.ts'],
+          include: ['src/**/*.test.tsx', ...DOM_TS_TESTS],
           exclude: ['e2e/specs/**', 'node_modules/**', 'dist/**'],
         },
       },

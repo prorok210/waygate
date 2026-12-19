@@ -21,7 +21,7 @@ describe('ProvidersPage (S13)', () => {
   });
 
   it('omits Category/Source and Configured Keys columns, renders logos, clickable rows, bound-node count popover, and delete warning', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const removeSpy = vi.spyOn(providersApi, 'remove').mockResolvedValue({ ok: true });
 
     renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
@@ -85,7 +85,7 @@ describe('ProvidersPage (S13)', () => {
   });
 
   it('handles very large bound node lists in hover popover with filter and cap', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const manyNodes = Array.from({ length: 65 }, (_, idx) =>
       makeNode({
         id: 100 + idx,
@@ -114,7 +114,7 @@ describe('ProvidersPage (S13)', () => {
   });
 
   it('navigates to /providers/new when clicking Add Provider', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithRoutes(
       [
         { path: '/providers', element: <ProvidersPage /> },
@@ -128,7 +128,7 @@ describe('ProvidersPage (S13)', () => {
   });
 
   it('shows Connected and Failed to connect statuses and disables test for legacy manual rows', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(providersApi, 'list').mockResolvedValue({
       items: [
         ...SAMPLE_PROVIDERS,
@@ -195,7 +195,7 @@ describe('ProvidersPage (S13)', () => {
   });
 
   it('filters providers via always-visible inline search including public_config values', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
 
     await screen.findByRole('table');
@@ -209,7 +209,7 @@ describe('ProvidersPage (S13)', () => {
   });
 
   it('keeps Test Connection enabled on built-in rows and offers Retry in Edit dialog when catalog fails transiently', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const catalogSpy = vi
       .spyOn(providersApi, 'catalog')
       .mockRejectedValueOnce(new Error('catalog timeout'))

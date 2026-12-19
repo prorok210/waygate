@@ -113,7 +113,7 @@ describe('UserDetailPage', () => {
   });
 
   it('shows disabled-user warning banner and allows re-enabling user', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const disabledDetail = makeUserDetail({ status: 'disabled' });
     const activeDetail = makeUserDetail({ status: 'active' });
     vi.spyOn(usersApi, 'get').mockResolvedValue(disabledDetail);
@@ -136,7 +136,7 @@ describe('UserDetailPage', () => {
   });
 
   it('supports disabling user, cascade-deleting user, and owned subscription actions', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const detail = makeUserDetail();
     vi.spyOn(usersApi, 'get').mockResolvedValue(detail);
     const patchUserSpy = vi
@@ -194,7 +194,7 @@ describe('UserDetailPage', () => {
   });
 
   it('removes detail query from cache and does not refetch deleted user on Delete User', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const detail = makeUserDetail();
     const getUserSpy = vi.spyOn(usersApi, 'get').mockResolvedValue(detail);
     const removeUserSpy = vi.spyOn(usersApi, 'remove').mockResolvedValue({ ok: true });
@@ -204,22 +204,28 @@ describe('UserDetailPage', () => {
     });
     queryClient.setQueryData(usersKeys.all(), { items: [detail] });
 
-    renderDetail('/users/1', queryClient);
+    try {
+      renderDetail('/users/1', queryClient);
 
-    expect(await screen.findByRole('heading', { name: 'alice.ops' })).toBeInTheDocument();
-    expect(getUserSpy).toHaveBeenCalledTimes(1);
+      expect(await screen.findByRole('heading', { name: 'alice.ops' })).toBeInTheDocument();
+      expect(getUserSpy).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole('button', { name: 'Delete User' }));
-    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete User' }));
+      await user.click(screen.getByRole('button', { name: 'Delete User' }));
+      await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete User' }));
 
-    await waitFor(() => {
-      expect(removeUserSpy).toHaveBeenCalledWith(1);
-    });
-    expect(await screen.findByText('Users Directory Target')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(removeUserSpy).toHaveBeenCalledWith(1);
+      });
+      expect(await screen.findByText('Users Directory Target')).toBeInTheDocument();
 
-    expect(queryClient.getQueryCache().find({ queryKey: usersKeys.detail(1), exact: true })).toBeUndefined();
-    expect(getUserSpy).toHaveBeenCalledTimes(1);
-    expect(queryClient.getQueryState(usersKeys.all())?.isInvalidated).toBe(true);
+      expect(
+        queryClient.getQueryCache().find({ queryKey: usersKeys.detail(1), exact: true }),
+      ).toBeUndefined();
+      expect(getUserSpy).toHaveBeenCalledTimes(1);
+      expect(queryClient.getQueryState(usersKeys.all())?.isInvalidated).toBe(true);
+    } finally {
+      queryClient.clear();
+    }
   });
 
   it('renders unified compact summary with profile metadata, traffic KPI, paired IP activity entries, and Online IPs multi-chips without duplicate cards', async () => {
@@ -278,7 +284,7 @@ describe('UserDetailPage', () => {
   });
 
   it('opens Delivery Drawer when clicking an owned subscription row', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(usersApi, 'get').mockResolvedValue(makeUserDetail());
     vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sampleSub);
     vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({

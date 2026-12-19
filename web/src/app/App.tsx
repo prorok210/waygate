@@ -62,8 +62,8 @@ export function AppRoot({
   );
 }
 
-export function App() {
-  return <AppRoot />;
+export function App(props: Pick<AppRootProps, 'queryClient'> = {}) {
+  return <AppRoot {...props} />;
 }
 
 export default App;

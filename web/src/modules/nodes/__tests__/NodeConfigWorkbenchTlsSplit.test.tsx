@@ -30,7 +30,7 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
   });
 
   it('switches Security Mode to TLS 1.3, enforces cert/key validation, and saves full TLS + CDN + XHTTP Host payload', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(makeManagedSnapshot());
     const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
       applied: true,
@@ -109,7 +109,7 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
   });
 
   it('guards None (Loopback) against Vision transport and warns when external CDN/public domain is missing', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(makeManagedSnapshot());
     const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
       applied: true,
@@ -160,8 +160,8 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     });
   });
 
-  it('configures XHTTP Split in explicit and managed cluster node modes and hides Split for non-XHTTP transport', async () => {
-    const user = userEvent.setup();
+  it('configures XHTTP Split in explicit and managed cluster node modes with validation', async () => {
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(makeManagedSnapshot());
     const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
       applied: true,
@@ -228,15 +228,52 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
         node_id: 2,
       },
     });
+  });
 
-    // Switching transport away from XHTTP clears xhttp_download so Save does not deadlock
-    await user.click(screen.getByTestId('xray-inbound-edit-primary'));
-    const drawer2 = await screen.findByTestId('xray-inbound-drawer-form');
-    await selectRadixOption(user, within(drawer2).getByLabelText(/Client Transport/i), 'ws');
-    expect(within(drawer2).queryByRole('switch', { name: /Enable XHTTP Split/i })).not.toBeInTheDocument();
+  it('hides XHTTP Split and clears xhttp_download when switching transport away from XHTTP', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
+      makeManagedSnapshot({
+        core_config: {
+          client_transport: 'xhttp',
+          reality_mode: 'self_steal',
+          xhttp_download: { enabled: true, target_mode: 'node', node_id: 2 },
+        },
+      }),
+    );
+    const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
+      applied: true,
+      config_mode: 'managed',
+      core_type: 'xray',
+      core_config: {},
+      node: makeNode(),
+      rendered_hash: '44556677',
+    });
+
+    const primaryNode = makeNode({ id: 1, name: 'edge-eu-01' });
+    const downloadNode = makeNode({
+      id: 2,
+      name: 'dl-cdn-de-02',
+      public_domain: 'dl-de.example.com',
+      public_ipv4: '198.51.100.22',
+    });
+
+    const { wrapper } = renderWithProviders(
+      <NodeConfigWorkbench
+        nodeId={1}
+        node={primaryNode}
+        nodes={[primaryNode, downloadNode]}
+        agentAddr="10.250.0.11:9223"
+      />,
+    );
+    render(wrapper);
+
+    await user.click(await screen.findByTestId('xray-inbound-edit-primary'));
+    const drawer = await screen.findByTestId('xray-inbound-drawer-form');
+    await selectRadixOption(user, within(drawer).getByLabelText(/Client Transport/i), 'ws');
+    expect(within(drawer).queryByRole('switch', { name: /Enable XHTTP Split/i })).not.toBeInTheDocument();
     await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
 
-    updateSpy.mockClear();
     await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(updateSpy.mock.calls[0]![1].core_config).not.toHaveProperty('xhttp_download');
@@ -244,7 +281,7 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
   });
 
   it('opens tabbed Preview dialog across config.json and subscription formats, supports Reveal Secrets, and shows empty-endpoints warning', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(makeManagedSnapshot());
     const previewSpy = vi
       .spyOn(nodesApi, 'previewConfig')

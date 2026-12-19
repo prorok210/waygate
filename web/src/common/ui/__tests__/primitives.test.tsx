@@ -154,7 +154,7 @@ describe('Icons & UI Primitives', () => {
   });
 
   it('renders KPICard with IN CHART badge and non-nested BentoDrillButton', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onSelectChart = vi.fn();
 
     render(
@@ -182,7 +182,7 @@ describe('Icons & UI Primitives', () => {
   });
 
   it('renders full-card clickable KPICard via `to` link or `onClick` button without a separate drill arrow button', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onCardClick = vi.fn();
 
     render(
@@ -310,7 +310,7 @@ describe('Icons & UI Primitives', () => {
   });
 
   it('resets ConfirmDialog requireAckCheckbox across controlled open transitions', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const { rerender } = render(
       <TestMemoryRouter>
         <ConfirmDialog
@@ -474,7 +474,7 @@ describe('Icons & UI Primitives', () => {
   });
 
   it('supports keyboard-accessible DataTable rows and custom mobile summary-card slot', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const onRowClick = vi.fn();
     const onInlineAction = vi.fn();
     const rows = [{ id: 1, name: 'edge-eu-01', core: 'xray' }];
@@ -527,7 +527,7 @@ describe('Icons & UI Primitives', () => {
   });
 
   it('supports TanStack Table client sorting and controlled onSort callbacks with aria-sort', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const rows = [
       { id: 1, name: 'zeta-01', latency: 42 },
       { id: 2, name: 'alpha-02', latency: 12 },
@@ -583,7 +583,7 @@ describe('Icons & UI Primitives', () => {
   });
 
   it('deduplicates toasts that share a stable id', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(
       <ToastProvider>
         <ToastDedupProbe />

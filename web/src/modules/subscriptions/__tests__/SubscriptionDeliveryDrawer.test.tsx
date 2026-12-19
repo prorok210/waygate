@@ -141,7 +141,7 @@ describe('SubscriptionDeliveryDrawer', () => {
   });
 
   it('renders white-backed QR safely without scripts, copies URL, and derives xray links', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const sub = makeSub();
     const preview = makePreview();
     vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sub);
@@ -178,7 +178,7 @@ describe('SubscriptionDeliveryDrawer', () => {
   });
 
   it('switches across all 5 format tabs (including keyboard navigation) and shows Sing-Box XHTTP warning banner', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const sub = makeSub();
     const preview = makePreview();
     vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sub);
@@ -227,7 +227,7 @@ describe('SubscriptionDeliveryDrawer', () => {
   });
 
   it('prompts destructive ConfirmDialog on Rotate Token and calls rotateToken', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const sub = makeSub();
     const rotated = makeSub({
       sub_token: 'tok_example_02',
@@ -252,7 +252,7 @@ describe('SubscriptionDeliveryDrawer', () => {
   });
 
   it('displays inactive warning banner when sub or owner user is inactive while keeping sub_url visible', async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const disabledSub = makeSub({ status: 'disabled' });
     const reactivatedSub = makeSub({ status: 'active' });
     vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(disabledSub);
@@ -337,7 +337,7 @@ describe('SubscriptionDeliveryDrawer', () => {
 
   it('switches between primary and mirror URLs, updates QR/copy/formats, and persists default mirror selection', async () => {
     window.localStorage.removeItem('waygate.sub_delivery.default_origin');
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
