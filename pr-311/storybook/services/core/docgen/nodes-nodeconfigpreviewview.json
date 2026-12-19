@@ -1,0 +1,417 @@
+{
+  "components": {
+    "nodes-nodeconfigpreviewview": {
+      "id": "nodes-nodeconfigpreviewview",
+      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.stories.tsx",
+      "name": "NodeConfigPreviewView",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeConfigPreviewView",
+        "exportName": "NodeConfigPreviewView",
+        "filePath": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx",
+        "props": {
+          "configFormat": {
+            "name": "configFormat",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "renderedFilename": {
+            "name": "renderedFilename",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "candidateText": {
+            "name": "candidateText",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "candidateHash": {
+            "name": "candidateHash",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "secretsMasked": {
+            "name": "secretsMasked",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "revealSecrets": {
+            "name": "revealSecrets",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "previewPending": {
+            "name": "previewPending",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "subscriptionPreviews": {
+            "name": "subscriptionPreviews",
+            "required": false,
+            "type": {
+              "name": "{ clash: string; endpoints_count: number; singbox: string; synthetic: boolean; synthetic_inbounds?: string[] | undefined; vless: string; xray: string; } | null | undefined"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "onToggleRevealSecrets": {
+            "name": "onToggleRevealSecrets",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "onCopy": {
+            "name": "onCopy",
+            "required": true,
+            "type": {
+              "name": "(text: string, isConfig: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "onClose": {
+            "name": "onClose",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          },
+          "closeLabel": {
+            "name": "closeLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigPreviewViewProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigPreviewViewProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "configFormat": {
+          "name": "configFormat",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "renderedFilename": {
+          "name": "renderedFilename",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "candidateText": {
+          "name": "candidateText",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "candidateHash": {
+          "name": "candidateHash",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "secretsMasked": {
+          "name": "secretsMasked",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "revealSecrets": {
+          "name": "revealSecrets",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "previewPending": {
+          "name": "previewPending",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "subscriptionPreviews": {
+          "name": "subscriptionPreviews",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ clash: string; endpoints_count: number; singbox: string; synthetic: boolean; synthetic_inbounds?: string[] | undefined; vless: string; xray: string; } | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "{ clash: string; endpoints_count: number; singbox: string; synthetic: boolean; synthetic_inbounds?: string[] | undefined; vless: string; xray: string; } | null | undefined"
+            }
+          }
+        },
+        "onToggleRevealSecrets": {
+          "name": "onToggleRevealSecrets",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onCopy": {
+          "name": "onCopy",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(text: string, isConfig: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(text: string, isConfig: boolean) => void"
+            }
+          }
+        },
+        "onClose": {
+          "name": "onClose",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "closeLabel": {
+          "name": "closeLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
