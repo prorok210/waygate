@@ -192,11 +192,12 @@ export function validateChainClientInbound({
   const tag = draft.clientInboundTag.trim();
 
   if (tag !== '') {
-    if (!terminatingNode || getNodeCoreType(terminatingNode) !== 'xray') {
+    const termCore = terminatingNode ? getNodeCoreType(terminatingNode) : null;
+    if (!terminatingNode || (termCore !== 'xray' && termCore !== 'singbox')) {
       issues.push({
         field: 'clientInboundTag',
         severity: 'error',
-        message: 'Named client inbound requires an Xray terminating node.',
+        message: 'Named client inbound requires an Xray or sing-box terminating node.',
       });
       return;
     }
@@ -228,7 +229,12 @@ export function validateChainClientInbound({
     }
 
     if (terminatingHopIdx > 0 && !inbound.supports_l4_passthrough) {
-      const reason = inbound.behind_sni_mux ? 'behind_sni_mux' : `security_mode "${inbound.security_mode}"`;
+      const reason =
+        inbound.network === 'udp'
+          ? `UDP protocol "${inbound.protocol}"`
+          : inbound.behind_sni_mux
+            ? 'behind_sni_mux'
+            : `security_mode "${inbound.security_mode}"`;
       issues.push({
         field: 'clientInboundTag',
         severity: 'error',
@@ -251,13 +257,19 @@ export function validateChainClientInbound({
     return;
   }
 
-  // Primary inbound checks
-  if (!terminatingNode || getNodeCoreType(terminatingNode) !== 'xray') return;
+  // Primary / default inbound checks
+  const termCore = terminatingNode ? getNodeCoreType(terminatingNode) : null;
+  if (!terminatingNode || (termCore !== 'xray' && termCore !== 'singbox')) return;
   const inbounds = getNodeClientInbounds(terminatingNode);
-  const primary = inbounds.find((ib) => ib.is_default || ib.tag === '');
+  const primary = resolveNodeClientInbound(terminatingNode, '');
 
   if (terminatingHopIdx > 0 && primary && !primary.supports_l4_passthrough) {
-    const reason = primary.behind_sni_mux ? 'behind_sni_mux' : `security_mode "${primary.security_mode}"`;
+    const reason =
+      primary.network === 'udp'
+        ? `UDP protocol "${primary.protocol}"`
+        : primary.behind_sni_mux
+          ? 'behind_sni_mux'
+          : `security_mode "${primary.security_mode}"`;
     issues.push({
       hopIndex: terminatingHopIdx,
       severity: 'error',
@@ -266,8 +278,14 @@ export function validateChainClientInbound({
   }
 
   if (terminatingHopIdx === 0 && Number.isInteger(draft.entryPort) && draft.entryPort > 0) {
+    const entryNet = primary?.network || 'tcp';
     const colliding = inbounds.find(
-      (ib) => !ib.is_default && ib.tag !== '' && ib.listen_port === draft.entryPort,
+      (ib) =>
+        !ib.is_default &&
+        ib.tag !== '' &&
+        ib.enabled &&
+        (ib.network || 'tcp') === entryNet &&
+        ib.listen_port === draft.entryPort,
     );
     if (colliding) {
       issues.push({

@@ -336,4 +336,179 @@ describe('clientInboundValidation & port resolution', () => {
     expect(nonWg0Clash.valid).toBe(false);
     expect(nonWg0Clash.issues.some((i) => i.message.includes('non-wg0'))).toBe(true);
   });
+
+  it('validates named and default client inbounds on sing-box terminating nodes', () => {
+    const singboxNode: NodeDTO = {
+      ...MOCK_NODES[0]!,
+      id: 3,
+      name: 'sb-edge-01',
+      core_type: 'singbox',
+      client_inbounds: [
+        {
+          tag: 'hy2-8443',
+          label: 'Hysteria2 Main',
+          is_default: true,
+          enabled: true,
+          protocol: 'hysteria2',
+          network: 'udp',
+          transport: 'hysteria2',
+          security_mode: 'tls',
+          listen_port: 8443,
+          listen_scope: 'public',
+          published_port: 8443,
+          sni: 'sb.example.com',
+          behind_sni_mux: false,
+          supports_l4_passthrough: false,
+          sni_routable: false,
+          wire_tag_prefix: 'client-in-hy2-8443',
+        },
+        {
+          tag: 'tuic-9443',
+          label: 'TUIC Secondary',
+          is_default: false,
+          enabled: true,
+          protocol: 'tuic',
+          network: 'udp',
+          transport: 'tuic',
+          security_mode: 'tls',
+          listen_port: 9443,
+          listen_scope: 'public',
+          published_port: 9443,
+          sni: 'sb.example.com',
+          behind_sni_mux: false,
+          supports_l4_passthrough: false,
+          sni_routable: false,
+          wire_tag_prefix: 'client-in-tuic-9443',
+        },
+        {
+          tag: 'anytls-443',
+          label: 'AnyTLS TCP',
+          is_default: false,
+          enabled: true,
+          protocol: 'anytls',
+          network: 'tcp',
+          transport: 'anytls',
+          security_mode: 'tls',
+          listen_port: 443,
+          listen_scope: 'public',
+          published_port: 443,
+          sni: 'anytls.example.com',
+          behind_sni_mux: false,
+          supports_l4_passthrough: true,
+          sni_routable: true,
+          wire_tag_prefix: 'client-in-anytls-443',
+        },
+      ],
+    };
+
+    const sbNodes = [singboxNode, haNode];
+
+    // Direct sing-box chain selecting 2nd named client inbound (tuic-9443) is valid
+    const directTuic = analyzeChainDraft(
+      makeDirectDraft({
+        name: 'sb-tuic-direct',
+        entryPort: 0,
+        clientInboundTag: 'tuic-9443',
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: singboxNode.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+        ],
+      }),
+      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+    );
+    expect(directTuic.valid).toBe(true);
+
+    // Direct sing-box chain with non-zero entryPort on named inbound is rejected
+    const badPort = analyzeChainDraft(
+      makeDirectDraft({
+        name: 'sb-tuic-badport',
+        entryPort: 9443,
+        clientInboundTag: 'tuic-9443',
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: singboxNode.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+        ],
+      }),
+      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+    );
+    expect(badPort.valid).toBe(false);
+    expect(badPort.issues.some((i) => i.field === 'entryPort')).toBe(true);
+
+    // UDP sing-box inbound behind HAProxy is rejected (both default hy2-8443 and named tuic-9443)
+    const udpDefaultBehindHa = analyzeChainDraft(
+      makeDirectDraft({
+        name: 'ha-to-sb-hy2',
+        entryPort: 443,
+        clientInboundTag: '',
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: haNode.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+          {
+            clientKey: 'h1',
+            kind: 'node',
+            nodeId: singboxNode.id,
+            gatewayId: null,
+            transitFamily: 'wg0',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+        ],
+      }),
+      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+    );
+    expect(udpDefaultBehindHa.valid).toBe(false);
+    expect(udpDefaultBehindHa.issues.some((i) => i.message.includes('UDP protocol'))).toBe(true);
+
+    // TCP sing-box inbound (anytls-443) behind HAProxy is valid
+    const tcpBehindHa = analyzeChainDraft(
+      makeDirectDraft({
+        name: 'ha-to-sb-anytls',
+        entryPort: 443,
+        clientInboundTag: 'anytls-443',
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: haNode.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+          {
+            clientKey: 'h1',
+            kind: 'node',
+            nodeId: singboxNode.id,
+            gatewayId: null,
+            transitFamily: 'wg0',
+            transitInboundTag: '',
+            transitUuid: '',
+          },
+        ],
+      }),
+      { nodes: sbNodes, gateways: MOCK_GATEWAYS },
+    );
+    expect(tcpBehindHa.valid).toBe(true);
+  });
 });

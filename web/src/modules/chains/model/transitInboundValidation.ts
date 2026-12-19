@@ -165,6 +165,74 @@ export function sanitizeHopTransitInboundTags(
   return changed ? next : hops;
 }
 
+export interface ReconcileHopTransitResult {
+  hops: ChainHopDraft[];
+  autoSelected: { tag: string; transport: string } | null;
+}
+
+export function reconcileHopTransitInboundTags(
+  prevHops: readonly ChainHopDraft[],
+  nextHops: ChainHopDraft[],
+  nodesById: ReadonlyMap<number, NodeDTO>,
+): ReconcileHopTransitResult {
+  const sanitized = sanitizeHopTransitInboundTags(nextHops, nodesById);
+  const termIdx = resolveTerminatingHopIdx(sanitized, nodesById);
+  let changed = sanitized !== nextHops;
+  let autoSelected: { tag: string; transport: string } | null = null;
+
+  const out = sanitized.map((hop, idx) => {
+    if (idx === 0 || hop.kind !== 'node' || hop.nodeId === null || hop.transitFamily === 'wg0') {
+      return hop;
+    }
+    if (termIdx >= 0 && idx <= termIdx) {
+      return hop;
+    }
+    const node = nodesById.get(hop.nodeId);
+    if (!node) return hop;
+
+    let tag = hop.transitInboundTag.trim();
+    if (tag !== '') {
+      const resolved = resolveNodeTransitInbound(node, tag);
+      if (!resolved || !resolved.enabled) {
+        tag = '';
+        changed = true;
+      }
+    }
+
+    const prevHopAtIdx = prevHops[idx];
+    const prevUpstreamAtIdx = idx > 0 ? prevHops[idx - 1] : undefined;
+    const nextUpstream = sanitized[idx - 1];
+    const pairChanged =
+      !prevHopAtIdx ||
+      prevHopAtIdx.kind !== hop.kind ||
+      prevHopAtIdx.nodeId !== hop.nodeId ||
+      prevHopAtIdx.transitFamily === 'wg0' ||
+      !prevUpstreamAtIdx ||
+      prevUpstreamAtIdx.kind !== nextUpstream?.kind ||
+      prevUpstreamAtIdx.nodeId !== nextUpstream?.nodeId;
+
+    if (tag === '' && pairChanged) {
+      const prevNode =
+        nextUpstream?.kind === 'node' && nextUpstream.nodeId !== null
+          ? nodesById.get(nextUpstream.nodeId)
+          : undefined;
+      const autoTag = findFirstCompatibleTransitInboundTag(prevNode, node);
+      if (autoTag) {
+        const desc = resolveNodeTransitInbound(node, autoTag);
+        if (desc) {
+          tag = autoTag;
+          autoSelected = { tag: autoTag, transport: desc.transport };
+          changed = true;
+        }
+      }
+    }
+
+    return tag === hop.transitInboundTag ? hop : { ...hop, transitInboundTag: tag };
+  });
+
+  return { hops: changed ? out : nextHops, autoSelected };
+}
+
 export function validateHopTransitInbounds(params: {
   draft: ChainDraft;
   nodesById: ReadonlyMap<number, NodeDTO>;

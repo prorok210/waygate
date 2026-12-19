@@ -26,11 +26,7 @@ import {
   getHopNodeOptions,
   resolveTerminatingHopIdx,
 } from '../model/graphValidation';
-import {
-  findFirstCompatibleTransitInboundTag,
-  resolveNodeTransitInbound,
-  sanitizeHopTransitInboundTags,
-} from '../model/transitInboundValidation';
+import { reconcileHopTransitInboundTags } from '../model/transitInboundValidation';
 import { useChainDnd } from './useChainDnd';
 
 export { computeSlotReorderTarget } from '../model/dragHelpers';
@@ -97,10 +93,13 @@ export function useChainBuilder({
     (computeNextHops: (prev: ChainDraft) => ChainHopDraft[] | null) => {
       let inboundReset = false;
       let entryPortCleared = false;
+      let autoSelectedTransit: { tag: string; transport: string } | null = null;
       setDraft((prev) => {
         const rawNextHops = computeNextHops(prev);
         if (!rawNextHops) return prev;
-        const nextHops = sanitizeHopTransitInboundTags(rawNextHops, nodesById);
+        const reconciled = reconcileHopTransitInboundTags(prev.hops, rawNextHops, nodesById);
+        const nextHops = reconciled.hops;
+        autoSelectedTransit = reconciled.autoSelected;
         let nextInboundTag = prev.clientInboundTag;
         let nextEntryPort = prev.entryPort;
 
@@ -132,6 +131,9 @@ export function useChainBuilder({
       }
       if (inboundReset) {
         toast({ severity: 'info', title: t('chains.clientInboundResetNotice') });
+      }
+      if (autoSelectedTransit) {
+        toast({ severity: 'info', title: t('chains.transitInboundAutoSelectedNotice', autoSelectedTransit) });
       }
     },
     [nodesById, t, toast],
@@ -334,7 +336,6 @@ export function useChainBuilder({
     setSubmitError(null);
     const seq = hopSeqRef.current + 1;
     hopSeqRef.current = seq;
-    let autoSelected: { tag: string; transport: string } | null = null;
     applyHopsUpdate((prev) => {
       if (prev.hops.length >= MAX_CHAIN_HOPS) return null;
       const placeholderHop: ChainHopDraft = {
@@ -351,26 +352,8 @@ export function useChainBuilder({
         .filter((option) => !option.disabled)
         .map((option) => option.item);
       const candidate = eligibleNodes.find((n) => getNodeCoreType(n) === 'xray') ?? eligibleNodes[0] ?? null;
-      const prevHop = prev.hops[prev.hops.length - 1];
-      const prevNode =
-        prevHop?.kind === 'node' && prevHop.nodeId !== null ? nodesById.get(prevHop.nodeId) : undefined;
-      const autoTag =
-        prev.hops.length > 0 && candidate ? findFirstCompatibleTransitInboundTag(prevNode, candidate) : null;
-      const autoDesc = autoTag ? resolveNodeTransitInbound(candidate, autoTag) : null;
-      if (autoTag && autoDesc) {
-        autoSelected = { tag: autoTag, transport: autoDesc.transport };
-      }
-      return [
-        ...prev.hops,
-        { ...placeholderHop, nodeId: candidate?.id ?? null, transitInboundTag: autoTag ?? '' },
-      ];
+      return [...prev.hops, { ...placeholderHop, nodeId: candidate?.id ?? null }];
     });
-    if (autoSelected) {
-      toast({
-        severity: 'info',
-        title: t('chains.transitInboundAutoSelectedNotice', autoSelected),
-      });
-    }
   };
 
   const handleClientInboundTagChange = (nextTag: string) => {

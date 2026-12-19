@@ -6,6 +6,7 @@ import { analyzeChainDraft } from '../model/graphValidation';
 import {
   findFirstCompatibleTransitInboundTag,
   getNodeTransitInbounds,
+  reconcileHopTransitInboundTags,
   resolveNodeTransitInbound,
   sanitizeHopTransitInboundTags,
 } from '../model/transitInboundValidation';
@@ -472,5 +473,77 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
     );
     expect(afterHAProxyAtHop0[1]?.transitInboundTag).toBe('');
     expect(afterHAProxyAtHop0[2]?.transitInboundTag).toBe('sb-grpc');
+  });
+
+  it('reconcileHopTransitInboundTags auto-selects compatible transit inbound on hop swap and Hop 0 change without overriding explicit Primary choice', () => {
+    const nodesById = new Map<number, NodeDTO>([
+      [singboxEntry.id, singboxEntry],
+      [xrayPrimaryXhttpOnly.id, xrayPrimaryXhttpOnly],
+      [xrayMultiTransit.id, xrayMultiTransit],
+    ]);
+
+    // 1. Reorder / swap hops: [xrayMultiTransit, singboxEntry] -> [singboxEntry, xrayMultiTransit]
+    const beforeSwap = [
+      {
+        clientKey: 'h0',
+        kind: 'node' as const,
+        nodeId: xrayMultiTransit.id,
+        gatewayId: null,
+        transitFamily: 'ipv4' as const,
+        transitInboundTag: '',
+        transitUuid: '',
+      },
+      {
+        clientKey: 'h1',
+        kind: 'node' as const,
+        nodeId: singboxEntry.id,
+        gatewayId: null,
+        transitFamily: 'ipv4' as const,
+        transitInboundTag: '',
+        transitUuid: '',
+      },
+    ];
+    const swapped = [beforeSwap[1]!, beforeSwap[0]!];
+    const swapResult = reconcileHopTransitInboundTags(beforeSwap, swapped, nodesById);
+    expect(swapResult.hops[0]?.transitInboundTag).toBe('');
+    expect(swapResult.hops[1]?.transitInboundTag).toBe('sb-grpc');
+    expect(swapResult.autoSelected).toEqual({ tag: 'sb-grpc', transport: 'grpc' });
+
+    // 2. Changing Hop 0 from Xray to sing-box auto-selects compatible transit inbound on existing Hop 1
+    const xrayThenMulti = [
+      {
+        clientKey: 'h0',
+        kind: 'node' as const,
+        nodeId: xrayPrimaryXhttpOnly.id,
+        gatewayId: null,
+        transitFamily: 'ipv4' as const,
+        transitInboundTag: '',
+        transitUuid: '',
+      },
+      {
+        clientKey: 'h1',
+        kind: 'node' as const,
+        nodeId: xrayMultiTransit.id,
+        gatewayId: null,
+        transitFamily: 'ipv4' as const,
+        transitInboundTag: '',
+        transitUuid: '',
+      },
+    ];
+    const changedHop0 = [{ ...xrayThenMulti[0]!, nodeId: singboxEntry.id }, xrayThenMulti[1]!];
+    const hop0Result = reconcileHopTransitInboundTags(xrayThenMulti, changedHop0, nodesById);
+    expect(hop0Result.hops[1]?.transitInboundTag).toBe('sb-grpc');
+    expect(hop0Result.autoSelected).toEqual({ tag: 'sb-grpc', transport: 'grpc' });
+
+    // 3. Explicit user switch back to Primary ('') on unchanged pair is preserved
+    const explicitPrimary = [hop0Result.hops[0]!, { ...hop0Result.hops[1]!, transitInboundTag: '' }];
+    const explicitResult = reconcileHopTransitInboundTags(hop0Result.hops, explicitPrimary, nodesById);
+    expect(explicitResult.hops[1]?.transitInboundTag).toBe('');
+    expect(explicitResult.autoSelected).toBeNull();
+
+    // 4. Switching Hop 1 to a node lacking 'sb-grpc' clears stale transitInboundTag
+    const switchedTarget = [hop0Result.hops[0]!, { ...hop0Result.hops[1]!, nodeId: xrayPrimaryXhttpOnly.id }];
+    const staleCleared = reconcileHopTransitInboundTags(hop0Result.hops, switchedTarget, nodesById);
+    expect(staleCleared.hops[1]?.transitInboundTag).toBe('');
   });
 });
