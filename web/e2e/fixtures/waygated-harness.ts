@@ -436,6 +436,14 @@ async function startStaticSpaProxy(
 }
 
 export async function ensureWaygateAgentBinary(forceRebuild = false): Promise<string> {
+  const overridePath = process.env.WAYGATE_E2E_AGENT_BIN?.trim();
+  if (!forceRebuild && overridePath && fs.existsSync(overridePath)) {
+    const stat = fs.statSync(overridePath);
+    if (stat.isFile() && (stat.mode & 0o111) !== 0) {
+      return overridePath;
+    }
+  }
+
   fs.mkdirSync(SCRATCH_TMP_DIR, { recursive: true, mode: 0o700 });
   assertNoSymlinksOnPath(SCRATCH_TMP_DIR);
 

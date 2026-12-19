@@ -211,8 +211,25 @@ jobs:
       - name: Install Web UI dependencies
         run: make web-install
 
+      - name: Resolve Playwright version
+        id: playwright-version
+        run: |
+          pw_ver="$(node -p "require('./web/package-lock.json').packages['node_modules/playwright-core'].version")"
+          echo "version=${pw_ver}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
+
       - name: Install Playwright Chromium
-        run: npx --prefix web playwright install --with-deps chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            npx --prefix web playwright install chromium
+          fi
+          npx --prefix web playwright install-deps chromium
 
       - name: Run Storybook stories and a11y checks
         run: npm --prefix web run test:stories
@@ -221,7 +238,7 @@ jobs:
         run: npm --prefix web run build-storybook
 
   web-e2e-shard:
-    name: Web UI E2E (Shard ${{ matrix.shard }}/4)
+    name: Web UI E2E (Shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -244,7 +261,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -267,19 +284,39 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Install Web UI dependencies and build SPA
+      - name: Install Web UI dependencies and build embedded binaries
         run: |
           make web-install
-          make web-build
+          make build
+
+      - name: Resolve Playwright version
+        id: playwright-version
+        run: |
+          pw_ver="$(node -p "require('./web/package-lock.json').packages['node_modules/playwright-core'].version")"
+          echo "version=${pw_ver}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache Playwright Chromium browser
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
 
       - name: Install Playwright Chromium
-        run: npx --prefix web playwright install --with-deps chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            npx --prefix web playwright install chromium
+          fi
+          npx --prefix web playwright install-deps chromium
 
       - name: Run Playwright E2E shard
         env:
           E2E_SHARD: ${{ matrix.shard }}
-          E2E_SHARD_TOTAL: "4"
+          E2E_SHARD_TOTAL: "3"
           WAYGATE_E2E_SHARDED: "1"
+          WAYGATE_E2E_BIN: ${{ github.workspace }}/bin/waygated
+          WAYGATE_E2E_AGENT_BIN: ${{ github.workspace }}/bin/waygate-agent
+          WAYGATE_E2E_REBUILD: "0"
         run: npm --prefix web run test:e2e -- --shard="${E2E_SHARD}/${E2E_SHARD_TOTAL}"
 
       - name: Upload Playwright report on failure
