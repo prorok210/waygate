@@ -1199,6 +1199,144 @@
           ],
           "warning": "Incomplete snippet: `...xrayDetail`, `xrayDetail`, `singboxMultiprotocolConfig` could not be resolved statically."
         },
+        "nodes-nodecoretab--active-singbox-managed-acme": {
+          "id": "nodes-nodecoretab--active-singbox-managed-acme",
+          "name": "Active Singbox Managed Acme",
+          "snippet": "const ActiveSingboxManagedAcme = () => (\n  <NodeCoreTab\n    detail={{\n      ...singboxStoryArgs.detail,\n      node: {\n        ...singboxStoryArgs.detail.node,\n        core_config: singboxManagedAcmeConfig,\n      },\n    }}\n    chains={MOCK_CHAINS}\n    nodes={MOCK_NODES}\n    activatingCore={null}\n    coreSwitchPending={false}\n    syncPending={false}\n    restartPending={false}\n    coreInstallStatus={null}\n    coreInstallActive={false}\n    onActivateCore={fn()}\n    onDeactivateCore={fn()}\n    onSync={fn()}\n    onRestart={fn()}\n    onOpenXrayInstall={fn()}\n    onDismissCoreInstall={fn()}\n    onDirtyChange={fn()}\n    onOpenSingboxInstall={fn()}\n  />\n);",
+          "template": [
+            "const ActiveSingboxManagedAcme = () => (\n  <NodeCoreTab",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": "\n    detail={{\n      ...singboxStoryArgs.detail,\n      node: {\n        ...singboxStoryArgs.detail.node,\n        core_config: singboxManagedAcmeConfig,\n      },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activatingCore",
+              "text": "\n    activatingCore={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreSwitchPending",
+              "text": "\n    coreSwitchPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "syncPending",
+              "text": "\n    syncPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "restartPending",
+              "text": "\n    restartPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreInstallStatus",
+              "text": "\n    coreInstallStatus={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreInstallActive",
+              "text": "\n    coreInstallActive={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onActivateCore",
+              "text": "\n    onActivateCore={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDeactivateCore",
+              "text": "\n    onDeactivateCore={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSync",
+              "text": "\n    onSync={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRestart",
+              "text": "\n    onRestart={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenXrayInstall",
+              "text": "\n    onOpenXrayInstall={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDismissCoreInstall",
+              "text": "\n    onDismissCoreInstall={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDirtyChange",
+              "text": "\n    onDirtyChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenSingboxInstall",
+              "text": "\n    onOpenSingboxInstall={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail",
+                "chains",
+                "nodes",
+                "activatingCore",
+                "coreSwitchPending",
+                "syncPending",
+                "restartPending",
+                "coreInstallStatus",
+                "coreInstallActive",
+                "onActivateCore",
+                "onDeactivateCore",
+                "onSync",
+                "onRestart",
+                "onOpenXrayInstall",
+                "onDismissCoreInstall",
+                "onDirtyChange",
+                "onOpenSingboxInstall"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...singboxStoryArgs.detail`, `singboxStoryArgs`, `singboxManagedAcmeConfig` could not be resolved statically."
+        },
         "nodes-nodecoretab--active-xray-flexible-grpc-tls": {
           "id": "nodes-nodecoretab--active-xray-flexible-grpc-tls",
           "name": "Active Xray Flexible Grpc Tls",
