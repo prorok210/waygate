@@ -1,0 +1,93 @@
+{
+  "components": {
+    "chains-chaincanvastransitinbound": {
+      "id": "chains-chaincanvastransitinbound",
+      "name": "ChainCanvas",
+      "path": "./src/modules/chains/ui/CanvasHopTransitInboundSelect.stories.tsx",
+      "import": "import { ChainCanvas } from './ChainCanvas';\nimport { DndContext } from '@dnd-kit/core';",
+      "stories": {
+        "chains-chaincanvastransitinbound--compatible-named-transit": {
+          "id": "chains-chaincanvastransitinbound--compatible-named-transit",
+          "name": "Compatible Named Transit",
+          "snippet": "const CompatibleNamedTransit = () => renderCrossCore('sb-vision-8445');",
+          "template": [
+            "const CompatibleNamedTransit = () => renderCrossCore('sb-vision-8445');"
+          ]
+        },
+        "chains-chaincanvastransitinbound--auto-mode-resolved-compatible": {
+          "id": "chains-chaincanvastransitinbound--auto-mode-resolved-compatible",
+          "name": "Auto Mode Resolved Compatible",
+          "snippet": "const AutoModeResolvedCompatible = () => renderCrossCore('');",
+          "template": [
+            "const AutoModeResolvedCompatible = () => renderCrossCore('');"
+          ]
+        },
+        "chains-chaincanvastransitinbound--no-compatible-transit-create-action": {
+          "id": "chains-chaincanvastransitinbound--no-compatible-transit-create-action",
+          "name": "No Compatible Transit Create Action",
+          "snippet": "const NoCompatibleTransitCreateAction = () =>\n  renderCrossCore('', XRAY_EXIT_XHTTP_ONLY, {\n    onCreateCompatibleTransit: fn(),\n  });",
+          "template": [
+            "const NoCompatibleTransitCreateAction = () =>\n  renderCrossCore('', XRAY_EXIT_XHTTP_ONLY, {\n    onCreateCompatibleTransit: fn(),\n  });"
+          ]
+        },
+        "chains-chaincanvastransitinbound--creating-compatible-transit-loading": {
+          "id": "chains-chaincanvastransitinbound--creating-compatible-transit-loading",
+          "name": "Creating Compatible Transit Loading",
+          "snippet": "const CreatingCompatibleTransitLoading = () =>\n  renderCrossCore('', XRAY_EXIT_XHTTP_ONLY, {\n    onCreateCompatibleTransit: fn(),\n    creatingTransitNodeId: XRAY_EXIT_XHTTP_ONLY.id,\n  });",
+          "template": [
+            "const CreatingCompatibleTransitLoading = () =>\n  renderCrossCore('', XRAY_EXIT_XHTTP_ONLY, {\n    onCreateCompatibleTransit: fn(),\n    creatingTransitNodeId: XRAY_EXIT_XHTTP_ONLY.id,\n  });"
+          ]
+        },
+        "chains-chaincanvastransitinbound--missing-tag-error": {
+          "id": "chains-chaincanvastransitinbound--missing-tag-error",
+          "name": "Missing Tag Error",
+          "snippet": "const MissingTagError = () => renderCrossCore('removed-tag');",
+          "template": [
+            "const MissingTagError = () => renderCrossCore('removed-tag');"
+          ]
+        },
+        "chains-chaincanvastransitinbound--russian-locale": {
+          "id": "chains-chaincanvastransitinbound--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => renderCrossCore('');",
+          "template": [
+            "const RussianLocale = () => renderCrossCore('');"
+          ]
+        },
+        "chains-chaincanvastransitinbound--russian-locale-create-action": {
+          "id": "chains-chaincanvastransitinbound--russian-locale-create-action",
+          "name": "Russian Locale Create Action",
+          "snippet": "const RussianLocaleCreateAction = () =>\n  renderCrossCore('', XRAY_EXIT_XHTTP_ONLY, {\n    onCreateCompatibleTransit: fn(),\n  });",
+          "template": [
+            "const RussianLocaleCreateAction = () =>\n  renderCrossCore('', XRAY_EXIT_XHTTP_ONLY, {\n    onCreateCompatibleTransit: fn(),\n  });"
+          ]
+        },
+        "chains-chaincanvastransitinbound--backup-transit-selected": {
+          "id": "chains-chaincanvastransitinbound--backup-transit-selected",
+          "name": "Backup Transit Selected",
+          "snippet": "const BackupTransitSelected = () =>\n  renderCrossCore('sb-grpc-8446', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'sb-vision-8445',\n  });",
+          "template": [
+            "const BackupTransitSelected = () =>\n  renderCrossCore('sb-grpc-8446', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'sb-vision-8445',\n  });"
+          ]
+        },
+        "chains-chaincanvastransitinbound--backup-transit-missing-error": {
+          "id": "chains-chaincanvastransitinbound--backup-transit-missing-error",
+          "name": "Backup Transit Missing Error",
+          "snippet": "const BackupTransitMissingError = () =>\n  renderCrossCore('sb-grpc-8446', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'removed-backup',\n  });",
+          "template": [
+            "const BackupTransitMissingError = () =>\n  renderCrossCore('sb-grpc-8446', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'removed-backup',\n  });"
+          ]
+        },
+        "chains-chaincanvastransitinbound--backup-transit-russian-locale": {
+          "id": "chains-chaincanvastransitinbound--backup-transit-russian-locale",
+          "name": "Backup Transit Russian Locale",
+          "snippet": "const BackupTransitRussianLocale = () =>\n  renderCrossCore('', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'sb-vision-8445',\n  });",
+          "template": [
+            "const BackupTransitRussianLocale = () =>\n  renderCrossCore('', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'sb-vision-8445',\n  });"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
