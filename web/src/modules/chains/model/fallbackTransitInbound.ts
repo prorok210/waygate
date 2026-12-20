@@ -79,6 +79,19 @@ export function validateHopFallbackTransitInbound(params: {
   }
   if (
     prevNode &&
+    getNodeCoreType(prevNode) === 'xray' &&
+    getNodeCoreType(node) === 'singbox' &&
+    fbDesc.protocol.trim().toLowerCase() === 'anytls'
+  ) {
+    issues.push({
+      hopIndex,
+      severity: 'error',
+      message: `Hop ${hopIndex} (${node.name}): Xray (${prevNode.name}) → sing-box (${node.name}) cannot use backup AnyTLS transit inbound "${fbDesc.tag}". AnyTLS transit is supported only on sing-box → sing-box edges.`,
+    });
+    return;
+  }
+  if (
+    prevNode &&
     getNodeCoreType(prevNode) === 'singbox' &&
     getNodeCoreType(node) === 'xray' &&
     !isCompatibleSingboxToXray(fbDesc.transport)

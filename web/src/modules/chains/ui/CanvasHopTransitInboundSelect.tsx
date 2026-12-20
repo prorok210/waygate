@@ -9,6 +9,7 @@ export interface CanvasHopTransitInboundSelectProps {
   transitInbounds: readonly TransitInboundDescriptor[];
   resolvedInbound?: TransitInboundDescriptor | null;
   isAutoFallback?: boolean;
+  prevCoreType?: string;
   showFallbackSelect?: boolean;
   effectivePrimaryTag?: string;
   showCreateCompatibleAction?: boolean;
@@ -25,6 +26,7 @@ export function CanvasHopTransitInboundSelect({
   transitInbounds,
   resolvedInbound = null,
   isAutoFallback = false,
+  prevCoreType,
   showFallbackSelect = false,
   effectivePrimaryTag = '',
   showCreateCompatibleAction = false,
@@ -67,8 +69,10 @@ export function CanvasHopTransitInboundSelect({
                     port: tin.listen_port,
                   })
               : `${tin.tag} (${tin.transport} · :${tin.listen_port})${
-                  tin.enabled ? '' : ` · ${t('chains.transitInboundDisabledSuffix')}`
-                }`;
+                  prevCoreType === 'xray' && tin.protocol.toLowerCase() === 'anytls'
+                    ? ` · ${t('chains.transitInboundSingboxOnlySuffix')}`
+                    : ''
+                }${tin.enabled ? '' : ` · ${t('chains.transitInboundDisabledSuffix')}`}`;
             return (
               <option key={optionValue || '__primary__'} value={optionValue}>
                 {label}
@@ -112,6 +116,9 @@ export function CanvasHopTransitInboundSelect({
                   const isSameAsPrimary = tin.tag === effectivePrimaryTag;
                   const suffixes: string[] = [];
                   if (isSameAsPrimary) suffixes.push(t('chains.fallbackTransitSameAsPrimarySuffix'));
+                  if (prevCoreType === 'xray' && tin.protocol.toLowerCase() === 'anytls') {
+                    suffixes.push(t('chains.transitInboundSingboxOnlySuffix'));
+                  }
                   if (!tin.enabled) suffixes.push(t('chains.transitInboundDisabledSuffix'));
                   const suffixStr = suffixes.length > 0 ? ` · ${suffixes.join(' · ')}` : '';
                   return (

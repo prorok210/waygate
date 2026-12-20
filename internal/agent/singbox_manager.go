@@ -256,6 +256,8 @@ type SingboxManager struct {
 	ownedStatsCloser    io.Closer
 	apiConfig           singboxAPIConfig
 	trafficTracker      *TrafficDeltaTracker
+	clashCumTracker     *clashConnectionTrafficTracker
+	clashDeltaTracker   *clashConnectionTrafficTracker
 	lastMetricsInstance string
 }
 
@@ -322,6 +324,8 @@ func NewSingboxManager(cfg SingboxManagerConfig) (*SingboxManager, error) {
 		statsClient:         statsClient,
 		ownedStatsCloser:    ownedCloser,
 		trafficTracker:      NewTrafficDeltaTracker(),
+		clashCumTracker:     newClashConnectionTrafficTracker(),
+		clashDeltaTracker:   newClashConnectionTrafficTracker(),
 	}
 	if err := m.loadPreexistingConfig(); err != nil {
 		_ = m.Close()
@@ -364,10 +368,18 @@ func (m *SingboxManager) setAPIConfig(cfg singboxAPIConfig) {
 	m.telemetryMu.Unlock()
 }
 
-func (m *SingboxManager) resetTelemetryTracker() {
+func (m *SingboxManager) resetTelemetryTracker(forceResetClash bool) {
 	m.telemetryMu.Lock()
 	if m.trafficTracker != nil {
 		m.trafficTracker.Reset()
+	}
+	if forceResetClash {
+		if m.clashCumTracker != nil {
+			m.clashCumTracker.Reset()
+		}
+		if m.clashDeltaTracker != nil {
+			m.clashDeltaTracker.Reset()
+		}
 	}
 	m.lastMetricsInstance = ""
 	m.telemetryMu.Unlock()
@@ -415,18 +427,22 @@ func (m *SingboxManager) Status(ctx context.Context) proto.CoreStatus {
 	instID, _ := m.InstanceID(ctx)
 	caps := m.Capabilities()
 	tags := m.inspectBuildTags(ctx)
-	if tags.Known && !tags.HasV2RayAPI {
-		caps.SupportsTrafficStats = false
-	}
+	m.telemetryMu.Lock()
+	apiCfg := m.apiConfig
+	clashCapable := m.supportsClashTraffic()
+	m.telemetryMu.Unlock()
+	statsMode := resolveSingboxTrafficStatsMode(apiCfg, tags, hash != "", clashCapable)
+	caps.SupportsTrafficStats = statsMode != proto.TrafficStatsModeUnavailable
 	return proto.CoreStatus{
-		CoreType:       CoreTypeSingbox,
-		CoreVersion:    ver,
-		CoreRunning:    running,
-		ConfigHash:     hash,
-		ActiveInbounds: inbounds,
-		Capabilities:   &caps,
-		InstanceID:     instID,
-		Diagnostics:    m.buildDiagnostics(tags),
+		CoreType:         CoreTypeSingbox,
+		CoreVersion:      ver,
+		CoreRunning:      running,
+		ConfigHash:       hash,
+		ActiveInbounds:   inbounds,
+		Capabilities:     &caps,
+		InstanceID:       instID,
+		Diagnostics:      m.buildDiagnostics(tags, statsMode),
+		TrafficStatsMode: statsMode,
 	}
 }
 
@@ -442,14 +458,16 @@ func (m *SingboxManager) inspectBuildTags(ctx context.Context) SingboxBuildTags 
 	return tags
 }
 
-func (m *SingboxManager) buildDiagnostics(tags SingboxBuildTags) []string {
+func (m *SingboxManager) buildDiagnostics(tags SingboxBuildTags, statsMode string) []string {
 	if !tags.Known {
 		return nil
 	}
 	var diags []string
 	if !tags.HasV2RayAPI {
 		msg := "sing-box binary lacks with_v2ray_api build tag; per-user traffic stats unavailable"
-		if tags.HasClashAPI {
+		if tags.HasClashAPI && statsMode == proto.TrafficStatsModeClashAPI {
+			msg = "sing-box binary lacks with_v2ray_api build tag; using clash_api /connections for per-user traffic stats and online client IPs"
+		} else if tags.HasClashAPI {
 			msg += " (online client IPs remain active via clash_api)"
 		}
 		diags = append(diags, msg)
@@ -668,7 +686,7 @@ func (m *SingboxManager) finalizeAppliedConfig(ctx context.Context, rawConfig []
 	inbounds, apiCfg, _ := parseSingboxConfigMetadataAndAPIs(rawConfig)
 	m.state.set(actualHash, inbounds)
 	m.setAPIConfig(apiCfg)
-	m.resetTelemetryTracker()
+	m.resetTelemetryTracker(false)
 	ver, _ := m.runner.Version(ctx)
 	resp := proto.ApplyCoreConfigResponse{
 		Applied:     true,
@@ -739,7 +757,7 @@ func (m *SingboxManager) Restart(ctx context.Context, req proto.RestartCoreReque
 		m.state.set(sha256Hex(data), inbounds)
 		m.setAPIConfig(apiCfg)
 	}
-	m.resetTelemetryTracker()
+	m.resetTelemetryTracker(!reloaded)
 	return proto.RestartCoreResponse{
 		Restarted:   true,
 		CoreType:    CoreTypeSingbox,
@@ -765,105 +783,253 @@ func (m *SingboxManager) Stop(ctx context.Context) error {
 	if err := stopper.Stop(ctx); err != nil {
 		return err
 	}
-	m.resetTelemetryTracker()
+	m.resetTelemetryTracker(true)
 	return nil
 }
 
-// CollectTraffic implements TrafficCollector via loopback v2ray_api StatsService,
-// clash_api /connections, and TrafficDeltaTracker.
+// CollectTraffic implements TrafficCollector via loopback v2ray_api StatsService
+// (primary when available) or clash_api /connections fallback with bounded monotonic tracking.
 func (m *SingboxManager) CollectTraffic(ctx context.Context) (TrafficMetrics, error) {
 	m.telemetryMu.Lock()
 	client := m.statsClient
 	tracker := m.trafficTracker
+	clashTracker := m.clashDeltaTracker
 	apiCfg := m.apiConfig
 	m.telemetryMu.Unlock()
 
 	if client == nil || !m.isRunningOnce(ctx) {
-		return TrafficMetrics{UserTraffic: []proto.UserTrafficDelta{}}, nil
-	}
-	tags := m.inspectBuildTags(ctx)
-	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
-	if !isSingboxV2RayStatsActive(apiCfg, tags) {
 		return TrafficMetrics{
-			UserTraffic:   []proto.UserTrafficDelta{},
-			UserOnlineIPs: onlineIPs,
+			UserTraffic:      []proto.UserTrafficDelta{},
+			TrafficStatsMode: resolveSingboxTrafficStatsMode(apiCfg, m.inspectBuildTags(ctx), m.hasActiveConfig(), supportsClashConnectionsClient(client)),
 		}, nil
 	}
+	tags := m.inspectBuildTags(ctx)
+	if isSingboxV2RayStatsActive(apiCfg, tags) {
+		return m.collectV2RayTraffic(ctx, client, tracker, apiCfg, tags)
+	}
+	if isSingboxClashTrafficStatsActive(apiCfg, tags) {
+		if clashClient, ok := client.(SingboxClashConnectionsClient); ok {
+			return m.collectClashTraffic(ctx, clashClient, clashTracker, apiCfg)
+		}
+	}
+	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
+	return TrafficMetrics{
+		UserTraffic:      []proto.UserTrafficDelta{},
+		UserOnlineIPs:    onlineIPs,
+		TrafficStatsMode: proto.TrafficStatsModeUnavailable,
+	}, nil
+}
 
-	m.syncMetricsInstance(ctx, tracker)
+func (m *SingboxManager) collectV2RayTraffic(
+	ctx context.Context,
+	client SingboxStatsClient,
+	tracker *TrafficDeltaTracker,
+	apiCfg singboxAPIConfig,
+	tags SingboxBuildTags,
+) (TrafficMetrics, error) {
+	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
+	m.syncMetricsInstance(ctx, tracker, nil)
 
 	totals, terr := client.QueryUserTraffic(ctx, apiCfg.v2rayListen)
 	if terr != nil {
 		if !m.isRunningOnce(ctx) {
-			return TrafficMetrics{UserTraffic: []proto.UserTrafficDelta{}}, nil
+			return TrafficMetrics{
+				UserTraffic:      []proto.UserTrafficDelta{},
+				TrafficStatsMode: proto.TrafficStatsModeV2RayAPI,
+			}, nil
 		}
 		return TrafficMetrics{}, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, terr)
 	}
 
 	snap := tracker.Prepare(totals)
 	return TrafficMetrics{
-		UserTraffic:   snap.Deltas,
-		UserOnlineIPs: onlineIPs,
+		UserTraffic:      snap.Deltas,
+		UserOnlineIPs:    onlineIPs,
+		TrafficStatsMode: proto.TrafficStatsModeV2RayAPI,
 		Commit: func() {
 			tracker.Commit(snap)
 		},
 	}, nil
 }
 
-// CollectCumulativeTraffic implements CumulativeTrafficCollector via a stateless
-// v2ray_api StatsService QueryStats(reset=false) read bracketed by InstanceID checks
-// under applyMu.RLock. Active client IPs are fetched best-effort from clash_api.
+func (m *SingboxManager) collectClashTraffic(
+	ctx context.Context,
+	clashClient SingboxClashConnectionsClient,
+	clashTracker *clashConnectionTrafficTracker,
+	apiCfg singboxAPIConfig,
+) (TrafficMetrics, error) {
+	m.syncMetricsInstance(ctx, nil, clashTracker)
+	samples, err := clashClient.QueryClashConnections(ctx, apiCfg.clashController, apiCfg.clashSecret)
+	if err != nil {
+		if !m.isRunningOnce(ctx) {
+			return TrafficMetrics{
+				UserTraffic:      []proto.UserTrafficDelta{},
+				TrafficStatsMode: proto.TrafficStatsModeClashAPI,
+			}, nil
+		}
+		return TrafficMetrics{}, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, err)
+	}
+	snap := clashTracker.PrepareDeltas(samples)
+	return TrafficMetrics{
+		UserTraffic:      snap.deltas,
+		UserOnlineIPs:    aggregateClashOnlineIPsFromSamples(samples),
+		TrafficStatsMode: proto.TrafficStatsModeClashAPI,
+		Commit: func() {
+			clashTracker.Commit(snap)
+		},
+	}, nil
+}
+
+// CollectCumulativeTraffic implements CumulativeTrafficCollector via v2ray_api StatsService
+// QueryStats(reset=false) when available, falling back to clash_api /connections monotonic
+// per-connection tracking bracketed by InstanceID checks under applyMu.RLock.
 func (m *SingboxManager) CollectCumulativeTraffic(ctx context.Context) (CumulativeTrafficMetrics, error) {
 	m.telemetryMu.Lock()
 	client := m.statsClient
+	clashTracker := m.clashCumTracker
 	apiCfg := m.apiConfig
 	m.telemetryMu.Unlock()
 
 	if client == nil {
-		return CumulativeTrafficMetrics{}, nil
+		return CumulativeTrafficMetrics{TrafficStatsMode: proto.TrafficStatsModeUnavailable}, nil
 	}
 
 	m.applyMu.RLock()
 	defer m.applyMu.RUnlock()
 
 	if !m.isRunningOnce(ctx) {
-		return CumulativeTrafficMetrics{}, nil
-	}
-	tags := m.inspectBuildTags(ctx)
-	if !isSingboxV2RayStatsActive(apiCfg, tags) {
-		onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
 		return CumulativeTrafficMetrics{
-			Supported:     false,
-			UserOnlineIPs: onlineIPs,
+			TrafficStatsMode: resolveSingboxTrafficStatsMode(apiCfg, m.inspectBuildTags(ctx), m.hasActiveConfig(), supportsClashConnectionsClient(client)),
 		}, nil
 	}
+	tags := m.inspectBuildTags(ctx)
+	if isSingboxV2RayStatsActive(apiCfg, tags) {
+		return m.collectV2RayCumulativeTraffic(ctx, client, apiCfg, tags)
+	}
+	if isSingboxClashTrafficStatsActive(apiCfg, tags) {
+		if clashClient, ok := client.(SingboxClashConnectionsClient); ok {
+			return m.collectClashCumulativeTraffic(ctx, clashClient, clashTracker, apiCfg)
+		}
+	}
+	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
+	return CumulativeTrafficMetrics{
+		Supported:        false,
+		TrafficStatsMode: proto.TrafficStatsModeUnavailable,
+		UserOnlineIPs:    onlineIPs,
+	}, nil
+}
 
+func (m *SingboxManager) collectV2RayCumulativeTraffic(
+	ctx context.Context,
+	client SingboxStatsClient,
+	apiCfg singboxAPIConfig,
+	tags SingboxBuildTags,
+) (CumulativeTrafficMetrics, error) {
 	idBefore, errBefore := m.InstanceID(ctx)
-
 	totals, terr := client.QueryUserTraffic(ctx, apiCfg.v2rayListen)
 	if terr != nil {
 		if !m.isRunningOnce(ctx) {
-			return CumulativeTrafficMetrics{}, nil
+			return CumulativeTrafficMetrics{TrafficStatsMode: proto.TrafficStatsModeV2RayAPI}, nil
 		}
 		return CumulativeTrafficMetrics{}, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, terr)
 	}
-
 	idAfter, errAfter := m.InstanceID(ctx)
 	instanceID, ok, err := reconcileBracketedInstanceID(idBefore, errBefore, idAfter, errAfter)
 	if err != nil {
 		return CumulativeTrafficMetrics{}, err
 	}
 	if !ok {
-		return CumulativeTrafficMetrics{}, nil
+		return CumulativeTrafficMetrics{TrafficStatsMode: proto.TrafficStatsModeV2RayAPI}, nil
 	}
-
 	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
 	return CumulativeTrafficMetrics{
 		Supported:         true,
 		CoreInstanceID:    instanceID,
+		TrafficStatsMode:  proto.TrafficStatsModeV2RayAPI,
 		UserTrafficTotals: totals,
 		UserOnlineIPs:     onlineIPs,
 	}, nil
+}
+
+func (m *SingboxManager) collectClashCumulativeTraffic(
+	ctx context.Context,
+	clashClient SingboxClashConnectionsClient,
+	clashTracker *clashConnectionTrafficTracker,
+	apiCfg singboxAPIConfig,
+) (CumulativeTrafficMetrics, error) {
+	idBefore, errBefore := m.InstanceID(ctx)
+	samples, cerr := clashClient.QueryClashConnections(ctx, apiCfg.clashController, apiCfg.clashSecret)
+	if cerr != nil {
+		if !m.isRunningOnce(ctx) {
+			return CumulativeTrafficMetrics{TrafficStatsMode: proto.TrafficStatsModeClashAPI}, nil
+		}
+		return CumulativeTrafficMetrics{}, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, cerr)
+	}
+	idAfter, errAfter := m.InstanceID(ctx)
+	instanceID, ok, err := reconcileBracketedInstanceID(idBefore, errBefore, idAfter, errAfter)
+	if err != nil {
+		return CumulativeTrafficMetrics{}, err
+	}
+	if !ok {
+		return CumulativeTrafficMetrics{TrafficStatsMode: proto.TrafficStatsModeClashAPI}, nil
+	}
+	totals := clashTracker.ObserveCumulative(instanceID, samples)
+	return CumulativeTrafficMetrics{
+		Supported:         true,
+		CoreInstanceID:    instanceID,
+		TrafficStatsMode:  proto.TrafficStatsModeClashAPI,
+		UserTrafficTotals: totals,
+		UserOnlineIPs:     aggregateClashOnlineIPsFromSamples(samples),
+	}, nil
+}
+
+func (m *SingboxManager) hasActiveConfig() bool {
+	hash, _ := m.state.snapshot()
+	return hash != ""
+}
+
+func (m *SingboxManager) supportsClashTraffic() bool {
+	return supportsClashConnectionsClient(m.statsClient)
+}
+
+func supportsClashConnectionsClient(client SingboxStatsClient) bool {
+	_, ok := client.(SingboxClashConnectionsClient)
+	return ok
+}
+
+func resolveSingboxTrafficStatsMode(apiCfg singboxAPIConfig, tags SingboxBuildTags, hasConfig, clashCapable bool) string {
+	if hasConfig {
+		if isSingboxV2RayStatsActive(apiCfg, tags) {
+			return proto.TrafficStatsModeV2RayAPI
+		}
+		if clashCapable && isSingboxClashTrafficStatsActive(apiCfg, tags) {
+			return proto.TrafficStatsModeClashAPI
+		}
+		return proto.TrafficStatsModeUnavailable
+	}
+	if tags.Known {
+		if tags.HasV2RayAPI {
+			return proto.TrafficStatsModeV2RayAPI
+		}
+		if clashCapable && tags.HasClashAPI {
+			return proto.TrafficStatsModeClashAPI
+		}
+		return proto.TrafficStatsModeUnavailable
+	}
+	if clashCapable {
+		return proto.TrafficStatsModeClashAPI
+	}
+	return proto.TrafficStatsModeUnavailable
+}
+
+func isSingboxClashTrafficStatsActive(apiCfg singboxAPIConfig, tags SingboxBuildTags) bool {
+	if apiCfg.clashController == "" {
+		return false
+	}
+	if tags.Known && !tags.HasClashAPI {
+		return false
+	}
+	return true
 }
 
 func isSingboxV2RayStatsActive(apiCfg singboxAPIConfig, tags SingboxBuildTags) bool {
@@ -900,7 +1066,7 @@ func (m *SingboxManager) isRunningOnce(ctx context.Context) bool {
 	return err == nil && running
 }
 
-func (m *SingboxManager) syncMetricsInstance(ctx context.Context, tracker *TrafficDeltaTracker) {
+func (m *SingboxManager) syncMetricsInstance(ctx context.Context, tracker *TrafficDeltaTracker, clashTracker *clashConnectionTrafficTracker) {
 	curID, ierr := m.InstanceID(ctx)
 	if ierr != nil || curID == "" {
 		return
@@ -908,7 +1074,14 @@ func (m *SingboxManager) syncMetricsInstance(ctx context.Context, tracker *Traff
 	m.telemetryMu.Lock()
 	defer m.telemetryMu.Unlock()
 	if m.lastMetricsInstance != "" && curID != m.lastMetricsInstance {
-		tracker.Reset()
+		if tracker != nil {
+			tracker.Reset()
+		}
+		if clashTracker != nil {
+			clashTracker.Reset()
+		}
+	} else if clashTracker != nil {
+		clashTracker.SyncInstance(curID)
 	}
 	m.lastMetricsInstance = curID
 }
@@ -967,7 +1140,7 @@ func (m *SingboxManager) rollback(ctx context.Context, prevHash string, prevInbo
 	if perr == nil {
 		m.setAPIConfig(rbAPICfg)
 	}
-	m.resetTelemetryTracker()
+	m.resetTelemetryTracker(true)
 	return true, rbHash, nil
 }
 

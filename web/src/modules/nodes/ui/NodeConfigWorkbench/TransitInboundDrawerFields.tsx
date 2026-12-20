@@ -30,11 +30,20 @@ export function TransitInboundDrawerFields({
   setDraft,
 }: TransitInboundDrawerFieldsProps) {
   const { t } = useI18n();
+  const isAnytls = coreKind === 'singbox' && draft.protocol === 'anytls';
   const effectiveTlsCertSource = resolveTransitInboundEffectiveTlsCertSource(draft, coreKind, coreConfig);
+  const hasAnytlsAdvanced = Boolean(
+    draft.idle_session_check_interval.trim() ||
+    draft.idle_session_timeout.trim() ||
+    draft.min_idle_session.trim() ||
+    visibleErrors.idle_session_check_interval ||
+    visibleErrors.idle_session_timeout ||
+    visibleErrors.min_idle_session,
+  );
 
   return (
     <>
-      {draft.security_mode === 'reality' ? (
+      {!isAnytls && draft.security_mode === 'reality' ? (
         <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
           <FormField id={`${idPrefix}-rmode`} label={t('cores.xrayForm.realityMode')}>
             <Select
@@ -89,7 +98,7 @@ export function TransitInboundDrawerFields({
         </div>
       ) : null}
 
-      {draft.security_mode === 'tls' ? (
+      {isAnytls || draft.security_mode === 'tls' ? (
         <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
           <FormField id={`${idPrefix}-cert-src`} label={t('cores.xrayForm.tlsCertSourceLabel')}>
             <Select
@@ -155,7 +164,7 @@ export function TransitInboundDrawerFields({
         </div>
       ) : null}
 
-      {draft.security_mode === 'none' ? (
+      {!isAnytls && draft.security_mode === 'none' ? (
         <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
           <FormField id={`${idPrefix}-none-listen`} label={t('cores.xrayForm.transitNoneListenAddr')}>
             <Select
@@ -173,7 +182,7 @@ export function TransitInboundDrawerFields({
         </div>
       ) : null}
 
-      {draft.security_mode !== 'reality' ? (
+      {isAnytls || draft.security_mode !== 'reality' ? (
         <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
           <FormField
             id={`${idPrefix}-tls-sni`}
@@ -216,7 +225,91 @@ export function TransitInboundDrawerFields({
         </div>
       ) : null}
 
-      {draft.transport === 'ws' ? (
+      {isAnytls ? (
+        <div
+          data-testid="transit-inbound-anytls-fields"
+          className="flex flex-col gap-3 border-t border-line-divider pt-4"
+        >
+          <FormField
+            id={`${idPrefix}-padding-scheme`}
+            label={t('cores.singboxForm.paddingSchemeLabel')}
+            helperText={t('cores.singboxForm.paddingSchemeHelper')}
+            error={visibleErrors.padding_scheme}
+          >
+            <textarea
+              id={`${idPrefix}-padding-scheme`}
+              data-testid="transit-inbound-padding-scheme-input"
+              rows={3}
+              spellCheck={false}
+              placeholder={'stop=8\n0=30-30\n1=100-400'}
+              value={draft.padding_scheme_text}
+              onChange={(e) => setDraft((p) => ({ ...p, padding_scheme_text: e.target.value }))}
+              className="type-mono-sm w-full rounded-md border border-line-control bg-input px-3 py-2 text-fg placeholder:text-fg-muted focus-visible:outline-2 focus-visible:outline-focus-ring"
+            />
+          </FormField>
+
+          <details
+            data-testid="transit-inbound-anytls-advanced"
+            open={hasAnytlsAdvanced || undefined}
+            className="rounded-md border border-line-divider bg-input/40 px-3.5 py-2.5"
+          >
+            <summary className="type-meta cursor-pointer font-medium text-fg-secondary select-none">
+              {t('cores.singboxForm.advancedProtocolSummary')}
+            </summary>
+            <div className="mt-3 grid grid-cols-1 gap-3 border-t border-line-divider pt-3 sm:grid-cols-3">
+              <FormField
+                id={`${idPrefix}-idle-check`}
+                label={t('cores.singboxForm.idleCheckIntervalLabel')}
+                error={visibleErrors.idle_session_check_interval}
+              >
+                <TextInput
+                  id={`${idPrefix}-idle-check`}
+                  data-testid="transit-inbound-idle-check-input"
+                  monospace
+                  hasError={Boolean(visibleErrors.idle_session_check_interval)}
+                  placeholder="30s"
+                  value={draft.idle_session_check_interval}
+                  onChange={(e) => setDraft((p) => ({ ...p, idle_session_check_interval: e.target.value }))}
+                />
+              </FormField>
+
+              <FormField
+                id={`${idPrefix}-idle-timeout`}
+                label={t('cores.singboxForm.idleTimeoutLabel')}
+                error={visibleErrors.idle_session_timeout}
+              >
+                <TextInput
+                  id={`${idPrefix}-idle-timeout`}
+                  data-testid="transit-inbound-idle-timeout-input"
+                  monospace
+                  hasError={Boolean(visibleErrors.idle_session_timeout)}
+                  placeholder="30s"
+                  value={draft.idle_session_timeout}
+                  onChange={(e) => setDraft((p) => ({ ...p, idle_session_timeout: e.target.value }))}
+                />
+              </FormField>
+
+              <FormField
+                id={`${idPrefix}-min-idle`}
+                label={t('cores.singboxForm.minIdleSessionLabel')}
+                error={visibleErrors.min_idle_session}
+              >
+                <UnsignedIntInput
+                  id={`${idPrefix}-min-idle`}
+                  data-testid="transit-inbound-min-idle-input"
+                  maxLength={4}
+                  placeholder="5"
+                  hasError={Boolean(visibleErrors.min_idle_session)}
+                  value={draft.min_idle_session}
+                  onValueChange={(min_idle_session) => setDraft((p) => ({ ...p, min_idle_session }))}
+                />
+              </FormField>
+            </div>
+          </details>
+        </div>
+      ) : null}
+
+      {!isAnytls && draft.transport === 'ws' ? (
         <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
           <FormField id={`${idPrefix}-ws-path`} label={t('cores.xrayForm.transitWsPath')}>
             <TextInput
@@ -239,7 +332,7 @@ export function TransitInboundDrawerFields({
         </div>
       ) : null}
 
-      {draft.transport === 'grpc' ? (
+      {!isAnytls && draft.transport === 'grpc' ? (
         <div className="grid grid-cols-1 gap-3 border-t border-line-divider pt-4 sm:grid-cols-2">
           <FormField id={`${idPrefix}-grpc-svc`} label={t('cores.xrayForm.transitGrpcServiceName')}>
             <TextInput

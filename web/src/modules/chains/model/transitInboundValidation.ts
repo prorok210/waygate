@@ -26,6 +26,20 @@ export function isCompatibleSingboxToXrayTransport(transport: string): boolean {
   return getSingboxToXrayTransitPriority(transport) !== null;
 }
 
+export function isCompatibleSingboxToXrayTransit(
+  desc: Pick<TransitInboundDescriptor, 'protocol' | 'transport'>,
+): boolean {
+  const proto = desc.protocol.trim().toLowerCase();
+  if (proto !== '' && proto !== 'vless') return false;
+  return isCompatibleSingboxToXrayTransport(desc.transport);
+}
+
+export function isAnytlsTransit(
+  desc: Pick<TransitInboundDescriptor, 'protocol'> | null | undefined,
+): boolean {
+  return Boolean(desc && desc.protocol.trim().toLowerCase() === 'anytls');
+}
+
 export interface EffectiveTransitInboundResult {
   descriptor: TransitInboundDescriptor | null;
   isAutoMode: boolean;
@@ -42,7 +56,7 @@ export function selectBestCompatibleTransitInbound(
   for (const item of list) {
     if (!item.enabled) continue;
     const prio = getSingboxToXrayTransitPriority(item.transport);
-    if (prio === null) continue;
+    if (prio === null || !isCompatibleSingboxToXrayTransit(item)) continue;
     if (best === null || prio < bestPrio || (prio === bestPrio && item.tag < best.tag)) {
       best = item;
       bestPrio = prio;
@@ -67,10 +81,14 @@ export function resolveEffectiveNodeTransitInbound(params: {
       isAutoFallback: false,
       hasCompatibleTransit: Boolean(
         explicit?.enabled &&
-        (getNodeCoreType(prevNode) !== 'singbox' ||
-          getNodeCoreType(targetNode) !== 'xray' ||
-          transitFamily === 'wg0' ||
-          isCompatibleSingboxToXrayTransport(explicit.transport)),
+        (getNodeCoreType(prevNode) === 'xray' &&
+        getNodeCoreType(targetNode) === 'singbox' &&
+        transitFamily !== 'wg0'
+          ? !isAnytlsTransit(explicit)
+          : getNodeCoreType(prevNode) !== 'singbox' ||
+            getNodeCoreType(targetNode) !== 'xray' ||
+            transitFamily === 'wg0' ||
+            isCompatibleSingboxToXrayTransit(explicit)),
       ),
     };
   }
@@ -333,13 +351,25 @@ export function validateHopTransitInbounds(params: {
       });
     } else if (
       prevNode &&
+      getNodeCoreType(prevNode) === 'xray' &&
+      getNodeCoreType(node) === 'singbox' &&
+      isAnytlsTransit(selected)
+    ) {
+      const scope = selected?.tag ? `transit inbound "${selected.tag}"` : 'primary transit inbound';
+      issues.push({
+        hopIndex: i,
+        severity: 'error',
+        message: `Hop ${i} (${node.name}): Xray (${prevNode.name}) → sing-box (${node.name}) cannot use AnyTLS ${scope}. AnyTLS transit is supported only on sing-box → sing-box edges.`,
+      });
+    } else if (
+      prevNode &&
       getNodeCoreType(prevNode) === 'singbox' &&
       getNodeCoreType(node) === 'xray' &&
       selected &&
-      !isCompatibleSingboxToXrayTransport(selected.transport)
+      !isCompatibleSingboxToXrayTransit(selected)
     ) {
       const compat = getNodeTransitInbounds(node).filter(
-        (t) => t.enabled && isCompatibleSingboxToXrayTransport(t.transport),
+        (t) => t.enabled && isCompatibleSingboxToXrayTransit(t),
       );
       const scope = selected.tag ? `transit inbound "${selected.tag}"` : 'primary transit inbound';
       const hint =

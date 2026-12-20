@@ -251,6 +251,7 @@ export const chainsRu = {
   transitInboundAutoResolvedHint: 'Режим Авто использует {{tag}} ({{transport}} · :{{port}})',
   transitInboundMissingOption: '{{tag}} (отсутствует на узле)',
   transitInboundDisabledSuffix: 'отключён',
+  transitInboundSingboxOnlySuffix: 'только sing-box',
   transitInboundAutoSelectedNotice:
     'Автоматически выбран транзитный вход «{{tag}}» ({{transport}}) для совместимости sing-box → Xray.',
   createCompatibleTransitBtn: 'Создать совместимый транзит на ноде',

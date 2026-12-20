@@ -115,28 +115,41 @@ export function resolveInstalledCoreInfo(
   return { state: 'unknown', managed: false };
 }
 
+export type SingboxTrafficStatsMode = 'v2ray_api' | 'clash_api' | 'unavailable';
+
 export interface SingboxTelemetrySupport {
   tagsKnown: boolean;
   v2rayApi: boolean;
   clashApi: boolean;
+  statsMode: SingboxTrafficStatsMode;
 }
 
 export function resolveSingboxTelemetrySupport(
   node: Pick<
     NodeDTO,
-    'core_type' | 'installed_cores' | 'last_core_version' | 'last_xray_version' | 'last_seen_at'
+    | 'core_type'
+    | 'installed_cores'
+    | 'last_core_version'
+    | 'last_xray_version'
+    | 'last_seen_at'
+    | 'traffic_stats_mode'
   >,
 ): SingboxTelemetrySupport {
   const tags = resolveInstalledCoreInfo(node, 'singbox').entry?.build_tags;
-  if (!tags || !tags.known) {
-    // Match backend default: official SagerNet/sing-box builds omit with_v2ray_api and include with_clash_api.
-    return { tagsKnown: false, v2rayApi: false, clashApi: true };
-  }
-  return {
-    tagsKnown: true,
-    v2rayApi: Boolean(tags.has_v2ray_api),
-    clashApi: Boolean(tags.has_clash_api),
-  };
+  const tagsKnown = Boolean(tags && tags.known);
+  const v2rayApi = tagsKnown ? Boolean(tags?.has_v2ray_api) : false;
+  // Match backend default: official SagerNet/sing-box builds omit with_v2ray_api and include with_clash_api.
+  const clashApi = tagsKnown ? Boolean(tags?.has_clash_api) : true;
+  const reported = node.traffic_stats_mode;
+  const statsMode: SingboxTrafficStatsMode =
+    reported === 'v2ray_api' || reported === 'clash_api' || reported === 'unavailable'
+      ? reported
+      : v2rayApi
+        ? 'v2ray_api'
+        : clashApi
+          ? 'clash_api'
+          : 'unavailable';
+  return { tagsKnown, v2rayApi, clashApi, statsMode };
 }
 
 export function resolveInstalledXrayInfo(

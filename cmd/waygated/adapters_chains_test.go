@@ -23,6 +23,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/notify"
 	"github.com/prorok210/waygate/internal/proto"
@@ -1839,4 +1840,43 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	assert.Equal(t, "198.51.100.20", reqVis.TargetIP)
 	assert.Empty(t, reqVis.TargetHost)
 	assert.Equal(t, "vis.example.com", reqVis.SNI)
+}
+
+func TestResolveTransitProbeTargetAnyTLSSingbox(t *testing.T) {
+	t.Parallel()
+
+	anchor := store.Node{ID: 1, Name: "sb-relay", CoreType: core.CoreTypeSingbox}
+	exitNode := &store.Node{
+		ID:           2,
+		Name:         "sb-exit",
+		CoreType:     core.CoreTypeSingbox,
+		PublicIPv4:   "198.51.100.30",
+		PublicDomain: "exit.example.com",
+		TransitPort:  8444,
+		CoreConfigJSON: `{
+			"transit_inbounds": [{
+				"tag": "anytls-8445",
+				"protocol": "anytls",
+				"port": 8445,
+				"security_mode": "tls",
+				"tls_cert_file": "/etc/sing-box/cert.pem",
+				"tls_key_file": "/etc/sing-box/key.pem",
+				"tls_sni": "anytls.example.com",
+				"tls_alpn": ["h2"]
+			}]
+		}`,
+		Enabled: true,
+	}
+
+	req, addr, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "anytls-8445"},
+		node: *exitNode,
+	}, "anytls-8445", xray.TransitFamilyIPv4, nil)
+	require.Empty(t, errMsg)
+	assert.Equal(t, "198.51.100.30:8445", addr)
+	assert.Equal(t, "198.51.100.30", req.TargetIP)
+	assert.Equal(t, 8445, req.Port)
+	assert.Equal(t, "anytls.example.com", req.SNI)
+	assert.Equal(t, []string{"h2"}, req.ALPN)
+	assert.Empty(t, req.Mode)
 }

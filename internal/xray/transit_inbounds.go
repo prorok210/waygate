@@ -100,74 +100,84 @@ type rawTransitInboundHints struct {
 }
 
 type parsedTransitInbound struct {
-	tag              string
-	label            string
-	enabled          bool
-	port             int
-	transport        string
-	securityMode     string
-	realityMode      string
-	realitySNI       string
-	realityDest      string
-	coverTLSPort     int
-	shortIDs         []string
-	fingerprint      string
-	spiderX          string
-	tlsCertSource    string
-	tlsACMEChallenge string
-	tlsCertFile      string
-	tlsKeyFile       string
-	tlsSNI           string
-	tlsALPN          []string
-	noneListenAddr   string
-	cdnHost          string
-	cdnHostIsIP      bool
-	cdnPort          int
-	xhttpPath        string
-	xhttpMode        string
-	xhttpHost        string
-	transitXMux      *XHTTPXMuxSettings
-	wsPath           string
-	wsHost           string
-	grpcServiceName  string
-	httpUpgradePath  string
-	httpUpgradeHost  string
+	tag                      string
+	label                    string
+	enabled                  bool
+	protocol                 string
+	port                     int
+	transport                string
+	securityMode             string
+	realityMode              string
+	realitySNI               string
+	realityDest              string
+	coverTLSPort             int
+	shortIDs                 []string
+	fingerprint              string
+	spiderX                  string
+	tlsCertSource            string
+	tlsACMEChallenge         string
+	tlsCertFile              string
+	tlsKeyFile               string
+	tlsSNI                   string
+	tlsALPN                  []string
+	noneListenAddr           string
+	cdnHost                  string
+	cdnHostIsIP              bool
+	cdnPort                  int
+	xhttpPath                string
+	xhttpMode                string
+	xhttpHost                string
+	transitXMux              *XHTTPXMuxSettings
+	wsPath                   string
+	wsHost                   string
+	grpcServiceName          string
+	httpUpgradePath          string
+	httpUpgradeHost          string
+	paddingScheme            []string
+	idleSessionCheckInterval string
+	idleSessionTimeout       string
+	minIdleSession           int
 }
 
 type resolvedTransitInbound struct {
-	tag              string
-	label            string
-	isDefault        bool
-	enabled          bool
-	port             int
-	transport        string
-	securityMode     string
-	realityMode      string
-	realitySNI       string
-	realityDest      string
-	coverTLSPort     int
-	shortIDs         []string
-	fingerprint      string
-	spiderX          string
-	tlsCertSource    string
-	tlsACMEChallenge string
-	tlsCertFile      string
-	tlsKeyFile       string
-	tlsSNI           string
-	tlsALPN          []string
-	noneListenAddr   string
-	cdnHost          string
-	cdnHostIsIP      bool
-	cdnPort          int
-	xhttpPath        string
-	xhttpMode        string
-	xhttpHost        string
-	transitXMux      *XHTTPXMuxSettings
-	wsPath           string
-	wsHost           string
-	grpcServiceName  string
-	httpUpgradePath  string
-	httpUpgradeHost  string
+	tag                      string
+	label                    string
+	isDefault                bool
+	enabled                  bool
+	protocol                 string
+	port                     int
+	transport                string
+	securityMode             string
+	realityMode              string
+	realitySNI               string
+	realityDest              string
+	coverTLSPort             int
+	shortIDs                 []string
+	fingerprint              string
+	spiderX                  string
+	tlsCertSource            string
+	tlsACMEChallenge         string
+	tlsCertFile              string
+	tlsKeyFile               string
+	tlsSNI                   string
+	tlsALPN                  []string
+	noneListenAddr           string
+	cdnHost                  string
+	cdnHostIsIP              bool
+	cdnPort                  int
+	xhttpPath                string
+	xhttpMode                string
+	xhttpHost                string
+	transitXMux              *XHTTPXMuxSettings
+	wsPath                   string
+	wsHost                   string
+	grpcServiceName          string
+	httpUpgradePath          string
+	httpUpgradeHost          string
+	paddingScheme            []string
+	idleSessionCheckInterval string
+	idleSessionTimeout       string
+	minIdleSession           int
 }
 
 func parseRawTransitInbounds(raw []rawTransitInboundHints, nodeName string) ([]parsedTransitInbound, error) {
@@ -458,6 +468,16 @@ func CompatibleSingboxToXrayTransitPriority(transport string) (int, bool) {
 	}
 }
 
+// CompatibleSingboxToXrayTransitInboundPriority checks both protocol and transport
+// compatibility for sing-box -> Xray transit edges (rejecting non-VLESS protocols such as anytls).
+func CompatibleSingboxToXrayTransitInboundPriority(protocol, transport string) (int, bool) {
+	p := strings.ToLower(strings.TrimSpace(protocol))
+	if p != "" && p != ClientProtocolVLESS {
+		return 0, false
+	}
+	return CompatibleSingboxToXrayTransitPriority(transport)
+}
+
 func resolveNodeTransitInbound(vn validatedNode, tag string, td transportDefaults) (resolvedTransitInbound, error) {
 	trimmed := strings.TrimSpace(tag)
 	if trimmed == "" {
@@ -488,7 +508,7 @@ func resolveEffectiveNodeTransitInbound(
 	if prevCoreType != CoreTypeSingbox || vn.coreType != CoreTypeXray || transitFamily == TransitFamilyWG0 {
 		return primary, nil
 	}
-	if _, ok := CompatibleSingboxToXrayTransitPriority(primary.transport); ok && primary.enabled {
+	if _, ok := CompatibleSingboxToXrayTransitInboundPriority(primary.protocol, primary.transport); ok && primary.enabled {
 		return primary, nil
 	}
 	if bestIdx := pickBestCompatibleParsedTransitInbound(vn.hints.transitInbounds); bestIdx >= 0 {
@@ -504,7 +524,7 @@ func pickBestCompatibleParsedTransitInbound(items []parsedTransitInbound) int {
 		if !item.enabled {
 			continue
 		}
-		prio, ok := CompatibleSingboxToXrayTransitPriority(item.transport)
+		prio, ok := CompatibleSingboxToXrayTransitInboundPriority(item.protocol, item.transport)
 		if !ok {
 			continue
 		}
@@ -529,6 +549,7 @@ func resolvePrimaryTransitInbound(vn validatedNode, td transportDefaults) (resol
 		tag:              "",
 		isDefault:        true,
 		enabled:          true,
+		protocol:         ClientProtocolVLESS,
 		port:             port,
 		transport:        vn.transitTransport,
 		securityMode:     firstSubNonEmpty(vn.transitSecurityMode, SecurityModeReality),
@@ -577,39 +598,44 @@ func resolveNamedTransitInbound(vn validatedNode, item parsedTransitInbound, td 
 		realityDest = vn.cfg.RealityDest
 	}
 	return resolvedTransitInbound{
-		tag:              item.tag,
-		label:            item.label,
-		isDefault:        false,
-		enabled:          item.enabled,
-		port:             item.port,
-		transport:        item.transport,
-		securityMode:     item.securityMode,
-		realityMode:      realityMode,
-		realitySNI:       firstSubNonEmpty(item.realitySNI, vn.cfg.RealitySNI),
-		realityDest:      realityDest,
-		coverTLSPort:     coverPort,
-		shortIDs:         shortIDs,
-		fingerprint:      item.fingerprint,
-		spiderX:          item.spiderX,
-		tlsCertSource:    item.tlsCertSource,
-		tlsACMEChallenge: item.tlsACMEChallenge,
-		tlsCertFile:      tlsCert,
-		tlsKeyFile:       tlsKey,
-		tlsSNI:           effSNI,
-		tlsALPN:          append([]string(nil), item.tlsALPN...),
-		noneListenAddr:   firstSubNonEmpty(item.noneListenAddr, DefaultNoneListenAddr),
-		cdnHost:          item.cdnHost,
-		cdnHostIsIP:      item.cdnHostIsIP,
-		cdnPort:          item.cdnPort,
-		xhttpPath:        firstSubNonEmpty(item.xhttpPath, td.xhttpPath),
-		xhttpMode:        firstSubNonEmpty(item.xhttpMode, td.xhttpMode),
-		xhttpHost:        item.xhttpHost,
-		transitXMux:      cloneXHTTPXMux(item.transitXMux),
-		wsPath:           item.wsPath,
-		wsHost:           item.wsHost,
-		grpcServiceName:  item.grpcServiceName,
-		httpUpgradePath:  item.httpUpgradePath,
-		httpUpgradeHost:  item.httpUpgradeHost,
+		tag:                      item.tag,
+		label:                    item.label,
+		isDefault:                false,
+		enabled:                  item.enabled,
+		protocol:                 firstSubNonEmpty(item.protocol, ClientProtocolVLESS),
+		port:                     item.port,
+		transport:                item.transport,
+		securityMode:             item.securityMode,
+		realityMode:              realityMode,
+		realitySNI:               firstSubNonEmpty(item.realitySNI, vn.cfg.RealitySNI),
+		realityDest:              realityDest,
+		coverTLSPort:             coverPort,
+		shortIDs:                 shortIDs,
+		fingerprint:              item.fingerprint,
+		spiderX:                  item.spiderX,
+		tlsCertSource:            item.tlsCertSource,
+		tlsACMEChallenge:         item.tlsACMEChallenge,
+		tlsCertFile:              tlsCert,
+		tlsKeyFile:               tlsKey,
+		tlsSNI:                   effSNI,
+		tlsALPN:                  append([]string(nil), item.tlsALPN...),
+		noneListenAddr:           firstSubNonEmpty(item.noneListenAddr, DefaultNoneListenAddr),
+		cdnHost:                  item.cdnHost,
+		cdnHostIsIP:              item.cdnHostIsIP,
+		cdnPort:                  item.cdnPort,
+		xhttpPath:                firstSubNonEmpty(item.xhttpPath, td.xhttpPath),
+		xhttpMode:                firstSubNonEmpty(item.xhttpMode, td.xhttpMode),
+		xhttpHost:                item.xhttpHost,
+		transitXMux:              cloneXHTTPXMux(item.transitXMux),
+		wsPath:                   item.wsPath,
+		wsHost:                   item.wsHost,
+		grpcServiceName:          item.grpcServiceName,
+		httpUpgradePath:          item.httpUpgradePath,
+		httpUpgradeHost:          item.httpUpgradeHost,
+		paddingScheme:            append([]string(nil), item.paddingScheme...),
+		idleSessionCheckInterval: item.idleSessionCheckInterval,
+		idleSessionTimeout:       item.idleSessionTimeout,
+		minIdleSession:           item.minIdleSession,
 	}, nil
 }
 

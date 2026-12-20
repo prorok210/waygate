@@ -163,14 +163,15 @@ func (d *SingboxDriver) TransitInbounds(nc NodeContext) ([]TransitInboundDescrip
 		if sec == xray.SecurityModeNone {
 			scope = ListenScopeLoopback
 		}
+		proto := tin.EffectiveProtocol()
 		out = append(out, TransitInboundDescriptor{
 			Tag:              tin.Tag,
 			Label:            tin.Label,
 			IsDefault:        false,
 			Enabled:          tin.EffectiveEnabled(),
-			Protocol:         xray.ClientProtocolVLESS,
+			Protocol:         proto,
 			Network:          InboundNetworkTCP,
-			Transport:        tin.EffectiveTransport(),
+			Transport:        firstNonEmpty(tin.EffectiveTransport(), proto),
 			SecurityMode:     sec,
 			ListenPort:       tin.Port,
 			ListenScope:      scope,
@@ -314,6 +315,14 @@ func (d *SingboxDriver) ValidateWireConfig(raw []byte) error {
 }
 
 func validateRawSingboxInboundSecurity(m map[string]any, typ string) error {
+	if typ == xray.ClientProtocolAnyTLS {
+		tlsMap := mapVal(m["tls"])
+		tlsEnabled, _ := tlsMap["enabled"].(bool)
+		if !tlsEnabled {
+			return fmt.Errorf("%w: anytls inbound %q requires tls.enabled=true", ErrInvalidRawConfig, strVal(m["tag"]))
+		}
+		return nil
+	}
 	if typ != xray.ClientProtocolVLESS {
 		return nil
 	}

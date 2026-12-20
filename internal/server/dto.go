@@ -165,6 +165,7 @@ type NodeDTO struct {
 	CoreType         string                          `json:"core_type"`
 	CoreConfigured   bool                            `json:"core_configured"`
 	CoreRunning      bool                            `json:"core_running"`
+	TrafficStatsMode string                          `json:"traffic_stats_mode,omitempty"`
 	AgentVersion     string                          `json:"agent_version"`
 	InstalledCores   []proto.InstalledCoreInfo       `json:"installed_cores"`
 	CoreConfig       json.RawMessage                 `json:"core_config"`
@@ -910,6 +911,7 @@ func NodeToDTO(n store.Node) NodeDTO {
 		CoreType:         coreType,
 		CoreConfigured:   coreConfigured,
 		CoreRunning:      coreConfigured && n.CoreRunning,
+		TrafficStatsMode: resolveNodeTrafficStatsModeDTO(n, coreType),
 		AgentVersion:     strings.TrimSpace(n.AgentVersion),
 		InstalledCores:   parseInstalledCoresOrEmpty(n.InstalledCoresJSON),
 		CoreConfig:       normalizeNodeCoreConfigDTO(n, coreType, clientTransport, transitTransport),
@@ -951,6 +953,38 @@ func NodeToDTO(n store.Node) NodeDTO {
 		dto.Tunnel = &NodeTunnelStatusDTO{Connected: false}
 	}
 	return dto
+}
+
+func resolveNodeTrafficStatsModeDTO(n store.Node, coreType string) string {
+	if coreType == core.CoreTypeNone {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(n.TrafficStatsMode)) {
+	case proto.TrafficStatsModeV2RayAPI, proto.TrafficStatsModeClashAPI, proto.TrafficStatsModeUnavailable:
+		return strings.ToLower(strings.TrimSpace(n.TrafficStatsMode))
+	}
+	switch coreType {
+	case core.CoreTypeXray:
+		return proto.TrafficStatsModeV2RayAPI
+	case core.CoreTypeHAProxy:
+		return proto.TrafficStatsModeUnavailable
+	case core.CoreTypeSingbox:
+		for _, info := range parseInstalledCoresOrEmpty(n.InstalledCoresJSON) {
+			if !strings.EqualFold(strings.TrimSpace(info.Type), proto.CoreTypeSingbox) || info.BuildTags == nil || !info.BuildTags.Known {
+				continue
+			}
+			if info.BuildTags.HasV2RayAPI {
+				return proto.TrafficStatsModeV2RayAPI
+			}
+			if info.BuildTags.HasClashAPI {
+				return proto.TrafficStatsModeClashAPI
+			}
+			return proto.TrafficStatsModeUnavailable
+		}
+		return proto.TrafficStatsModeClashAPI
+	default:
+		return ""
+	}
 }
 
 func resolveNodeClientInboundsDTO(n store.Node, coreType string) []core.ClientInboundDescriptor {

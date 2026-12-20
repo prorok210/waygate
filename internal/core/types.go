@@ -373,7 +373,7 @@ func ResolveEffectiveTransitInbound(
 		return defDesc, defFound
 	}
 	if defFound && defDesc.Enabled {
-		if _, ok := xray.CompatibleSingboxToXrayTransitPriority(defDesc.Transport); ok {
+		if _, ok := xray.CompatibleSingboxToXrayTransitInboundPriority(defDesc.Protocol, defDesc.Transport); ok {
 			return defDesc, true
 		}
 	}
@@ -390,7 +390,7 @@ func pickBestCompatibleTransitInbound(inbounds []TransitInboundDescriptor) int {
 		if !tin.Enabled {
 			continue
 		}
-		prio, ok := xray.CompatibleSingboxToXrayTransitPriority(tin.Transport)
+		prio, ok := xray.CompatibleSingboxToXrayTransitInboundPriority(tin.Protocol, tin.Transport)
 		if !ok {
 			continue
 		}

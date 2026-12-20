@@ -40,14 +40,18 @@ export function NodeTelemetryTab({
   const showActiveUsers =
     coreConfigured &&
     (coreStatus.coreType === 'xray' ||
-      (coreStatus.coreType === 'singbox' && Boolean(singboxTelemetry?.v2rayApi)));
+      (coreStatus.coreType === 'singbox' && singboxTelemetry?.statsMode !== 'unavailable'));
   const singboxTelemetryNote =
-    coreConfigured && singboxTelemetry && !singboxTelemetry.v2rayApi
-      ? !singboxTelemetry.tagsKnown
-        ? t('nodes.coreTab.singboxTagsPendingNote')
-        : singboxTelemetry.clashApi
-          ? t('nodes.coreTab.singboxTrafficDisabledNote')
-          : t('nodes.coreTab.singboxBothDisabledNote')
+    coreConfigured && singboxTelemetry
+      ? singboxTelemetry.statsMode === 'unavailable'
+        ? t('nodes.coreTab.singboxBothDisabledNote')
+        : !singboxTelemetry.tagsKnown
+          ? t('nodes.coreTab.singboxTagsPendingNote')
+          : singboxTelemetry.statsMode === 'clash_api'
+            ? t('nodes.coreTab.singboxClashStatsNote')
+            : !singboxTelemetry.clashApi
+              ? t('nodes.coreTab.singboxClashDisabledNote')
+              : null
       : null;
 
   const { series, scales, memParts, memTotalFormatted, netTotalParts, coreAvailability, coreUptime } =

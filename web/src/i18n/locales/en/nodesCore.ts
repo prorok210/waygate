@@ -22,14 +22,20 @@ export const nodesCoreEn = {
     builderModeMeta: 'Builder mode',
     rawModeMeta: 'Raw config',
     singboxStatsUnavailable: 'Unavailable (missing with_v2ray_api / with_clash_api)',
+    singboxStatsModeLabel: 'Stats mode',
+    singboxStatsModeV2Ray: 'v2ray_api (gRPC)',
+    singboxStatsModeClash: 'clash_api (/connections)',
+    singboxStatsModeUnavailable: 'Unavailable',
+    singboxClashStatsNote:
+      'Per-user traffic stats and online client IPs are collected via clash_api (/connections). Install a sing-box build with with_v2ray_api for native gRPC counters.',
     singboxTrafficDisabledNote:
-      'Traffic stats require a sing-box build with with_v2ray_api. Online client IPs remain active via clash_api.',
+      'Per-user traffic stats and online client IPs use clash_api (/connections); native gRPC counters require with_v2ray_api.',
     singboxBothDisabledNote:
       'This sing-box build lacks with_v2ray_api and with_clash_api; traffic stats and online client IPs are unavailable.',
     singboxClashDisabledNote:
       'Online client IPs require a sing-box build with with_clash_api; traffic stats remain active via v2ray_api.',
     singboxTagsPendingNote:
-      'Waiting for sing-box build tags. Traffic stats (v2ray_api) stay off by default for compatibility with official SagerNet builds; online IPs use clash_api.',
+      'Waiting for sing-box build tags. Traffic stats and online IPs default to clash_api (/connections) for compatibility with official SagerNet builds.',
     templateModeMeta: 'Template mode',
     managedByAgentMeta: 'Managed by waygate-agent',
     systemPackageMeta: 'System package',
@@ -168,6 +174,7 @@ export const nodesCoreEn = {
       multiHop: 'Multi-hop Transit',
       gracefulReload: 'Graceful Reload',
       userStats: 'User Stats',
+      userStatsClashApi: 'User Stats (clash_api)',
       onlineIPsOnly: 'Online IPs (clash_api)',
     },
     configureXray: 'Configure Xray',

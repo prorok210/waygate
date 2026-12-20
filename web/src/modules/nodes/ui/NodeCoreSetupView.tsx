@@ -50,11 +50,11 @@ export function NodeCoreSetupView({
 
   const singboxTelemetry = resolveSingboxTelemetrySupport(node);
   const singboxStatsCap =
-    singboxTelemetry.tagsKnown && !singboxTelemetry.v2rayApi
-      ? singboxTelemetry.clashApi
-        ? t('nodes.coreSetup.singboxCaps.onlineIPsOnly')
-        : null
-      : t('nodes.coreSetup.singboxCaps.userStats');
+    singboxTelemetry.statsMode === 'v2ray_api'
+      ? t('nodes.coreSetup.singboxCaps.userStats')
+      : singboxTelemetry.statsMode === 'clash_api'
+        ? t('nodes.coreSetup.singboxCaps.userStatsClashApi')
+        : null;
 
   const cards = [
     {

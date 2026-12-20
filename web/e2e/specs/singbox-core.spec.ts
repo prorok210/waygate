@@ -217,7 +217,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     assertNoErrors();
   });
 
-  test('official SagerNet sing-box build without with_v2ray_api omits v2ray_api and keeps clash_api online IPs', async ({
+  test('official SagerNet sing-box build without with_v2ray_api uses clash_api for user stats and online IPs', async ({
     api,
     harness,
     mockAgent,
@@ -285,14 +285,14 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
 
     await injectSessionCookies(page, api);
     await page.goto(`/nodes/${node.id}?tab=core`);
-    await expect(page.getByTestId('core-setup-card-singbox')).toContainText('Online IPs (clash_api)');
-    await expect(page.getByTestId('core-setup-card-singbox')).not.toContainText('User Stats');
+    await expect(page.getByTestId('core-setup-card-singbox')).toContainText('User Stats (clash_api)');
 
     await page.getByTestId('activate-core-singbox').click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit\\?driver=singbox`));
     await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
 
     await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
+    await expect(page.getByTestId('singbox-stats-mode-badge')).toContainText('clash_api');
     await expect(page.getByTestId('node-singbox-spec-view')).not.toContainText('127.0.0.1:10085');
     await expect(page.getByTestId('node-singbox-spec-view')).toContainText('127.0.0.1:9090');
     await expect(page.getByTestId('singbox-spec-telemetry-note')).toContainText('with_v2ray_api');
@@ -332,7 +332,8 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
 
     await page.goto(`/nodes/${node.id}?tab=telemetry`);
     await expect(page.getByTestId('singbox-telemetry-notice')).toContainText('with_v2ray_api');
-    await expect(page.getByText('Active Users')).toHaveCount(0);
+    await expect(page.getByTestId('singbox-telemetry-notice')).toContainText('clash_api');
+    await expect(page.getByText('Active Users')).toBeVisible();
 
     assertNoErrors();
   });

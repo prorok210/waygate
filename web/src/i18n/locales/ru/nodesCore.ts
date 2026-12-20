@@ -25,14 +25,20 @@ export const nodesCoreRu = {
     builderModeMeta: 'Конструктор',
     rawModeMeta: 'Raw-конфиг',
     singboxStatsUnavailable: 'Недоступно (нет with_v2ray_api / with_clash_api)',
+    singboxStatsModeLabel: 'Режим статистики',
+    singboxStatsModeV2Ray: 'v2ray_api (gRPC)',
+    singboxStatsModeClash: 'clash_api (/connections)',
+    singboxStatsModeUnavailable: 'Недоступно',
+    singboxClashStatsNote:
+      'Учёт трафика по пользователям и онлайн IP собираются через clash_api (/connections). Для нативных gRPC-счётчиков нужна сборка sing-box с тегом with_v2ray_api.',
     singboxTrafficDisabledNote:
-      'Учёт трафика требует сборку sing-box с тегом with_v2ray_api. Онлайн IP клиентов продолжают работать через clash_api.',
+      'Учёт трафика и онлайн IP клиентов работают через clash_api (/connections); нативные gRPC-счётчики требуют тег with_v2ray_api.',
     singboxBothDisabledNote:
       'Эта сборка sing-box без тегов with_v2ray_api и with_clash_api: учёт трафика и онлайн IP клиентов недоступны.',
     singboxClashDisabledNote:
       'Онлайн IP клиентов требуют сборку sing-box с тегом with_clash_api; учёт трафика работает через v2ray_api.',
     singboxTagsPendingNote:
-      'Ожидание build-тегов sing-box. Учёт трафика (v2ray_api) по умолчанию выключен для совместимости с официальными сборками SagerNet; онлайн IP работают через clash_api.',
+      'Ожидание build-тегов sing-box. По умолчанию учёт трафика и онлайн IP работают через clash_api (/connections) для совместимости с официальными сборками SagerNet.',
     templateModeMeta: 'Режим шаблона',
     managedByAgentMeta: 'Управляется waygate-agent',
     systemPackageMeta: 'Системный пакет',
@@ -173,6 +179,7 @@ export const nodesCoreRu = {
       multiHop: 'Транзит цепочек',
       gracefulReload: 'Плавная перезагрузка',
       userStats: 'Учёт трафика',
+      userStatsClashApi: 'Учёт трафика (clash_api)',
       onlineIPsOnly: 'Онлайн IP (clash_api)',
     },
     configureXray: 'Настроить Xray',

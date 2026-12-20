@@ -424,19 +424,27 @@ func TestSingboxManagerBuildTagDiagnosticsAndFallback(t *testing.T) {
 	assert.Contains(t, valResp.Error, "with_v2ray_api")
 }
 
-func TestSingboxOfficialBuildKeepsClashOnlineIPsAndGatesBuildTagsHeader(t *testing.T) {
+func TestSingboxOfficialBuildKeepsClashStatsAndGatesBuildTagsHeader(t *testing.T) {
 	t.Parallel()
 
+	var (
+		mu       sync.Mutex
+		connJSON = `{"connections":[{"id":"c-1","upload":1200,"download":4800,"start":"2026-01-02T00:00:00Z","metadata":{"sourceIP":"198.51.100.88","authUser":"alice@example.com#c1"}}]}`
+	)
 	clashSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		payload := connJSON
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprint(w, `{"connections":[{"start":"2026-01-02T00:00:00Z","metadata":{"sourceIP":"198.51.100.88","authUser":"alice@example.com#c1"}}]}`)
+		_, _ = fmt.Fprint(w, payload)
 	}))
 	defer clashSrv.Close()
 
 	dir := filepath.Join(t.TempDir(), "singbox")
 	runner := &singboxStatsTestRunner{
-		running:   true,
-		buildTags: SingboxBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true},
+		running:     true,
+		buildTags:   SingboxBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true},
+		instanceIDs: []string{"sb-clash-1:101:1"},
 	}
 	mgr, err := NewSingboxManager(SingboxManagerConfig{
 		ConfigPath:   filepath.Join(dir, "config.json"),
@@ -458,7 +466,8 @@ func TestSingboxOfficialBuildKeepsClashOnlineIPsAndGatesBuildTagsHeader(t *testi
 
 	status := mgr.Status(context.Background())
 	require.NotNil(t, status.Capabilities)
-	assert.False(t, status.Capabilities.SupportsTrafficStats)
+	assert.True(t, status.Capabilities.SupportsTrafficStats)
+	assert.Equal(t, proto.TrafficStatsModeClashAPI, status.TrafficStatsMode)
 	require.Len(t, status.Diagnostics, 1)
 	assert.Contains(t, status.Diagnostics[0], "with_v2ray_api")
 	assert.Contains(t, status.Diagnostics[0], "clash_api")
@@ -478,29 +487,56 @@ func TestSingboxOfficialBuildKeepsClashOnlineIPsAndGatesBuildTagsHeader(t *testi
 	})
 	require.NoError(t, err)
 
-	// Cumulative metrics omit traffic_accounting_mode yet still deliver online IPs from clash_api.
+	// Cumulative metrics use clash_api /connections with monotonic totals and online IPs.
 	metricsReq := httptest.NewRequest(http.MethodGet, proto.PathMetrics, nil)
 	metricsReq.Header.Set(proto.HeaderTrafficMode, proto.TrafficAccountingModeCumulative)
+	metricsReq.Header.Set(proto.HeaderIncludeBuildTags, "1")
 	metricsRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(metricsRec, metricsReq)
 	require.Equal(t, http.StatusOK, metricsRec.Code)
 
 	var mresp proto.MetricsResponse
 	require.NoError(t, proto.DecodeStrict(metricsRec.Body, &mresp, proto.DefaultMaxBodyBytes))
-	assert.Empty(t, mresp.TrafficAccountingMode)
-	assert.Empty(t, mresp.CoreInstanceID)
-	assert.Empty(t, mresp.UserTrafficTotals)
+	assert.Equal(t, proto.TrafficAccountingModeCumulative, mresp.TrafficAccountingMode)
+	assert.Equal(t, proto.TrafficStatsModeClashAPI, mresp.TrafficStatsMode)
+	assert.Equal(t, "sb-clash-1:101:1", mresp.CoreInstanceID)
+	require.Len(t, mresp.UserTrafficTotals, 1)
+	assert.Equal(t, proto.UserTrafficDelta{
+		Email:         "alice@example.com#c1",
+		UplinkBytes:   1200,
+		DownlinkBytes: 4800,
+	}, mresp.UserTrafficTotals[0])
 	require.Len(t, mresp.UserOnlineIPs, 1)
 	assert.Equal(t, "198.51.100.88", mresp.UserOnlineIPs[0].IP)
 
-	// Without X-Waygate-Include-Build-Tags, /agent/v1/health omits build_tags for older waygated compatibility.
+	// Second poll after c-1 closes and c-2 opens preserves c-1 bytes and adds c-2.
+	mu.Lock()
+	connJSON = `{"connections":[{"id":"c-2","upload":300,"download":700,"start":"2026-01-02T00:01:00Z","metadata":{"sourceIP":"198.51.100.88","user":"alice@example.com#c1"}}]}`
+	mu.Unlock()
+	metricsReq2 := httptest.NewRequest(http.MethodGet, proto.PathMetrics, nil)
+	metricsReq2.Header.Set(proto.HeaderTrafficMode, proto.TrafficAccountingModeCumulative)
+	metricsRec2 := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(metricsRec2, metricsReq2)
+	require.Equal(t, http.StatusOK, metricsRec2.Code)
+	assert.NotContains(t, metricsRec2.Body.String(), `"traffic_stats_mode"`)
+	var mresp2 proto.MetricsResponse
+	require.NoError(t, proto.DecodeStrict(metricsRec2.Body, &mresp2, proto.DefaultMaxBodyBytes))
+	require.Len(t, mresp2.UserTrafficTotals, 1)
+	assert.Equal(t, proto.UserTrafficDelta{
+		Email:         "alice@example.com#c1",
+		UplinkBytes:   1500,
+		DownlinkBytes: 5500,
+	}, mresp2.UserTrafficTotals[0])
+
+	// Without X-Waygate-Include-Build-Tags, /agent/v1/health omits build_tags and traffic_stats_mode.
 	oldHealthReq := httptest.NewRequest(http.MethodGet, proto.PathHealth, nil)
 	oldHealthRec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(oldHealthRec, oldHealthReq)
 	require.Equal(t, http.StatusOK, oldHealthRec.Code)
 	assert.NotContains(t, oldHealthRec.Body.String(), `"build_tags"`)
+	assert.NotContains(t, oldHealthRec.Body.String(), `"traffic_stats_mode"`)
 
-	// With X-Waygate-Include-Build-Tags: 1, /agent/v1/health exposes singbox build_tags.
+	// With X-Waygate-Include-Build-Tags: 1, /agent/v1/health exposes singbox build_tags and traffic_stats_mode.
 	newHealthReq := httptest.NewRequest(http.MethodGet, proto.PathHealth, nil)
 	newHealthReq.Header.Set(proto.HeaderIncludeBuildTags, "1")
 	newHealthRec := httptest.NewRecorder()
@@ -510,7 +546,8 @@ func TestSingboxOfficialBuildKeepsClashOnlineIPsAndGatesBuildTagsHeader(t *testi
 	var hresp proto.HealthResponse
 	require.NoError(t, proto.DecodeStrict(newHealthRec.Body, &hresp, proto.DefaultMaxBodyBytes))
 	require.NotNil(t, hresp.Capabilities)
-	assert.False(t, hresp.Capabilities.SupportsTrafficStats)
+	assert.True(t, hresp.Capabilities.SupportsTrafficStats)
+	assert.Equal(t, proto.TrafficStatsModeClashAPI, hresp.TrafficStatsMode)
 	var sbInfo *proto.InstalledCoreInfo
 	for i := range hresp.InstalledCores {
 		if hresp.InstalledCores[i].Type == CoreTypeSingbox {
@@ -539,4 +576,66 @@ func TestSingboxOfficialBuildKeepsClashOnlineIPsAndGatesBuildTagsHeader(t *testi
 	require.Len(t, aresp.InstalledCores, 3)
 	require.NotNil(t, aresp.InstalledCores[2].BuildTags)
 	assert.Equal(t, proto.CoreBuildTags{Known: true, HasV2RayAPI: false, HasClashAPI: true}, *aresp.InstalledCores[2].BuildTags)
+}
+
+func TestClashConnectionTrafficTrackerBoundsAndRestart(t *testing.T) {
+	t.Parallel()
+
+	tracker := newClashConnectionTrafficTracker()
+	tracker.maxConns = 2
+	tracker.maxUsers = 2
+
+	// Initial sample skips missing ID and protected emails.
+	totals := tracker.ObserveCumulative("inst-1", []ClashConnectionSample{
+		{ID: "", Email: "alice@example.com#c1", Upload: 999, Download: 999, LastSeen: 10},
+		{ID: "t-1", Email: "transit-c1-h1", Upload: 500, Download: 500, LastSeen: 10},
+		{ID: "c-1", Email: "alice@example.com#c1", Upload: 100, Download: 200, LastSeen: 10},
+		{ID: "c-2", Email: "bob@example.com#c1", Upload: 50, Download: 60, LastSeen: 20},
+		{ID: "c-3", Email: "carol@example.com#c1", Upload: 70, Download: 80, LastSeen: 30},
+	})
+	// maxUsers=2 evicts oldest user (alice, lastSeen=10), keeping bob and carol.
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "bob@example.com#c1", UplinkBytes: 50, DownlinkBytes: 60},
+		{Email: "carol@example.com#c1", UplinkBytes: 70, DownlinkBytes: 80},
+	}, totals)
+
+	// Counter decrease on reused connection ID counts as delta = cur; bob remains monotonic.
+	totals2 := tracker.ObserveCumulative("inst-1", []ClashConnectionSample{
+		{ID: "c-2", Email: "bob@example.com#c1", Upload: 20, Download: 30, LastSeen: 40},
+		{ID: "c-3", Email: "carol@example.com#c1", Upload: 100, Download: 130, LastSeen: 50},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "bob@example.com#c1", UplinkBytes: 70, DownlinkBytes: 90},
+		{Email: "carol@example.com#c1", UplinkBytes: 100, DownlinkBytes: 130},
+	}, totals2)
+
+	// InstanceID change starts a fresh epoch cleanly.
+	totals3 := tracker.ObserveCumulative("inst-2", []ClashConnectionSample{
+		{ID: "c-2", Email: "bob@example.com#c1", Upload: 10, Download: 15, LastSeen: 60},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "bob@example.com#c1", UplinkBytes: 10, DownlinkBytes: 15},
+	}, totals3)
+
+	// Legacy two-phase PrepareDeltas/Commit does not mutate until Commit, and Reset cancels stale commits.
+	deltaTracker := newClashConnectionTrafficTracker()
+	snap1 := deltaTracker.PrepareDeltas([]ClashConnectionSample{
+		{ID: "d-1", Email: "alice@example.com#c1", Upload: 100, Download: 250, LastSeen: 1},
+	})
+	assert.Len(t, snap1.deltas, 1)
+	deltaTracker.Reset()
+	deltaTracker.Commit(snap1)
+	snap2 := deltaTracker.PrepareDeltas([]ClashConnectionSample{
+		{ID: "d-1", Email: "alice@example.com#c1", Upload: 100, Download: 250, LastSeen: 2},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "alice@example.com#c1", UplinkBytes: 100, DownlinkBytes: 250},
+	}, snap2.deltas)
+	deltaTracker.Commit(snap2)
+	snap3 := deltaTracker.PrepareDeltas([]ClashConnectionSample{
+		{ID: "d-1", Email: "alice@example.com#c1", Upload: 140, Download: 300, LastSeen: 3},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "alice@example.com#c1", UplinkBytes: 40, DownlinkBytes: 50},
+	}, snap3.deltas)
 }

@@ -61,6 +61,7 @@ type SingboxTransitInboundPlan struct {
 	Listen            string
 	Port              int
 	IsWG0             bool
+	Protocol          string
 	SecurityMode      string
 	TLSCertSource     string
 	TLSCertFile       string
@@ -71,6 +72,7 @@ type SingboxTransitInboundPlan struct {
 	WSPath            string
 	WSHost            string
 	GRPCServiceName   string
+	PaddingScheme     []string
 	RealitySNI        string
 	RealityPrivateKey string
 	RealityShortIDs   []string
@@ -89,23 +91,27 @@ type SingboxTransitRoutePlan struct {
 
 // SingboxNextHopOutboundPlan describes an outbound from a sing-box node to a downstream managed node.
 type SingboxNextHopOutboundPlan struct {
-	Tag             string
-	Address         string
-	Port            int
-	UUID            string
-	IsWG0           bool
-	SecurityMode    string
-	Transport       string
-	WSPath          string
-	WSHost          string
-	GRPCServiceName string
-	RealitySNI      string
-	RealityPubKey   string
-	RealityShortID  string
-	TLSSNI          string
-	TLSALPN         []string
-	DomainStrategy  string
-	Fingerprint     string
+	Tag                      string
+	Address                  string
+	Port                     int
+	UUID                     string
+	IsWG0                    bool
+	Protocol                 string
+	SecurityMode             string
+	Transport                string
+	WSPath                   string
+	WSHost                   string
+	GRPCServiceName          string
+	IdleSessionCheckInterval string
+	IdleSessionTimeout       string
+	MinIdleSession           int
+	RealitySNI               string
+	RealityPubKey            string
+	RealityShortID           string
+	TLSSNI                   string
+	TLSALPN                  []string
+	DomainStrategy           string
+	Fingerprint              string
 }
 
 // SingboxGatewayOutboundPlan holds a canonicalized external gateway outbound attached to a chain hop or egress.
@@ -557,7 +563,11 @@ func (a *singboxPlanAccumulator) routeTargetForChain(c validatedChain, curHopOrd
 			return balTag, false
 		}
 	}
-	return resolveSingboxRouteTarget(chainHopTarget(c, curHopOrder))
+	t := chainHopTarget(c, curHopOrder)
+	if curHopOrder == len(c.hops)-1 && c.cfg.EgressMode == ChainModeDirect && t.balancerTag == "" {
+		return "direct", false
+	}
+	return resolveSingboxRouteTarget(t)
 }
 
 func resolveSingboxRouteTarget(t chainRouteTarget) (string, bool) {
@@ -614,7 +624,7 @@ func (a *singboxPlanAccumulator) buildTransitGroup(tag string, edges []transitEd
 	if err != nil {
 		return err
 	}
-	publicClients, wgClients, err := a.collectTransitGroupClients(edges, tin.transport, seenUUIDs)
+	publicClients, wgClients, err := a.collectTransitGroupClients(edges, tin.protocol, tin.transport, seenUUIDs)
 	if err != nil {
 		return err
 	}
@@ -665,9 +675,9 @@ func (a *singboxPlanAccumulator) claimTransitGroupPort(tag string) (resolvedTran
 	return tin, port, wirePfx, nil
 }
 
-func (a *singboxPlanAccumulator) collectTransitGroupClients(edges []transitEdge, transport string, seenUUIDs map[string]singboxEdgeKey) ([]VLESSClient, []VLESSClient, error) {
+func (a *singboxPlanAccumulator) collectTransitGroupClients(edges []transitEdge, protocol, transport string, seenUUIDs map[string]singboxEdgeKey) ([]VLESSClient, []VLESSClient, error) {
 	publicFlow := ""
-	if transport == TransitTransportVision {
+	if firstSubNonEmpty(protocol, ClientProtocolVLESS) == ClientProtocolVLESS && transport == TransitTransportVision {
 		publicFlow = VLESSFlowVision
 	}
 	var publicClients, wgClients []VLESSClient
@@ -750,27 +760,45 @@ func (a *singboxPlanAccumulator) appendTransitInboundPlansForGroup(
 		if spec.isWG0 {
 			inb.Users = wgClients
 		} else {
-			inb.Users = publicClients
-			inb.SecurityMode = secMode
-			inb.TLSCertSource = tin.tlsCertSource
-			inb.TLSCertFile = tin.tlsCertFile
-			inb.TLSKeyFile = tin.tlsKeyFile
-			inb.TLSSNI = tin.tlsSNI
-			inb.TLSALPN = append([]string(nil), tin.tlsALPN...)
-			inb.Transport = tin.transport
-			inb.WSPath = firstSubNonEmpty(tin.wsPath, SingboxDefaultTransitWSPath)
-			inb.WSHost = tin.wsHost
-			inb.GRPCServiceName = firstSubNonEmpty(tin.grpcServiceName, SingboxDefaultTransitGRPC)
-			inb.RealitySNI = tin.realitySNI
-			inb.RealityPrivateKey = a.vn.cfg.RealityPrivateKey
-			inb.RealityShortIDs = sids
-			inb.RealityDestHost = rHost
-			inb.RealityDestPort = rPort
+			a.populatePublicTransitInboundPlan(&inb, tin, secMode, publicClients, rHost, rPort, sids)
 		}
 		a.plan.TransitInbounds = append(a.plan.TransitInbounds, inb)
 		tags = append(tags, spec.tag)
 	}
 	return tags, nil
+}
+
+func (a *singboxPlanAccumulator) populatePublicTransitInboundPlan(
+	inb *SingboxTransitInboundPlan,
+	tin resolvedTransitInbound,
+	secMode string,
+	publicClients []VLESSClient,
+	rHost string,
+	rPort int,
+	sids []string,
+) {
+	proto := firstSubNonEmpty(tin.protocol, ClientProtocolVLESS)
+	inb.Users = publicClients
+	inb.Protocol = proto
+	inb.SecurityMode = secMode
+	inb.TLSCertSource = tin.tlsCertSource
+	inb.TLSCertFile = tin.tlsCertFile
+	inb.TLSKeyFile = tin.tlsKeyFile
+	inb.TLSSNI = tin.tlsSNI
+	inb.TLSALPN = append([]string(nil), tin.tlsALPN...)
+	if proto == ClientProtocolAnyTLS {
+		inb.PaddingScheme = append([]string(nil), tin.paddingScheme...)
+		return
+	}
+	inb.Transport = tin.transport
+	inb.WSPath = firstSubNonEmpty(tin.wsPath, SingboxDefaultTransitWSPath)
+	inb.WSHost = tin.wsHost
+	inb.GRPCServiceName = firstSubNonEmpty(tin.grpcServiceName, SingboxDefaultTransitGRPC)
+	inb.RealitySNI = tin.realitySNI
+	inb.RealityPrivateKey = a.vn.cfg.RealityPrivateKey
+	inb.RealityShortIDs = sids
+	inb.RealityDestHost = rHost
+	inb.RealityDestPort = rPort
 }
 
 func (a *singboxPlanAccumulator) ensureChainTarget(c validatedChain, curHopOrder int) error {
@@ -918,24 +946,33 @@ func (a *singboxPlanAccumulator) addNextHopOutboundForInboundWithUUID(tag, inbou
 		fp = firstSubNonEmpty(tin.fingerprint, fp)
 	}
 	a.seenOut[tag] = struct{}{}
-	a.plan.NextHopOutbounds = append(a.plan.NextHopOutbounds, SingboxNextHopOutboundPlan{
-		Tag:             tag,
-		Address:         ep.address,
-		Port:            ep.port,
-		UUID:            transitUUID,
-		SecurityMode:    ep.securityMode,
-		Transport:       tin.transport,
-		WSPath:          tin.wsPath,
-		WSHost:          tin.wsHost,
-		GRPCServiceName: tin.grpcServiceName,
-		RealitySNI:      tin.realitySNI,
-		RealityPubKey:   nextNode.RealityPublicKey,
-		RealityShortID:  firstTransitShortID(tin.shortIDs, nextNode.RealityShortID),
-		TLSSNI:          ep.tlsSNI,
-		TLSALPN:         ep.tlsALPN,
-		DomainStrategy:  ep.domainStrategy,
-		Fingerprint:     fp,
-	})
+	proto := firstSubNonEmpty(tin.protocol, ClientProtocolVLESS)
+	nh := SingboxNextHopOutboundPlan{
+		Tag:            tag,
+		Address:        ep.address,
+		Port:           ep.port,
+		UUID:           transitUUID,
+		Protocol:       proto,
+		SecurityMode:   ep.securityMode,
+		TLSSNI:         ep.tlsSNI,
+		TLSALPN:        ep.tlsALPN,
+		DomainStrategy: ep.domainStrategy,
+		Fingerprint:    fp,
+	}
+	if proto == ClientProtocolAnyTLS {
+		nh.IdleSessionCheckInterval = tin.idleSessionCheckInterval
+		nh.IdleSessionTimeout = tin.idleSessionTimeout
+		nh.MinIdleSession = tin.minIdleSession
+	} else {
+		nh.Transport = tin.transport
+		nh.WSPath = tin.wsPath
+		nh.WSHost = tin.wsHost
+		nh.GRPCServiceName = tin.grpcServiceName
+		nh.RealitySNI = tin.realitySNI
+		nh.RealityPubKey = nextNode.RealityPublicKey
+		nh.RealityShortID = firstTransitShortID(tin.shortIDs, nextNode.RealityShortID)
+	}
+	a.plan.NextHopOutbounds = append(a.plan.NextHopOutbounds, nh)
 	return nil
 }
 

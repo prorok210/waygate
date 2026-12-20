@@ -31,7 +31,9 @@ export function NodeTransitInboundsSpecCard({
     <SpecCard title={t('transitInbounds.specTitle')}>
       <div data-testid={`${coreKind}-transit-inbounds-spec-list`} className="divide-y divide-line-divider">
         {inbounds.map((item) => {
-          const sec = item.security_mode || 'reality';
+          const isAnytls = coreKind === 'singbox' && 'protocol' in item && item.protocol === 'anytls';
+          const badge = isAnytls ? 'anytls' : item.transport || 'vision';
+          const sec = isAnytls ? 'tls' : item.security_mode || 'reality';
           const bound = boundByTag.get(item.tag) ?? [];
           const sni =
             sec === 'reality'
@@ -52,9 +54,9 @@ export function NodeTransitInboundsSpecCard({
                 <Pill
                   size="xs"
                   translate="no"
-                  className={cn('mono border-transparent', getProtocolToneClass(item.transport || 'vision'))}
+                  className={cn('mono border-transparent', getProtocolToneClass(badge))}
                 >
-                  {item.transport || 'vision'}
+                  {badge}
                 </Pill>
                 <Pill
                   size="xs"

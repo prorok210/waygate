@@ -440,4 +440,140 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
 
     assertNoErrors();
   });
+
+  test('configures anytls transit inbound on sing-box exit, allows sing-box -> sing-box, and rejects xray -> sing-box (#307)', async ({
+    harness,
+    api,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const sbEntry = await apiSeed.createNode(api, harness.agentAddr, {
+      name: uniqueSuffix('sb-entry-at'),
+      core_type: 'singbox',
+      public_domain: 'sb-entry-at.example.com',
+      public_ipv4: RFC_NODES.alpha.public_ipv4,
+      public_ipv6: RFC_NODES.alpha.public_ipv6,
+      wg_ip: RFC_NODES.alpha.wg_ip,
+      core_config: {
+        transit_port: 8444,
+        transit_transport: 'vision',
+        client_inbounds: [
+          {
+            tag: 'hy2-8443',
+            protocol: 'hysteria2',
+            port: 8443,
+            security_mode: 'tls',
+            tls_cert_file: '/etc/sing-box/cert.pem',
+            tls_key_file: '/etc/sing-box/key.pem',
+          },
+        ],
+      },
+    });
+    const sbExit = await apiSeed.createNode(api, harness.secondaryAgentAddr, {
+      name: uniqueSuffix('sb-exit-at'),
+      core_type: 'singbox',
+      public_domain: 'sb-exit-at.example.com',
+      public_ipv4: RFC_NODES.beta.public_ipv4,
+      public_ipv6: RFC_NODES.beta.public_ipv6,
+      wg_ip: RFC_NODES.beta.wg_ip,
+      core_config: {
+        transit_port: 8444,
+        transit_transport: 'vision',
+        client_inbounds: [
+          {
+            tag: 'hy2-8443',
+            protocol: 'hysteria2',
+            port: 8443,
+            security_mode: 'tls',
+            tls_cert_file: '/etc/sing-box/cert.pem',
+            tls_key_file: '/etc/sing-box/key.pem',
+          },
+        ],
+      },
+    });
+    const xrayEntry = await api.post<NodeDTO>(
+      '/api/v1/nodes',
+      buildCreateNodePayload(harness.tertiaryAgentAddr, {
+        name: uniqueSuffix('xr-entry-at'),
+        core_type: 'xray',
+        public_domain: 'xr-entry-at.example.com',
+        public_ipv4: RFC_NODES.gamma.public_ipv4,
+        public_ipv6: RFC_NODES.gamma.public_ipv6,
+        wg_ip: RFC_NODES.gamma.wg_ip,
+        reality_sni: 'xr-entry-at.example.com',
+      }),
+    );
+
+    await injectSessionCookies(page, api);
+
+    // Add anytls transit inbound on sbExit via the Core Workbench UI.
+    await page.goto(`${harness.baseURL}/nodes/${sbExit.id}/core/edit`);
+    await page.getByTestId('singbox-add-transit-inbound-btn').click();
+    const drawer = page.getByTestId('transit-inbound-drawer-form');
+    await expect(drawer).toBeVisible();
+    await drawer.getByTestId('transit-inbound-tag-input').fill('anytls-8445');
+    await drawer.getByTestId('transit-inbound-port-input').fill('8445');
+    await selectRadixOption(page, drawer.getByRole('combobox', { name: /^Protocol$/i }), 'anytls');
+    await expect(drawer.getByTestId('transit-inbound-padding-scheme-input')).toBeVisible();
+    await drawer.getByTestId('transit-inbound-padding-scheme-input').fill('stop=8\n0=30-30');
+    await drawer.getByRole('textbox', { name: /cert/i }).first().fill('/etc/sing-box/cert.pem');
+    await drawer.getByRole('textbox', { name: /key/i }).first().fill('/etc/sing-box/key.pem');
+    await page.getByTestId('transit-inbound-drawer-apply-btn').click();
+
+    await expect(page.getByTestId('singbox-transit-inbound-row-anytls-8445')).toContainText(/anytls/i);
+    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${sbExit.id}\\?tab=core`));
+    await expect(page.getByTestId('singbox-transit-inbounds-spec-list')).toContainText('anytls-8445');
+
+    // Chain Builder allows sing-box -> sing-box over anytls-8445 and renders anytls inbound/outbound.
+    await page.goto(`${harness.baseURL}/chains/new`);
+    await page.locator('#chain-name-input').fill(uniqueSuffix('sb-sb-anytls'));
+    await selectRadixOption(page, page.locator('#hop-target-0'), String(sbEntry.id));
+    await page.getByRole('button', { name: /Add hop/i }).click();
+    await selectRadixOption(page, page.locator('#hop-target-1'), String(sbExit.id));
+    await selectRadixOption(page, page.locator('#hop-transit-inbound-1'), 'anytls-8445');
+    await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await expect(page).toHaveURL(/\/chains\/\d+/);
+    const chainId = page.url().match(/\/chains\/(\d+)/)?.[1];
+    expect(chainId).toBeTruthy();
+
+    const entryCfg = await api.get<{ rendered_config?: string }>(`/api/v1/nodes/${sbEntry.id}/config`);
+    const entryDoc = JSON.parse(entryCfg.rendered_config || '{}') as {
+      outbounds?: Array<{ type?: string; server_port?: number; password?: string }>;
+    };
+    const anytlsOut = entryDoc.outbounds?.find((o) => o.type === 'anytls' && o.server_port === 8445);
+    expect(anytlsOut).toBeTruthy();
+
+    const exitCfg = await api.get<{ rendered_config?: string }>(`/api/v1/nodes/${sbExit.id}/config`);
+    const exitDoc = JSON.parse(exitCfg.rendered_config || '{}') as {
+      inbounds?: Array<{ type?: string; listen_port?: number; padding_scheme?: string[] }>;
+      route?: { rules?: Array<{ auth_user?: string[]; outbound?: string }> };
+    };
+    const anytlsIn = exitDoc.inbounds?.find((i) => i.type === 'anytls' && i.listen_port === 8445);
+    expect(anytlsIn?.padding_scheme).toEqual(['stop=8', '0=30-30']);
+    const routeRule = exitDoc.route?.rules?.find((r) => r.auth_user?.includes(`transit-c${chainId}-h1`));
+    expect(routeRule?.outbound).toBe('direct');
+
+    // Chain Builder rejects xray -> sing-box over anytls-8445.
+    await page.goto(`${harness.baseURL}/chains/new`);
+    await page.locator('#chain-name-input').fill(uniqueSuffix('xr-sb-anytls-bad'));
+    await selectRadixOption(page, page.locator('#hop-target-0'), String(xrayEntry.id));
+    await page.getByRole('button', { name: /Add hop/i }).click();
+    await selectRadixOption(page, page.locator('#hop-target-1'), String(sbExit.id));
+    await selectRadixOption(page, page.locator('#hop-transit-inbound-1'), 'anytls-8445');
+    await expect(page.getByText(/Routing graph valid/i)).toHaveCount(0);
+    await expect(
+      page
+        .getByRole('alert')
+        .filter({ hasText: /anytls/i })
+        .first(),
+    ).toBeVisible();
+
+    assertNoErrors();
+  });
 });

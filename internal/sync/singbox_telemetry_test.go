@@ -131,6 +131,39 @@ func (f *fakeSingboxStatsClient) setTelemetry(totals []proto.UserTrafficDelta, o
 	f.mu.Unlock()
 }
 
+type fakeSingboxClashStatsClient struct {
+	mu    sync.Mutex
+	conns []agent.ClashConnectionSample
+}
+
+func (f *fakeSingboxClashStatsClient) QueryUserTraffic(_ context.Context, _ string) ([]proto.UserTrafficDelta, error) {
+	return nil, errors.New("unexpected v2ray_api QueryUserTraffic call")
+}
+
+func (f *fakeSingboxClashStatsClient) QueryUserOnlineIPs(_ context.Context, _, _ string) ([]proto.UserOnlineIP, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]proto.UserOnlineIP, 0, len(f.conns))
+	for _, c := range f.conns {
+		if c.SourceIP != "" {
+			out = append(out, proto.UserOnlineIP{Email: c.Email, IP: c.SourceIP, LastSeen: c.LastSeen})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeSingboxClashStatsClient) QueryClashConnections(_ context.Context, _, _ string) ([]agent.ClashConnectionSample, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]agent.ClashConnectionSample(nil), f.conns...), nil
+}
+
+func (f *fakeSingboxClashStatsClient) setConnections(conns []agent.ClashConnectionSample) {
+	f.mu.Lock()
+	f.conns = append([]agent.ClashConnectionSample(nil), conns...)
+	f.mu.Unlock()
+}
+
 func startSingboxAgentOnTLS(
 	t *testing.T,
 	ca *pki.CA,
@@ -366,6 +399,10 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 	assert.Equal(t, int64(3000), gotSub.TrafficUsedBytes)
 	assert.Equal(t, xray.UserStatusActive, gotSub.Status)
 
+	persistedEntry, err := st.GetNodeByID(ctx, entryNode.ID)
+	require.NoError(t, err)
+	assert.Equal(t, proto.TrafficStatsModeV2RayAPI, persistedEntry.TrafficStatsMode)
+
 	// 3. Process restart (new InstanceID) + counter reset to 2500 -> accumulates +2500 (total 5500 > 5000 limit),
 	// flips subscription status to limited, and triggers SyncUsersLive graceful reload removing user from sing-box config.
 	reloadsBefore := entryRunner.reloadCount()
@@ -448,7 +485,7 @@ func TestSingboxOfficialBuildWithoutV2RayAPI(t *testing.T) {
 		buildTags: minimalTags,
 		testErrFn: rejectDisallowedAPIs(minimalTags),
 	}
-	offStats := &fakeSingboxStatsClient{}
+	offStats := &fakeSingboxClashStatsClient{}
 	minStats := &fakeSingboxStatsClient{}
 
 	offAddr, offMgr := startSingboxAgentOnTLS(t, ca, "sb-official", offRunner, offStats, clock)
@@ -562,27 +599,56 @@ func TestSingboxOfficialBuildWithoutV2RayAPI(t *testing.T) {
 		computeNodeStructuralSigWithMirrors(customOff, xray.ClusterState{}, "", core.HAProxyMirrorConfig{}),
 	)
 
-	// CollectOnce succeeds with SupportsTrafficStats=false and still records clash_api online IPs.
-	offStats.setTelemetry(
-		[]proto.UserTrafficDelta{{Email: "bob/main#c1", UplinkBytes: 999, DownlinkBytes: 999}},
-		[]proto.UserOnlineIP{{Email: "bob/main#c1", IP: "203.0.113.70", LastSeen: now.Unix()}},
-	)
+	// CollectOnce uses clash_api /connections on official build (v2ray_api disabled) for both per-user
+	// traffic deltas and online IPs, while minimal build without either API reports unavailable.
+	offStats.setConnections([]agent.ClashConnectionSample{
+		{ID: "conn-1", Email: "bob/main#c1", SourceIP: "203.0.113.70", LastSeen: now.Unix(), Upload: 300, Download: 700},
+		{ID: "conn-transit", Email: "transit-c1-h1", SourceIP: "198.51.100.99", LastSeen: now.Unix(), Upload: 9999, Download: 9999},
+	})
 	sampleAdapter := &storeSampleAdapter{st: st}
 	collector, err := metrics.NewCollector(metrics.CollectorConfig{Clock: clock}, syncer, sampleAdapter, syncer, nil)
 	require.NoError(t, err)
 
 	snaps, err := collector.CollectOnce(ctx)
 	require.NoError(t, err)
-	var offSnap metrics.NodeSnapshot
+	var offSnap, minSnap metrics.NodeSnapshot
 	for _, sn := range snaps {
 		if sn.NodeID == offNode.ID {
 			offSnap = sn
 		}
+		if sn.NodeID == minNode.ID {
+			minSnap = sn
+		}
 	}
-	assert.Empty(t, offSnap.UserTraffic)
-	assert.Nil(t, offSnap.TrafficSnapshot)
+	assert.Equal(t, 1, offSnap.ActiveUsers)
 	require.Len(t, offSnap.UserOnlineIPs, 1)
 	assert.Equal(t, "203.0.113.70", offSnap.UserOnlineIPs[0].IP)
+	require.NotNil(t, offSnap.TrafficSnapshot)
+	assert.Equal(t, metrics.TrafficAccountingModeCumulative, offSnap.TrafficSnapshot.Mode)
+	persistedOffAfterPoll, err := st.GetNodeByID(ctx, offNode.ID)
+	require.NoError(t, err)
+	assert.Equal(t, proto.TrafficStatsModeClashAPI, persistedOffAfterPoll.TrafficStatsMode)
+	persistedMinAfterPoll, err := st.GetNodeByID(ctx, minNode.ID)
+	require.NoError(t, err)
+	assert.Equal(t, proto.TrafficStatsModeUnavailable, persistedMinAfterPoll.TrafficStatsMode)
+	gotSub, err := st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1000), gotSub.TrafficUsedBytes)
+
+	// Second poll advances the same connection monotonically (+500 bytes, not +1500).
+	now = now.Add(15 * time.Second)
+	offStats.setConnections([]agent.ClashConnectionSample{
+		{ID: "conn-1", Email: "bob/main#c1", SourceIP: "203.0.113.70", LastSeen: now.Unix(), Upload: 500, Download: 1000},
+	})
+	_, err = collector.CollectOnce(ctx)
+	require.NoError(t, err)
+	gotSub, err = st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1500), gotSub.TrafficUsedBytes)
+
+	// Minimal build without either API tag has no traffic snapshot or user traffic.
+	assert.Empty(t, minSnap.UserTraffic)
+	assert.Nil(t, minSnap.TrafficSnapshot)
 
 	// ValidateNodeConfig warns cleanly when operator explicitly adds v2ray_api in template mode on official build.
 	tplMode := core.ConfigModeTemplate

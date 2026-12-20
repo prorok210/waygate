@@ -223,13 +223,14 @@ func (c *AgentClient) Health(ctx context.Context) (*HealthResponse, error) {
 	return &resp, nil
 }
 
-// Metrics calls GET /agent/v1/metrics with X-Waygate-Traffic-Mode: cumulative so
-// compatible agents return stateless raw cumulative counters while legacy agents
-// ignore the header and continue returning incremental deltas in UserTraffic.
+// Metrics calls GET /agent/v1/metrics with X-Waygate-Traffic-Mode: cumulative and
+// X-Waygate-Include-Build-Tags: 1 so compatible agents return stateless raw cumulative
+// counters and traffic_stats_mode while legacy agents ignore the headers.
 func (c *AgentClient) Metrics(ctx context.Context) (*MetricsResponse, error) {
 	var resp MetricsResponse
 	headers := map[string]string{
-		HeaderTrafficMode: TrafficAccountingModeCumulative,
+		HeaderTrafficMode:      TrafficAccountingModeCumulative,
+		HeaderIncludeBuildTags: "1",
 	}
 	if err := c.doJSONWithHeaders(ctx, http.MethodGet, PathMetrics, nil, headers, &resp); err != nil {
 		return nil, err

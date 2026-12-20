@@ -157,9 +157,24 @@ export const SingboxWithCreateDrawer: Story = {
           label: 'Backup gRPC',
           enabled: true,
           port: 8445,
+          protocol: 'vless',
           transport: 'grpc',
           security_mode: 'reality',
           reality_sni: 'alt.example.com',
+        },
+        {
+          tag: 'anytls-8446',
+          label: 'AnyTLS Transit',
+          enabled: true,
+          port: 8446,
+          protocol: 'anytls',
+          security_mode: 'tls',
+          tls_cert_source: 'managed_acme',
+          tls_sni: 'anytls-tr.example.com',
+          padding_scheme: ['stop=8', '0=30-30'],
+          idle_session_check_interval: '30s',
+          idle_session_timeout: '45s',
+          min_idle_session: 2,
         },
       ],
     },
@@ -168,6 +183,7 @@ export const SingboxWithCreateDrawer: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.getByTestId('singbox-transit-inbound-row-anytls-8446')).toHaveTextContent(/anytls/i);
     await userEvent.click(canvas.getByTestId('singbox-add-transit-inbound-btn'));
     const doc = within(document.body);
     await expect(await doc.findByTestId('transit-inbound-drawer-form')).toBeVisible();
