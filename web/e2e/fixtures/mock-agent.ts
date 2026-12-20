@@ -38,7 +38,9 @@ export interface MockAgentFaultOptions {
   failValidate: boolean;
   failRestart: boolean;
   failProbe: boolean;
+  failProbePorts: number[];
   stallPayloadBytes: number;
+  stallPayloadPorts: number[];
   failHostInfo: boolean;
   failMetrics: boolean;
   installOutcome: 'succeeded' | 'rolled_back' | 'failed';
@@ -120,7 +122,9 @@ const DEFAULT_OPTIONS: MockAgentFaultOptions = {
   failValidate: false,
   failRestart: false,
   failProbe: false,
+  failProbePorts: [],
   stallPayloadBytes: 0,
+  stallPayloadPorts: [],
   failHostInfo: false,
   failMetrics: false,
   installOutcome: 'succeeded',
@@ -1126,6 +1130,7 @@ export class MockAgentServer implements MockAgentHandle {
       const reqBody = body as
         | {
             target_ip?: string;
+            target_host?: string;
             port?: number;
             sni?: string;
             mode?: string;
@@ -1133,8 +1138,8 @@ export class MockAgentServer implements MockAgentHandle {
             payload_url?: string;
           }
         | undefined;
-      if (!reqBody?.target_ip || !reqBody?.port) {
-        respond(400, { code: 'invalid_request', error: 'target_ip and port are required' });
+      if ((!reqBody?.target_ip && !reqBody?.target_host) || !reqBody?.port) {
+        respond(400, { code: 'invalid_request', error: 'target_ip or target_host and port are required' });
         return;
       }
       const mode = reqBody.mode || 'tls';
@@ -1142,7 +1147,7 @@ export class MockAgentServer implements MockAgentHandle {
         respond(400, { code: 'invalid_request', error: 'sni is required for tls probe' });
         return;
       }
-      if (this.options.failProbe) {
+      if (this.options.failProbe || this.options.failProbePorts.includes(reqBody.port)) {
         respond(200, {
           ok: false,
           rtt_ms: 0,
@@ -1152,7 +1157,12 @@ export class MockAgentServer implements MockAgentHandle {
         return;
       }
       const payloadBytes = reqBody.payload_bytes ?? 0;
-      if (payloadBytes > 0 && this.options.stallPayloadBytes > 0) {
+      const shouldStallPayload =
+        payloadBytes > 0 &&
+        this.options.stallPayloadBytes > 0 &&
+        (this.options.stallPayloadPorts.length === 0 ||
+          this.options.stallPayloadPorts.includes(reqBody.port));
+      if (shouldStallPayload) {
         respond(200, {
           ok: false,
           rtt_ms: 1005,

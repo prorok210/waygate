@@ -5,29 +5,40 @@ import { useI18n } from '@/i18n';
 export interface CanvasHopTransitInboundSelectProps {
   index: number;
   value: string;
+  fallbackValue?: string;
   transitInbounds: readonly TransitInboundDescriptor[];
   resolvedInbound?: TransitInboundDescriptor | null;
   isAutoFallback?: boolean;
+  showFallbackSelect?: boolean;
+  effectivePrimaryTag?: string;
   showCreateCompatibleAction?: boolean;
   creatingCompatible?: boolean;
   onChange: (nextTag: string) => void;
+  onFallbackChange?: (nextTag: string) => void;
   onCreateCompatible?: () => void;
 }
 
 export function CanvasHopTransitInboundSelect({
   index,
   value,
+  fallbackValue = '',
   transitInbounds,
   resolvedInbound = null,
   isAutoFallback = false,
+  showFallbackSelect = false,
+  effectivePrimaryTag = '',
   showCreateCompatibleAction = false,
   creatingCompatible = false,
   onChange,
+  onFallbackChange,
   onCreateCompatible,
 }: CanvasHopTransitInboundSelectProps) {
   const { t } = useI18n();
   const trimmed = value.trim();
   const missingTag = trimmed !== '' && !transitInbounds.some((item) => item.tag === trimmed);
+  const trimmedFallback = fallbackValue.trim();
+  const missingFallbackTag =
+    trimmedFallback !== '' && !transitInbounds.some((item) => item.tag === trimmedFallback);
   const showAutoResolvedHint =
     trimmed === '' && isAutoFallback && resolvedInbound !== null && !resolvedInbound.is_default;
 
@@ -80,6 +91,43 @@ export function CanvasHopTransitInboundSelect({
             port: resolvedInbound.listen_port,
           })}
         </span>
+      ) : null}
+      {showFallbackSelect && onFallbackChange ? (
+        <div className="mt-1 flex flex-col gap-1">
+          <span className="type-meta text-[0.6875rem] text-fg-secondary">
+            {t('chains.fallbackTransitInboundLabel')}
+          </span>
+          <div data-testid={`hop-fallback-transit-inbound-${index}`} className="min-w-0 w-full">
+            <Select
+              id={`hop-fallback-transit-inbound-${index}`}
+              size="sm"
+              ariaLabel={`${t('chains.fallbackTransitInboundLabel')} Hop ${index}`}
+              value={fallbackValue}
+              onValueChange={onFallbackChange}
+            >
+              <option value="">{t('chains.fallbackTransitNoneOption')}</option>
+              {transitInbounds
+                .filter((tin) => !tin.is_default && tin.tag !== '')
+                .map((tin) => {
+                  const isSameAsPrimary = tin.tag === effectivePrimaryTag;
+                  const suffixes: string[] = [];
+                  if (isSameAsPrimary) suffixes.push(t('chains.fallbackTransitSameAsPrimarySuffix'));
+                  if (!tin.enabled) suffixes.push(t('chains.transitInboundDisabledSuffix'));
+                  const suffixStr = suffixes.length > 0 ? ` · ${suffixes.join(' · ')}` : '';
+                  return (
+                    <option key={tin.tag} value={tin.tag} disabled={isSameAsPrimary}>
+                      {`${tin.tag} (${tin.transport} · :${tin.listen_port})${suffixStr}`}
+                    </option>
+                  );
+                })}
+              {missingFallbackTag ? (
+                <option value={fallbackValue}>
+                  {t('chains.transitInboundMissingOption', { tag: fallbackValue })}
+                </option>
+              ) : null}
+            </Select>
+          </div>
+        </div>
       ) : null}
       {showCreateCompatibleAction && onCreateCompatible ? (
         <Button

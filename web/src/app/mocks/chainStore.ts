@@ -43,6 +43,7 @@ function hydrateHops(chainId: number, hopsInput: NonNullable<CreateChainRequest[
       gateway_name: gw?.name ?? '',
       transit_family: h.transit_family ?? (kind === 'gateway' ? 'auto' : 'ipv4'),
       transit_inbound_tag: kind === 'node' ? (h.transit_inbound_tag ?? '') : '',
+      fallback_transit_inbound_tag: kind === 'node' ? (h.fallback_transit_inbound_tag ?? '') : '',
       transit_uuid: h.transit_uuid ?? '',
     };
   });
@@ -150,13 +151,16 @@ export function findMockInboundReferenceConflict(
   }
   for (const chain of chainsState) {
     for (const hop of chain.hops) {
-      const tTag = (hop.transit_inbound_tag ?? '').trim().toLowerCase();
-      if (!tTag || hop.kind !== 'node' || hop.node_id !== nodeId) continue;
-      if (!allTransitTags.has(tTag)) {
-        return `cannot remove transit_inbound "${tTag}": referenced by chain "${chain.name}"`;
-      }
-      if (!enabledTransitTags.has(tTag)) {
-        return `cannot disable transit_inbound "${tTag}": referenced by chain "${chain.name}"`;
+      if (hop.kind !== 'node' || hop.node_id !== nodeId) continue;
+      for (const rawTag of [hop.transit_inbound_tag, hop.fallback_transit_inbound_tag]) {
+        const tTag = (rawTag ?? '').trim().toLowerCase();
+        if (!tTag) continue;
+        if (!allTransitTags.has(tTag)) {
+          return `cannot remove transit_inbound "${tTag}": referenced by chain "${chain.name}"`;
+        }
+        if (!enabledTransitTags.has(tTag)) {
+          return `cannot disable transit_inbound "${tTag}": referenced by chain "${chain.name}"`;
+        }
       }
     }
   }

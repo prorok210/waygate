@@ -49,6 +49,7 @@ const STORY_CHAINS: ChainDTO[] = [
         gateway_name: '',
         transit_family: 'wg0',
         transit_inbound_tag: '',
+        fallback_transit_inbound_tag: '',
         transit_uuid: '',
       },
       {
@@ -61,6 +62,7 @@ const STORY_CHAINS: ChainDTO[] = [
         gateway_name: '',
         transit_family: 'ipv4',
         transit_inbound_tag: '',
+        fallback_transit_inbound_tag: '',
         transit_uuid: '11111111-2222-4333-8444-555555555542',
       },
     ],

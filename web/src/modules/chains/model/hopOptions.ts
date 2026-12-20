@@ -1,5 +1,5 @@
-import type { GatewayDTO, NodeDTO } from '@/api/types';
-import type { ChainDraft, HopTargetOption } from './chainDraft';
+import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
+import type { ChainDraft, ChainHopDraft, HopTargetOption } from './chainDraft';
 import {
   formatNodeCoreLabel,
   getNodeCoreType,
@@ -98,6 +98,38 @@ export function getHopGatewayOptions(
   });
 }
 
+export function buildHopAfterKindChange(
+  hop: ChainHopDraft,
+  nextKind: ChainHopKind,
+  nodeOptions: HopTargetOption<NodeDTO>[],
+  gatewayOptions: HopTargetOption<GatewayDTO>[],
+): ChainHopDraft {
+  if (nextKind === 'gateway') {
+    const firstGw = gatewayOptions.find((o) => !o.disabled)?.item ?? null;
+    return {
+      ...hop,
+      kind: 'gateway',
+      nodeId: null,
+      gatewayId: firstGw ? firstGw.id : null,
+      transitFamily: 'auto',
+      transitInboundTag: '',
+      fallbackTransitInboundTag: '',
+      transitUuid: '',
+    };
+  }
+  const firstNode = nodeOptions.find((o) => !o.disabled)?.item ?? null;
+  return {
+    ...hop,
+    kind: 'node',
+    nodeId: firstNode ? firstNode.id : null,
+    gatewayId: null,
+    transitFamily: 'ipv4',
+    transitInboundTag: '',
+    fallbackTransitInboundTag: '',
+    transitUuid: '',
+  };
+}
+
 export function createEmptyDraft(nodes: NodeDTO[], seq = 1): ChainDraft {
   const baseDraft: ChainDraft = {
     name: '',
@@ -115,6 +147,7 @@ export function createEmptyDraft(nodes: NodeDTO[], seq = 1): ChainDraft {
         gatewayId: null,
         transitFamily: 'ipv4',
         transitInboundTag: '',
+        fallbackTransitInboundTag: '',
         transitUuid: '',
       },
     ],

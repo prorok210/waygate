@@ -1808,7 +1808,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	reqDom, addrDom, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "cdn-dom"},
 		node: exitNode,
-	}, xray.TransitFamilyIPv6, nil)
+	}, "cdn-dom", xray.TransitFamilyIPv6, nil)
 	require.Empty(t, errMsg)
 	assert.Equal(t, "edge-cdn.example.com:443", addrDom)
 	assert.Empty(t, reqDom.TargetIP)
@@ -1822,7 +1822,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	reqIP, addrIP, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "cdn-ip"},
 		node: exitNode,
-	}, xray.TransitFamilyIPv4, nil)
+	}, "cdn-ip", xray.TransitFamilyIPv4, nil)
 	require.Empty(t, errMsg)
 	assert.Equal(t, "203.0.113.44:8446", addrIP)
 	assert.Equal(t, "203.0.113.44", reqIP.TargetIP)
@@ -1833,7 +1833,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	reqVis, addrVis, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "sb-vis"},
 		node: exitNode,
-	}, xray.TransitFamilyIPv4, nil)
+	}, "sb-vis", xray.TransitFamilyIPv4, nil)
 	require.Empty(t, errMsg)
 	assert.Equal(t, "198.51.100.20:8447", addrVis)
 	assert.Equal(t, "198.51.100.20", reqVis.TargetIP)

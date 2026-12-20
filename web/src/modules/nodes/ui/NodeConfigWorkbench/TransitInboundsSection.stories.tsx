@@ -33,6 +33,7 @@ const BOUND_CHAIN: ChainDTO = {
       gateway_name: '',
       transit_family: 'ipv4',
       transit_inbound_tag: '',
+      fallback_transit_inbound_tag: '',
       transit_uuid: '',
     },
     {
@@ -45,6 +46,7 @@ const BOUND_CHAIN: ChainDTO = {
       gateway_name: '',
       transit_family: 'ipv4',
       transit_inbound_tag: 'sb-vision-8445',
+      fallback_transit_inbound_tag: '',
       transit_uuid: '',
     },
   ],

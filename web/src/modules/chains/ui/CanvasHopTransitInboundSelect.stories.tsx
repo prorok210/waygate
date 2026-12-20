@@ -65,6 +65,30 @@ const XRAY_EXIT_MULTI: NodeDTO = {
   ],
 };
 
+const XRAY_EXIT_WITH_BACKUP: NodeDTO = {
+  ...XRAY_EXIT_MULTI,
+  id: 404,
+  name: 'xray-exit-backup-us',
+  transit_inbounds: [
+    ...XRAY_EXIT_MULTI.transit_inbounds!,
+    {
+      tag: 'sb-grpc-8446',
+      label: 'sing-box gRPC',
+      is_default: false,
+      enabled: true,
+      protocol: 'vless',
+      network: 'tcp',
+      transport: 'grpc',
+      security_mode: 'reality',
+      listen_port: 8446,
+      listen_scope: 'public',
+      published_port: 8446,
+      sni: 'grpc.example.com',
+      wire_tag_prefix: 'transit-sb-grpc-8446',
+    },
+  ],
+};
+
 const XRAY_EXIT_XHTTP_ONLY: NodeDTO = {
   ...MOCK_NODES[0]!,
   id: 403,
@@ -79,12 +103,13 @@ const XRAY_EXIT_XHTTP_ONLY: NodeDTO = {
   transit_inbounds: undefined,
 };
 
-const ALL_NODES = [SB_ENTRY, XRAY_EXIT_MULTI, XRAY_EXIT_XHTTP_ONLY];
+const ALL_NODES = [SB_ENTRY, XRAY_EXIT_MULTI, XRAY_EXIT_WITH_BACKUP, XRAY_EXIT_XHTTP_ONLY];
 
 function renderCrossCore(
   transitInboundTag: string,
   targetNode: NodeDTO = XRAY_EXIT_MULTI,
   options: {
+    fallbackTransitInboundTag?: string;
     onCreateCompatibleTransit?: (nodeId: number) => void;
     creatingTransitNodeId?: number | null;
   } = {},
@@ -105,6 +130,7 @@ function renderCrossCore(
         gatewayId: null,
         transitFamily: 'ipv4',
         transitInboundTag: '',
+        fallbackTransitInboundTag: '',
         transitUuid: '',
       },
       {
@@ -114,6 +140,7 @@ function renderCrossCore(
         gatewayId: null,
         transitFamily: 'ipv4',
         transitInboundTag,
+        fallbackTransitInboundTag: options.fallbackTransitInboundTag ?? '',
         transitUuid: '',
       },
     ],
@@ -223,5 +250,42 @@ export const RussianLocaleCreateAction = meta.story({
     }),
   play: async ({ canvas }) => {
     await expect(canvas.getByTestId('hop-create-compatible-transit-1')).toBeVisible();
+  },
+});
+
+export const BackupTransitSelected = meta.story({
+  render: () =>
+    renderCrossCore('sb-grpc-8446', XRAY_EXIT_WITH_BACKUP, {
+      fallbackTransitInboundTag: 'sb-vision-8445',
+    }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('hop-transit-inbound-1')).toBeVisible();
+    await expect(canvas.getByTestId('hop-fallback-transit-inbound-1')).toBeVisible();
+    await expect(canvas.getByTestId('hop-fallback-transit-inbound-1')).toHaveTextContent(/sb-vision-8445/);
+    await expect(canvas.getByText(/Routing graph valid/i)).toBeVisible();
+  },
+});
+
+export const BackupTransitMissingError = meta.story({
+  render: () =>
+    renderCrossCore('sb-grpc-8446', XRAY_EXIT_WITH_BACKUP, {
+      fallbackTransitInboundTag: 'removed-backup',
+    }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('hop-fallback-transit-inbound-1')).toBeVisible();
+    const alerts = canvas.getAllByRole('alert');
+    await expect(alerts.some((el) => /removed-backup/i.test(el.textContent ?? ''))).toBe(true);
+  },
+});
+
+export const BackupTransitRussianLocale = meta.story({
+  globals: { locale: 'ru' },
+  render: () =>
+    renderCrossCore('', XRAY_EXIT_WITH_BACKUP, {
+      fallbackTransitInboundTag: 'sb-vision-8445',
+    }),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('hop-fallback-transit-inbound-1')).toBeVisible();
+    await expect(canvas.getByTestId('hop-fallback-transit-inbound-1')).toHaveTextContent(/sb-vision-8445/);
   },
 });

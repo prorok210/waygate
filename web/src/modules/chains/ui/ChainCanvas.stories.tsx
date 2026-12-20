@@ -32,6 +32,7 @@ const HAPROXY_AUTO_DRAFT: ChainDraft = {
       gatewayId: null,
       transitFamily: 'wg0',
       transitInboundTag: '',
+      fallbackTransitInboundTag: '',
       transitUuid: '',
     },
     {
@@ -41,6 +42,7 @@ const HAPROXY_AUTO_DRAFT: ChainDraft = {
       gatewayId: null,
       transitFamily: 'ipv4',
       transitInboundTag: '',
+      fallbackTransitInboundTag: '',
       transitUuid: '',
     },
   ],
@@ -60,6 +62,7 @@ const INVALID_DRAFT: ChainDraft = {
       gatewayId: null,
       transitFamily: 'wg0',
       transitInboundTag: '',
+      fallbackTransitInboundTag: '',
       transitUuid: '',
     },
     {
@@ -69,6 +72,7 @@ const INVALID_DRAFT: ChainDraft = {
       gatewayId: null,
       transitFamily: 'ipv4',
       transitInboundTag: '',
+      fallbackTransitInboundTag: '',
       transitUuid: '',
     },
   ],

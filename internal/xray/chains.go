@@ -211,7 +211,7 @@ func appendChainRoutingSig(b *strings.Builder, key clientGroupKey, c validatedCh
 		b.WriteByte(':')
 	}
 	for _, h := range c.hops {
-		fmt.Fprintf(b, "%d:%s:%d:%d:%s:%s:", h.HopOrder, h.Kind, h.NodeID, h.GatewayID, h.TransitFamily, h.TransitInboundTag)
+		fmt.Fprintf(b, "%d:%s:%d:%d:%s:%s:%s:", h.HopOrder, h.Kind, h.NodeID, h.GatewayID, h.TransitFamily, h.TransitInboundTag, h.FallbackTransitInboundTag)
 		if h.Kind == ChainHopKindGateway && h.GatewayID <= 0 && len(bytes.TrimSpace(h.GatewayOutbound)) > 0 {
 			b.WriteString(gatewayOutboundSigHash("gw-sig", h.GatewayOutbound))
 			b.WriteByte(':')
@@ -693,6 +693,33 @@ func validateCrossCoreTransitHop(
 	if err != nil {
 		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
 	}
+	if err := validateCrossCoreSingleTransitInbound(chainID, idx, h, hops, nodesByID, vn, tin); err != nil {
+		return err
+	}
+	if fbTag := strings.TrimSpace(h.FallbackTransitInboundTag); fbTag != "" {
+		fbTin, err := resolveNodeTransitInbound(vn, fbTag, td)
+		if err != nil {
+			return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
+		}
+		if fbTin.tag == tin.tag {
+			return fmt.Errorf("xray: chain %d hop %d fallback_transit_inbound_tag %q matches primary transit inbound", chainID, h.HopOrder, fbTag)
+		}
+		if err := validateCrossCoreSingleTransitInbound(chainID, idx, h, hops, nodesByID, vn, fbTin); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateCrossCoreSingleTransitInbound(
+	chainID int64,
+	idx int,
+	h ChainHopConfig,
+	hops []ChainHopConfig,
+	nodesByID map[int64]validatedNode,
+	vn validatedNode,
+	tin resolvedTransitInbound,
+) error {
 	if err := validateSingboxTransitReality(chainID, h, vn, tin); err != nil {
 		return err
 	}
@@ -844,6 +871,9 @@ func validateChainGatewayHop(
 	if strings.TrimSpace(h.TransitInboundTag) != "" {
 		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify transit_inbound_tag", chainID, h.HopOrder)
 	}
+	if strings.TrimSpace(h.FallbackTransitInboundTag) != "" {
+		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify fallback_transit_inbound_tag", chainID, h.HopOrder)
+	}
 	if prevHop, dup := seenGateways[h.GatewayID]; dup {
 		return fmt.Errorf("xray: chain %d contains duplicate gateway_id %d (hops %d and %d)", chainID, h.GatewayID, prevHop, h.HopOrder)
 	}
@@ -902,20 +932,30 @@ func validateChainNodeHop(
 	}
 	h.TransitFamily = tf
 
-	if trimmed := strings.TrimSpace(h.TransitInboundTag); trimmed != "" {
-		tag, tagErr := ValidateTransitInboundTag(trimmed)
-		if tagErr != nil {
-			return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, tagErr)
-		}
-		h.TransitInboundTag = tag
-	} else {
-		h.TransitInboundTag = ""
+	tag, tagErr := normalizeOptionalHopTransitInboundTag(h.TransitInboundTag)
+	if tagErr != nil {
+		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, tagErr)
 	}
+	h.TransitInboundTag = tag
+
+	fbTag, fbTagErr := normalizeOptionalHopTransitInboundTag(h.FallbackTransitInboundTag)
+	if fbTagErr != nil {
+		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, fbTagErr)
+	}
+	h.FallbackTransitInboundTag = fbTag
 
 	if h.HopOrder == 0 {
 		return validateEntryNodeHop(chainID, h, vn)
 	}
 	return validateChainNodeHopTransit(chainID, prevHop, h, nodesByID, td)
+}
+
+func normalizeOptionalHopTransitInboundTag(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	return ValidateTransitInboundTag(trimmed)
 }
 
 func validateEntryNodeHop(chainID int64, h *ChainHopConfig, _ validatedNode) error {
@@ -924,6 +964,9 @@ func validateEntryNodeHop(chainID int64, h *ChainHopConfig, _ validatedNode) err
 	}
 	if h.TransitInboundTag != "" {
 		return fmt.Errorf("xray: chain %d hop 0 must not specify transit_inbound_tag", chainID)
+	}
+	if h.FallbackTransitInboundTag != "" {
+		return fmt.Errorf("xray: chain %d hop 0 must not specify fallback_transit_inbound_tag", chainID)
 	}
 	return nil
 }
@@ -935,21 +978,15 @@ func validateChainNodeHopTransit(
 	nodesByID map[int64]validatedNode,
 	td transportDefaults,
 ) error {
-	var prevNode *NodeConfig
-	prevCoreType := ""
-	if prevHop != nil {
-		if prevHop.Kind == ChainHopKindGateway && h.TransitFamily == TransitFamilyWG0 {
-			return fmt.Errorf("xray: chain %d hop %d cannot use wg0 transit immediately after a gateway hop", chainID, h.HopOrder)
-		}
-		if prevHop.Kind == ChainHopKindNode {
-			prevVN := nodesByID[prevHop.NodeID]
-			prevCfg := prevVN.cfg
-			prevNode = &prevCfg
-			prevCoreType = prevVN.coreType
-		}
+	prevNode, prevCoreType, err := resolvePrevTransitHopNode(chainID, prevHop, h, nodesByID)
+	if err != nil {
+		return err
 	}
 	if h.TransitFamily == TransitFamilyWG0 && h.TransitInboundTag != "" {
 		return fmt.Errorf("xray: chain %d hop %d cannot specify transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
+	}
+	if h.TransitFamily == TransitFamilyWG0 && h.FallbackTransitInboundTag != "" {
+		return fmt.Errorf("xray: chain %d hop %d cannot specify fallback_transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
 	}
 	hopVN := nodesByID[h.NodeID]
 	tin, err := resolveEffectiveNodeTransitInbound(prevCoreType, hopVN, h.TransitFamily, h.TransitInboundTag, td)
@@ -962,7 +999,53 @@ func validateChainNodeHopTransit(
 	if h.TransitInboundTag == "" && tin.tag != "" {
 		h.TransitInboundTag = tin.tag
 	}
-	return validateChainTransitHop(*h, prevNode, hopVN, tin, chainID)
+	if err := validateChainTransitHop(*h, prevNode, hopVN, tin, chainID); err != nil {
+		return err
+	}
+	if h.FallbackTransitInboundTag == "" {
+		return nil
+	}
+	return validateFallbackChainNodeHopTransit(chainID, h, prevNode, hopVN, tin, td)
+}
+
+func resolvePrevTransitHopNode(chainID int64, prevHop, h *ChainHopConfig, nodesByID map[int64]validatedNode) (*NodeConfig, string, error) {
+	if prevHop == nil {
+		return nil, "", nil
+	}
+	if prevHop.Kind == ChainHopKindGateway && h.TransitFamily == TransitFamilyWG0 {
+		return nil, "", fmt.Errorf("xray: chain %d hop %d cannot use wg0 transit immediately after a gateway hop", chainID, h.HopOrder)
+	}
+	if prevHop.Kind == ChainHopKindNode {
+		prevVN := nodesByID[prevHop.NodeID]
+		prevCfg := prevVN.cfg
+		return &prevCfg, prevVN.coreType, nil
+	}
+	return nil, "", nil
+}
+
+func validateFallbackChainNodeHopTransit(
+	chainID int64,
+	h *ChainHopConfig,
+	prevNode *NodeConfig,
+	hopVN validatedNode,
+	primaryTin resolvedTransitInbound,
+	td transportDefaults,
+) error {
+	fbTin, err := resolveNodeTransitInbound(hopVN, h.FallbackTransitInboundTag, td)
+	if err != nil {
+		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
+	}
+	if !fbTin.enabled {
+		return fmt.Errorf("xray: chain %d hop %d references disabled fallback_transit_inbound_tag %q on node %q", chainID, h.HopOrder, fbTin.tag, hopVN.cfg.Name)
+	}
+	if fbTin.tag == primaryTin.tag {
+		return fmt.Errorf("xray: chain %d hop %d fallback_transit_inbound_tag %q must differ from primary transit inbound", chainID, h.HopOrder, fbTin.tag)
+	}
+	fbHop := *h
+	if IsPreferTransitFamily(fbHop.TransitFamily) {
+		fbHop.TransitFamily = TransitFamilyIPv4
+	}
+	return validateChainTransitHop(fbHop, prevNode, hopVN, fbTin, chainID)
 }
 
 func normalizeChainTransitFamily(family string) (string, error) {
@@ -1232,7 +1315,7 @@ func clientChainTarget(c validatedChain) chainRouteTarget {
 func chainHopTarget(c validatedChain, curHopOrder int) chainRouteTarget {
 	for i := curHopOrder + 1; i < len(c.hops); i++ {
 		if c.hops[i].Kind == ChainHopKindNode {
-			if IsPreferTransitFamily(c.hops[i].TransitFamily) {
+			if HopUsesBalancer(c.hops[i]) {
 				return chainRouteTarget{balancerTag: fmt.Sprintf("bal-c%d-h%d", c.cfg.ID, c.hops[i].HopOrder)}
 			}
 			return chainRouteTarget{outboundTag: fmt.Sprintf("hop-c%d-h%d", c.cfg.ID, c.hops[i].HopOrder)}
@@ -2003,8 +2086,8 @@ func (b *graphNodeBuilder) appendChainTargetOutbound(c validatedChain, curHopOrd
 	if nextIdx < len(c.hops) {
 		nextHop := c.hops[nextIdx]
 		nextVN := b.compiled.nodesByID[nextHop.NodeID]
-		if IsPreferTransitFamily(nextHop.TransitFamily) {
-			return b.appendPreferNextHopOutbounds(c.cfg.ID, nextHop, nextVN, lastGWTag)
+		if HopUsesBalancer(nextHop) {
+			return b.appendBalancedNextHopOutbounds(c.cfg.ID, nextHop, nextVN, lastGWTag)
 		}
 		tag := fmt.Sprintf("hop-c%d-h%d", c.cfg.ID, nextHop.HopOrder)
 		raw, err := b.buildNextHopOutbound(tag, nextHop, nextVN, lastGWTag)
@@ -2021,6 +2104,89 @@ func transitFamilyTagSuffix(concreteFamily string) string {
 		return "v6"
 	}
 	return "v4"
+}
+
+func (b *graphNodeBuilder) appendBalancedNextHopOutbounds(chainID int64, nextHop ChainHopConfig, nextVN validatedNode, dialerTag string) error {
+	fbTag := strings.TrimSpace(nextHop.FallbackTransitInboundTag)
+	if IsPreferTransitFamily(nextHop.TransitFamily) {
+		if fbTag == "" {
+			return b.appendPreferNextHopOutbounds(chainID, nextHop, nextVN, dialerTag)
+		}
+		return b.appendPreferWithFallbackInboundOutbounds(chainID, nextHop, nextVN, fbTag, dialerTag)
+	}
+	return b.appendFallbackInboundOutbounds(chainID, nextHop, nextVN, fbTag, dialerTag)
+}
+
+func (b *graphNodeBuilder) appendFallbackInboundOutbounds(chainID int64, nextHop ChainHopConfig, nextVN validatedNode, fbInboundTag, dialerTag string) error {
+	primaryTag := fmt.Sprintf("hop-c%d-h%d-pri", chainID, nextHop.HopOrder)
+	fallbackTag := fmt.Sprintf("hop-c%d-h%d-fb", chainID, nextHop.HopOrder)
+
+	primaryRaw, err := b.buildPublicNextHopOutboundForInbound(primaryTag, nextHop, nextVN, nextHop.TransitInboundTag, nextHop.TransitFamily, dialerTag)
+	if err != nil {
+		return err
+	}
+	fallbackRaw, err := b.buildPublicNextHopOutboundForInbound(fallbackTag, nextHop, nextVN, fbInboundTag, nextHop.TransitFamily, dialerTag)
+	if err != nil {
+		return err
+	}
+	if err := b.appendOutboundUnique(primaryTag, primaryRaw); err != nil {
+		return err
+	}
+	if err := b.appendOutboundUnique(fallbackTag, fallbackRaw); err != nil {
+		return err
+	}
+	balTag := fmt.Sprintf("bal-c%d-h%d", chainID, nextHop.HopOrder)
+	if err := b.appendBalancerUnique(BalancerConfig{
+		Tag:         balTag,
+		Selector:    []string{primaryTag},
+		Strategy:    &BalancerStrategyConfig{Type: "leastPing"},
+		FallbackTag: fallbackTag,
+	}); err != nil {
+		return err
+	}
+	b.observatorySubjects = append(b.observatorySubjects, primaryTag)
+	return nil
+}
+
+func (b *graphNodeBuilder) appendPreferWithFallbackInboundOutbounds(chainID int64, nextHop ChainHopConfig, nextVN validatedNode, fbInboundTag, dialerTag string) error {
+	primaryFam := PrimaryTransitFamily(nextHop.TransitFamily)
+	secondaryFam := FallbackTransitFamily(nextHop.TransitFamily)
+	primaryTag := fmt.Sprintf("hop-c%d-h%d-%s", chainID, nextHop.HopOrder, transitFamilyTagSuffix(primaryFam))
+	secondaryTag := fmt.Sprintf("hop-c%d-h%d-%s", chainID, nextHop.HopOrder, transitFamilyTagSuffix(secondaryFam))
+	fallbackTag := fmt.Sprintf("hop-c%d-h%d-fb", chainID, nextHop.HopOrder)
+
+	primaryRaw, err := b.buildPublicNextHopOutboundForInbound(primaryTag, nextHop, nextVN, nextHop.TransitInboundTag, primaryFam, dialerTag)
+	if err != nil {
+		return err
+	}
+	secondaryRaw, err := b.buildPublicNextHopOutboundForInbound(secondaryTag, nextHop, nextVN, nextHop.TransitInboundTag, secondaryFam, dialerTag)
+	if err != nil {
+		return err
+	}
+	fallbackRaw, err := b.buildPublicNextHopOutboundForInbound(fallbackTag, nextHop, nextVN, fbInboundTag, TransitFamilyIPv4, dialerTag)
+	if err != nil {
+		return err
+	}
+	if err := b.appendOutboundUnique(primaryTag, primaryRaw); err != nil {
+		return err
+	}
+	if err := b.appendOutboundUnique(secondaryTag, secondaryRaw); err != nil {
+		return err
+	}
+	if err := b.appendOutboundUnique(fallbackTag, fallbackRaw); err != nil {
+		return err
+	}
+	balTag := fmt.Sprintf("bal-c%d-h%d", chainID, nextHop.HopOrder)
+	if err := b.appendBalancerUnique(BalancerConfig{
+		Tag:         balTag,
+		Selector:    []string{primaryTag, secondaryTag},
+		Strategy:    &BalancerStrategyConfig{Type: "leastPing"},
+		FallbackTag: fallbackTag,
+	}); err != nil {
+		return err
+	}
+	b.observatorySubjects = append(b.observatorySubjects, primaryTag, secondaryTag)
+	return nil
 }
 
 func (b *graphNodeBuilder) appendPreferNextHopOutbounds(chainID int64, nextHop ChainHopConfig, nextVN validatedNode, dialerTag string) error {
@@ -2174,8 +2340,12 @@ func populateTransitDialSecurity(ep *transitDialEndpoint, nextVN validatedNode, 
 }
 
 func (b *graphNodeBuilder) buildPublicNextHopOutbound(tag string, nextHop ChainHopConfig, nextVN validatedNode, concreteFamily, dialerTag string) (json.RawMessage, error) {
+	return b.buildPublicNextHopOutboundForInbound(tag, nextHop, nextVN, nextHop.TransitInboundTag, concreteFamily, dialerTag)
+}
+
+func (b *graphNodeBuilder) buildPublicNextHopOutboundForInbound(tag string, nextHop ChainHopConfig, nextVN validatedNode, inboundTag, concreteFamily, dialerTag string) (json.RawMessage, error) {
 	td := b.compiled.defaults
-	tin, err := resolveNodeTransitInbound(nextVN, nextHop.TransitInboundTag, td)
+	tin, err := resolveNodeTransitInbound(nextVN, inboundTag, td)
 	if err != nil {
 		return nil, err
 	}

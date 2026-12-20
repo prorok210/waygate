@@ -1130,11 +1130,19 @@ func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 	dialers []json.RawMessage,
 	payloadCfg chainPayloadProbeConfig,
 ) server.ChainHopProbeResult {
+	isHAProxy := strings.EqualFold(strings.TrimSpace(anchorNode.CoreType), core.CoreTypeHAProxy)
+	fbTag := strings.TrimSpace(to.hop.FallbackTransitInboundTag)
+	if !isHAProxy && tf != xray.TransitFamilyWG0 && fbTag != "" {
+		if xray.IsPreferTransitFamily(tf) {
+			return c.probePreferWithFallbackInboundEdge(ctx, entryPort, clientInboundTag, hopOrder, anchorNode, from, to, tf, fbTag, dialers, payloadCfg)
+		}
+		return c.probeFallbackTransitInboundEdge(ctx, entryPort, clientInboundTag, hopOrder, anchorNode, from, to, tf, fbTag, dialers, payloadCfg)
+	}
 	if xray.IsPreferTransitFamily(tf) {
 		return c.probePreferTransitEdgeWithDialers(ctx, entryPort, clientInboundTag, hopOrder, anchorNode, from, to, tf, dialers, payloadCfg)
 	}
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
-	out := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, tf, dialers, payloadCfg)
+	out := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, to.hop.TransitInboundTag, tf, dialers, payloadCfg)
 	edge.Target = out.targetAddr
 	edge.OK = out.ok
 	edge.RTTMs = out.rttMs
@@ -1149,6 +1157,168 @@ func (c *chainServiceAdapter) probeSingleTransitEdgeWithDialers(
 		edge.Status = "failed"
 	}
 	return edge
+}
+
+func (c *chainServiceAdapter) probeFallbackTransitInboundEdge(
+	ctx context.Context,
+	entryPort int,
+	clientInboundTag string,
+	hopOrder int,
+	anchorNode store.Node,
+	from resolvedProbeHop,
+	to resolvedProbeHop,
+	tf string,
+	fbTag string,
+	dialers []json.RawMessage,
+	payloadCfg chainPayloadProbeConfig,
+) server.ChainHopProbeResult {
+	edge := newTransitionProbeResult(hopOrder, from, to, tf)
+	primaryTag := strings.TrimSpace(to.hop.TransitInboundTag)
+	if desc, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, primaryTag); ok && desc.Tag != "" {
+		primaryTag = desc.Tag
+	}
+	primaryLabel := firstNonEmptyProbeLabel(primaryTag, "primary")
+	primaryDesc := "primary"
+	if primaryTag != "" {
+		primaryDesc = "primary " + primaryTag
+	}
+
+	primary := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, to.hop.TransitInboundTag, tf, dialers, payloadCfg)
+	fallback := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, fbTag, tf, dialers, payloadCfg)
+
+	edge.TransitInboundTag = primaryTag
+	edge.FallbackTransitInboundTag = fbTag
+	assignPrimaryProbeOutcome(&edge, primary)
+	assignFallbackProbeOutcome(&edge, fallback)
+
+	switch {
+	case primary.ok:
+		applyHealthyPrimaryEdge(&edge, primary, tf, primaryLabel)
+	case fallback.ok:
+		applyDegradedFallbackEdge(&edge, fallback, tf, fbTag,
+			fmt.Sprintf("%s failed (%s); using fallback %s", primaryDesc, primary.errMsg, fbTag))
+	default:
+		applyFailedPairEdge(&edge, primary, fallback,
+			fmt.Sprintf("%s failed (%s); fallback %s failed (%s)", primaryDesc, primary.errMsg, fbTag, fallback.errMsg))
+	}
+	return edge
+}
+
+func (c *chainServiceAdapter) probePreferWithFallbackInboundEdge(
+	ctx context.Context,
+	entryPort int,
+	clientInboundTag string,
+	hopOrder int,
+	anchorNode store.Node,
+	from resolvedProbeHop,
+	to resolvedProbeHop,
+	tf string,
+	fbTag string,
+	dialers []json.RawMessage,
+	payloadCfg chainPayloadProbeConfig,
+) server.ChainHopProbeResult {
+	edge := newTransitionProbeResult(hopOrder, from, to, tf)
+	primaryFam := xray.PrimaryTransitFamily(tf)
+	secondaryFam := xray.FallbackTransitFamily(tf)
+	primaryTag := strings.TrimSpace(to.hop.TransitInboundTag)
+	if desc, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, primaryTag); ok && desc.Tag != "" {
+		primaryTag = desc.Tag
+	}
+	primaryLabel := firstNonEmptyProbeLabel(primaryTag, "primary")
+
+	primaryP := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, to.hop.TransitInboundTag, primaryFam, dialers, payloadCfg)
+	primaryS := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, to.hop.TransitInboundTag, secondaryFam, dialers, payloadCfg)
+	backup := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, fbTag, xray.TransitFamilyIPv4, dialers, payloadCfg)
+
+	edge.TransitInboundTag = primaryTag
+	edge.FallbackTransitInboundTag = fbTag
+	assignPrimaryProbeOutcome(&edge, primaryP)
+
+	switch {
+	case primaryP.ok:
+		assignFallbackProbeOutcome(&edge, backup)
+		applyHealthyPrimaryEdge(&edge, primaryP, primaryFam, primaryLabel)
+	case primaryS.ok:
+		assignFallbackProbeOutcome(&edge, primaryS)
+		applyDegradedFallbackEdge(&edge, primaryS, secondaryFam, primaryLabel,
+			fmt.Sprintf("primary %s failed (%s); using fallback %s", primaryFam, primaryP.errMsg, secondaryFam))
+	case backup.ok:
+		assignFallbackProbeOutcome(&edge, backup)
+		applyDegradedFallbackEdge(&edge, backup, xray.TransitFamilyIPv4, fbTag,
+			fmt.Sprintf("primary %s/%s failed (%s); using fallback %s", primaryFam, secondaryFam, primaryP.errMsg, fbTag))
+	default:
+		assignFallbackProbeOutcome(&edge, backup)
+		applyFailedPairEdge(&edge, primaryP, backup,
+			fmt.Sprintf("primary %s/%s failed (%s); fallback %s failed (%s)", primaryFam, secondaryFam, primaryP.errMsg, fbTag, backup.errMsg))
+		if primaryS.failureStage == proto.TransitProbeStagePayload {
+			edge.FailureStage = proto.TransitProbeStagePayload
+		}
+		edge.PayloadStall = edge.PayloadStall || primaryS.payloadStall
+		edge.BytesRead = max(edge.BytesRead, primaryS.bytesRead)
+	}
+	return edge
+}
+
+func firstNonEmptyProbeLabel(val, fallback string) string {
+	if strings.TrimSpace(val) != "" {
+		return strings.TrimSpace(val)
+	}
+	return fallback
+}
+
+func assignPrimaryProbeOutcome(edge *server.ChainHopProbeResult, out transitProbeOutcome) {
+	edge.PrimaryTarget = out.targetAddr
+	edge.PrimaryOK = probeBoolPtr(out.ok)
+	edge.PrimaryRTTMs = out.rttMs
+	edge.PrimaryError = out.errMsg
+	edge.PrimaryFailureStage = out.failureStage
+	edge.PrimaryBytesRead = out.bytesRead
+	edge.PrimaryPayloadStall = out.payloadStall
+}
+
+func assignFallbackProbeOutcome(edge *server.ChainHopProbeResult, out transitProbeOutcome) {
+	edge.FallbackTarget = out.targetAddr
+	edge.FallbackOK = probeBoolPtr(out.ok)
+	edge.FallbackRTTMs = out.rttMs
+	edge.FallbackError = out.errMsg
+	edge.FallbackFailureStage = out.failureStage
+	edge.FallbackBytesRead = out.bytesRead
+	edge.FallbackPayloadStall = out.payloadStall
+}
+
+func applyHealthyPrimaryEdge(edge *server.ChainHopProbeResult, primary transitProbeOutcome, activeFam, activeInbound string) {
+	edge.OK = true
+	edge.Degraded = false
+	edge.Status = "ok"
+	edge.ActiveFamily = activeFam
+	edge.ActiveTransitInboundTag = activeInbound
+	edge.Target = primary.targetAddr
+	edge.RTTMs = primary.rttMs
+	edge.BytesRead = primary.bytesRead
+}
+
+func applyDegradedFallbackEdge(edge *server.ChainHopProbeResult, fb transitProbeOutcome, activeFam, activeInbound, errMsg string) {
+	edge.OK = true
+	edge.Degraded = true
+	edge.Status = "degraded"
+	edge.ActiveFamily = activeFam
+	edge.ActiveTransitInboundTag = activeInbound
+	edge.Target = fb.targetAddr
+	edge.RTTMs = fb.rttMs
+	edge.BytesRead = fb.bytesRead
+	edge.Error = sanitizeShortError(errMsg)
+}
+
+func applyFailedPairEdge(edge *server.ChainHopProbeResult, primary, fallback transitProbeOutcome, errMsg string) {
+	edge.OK = false
+	edge.Degraded = false
+	edge.Status = "failed"
+	edge.Target = primary.targetAddr
+	edge.RTTMs = 0
+	edge.FailureStage = pickPreferFailureStage(primary, fallback)
+	edge.PayloadStall = primary.payloadStall || fallback.payloadStall
+	edge.BytesRead = max(primary.bytesRead, fallback.bytesRead)
+	edge.Error = sanitizeShortError(errMsg)
 }
 
 func (c *chainServiceAdapter) probePreferTransitEdgeWithDialers(
@@ -1167,8 +1337,8 @@ func (c *chainServiceAdapter) probePreferTransitEdgeWithDialers(
 	primaryFam := xray.PrimaryTransitFamily(tf)
 	fallbackFam := xray.FallbackTransitFamily(tf)
 
-	primary := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, primaryFam, dialers, payloadCfg)
-	fallback := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, fallbackFam, dialers, payloadCfg)
+	primary := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, to.hop.TransitInboundTag, primaryFam, dialers, payloadCfg)
+	fallback := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, to.hop.TransitInboundTag, fallbackFam, dialers, payloadCfg)
 
 	edge.PrimaryTarget = primary.targetAddr
 	edge.PrimaryOK = probeBoolPtr(primary.ok)
@@ -1233,11 +1403,12 @@ func (c *chainServiceAdapter) probeConcreteTransitTarget(
 	clientInboundTag string,
 	anchorNode store.Node,
 	to resolvedProbeHop,
+	inboundTag string,
 	concreteFamily string,
 	dialers []json.RawMessage,
 	payloadCfg chainPayloadProbeConfig,
 ) transitProbeOutcome {
-	req, addr, resolveErr := resolveTransitProbeTarget(entryPort, clientInboundTag, anchorNode, to, concreteFamily, dialers)
+	req, addr, resolveErr := resolveTransitProbeTarget(entryPort, clientInboundTag, anchorNode, to, inboundTag, concreteFamily, dialers)
 	if resolveErr != "" {
 		return transitProbeOutcome{targetAddr: addr, errMsg: resolveErr}
 	}
@@ -1272,6 +1443,7 @@ func resolveHopProbeEndpointMeta(
 	clientInboundTag string,
 	anchorNode store.Node,
 	to resolvedProbeHop,
+	inboundTag string,
 	tf string,
 ) (int, *core.TransitInboundDescriptor, bool) {
 	isL4Passthrough := strings.EqualFold(strings.TrimSpace(anchorNode.CoreType), core.CoreTypeHAProxy)
@@ -1282,7 +1454,7 @@ func resolveHopProbeEndpointMeta(
 	if tf == xray.TransitFamilyWG0 {
 		return port, nil, false
 	}
-	resolved, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, to.hop.TransitInboundTag)
+	resolved, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, inboundTag)
 	if !ok {
 		return port, nil, false
 	}
@@ -1297,10 +1469,11 @@ func resolveTransitProbeTarget(
 	clientInboundTag string,
 	anchorNode store.Node,
 	to resolvedProbeHop,
+	inboundTag string,
 	tf string,
 	dialers []json.RawMessage,
 ) (req proto.ProbeTransitRequest, targetAddr, errMsg string) {
-	port, tin, isL4Passthrough := resolveHopProbeEndpointMeta(entryPort, clientInboundTag, anchorNode, to, tf)
+	port, tin, isL4Passthrough := resolveHopProbeEndpointMeta(entryPort, clientInboundTag, anchorNode, to, inboundTag, tf)
 
 	var host string
 	switch tf {
@@ -1546,7 +1719,8 @@ func isUntouchedPersistedHop0(hops []store.ChainHop, prev *store.Chain) bool {
 	old := prev.Hops[0]
 	return cur.ID > 0 && cur.ChainID == prev.ID &&
 		strings.EqualFold(strings.TrimSpace(cur.TransitFamily), strings.TrimSpace(old.TransitFamily)) &&
-		strings.TrimSpace(cur.TransitInboundTag) == strings.TrimSpace(old.TransitInboundTag)
+		strings.TrimSpace(cur.TransitInboundTag) == strings.TrimSpace(old.TransitInboundTag) &&
+		strings.TrimSpace(cur.FallbackTransitInboundTag) == strings.TrimSpace(old.FallbackTransitInboundTag)
 }
 
 func (c *chainServiceAdapter) prepareAndValidateChain(ctx context.Context, chain *store.Chain) error {
@@ -1674,8 +1848,12 @@ func (c *chainServiceAdapter) validateAndNormalizeGatewayHop(
 	if strings.TrimSpace(h.TransitInboundTag) != "" {
 		return fmt.Errorf("%w: gateway hop %d must not set transit_inbound_tag", store.ErrInvalidInput, h.HopOrder)
 	}
+	if strings.TrimSpace(h.FallbackTransitInboundTag) != "" {
+		return fmt.Errorf("%w: gateway hop %d must not set fallback_transit_inbound_tag", store.ErrInvalidInput, h.HopOrder)
+	}
 	h.TransitFamily = xray.TransitFamilyAuto
 	h.TransitInboundTag = ""
+	h.FallbackTransitInboundTag = ""
 	h.TransitUUID = ""
 	return nil
 }
@@ -1712,16 +1890,17 @@ func (c *chainServiceAdapter) validateAndNormalizeNodeHop(
 		return nil, fmt.Errorf("%w: hop %d node %q is disabled", store.ErrInvalidInput, h.HopOrder, n.Name)
 	}
 
-	if trimmed := strings.TrimSpace(h.TransitInboundTag); trimmed != "" {
-		normTag, tagErr := xray.ValidateTransitInboundTag(trimmed)
-		if tagErr != nil {
-			return nil, fmt.Errorf("%w: %w", store.ErrInvalidInput, tagErr)
-		}
-		h.TransitInboundTag = normTag
-	} else {
-		h.TransitInboundTag = ""
+	normTag, err := normalizeAdapterTransitInboundTag(h.TransitInboundTag)
+	if err != nil {
+		return nil, err
 	}
-	tf, err := validateNodeHopTransit(prevNode, *n, idx, h.TransitFamily, h.TransitInboundTag, prevIsGateway, chain.Enabled)
+	h.TransitInboundTag = normTag
+	normFBTag, err := normalizeAdapterTransitInboundTag(h.FallbackTransitInboundTag)
+	if err != nil {
+		return nil, err
+	}
+	h.FallbackTransitInboundTag = normFBTag
+	tf, err := validateNodeHopTransit(prevNode, *n, idx, h.TransitFamily, h.TransitInboundTag, h.FallbackTransitInboundTag, prevIsGateway, chain.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -1894,13 +2073,14 @@ func storeChainToXrayChain(c store.Chain) xray.ChainConfig {
 			}
 		}
 		cc.Hops[i] = xray.ChainHopConfig{
-			HopOrder:          h.HopOrder,
-			Kind:              kind,
-			NodeID:            h.NodeIDValue(),
-			GatewayID:         h.GatewayIDValue(),
-			TransitFamily:     h.TransitFamily,
-			TransitInboundTag: h.TransitInboundTag,
-			TransitUUID:       h.TransitUUID,
+			HopOrder:                  h.HopOrder,
+			Kind:                      kind,
+			NodeID:                    h.NodeIDValue(),
+			GatewayID:                 h.GatewayIDValue(),
+			TransitFamily:             h.TransitFamily,
+			TransitInboundTag:         h.TransitInboundTag,
+			FallbackTransitInboundTag: h.FallbackTransitInboundTag,
+			TransitUUID:               h.TransitUUID,
 		}
 	}
 	return cc
@@ -1943,17 +2123,58 @@ func effectiveL4TargetPort(entryPort int, to store.Node) int {
 	return xray.DefaultPublicPort
 }
 
-func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily, transitInboundTag string, prevIsGateway, requireEnabled bool) (string, error) {
+func normalizeAdapterTransitInboundTag(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	normTag, tagErr := xray.ValidateTransitInboundTag(trimmed)
+	if tagErr != nil {
+		return "", fmt.Errorf("%w: %w", store.ErrInvalidInput, tagErr)
+	}
+	return normTag, nil
+}
+
+func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily, transitInboundTag, fallbackTransitInboundTag string, prevIsGateway, requireEnabled bool) (string, error) {
 	if idx == 0 {
-		if strings.TrimSpace(rawFamily) != "" {
-			return "", fmt.Errorf("%w: hop 0 must not set transit_family: transit_family applies to the incoming transit edge and must be set on the target hop (hop_order >= 1)", store.ErrInvalidInput)
-		}
-		if transitInboundTag != "" {
-			return "", fmt.Errorf("%w: hop 0 must not set transit_inbound_tag", store.ErrInvalidInput)
-		}
-		return xray.TransitFamilyIPv4, nil
+		return validateNodeHop0Transit(rawFamily, transitInboundTag, fallbackTransitInboundTag)
 	}
 	tf := normalizedNodeTransitFamily(rawFamily)
+	if err := validateNodeHopTransitPair(idx, tf, transitInboundTag, fallbackTransitInboundTag, prevIsGateway); err != nil {
+		return "", err
+	}
+	if !requireEnabled {
+		return tf, nil
+	}
+	if err := validateTransitFamilyNodes(from, to, tf, transitInboundTag); err != nil {
+		return "", err
+	}
+	if fallbackTransitInboundTag != "" {
+		fbFam := tf
+		if xray.IsPreferTransitFamily(fbFam) {
+			fbFam = xray.TransitFamilyIPv4
+		}
+		if err := validateTransitFamilyNodes(from, to, fbFam, fallbackTransitInboundTag); err != nil {
+			return "", err
+		}
+	}
+	return tf, nil
+}
+
+func validateNodeHop0Transit(rawFamily, transitInboundTag, fallbackTransitInboundTag string) (string, error) {
+	if strings.TrimSpace(rawFamily) != "" {
+		return "", fmt.Errorf("%w: hop 0 must not set transit_family: transit_family applies to the incoming transit edge and must be set on the target hop (hop_order >= 1)", store.ErrInvalidInput)
+	}
+	if transitInboundTag != "" {
+		return "", fmt.Errorf("%w: hop 0 must not set transit_inbound_tag", store.ErrInvalidInput)
+	}
+	if fallbackTransitInboundTag != "" {
+		return "", fmt.Errorf("%w: hop 0 must not set fallback_transit_inbound_tag", store.ErrInvalidInput)
+	}
+	return xray.TransitFamilyIPv4, nil
+}
+
+func validateNodeHopTransitPair(idx int, tf, transitInboundTag, fallbackTransitInboundTag string, prevIsGateway bool) error {
 	switch tf {
 	case xray.TransitFamilyIPv4,
 		xray.TransitFamilyIPv6,
@@ -1961,20 +2182,21 @@ func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily,
 		xray.TransitFamilyIPv4Prefer,
 		xray.TransitFamilyWG0:
 	default:
-		return "", fmt.Errorf("%w: unsupported transit_family %q", store.ErrInvalidInput, tf)
+		return fmt.Errorf("%w: unsupported transit_family %q", store.ErrInvalidInput, tf)
 	}
 	if tf == xray.TransitFamilyWG0 && transitInboundTag != "" {
-		return "", fmt.Errorf("%w: hop %d transit_inbound_tag must be empty when transit_family is 'wg0'", store.ErrInvalidInput, idx)
+		return fmt.Errorf("%w: hop %d transit_inbound_tag must be empty when transit_family is 'wg0'", store.ErrInvalidInput, idx)
+	}
+	if tf == xray.TransitFamilyWG0 && fallbackTransitInboundTag != "" {
+		return fmt.Errorf("%w: hop %d fallback_transit_inbound_tag must be empty when transit_family is 'wg0'", store.ErrInvalidInput, idx)
+	}
+	if fallbackTransitInboundTag != "" && fallbackTransitInboundTag == transitInboundTag {
+		return fmt.Errorf("%w: hop %d fallback_transit_inbound_tag must differ from transit_inbound_tag", store.ErrInvalidInput, idx)
 	}
 	if prevIsGateway && tf == xray.TransitFamilyWG0 {
-		return "", fmt.Errorf("%w: hop %d wg0 transit cannot immediately follow a gateway hop", store.ErrInvalidInput, idx)
+		return fmt.Errorf("%w: hop %d wg0 transit cannot immediately follow a gateway hop", store.ErrInvalidInput, idx)
 	}
-	if requireEnabled {
-		if err := validateTransitFamilyNodes(from, to, tf, transitInboundTag); err != nil {
-			return "", err
-		}
-	}
-	return tf, nil
+	return nil
 }
 
 func (c *chainServiceAdapter) validateChainGateway(ctx context.Context, chain *store.Chain) error {

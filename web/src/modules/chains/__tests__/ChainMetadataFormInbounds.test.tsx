@@ -22,6 +22,7 @@ const baseDraft: ChainDraft = {
       gatewayId: null,
       transitFamily: 'ipv4',
       transitInboundTag: '',
+      fallbackTransitInboundTag: '',
       transitUuid: '',
     },
   ],

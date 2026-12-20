@@ -2187,6 +2187,11 @@ export type components = {
         ChainEgressMode: "direct" | "gateway" | "blackhole";
         ChainHopDTO: {
             /**
+             * @description Optional backup named transit inbound slug on the same target node for hop-level transport failover (`""` disables backup transit failover). Must differ from the effective primary transit inbound and must be empty on hop 0, gateway hops, and `wg0` hops.
+             * @example
+             */
+            fallback_transit_inbound_tag: string;
+            /**
              * Format: int64
              * @example null
              */
@@ -2218,6 +2223,8 @@ export type components = {
             transit_uuid: string;
         };
         ChainHopInput: {
+            /** @description Optional backup named transit inbound slug on the same target node for hop-level transport failover (`""` or omitted disables backup transit failover). Must differ from the effective primary transit inbound and must be empty on `hop_order: 0`, gateway hops, and `wg0` hops. */
+            fallback_transit_inbound_tag?: string;
             /** Format: int64 */
             gateway_id?: number | null;
             hop_order?: number;
@@ -2235,12 +2242,14 @@ export type components = {
         ChainHopProbeResultDTO: {
             /** @description Concrete address family actively serving this edge (equals fallback family when degraded). */
             active_family?: components["schemas"]["ChainHopTransitFamily"];
+            /** @description Transit inbound identifier actively serving this edge (`"primary"` for the default primary inbound, or the named inbound slug). */
+            active_transit_inbound_tag?: string;
             /**
              * Format: int64
              * @description Payload bytes received during a payload-transfer probe before completion or failure.
              */
             bytes_read?: number;
-            /** @description True when primary family failed on a prefer hop and fallback family succeeded. */
+            /** @description True when the primary path failed and failover succeeded via the fallback address family or backup transit inbound. */
             degraded?: boolean;
             error?: string;
             failure_stage?: components["schemas"]["ChainProbeFailureStage"];
@@ -2253,6 +2262,8 @@ export type components = {
             /** Format: int64 */
             fallback_rtt_ms?: number;
             fallback_target?: string;
+            /** @description Backup transit inbound tag configured for this edge when backup transit failover is enabled. */
+            fallback_transit_inbound_tag?: string;
             /** Format: int64 */
             from_gateway_id: number | null;
             from_gateway_name: string | null;
@@ -2286,6 +2297,8 @@ export type components = {
             to_node_id: number | null;
             to_node_name: string | null;
             transit_family: components["schemas"]["ChainHopTransitFamily"];
+            /** @description Resolved primary transit inbound tag for this edge when configured with backup transit failover (`""` for default primary). */
+            transit_inbound_tag?: string;
             /** Format: int64 */
             via_gateway_id?: number;
             via_gateway_name?: string;
@@ -2305,7 +2318,7 @@ export type components = {
         ChainProbeResultDTO: {
             /** Format: int64 */
             chain_id: number;
-            /** @description True when all hops remain reachable but at least one prefer hop failed over to its fallback family. */
+            /** @description True when all hops remain reachable but at least one hop failed over to its fallback address family or backup transit inbound. */
             degraded?: boolean;
             error?: string;
             gateway_probe?: components["schemas"]["ProbeResultDTO"];

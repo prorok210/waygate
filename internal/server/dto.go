@@ -703,16 +703,17 @@ type GatewayDTO struct {
 
 // ChainHopDTO represents one ordered hop within a ChainDTO.
 type ChainHopDTO struct {
-	ID                int64  `json:"id"`
-	HopOrder          int    `json:"hop_order"`
-	Kind              string `json:"kind"`
-	NodeID            *int64 `json:"node_id"`
-	NodeName          string `json:"node_name"`
-	GatewayID         *int64 `json:"gateway_id"`
-	GatewayName       string `json:"gateway_name"`
-	TransitFamily     string `json:"transit_family"`
-	TransitInboundTag string `json:"transit_inbound_tag"`
-	TransitUUID       string `json:"transit_uuid"`
+	ID                        int64  `json:"id"`
+	HopOrder                  int    `json:"hop_order"`
+	Kind                      string `json:"kind"`
+	NodeID                    *int64 `json:"node_id"`
+	NodeName                  string `json:"node_name"`
+	GatewayID                 *int64 `json:"gateway_id"`
+	GatewayName               string `json:"gateway_name"`
+	TransitFamily             string `json:"transit_family"`
+	TransitInboundTag         string `json:"transit_inbound_tag"`
+	FallbackTransitInboundTag string `json:"fallback_transit_inbound_tag"`
+	TransitUUID               string `json:"transit_uuid"`
 }
 
 // ChainDTO represents a multi-hop proxy chain and its ordered hops.
@@ -1252,16 +1253,17 @@ func chainToDTO(c store.Chain, nodeNames, gatewayNames map[int64]string) ChainDT
 			}
 		}
 		hops = append(hops, ChainHopDTO{
-			ID:                h.ID,
-			HopOrder:          h.HopOrder,
-			Kind:              kind,
-			NodeID:            nodeIDPtr,
-			NodeName:          nodeName,
-			GatewayID:         gwIDPtr,
-			GatewayName:       gwName,
-			TransitFamily:     tf,
-			TransitInboundTag: h.TransitInboundTag,
-			TransitUUID:       h.TransitUUID,
+			ID:                        h.ID,
+			HopOrder:                  h.HopOrder,
+			Kind:                      kind,
+			NodeID:                    nodeIDPtr,
+			NodeName:                  nodeName,
+			GatewayID:                 gwIDPtr,
+			GatewayName:               gwName,
+			TransitFamily:             tf,
+			TransitInboundTag:         h.TransitInboundTag,
+			FallbackTransitInboundTag: h.FallbackTransitInboundTag,
+			TransitUUID:               h.TransitUUID,
 		})
 	}
 	var gwID *int64

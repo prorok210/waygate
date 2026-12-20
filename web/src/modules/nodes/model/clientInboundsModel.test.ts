@@ -207,6 +207,7 @@ describe('clientInboundsModel & validation', () => {
             gateway_name: '',
             transit_family: 'ipv4',
             transit_inbound_tag: '',
+            fallback_transit_inbound_tag: '',
             transit_uuid: '',
           },
         ],

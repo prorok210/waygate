@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { NodeDTO } from '@/api/types';
 import { MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
-import { type ChainDraft, buildCreateChainPayload, draftFromChain, isDraftDirty } from '../model/chainDraft';
+import {
+  type ChainDraft,
+  buildCreateChainPayload,
+  buildPatchChainPayload,
+  draftFromChain,
+  isDraftDirty,
+} from '../model/chainDraft';
 import { analyzeChainDraft } from '../model/graphValidation';
 import { resolveHopDisplayPort } from '../model/chainEntryPort';
 import {
@@ -114,6 +120,7 @@ function makeDraft(overrides: Partial<ChainDraft> = {}): ChainDraft {
         gatewayId: null,
         transitFamily: 'ipv4',
         transitInboundTag: '',
+        fallbackTransitInboundTag: '',
         transitUuid: '',
       },
       {
@@ -123,6 +130,7 @@ function makeDraft(overrides: Partial<ChainDraft> = {}): ChainDraft {
         gatewayId: null,
         transitFamily: 'ipv4',
         transitInboundTag: '',
+        fallbackTransitInboundTag: '',
         transitUuid: '',
       },
     ],
@@ -156,6 +164,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
           gatewayId: null,
           transitFamily: 'ipv4',
           transitInboundTag: '',
+          fallbackTransitInboundTag: '',
           transitUuid: '',
         },
         {
@@ -165,6 +174,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
           gatewayId: null,
           transitFamily: 'ipv4',
           transitInboundTag: 'sb-grpc',
+          fallbackTransitInboundTag: '',
           transitUuid: '',
         },
       ],
@@ -203,6 +213,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
           {
@@ -212,6 +223,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: 'missing-inb',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
         ],
@@ -231,6 +243,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
           {
@@ -240,6 +253,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: 'sb-off',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
         ],
@@ -259,6 +273,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
           {
@@ -268,6 +283,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'wg0',
             transitInboundTag: 'sb-grpc',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
         ],
@@ -287,6 +303,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: 'sb-grpc',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
         ],
@@ -324,6 +341,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
           gateway_name: '',
           transit_family: 'ipv4' as const,
           transit_inbound_tag: '',
+          fallback_transit_inbound_tag: '',
           transit_uuid: '',
         },
         {
@@ -336,6 +354,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
           gateway_name: '',
           transit_family: 'ipv4' as const,
           transit_inbound_tag: 'sb-grpc',
+          fallback_transit_inbound_tag: '',
           transit_uuid: '',
         },
       ],
@@ -374,6 +393,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
           {
@@ -383,6 +403,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: 'sb-grpc',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
         ],
@@ -424,6 +445,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
           gatewayId: null,
           transitFamily: 'ipv4',
           transitInboundTag: 'sb-grpc',
+          fallbackTransitInboundTag: '',
           transitUuid: '',
         },
         {
@@ -433,6 +455,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
           gatewayId: null,
           transitFamily: 'ipv4',
           transitInboundTag: 'alt-in',
+          fallbackTransitInboundTag: '',
           transitUuid: '',
         },
       ],
@@ -451,6 +474,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
           gatewayId: null,
           transitFamily: 'ipv4',
           transitInboundTag: '',
+          fallbackTransitInboundTag: '',
           transitUuid: '',
         },
         {
@@ -460,6 +484,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
           gatewayId: null,
           transitFamily: 'ipv4',
           transitInboundTag: 'sb-grpc',
+          fallbackTransitInboundTag: '',
           transitUuid: '',
         },
         {
@@ -469,6 +494,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
           gatewayId: null,
           transitFamily: 'ipv4',
           transitInboundTag: 'sb-grpc',
+          fallbackTransitInboundTag: '',
           transitUuid: '',
         },
       ],
@@ -502,6 +528,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
       gatewayId: null,
       transitFamily: 'ipv4' as const,
       transitInboundTag: '',
+      fallbackTransitInboundTag: '',
       transitUuid: '',
     };
     const hSb = {
@@ -511,6 +538,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
       gatewayId: null,
       transitFamily: 'ipv4' as const,
       transitInboundTag: '',
+      fallbackTransitInboundTag: '',
       transitUuid: '',
     };
 
@@ -648,6 +676,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
           {
@@ -657,6 +686,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
         ],
@@ -744,6 +774,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
           {
@@ -753,6 +784,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: 'alt-xhttp',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
         ],
@@ -765,5 +797,290 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
     );
     expect(badExplicit.valid).toBe(false);
     expect(badExplicit.issues.some((i) => /alt-xhttp/i.test(i.message))).toBe(true);
+  });
+
+  it('validates, sanitizes, and round-trips fallbackTransitInboundTag across all constraints', () => {
+    const xrayEntry: NodeDTO = {
+      ...MOCK_NODES[0]!,
+      id: 201,
+      name: 'xray-entry-fb',
+      core_type: 'xray',
+      public_ipv4: '198.51.100.21',
+      public_ipv6: '2001:db8::21',
+      wg_ip: '10.250.0.21',
+      transit_port: 8444,
+      transit_transport: 'xhttp',
+      core_config: { transit_port: 8444, transit_transport: 'xhttp' },
+      transit_inbounds: undefined,
+    };
+    const xrayExitWithBackup: NodeDTO = {
+      ...xrayPrimaryXhttpOnly,
+      id: 202,
+      name: 'xray-exit-fb',
+      public_domain: 'exit-fb.example.com',
+      transit_inbounds: [
+        ...getNodeTransitInbounds(xrayPrimaryXhttpOnly),
+        {
+          tag: 'ws-cdn',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'ws',
+          security_mode: 'none',
+          cdn_host: 'cdn.example.com',
+          cdn_port: 443,
+          listen_port: 8445,
+          listen_scope: 'public',
+          published_port: 443,
+          wire_tag_prefix: 'transit-ws-cdn',
+        },
+        {
+          tag: 'sb-grpc',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'grpc',
+          security_mode: 'reality',
+          listen_port: 8446,
+          listen_scope: 'public',
+          published_port: 8446,
+          wire_tag_prefix: 'transit-sb-grpc',
+        },
+        {
+          tag: 'ws-off',
+          is_default: false,
+          enabled: false,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'ws',
+          security_mode: 'none',
+          cdn_host: 'off.example.com',
+          cdn_port: 443,
+          listen_port: 8447,
+          listen_scope: 'public',
+          published_port: 443,
+          wire_tag_prefix: 'transit-ws-off',
+        },
+        {
+          tag: 'ws-no-host',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'ws',
+          security_mode: 'none',
+          listen_port: 8448,
+          listen_scope: 'public',
+          published_port: 8448,
+          wire_tag_prefix: 'transit-ws-no-host',
+        },
+        {
+          tag: 'alt-xhttp',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'xhttp',
+          security_mode: 'reality',
+          listen_port: 8449,
+          listen_scope: 'public',
+          published_port: 8449,
+          wire_tag_prefix: 'transit-alt-xhttp',
+        },
+      ],
+    };
+    const xrayNoDomain: NodeDTO = {
+      ...xrayExitWithBackup,
+      id: 203,
+      name: 'xray-no-domain',
+      public_domain: '',
+    };
+
+    const twoHop = (
+      entry: NodeDTO,
+      exit: NodeDTO,
+      overrides: Partial<ChainDraft['hops'][number]> = {},
+    ): ChainDraft =>
+      makeDraft({
+        hops: [
+          {
+            clientKey: 'h0',
+            kind: 'node',
+            nodeId: entry.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            fallbackTransitInboundTag: '',
+            transitUuid: '',
+          },
+          {
+            clientKey: 'h1',
+            kind: 'node',
+            nodeId: exit.id,
+            gatewayId: null,
+            transitFamily: 'ipv4',
+            transitInboundTag: '',
+            fallbackTransitInboundTag: 'ws-cdn',
+            transitUuid: '',
+            ...overrides,
+          },
+        ],
+      });
+
+    // Valid Xray -> Xray with Auto primary (xhttp) and ws-cdn backup.
+    expect(
+      analyzeChainDraft(twoHop(xrayEntry, xrayExitWithBackup), {
+        nodes: [xrayEntry, xrayExitWithBackup],
+        gateways: MOCK_GATEWAYS,
+        editingChainId: null,
+      }).valid,
+    ).toBe(true);
+
+    // Valid sing-box -> Xray with Auto primary (picks sb-grpc) and ws-cdn backup.
+    expect(
+      analyzeChainDraft(twoHop(singboxEntry, xrayExitWithBackup), {
+        nodes: [singboxEntry, xrayExitWithBackup],
+        gateways: MOCK_GATEWAYS,
+        editingChainId: null,
+      }).valid,
+    ).toBe(true);
+
+    // Rejects explicit primary == fallback.
+    const sameExplicit = analyzeChainDraft(
+      twoHop(xrayEntry, xrayExitWithBackup, {
+        transitInboundTag: 'ws-cdn',
+        fallbackTransitInboundTag: 'ws-cdn',
+      }),
+      { nodes: [xrayEntry, xrayExitWithBackup], gateways: MOCK_GATEWAYS, editingChainId: null },
+    );
+    expect(sameExplicit.valid).toBe(false);
+    expect(sameExplicit.issues.some((i) => /must differ/i.test(i.message))).toBe(true);
+
+    // Rejects auto-resolved primary == fallback on sing-box -> Xray (auto picks sb-grpc).
+    const sameAuto = analyzeChainDraft(
+      twoHop(singboxEntry, xrayExitWithBackup, {
+        transitInboundTag: '',
+        fallbackTransitInboundTag: 'sb-grpc',
+      }),
+      { nodes: [singboxEntry, xrayExitWithBackup], gateways: MOCK_GATEWAYS, editingChainId: null },
+    );
+    expect(sameAuto.valid).toBe(false);
+    expect(sameAuto.issues.some((i) => /must differ/i.test(i.message))).toBe(true);
+
+    // Rejects unknown, disabled, missing endpoint host, and incompatible sing-box -> Xray fallback.
+    for (const [entry, exit, ov, pattern] of [
+      [xrayEntry, xrayExitWithBackup, { fallbackTransitInboundTag: 'no-such' }, /does not exist/i],
+      [xrayEntry, xrayExitWithBackup, { fallbackTransitInboundTag: 'ws-off' }, /disabled/i],
+      [xrayEntry, xrayNoDomain, { fallbackTransitInboundTag: 'ws-no-host' }, /public_domain/i],
+      [singboxEntry, xrayExitWithBackup, { fallbackTransitInboundTag: 'alt-xhttp' }, /alt-xhttp/i],
+      [xrayEntry, xrayExitWithBackup, { transitFamily: 'wg0', fallbackTransitInboundTag: 'ws-cdn' }, /wg0/i],
+    ] as const) {
+      const res = analyzeChainDraft(twoHop(entry, exit, ov), {
+        nodes: [entry, exit],
+        gateways: MOCK_GATEWAYS,
+        editingChainId: null,
+      });
+      expect(res.valid).toBe(false);
+      expect(res.issues.some((i) => pattern.test(i.message))).toBe(true);
+    }
+
+    // Rejects fallback on hop 0.
+    const hop0Draft = makeDraft({
+      hops: [
+        {
+          clientKey: 'h0',
+          kind: 'node',
+          nodeId: xrayEntry.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: '',
+          fallbackTransitInboundTag: 'ws-cdn',
+          transitUuid: '',
+        },
+      ],
+    });
+    const hop0Res = analyzeChainDraft(hop0Draft, {
+      nodes: [xrayEntry],
+      gateways: MOCK_GATEWAYS,
+      editingChainId: null,
+    });
+    expect(hop0Res.valid).toBe(false);
+    expect(hop0Res.issues.some((i) => /entry hop/i.test(i.message))).toBe(true);
+
+    // sanitizeHopTransitInboundTags clears fallback on hop 0 and wg0.
+    const sanitized = sanitizeHopTransitInboundTags(
+      [
+        { ...hop0Draft.hops[0]!, fallbackTransitInboundTag: 'ws-cdn' },
+        { ...twoHop(xrayEntry, xrayExitWithBackup).hops[1]!, transitFamily: 'wg0' },
+      ],
+      new Map([
+        [xrayEntry.id, xrayEntry],
+        [xrayExitWithBackup.id, xrayExitWithBackup],
+      ]),
+    );
+    expect(sanitized[0]?.fallbackTransitInboundTag).toBe('');
+    expect(sanitized[1]?.fallbackTransitInboundTag).toBe('');
+
+    // draftFromChain / buildCreateChainPayload / buildPatchChainPayload / isDraftDirty round-trip.
+    const initialChain = {
+      id: 77,
+      name: 'xray-fb-chain',
+      label: 'Xray Backup',
+      entry_port: 0,
+      client_inbound_tag: '',
+      egress_mode: 'direct' as const,
+      gateway_id: null,
+      enabled: true,
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+      hops: [
+        {
+          id: 1,
+          hop_order: 0,
+          kind: 'node' as const,
+          node_id: xrayEntry.id,
+          node_name: xrayEntry.name,
+          gateway_id: null,
+          gateway_name: '',
+          transit_family: 'ipv4' as const,
+          transit_inbound_tag: '',
+          fallback_transit_inbound_tag: '',
+          transit_uuid: '',
+        },
+        {
+          id: 2,
+          hop_order: 1,
+          kind: 'node' as const,
+          node_id: xrayExitWithBackup.id,
+          node_name: xrayExitWithBackup.name,
+          gateway_id: null,
+          gateway_name: '',
+          transit_family: 'ipv4' as const,
+          transit_inbound_tag: '',
+          fallback_transit_inbound_tag: 'ws-cdn',
+          transit_uuid: '11111111-1111-4111-8111-111111111111',
+        },
+      ],
+    };
+    const persisted = draftFromChain(initialChain);
+    expect(persisted.hops[1]?.fallbackTransitInboundTag).toBe('ws-cdn');
+    expect(isDraftDirty(persisted, persisted)).toBe(false);
+    const cleared: ChainDraft = {
+      ...persisted,
+      hops: [persisted.hops[0]!, { ...persisted.hops[1]!, fallbackTransitInboundTag: '' }],
+    };
+    expect(isDraftDirty(cleared, persisted)).toBe(true);
+    expect(buildCreateChainPayload(persisted).hops[1]?.fallback_transit_inbound_tag).toBe('ws-cdn');
+    expect(
+      buildPatchChainPayload(cleared, initialChain).hops?.[1]?.fallback_transit_inbound_tag,
+    ).toBeUndefined();
+    expect(
+      buildPatchChainPayload(persisted, {
+        ...initialChain,
+        hops: [initialChain.hops[0]!, { ...initialChain.hops[1]!, fallback_transit_inbound_tag: '' }],
+      }).hops?.[1]?.fallback_transit_inbound_tag,
+    ).toBe('ws-cdn');
   });
 });

@@ -13,6 +13,7 @@ import { getNodeCoreType, isHAProxySourceHop, isWg0ForbiddenAt } from '../model/
 import { formatHopMetadataLine } from '../model/chainEntryPort';
 import { type ChainDragItemData, scaleSortableTransform } from '../model/dragHelpers';
 import { getHopGatewayOptions, getHopNodeOptions } from '../model/graphValidation';
+import { buildHopAfterKindChange } from '../model/hopOptions';
 import { type InlineProbeState, stateToDataAttr } from '../model/probeStates';
 import { getHopTransitInboundControlState } from '../model/hopTransitInboundControl';
 import { getNodeTransitInbounds } from '../model/transitInboundValidation';
@@ -127,13 +128,16 @@ export function CanvasHopNode({
   const {
     effective: effectiveTransit,
     showSelect: showTransitInboundSelect,
+    showFallbackSelect,
     showCreateAction: showCreateCompatibleAction,
+    effectivePrimaryTag,
   } = getHopTransitInboundControlState({
     index,
     isTerminating,
     hopKind: hop.kind,
     transitFamily: hop.transitFamily,
     transitInboundTag: hop.transitInboundTag,
+    fallbackTransitInboundTag: hop.fallbackTransitInboundTag,
     transitInboundsCount: transitInbounds.length,
     prevNode,
     selectedNode,
@@ -151,29 +155,7 @@ export function CanvasHopNode({
 
   const handleKindChange = (nextKind: ChainHopKind) => {
     if (index === 0 || nextKind === hop.kind) return;
-    if (nextKind === 'gateway') {
-      const firstGw = gatewayOptions.find((o) => !o.disabled)?.item ?? null;
-      onChange(index, {
-        ...hop,
-        kind: 'gateway',
-        nodeId: null,
-        gatewayId: firstGw ? firstGw.id : null,
-        transitFamily: 'auto',
-        transitInboundTag: '',
-        transitUuid: '',
-      });
-    } else {
-      const firstNode = nodeOptions.find((o) => !o.disabled)?.item ?? null;
-      onChange(index, {
-        ...hop,
-        kind: 'node',
-        nodeId: firstNode ? firstNode.id : null,
-        gatewayId: null,
-        transitFamily: 'ipv4',
-        transitInboundTag: '',
-        transitUuid: '',
-      });
-    }
+    onChange(index, buildHopAfterKindChange(hop, nextKind, nodeOptions, gatewayOptions));
   };
 
   const handleCardKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -337,13 +319,11 @@ export function CanvasHopNode({
         gatewayOptions={gatewayOptions}
         onKindChange={handleKindChange}
         onSelectNode={(nodeId) =>
-          onChange(index, {
-            ...hop,
-            nodeId,
-            transitInboundTag: '',
-          })
+          onChange(index, { ...hop, nodeId, transitInboundTag: '', fallbackTransitInboundTag: '' })
         }
-        onSelectGateway={(gatewayId) => onChange(index, { ...hop, gatewayId, transitInboundTag: '' })}
+        onSelectGateway={(gatewayId) =>
+          onChange(index, { ...hop, gatewayId, transitInboundTag: '', fallbackTransitInboundTag: '' })
+        }
       />
 
       <span
@@ -379,6 +359,7 @@ export function CanvasHopNode({
                   ...hop,
                   transitFamily: nextVal as ChainHopTransitFamily,
                   transitInboundTag: nextVal === 'wg0' ? '' : hop.transitInboundTag,
+                  fallbackTransitInboundTag: nextVal === 'wg0' ? '' : hop.fallbackTransitInboundTag,
                 })
               }
             >
@@ -398,12 +379,25 @@ export function CanvasHopNode({
         <CanvasHopTransitInboundSelect
           index={index}
           value={hop.transitInboundTag}
+          fallbackValue={hop.fallbackTransitInboundTag}
           transitInbounds={transitInbounds}
           resolvedInbound={effectiveTransit.descriptor}
           isAutoFallback={effectiveTransit.isAutoFallback}
+          showFallbackSelect={showFallbackSelect}
+          effectivePrimaryTag={effectivePrimaryTag}
           showCreateCompatibleAction={showCreateCompatibleAction}
           creatingCompatible={selectedNode !== undefined && creatingTransitNodeId === selectedNode.id}
-          onChange={(nextTag) => onChange(index, { ...hop, transitInboundTag: nextTag })}
+          onChange={(nextTag) =>
+            onChange(index, {
+              ...hop,
+              transitInboundTag: nextTag,
+              fallbackTransitInboundTag:
+                nextTag !== '' && nextTag === hop.fallbackTransitInboundTag
+                  ? ''
+                  : hop.fallbackTransitInboundTag,
+            })
+          }
+          onFallbackChange={(nextTag) => onChange(index, { ...hop, fallbackTransitInboundTag: nextTag })}
           onCreateCompatible={
             selectedNode && onCreateCompatibleTransit
               ? () => onCreateCompatibleTransit(selectedNode.id)

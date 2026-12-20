@@ -54,6 +54,7 @@ const THREE_HOPS: ChainHopDraft[] = [
     gatewayId: null,
     transitFamily: 'ipv4',
     transitInboundTag: '',
+    fallbackTransitInboundTag: '',
     transitUuid: '',
   },
   {
@@ -63,6 +64,7 @@ const THREE_HOPS: ChainHopDraft[] = [
     gatewayId: null,
     transitFamily: 'wg0',
     transitInboundTag: '',
+    fallbackTransitInboundTag: '',
     transitUuid: '',
   },
   {
@@ -72,6 +74,7 @@ const THREE_HOPS: ChainHopDraft[] = [
     gatewayId: 10,
     transitFamily: 'auto',
     transitInboundTag: '',
+    fallbackTransitInboundTag: '',
     transitUuid: '',
   },
 ];

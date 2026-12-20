@@ -138,6 +138,55 @@ const PREFER_DEGRADED_ON_STALL: ChainProbeResultDTO = {
   ],
 };
 
+const BACKUP_TRANSIT_DEGRADED_ON_STALL: ChainProbeResultDTO = {
+  chain_id: SAMPLE_CHAIN.id,
+  ok: true,
+  status: 'degraded',
+  degraded: true,
+  payload_probe: true,
+  payload_bytes: 65536,
+  error:
+    'primary transit failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using backup transit ws-cdn',
+  hops: [
+    {
+      hop_order: 1,
+      from_kind: 'node',
+      to_kind: 'node',
+      from_node_id: NODE_A.id,
+      from_gateway_id: null,
+      from_node_name: NODE_A.name,
+      from_gateway_name: null,
+      to_node_id: NODE_B.id,
+      to_gateway_id: null,
+      to_node_name: NODE_B.name,
+      to_gateway_name: null,
+      transit_family: 'ipv4',
+      active_family: 'ipv4',
+      transit_inbound_tag: '',
+      fallback_transit_inbound_tag: 'ws-cdn',
+      active_transit_inbound_tag: 'ws-cdn',
+      target: 'cdn.example.com:443',
+      ok: true,
+      status: 'degraded',
+      degraded: true,
+      rtt_ms: 41,
+      bytes_read: 65536,
+      primary_target: '198.51.100.20:8444',
+      primary_ok: false,
+      primary_failure_stage: 'payload',
+      primary_bytes_read: 16384,
+      primary_payload_stall: true,
+      primary_error: 'payload transfer stalled after 16384/65536 bytes: context deadline exceeded',
+      fallback_target: 'cdn.example.com:443',
+      fallback_ok: true,
+      fallback_rtt_ms: 41,
+      fallback_bytes_read: 65536,
+      error:
+        'primary transit failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using backup transit ws-cdn',
+    },
+  ],
+};
+
 const meta = preview.meta({
   title: 'Modules/Chains/ChainProbeTable',
   component: ChainProbeTable,
@@ -168,6 +217,12 @@ export const PayloadStallAndHandshakeFailure = meta.story({
 export const PreferFailoverOnPayloadStall = meta.story({
   args: {
     probeResult: PREFER_DEGRADED_ON_STALL,
+  },
+});
+
+export const BackupTransitFailoverOnPayloadStall = meta.story({
+  args: {
+    probeResult: BACKUP_TRANSIT_DEGRADED_ON_STALL,
   },
 });
 

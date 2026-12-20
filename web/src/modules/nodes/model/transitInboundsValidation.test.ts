@@ -221,6 +221,7 @@ describe('transitInboundsModel & validation', () => {
             gateway_name: '',
             transit_family: 'ipv4',
             transit_inbound_tag: '',
+            fallback_transit_inbound_tag: '',
             transit_uuid: '',
           },
           {
@@ -233,6 +234,7 @@ describe('transitInboundsModel & validation', () => {
             gateway_name: '',
             transit_family: 'ipv4',
             transit_inbound_tag: 'sb-vision',
+            fallback_transit_inbound_tag: '',
             transit_uuid: '',
           },
         ],
@@ -240,6 +242,37 @@ describe('transitInboundsModel & validation', () => {
     ];
     const counts = countBoundChainsByTransitInboundTag(21, chains);
     expect(counts.get('sb-vision')?.map((c) => c.name)).toEqual(['sb-to-xray-vision']);
+
+    const fallbackChains: ChainDTO[] = [
+      {
+        ...chains[0]!,
+        id: 2,
+        name: 'xray-to-xray-backup',
+        hops: [
+          chains[0]!.hops[0]!,
+          {
+            ...chains[0]!.hops[1]!,
+            transit_inbound_tag: '',
+            fallback_transit_inbound_tag: 'ws-cdn',
+          },
+        ],
+      },
+      {
+        ...chains[0]!,
+        id: 3,
+        name: 'xray-dup-tag',
+        hops: [
+          chains[0]!.hops[0]!,
+          {
+            ...chains[0]!.hops[1]!,
+            transit_inbound_tag: 'ws-cdn',
+            fallback_transit_inbound_tag: 'ws-cdn',
+          },
+        ],
+      },
+    ];
+    const fbCounts = countBoundChainsByTransitInboundTag(21, fallbackChains);
+    expect(fbCounts.get('ws-cdn')?.map((c) => c.name)).toEqual(['xray-to-xray-backup', 'xray-dup-tag']);
   });
 
   it('detects Managed ACME TLS on named transit_inbounds in hasNodeManagedAcmeTls', () => {

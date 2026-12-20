@@ -177,11 +177,15 @@ export function countBoundChainsByTransitInboundTag(
     for (const hop of chain.hops) {
       if (hop.kind !== 'node' || hop.node_id !== nodeId || hop.hop_order === 0) continue;
       if (hop.transit_family === 'wg0') continue;
-      const tag = (hop.transit_inbound_tag ?? '').trim();
-      const list = byTag.get(tag) ?? [];
-      if (!list.some((c) => c.id === chain.id)) {
-        list.push(chain);
-        byTag.set(tag, list);
+      const tags = [(hop.transit_inbound_tag ?? '').trim()];
+      const fbTag = (hop.fallback_transit_inbound_tag ?? '').trim();
+      if (fbTag !== '') tags.push(fbTag);
+      for (const tag of tags) {
+        const list = byTag.get(tag) ?? [];
+        if (!list.some((c) => c.id === chain.id)) {
+          list.push(chain);
+          byTag.set(tag, list);
+        }
       }
     }
   }
