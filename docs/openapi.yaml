@@ -5297,6 +5297,11 @@ components:
           type: boolean
           description: Latest reported running state of the active core on the node agent.
           example: true
+        traffic_stats_mode:
+          type: string
+          enum: [v2ray_api, clash_api, unavailable]
+          description: Active per-user traffic statistics source reported by `waygate-agent` (`v2ray_api` gRPC, `clash_api` `/connections`, or `unavailable`).
+          example: clash_api
         agent_version:
           type: string
           description: Latest reported `waygate-agent` version string.
@@ -10236,6 +10241,11 @@ components:
         enabled:
           type: boolean
           default: true
+        protocol:
+          type: string
+          enum: [vless, anytls]
+          default: vless
+          description: Transit listener protocol (`vless` default; `anytls` supported on `singbox` to `singbox` edges with TLS security and no VLESS transport fields).
         port:
           type: integer
           minimum: 1
@@ -10244,6 +10254,7 @@ components:
         transport:
           type: string
           enum: [vision, ws, grpc]
+          description: VLESS transit transport (must be omitted when `protocol` is `anytls`).
         security_mode:
           $ref: "#/components/schemas/XraySecurityMode"
         tls_cert_source:
@@ -10292,6 +10303,26 @@ components:
           type: string
         grpc_service_name:
           type: string
+        padding_scheme:
+          type: array
+          maxItems: 64
+          items:
+            type: string
+          description: Optional AnyTLS inbound padding scheme lines (valid only when `protocol` is `anytls`).
+        idle_session_check_interval:
+          type: string
+          description: Optional Go duration for outbound AnyTLS idle session checks (valid only when `protocol` is `anytls`).
+          example: 30s
+        idle_session_timeout:
+          type: string
+          description: Optional Go duration before closing idle outbound AnyTLS sessions (valid only when `protocol` is `anytls`).
+          example: 30s
+        min_idle_session:
+          type: integer
+          minimum: 0
+          maximum: 1024
+          description: Optional minimum warm idle outbound AnyTLS sessions (valid only when `protocol` is `anytls`).
+          example: 2
 
     NodeSubscriptionPreviewsDTO:
       type: object

@@ -386,6 +386,9 @@ func renderSingboxClientRules(grp xray.SingboxClientGroupPlan) []any {
 }
 
 func renderSingboxTransitInbound(tin xray.SingboxTransitInboundPlan, certsDir, publicDomain string) (map[string]any, error) {
+	if !tin.IsWG0 && firstNonEmpty(tin.Protocol, xray.ClientProtocolVLESS) == xray.ClientProtocolAnyTLS {
+		return renderSingboxAnyTLSTransitInbound(tin, certsDir, publicDomain)
+	}
 	users := make([]any, 0, len(tin.Users))
 	for _, u := range tin.Users {
 		uMap := map[string]any{
@@ -441,6 +444,39 @@ func renderSingboxTransitInbound(tin xray.SingboxTransitInboundPlan, certsDir, p
 	}
 	if tr := buildSingboxInboundTransport(tin.Transport, tin.WSPath, tin.WSHost, tin.GRPCServiceName); tr != nil {
 		m["transport"] = tr
+	}
+	return m, nil
+}
+
+func renderSingboxAnyTLSTransitInbound(tin xray.SingboxTransitInboundPlan, certsDir, publicDomain string) (map[string]any, error) {
+	users := make([]any, 0, len(tin.Users))
+	for _, u := range tin.Users {
+		users = append(users, map[string]any{
+			"name":     u.Email,
+			"password": u.ID,
+		})
+	}
+	tlsCfg, err := buildSingboxServerTLS(xray.SingboxInboundConfig{
+		Tag:           tin.Tag,
+		TLSCertSource: tin.TLSCertSource,
+		TLSCertFile:   tin.TLSCertFile,
+		TLSKeyFile:    tin.TLSKeyFile,
+		TLSSNI:        tin.TLSSNI,
+		TLSALPN:       tin.TLSALPN,
+	}, nil, certsDir, publicDomain)
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]any{
+		"type":        xray.ClientProtocolAnyTLS,
+		"tag":         tin.Tag,
+		"listen":      tin.Listen,
+		"listen_port": tin.Port,
+		"users":       users,
+		"tls":         tlsCfg,
+	}
+	if len(tin.PaddingScheme) > 0 {
+		m["padding_scheme"] = append([]string(nil), tin.PaddingScheme...)
 	}
 	return m, nil
 }
@@ -502,6 +538,9 @@ func buildSingboxOutboundsAndEndpoints(plan *xray.SingboxCompiledNodePlan) ([]an
 }
 
 func renderSingboxNextHopOutbound(nh xray.SingboxNextHopOutboundPlan) map[string]any {
+	if !nh.IsWG0 && firstNonEmpty(nh.Protocol, xray.ClientProtocolVLESS) == xray.ClientProtocolAnyTLS {
+		return renderSingboxAnyTLSNextHopOutbound(nh)
+	}
 	ob := map[string]any{
 		"type":            "vless",
 		"tag":             nh.Tag,
@@ -513,12 +552,7 @@ func renderSingboxNextHopOutbound(nh xray.SingboxNextHopOutboundPlan) map[string
 	if nh.IsWG0 {
 		return ob
 	}
-	switch nh.DomainStrategy {
-	case "UseIPv4":
-		ob["domain_resolver"] = map[string]any{"server": "local", "strategy": "ipv4_only"}
-	case "UseIPv6":
-		ob["domain_resolver"] = map[string]any{"server": "local", "strategy": "ipv6_only"}
-	}
+	applySingboxNextHopDomainResolver(ob, nh.DomainStrategy)
 	if nh.Transport == xray.TransitTransportVision {
 		ob["flow"] = xray.VLESSFlowVision
 	}
@@ -527,6 +561,37 @@ func renderSingboxNextHopOutbound(nh xray.SingboxNextHopOutboundPlan) map[string
 		ob["transport"] = tr
 	}
 	return ob
+}
+
+func renderSingboxAnyTLSNextHopOutbound(nh xray.SingboxNextHopOutboundPlan) map[string]any {
+	ob := map[string]any{
+		"type":        xray.ClientProtocolAnyTLS,
+		"tag":         nh.Tag,
+		"server":      nh.Address,
+		"server_port": nh.Port,
+		"password":    nh.UUID,
+		"tls":         buildSingboxNextHopTLS(nh),
+	}
+	applySingboxNextHopDomainResolver(ob, nh.DomainStrategy)
+	if nh.IdleSessionCheckInterval != "" {
+		ob["idle_session_check_interval"] = nh.IdleSessionCheckInterval
+	}
+	if nh.IdleSessionTimeout != "" {
+		ob["idle_session_timeout"] = nh.IdleSessionTimeout
+	}
+	if nh.MinIdleSession > 0 {
+		ob["min_idle_session"] = nh.MinIdleSession
+	}
+	return ob
+}
+
+func applySingboxNextHopDomainResolver(ob map[string]any, domainStrategy string) {
+	switch domainStrategy {
+	case "UseIPv4":
+		ob["domain_resolver"] = map[string]any{"server": "local", "strategy": "ipv4_only"}
+	case "UseIPv6":
+		ob["domain_resolver"] = map[string]any{"server": "local", "strategy": "ipv6_only"}
+	}
 }
 
 func buildSingboxNextHopTLS(nh xray.SingboxNextHopOutboundPlan) map[string]any {

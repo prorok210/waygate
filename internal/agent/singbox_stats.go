@@ -26,7 +26,25 @@ const (
 	grpcMethodExperimentalV2RayQueryStats = "/experimental.v2rayapi.StatsService/QueryStats"
 
 	defaultSingboxClashAPITimeout = 3 * time.Second
+	maxClashTrackedConns          = 16384
+	maxClashTrackedUsers          = 4096
 )
+
+// ClashConnectionSample describes one active client connection reported by clash_api /connections.
+type ClashConnectionSample struct {
+	ID       string
+	Email    string
+	SourceIP string
+	LastSeen int64
+	Upload   int64
+	Download int64
+}
+
+// SingboxClashConnectionsClient is an optional SingboxStatsClient interface returning
+// parsed active connections for both online IP tracking and per-user traffic accounting.
+type SingboxClashConnectionsClient interface {
+	QueryClashConnections(ctx context.Context, clashAddr, clashSecret string) ([]ClashConnectionSample, error)
+}
 
 // SingboxBuildTags describes compile-time API tags inspected from `sing-box version`.
 type SingboxBuildTags struct {
@@ -262,7 +280,10 @@ type clashConnectionsPayload struct {
 }
 
 type clashConnectionItem struct {
+	ID       string `json:"id"`
 	Start    string `json:"start"`
+	Upload   int64  `json:"upload"`
+	Download int64  `json:"download"`
 	Metadata struct {
 		SourceIP string `json:"sourceIP"`
 		AuthUser string `json:"authUser"`
@@ -271,6 +292,14 @@ type clashConnectionItem struct {
 }
 
 func (c *defaultSingboxStatsClient) QueryUserOnlineIPs(ctx context.Context, clashAddr, clashSecret string) ([]proto.UserOnlineIP, error) {
+	samples, err := c.QueryClashConnections(ctx, clashAddr, clashSecret)
+	if err != nil {
+		return nil, err
+	}
+	return aggregateClashOnlineIPsFromSamples(samples), nil
+}
+
+func (c *defaultSingboxStatsClient) QueryClashConnections(ctx context.Context, clashAddr, clashSecret string) ([]ClashConnectionSample, error) {
 	if err := ValidateLoopbackAddr(clashAddr); err != nil {
 		return nil, err
 	}
@@ -310,22 +339,73 @@ func (c *defaultSingboxStatsClient) QueryUserOnlineIPs(ctx context.Context, clas
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil, fmt.Errorf("agent: decode clash_api /connections response: %w", err)
 	}
-	return aggregateClashOnlineIPs(payload.Connections, c.clock().UTC().Unix()), nil
+	return parseClashConnectionSamples(payload.Connections, c.clock().UTC().Unix()), nil
 }
 
-func aggregateClashOnlineIPs(conns []clashConnectionItem, fallbackTS int64) []proto.UserOnlineIP {
+func parseClashConnectionSamples(conns []clashConnectionItem, fallbackTS int64) []ClashConnectionSample {
 	if len(conns) == 0 {
 		return nil
 	}
-	byEmail := make(map[string]proto.UserOnlineIP)
+	out := make([]ClashConnectionSample, 0, len(conns))
 	for _, conn := range conns {
-		entry, ok := parseClashConnectionOnlineIP(conn, fallbackTS)
-		if !ok {
+		email := strings.TrimSpace(conn.Metadata.AuthUser)
+		if email == "" {
+			email = strings.TrimSpace(conn.Metadata.User)
+		}
+		if email == "" || isProtectedUserEmail(email) || validateEmail(email) != nil {
 			continue
 		}
-		prev, exists := byEmail[entry.Email]
-		if !exists || entry.LastSeen > prev.LastSeen || (entry.LastSeen == prev.LastSeen && entry.IP < prev.IP) {
-			byEmail[entry.Email] = entry
+		lastSeen := parseClashConnectionLastSeen(conn.Start, fallbackTS)
+		up := max(conn.Upload, 0)
+		down := max(conn.Download, 0)
+		var sourceIP string
+		if addr, err := netip.ParseAddr(strings.TrimSpace(conn.Metadata.SourceIP)); err == nil {
+			addr = addr.Unmap()
+			if addr.IsValid() && !addr.IsLoopback() && !addr.IsUnspecified() {
+				sourceIP = addr.String()
+			}
+		}
+		out = append(out, ClashConnectionSample{
+			ID:       strings.TrimSpace(conn.ID),
+			Email:    email,
+			SourceIP: sourceIP,
+			LastSeen: lastSeen,
+			Upload:   up,
+			Download: down,
+		})
+	}
+	return out
+}
+
+func parseClashConnectionLastSeen(rawStart string, fallbackTS int64) int64 {
+	lastSeen := fallbackTS
+	if start := strings.TrimSpace(rawStart); start != "" {
+		if parsed, perr := time.Parse(time.RFC3339Nano, start); perr == nil {
+			lastSeen = parsed.UTC().Unix()
+		}
+	}
+	if lastSeen < 0 {
+		return 0
+	}
+	return lastSeen
+}
+
+func aggregateClashOnlineIPsFromSamples(samples []ClashConnectionSample) []proto.UserOnlineIP {
+	if len(samples) == 0 {
+		return nil
+	}
+	byEmail := make(map[string]proto.UserOnlineIP)
+	for _, s := range samples {
+		if s.SourceIP == "" {
+			continue
+		}
+		prev, exists := byEmail[s.Email]
+		if !exists || s.LastSeen > prev.LastSeen || (s.LastSeen == prev.LastSeen && s.SourceIP < prev.IP) {
+			byEmail[s.Email] = proto.UserOnlineIP{
+				Email:    s.Email,
+				IP:       s.SourceIP,
+				LastSeen: s.LastSeen,
+			}
 		}
 	}
 	if len(byEmail) == 0 {
@@ -346,36 +426,284 @@ func aggregateClashOnlineIPs(conns []clashConnectionItem, fallbackTS int64) []pr
 	return out
 }
 
-func parseClashConnectionOnlineIP(conn clashConnectionItem, fallbackTS int64) (proto.UserOnlineIP, bool) {
-	email := strings.TrimSpace(conn.Metadata.AuthUser)
-	if email == "" {
-		email = strings.TrimSpace(conn.Metadata.User)
+type clashConnBaseline struct {
+	email    string
+	upload   int64
+	download int64
+	lastSeen int64
+}
+
+type clashUserEpochTotal struct {
+	uplink          int64
+	downlink        int64
+	lastSeen        int64
+	lastObservedSeq uint64
+}
+
+type clashTrafficDeltaSnapshot struct {
+	deltas    []proto.UserTrafficDelta
+	nextConns map[string]clashConnBaseline
+	epoch     uint64
+}
+
+// clashConnectionTrafficTracker tracks monotonic per-connection upload/download counters
+// from clash_api /connections with bounded state, deterministic eviction, and restart handling.
+type clashConnectionTrafficTracker struct {
+	mu           sync.Mutex
+	conns        map[string]clashConnBaseline
+	userTotals   map[string]clashUserEpochTotal
+	lastInstance string
+	epoch        uint64
+	observeSeq   uint64
+	maxConns     int
+	maxUsers     int
+}
+
+func newClashConnectionTrafficTracker() *clashConnectionTrafficTracker {
+	return &clashConnectionTrafficTracker{
+		conns:      make(map[string]clashConnBaseline),
+		userTotals: make(map[string]clashUserEpochTotal),
+		maxConns:   maxClashTrackedConns,
+		maxUsers:   maxClashTrackedUsers,
 	}
-	if email == "" || isProtectedUserEmail(email) || validateEmail(email) != nil {
-		return proto.UserOnlineIP{}, false
+}
+
+func (t *clashConnectionTrafficTracker) Reset() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.epoch++
+	t.observeSeq = 0
+	t.conns = make(map[string]clashConnBaseline)
+	t.userTotals = make(map[string]clashUserEpochTotal)
+	t.lastInstance = ""
+}
+
+func (t *clashConnectionTrafficTracker) SyncInstance(instanceID string) {
+	id := strings.TrimSpace(instanceID)
+	if id == "" {
+		return
 	}
-	addr, err := netip.ParseAddr(strings.TrimSpace(conn.Metadata.SourceIP))
-	if err != nil {
-		return proto.UserOnlineIP{}, false
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.lastInstance != "" && id != t.lastInstance {
+		t.epoch++
+		t.observeSeq = 0
+		t.conns = make(map[string]clashConnBaseline)
+		t.userTotals = make(map[string]clashUserEpochTotal)
 	}
-	addr = addr.Unmap()
-	if !addr.IsValid() || addr.IsLoopback() || addr.IsUnspecified() {
-		return proto.UserOnlineIP{}, false
-	}
-	lastSeen := fallbackTS
-	if start := strings.TrimSpace(conn.Start); start != "" {
-		if parsed, perr := time.Parse(time.RFC3339Nano, start); perr == nil {
-			lastSeen = parsed.UTC().Unix()
+	t.lastInstance = id
+}
+
+func (t *clashConnectionTrafficTracker) computeStep(samples []ClashConnectionSample) (map[string]clashConnBaseline, map[string]clashUserEpochTotal) {
+	currentConns := make(map[string]clashConnBaseline, len(samples))
+	for _, s := range samples {
+		if s.ID == "" || s.Email == "" || isProtectedUserEmail(s.Email) || validateEmail(s.Email) != nil {
+			continue
+		}
+		curUp := max(s.Upload, 0)
+		curDown := max(s.Download, 0)
+		curLastSeen := s.LastSeen
+		if existing, dup := currentConns[s.ID]; dup {
+			curUp = max(curUp, existing.upload)
+			curDown = max(curDown, existing.download)
+			curLastSeen = max(curLastSeen, existing.lastSeen)
+		}
+		currentConns[s.ID] = clashConnBaseline{
+			email:    s.Email,
+			upload:   curUp,
+			download: curDown,
+			lastSeen: curLastSeen,
 		}
 	}
-	if lastSeen < 0 {
-		lastSeen = 0
+
+	nextConns := capTrackedClashConns(currentConns, t.conns, t.maxConns)
+	deltas := make(map[string]clashUserEpochTotal)
+	for id, cur := range nextConns {
+		dUp, dDown := clashConnDelta(t.conns[id], cur)
+		if dUp > 0 || dDown > 0 {
+			entry := deltas[cur.email]
+			entry.uplink = saturatingAddInt64(entry.uplink, dUp)
+			entry.downlink = saturatingAddInt64(entry.downlink, dDown)
+			entry.lastSeen = max(entry.lastSeen, cur.lastSeen)
+			deltas[cur.email] = entry
+		}
 	}
-	return proto.UserOnlineIP{
-		Email:    email,
-		IP:       addr.String(),
-		LastSeen: lastSeen,
-	}, true
+	return nextConns, deltas
+}
+
+func clashConnDelta(prev, cur clashConnBaseline) (int64, int64) {
+	if prev.email == "" || prev.email != cur.email {
+		return cur.upload, cur.download
+	}
+	dUp := cur.upload
+	if cur.upload >= prev.upload {
+		dUp = cur.upload - prev.upload
+	}
+	dDown := cur.download
+	if cur.download >= prev.download {
+		dDown = cur.download - prev.download
+	}
+	return dUp, dDown
+}
+
+func (t *clashConnectionTrafficTracker) ObserveCumulative(instanceID string, samples []ClashConnectionSample) []proto.UserTrafficDelta {
+	id := strings.TrimSpace(instanceID)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id != "" {
+		if t.lastInstance != "" && id != t.lastInstance {
+			t.epoch++
+			t.observeSeq = 0
+			t.conns = make(map[string]clashConnBaseline)
+			t.userTotals = make(map[string]clashUserEpochTotal)
+		}
+		t.lastInstance = id
+	}
+	nextConns, deltas := t.computeStep(samples)
+	t.conns = nextConns
+	t.observeSeq++
+	for _, cur := range nextConns {
+		if tot, exists := t.userTotals[cur.email]; exists {
+			tot.lastObservedSeq = t.observeSeq
+			t.userTotals[cur.email] = tot
+		}
+	}
+	for email, d := range deltas {
+		tot := t.userTotals[email]
+		tot.uplink = saturatingAddInt64(tot.uplink, d.uplink)
+		tot.downlink = saturatingAddInt64(tot.downlink, d.downlink)
+		tot.lastSeen = max(tot.lastSeen, d.lastSeen)
+		tot.lastObservedSeq = t.observeSeq
+		t.userTotals[email] = tot
+	}
+	evictOldestClashUsers(t.userTotals, t.maxUsers)
+	return sortedClashUserTotals(t.userTotals)
+}
+
+func (t *clashConnectionTrafficTracker) PrepareDeltas(samples []ClashConnectionSample) clashTrafficDeltaSnapshot {
+	t.mu.Lock()
+	epoch := t.epoch
+	nextConns, deltas := t.computeStep(samples)
+	t.mu.Unlock()
+	return clashTrafficDeltaSnapshot{
+		deltas:    sortedClashUserTotals(deltas),
+		nextConns: nextConns,
+		epoch:     epoch,
+	}
+}
+
+func (t *clashConnectionTrafficTracker) Commit(snap clashTrafficDeltaSnapshot) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.epoch != snap.epoch {
+		return
+	}
+	t.conns = snap.nextConns
+}
+
+func sortedClashUserTotals(m map[string]clashUserEpochTotal) []proto.UserTrafficDelta {
+	if len(m) == 0 {
+		return []proto.UserTrafficDelta{}
+	}
+	emails := make([]string, 0, len(m))
+	for email := range m {
+		emails = append(emails, email)
+	}
+	sort.Strings(emails)
+	out := make([]proto.UserTrafficDelta, 0, len(emails))
+	for _, email := range emails {
+		tot := m[email]
+		if tot.uplink > 0 || tot.downlink > 0 {
+			out = append(out, proto.UserTrafficDelta{
+				Email:         email,
+				UplinkBytes:   tot.uplink,
+				DownlinkBytes: tot.downlink,
+			})
+		}
+	}
+	return out
+}
+
+func capTrackedClashConns(currentConns, prevConns map[string]clashConnBaseline, limit int) map[string]clashConnBaseline {
+	if limit <= 0 || len(currentConns) <= limit {
+		return currentConns
+	}
+	type connEntry struct {
+		id       string
+		lastSeen int64
+	}
+	sortNewestFirst := func(entries []connEntry) {
+		sort.Slice(entries, func(i, j int) bool {
+			if entries[i].lastSeen != entries[j].lastSeen {
+				return entries[i].lastSeen > entries[j].lastSeen
+			}
+			return entries[i].id < entries[j].id
+		})
+	}
+
+	keptEntries := make([]connEntry, 0, min(len(currentConns), len(prevConns)))
+	newEntries := make([]connEntry, 0, len(currentConns))
+	for id, cur := range currentConns {
+		entry := connEntry{id: id, lastSeen: cur.lastSeen}
+		if _, existed := prevConns[id]; existed {
+			keptEntries = append(keptEntries, entry)
+		} else {
+			newEntries = append(newEntries, entry)
+		}
+	}
+
+	capped := make(map[string]clashConnBaseline, limit)
+	if len(keptEntries) > limit {
+		sortNewestFirst(keptEntries)
+		keptEntries = keptEntries[:limit]
+	}
+	for _, entry := range keptEntries {
+		capped[entry.id] = currentConns[entry.id]
+	}
+
+	remaining := limit - len(capped)
+	if remaining > 0 && len(newEntries) > 0 {
+		sortNewestFirst(newEntries)
+		if remaining > len(newEntries) {
+			remaining = len(newEntries)
+		}
+		for _, entry := range newEntries[:remaining] {
+			capped[entry.id] = currentConns[entry.id]
+		}
+	}
+	return capped
+}
+
+func evictOldestClashUsers(users map[string]clashUserEpochTotal, limit int) {
+	if limit <= 0 || len(users) <= limit {
+		return
+	}
+	type userEntry struct {
+		email           string
+		lastObservedSeq uint64
+		lastSeen        int64
+	}
+	entries := make([]userEntry, 0, len(users))
+	for email, v := range users {
+		entries = append(entries, userEntry{
+			email:           email,
+			lastObservedSeq: v.lastObservedSeq,
+			lastSeen:        v.lastSeen,
+		})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].lastObservedSeq != entries[j].lastObservedSeq {
+			return entries[i].lastObservedSeq < entries[j].lastObservedSeq
+		}
+		if entries[i].lastSeen != entries[j].lastSeen {
+			return entries[i].lastSeen < entries[j].lastSeen
+		}
+		return entries[i].email < entries[j].email
+	})
+	drop := len(users) - limit
+	for i := range drop {
+		delete(users, entries[i].email)
+	}
 }
 
 func withBoundedTimeout(ctx context.Context, maxTimeout time.Duration) (context.Context, context.CancelFunc) {

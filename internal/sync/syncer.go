@@ -1831,15 +1831,18 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 	coreUnconfigured, coreRunning, ver, hash := snapshotCoreRuntimeMeta(coreType, spec, node, health)
 	installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores)
 	agentVersion := strings.TrimSpace(health.AgentVersion)
+	statsMode, hasStatsMode := normalizeReportedTrafficStatsMode(coreUnconfigured, health, mresp)
 	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
-		LastSeenAt:         now,
-		AgentVersion:       agentVersion,
-		LastXrayVersion:    ver,
-		LastCoreVersion:    ver,
-		LastConfigHash:     hash,
-		InstalledCoresJSON: installedJSON,
-		HasInstalledCores:  hasInstalled,
-		CoreRunning:        coreRunning,
+		LastSeenAt:          now,
+		AgentVersion:        agentVersion,
+		LastXrayVersion:     ver,
+		LastCoreVersion:     ver,
+		LastConfigHash:      hash,
+		InstalledCoresJSON:  installedJSON,
+		HasInstalledCores:   hasInstalled,
+		CoreRunning:         coreRunning,
+		TrafficStatsMode:    statsMode,
+		HasTrafficStatsMode: hasStatsMode,
 	})
 
 	traffic, activeUsers, trafficSnap, onlineIPs, err := s.collectSnapshotTrafficAndOnlineIPs(
@@ -1964,6 +1967,19 @@ func (s *ClusterSyncer) fetchAgentHealthAndMetrics(ctx context.Context, node *st
 		return nil, nil, fmt.Errorf("sync: fetch metrics node %q: %w", node.Name, err)
 	}
 	return health, mresp, nil
+}
+
+func normalizeReportedTrafficStatsMode(coreUnconfigured bool, health *proto.HealthResponse, mresp *proto.MetricsResponse) (string, bool) {
+	if coreUnconfigured {
+		return "", true
+	}
+	raw := firstNonEmpty(strings.TrimSpace(mresp.TrafficStatsMode), strings.TrimSpace(health.TrafficStatsMode))
+	switch strings.ToLower(raw) {
+	case proto.TrafficStatsModeV2RayAPI, proto.TrafficStatsModeClashAPI, proto.TrafficStatsModeUnavailable:
+		return strings.ToLower(raw), true
+	default:
+		return "", false
+	}
 }
 
 func (s *ClusterSyncer) collectSnapshotTrafficAndOnlineIPs(

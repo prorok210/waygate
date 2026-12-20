@@ -46,7 +46,8 @@ export function NodeOverviewTab({
   const showActiveUsers =
     coreConfigured &&
     (coreStatus.coreType === 'xray' ||
-      (coreStatus.coreType === 'singbox' && resolveSingboxTelemetrySupport(node).v2rayApi));
+      (coreStatus.coreType === 'singbox' &&
+        resolveSingboxTelemetrySupport(node).statsMode !== 'unavailable'));
   const isCoreLive = node.enabled && coreStatus.running;
 
   const diskSummary = classifyDiskUsage(latest_metrics);

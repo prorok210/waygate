@@ -189,7 +189,11 @@ export function TransitInboundsSection({
                   isStaged={Boolean(savedCoreConfig) && isTransitInboundStagedDiff(item, savedInbounds)}
                   disabled={item.enabled === false}
                   port={item.port}
-                  transport={item.transport || 'vision'}
+                  transport={
+                    coreKind === 'singbox' && 'protocol' in item && item.protocol === 'anytls'
+                      ? 'anytls'
+                      : item.transport || 'vision'
+                  }
                   securityMode={sec}
                   sni={sni}
                   cdnHost={item.cdn_host}

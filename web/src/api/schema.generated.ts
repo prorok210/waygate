@@ -3866,6 +3866,12 @@ export type components = {
             reality_short_id: string;
             /** @example exit.example.com */
             reality_sni: string;
+            /**
+             * @description Active per-user traffic statistics source reported by `waygate-agent` (`v2ray_api` gRPC, `clash_api` `/connections`, or `unavailable`).
+             * @example clash_api
+             * @enum {string}
+             */
+            traffic_stats_mode?: "v2ray_api" | "clash_api" | "unavailable";
             /** @description Core-agnostic projection of inter-node transit listeners available on this node (primary default transit inbound `tag: ""` followed by named `core_config.transit_inbounds[]` on Xray and sing-box nodes; empty array on `haproxy` and `none` nodes). */
             transit_inbounds?: components["schemas"]["TransitInboundDescriptor"][];
             /** @example 8444 */
@@ -4883,11 +4889,34 @@ export type components = {
             /** @default true */
             enabled: boolean;
             grpc_service_name?: string;
+            /**
+             * @description Optional Go duration for outbound AnyTLS idle session checks (valid only when `protocol` is `anytls`).
+             * @example 30s
+             */
+            idle_session_check_interval?: string;
+            /**
+             * @description Optional Go duration before closing idle outbound AnyTLS sessions (valid only when `protocol` is `anytls`).
+             * @example 30s
+             */
+            idle_session_timeout?: string;
             label?: string;
+            /**
+             * @description Optional minimum warm idle outbound AnyTLS sessions (valid only when `protocol` is `anytls`).
+             * @example 2
+             */
+            min_idle_session?: number;
             /** @enum {string} */
             none_listen_addr?: "127.0.0.1" | "::1";
+            /** @description Optional AnyTLS inbound padding scheme lines (valid only when `protocol` is `anytls`). */
+            padding_scheme?: string[];
             /** @example 8445 */
             port: number;
+            /**
+             * @description Transit listener protocol (`vless` default; `anytls` supported on `singbox` to `singbox` edges with TLS security and no VLESS transport fields).
+             * @default vless
+             * @enum {string}
+             */
+            protocol: "vless" | "anytls";
             reality_dest?: string;
             /** @enum {string} */
             reality_mode?: "self_steal" | "external";
@@ -4902,7 +4931,10 @@ export type components = {
             tls_cert_source?: components["schemas"]["XrayTLSCertSource"];
             tls_key_file?: string;
             tls_sni?: string;
-            /** @enum {string} */
+            /**
+             * @description VLESS transit transport (must be omitted when `protocol` is `anytls`).
+             * @enum {string}
+             */
             transport?: "vision" | "ws" | "grpc";
             ws_host?: string;
             ws_path?: string;

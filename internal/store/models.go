@@ -55,6 +55,7 @@ type Node struct {
 	AgentVersion         string // latest reported waygate-agent version
 	InstalledCoresJSON   string // JSON array of proto.InstalledCoreInfo (default "[]")
 	CoreRunning          bool   // latest reported active core running state
+	TrafficStatsMode     string // latest reported traffic stats mode ("", "v2ray_api", "clash_api", "unavailable")
 	RealityMode          string // "self_steal" | "external"
 	RealitySNI           string
 	RealityDest          string
@@ -91,14 +92,16 @@ type NodeFilter struct {
 // NodeRuntimeStatus captures runtime telemetry fields reported by waygate-agent
 // without mutating administrative node configuration or last_error.
 type NodeRuntimeStatus struct {
-	LastSeenAt         time.Time
-	AgentVersion       string
-	LastXrayVersion    string
-	LastCoreVersion    string
-	LastConfigHash     string
-	InstalledCoresJSON string
-	HasInstalledCores  bool
-	CoreRunning        bool
+	LastSeenAt          time.Time
+	AgentVersion        string
+	LastXrayVersion     string
+	LastCoreVersion     string
+	LastConfigHash      string
+	InstalledCoresJSON  string
+	HasInstalledCores   bool
+	CoreRunning         bool
+	TrafficStatsMode    string
+	HasTrafficStatsMode bool
 }
 
 // User represents a row in the users table (person/account).

@@ -96,3 +96,31 @@ export const RussianLocale: Story = {
   ...PopulatedXray,
   globals: { locale: 'ru' },
 };
+
+export const SingboxWithAnytls: Story = {
+  args: {
+    coreKind: 'singbox',
+    node: { ...EXIT_NODE, name: 'sb-exit-spec', core_type: 'singbox' },
+    chains: [],
+    coreConfig: {
+      transit_inbounds: [
+        {
+          tag: 'anytls-8445',
+          label: 'AnyTLS Transit',
+          enabled: true,
+          port: 8445,
+          protocol: 'anytls',
+          security_mode: 'tls',
+          tls_cert_source: 'managed_acme',
+          tls_sni: 'anytls-tr.example.com',
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByTestId('singbox-transit-inbounds-spec-list')).toBeVisible();
+    await expect(canvas.getByText('anytls-8445')).toBeVisible();
+    await expect(canvas.getByText('anytls')).toBeVisible();
+  },
+};

@@ -289,3 +289,113 @@ export const BackupTransitRussianLocale = meta.story({
     await expect(canvas.getByTestId('hop-fallback-transit-inbound-1')).toHaveTextContent(/sb-vision-8445/);
   },
 });
+
+const SB_EXIT_ANYTLS: NodeDTO = {
+  ...SB_ENTRY,
+  id: 405,
+  name: 'sb-exit-anytls',
+  public_ipv4: '198.51.100.45',
+  transit_inbounds: [
+    {
+      tag: '',
+      is_default: true,
+      enabled: true,
+      protocol: 'vless',
+      network: 'tcp',
+      transport: 'vision',
+      security_mode: 'reality',
+      listen_port: 8444,
+      listen_scope: 'public',
+      published_port: 8444,
+      wire_tag_prefix: 'transit',
+    },
+    {
+      tag: 'anytls-8445',
+      label: 'AnyTLS TLS',
+      is_default: false,
+      enabled: true,
+      protocol: 'anytls',
+      network: 'tcp',
+      transport: 'anytls',
+      security_mode: 'tls',
+      listen_port: 8445,
+      listen_scope: 'public',
+      published_port: 8445,
+      sni: 'anytls.example.com',
+      wire_tag_prefix: 'transit-anytls-8445',
+    },
+  ],
+};
+
+function renderEdge(prev: NodeDTO, next: NodeDTO, transitInboundTag: string) {
+  const nodes = [prev, next];
+  const draft: ChainDraft = {
+    name: 'anytls-edge-story',
+    label: 'AnyTLS edge',
+    entryPort: 0,
+    clientInboundTag: '',
+    egressMode: 'direct',
+    gatewayId: null,
+    enabled: true,
+    hops: [
+      {
+        clientKey: 'h0',
+        kind: 'node',
+        nodeId: prev.id,
+        gatewayId: null,
+        transitFamily: 'ipv4',
+        transitInboundTag: '',
+        fallbackTransitInboundTag: '',
+        transitUuid: '',
+      },
+      {
+        clientKey: 'h1',
+        kind: 'node',
+        nodeId: next.id,
+        gatewayId: null,
+        transitFamily: 'ipv4',
+        transitInboundTag,
+        fallbackTransitInboundTag: '',
+        transitUuid: '',
+      },
+    ],
+  };
+  const analysis = analyzeChainDraft(draft, { nodes, gateways: MOCK_GATEWAYS, editingChainId: null });
+  return (
+    <DndContext>
+      <ChainCanvas
+        draft={draft}
+        analysis={analysis}
+        nodes={nodes}
+        gateways={MOCK_GATEWAYS}
+        defaultContainerWidth={1040}
+        draggingHopIdx={null}
+        isDragging={false}
+        dropSlot={null}
+        dropCardIdx={null}
+        creatingTransitNodeId={null}
+        onAddHop={fn()}
+        onHopChange={fn()}
+        onMoveLeft={fn()}
+        onMoveRight={fn()}
+        onRemoveHop={fn()}
+      />
+    </DndContext>
+  );
+}
+
+export const SingboxToSingboxAnytls = meta.story({
+  render: () => renderEdge(SB_ENTRY, SB_EXIT_ANYTLS, 'anytls-8445'),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('hop-transit-inbound-1')).toHaveTextContent(/anytls-8445/);
+    await expect(canvas.getByText(/Routing graph valid/i)).toBeVisible();
+  },
+});
+
+export const XrayToSingboxAnytlsRejected = meta.story({
+  render: () => renderEdge(XRAY_EXIT_XHTTP_ONLY, SB_EXIT_ANYTLS, 'anytls-8445'),
+  play: async ({ canvas }) => {
+    const alerts = canvas.getAllByRole('alert');
+    await expect(alerts.some((el) => /anytls/i.test(el.textContent ?? ''))).toBe(true);
+  },
+});

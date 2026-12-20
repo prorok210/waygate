@@ -30,19 +30,32 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
   );
   const globals = useMemo(() => resolveSingboxGlobalValues(coreConfig), [coreConfig]);
   const telemetry = useMemo(() => resolveSingboxTelemetrySupport(node), [node]);
-  const statsEndpoints = [
-    telemetry.v2rayApi ? '127.0.0.1:10085' : null,
-    telemetry.clashApi ? '127.0.0.1:9090' : null,
-  ].filter((ep): ep is string => ep !== null);
-  const statsNote = !telemetry.tagsKnown
-    ? t('nodes.coreTab.singboxTagsPendingNote')
-    : !telemetry.v2rayApi && !telemetry.clashApi
-      ? t('nodes.coreTab.singboxBothDisabledNote')
-      : !telemetry.v2rayApi
-        ? t('nodes.coreTab.singboxTrafficDisabledNote')
-        : !telemetry.clashApi
-          ? t('nodes.coreTab.singboxClashDisabledNote')
-          : null;
+  const missingBothBuildTags = telemetry.tagsKnown && !telemetry.v2rayApi && !telemetry.clashApi;
+  const statsEndpoints =
+    telemetry.statsMode === 'unavailable'
+      ? []
+      : [
+          telemetry.statsMode === 'v2ray_api' || telemetry.v2rayApi ? '127.0.0.1:10085' : null,
+          telemetry.statsMode === 'clash_api' || telemetry.clashApi ? '127.0.0.1:9090' : null,
+        ].filter((ep): ep is string => ep !== null);
+  const statsModeLabel =
+    telemetry.statsMode === 'v2ray_api'
+      ? t('nodes.coreTab.singboxStatsModeV2Ray')
+      : telemetry.statsMode === 'clash_api'
+        ? t('nodes.coreTab.singboxStatsModeClash')
+        : t('nodes.coreTab.singboxStatsModeUnavailable');
+  const statsNote =
+    telemetry.statsMode === 'unavailable'
+      ? missingBothBuildTags
+        ? t('nodes.coreTab.singboxBothDisabledNote')
+        : t('nodes.coreTab.singboxStatsDisabledConfigNote')
+      : !telemetry.tagsKnown
+        ? t('nodes.coreTab.singboxTagsPendingNote')
+        : telemetry.statsMode === 'clash_api'
+          ? t('nodes.coreTab.singboxClashStatsNote')
+          : !telemetry.clashApi
+            ? t('nodes.coreTab.singboxClashDisabledNote')
+            : null;
 
   const domainStrategyValue =
     globals.domain_strategy === 'auto' ? t('nodes.coreTab.autoValue') : globals.domain_strategy;
@@ -125,17 +138,33 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
                 {globals.log_level}
               </span>
             </SpecRow>
-            <SpecRow label={t('nodes.coreSetup.singboxCaps.userStats')}>
+            <SpecRow label={t('nodes.coreTab.singboxStatsModeLabel')}>
               <div className="flex flex-col items-end gap-0.5 text-right">
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  <Pill
+                    size="xs"
+                    data-testid="singbox-stats-mode-badge"
+                    className={cn(
+                      'border-transparent',
+                      telemetry.statsMode === 'v2ray_api'
+                        ? 'bg-ok-tint text-ok'
+                        : telemetry.statsMode === 'clash_api'
+                          ? 'bg-info-tint text-info'
+                          : 'bg-muted-tint text-fg-muted',
+                    )}
+                  >
+                    {statsModeLabel}
+                  </Pill>
+                </div>
                 {statsEndpoints.length > 0 ? (
                   <span translate="no" className="type-mono-sm text-fg">
                     {statsEndpoints.join(' · ')}
                   </span>
-                ) : (
+                ) : missingBothBuildTags ? (
                   <span className="text-[0.8125rem] text-fg-secondary">
                     {t('nodes.coreTab.singboxStatsUnavailable')}
                   </span>
-                )}
+                ) : null}
                 {statsNote ? (
                   <span
                     data-testid="singbox-spec-telemetry-note"

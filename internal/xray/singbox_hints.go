@@ -59,32 +59,44 @@ func parseSingboxCoreHints(n NodeConfig) (parsedNodeHints, error) {
 }
 
 func singboxTransitInboundToParsed(tin SingboxTransitInboundConfig) parsedTransitInbound {
+	proto := tin.EffectiveProtocol()
+	wsPath := ""
+	grpcSvc := ""
+	if proto == ClientProtocolVLESS {
+		wsPath = firstSubNonEmpty(tin.WSPath, SingboxDefaultTransitWSPath)
+		grpcSvc = firstSubNonEmpty(tin.GRPCServiceName, SingboxDefaultTransitGRPC)
+	}
 	return parsedTransitInbound{
-		tag:              tin.Tag,
-		label:            tin.Label,
-		enabled:          tin.EffectiveEnabled(),
-		port:             tin.Port,
-		transport:        tin.EffectiveTransport(),
-		securityMode:     tin.EffectiveSecurityMode(),
-		realityMode:      tin.RealityMode,
-		realitySNI:       tin.RealitySNI,
-		realityDest:      tin.RealityDest,
-		coverTLSPort:     tin.CoverTLSPort,
-		shortIDs:         append([]string(nil), tin.ShortIDs...),
-		fingerprint:      tin.ClientFingerprint,
-		tlsCertSource:    tin.TLSCertSource,
-		tlsACMEChallenge: tin.TLSACMEChallenge,
-		tlsCertFile:      tin.TLSCertFile,
-		tlsKeyFile:       tin.TLSKeyFile,
-		tlsSNI:           tin.TLSSNI,
-		tlsALPN:          append([]string(nil), tin.TLSALPN...),
-		noneListenAddr:   tin.NoneListenAddr,
-		cdnHost:          tin.CDNHost,
-		cdnHostIsIP:      tin.CDNHost != "" && IsPublicEndpointIP(tin.CDNHost),
-		cdnPort:          tin.CDNPort,
-		wsPath:           firstSubNonEmpty(tin.WSPath, SingboxDefaultTransitWSPath),
-		wsHost:           tin.WSHost,
-		grpcServiceName:  firstSubNonEmpty(tin.GRPCServiceName, SingboxDefaultTransitGRPC),
+		tag:                      tin.Tag,
+		label:                    tin.Label,
+		enabled:                  tin.EffectiveEnabled(),
+		protocol:                 proto,
+		port:                     tin.Port,
+		transport:                tin.EffectiveTransport(),
+		securityMode:             tin.EffectiveSecurityMode(),
+		realityMode:              tin.RealityMode,
+		realitySNI:               tin.RealitySNI,
+		realityDest:              tin.RealityDest,
+		coverTLSPort:             tin.CoverTLSPort,
+		shortIDs:                 append([]string(nil), tin.ShortIDs...),
+		fingerprint:              tin.ClientFingerprint,
+		tlsCertSource:            tin.TLSCertSource,
+		tlsACMEChallenge:         tin.TLSACMEChallenge,
+		tlsCertFile:              tin.TLSCertFile,
+		tlsKeyFile:               tin.TLSKeyFile,
+		tlsSNI:                   tin.TLSSNI,
+		tlsALPN:                  append([]string(nil), tin.TLSALPN...),
+		noneListenAddr:           tin.NoneListenAddr,
+		cdnHost:                  tin.CDNHost,
+		cdnHostIsIP:              tin.CDNHost != "" && IsPublicEndpointIP(tin.CDNHost),
+		cdnPort:                  tin.CDNPort,
+		wsPath:                   wsPath,
+		wsHost:                   tin.WSHost,
+		grpcServiceName:          grpcSvc,
+		paddingScheme:            append([]string(nil), tin.PaddingScheme...),
+		idleSessionCheckInterval: tin.IdleSessionCheckInterval,
+		idleSessionTimeout:       tin.IdleSessionTimeout,
+		minIdleSession:           tin.MinIdleSession,
 	}
 }
 

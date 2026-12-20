@@ -6,6 +6,7 @@ import { stableJson } from '../../model/configSyntax';
 import type {
   TransitInboundCoreKind,
   TransitInboundDraft,
+  TransitInboundProtocol,
   TransitInboundTransport,
 } from '../../model/transitInboundsModel';
 import { validateTransitInboundDraft } from '../../model/transitInboundsValidation';
@@ -75,6 +76,7 @@ export function TransitInboundDrawer({
           { value: 'grpc', label: 'gRPC' },
         ];
 
+  const isAnytls = coreKind === 'singbox' && draft.protocol === 'anytls';
   const showDisableBoundWarn = !draft.enabled && boundChains.length > 0;
 
   return (
@@ -169,29 +171,60 @@ export function TransitInboundDrawer({
             />
           </FormField>
 
-          <FormField
-            id={`${idPrefix}-transport`}
-            label={t('transitInbounds.transportLabel')}
-            error={visibleErrors.transport}
-          >
-            <Select
+          {coreKind === 'singbox' ? (
+            <FormField id={`${idPrefix}-protocol`} label={t('transitInbounds.protocolLabel')}>
+              <Select
+                id={`${idPrefix}-protocol`}
+                data-testid="transit-inbound-protocol-select"
+                value={draft.protocol}
+                onValueChange={(val) => {
+                  const nextProto: TransitInboundProtocol = val === 'anytls' ? 'anytls' : 'vless';
+                  setDraft((p) => ({
+                    ...p,
+                    protocol: nextProto,
+                    security_mode: nextProto === 'anytls' ? 'tls' : p.security_mode,
+                  }));
+                }}
+                options={[
+                  { value: 'vless', label: t('transitInbounds.protocolVless') },
+                  { value: 'anytls', label: t('transitInbounds.protocolAnytls') },
+                ]}
+              />
+            </FormField>
+          ) : null}
+
+          {!isAnytls ? (
+            <FormField
               id={`${idPrefix}-transport`}
-              value={draft.transport}
-              onValueChange={(val) => setDraft((p) => ({ ...p, transport: val as TransitInboundTransport }))}
-              options={transportOptions}
-            />
-          </FormField>
+              label={t('transitInbounds.transportLabel')}
+              error={visibleErrors.transport}
+            >
+              <Select
+                id={`${idPrefix}-transport`}
+                value={draft.transport}
+                onValueChange={(val) =>
+                  setDraft((p) => ({ ...p, transport: val as TransitInboundTransport }))
+                }
+                options={transportOptions}
+              />
+            </FormField>
+          ) : null}
 
           <FormField id={`${idPrefix}-security`} label={t('transitInbounds.securityLabel')}>
             <Select
               id={`${idPrefix}-security`}
-              value={draft.security_mode}
+              disabled={isAnytls}
+              value={isAnytls ? 'tls' : draft.security_mode}
               onValueChange={(val) => setDraft((p) => ({ ...p, security_mode: val as XraySecurityMode }))}
-              options={[
-                { value: 'reality', label: t('cores.xrayForm.securityModeReality') },
-                { value: 'tls', label: t('cores.xrayForm.securityModeTls') },
-                { value: 'none', label: t('cores.xrayForm.securityModeNone') },
-              ]}
+              options={
+                isAnytls
+                  ? [{ value: 'tls', label: t('cores.xrayForm.securityModeTls') }]
+                  : [
+                      { value: 'reality', label: t('cores.xrayForm.securityModeReality') },
+                      { value: 'tls', label: t('cores.xrayForm.securityModeTls') },
+                      { value: 'none', label: t('cores.xrayForm.securityModeNone') },
+                    ]
+              }
             />
           </FormField>
 
@@ -207,6 +240,10 @@ export function TransitInboundDrawer({
             </label>
           </div>
         </div>
+
+        {isAnytls ? (
+          <InlineAlertBanner severity="info" message={t('transitInbounds.anytlsTlsOnlyHint')} />
+        ) : null}
 
         <TransitInboundDrawerFields
           idPrefix={idPrefix}

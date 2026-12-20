@@ -48,30 +48,35 @@ type SingboxCoreConfig struct {
 
 // SingboxTransitInboundConfig configures an additional named sing-box transit listener.
 type SingboxTransitInboundConfig struct {
-	Tag               string   `json:"tag"`
-	Label             string   `json:"label,omitempty"`
-	Enabled           *bool    `json:"enabled,omitempty"`
-	Port              int      `json:"port"`
-	Transport         string   `json:"transport,omitempty"`
-	SecurityMode      string   `json:"security_mode,omitempty"`
-	TLSCertSource     string   `json:"tls_cert_source,omitempty"`
-	TLSACMEChallenge  string   `json:"tls_acme_challenge,omitempty"`
-	TLSCertFile       string   `json:"tls_cert_file,omitempty"`
-	TLSKeyFile        string   `json:"tls_key_file,omitempty"`
-	TLSSNI            string   `json:"tls_sni,omitempty"`
-	TLSALPN           []string `json:"tls_alpn,omitempty"`
-	RealityMode       string   `json:"reality_mode,omitempty"`
-	RealitySNI        string   `json:"reality_sni,omitempty"`
-	RealityDest       string   `json:"reality_dest,omitempty"`
-	CoverTLSPort      int      `json:"cover_tls_port,omitempty"`
-	ShortIDs          []string `json:"short_ids,omitempty"`
-	ClientFingerprint string   `json:"client_fingerprint,omitempty"`
-	NoneListenAddr    string   `json:"none_listen_addr,omitempty"`
-	CDNHost           string   `json:"cdn_host,omitempty"`
-	CDNPort           int      `json:"cdn_port,omitempty"`
-	WSPath            string   `json:"ws_path,omitempty"`
-	WSHost            string   `json:"ws_host,omitempty"`
-	GRPCServiceName   string   `json:"grpc_service_name,omitempty"`
+	Tag                      string   `json:"tag"`
+	Label                    string   `json:"label,omitempty"`
+	Enabled                  *bool    `json:"enabled,omitempty"`
+	Protocol                 string   `json:"protocol,omitempty"`
+	Port                     int      `json:"port"`
+	Transport                string   `json:"transport,omitempty"`
+	SecurityMode             string   `json:"security_mode,omitempty"`
+	TLSCertSource            string   `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge         string   `json:"tls_acme_challenge,omitempty"`
+	TLSCertFile              string   `json:"tls_cert_file,omitempty"`
+	TLSKeyFile               string   `json:"tls_key_file,omitempty"`
+	TLSSNI                   string   `json:"tls_sni,omitempty"`
+	TLSALPN                  []string `json:"tls_alpn,omitempty"`
+	RealityMode              string   `json:"reality_mode,omitempty"`
+	RealitySNI               string   `json:"reality_sni,omitempty"`
+	RealityDest              string   `json:"reality_dest,omitempty"`
+	CoverTLSPort             int      `json:"cover_tls_port,omitempty"`
+	ShortIDs                 []string `json:"short_ids,omitempty"`
+	ClientFingerprint        string   `json:"client_fingerprint,omitempty"`
+	NoneListenAddr           string   `json:"none_listen_addr,omitempty"`
+	CDNHost                  string   `json:"cdn_host,omitempty"`
+	CDNPort                  int      `json:"cdn_port,omitempty"`
+	WSPath                   string   `json:"ws_path,omitempty"`
+	WSHost                   string   `json:"ws_host,omitempty"`
+	GRPCServiceName          string   `json:"grpc_service_name,omitempty"`
+	PaddingScheme            []string `json:"padding_scheme,omitempty"`
+	IdleSessionCheckInterval string   `json:"idle_session_check_interval,omitempty"`
+	IdleSessionTimeout       string   `json:"idle_session_timeout,omitempty"`
+	MinIdleSession           int      `json:"min_idle_session,omitempty"`
 }
 
 // EffectiveEnabled reports whether the transit inbound is enabled (nil defaults to true).
@@ -79,16 +84,32 @@ func (c SingboxTransitInboundConfig) EffectiveEnabled() bool {
 	return c.Enabled == nil || *c.Enabled
 }
 
-// EffectiveSecurityMode returns the normalized transit security mode ("reality" default).
+// EffectiveProtocol returns the normalized transit protocol ("vless" default).
+func (c SingboxTransitInboundConfig) EffectiveProtocol() string {
+	if strings.EqualFold(strings.TrimSpace(c.Protocol), ClientProtocolAnyTLS) {
+		return ClientProtocolAnyTLS
+	}
+	return ClientProtocolVLESS
+}
+
+// EffectiveSecurityMode returns the normalized transit security mode
+// ("tls" for anytls, "reality" default for vless).
 func (c SingboxTransitInboundConfig) EffectiveSecurityMode() string {
 	if c.SecurityMode != "" {
 		return c.SecurityMode
 	}
+	if c.EffectiveProtocol() == ClientProtocolAnyTLS {
+		return SecurityModeTLS
+	}
 	return SecurityModeReality
 }
 
-// EffectiveTransport returns the normalized transit transport ("vision" default).
+// EffectiveTransport returns the normalized transit transport
+// (empty for anytls, "vision" default for vless).
 func (c SingboxTransitInboundConfig) EffectiveTransport() string {
+	if c.EffectiveProtocol() == ClientProtocolAnyTLS {
+		return ""
+	}
 	if c.Transport != "" {
 		return c.Transport
 	}
@@ -686,8 +707,11 @@ func hasTUICFields(inb *SingboxInboundConfig) bool {
 }
 
 func hasAnyTLSFields(inb *SingboxInboundConfig) bool {
-	return len(inb.PaddingScheme) > 0 || inb.IdleSessionCheckInterval != "" ||
-		inb.IdleSessionTimeout != "" || inb.MinIdleSession != 0
+	return hasSingboxAnyTLSParams(inb.PaddingScheme, inb.IdleSessionCheckInterval, inb.IdleSessionTimeout, inb.MinIdleSession)
+}
+
+func hasSingboxAnyTLSParams(paddingScheme []string, idleCheck, idleTimeout string, minIdle int) bool {
+	return len(paddingScheme) > 0 || idleCheck != "" || idleTimeout != "" || minIdle != 0
 }
 
 func validateSingboxVLESSFields(inb *SingboxInboundConfig) error {
@@ -806,29 +830,49 @@ func validateSingboxAnyTLSFields(inb *SingboxInboundConfig) error {
 	if inb.Transport != "" {
 		return fmt.Errorf("xray: singbox client_inbound %q transport must be empty for protocol anytls", inb.Tag)
 	}
-	if len(inb.PaddingScheme) > maxSingboxPaddingSchemeEntries {
-		return fmt.Errorf("xray: singbox client_inbound %q padding_scheme exceeds %d entries", inb.Tag, maxSingboxPaddingSchemeEntries)
+	return validateSingboxAnyTLSParams(
+		"client_inbound",
+		inb.Tag,
+		&inb.PaddingScheme,
+		&inb.IdleSessionCheckInterval,
+		&inb.IdleSessionTimeout,
+		inb.MinIdleSession,
+	)
+}
+
+func validateSingboxAnyTLSParams(
+	kind, tag string,
+	paddingScheme *[]string,
+	idleCheck, idleTimeout *string,
+	minIdle int,
+) error {
+	if len(*paddingScheme) > maxSingboxPaddingSchemeEntries {
+		return fmt.Errorf("xray: singbox %s %q padding_scheme exceeds %d entries", kind, tag, maxSingboxPaddingSchemeEntries)
 	}
-	for i := range inb.PaddingScheme {
-		line := strings.TrimSpace(inb.PaddingScheme[i])
+	for i := range *paddingScheme {
+		line := strings.TrimSpace((*paddingScheme)[i])
 		if line == "" || containsAnyControl(line) {
-			return fmt.Errorf("xray: singbox client_inbound %q padding_scheme[%d] must be non-empty without control characters", inb.Tag, i)
+			return fmt.Errorf("xray: singbox %s %q padding_scheme[%d] must be non-empty without control characters", kind, tag, i)
 		}
-		inb.PaddingScheme[i] = line
+		(*paddingScheme)[i] = line
 	}
-	if err := validatePositiveDuration("idle_session_check_interval", &inb.IdleSessionCheckInterval, inb.Tag); err != nil {
+	if err := validatePositiveDurationForKind(kind, "idle_session_check_interval", idleCheck, tag); err != nil {
 		return err
 	}
-	if err := validatePositiveDuration("idle_session_timeout", &inb.IdleSessionTimeout, inb.Tag); err != nil {
+	if err := validatePositiveDurationForKind(kind, "idle_session_timeout", idleTimeout, tag); err != nil {
 		return err
 	}
-	if inb.MinIdleSession < 0 || inb.MinIdleSession > 1024 {
-		return fmt.Errorf("xray: singbox client_inbound %q invalid min_idle_session %d", inb.Tag, inb.MinIdleSession)
+	if minIdle < 0 || minIdle > 1024 {
+		return fmt.Errorf("xray: singbox %s %q invalid min_idle_session %d", kind, tag, minIdle)
 	}
 	return nil
 }
 
 func validatePositiveDuration(field string, val *string, tag string) error {
+	return validatePositiveDurationForKind("client_inbound", field, val, tag)
+}
+
+func validatePositiveDurationForKind(kind, field string, val *string, tag string) error {
 	trimmed := strings.TrimSpace(*val)
 	if trimmed == "" {
 		*val = ""
@@ -836,7 +880,7 @@ func validatePositiveDuration(field string, val *string, tag string) error {
 	}
 	d, err := time.ParseDuration(trimmed)
 	if err != nil || d <= 0 {
-		return fmt.Errorf("xray: singbox client_inbound %q invalid %s %q", tag, field, *val)
+		return fmt.Errorf("xray: singbox %s %q invalid %s %q", kind, tag, field, *val)
 	}
 	*val = trimmed
 	return nil

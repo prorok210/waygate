@@ -383,6 +383,7 @@ export function CanvasHopNode({
           transitInbounds={transitInbounds}
           resolvedInbound={effectiveTransit.descriptor}
           isAutoFallback={effectiveTransit.isAutoFallback}
+          prevCoreType={prevNode ? getNodeCoreType(prevNode) : undefined}
           showFallbackSelect={showFallbackSelect}
           effectivePrimaryTag={effectivePrimaryTag}
           showCreateCompatibleAction={showCreateCompatibleAction}

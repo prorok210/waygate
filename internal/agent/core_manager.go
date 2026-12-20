@@ -81,9 +81,10 @@ type LiveUserSyncer interface {
 // TrafficMetrics holds a prepared user traffic delta snapshot and a Commit callback
 // invoked only after the HTTP metrics response has been written cleanly.
 type TrafficMetrics struct {
-	UserTraffic   []proto.UserTrafficDelta
-	UserOnlineIPs []proto.UserOnlineIP
-	Commit        func()
+	UserTraffic      []proto.UserTrafficDelta
+	UserOnlineIPs    []proto.UserOnlineIP
+	TrafficStatsMode string
+	Commit           func()
 }
 
 // TrafficCollector is an optional capability interface implemented by CoreManager
@@ -97,6 +98,7 @@ type TrafficCollector interface {
 type CumulativeTrafficMetrics struct {
 	Supported         bool
 	CoreInstanceID    string
+	TrafficStatsMode  string
 	UserTrafficTotals []proto.UserTrafficDelta
 	UserOnlineIPs     []proto.UserOnlineIP
 }

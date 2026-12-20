@@ -727,17 +727,26 @@ func validateCrossCoreSingleTransitInbound(
 		return nil
 	}
 	prevVN := nodesByID[hops[idx-1].NodeID]
-	if prevVN.coreType == CoreTypeSingbox && vn.coreType == CoreTypeXray && h.TransitFamily != TransitFamilyWG0 {
-		switch tin.transport {
-		case TransitTransportVision, TransitTransportWS, TransitTransportGRPC:
-		default:
-			scope := "primary"
-			if tin.tag != "" {
-				scope = fmt.Sprintf("transit_inbound %q", tin.tag)
-			}
+	if h.TransitFamily == TransitFamilyWG0 {
+		return nil
+	}
+	scope := "primary"
+	if tin.tag != "" {
+		scope = fmt.Sprintf("transit_inbound %q", tin.tag)
+	}
+	if prevVN.coreType == CoreTypeXray && vn.coreType == CoreTypeSingbox &&
+		strings.EqualFold(strings.TrimSpace(tin.protocol), ClientProtocolAnyTLS) {
+		return fmt.Errorf(
+			"xray: chain %d hop %d from xray node %q to singbox node %q (%s) does not support transit protocol %q (allowed only on singbox -> singbox edges)",
+			chainID, h.HopOrder, prevVN.cfg.Name, vn.cfg.Name, scope, ClientProtocolAnyTLS,
+		)
+	}
+	if prevVN.coreType == CoreTypeSingbox && vn.coreType == CoreTypeXray {
+		if _, ok := CompatibleSingboxToXrayTransitInboundPriority(tin.protocol, tin.transport); !ok {
+			detail := firstSubNonEmpty(tin.transport, tin.protocol)
 			return fmt.Errorf(
 				"xray: chain %d hop %d from singbox node %q to xray node %q (%s) requires transit_transport vision, ws, or grpc (got %q) or %s",
-				chainID, h.HopOrder, prevVN.cfg.Name, vn.cfg.Name, scope, tin.transport, TransitFamilyWG0,
+				chainID, h.HopOrder, prevVN.cfg.Name, vn.cfg.Name, scope, detail, TransitFamilyWG0,
 			)
 		}
 	}

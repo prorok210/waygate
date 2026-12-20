@@ -1083,4 +1083,139 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
       }).hops?.[1]?.fallback_transit_inbound_tag,
     ).toBe('ws-cdn');
   });
+
+  it('allows anytls transit only on sing-box -> sing-box and never auto-selects it cross-core', () => {
+    const sbExitAnytls: NodeDTO = {
+      ...singboxEntry,
+      id: 301,
+      name: 'sb-exit-anytls',
+      public_ipv4: '198.51.100.31',
+      transit_inbounds: [
+        {
+          tag: '',
+          is_default: true,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'vision',
+          security_mode: 'reality',
+          listen_port: 8444,
+          listen_scope: 'public',
+          published_port: 8444,
+          wire_tag_prefix: 'transit',
+        },
+        {
+          tag: 'anytls-8445',
+          is_default: false,
+          enabled: true,
+          protocol: 'anytls',
+          network: 'tcp',
+          transport: 'anytls',
+          security_mode: 'tls',
+          listen_port: 8445,
+          listen_scope: 'public',
+          published_port: 8445,
+          sni: 'anytls.example.com',
+          wire_tag_prefix: 'transit-anytls-8445',
+        },
+      ],
+    };
+    const sbExitOnlyAnytls: NodeDTO = {
+      ...sbExitAnytls,
+      id: 302,
+      name: 'sb-exit-only-anytls',
+      transit_inbounds: [sbExitAnytls.transit_inbounds![1]!],
+    };
+    const xrEntry: NodeDTO = {
+      ...xrayPrimaryXhttpOnly,
+      id: 303,
+      name: 'xray-entry-anytls',
+    };
+
+    // sing-box -> sing-box allows primary and fallback anytls.
+    const sbToSb = makeDraft({
+      hops: [
+        {
+          clientKey: 'h0',
+          kind: 'node',
+          nodeId: singboxEntry.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: '',
+          fallbackTransitInboundTag: '',
+          transitUuid: '',
+        },
+        {
+          clientKey: 'h1',
+          kind: 'node',
+          nodeId: sbExitAnytls.id,
+          gatewayId: null,
+          transitFamily: 'ipv4',
+          transitInboundTag: 'anytls-8445',
+          fallbackTransitInboundTag: '',
+          transitUuid: '',
+        },
+      ],
+    });
+    expect(
+      analyzeChainDraft(sbToSb, {
+        nodes: [singboxEntry, sbExitAnytls],
+        gateways: MOCK_GATEWAYS,
+        editingChainId: null,
+      }).valid,
+    ).toBe(true);
+
+    const sbToSbFallback = makeDraft({
+      hops: [
+        sbToSb.hops[0]!,
+        { ...sbToSb.hops[1]!, transitInboundTag: '', fallbackTransitInboundTag: 'anytls-8445' },
+      ],
+    });
+    expect(
+      analyzeChainDraft(sbToSbFallback, {
+        nodes: [singboxEntry, sbExitAnytls],
+        gateways: MOCK_GATEWAYS,
+        editingChainId: null,
+      }).valid,
+    ).toBe(true);
+
+    // xray -> sing-box rejects anytls for both primary and fallback.
+    const xrPrimary = analyzeChainDraft(
+      makeDraft({
+        hops: [
+          { ...sbToSb.hops[0]!, nodeId: xrEntry.id },
+          { ...sbToSb.hops[1]!, transitInboundTag: 'anytls-8445' },
+        ],
+      }),
+      { nodes: [xrEntry, sbExitAnytls], gateways: MOCK_GATEWAYS, editingChainId: null },
+    );
+    expect(xrPrimary.valid).toBe(false);
+    expect(xrPrimary.issues.some((i) => /anytls/i.test(i.message))).toBe(true);
+
+    const xrFallback = analyzeChainDraft(
+      makeDraft({
+        hops: [
+          { ...sbToSb.hops[0]!, nodeId: xrEntry.id },
+          { ...sbToSb.hops[1]!, transitInboundTag: '', fallbackTransitInboundTag: 'anytls-8445' },
+        ],
+      }),
+      { nodes: [xrEntry, sbExitAnytls], gateways: MOCK_GATEWAYS, editingChainId: null },
+    );
+    expect(xrFallback.valid).toBe(false);
+    expect(xrFallback.issues.some((i) => /anytls/i.test(i.message))).toBe(true);
+
+    // Auto selection never picks anytls across cores.
+    expect(selectBestCompatibleTransitInbound(sbExitOnlyAnytls)).toBeNull();
+    expect(findFirstCompatibleTransitInboundTag(xrEntry, sbExitAnytls)).toBeNull();
+    const xrToAnytlsOnly = analyzeChainDraft(
+      makeDraft({
+        hops: [
+          { ...sbToSb.hops[0]!, nodeId: xrEntry.id },
+          { ...sbToSb.hops[1]!, nodeId: sbExitOnlyAnytls.id, transitInboundTag: '' },
+        ],
+      }),
+      { nodes: [xrEntry, sbExitOnlyAnytls], gateways: MOCK_GATEWAYS, editingChainId: null },
+    );
+    expect(xrToAnytlsOnly.valid).toBe(false);
+  });
 });

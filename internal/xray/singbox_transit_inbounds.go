@@ -34,6 +34,17 @@ func validateSingboxTransitInbounds(cfg *SingboxCoreConfig) error {
 	return validateSingboxTransitInboundCrossCollisions(cfg, transitPort, seenPorts)
 }
 
+func normalizeSingboxTransitProtocol(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ClientProtocolVLESS:
+		return ClientProtocolVLESS, nil
+	case ClientProtocolAnyTLS:
+		return ClientProtocolAnyTLS, nil
+	default:
+		return "", fmt.Errorf("unsupported transit protocol %q (allowed: vless, anytls)", raw)
+	}
+}
+
 func normalizeAndValidateSingboxTransitInbound(tin *SingboxTransitInboundConfig, idx, primaryTransitPort int) error {
 	tag, err := ValidateTransitInboundTag(tin.Tag)
 	if err != nil {
@@ -46,6 +57,33 @@ func normalizeAndValidateSingboxTransitInbound(tin *SingboxTransitInboundConfig,
 	}
 	if err := validateSingboxTransitPort(tin.Tag, tin.Port, primaryTransitPort); err != nil {
 		return err
+	}
+	proto, err := normalizeSingboxTransitProtocol(tin.Protocol)
+	if err != nil {
+		return fmt.Errorf("xray: singbox transit_inbound %q: %w", tin.Tag, err)
+	}
+	tin.Protocol = proto
+	if err := normalizeAndValidateSingboxTransitMode(tin, proto); err != nil {
+		return err
+	}
+	if err := validateSingboxTransitInboundSecurity(tin, tin.SecurityMode); err != nil {
+		return err
+	}
+	return validateSingboxTransitInboundProtocolFields(tin)
+}
+
+func normalizeAndValidateSingboxTransitMode(tin *SingboxTransitInboundConfig, proto string) error {
+	if proto == ClientProtocolAnyTLS {
+		if strings.TrimSpace(tin.Transport) != "" {
+			return fmt.Errorf("xray: singbox transit_inbound %q transport must be empty for protocol %q", tin.Tag, ClientProtocolAnyTLS)
+		}
+		sec, err := normalizeSingboxInboundSecurityMode(proto, tin.SecurityMode)
+		if err != nil {
+			return fmt.Errorf("xray: singbox transit_inbound %q: %w", tin.Tag, err)
+		}
+		tin.SecurityMode = sec
+		tin.Transport = ""
+		return nil
 	}
 	tr, err := NormalizeSingboxTransitTransport(tin.EffectiveTransport())
 	if err != nil {
@@ -60,10 +98,7 @@ func normalizeAndValidateSingboxTransitInbound(tin *SingboxTransitInboundConfig,
 	if sec == SecurityModeNone && tr == TransitTransportVision {
 		return fmt.Errorf("xray: singbox transit_inbound %q transport %q is incompatible with security_mode %q", tin.Tag, TransitTransportVision, SecurityModeNone)
 	}
-	if err := validateSingboxTransitInboundSecurity(tin, sec); err != nil {
-		return err
-	}
-	return validateSingboxTransitInboundTransportFields(tin)
+	return nil
 }
 
 func validateSingboxTransitPort(tag string, port, primaryTransitPort int) error {
@@ -85,7 +120,7 @@ func validateSingboxTransitPort(tag string, port, primaryTransitPort int) error 
 func validateSingboxTransitInboundSecurity(tin *SingboxTransitInboundConfig, sec string) error {
 	tmp := &SingboxInboundConfig{
 		Tag:               tin.Tag,
-		Protocol:          ClientProtocolVLESS,
+		Protocol:          tin.EffectiveProtocol(),
 		SecurityMode:      sec,
 		TLSCertSource:     tin.TLSCertSource,
 		TLSACMEChallenge:  tin.TLSACMEChallenge,
@@ -131,6 +166,26 @@ func validateSingboxTransitInboundSecurity(tin *SingboxTransitInboundConfig, sec
 		tin.NoneListenAddr = listen
 	}
 	return nil
+}
+
+func validateSingboxTransitInboundProtocolFields(tin *SingboxTransitInboundConfig) error {
+	if tin.EffectiveProtocol() == ClientProtocolAnyTLS {
+		if tin.WSPath != "" || tin.WSHost != "" || tin.GRPCServiceName != "" {
+			return fmt.Errorf("xray: singbox transit_inbound %q vless transport fields (ws_path, ws_host, grpc_service_name) are not valid for protocol %q", tin.Tag, ClientProtocolAnyTLS)
+		}
+		return validateSingboxAnyTLSParams(
+			"transit_inbound",
+			tin.Tag,
+			&tin.PaddingScheme,
+			&tin.IdleSessionCheckInterval,
+			&tin.IdleSessionTimeout,
+			tin.MinIdleSession,
+		)
+	}
+	if hasSingboxAnyTLSParams(tin.PaddingScheme, tin.IdleSessionCheckInterval, tin.IdleSessionTimeout, tin.MinIdleSession) {
+		return fmt.Errorf("xray: singbox transit_inbound %q anytls fields are only valid for protocol %q", tin.Tag, ClientProtocolAnyTLS)
+	}
+	return validateSingboxTransitInboundTransportFields(tin)
 }
 
 func validateSingboxTransitInboundTransportFields(tin *SingboxTransitInboundConfig) error {

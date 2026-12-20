@@ -298,7 +298,7 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 			name, connection_mode, agent_id, agent_addr, public_ipv4, public_ipv6, public_domain,
 			publish_ipv6, wg_ip,
 			core_type, core_config_json, config_mode, config_template_enc,
-			agent_version, installed_cores_json, core_running,
+			agent_version, installed_cores_json, core_running, traffic_stats_mode,
 			reality_mode, reality_sni, reality_dest, cover_tls_port,
 			exit_sni_mux, direct_port, transit_port,
 			client_transport, transit_transport,
@@ -311,20 +311,20 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9,
 			$10, $11::jsonb, $12, $13,
-			$14, $15::jsonb, $16,
-			$17, $18, $19, $20,
-			$21, $22, $23,
-			$24, $25,
-			$26, $27, $28,
-			$29, $30, $31::jsonb,
-			$32, $33::jsonb,
-			$34, $35, $36, $37,
-			$38, $39, $40, $41, $42
+			$14, $15::jsonb, $16, $17,
+			$18, $19, $20, $21,
+			$22, $23, $24,
+			$25, $26,
+			$27, $28, $29,
+			$30, $31, $32::jsonb,
+			$33, $34::jsonb,
+			$35, $36, $37, $38,
+			$39, $40, $41, $42, $43
 		) RETURNING id`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.PublishIPv6, n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
-		n.AgentVersion, n.InstalledCoresJSON, n.CoreRunning,
+		n.AgentVersion, n.InstalledCoresJSON, n.CoreRunning, n.TrafficStatsMode,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		n.ExitSNIMux, n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
@@ -380,7 +380,7 @@ const nodeSelectColumns = `
 	id, name, connection_mode, agent_id, agent_addr, public_ipv4, public_ipv6, public_domain,
 	publish_ipv6, wg_ip,
 	core_type, core_config_json::text, config_mode, config_template_enc,
-	agent_version, installed_cores_json::text, core_running,
+	agent_version, installed_cores_json::text, core_running, traffic_stats_mode,
 	reality_mode, reality_sni, reality_dest, cover_tls_port,
 	exit_sni_mux, direct_port, transit_port,
 	client_transport, transit_transport,
@@ -396,7 +396,7 @@ func scanNode(scanner pgx.Row) (*Node, error) {
 		&n.ID, &n.Name, &n.ConnectionMode, &n.AgentID, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6, &n.PublicDomain,
 		&n.PublishIPv6, &n.WGIP,
 		&n.CoreType, &n.CoreConfigJSON, &n.ConfigMode, &n.ConfigTemplateEnc,
-		&n.AgentVersion, &n.InstalledCoresJSON, &n.CoreRunning,
+		&n.AgentVersion, &n.InstalledCoresJSON, &n.CoreRunning, &n.TrafficStatsMode,
 		&n.RealityMode, &n.RealitySNI, &n.RealityDest, &n.CoverTLSPort,
 		&n.ExitSNIMux, &n.DirectPort, &n.TransitPort,
 		&n.ClientTransport, &n.TransitTransport,
@@ -522,20 +522,20 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			name = $1, connection_mode = $2, agent_id = $3, agent_addr = $4, public_ipv4 = $5, public_ipv6 = $6, public_domain = $7,
 			publish_ipv6 = $8, wg_ip = $9,
 			core_type = $10, core_config_json = $11::jsonb, config_mode = $12, config_template_enc = $13,
-			agent_version = $14, installed_cores_json = $15::jsonb, core_running = $16,
-			reality_mode = $17, reality_sni = $18, reality_dest = $19, cover_tls_port = $20,
-			exit_sni_mux = $21, direct_port = $22, transit_port = $23,
-			client_transport = $24, transit_transport = $25,
-			reality_private_key_enc = $26, reality_public_key = $27, reality_short_id = $28,
-			host_label_base = $29, ip_provider_id = $30, ip_provider_meta_json = $31::jsonb,
-			dns_provider_id = $32, dns_provider_meta_json = $33::jsonb,
-			enabled = $34, last_seen_at = $35, last_xray_version = $36, last_core_version = $37,
-			last_config_hash = $38, last_structural_hash = $39, last_error = $40, updated_at = $41
-		WHERE id = $42`,
+			agent_version = $14, installed_cores_json = $15::jsonb, core_running = $16, traffic_stats_mode = $17,
+			reality_mode = $18, reality_sni = $19, reality_dest = $20, cover_tls_port = $21,
+			exit_sni_mux = $22, direct_port = $23, transit_port = $24,
+			client_transport = $25, transit_transport = $26,
+			reality_private_key_enc = $27, reality_public_key = $28, reality_short_id = $29,
+			host_label_base = $30, ip_provider_id = $31, ip_provider_meta_json = $32::jsonb,
+			dns_provider_id = $33, dns_provider_meta_json = $34::jsonb,
+			enabled = $35, last_seen_at = $36, last_xray_version = $37, last_core_version = $38,
+			last_config_hash = $39, last_structural_hash = $40, last_error = $41, updated_at = $42
+		WHERE id = $43`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.PublishIPv6, n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
-		n.AgentVersion, n.InstalledCoresJSON, n.CoreRunning,
+		n.AgentVersion, n.InstalledCoresJSON, n.CoreRunning, n.TrafficStatsMode,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		n.ExitSNIMux, n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
@@ -661,6 +661,16 @@ func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st N
 		}
 		installedJSON = &norm
 	}
+	var statsMode *string
+	if st.HasTrafficStatsMode || strings.TrimSpace(st.TrafficStatsMode) != "" {
+		mode := strings.ToLower(strings.TrimSpace(st.TrafficStatsMode))
+		switch mode {
+		case "", "v2ray_api", "clash_api", "unavailable":
+		default:
+			return fmt.Errorf("%w: invalid traffic_stats_mode %q", ErrInvalidInput, st.TrafficStatsMode)
+		}
+		statsMode = &mode
+	}
 	agentVer := strings.TrimSpace(st.AgentVersion)
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
@@ -671,8 +681,9 @@ func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st N
 		    last_config_hash = $5,
 		    installed_cores_json = COALESCE($6::jsonb, installed_cores_json),
 		    core_running = $7,
-		    updated_at = $8
-		WHERE id = $9`,
+		    traffic_stats_mode = COALESCE($8, traffic_stats_mode),
+		    updated_at = $9
+		WHERE id = $10`,
 		seenAt,
 		agentVer,
 		st.LastXrayVersion,
@@ -680,6 +691,7 @@ func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st N
 		st.LastConfigHash,
 		installedJSON,
 		st.CoreRunning,
+		statsMode,
 		nowUTC(),
 		id,
 	)

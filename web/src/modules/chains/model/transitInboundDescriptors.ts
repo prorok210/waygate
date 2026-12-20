@@ -81,7 +81,9 @@ export function getNodeTransitInbounds(node: NodeDTO | null | undefined): Transi
     const tag = typeof rec.tag === 'string' ? rec.tag.trim() : '';
     const port = readPosInt(rec.port) ?? 0;
     if (!tag || port <= 0) continue;
-    const sec = normalizeSecMode(rec.security_mode);
+    const rawProto = typeof rec.protocol === 'string' ? rec.protocol.trim().toLowerCase() : 'vless';
+    const proto = coreType === 'singbox' && rawProto === 'anytls' ? 'anytls' : 'vless';
+    const sec = proto === 'anytls' ? 'tls' : normalizeSecMode(rec.security_mode);
     const cdnHost = typeof rec.cdn_host === 'string' ? rec.cdn_host.trim() : '';
     const cdnPort = readPosInt(rec.cdn_port);
     const rawTr = typeof rec.transport === 'string' ? rec.transport.trim().toLowerCase() : 'vision';
@@ -92,9 +94,9 @@ export function getNodeTransitInbounds(node: NodeDTO | null | undefined): Transi
       label: typeof rec.label === 'string' ? rec.label.trim() || undefined : undefined,
       is_default: false,
       enabled: rec.enabled !== false,
-      protocol: 'vless',
+      protocol: proto,
       network: 'tcp',
-      transport: rawTr || 'vision',
+      transport: proto === 'anytls' ? 'anytls' : rawTr || 'vision',
       security_mode: sec,
       listen_port: port,
       listen_scope: sec === 'none' ? 'loopback' : 'public',

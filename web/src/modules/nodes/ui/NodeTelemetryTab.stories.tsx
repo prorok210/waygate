@@ -49,6 +49,7 @@ export const SingboxTelemetry = meta.story({
         core_type: 'singbox',
         core_configured: true,
         core_running: true,
+        traffic_stats_mode: 'v2ray_api',
         last_core_version: '1.12.0',
         last_xray_version: '',
         installed_cores: [
@@ -82,6 +83,7 @@ export const SingboxOfficialBuildTelemetry = meta.story({
         core_type: 'singbox',
         core_configured: true,
         core_running: true,
+        traffic_stats_mode: 'clash_api',
         last_core_version: '1.12.0',
         last_xray_version: '',
         installed_cores: [

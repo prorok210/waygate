@@ -752,12 +752,14 @@ func resolveAndAttachTransitInbound(chainID int64, prev ResolvedHop, cur *Resolv
 }
 
 func validateCrossCoreGraphEdge(chainID int64, prev, cur ResolvedHop, isTransit bool) error {
-	if !isTransit || prev.Node == nil || cur.Node == nil {
+	if !isTransit || prev.Node == nil || cur.Node == nil || cur.Hop.TransitFamily == xray.TransitFamilyWG0 {
 		return nil
 	}
-	if prev.Node.EffectiveCoreType() != CoreTypeSingbox ||
-		cur.Node.EffectiveCoreType() != CoreTypeXray ||
-		cur.Hop.TransitFamily == xray.TransitFamilyWG0 {
+	prevType := prev.Node.EffectiveCoreType()
+	curType := cur.Node.EffectiveCoreType()
+	isSingboxToXray := prevType == CoreTypeSingbox && curType == CoreTypeXray
+	isXrayToSingbox := prevType == CoreTypeXray && curType == CoreTypeSingbox
+	if !isSingboxToXray && !isXrayToSingbox {
 		return nil
 	}
 	if err := validateCrossCoreTransitDescriptor(chainID, prev, cur, cur.ResolvedTransitInbound); err != nil {
@@ -770,13 +772,24 @@ func validateCrossCoreGraphEdge(chainID int64, prev, cur ResolvedHop, isTransit 
 }
 
 func validateCrossCoreTransitDescriptor(chainID int64, prev, cur ResolvedHop, tin *TransitInboundDescriptor) error {
-	transport := ""
 	scope := "primary"
-	if tin != nil {
-		transport = tin.Transport
-		if tin.Tag != "" {
-			scope = fmt.Sprintf("transit_inbound %q", tin.Tag)
+	if tin != nil && tin.Tag != "" {
+		scope = fmt.Sprintf("transit_inbound %q", tin.Tag)
+	}
+	if prev.Node.EffectiveCoreType() == CoreTypeXray && cur.Node.EffectiveCoreType() == CoreTypeSingbox {
+		if tin != nil && strings.EqualFold(strings.TrimSpace(tin.Protocol), xray.ClientProtocolAnyTLS) {
+			return fmt.Errorf(
+				"core: chain %d hop %d from xray node %q to singbox node %q (%s) does not support transit protocol %q (allowed only on singbox -> singbox edges)",
+				chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, scope, xray.ClientProtocolAnyTLS,
+			)
 		}
+		return nil
+	}
+	protocol := xray.ClientProtocolVLESS
+	transport := ""
+	if tin != nil {
+		protocol = tin.Protocol
+		transport = tin.Transport
 	} else {
 		xCfg, err := XrayCoreConfigFromNode(cur.Node.NormalizedNode())
 		if err != nil {
@@ -784,15 +797,14 @@ func validateCrossCoreTransitDescriptor(chainID int64, prev, cur ResolvedHop, ti
 		}
 		transport = xCfg.TransitTransport
 	}
-	switch transport {
-	case xray.TransitTransportVision, xray.TransitTransportWS, xray.TransitTransportGRPC:
+	if _, ok := xray.CompatibleSingboxToXrayTransitInboundPriority(protocol, transport); ok {
 		return nil
-	default:
-		return fmt.Errorf(
-			"core: chain %d hop %d from singbox node %q to xray node %q (%s) requires transit_transport vision, ws, or grpc (got %q) or %s",
-			chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, scope, transport, xray.TransitFamilyWG0,
-		)
 	}
+	detail := firstNonEmpty(transport, protocol)
+	return fmt.Errorf(
+		"core: chain %d hop %d from singbox node %q to xray node %q (%s) requires transit_transport vision, ws, or grpc (got %q) or %s",
+		chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, scope, detail, xray.TransitFamilyWG0,
+	)
 }
 
 func validateGraphEdgeTransitFamily(chainID int64, prev, cur ResolvedHop) error {

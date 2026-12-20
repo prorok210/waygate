@@ -63,6 +63,13 @@ const (
 	TrafficAccountingModeCumulative = "cumulative"
 )
 
+// Active per-user traffic statistics modes reported by core managers and exposed in NodeDTO.
+const (
+	TrafficStatsModeV2RayAPI    = "v2ray_api"
+	TrafficStatsModeClashAPI    = "clash_api"
+	TrafficStatsModeUnavailable = "unavailable"
+)
+
 // HeaderIncludeBuildTags opts into optional build_tags metadata on InstalledCoreInfo
 // returned by PathHealth and PathCoreActivate so older waygated instances enforcing
 // DisallowUnknownFields never receive unexpected JSON fields during rolling upgrades.
@@ -149,6 +156,7 @@ type HealthResponse struct {
 	CanBindPrivilegedPort bool                  `json:"can_bind_privileged_port,omitempty"`
 	Mirrors               []MirrorRuntimeStatus `json:"mirrors,omitempty"`
 	TLSCertsDir           string                `json:"tls_certs_dir,omitempty"`
+	TrafficStatsMode      string                `json:"traffic_stats_mode,omitempty"`
 }
 
 // TLSCertSyncItem delivers one node-scoped managed TLS certificate bundle to waygate-agent.
@@ -236,14 +244,15 @@ type MirrorACMEChallengeResponse struct {
 
 // CoreStatus captures a point-in-time summary of the managed core state.
 type CoreStatus struct {
-	CoreType       string            `json:"core_type"`
-	CoreVersion    string            `json:"core_version,omitempty"`
-	CoreRunning    bool              `json:"core_running"`
-	ConfigHash     string            `json:"config_hash,omitempty"`
-	ActiveInbounds []string          `json:"active_inbounds,omitempty"`
-	Capabilities   *CoreCapabilities `json:"capabilities,omitempty"`
-	InstanceID     string            `json:"instance_id,omitempty"`
-	Diagnostics    []string          `json:"diagnostics,omitempty"`
+	CoreType         string            `json:"core_type"`
+	CoreVersion      string            `json:"core_version,omitempty"`
+	CoreRunning      bool              `json:"core_running"`
+	ConfigHash       string            `json:"config_hash,omitempty"`
+	ActiveInbounds   []string          `json:"active_inbounds,omitempty"`
+	Capabilities     *CoreCapabilities `json:"capabilities,omitempty"`
+	InstanceID       string            `json:"instance_id,omitempty"`
+	Diagnostics      []string          `json:"diagnostics,omitempty"`
+	TrafficStatsMode string            `json:"traffic_stats_mode,omitempty"`
 }
 
 // ApplyCoreConfigRequest is sent to PUT /agent/v1/core/config.
@@ -378,6 +387,7 @@ type MetricsResponse struct {
 	UserOnlineIPs         []UserOnlineIP     `json:"user_online_ips,omitempty"`
 	TrafficError          string             `json:"traffic_error,omitempty"`
 	TrafficAccountingMode string             `json:"traffic_accounting_mode,omitempty"`
+	TrafficStatsMode      string             `json:"traffic_stats_mode,omitempty"`
 	CoreInstanceID        string             `json:"core_instance_id,omitempty"`
 	UserTrafficTotals     []UserTrafficDelta `json:"user_traffic_totals,omitempty"`
 }

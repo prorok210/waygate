@@ -2,6 +2,7 @@ import type { ChainDTO, NodeDTO, ProviderZoneDTO } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { XRAY_API_PORT, parseStrictPortString } from './clientInboundsModel';
 import { stableJson } from './configSyntax';
+import { validateAnytlsTransitFields } from './transitInboundAnytls';
 import {
   type AnyTransitInboundConfig,
   MAX_TRANSIT_INBOUNDS,
@@ -68,7 +69,9 @@ export function validateTransitInboundDraft(params: {
     errors.port = t('transitInbounds.errPortCover', { port });
   }
 
-  if (draft.security_mode === 'reality' && draft.cover_tls_port.trim() !== '') {
+  const isAnytls = coreKind === 'singbox' && draft.protocol === 'anytls';
+  const effSecMode = isAnytls ? 'tls' : draft.security_mode;
+  if (effSecMode === 'reality' && draft.cover_tls_port.trim() !== '') {
     const cover = parseStrictPortString(draft.cover_tls_port);
     if (cover === null) {
       errors.cover_tls_port = t('transitInbounds.errCoverRange');
@@ -84,11 +87,14 @@ export function validateTransitInboundDraft(params: {
     }
   }
 
-  if (draft.security_mode === 'none' && draft.transport === 'vision') {
+  if (!isAnytls && effSecMode === 'none' && draft.transport === 'vision') {
     errors.transport = t('cores.xrayForm.validationTransitNoneVisionIncompatible');
   }
+  if (isAnytls) {
+    Object.assign(errors, validateAnytlsTransitFields(draft, t));
+  }
 
-  if (draft.security_mode === 'tls') {
+  if (effSecMode === 'tls') {
     const parentSource =
       coreKind === 'xray' ? normalizeTlsCertSource(coreConfig.transit_tls_cert_source) : 'custom';
     const effSource = resolveTransitInboundEffectiveTlsCertSource(draft, coreKind, coreConfig);
@@ -127,7 +133,7 @@ export function validateTransitInboundDraft(params: {
     }
   }
 
-  if (draft.security_mode !== 'reality' && draft.cdn_port.trim() !== '') {
+  if (effSecMode !== 'reality' && draft.cdn_port.trim() !== '') {
     if (parseStrictPortString(draft.cdn_port) === null) {
       errors.cdn_port = t('cores.xrayForm.inboundsErrCdnPortRange');
     }

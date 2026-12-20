@@ -246,6 +246,7 @@ export const chainsEn = {
   transitInboundAutoResolvedHint: 'Auto mode uses {{tag}} ({{transport}} · :{{port}})',
   transitInboundMissingOption: '{{tag}} (missing on node)',
   transitInboundDisabledSuffix: 'disabled',
+  transitInboundSingboxOnlySuffix: 'sing-box only',
   transitInboundAutoSelectedNotice:
     'Transit inbound auto-selected "{{tag}}" ({{transport}}) for sing-box → Xray compatibility.',
   createCompatibleTransitBtn: 'Create compatible transit on node',

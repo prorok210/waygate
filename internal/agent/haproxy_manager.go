@@ -323,13 +323,14 @@ func (m *HAProxyManager) Status(ctx context.Context) proto.CoreStatus {
 	instID, _ := m.InstanceID(ctx)
 	caps := m.Capabilities()
 	return proto.CoreStatus{
-		CoreType:       CoreTypeHAProxy,
-		CoreVersion:    ver,
-		CoreRunning:    running,
-		ConfigHash:     hash,
-		ActiveInbounds: inbounds,
-		Capabilities:   &caps,
-		InstanceID:     instID,
+		CoreType:         CoreTypeHAProxy,
+		CoreVersion:      ver,
+		CoreRunning:      running,
+		ConfigHash:       hash,
+		ActiveInbounds:   inbounds,
+		Capabilities:     &caps,
+		InstanceID:       instID,
+		TrafficStatsMode: proto.TrafficStatsModeUnavailable,
 	}
 }
 

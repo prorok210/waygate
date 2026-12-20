@@ -486,13 +486,14 @@ func (m *XrayManager) Status(ctx context.Context) proto.CoreStatus {
 	instID, _ := m.InstanceID(ctx)
 	caps := m.Capabilities()
 	return proto.CoreStatus{
-		CoreType:       CoreTypeXray,
-		CoreVersion:    ver,
-		CoreRunning:    running,
-		ConfigHash:     hash,
-		ActiveInbounds: inbounds,
-		Capabilities:   &caps,
-		InstanceID:     instID,
+		CoreType:         CoreTypeXray,
+		CoreVersion:      ver,
+		CoreRunning:      running,
+		ConfigHash:       hash,
+		ActiveInbounds:   inbounds,
+		Capabilities:     &caps,
+		InstanceID:       instID,
+		TrafficStatsMode: proto.TrafficStatsModeV2RayAPI,
 	}
 }
 
@@ -936,8 +937,9 @@ func (m *XrayManager) CollectTraffic(ctx context.Context) (TrafficMetrics, error
 	snap := tracker.Prepare(totals)
 	onlineIPs := collectXrayOnlineIPs(ctx, grpcClient, syncer, totals)
 	return TrafficMetrics{
-		UserTraffic:   snap.Deltas,
-		UserOnlineIPs: onlineIPs,
+		UserTraffic:      snap.Deltas,
+		UserOnlineIPs:    onlineIPs,
+		TrafficStatsMode: proto.TrafficStatsModeV2RayAPI,
 		Commit: func() {
 			tracker.Commit(snap)
 		},
@@ -987,6 +989,7 @@ func (m *XrayManager) CollectCumulativeTraffic(ctx context.Context) (CumulativeT
 	return CumulativeTrafficMetrics{
 		Supported:         true,
 		CoreInstanceID:    instanceID,
+		TrafficStatsMode:  proto.TrafficStatsModeV2RayAPI,
 		UserTrafficTotals: totals,
 		UserOnlineIPs:     onlineIPs,
 	}, nil

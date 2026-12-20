@@ -18,7 +18,16 @@ import {
 } from './clientInboundsModel';
 import { cloneConfigObject, isRecord } from './nodeCoreModel';
 import { parseSingboxClientInbounds, isSingboxInboundUDP } from './singboxModel';
+import {
+  type AnytlsTransitDraftFields,
+  type AnytlsTransitFieldErrors,
+  anytlsDraftFieldsFromRecord,
+  applyAnytlsFieldsToConfig,
+  emptyAnytlsTransitDraftFields,
+} from './transitInboundAnytls';
 import { normalizeTlsCertSource, resolveEffectiveInboundTlsCertSource } from './tlsCertsModel';
+
+export type TransitInboundProtocol = 'vless' | 'anytls';
 
 export const MAX_TRANSIT_INBOUNDS = 16;
 export const SINGBOX_CLASH_API_PORT = 9090;
@@ -31,10 +40,11 @@ const SUGGESTED_TRANSIT_PORTS = [
 
 export type TransitInboundCoreKind = 'xray' | 'singbox';
 
-export interface TransitInboundDraft {
+export interface TransitInboundDraft extends AnytlsTransitDraftFields {
   tag: string;
   label: string;
   enabled: boolean;
+  protocol: TransitInboundProtocol;
   port: string;
   transport: TransitInboundTransport;
   security_mode: XraySecurityMode;
@@ -62,7 +72,7 @@ export interface TransitInboundDraft {
   httpupgrade_host: string;
 }
 
-export interface TransitInboundFieldErrors {
+export interface TransitInboundFieldErrors extends AnytlsTransitFieldErrors {
   tag?: string;
   port?: string;
   transport?: string;
@@ -90,7 +100,15 @@ function normalizeTransport(v: unknown, coreKind: TransitInboundCoreKind): Trans
   return 'vision';
 }
 
-function normalizeSecurity(v: unknown): XraySecurityMode {
+function normalizeProtocol(v: unknown, coreKind: TransitInboundCoreKind): TransitInboundProtocol {
+  if (coreKind === 'singbox' && asStr(v).trim().toLowerCase() === 'anytls') {
+    return 'anytls';
+  }
+  return 'vless';
+}
+
+function normalizeSecurity(v: unknown, protocol: TransitInboundProtocol = 'vless'): XraySecurityMode {
+  if (protocol === 'anytls') return 'tls';
   const s = asStr(v, 'reality').trim().toLowerCase();
   if (s === 'tls' || s === 'none') return s;
   return 'reality';
@@ -116,14 +134,21 @@ export function parseTransitInbounds(
     if (!isRecord(entry)) continue;
     const tag = asStr(entry.tag).trim();
     const port = asPosInt(entry.port);
-    items.push({
-      ...(entry as Partial<XrayTransitInboundConfig>),
+    const protocol = normalizeProtocol(entry.protocol, coreKind);
+    const security_mode = normalizeSecurity(entry.security_mode, protocol);
+    const base = {
+      ...(entry as Partial<XrayTransitInboundConfig & SingboxTransitInboundConfig>),
       tag,
       port,
       enabled: typeof entry.enabled === 'boolean' ? entry.enabled : true,
-      transport: normalizeTransport(entry.transport, coreKind),
-      security_mode: normalizeSecurity(entry.security_mode),
-    });
+      security_mode,
+    };
+    if (coreKind === 'singbox' && protocol === 'anytls') {
+      const { transport: _drop, ...rest } = base;
+      items.push({ ...rest, protocol: 'anytls' } as SingboxTransitInboundConfig);
+    } else {
+      items.push({ ...base, transport: normalizeTransport(entry.transport, coreKind) });
+    }
   }
   return items;
 }
@@ -148,6 +173,7 @@ export function createEmptyTransitInboundDraft(port: number): TransitInboundDraf
     tag: '',
     label: '',
     enabled: true,
+    protocol: 'vless',
     port: String(port),
     transport: 'vision',
     security_mode: 'reality',
@@ -173,6 +199,7 @@ export function createEmptyTransitInboundDraft(port: number): TransitInboundDraf
     grpc_service_name: '',
     httpupgrade_path: '',
     httpupgrade_host: '',
+    ...emptyAnytlsTransitDraftFields(),
   };
 }
 
@@ -181,6 +208,7 @@ export function draftFromTransitInboundConfig(
   coreKind: TransitInboundCoreKind,
 ): TransitInboundDraft {
   const rec = cfg as Record<string, unknown>;
+  const protocol = normalizeProtocol(rec.protocol, coreKind);
   const rMode = asStr(rec.reality_mode).trim().toLowerCase();
   const certSrc = asStr(rec.tls_cert_source).trim().toLowerCase();
   const challenge = asStr(rec.tls_acme_challenge).trim().toLowerCase();
@@ -189,9 +217,10 @@ export function draftFromTransitInboundConfig(
     tag: cfg.tag,
     label: asStr(rec.label),
     enabled: cfg.enabled !== false,
+    protocol,
     port: cfg.port > 0 ? String(cfg.port) : '',
     transport: normalizeTransport(cfg.transport, coreKind),
-    security_mode: normalizeSecurity(cfg.security_mode),
+    security_mode: normalizeSecurity(cfg.security_mode, protocol),
     reality_mode: rMode === 'self_steal' || rMode === 'external' ? rMode : '',
     reality_sni: asStr(rec.reality_sni),
     reality_dest: asStr(rec.reality_dest),
@@ -222,6 +251,7 @@ export function draftFromTransitInboundConfig(
     grpc_service_name: asStr(rec.grpc_service_name),
     httpupgrade_path: asStr(rec.httpupgrade_path),
     httpupgrade_host: asStr(rec.httpupgrade_host),
+    ...anytlsDraftFieldsFromRecord(rec),
   };
 }
 
@@ -248,16 +278,22 @@ export function transitInboundConfigFromDraft(
 ): AnyTransitInboundConfig {
   const port = parseStrictPortString(draft.port) ?? 8445;
   const prev = existing as Record<string, unknown> | undefined;
+  const isAnytls = coreKind === 'singbox' && draft.protocol === 'anytls';
+  const effSecMode: XraySecurityMode = isAnytls ? 'tls' : draft.security_mode;
   const out: Record<string, unknown> = {
     tag: draft.tag.trim().toLowerCase(),
     enabled: draft.enabled,
     port,
-    transport: draft.transport,
-    security_mode: draft.security_mode,
+    security_mode: effSecMode,
   };
+  if (isAnytls) {
+    out.protocol = 'anytls';
+  } else {
+    out.transport = draft.transport;
+  }
   if (draft.label.trim()) out.label = draft.label.trim();
   if (draft.client_fingerprint.trim()) out.client_fingerprint = draft.client_fingerprint.trim();
-  if (draft.security_mode === 'reality') {
+  if (effSecMode === 'reality') {
     if (draft.reality_mode) out.reality_mode = draft.reality_mode;
     if (draft.reality_sni.trim()) out.reality_sni = draft.reality_sni.trim();
     if (draft.reality_dest.trim()) out.reality_dest = draft.reality_dest.trim();
@@ -270,7 +306,7 @@ export function transitInboundConfigFromDraft(
     if (coreKind === 'xray' && typeof prev?.spider_x === 'string' && prev.spider_x.trim()) {
       out.spider_x = prev.spider_x.trim();
     }
-  } else if (draft.security_mode === 'tls') {
+  } else if (effSecMode === 'tls') {
     const effCertSource = resolveTransitInboundEffectiveTlsCertSource(draft, coreKind, coreConfig);
     if (draft.tls_cert_source) out.tls_cert_source = draft.tls_cert_source;
     if (effCertSource === 'managed_acme') {
@@ -286,10 +322,14 @@ export function transitInboundConfigFromDraft(
     if (draft.tls_sni.trim()) out.tls_sni = draft.tls_sni.trim();
     if (draft.tls_alpn.length > 0) out.tls_alpn = [...draft.tls_alpn];
   }
-  if (draft.security_mode !== 'reality') {
+  if (effSecMode !== 'reality') {
     if (draft.cdn_host.trim()) out.cdn_host = draft.cdn_host.trim();
     const cdnPort = parseStrictPortString(draft.cdn_port);
     if (cdnPort !== null) out.cdn_port = cdnPort;
+  }
+  if (isAnytls) {
+    applyAnytlsFieldsToConfig(out, draft);
+    return out as unknown as AnyTransitInboundConfig;
   }
   if (coreKind === 'xray' && draft.transport === 'xhttp') {
     if (draft.xhttp_path.trim()) out.xhttp_path = draft.xhttp_path.trim();

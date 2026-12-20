@@ -442,6 +442,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		}
 		resp.InstalledCores = cores
 	}
+	if wantsBuildTags(r) && status.TrafficStatsMode != "" {
+		resp.TrafficStatsMode = status.TrafficStatsMode
+	}
 	if status.CoreType == CoreTypeXray {
 		resp.XrayVersion = status.CoreVersion
 		resp.XrayRunning = status.CoreRunning
@@ -654,21 +657,31 @@ func (s *Server) handleCumulativeMetrics(
 		return
 	}
 	if !cm.Supported {
+		var statsMode string
+		if wantsBuildTags(r) {
+			statsMode = cm.TrafficStatsMode
+		}
 		proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
-			Timestamp:     s.clock().UTC().Unix(),
-			System:        sys,
-			UserTraffic:   []proto.UserTrafficDelta{},
-			UserOnlineIPs: cm.UserOnlineIPs,
+			Timestamp:        s.clock().UTC().Unix(),
+			System:           sys,
+			UserTraffic:      []proto.UserTrafficDelta{},
+			UserOnlineIPs:    cm.UserOnlineIPs,
+			TrafficStatsMode: statsMode,
 		})
 		return
 	}
 
+	var statsMode string
+	if wantsBuildTags(r) {
+		statsMode = cm.TrafficStatsMode
+	}
 	proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
 		Timestamp:             s.clock().UTC().Unix(),
 		System:                sys,
 		UserTraffic:           []proto.UserTrafficDelta{},
 		UserOnlineIPs:         cm.UserOnlineIPs,
 		TrafficAccountingMode: proto.TrafficAccountingModeCumulative,
+		TrafficStatsMode:      statsMode,
 		CoreInstanceID:        cm.CoreInstanceID,
 		UserTrafficTotals:     cm.UserTrafficTotals,
 	})
@@ -712,11 +725,16 @@ func (s *Server) writeCommittedMetrics(
 	if userTraffic == nil {
 		userTraffic = []proto.UserTrafficDelta{}
 	}
+	var statsMode string
+	if wantsBuildTags(r) {
+		statsMode = tm.TrafficStatsMode
+	}
 	buf, merr := json.Marshal(proto.MetricsResponse{
-		Timestamp:     s.clock().UTC().Unix(),
-		System:        sys,
-		UserTraffic:   userTraffic,
-		UserOnlineIPs: tm.UserOnlineIPs,
+		Timestamp:        s.clock().UTC().Unix(),
+		System:           sys,
+		UserTraffic:      userTraffic,
+		UserOnlineIPs:    tm.UserOnlineIPs,
+		TrafficStatsMode: statsMode,
 	})
 	if merr != nil {
 		s.errorLog.Printf("metrics: marshal response failed: %s", SanitizeError(merr))
