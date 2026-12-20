@@ -639,3 +639,119 @@ func TestClashConnectionTrafficTrackerBoundsAndRestart(t *testing.T) {
 		{Email: "alice@example.com#c1", UplinkBytes: 40, DownlinkBytes: 50},
 	}, snap3.deltas)
 }
+
+func TestClashConnectionTrafficTrackerOverflowDoesNotDoubleCount(t *testing.T) {
+	t.Parallel()
+
+	// 1. ObserveCumulative with maxConns=2 and 3 live open connections across 4 polls.
+	tracker := newClashConnectionTrafficTracker()
+	tracker.maxConns = 2
+	tracker.maxUsers = 10
+
+	poll1 := tracker.ObserveCumulative("inst-1", []ClashConnectionSample{
+		{ID: "c-1", Email: "alice@example.com#c1", Upload: 100, Download: 200, LastSeen: 10},
+		{ID: "c-2", Email: "bob@example.com#c1", Upload: 50, Download: 60, LastSeen: 20},
+		{ID: "c-3", Email: "carol@example.com#c1", Upload: 70, Download: 80, LastSeen: 30},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "bob@example.com#c1", UplinkBytes: 50, DownlinkBytes: 60},
+		{Email: "carol@example.com#c1", UplinkBytes: 70, DownlinkBytes: 80},
+	}, poll1)
+
+	// Poll 2: all 3 stay open; tracked c-2 and c-3 are retained (no eviction, no double-count).
+	poll2 := tracker.ObserveCumulative("inst-1", []ClashConnectionSample{
+		{ID: "c-1", Email: "alice@example.com#c1", Upload: 150, Download: 250, LastSeen: 10},
+		{ID: "c-2", Email: "bob@example.com#c1", Upload: 80, Download: 90, LastSeen: 20},
+		{ID: "c-3", Email: "carol@example.com#c1", Upload: 70, Download: 80, LastSeen: 30},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "bob@example.com#c1", UplinkBytes: 80, DownlinkBytes: 90},
+		{Email: "carol@example.com#c1", UplinkBytes: 70, DownlinkBytes: 80},
+	}, poll2)
+
+	// Poll 3: c-2 closes, freeing a slot for c-1 which is admitted once cleanly.
+	poll3 := tracker.ObserveCumulative("inst-1", []ClashConnectionSample{
+		{ID: "c-1", Email: "alice@example.com#c1", Upload: 150, Download: 250, LastSeen: 10},
+		{ID: "c-3", Email: "carol@example.com#c1", Upload: 70, Download: 80, LastSeen: 30},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "alice@example.com#c1", UplinkBytes: 150, DownlinkBytes: 250},
+		{Email: "bob@example.com#c1", UplinkBytes: 80, DownlinkBytes: 90},
+		{Email: "carol@example.com#c1", UplinkBytes: 70, DownlinkBytes: 80},
+	}, poll3)
+
+	// Poll 4: unchanged counters produce zero extra bytes.
+	poll4 := tracker.ObserveCumulative("inst-1", []ClashConnectionSample{
+		{ID: "c-1", Email: "alice@example.com#c1", Upload: 150, Download: 250, LastSeen: 10},
+		{ID: "c-3", Email: "carol@example.com#c1", Upload: 70, Download: 80, LastSeen: 30},
+	})
+	require.Equal(t, poll3, poll4)
+
+	// 2. PrepareDeltas + Commit with maxConns=2 and 3 live open connections.
+	deltaTracker := newClashConnectionTrafficTracker()
+	deltaTracker.maxConns = 2
+	snap1 := deltaTracker.PrepareDeltas([]ClashConnectionSample{
+		{ID: "c-1", Email: "alice@example.com#c1", Upload: 100, Download: 200, LastSeen: 10},
+		{ID: "c-2", Email: "bob@example.com#c1", Upload: 50, Download: 60, LastSeen: 20},
+		{ID: "c-3", Email: "carol@example.com#c1", Upload: 70, Download: 80, LastSeen: 30},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "bob@example.com#c1", UplinkBytes: 50, DownlinkBytes: 60},
+		{Email: "carol@example.com#c1", UplinkBytes: 70, DownlinkBytes: 80},
+	}, snap1.deltas)
+	deltaTracker.Commit(snap1)
+
+	snap2 := deltaTracker.PrepareDeltas([]ClashConnectionSample{
+		{ID: "c-1", Email: "alice@example.com#c1", Upload: 150, Download: 250, LastSeen: 10},
+		{ID: "c-2", Email: "bob@example.com#c1", Upload: 80, Download: 90, LastSeen: 20},
+		{ID: "c-3", Email: "carol@example.com#c1", Upload: 70, Download: 80, LastSeen: 30},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "bob@example.com#c1", UplinkBytes: 30, DownlinkBytes: 30},
+	}, snap2.deltas)
+	deltaTracker.Commit(snap2)
+
+	snap3 := deltaTracker.PrepareDeltas([]ClashConnectionSample{
+		{ID: "c-1", Email: "alice@example.com#c1", Upload: 150, Download: 250, LastSeen: 10},
+		{ID: "c-3", Email: "carol@example.com#c1", Upload: 70, Download: 80, LastSeen: 30},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "alice@example.com#c1", UplinkBytes: 150, DownlinkBytes: 250},
+	}, snap3.deltas)
+	deltaTracker.Commit(snap3)
+
+	snap4 := deltaTracker.PrepareDeltas([]ClashConnectionSample{
+		{ID: "c-1", Email: "alice@example.com#c1", Upload: 150, Download: 250, LastSeen: 10},
+		{ID: "c-3", Email: "carol@example.com#c1", Upload: 70, Download: 80, LastSeen: 30},
+	})
+	assert.Empty(t, snap4.deltas)
+}
+
+func TestClashConnectionTrafficTrackerEvictsInactiveUserBeforeLongLived(t *testing.T) {
+	t.Parallel()
+
+	tracker := newClashConnectionTrafficTracker()
+	tracker.maxConns = 10
+	tracker.maxUsers = 2
+
+	// Poll 1: alice has an older connection, bob has a newer one.
+	p1 := tracker.ObserveCumulative("inst-1", []ClashConnectionSample{
+		{ID: "c-a", Email: "alice@example.com#c1", Upload: 100, Download: 100, LastSeen: 10},
+		{ID: "c-b", Email: "bob@example.com#c1", Upload: 200, Download: 200, LastSeen: 50},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "alice@example.com#c1", UplinkBytes: 100, DownlinkBytes: 100},
+		{Email: "bob@example.com#c1", UplinkBytes: 200, DownlinkBytes: 200},
+	}, p1)
+
+	// Poll 2: alice's long-lived idle connection stays open, bob's closes, carol connects.
+	// Inactive bob must be evicted, keeping active alice and new carol.
+	p2 := tracker.ObserveCumulative("inst-1", []ClashConnectionSample{
+		{ID: "c-a", Email: "alice@example.com#c1", Upload: 100, Download: 100, LastSeen: 10},
+		{ID: "c-c", Email: "carol@example.com#c1", Upload: 300, Download: 300, LastSeen: 60},
+	})
+	require.Equal(t, []proto.UserTrafficDelta{
+		{Email: "alice@example.com#c1", UplinkBytes: 100, DownlinkBytes: 100},
+		{Email: "carol@example.com#c1", UplinkBytes: 300, DownlinkBytes: 300},
+	}, p2)
+}

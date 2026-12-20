@@ -434,9 +434,10 @@ type clashConnBaseline struct {
 }
 
 type clashUserEpochTotal struct {
-	uplink   int64
-	downlink int64
-	lastSeen int64
+	uplink          int64
+	downlink        int64
+	lastSeen        int64
+	lastObservedSeq uint64
 }
 
 type clashTrafficDeltaSnapshot struct {
@@ -453,6 +454,7 @@ type clashConnectionTrafficTracker struct {
 	userTotals   map[string]clashUserEpochTotal
 	lastInstance string
 	epoch        uint64
+	observeSeq   uint64
 	maxConns     int
 	maxUsers     int
 }
@@ -470,6 +472,7 @@ func (t *clashConnectionTrafficTracker) Reset() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.epoch++
+	t.observeSeq = 0
 	t.conns = make(map[string]clashConnBaseline)
 	t.userTotals = make(map[string]clashUserEpochTotal)
 	t.lastInstance = ""
@@ -484,6 +487,7 @@ func (t *clashConnectionTrafficTracker) SyncInstance(instanceID string) {
 	defer t.mu.Unlock()
 	if t.lastInstance != "" && id != t.lastInstance {
 		t.epoch++
+		t.observeSeq = 0
 		t.conns = make(map[string]clashConnBaseline)
 		t.userTotals = make(map[string]clashUserEpochTotal)
 	}
@@ -491,45 +495,31 @@ func (t *clashConnectionTrafficTracker) SyncInstance(instanceID string) {
 }
 
 func (t *clashConnectionTrafficTracker) computeStep(samples []ClashConnectionSample) (map[string]clashConnBaseline, map[string]clashUserEpochTotal) {
-	nextConns := make(map[string]clashConnBaseline, len(samples))
-	deltas := make(map[string]clashUserEpochTotal)
-
+	currentConns := make(map[string]clashConnBaseline, len(samples))
 	for _, s := range samples {
 		if s.ID == "" || s.Email == "" || isProtectedUserEmail(s.Email) || validateEmail(s.Email) != nil {
 			continue
 		}
 		curUp := max(s.Upload, 0)
 		curDown := max(s.Download, 0)
-		if existing, dup := nextConns[s.ID]; dup {
+		curLastSeen := s.LastSeen
+		if existing, dup := currentConns[s.ID]; dup {
 			curUp = max(curUp, existing.upload)
 			curDown = max(curDown, existing.download)
+			curLastSeen = max(curLastSeen, existing.lastSeen)
 		}
-		nextConns[s.ID] = clashConnBaseline{
+		currentConns[s.ID] = clashConnBaseline{
 			email:    s.Email,
 			upload:   curUp,
 			download: curDown,
-			lastSeen: s.LastSeen,
+			lastSeen: curLastSeen,
 		}
 	}
 
+	nextConns := capTrackedClashConns(currentConns, t.conns, t.maxConns)
+	deltas := make(map[string]clashUserEpochTotal)
 	for id, cur := range nextConns {
-		prev, existed := t.conns[id]
-		var dUp, dDown int64
-		if existed && prev.email == cur.email {
-			if cur.upload >= prev.upload {
-				dUp = cur.upload - prev.upload
-			} else {
-				dUp = cur.upload
-			}
-			if cur.download >= prev.download {
-				dDown = cur.download - prev.download
-			} else {
-				dDown = cur.download
-			}
-		} else {
-			dUp = cur.upload
-			dDown = cur.download
-		}
+		dUp, dDown := clashConnDelta(t.conns[id], cur)
 		if dUp > 0 || dDown > 0 {
 			entry := deltas[cur.email]
 			entry.uplink = saturatingAddInt64(entry.uplink, dUp)
@@ -538,9 +528,22 @@ func (t *clashConnectionTrafficTracker) computeStep(samples []ClashConnectionSam
 			deltas[cur.email] = entry
 		}
 	}
-
-	evictOldestClashConns(nextConns, t.maxConns)
 	return nextConns, deltas
+}
+
+func clashConnDelta(prev, cur clashConnBaseline) (int64, int64) {
+	if prev.email == "" || prev.email != cur.email {
+		return cur.upload, cur.download
+	}
+	dUp := cur.upload
+	if cur.upload >= prev.upload {
+		dUp = cur.upload - prev.upload
+	}
+	dDown := cur.download
+	if cur.download >= prev.download {
+		dDown = cur.download - prev.download
+	}
+	return dUp, dDown
 }
 
 func (t *clashConnectionTrafficTracker) ObserveCumulative(instanceID string, samples []ClashConnectionSample) []proto.UserTrafficDelta {
@@ -550,6 +553,7 @@ func (t *clashConnectionTrafficTracker) ObserveCumulative(instanceID string, sam
 	if id != "" {
 		if t.lastInstance != "" && id != t.lastInstance {
 			t.epoch++
+			t.observeSeq = 0
 			t.conns = make(map[string]clashConnBaseline)
 			t.userTotals = make(map[string]clashUserEpochTotal)
 		}
@@ -557,11 +561,19 @@ func (t *clashConnectionTrafficTracker) ObserveCumulative(instanceID string, sam
 	}
 	nextConns, deltas := t.computeStep(samples)
 	t.conns = nextConns
+	t.observeSeq++
+	for _, cur := range nextConns {
+		if tot, exists := t.userTotals[cur.email]; exists {
+			tot.lastObservedSeq = t.observeSeq
+			t.userTotals[cur.email] = tot
+		}
+	}
 	for email, d := range deltas {
 		tot := t.userTotals[email]
 		tot.uplink = saturatingAddInt64(tot.uplink, d.uplink)
 		tot.downlink = saturatingAddInt64(tot.downlink, d.downlink)
 		tot.lastSeen = max(tot.lastSeen, d.lastSeen)
+		tot.lastObservedSeq = t.observeSeq
 		t.userTotals[email] = tot
 	}
 	evictOldestClashUsers(t.userTotals, t.maxUsers)
@@ -612,28 +624,54 @@ func sortedClashUserTotals(m map[string]clashUserEpochTotal) []proto.UserTraffic
 	return out
 }
 
-func evictOldestClashConns(conns map[string]clashConnBaseline, limit int) {
-	if limit <= 0 || len(conns) <= limit {
-		return
+func capTrackedClashConns(currentConns, prevConns map[string]clashConnBaseline, limit int) map[string]clashConnBaseline {
+	if limit <= 0 || len(currentConns) <= limit {
+		return currentConns
 	}
 	type connEntry struct {
 		id       string
 		lastSeen int64
 	}
-	entries := make([]connEntry, 0, len(conns))
-	for id, v := range conns {
-		entries = append(entries, connEntry{id: id, lastSeen: v.lastSeen})
+	sortNewestFirst := func(entries []connEntry) {
+		sort.Slice(entries, func(i, j int) bool {
+			if entries[i].lastSeen != entries[j].lastSeen {
+				return entries[i].lastSeen > entries[j].lastSeen
+			}
+			return entries[i].id < entries[j].id
+		})
 	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].lastSeen != entries[j].lastSeen {
-			return entries[i].lastSeen < entries[j].lastSeen
+
+	keptEntries := make([]connEntry, 0, min(len(currentConns), len(prevConns)))
+	newEntries := make([]connEntry, 0, len(currentConns))
+	for id, cur := range currentConns {
+		entry := connEntry{id: id, lastSeen: cur.lastSeen}
+		if _, existed := prevConns[id]; existed {
+			keptEntries = append(keptEntries, entry)
+		} else {
+			newEntries = append(newEntries, entry)
 		}
-		return entries[i].id < entries[j].id
-	})
-	drop := len(conns) - limit
-	for i := range drop {
-		delete(conns, entries[i].id)
 	}
+
+	capped := make(map[string]clashConnBaseline, limit)
+	if len(keptEntries) > limit {
+		sortNewestFirst(keptEntries)
+		keptEntries = keptEntries[:limit]
+	}
+	for _, entry := range keptEntries {
+		capped[entry.id] = currentConns[entry.id]
+	}
+
+	remaining := limit - len(capped)
+	if remaining > 0 && len(newEntries) > 0 {
+		sortNewestFirst(newEntries)
+		if remaining > len(newEntries) {
+			remaining = len(newEntries)
+		}
+		for _, entry := range newEntries[:remaining] {
+			capped[entry.id] = currentConns[entry.id]
+		}
+	}
+	return capped
 }
 
 func evictOldestClashUsers(users map[string]clashUserEpochTotal, limit int) {
@@ -641,14 +679,22 @@ func evictOldestClashUsers(users map[string]clashUserEpochTotal, limit int) {
 		return
 	}
 	type userEntry struct {
-		email    string
-		lastSeen int64
+		email           string
+		lastObservedSeq uint64
+		lastSeen        int64
 	}
 	entries := make([]userEntry, 0, len(users))
 	for email, v := range users {
-		entries = append(entries, userEntry{email: email, lastSeen: v.lastSeen})
+		entries = append(entries, userEntry{
+			email:           email,
+			lastObservedSeq: v.lastObservedSeq,
+			lastSeen:        v.lastSeen,
+		})
 	}
 	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].lastObservedSeq != entries[j].lastObservedSeq {
+			return entries[i].lastObservedSeq < entries[j].lastObservedSeq
+		}
 		if entries[i].lastSeen != entries[j].lastSeen {
 			return entries[i].lastSeen < entries[j].lastSeen
 		}

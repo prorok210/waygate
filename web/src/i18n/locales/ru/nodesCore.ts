@@ -35,6 +35,8 @@ export const nodesCoreRu = {
       'Учёт трафика и онлайн IP клиентов работают через clash_api (/connections); нативные gRPC-счётчики требуют тег with_v2ray_api.',
     singboxBothDisabledNote:
       'Эта сборка sing-box без тегов with_v2ray_api и with_clash_api: учёт трафика и онлайн IP клиентов недоступны.',
+    singboxStatsDisabledConfigNote:
+      'API статистики (v2ray_api / clash_api) не активны в текущем конфиге sing-box: учёт трафика по пользователям и онлайн IP клиентов недоступны.',
     singboxClashDisabledNote:
       'Онлайн IP клиентов требуют сборку sing-box с тегом with_clash_api; учёт трафика работает через v2ray_api.',
     singboxTagsPendingNote:

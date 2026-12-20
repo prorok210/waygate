@@ -1140,7 +1140,7 @@ func (m *SingboxManager) rollback(ctx context.Context, prevHash string, prevInbo
 	if perr == nil {
 		m.setAPIConfig(rbAPICfg)
 	}
-	m.resetTelemetryTracker(true)
+	m.resetTelemetryTracker(false)
 	return true, rbHash, nil
 }
 

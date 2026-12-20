@@ -32,6 +32,8 @@ export const nodesCoreEn = {
       'Per-user traffic stats and online client IPs use clash_api (/connections); native gRPC counters require with_v2ray_api.',
     singboxBothDisabledNote:
       'This sing-box build lacks with_v2ray_api and with_clash_api; traffic stats and online client IPs are unavailable.',
+    singboxStatsDisabledConfigNote:
+      'Stats endpoints (v2ray_api / clash_api) are not active in the current sing-box config; per-user traffic stats and online client IPs are unavailable.',
     singboxClashDisabledNote:
       'Online client IPs require a sing-box build with with_clash_api; traffic stats remain active via v2ray_api.',
     singboxTagsPendingNote:

@@ -30,10 +30,14 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
   );
   const globals = useMemo(() => resolveSingboxGlobalValues(coreConfig), [coreConfig]);
   const telemetry = useMemo(() => resolveSingboxTelemetrySupport(node), [node]);
-  const statsEndpoints = [
-    telemetry.statsMode === 'v2ray_api' || telemetry.v2rayApi ? '127.0.0.1:10085' : null,
-    telemetry.clashApi ? '127.0.0.1:9090' : null,
-  ].filter((ep): ep is string => ep !== null);
+  const missingBothBuildTags = telemetry.tagsKnown && !telemetry.v2rayApi && !telemetry.clashApi;
+  const statsEndpoints =
+    telemetry.statsMode === 'unavailable'
+      ? []
+      : [
+          telemetry.statsMode === 'v2ray_api' || telemetry.v2rayApi ? '127.0.0.1:10085' : null,
+          telemetry.statsMode === 'clash_api' || telemetry.clashApi ? '127.0.0.1:9090' : null,
+        ].filter((ep): ep is string => ep !== null);
   const statsModeLabel =
     telemetry.statsMode === 'v2ray_api'
       ? t('nodes.coreTab.singboxStatsModeV2Ray')
@@ -42,7 +46,9 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
         : t('nodes.coreTab.singboxStatsModeUnavailable');
   const statsNote =
     telemetry.statsMode === 'unavailable'
-      ? t('nodes.coreTab.singboxBothDisabledNote')
+      ? missingBothBuildTags
+        ? t('nodes.coreTab.singboxBothDisabledNote')
+        : t('nodes.coreTab.singboxStatsDisabledConfigNote')
       : !telemetry.tagsKnown
         ? t('nodes.coreTab.singboxTagsPendingNote')
         : telemetry.statsMode === 'clash_api'
@@ -154,11 +160,11 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
                   <span translate="no" className="type-mono-sm text-fg">
                     {statsEndpoints.join(' · ')}
                   </span>
-                ) : (
+                ) : missingBothBuildTags ? (
                   <span className="text-[0.8125rem] text-fg-secondary">
                     {t('nodes.coreTab.singboxStatsUnavailable')}
                   </span>
-                )}
+                ) : null}
                 {statsNote ? (
                   <span
                     data-testid="singbox-spec-telemetry-note"

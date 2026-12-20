@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { NodeDTO, XrayTLSACMEChallenge, XrayTLSCertSource } from '@/api/types';
-import { FormField, Select, TextInput } from '@/common/ui';
+import { FormField, Select, Textarea, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   type TransitInboundCoreKind,
@@ -236,15 +236,15 @@ export function TransitInboundDrawerFields({
             helperText={t('cores.singboxForm.paddingSchemeHelper')}
             error={visibleErrors.padding_scheme}
           >
-            <textarea
+            <Textarea
               id={`${idPrefix}-padding-scheme`}
               data-testid="transit-inbound-padding-scheme-input"
               rows={3}
-              spellCheck={false}
+              monospace
+              hasError={Boolean(visibleErrors.padding_scheme)}
               placeholder={'stop=8\n0=30-30\n1=100-400'}
               value={draft.padding_scheme_text}
               onChange={(e) => setDraft((p) => ({ ...p, padding_scheme_text: e.target.value }))}
-              className="type-mono-sm w-full rounded-md border border-line-control bg-input px-3 py-2 text-fg placeholder:text-fg-muted focus-visible:outline-2 focus-visible:outline-focus-ring"
             />
           </FormField>
 

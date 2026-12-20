@@ -165,6 +165,55 @@ describe('sing-box telemetry & capability UI (#264 / #307)', () => {
     expect(screen.getByTestId('singbox-spec-telemetry-note')).toHaveTextContent('SagerNet');
   });
 
+  it('hides endpoints and shows config-disabled note when clash_api tag exists but stats are unavailable', () => {
+    const baseDetail = buildMockNodeDetail(1)!;
+    const disabledCfgNode = makeNode({
+      ...baseDetail.node,
+      id: 16,
+      name: 'sb-clash-disabled-cfg',
+      core_type: 'singbox',
+      core_configured: true,
+      core_running: true,
+      traffic_stats_mode: 'unavailable',
+      installed_cores: [
+        {
+          type: 'singbox',
+          available: true,
+          version: '1.12.0',
+          service_active: true,
+          managed: true,
+          build_tags: { known: true, has_v2ray_api: false, has_clash_api: true },
+        },
+      ],
+    });
+
+    const spec = renderWithProviders(<NodeSingboxSpecView node={disabledCfgNode} />);
+    const specRender = render(spec.wrapper);
+    expect(screen.getByTestId('singbox-stats-mode-badge')).toHaveTextContent('Unavailable');
+    expect(screen.getByTestId('node-singbox-spec-view')).not.toHaveTextContent('127.0.0.1:9090');
+    expect(screen.getByTestId('node-singbox-spec-view')).not.toHaveTextContent(
+      'missing with_v2ray_api / with_clash_api',
+    );
+    expect(screen.getByTestId('singbox-spec-telemetry-note')).toHaveTextContent(
+      'not active in the current sing-box config',
+    );
+    specRender.unmount();
+
+    const tel = renderWithProviders(
+      <NodeTelemetryTab
+        detail={{ ...baseDetail, node: disabledCfgNode }}
+        points={buildMockTimeseries(1, '24h').points}
+        range="24h"
+        onRangeChange={vi.fn()}
+        loading={false}
+      />,
+    );
+    render(tel.wrapper);
+    expect(screen.queryByText('Active Users')).not.toBeInTheDocument();
+    expect(screen.getByText(/not active in the current sing-box config/i)).toBeInTheDocument();
+    expect(screen.queryByText(/lacks with_v2ray_api and with_clash_api/i)).not.toBeInTheDocument();
+  });
+
   it('shows Active Users chart on telemetry and overview tabs and loopback endpoints on spec view for singbox with v2ray_api', () => {
     const baseDetail = buildMockNodeDetail(1)!;
     const sbNode = makeNode({

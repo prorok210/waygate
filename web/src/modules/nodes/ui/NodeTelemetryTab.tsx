@@ -44,7 +44,9 @@ export function NodeTelemetryTab({
   const singboxTelemetryNote =
     coreConfigured && singboxTelemetry
       ? singboxTelemetry.statsMode === 'unavailable'
-        ? t('nodes.coreTab.singboxBothDisabledNote')
+        ? singboxTelemetry.tagsKnown && !singboxTelemetry.v2rayApi && !singboxTelemetry.clashApi
+          ? t('nodes.coreTab.singboxBothDisabledNote')
+          : t('nodes.coreTab.singboxStatsDisabledConfigNote')
         : !singboxTelemetry.tagsKnown
           ? t('nodes.coreTab.singboxTagsPendingNote')
           : singboxTelemetry.statsMode === 'clash_api'
