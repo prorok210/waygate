@@ -29,6 +29,7 @@ import {
   replaceShortIdInConfig,
   resolveEditorJsonError,
   resolveWorkbenchDriverState,
+  supportsTopLevelShortIds,
 } from '../model/workbenchValidation';
 import { useNodeWorkbenchDnsZones } from './useNodeWorkbenchDnsZones';
 import { useWorkbenchClipboard } from './useWorkbenchClipboard';
@@ -298,8 +299,12 @@ export function useNodeConfigWorkbench({
     onCloseResetDialog: () => setResetConfirmOpen(false),
     onCloseCoreSwitchDialog: () => setPendingCoreSwitchApply(null),
     onSaveSuccess,
-    onReplaceShortId: (shortId) => {
-      setDraftCoreConfig((prev) => replaceShortIdInConfig(prev, shortId));
+    onKeypairGenerated: (shortId) => {
+      if (supportsTopLevelShortIds(draftCoreType)) {
+        setDraftCoreConfig((prev) => replaceShortIdInConfig(prev, shortId, draftCoreType));
+        return;
+      }
+      setPreviewResult(null);
     },
   });
 

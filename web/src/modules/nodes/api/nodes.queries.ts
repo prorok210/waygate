@@ -57,6 +57,7 @@ export const nodesKeys = {
   detail: (id: number) => keys.of('detail', id),
   hostinfo: (id: number) => keys.of('hostinfo', id),
   providerInfo: (id: number) => keys.of('providerInfo', id),
+  configAll: (id: number) => keys.of('config', id),
   config: (id: number, revealSecrets: boolean) => keys.of('config', id, { revealSecrets }),
   tlsCerts: (id: number) => keys.of('tlsCerts', id),
   coreInstallStatus: (id: number) => keys.of('coreInstallStatus', id),

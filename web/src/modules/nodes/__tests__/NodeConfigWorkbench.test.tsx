@@ -759,9 +759,15 @@ describe('NodeConfigWorkbench', () => {
         .reality_short_id,
     ).toBe('cafebabe');
     expect(detailSpy).not.toHaveBeenCalled();
-    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+    expect(invalidateSpy).toHaveBeenCalledTimes(2);
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: ['nodes', 'config', 1, { revealSecrets: false }],
+      queryKey: ['nodes', 'config', 1],
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ['cluster', 'pending'],
+    });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({
+      queryKey: ['nodes', 'detail', 1],
     });
     expect(screen.queryByRole('button', { name: /Apply keys to node/i })).not.toBeInTheDocument();
 

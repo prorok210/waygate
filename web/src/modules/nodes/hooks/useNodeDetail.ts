@@ -9,6 +9,7 @@ import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
 import { providersKeys } from '@/modules/providers';
+import { ensureNodeRealityIdentity } from '../api/ensureRealityIdentity';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
 
 export type NodeDetailTab = 'overview' | 'telemetry' | 'core' | 'ip';
@@ -196,32 +197,8 @@ export function useNodeDetail(rawId: string | undefined) {
     mutationFn: async ({ coreType }: SwitchCoreMutationVars) => {
       const res = await nodesApi.switchCore(validNodeId!, coreType);
       const activeCore = res.core_type || res.node.core_type;
-      if (activeCore === 'xray' && (!res.node.reality_public_key || !res.node.reality_sni)) {
-        try {
-          const patch: Record<string, unknown> = {};
-          if (!res.node.reality_public_key) {
-            const pair = await nodesApi.realityKeygen();
-            patch.reality_private_key = pair.private_key;
-            patch.reality_public_key = pair.public_key;
-            if (!res.node.reality_short_id && pair.short_id) {
-              patch.reality_short_id = pair.short_id;
-            }
-          }
-          if (!res.node.reality_sni) {
-            const safeLabel =
-              res.node.name
-                .toLowerCase()
-                .replace(/[^a-z0-9-]+/g, '-')
-                .replace(/^-+|-+$/g, '') || 'node';
-            patch.reality_sni = res.node.public_domain || `${safeLabel}.example.com`;
-          }
-          const patched = await nodesApi.patch(validNodeId!, patch);
-          return { ...res, node: patched };
-        } catch {
-          return res;
-        }
-      }
-      return res;
+      const provisioned = await ensureNodeRealityIdentity(validNodeId!, activeCore, res.node);
+      return provisioned ? { ...res, node: provisioned } : res;
     },
     onSuccess: (res, { coreType, openCoreOnSuccess }) => {
       setDeactivateCoreOpen(false);
