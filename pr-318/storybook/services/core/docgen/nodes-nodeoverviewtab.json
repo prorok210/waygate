@@ -1,0 +1,326 @@
+{
+  "components": {
+    "nodes-nodeoverviewtab": {
+      "id": "nodes-nodeoverviewtab",
+      "path": "./src/modules/nodes/ui/NodeOverviewTab.stories.tsx",
+      "name": "NodeOverviewTab",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeOverviewTab",
+        "exportName": "NodeOverviewTab",
+        "filePath": "src/modules/nodes/ui/NodeOverviewTab.tsx",
+        "props": {
+          "detail": {
+            "name": "detail",
+            "required": true,
+            "type": {
+              "name": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "mirrorsSlot": {
+            "name": "mirrorsSlot",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "onOpenCoreTab": {
+            "name": "onOpenCoreTab",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "onOpenProvidersTab": {
+            "name": "onOpenProvidersTab",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "hostInfo": {
+            "name": "hostInfo",
+            "required": false,
+            "type": {
+              "name": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; disks: { avail_bytes: number; device: string; fs_type: string; mountpoint: string; total_bytes: number; used_bytes: number; used_pct: number; }[]; ... 10 more ...; up..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "hostInfoLoading": {
+            "name": "hostInfoLoading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "hostInfoFetching": {
+            "name": "hostInfoFetching",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "hostInfoError": {
+            "name": "hostInfoError",
+            "required": false,
+            "type": {
+              "name": "{ code: string; message: string; } | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "onRefreshHostInfo": {
+            "name": "onRefreshHostInfo",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "detail": {
+          "name": "detail",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
+            }
+          }
+        },
+        "mirrorsSlot": {
+          "name": "mirrorsSlot",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "onOpenCoreTab": {
+          "name": "onOpenCoreTab",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onOpenProvidersTab": {
+          "name": "onOpenProvidersTab",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "hostInfo": {
+          "name": "hostInfo",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; disks: { avail_bytes: number; device: string; fs_type: string; mountpoint: string; total_bytes: number; used_bytes: number; used_pct: number; }[]; ... 10 more ...; up..."
+          },
+          "table": {
+            "type": {
+              "summary": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; disks: { avail_bytes: number; device: string; fs_type: string; mountpoint: string; total_bytes: number; used_bytes: number; used_pct: number; }[]; ... 10 more ...; up..."
+            }
+          }
+        },
+        "hostInfoLoading": {
+          "name": "hostInfoLoading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "hostInfoFetching": {
+          "name": "hostInfoFetching",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "hostInfoError": {
+          "name": "hostInfoError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ code: string; message: string; } | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "{ code: string; message: string; } | null | undefined"
+            }
+          }
+        },
+        "onRefreshHostInfo": {
+          "name": "onRefreshHostInfo",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

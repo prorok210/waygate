@@ -1,0 +1,67 @@
+{
+  "components": {
+    "nodes-singboxmasqueradefields": {
+      "id": "nodes-singboxmasqueradefields",
+      "name": "SingboxMasqueradeFields",
+      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.stories.tsx",
+      "import": "import { SingboxMasqueradeFields } from './SingboxMasqueradeFields';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "nodes-singboxmasqueradefields--disabled": {
+          "id": "nodes-singboxmasqueradefields--disabled",
+          "name": "Disabled",
+          "snippet": "const Disabled = () => <StatefulMasquerade initial={makeDraft()} />;",
+          "template": [
+            "const Disabled = () => <StatefulMasquerade initial={makeDraft()} />;"
+          ],
+          "warning": "Incomplete snippet: `makeDraft` could not be resolved statically."
+        },
+        "nodes-singboxmasqueradefields--file-mode": {
+          "id": "nodes-singboxmasqueradefields--file-mode",
+          "name": "File Mode",
+          "snippet": "const FileMode = () => <StatefulMasquerade initial={makeDraft('file:///var/lib/cover-site')} />;",
+          "template": [
+            "const FileMode = () => <StatefulMasquerade initial={makeDraft('file:///var/lib/cover-site')} />;"
+          ],
+          "warning": "Incomplete snippet: `makeDraft` could not be resolved statically."
+        },
+        "nodes-singboxmasqueradefields--proxy-rewrite-host": {
+          "id": "nodes-singboxmasqueradefields--proxy-rewrite-host",
+          "name": "Proxy Rewrite Host",
+          "snippet": "const ProxyRewriteHost = () => (\n  <StatefulMasquerade\n    initial={makeDraft({ type: 'proxy', url: 'https://example.com', rewrite_host: true })}\n  />\n);",
+          "template": [
+            "const ProxyRewriteHost = () => (\n  <StatefulMasquerade\n    initial={makeDraft({ type: 'proxy', url: 'https://example.com', rewrite_host: true })}\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `makeDraft` could not be resolved statically."
+        },
+        "nodes-singboxmasqueradefields--string-mode": {
+          "id": "nodes-singboxmasqueradefields--string-mode",
+          "name": "String Mode",
+          "snippet": "const StringMode = () => (\n  <StatefulMasquerade\n    initial={makeDraft({\n      type: 'string',\n      status_code: 200,\n      headers: { 'Content-Type': 'text/plain' },\n      content: 'ok',\n    })}\n  />\n);",
+          "template": [
+            "const StringMode = () => (\n  <StatefulMasquerade\n    initial={makeDraft({\n      type: 'string',\n      status_code: 200,\n      headers: { 'Content-Type': 'text/plain' },\n      content: 'ok',\n    })}\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `makeDraft` could not be resolved statically."
+        },
+        "nodes-singboxmasqueradefields--file-validation-error": {
+          "id": "nodes-singboxmasqueradefields--file-validation-error",
+          "name": "File Validation Error",
+          "snippet": "const FileValidationError = () => (\n  <StatefulMasquerade\n    initial={makeDraft('file:///var/lib/../etc')}\n    error='Enter an absolute local path (for example /var/lib/cover-site) without \"..\" or control characters.'\n  />\n);",
+          "template": [
+            "const FileValidationError = () => (\n  <StatefulMasquerade\n    initial={makeDraft('file:///var/lib/../etc')}\n    error='Enter an absolute local path (for example /var/lib/cover-site) without \"..\" or control characters.'\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `makeDraft` could not be resolved statically."
+        },
+        "nodes-singboxmasqueradefields--file-mode-russian": {
+          "id": "nodes-singboxmasqueradefields--file-mode-russian",
+          "name": "File Mode Russian",
+          "snippet": "const FileModeRussian = () => <StatefulMasquerade initial={makeDraft('file:///var/lib/cover-site')} />;",
+          "template": [
+            "const FileModeRussian = () => <StatefulMasquerade initial={makeDraft('file:///var/lib/cover-site')} />;"
+          ],
+          "warning": "Incomplete snippet: `makeDraft` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
