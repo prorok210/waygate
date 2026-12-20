@@ -280,6 +280,12 @@ func TestProviderTransportSSRFProxyAndCleanup(t *testing.T) {
 	require.True(t, ok)
 	sb.CloseIdleConnections()
 
+	wdProv, err := NewProvider(ProviderKindWebdock, map[string]string{"api_token": "test-token-wd", "server_id": "wd-1"}, WithHTTPClient(shared))
+	require.NoError(t, err)
+	wd, ok := wdProv.(*WebdockProvider)
+	require.True(t, ok)
+	wd.CloseIdleConnections()
+
 	manProv, err := NewProvider(ProviderKindManual, nil)
 	require.NoError(t, err)
 	man, ok := manProv.(*ManualProvider)

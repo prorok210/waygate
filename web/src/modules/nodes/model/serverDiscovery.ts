@@ -129,14 +129,21 @@ export function getMissingServerIpsPatch(
 
 const KNOWN_VM_STATUS_KEYS = new Set([
   'running',
+  'active',
   'off',
   'stopped',
   'starting',
   'stopping',
+  'rebooting',
   'rebuilding',
+  'reinstalling',
   'initializing',
+  'provisioning',
   'migrating',
   'deleting',
+  'suspended',
+  'archived',
+  'error',
   'unknown',
 ]);
 
@@ -152,17 +159,24 @@ export function formatCloudVmStatusLabel(status: string | undefined, t: Translat
 export function getCloudVmStatusTone(status: string | undefined): NodeStatusTone {
   switch ((status ?? '').trim().toLowerCase()) {
     case 'running':
+    case 'active':
       return 'ok';
     case 'starting':
     case 'initializing':
+    case 'provisioning':
     case 'rebuilding':
+    case 'reinstalling':
       return 'info';
     case 'stopping':
+    case 'rebooting':
     case 'migrating':
       return 'warn';
     case 'off':
     case 'stopped':
+    case 'suspended':
+    case 'archived':
     case 'deleting':
+    case 'error':
       return 'crit';
     default:
       return 'muted';

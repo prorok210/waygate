@@ -5,6 +5,7 @@ import {
   buildBoundServerMap,
   filterCloudServers,
   findMatchingCloudServerByIP,
+  formatCloudVmStatusLabel,
   getCloudVmStatusTone,
   getMissingServerIpsPatch,
 } from './serverDiscovery';
@@ -84,11 +85,35 @@ describe('serverDiscovery model helpers', () => {
 
   it('maps cloud VM statuses to status tones', () => {
     expect(getCloudVmStatusTone('running')).toBe('ok');
+    expect(getCloudVmStatusTone('active')).toBe('ok');
     expect(getCloudVmStatusTone('off')).toBe('crit');
     expect(getCloudVmStatusTone('stopped')).toBe('crit');
+    expect(getCloudVmStatusTone('suspended')).toBe('crit');
+    expect(getCloudVmStatusTone('archived')).toBe('crit');
+    expect(getCloudVmStatusTone('error')).toBe('crit');
     expect(getCloudVmStatusTone('starting')).toBe('info');
+    expect(getCloudVmStatusTone('provisioning')).toBe('info');
+    expect(getCloudVmStatusTone('reinstalling')).toBe('info');
     expect(getCloudVmStatusTone('stopping')).toBe('warn');
+    expect(getCloudVmStatusTone('rebooting')).toBe('warn');
     expect(getCloudVmStatusTone('unknown')).toBe('muted');
+  });
+
+  it('formats known cloud VM statuses via i18n keys and preserves custom statuses', () => {
+    const t = ((key: string) => key) as Parameters<typeof formatCloudVmStatusLabel>[1];
+    for (const status of [
+      'active',
+      'rebooting',
+      'reinstalling',
+      'provisioning',
+      'suspended',
+      'archived',
+      'error',
+    ]) {
+      expect(formatCloudVmStatusLabel(status, t)).toBe(`nodes.cloudStatus.statusLabels.${status}`);
+    }
+    expect(formatCloudVmStatusLabel('custom_state', t)).toBe('custom_state');
+    expect(formatCloudVmStatusLabel(undefined, t)).toBe('nodes.cloudStatus.statusLabels.unknown');
   });
 
   it('merges backend CloudServerDTO bound_node_id metadata and respects excludeNodeId', () => {

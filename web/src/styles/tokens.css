@@ -78,6 +78,8 @@
   --color-provider-hetzner: #d50c2d;
   --color-provider-cloudflare: #f38020;
   --color-provider-sprintbox: #00c5aa;
+  --color-provider-webdock: #169a50;
+  --color-provider-webdock-end: #2bfff8;
 
   /* Typography */
   --font-display: 'Space Grotesk', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -154,6 +156,8 @@
   --brand-provider-hetzner: #d50c2d;
   --brand-provider-cloudflare: #f38020;
   --brand-provider-sprintbox: #00c5aa;
+  --brand-provider-webdock: #169a50;
+  --brand-provider-webdock-end: #2bfff8;
   --brand-os-debian: #f43f6e;
   --brand-os-ubuntu: #e95420;
   --brand-os-alpine: #29a8df;

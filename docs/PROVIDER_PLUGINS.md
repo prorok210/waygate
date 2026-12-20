@@ -2,7 +2,7 @@
 
 ## Context & Architectural Decision (ADR)
 
-`waygated` ships built-in adapters for `cloudflare`, `hetzner`, and `sprintbox` (with internal fallback for unbound/legacy manual IP rotations). Operators using other VPS hosters or DNS providers need a way to integrate custom IP allocation and DNS record management without forking `waygated` or sacrificing static binary builds (`CGO_ENABLED=0`).
+`waygated` ships built-in adapters for `cloudflare`, `hetzner`, `sprintbox`, and `webdock` (with internal fallback for unbound/legacy manual IP rotations). Operators using other VPS hosters or DNS providers need a way to integrate custom IP allocation and DNS record management without forking `waygated` or sacrificing static binary builds (`CGO_ENABLED=0`).
 
 ### Decision
 
@@ -39,7 +39,7 @@ When `providers_dir` is configured (`""` disables plugin loading; a non-existent
    - `stdout` is bounded to `1 MiB` and `stderr` to `64 KiB`.
 6. **Fail-Closed Validation & Kind Uniqueness**:
    - `protocol_version` must equal `1`.
-   - `kind` must match `^[a-z][a-z0-9_-]{1,31}$` and must not collide with built-in kinds (`manual`, `hetzner`, `sprintbox`, `cloudflare`) or another loaded plugin.
+   - `kind` must match `^[a-z][a-z0-9_-]{1,31}$` and must not collide with built-in kinds (`manual`, `hetzner`, `sprintbox`, `webdock`, `cloudflare`) or another loaded plugin.
    - `category` must be `"vm"` or `"dns"`.
    - `fields` (account-level configuration) and optional `node_fields` (per-node `ip_provider_meta` / `dns_provider_meta` fields) are each capped at `32` descriptors with unique keys per section, optional `advanced: true` UI flag, and `type` in `("text", "password", "select")`.
    - `node_fields` MUST NOT declare `secret: true` or `type: "password"` — plugins violating this fail discovery closed.

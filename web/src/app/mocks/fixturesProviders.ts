@@ -149,6 +149,49 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
     ],
   },
   {
+    kind: 'webdock',
+    display_name: 'Webdock',
+    category: 'vm',
+    source: 'builtin',
+    description: 'Webdock REST API v1 VM discovery and reboot (manual IP updates).',
+    capabilities: {
+      can_allocate_ip: false,
+      can_manage_dns: false,
+      can_reboot_server: true,
+      can_rotate_ip: false,
+      can_discover_servers: true,
+      requires_manual_ip: true,
+    },
+    fields: [
+      {
+        key: 'api_token',
+        label: 'API Token',
+        type: 'password',
+        required: true,
+        secret: true,
+      },
+      {
+        key: 'base_url',
+        label: 'API Base URL',
+        type: 'text',
+        required: false,
+        secret: false,
+        advanced: true,
+        placeholder: 'https://api.webdock.io/v1',
+      },
+    ],
+    node_fields: [
+      {
+        key: 'server_id',
+        label: 'Server Slug',
+        type: 'text',
+        required: true,
+        secret: false,
+        placeholder: 'my-webdock-vps',
+      },
+    ],
+  },
+  {
     kind: 'cloudflare',
     display_name: 'Cloudflare DNS',
     category: 'dns',
@@ -277,6 +320,26 @@ export const MOCK_SPRINTBOX_SERVERS: CloudServerDTO[] = [
   },
 ];
 
+export const MOCK_WEBDOCK_SERVERS: CloudServerDTO[] = [
+  {
+    id: 'wd-dk-01',
+    name: 'edge-dk-01',
+    status: 'running',
+    location: 'dk',
+    server_type: 'vps-epyc-pro-2025',
+    public_ipv4: '198.51.100.25',
+    public_ipv6: '2001:db8::25',
+  },
+  {
+    id: 'wd-dk-02',
+    name: 'relay-dk-02',
+    status: 'stopped',
+    location: 'dk',
+    server_type: 'webdock-g1-nano',
+    public_ipv4: '203.0.113.42',
+  },
+];
+
 export const MOCK_CLOUD_SERVERS: Record<number, CloudServerDTO[]> = {
   1: [
     {
@@ -343,4 +406,5 @@ export const MOCK_CLOUD_SERVERS: Record<number, CloudServerDTO[]> = {
 export const MOCK_CLOUD_SERVERS_BY_KIND: Readonly<Record<string, CloudServerDTO[]>> = {
   hetzner: MOCK_CLOUD_SERVERS[1]!,
   sprintbox: MOCK_SPRINTBOX_SERVERS,
+  webdock: MOCK_WEBDOCK_SERVERS,
 };

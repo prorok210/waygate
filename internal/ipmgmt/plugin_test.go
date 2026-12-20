@@ -75,9 +75,9 @@ func TestRegistryBuiltinsAndPluginLifecycle(t *testing.T) {
 	require.NoError(t, reg.LoadPluginsDir(ctx, pluginDir))
 
 	descs := reg.ListDescriptors()
-	require.Len(t, descs, 5)
-	assert.Equal(t, []string{"hetzner", "sprintbox", "cloudflare", "example-dns", "example-vm"}, []string{
-		descs[0].Kind, descs[1].Kind, descs[2].Kind, descs[3].Kind, descs[4].Kind,
+	require.Len(t, descs, 6)
+	assert.Equal(t, []string{"hetzner", "sprintbox", "webdock", "cloudflare", "example-dns", "example-vm"}, []string{
+		descs[0].Kind, descs[1].Kind, descs[2].Kind, descs[3].Kind, descs[4].Kind, descs[5].Kind,
 	})
 
 	vmDesc, ok := reg.GetDescriptor("example-vm")
@@ -286,7 +286,7 @@ func TestPluginLoaderSecurityAndCollisions(t *testing.T) {
 	regEmpty := NewRegistry()
 	require.NoError(t, regEmpty.LoadPluginsDir(ctx, ""))
 	require.NoError(t, regEmpty.LoadPluginsDir(ctx, filepath.Join(t.TempDir(), "does-not-exist")))
-	assert.Len(t, regEmpty.ListDescriptors(), 3)
+	assert.Len(t, regEmpty.ListDescriptors(), 4)
 
 	t.Run("rejects symlink providers_dir and symlink entries", func(t *testing.T) {
 		base := t.TempDir()
@@ -330,7 +330,7 @@ echo '{"ok":true,"result":{"protocol_version":1,"kind":"custom-vm","category":"v
 		require.NoError(t, os.WriteFile(filepath.Join(dirIgnore, "custom-vm"), []byte(script), 0o750))
 		reg := NewRegistry()
 		require.NoError(t, reg.LoadPluginsDir(ctx, dirIgnore))
-		assert.Len(t, reg.ListDescriptors(), 4)
+		assert.Len(t, reg.ListDescriptors(), 5)
 	})
 
 	t.Run("rejects built-in kind collision, duplicate plugin kind, and secrets in node_fields", func(t *testing.T) {
@@ -341,6 +341,14 @@ echo '{"ok":true,"result":{"protocol_version":1,"kind":"hetzner","category":"vm"
 `
 		require.NoError(t, os.WriteFile(filepath.Join(dirCollision, "fake-hetzner"), []byte(script), 0o750))
 		require.ErrorIs(t, NewRegistry().LoadPluginsDir(ctx, dirCollision), ErrInvalidConfig)
+
+		dirWebdockCollision := filepath.Join(t.TempDir(), "collision-webdock")
+		require.NoError(t, os.MkdirAll(dirWebdockCollision, 0o750))
+		wdScript := `#!/bin/sh
+echo '{"ok":true,"result":{"protocol_version":1,"kind":"webdock","category":"vm","display_name":"Fake Webdock","capabilities":{"can_allocate_ip":true},"fields":[]}}'
+`
+		require.NoError(t, os.WriteFile(filepath.Join(dirWebdockCollision, "fake-webdock"), []byte(wdScript), 0o750))
+		require.ErrorIs(t, NewRegistry().LoadPluginsDir(ctx, dirWebdockCollision), ErrInvalidConfig)
 
 		dirSecretNode := filepath.Join(t.TempDir(), "secret-node-field")
 		require.NoError(t, os.MkdirAll(dirSecretNode, 0o750))

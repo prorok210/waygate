@@ -13,7 +13,7 @@ export const providersRu = {
   delete: 'Удалить',
   emptyTitle: 'Облачные и DNS-провайдеры не настроены',
   emptyDescription:
-    'Добавьте Hetzner Cloud, Sprintbox, Cloudflare DNS или плагин-провайдер для автоматизации ротации IP и переключения DNS.',
+    'Добавьте Hetzner Cloud, Sprintbox, Webdock, Cloudflare DNS или плагин-провайдер для автоматизации ротации IP и переключения DNS.',
   filteredEmptyTitle: 'Провайдеры не найдены',
   filteredEmptyDescription: 'Сбросьте поисковый запрос или добавьте нового провайдера.',
   showAll: 'Показать все',
@@ -63,6 +63,8 @@ export const providersRu = {
     'Требуемые права токена Cloudflare: Zone → Zone → Read (список зон и проверка подключения) и Zone → DNS → Edit (управление A/AAAA и ACME TXT записями).',
   sprintboxCredentialsNote:
     'Логин (AUTH-LOGIN) и API-ключ (AUTH-KEY) можно получить в личном кабинете cp.sprintbox.ru (раздел API).',
+  webdockCredentialsNote:
+    'Создайте API-токен в личном кабинете app.webdock.io (раздел API & Integrations) с правами read:servers и write:servers.',
   cloudflareZoneSelectLabel: 'Зона по умолчанию',
   cloudflareZoneSelectNone: 'Не выбрана (задавать на узлах / зеркалах)',
   cloudflareZoneNeedToken: 'Введите API-токен выше, чтобы загрузить список доступных зон Cloudflare.',

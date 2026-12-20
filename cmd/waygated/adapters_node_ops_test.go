@@ -878,3 +878,167 @@ func TestAppNodeCardRotateIPAndRebootConcurrency(t *testing.T) {
 	assert.Equal(t, 1, rebootCalls, "reboot during planned rotation must fail closed before calling provider API")
 	cloudMu.Unlock()
 }
+
+func TestAppWebdockNodeRebootAndAuditEndToEnd(t *testing.T) {
+	baseDir := t.TempDir()
+	dataDir := filepath.Join(baseDir, "data")
+
+	const (
+		wdToken      = "webdock-e2e-secret-token-999"
+		wdCallbackID = "cb-webdock-reboot-e2e"
+	)
+
+	var (
+		cloudMu       sync.Mutex
+		wdRebootCalls int
+		wdEventPolls  int
+	)
+
+	mockCloudSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "Bearer "+wdToken, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/servers/wd-dk-01/actions/reboot":
+			cloudMu.Lock()
+			wdRebootCalls++
+			cloudMu.Unlock()
+			w.Header().Set("X-Callback-ID", wdCallbackID)
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"slug":"wd-dk-01","status":"rebooting"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/events":
+			assert.Equal(t, wdCallbackID, r.URL.Query().Get("callbackId"))
+			cloudMu.Lock()
+			wdEventPolls++
+			n := wdEventPolls
+			cloudMu.Unlock()
+			if n < 2 {
+				_, _ = w.Write([]byte(`[{"id":1,"callbackId":"` + wdCallbackID + `","status":"working","message":"rebooting"}]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[{"id":1,"callbackId":"` + wdCallbackID + `","status":"finished","message":"reboot complete"}]`))
+		default:
+			http.Error(w, "not found: "+r.Method+" "+r.URL.Path, http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(mockCloudSrv.Close)
+
+	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{
+		"data_dir":     dataDir,
+		"sub_base_url": "https://sub.example.com",
+		"sub_prefix":   "sub",
+		"probe_url":    "http://198.51.100.99/ip",
+	})
+	noEnv := func(string) (string, bool) { return "", false }
+	var out, errBuf bytes.Buffer
+	require.Equal(t, 0, run([]string{"pki", "init", "--config", cfgPath}, nil, &out, &errBuf, noEnv))
+
+	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
+	require.NoError(t, err)
+	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	subLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = adminLn.Close()
+		require.NoError(t, err)
+	}
+
+	now := time.Now().UTC().Truncate(24 * time.Hour).Add(12 * time.Hour)
+	app, err := NewApp(
+		cfg,
+		WithClock(func() time.Time { return now }),
+		WithListeners(adminLn, subLn),
+		WithProviderOptions(
+			ipmgmt.WithBaseURL(mockCloudSrv.URL),
+			ipmgmt.WithHTTPClient(mockCloudSrv.Client()),
+			ipmgmt.WithPollInterval(time.Millisecond),
+		),
+		WithSessionCleanupInterval(time.Hour),
+		WithDriftReconcileInterval(time.Hour),
+		WithResolveIPs(offlineTestResolver),
+	)
+	require.NoError(t, err)
+	admin, _ := seedCachedTestAdmin(t, app.Store(), now)
+
+	appCtx, appCancel := context.WithCancel(context.Background())
+	require.NoError(t, app.Start(appCtx))
+	t.Cleanup(func() {
+		appCancel()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		assert.NoError(t, app.Close(shutCtx))
+	})
+
+	api := seedFastAPISession(t, app, admin.ID, now)
+
+	var wdProv server.ProviderDTO
+	api.mustJSON(http.MethodPost, "/api/v1/providers", map[string]any{
+		"name": "wd-vm",
+		"kind": "webdock",
+		"config": map[string]any{
+			"api_token": wdToken,
+		},
+	}, http.StatusCreated, &wdProv)
+
+	var wdNode server.NodeDTO
+	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":             "wd-node",
+		"agent_addr":       "10.250.0.109:9223",
+		"public_ipv4":      "198.51.100.109",
+		"ip_provider_id":   wdProv.ID,
+		"ip_provider_meta": map[string]any{"server_id": "wd-dk-01"},
+		"enabled":          false,
+	}, http.StatusCreated, &wdNode)
+
+	// Rotate IP is unsupported for Webdock (manual IP only).
+	recRot, _ := api.do(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(wdNode.ID, 10)+"/rotate-ip", nil, true)
+	assert.Equal(t, http.StatusBadRequest, recRot.StatusCode)
+
+	// Automated allocate_ipv4 rotation plan is rejected with 400.
+	recAutoPlan, _ := api.do(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
+		"node_id":       wdNode.ID,
+		"provider_id":   wdProv.ID,
+		"allocate_ipv4": true,
+	}, true)
+	assert.Equal(t, http.StatusBadRequest, recAutoPlan.StatusCode)
+
+	// Reboot node via Webdock API and verify callback polling + audit log without secret leakage.
+	var wdRebootResp server.NodeRebootResponse
+	api.mustJSON(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(wdNode.ID, 10)+"/reboot", nil, http.StatusOK, &wdRebootResp)
+	assert.True(t, wdRebootResp.OK)
+	assert.True(t, wdRebootResp.Rebooted)
+	assert.Equal(t, "wd-dk-01", wdRebootResp.ServerID)
+	assert.Equal(t, wdCallbackID, wdRebootResp.ActionID)
+	assert.Equal(t, "finished", wdRebootResp.Status)
+
+	cloudMu.Lock()
+	assert.Equal(t, 1, wdRebootCalls)
+	assert.GreaterOrEqual(t, wdEventPolls, 2)
+	cloudMu.Unlock()
+
+	// Manual IP rotation plan succeeds.
+	var wdManualPlan server.IPRotationDTO
+	api.mustJSON(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
+		"node_id":     wdNode.ID,
+		"provider_id": wdProv.ID,
+		"new_ipv4":    "203.0.113.209",
+	}, http.StatusCreated, &wdManualPlan)
+	assert.Equal(t, "planned", wdManualPlan.State)
+	assert.Equal(t, "203.0.113.209", wdManualPlan.NewIPv4)
+
+	audits, err := app.Store().ListAuditLogs(t.Context(), store.AuditLogFilter{
+		TargetKind: "node",
+		TargetID:   strconv.FormatInt(wdNode.ID, 10),
+		Limit:      20,
+	})
+	require.NoError(t, err)
+	var sawReboot bool
+	for _, a := range audits {
+		assert.NotContains(t, a.MetaJSON, wdToken)
+		if a.Action == "node.reboot" {
+			assert.Contains(t, a.MetaJSON, `"provider_kind":"webdock"`)
+			assert.Contains(t, a.MetaJSON, `"server_id":"wd-dk-01"`)
+			sawReboot = true
+		}
+	}
+	assert.True(t, sawReboot, "expected webdock node.reboot audit log entry")
+}

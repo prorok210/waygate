@@ -106,6 +106,7 @@ function normalizeNewProviderConfig(
 const LEGACY_ALLOWED_KEYS: Readonly<Record<string, readonly string[]>> = {
   hetzner: ['ip_type', 'server_id', 'datacenter', 'home_location'],
   sprintbox: ['server_id'],
+  webdock: ['server_id'],
 };
 
 const SPRINTBOX_RETIRED_LEGACY_KEYS = [
@@ -322,6 +323,14 @@ function buildTestSuccess(kind: string, cfg: Record<string, string>): ProviderTe
       ok: true,
       latency_ms: 54,
       detail: 'Sprintbox API reachable',
+      account_hint: '2 servers',
+    };
+  }
+  if (kind === 'webdock') {
+    return {
+      ok: true,
+      latency_ms: 39,
+      detail: 'Webdock API reachable',
       account_hint: '2 servers',
     };
   }

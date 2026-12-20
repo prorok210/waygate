@@ -13,7 +13,7 @@ High-level overview of implemented capabilities and upcoming work.
 
 ## Planned & In Progress
 
-- **IP Rotation, Cloud VM & DNS Automation:** end-to-end live testing, stabilization, and expansion of automated IP rotation workflows, DNS record automation (`cloudflare`), built-in cloud VM adapters (`hetzner`, `sprintbox`), and external JSON-over-stdio v1 provider plugins ([`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md)).
+- **IP Rotation, Cloud VM & DNS Automation:** end-to-end live testing, stabilization, and expansion of automated IP rotation workflows, DNS record automation (`cloudflare`), built-in cloud VM adapters (`hetzner`, `sprintbox`, `webdock`), and external JSON-over-stdio v1 provider plugins ([`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md)).
 - **Routing Profiles & Policies:** reusable routing rulesets and L4/L7 policy profiles for chains and subscriptions.
 - **Deeper Analytics & Operations:** extended traffic analytics, flexible quota policies, and expanded client format compatibility.
 - **Node Bootstrap & Provisioning:** package-repository distribution (`apt`/`rpm` repos) and turnkey host provisioning templates.

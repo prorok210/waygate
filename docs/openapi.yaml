@@ -4673,7 +4673,7 @@ components:
       minLength: 2
       maxLength: 32
       pattern: "^[a-z][a-z0-9_-]{1,31}$"
-      description: Built-in (`hetzner`, `cloudflare`, `sprintbox` official `api.from.sh/sprintbox` VM discovery & reboot adapter) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable).
+      description: Built-in (`hetzner`, `cloudflare`, `sprintbox` official `api.from.sh/sprintbox` VM discovery & reboot adapter, `webdock` official `api.webdock.io/v1` VM discovery & reboot adapter) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable).
 
     ProviderCategory:
       type: string

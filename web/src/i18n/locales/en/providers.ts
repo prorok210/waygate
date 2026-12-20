@@ -10,7 +10,7 @@ export const providersEn = {
   delete: 'Delete',
   emptyTitle: 'No cloud or DNS providers configured',
   emptyDescription:
-    'Add a Hetzner Cloud, Sprintbox, Cloudflare DNS, or plugin provider to automate IP rotation and DNS cutovers.',
+    'Add a Hetzner Cloud, Sprintbox, Webdock, Cloudflare DNS, or plugin provider to automate IP rotation and DNS cutovers.',
   filteredEmptyTitle: 'No matching providers',
   filteredEmptyDescription: 'Try clearing the search query or add a new provider.',
   showAll: 'Show All',
@@ -59,6 +59,8 @@ export const providersEn = {
     'Required Cloudflare token permissions: Zone → Zone → Read (list zones & test connection) and Zone → DNS → Edit (manage A/AAAA & ACME TXT records).',
   sprintboxCredentialsNote:
     'Find your AUTH-LOGIN and AUTH-KEY in your Sprintbox control panel at cp.sprintbox.ru (API section).',
+  webdockCredentialsNote:
+    'Create an API token in your Webdock dashboard at app.webdock.io (API & Integrations) with read:servers and write:servers permissions.',
   cloudflareZoneSelectLabel: 'Default Zone',
   cloudflareZoneSelectNone: 'Not selected (configure per node / mirror)',
   cloudflareZoneNeedToken: 'Enter an API token above to load zones managed by your Cloudflare account.',

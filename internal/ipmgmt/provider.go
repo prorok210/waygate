@@ -25,6 +25,8 @@ const (
 	ProviderKindCloudflare = "cloudflare"
 	// ProviderKindSprintbox is the official Sprintbox API (api.from.sh/sprintbox) provider.
 	ProviderKindSprintbox = "sprintbox"
+	// ProviderKindWebdock is the official Webdock REST API v1 (api.webdock.io/v1) provider.
+	ProviderKindWebdock = "webdock"
 
 	// DefaultHTTPTimeout bounds external provider API requests.
 	DefaultHTTPTimeout = 15 * time.Second
@@ -350,7 +352,7 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 }
 
 // NewProvider instantiates and validates a provider by kind ("manual",
-// "hetzner", "cloudflare", or "sprintbox").
+// "hetzner", "cloudflare", "sprintbox", or "webdock").
 func NewProvider(kind string, cfg map[string]string, opts ...ProviderOption) (Provider, error) {
 	var o providerOptions
 	for _, opt := range opts {
@@ -368,6 +370,8 @@ func NewProvider(kind string, cfg map[string]string, opts ...ProviderOption) (Pr
 		return newCloudflareProvider(cfg, o)
 	case ProviderKindSprintbox:
 		return newSprintboxProvider(cfg, o)
+	case ProviderKindWebdock:
+		return newWebdockProvider(cfg, o)
 	default:
 		return nil, fmt.Errorf("%w: unsupported provider kind %q", ErrInvalidConfig, kind)
 	}
@@ -562,17 +566,22 @@ func refuseRedirect(_ *http.Request, _ []*http.Request) error {
 }
 
 func (c *apiClient) doJSON(ctx context.Context, method, path string, reqBody any) (int, []byte, error) {
+	status, _, raw, err := c.doJSONWithHeaders(ctx, method, path, reqBody)
+	return status, raw, err
+}
+
+func (c *apiClient) doJSONWithHeaders(ctx context.Context, method, path string, reqBody any) (int, http.Header, []byte, error) {
 	var bodyReader io.Reader
 	var contentType string
 	if reqBody != nil {
 		payload, err := json.Marshal(reqBody)
 		if err != nil {
-			return 0, nil, fmt.Errorf("marshal request: %w", err)
+			return 0, nil, nil, fmt.Errorf("marshal request: %w", err)
 		}
 		bodyReader = bytes.NewReader(payload)
 		contentType = "application/json"
 	}
-	return c.doRequest(ctx, method, path, contentType, bodyReader, nil)
+	return c.doRequestWithHeaders(ctx, method, path, contentType, bodyReader, nil)
 }
 
 func (c *apiClient) doForm(ctx context.Context, path string, form url.Values, extraHeaders map[string]string) (int, []byte, error) {
@@ -582,19 +591,20 @@ func (c *apiClient) doForm(ctx context.Context, path string, form url.Values, ex
 		bodyReader = strings.NewReader(form.Encode())
 		contentType = "application/x-www-form-urlencoded"
 	}
-	return c.doRequest(ctx, http.MethodPost, path, contentType, bodyReader, extraHeaders)
+	status, _, raw, err := c.doRequestWithHeaders(ctx, http.MethodPost, path, contentType, bodyReader, extraHeaders)
+	return status, raw, err
 }
 
-func (c *apiClient) doRequest(
+func (c *apiClient) doRequestWithHeaders(
 	ctx context.Context,
 	method, path, contentType string,
 	bodyReader io.Reader,
 	extraHeaders map[string]string,
-) (int, []byte, error) {
+) (int, http.Header, []byte, error) {
 	fullURL := c.baseURL + path
 	req, err := http.NewRequestWithContext(ctx, method, fullURL, bodyReader)
 	if err != nil {
-		return 0, nil, fmt.Errorf("build request: %w", sanitizeErrorPreservingSentinels(err, c.secrets...))
+		return 0, nil, nil, fmt.Errorf("build request: %w", sanitizeErrorPreservingSentinels(err, c.secrets...))
 	}
 	req.Header.Set("Accept", "application/json")
 	if contentType != "" {
@@ -609,22 +619,23 @@ func (c *apiClient) doRequest(
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("provider HTTP request failed: %w", sanitizeErrorPreservingSentinels(err, c.secrets...))
+		return 0, nil, nil, fmt.Errorf("provider HTTP request failed: %w", sanitizeErrorPreservingSentinels(err, c.secrets...))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	headers := resp.Header.Clone()
 	limited := io.LimitReader(resp.Body, c.maxBytes+1)
 	raw, err := io.ReadAll(limited)
 	if err != nil {
-		return resp.StatusCode, nil, fmt.Errorf("read provider response: %w", sanitizeErrorPreservingSentinels(err, c.secrets...))
+		return resp.StatusCode, headers, nil, fmt.Errorf("read provider response: %w", sanitizeErrorPreservingSentinels(err, c.secrets...))
 	}
 	if int64(len(raw)) > c.maxBytes {
-		return resp.StatusCode, nil, fmt.Errorf("provider response exceeds %d byte limit", c.maxBytes)
+		return resp.StatusCode, headers, nil, fmt.Errorf("provider response exceeds %d byte limit", c.maxBytes)
 	}
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		return resp.StatusCode, nil, fmt.Errorf("provider returned unexpected redirect HTTP %d", resp.StatusCode)
+		return resp.StatusCode, headers, nil, fmt.Errorf("provider returned unexpected redirect HTTP %d", resp.StatusCode)
 	}
-	return resp.StatusCode, raw, nil
+	return resp.StatusCode, headers, raw, nil
 }
 
 func sanitizeTestMessage(raw string, maxRunes int, secrets ...string) string {

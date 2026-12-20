@@ -1264,3 +1264,135 @@ func TestCreateNodeJoinTokenPresetsValidationAndConflict(t *testing.T) {
 	require.Equal(t, http.StatusConflict, conflictRec.Code)
 	assert.Contains(t, conflictRec.Body.String(), "server_already_bound")
 }
+
+func TestWebdockProviderTestDiscoverAndProviderInfo(t *testing.T) {
+	const wdToken = "webdock-secret-token-e2e"
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+wdToken {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"id":0,"message":"Unauthorized token ` + wdToken + `"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/servers":
+			_, _ = w.Write([]byte(`[
+				{
+					"slug": "wd-dk-01",
+					"name": "edge-dk-01",
+					"location": "dk",
+					"profile": "vps-epyc-pro-2025",
+					"ipv4": "198.51.100.25",
+					"ipv6": "2001:db8::25",
+					"status": "running"
+				}
+			]`))
+		case "/servers/wd-dk-01":
+			_, _ = w.Write([]byte(`{
+				"slug": "wd-dk-01",
+				"name": "edge-dk-01",
+				"location": "dk",
+				"profile": "vps-epyc-pro-2025",
+				"ipv4": "198.51.100.25",
+				"ipv6": "2001:db8::25",
+				"status": "running"
+			}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"id":0,"message":"Server not found"}`))
+		}
+	}))
+	defer ts.Close()
+
+	reg := ipmgmt.DefaultCatalog()
+	ipSvc := NewMockIPService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.IP = ipSvc
+		cfg.ProviderCatalog = reg
+		cfg.ProviderResolver = testHTTPProviderResolver{
+			cipher:  cfg.Cipher,
+			catalog: reg,
+			baseURL: ts.URL,
+			client:  ts.Client(),
+		}
+	})
+	sess := env.fastLogin(t)
+
+	// 1. POST /api/v1/providers/test verifies Webdock Bearer token without leaking secrets.
+	testRec := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":   "webdock",
+		"config": map[string]string{"api_token": wdToken},
+	}, sess)
+	require.Equal(t, http.StatusOK, testRec.Code)
+	var testResp ProviderTestResponse
+	require.NoError(t, json.Unmarshal(testRec.Body.Bytes(), &testResp))
+	assert.True(t, testResp.OK)
+	assert.Equal(t, "1 server", testResp.AccountHint)
+	assertNoSecretLeak(t, "POST /providers/test webdock", testRec.Body.String(), wdToken)
+
+	// 2. Create Webdock provider (auto-sequence name webdock-1) and discover servers.
+	createRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+		"kind":   "webdock",
+		"config": map[string]string{"api_token": wdToken},
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code)
+	var wdProv ProviderDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &wdProv))
+	assert.Equal(t, "webdock-1", wdProv.Name)
+	assert.Equal(t, "webdock", wdProv.Kind)
+	assert.Equal(t, "vm", wdProv.Category)
+	assertNoSecretLeak(t, "POST /providers webdock", createRec.Body.String(), wdToken)
+
+	serversRec := env.doReq(http.MethodGet, "/api/v1/providers/"+strconv.FormatInt(wdProv.ID, 10)+"/servers", nil, sess)
+	require.Equal(t, http.StatusOK, serversRec.Code)
+	var srvResp ProviderServersResponse
+	require.NoError(t, json.Unmarshal(serversRec.Body.Bytes(), &srvResp))
+	require.Len(t, srvResp.Items, 1)
+	assert.Equal(t, "wd-dk-01", srvResp.Items[0].ID)
+	assert.Equal(t, "edge-dk-01", srvResp.Items[0].Name)
+	assert.Equal(t, "dk", srvResp.Items[0].Location)
+	assert.Equal(t, "vps-epyc-pro-2025", srvResp.Items[0].ServerType)
+	assertNoSecretLeak(t, "GET /providers/{id}/servers webdock", serversRec.Body.String(), wdToken)
+
+	// 3. GET /api/v1/nodes/{id}/provider-info fetches live server state and surfaces server_not_found.
+	node := &store.Node{
+		Name:               "wd-edge-1",
+		AgentAddr:          "10.250.0.51:9223",
+		PublicIPv4:         "198.51.100.25",
+		PublicIPv6:         "2001:db8::25",
+		IPProviderID:       &wdProv.ID,
+		IPProviderMetaJSON: `{"server_id":"wd-dk-01"}`,
+		Enabled:            true,
+	}
+	require.NoError(t, env.st.CreateNode(t.Context(), node))
+
+	infoRec := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10)+"/provider-info", nil, sess)
+	require.Equal(t, http.StatusOK, infoRec.Code)
+	var infoDTO NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(infoRec.Body.Bytes(), &infoDTO))
+	assert.True(t, infoDTO.Supported)
+	assert.False(t, infoDTO.IPv4Drift)
+	assert.False(t, infoDTO.IPv6Drift)
+	require.NotNil(t, infoDTO.Server)
+	assert.Equal(t, "wd-dk-01", infoDTO.Server.ID)
+	assertNoSecretLeak(t, "GET /nodes/{id}/provider-info webdock", infoRec.Body.String(), wdToken)
+
+	missingNode := &store.Node{
+		Name:               "wd-missing",
+		AgentAddr:          "10.250.0.52:9223",
+		PublicIPv4:         "198.51.100.26",
+		IPProviderID:       &wdProv.ID,
+		IPProviderMetaJSON: `{"server_id":"wd-missing-slug"}`,
+		Enabled:            true,
+	}
+	require.NoError(t, env.st.CreateNode(t.Context(), missingNode))
+	missRec := env.doReq(http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(missingNode.ID, 10)+"/provider-info", nil, sess)
+	require.Equal(t, http.StatusOK, missRec.Code)
+	var missDTO NodeProviderInfoDTO
+	require.NoError(t, json.Unmarshal(missRec.Body.Bytes(), &missDTO))
+	assert.True(t, missDTO.Supported)
+	assert.Nil(t, missDTO.Server)
+	assert.Equal(t, "server_not_found", missDTO.ErrorCode)
+}

@@ -7,6 +7,7 @@ import { ProviderCatalogGrid } from './ProviderCatalogGrid';
 
 const HETZNER_DESC = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'hetzner')!;
 const SPRINTBOX_DESC = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')!;
+const WEBDOCK_DESC = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'webdock')!;
 const CLOUDFLARE_DESC = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')!;
 
 const PLUGIN_DESC: ProviderDescriptorDTO = {
@@ -60,6 +61,28 @@ export const SprintboxCard = meta.story({
   },
 });
 
+export const WebdockCard = meta.story({
+  args: {
+    descriptor: WEBDOCK_DESC,
+  },
+  decorators: [
+    (Story) => (
+      <div className="max-w-sm">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByTestId('provider-logo-webdock')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Create' })).toBeVisible();
+    await expect(canvas.getByText('Server Discovery')).toBeVisible();
+    await expect(canvas.getByText('Reboot VM')).toBeVisible();
+    await expect(canvas.getByText('Manual IP Input')).toBeVisible();
+    await expect(canvas.queryByText('Allocate IP')).not.toBeInTheDocument();
+  },
+});
+
 export const CloudflareCard = meta.story({
   args: {
     descriptor: CLOUDFLARE_DESC,
@@ -83,7 +106,7 @@ export const CloudflareCard = meta.story({
 export const FullCatalogGridDesktop = meta.story({
   render: () => (
     <ProviderCatalogGrid
-      descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
+      descriptors={[HETZNER_DESC, SPRINTBOX_DESC, WEBDOCK_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
       search=""
       onSearchChange={fn()}
       loading={false}
@@ -98,7 +121,7 @@ export const FullCatalogGridRussian = meta.story({
   globals: { locale: 'ru' },
   render: () => (
     <ProviderCatalogGrid
-      descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
+      descriptors={[HETZNER_DESC, SPRINTBOX_DESC, WEBDOCK_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
       search=""
       onSearchChange={fn()}
       loading={false}
@@ -119,7 +142,7 @@ export const CatalogMobileViewport = meta.story({
   ],
   render: () => (
     <ProviderCatalogGrid
-      descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}
+      descriptors={[HETZNER_DESC, SPRINTBOX_DESC, WEBDOCK_DESC, CLOUDFLARE_DESC]}
       search=""
       onSearchChange={fn()}
       loading={false}
