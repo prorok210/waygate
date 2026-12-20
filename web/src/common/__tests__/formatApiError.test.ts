@@ -42,4 +42,16 @@ describe('formatApiError', () => {
     expect(res.displayCode).toBe('SECRETS_REVEALED');
     expect(res.message).toBe('Secret-Reveal active.');
   });
+
+  it('strips internal xray Go package prefix from sing-box validation errors', () => {
+    const res = formatApiError({
+      code: 'BAD_REQUEST',
+      message:
+        'sync: node config validation failed: xray: invalid singbox core_config_json: json: unknown field "short_ids"',
+      lang: 'en',
+    });
+
+    expect(res.title).toBe('Validation Error');
+    expect(res.message).toBe('Invalid singbox core_config_json: json: unknown field "short_ids"');
+  });
 });

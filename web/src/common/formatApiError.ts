@@ -140,7 +140,7 @@ const CODE_SPECS: Record<string, CodeSpec> = {
 };
 
 const GO_PREFIX_RE =
-  /^(?:(?:sync|core|handlers|server|agent|chain|node|config):\s*(?:node config validation failed:\s*)?(?:invalid raw config:\s*|invalid config:\s*)?)+/i;
+  /^(?:(?:sync|core|xray|handlers|server|agent|chain|node|config):\s*(?:node config validation failed:\s*)?(?:invalid raw config:\s*|invalid config:\s*)?)+/i;
 
 function humanizeSingleMessage(raw: string, lang: ApiErrorLang): string {
   const cleaned = raw.replace(GO_PREFIX_RE, '').trim();

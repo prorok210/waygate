@@ -418,4 +418,78 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
 
     assertNoErrors();
   });
+
+  test('generates REALITY keypair during sing-box setup and previews/applies transit inbound without unknown short_ids error', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const node = await apiSeed.createNode(api, harness.agentAddr, {
+      name: uniqueSuffix('sb-keygen'),
+      core_type: 'none',
+      public_domain: '',
+      public_ipv4: RFC_NODES.alpha.public_ipv4,
+      public_ipv6: RFC_NODES.alpha.public_ipv6,
+      wg_ip: RFC_NODES.alpha.wg_ip,
+      reality_public_key: '',
+      reality_private_key: '',
+      reality_short_id: '',
+      reality_sni: '',
+    });
+
+    await injectSessionCookies(page, api);
+
+    await page.goto(`/nodes/${node.id}?tab=core`);
+    await page.getByTestId('activate-core-singbox').click();
+    await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit\\?driver=singbox`));
+
+    // Remove starter Hysteria2 client inbound to configure a transit-only sing-box relay
+    await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toBeVisible();
+    await page.getByTestId('singbox-inbound-delete-hy2-8443').click();
+    await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toHaveCount(0);
+
+    // Click Generate REALITY Keypair on sing-box workbench
+    await page.getByTestId('singbox-generate-keypair-btn').click();
+    await expect(page.getByTestId('singbox-reality-public-key')).toBeVisible();
+
+    // Add a named gRPC REALITY transit inbound
+    await page.getByTestId('singbox-add-transit-inbound-btn').click();
+    const drawer = page.getByTestId('transit-inbound-drawer-form');
+    await expect(drawer).toBeVisible();
+    await page.getByTestId('transit-inbound-tag-input').fill('grpc-transit');
+    await selectRadixOption(page, drawer.getByRole('combobox', { name: /^Transport$/i }), 'grpc');
+    await page.getByTestId('transit-inbound-drawer-apply-btn').click();
+    await expect(page.getByTestId('singbox-transit-inbounds-list')).toContainText('grpc-transit');
+
+    // Preview must succeed cleanly (never reject with unknown field "short_ids")
+    await page.getByTestId('workbench-preview-btn').click();
+    const previewDialog = page.getByRole('dialog');
+    await expect(previewDialog).toBeVisible();
+    await expect(previewDialog).toContainText('"inbounds"');
+    await page.keyboard.press('Escape');
+
+    // Activate & Apply must succeed and persist clean sing-box core_config
+    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+    await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
+
+    const cfgRes = await api.get<{ core_config?: Record<string, unknown> }>(
+      `/api/v1/nodes/${node.id}/config`,
+    );
+    expect(cfgRes.core_config).not.toHaveProperty('short_ids');
+    expect(cfgRes.core_config?.transit_inbounds).toEqual([
+      expect.objectContaining({
+        tag: 'grpc-transit',
+        port: 8445,
+        transport: 'grpc',
+        security_mode: 'reality',
+      }),
+    ]);
+
+    assertNoErrors();
+  });
 });

@@ -353,10 +353,20 @@ export function computeWorkbenchDirty(params: {
   return stableJson(draftCoreConfig) !== stableJson(snapshot.core_config);
 }
 
+export function supportsTopLevelShortIds(coreType: string): boolean {
+  return coreType === 'xray';
+}
+
+export function supportsRealityIdentityCore(coreType?: string): boolean {
+  return coreType === 'xray' || coreType === 'singbox';
+}
+
 export function replaceShortIdInConfig(
   prev: Record<string, unknown>,
   shortId: string,
+  coreType: string = 'xray',
 ): Record<string, unknown> {
+  if (!supportsTopLevelShortIds(coreType)) return prev;
   const trimmed = shortId.trim();
   if (!trimmed) return prev;
   return { ...prev, short_ids: [trimmed] };
