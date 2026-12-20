@@ -6,6 +6,7 @@ import {
   ProviderHetznerIcon,
   ProviderSprintboxIcon,
   ProviderVmFallbackIcon,
+  ProviderWebdockIcon,
 } from '@/common/ui';
 
 export interface ProviderLogoProps {
@@ -50,6 +51,8 @@ export function ProviderLogo({
     icon = <ProviderCloudflareIcon size={dims.icon} variant={variant} aria-hidden="true" />;
   } else if (normKind === 'sprintbox') {
     icon = <ProviderSprintboxIcon size={dims.icon} variant={variant} aria-hidden="true" />;
+  } else if (normKind === 'webdock') {
+    icon = <ProviderWebdockIcon size={dims.icon} variant={variant} aria-hidden="true" />;
   } else if (category === 'dns') {
     icon = <ProviderDnsFallbackIcon size={dims.icon} className={fallbackColorClass} aria-hidden="true" />;
   } else {

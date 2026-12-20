@@ -4601,7 +4601,7 @@ export type components = {
         };
         /** @enum {string} */
         ProviderFieldType: "text" | "password" | "select";
-        /** @description Built-in (`hetzner`, `cloudflare`, `sprintbox` official `api.from.sh/sprintbox` VM discovery & reboot adapter) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable). */
+        /** @description Built-in (`hetzner`, `cloudflare`, `sprintbox` official `api.from.sh/sprintbox` VM discovery & reboot adapter, `webdock` official `api.webdock.io/v1` VM discovery & reboot adapter) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable). */
         ProviderKind: string;
         ProviderListResponse: {
             items: components["schemas"]["ProviderDTO"][];

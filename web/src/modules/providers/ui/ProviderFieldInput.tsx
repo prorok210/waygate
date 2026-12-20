@@ -14,6 +14,23 @@ export interface ProviderFieldInputProps {
   onChange: (next: string) => void;
 }
 
+const PROVIDER_CREDENTIAL_NOTES = {
+  'cloudflare:api_token': {
+    testId: 'cloudflare-token-scopes-note',
+    i18nKey: 'providers.cloudflareTokenScopesNote',
+  },
+  'sprintbox:auth_key': {
+    testId: 'sprintbox-credentials-note',
+    i18nKey: 'providers.sprintboxCredentialsNote',
+  },
+  'webdock:api_token': {
+    testId: 'webdock-credentials-note',
+    i18nKey: 'providers.webdockCredentialsNote',
+  },
+} as const;
+
+type CredentialNoteLookupKey = keyof typeof PROVIDER_CREDENTIAL_NOTES;
+
 export function ProviderFieldInput({
   field,
   providerKind,
@@ -26,13 +43,12 @@ export function ProviderFieldInput({
   const { t } = useI18n();
   const [replacingSecret, setReplacingSecret] = useState(false);
   const id = `${idPrefix}-${field.key}`;
-  const isCloudflareToken = providerKind?.toLowerCase() === 'cloudflare' && field.key === 'api_token';
-  const isSprintboxKey = providerKind?.toLowerCase() === 'sprintbox' && field.key === 'auth_key';
-  const credentialNote = isCloudflareToken
-    ? { testId: 'cloudflare-token-scopes-note', text: t('providers.cloudflareTokenScopesNote') }
-    : isSprintboxKey
-      ? { testId: 'sprintbox-credentials-note', text: t('providers.sprintboxCredentialsNote') }
+  const noteLookupKey = `${(providerKind ?? '').toLowerCase()}:${field.key}`;
+  const noteEntry =
+    noteLookupKey in PROVIDER_CREDENTIAL_NOTES
+      ? PROVIDER_CREDENTIAL_NOTES[noteLookupKey as CredentialNoteLookupKey]
       : null;
+  const credentialNote = noteEntry ? { testId: noteEntry.testId, text: t(noteEntry.i18nKey) } : null;
 
   if (field.type === 'select' && field.options) {
     return (

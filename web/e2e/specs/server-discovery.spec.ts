@@ -483,4 +483,187 @@ test.describe('Server Discovery & Cloud VM Status (#223)', () => {
       verifyClean();
     }
   });
+
+  test('SD.4 Webdock official API workflow: create provider via /providers/new, discover servers, bind node, and reboot VM', async ({
+    page,
+    api,
+    harness,
+    resetState,
+  }) => {
+    await resetState();
+    const verifyClean = await attachErrorGuards(page);
+
+    try {
+      await page.context().addCookies(api.toPlaywrightCookies());
+
+      // 1. Verify Webdock catalog card logo & capabilities and create provider with auto-generated name.
+      await page.goto(`${harness.baseURL}/providers/new`);
+      const wdCard = page.getByTestId('provider-catalog-card-webdock');
+      await expect(wdCard).toBeVisible();
+      await expect(wdCard.getByTestId('provider-logo-webdock')).toBeVisible();
+      await expect(wdCard.getByText('Server Discovery')).toBeVisible();
+      await expect(wdCard.getByText('Reboot VM')).toBeVisible();
+      await expect(wdCard.getByText('Manual IP Input')).toBeVisible();
+      await expect(wdCard.getByText('Allocate IP')).toHaveCount(0);
+
+      await wdCard.getByRole('button', { name: 'Create', exact: true }).click();
+      const provDialog = page.getByRole('dialog');
+      await expect(provDialog.getByTestId('provider-logo-webdock')).toBeVisible();
+      await expect(provDialog.getByTestId('webdock-credentials-note')).toBeVisible();
+
+      const advToggle = provDialog.getByRole('button', { name: /Advanced options \(1\)/i });
+      await expect(advToggle).toHaveAttribute('aria-expanded', 'false');
+      await advToggle.click();
+      await expect(provDialog.locator('#provider-field-base_url')).toHaveAttribute(
+        'placeholder',
+        'https://api.webdock.io/v1',
+      );
+
+      await provDialog.locator('#provider-field-api_token').fill('synthetic-webdock-e2e-token');
+
+      const createProvRespPromise = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/providers') && res.request().method() === 'POST',
+      );
+      await provDialog.getByRole('button', { name: 'Create Provider' }).click();
+      const createProvResp = await createProvRespPromise;
+      expect(createProvResp.status()).toBe(201);
+      const createdProv = (await createProvResp.json()) as { id: number; name: string; kind: string };
+      expect(createdProv.name).toBe('webdock-1');
+      expect(createdProv.kind).toBe('webdock');
+      await expect(provDialog).toBeHidden();
+      await expect(page).toHaveURL(/\/providers$/);
+      const wdRow = page.locator('tr', { hasText: 'webdock-1' });
+      await expect(wdRow).toBeVisible();
+      await expect(wdRow.getByTestId('provider-logo-webdock')).toBeVisible();
+      await expect(page.getByText('synthetic-webdock-e2e-token')).toHaveCount(0);
+
+      // Mock upstream Webdock server list, provider-info, and reboot responses in the browser layer
+      // (production waygated enforces SSRF validation rejecting loopback base_url).
+      const webdockServers = [
+        {
+          id: 'wd-dk-01',
+          name: 'edge-dk-01',
+          status: 'running',
+          location: 'dk',
+          server_type: 'vps-epyc-pro-2025',
+          public_ipv4: '198.51.100.25',
+          public_ipv6: '2001:db8::25',
+        },
+        {
+          id: 'wd-dk-02',
+          name: 'relay-dk-02',
+          status: 'stopped',
+          location: 'dk',
+          server_type: 'webdock-g1-nano',
+          public_ipv4: '203.0.113.42',
+        },
+      ];
+      await page.route(`**/api/v1/providers/${createdProv.id}/servers*`, async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ items: webdockServers }),
+        });
+      });
+
+      // 2. Open AddNodeDrawer, bind Webdock provider, select wd-dk-01, verify IPv4/IPv6 auto-fill & lock.
+      await page.goto(`${harness.baseURL}/nodes`);
+      await page.getByRole('button', { name: 'Add Node' }).first().click();
+      const nodeDialog = page.getByRole('dialog');
+      await expect(nodeDialog).toBeVisible();
+      const directMode = nodeDialog.getByText(/Direct connection/i);
+      if (await directMode.isVisible().catch(() => false)) {
+        await directMode.click();
+      }
+
+      const nodeName = uniqueSuffix('wd-node');
+      await nodeDialog.locator('#add-node-name').fill(nodeName);
+      await nodeDialog.locator('#add-node-agent-addr').fill(harness.agentAddr);
+
+      await nodeDialog.getByTestId('add-node-bind-provider-btn').click();
+      await page.getByRole('menuitem', { name: /webdock-1/i }).click();
+
+      const picker = nodeDialog.getByTestId('add-node-server-discovery');
+      await expect(picker).toBeVisible();
+      await picker.locator('#add-node-server-picker').click();
+      await page.locator('[role="option"][data-option-value="wd-dk-01"]').click();
+      await expect(picker).toContainText('edge-dk-01');
+
+      await nodeDialog.getByTestId('node-settings-toggle').click();
+      await expect(nodeDialog.locator('#add-node-ipv4')).toHaveValue('198.51.100.25');
+      await expect(nodeDialog.locator('#add-node-ipv4')).toBeDisabled();
+      await expect(nodeDialog.locator('#add-node-ipv6')).toHaveValue('2001:db8::25');
+      await expect(nodeDialog.locator('#add-node-ipv6')).toBeDisabled();
+      await nodeDialog.locator('#add-node-wg-ip').fill(RFC_NODES.beta.wg_ip);
+      await nodeDialog.locator('#add-node-domain').fill(`${nodeName}.example.com`);
+
+      const createNodePromise = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/nodes') && res.request().method() === 'POST',
+      );
+      await nodeDialog.getByRole('button', { name: 'Create Node' }).click();
+      const createNodeResp = await createNodePromise;
+      expect(createNodeResp.status()).toBe(201);
+      const createdNode = (await createNodeResp.json()) as { id: number };
+      await expect(nodeDialog).toBeHidden();
+
+      let rebootRequests = 0;
+      await page.route(`**/api/v1/nodes/${createdNode.id}/provider-info`, async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            node_id: createdNode.id,
+            supported: true,
+            provider_id: createdProv.id,
+            provider_name: createdProv.name,
+            provider_kind: 'webdock',
+            server_id: 'wd-dk-01',
+            server: webdockServers[0],
+            ipv4_drift: false,
+            ipv6_drift: false,
+            node_public_ipv4: '198.51.100.25',
+            node_public_ipv6: '2001:db8::25',
+          }),
+        });
+      });
+      await page.route(`**/api/v1/nodes/${createdNode.id}/reboot`, async (route) => {
+        rebootRequests++;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ok: true,
+            node_id: createdNode.id,
+            server_id: 'wd-dk-01',
+            action_id: 'cb-webdock-reboot-e2e',
+            status: 'finished',
+            rebooted: true,
+          }),
+        });
+      });
+
+      // 3. Open NodeDetailPage IP & Providers tab -> verify Cloud VM card, Reboot VM action, and manual-only Change IP.
+      await page.goto(`${harness.baseURL}/nodes/${createdNode.id}?tab=ip`);
+      const cloudCard = page.getByTestId('node-cloud-status-card');
+      await expect(cloudCard).toBeVisible();
+      await expect(cloudCard.getByText('edge-dk-01')).toBeVisible();
+      await expect(cloudCard.getByText('#wd-dk-01')).toBeVisible();
+      await expect(cloudCard.getByText('vps-epyc-pro-2025')).toBeVisible();
+      await expect(cloudCard.getByText('Running')).toBeVisible();
+
+      await page.getByRole('button', { name: 'Reboot', exact: true }).click();
+      const rebootDialog = page.getByRole('alertdialog');
+      await expect(rebootDialog).toBeVisible();
+      await rebootDialog.getByRole('button', { name: 'Reboot', exact: true }).click();
+      await expect(rebootDialog).toBeHidden();
+      expect(rebootRequests).toBe(1);
+
+      await page.getByRole('button', { name: 'Change IP', exact: true }).click();
+      const changeIpDialog = page.getByRole('dialog');
+      await expect(changeIpDialog.locator('#change-ip-new-ipv4')).toBeVisible();
+      await expect(changeIpDialog.getByRole('radio', { name: 'Via Provider (Auto)' })).toHaveCount(0);
+    } finally {
+      verifyClean();
+    }
+  });
 });

@@ -159,6 +159,43 @@ export const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
     ],
   },
   {
+    kind: 'webdock',
+    display_name: 'Webdock',
+    category: 'vm',
+    source: 'builtin',
+    description: 'Webdock REST API v1 VM discovery and reboot (manual IP updates).',
+    capabilities: {
+      can_allocate_ip: false,
+      can_manage_dns: false,
+      can_reboot_server: true,
+      can_rotate_ip: false,
+      can_discover_servers: true,
+      requires_manual_ip: true,
+    },
+    fields: [
+      { key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true },
+      {
+        key: 'base_url',
+        label: 'API Base URL',
+        type: 'text',
+        required: false,
+        secret: false,
+        advanced: true,
+        placeholder: 'https://api.webdock.io/v1',
+      },
+    ],
+    node_fields: [
+      {
+        key: 'server_id',
+        label: 'Server Slug',
+        type: 'text',
+        required: true,
+        secret: false,
+        placeholder: 'my-webdock-vps',
+      },
+    ],
+  },
+  {
     kind: 'cloudflare',
     display_name: 'Cloudflare DNS',
     category: 'dns',

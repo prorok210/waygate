@@ -1863,6 +1863,7 @@ func (s *Server) providerCanAllocateIP(p store.Provider) bool {
 	return p.Kind != ipmgmt.ProviderKindManual &&
 		p.Kind != ipmgmt.ProviderKindCloudflare &&
 		p.Kind != ipmgmt.ProviderKindSprintbox &&
+		p.Kind != ipmgmt.ProviderKindWebdock &&
 		p.Category != "dns"
 }
 

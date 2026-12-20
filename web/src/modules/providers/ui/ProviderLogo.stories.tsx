@@ -22,6 +22,7 @@ export const GalleryAllKinds = meta.story({
             { kind: 'hetzner', label: 'Hetzner', category: 'vm', source: 'builtin' },
             { kind: 'cloudflare', label: 'Cloudflare', category: 'dns', source: 'builtin' },
             { kind: 'sprintbox', label: 'Sprintbox', category: 'vm', source: 'builtin' },
+            { kind: 'webdock', label: 'Webdock', category: 'vm', source: 'builtin' },
             { kind: 'example-vm', label: 'VM Plugin', category: 'vm', source: 'plugin' },
             { kind: 'example-dns', label: 'DNS Plugin', category: 'dns', source: 'plugin' },
             { kind: 'manual', label: 'Legacy Manual', category: 'vm', source: undefined },
@@ -43,6 +44,7 @@ export const GalleryAllKinds = meta.story({
         <ProviderLogo kind="hetzner" category="vm" size="md" variant="mono" />
         <ProviderLogo kind="cloudflare" category="dns" size="md" variant="mono" />
         <ProviderLogo kind="sprintbox" category="vm" size="md" variant="mono" />
+        <ProviderLogo kind="webdock" category="vm" size="md" variant="mono" />
         <ProviderLogo kind="example-vm" category="vm" source="plugin" size="md" variant="mono" />
         <ProviderLogo kind="example-dns" category="dns" source="plugin" size="md" variant="mono" />
       </div>

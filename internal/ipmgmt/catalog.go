@@ -217,6 +217,7 @@ func builtinDescriptors() []ProviderDescriptor {
 	return []ProviderDescriptor{
 		hetznerDescriptor(),
 		sprintboxDescriptor(),
+		webdockDescriptor(),
 		cloudflareDescriptor(),
 	}
 }
@@ -275,6 +276,32 @@ func sprintboxDescriptor() ProviderDescriptor {
 		},
 		NodeFields: []FieldDescriptor{
 			{Key: "server_id", Label: "Box Name", Type: FieldTypeText, Required: true, Placeholder: "box-4869"},
+		},
+	}
+}
+
+func webdockDescriptor() ProviderDescriptor {
+	return ProviderDescriptor{
+		Kind:        ProviderKindWebdock,
+		Category:    CategoryVM,
+		DisplayName: "Webdock",
+		Description: "Webdock REST API v1 VM discovery and reboot (manual IP updates).",
+		Source:      SourceBuiltin,
+		Capabilities: Capabilities{
+			CanAllocateIP:      false,
+			CanManageDNS:       false,
+			RequiresManualIP:   true,
+			CanRotateIP:        false,
+			CanRebootServer:    true,
+			CanDiscoverServers: true,
+			RotationFlow:       nil,
+		},
+		Fields: []FieldDescriptor{
+			{Key: "api_token", Label: "API Token", Type: FieldTypePassword, Secret: true, Required: true},
+			{Key: "base_url", Label: "API Base URL", Type: FieldTypeText, Advanced: true, Placeholder: DefaultWebdockBaseURL},
+		},
+		NodeFields: []FieldDescriptor{
+			{Key: "server_id", Label: "Server Slug", Type: FieldTypeText, Required: true, Placeholder: "my-webdock-vps"},
 		},
 	}
 }

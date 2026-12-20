@@ -3850,7 +3850,7 @@ func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {
 	require.Equal(t, http.StatusOK, catRec.Code)
 	var cat ListEnvelope[ProviderDescriptorDTO]
 	require.NoError(t, json.Unmarshal(catRec.Body.Bytes(), &cat))
-	require.Len(t, cat.Items, 5)
+	require.Len(t, cat.Items, 6)
 	for _, item := range cat.Items {
 		assert.NotEqual(t, "manual", item.Kind)
 	}

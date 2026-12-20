@@ -43,6 +43,15 @@ describe('AddProviderPage (/providers/new)', () => {
     expect(within(sprintboxCard).getByRole('button', { name: 'Create' })).toBeInTheDocument();
     expect(within(sprintboxCard).queryByText('VM / IP')).not.toBeInTheDocument();
 
+    const webdockCard = screen.getByTestId('provider-catalog-card-webdock');
+    expect(within(webdockCard).getByTestId('provider-logo-webdock')).toBeInTheDocument();
+    expect(within(webdockCard).getByText('Webdock')).toBeInTheDocument();
+    expect(within(webdockCard).getByText('Server Discovery')).toBeInTheDocument();
+    expect(within(webdockCard).getByText('Reboot VM')).toBeInTheDocument();
+    expect(within(webdockCard).getByText('Manual IP Input')).toBeInTheDocument();
+    expect(within(webdockCard).queryByText('Allocate IP')).not.toBeInTheDocument();
+    expect(within(webdockCard).getByRole('button', { name: 'Create' })).toBeInTheDocument();
+
     const cfCard = screen.getByTestId('provider-catalog-card-cloudflare');
     expect(within(cfCard).getByTestId('provider-logo-cloudflare')).toBeInTheDocument();
     expect(within(cfCard).getByText('Manage DNS')).toBeInTheDocument();
@@ -62,6 +71,7 @@ describe('AddProviderPage (/providers/new)', () => {
     await user.type(searchInput, 'Server Discovery');
     expect(screen.getByTestId('provider-catalog-card-hetzner')).toBeInTheDocument();
     expect(screen.getByTestId('provider-catalog-card-sprintbox')).toBeInTheDocument();
+    expect(screen.getByTestId('provider-catalog-card-webdock')).toBeInTheDocument();
     expect(screen.queryByTestId('provider-catalog-card-cloudflare')).not.toBeInTheDocument();
 
     // Search with zero matches shows filtered empty state with Show All
@@ -137,6 +147,73 @@ describe('AddProviderPage (/providers/new)', () => {
       expect(createSpy).toHaveBeenCalledWith({
         kind: 'sprintbox',
         config: { auth_login: 'a123456', auth_key: 'example-sb-key' },
+      }),
+    );
+
+    expect(await screen.findByTestId('providers-list-route')).toBeInTheDocument();
+  });
+
+  it('creates Webdock provider with API Token, shows app.webdock.io hint, tests connection, and navigates back to /providers', async () => {
+    const user = userEvent.setup({ delay: null });
+    const testConfigSpy = vi.spyOn(providersApi, 'testConfig').mockResolvedValue({
+      ok: true,
+      latency_ms: 35,
+      detail: 'Webdock API reachable',
+      account_hint: '2 servers',
+    });
+    const createSpy = vi.spyOn(providersApi, 'create').mockResolvedValue({
+      id: 5,
+      name: 'webdock-1',
+      kind: 'webdock',
+      category: 'vm',
+      configured_keys: ['api_token'],
+      public_config: {},
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    });
+
+    renderWithRoutes(
+      [
+        { path: '/providers/new', element: <AddProviderPage /> },
+        { path: '/providers', element: <div data-testid="providers-list-route">Providers List</div> },
+      ],
+      { initialEntries: ['/providers/new'] },
+    );
+
+    const wdCard = await screen.findByTestId('provider-catalog-card-webdock');
+    await user.click(within(wdCard).getByRole('button', { name: 'Create' }));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Configure Webdock')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('webdock-credentials-note')).toHaveTextContent(/app\.webdock\.io/i);
+
+    const tokenInput = within(dialog).getByLabelText(/API Token/i);
+    expect(tokenInput).toHaveAttribute('autocomplete', 'new-password');
+
+    await user.click(within(dialog).getByRole('button', { name: /Advanced options \(1\)/i }));
+    expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveAttribute(
+      'placeholder',
+      'https://api.webdock.io/v1',
+    );
+
+    await user.type(tokenInput, 'example-wd-token');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Test Connection' }));
+    await waitFor(() =>
+      expect(testConfigSpy).toHaveBeenCalledWith({
+        kind: 'webdock',
+        config: { api_token: 'example-wd-token' },
+      }),
+    );
+    expect(await within(dialog).findByTestId('provider-test-result')).toHaveTextContent(
+      'Webdock API reachable',
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Create Provider' }));
+    await waitFor(() =>
+      expect(createSpy).toHaveBeenCalledWith({
+        kind: 'webdock',
+        config: { api_token: 'example-wd-token' },
       }),
     );
 

@@ -425,7 +425,7 @@ func buildRegisteredPlugin(execPath string, m pluginManifest) registeredPlugin {
 
 func isBuiltinProviderKind(kind string) bool {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case ProviderKindManual, ProviderKindHetzner, ProviderKindSprintbox, ProviderKindCloudflare:
+	case ProviderKindManual, ProviderKindHetzner, ProviderKindSprintbox, ProviderKindWebdock, ProviderKindCloudflare:
 		return true
 	default:
 		return false

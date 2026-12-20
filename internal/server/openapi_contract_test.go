@@ -1283,11 +1283,11 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	require.NoError(t, json.Unmarshal(catRec.Body.Bytes(), &catResp))
 	assert.GreaterOrEqual(t, len(catResp.Items), 4)
 	for _, desc := range catResp.Items {
-		if desc.Kind == "hetzner" || desc.Kind == "sprintbox" || desc.Kind == "example-vm" {
+		if desc.Kind == "hetzner" || desc.Kind == "sprintbox" || desc.Kind == "webdock" || desc.Kind == "example-vm" {
 			assert.True(t, desc.Capabilities.CanDiscoverServers, "kind=%s must support discovery", desc.Kind)
 			assert.True(t, desc.Capabilities.CanRebootServer, "kind=%s must support reboot", desc.Kind)
 		}
-		if desc.Kind == "sprintbox" {
+		if desc.Kind == "sprintbox" || desc.Kind == "webdock" {
 			assert.False(t, desc.Capabilities.CanAllocateIP)
 			assert.False(t, desc.Capabilities.CanRotateIP)
 			assert.True(t, desc.Capabilities.RequiresManualIP)
