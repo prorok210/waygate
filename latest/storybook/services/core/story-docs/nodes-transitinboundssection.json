@@ -81,7 +81,7 @@
         "nodes-transitinboundssection--singbox-with-create-drawer": {
           "id": "nodes-transitinboundssection--singbox-with-create-drawer",
           "name": "Singbox With Create Drawer",
-          "snippet": "const SingboxWithCreateDrawer = () => (\n  <TransitInboundsSection\n    coreKind=\"singbox\"\n    node={{ ...XRAY_EXIT_NODE, core_type: 'singbox' }}\n    initialConfig={{\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'alt-grpc',\n          label: 'Backup gRPC',\n          enabled: true,\n          port: 8445,\n          transport: 'grpc',\n          security_mode: 'reality',\n          reality_sni: 'alt.example.com',\n        },\n      ],\n    }}\n    savedConfig={{ transit_port: 8444 }}\n    chains={[]}\n  />\n);",
+          "snippet": "const SingboxWithCreateDrawer = () => (\n  <TransitInboundsSection\n    coreKind=\"singbox\"\n    node={{ ...XRAY_EXIT_NODE, core_type: 'singbox' }}\n    initialConfig={{\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'alt-grpc',\n          label: 'Backup gRPC',\n          enabled: true,\n          port: 8445,\n          protocol: 'vless',\n          transport: 'grpc',\n          security_mode: 'reality',\n          reality_sni: 'alt.example.com',\n        },\n        {\n          tag: 'anytls-8446',\n          label: 'AnyTLS Transit',\n          enabled: true,\n          port: 8446,\n          protocol: 'anytls',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'anytls-tr.example.com',\n          padding_scheme: ['stop=8', '0=30-30'],\n          idle_session_check_interval: '30s',\n          idle_session_timeout: '45s',\n          min_idle_session: 2,\n        },\n      ],\n    }}\n    savedConfig={{ transit_port: 8444 }}\n    chains={[]}\n  />\n);",
           "template": [
             "const SingboxWithCreateDrawer = () => (\n  <TransitInboundsSection",
             {
@@ -99,7 +99,7 @@
             {
               "kind": "attr",
               "arg": "initialConfig",
-              "text": "\n    initialConfig={{\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'alt-grpc',\n          label: 'Backup gRPC',\n          enabled: true,\n          port: 8445,\n          transport: 'grpc',\n          security_mode: 'reality',\n          reality_sni: 'alt.example.com',\n        },\n      ],\n    }}",
+              "text": "\n    initialConfig={{\n      transit_port: 8444,\n      transit_inbounds: [\n        {\n          tag: 'alt-grpc',\n          label: 'Backup gRPC',\n          enabled: true,\n          port: 8445,\n          protocol: 'vless',\n          transport: 'grpc',\n          security_mode: 'reality',\n          reality_sni: 'alt.example.com',\n        },\n        {\n          tag: 'anytls-8446',\n          label: 'AnyTLS Transit',\n          enabled: true,\n          port: 8446,\n          protocol: 'anytls',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'anytls-tr.example.com',\n          padding_scheme: ['stop=8', '0=30-30'],\n          idle_session_check_interval: '30s',\n          idle_session_timeout: '45s',\n          min_idle_session: 2,\n        },\n      ],\n    }}",
               "space": "\n    "
             },
             {

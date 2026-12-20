@@ -52,7 +52,7 @@
             "name": "node",
             "required": true,
             "type": {
-              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }"
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
             },
             "description": "",
             "defaultValue": null,
@@ -131,7 +131,7 @@
             "name": "onQuickRotate",
             "required": true,
             "type": {
-              "name": "(family: \"ipv4\" | \"ipv6\") => Promise<{ dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; ... 43 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }>"
+              "name": "(family: \"ipv4\" | \"ipv6\") => Promise<{ dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; ... 44 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }>"
             },
             "description": "",
             "defaultValue": null,
@@ -169,7 +169,7 @@
             "name": "onQuickRotated",
             "required": false,
             "type": {
-              "name": "(result: { dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; agent_id?: string | undefined; ... 42 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }) => void"
+              "name": "(result: { dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; agent_id?: string | undefined; ... 43 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -220,11 +220,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }"
+            "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
           },
           "table": {
             "type": {
-              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }"
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
             }
           }
         },
@@ -280,11 +280,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(family: \"ipv4\" | \"ipv6\") => Promise<{ dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; ... 43 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }>"
+            "value": "(family: \"ipv4\" | \"ipv6\") => Promise<{ dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; ... 44 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }>"
           },
           "table": {
             "type": {
-              "summary": "(family: \"ipv4\" | \"ipv6\") => Promise<{ dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; ... 43 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }>"
+              "summary": "(family: \"ipv4\" | \"ipv6\") => Promise<{ dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; ... 44 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }>"
             }
           }
         },
@@ -308,11 +308,11 @@
           "type": {
             "required": false,
             "name": "function",
-            "value": "(result: { dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; agent_id?: string | undefined; ... 42 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }) => void"
+            "value": "(result: { dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; agent_id?: string | undefined; ... 43 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(result: { dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; agent_id?: string | undefined; ... 42 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }) => void"
+              "summary": "(result: { dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: \"ipv4\" | \"ipv6\"; new_ip: string; node: { agent_addr: string; agent_id?: string | undefined; ... 43 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }) => void"
             }
           }
         }

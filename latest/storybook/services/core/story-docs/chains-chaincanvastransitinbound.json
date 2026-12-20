@@ -85,6 +85,22 @@
           "template": [
             "const BackupTransitRussianLocale = () =>\n  renderCrossCore('', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'sb-vision-8445',\n  });"
           ]
+        },
+        "chains-chaincanvastransitinbound--singbox-to-singbox-anytls": {
+          "id": "chains-chaincanvastransitinbound--singbox-to-singbox-anytls",
+          "name": "Singbox To Singbox Anytls",
+          "snippet": "const SingboxToSingboxAnytls = () => renderEdge(SB_ENTRY, SB_EXIT_ANYTLS, 'anytls-8445');",
+          "template": [
+            "const SingboxToSingboxAnytls = () => renderEdge(SB_ENTRY, SB_EXIT_ANYTLS, 'anytls-8445');"
+          ]
+        },
+        "chains-chaincanvastransitinbound--xray-to-singbox-anytls-rejected": {
+          "id": "chains-chaincanvastransitinbound--xray-to-singbox-anytls-rejected",
+          "name": "Xray To Singbox Anytls Rejected",
+          "snippet": "const XrayToSingboxAnytlsRejected = () => renderEdge(XRAY_EXIT_XHTTP_ONLY, SB_EXIT_ANYTLS, 'anytls-8445');",
+          "template": [
+            "const XrayToSingboxAnytlsRejected = () => renderEdge(XRAY_EXIT_XHTTP_ONLY, SB_EXIT_ANYTLS, 'anytls-8445');"
+          ]
         }
       }
     }

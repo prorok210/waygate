@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/87 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">85/87 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/87 without API description</a><span class="filter-pill ok" aria-disabled="true">478 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">196/478 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/87 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">85/87 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/87 without API description</a><span class="filter-pill ok" aria-disabled="true">481 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">197/481 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -1487,7 +1487,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-3-chains-chaincanvastransitinbound-props" class="badge ok as-toggle">23 prop types</label>
         <label for="c-3-chains-chaincanvastransitinbound-info" class="badge info as-toggle">1 info</label>
-        <label for="c-3-chains-chaincanvastransitinbound-stories" class="badge ok as-toggle">10 stories</label>
+        <label for="c-3-chains-chaincanvastransitinbound-stories" class="badge ok as-toggle">12 stories</label>
         
         
       </div>
@@ -1549,7 +1549,7 @@ isDragging: boolean
 
 isPaletteDragging?: boolean = false
 
-nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 onAddHop: () =&gt; void
 
@@ -1705,6 +1705,26 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
   });</code></pre>
               
             </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox To Singbox Anytls</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const SingboxToSingboxAnytls = () =&gt; renderEdge(SB_ENTRY, SB_EXIT_ANYTLS, &#39;anytls-8445&#39;);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Xray To Singbox Anytls Rejected</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const XrayToSingboxAnytlsRejected = () =&gt; renderEdge(XRAY_EXIT_XHTTP_ONLY, SB_EXIT_ANYTLS, &#39;anytls-8445&#39;);</code></pre>
+              
+            </div>
         </div>
     
     
@@ -1789,7 +1809,7 @@ isDragging: boolean
 
 isPaletteDragging?: boolean = false
 
-nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 onAddHop: () =&gt; void
 
@@ -1947,7 +1967,7 @@ className?: string
 
 gateways: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: &quot;vless&quot; | ... 5 more ... | &quot;wireguard&quot;; summary: ({ ...; } &amp; { ...; }) | null; updated_at: string; }[]
 
-nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 onPayloadProbeChange?: (next: boolean) =&gt; void
 
@@ -2394,7 +2414,7 @@ gatewaysById: ReadonlyMap&lt;number, { created_at: string; id: number; last_prob
 
 loading: boolean
 
-nodesById: ReadonlyMap&lt;number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }&gt;
+nodesById: ReadonlyMap&lt;number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }&gt;
 
 onCreate: () =&gt; void
 
@@ -2580,15 +2600,15 @@ dnsProviders?: readonly { category: &quot;vm&quot; | &quot;dns&quot;; configured
 
 ipProvider: { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null
 
-node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }
+node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }
 
 onOpenChange: (open: boolean) =&gt; void
 
 onPlanned?: (rotation: { created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: &quot;failed&quot; | ... 6 more ... | &quot;rolled_back&quot;; up...
 
-onQuickRotate: (family: &quot;ipv4&quot; | &quot;ipv6&quot;) =&gt; Promise&lt;{ dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: &quot;ipv4&quot; | &quot;ipv6&quot;; new_ip: string; node: { agent_addr: string; ... 43 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }&gt;
+onQuickRotate: (family: &quot;ipv4&quot; | &quot;ipv6&quot;) =&gt; Promise&lt;{ dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: &quot;ipv4&quot; | &quot;ipv6&quot;; new_ip: string; node: { agent_addr: string; ... 44 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }&gt;
 
-onQuickRotated?: (result: { dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: &quot;ipv4&quot; | &quot;ipv6&quot;; new_ip: string; node: { agent_addr: string; agent_id?: string | undefined; ... 42 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }) =&gt; void
+onQuickRotated?: (result: { dns_domain?: string | undefined; dns_error?: string | undefined; dns_updated: boolean; family: &quot;ipv4&quot; | &quot;ipv6&quot;; new_ip: string; node: { agent_addr: string; agent_id?: string | undefined; ... 43 more ...; wg_ip: string; }; ... 5 more ...; steps_completed: string[]; }) =&gt; void
 
 open: boolean</code></pre>
           </div>
@@ -4265,7 +4285,7 @@ import { fn } from 'storybook/test';</code></pre>
             </div>
             <pre><code>Component: src/modules/nodes/ui/EditNodeDrawer.tsx::EditNodeDrawer</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }
+            <pre><code>node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }
 
 onOpenChange: (open: boolean) =&gt; void
 
@@ -4383,7 +4403,7 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
             </div>
             <pre><code>Component: src/modules/providers/ui/EditProviderDrawer.tsx::EditProviderDrawer</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>boundNodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+            <pre><code>boundNodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 catalogError?: string | null | undefined = null
 
@@ -4397,7 +4417,7 @@ onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, pe
 
 onRetryCatalog?: () =&gt; void
 
-onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; void
+onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; void
 
 onUpdated?: (updated: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) =&gt; void
 
@@ -4834,7 +4854,7 @@ required?: boolean = false</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>editingGateway: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: &quot;vless&quot; | ... 5 more ... | &quot;wireguard&quot;; summary: ({ ...; } &amp; { ...; }) | null; updated_at: string; } | null
 
-enabledNodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+enabledNodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 nodesReady?: boolean
 
@@ -6523,7 +6543,7 @@ coreKind: &quot;xray&quot; | &quot;singbox&quot;
 
 dnsZones?: readonly { id: string; name: string; status?: string | undefined; }[]
 
-node?: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }
+node?: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }
 
 onChangeConfig: (next: Record&lt;string, unknown&gt;) =&gt; void
 
@@ -6624,9 +6644,24 @@ savedCoreConfig?: Record&lt;string, unknown&gt;</code></pre>
           label: &#39;Backup gRPC&#39;,
           enabled: true,
           port: 8445,
+          protocol: &#39;vless&#39;,
           transport: &#39;grpc&#39;,
           security_mode: &#39;reality&#39;,
           reality_sni: &#39;alt.example.com&#39;,
+        },
+        {
+          tag: &#39;anytls-8446&#39;,
+          label: &#39;AnyTLS Transit&#39;,
+          enabled: true,
+          port: 8446,
+          protocol: &#39;anytls&#39;,
+          security_mode: &#39;tls&#39;,
+          tls_cert_source: &#39;managed_acme&#39;,
+          tls_sni: &#39;anytls-tr.example.com&#39;,
+          padding_scheme: [&#39;stop=8&#39;, &#39;0=30-30&#39;],
+          idle_session_check_interval: &#39;30s&#39;,
+          idle_session_timeout: &#39;45s&#39;,
+          min_idle_session: 2,
         },
       ],
     }}
@@ -6841,9 +6876,9 @@ dnsZones?: readonly { id: string; name: string; status?: string | undefined; }[]
 
 dnsZonesError?: string | null | undefined
 
-node?: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }
+node?: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }
 
-nodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[] = []
+nodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[] = []
 
 onChangeConfig: (next: Record&lt;string, unknown&gt;) =&gt; void
 
@@ -7456,7 +7491,7 @@ className?: string
 
 enabledNodesCount: number
 
-onRequestRestart: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; void
+onRequestRestart: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; void
 
 onScopeChange: (scope: QuickFleetScope) =&gt; void
 
@@ -7765,7 +7800,7 @@ externalSection?: ReactNode
 
 manualUrlsCount?: number = 0
 
-nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 onCreateOpenChange?: (open: boolean) =&gt; void</code></pre>
           </div>
@@ -8435,11 +8470,11 @@ initialDriver?: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;
 
 initialMode?: &quot;managed&quot; | &quot;raw&quot;
 
-node?: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }
+node?: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }
 
 nodeId: number
 
-nodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+nodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 onDirtyChange?: (dirty: boolean) =&gt; void
 
@@ -8851,7 +8886,7 @@ import { buildCoreAvailabilityBuckets, classifyCoreUptime, computeCoreUptimePct 
 
 installActive?: boolean = false
 
-node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }
+node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }
 
 onActivateCore?: (coreType: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;) =&gt; void
 
@@ -9088,7 +9123,7 @@ refreshingNode?: boolean = false</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>layout?: &quot;cell&quot; | &quot;inline&quot; = &#39;cell&#39;
 
-node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }</code></pre>
+node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }</code></pre>
           </div>
         </div>
     
@@ -9392,7 +9427,7 @@ coreSwitchPending: boolean
 
 detail: { chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }
 
-nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 onActivateCore: (coreType: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;) =&gt; void
 
@@ -11331,7 +11366,7 @@ ipMeta: Record&lt;string, string&gt;
 
 ipProviderId: string
 
-node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }
+node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }
 
 onCancelEdit: () =&gt; void
 
@@ -11914,13 +11949,13 @@ error: string | null
 
 filter: &quot;all&quot; | &quot;up&quot; | &quot;attention&quot; | &quot;disabled&quot;
 
-getExtraErrors?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; readonly NodeErrorEntry[]
+getExtraErrors?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; readonly NodeErrorEntry[]
 
 isFiltered: boolean
 
 loading: boolean
 
-nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 onAddNode: () =&gt; void
 
@@ -11928,13 +11963,13 @@ onClearFilters: () =&gt; void
 
 onCoreFilterChange: (next: NodeCoreFilter) =&gt; void
 
-onDelete: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; void
+onDelete: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; void
 
 onFilterChange: (next: NodeEnabledFilter) =&gt; void
 
-onMakeMirror?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; void
+onMakeMirror?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; void
 
-onRestart: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; void
+onRestart: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; void
 
 onRetry: () =&gt; void
 
@@ -11942,15 +11977,15 @@ onSearchChange: (next: string) =&gt; void
 
 onSync: (nodeId: number) =&gt; void
 
-onToggleEnabled: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }, nextEnabled: boolean) =&gt; void
+onToggleEnabled: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }, nextEnabled: boolean) =&gt; void
 
 pendingActionNodeId: number | null
 
-renderIpBadges?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; ReactNode
+renderIpBadges?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; ReactNode
 
-renderMirrorBadge?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; ReactNode
+renderMirrorBadge?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; ReactNode
 
-renderPendingBadge?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; ReactNode
+renderPendingBadge?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; ReactNode
 
 search: string</code></pre>
           </div>
@@ -12729,6 +12764,7 @@ import { fn } from 'storybook/test';</code></pre>
       core_type: &#39;singbox&#39;,
       core_configured: true,
       core_running: true,
+      traffic_stats_mode: &#39;v2ray_api&#39;,
       last_core_version: &#39;1.12.0&#39;,
       last_xray_version: &#39;&#39;,
       installed_cores: [
@@ -12772,6 +12808,7 @@ import { fn } from 'storybook/test';</code></pre>
       core_type: &#39;singbox&#39;,
       core_configured: true,
       core_running: true,
+      traffic_stats_mode: &#39;clash_api&#39;,
       last_core_version: &#39;1.12.0&#39;,
       last_xray_version: &#39;&#39;,
       installed_cores: [
@@ -12940,7 +12977,7 @@ import { fn } from 'storybook/test';</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>coreConfig?: Record&lt;string, unknown&gt;
 
-node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }</code></pre>
+node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }</code></pre>
           </div>
         </div>
     
@@ -13104,7 +13141,7 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
       <div class="badges">
         <label for="c-48-nodes-nodetransitinboundsspeccard-props" class="badge ok as-toggle">4 prop types</label>
         <label for="c-48-nodes-nodetransitinboundsspeccard-info" class="badge info as-toggle">1 info</label>
-        <label for="c-48-nodes-nodetransitinboundsspeccard-stories" class="badge ok as-toggle">2 stories · 2 incomplete</label>
+        <label for="c-48-nodes-nodetransitinboundsspeccard-stories" class="badge ok as-toggle">3 stories · 3 incomplete</label>
         
         
       </div>
@@ -13148,7 +13185,7 @@ coreConfig: Record&lt;string, unknown&gt;
 
 coreKind: &quot;xray&quot; | &quot;singbox&quot;
 
-node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }</code></pre>
+node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }</code></pre>
           </div>
         </div>
     
@@ -13254,6 +13291,36 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_CHAIN` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox With Anytls</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxWithAnytls = () =&gt; (
+  &lt;NodeTransitInboundsSpecCard
+    coreKind=&quot;singbox&quot;
+    node={{ ...EXIT_NODE, name: &#39;sb-exit-spec&#39;, core_type: &#39;singbox&#39; }}
+    chains={[]}
+    coreConfig={{
+      transit_inbounds: [
+        {
+          tag: &#39;anytls-8445&#39;,
+          label: &#39;AnyTLS Transit&#39;,
+          enabled: true,
+          port: 8445,
+          protocol: &#39;anytls&#39;,
+          security_mode: &#39;tls&#39;,
+          tls_cert_source: &#39;managed_acme&#39;,
+          tls_sni: &#39;anytls-tr.example.com&#39;,
+        },
+      ],
+    }}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...EXIT_NODE`, `EXIT_NODE` could not be resolved statically.</div>
             </div>
         </div>
     
@@ -14331,7 +14398,7 @@ labels: { primary: string; secondary: string | null; }
 
 loading: boolean
 
-nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 onMetricChange: (metric: TelemetryMetricKey) =&gt; void
 
@@ -15345,9 +15412,9 @@ import { Pill, PillLabel } from './Pill';</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>className?: string
 
-nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
-onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; void</code></pre>
+onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; void</code></pre>
           </div>
         </div>
     
@@ -15696,7 +15763,7 @@ import { fn } from 'storybook/test';</code></pre>
             </div>
             <pre><code>Component: src/modules/providers/ui/ProviderConfigDialog.tsx::ProviderConfigDialog</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>boundNodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+            <pre><code>boundNodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 catalogError?: string | null | undefined
 
@@ -15714,7 +15781,7 @@ onOpenChange: ((open: boolean) =&gt; void) | ((open: boolean) =&gt; void)
 
 onRetryCatalog?: () =&gt; void
 
-onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; void
+onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; void
 
 onUpdated?: (updated: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) =&gt; void
 
@@ -16607,7 +16674,7 @@ import { fn } from 'storybook/test';</code></pre>
             </div>
             <pre><code>Component: src/modules/providers/ui/ProvidersTable.tsx::ProvidersTable</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>boundNodesByProvider: ReadonlyMap&lt;number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]&gt;
+            <pre><code>boundNodesByProvider: ReadonlyMap&lt;number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]&gt;
 
 catalogError?: boolean = false
 
@@ -16629,7 +16696,7 @@ onRetry: () =&gt; void
 
 onSearchChange: (next: string) =&gt; void
 
-onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }) =&gt; void
+onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; void
 
 onTestConnection: (provider: { category: &quot;vm&quot; | &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) =&gt; void
 
@@ -18177,9 +18244,9 @@ dnsZones?: readonly { id: string; name: string; status?: string | undefined; }[]
 
 dnsZonesError?: string | null | undefined
 
-node?: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }
+node?: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }
 
-nodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[] = []
+nodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[] = []
 
 onChangeConfig: (next: Record&lt;string, unknown&gt;) =&gt; void
 
@@ -19050,7 +19117,7 @@ defaultUserId?: number
 
 mode: &quot;create&quot; | &quot;edit&quot;
 
-nodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[] = []
+nodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[] = []
 
 onOpenChange: (open: boolean) =&gt; void
 
@@ -20232,7 +20299,7 @@ maxPerRowOverride?: number
 
 modeOverride?: &quot;desktop&quot; | &quot;tablet&quot; | &quot;mobile&quot;
 
-nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 39 more ...; wg_ip: string; }[]
+nodes: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
 onInspect?: () =&gt; void
 

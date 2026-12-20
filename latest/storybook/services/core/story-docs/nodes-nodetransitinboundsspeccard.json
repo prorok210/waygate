@@ -99,6 +99,53 @@
             "\n  />\n);"
           ],
           "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_CHAIN` could not be resolved statically."
+        },
+        "nodes-nodetransitinboundsspeccard--singbox-with-anytls": {
+          "id": "nodes-nodetransitinboundsspeccard--singbox-with-anytls",
+          "name": "Singbox With Anytls",
+          "snippet": "const SingboxWithAnytls = () => (\n  <NodeTransitInboundsSpecCard\n    coreKind=\"singbox\"\n    node={{ ...EXIT_NODE, name: 'sb-exit-spec', core_type: 'singbox' }}\n    chains={[]}\n    coreConfig={{\n      transit_inbounds: [\n        {\n          tag: 'anytls-8445',\n          label: 'AnyTLS Transit',\n          enabled: true,\n          port: 8445,\n          protocol: 'anytls',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'anytls-tr.example.com',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const SingboxWithAnytls = () => (\n  <NodeTransitInboundsSpecCard",
+            {
+              "kind": "attr",
+              "arg": "coreKind",
+              "text": "\n    coreKind=\"singbox\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{ ...EXIT_NODE, name: 'sb-exit-spec', core_type: 'singbox' }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreConfig",
+              "text": "\n    coreConfig={{\n      transit_inbounds: [\n        {\n          tag: 'anytls-8445',\n          label: 'AnyTLS Transit',\n          enabled: true,\n          port: 8445,\n          protocol: 'anytls',\n          security_mode: 'tls',\n          tls_cert_source: 'managed_acme',\n          tls_sni: 'anytls-tr.example.com',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "coreKind",
+                "node",
+                "chains",
+                "coreConfig"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...EXIT_NODE`, `EXIT_NODE` could not be resolved statically."
         }
       }
     }
