@@ -680,4 +680,142 @@ func TestWebdockProvider_EdgeCasesSlugsPlaceholdersAndPagination(t *testing.T) {
 		assert.Contains(t, err.Error(), "exceeded")
 		assert.Equal(t, int32(maxWebdockEventPages), pagesFetched.Load())
 	})
+
+	t.Run("honors_x_total_count_when_server_clamps_per_page_and_on_exact_page_cap", func(t *testing.T) {
+		t.Parallel()
+		var mode atomic.Value
+		mode.Store("clamped_working_then_done")
+		var pollRound atomic.Int32
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/servers/vps.eu:01/actions/reboot":
+				w.Header().Set("X-Callback-ID", "123456")
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"slug":"vps.eu:01","status":"rebooting"}`))
+			case "/events":
+				page := r.URL.Query().Get("page")
+				curMode, _ := mode.Load().(string)
+				switch curMode {
+				case "clamped_working_then_done":
+					w.Header().Set("X-Total-Count", "3")
+					if page == "1" {
+						pollRound.Add(1)
+						// Server clamped per_page=50 to 2 items; both page-1 events are finished.
+						_, _ = w.Write([]byte(`[
+							{"id":1,"callbackId":123456,"status":"finished"},
+							{"id":2,"callbackId":999999,"status":"error","message":"unrelated numeric callback"}
+						]`))
+						return
+					}
+					status := "working"
+					if pollRound.Load() >= 2 {
+						status = "finished"
+					}
+					_, _ = w.Write([]byte(`[{"id":3,"callbackId":123456,"status":"` + status + `"}]`))
+				case "clamped_page2_error":
+					w.Header().Set("X-Total-Count", "3")
+					if page == "1" {
+						_, _ = w.Write([]byte(`[
+							{"id":1,"callbackId":123456,"status":"finished"},
+							{"id":2,"callbackId":123456,"status":"finished"}
+						]`))
+						return
+					}
+					_, _ = w.Write([]byte(`[{"id":3,"callbackId":123456,"status":"error","message":"disk busy"}]`))
+				case "exact_page_cap":
+					w.Header().Set("X-Total-Count", fmt.Sprintf("%d", maxWebdockEventPages*webdockEventsPerPage))
+					items := make([]map[string]any, 0, webdockEventsPerPage)
+					for i := range webdockEventsPerPage {
+						items = append(items, map[string]any{
+							"id":         i + 1,
+							"callbackId": 123456,
+							"status":     "finished",
+						})
+					}
+					_ = json.NewEncoder(w).Encode(items)
+				case "incomplete_stream":
+					w.Header().Set("X-Total-Count", "10")
+					if page == "1" {
+						_, _ = w.Write([]byte(`[{"id":1,"callbackId":123456,"status":"finished"}]`))
+						return
+					}
+					_, _ = w.Write([]byte(`[]`))
+				}
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		prov, err := NewProvider(ProviderKindWebdock, map[string]string{
+			"api_token": testToken,
+		}, WithBaseURL(srv.URL), WithPollInterval(time.Millisecond), WithActionTimeout(200*time.Millisecond))
+		require.NoError(t, err)
+		rebooter, ok := prov.(ServerRebooter)
+		require.True(t, ok)
+
+		// Clamped per_page=2 with X-Total-Count=3 must fetch page 2 and wait until round 2 (also verifies numeric callbackId).
+		res, err := rebooter.RebootServer(context.Background(), RebootServerRequest{ServerID: "vps.eu:01"})
+		require.NoError(t, err)
+		assert.True(t, res.Rebooted)
+		assert.Equal(t, "123456", res.ActionID)
+		assert.GreaterOrEqual(t, pollRound.Load(), int32(2))
+
+		// Clamped per_page=2 with error on page 2 must fail instead of returning false-positive success from page 1.
+		mode.Store("clamped_page2_error")
+		_, err = rebooter.RebootServer(context.Background(), RebootServerRequest{ServerID: "vps.eu:01"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "disk busy")
+
+		// Exact 5*50 events with matching X-Total-Count=250 must succeed without false truncation error.
+		mode.Store("exact_page_cap")
+		resExact, err := rebooter.RebootServer(context.Background(), RebootServerRequest{ServerID: "vps.eu:01"})
+		require.NoError(t, err)
+		assert.True(t, resExact.Rebooted)
+
+		// Empty subsequent page while X-Total-Count reports missing events must fail closed.
+		mode.Store("incomplete_stream")
+		_, err = rebooter.RebootServer(context.Background(), RebootServerRequest{ServerID: "vps.eu:01"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "incomplete event stream")
+	})
+
+	t.Run("tolerates_php_empty_array_profileData_and_numeric_logId_errors", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/servers":
+				_, _ = w.Write([]byte(`[
+					{"slug":"wd-php-arr","name":"php-edge","status":"running","location":"dk","profile":"custom-plan","profileData":[],"ipv4":"198.51.100.44","ipv6":null},
+					{"slug":"wd-php-empty","name":"php-empty","status":"archived","location":"dk","profile":"","profileData":[],"ipv4":null,"ipv6":null}
+				]`))
+			default:
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"id":403,"message":"Missing write:servers permission","logId":987654}`))
+			}
+		}))
+		defer srv.Close()
+
+		prov, err := NewProvider(ProviderKindWebdock, map[string]string{
+			"api_token": testToken,
+		}, WithBaseURL(srv.URL))
+		require.NoError(t, err)
+
+		disc, ok := prov.(ServerDiscoverer)
+		require.True(t, ok)
+		servers, err := disc.ListServers(context.Background())
+		require.NoError(t, err)
+		require.Len(t, servers, 2)
+		assert.Equal(t, "wd-php-arr", servers[0].ID)
+		assert.Equal(t, "custom-plan", servers[0].ServerType)
+		assert.Equal(t, "wd-php-empty", servers[1].ID)
+		assert.Empty(t, servers[1].ServerType)
+
+		_, err = disc.GetServer(context.Background(), "wd-denied")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "Missing write:servers permission")
+	})
 }

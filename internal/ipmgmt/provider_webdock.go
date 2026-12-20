@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -190,10 +191,8 @@ func validateWebdockSlug(raw string) (string, error) {
 }
 
 type webdockAPIError struct {
-	ID      json.RawMessage `json:"id"`
-	Message string          `json:"message"`
-	Error   string          `json:"error"`
-	LogID   string          `json:"logId"`
+	Message string `json:"message"`
+	Error   string `json:"error"`
 }
 
 type webdockProfileData struct {
@@ -202,23 +201,19 @@ type webdockProfileData struct {
 }
 
 type webdockServer struct {
-	Slug           string              `json:"slug"`
-	Name           string              `json:"name"`
-	Location       string              `json:"location"`
-	Profile        string              `json:"profile"`
-	IPv4           string              `json:"ipv4"`
-	IPv6           string              `json:"ipv6"`
-	Status         string              `json:"status"`
-	Virtualization string              `json:"virtualization"`
-	ProfileData    *webdockProfileData `json:"profileData"`
+	Slug        string          `json:"slug"`
+	Name        string          `json:"name"`
+	Location    string          `json:"location"`
+	Profile     string          `json:"profile"`
+	IPv4        string          `json:"ipv4"`
+	IPv6        string          `json:"ipv6"`
+	Status      string          `json:"status"`
+	ProfileData json.RawMessage `json:"profileData"`
 }
 
 type webdockEvent struct {
 	ID         json.RawMessage `json:"id"`
-	CallbackID string          `json:"callbackId"`
-	ServerSlug string          `json:"serverSlug"`
-	EventType  string          `json:"eventType"`
-	Action     string          `json:"action"`
+	CallbackID json.RawMessage `json:"callbackId"`
 	Status     string          `json:"status"`
 	Message    string          `json:"message"`
 }
@@ -307,15 +302,18 @@ func formatWebdockServerType(srv *webdockServer) string {
 	if profile := strings.TrimSpace(srv.Profile); profile != "" {
 		return profile
 	}
-	if srv.ProfileData != nil {
-		if name := strings.TrimSpace(srv.ProfileData.Name); name != "" {
-			return name
-		}
-		if slug := strings.TrimSpace(srv.ProfileData.Slug); slug != "" {
-			return slug
-		}
+	rawProfileData := bytes.TrimSpace(srv.ProfileData)
+	if len(rawProfileData) == 0 || !bytes.HasPrefix(rawProfileData, []byte("{")) {
+		return ""
 	}
-	return ""
+	var profileData webdockProfileData
+	if err := json.Unmarshal(rawProfileData, &profileData); err != nil {
+		return ""
+	}
+	if name := strings.TrimSpace(profileData.Name); name != "" {
+		return name
+	}
+	return strings.TrimSpace(profileData.Slug)
 }
 
 // TestConnection verifies Webdock API reachability and Bearer token permissions via GET /servers?status=all.
@@ -483,51 +481,80 @@ func (p *WebdockProvider) waitEvent(ctx context.Context, callbackID, actionName 
 	}
 }
 
+func parseWebdockTotalCount(headers http.Header) (int, bool) {
+	if headers == nil {
+		return 0, false
+	}
+	raw := strings.TrimSpace(headers.Get("X-Total-Count"))
+	if raw == "" {
+		return 0, false
+	}
+	total, err := strconv.Atoi(raw)
+	if err != nil || total < 0 {
+		return 0, false
+	}
+	return total, true
+}
+
 func (p *WebdockProvider) pollEventOnce(ctx context.Context, callbackID, actionName string) (bool, error) {
 	allEvents := make([]webdockEvent, 0, webdockEventsPerPage)
-	truncated := false
+	var incompleteErr error
+	safeID := sanitizeString(callbackID, p.apiToken)
 	for page := 1; page <= maxWebdockEventPages; page++ {
-		events, err := p.fetchEventsPage(ctx, callbackID, page)
+		events, totalCount, hasTotal, err := p.fetchEventsPage(ctx, callbackID, page)
 		if err != nil {
 			return false, err
 		}
 		allEvents = append(allEvents, events...)
+		if hasTotal {
+			if len(allEvents) >= totalCount {
+				break
+			}
+			if len(events) == 0 {
+				incompleteErr = fmt.Errorf("webdock %s callback %s incomplete event stream (%d of %d)", actionName, safeID, len(allEvents), totalCount)
+				break
+			}
+			if page == maxWebdockEventPages {
+				incompleteErr = fmt.Errorf("webdock %s callback %s exceeded %d event pages (%d of %d)", actionName, safeID, maxWebdockEventPages, len(allEvents), totalCount)
+			}
+			continue
+		}
 		if len(events) < webdockEventsPerPage {
 			break
 		}
 		if page == maxWebdockEventPages {
-			truncated = true
+			incompleteErr = fmt.Errorf("webdock %s callback %s exceeded %d event pages", actionName, safeID, maxWebdockEventPages)
 		}
 	}
 	done, err := evaluateWebdockEvents(callbackID, allEvents, actionName, p.apiToken)
 	if err != nil {
 		return false, err
 	}
-	if truncated {
-		return false, fmt.Errorf(
-			"webdock %s callback %s exceeded %d event pages",
-			actionName,
-			sanitizeString(callbackID, p.apiToken),
-			maxWebdockEventPages,
-		)
+	if incompleteErr != nil {
+		return false, incompleteErr
 	}
 	return done, nil
 }
 
-func (p *WebdockProvider) fetchEventsPage(ctx context.Context, callbackID string, page int) ([]webdockEvent, error) {
+func (p *WebdockProvider) fetchEventsPage(ctx context.Context, callbackID string, page int) ([]webdockEvent, int, bool, error) {
 	q := url.Values{}
 	q.Set("callbackId", callbackID)
-	q.Set("page", fmt.Sprintf("%d", page))
-	q.Set("per_page", fmt.Sprintf("%d", webdockEventsPerPage))
+	q.Set("page", strconv.Itoa(page))
+	q.Set("per_page", strconv.Itoa(webdockEventsPerPage))
 
-	status, body, err := p.client.doJSON(ctx, http.MethodGet, "/events?"+q.Encode(), nil)
+	status, headers, body, err := p.client.doJSONWithHeaders(ctx, http.MethodGet, "/events?"+q.Encode(), nil)
 	if err != nil {
-		return nil, sanitizeErrorPreservingSentinels(err, p.apiToken)
+		return nil, 0, false, sanitizeErrorPreservingSentinels(err, p.apiToken)
 	}
 	if status < 200 || status >= 300 {
-		return nil, p.parseAPIError(status, body)
+		return nil, 0, false, p.parseAPIError(status, body)
 	}
-	return decodeWebdockEventsList(body, p.apiToken)
+	events, err := decodeWebdockEventsList(body, p.apiToken)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	totalCount, hasTotal := parseWebdockTotalCount(headers)
+	return events, totalCount, hasTotal, nil
 }
 
 func evaluateWebdockEvents(callbackID string, events []webdockEvent, actionName string, secrets ...string) (bool, error) {
@@ -535,7 +562,7 @@ func evaluateWebdockEvents(callbackID string, events []webdockEvent, actionName 
 	matched := 0
 	allFinished := true
 	for _, ev := range events {
-		if evCB := strings.TrimSpace(ev.CallbackID); evCB != "" && evCB != callbackID {
+		if evCB := decodeFlexibleID(ev.CallbackID); evCB != "" && evCB != callbackID {
 			continue
 		}
 		matched++
