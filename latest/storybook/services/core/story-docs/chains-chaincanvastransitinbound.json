@@ -61,6 +61,30 @@
           "template": [
             "const RussianLocaleCreateAction = () =>\n  renderCrossCore('', XRAY_EXIT_XHTTP_ONLY, {\n    onCreateCompatibleTransit: fn(),\n  });"
           ]
+        },
+        "chains-chaincanvastransitinbound--backup-transit-selected": {
+          "id": "chains-chaincanvastransitinbound--backup-transit-selected",
+          "name": "Backup Transit Selected",
+          "snippet": "const BackupTransitSelected = () =>\n  renderCrossCore('sb-grpc-8446', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'sb-vision-8445',\n  });",
+          "template": [
+            "const BackupTransitSelected = () =>\n  renderCrossCore('sb-grpc-8446', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'sb-vision-8445',\n  });"
+          ]
+        },
+        "chains-chaincanvastransitinbound--backup-transit-missing-error": {
+          "id": "chains-chaincanvastransitinbound--backup-transit-missing-error",
+          "name": "Backup Transit Missing Error",
+          "snippet": "const BackupTransitMissingError = () =>\n  renderCrossCore('sb-grpc-8446', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'removed-backup',\n  });",
+          "template": [
+            "const BackupTransitMissingError = () =>\n  renderCrossCore('sb-grpc-8446', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'removed-backup',\n  });"
+          ]
+        },
+        "chains-chaincanvastransitinbound--backup-transit-russian-locale": {
+          "id": "chains-chaincanvastransitinbound--backup-transit-russian-locale",
+          "name": "Backup Transit Russian Locale",
+          "snippet": "const BackupTransitRussianLocale = () =>\n  renderCrossCore('', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'sb-vision-8445',\n  });",
+          "template": [
+            "const BackupTransitRussianLocale = () =>\n  renderCrossCore('', XRAY_EXIT_WITH_BACKUP, {\n    fallbackTransitInboundTag: 'sb-vision-8445',\n  });"
+          ]
         }
       }
     }

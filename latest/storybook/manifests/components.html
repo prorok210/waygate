@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/87 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">85/87 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/87 without API description</a><span class="filter-pill ok" aria-disabled="true">474 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">195/474 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/87 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">85/87 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/87 without API description</a><span class="filter-pill ok" aria-disabled="true">478 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">196/478 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -1487,7 +1487,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-3-chains-chaincanvastransitinbound-props" class="badge ok as-toggle">23 prop types</label>
         <label for="c-3-chains-chaincanvastransitinbound-info" class="badge info as-toggle">1 info</label>
-        <label for="c-3-chains-chaincanvastransitinbound-stories" class="badge ok as-toggle">7 stories</label>
+        <label for="c-3-chains-chaincanvastransitinbound-stories" class="badge ok as-toggle">10 stories</label>
         
         
       </div>
@@ -1663,6 +1663,45 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
               <pre><code>const RussianLocaleCreateAction = () =&gt;
   renderCrossCore(&#39;&#39;, XRAY_EXIT_XHTTP_ONLY, {
     onCreateCompatibleTransit: fn(),
+  });</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Backup Transit Selected</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const BackupTransitSelected = () =&gt;
+  renderCrossCore(&#39;sb-grpc-8446&#39;, XRAY_EXIT_WITH_BACKUP, {
+    fallbackTransitInboundTag: &#39;sb-vision-8445&#39;,
+  });</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Backup Transit Missing Error</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const BackupTransitMissingError = () =&gt;
+  renderCrossCore(&#39;sb-grpc-8446&#39;, XRAY_EXIT_WITH_BACKUP, {
+    fallbackTransitInboundTag: &#39;removed-backup&#39;,
+  });</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Backup Transit Russian Locale</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const BackupTransitRussianLocale = () =&gt;
+  renderCrossCore(&#39;&#39;, XRAY_EXIT_WITH_BACKUP, {
+    fallbackTransitInboundTag: &#39;sb-vision-8445&#39;,
   });</code></pre>
               
             </div>
@@ -1864,7 +1903,7 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
       <div class="badges">
         <label for="c-5-modules-chains-chainprobetable-props" class="badge ok as-toggle">10 prop types</label>
         <label for="c-5-modules-chains-chainprobetable-info" class="badge info as-toggle">1 info</label>
-        <label for="c-5-modules-chains-chainprobetable-stories" class="badge ok as-toggle">5 stories · 4 incomplete</label>
+        <label for="c-5-modules-chains-chainprobetable-stories" class="badge ok as-toggle">6 stories · 5 incomplete</label>
         
         
       </div>
@@ -2118,6 +2157,74 @@ import { fn } from 'storybook/test';</code></pre>
           fallback_bytes_read: 65536,
           error:
             &#39;primary ipv6 failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using fallback ipv4&#39;,
+        },
+      ],
+    }}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CHAIN`, `NODE_A`, `NODE_B` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Backup Transit Failover On Payload Stall</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const BackupTransitFailoverOnPayloadStall = () =&gt; (
+  &lt;ChainProbeTable
+    chain={MOCK_CHAINS[0]}
+    nodes={MOCK_NODES}
+    gateways={MOCK_GATEWAYS}
+    probeUrl=&quot;&quot;
+    onProbeUrlChange={fn()}
+    payloadProbe
+    onPayloadProbeChange={fn()}
+    probeResult={{
+      chain_id: SAMPLE_CHAIN.id,
+      ok: true,
+      status: &#39;degraded&#39;,
+      degraded: true,
+      payload_probe: true,
+      payload_bytes: 65536,
+      error:
+        &#39;primary transit failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using backup transit ws-cdn&#39;,
+      hops: [
+        {
+          hop_order: 1,
+          from_kind: &#39;node&#39;,
+          to_kind: &#39;node&#39;,
+          from_node_id: NODE_A.id,
+          from_gateway_id: null,
+          from_node_name: NODE_A.name,
+          from_gateway_name: null,
+          to_node_id: NODE_B.id,
+          to_gateway_id: null,
+          to_node_name: NODE_B.name,
+          to_gateway_name: null,
+          transit_family: &#39;ipv4&#39;,
+          active_family: &#39;ipv4&#39;,
+          transit_inbound_tag: &#39;&#39;,
+          fallback_transit_inbound_tag: &#39;ws-cdn&#39;,
+          active_transit_inbound_tag: &#39;ws-cdn&#39;,
+          target: &#39;cdn.example.com:443&#39;,
+          ok: true,
+          status: &#39;degraded&#39;,
+          degraded: true,
+          rtt_ms: 41,
+          bytes_read: 65536,
+          primary_target: &#39;198.51.100.20:8444&#39;,
+          primary_ok: false,
+          primary_failure_stage: &#39;payload&#39;,
+          primary_bytes_read: 16384,
+          primary_payload_stall: true,
+          primary_error: &#39;payload transfer stalled after 16384/65536 bytes: context deadline exceeded&#39;,
+          fallback_target: &#39;cdn.example.com:443&#39;,
+          fallback_ok: true,
+          fallback_rtt_ms: 41,
+          fallback_bytes_read: 65536,
+          error:
+            &#39;primary transit failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using backup transit ws-cdn&#39;,
         },
       ],
     }}
@@ -19005,6 +19112,7 @@ import { MOCK_USERS, MOCK_CHAINS, MOCK_NODES, MOCK_SUBSCRIPTIONS } from '@/app/m
           gateway_name: &#39;&#39;,
           transit_family: &#39;wg0&#39;,
           transit_inbound_tag: &#39;&#39;,
+          fallback_transit_inbound_tag: &#39;&#39;,
           transit_uuid: &#39;&#39;,
         },
         MOCK_CHAINS[0]!.hops[1]!,
@@ -19049,6 +19157,7 @@ import { MOCK_USERS, MOCK_CHAINS, MOCK_NODES, MOCK_SUBSCRIPTIONS } from '@/app/m
           gateway_name: &#39;&#39;,
           transit_family: &#39;wg0&#39;,
           transit_inbound_tag: &#39;&#39;,
+          fallback_transit_inbound_tag: &#39;&#39;,
           transit_uuid: &#39;&#39;,
         },
         MOCK_CHAINS[0]!.hops[1]!,
@@ -19094,6 +19203,7 @@ import { MOCK_USERS, MOCK_CHAINS, MOCK_NODES, MOCK_SUBSCRIPTIONS } from '@/app/m
           gateway_name: &#39;&#39;,
           transit_family: &#39;wg0&#39;,
           transit_inbound_tag: &#39;&#39;,
+          fallback_transit_inbound_tag: &#39;&#39;,
           transit_uuid: &#39;&#39;,
         },
         MOCK_CHAINS[0]!.hops[1]!,

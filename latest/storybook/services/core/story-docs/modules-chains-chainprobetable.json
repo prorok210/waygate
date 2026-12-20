@@ -231,6 +231,81 @@
           ],
           "warning": "Incomplete snippet: `SAMPLE_CHAIN`, `NODE_A`, `NODE_B` could not be resolved statically."
         },
+        "modules-chains-chainprobetable--backup-transit-failover-on-payload-stall": {
+          "id": "modules-chains-chainprobetable--backup-transit-failover-on-payload-stall",
+          "name": "Backup Transit Failover On Payload Stall",
+          "snippet": "const BackupTransitFailoverOnPayloadStall = () => (\n  <ChainProbeTable\n    chain={MOCK_CHAINS[0]}\n    nodes={MOCK_NODES}\n    gateways={MOCK_GATEWAYS}\n    probeUrl=\"\"\n    onProbeUrlChange={fn()}\n    payloadProbe\n    onPayloadProbeChange={fn()}\n    probeResult={{\n      chain_id: SAMPLE_CHAIN.id,\n      ok: true,\n      status: 'degraded',\n      degraded: true,\n      payload_probe: true,\n      payload_bytes: 65536,\n      error:\n        'primary transit failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using backup transit ws-cdn',\n      hops: [\n        {\n          hop_order: 1,\n          from_kind: 'node',\n          to_kind: 'node',\n          from_node_id: NODE_A.id,\n          from_gateway_id: null,\n          from_node_name: NODE_A.name,\n          from_gateway_name: null,\n          to_node_id: NODE_B.id,\n          to_gateway_id: null,\n          to_node_name: NODE_B.name,\n          to_gateway_name: null,\n          transit_family: 'ipv4',\n          active_family: 'ipv4',\n          transit_inbound_tag: '',\n          fallback_transit_inbound_tag: 'ws-cdn',\n          active_transit_inbound_tag: 'ws-cdn',\n          target: 'cdn.example.com:443',\n          ok: true,\n          status: 'degraded',\n          degraded: true,\n          rtt_ms: 41,\n          bytes_read: 65536,\n          primary_target: '198.51.100.20:8444',\n          primary_ok: false,\n          primary_failure_stage: 'payload',\n          primary_bytes_read: 16384,\n          primary_payload_stall: true,\n          primary_error: 'payload transfer stalled after 16384/65536 bytes: context deadline exceeded',\n          fallback_target: 'cdn.example.com:443',\n          fallback_ok: true,\n          fallback_rtt_ms: 41,\n          fallback_bytes_read: 65536,\n          error:\n            'primary transit failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using backup transit ws-cdn',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const BackupTransitFailoverOnPayloadStall = () => (\n  <ChainProbeTable",
+            {
+              "kind": "attr",
+              "arg": "chain",
+              "text": "\n    chain={MOCK_CHAINS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "gateways",
+              "text": "\n    gateways={MOCK_GATEWAYS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeUrl",
+              "text": "\n    probeUrl=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onProbeUrlChange",
+              "text": "\n    onProbeUrlChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "payloadProbe",
+              "text": "\n    payloadProbe",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onPayloadProbeChange",
+              "text": "\n    onPayloadProbeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "probeResult",
+              "text": "\n    probeResult={{\n      chain_id: SAMPLE_CHAIN.id,\n      ok: true,\n      status: 'degraded',\n      degraded: true,\n      payload_probe: true,\n      payload_bytes: 65536,\n      error:\n        'primary transit failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using backup transit ws-cdn',\n      hops: [\n        {\n          hop_order: 1,\n          from_kind: 'node',\n          to_kind: 'node',\n          from_node_id: NODE_A.id,\n          from_gateway_id: null,\n          from_node_name: NODE_A.name,\n          from_gateway_name: null,\n          to_node_id: NODE_B.id,\n          to_gateway_id: null,\n          to_node_name: NODE_B.name,\n          to_gateway_name: null,\n          transit_family: 'ipv4',\n          active_family: 'ipv4',\n          transit_inbound_tag: '',\n          fallback_transit_inbound_tag: 'ws-cdn',\n          active_transit_inbound_tag: 'ws-cdn',\n          target: 'cdn.example.com:443',\n          ok: true,\n          status: 'degraded',\n          degraded: true,\n          rtt_ms: 41,\n          bytes_read: 65536,\n          primary_target: '198.51.100.20:8444',\n          primary_ok: false,\n          primary_failure_stage: 'payload',\n          primary_bytes_read: 16384,\n          primary_payload_stall: true,\n          primary_error: 'payload transfer stalled after 16384/65536 bytes: context deadline exceeded',\n          fallback_target: 'cdn.example.com:443',\n          fallback_ok: true,\n          fallback_rtt_ms: 41,\n          fallback_bytes_read: 65536,\n          error:\n            'primary transit failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using backup transit ws-cdn',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "chain",
+                "nodes",
+                "gateways",
+                "probeUrl",
+                "onProbeUrlChange",
+                "payloadProbe",
+                "onPayloadProbeChange",
+                "probeResult"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_CHAIN`, `NODE_A`, `NODE_B` could not be resolved statically."
+        },
         "modules-chains-chainprobetable--payload-probe-mobile-ru": {
           "id": "modules-chains-chainprobetable--payload-probe-mobile-ru",
           "name": "Payload Probe Mobile Ru",
