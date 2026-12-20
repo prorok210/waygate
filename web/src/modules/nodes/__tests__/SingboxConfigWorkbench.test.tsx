@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { MOCK_CORES } from '@/app/mocks/fixtures';
 import { NodeConfigWorkbench, nodesApi } from '@/modules/nodes';
+import { createUser } from '@/test/testUtils';
 import { makeNode, renderWithProviders } from './testHelpers';
 
 describe('SingboxConfigWorkbench', () => {
@@ -12,7 +12,7 @@ describe('SingboxConfigWorkbench', () => {
   });
 
   it('pre-populates starter default inbound when initializing sing-box from none/switch and allows deletion', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const unconfiguredNode = makeNode({
       id: 8,
       name: 'sb-fresh-08',
@@ -51,7 +51,7 @@ describe('SingboxConfigWorkbench', () => {
   });
 
   it('adds hysteria2 and tuic client inbounds via drawer with ALPN pills, locks protocol on edit, and saves singbox config', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const sbNode = makeNode({
       id: 7,
       name: 'sb-edge-07',
@@ -85,6 +85,11 @@ describe('SingboxConfigWorkbench', () => {
       public_key: 'example-public-key-sb-001',
       short_id: '01020304',
     });
+    const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue({
+      ...sbNode,
+      reality_public_key: 'example-public-key-sb-001',
+      reality_short_id: '01020304',
+    });
 
     const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
       applied: true,
@@ -105,10 +110,22 @@ describe('SingboxConfigWorkbench', () => {
     expect(screen.getByTestId('singbox-transit-section')).toBeInTheDocument();
     expect(screen.getByTestId('singbox-routing-section')).toBeInTheDocument();
 
-    // Generate REALITY keypair
+    // Generate REALITY keypair -> patches node identity without polluting sing-box core_config with top-level short_ids
     await user.click(screen.getByTestId('singbox-generate-keypair-btn'));
     await waitFor(() => expect(keygenSpy).toHaveBeenCalledTimes(1));
-    expect(await screen.findByTestId('singbox-reality-public-key')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(7, {
+        reality_private_key: 'example-private-key-sb-001',
+        reality_public_key: 'example-public-key-sb-001',
+        reality_short_id: '01020304',
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('singbox-reality-public-key')).toHaveAttribute(
+        'title',
+        'example-public-key-sb-001',
+      ),
+    );
 
     // Add button has single "+" icon and plain "Add Inbound" label (no double "+")
     const addBtn = screen.getByTestId('singbox-add-inbound-btn');
@@ -153,6 +170,7 @@ describe('SingboxConfigWorkbench', () => {
     const [, payload] = updateSpy.mock.calls[0]!;
     expect(payload.core_type).toBe('singbox');
     expect(payload.config_mode).toBe('managed');
+    expect(payload.core_config).not.toHaveProperty('short_ids');
     const savedInbounds = payload.core_config?.client_inbounds as Array<Record<string, unknown>>;
     expect(savedInbounds).toHaveLength(2);
     expect(savedInbounds[0]).toMatchObject({
@@ -169,5 +187,223 @@ describe('SingboxConfigWorkbench', () => {
       port: 9443,
       heartbeat: '10s',
     });
+  });
+
+  it('supports initial sing-box setup with REALITY keygen, transit inbound, Preview, and Activate & Apply without leaking top-level short_ids', async () => {
+    const user = createUser();
+    const freshNode = makeNode({
+      id: 9,
+      name: 'sb-fresh-09',
+      core_type: 'none',
+      core_configured: false,
+      core_running: false,
+      public_domain: '',
+      reality_public_key: '',
+      reality_short_id: '',
+      reality_sni: '',
+      core_config: {},
+    });
+
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue({
+      node_id: 9,
+      core_type: 'none',
+      config_mode: 'managed',
+      config_template: '',
+      core_config: {},
+      rendered_config: '',
+      rendered_hash: '',
+      deployed_config: '',
+      deployed_hash: '',
+      in_sync: false,
+      secrets_masked: true,
+    });
+
+    const keygenSpy = vi.spyOn(nodesApi, 'realityKeygen').mockResolvedValue({
+      private_key: 'example-private-key-sb-09',
+      public_key: 'example-public-key-sb-09',
+      short_id: 'deadbeef01020304',
+    });
+    const patchedWithKey = {
+      ...freshNode,
+      reality_public_key: 'example-public-key-sb-09',
+      reality_short_id: 'deadbeef01020304',
+    };
+    const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(patchedWithKey);
+    const switchCoreSpy = vi.spyOn(nodesApi, 'switchCore').mockResolvedValue({
+      ok: true,
+      node_id: 9,
+      previous_core_type: 'none',
+      core_type: 'singbox',
+      stopped_previous: false,
+      active: true,
+      installed_cores: [],
+      node: { ...patchedWithKey, core_type: 'singbox' },
+    });
+    const previewSpy = vi.spyOn(nodesApi, 'previewConfig').mockResolvedValue({
+      node_id: 9,
+      core_type: 'singbox',
+      config_mode: 'managed',
+      config_format: 'json',
+      core_config: {},
+      rendered_config: '{"inbounds":[]}',
+      rendered_hash: 'pre111',
+      structural_hash: 'pre111',
+      secrets_masked: true,
+    });
+    const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockResolvedValue({
+      applied: true,
+      applied_hash: 'app222',
+      rendered_hash: 'app222',
+      core_type: 'singbox',
+      config_mode: 'managed',
+      core_config: {},
+      node: { ...patchedWithKey, core_type: 'singbox', core_configured: true },
+    });
+
+    const { wrapper } = renderWithProviders(
+      <NodeConfigWorkbench nodeId={9} agentAddr="10.250.0.9:9223" node={freshNode} initialDriver="singbox" />,
+    );
+    render(wrapper);
+
+    // Delete starter client inbound so node acts as transit-only relay
+    expect(await screen.findByTestId('singbox-inbound-row-hy2-8443')).toBeInTheDocument();
+    await user.click(screen.getByTestId('singbox-inbound-delete-hy2-8443'));
+
+    // Generate REALITY keypair
+    await user.click(screen.getByTestId('singbox-generate-keypair-btn'));
+    await waitFor(() => expect(keygenSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByTestId('singbox-reality-public-key')).toHaveAttribute(
+        'title',
+        'example-public-key-sb-09',
+      ),
+    );
+
+    // Add a gRPC REALITY transit inbound
+    await user.click(screen.getByTestId('singbox-add-transit-inbound-btn'));
+    expect(await screen.findByTestId('transit-inbound-drawer-form')).toBeInTheDocument();
+    await user.type(screen.getByTestId('transit-inbound-tag-input'), 'grpc-transit');
+    await user.click(screen.getByRole('combobox', { name: /^Transport$/i }));
+    await user.click(await screen.findByRole('option', { name: 'gRPC' }));
+    await user.click(screen.getByTestId('transit-inbound-drawer-apply-btn'));
+
+    // Preview must NOT include top-level short_ids in sing-box core_config
+    await user.click(screen.getByTestId('workbench-preview-btn'));
+    await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(1));
+    expect(previewSpy.mock.calls[0]?.[1].core_config).not.toHaveProperty('short_ids');
+
+    // Close preview dialog and click Activate & Apply
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Activate & Apply' }));
+    await waitFor(() => expect(switchCoreSpy).toHaveBeenCalledWith(9, 'singbox'));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
+
+    // Existing keypair preserved; only missing reality_sni filled on core switch
+    expect(patchSpy).toHaveBeenCalledWith(9, { reality_sni: 'sb-fresh-09.example.com' });
+    const [, savePayload] = updateSpy.mock.calls[0]!;
+    expect(savePayload.core_type).toBe('singbox');
+    expect(savePayload.core_config).not.toHaveProperty('short_ids');
+    expect(savePayload.core_config?.transit_inbounds).toEqual([
+      expect.objectContaining({
+        tag: 'grpc-transit',
+        port: 8445,
+        transport: 'grpc',
+        security_mode: 'reality',
+      }),
+    ]);
+  });
+
+  it('invalidates cached preview, all config snapshots, and pending state without marking a clean sing-box draft dirty after keypair generation', async () => {
+    const user = createUser();
+    const sbNode = makeNode({
+      id: 10,
+      name: 'sb-clean-10',
+      core_type: 'singbox',
+      core_configured: true,
+      core_running: true,
+      core_config: {
+        log_level: 'warn',
+        transit_port: 8444,
+        transit_transport: 'grpc',
+        client_inbounds: [],
+      },
+    });
+
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue({
+      node_id: 10,
+      core_type: 'singbox',
+      config_mode: 'managed',
+      config_template: '',
+      core_config: sbNode.core_config ?? {},
+      rendered_config: '{"inbounds":[]}',
+      rendered_hash: 'clean111',
+      deployed_config: '{"inbounds":[]}',
+      deployed_hash: 'clean111',
+      in_sync: true,
+      secrets_masked: true,
+    });
+    vi.spyOn(nodesApi, 'realityKeygen').mockResolvedValue({
+      private_key: 'example-private-key-clean-10',
+      public_key: 'example-public-key-clean-10',
+      short_id: 'aabbccdd',
+    });
+    vi.spyOn(nodesApi, 'patch').mockResolvedValue({
+      ...sbNode,
+      reality_public_key: 'example-public-key-clean-10',
+      reality_short_id: 'aabbccdd',
+    });
+    const previewSpy = vi
+      .spyOn(nodesApi, 'previewConfig')
+      .mockResolvedValueOnce({
+        node_id: 10,
+        core_type: 'singbox',
+        config_mode: 'managed',
+        config_format: 'json',
+        core_config: sbNode.core_config ?? {},
+        rendered_config: '{"tag":"old-preview"}',
+        rendered_hash: 'old111',
+        structural_hash: 'old111',
+        secrets_masked: true,
+      })
+      .mockResolvedValueOnce({
+        node_id: 10,
+        core_type: 'singbox',
+        config_mode: 'managed',
+        config_format: 'json',
+        core_config: sbNode.core_config ?? {},
+        rendered_config: '{"tag":"new-preview"}',
+        rendered_hash: 'new222',
+        structural_hash: 'new222',
+        secrets_masked: true,
+      });
+
+    const { wrapper, queryClient } = renderWithProviders(
+      <NodeConfigWorkbench nodeId={10} agentAddr="10.250.0.10:9223" node={sbNode} initialDriver="singbox" />,
+    );
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+    render(wrapper);
+
+    expect(await screen.findByTestId('singbox-transit-section')).toBeInTheDocument();
+
+    // Open preview once to populate previewResult cache
+    await user.click(screen.getByTestId('workbench-preview-btn'));
+    await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(1));
+    await user.keyboard('{Escape}');
+
+    // Rotate REALITY keypair: clean draft must stay clean, both masked & revealed config caches + pending count invalidate, and Preview re-fetches without short_ids
+    await user.click(screen.getByTestId('singbox-generate-keypair-btn'));
+    await waitFor(() =>
+      expect(screen.getByTestId('singbox-reality-public-key')).toHaveAttribute(
+        'title',
+        'example-public-key-clean-10',
+      ),
+    );
+    expect(screen.queryByText(/Unsaved draft/i)).not.toBeInTheDocument();
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'config', 10] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['cluster', 'pending'] });
+
+    await user.click(screen.getByTestId('workbench-preview-btn'));
+    await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(2));
+    expect(previewSpy.mock.calls[1]?.[1].core_config).not.toHaveProperty('short_ids');
   });
 });

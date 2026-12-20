@@ -13,6 +13,7 @@ import { formatApiError } from '@/common/formatApiError';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
+import { ensureNodeRealityIdentity } from '../api/ensureRealityIdentity';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
 
 export interface WorkbenchConfigPayload {
@@ -35,7 +36,7 @@ export interface UseWorkbenchMutationsOptions {
   onCloseResetDialog: () => void;
   onCloseCoreSwitchDialog?: () => void;
   onSaveSuccess?: (applied: boolean) => void;
-  onReplaceShortId: (shortId: string) => void;
+  onKeypairGenerated: (shortId: string) => void;
 }
 
 export function useWorkbenchMutations({
@@ -51,7 +52,7 @@ export function useWorkbenchMutations({
   onCloseResetDialog,
   onCloseCoreSwitchDialog,
   onSaveSuccess,
-  onReplaceShortId,
+  onKeypairGenerated,
 }: UseWorkbenchMutationsOptions) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -183,35 +184,7 @@ export function useWorkbenchMutations({
       const payload = buildPayload();
       if (payload.core_type && payload.core_type !== savedCoreType) {
         const switched = await nodesApi.switchCore(nodeId, payload.core_type);
-        const activeNode = switched.node ?? node;
-        if (
-          payload.core_type === 'xray' &&
-          activeNode &&
-          (!activeNode.reality_public_key || !activeNode.reality_sni)
-        ) {
-          try {
-            const patch: Record<string, unknown> = {};
-            if (!activeNode.reality_public_key) {
-              const pair = await nodesApi.realityKeygen();
-              patch.reality_private_key = pair.private_key;
-              patch.reality_public_key = pair.public_key;
-              if (!activeNode.reality_short_id && pair.short_id) {
-                patch.reality_short_id = pair.short_id;
-              }
-            }
-            if (!activeNode.reality_sni) {
-              const safeLabel =
-                activeNode.name
-                  .toLowerCase()
-                  .replace(/[^a-z0-9-]+/g, '-')
-                  .replace(/^-+|-+$/g, '') || 'node';
-              patch.reality_sni = activeNode.public_domain || `${safeLabel}.example.com`;
-            }
-            await nodesApi.patch(nodeId, patch);
-          } catch {
-            // Proceed with saving the user's drafted config even if keygen fallback fails.
-          }
-        }
+        await ensureNodeRealityIdentity(nodeId, payload.core_type, switched.node ?? node);
       }
       return nodesApi.updateConfig(nodeId, { ...payload, apply });
     },
@@ -318,8 +291,9 @@ export function useWorkbenchMutations({
           : prev,
       );
       setGeneratedPublicKey(kp.public_key);
-      onReplaceShortId(kp.short_id);
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
+      onKeypairGenerated(kp.short_id);
+      void queryClient.invalidateQueries({ queryKey: nodesKeys.configAll(nodeId) });
+      void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       toast({ severity: 'success', title: t('cores.xrayForm.keygenSuccess') });
     },
     onError: (err) => {
