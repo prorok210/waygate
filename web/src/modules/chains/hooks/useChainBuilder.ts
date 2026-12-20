@@ -224,7 +224,7 @@ export function useChainBuilder({
           prev.hops[0]?.kind === 'node' &&
           prev.hops[0]?.nodeId === null
         ) {
-          return [{ ...prev.hops[0], nodeId: id, transitInboundTag: '' }];
+          return [{ ...prev.hops[0], nodeId: id, transitInboundTag: '', fallbackTransitInboundTag: '' }];
         }
         const next = [...prev.hops];
         next.splice(targetIdx, 0, newHop);
@@ -367,6 +367,7 @@ export function useChainBuilder({
         gatewayId: null,
         transitFamily: 'ipv4',
         transitInboundTag: '',
+        fallbackTransitInboundTag: '',
         transitUuid: '',
       };
       const nextDraft: ChainDraft = { ...prev, hops: [...prev.hops, placeholderHop] };

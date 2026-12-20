@@ -11,11 +11,12 @@ import (
 
 // ResolvedHop describes a validated hop in a chain paired with its resolved node context and driver.
 type ResolvedHop struct {
-	Hop                    xray.ChainHopConfig
-	Node                   *NodeContext
-	Driver                 CoreDriver
-	Capabilities           CoreCapabilities
-	ResolvedTransitInbound *TransitInboundDescriptor
+	Hop                            xray.ChainHopConfig
+	Node                           *NodeContext
+	Driver                         CoreDriver
+	Capabilities                   CoreCapabilities
+	ResolvedTransitInbound         *TransitInboundDescriptor
+	ResolvedFallbackTransitInbound *TransitInboundDescriptor
 }
 
 // ResolvedChain holds a validated enabled non-blackhole chain with its terminating hop resolved.
@@ -556,11 +557,9 @@ func resolveSingleHop(
 	if h.TransitFamily == "" {
 		h.TransitFamily = xray.TransitFamilyIPv4
 	}
-	tag, err := normalizeNodeHopTransitInboundTag(chainID, idx, h)
-	if err != nil {
+	if err := normalizeHopTransitInboundTags(chainID, idx, &h); err != nil {
 		return ResolvedHop{}, err
 	}
-	h.TransitInboundTag = tag
 	ncCopy := nc
 	return ResolvedHop{
 		Hop:          h,
@@ -570,12 +569,32 @@ func resolveSingleHop(
 	}, nil
 }
 
+func normalizeHopTransitInboundTags(chainID int64, idx int, h *xray.ChainHopConfig) error {
+	tag, err := normalizeNodeHopTransitInboundTag(chainID, idx, h.HopOrder, h.TransitFamily, h.TransitInboundTag, "transit_inbound_tag")
+	if err != nil {
+		return err
+	}
+	fbTag, err := normalizeNodeHopTransitInboundTag(chainID, idx, h.HopOrder, h.TransitFamily, h.FallbackTransitInboundTag, "fallback_transit_inbound_tag")
+	if err != nil {
+		return err
+	}
+	if fbTag != "" && fbTag == tag {
+		return fmt.Errorf("core: chain %d hop %d fallback_transit_inbound_tag %q must differ from transit_inbound_tag", chainID, h.HopOrder, fbTag)
+	}
+	h.TransitInboundTag = tag
+	h.FallbackTransitInboundTag = fbTag
+	return nil
+}
+
 func resolveGatewayHop(chainID int64, h xray.ChainHopConfig, seenGateways map[int64]struct{}) (ResolvedHop, error) {
 	if h.GatewayID <= 0 {
 		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d requires positive gateway_id", chainID, h.HopOrder)
 	}
 	if strings.TrimSpace(h.TransitInboundTag) != "" {
 		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d gateway hop must not specify transit_inbound_tag", chainID, h.HopOrder)
+	}
+	if strings.TrimSpace(h.FallbackTransitInboundTag) != "" {
+		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d gateway hop must not specify fallback_transit_inbound_tag", chainID, h.HopOrder)
 	}
 	if _, dup := seenGateways[h.GatewayID]; dup {
 		return ResolvedHop{}, fmt.Errorf("core: chain %d contains duplicate gateway_id %d", chainID, h.GatewayID)
@@ -584,20 +603,20 @@ func resolveGatewayHop(chainID int64, h xray.ChainHopConfig, seenGateways map[in
 	return ResolvedHop{Hop: h}, nil
 }
 
-func normalizeNodeHopTransitInboundTag(chainID int64, idx int, h xray.ChainHopConfig) (string, error) {
-	trimmed := strings.TrimSpace(h.TransitInboundTag)
+func normalizeNodeHopTransitInboundTag(chainID int64, idx, hopOrder int, family, raw, field string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", nil
 	}
 	tag, err := xray.ValidateTransitInboundTag(trimmed)
 	if err != nil {
-		return "", fmt.Errorf("core: chain %d hop %d: %w", chainID, h.HopOrder, err)
+		return "", fmt.Errorf("core: chain %d hop %d %s: %w", chainID, hopOrder, field, err)
 	}
 	if idx == 0 {
-		return "", fmt.Errorf("core: chain %d hop 0 must not specify transit_inbound_tag", chainID)
+		return "", fmt.Errorf("core: chain %d hop 0 must not specify %s", chainID, field)
 	}
-	if h.TransitFamily == xray.TransitFamilyWG0 {
-		return "", fmt.Errorf("core: chain %d hop %d cannot specify transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, xray.TransitFamilyWG0)
+	if family == xray.TransitFamilyWG0 {
+		return "", fmt.Errorf("core: chain %d hop %d cannot specify %s when transit_family is %q", chainID, hopOrder, field, xray.TransitFamilyWG0)
 	}
 	return tag, nil
 }
@@ -666,8 +685,13 @@ func validateGraphEdge(chainID int64, prev ResolvedHop, cur *ResolvedHop, requir
 		if err := resolveAndAttachTransitInbound(chainID, prev, cur); err != nil {
 			return err
 		}
-	} else if cur.Hop.TransitInboundTag != "" {
-		return fmt.Errorf("core: chain %d hop %d cannot specify transit_inbound_tag before client termination", chainID, cur.Hop.HopOrder)
+	} else {
+		if cur.Hop.TransitInboundTag != "" {
+			return fmt.Errorf("core: chain %d hop %d cannot specify transit_inbound_tag before client termination", chainID, cur.Hop.HopOrder)
+		}
+		if cur.Hop.FallbackTransitInboundTag != "" {
+			return fmt.Errorf("core: chain %d hop %d cannot specify fallback_transit_inbound_tag before client termination", chainID, cur.Hop.HopOrder)
+		}
 	}
 	if err := validateCrossCoreGraphEdge(chainID, prev, *cur, requireTransitUUID); err != nil {
 		return err
@@ -683,6 +707,9 @@ func resolveAndAttachTransitInbound(chainID int64, prev ResolvedHop, cur *Resolv
 	if !ok {
 		if cur.Hop.TransitInboundTag != "" {
 			return fmt.Errorf("core: chain %d hop %d cannot select transit_inbound_tag %q on core_type %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitInboundTag, cur.Node.EffectiveCoreType())
+		}
+		if cur.Hop.FallbackTransitInboundTag != "" {
+			return fmt.Errorf("core: chain %d hop %d cannot select fallback_transit_inbound_tag %q on core_type %q", chainID, cur.Hop.HopOrder, cur.Hop.FallbackTransitInboundTag, cur.Node.EffectiveCoreType())
 		}
 		return nil
 	}
@@ -708,6 +735,19 @@ func resolveAndAttachTransitInbound(chainID int64, prev ResolvedHop, cur *Resolv
 		return fmt.Errorf("core: chain %d hop %d references disabled transit_inbound_tag %q on node %q", chainID, cur.Hop.HopOrder, desc.Tag, cur.Node.Node.Name)
 	}
 	cur.ResolvedTransitInbound = &desc
+	if fbTag := cur.Hop.FallbackTransitInboundTag; fbTag != "" {
+		fbDesc, fbFound := FindTransitInbound(inbounds, fbTag)
+		if !fbFound {
+			return fmt.Errorf("core: chain %d hop %d references unknown fallback_transit_inbound_tag %q on node %q", chainID, cur.Hop.HopOrder, fbTag, cur.Node.Node.Name)
+		}
+		if !fbDesc.Enabled {
+			return fmt.Errorf("core: chain %d hop %d references disabled fallback_transit_inbound_tag %q on node %q", chainID, cur.Hop.HopOrder, fbDesc.Tag, cur.Node.Node.Name)
+		}
+		if fbDesc.Tag == desc.Tag {
+			return fmt.Errorf("core: chain %d hop %d fallback_transit_inbound_tag %q must differ from primary transit inbound", chainID, cur.Hop.HopOrder, fbTag)
+		}
+		cur.ResolvedFallbackTransitInbound = &fbDesc
+	}
 	return nil
 }
 
@@ -715,33 +755,44 @@ func validateCrossCoreGraphEdge(chainID int64, prev, cur ResolvedHop, isTransit 
 	if !isTransit || prev.Node == nil || cur.Node == nil {
 		return nil
 	}
-	if prev.Node.EffectiveCoreType() == CoreTypeSingbox &&
-		cur.Node.EffectiveCoreType() == CoreTypeXray &&
-		cur.Hop.TransitFamily != xray.TransitFamilyWG0 {
-		transport := ""
-		scope := "primary"
-		if cur.ResolvedTransitInbound != nil {
-			transport = cur.ResolvedTransitInbound.Transport
-			if cur.ResolvedTransitInbound.Tag != "" {
-				scope = fmt.Sprintf("transit_inbound %q", cur.ResolvedTransitInbound.Tag)
-			}
-		} else {
-			xCfg, err := XrayCoreConfigFromNode(cur.Node.NormalizedNode())
-			if err != nil {
-				return err
-			}
-			transport = xCfg.TransitTransport
-		}
-		switch transport {
-		case xray.TransitTransportVision, xray.TransitTransportWS, xray.TransitTransportGRPC:
-		default:
-			return fmt.Errorf(
-				"core: chain %d hop %d from singbox node %q to xray node %q (%s) requires transit_transport vision, ws, or grpc (got %q) or %s",
-				chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, scope, transport, xray.TransitFamilyWG0,
-			)
-		}
+	if prev.Node.EffectiveCoreType() != CoreTypeSingbox ||
+		cur.Node.EffectiveCoreType() != CoreTypeXray ||
+		cur.Hop.TransitFamily == xray.TransitFamilyWG0 {
+		return nil
+	}
+	if err := validateCrossCoreTransitDescriptor(chainID, prev, cur, cur.ResolvedTransitInbound); err != nil {
+		return err
+	}
+	if cur.ResolvedFallbackTransitInbound != nil {
+		return validateCrossCoreTransitDescriptor(chainID, prev, cur, cur.ResolvedFallbackTransitInbound)
 	}
 	return nil
+}
+
+func validateCrossCoreTransitDescriptor(chainID int64, prev, cur ResolvedHop, tin *TransitInboundDescriptor) error {
+	transport := ""
+	scope := "primary"
+	if tin != nil {
+		transport = tin.Transport
+		if tin.Tag != "" {
+			scope = fmt.Sprintf("transit_inbound %q", tin.Tag)
+		}
+	} else {
+		xCfg, err := XrayCoreConfigFromNode(cur.Node.NormalizedNode())
+		if err != nil {
+			return err
+		}
+		transport = xCfg.TransitTransport
+	}
+	switch transport {
+	case xray.TransitTransportVision, xray.TransitTransportWS, xray.TransitTransportGRPC:
+		return nil
+	default:
+		return fmt.Errorf(
+			"core: chain %d hop %d from singbox node %q to xray node %q (%s) requires transit_transport vision, ws, or grpc (got %q) or %s",
+			chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, scope, transport, xray.TransitFamilyWG0,
+		)
+	}
 }
 
 func validateGraphEdgeTransitFamily(chainID int64, prev, cur ResolvedHop) error {
@@ -751,8 +802,22 @@ func validateGraphEdgeTransitFamily(chainID int64, prev, cur ResolvedHop) error 
 		}
 		return nil
 	}
-	if cur.ResolvedTransitInbound != nil {
-		handled, err := validateGraphResolvedTransitTarget(chainID, prev, cur, *cur.ResolvedTransitInbound)
+	if err := validateSingleGraphTransitInboundFamily(chainID, prev, cur, cur.ResolvedTransitInbound); err != nil {
+		return err
+	}
+	if cur.ResolvedFallbackTransitInbound != nil {
+		fbCur := cur
+		if xray.IsPreferTransitFamily(fbCur.Hop.TransitFamily) {
+			fbCur.Hop.TransitFamily = xray.TransitFamilyIPv4
+		}
+		return validateSingleGraphTransitInboundFamily(chainID, prev, fbCur, cur.ResolvedFallbackTransitInbound)
+	}
+	return nil
+}
+
+func validateSingleGraphTransitInboundFamily(chainID int64, prev, cur ResolvedHop, tin *TransitInboundDescriptor) error {
+	if tin != nil {
+		handled, err := validateGraphResolvedTransitTarget(chainID, prev, cur, *tin)
 		if err != nil || handled {
 			return err
 		}

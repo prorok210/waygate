@@ -21,13 +21,14 @@ import (
 )
 
 type chainHopInput struct {
-	HopOrder          *int   `json:"hop_order"`
-	Kind              string `json:"kind"`
-	NodeID            *int64 `json:"node_id"`
-	GatewayID         *int64 `json:"gateway_id"`
-	TransitFamily     string `json:"transit_family"`
-	TransitInboundTag string `json:"transit_inbound_tag"`
-	TransitUUID       string `json:"transit_uuid"`
+	HopOrder                  *int   `json:"hop_order"`
+	Kind                      string `json:"kind"`
+	NodeID                    *int64 `json:"node_id"`
+	GatewayID                 *int64 `json:"gateway_id"`
+	TransitFamily             string `json:"transit_family"`
+	TransitInboundTag         string `json:"transit_inbound_tag"`
+	FallbackTransitInboundTag string `json:"fallback_transit_inbound_tag"`
+	TransitUUID               string `json:"transit_uuid"`
 }
 
 type createChainRequest struct {
@@ -613,13 +614,17 @@ func parseGatewayHopInput(
 	if strings.TrimSpace(in.TransitInboundTag) != "" {
 		return store.ChainHop{}, errors.New("gateway hop must not set transit_inbound_tag")
 	}
+	if strings.TrimSpace(in.FallbackTransitInboundTag) != "" {
+		return store.ChainHop{}, errors.New("gateway hop must not set fallback_transit_inbound_tag")
+	}
 	return store.ChainHop{
-		HopOrder:          idx,
-		Kind:              store.ChainHopKindGateway,
-		GatewayID:         cloneInt64Ptr(in.GatewayID),
-		TransitFamily:     xray.TransitFamilyAuto,
-		TransitInboundTag: "",
-		TransitUUID:       "",
+		HopOrder:                  idx,
+		Kind:                      store.ChainHopKindGateway,
+		GatewayID:                 cloneInt64Ptr(in.GatewayID),
+		TransitFamily:             xray.TransitFamilyAuto,
+		TransitInboundTag:         "",
+		FallbackTransitInboundTag: "",
+		TransitUUID:               "",
 	}, nil
 }
 
@@ -650,34 +655,42 @@ func parseNodeHopInput(
 	if prevIsGateway && tf == xray.TransitFamilyWG0 {
 		return store.ChainHop{}, errors.New("wg0 transit cannot immediately follow a gateway hop")
 	}
-	transitTag, err := parseChainHopTransitInboundTag(idx, tf, in.TransitInboundTag)
+	transitTag, err := parseChainHopTransitInboundTag(idx, tf, in.TransitInboundTag, "transit_inbound_tag")
 	if err != nil {
 		return store.ChainHop{}, err
+	}
+	fallbackTransitTag, err := parseChainHopTransitInboundTag(idx, tf, in.FallbackTransitInboundTag, "fallback_transit_inbound_tag")
+	if err != nil {
+		return store.ChainHop{}, err
+	}
+	if fallbackTransitTag != "" && fallbackTransitTag == transitTag {
+		return store.ChainHop{}, errors.New("fallback_transit_inbound_tag must differ from transit_inbound_tag")
 	}
 	tuuid, err := parseChainHopTransitUUID(idx, nodeID, in.TransitUUID, existingUUIDByEdge, existingNodeByOrder)
 	if err != nil {
 		return store.ChainHop{}, err
 	}
 	return store.ChainHop{
-		HopOrder:          idx,
-		Kind:              store.ChainHopKindNode,
-		NodeID:            cloneInt64Ptr(in.NodeID),
-		TransitFamily:     tf,
-		TransitInboundTag: transitTag,
-		TransitUUID:       tuuid,
+		HopOrder:                  idx,
+		Kind:                      store.ChainHopKindNode,
+		NodeID:                    cloneInt64Ptr(in.NodeID),
+		TransitFamily:             tf,
+		TransitInboundTag:         transitTag,
+		FallbackTransitInboundTag: fallbackTransitTag,
+		TransitUUID:               tuuid,
 	}, nil
 }
 
-func parseChainHopTransitInboundTag(idx int, tf, raw string) (string, error) {
+func parseChainHopTransitInboundTag(idx int, tf, raw, field string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", nil
 	}
 	if idx == 0 {
-		return "", errors.New("hop 0 must not set transit_inbound_tag")
+		return "", fmt.Errorf("hop 0 must not set %s", field)
 	}
 	if tf == xray.TransitFamilyWG0 {
-		return "", errors.New("transit_inbound_tag must be empty when transit_family is 'wg0'")
+		return "", fmt.Errorf("%s must be empty when transit_family is 'wg0'", field)
 	}
 	return xray.ValidateTransitInboundTag(trimmed)
 }

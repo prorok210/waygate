@@ -115,6 +115,7 @@ function makeDirectDraft(overrides: Partial<ChainDraft> = {}): ChainDraft {
         gatewayId: null,
         transitFamily: 'ipv4',
         transitInboundTag: '',
+        fallbackTransitInboundTag: '',
         transitUuid: '',
       },
     ],
@@ -189,6 +190,7 @@ describe('clientInboundValidation & port resolution', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
           {
@@ -198,6 +200,7 @@ describe('clientInboundValidation & port resolution', () => {
             gatewayId: null,
             transitFamily: 'wg0',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
         ],
@@ -229,6 +232,7 @@ describe('clientInboundValidation & port resolution', () => {
           gateway_name: '',
           transit_family: 'ipv4',
           transit_inbound_tag: '',
+          fallback_transit_inbound_tag: '',
           transit_uuid: '',
         },
         {
@@ -241,6 +245,7 @@ describe('clientInboundValidation & port resolution', () => {
           gateway_name: '',
           transit_family: 'wg0',
           transit_inbound_tag: '',
+          fallback_transit_inbound_tag: '',
           transit_uuid: '',
         },
       ],
@@ -261,6 +266,7 @@ describe('clientInboundValidation & port resolution', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
           {
@@ -270,6 +276,7 @@ describe('clientInboundValidation & port resolution', () => {
             gatewayId: null,
             transitFamily: 'wg0',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
         ],
@@ -298,6 +305,7 @@ describe('clientInboundValidation & port resolution', () => {
           gateway_name: '',
           transit_family: 'ipv4',
           transit_inbound_tag: '',
+          fallback_transit_inbound_tag: '',
           transit_uuid: '',
         },
       ],
@@ -318,6 +326,7 @@ describe('clientInboundValidation & port resolution', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
           {
@@ -327,6 +336,7 @@ describe('clientInboundValidation & port resolution', () => {
             gatewayId: null,
             transitFamily: 'ipv4',
             transitInboundTag: '',
+            fallbackTransitInboundTag: '',
             transitUuid: '',
           },
         ],
@@ -430,6 +440,7 @@ function makeHop(nodeId: number, idx: number) {
     gatewayId: null,
     transitFamily: 'ipv4' as const,
     transitInboundTag: '',
+    fallbackTransitInboundTag: '',
     transitUuid: '',
   };
 }

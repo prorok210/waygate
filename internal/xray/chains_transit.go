@@ -6,6 +6,11 @@ import (
 	"strings"
 )
 
+type transitEdgeOwner struct {
+	chainID  int64
+	hopOrder int
+}
+
 type transitEdgeGroup struct {
 	tag       string
 	wirePfx   string
@@ -25,6 +30,13 @@ func (b *graphNodeBuilder) groupTransitEdges() ([]transitEdgeGroup, error) {
 	for _, edge := range b.transitEdges {
 		tag := strings.TrimSpace(edge.hop.TransitInboundTag)
 		byTag[tag] = append(byTag[tag], edge)
+		if fbTag := strings.TrimSpace(edge.hop.FallbackTransitInboundTag); fbTag != "" {
+			fbEdge := edge
+			if IsPreferTransitFamily(fbEdge.hop.TransitFamily) {
+				fbEdge.hop.TransitFamily = TransitFamilyIPv4
+			}
+			byTag[fbTag] = append(byTag[fbTag], fbEdge)
+		}
 	}
 	tags := make([]string, 0, len(byTag))
 	for tag := range byTag {
@@ -139,16 +151,21 @@ func (b *graphNodeBuilder) appendTransitGroups(groups []transitEdgeGroup, _ stri
 	if len(groups) == 0 {
 		return nil
 	}
-	seenTransitUUIDs := make(map[string]struct{}, len(b.transitEdges))
+	seenTransitUUIDs := make(map[string]transitEdgeOwner, len(b.transitEdges))
+	appendedTargets := make(map[transitEdgeOwner]struct{}, len(b.transitEdges))
 	for _, g := range groups {
-		if err := b.appendSingleTransitGroup(g, seenTransitUUIDs); err != nil {
+		if err := b.appendSingleTransitGroup(g, seenTransitUUIDs, appendedTargets); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (b *graphNodeBuilder) appendSingleTransitGroup(g transitEdgeGroup, seenTransitUUIDs map[string]struct{}) error {
+func (b *graphNodeBuilder) appendSingleTransitGroup(
+	g transitEdgeGroup,
+	seenTransitUUIDs map[string]transitEdgeOwner,
+	appendedTargets map[transitEdgeOwner]struct{},
+) error {
 	tin := g.inbound
 	publicFlow := clientFlowForTransport(tin.transport)
 	publicClients, wgXHTTPClients, wgTCPClients, err := b.partitionGroupTransitClients(g.edges, publicFlow, seenTransitUUIDs)
@@ -168,8 +185,12 @@ func (b *graphNodeBuilder) appendSingleTransitGroup(g transitEdgeGroup, seenTran
 		return err
 	}
 	for _, edge := range g.edges {
-		if err := b.appendChainTargetOutbound(edge.chain, edge.hop.HopOrder); err != nil {
-			return err
+		owner := transitEdgeOwner{chainID: edge.chain.cfg.ID, hopOrder: edge.hop.HopOrder}
+		if _, done := appendedTargets[owner]; !done {
+			if err := b.appendChainTargetOutbound(edge.chain, edge.hop.HopOrder); err != nil {
+				return err
+			}
+			appendedTargets[owner] = struct{}{}
 		}
 		userEmail := fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder)
 		target := chainHopTarget(edge.chain, edge.hop.HopOrder)
@@ -187,14 +208,15 @@ func (b *graphNodeBuilder) appendSingleTransitGroup(g transitEdgeGroup, seenTran
 func (b *graphNodeBuilder) partitionGroupTransitClients(
 	edges []transitEdge,
 	publicFlow string,
-	seenTransitUUIDs map[string]struct{},
+	seenTransitUUIDs map[string]transitEdgeOwner,
 ) (publicClients, wgXHTTPClients, wgTCPClients []VLESSClient, err error) {
 	publicClients = make([]VLESSClient, 0, len(edges))
 	for _, edge := range edges {
-		if _, dup := seenTransitUUIDs[edge.hop.TransitUUID]; dup {
+		owner := transitEdgeOwner{chainID: edge.chain.cfg.ID, hopOrder: edge.hop.HopOrder}
+		if prevOwner, dup := seenTransitUUIDs[edge.hop.TransitUUID]; dup && prevOwner != owner {
 			return nil, nil, nil, fmt.Errorf("xray: duplicate transit_uuid on node %q", b.vn.cfg.Name)
 		}
-		seenTransitUUIDs[edge.hop.TransitUUID] = struct{}{}
+		seenTransitUUIDs[edge.hop.TransitUUID] = owner
 		client := VLESSClient{
 			ID:    edge.hop.TransitUUID,
 			Email: fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder),

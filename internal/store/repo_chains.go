@@ -231,6 +231,10 @@ func validateChainTransitInboundTag(raw string) (string, error) {
 	return validateChainNamedInboundTag(raw, "transit_inbound_tag", true)
 }
 
+func validateChainFallbackTransitInboundTag(raw string) (string, error) {
+	return validateChainNamedInboundTag(raw, "fallback_transit_inbound_tag", true)
+}
+
 func validateChainNamedInboundTag(raw, field string, rejectTransitSuffixes bool) (string, error) {
 	tag := strings.TrimSpace(raw)
 	if tag == "" {
@@ -345,6 +349,12 @@ func validateAndNormalizeNodeHop(idx int, prev *ChainHop, h *ChainHop, seenNodes
 	}
 	h.TransitInboundTag = transitTag
 
+	fallbackTag, err := validateChainFallbackTransitInboundTag(h.FallbackTransitInboundTag)
+	if err != nil {
+		return err
+	}
+	h.FallbackTransitInboundTag = fallbackTag
+
 	return validateNodeHopPlacementFields(idx, h)
 }
 
@@ -356,11 +366,20 @@ func validateNodeHopPlacementFields(idx int, h *ChainHop) error {
 		if h.TransitInboundTag != "" {
 			return fmt.Errorf("%w: hop 0 transit_inbound_tag must be empty", ErrInvalidInput)
 		}
+		if h.FallbackTransitInboundTag != "" {
+			return fmt.Errorf("%w: hop 0 fallback_transit_inbound_tag must be empty", ErrInvalidInput)
+		}
 		h.TransitUUID = ""
 		return nil
 	}
 	if h.TransitFamily == "wg0" && h.TransitInboundTag != "" {
 		return fmt.Errorf("%w: hop %d transit_inbound_tag must be empty when transit_family is 'wg0'", ErrInvalidInput, idx)
+	}
+	if h.TransitFamily == "wg0" && h.FallbackTransitInboundTag != "" {
+		return fmt.Errorf("%w: hop %d fallback_transit_inbound_tag must be empty when transit_family is 'wg0'", ErrInvalidInput, idx)
+	}
+	if h.FallbackTransitInboundTag != "" && h.FallbackTransitInboundTag == h.TransitInboundTag {
+		return fmt.Errorf("%w: hop %d fallback_transit_inbound_tag must differ from transit_inbound_tag", ErrInvalidInput, idx)
 	}
 	if strings.TrimSpace(h.TransitUUID) == "" {
 		return fmt.Errorf("%w: hop %d transit_uuid is required", ErrInvalidInput, idx)
@@ -390,9 +409,13 @@ func validateAndNormalizeGatewayHop(
 	if strings.TrimSpace(h.TransitInboundTag) != "" {
 		return fmt.Errorf("%w: hop %d gateway hop must not specify transit_inbound_tag", ErrInvalidInput, idx)
 	}
+	if strings.TrimSpace(h.FallbackTransitInboundTag) != "" {
+		return fmt.Errorf("%w: hop %d gateway hop must not specify fallback_transit_inbound_tag", ErrInvalidInput, idx)
+	}
 	seenGateways[*h.GatewayID] = true
 	h.TransitFamily = "auto"
 	h.TransitInboundTag = ""
+	h.FallbackTransitInboundTag = ""
 	h.TransitUUID = ""
 	return nil
 }
@@ -461,11 +484,11 @@ func insertChainHopsTx(ctx context.Context, tx pgx.Tx, chainID int64, hops []Cha
 	for i := range hops {
 		var hopID int64
 		err := tx.QueryRow(ctx, `
-			INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, transit_uuid)
-			VALUES($1, $2, $3, $4, $5, $6, $7, $8)
+			INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid)
+			VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			RETURNING id`,
 			chainID, hops[i].HopOrder, hops[i].Kind, hops[i].NodeID, hops[i].GatewayID,
-			hops[i].TransitFamily, hops[i].TransitInboundTag, hops[i].TransitUUID,
+			hops[i].TransitFamily, hops[i].TransitInboundTag, hops[i].FallbackTransitInboundTag, hops[i].TransitUUID,
 		).Scan(&hopID)
 		if err != nil {
 			return mapDBError("store: insert chain hop", err)
@@ -541,7 +564,7 @@ func scanChain(scanner pgx.Row) (*Chain, error) {
 func scanChainHop(scanner pgx.Row) (ChainHop, error) {
 	var h ChainHop
 	if err := scanner.Scan(
-		&h.ID, &h.ChainID, &h.HopOrder, &h.Kind, &h.NodeID, &h.GatewayID, &h.TransitFamily, &h.TransitInboundTag, &h.TransitUUID,
+		&h.ID, &h.ChainID, &h.HopOrder, &h.Kind, &h.NodeID, &h.GatewayID, &h.TransitFamily, &h.TransitInboundTag, &h.FallbackTransitInboundTag, &h.TransitUUID,
 	); err != nil {
 		return ChainHop{}, err
 	}
@@ -550,7 +573,7 @@ func scanChainHop(scanner pgx.Row) (ChainHop, error) {
 
 func fetchChainHops(ctx context.Context, q pgQuerier, chainID int64) ([]ChainHop, error) {
 	rows, err := q.Query(ctx, `
-		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, transit_uuid
+		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid
 		FROM chain_hops
 		WHERE chain_id = $1
 		ORDER BY hop_order ASC`, chainID)
@@ -614,7 +637,7 @@ func hydrateChainsHops(ctx context.Context, q pgQuerier, chains []Chain) error {
 		idxByID[chains[i].ID] = i
 	}
 	rows, err := q.Query(ctx, `
-		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, transit_uuid
+		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid
 		FROM chain_hops
 		ORDER BY chain_id ASC, hop_order ASC`)
 	if err != nil {

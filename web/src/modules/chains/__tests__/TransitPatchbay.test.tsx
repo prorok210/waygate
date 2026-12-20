@@ -28,6 +28,7 @@ const THREE_HOP_CHAIN: ChainDTO = {
       gateway_name: '',
       transit_family: 'ipv4',
       transit_inbound_tag: '',
+      fallback_transit_inbound_tag: '',
       transit_uuid: '',
     },
     {
@@ -40,6 +41,7 @@ const THREE_HOP_CHAIN: ChainDTO = {
       gateway_name: '',
       transit_family: 'wg0',
       transit_inbound_tag: '',
+      fallback_transit_inbound_tag: '',
       transit_uuid: 'uuid-hop-1',
     },
     {
@@ -52,6 +54,7 @@ const THREE_HOP_CHAIN: ChainDTO = {
       gateway_name: 'gw-egress-01',
       transit_family: 'auto',
       transit_inbound_tag: '',
+      fallback_transit_inbound_tag: '',
       transit_uuid: '',
     },
   ],

@@ -285,4 +285,159 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
 
     assertNoErrors();
   });
+
+  test('configures backup transit inbound on xray -> xray chain, emits balanced Xray configs, protects deletion, and reports DEGRADED probe failover (#306)', async ({
+    harness,
+    api,
+    mockAgent,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const xrayEntry = await apiSeed.createNode(api, harness.agentAddr, {
+      name: uniqueSuffix('xray-entry-fb'),
+      core_type: 'xray',
+      public_domain: 'xray-entry-fb.example.com',
+      public_ipv4: RFC_NODES.alpha.public_ipv4,
+      public_ipv6: RFC_NODES.alpha.public_ipv6,
+      wg_ip: RFC_NODES.alpha.wg_ip,
+      reality_sni: 'entry-fb.example.com',
+    });
+    const xrayExit = await apiSeed.createNode(api, harness.secondaryAgentAddr, {
+      name: uniqueSuffix('xray-exit-fb'),
+      core_type: 'xray',
+      public_domain: 'exit-fb.example.com',
+      public_ipv4: RFC_NODES.beta.public_ipv4,
+      public_ipv6: RFC_NODES.beta.public_ipv6,
+      wg_ip: RFC_NODES.beta.wg_ip,
+      reality_sni: 'exit-fb.example.com',
+      core_config: {
+        transit_transport: 'xhttp',
+        transit_port: 8444,
+        transit_inbounds: [
+          {
+            tag: 'ws-cdn',
+            port: 8445,
+            transport: 'ws',
+            security_mode: 'none',
+            cdn_host: 'cdn-backup.example.com',
+            cdn_port: 443,
+          },
+        ],
+      },
+    });
+
+    await injectSessionCookies(page, api);
+
+    try {
+      await mockAgent.setOptions({
+        coreType: 'xray',
+        failProbe: false,
+        failProbePorts: [],
+        stallPayloadBytes: 0,
+        stallPayloadPorts: [],
+        rttMs: 21,
+      });
+
+      const chainName = uniqueSuffix('xray-backup-ws');
+      await page.goto(`${harness.baseURL}/chains/new`);
+      await page.locator('#chain-name-input').fill(chainName);
+      await selectRadixOption(page, page.locator('#hop-target-0'), String(xrayEntry.id));
+      await page.getByRole('button', { name: /Add hop/i }).click();
+      await selectRadixOption(page, page.locator('#hop-target-1'), String(xrayExit.id));
+
+      const backupSelect = page.locator('#hop-fallback-transit-inbound-1');
+      await expect(backupSelect).toBeVisible();
+      await selectRadixOption(page, backupSelect, 'ws-cdn');
+      await expect(backupSelect).toContainText('ws-cdn');
+      await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
+
+      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await expect(page).toHaveURL(/\/chains\/\d+/);
+      const chainId = page.url().match(/\/chains\/(\d+)/)?.[1];
+      expect(chainId).toBeTruthy();
+
+      await page.reload();
+      await expect(page.locator('#hop-fallback-transit-inbound-1')).toContainText('ws-cdn');
+
+      // Verify exit node hosts primary (:8444) and backup transit-ws-cdn (:8445) sharing one transit UUID.
+      const exitCfgRes = await api.get<{ rendered_config?: string }>(`/api/v1/nodes/${xrayExit.id}/config`);
+      const parsedExit = JSON.parse(exitCfgRes.rendered_config || '{}') as {
+        inbounds?: Array<{
+          tag?: string;
+          port?: number;
+          settings?: { clients?: Array<{ id?: string }> };
+        }>;
+      };
+      const primaryInb = parsedExit.inbounds?.find(
+        (inb) => (inb.tag === 'transit' || inb.tag === 'transit-v4') && inb.port === 8444,
+      );
+      const backupInb = parsedExit.inbounds?.find(
+        (inb) => inb.tag?.startsWith('transit-ws-cdn') && inb.port === 8445,
+      );
+      expect(primaryInb).toBeTruthy();
+      expect(backupInb).toBeTruthy();
+      const priUuid = primaryInb?.settings?.clients?.[0]?.id;
+      const fbUuid = backupInb?.settings?.clients?.[0]?.id;
+      expect(priUuid).toBeTruthy();
+      expect(fbUuid).toBe(priUuid);
+
+      // Verify entry node emits prefix-free -pri / -fb outbounds, balancer with fallbackTag, and observatory.
+      const entryCfgRes = await api.get<{ rendered_config?: string }>(`/api/v1/nodes/${xrayEntry.id}/config`);
+      const parsedEntry = JSON.parse(entryCfgRes.rendered_config || '{}') as {
+        outbounds?: Array<{
+          tag?: string;
+          settings?: { vnext?: Array<{ address?: string; port?: number }> };
+        }>;
+        routing?: { balancers?: Array<{ tag?: string; selector?: string[]; fallbackTag?: string }> };
+        observatory?: { subjectSelector?: string[] };
+      };
+      const priTag = `hop-c${chainId}-h1-pri`;
+      const fbTag = `hop-c${chainId}-h1-fb`;
+      const priOut = parsedEntry.outbounds?.find((out) => out.tag === priTag);
+      const fbOut = parsedEntry.outbounds?.find((out) => out.tag === fbTag);
+      expect(priOut?.settings?.vnext?.[0]?.port).toBe(8444);
+      expect(fbOut?.settings?.vnext?.[0]?.address).toBe('cdn-backup.example.com');
+      expect(fbOut?.settings?.vnext?.[0]?.port).toBe(443);
+      const balancer = parsedEntry.routing?.balancers?.find((b) => b.tag === `bal-c${chainId}-h1`);
+      expect(balancer?.selector).toEqual([priTag]);
+      expect(balancer?.fallbackTag).toBe(fbTag);
+      expect(parsedEntry.observatory?.subjectSelector).toContain(priTag);
+      expect(parsedEntry.observatory?.subjectSelector).not.toContain(fbTag);
+
+      // Verify deletion guard blocks removing ws-cdn while referenced as fallback_transit_inbound_tag.
+      await page.goto(`${harness.baseURL}/nodes/${xrayExit.id}/core/edit`);
+      await expect(page.getByTestId('xray-transit-inbound-delete-ws-cdn')).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+
+      // Live handshake failover probe reports DEGRADED with primary -> ws-cdn.
+      await mockAgent.setOptions({ failProbePorts: [8444] });
+      await page.goto(`${harness.baseURL}/chains/${chainId}`);
+      await page.getByRole('button', { name: 'Probe Chain' }).click();
+      await expect(page.getByText('DEGRADED').first()).toBeVisible();
+      await expect(page.getByText(/primary → ws-cdn/).first()).toBeVisible();
+
+      // Live #304 payload-stall failover probe also reports DEGRADED when :8444 stalls and backup passes.
+      await mockAgent.setOptions({ failProbePorts: [], stallPayloadBytes: 16384, stallPayloadPorts: [8444] });
+      await page.getByTestId('chain-payload-probe-toggle').click();
+      await page.getByRole('button', { name: 'Probe Chain' }).click();
+      await expect(page.getByText('DEGRADED').first()).toBeVisible();
+      await expect(page.getByText(/payload transfer stalled/i).first()).toBeVisible();
+      await expect(page.getByText(/primary failed.*using fallback ws-cdn/i).first()).toBeVisible();
+    } finally {
+      await mockAgent.setOptions({
+        failProbe: false,
+        failProbePorts: [],
+        stallPayloadBytes: 0,
+        stallPayloadPorts: [],
+      });
+    }
+
+    assertNoErrors();
+  });
 });

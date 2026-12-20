@@ -1053,16 +1053,21 @@ func validateCandidateTransitInboundRefs(
 	}
 	for _, ch := range chains {
 		for _, hop := range ch.Hops {
-			tag := strings.TrimSpace(hop.TransitInboundTag)
-			if tag == "" || !hop.IsNode() || hop.NodeIDValue() != candidateNode.ID {
+			if !hop.IsNode() || hop.NodeIDValue() != candidateNode.ID {
 				continue
 			}
-			desc, found := core.FindTransitInbound(inbounds, tag)
-			if !found {
-				return fmt.Errorf("%w: cannot remove or rename transit_inbound %q on node %q while chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
-			}
-			if !desc.Enabled {
-				return fmt.Errorf("%w: cannot disable transit_inbound %q on node %q while chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
+			for _, rawTag := range []string{hop.TransitInboundTag, hop.FallbackTransitInboundTag} {
+				tag := strings.TrimSpace(rawTag)
+				if tag == "" {
+					continue
+				}
+				desc, found := core.FindTransitInbound(inbounds, tag)
+				if !found {
+					return fmt.Errorf("%w: cannot remove or rename transit_inbound %q on node %q while chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
+				}
+				if !desc.Enabled {
+					return fmt.Errorf("%w: cannot disable transit_inbound %q on node %q while chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
+				}
 			}
 		}
 	}

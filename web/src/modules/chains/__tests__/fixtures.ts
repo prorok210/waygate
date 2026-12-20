@@ -117,6 +117,7 @@ export const SAMPLE_CHAINS: ChainDTO[] = [
         gateway_name: '',
         transit_family: 'ipv4',
         transit_inbound_tag: '',
+        fallback_transit_inbound_tag: '',
         transit_uuid: '',
       },
       {
@@ -129,6 +130,7 @@ export const SAMPLE_CHAINS: ChainDTO[] = [
         gateway_name: '',
         transit_family: 'wg0',
         transit_inbound_tag: '',
+        fallback_transit_inbound_tag: '',
         transit_uuid: 'uuid-hop-1',
       },
     ],
@@ -154,6 +156,7 @@ export const SAMPLE_CHAINS: ChainDTO[] = [
         gateway_name: '',
         transit_family: 'ipv4',
         transit_inbound_tag: '',
+        fallback_transit_inbound_tag: '',
         transit_uuid: '',
       },
     ],

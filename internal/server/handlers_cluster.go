@@ -1191,16 +1191,21 @@ func (s *Server) checkNodeTransitInboundRefs(candidate *store.Node, chains []sto
 	}
 	for _, c := range chains {
 		for _, h := range c.Hops {
-			tag := strings.TrimSpace(h.TransitInboundTag)
-			if tag == "" || !h.IsNode() || h.NodeID == nil || *h.NodeID != candidate.ID {
+			if !h.IsNode() || h.NodeID == nil || *h.NodeID != candidate.ID {
 				continue
 			}
-			desc, found := core.FindTransitInbound(inbounds, tag)
-			if !found {
-				return fmt.Sprintf("cannot remove or rename transit_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
-			}
-			if !desc.Enabled {
-				return fmt.Sprintf("cannot disable transit_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
+			for _, rawTag := range []string{h.TransitInboundTag, h.FallbackTransitInboundTag} {
+				tag := strings.TrimSpace(rawTag)
+				if tag == "" {
+					continue
+				}
+				desc, found := core.FindTransitInbound(inbounds, tag)
+				if !found {
+					return fmt.Sprintf("cannot remove or rename transit_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
+				}
+				if !desc.Enabled {
+					return fmt.Sprintf("cannot disable transit_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
+				}
 			}
 		}
 	}
@@ -1335,13 +1340,14 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 				}
 			}
 			cc.Hops[i] = xray.ChainHopConfig{
-				HopOrder:          h.HopOrder,
-				Kind:              kind,
-				NodeID:            h.NodeIDValue(),
-				GatewayID:         h.GatewayIDValue(),
-				TransitFamily:     h.TransitFamily,
-				TransitInboundTag: h.TransitInboundTag,
-				TransitUUID:       h.TransitUUID,
+				HopOrder:                  h.HopOrder,
+				Kind:                      kind,
+				NodeID:                    h.NodeIDValue(),
+				GatewayID:                 h.GatewayIDValue(),
+				TransitFamily:             h.TransitFamily,
+				TransitInboundTag:         h.TransitInboundTag,
+				FallbackTransitInboundTag: h.FallbackTransitInboundTag,
+				TransitUUID:               h.TransitUUID,
 			}
 		}
 		chainConfigs = append(chainConfigs, cc)

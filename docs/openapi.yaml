@@ -8881,6 +8881,7 @@ components:
         - gateway_name
         - transit_family
         - transit_inbound_tag
+        - fallback_transit_inbound_tag
         - transit_uuid
       properties:
         id:
@@ -8916,6 +8917,10 @@ components:
           type: string
           description: 'Target node named transit inbound slug (`""` uses auto mode: primary transit inbound when compatible, or for non-`wg0` `sing-box -> xray` edges the best enabled compatible transit inbound in priority order `grpc -> ws -> vision`). Always empty on hop 0, gateway hops, and `wg0` hops.'
           example: ""
+        fallback_transit_inbound_tag:
+          type: string
+          description: 'Optional backup named transit inbound slug on the same target node for hop-level transport failover (`""` disables backup transit failover). Must differ from the effective primary transit inbound and must be empty on hop 0, gateway hops, and `wg0` hops.'
+          example: ""
         transit_uuid:
           type: string
           example: ""
@@ -8947,6 +8952,10 @@ components:
           type: string
           maxLength: 32
           description: 'Optional named transit inbound slug on the target node (`""` or omitted uses auto mode: primary transit inbound when compatible, or for non-`wg0` `sing-box -> xray` edges the best enabled compatible transit inbound in priority order `grpc -> ws -> vision`). Must be empty on `hop_order: 0`, gateway hops, and `wg0` hops.'
+        fallback_transit_inbound_tag:
+          type: string
+          maxLength: 32
+          description: 'Optional backup named transit inbound slug on the same target node for hop-level transport failover (`""` or omitted disables backup transit failover). Must differ from the effective primary transit inbound and must be empty on `hop_order: 0`, gateway hops, and `wg0` hops.'
         transit_uuid:
           type: string
 
@@ -9175,6 +9184,15 @@ components:
         active_family:
           $ref: "#/components/schemas/ChainHopTransitFamily"
           description: Concrete address family actively serving this edge (equals fallback family when degraded).
+        transit_inbound_tag:
+          type: string
+          description: Resolved primary transit inbound tag for this edge when configured with backup transit failover (`""` for default primary).
+        fallback_transit_inbound_tag:
+          type: string
+          description: Backup transit inbound tag configured for this edge when backup transit failover is enabled.
+        active_transit_inbound_tag:
+          type: string
+          description: Transit inbound identifier actively serving this edge (`"primary"` for the default primary inbound, or the named inbound slug).
         target:
           type: string
         ok:
@@ -9183,7 +9201,7 @@ components:
           $ref: "#/components/schemas/ChainHopProbeStatus"
         degraded:
           type: boolean
-          description: True when primary family failed on a prefer hop and fallback family succeeded.
+          description: True when the primary path failed and failover succeeded via the fallback address family or backup transit inbound.
         rtt_ms:
           type: integer
           format: int64
@@ -9246,7 +9264,7 @@ components:
           $ref: "#/components/schemas/ChainProbeStatus"
         degraded:
           type: boolean
-          description: True when all hops remain reachable but at least one prefer hop failed over to its fallback family.
+          description: True when all hops remain reachable but at least one hop failed over to its fallback address family or backup transit inbound.
         payload_probe:
           type: boolean
           description: True when the probe executed bounded payload transfers on TLS transit edges.

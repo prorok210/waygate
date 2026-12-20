@@ -133,6 +133,12 @@ func FallbackTransitFamily(family string) string {
 	}
 }
 
+// HopUsesBalancer reports whether a chain hop synthesizes a native balancer
+// (either dual-stack prefer families or an explicit backup transit inbound).
+func HopUsesBalancer(h ChainHopConfig) bool {
+	return IsPreferTransitFamily(h.TransitFamily) || h.FallbackTransitInboundTag != ""
+}
+
 // NodeConfig holds the domain configuration of a universal cluster node
 // required to build Xray configurations and subscription endpoints.
 // RealityPrivateKey is expected to be decrypted in memory by the caller and is
@@ -177,14 +183,15 @@ type NodeConfig struct {
 
 // ChainHopConfig describes a single hop in a multi-hop chain (hop_order 0..15).
 type ChainHopConfig struct {
-	HopOrder          int
-	Kind              string // "node" (default when empty) | "gateway"
-	NodeID            int64
-	GatewayID         int64
-	GatewayOutbound   json.RawMessage
-	TransitFamily     string // "ipv4" | "ipv6" | "ipv6_prefer" | "ipv4_prefer" | "wg0" | "auto" (gateway hops)
-	TransitInboundTag string // "" = target node primary/default transit inbound; else named transit inbound tag
-	TransitUUID       string
+	HopOrder                  int
+	Kind                      string // "node" (default when empty) | "gateway"
+	NodeID                    int64
+	GatewayID                 int64
+	GatewayOutbound           json.RawMessage
+	TransitFamily             string // "ipv4" | "ipv6" | "ipv6_prefer" | "ipv4_prefer" | "wg0" | "auto" (gateway hops)
+	TransitInboundTag         string // "" = target node primary/default transit inbound; else named transit inbound tag
+	FallbackTransitInboundTag string // optional backup named transit inbound tag on the same target node
+	TransitUUID               string
 }
 
 // ChainConfig describes an ordered 1..16-hop proxy chain and its egress mode.

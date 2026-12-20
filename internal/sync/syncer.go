@@ -2368,9 +2368,11 @@ type transitProbeTarget struct {
 	SNI            string
 	ALPN           []string
 	Mode           string
+	Label          string
 	GatewayPath    string
 	DialerChain    []json.RawMessage
 	Fallback       *transitProbeTarget
+	ExtraFallbacks []transitProbeTarget
 	PrimaryFamily  string
 	FallbackFamily string
 	TargetNodeName string
@@ -2499,14 +2501,34 @@ func checkNodeInboundsForSingleChain(
 		if i <= termIdx && !hasEntryInboundForChain(coreType, activeInbounds, c.EntryPort, c.ClientInboundTag) {
 			return false
 		}
-		if i > termIdx {
-			effTag := resolveEffectiveTransitTagForSync(prevHopCoreType(hops, i, nodeByID), *node, h.TransitFamily, h.TransitInboundTag)
-			if !hasTransitInboundForFamilyAndTag(activeInbounds, h.TransitFamily, effTag) {
-				return false
-			}
+		if i > termIdx && !hasNodeHopTransitInbounds(activeInbounds, *node, hops, i, nodeByID) {
+			return false
 		}
 	}
 	return true
+}
+
+func hasNodeHopTransitInbounds(
+	activeInbounds []string,
+	node store.Node,
+	hops []store.ChainHop,
+	idx int,
+	nodeByID map[int64]store.Node,
+) bool {
+	h := hops[idx]
+	effTag := resolveEffectiveTransitTagForSync(prevHopCoreType(hops, idx, nodeByID), node, h.TransitFamily, h.TransitInboundTag)
+	if !hasTransitInboundForFamilyAndTag(activeInbounds, h.TransitFamily, effTag) {
+		return false
+	}
+	fbTag := strings.TrimSpace(h.FallbackTransitInboundTag)
+	if fbTag == "" {
+		return true
+	}
+	fbFam := h.TransitFamily
+	if xray.IsPreferTransitFamily(fbFam) {
+		fbFam = xray.TransitFamilyIPv4
+	}
+	return hasTransitInboundForFamilyAndTag(activeInbounds, fbFam, fbTag)
 }
 
 func resolveStoreChainTerminatingIdx(hops []store.ChainHop, nodeByID map[int64]store.Node) int {
@@ -2675,11 +2697,12 @@ func hasTransitInboundForFamilyAndTag(activeInbounds []string, family, transitIn
 type dialerOutboundResolver func(chainID int64, hop store.ChainHop) (json.RawMessage, error)
 
 type transitEdgeKey struct {
-	nextNodeID        int64
-	family            string
-	port              int
-	transitInboundTag string
-	gatewayPath       string
+	nextNodeID                int64
+	family                    string
+	port                      int
+	transitInboundTag         string
+	fallbackTransitInboundTag string
+	gatewayPath               string
 }
 
 func nodeHasGatewayHopBetweenNodes(nodeID int64, chains []store.Chain) bool {
@@ -2778,6 +2801,38 @@ func collectChainOutgoingProbeTargets(
 	return true
 }
 
+func resolveEdgeTransitMeta(
+	srcNode, nextNode store.Node,
+	fam string,
+	nextHop store.ChainHop,
+	entryPort int,
+	clientInboundTag string,
+) (string, string, int) {
+	srcCore := normalizeNodeCoreType(srcNode.CoreType)
+	transitInboundTag := resolveEffectiveTransitTagForSync(srcCore, nextNode, fam, nextHop.TransitInboundTag)
+	if srcCore == core.CoreTypeHAProxy {
+		return transitInboundTag, "", resolveL4ProbePort(entryPort, clientInboundTag, nextNode)
+	}
+	fbInboundTag := ""
+	if fam != xray.TransitFamilyWG0 {
+		fbInboundTag = strings.TrimSpace(nextHop.FallbackTransitInboundTag)
+	}
+	return transitInboundTag, fbInboundTag, resolveHopProbePortForKey(nextNode, transitInboundTag, fam)
+}
+
+func stampProbeTargetMeta(target *transitProbeTarget, fromNodeID int64, gatewayPath string) {
+	target.FromNodeID = fromNodeID
+	target.GatewayPath = gatewayPath
+	if target.Fallback != nil {
+		target.Fallback.FromNodeID = fromNodeID
+		target.Fallback.GatewayPath = gatewayPath
+	}
+	for i := range target.ExtraFallbacks {
+		target.ExtraFallbacks[i].FromNodeID = fromNodeID
+		target.ExtraFallbacks[i].GatewayPath = gatewayPath
+	}
+}
+
 func collectSingleOutgoingEdge(
 	chainID int64,
 	entryPort int,
@@ -2811,36 +2866,26 @@ func collectSingleOutgoingEdge(
 		return false
 	}
 	srcNode := nodeByID[hops[startIdx].NodeIDValue()]
-	transitInboundTag := resolveEffectiveTransitTagForSync(normalizeNodeCoreType(srcNode.CoreType), nextNode, fam, nextHop.TransitInboundTag)
-	edgePort := 0
-	if normalizeNodeCoreType(srcNode.CoreType) == core.CoreTypeHAProxy {
-		edgePort = resolveL4ProbePort(entryPort, clientInboundTag, nextNode)
-	} else {
-		edgePort = resolveHopProbePortForKey(nextNode, transitInboundTag, fam)
-	}
+	transitInboundTag, fbInboundTag, edgePort := resolveEdgeTransitMeta(srcNode, nextNode, fam, nextHop, entryPort, clientInboundTag)
 	key := transitEdgeKey{
-		nextNodeID:        nextNodeID,
-		family:            fam,
-		port:              edgePort,
-		transitInboundTag: transitInboundTag,
-		gatewayPath:       formatGatewayPathKey(gwIDs),
+		nextNodeID:                nextNodeID,
+		family:                    fam,
+		port:                      edgePort,
+		transitInboundTag:         transitInboundTag,
+		fallbackTransitInboundTag: fbInboundTag,
+		gatewayPath:               formatGatewayPathKey(gwIDs),
 	}
 	if _, dup := seenEdges[key]; dup {
 		return true
 	}
 	seenEdges[key] = struct{}{}
 
-	target, appendTarget, ok := resolveOutgoingEdgeTarget(chainID, entryPort, clientInboundTag, srcNode, nextNode, fam, transitInboundTag, gwHops, resolveDialer)
+	target, appendTarget, ok := resolveOutgoingEdgeTarget(chainID, entryPort, clientInboundTag, srcNode, nextNode, fam, transitInboundTag, fbInboundTag, gwHops, resolveDialer)
 	if !ok {
 		return false
 	}
 	if appendTarget {
-		target.FromNodeID = srcNode.ID
-		target.GatewayPath = key.gatewayPath
-		if target.Fallback != nil {
-			target.Fallback.FromNodeID = srcNode.ID
-			target.Fallback.GatewayPath = key.gatewayPath
-		}
+		stampProbeTargetMeta(&target, srcNode.ID, key.gatewayPath)
 		if target.TargetNodeName == "" {
 			target.TargetNodeName = nextNode.Name
 		}
@@ -2864,6 +2909,7 @@ func resolveOutgoingEdgeTarget(
 	nextNode store.Node,
 	fam string,
 	transitInboundTag string,
+	fbInboundTag string,
 	gwHops []store.ChainHop,
 	resolveDialer dialerOutboundResolver,
 ) (transitProbeTarget, bool, bool) {
@@ -2876,6 +2922,9 @@ func resolveOutgoingEdgeTarget(
 		}
 		target, ok := buildL4PassthroughProbeTarget(entryPort, clientInboundTag, nextNode, fam)
 		return target, ok, ok
+	}
+	if fbInboundTag != "" {
+		return buildFallbackInboundProbeTarget(chainID, nextNode, transitInboundTag, fbInboundTag, fam, gwHops, resolveDialer)
 	}
 	if xray.IsPreferTransitFamily(fam) {
 		return buildPreferHopProbeTargetForInbound(chainID, nextNode, transitInboundTag, fam, gwHops, resolveDialer)
@@ -2892,6 +2941,55 @@ func resolveOutgoingEdgeTarget(
 		target.DialerChain = dialers
 	}
 	return target, true, true
+}
+
+func buildFallbackInboundProbeTarget(
+	chainID int64,
+	nextNode store.Node,
+	primaryTag, fallbackTag, fam string,
+	gwHops []store.ChainHop,
+	resolveDialer dialerOutboundResolver,
+) (transitProbeTarget, bool, bool) {
+	var (
+		dialers []json.RawMessage
+		err     error
+	)
+	if len(gwHops) > 0 {
+		dialers, err = resolveHopDialerChain(chainID, gwHops, resolveDialer)
+		if err != nil {
+			return transitProbeTarget{}, false, false
+		}
+	}
+	if xray.IsPreferTransitFamily(fam) {
+		primary, need, ok := buildPreferHopProbeTargetForInbound(chainID, nextNode, primaryTag, fam, gwHops, resolveDialer)
+		if !ok || !need || primary.Fallback == nil {
+			return transitProbeTarget{}, false, false
+		}
+		backup, needFB, okFB := buildHopProbeTargetForInbound(nextNode, fallbackTag, xray.TransitFamilyIPv4)
+		if !okFB || !needFB {
+			return transitProbeTarget{}, false, false
+		}
+		backup.Label = fallbackTag
+		backup.DialerChain = dialers
+		primary.Label = primary.PrimaryFamily
+		primary.Fallback.Label = primary.FallbackFamily
+		primary.ExtraFallbacks = []transitProbeTarget{backup}
+		return primary, true, true
+	}
+	primary, need1, ok1 := buildHopProbeTargetForInbound(nextNode, primaryTag, fam)
+	backup, need2, ok2 := buildHopProbeTargetForInbound(nextNode, fallbackTag, fam)
+	if !ok1 || !ok2 || !need1 || !need2 {
+		return transitProbeTarget{}, false, false
+	}
+	primary.DialerChain = dialers
+	backup.DialerChain = dialers
+	primary.Label = firstNonEmpty(primaryTag, "primary")
+	backup.Label = fallbackTag
+	primary.Fallback = &backup
+	primary.PrimaryFamily = primary.Label
+	primary.FallbackFamily = backup.Label
+	primary.TargetNodeName = nextNode.Name
+	return primary, true, true
 }
 
 func buildPreferL4PassthroughProbeTarget(entryPort int, clientInboundTag string, nextNode store.Node, fam string) (transitProbeTarget, bool, bool) {
@@ -3316,7 +3414,7 @@ func (s *ClusterSyncer) probeTransitTargetWithFallback(
 	timeoutSec int,
 	rpcTimeout time.Duration,
 ) (ok bool, degraded bool, detail string) {
-	if t.Fallback == nil {
+	if t.Fallback == nil && len(t.ExtraFallbacks) == 0 {
 		res := s.probeSingleTransitEdge(probeCtx, prober, t, timeoutSec)
 		return res.ok, res.payloadDegraded, res.detail
 	}
@@ -3336,25 +3434,73 @@ func (s *ClusterSyncer) probeTransitTargetWithFallback(
 		return false, false, ""
 	}
 
-	fallbackTimeoutSec, _ := s.transitProbeBudget(probeCtx)
-	fallback := s.probeSingleTransitEdge(probeCtx, prober, *t.Fallback, fallbackTimeoutSec)
-	if !fallback.ok {
-		return false, false, ""
+	fallbacks := make([]transitProbeTarget, 0, 1+len(t.ExtraFallbacks))
+	if t.Fallback != nil {
+		fallbacks = append(fallbacks, *t.Fallback)
 	}
-	targetName := strings.TrimSpace(t.TargetNodeName)
-	if targetName == "" {
-		targetName = firstNonEmpty(t.IP, t.Host)
+	fallbacks = append(fallbacks, t.ExtraFallbacks...)
+	return s.evaluateTransitFallbacks(probeCtx, prober, t, primary, fallbacks)
+}
+
+func (s *ClusterSyncer) evaluateTransitFallbacks(
+	probeCtx context.Context,
+	prober TransitProbeClient,
+	primaryTarget transitProbeTarget,
+	primary singleTransitOutcome,
+	fallbacks []transitProbeTarget,
+) (ok bool, degraded bool, detail string) {
+	targetName := firstNonEmpty(strings.TrimSpace(primaryTarget.TargetNodeName), primaryTarget.IP, primaryTarget.Host)
+	primaryLabel := firstNonEmpty(primaryTarget.Label, primaryTarget.PrimaryFamily)
+
+	var (
+		hasDegraded bool
+		degradedFB  transitProbeTarget
+		degradedRes singleTransitOutcome
+	)
+	for i, fb := range fallbacks {
+		if probeCtx.Err() != nil {
+			return false, false, ""
+		}
+		fbTimeoutSec, _ := s.transitProbeBudget(probeCtx)
+		if remaining := len(fallbacks) - i; remaining > 1 {
+			fbTimeoutSec = max(1, fbTimeoutSec/remaining)
+		}
+		res := s.probeSingleTransitEdge(probeCtx, prober, fb, fbTimeoutSec)
+		if !res.ok {
+			continue
+		}
+		fbLabel := firstNonEmpty(fb.Label, primaryTarget.FallbackFamily)
+		if !res.payloadDegraded {
+			return true, true, formatTransitFallbackDetail(primaryLabel, fbLabel, targetName, primary, res)
+		}
+		if !hasDegraded {
+			hasDegraded = true
+			degradedFB = fb
+			degradedRes = res
+		}
+	}
+	if hasDegraded {
+		fbLabel := firstNonEmpty(degradedFB.Label, primaryTarget.FallbackFamily)
+		return true, true, formatTransitFallbackDetail(primaryLabel, fbLabel, targetName, primary, degradedRes)
+	}
+	return false, false, ""
+}
+
+func formatTransitFallbackDetail(primaryLabel, fbLabel, targetName string, primary, fallback singleTransitOutcome) string {
+	primarySubject := "primary " + primaryLabel
+	if primaryLabel == "primary" {
+		primarySubject = "primary"
 	}
 	if primary.payloadDegraded {
 		if fallback.payloadDegraded {
-			return true, true, fmt.Sprintf("primary %s and fallback %s payload degraded to %s (%s)", t.PrimaryFamily, t.FallbackFamily, targetName, fallback.detail)
+			return fmt.Sprintf("%s and fallback %s payload degraded to %s (%s)", primarySubject, fbLabel, targetName, fallback.detail)
 		}
-		return true, true, fmt.Sprintf("primary %s payload degraded to %s (%s); using fallback %s", t.PrimaryFamily, targetName, primary.detail, t.FallbackFamily)
+		return fmt.Sprintf("%s payload degraded to %s (%s); using fallback %s", primarySubject, targetName, primary.detail, fbLabel)
 	}
 	if fallback.payloadDegraded {
-		return true, true, fmt.Sprintf("primary %s transit failed to %s; fallback %s payload degraded (%s)", t.PrimaryFamily, targetName, t.FallbackFamily, fallback.detail)
+		return fmt.Sprintf("%s transit failed to %s; fallback %s payload degraded (%s)", primarySubject, targetName, fbLabel, fallback.detail)
 	}
-	return true, true, fmt.Sprintf("primary %s transit failed to %s; using fallback %s", t.PrimaryFamily, targetName, t.FallbackFamily)
+	return fmt.Sprintf("%s transit failed to %s; using fallback %s", primarySubject, targetName, fbLabel)
 }
 
 // transitProbeBudget derives a single deadline-aware probe TimeoutSec (reserving

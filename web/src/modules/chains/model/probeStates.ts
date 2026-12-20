@@ -38,8 +38,15 @@ export function formatHopProbeFamily(
   privateLabel: string,
 ): string {
   const baseLabel = formatTransitFamilyLabel(family, privateLabel);
-  if (isProbeHopDegraded(probe) && probe?.active_family) {
-    return `${baseLabel} → ${formatTransitFamilyLabel(probe.active_family, privateLabel)}`;
+  if (isProbeHopDegraded(probe)) {
+    const activeInbound = probe?.active_transit_inbound_tag?.trim() ?? '';
+    const primaryInbound = probe?.transit_inbound_tag?.trim() || 'primary';
+    if (probe?.fallback_transit_inbound_tag && activeInbound && activeInbound !== primaryInbound) {
+      return `${baseLabel} · ${primaryInbound} → ${activeInbound}`;
+    }
+    if (probe?.active_family) {
+      return `${baseLabel} → ${formatTransitFamilyLabel(probe.active_family, privateLabel)}`;
+    }
   }
   return baseLabel;
 }

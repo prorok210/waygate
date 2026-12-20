@@ -56,6 +56,7 @@ const MULTI_CHAIN: ChainDTO = {
       gateway_name: '',
       transit_family: 'ipv4',
       transit_inbound_tag: '',
+      fallback_transit_inbound_tag: '',
       transit_uuid: '',
     },
     {
@@ -68,6 +69,7 @@ const MULTI_CHAIN: ChainDTO = {
       gateway_name: '',
       transit_family: 'wg0',
       transit_inbound_tag: '',
+      fallback_transit_inbound_tag: '',
       transit_uuid: '',
     },
   ],
@@ -445,5 +447,71 @@ describe('ChainProbeTable', () => {
 
     await user.click(screen.getByTestId('chain-payload-probe-toggle'));
     expect(onPayloadProbeChange).toHaveBeenCalledWith(true);
+  });
+
+  it('renders DEGRADED status and backup inbound path label when primary transit stalls and backup succeeds', () => {
+    const degradedBackup: ChainProbeResultDTO = {
+      chain_id: MULTI_CHAIN.id,
+      ok: true,
+      status: 'degraded',
+      degraded: true,
+      payload_probe: true,
+      payload_bytes: 65536,
+      error:
+        'primary transit failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using backup transit ws-cdn',
+      hops: [
+        {
+          hop_order: 1,
+          from_kind: 'node',
+          to_kind: 'node',
+          from_node_id: 1,
+          from_gateway_id: null,
+          from_node_name: 'edge-ru-01',
+          from_gateway_name: null,
+          to_node_id: 2,
+          to_gateway_id: null,
+          to_node_name: 'core-nl-02',
+          to_gateway_name: null,
+          transit_family: 'ipv4',
+          active_family: 'ipv4',
+          transit_inbound_tag: '',
+          fallback_transit_inbound_tag: 'ws-cdn',
+          active_transit_inbound_tag: 'ws-cdn',
+          target: 'cdn.example.com:443',
+          ok: true,
+          status: 'degraded',
+          degraded: true,
+          rtt_ms: 34,
+          bytes_read: 65536,
+          primary_target: '198.51.100.2:8444',
+          primary_ok: false,
+          primary_failure_stage: 'payload',
+          primary_bytes_read: 16384,
+          primary_payload_stall: true,
+          primary_error: 'payload transfer stalled after 16384/65536 bytes: context deadline exceeded',
+          fallback_target: 'cdn.example.com:443',
+          fallback_ok: true,
+          fallback_rtt_ms: 34,
+          fallback_bytes_read: 65536,
+          error:
+            'primary transit failed (payload transfer stalled after 16384/65536 bytes: context deadline exceeded); using backup transit ws-cdn',
+        },
+      ],
+    };
+
+    renderWithProviders(
+      <ChainProbeTable
+        chain={MULTI_CHAIN}
+        nodes={NODES}
+        gateways={GATEWAYS}
+        probeResult={degradedBackup}
+        payloadProbe={true}
+      />,
+    );
+
+    const table = screen.getByRole('table');
+    expect(within(table).getByText('DEGRADED')).toBeInTheDocument();
+    expect(within(table).getByText(/primary → ws-cdn/)).toBeInTheDocument();
+    expect(within(table).getByText(/using backup transit ws-cdn/)).toBeInTheDocument();
   });
 });

@@ -162,6 +162,7 @@ export function buildCatalogInsertedHop(params: {
           gatewayId: id,
           transitFamily: 'auto',
           transitInboundTag: '',
+          fallbackTransitInboundTag: '',
           transitUuid: '',
         }
       : {
@@ -171,6 +172,7 @@ export function buildCatalogInsertedHop(params: {
           gatewayId: null,
           transitFamily: preferIpv6 ? 'ipv6' : 'ipv4',
           transitInboundTag: '',
+          fallbackTransitInboundTag: '',
           transitUuid: '',
         };
 

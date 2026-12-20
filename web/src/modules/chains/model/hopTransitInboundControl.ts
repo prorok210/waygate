@@ -8,7 +8,9 @@ import {
 export interface HopTransitInboundControlState {
   effective: EffectiveTransitInboundResult;
   showSelect: boolean;
+  showFallbackSelect: boolean;
   showCreateAction: boolean;
+  effectivePrimaryTag: string;
 }
 
 export function getHopTransitInboundControlState(params: {
@@ -17,6 +19,7 @@ export function getHopTransitInboundControlState(params: {
   hopKind: 'node' | 'gateway';
   transitFamily: ChainHopTransitFamily;
   transitInboundTag: string;
+  fallbackTransitInboundTag?: string;
   transitInboundsCount: number;
   prevNode?: NodeDTO;
   selectedNode?: NodeDTO;
@@ -28,6 +31,7 @@ export function getHopTransitInboundControlState(params: {
     hopKind,
     transitFamily,
     transitInboundTag,
+    fallbackTransitInboundTag = '',
     transitInboundsCount,
     prevNode,
     selectedNode,
@@ -47,13 +51,17 @@ export function getHopTransitInboundControlState(params: {
     Boolean(prevNode) &&
     getNodeCoreType(prevNode) === 'singbox' &&
     getNodeCoreType(selectedNode) === 'xray';
+  const eligible = index > 0 && !isTerminating && hopKind === 'node' && transitFamily !== 'wg0';
   const showSelect =
-    index > 0 &&
-    !isTerminating &&
-    hopKind === 'node' &&
-    transitFamily !== 'wg0' &&
-    (transitInboundsCount > 1 || transitInboundTag.trim() !== '' || isCrossCoreNonWg0);
+    eligible &&
+    (transitInboundsCount > 1 ||
+      transitInboundTag.trim() !== '' ||
+      fallbackTransitInboundTag.trim() !== '' ||
+      isCrossCoreNonWg0);
+  const showFallbackSelect =
+    eligible && (transitInboundsCount > 1 || fallbackTransitInboundTag.trim() !== '');
   const showCreateAction =
     isCrossCoreNonWg0 && !effective.hasCompatibleTransit && Boolean(selectedNode) && hasCreateHandler;
-  return { effective, showSelect, showCreateAction };
+  const effectivePrimaryTag = effective.descriptor?.tag ?? transitInboundTag.trim();
+  return { effective, showSelect, showFallbackSelect, showCreateAction, effectivePrimaryTag };
 }
