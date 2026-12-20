@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/87 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">85/87 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/87 without API description</a><span class="filter-pill ok" aria-disabled="true">481 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">197/481 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/87 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">85/87 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/87 without API description</a><span class="filter-pill ok" aria-disabled="true">484 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">197/484 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -15514,7 +15514,7 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
       <div class="badges">
         <label for="c-58-providers-providercatalogcard-props" class="badge ok as-toggle">2 prop types</label>
         <label for="c-58-providers-providercatalogcard-info" class="badge info as-toggle">1 info</label>
-        <label for="c-58-providers-providercatalogcard-stories" class="badge ok as-toggle">6 stories</label>
+        <label for="c-58-providers-providercatalogcard-stories" class="badge ok as-toggle">7 stories</label>
         
         
       </div>
@@ -15590,6 +15590,21 @@ import { fn } from 'storybook/test';</code></pre>
             </div>
             <div class="note ok">
               <div class="row">
+                <span class="ex-name">Webdock Card</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const WebdockCard = () =&gt; (
+  &lt;ProviderCatalogCard
+    descriptor={MOCK_PROVIDER_CATALOG.find((d) =&gt; d.kind === &#39;webdock&#39;)}
+    onCreate={fn()}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
                 <span class="ex-name">Cloudflare Card</span>
                 <span class="badge ok">story ok</span>
               </div>
@@ -15612,7 +15627,7 @@ import { fn } from 'storybook/test';</code></pre>
               
               <pre><code>const FullCatalogGridDesktop = () =&gt; (
   &lt;ProviderCatalogGrid
-    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
+    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, WEBDOCK_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
     search=&quot;&quot;
     onSearchChange={fn()}
     loading={false}
@@ -15632,7 +15647,7 @@ import { fn } from 'storybook/test';</code></pre>
               
               <pre><code>const FullCatalogGridRussian = () =&gt; (
   &lt;ProviderCatalogGrid
-    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
+    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, WEBDOCK_DESC, CLOUDFLARE_DESC, PLUGIN_DESC]}
     search=&quot;&quot;
     onSearchChange={fn()}
     loading={false}
@@ -15652,7 +15667,7 @@ import { fn } from 'storybook/test';</code></pre>
               
               <pre><code>const CatalogMobileViewport = () =&gt; (
   &lt;ProviderCatalogGrid
-    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, CLOUDFLARE_DESC]}
+    descriptors={[HETZNER_DESC, SPRINTBOX_DESC, WEBDOCK_DESC, CLOUDFLARE_DESC]}
     search=&quot;&quot;
     onSearchChange={fn()}
     loading={false}
@@ -15725,7 +15740,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-59-providers-providerconfigdialog-props" class="badge ok as-toggle">13 prop types</label>
         <label for="c-59-providers-providerconfigdialog-info" class="badge info as-toggle">1 info</label>
-        <label for="c-59-providers-providerconfigdialog-stories" class="badge ok as-toggle">6 stories</label>
+        <label for="c-59-providers-providerconfigdialog-stories" class="badge ok as-toggle">8 stories</label>
         
         
       </div>
@@ -15835,6 +15850,51 @@ import { fn } from 'storybook/test';</code></pre>
     open
     descriptor={MOCK_PROVIDER_CATALOG.find((d) =&gt; d.kind === &#39;sprintbox&#39;)}
     onOpenChange={fn()}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Create Webdock With Test</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const CreateWebdockWithTest = () =&gt; (
+  &lt;ProviderConfigDialog
+    mode=&quot;create&quot;
+    open
+    descriptor={MOCK_PROVIDER_CATALOG.find((d) =&gt; d.kind === &#39;webdock&#39;)}
+    onOpenChange={fn()}
+  /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Edit Webdock Saved Secret</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const EditWebdockSavedSecret = () =&gt; (
+  &lt;ProviderConfigDialog
+    mode=&quot;edit&quot;
+    open
+    descriptor={MOCK_PROVIDER_CATALOG.find((d) =&gt; d.kind === &#39;webdock&#39;)}
+    onOpenChange={fn()}
+    provider={{
+      id: 12,
+      name: &#39;webdock-dk&#39;,
+      kind: &#39;webdock&#39;,
+      category: &#39;vm&#39;,
+      configured_keys: [&#39;api_token&#39;, &#39;base_url&#39;],
+      public_config: { base_url: &#39;https://proxy.example.com/webdock/v1&#39; },
+      created_at: &#39;2026-11-10T08:00:00Z&#39;,
+      updated_at: &#39;2026-12-01T12:00:00Z&#39;,
+    }}
+    onUpdated={fn()}
   /&gt;
 );</code></pre>
               
@@ -16026,6 +16086,7 @@ variant?: &quot;brand&quot; | &quot;mono&quot; = &#39;brand&#39;</code></pre>
           { kind: &#39;hetzner&#39;, label: &#39;Hetzner&#39;, category: &#39;vm&#39;, source: &#39;builtin&#39; },
           { kind: &#39;cloudflare&#39;, label: &#39;Cloudflare&#39;, category: &#39;dns&#39;, source: &#39;builtin&#39; },
           { kind: &#39;sprintbox&#39;, label: &#39;Sprintbox&#39;, category: &#39;vm&#39;, source: &#39;builtin&#39; },
+          { kind: &#39;webdock&#39;, label: &#39;Webdock&#39;, category: &#39;vm&#39;, source: &#39;builtin&#39; },
           { kind: &#39;example-vm&#39;, label: &#39;VM Plugin&#39;, category: &#39;vm&#39;, source: &#39;plugin&#39; },
           { kind: &#39;example-dns&#39;, label: &#39;DNS Plugin&#39;, category: &#39;dns&#39;, source: &#39;plugin&#39; },
           { kind: &#39;manual&#39;, label: &#39;Legacy Manual&#39;, category: &#39;vm&#39;, source: undefined },
@@ -16047,6 +16108,7 @@ variant?: &quot;brand&quot; | &quot;mono&quot; = &#39;brand&#39;</code></pre>
       &lt;ProviderLogo kind=&quot;hetzner&quot; category=&quot;vm&quot; size=&quot;md&quot; variant=&quot;mono&quot; /&gt;
       &lt;ProviderLogo kind=&quot;cloudflare&quot; category=&quot;dns&quot; size=&quot;md&quot; variant=&quot;mono&quot; /&gt;
       &lt;ProviderLogo kind=&quot;sprintbox&quot; category=&quot;vm&quot; size=&quot;md&quot; variant=&quot;mono&quot; /&gt;
+      &lt;ProviderLogo kind=&quot;webdock&quot; category=&quot;vm&quot; size=&quot;md&quot; variant=&quot;mono&quot; /&gt;
       &lt;ProviderLogo kind=&quot;example-vm&quot; category=&quot;vm&quot; source=&quot;plugin&quot; size=&quot;md&quot; variant=&quot;mono&quot; /&gt;
       &lt;ProviderLogo kind=&quot;example-dns&quot; category=&quot;dns&quot; source=&quot;plugin&quot; size=&quot;md&quot; variant=&quot;mono&quot; /&gt;
     &lt;/div&gt;

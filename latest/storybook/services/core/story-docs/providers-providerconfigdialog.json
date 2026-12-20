@@ -98,6 +98,112 @@
             "\n  />\n);"
           ]
         },
+        "providers-providerconfigdialog--create-webdock-with-test": {
+          "id": "providers-providerconfigdialog--create-webdock-with-test",
+          "name": "Create Webdock With Test",
+          "snippet": "const CreateWebdockWithTest = () => (\n  <ProviderConfigDialog\n    mode=\"create\"\n    open\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'webdock')}\n    onOpenChange={fn()}\n  />\n);",
+          "template": [
+            "const CreateWebdockWithTest = () => (\n  <ProviderConfigDialog",
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"create\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'webdock')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mode",
+                "open",
+                "descriptor",
+                "onOpenChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "providers-providerconfigdialog--edit-webdock-saved-secret": {
+          "id": "providers-providerconfigdialog--edit-webdock-saved-secret",
+          "name": "Edit Webdock Saved Secret",
+          "snippet": "const EditWebdockSavedSecret = () => (\n  <ProviderConfigDialog\n    mode=\"edit\"\n    open\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'webdock')}\n    onOpenChange={fn()}\n    provider={{\n      id: 12,\n      name: 'webdock-dk',\n      kind: 'webdock',\n      category: 'vm',\n      configured_keys: ['api_token', 'base_url'],\n      public_config: { base_url: 'https://proxy.example.com/webdock/v1' },\n      created_at: '2026-11-10T08:00:00Z',\n      updated_at: '2026-12-01T12:00:00Z',\n    }}\n    onUpdated={fn()}\n  />\n);",
+          "template": [
+            "const EditWebdockSavedSecret = () => (\n  <ProviderConfigDialog",
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"edit\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'webdock')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={{\n      id: 12,\n      name: 'webdock-dk',\n      kind: 'webdock',\n      category: 'vm',\n      configured_keys: ['api_token', 'base_url'],\n      public_config: { base_url: 'https://proxy.example.com/webdock/v1' },\n      created_at: '2026-11-10T08:00:00Z',\n      updated_at: '2026-12-01T12:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUpdated",
+              "text": "\n    onUpdated={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mode",
+                "open",
+                "descriptor",
+                "onOpenChange",
+                "provider",
+                "onUpdated"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
         "providers-providerconfigdialog--create-cloudflare-with-zone-selection-and-test": {
           "id": "providers-providerconfigdialog--create-cloudflare-with-zone-selection-and-test",
           "name": "Create Cloudflare With Zone Selection And Test",
