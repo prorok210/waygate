@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -98,48 +97,48 @@ func (c SingboxTransitInboundConfig) EffectiveTransport() string {
 
 // SingboxInboundConfig configures a single client-facing sing-box inbound listener.
 type SingboxInboundConfig struct {
-	Tag                      string   `json:"tag"`
-	Label                    string   `json:"label,omitempty"`
-	Enabled                  *bool    `json:"enabled,omitempty"`
-	Protocol                 string   `json:"protocol"`
-	Port                     int      `json:"port"`
-	Listen                   string   `json:"listen,omitempty"`
-	SecurityMode             string   `json:"security_mode,omitempty"`
-	TLSCertSource            string   `json:"tls_cert_source,omitempty"`
-	TLSACMEChallenge         string   `json:"tls_acme_challenge,omitempty"`
-	TLSCertFile              string   `json:"tls_cert_file,omitempty"`
-	TLSKeyFile               string   `json:"tls_key_file,omitempty"`
-	TLSSNI                   string   `json:"tls_sni,omitempty"`
-	TLSALPN                  []string `json:"tls_alpn,omitempty"`
-	TLSInsecure              bool     `json:"tls_insecure,omitempty"`
-	RealityMode              string   `json:"reality_mode,omitempty"`
-	RealitySNI               string   `json:"reality_sni,omitempty"`
-	RealityDest              string   `json:"reality_dest,omitempty"`
-	CoverTLSPort             int      `json:"cover_tls_port,omitempty"`
-	ShortIDs                 []string `json:"short_ids,omitempty"`
-	ClientFingerprint        string   `json:"client_fingerprint,omitempty"`
-	Transport                string   `json:"transport,omitempty"`
-	WSPath                   string   `json:"ws_path,omitempty"`
-	WSHost                   string   `json:"ws_host,omitempty"`
-	GRPCServiceName          string   `json:"grpc_service_name,omitempty"`
-	AcceptProxyProtocol      *bool    `json:"accept_proxy_protocol,omitempty"`
-	CDNHost                  string   `json:"cdn_host,omitempty"`
-	CDNPort                  int      `json:"cdn_port,omitempty"`
-	Masquerade               string   `json:"masquerade,omitempty"`
-	Obfs                     string   `json:"obfs,omitempty"`
-	ObfsPassword             string   `json:"obfs_password,omitempty"`
-	PortHopping              string   `json:"port_hopping,omitempty"`
-	UpMbps                   int      `json:"up_mbps,omitempty"`
-	DownMbps                 int      `json:"down_mbps,omitempty"`
-	IgnoreClientBandwidth    bool     `json:"ignore_client_bandwidth,omitempty"`
-	CongestionControl        string   `json:"congestion_control,omitempty"`
-	AuthTimeout              string   `json:"auth_timeout,omitempty"`
-	ZeroRTTHandshake         bool     `json:"zero_rtt_handshake,omitempty"`
-	Heartbeat                string   `json:"heartbeat,omitempty"`
-	PaddingScheme            []string `json:"padding_scheme,omitempty"`
-	IdleSessionCheckInterval string   `json:"idle_session_check_interval,omitempty"`
-	IdleSessionTimeout       string   `json:"idle_session_timeout,omitempty"`
-	MinIdleSession           int      `json:"min_idle_session,omitempty"`
+	Tag                      string             `json:"tag"`
+	Label                    string             `json:"label,omitempty"`
+	Enabled                  *bool              `json:"enabled,omitempty"`
+	Protocol                 string             `json:"protocol"`
+	Port                     int                `json:"port"`
+	Listen                   string             `json:"listen,omitempty"`
+	SecurityMode             string             `json:"security_mode,omitempty"`
+	TLSCertSource            string             `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge         string             `json:"tls_acme_challenge,omitempty"`
+	TLSCertFile              string             `json:"tls_cert_file,omitempty"`
+	TLSKeyFile               string             `json:"tls_key_file,omitempty"`
+	TLSSNI                   string             `json:"tls_sni,omitempty"`
+	TLSALPN                  []string           `json:"tls_alpn,omitempty"`
+	TLSInsecure              bool               `json:"tls_insecure,omitempty"`
+	RealityMode              string             `json:"reality_mode,omitempty"`
+	RealitySNI               string             `json:"reality_sni,omitempty"`
+	RealityDest              string             `json:"reality_dest,omitempty"`
+	CoverTLSPort             int                `json:"cover_tls_port,omitempty"`
+	ShortIDs                 []string           `json:"short_ids,omitempty"`
+	ClientFingerprint        string             `json:"client_fingerprint,omitempty"`
+	Transport                string             `json:"transport,omitempty"`
+	WSPath                   string             `json:"ws_path,omitempty"`
+	WSHost                   string             `json:"ws_host,omitempty"`
+	GRPCServiceName          string             `json:"grpc_service_name,omitempty"`
+	AcceptProxyProtocol      *bool              `json:"accept_proxy_protocol,omitempty"`
+	CDNHost                  string             `json:"cdn_host,omitempty"`
+	CDNPort                  int                `json:"cdn_port,omitempty"`
+	Masquerade               *SingboxMasquerade `json:"masquerade,omitempty"`
+	Obfs                     string             `json:"obfs,omitempty"`
+	ObfsPassword             string             `json:"obfs_password,omitempty"`
+	PortHopping              string             `json:"port_hopping,omitempty"`
+	UpMbps                   int                `json:"up_mbps,omitempty"`
+	DownMbps                 int                `json:"down_mbps,omitempty"`
+	IgnoreClientBandwidth    bool               `json:"ignore_client_bandwidth,omitempty"`
+	CongestionControl        string             `json:"congestion_control,omitempty"`
+	AuthTimeout              string             `json:"auth_timeout,omitempty"`
+	ZeroRTTHandshake         bool               `json:"zero_rtt_handshake,omitempty"`
+	Heartbeat                string             `json:"heartbeat,omitempty"`
+	PaddingScheme            []string           `json:"padding_scheme,omitempty"`
+	IdleSessionCheckInterval string             `json:"idle_session_check_interval,omitempty"`
+	IdleSessionTimeout       string             `json:"idle_session_timeout,omitempty"`
+	MinIdleSession           int                `json:"min_idle_session,omitempty"`
 }
 
 // EffectiveEnabled reports whether the inbound is enabled (nil defaults to true).
@@ -678,7 +677,7 @@ func validateSingboxInboundProtocolFields(inb *SingboxInboundConfig) error {
 }
 
 func hasHysteria2Fields(inb *SingboxInboundConfig) bool {
-	return inb.Masquerade != "" || inb.Obfs != "" || inb.ObfsPassword != "" ||
+	return !inb.Masquerade.IsEmptyString() || inb.Obfs != "" || inb.ObfsPassword != "" ||
 		inb.PortHopping != "" || inb.UpMbps != 0 || inb.DownMbps != 0 || inb.IgnoreClientBandwidth
 }
 
@@ -747,21 +746,6 @@ func validateSingboxHysteria2Fields(inb *SingboxInboundConfig) error {
 	}
 	if inb.DownMbps < 0 || inb.DownMbps > maxSingboxBandwidthMbps {
 		return fmt.Errorf("xray: singbox client_inbound %q invalid down_mbps %d", inb.Tag, inb.DownMbps)
-	}
-	return nil
-}
-
-func validateSingboxMasquerade(inb *SingboxInboundConfig) error {
-	inb.Masquerade = strings.TrimSpace(inb.Masquerade)
-	if inb.Masquerade == "" {
-		return nil
-	}
-	if containsAnyControl(inb.Masquerade) {
-		return fmt.Errorf("xray: singbox client_inbound %q invalid masquerade URL", inb.Tag)
-	}
-	u, err := url.Parse(inb.Masquerade)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || strings.TrimSpace(u.Host) == "" {
-		return fmt.Errorf("xray: singbox client_inbound %q masquerade must be a valid http:// or https:// URL", inb.Tag)
 	}
 	return nil
 }

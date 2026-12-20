@@ -118,7 +118,7 @@ func singboxInboundToParsed(inb SingboxInboundConfig) parsedClientInbound {
 		wsPath:                   inb.WSPath,
 		wsHost:                   inb.WSHost,
 		grpcServiceName:          inb.GRPCServiceName,
-		masquerade:               inb.Masquerade,
+		masquerade:               inb.Masquerade.Clone(),
 		obfs:                     inb.Obfs,
 		obfsPassword:             inb.ObfsPassword,
 		portHopping:              inb.PortHopping,

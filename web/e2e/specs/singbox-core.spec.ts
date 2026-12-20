@@ -89,11 +89,13 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit\\?driver=singbox`));
     await expect(page.getByRole('heading', { name: 'Configure sing-box' })).toBeVisible();
 
-    // 2. Starter Hysteria2 inbound is pre-populated; edit it and add TUIC v5 inbound via compact drawer.
+    // 2. Starter Hysteria2 inbound is pre-populated; edit it with port hopping + local file:// masquerade and add TUIC v5 inbound via compact drawer.
     await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toBeVisible();
     await page.getByTestId('singbox-inbound-edit-hy2-8443').click();
     await expect(page.getByTestId('singbox-inbound-drawer-form')).toBeVisible();
     await page.getByLabel('Port Hopping Range').fill('20000-20020');
+    await selectRadixOption(page, page.getByRole('combobox', { name: /^Masquerade$/i }), 'file');
+    await page.getByRole('textbox', { name: /Local directory/i }).fill('/var/lib/cover-site');
     await page.getByTestId('singbox-inbound-drawer-apply-btn').click();
     await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toBeVisible();
 
@@ -119,6 +121,9 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await page.getByTestId('singbox-spec-inbound-details-hy2-8443').click();
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toBeVisible();
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toContainText('20000-20020');
+    await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toContainText(
+      'file:///var/lib/cover-site',
+    );
     await page.keyboard.press('Escape');
 
     // 4. Create chains via /chains/new UI (including named sing-box client inbound "tuic-9443") + user + subscription.
@@ -152,6 +157,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     const previewDialog = page.getByRole('dialog');
     await expect(previewDialog).toBeVisible();
     await expect(previewDialog).toContainText('"hysteria2"');
+    await expect(previewDialog).toContainText('"file:///var/lib/cover-site"');
     await expect(previewDialog).toContainText('"tuic"');
     await expect(previewDialog).toContainText('127.0.0.1:10085');
     await expect(previewDialog).toContainText('127.0.0.1:9090');
