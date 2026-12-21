@@ -392,6 +392,7 @@ jobs:
       - name: Verify snapshot checksums
         run: |
           set -euo pipefail
+          cp scripts/install-agent.sh dist/install-agent.sh
           (cd dist && sha256sum -c SHA256SUMS)
           ls -la dist
 
@@ -403,6 +404,7 @@ jobs:
             dist/*.tar.gz
             dist/*.deb
             dist/*.rpm
+            dist/install-agent.sh
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
