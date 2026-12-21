@@ -1630,3 +1630,185 @@ func TestParseServeConfigMirrorCacheSettingsAndWiring(t *testing.T) {
 	_, err = parseServeConfig([]string{"--config", zeroTTLFile}, noEnv, &errBuf)
 	require.Error(t, err)
 }
+
+type countingListener struct {
+	net.Listener
+	count atomic.Int32
+}
+
+func (l *countingListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err == nil {
+		l.count.Add(1)
+	}
+	return conn, err
+}
+
+func TestRunJoinPreflightPreventsEnrollmentOnBadOutputPaths(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	srvCert, err := pki.IssueTunnelServerCert(ca, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil)
+	require.NoError(t, err)
+	caFP := pki.CertFingerprintSHA256(ca.Cert)
+
+	reg := tunnel.NewRegistry(nil, nil)
+	srv, err := tunnel.NewServer(tunnel.ServerConfig{
+		Registry:      reg,
+		CACertPEM:     ca.CertPEM,
+		ServerCertPEM: srvCert.CertPEM,
+		ServerKeyPEM:  srvCert.KeyPEM,
+		ResolveNode: func(context.Context, string) (int64, error) {
+			return 0, os.ErrNotExist
+		},
+		EnrollHandler: func(_ context.Context, _ tunnel.EnrollRequest, _ string) (*tunnel.EnrollResponse, int, string, error) {
+			return nil, http.StatusInternalServerError, "unexpected_enroll", os.ErrInvalid
+		},
+	})
+	require.NoError(t, err)
+
+	baseLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	ln := &countingListener{Listener: baseLn}
+	srvCtx, cancelSrv := context.WithCancel(context.Background())
+	srvErrCh := make(chan error, 1)
+	go func() { srvErrCh <- srv.Serve(srvCtx, ln) }()
+	defer func() {
+		cancelSrv()
+		assert.NoError(t, <-srvErrCh)
+	}()
+
+	serverURL := "tls://" + ln.Addr().String()
+	dataDir := filepath.Join(dir, "data")
+	noEnv := func(string) string { return "" }
+	nonRoot := func() int { return 1000 }
+
+	t.Run("unwritable_config_dir", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("permission mode 0500 is bypassed as root")
+		}
+		cfgDir := filepath.Join(dir, "ro-config-dir")
+		require.NoError(t, os.Mkdir(cfgDir, 0o700))
+		require.NoError(t, os.Chmod(cfgDir, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(cfgDir, 0o700) })
+
+		var outBuf, errBuf bytes.Buffer
+		before := ln.count.Load()
+		err := runJoinWithEUID(context.Background(), []string{
+			"--server", serverURL,
+			"--token", "wgj_preflight_ro_dir",
+			"--ca-sha256", caFP,
+			"--config-dir", cfgDir,
+			"--data-dir", dataDir,
+		}, noEnv, nonRoot, &outBuf, &errBuf)
+		require.ErrorIs(t, err, os.ErrPermission)
+		assert.Contains(t, err.Error(), cfgDir)
+		assert.Contains(t, err.Error(), "permission denied before enrollment")
+		assert.Contains(t, err.Error(), "0700")
+		assert.Contains(t, err.Error(), "sudo -u waygate-agent")
+		assert.Equal(t, before, ln.count.Load(), "enroll server must receive 0 connections")
+	})
+
+	t.Run("unwritable_config_out_parent", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("permission mode 0500 is bypassed as root")
+		}
+		cfgDir := filepath.Join(dir, "writable-cfg-dir-for-out")
+		require.NoError(t, os.Mkdir(cfgDir, 0o700))
+		require.NoError(t, os.Chmod(cfgDir, 0o700))
+
+		roOutParent := filepath.Join(dir, "ro-out-parent")
+		require.NoError(t, os.Mkdir(roOutParent, 0o700))
+		require.NoError(t, os.Chmod(roOutParent, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(roOutParent, 0o700) })
+
+		cfgOut := filepath.Join(roOutParent, "agent.json")
+		var outBuf, errBuf bytes.Buffer
+		before := ln.count.Load()
+		err := runJoinWithEUID(context.Background(), []string{
+			"--server", serverURL,
+			"--token", "wgj_preflight_ro_out",
+			"--ca-sha256", caFP,
+			"--config-dir", cfgDir,
+			"--config-out", cfgOut,
+			"--data-dir", dataDir,
+		}, noEnv, nonRoot, &outBuf, &errBuf)
+		require.ErrorIs(t, err, os.ErrPermission)
+		assert.Contains(t, err.Error(), cfgOut)
+		assert.Contains(t, err.Error(), "permission denied before enrollment")
+		assert.Contains(t, err.Error(), "sudo -u waygate-agent")
+		assert.Equal(t, before, ln.count.Load(), "enroll server must receive 0 connections")
+	})
+
+	t.Run("insecure_mode_0755_config_dir", func(t *testing.T) {
+		cfgDir := filepath.Join(dir, "insecure-cfg-dir")
+		require.NoError(t, os.Mkdir(cfgDir, 0o700))
+		require.NoError(t, os.Chmod(cfgDir, 0o755))
+
+		var outBuf, errBuf bytes.Buffer
+		before := ln.count.Load()
+		err := runJoinWithEUID(context.Background(), []string{
+			"--server", serverURL,
+			"--token", "wgj_preflight_0755",
+			"--ca-sha256", caFP,
+			"--config-dir", cfgDir,
+			"--data-dir", dataDir,
+		}, noEnv, nonRoot, &outBuf, &errBuf)
+		require.ErrorIs(t, err, pki.ErrInsecurePermissions)
+		assert.Contains(t, err.Error(), cfgDir)
+		assert.Contains(t, err.Error(), "0700")
+		assert.Contains(t, err.Error(), "enrollment was not attempted")
+		assert.Equal(t, before, ln.count.Load(), "enroll server must receive 0 connections")
+	})
+
+	t.Run("symlink_config_out", func(t *testing.T) {
+		cfgDir := filepath.Join(dir, "sym-out-cfg-dir")
+		require.NoError(t, os.Mkdir(cfgDir, 0o700))
+		require.NoError(t, os.Chmod(cfgDir, 0o700))
+
+		target := filepath.Join(cfgDir, "target.json")
+		require.NoError(t, os.WriteFile(target, []byte("{}"), 0o600))
+		cfgOut := filepath.Join(cfgDir, "agent.json")
+		require.NoError(t, os.Symlink(target, cfgOut))
+
+		var outBuf, errBuf bytes.Buffer
+		before := ln.count.Load()
+		err := runJoinWithEUID(context.Background(), []string{
+			"--server", serverURL,
+			"--token", "wgj_preflight_sym_out",
+			"--ca-sha256", caFP,
+			"--config-dir", cfgDir,
+			"--config-out", cfgOut,
+			"--data-dir", dataDir,
+		}, noEnv, nonRoot, &outBuf, &errBuf)
+		require.ErrorIs(t, err, pki.ErrSymlink)
+		assert.Contains(t, err.Error(), cfgOut)
+		assert.Equal(t, before, ln.count.Load(), "enroll server must receive 0 connections")
+	})
+
+	t.Run("symlink_node_key", func(t *testing.T) {
+		cfgDir := filepath.Join(dir, "sym-key-cfg-dir")
+		pkiDir := filepath.Join(cfgDir, "pki")
+		require.NoError(t, os.MkdirAll(pkiDir, 0o700))
+		require.NoError(t, os.Chmod(cfgDir, 0o700))
+		require.NoError(t, os.Chmod(pkiDir, 0o700))
+
+		target := filepath.Join(pkiDir, "target.key")
+		require.NoError(t, os.WriteFile(target, []byte("dummy"), 0o600))
+		nodeKey := filepath.Join(pkiDir, "node.key")
+		require.NoError(t, os.Symlink(target, nodeKey))
+
+		var outBuf, errBuf bytes.Buffer
+		before := ln.count.Load()
+		err := runJoinWithEUID(context.Background(), []string{
+			"--server", serverURL,
+			"--token", "wgj_preflight_sym_key",
+			"--ca-sha256", caFP,
+			"--config-dir", cfgDir,
+			"--data-dir", dataDir,
+		}, noEnv, nonRoot, &outBuf, &errBuf)
+		require.ErrorIs(t, err, pki.ErrSymlink)
+		assert.Contains(t, err.Error(), nodeKey)
+		assert.Equal(t, before, ln.count.Load(), "enroll server must receive 0 connections")
+	})
+}

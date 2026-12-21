@@ -28,6 +28,96 @@ func EnsureDir(dir string) error {
 	return ensureDirNoSymlink(filepath.Clean(dir))
 }
 
+// CheckWritableDir verifies without creating dir that existing path components
+// are non-symlink directories (except allowed Darwin system symlinks), that dir
+// itself has mode 0700 if it already exists, and that the nearest existing
+// directory allows creating and removing a mode-0600 file.
+func CheckWritableDir(dir string) error {
+	if strings.TrimSpace(dir) == "" || strings.ContainsRune(dir, 0) {
+		return fmt.Errorf("%w: invalid directory path", ErrInvalidConfig)
+	}
+	clean := filepath.Clean(dir)
+	components, cur := splitPathComponents(clean)
+	nearestDir := cur
+	if nearestDir == "" {
+		nearestDir = "."
+	}
+
+	targetExists := true
+	for _, part := range components {
+		if cur == "" {
+			cur = part
+		} else {
+			cur = filepath.Join(cur, part)
+		}
+		info, err := os.Lstat(cur)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				targetExists = false
+				break
+			}
+			return err
+		}
+		if err := verifyExistingDirComponent(cur, info); err != nil {
+			return err
+		}
+		nearestDir = cur
+	}
+	if targetExists {
+		if err := verifyLeafDir(clean); err != nil {
+			return err
+		}
+	}
+	return probeDirWritable(nearestDir)
+}
+
+// CheckWritableSecretFile verifies without creating path or its missing parent
+// directories that path is valid, its parent passes CheckWritableDir, and any
+// existing entry at path is a regular non-symlink file.
+func CheckWritableSecretFile(path string) error {
+	clean, err := validateFilePath(path)
+	if err != nil {
+		return err
+	}
+	if err := CheckWritableDir(filepath.Dir(clean)); err != nil {
+		return err
+	}
+	if info, lerr := os.Lstat(clean); lerr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(clean))
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: target path is not a regular file", ErrInvalidConfig)
+		}
+	} else if !errors.Is(lerr, os.ErrNotExist) {
+		return lerr
+	}
+	return nil
+}
+
+func probeDirWritable(dir string) error {
+	var randBuf [12]byte
+	if _, err := io.ReadFull(rand.Reader, randBuf[:]); err != nil {
+		return fmt.Errorf("pki: preflight temp name entropy failed: %w", err)
+	}
+	tmpPath := filepath.Join(dir, ".waygate-preflight-"+hex.EncodeToString(randBuf[:]))
+
+	//nolint:gosec // G304: dir was verified symlink-free and tmpPath uses random suffix with O_CREATE|O_EXCL|O_NOFOLLOW.
+	f, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL|openNoFollow, fileMode)
+	if err != nil {
+		return err
+	}
+	closeErr := f.Close()
+	rmErr := os.Remove(tmpPath)
+	if closeErr != nil {
+		return closeErr
+	}
+	if rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+		return rmErr
+	}
+	return nil
+}
+
 // WriteSecretFile atomically writes data to path with mode 0600 inside a 0700
 // directory, strictly refusing symlinks on parent directories or target path.
 func WriteSecretFile(path string, data []byte) error {

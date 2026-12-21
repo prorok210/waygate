@@ -55,6 +55,9 @@ func runJoinWithEUID(ctx context.Context, args []string, getenv func(string) str
 	if err != nil {
 		return err
 	}
+	if err := preflightJoinOutputPaths(jf); err != nil {
+		return err
+	}
 	if jf.nodeName == "" {
 		if h, herr := os.Hostname(); herr == nil {
 			jf.nodeName = strings.TrimSpace(h)
@@ -222,6 +225,43 @@ func writeJoinNextSteps(stdout io.Writer, cfgPath, configDir string, euid int) {
 		return
 	}
 	_, _ = fmt.Fprintf(stdout, "next steps:\n  waygate-agent serve --config %s\n", cfgPath)
+}
+
+func preflightJoinOutputPaths(jf joinFlags) error {
+	cleanConfigDir := filepath.Clean(jf.configDir)
+	if err := pki.CheckWritableDir(cleanConfigDir); err != nil {
+		return formatJoinPreflightError(cleanConfigDir, err)
+	}
+	pkiDir := filepath.Join(cleanConfigDir, "pki")
+	if err := pki.CheckWritableDir(pkiDir); err != nil {
+		return formatJoinPreflightError(pkiDir, err)
+	}
+	for _, name := range []string{"ca.crt", "node.key", "node.crt"} {
+		p := filepath.Join(pkiDir, name)
+		if err := pki.CheckWritableSecretFile(p); err != nil {
+			return formatJoinPreflightError(p, err)
+		}
+	}
+	cfgPath := jf.configOut
+	if cfgPath == "" {
+		cfgPath = filepath.Join(cleanConfigDir, "agent.json")
+	}
+	cfgPath = filepath.Clean(cfgPath)
+	if err := pki.CheckWritableSecretFile(cfgPath); err != nil {
+		return formatJoinPreflightError(cfgPath, err)
+	}
+	return nil
+}
+
+func formatJoinPreflightError(path string, err error) error {
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		return fmt.Errorf("preflight %s: permission denied before enrollment (check directory ownership and mode 0700, or run as waygate-agent via sudo -u waygate-agent ...): %w", path, err)
+	case errors.Is(err, pki.ErrInsecurePermissions):
+		return fmt.Errorf("preflight %s: insecure permissions (expected mode 0700); enrollment was not attempted: %w", path, err)
+	default:
+		return fmt.Errorf("preflight %s: enrollment was not attempted: %w", path, err)
+	}
 }
 
 func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (cfgPath, pkiDir string, err error) {
