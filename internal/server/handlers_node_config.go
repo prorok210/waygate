@@ -821,6 +821,7 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 		"transit_transport":         xray.TransitTransportVision,
 		"transit_ws_path":           xray.SingboxDefaultTransitWSPath,
 		"transit_grpc_service_name": xray.SingboxDefaultTransitGRPC,
+		"reality_mode":              xray.RealityModeSelfSteal,
 		"domain_strategy":           xray.SingboxDomainStrategyAuto,
 		"block_private_ips":         "auto",
 		"sniff":                     true,
@@ -853,6 +854,16 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 		},
 		{Name: "transit_ws_path", Label: "Transit WebSocket Path", Type: "string", Default: xray.SingboxDefaultTransitWSPath},
 		{Name: "transit_grpc_service_name", Label: "Transit gRPC Service Name", Type: "string", Default: xray.SingboxDefaultTransitGRPC},
+		{
+			Name: "reality_mode", Label: "REALITY Mode", Type: "string", Default: xray.RealityModeSelfSteal,
+			Options: []CoreFieldOptionDTO{
+				{Value: xray.RealityModeSelfSteal, Label: "Self-steal"},
+				{Value: xray.RealityModeExternal, Label: "External"},
+			},
+		},
+		{Name: "reality_sni", Label: "REALITY SNI", Type: "string"},
+		{Name: "reality_dest", Label: "REALITY Dest", Type: "string"},
+		{Name: "cover_tls_port", Label: "Cover TLS Port", Type: "integer"},
 		{
 			Name: "domain_strategy", Label: "Routing Domain Strategy", Type: "string", Default: xray.SingboxDomainStrategyAuto,
 			Options: []CoreFieldOptionDTO{

@@ -89,4 +89,11 @@ export const coresSingboxEn = {
     'Response body must be at most 64 KiB and contain no invalid control characters.',
   validationNoneRequiresLoopback: 'Security mode "none" requires bind address 127.0.0.1 or ::1.',
   validationNoneVisionIncompatible: 'VLESS Vision requires TLS or REALITY security.',
+  realityDestHint: 'External TLS target (host:port) for handshake forwarding.',
+  validationRealitySni: 'REALITY SNI must be a valid domain hostname.',
+  validationRealityDest: 'REALITY Dest must use host:port format (for example cdn.example.com:443).',
+  validationCoverTlsPortRange: 'Cover TLS port must be between 1 and 65535.',
+  validationCoverTlsPortApiCollision: 'Cover TLS port {{port}} collides with a reserved loopback API port.',
+  validationCoverTlsPortCollision:
+    'Cover TLS port {{port}} collides with transit_port or an enabled inbound.',
 } as const;

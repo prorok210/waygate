@@ -37,6 +37,10 @@ type SingboxCoreConfig struct {
 	TransitTransport       string                        `json:"transit_transport,omitempty"`
 	TransitWSPath          string                        `json:"transit_ws_path,omitempty"`
 	TransitGRPCServiceName string                        `json:"transit_grpc_service_name,omitempty"`
+	RealityMode            string                        `json:"reality_mode,omitempty"`
+	RealitySNI             string                        `json:"reality_sni,omitempty"`
+	RealityDest            string                        `json:"reality_dest,omitempty"`
+	CoverTLSPort           int                           `json:"cover_tls_port,omitempty"`
 	DomainStrategy         string                        `json:"domain_strategy,omitempty"`
 	BlockPrivateIPs        string                        `json:"block_private_ips,omitempty"`
 	Sniff                  *bool                         `json:"sniff,omitempty"`
@@ -260,7 +264,10 @@ func normalizeAndValidateSingboxConfig(cfg *SingboxCoreConfig) error {
 	if err := validateSingboxClientInbounds(cfg); err != nil {
 		return err
 	}
-	return validateSingboxTransitInbounds(cfg)
+	if err := validateSingboxTransitInbounds(cfg); err != nil {
+		return err
+	}
+	return validateSingboxNodeCoverPortCollisions(cfg)
 }
 
 func normalizeSingboxNodeSettings(cfg *SingboxCoreConfig) error {
@@ -272,6 +279,9 @@ func normalizeSingboxNodeSettings(cfg *SingboxCoreConfig) error {
 		cfg.LogLevel = lvl
 	}
 	if err := normalizeSingboxTransitSettings(cfg); err != nil {
+		return err
+	}
+	if err := normalizeSingboxRealitySettings(cfg); err != nil {
 		return err
 	}
 	if cfg.DomainStrategy != "" {
@@ -289,6 +299,62 @@ func normalizeSingboxNodeSettings(cfg *SingboxCoreConfig) error {
 		cfg.BlockPrivateIPs = bpi
 	}
 	return normalizeSingboxURLTestSettings(cfg)
+}
+
+func normalizeSingboxRealitySettings(cfg *SingboxCoreConfig) error {
+	mode := strings.ToLower(strings.TrimSpace(cfg.RealityMode))
+	switch mode {
+	case "", RealityModeSelfSteal, RealityModeExternal:
+		cfg.RealityMode = mode
+	default:
+		return fmt.Errorf("xray: invalid singbox reality_mode %q (allowed: %s, %s)", cfg.RealityMode, RealityModeSelfSteal, RealityModeExternal)
+	}
+	sni := strings.TrimSpace(cfg.RealitySNI)
+	if sni != "" {
+		if err := ValidateSNI(sni); err != nil {
+			return err
+		}
+	}
+	cfg.RealitySNI = sni
+	dest := strings.TrimSpace(cfg.RealityDest)
+	if dest != "" {
+		if err := ValidateExternalDest(dest, nil); err != nil {
+			return err
+		}
+	}
+	cfg.RealityDest = dest
+	if err := ValidateExplicitPort(cfg.CoverTLSPort, "cover_tls_port"); err != nil {
+		return err
+	}
+	if cfg.CoverTLSPort > 0 && (cfg.RealityMode == "" || cfg.RealityMode == RealityModeSelfSteal) {
+		if cfg.CoverTLSPort == DefaultAPIPort {
+			return fmt.Errorf("xray: singbox cover_tls_port %d collides with v2ray_api port (%d)", cfg.CoverTLSPort, DefaultAPIPort)
+		}
+		if cfg.CoverTLSPort == DefaultSingboxClashAPIPort {
+			return fmt.Errorf("xray: singbox cover_tls_port %d collides with clash_api port (%d)", cfg.CoverTLSPort, DefaultSingboxClashAPIPort)
+		}
+		if cfg.CoverTLSPort == cfg.EffectiveTransitPort() {
+			return fmt.Errorf("xray: singbox cover_tls_port %d collides with transit_port (%d)", cfg.CoverTLSPort, cfg.EffectiveTransitPort())
+		}
+	}
+	return nil
+}
+
+func validateSingboxNodeCoverPortCollisions(cfg *SingboxCoreConfig) error {
+	if cfg.CoverTLSPort <= 0 || (cfg.RealityMode != "" && cfg.RealityMode != RealityModeSelfSteal) {
+		return nil
+	}
+	for _, inb := range cfg.ClientInbounds {
+		if inb.EffectiveEnabled() && SingboxInboundNetwork(inb.Protocol) == "tcp" && inb.Port == cfg.CoverTLSPort {
+			return fmt.Errorf("xray: singbox cover_tls_port %d collides with client_inbound %q", cfg.CoverTLSPort, inb.Tag)
+		}
+	}
+	for _, tin := range cfg.TransitInbounds {
+		if tin.EffectiveEnabled() && tin.Port == cfg.CoverTLSPort {
+			return fmt.Errorf("xray: singbox cover_tls_port %d collides with transit_inbound %q", cfg.CoverTLSPort, tin.Tag)
+		}
+	}
+	return nil
 }
 
 func normalizeSingboxURLTestSettings(cfg *SingboxCoreConfig) error {

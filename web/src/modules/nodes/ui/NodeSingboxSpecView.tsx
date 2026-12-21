@@ -28,7 +28,7 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
     () => snapshot?.core_config ?? node.core_config ?? {},
     [node.core_config, snapshot?.core_config],
   );
-  const globals = useMemo(() => resolveSingboxGlobalValues(coreConfig), [coreConfig]);
+  const globals = useMemo(() => resolveSingboxGlobalValues(coreConfig, node), [coreConfig, node]);
   const telemetry = useMemo(() => resolveSingboxTelemetrySupport(node), [node]);
   const missingBothBuildTags = telemetry.tagsKnown && !telemetry.v2rayApi && !telemetry.clashApi;
   const statsEndpoints =
@@ -103,6 +103,43 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
                 </span>
               </SpecRow>
             ) : null}
+            <SpecRow label={t('cores.xrayForm.realityMode')}>
+              <span className="text-[0.8125rem] text-fg-secondary">
+                {globals.reality_mode === 'external'
+                  ? t('cores.xrayForm.realityExternal')
+                  : t('cores.xrayForm.realitySelfSteal')}
+              </span>
+            </SpecRow>
+            <SpecRow label={t('cores.xrayForm.realitySni')}>
+              {globals.reality_sni ? (
+                <span translate="no" className="type-mono-sm text-fg">
+                  {globals.reality_sni}
+                </span>
+              ) : (
+                <span className="type-meta text-fg-muted">—</span>
+              )}
+            </SpecRow>
+            {globals.reality_mode === 'external' ? (
+              <SpecRow label={t('cores.xrayForm.realityDest')}>
+                {globals.reality_dest ? (
+                  <span translate="no" className="type-mono-sm text-fg">
+                    {globals.reality_dest}
+                  </span>
+                ) : (
+                  <span className="type-meta text-fg-muted">—</span>
+                )}
+              </SpecRow>
+            ) : (
+              <SpecRow label={t('cores.xrayForm.coverTlsPort')}>
+                {globals.cover_tls_port > 0 ? (
+                  <span translate="no" className="type-mono-sm text-fg tabular-nums">
+                    :{globals.cover_tls_port}
+                  </span>
+                ) : (
+                  <span className="type-meta text-fg-muted">—</span>
+                )}
+              </SpecRow>
+            )}
             <SpecRow label={t('nodes.coreTab.publicKeyLabel')}>
               <CopyableSpecValue
                 label={t('nodes.coreTab.publicKeyLabel')}

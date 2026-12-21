@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -249,7 +250,104 @@ func (d *SingboxDriver) ValidateNode(nc NodeContext) error {
 	return nil
 }
 
+// SingboxCoreConfigFromNode builds a normalized SingboxCoreConfig by merging node-level
+// REALITY fields from xray.NodeConfig with any explicit settings in n.CoreConfigJSON.
+func SingboxCoreConfigFromNode(n xray.NodeConfig) (SingboxCoreConfig, error) {
+	return MergeSingboxCoreConfigFromNode(n, "")
+}
+
+// MergeSingboxCoreConfigFromNode builds a normalized SingboxCoreConfig from n, honoring
+// intentional clearing when rawSubmittedJSON explicitly contains reality_mode, reality_sni,
+// reality_dest, or cover_tls_port (even as empty string or zero). When rawSubmittedJSON is
+// empty (snapshot / read paths), unset fields populate from n.
+func MergeSingboxCoreConfigFromNode(n xray.NodeConfig, rawSubmittedJSON string) (SingboxCoreConfig, error) {
+	cfg, err := ParseSingboxCoreConfig(n.CoreConfigJSON)
+	if err != nil {
+		return SingboxCoreConfig{}, err
+	}
+	rawKeys := extractJSONObjectKeys(rawSubmittedJSON)
+	hasKey := func(k string) bool {
+		_, ok := rawKeys[k]
+		return ok
+	}
+
+	if !hasKey("reality_mode") || cfg.RealityMode == "" {
+		cfg.RealityMode = firstNonEmpty(cfg.RealityMode, n.RealityMode, xray.RealityModeSelfSteal)
+	}
+	if !hasKey("reality_sni") {
+		cfg.RealitySNI = firstNonEmpty(cfg.RealitySNI, n.RealitySNI)
+	}
+	if !hasKey("reality_dest") {
+		if hasKey("reality_mode") && cfg.RealityMode == xray.RealityModeSelfSteal {
+			cfg.RealityDest = ""
+		} else {
+			cfg.RealityDest = firstNonEmpty(cfg.RealityDest, n.RealityDest)
+		}
+	}
+	if !hasKey("cover_tls_port") {
+		if cfg.RealityMode == xray.RealityModeExternal {
+			cfg.CoverTLSPort = 0
+		} else if cfg.CoverTLSPort == 0 {
+			cfg.CoverTLSPort = n.CoverTLSPort
+		}
+	}
+
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return SingboxCoreConfig{}, fmt.Errorf("core: marshal merged singbox core config: %w", err)
+	}
+	return ParseSingboxCoreConfig(string(raw))
+}
+
+// ApplySingboxCoreConfigToNode writes SingboxCoreConfig node-level REALITY fields back onto
+// xray.NodeConfig and updates n.CoreConfigJSON canonically. Unlike Xray's legacy merge,
+// empty reality_sni / reality_dest and zero cover_tls_port are applied explicitly so callers
+// can clear fields or switch modes cleanly.
+func ApplySingboxCoreConfigToNode(cfg SingboxCoreConfig, n *xray.NodeConfig) error {
+	if n == nil {
+		return errors.New("core: target node is nil")
+	}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return fmt.Errorf("core: marshal singbox core config: %w", err)
+	}
+	normCfg, err := ParseSingboxCoreConfig(string(raw))
+	if err != nil {
+		return err
+	}
+	normRaw, err := json.Marshal(normCfg)
+	if err != nil {
+		return fmt.Errorf("core: marshal normalized singbox core config: %w", err)
+	}
+	n.CoreType = CoreTypeSingbox
+	n.RealityMode = firstNonEmpty(normCfg.RealityMode, xray.RealityModeSelfSteal)
+	n.RealitySNI = normCfg.RealitySNI
+	n.RealityDest = normCfg.RealityDest
+	n.CoverTLSPort = normCfg.CoverTLSPort
+	n.CoreConfigJSON = string(normRaw)
+	return nil
+}
+
+func extractJSONObjectKeys(raw string) map[string]struct{} {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil || len(obj) == 0 {
+		return nil
+	}
+	keys := make(map[string]struct{}, len(obj))
+	for k := range obj {
+		keys[k] = struct{}{}
+	}
+	return keys
+}
+
 func validateSingboxNodeCoverPortCollisions(nc NodeContext, cfg *SingboxCoreConfig) error {
+	if cfg.CoverTLSPort > 0 || cfg.RealityMode == xray.RealityModeExternal {
+		return nil
+	}
 	if nc.Node.CoverTLSPort <= 0 || (nc.Node.RealityMode != "" && nc.Node.RealityMode != xray.RealityModeSelfSteal) {
 		return nil
 	}
@@ -458,12 +556,21 @@ func prepareSingboxRenderState(ctx RenderContext) (xray.ClusterState, NodeContex
 			}
 		}
 		n := nc.NormalizedNode()
-		if n.CoreType == CoreTypeXray {
+		switch n.CoreType {
+		case CoreTypeXray:
 			cfg, err := XrayCoreConfigFromNode(n)
 			if err != nil {
 				return xray.ClusterState{}, NodeContext{}, err
 			}
 			if err := ApplyXrayCoreConfigToNode(cfg, &n); err != nil {
+				return xray.ClusterState{}, NodeContext{}, err
+			}
+		case CoreTypeSingbox:
+			cfg, err := SingboxCoreConfigFromNode(n)
+			if err != nil {
+				return xray.ClusterState{}, NodeContext{}, err
+			}
+			if err := ApplySingboxCoreConfigToNode(cfg, &n); err != nil {
 				return xray.ClusterState{}, NodeContext{}, err
 			}
 		}

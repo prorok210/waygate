@@ -26,9 +26,51 @@ describe('singboxModel', () => {
       transit_transport: 'vision',
       transit_ws_path: '/transit-ws',
       transit_grpc_service_name: 'transit-grpc',
+      reality_mode: 'self_steal',
+      reality_sni: '',
+      reality_dest: '',
+      cover_tls_port: 0,
       domain_strategy: 'auto',
       block_private_ips: 'auto',
       sniff: true,
+    });
+
+    expect(
+      resolveSingboxGlobalValues(
+        {
+          reality_sni: '',
+          cover_tls_port: 0,
+          reality_dest: '',
+        },
+        {
+          reality_mode: 'external',
+          reality_sni: 'old.example.com',
+          reality_dest: 'old.example.com:443',
+          cover_tls_port: 9443,
+        },
+      ),
+    ).toMatchObject({
+      reality_mode: 'external',
+      reality_sni: '',
+      reality_dest: '',
+      cover_tls_port: 0,
+    });
+
+    expect(
+      resolveSingboxGlobalValues(
+        {},
+        {
+          reality_mode: 'external',
+          reality_sni: 'node.example.com',
+          reality_dest: 'cdn.example.com:443',
+          cover_tls_port: 9443,
+        },
+      ),
+    ).toMatchObject({
+      reality_mode: 'external',
+      reality_sni: 'node.example.com',
+      reality_dest: 'cdn.example.com:443',
+      cover_tls_port: 9443,
     });
 
     expect(
@@ -411,5 +453,84 @@ describe('singboxModel', () => {
         ],
       }),
     ).toBe(false);
+  });
+
+  it('validates node-level REALITY SNI, dest, and cover_tls_port collisions', () => {
+    expect(
+      validateSingboxConfig(
+        {
+          reality_mode: 'self_steal',
+          reality_sni: 'cdn.example.com',
+          cover_tls_port: 9443,
+          transit_port: 8444,
+          client_inbounds: [
+            {
+              tag: 'hy2-9443',
+              protocol: 'hysteria2',
+              port: 9443,
+              tls_cert_file: '/etc/sing-box/c.pem',
+              tls_key_file: '/etc/sing-box/k.pem',
+            },
+          ],
+        },
+        passthroughT,
+      ),
+    ).toBeNull();
+
+    expect(validateSingboxConfig({ reality_sni: '198.51.100.1' }, passthroughT)).toContain(
+      'validationRealitySni',
+    );
+
+    expect(
+      validateSingboxConfig(
+        { reality_mode: 'external', reality_dest: 'cdn.example.com:443', cover_tls_port: 8444 },
+        passthroughT,
+      ),
+    ).toBeNull();
+    expect(
+      validateSingboxConfig({ reality_mode: 'external', reality_dest: '[2001:db8::1]:443' }, passthroughT),
+    ).toBeNull();
+    expect(
+      validateSingboxConfig({ reality_mode: 'external', reality_dest: 'cdn.example.com' }, passthroughT),
+    ).toContain('validationRealityDest');
+
+    for (const badPort of [70000, 10085, 9090, 8444]) {
+      expect(
+        validateSingboxConfig(
+          { reality_mode: 'self_steal', transit_port: 8444, cover_tls_port: badPort },
+          passthroughT,
+        ),
+      ).toMatch(/validationCoverTlsPort/);
+    }
+
+    expect(
+      validateSingboxConfig(
+        {
+          reality_mode: 'self_steal',
+          cover_tls_port: 9443,
+          client_inbounds: [
+            {
+              tag: 'any-9443',
+              protocol: 'anytls',
+              port: 9443,
+              tls_cert_file: '/etc/sing-box/c.pem',
+              tls_key_file: '/etc/sing-box/k.pem',
+            },
+          ],
+        },
+        passthroughT,
+      ),
+    ).toContain('validationCoverTlsPortCollision');
+
+    expect(
+      validateSingboxConfig(
+        {
+          reality_mode: 'self_steal',
+          cover_tls_port: 8445,
+          transit_inbounds: [{ tag: 'tr-8445', port: 8445, transport: 'vision' }],
+        },
+        passthroughT,
+      ),
+    ).toContain('validationCoverTlsPortCollision');
   });
 });

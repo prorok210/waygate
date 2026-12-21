@@ -120,6 +120,9 @@ const singboxConfig: Record<string, unknown> = {
   log_level: 'warn',
   transit_port: 8444,
   transit_transport: 'vision',
+  reality_mode: 'self_steal',
+  reality_sni: 'cdn.example.com',
+  cover_tls_port: 9443,
   domain_strategy: 'auto',
   block_private_ips: 'auto',
   sniff: true,
@@ -155,6 +158,32 @@ export const SingboxMultiprotocol = meta.story({
   args: {
     initialDriver: 'singbox',
     node: { ...primaryNode, core_type: 'singbox', core_config: singboxConfig },
+  },
+});
+
+const singboxExternalRealityConfig: Record<string, unknown> = {
+  ...singboxConfig,
+  reality_mode: 'external',
+  reality_sni: 'cdn.example.com',
+  reality_dest: 'cdn.example.com:443',
+  cover_tls_port: 0,
+};
+
+export const SingboxExternalReality = meta.story({
+  beforeEach({ msw }) {
+    msw.use(...withCoreConfigHandler(singboxExternalRealityConfig, 'singbox'));
+  },
+  args: {
+    initialDriver: 'singbox',
+    node: {
+      ...primaryNode,
+      core_type: 'singbox',
+      reality_mode: 'external',
+      reality_sni: 'cdn.example.com',
+      reality_dest: 'cdn.example.com:443',
+      cover_tls_port: 0,
+      core_config: singboxExternalRealityConfig,
+    },
   },
 });
 
