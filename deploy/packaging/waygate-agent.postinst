@@ -1,0 +1,91 @@
+#!/bin/sh
+set -eu
+
+case "${1:-configure}" in
+  configure|1|2)
+    ;;
+  abort-upgrade|abort-remove|abort-deconfigure)
+    exit 0
+    ;;
+  *)
+    ;;
+esac
+
+NOLOGIN="$(command -v nologin 2>/dev/null || true)"
+if [ -z "$NOLOGIN" ]; then
+  if [ -x /usr/sbin/nologin ]; then
+    NOLOGIN=/usr/sbin/nologin
+  elif [ -x /sbin/nologin ]; then
+    NOLOGIN=/sbin/nologin
+  else
+    NOLOGIN=/sbin/nologin
+  fi
+fi
+
+if ! getent group waygate-agent >/dev/null 2>&1; then
+  if command -v groupadd >/dev/null 2>&1; then
+    groupadd --system waygate-agent
+  elif command -v addgroup >/dev/null 2>&1; then
+    addgroup --system waygate-agent
+  else
+    echo "waygate-agent postinst: neither groupadd nor addgroup found" >&2
+    exit 1
+  fi
+fi
+
+if ! getent passwd waygate-agent >/dev/null 2>&1; then
+  if command -v useradd >/dev/null 2>&1; then
+    useradd --system --gid waygate-agent --home-dir /var/lib/waygate-agent --no-create-home --shell "$NOLOGIN" waygate-agent
+  elif command -v adduser >/dev/null 2>&1; then
+    adduser --system --ingroup waygate-agent --home /var/lib/waygate-agent --no-create-home --shell "$NOLOGIN" waygate-agent
+  else
+    echo "waygate-agent postinst: neither useradd nor adduser found" >&2
+    exit 1
+  fi
+fi
+
+ensure_dir() {
+  d="$1"
+  owner="$2"
+  mode="$3"
+  if [ -L "$d" ]; then
+    echo "waygate-agent postinst: refusing symlink directory: $d" >&2
+    exit 1
+  fi
+  if [ -e "$d" ] && [ ! -d "$d" ]; then
+    echo "waygate-agent postinst: path exists and is not a directory: $d" >&2
+    exit 1
+  fi
+  if [ ! -d "$d" ]; then
+    mkdir -p "$d"
+  fi
+  if [ ! -L "$d" ]; then
+    chown "$owner" "$d"
+    chmod "$mode" "$d"
+  else
+    echo "waygate-agent postinst: refusing symlink directory: $d" >&2
+    exit 1
+  fi
+}
+
+ensure_dir /etc/waygate-agent waygate-agent:waygate-agent 0700
+ensure_dir /etc/waygate-agent/pki waygate-agent:waygate-agent 0700
+ensure_dir /var/lib/waygate-agent waygate-agent:waygate-agent 0700
+ensure_dir /var/lib/waygate-agent/cores waygate-agent:waygate-agent 0700
+ensure_dir /var/lib/waygate-agent/runtime waygate-agent:waygate-agent 0700
+ensure_dir /var/lib/waygate-agent/runtime/xray waygate-agent:waygate-agent 0700
+ensure_dir /var/lib/waygate-agent/runtime/singbox waygate-agent:waygate-agent 0700
+ensure_dir /var/lib/waygate-agent/runtime/haproxy waygate-agent:waygate-agent 0700
+ensure_dir /var/lib/waygate-agent/logs waygate-agent:waygate-agent 0700
+ensure_dir /var/lib/waygate-agent/tls-certs waygate-agent:waygate-agent 0700
+ensure_dir /var/lib/waygate-agent/mirrors waygate-agent:waygate-agent 0700
+
+EXAMPLE_CFG=/etc/waygate-agent/agent.example.json
+if [ ! -L "$EXAMPLE_CFG" ] && [ -f "$EXAMPLE_CFG" ]; then
+  chown root:waygate-agent "$EXAMPLE_CFG"
+  chmod 0640 "$EXAMPLE_CFG"
+fi
+
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi

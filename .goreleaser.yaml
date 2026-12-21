@@ -84,6 +84,10 @@ nfpms:
       - src: configs/waygated.example.json
         dst: /etc/waygate/waygated.example.json
         type: config|noreplace
+    scripts:
+      postinstall: deploy/packaging/waygated.postinst
+      preremove: deploy/packaging/waygated.prerm
+      postremove: deploy/packaging/waygated.postrm
 
   - id: waygate-agent
     ids:
@@ -104,6 +108,10 @@ nfpms:
       - src: configs/waygate-agent.example.json
         dst: /etc/waygate-agent/agent.example.json
         type: config|noreplace
+    scripts:
+      postinstall: deploy/packaging/waygate-agent.postinst
+      preremove: deploy/packaging/waygate-agent.prerm
+      postremove: deploy/packaging/waygate-agent.postrm
 
 checksum:
   name_template: SHA256SUMS
