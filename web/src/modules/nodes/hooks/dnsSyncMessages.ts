@@ -1,11 +1,18 @@
 import { ApiError } from '@/api/client';
 import type { NodeDNSSyncResponse } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
+import { nodesApi } from '../api/nodes.queries';
 import {
   type DnsSyncDisabledReasonKey,
   resolveNodeDnsSyncPreview,
   summarizeDnsSyncChanges,
 } from '../model/dnsSync';
+
+export interface PostSaveDnsSyncOutcome {
+  dnsSyncRes: NodeDNSSyncResponse | null;
+  dnsSyncDesc: string | null;
+  dnsSyncErr: string | null;
+}
 
 export function formatDnsSyncErrorMessage(err: unknown, t: TranslateFn): string {
   if (err instanceof ApiError) {
@@ -49,4 +56,28 @@ export function resolveDnsSyncPreviewForForm(params: {
     ? getDnsSyncDisabledReasonText(preview.disabledReasonKey, params.t)
     : undefined;
   return { preview, disabledReason };
+}
+
+export async function runPostSaveDnsSync(params: {
+  nodeId: number;
+  shouldSync: boolean;
+  t: TranslateFn;
+}): Promise<PostSaveDnsSyncOutcome> {
+  if (!params.shouldSync) {
+    return { dnsSyncRes: null, dnsSyncDesc: null, dnsSyncErr: null };
+  }
+  try {
+    const dnsSyncRes = await nodesApi.syncDns(params.nodeId);
+    return {
+      dnsSyncRes,
+      dnsSyncDesc: formatDnsSyncSuccessDescription(dnsSyncRes, params.t),
+      dnsSyncErr: null,
+    };
+  } catch (err) {
+    return {
+      dnsSyncRes: null,
+      dnsSyncDesc: null,
+      dnsSyncErr: formatDnsSyncErrorMessage(err, params.t),
+    };
+  }
 }

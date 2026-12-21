@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NodeDNSRecordChangeDTO } from '@/api/types';
 import {
-  formatDnsSyncTtlValue,
+  resolveDnsSyncTtlDisplay,
   isCloudflareDnsKind,
   resolveNodeDnsSyncPreview,
   summarizeDnsSyncChanges,
@@ -108,10 +108,16 @@ describe('dnsSync model helpers', () => {
       updated: 1,
       unchanged: 1,
     });
-    expect(formatDnsSyncTtlValue(undefined)).toBe('auto');
-    expect(formatDnsSyncTtlValue(0)).toBe('auto');
-    expect(formatDnsSyncTtlValue(1)).toBe('auto');
-    expect(formatDnsSyncTtlValue('120')).toBe('120s');
+    expect(resolveDnsSyncTtlDisplay(undefined)).toEqual({ kind: 'default' });
+    expect(resolveDnsSyncTtlDisplay('')).toEqual({ kind: 'default' });
+    expect(resolveDnsSyncTtlDisplay(0)).toEqual({ kind: 'default' });
+    expect(resolveDnsSyncTtlDisplay(1)).toEqual({ kind: 'auto' });
+    expect(resolveDnsSyncTtlDisplay('300', { isCloudflare: true, proxied: true })).toEqual({ kind: 'auto' });
+    expect(resolveDnsSyncTtlDisplay('120')).toEqual({ kind: 'seconds', seconds: '120' });
+    expect(resolveDnsSyncTtlDisplay('120', { isCloudflare: true, proxied: false })).toEqual({
+      kind: 'seconds',
+      seconds: '120',
+    });
     expect(isCloudflareDnsKind('Cloudflare')).toBe(true);
     expect(isCloudflareDnsKind('custom-dns')).toBe(false);
   });

@@ -1,7 +1,10 @@
-import type { NodeDNSRecordChangeDTO, NodeDNSSyncResponse } from '@/api/types';
+import type { NodeDNSRecordChangeDTO } from '@/api/types';
+import type { TranslateFn } from '@/i18n';
 import { parseProxiedFlag } from './dnsConfig';
 
 export type DnsSyncDisabledReasonKey = 'missingDomain' | 'missingIp' | 'ipv6NotPublished';
+
+export type DnsSyncTtlDisplay = { kind: 'default' } | { kind: 'auto' } | { kind: 'seconds'; seconds: string };
 
 export interface DnsSyncRecordTarget {
   type: 'A' | 'AAAA';
@@ -96,16 +99,30 @@ export function summarizeDnsSyncChanges(
   return counts;
 }
 
-export function formatDnsSyncTtlValue(ttl: number | string | undefined): string {
+export function resolveDnsSyncTtlDisplay(
+  ttl: number | string | undefined,
+  opts?: { proxied?: boolean; isCloudflare?: boolean },
+): DnsSyncTtlDisplay {
+  if (opts?.isCloudflare && opts?.proxied) {
+    return { kind: 'auto' };
+  }
   const raw = typeof ttl === 'number' ? String(ttl) : (ttl ?? '').trim();
-  if (!raw || raw === '0' || raw === '1') return 'auto';
-  return `${raw}s`;
+  if (!raw || raw === '0') return { kind: 'default' };
+  if (raw === '1') return { kind: 'auto' };
+  return { kind: 'seconds', seconds: raw };
+}
+
+export function formatDnsSyncTtlLabel(
+  ttl: number | string | undefined,
+  t: TranslateFn,
+  opts?: { proxied?: boolean; isCloudflare?: boolean },
+): string {
+  const display = resolveDnsSyncTtlDisplay(ttl, opts);
+  if (display.kind === 'auto') return t('nodes.addDrawer.dnsTtlAuto');
+  if (display.kind === 'default') return t('nodes.addDrawer.dnsTtlDefault');
+  return t('nodes.addDrawer.dnsTtlSeconds', { seconds: display.seconds });
 }
 
 export function isCloudflareDnsKind(kind?: string | null): boolean {
   return (kind ?? '').trim().toLowerCase() === 'cloudflare';
-}
-
-export function getDnsSyncResultCounts(res: NodeDNSSyncResponse): DnsSyncSummaryCounts {
-  return summarizeDnsSyncChanges(res.changes);
 }

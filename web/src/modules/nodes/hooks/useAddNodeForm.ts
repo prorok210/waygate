@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
@@ -19,11 +19,7 @@ import {
 import type { AddNodeFormValues } from '../model/addNode.schema';
 import { findMatchingZoneForDomain, normalizeDnsName } from '../model/dnsConfig';
 import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
-import {
-  formatDnsSyncErrorMessage,
-  formatDnsSyncSuccessDescription,
-  resolveDnsSyncPreviewForForm,
-} from './dnsSyncMessages';
+import { resolveDnsSyncPreviewForForm, runPostSaveDnsSync } from './dnsSyncMessages';
 import { type ProbeAutoFilledField, useAddNodeProbe } from './useAddNodeProbe';
 import { useNodeProviderBindings } from './useNodeProviderBindings';
 
@@ -52,19 +48,17 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
   const [apiError, setApiError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [syncDnsOnSave, setSyncDnsOnSave] = useState(true);
+  const pendingShouldSyncDnsRef = useRef(false);
 
   const createMutation = useMutation({
     mutationFn: async (params: { values: AddNodeFormValues; shouldSyncDns: boolean }) => {
       const node = await nodesApi.create(buildCreateNodePayload(params.values));
-      if (!params.shouldSyncDns) {
-        return { node, dnsSyncDesc: null as string | null, dnsSyncErr: null as string | null };
-      }
-      try {
-        const res = await nodesApi.syncDns(node.id);
-        return { node, dnsSyncDesc: formatDnsSyncSuccessDescription(res, t), dnsSyncErr: null };
-      } catch (err) {
-        return { node, dnsSyncDesc: null, dnsSyncErr: formatDnsSyncErrorMessage(err, t) };
-      }
+      const { dnsSyncDesc, dnsSyncErr } = await runPostSaveDnsSync({
+        nodeId: node.id,
+        shouldSync: params.shouldSyncDns,
+        t,
+      });
+      return { node, dnsSyncDesc, dnsSyncErr };
     },
     onSuccess: ({ node, dnsSyncDesc, dnsSyncErr }) => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
@@ -137,19 +131,9 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     onSubmit: ({ value }) => {
       if (createMutation.isPending) return;
       setApiError(null);
-      const preview = resolveDnsSyncPreviewForForm({
-        canManageDns: Boolean(value.dnsProviderId) && isDnsLockedByProvider,
-        publicDomain: value.publicDomain,
-        publicIpv4: value.publicIpv4,
-        publicIpv6: value.publicIpv6,
-        publishIpv6: false,
-        dnsMeta: value.dnsProviderMeta,
-        t,
-      });
       createMutation.mutate({
         values: value,
-        shouldSyncDns:
-          syncDnsOnSave && Boolean(value.dnsProviderId) && isDnsLockedByProvider && preview.preview.ready,
+        shouldSyncDns: pendingShouldSyncDnsRef.current,
       });
     },
   });
@@ -175,6 +159,7 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     setSettingsOpen(false);
     setApiError(null);
     setSyncDnsOnSave(true);
+    pendingShouldSyncDnsRef.current = false;
     probe.clearProbeState();
   };
 
@@ -411,6 +396,11 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     handleSubmit: () => {
       if (createMutation.isPending) return;
       setApiError(null);
+      pendingShouldSyncDnsRef.current =
+        syncDnsOnSave &&
+        Boolean(effectiveValues.dnsProviderId) &&
+        isDnsLockedByProvider &&
+        syncDnsPreview.preview.ready;
       if (isIpLockedByProvider) {
         form.setFieldValue('publicIpv4', effectiveValues.publicIpv4);
         form.setFieldValue('publicIpv6', effectiveValues.publicIpv6);

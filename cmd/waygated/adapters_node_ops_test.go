@@ -1282,4 +1282,38 @@ func TestAppNodeDNSSyncEndToEnd(t *testing.T) {
 	}
 	assert.True(t, sawSyncOK, "expected node.dns.sync audit entry")
 	assert.True(t, sawSyncFail, "expected node.dns.sync.failed audit entry")
+
+	// 7. Omitting dns_provider_meta.proxied on Cloudflare explicitly un-proxies an existing proxied record.
+	var unproxyNode server.NodeDTO
+	api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":              "unproxy-node",
+		"agent_addr":        "10.250.0.123:9223",
+		"public_ipv4":       "198.51.100.123",
+		"publish_ipv6":      false,
+		"public_domain":     "unproxy.example.com",
+		"dns_provider_id":   cfProv.ID,
+		"dns_provider_meta": map[string]any{"zone_id": zoneID, "ttl": "120"},
+		"enabled":           false,
+	}, http.StatusCreated, &unproxyNode)
+	mu.Lock()
+	failAAAA = false
+	records["A|unproxy.example.com"] = cfRec{
+		ID:      "rec-a-unproxy",
+		Type:    "A",
+		Name:    "unproxy.example.com",
+		Content: "198.51.100.123",
+		TTL:     1,
+		Proxied: true,
+	}
+	mu.Unlock()
+	var unproxyResp server.NodeDNSSyncResponse
+	api.mustJSON(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(unproxyNode.ID, 10)+"/dns/sync", nil, http.StatusOK, &unproxyResp)
+	require.Len(t, unproxyResp.Changes, 1)
+	assert.Equal(t, "updated", unproxyResp.Changes[0].Action)
+	assert.False(t, unproxyResp.Changes[0].Proxied)
+	assert.Equal(t, 120, unproxyResp.Changes[0].TTL)
+	mu.Lock()
+	assert.False(t, records["A|unproxy.example.com"].Proxied)
+	assert.Equal(t, 120, records["A|unproxy.example.com"].TTL)
+	mu.Unlock()
 }

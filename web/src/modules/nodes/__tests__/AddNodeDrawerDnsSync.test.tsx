@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
 import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { AddNodeDrawer, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
+import { createUser } from '@/test/testUtils';
 import { makeNode, renderWithProviders } from './testHelpers';
 
 const DNS_CATALOG: ProviderDescriptorDTO[] = [
@@ -61,7 +61,7 @@ describe('AddNodeDrawer DNS sync-on-save', () => {
   });
 
   it('defaults sync-dns-on-save to checked in direct mode, hides it in reverse mode, and warns on sync failure after create', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const onOpenChange = vi.fn();
     const createSpy = vi.spyOn(nodesApi, 'create').mockResolvedValue(
       makeNode({
@@ -107,6 +107,47 @@ describe('AddNodeDrawer DNS sync-on-save', () => {
     await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(77));
     expect(await screen.findByText(/Node created, but DNS sync failed/i)).toBeInTheDocument();
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('does not trigger syncDns when manual domain does not match effective values and checkbox is disabled', async () => {
+    const user = createUser();
+    const onOpenChange = vi.fn();
+    const createSpy = vi.spyOn(nodesApi, 'create').mockResolvedValue(
+      makeNode({
+        id: 78,
+        name: 'edge-dns-78',
+        public_ipv4: '198.51.100.78',
+        public_domain: '',
+        dns_provider_id: 8,
+      }),
+    );
+    const syncSpy = vi.spyOn(nodesApi, 'syncDns');
+
+    const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={onOpenChange} />);
+    render(wrapper);
+
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByText(/Direct connection/i));
+    await user.type(within(dialog).getByLabelText(/Node Name/i), 'edge-dns-78');
+    await user.type(within(dialog).getByLabelText(/mTLS Agent Address/i), '10.250.0.78:9223');
+
+    await user.click(within(dialog).getByTestId('node-settings-toggle'));
+    await user.type(within(dialog).getByLabelText(/Public IPv4/i), '198.51.100.78');
+    await user.type(within(dialog).getByLabelText(/Public Hostname/i), 'outside.other.test');
+
+    // Bind Cloudflare DNS whose zones only contain example.com -> effectivePublicDomain becomes ''
+    await waitFor(() => expect(within(dialog).getByTestId('add-node-bind-provider-btn')).toBeEnabled());
+    await user.click(within(dialog).getByTestId('add-node-bind-provider-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: /cf-dns/i }));
+
+    const checkbox = await within(dialog).findByTestId('add-node-sync-dns-on-save');
+    expect(checkbox).toBeDisabled();
+    expect(checkbox).not.toBeChecked();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Create Node' }));
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
+    expect(syncSpy).not.toHaveBeenCalled();
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

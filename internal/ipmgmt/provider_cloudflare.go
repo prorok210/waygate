@@ -502,7 +502,9 @@ func (p *CloudflareProvider) updateRecord(ctx context.Context, zoneID string, vr
 		newProxied = *vr.proxied
 	}
 
-	if canonicalIPMatch(existing.Content, vr.content) && existing.TTL == newTTL && existing.Proxied == newProxied {
+	// Cloudflare enforces ttl=1 (auto) for proxied records; avoid redundant PUTs when only TTL differs.
+	ttlMatches := existing.TTL == newTTL || (newProxied && existing.Proxied && existing.TTL == 1)
+	if canonicalIPMatch(existing.Content, vr.content) && ttlMatches && existing.Proxied == newProxied {
 		return DNSRecordChange{
 			ZoneID:          zoneID,
 			RecordID:        recID,

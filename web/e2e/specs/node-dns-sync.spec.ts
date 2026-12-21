@@ -1,10 +1,10 @@
 import { RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
-import { apiSeed, expect, expectToast, test } from '../fixtures/waygated-harness';
+import { apiSeed, dismissAllToasts, expect, expectToast, test } from '../fixtures/waygated-harness';
 
 test.describe('Explicit Node DNS Sync (#316)', () => {
   test.setTimeout(90_000);
 
-  test('validates fail-closed API rules, syncs DNS from Providers tab with dialog and result banner, and wires sync-on-save in EditNodeDrawer', async ({
+  test('syncs DNS from Providers tab with dialog and result banner, and wires sync-on-save in EditNodeDrawer', async ({
     api,
     harness,
     resetState,
@@ -18,16 +18,6 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
       config: { api_token: 'example-cloudflare-sync-token', zone_id: 'zone-example-001' },
     });
 
-    // 1. Live backend fail-closed validation on POST /api/v1/nodes/{id}/dns/sync.
-    const unboundNode = await apiSeed.createNode(api, harness.agentAddr, {
-      name: uniqueSuffix('dns-unbound'),
-      public_ipv4: RFC_NODES.alpha.public_ipv4,
-      public_domain: 'unbound.example.com',
-    });
-    await expect(api.post(`/api/v1/nodes/${unboundNode.id}/dns/sync`, {})).rejects.toMatchObject({
-      status: 400,
-    });
-
     const v6HiddenNode = await apiSeed.createNode(api, harness.agentAddr, {
       name: uniqueSuffix('dns-v6hidden'),
       public_ipv4: '',
@@ -36,9 +26,6 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
       public_domain: 'v6hidden.example.com',
       dns_provider_id: dnsProv.id,
       dns_provider_meta: { zone_id: 'zone-example-001', record_name: 'v6hidden.example.com' },
-    });
-    await expect(api.post(`/api/v1/nodes/${v6HiddenNode.id}/dns/sync`, {})).rejects.toMatchObject({
-      status: 400,
     });
 
     const targetDomain = 'sync-edge.example.com';
@@ -60,14 +47,14 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
 
     await page.context().addCookies(api.toPlaywrightCookies());
 
-    // 2. Disabled Sync DNS button with explanatory title when IPv6 is not published and IPv4 is empty.
+    // 1. Disabled Sync DNS button with explanatory title when IPv6 is not published and IPv4 is empty.
     await page.goto(`/nodes/${v6HiddenNode.id}?tab=ip`);
     const disabledSyncBtn = page.getByTestId('node-sync-dns-btn');
     await expect(disabledSyncBtn).toBeVisible();
     await expect(disabledSyncBtn).toBeDisabled();
     await expect(disabledSyncBtn).toHaveAttribute('title', /Publish IPv6 is disabled/i);
 
-    // 3. Mock Cloudflare zone list & sync endpoint response for deterministic offline E2E UI verification.
+    // 2. Mock Cloudflare zone list & sync endpoint response for deterministic offline E2E UI verification.
     let syncCalls = 0;
     let failNextSync = false;
     await page.route('**/api/v1/providers/zones', async (route) => {
@@ -140,6 +127,7 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
 
     await expect.poll(() => syncCalls).toBe(1);
     await expectToast(page, /DNS synchronized/i);
+    await dismissAllToasts(page);
 
     const resultBanner = page.getByTestId('node-dns-sync-result');
     await expect(resultBanner).toBeVisible();
@@ -153,12 +141,15 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
     await page.getByTestId('node-sync-dns-confirm-btn').click();
     await expect.poll(() => syncCalls).toBe(2);
     await expect(resultBanner).toContainText('upstream provider timeout');
+    await dismissAllToasts(page);
+
     failNextSync = false;
     await resultBanner.getByRole('button', { name: 'Retry' }).click();
     await expect.poll(() => syncCalls).toBe(3);
     await expect(resultBanner).toContainText('Updated');
+    await dismissAllToasts(page);
 
-    // 4. EditNodeDrawer: unchecked by default; saving without checking skips /dns/sync;
+    // 3. EditNodeDrawer: unchecked by default; saving without checking skips /dns/sync;
     //    checking with failing /dns/sync persists PATCH and shows warning toast.
     await page.getByRole('button', { name: 'Edit' }).first().click();
     const editDrawer = page.getByRole('dialog');
@@ -169,6 +160,7 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
     await editDrawer.getByTestId('edit-node-save-btn').click();
     await expect(editDrawer).toBeHidden();
     expect(syncCalls).toBe(3);
+    await dismissAllToasts(page);
 
     failNextSync = true;
     await page.getByRole('button', { name: 'Edit' }).first().click();

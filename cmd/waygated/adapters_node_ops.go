@@ -620,32 +620,74 @@ func (s *ipServiceAdapter) SyncNodeDNS(ctx context.Context, actor string, nodeID
 		return nil, err
 	}
 
-	res, err := ipmgmt.UpdateNodeDNSRecords(ctx, prep.dnsProv, ipmgmt.NodeDNSUpdateRequest{
+	res, err := ipmgmt.UpdateNodeDNSRecords(ctx, prep.dnsProv, buildNodeDNSUpdateRequest(prep))
+	if err != nil {
+		s.recordNodeDNSSyncFailure(ctx, actor, nodeID, prep, res, err)
+		return nil, err
+	}
+
+	changes, zoneID := mapNodeDNSChanges(res)
+	s.recordNodeAudit(ctx, actor, "node.dns.sync", nodeID, map[string]any{
+		"provider_id":   prep.provider.ID,
+		"provider_kind": prep.provider.Kind,
+		"domain":        res.Domain,
+		"zone_id":       zoneID,
+		"changes":       changes,
+	})
+	return &server.NodeDNSSyncResponse{
+		OK:           true,
+		NodeID:       nodeID,
+		ProviderID:   prep.provider.ID,
+		ProviderName: prep.provider.Name,
+		ProviderKind: prep.provider.Kind,
+		Domain:       res.Domain,
+		ZoneID:       zoneID,
+		Changes:      changes,
+	}, nil
+}
+
+func buildNodeDNSUpdateRequest(prep *preparedNodeDNSSync) ipmgmt.NodeDNSUpdateRequest {
+	var proxiedOverride *bool
+	if prep.dnsProv.Kind() == ipmgmt.ProviderKindCloudflare && strings.TrimSpace(prep.dnsMeta["proxied"]) == "" {
+		falseVal := false
+		proxiedOverride = &falseVal
+	}
+	return ipmgmt.NodeDNSUpdateRequest{
 		PublicDomain: prep.node.PublicDomain,
 		DNSMeta:      prep.dnsMeta,
 		IPv4:         prep.ipv4,
 		IPv6:         prep.ipv6,
+		Proxied:      proxiedOverride,
 		Secrets:      prep.secrets,
-	})
-	if err != nil {
-		domain := prep.targetDomain
-		rolledBack := false
-		if res != nil {
-			if res.Domain != "" {
-				domain = res.Domain
-			}
-			rolledBack = res.RolledBack
-		}
-		s.recordNodeAudit(ctx, actor, "node.dns.sync.failed", nodeID, map[string]any{
-			"provider_id":   prep.provider.ID,
-			"provider_kind": prep.provider.Kind,
-			"domain":        domain,
-			"rolled_back":   rolledBack,
-			"error":         sanitizeProviderMessage(err, prep.secrets...),
-		})
-		return nil, err
 	}
+}
 
+func (s *ipServiceAdapter) recordNodeDNSSyncFailure(
+	ctx context.Context,
+	actor string,
+	nodeID int64,
+	prep *preparedNodeDNSSync,
+	res *ipmgmt.NodeDNSUpdateResult,
+	err error,
+) {
+	domain := prep.targetDomain
+	rolledBack := false
+	if res != nil {
+		if res.Domain != "" {
+			domain = res.Domain
+		}
+		rolledBack = res.RolledBack
+	}
+	s.recordNodeAudit(ctx, actor, "node.dns.sync.failed", nodeID, map[string]any{
+		"provider_id":   prep.provider.ID,
+		"provider_kind": prep.provider.Kind,
+		"domain":        domain,
+		"rolled_back":   rolledBack,
+		"error":         sanitizeProviderMessage(err, prep.secrets...),
+	})
+}
+
+func mapNodeDNSChanges(res *ipmgmt.NodeDNSUpdateResult) ([]server.NodeDNSRecordChangeDTO, string) {
 	changes := make([]server.NodeDNSRecordChangeDTO, 0, len(res.Changes))
 	zoneID := res.ZoneID
 	for _, ch := range res.Changes {
@@ -664,23 +706,7 @@ func (s *ipServiceAdapter) SyncNodeDNS(ctx context.Context, actor string, nodeID
 			Proxied:         ch.NewProxied,
 		})
 	}
-	s.recordNodeAudit(ctx, actor, "node.dns.sync", nodeID, map[string]any{
-		"provider_id":   prep.provider.ID,
-		"provider_kind": prep.provider.Kind,
-		"domain":        res.Domain,
-		"zone_id":       zoneID,
-		"changes":       changes,
-	})
-	return &server.NodeDNSSyncResponse{
-		OK:           true,
-		NodeID:       nodeID,
-		ProviderID:   prep.provider.ID,
-		ProviderName: prep.provider.Name,
-		ProviderKind: prep.provider.Kind,
-		Domain:       res.Domain,
-		ZoneID:       zoneID,
-		Changes:      changes,
-	}, nil
+	return changes, zoneID
 }
 
 func (s *ipServiceAdapter) prepareNodeDNSSync(ctx context.Context, actor string, nodeID int64) (*preparedNodeDNSSync, error) {

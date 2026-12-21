@@ -16,11 +16,7 @@ import {
   validateSafeName,
 } from '../model/nodeValidation';
 import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
-import {
-  formatDnsSyncErrorMessage,
-  formatDnsSyncSuccessDescription,
-  resolveDnsSyncPreviewForForm,
-} from './dnsSyncMessages';
+import { resolveDnsSyncPreviewForForm, runPostSaveDnsSync } from './dnsSyncMessages';
 import { useNodeProviderBindings } from './useNodeProviderBindings';
 
 export interface UseNodeTopologyFormOptions {
@@ -145,19 +141,12 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
       const updated = await nodesApi.patch(node.id, patch);
       const shouldSyncDns =
         syncDnsOnSave && Boolean(dnsProviderId) && isDnsLockedByProvider && syncDnsPreview.preview.ready;
-      if (!shouldSyncDns) {
-        return { updated, dnsSyncDesc: null as string | null, dnsSyncErr: null as string | null };
-      }
-      try {
-        const syncRes = await nodesApi.syncDns(updated.id);
-        return {
-          updated,
-          dnsSyncDesc: formatDnsSyncSuccessDescription(syncRes, t),
-          dnsSyncErr: null,
-        };
-      } catch (err) {
-        return { updated, dnsSyncDesc: null, dnsSyncErr: formatDnsSyncErrorMessage(err, t) };
-      }
+      const { dnsSyncDesc, dnsSyncErr } = await runPostSaveDnsSync({
+        nodeId: updated.id,
+        shouldSync: shouldSyncDns,
+        t,
+      });
+      return { updated, dnsSyncDesc, dnsSyncErr };
     },
     onSuccess: ({ updated, dnsSyncDesc, dnsSyncErr }) => {
       setFormError(null);

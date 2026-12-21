@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
 import type { IPRotationDTO, NodeDetailDTO, ProviderDescriptorDTO, ProviderDTO } from '@/api/types';
 import { ipApi } from '@/modules/ip';
 import { NodeIPAndProvidersTab, NodeProvidersCard, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
-import { selectRadixOption } from '@/test/testUtils';
+import { createUser, selectRadixOption } from '@/test/testUtils';
 import { makeNode, makeNodeDetail, renderWithProviders } from './testHelpers';
 
 const CATALOG: ProviderDescriptorDTO[] = [
@@ -167,7 +166,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('allows manual staged Change IP without VM provider, omits duplicated Reboot, and triggers Run IP Check', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const runChecksSpy = vi
       .spyOn(ipApi, 'runChecks')
       .mockRejectedValueOnce(new Error('probe timeout'))
@@ -220,7 +219,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('supports automatic provider rotate in ChangeNodeIPDrawer, IP checks table, and unbinding providers to null', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const detailWithProvider = makeNodeDetail({
       node: makeNode({ ip_provider_id: 5, dns_provider_id: 8 }),
       ip_provider: BOUND_IP_PROVIDER,
@@ -315,7 +314,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('renders active RotationStepper inline, locks Change IP button, and inspects historical rotations', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const rotations: IPRotationDTO[] = [
       {
         id: 14,
@@ -375,7 +374,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('binds a provider via AddNodeProvidersSection, renders typed node_fields + Manual server parameters, and saves metadata', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(
       makeNode({
         ip_provider_id: 5,
@@ -418,7 +417,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('embeds live Cloud VM status strip with IP drift warning & Sync IP inside Providers card, plus Find by IP in edit mode', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const serversSpy = vi.spyOn(providersApi, 'servers').mockResolvedValue({
       items: [
         {
@@ -524,7 +523,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('respects fresh backend bound_node_id during Find by IP so occupied VMs are never matched', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'servers').mockResolvedValue({
       items: [
@@ -861,7 +860,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('syncs DNS via confirmation dialog, shows created/updated/unchanged result banner, and handles errors with retry', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const syncSpy = vi
       .spyOn(nodesApi, 'syncDns')
       .mockResolvedValueOnce({
@@ -943,7 +942,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('disables Sync DNS button with explanatory title when publishable IP is missing and supports inline edit sync-on-save', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: PROVIDERS });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: CATALOG });
     vi.spyOn(providersApi, 'listZones').mockResolvedValue({

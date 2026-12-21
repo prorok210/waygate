@@ -1,6 +1,6 @@
 import { Button, Dialog, InlineAlertBanner, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { formatDnsSyncTtlValue, isCloudflareDnsKind, type NodeDnsSyncPreview } from '../model/dnsSync';
+import { formatDnsSyncTtlLabel, isCloudflareDnsKind, type NodeDnsSyncPreview } from '../model/dnsSync';
 
 export interface NodeDnsSyncDialogProps {
   open: boolean;
@@ -23,8 +23,7 @@ export function NodeDnsSyncDialog({
 }: NodeDnsSyncDialogProps) {
   const { t } = useI18n();
   const isCloudflare = isCloudflareDnsKind(providerKind);
-  const ttlValue = formatDnsSyncTtlValue(preview.ttl);
-  const ttlLabel = ttlValue === 'auto' ? t('nodes.dnsSync.ttlAuto') : ttlValue;
+  const ttlLabel = formatDnsSyncTtlLabel(preview.ttl, t, { isCloudflare, proxied: preview.proxied });
 
   return (
     <Dialog

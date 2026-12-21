@@ -191,9 +191,9 @@ export type { NodeDnsSyncResultBannerProps } from './ui/NodeDnsSyncResultBanner'
 export { NodeSyncDnsOnSaveField } from './ui/NodeSyncDnsOnSaveField';
 export type { NodeSyncDnsOnSaveFieldProps } from './ui/NodeSyncDnsOnSaveField';
 export {
-  formatDnsSyncTtlValue,
-  getDnsSyncResultCounts,
+  formatDnsSyncTtlLabel,
   isCloudflareDnsKind,
+  resolveDnsSyncTtlDisplay,
   resolveNodeDnsSyncPreview,
   summarizeDnsSyncChanges,
 } from './model/dnsSync';
@@ -201,6 +201,7 @@ export type {
   DnsSyncDisabledReasonKey,
   DnsSyncRecordTarget,
   DnsSyncSummaryCounts,
+  DnsSyncTtlDisplay,
   NodeDnsSyncPreview,
 } from './model/dnsSync';
 export {

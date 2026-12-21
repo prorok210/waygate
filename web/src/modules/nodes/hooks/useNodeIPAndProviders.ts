@@ -1,13 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type {
-  CloudServerDTO,
-  IPCheckDTO,
-  IPRotationDTO,
-  NodeDNSSyncResponse,
-  NodeDetailDTO,
-} from '@/api/types';
+import type { CloudServerDTO, IPCheckDTO, IPRotationDTO, NodeDetailDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { findActiveRotation, ipApi, ipKeys, ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
@@ -16,7 +10,7 @@ import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import { resolveEffectiveDnsZoneId } from '../model/dnsConfig';
 import { validateProviderMetaEntry } from '../model/nodeValidation';
 import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
-import { formatDnsSyncErrorMessage, formatDnsSyncSuccessDescription } from './dnsSyncMessages';
+import { formatDnsSyncSuccessDescription, runPostSaveDnsSync } from './dnsSyncMessages';
 import { useNodeCloudProviderInfo } from './useNodeCloudProviderInfo';
 import { useNodeDnsSync } from './useNodeDnsSync';
 import { useNodeProviderBindings } from './useNodeProviderBindings';
@@ -260,19 +254,12 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
         Boolean(dnsProviderId) &&
         bindings.canManageDns &&
         dnsSync.syncDnsPreview.preview.ready;
-      if (!shouldSyncDns) {
-        return {
-          updatedNode,
-          dnsSyncRes: null as NodeDNSSyncResponse | null,
-          dnsSyncErr: null as string | null,
-        };
-      }
-      try {
-        const dnsSyncRes = await nodesApi.syncDns(updatedNode.id);
-        return { updatedNode, dnsSyncRes, dnsSyncErr: null };
-      } catch (err) {
-        return { updatedNode, dnsSyncRes: null, dnsSyncErr: formatDnsSyncErrorMessage(err, t) };
-      }
+      const { dnsSyncRes, dnsSyncErr } = await runPostSaveDnsSync({
+        nodeId: updatedNode.id,
+        shouldSync: shouldSyncDns,
+        t,
+      });
+      return { updatedNode, dnsSyncRes, dnsSyncErr };
     },
     onSuccess: ({ updatedNode, dnsSyncRes, dnsSyncErr }) => {
       setBindingError(null);

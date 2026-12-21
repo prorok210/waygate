@@ -1,7 +1,7 @@
 import type { NodeDNSRecordChangeAction, NodeDNSSyncResponse } from '@/api/types';
 import { Button, CloseIcon, InlineAlertBanner, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { formatDnsSyncTtlValue, isCloudflareDnsKind, summarizeDnsSyncChanges } from '../model/dnsSync';
+import { formatDnsSyncTtlLabel, isCloudflareDnsKind, summarizeDnsSyncChanges } from '../model/dnsSync';
 
 export interface NodeDnsSyncResultBannerProps {
   result: NodeDNSSyncResponse | null;
@@ -102,8 +102,7 @@ export function NodeDnsSyncResultBanner({
       ) : (
         <ul className="m-0 flex list-none flex-col divide-y divide-line-divider rounded-sm border border-line-hairline bg-input/40 p-0">
           {result.changes.map((ch) => {
-            const ttlVal = formatDnsSyncTtlValue(ch.ttl);
-            const ttlLabel = ttlVal === 'auto' ? t('nodes.dnsSync.ttlAuto') : ttlVal;
+            const ttlLabel = formatDnsSyncTtlLabel(ch.ttl, t, { isCloudflare, proxied: ch.proxied });
             const showDiff =
               ch.action === 'updated' && ch.previous_content && ch.previous_content !== ch.content;
 
