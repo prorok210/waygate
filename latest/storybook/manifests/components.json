@@ -523,6 +523,26 @@
         "$ref": "../services/core/story-docs/nodes-nodednsprovidereditor.json#/components/nodes-nodednsprovidereditor"
       }
     },
+    "nodes-nodednssyncdialog": {
+      "id": "nodes-nodednssyncdialog",
+      "name": "NodeDnsSyncDialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodednssyncdialog.json#/components/nodes-nodednssyncdialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodednssyncdialog.json#/components/nodes-nodednssyncdialog"
+      }
+    },
+    "nodes-nodednssyncresultbanner": {
+      "id": "nodes-nodednssyncresultbanner",
+      "name": "NodeDnsSyncResultBanner",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodednssyncresultbanner.json#/components/nodes-nodednssyncresultbanner"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodednssyncresultbanner.json#/components/nodes-nodednssyncresultbanner"
+      }
+    },
     "nodes-nodeipandproviderstab": {
       "id": "nodes-nodeipandproviderstab",
       "name": "NodeIPAndProvidersTab",
@@ -561,6 +581,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/nodes-nodeproviderscard.json#/components/nodes-nodeproviderscard"
+      }
+    },
+    "nodes-nodesyncdnsonsavefield": {
+      "id": "nodes-nodesyncdnsonsavefield",
+      "name": "NodeSyncDnsOnSaveField",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodesyncdnsonsavefield.json#/components/nodes-nodesyncdnsonsavefield"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodesyncdnsonsavefield.json#/components/nodes-nodesyncdnsonsavefield"
       }
     },
     "nodes-nodetelemetrytab": {

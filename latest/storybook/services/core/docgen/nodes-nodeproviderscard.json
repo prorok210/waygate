@@ -487,6 +487,25 @@
                 "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
               }
             ]
+          },
+          "dnsSync": {
+            "name": "dnsSync",
+            "required": false,
+            "type": {
+              "name": "NodeProvidersDnsSyncState"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeProvidersCardProps",
+              "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeProvidersCardProps",
+                "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
+              }
+            ]
           }
         }
       },
@@ -838,6 +857,20 @@
           "table": {
             "type": {
               "summary": "(meta: Record<string, string>) => void"
+            }
+          }
+        },
+        "dnsSync": {
+          "name": "dnsSync",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "NodeProvidersDnsSyncState"
+          },
+          "table": {
+            "type": {
+              "summary": "NodeProvidersDnsSyncState"
             }
           }
         }

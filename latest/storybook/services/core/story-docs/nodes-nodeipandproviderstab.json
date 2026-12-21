@@ -183,6 +183,31 @@
             " />\n);"
           ],
           "warning": "Incomplete snippet: `...detail1`, `detail1`, `MIXED_LONG_ERROR_CHECKS` could not be resolved statically."
+        },
+        "nodes-nodeipandproviderstab--sync-dns-interactive-flow": {
+          "id": "nodes-nodeipandproviderstab--sync-dns-interactive-flow",
+          "name": "Sync Dns Interactive Flow",
+          "snippet": "const SyncDnsInteractiveFlow = () => (\n  <NodeIPAndProvidersTab detail={buildMockNodeDetail(1)} />\n);",
+          "template": [
+            "const SyncDnsInteractiveFlow = () => (\n  <NodeIPAndProvidersTab",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": " detail={buildMockNodeDetail(1)}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
         }
       }
     }
