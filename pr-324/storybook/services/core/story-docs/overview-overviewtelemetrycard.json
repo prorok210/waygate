@@ -1,0 +1,1218 @@
+{
+  "components": {
+    "overview-overviewtelemetrycard": {
+      "id": "overview-overviewtelemetrycard",
+      "name": "OverviewTelemetryCard",
+      "path": "./src/modules/overview/ui/OverviewTelemetryCard.stories.tsx",
+      "import": "import { OverviewTelemetryCard } from './OverviewTelemetryCard';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';\nimport { extractOverviewTelemetrySeries } from '../model/telemetrySeries';\nimport { buildMockTimeseries } from '@/app/mocks/fixturesOps';",
+      "stories": {
+        "overview-overviewtelemetrycard--cluster-interactive": {
+          "id": "overview-overviewtelemetrycard--cluster-interactive",
+          "name": "Cluster Interactive",
+          "snippet": "const ClusterInteractive = () => <OverviewTelemetryCardDemo\n  nodes={MOCK_NODES}\n  selectedTarget=\"all\"\n  onSelectTarget={fn()}\n  activeMetric=\"throughput\"\n  onMetricChange={fn()}\n  range=\"1h\"\n  onRangeChange={fn()}\n  series={extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'throughput')}\n  labels={{\n    primary: 'RX',\n    secondary: 'TX (dashed)',\n  }}\n  tabs={[\n    { value: 'throughput', label: 'Throughput' },\n    { value: 'cpu', label: 'CPU %' },\n    { value: 'ram', label: 'RAM' },\n    { value: 'users', label: 'Active Users' },\n  ]}\n  loading={false}\n  error={null}\n  onRetry={fn()}\n/>;",
+          "template": [
+            "const ClusterInteractive = () => <OverviewTelemetryCardDemo",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n  nodes={MOCK_NODES}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n  selectedTarget=\"all\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n  onSelectTarget={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n  activeMetric=\"throughput\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n  onMetricChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n  range=\"1h\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n  onRangeChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n  series={extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'throughput')}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n  labels={{\n    primary: 'RX',\n    secondary: 'TX (dashed)',\n  }}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n  tabs={[\n    { value: 'throughput', label: 'Throughput' },\n    { value: 'cpu', label: 'CPU %' },\n    { value: 'ram', label: 'RAM' },\n    { value: 'users', label: 'Active Users' },\n  ]}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n  loading={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n  error={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n  onRetry={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ],
+          "warning": "Incomplete snippet: `CLUSTER_RAW_POINTS` could not be resolved statically."
+        },
+        "overview-overviewtelemetrycard--ram-capacity-view": {
+          "id": "overview-overviewtelemetrycard--ram-capacity-view",
+          "name": "Ram Capacity View",
+          "snippet": "const RamCapacityView = () => (\n  <OverviewTelemetryCard\n    nodes={MOCK_NODES}\n    selectedTarget=\"all\"\n    onSelectTarget={fn()}\n    activeMetric=\"ram\"\n    onMetricChange={fn()}\n    range=\"1h\"\n    onRangeChange={fn()}\n    series={extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'ram')}\n    labels={{ primary: 'RAM', secondary: null }}\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const RamCapacityView = () => (\n  <OverviewTelemetryCard",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n    selectedTarget=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n    onSelectTarget={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n    activeMetric=\"ram\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n    onMetricChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"1h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n    series={extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'ram')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n    labels={{ primary: 'RAM', secondary: null }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `CLUSTER_RAW_POINTS` could not be resolved statically."
+        },
+        "overview-overviewtelemetrycard--single-node-selected": {
+          "id": "overview-overviewtelemetrycard--single-node-selected",
+          "name": "Single Node Selected",
+          "snippet": "const SingleNodeSelected = () => (\n  <OverviewTelemetryCard\n    nodes={MOCK_NODES}\n    selectedTarget={1}\n    onSelectTarget={fn()}\n    activeMetric=\"throughput\"\n    onMetricChange={fn()}\n    range=\"1h\"\n    onRangeChange={fn()}\n    series={extractOverviewTelemetrySeries(buildMockTimeseries(1, '1h').points, 'throughput')}\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const SingleNodeSelected = () => (\n  <OverviewTelemetryCard",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n    selectedTarget={1}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n    onSelectTarget={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n    activeMetric=\"throughput\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n    onMetricChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"1h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n    series={extractOverviewTelemetrySeries(buildMockTimeseries(1, '1h').points, 'throughput')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "overview-overviewtelemetrycard--high-traffic-gbps": {
+          "id": "overview-overviewtelemetrycard--high-traffic-gbps",
+          "name": "High Traffic Gbps",
+          "snippet": "const HighTrafficGbps = () => (\n  <OverviewTelemetryCard\n    nodes={MOCK_NODES}\n    selectedTarget=\"all\"\n    onSelectTarget={fn()}\n    activeMetric=\"throughput\"\n    onMetricChange={fn()}\n    range=\"1h\"\n    onRangeChange={fn()}\n    series={extractOverviewTelemetrySeries(buildHighTrafficPoints(), 'throughput')}\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const HighTrafficGbps = () => (\n  <OverviewTelemetryCard",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n    selectedTarget=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n    onSelectTarget={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n    activeMetric=\"throughput\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n    onMetricChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"1h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n    series={extractOverviewTelemetrySeries(buildHighTrafficPoints(), 'throughput')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `buildHighTrafficPoints` could not be resolved statically."
+        },
+        "overview-overviewtelemetrycard--low-traffic-kbps": {
+          "id": "overview-overviewtelemetrycard--low-traffic-kbps",
+          "name": "Low Traffic Kbps",
+          "snippet": "const LowTrafficKbps = () => (\n  <OverviewTelemetryCard\n    nodes={MOCK_NODES}\n    selectedTarget=\"all\"\n    onSelectTarget={fn()}\n    activeMetric=\"throughput\"\n    onMetricChange={fn()}\n    range=\"1h\"\n    onRangeChange={fn()}\n    series={extractOverviewTelemetrySeries(buildLowTrafficPoints(), 'throughput')}\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const LowTrafficKbps = () => (\n  <OverviewTelemetryCard",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n    selectedTarget=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n    onSelectTarget={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n    activeMetric=\"throughput\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n    onMetricChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"1h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n    series={extractOverviewTelemetrySeries(buildLowTrafficPoints(), 'throughput')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `buildLowTrafficPoints` could not be resolved statically."
+        },
+        "overview-overviewtelemetrycard--loading-state": {
+          "id": "overview-overviewtelemetrycard--loading-state",
+          "name": "Loading State",
+          "snippet": "const LoadingState = () => (\n  <OverviewTelemetryCard\n    nodes={MOCK_NODES}\n    selectedTarget=\"all\"\n    onSelectTarget={fn()}\n    activeMetric=\"throughput\"\n    onMetricChange={fn()}\n    range=\"1h\"\n    onRangeChange={fn()}\n    series={extractOverviewTelemetrySeries([], 'throughput')}\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}\n    loading\n    error={null}\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const LoadingState = () => (\n  <OverviewTelemetryCard",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n    selectedTarget=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n    onSelectTarget={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n    activeMetric=\"throughput\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n    onMetricChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"1h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n    series={extractOverviewTelemetrySeries([], 'throughput')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "overview-overviewtelemetrycard--error-state": {
+          "id": "overview-overviewtelemetrycard--error-state",
+          "name": "Error State",
+          "snippet": "const ErrorState = () => (\n  <OverviewTelemetryCard\n    nodes={MOCK_NODES}\n    selectedTarget=\"all\"\n    onSelectTarget={fn()}\n    activeMetric=\"throughput\"\n    onMetricChange={fn()}\n    range=\"1h\"\n    onRangeChange={fn()}\n    series={extractOverviewTelemetrySeries([], 'throughput')}\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}\n    loading={false}\n    error=\"Unable to aggregate timeseries from 2 unreachable agents.\"\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const ErrorState = () => (\n  <OverviewTelemetryCard",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n    selectedTarget=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n    onSelectTarget={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n    activeMetric=\"throughput\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n    onMetricChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"1h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n    series={extractOverviewTelemetrySeries([], 'throughput')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error=\"Unable to aggregate timeseries from 2 unreachable agents.\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "overview-overviewtelemetrycard--empty-state": {
+          "id": "overview-overviewtelemetrycard--empty-state",
+          "name": "Empty State",
+          "snippet": "const EmptyState = () => (\n  <OverviewTelemetryCard\n    nodes={MOCK_NODES}\n    selectedTarget=\"all\"\n    onSelectTarget={fn()}\n    activeMetric=\"throughput\"\n    onMetricChange={fn()}\n    range=\"1h\"\n    onRangeChange={fn()}\n    series={extractOverviewTelemetrySeries([], 'throughput')}\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const EmptyState = () => (\n  <OverviewTelemetryCard",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n    selectedTarget=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n    onSelectTarget={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n    activeMetric=\"throughput\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n    onMetricChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"1h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n    series={extractOverviewTelemetrySeries([], 'throughput')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "overview-overviewtelemetrycard--mobile-viewport": {
+          "id": "overview-overviewtelemetrycard--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => <div className=\"max-w-[358px]\">\n  <OverviewTelemetryCardDemo\n    nodes={MOCK_NODES}\n    selectedTarget=\"all\"\n    onSelectTarget={fn()}\n    activeMetric=\"throughput\"\n    onMetricChange={fn()}\n    range=\"1h\"\n    onRangeChange={fn()}\n    series={extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'throughput')}\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n  />\n</div>;",
+          "template": [
+            "const MobileViewport = () => <div className=\"max-w-[358px]\">\n  <OverviewTelemetryCardDemo",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n    selectedTarget=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n    onSelectTarget={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n    activeMetric=\"throughput\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n    onMetricChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"1h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n    series={extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'throughput')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n    labels={{\n      primary: 'RX',\n      secondary: 'TX (dashed)',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n</div>;"
+          ],
+          "warning": "Incomplete snippet: `CLUSTER_RAW_POINTS` could not be resolved statically."
+        },
+        "overview-overviewtelemetrycard--russian-locale": {
+          "id": "overview-overviewtelemetrycard--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <OverviewTelemetryCard\n    nodes={MOCK_NODES}\n    selectedTarget=\"all\"\n    onSelectTarget={fn()}\n    activeMetric=\"ram\"\n    onMetricChange={fn()}\n    range=\"1h\"\n    onRangeChange={fn()}\n    series={extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'ram')}\n    labels={{ primary: 'RAM', secondary: null }}\n    tabs={[\n      { value: 'throughput', label: 'Трафик' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Активные пользователи' },\n    ]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <OverviewTelemetryCard",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n    selectedTarget=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n    onSelectTarget={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n    activeMetric=\"ram\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n    onMetricChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"1h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n    series={extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'ram')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n    labels={{ primary: 'RAM', secondary: null }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n    tabs={[\n      { value: 'throughput', label: 'Трафик' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Активные пользователи' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `CLUSTER_RAW_POINTS` could not be resolved statically."
+        },
+        "overview-overviewtelemetrycard--long-node-names-overflow": {
+          "id": "overview-overviewtelemetrycard--long-node-names-overflow",
+          "name": "Long Node Names Overflow",
+          "snippet": "const LongNodeNamesOverflow = () => (\n  <OverviewTelemetryCard\n    nodes={MOCK_NODES.map((node, index) => ({\n      ...node,\n      name: `eu-west-frankfurt-high-density-gateway-relay-${index + 1}-production`,\n      public_domain: `edge-${index + 1}.cluster-relay.example.com`,\n    }))}\n    selectedTarget={MOCK_NODES[0]!.id}\n    onSelectTarget={fn()}\n    activeMetric=\"throughput\"\n    onMetricChange={fn()}\n    range=\"1h\"\n    onRangeChange={fn()}\n    series={extractOverviewTelemetrySeries(buildMockTimeseries(MOCK_NODES[0]!.id, '1h').points, 'throughput')}\n    labels={{\n      primary: 'Inbound Client Ingress (RX bps)',\n      secondary: 'Outbound Upstream Transit (TX bps)',\n    }}\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const LongNodeNamesOverflow = () => (\n  <OverviewTelemetryCard",
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES.map((node, index) => ({\n      ...node,\n      name: `eu-west-frankfurt-high-density-gateway-relay-${index + 1}-production`,\n      public_domain: `edge-${index + 1}.cluster-relay.example.com`,\n    }))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedTarget",
+              "text": "\n    selectedTarget={MOCK_NODES[0]!.id}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSelectTarget",
+              "text": "\n    onSelectTarget={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "activeMetric",
+              "text": "\n    activeMetric=\"throughput\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onMetricChange",
+              "text": "\n    onMetricChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"1h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "series",
+              "text": "\n    series={extractOverviewTelemetrySeries(buildMockTimeseries(MOCK_NODES[0]!.id, '1h').points, 'throughput')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "labels",
+              "text": "\n    labels={{\n      primary: 'Inbound Client Ingress (RX bps)',\n      secondary: 'Outbound Upstream Transit (TX bps)',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "tabs",
+              "text": "\n    tabs={[\n      { value: 'throughput', label: 'Throughput' },\n      { value: 'cpu', label: 'CPU %' },\n      { value: 'ram', label: 'RAM' },\n      { value: 'users', label: 'Active Users' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "nodes",
+                "selectedTarget",
+                "onSelectTarget",
+                "activeMetric",
+                "onMetricChange",
+                "range",
+                "onRangeChange",
+                "series",
+                "labels",
+                "tabs",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
