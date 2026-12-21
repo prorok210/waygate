@@ -29,25 +29,48 @@ export function JoinCommandBox({
 }: JoinCommandBoxProps) {
   const { t } = useI18n();
   const isInline = variant === 'inline';
-  const [manualOpen, setManualOpen] = useState(false);
-  const [manualCopyError, setManualCopyError] = useState<string | null>(null);
+  const [manualState, setManualState] = useState<{
+    tokenId: number;
+    open: boolean;
+    copyError: string | null;
+  }>({ tokenId: generated.id, open: false, copyError: null });
+  const isCurrentToken = manualState.tokenId === generated.id;
+  const manualOpen = isCurrentToken && manualState.open;
+  const manualCopyError = isCurrentToken ? manualState.copyError : null;
 
   const manualCommand = generated.manual_join_command?.trim() ?? '';
+  const manualCopyKey = `manual:${generated.id}`;
   const { copiedKey, copy } = useCopyFeedback({
     resetMs: 2000,
-    onSuccess: () => setManualCopyError(null),
-    onError: () => setManualCopyError(t('nodes.addDrawer.reverseCopyError')),
+    onSuccess: () => setManualState((prev) => ({ ...prev, tokenId: generated.id, copyError: null })),
+    onError: () =>
+      setManualState((prev) => ({
+        ...prev,
+        tokenId: generated.id,
+        copyError: t('nodes.addDrawer.reverseCopyError'),
+      })),
   });
-  const manualCopied = copiedKey === 'manual' && !manualCopyError;
+  const manualCopied = copiedKey === manualCopyKey && !manualCopyError;
+
+  const handleToggleManual = () => {
+    setManualState((prev) => {
+      const nextOpen = prev.tokenId === generated.id ? !prev.open : true;
+      return { tokenId: generated.id, open: nextOpen, copyError: null };
+    });
+  };
 
   const handleCopyManual = () => {
     if (!manualCommand) return;
     if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
-      setManualCopyError(t('nodes.addDrawer.reverseCopyError'));
+      setManualState((prev) => ({
+        ...prev,
+        tokenId: generated.id,
+        copyError: t('nodes.addDrawer.reverseCopyError'),
+      }));
       return;
     }
-    setManualCopyError(null);
-    void copy('manual', manualCommand);
+    setManualState((prev) => ({ ...prev, tokenId: generated.id, copyError: null }));
+    void copy(manualCopyKey, manualCommand);
   };
 
   return (
@@ -113,7 +136,7 @@ export function JoinCommandBox({
             type="button"
             aria-expanded={manualOpen}
             data-testid="toggle-manual-join-command-btn"
-            onClick={() => setManualOpen((prev) => !prev)}
+            onClick={handleToggleManual}
             className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
             <span className="type-meta font-medium text-fg-secondary">

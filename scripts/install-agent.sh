@@ -121,12 +121,22 @@ validate_release_url() {
     https://*)
       return 0
       ;;
-    http://127.0.0.1|http://127.0.0.1:*|http://127.0.0.1/*|\
-    http://localhost|http://localhost:*|http://localhost/*|\
-    http://'[::1]'|http://'[::1]':*|http://'[::1]'/*)
-      return 0
-      ;;
     http://*)
+      authority="${url#http://}"
+      authority="${authority%%/*}"
+      authority="${authority%%\?*}"
+      authority="${authority%%#*}"
+      case "$authority" in
+        *@*|*\\*)
+          if [ "${WAYGATE_INSTALL_ALLOW_HTTP:-0}" = "1" ]; then
+            return 0
+          fi
+          fail "refusing insecure http:// release URL with userinfo or backslash: $url"
+          ;;
+      esac
+      if printf '%s\n' "$authority" | grep -Eq '^(127\.0\.0\.1|localhost|\[::1\])(:[0-9]+)?$'; then
+        return 0
+      fi
       if [ "${WAYGATE_INSTALL_ALLOW_HTTP:-0}" = "1" ]; then
         return 0
       fi
@@ -163,7 +173,7 @@ curl_fetch() {
       curl -fsSL --proto '=https' --tlsv1.2 -o "$dest_file" "$src_url"
       ;;
     *)
-      curl -fsSL -o "$dest_file" "$src_url"
+      curl -fsSL --proto '=http,https' -o "$dest_file" "$src_url"
       ;;
   esac
 }
@@ -396,7 +406,8 @@ run_non_root_join() {
   if command -v runuser >/dev/null 2>&1; then
     runuser -u "$AGENT_USER" -- "$@" || join_rc=$?
   elif command -v su >/dev/null 2>&1; then
-    su -s /bin/sh "$AGENT_USER" -c 'exec "$@"' sh -- "$@" || join_rc=$?
+    # shellcheck disable=SC2016 # Intentionally expanded by the target /bin/sh, not the caller.
+    su -s /bin/sh "$AGENT_USER" -c 'if [ "${1:-}" = "--" ]; then shift; fi; exec "$@"' sh -- "$@" || join_rc=$?
   else
     unset WAYGATE_JOIN_TOKEN
     fail "neither runuser nor su found to run join as $AGENT_USER"

@@ -31,6 +31,10 @@ func TestInstallAgentScriptContract(t *testing.T) {
 	assert.Contains(t, script, "amd64")
 	assert.Contains(t, script, "arm64")
 	assert.Contains(t, script, "--proto '=https' --tlsv1.2")
+	assert.Contains(t, script, "--proto '=http,https'")
+	assert.Contains(t, script, `authority="${url#http://}"`)
+	assert.Contains(t, script, `grep -Eq '^(127\.0\.0\.1|localhost|\[::1\])(:[0-9]+)?$'`)
+	assert.Contains(t, script, `*@*`)
 
 	// User/group nologin lookup order matching postinst.
 	nologinBlock := strings.Join([]string{
@@ -69,7 +73,7 @@ func TestInstallAgentScriptContract(t *testing.T) {
 
 	// Non-root enrollment and fail-closed systemd activation.
 	assert.Contains(t, script, `runuser -u "$AGENT_USER" -- "$@"`)
-	assert.Contains(t, script, `su -s /bin/sh "$AGENT_USER" -c 'exec "$@"' sh -- "$@"`)
+	assert.Contains(t, script, `su -s /bin/sh "$AGENT_USER" -c 'if [ "${1:-}" = "--" ]; then shift; fi; exec "$@"' sh -- "$@"`)
 	assert.Contains(t, script, "systemctl daemon-reload")
 	assert.Contains(t, script, "systemctl enable --now waygate-agent")
 	assert.NotContains(t, script, "systemctl enable --now waygate-agent || true")
@@ -77,13 +81,13 @@ func TestInstallAgentScriptContract(t *testing.T) {
 	// Zero unexpected URLs or non-RFC IP literals.
 	urlRe := regexp.MustCompile(`https?://[^\s'"\\]+`)
 	for _, rawURL := range urlRe.FindAllString(script, -1) {
-		u := strings.TrimRight(rawURL, "),:")
+		u := strings.TrimRight(rawURL, "),:}")
 		switch {
 		case strings.HasPrefix(u, "https://github.com/prorok210/waygate"):
 		case strings.HasPrefix(u, "http://127.0.0.1"):
 		case strings.HasPrefix(u, "http://localhost"):
 		case strings.HasPrefix(u, "http://'[::1]'"):
-		case u == "https://", u == "https://*", u == "http://*":
+		case u == "https://", u == "http://", u == "https://*", u == "http://*":
 		default:
 			t.Errorf("unexpected URL in install-agent.sh: %s", rawURL)
 		}
