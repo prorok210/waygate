@@ -1,5 +1,7 @@
 # External Provider Plugins (`providers_dir` / JSON-over-stdio v1)
 
+> **Deprecation Notice:** Built-in cloud VM providers (`hetzner`, `sprintbox`, `webdock`), automated IP rotation, and the external JSON-over-stdio plugin SDK (`providers_dir`) are frozen and scheduled for removal in Wave 1, replaced by host-native IP auto-detection from `waygate-agent`. Cloudflare DNS sync and Managed Subscription Mirrors remain supported.
+
 ## Context & Architectural Decision (ADR)
 
 `waygated` ships built-in adapters for `cloudflare`, `hetzner`, `sprintbox`, and `webdock` (with internal fallback for unbound/legacy manual IP rotations). Operators using other VPS hosters or DNS providers need a way to integrate custom IP allocation and DNS record management without forking `waygated` or sacrificing static binary builds (`CGO_ENABLED=0`).
@@ -425,8 +427,10 @@ Response `result`:
 ```
 
 Response: `{ "ok": true, "result": {} }`.
+- **Zone discovery limitation:** `list_zones` is not part of `protocol_version: 1`. `POST /api/v1/providers/zones` works only with the built-in Cloudflare DNS provider; external DNS plugins receive operator-supplied `zone_id` values directly.
+
 ---
 
 ## Reference Implementation
 
-See `cmd/waygate-provider-example/main.go` for a standalone, zero-dependency Go reference plugin supporting both VM (`example-vm`) and DNS (`example-dns`) modes.
+See [`cmd/waygate-provider-example/main.go`](../cmd/waygate-provider-example/main.go) for a standalone, zero-dependency Go reference plugin supporting VM (`example-vm`) and basic DNS (`example-dns`; does not implement optional `upsert_txt_record` / `delete_txt_record`) modes.

@@ -982,11 +982,12 @@ export type paths = {
         put?: never;
         /**
          * Generate a short-lived one-time join token for reverse-tunnel node onboarding
-         * @description Generates a single-use enrollment token (persisted only as SHA-256 hash) and returns the
-         *     ready-to-run `waygate-agent join` command including the control-plane CA SHA-256 fingerprint.
+         * @description Generates a single-use enrollment token (persisted only as SHA-256 hash) and returns a
+         *     ready-to-run `join_command` (`install-agent.sh` one-liner) plus an optional `manual_join_command`
+         *     (`waygate-agent join`), both including the control-plane CA SHA-256 fingerprint.
          *     Optional onboarding presets (`host_label_base`, `public_domain`, `public_ipv4`, `public_ipv6`,
          *     `enabled`, `ip_provider_id`/`ip_provider_meta`, `dns_provider_id`/`dns_provider_meta`) are
-         *     validated fail-closed and applied atomically when the agent enrolls. Returns `409 Conflict`
+         *     validated and applied atomically when the agent enrolls. Returns `409 Conflict`
          *     (`server_already_bound`) if `(ip_provider_id, ip_provider_meta.server_id)` is already bound
          *     to an existing node. The plaintext token is returned once and cannot be retrieved again.
          */
@@ -1134,13 +1135,16 @@ export type paths = {
         get?: never;
         put?: never;
         /**
-         * Install, upgrade, or reinstall a managed Xray core binary on a node
-         * @description Validates installation parameters fail-closed (`core_type` must be `xray`, strict semver `version`,
-         *     mandatory 64-character hex `sha256`, optional allowlisted GitHub XTLS/Xray-core `source_url`),
-         *     derives the canonical release asset URL from node architecture (`amd64`/`arm64`) when `source_url`
-         *     is omitted, and launches an asynchronous non-root installation job on the node agent either directly
-         *     (`delivery: direct`) or by downloading, verifying SHA-256, and streaming the artifact from `waygated`
-         *     over mTLS (`delivery: proxy_via_cp`). Records `node.core.install` or `node.core.reinstall` in `audit_log`.
+         * Install, upgrade, or reinstall a managed proxy core binary (`xray` or `singbox`) on a node
+         * @description Validates installation parameters (`core_type` in `xray` | `singbox`, strict semver `version`,
+         *     optional 64-character hex `sha256`, optional allowlisted GitHub `source_url` under
+         *     `XTLS/Xray-core` or `SagerNet/sing-box`). When `source_url` is omitted, `waygated` derives
+         *     the official release URL and resolves its SHA-256 digest for the node's architecture
+         *     (`amd64`/`arm64`); providing a custom `source_url` requires an explicit `sha256`.
+         *     Launches an asynchronous non-root installation job on the node agent either directly
+         *     (`delivery: direct`) or by downloading, verifying SHA-256, and streaming the artifact from
+         *     `waygated` over mTLS (`delivery: proxy_via_cp`). Records `node.core.install` or
+         *     `node.core.reinstall` in `audit_log`.
          */
         post: operations["installNodeCore"];
         delete?: never;
@@ -1223,7 +1227,7 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get aggregated node detail view (providers, Xray status, mTLS cert, chains, metrics) */
+        /** Get aggregated node detail view (providers, active core status, mTLS cert, chains, metrics) */
         get: operations["getNodeDetail"];
         put?: never;
         post?: never;
@@ -1356,7 +1360,7 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Render and push Xray configuration to a node */
+        /** Render and push active core configuration to a node */
         post: operations["syncNode"];
         delete?: never;
         options?: never;
@@ -1500,7 +1504,10 @@ export type paths = {
         head?: never;
         /**
          * Update a cloud/DNS provider
-         * @description Updates provider `name` and/or `config` (`kind` and `category` remain immutable). When `config` is provided, partial-merge semantics apply — omitted keys preserve existing stored values (including secrets, non-secret fields, and legacy keys), empty or whitespace-only non-secret strings explicitly clear those keys, omitted or whitespace-only secret fields preserve existing stored secrets, and non-empty secrets replace them. For legacy `sprintbox` records migrated to official API credentials (`auth_login` + `auth_key`), deprecated legacy keys stored on the row (such as `api_token`) are cleaned up automatically during merge.
+         * @description Updates provider `name` and/or `config` (`kind` and `category` are immutable).
+         *     `config` uses partial-merge semantics: omitted keys stay unchanged, blank non-secret values
+         *     clear the field, blank secret values preserve the stored encrypted secret, and non-empty
+         *     secret values replace it.
          */
         patch: operations["updateProvider"];
         trace?: never;
@@ -5396,7 +5403,7 @@ export type components = {
             wire_tag_prefix: string;
         };
         /**
-         * @description Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP + `xtls-rprx-vision` + REALITY). WireGuard (`wg0`) transit always remains plaintext `xhttp` without `flow`.
+         * @description Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP + `xtls-rprx-vision` + REALITY). Private / Overlay (`wg0`) transit always remains plaintext `xhttp` without `flow`.
          * @enum {string}
          */
         TransitTransport: "xhttp" | "vision";

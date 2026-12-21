@@ -113,6 +113,9 @@ jobs:
           make web-install
           make web-build
 
+      - name: Run documentation checks
+        run: make docs-check
+
       - name: Run Go linters
         run: make lint
 

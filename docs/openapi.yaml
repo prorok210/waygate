@@ -14,7 +14,8 @@ info:
       `X-Forwarded-For`) are honored strictly from peers matching `trusted_proxies` CIDRs
       (defaulting to `["127.0.0.0/8", "::1/128"]`).
     - It is physically separated from the read-only Subscription listener (`127.0.0.1:8091`), which
-      exposes zero admin routes.
+      exposes zero admin routes, and the optional TLS 1.3 Agent Reverse-Tunnel listener
+      (`agent_tunnel_listen`), which exposes only agent tunnel and enrollment routes.
     - All `/api` and `/api/*` requests are routed strictly to the API mux and never fall through to SPA HTML.
 
     ### Security, Cookies, CSRF & Strict JSON
@@ -35,33 +36,33 @@ servers:
 
 tags:
   - name: Health
-    description: Control-plane liveness and build metadata.
+    description: Control-plane liveness, PostgreSQL readiness (`/api/v1/ready`), and build metadata.
   - name: Auth
     description: Admin authentication, TOTP 2FA, session management, and password rotation.
   - name: Cores
     description: Registered proxy/relay core drivers, capabilities, and configuration field schemas.
   - name: Nodes
-    description: Cluster node inventory, REALITY keygen, sync, and core configuration lifecycle.
+    description: Cluster node inventory, reverse-tunnel join tokens, managed TLS certs, staged cluster apply, REALITY keygen, sync, and core configuration lifecycle.
   - name: Users
     description: VPN user accounts (owners) and per-user subscription summaries.
   - name: Subscriptions
     description: VPN device profiles (subscriptions), VLESS UUIDs, tokens, quotas, and subscription links.
   - name: Metrics
-    description: Node health summary and aggregated time-series metrics.
+    description: Node health summary, aggregated time-series metrics, and real-time SSE event stream (`/api/v1/events/stream`).
   - name: Alerts
     description: Threshold alert rules, firing/resolved alert events, flexible mutes, and optional inbound security webhook.
   - name: Gateways
     description: Standalone external proxy gateways (`vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http`, `wireguard`) with isolated node probing.
   - name: Chains
-    description: Multi-hop proxy routing chains (1..16 polymorphic node and external gateway hops over IPv4, IPv6, wg0, or auto) with fail-closed cluster reconciliation and stepwise probing.
+    description: Multi-hop proxy routing chains (1..16 polymorphic node and external gateway hops over IPv4, IPv6, dual-stack prefer, Private/Overlay `wg0`, or `auto`) with cluster reconciliation and stepwise probing.
   - name: IP Management
-    description: Public IPv4/IPv6 health probes and resumable fail-closed IP rotations.
+    description: Public IPv4/IPv6 health probes and legacy IP rotations.
   - name: Providers
-    description: Cloud IP and DNS provider configurations (secret-free metadata only).
+    description: DNS and legacy cloud VM provider configurations (secret-free metadata only).
   - name: Admins
     description: Multi-admin operator accounts and privileged password resets.
   - name: Settings
-    description: Live runtime configuration for general profile, Telegram alerts/bot, and subscription page appearance.
+    description: Live runtime configuration for core defaults, general profile, managed mirrors, Telegram alerts/bot, and subscription page appearance.
   - name: Mirrors
     description: Managed reverse-node subscription mirrors, preflight readiness checks, and failover controls.
   - name: Audit
@@ -592,11 +593,12 @@ paths:
       operationId: createNodeJoinToken
       summary: Generate a short-lived one-time join token for reverse-tunnel node onboarding
       description: |
-        Generates a single-use enrollment token (persisted only as SHA-256 hash) and returns the
-        ready-to-run `waygate-agent join` command including the control-plane CA SHA-256 fingerprint.
+        Generates a single-use enrollment token (persisted only as SHA-256 hash) and returns a
+        ready-to-run `join_command` (`install-agent.sh` one-liner) plus an optional `manual_join_command`
+        (`waygate-agent join`), both including the control-plane CA SHA-256 fingerprint.
         Optional onboarding presets (`host_label_base`, `public_domain`, `public_ipv4`, `public_ipv6`,
         `enabled`, `ip_provider_id`/`ip_provider_meta`, `dns_provider_id`/`dns_provider_meta`) are
-        validated fail-closed and applied atomically when the agent enrolls. Returns `409 Conflict`
+        validated and applied atomically when the agent enrolls. Returns `409 Conflict`
         (`server_already_bound`) if `(ip_provider_id, ip_provider_meta.server_id)` is already bound
         to an existing node. The plaintext token is returned once and cannot be retrieved again.
       security:
@@ -861,14 +863,17 @@ paths:
     post:
       tags: [Nodes]
       operationId: installNodeCore
-      summary: Install, upgrade, or reinstall a managed Xray core binary on a node
+      summary: Install, upgrade, or reinstall a managed proxy core binary (`xray` or `singbox`) on a node
       description: |
-        Validates installation parameters fail-closed (`core_type` must be `xray`, strict semver `version`,
-        mandatory 64-character hex `sha256`, optional allowlisted GitHub XTLS/Xray-core `source_url`),
-        derives the canonical release asset URL from node architecture (`amd64`/`arm64`) when `source_url`
-        is omitted, and launches an asynchronous non-root installation job on the node agent either directly
-        (`delivery: direct`) or by downloading, verifying SHA-256, and streaming the artifact from `waygated`
-        over mTLS (`delivery: proxy_via_cp`). Records `node.core.install` or `node.core.reinstall` in `audit_log`.
+        Validates installation parameters (`core_type` in `xray` | `singbox`, strict semver `version`,
+        optional 64-character hex `sha256`, optional allowlisted GitHub `source_url` under
+        `XTLS/Xray-core` or `SagerNet/sing-box`). When `source_url` is omitted, `waygated` derives
+        the official release URL and resolves its SHA-256 digest for the node's architecture
+        (`amd64`/`arm64`); providing a custom `source_url` requires an explicit `sha256`.
+        Launches an asynchronous non-root installation job on the node agent either directly
+        (`delivery: direct`) or by downloading, verifying SHA-256, and streaming the artifact from
+        `waygated` over mTLS (`delivery: proxy_via_cp`). Records `node.core.install` or
+        `node.core.reinstall` in `audit_log`.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1028,7 +1033,7 @@ paths:
     get:
       tags: [Nodes]
       operationId: getNodeDetail
-      summary: Get aggregated node detail view (providers, Xray status, mTLS cert, chains, metrics)
+      summary: Get aggregated node detail view (providers, active core status, mTLS cert, chains, metrics)
       security:
         - sessionCookie: []
       parameters:
@@ -1404,7 +1409,7 @@ paths:
     post:
       tags: [Nodes]
       operationId: syncNode
-      summary: Render and push Xray configuration to a node
+      summary: Render and push active core configuration to a node
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3102,7 +3107,11 @@ paths:
       tags: [Providers]
       operationId: updateProvider
       summary: Update a cloud/DNS provider
-      description: Updates provider `name` and/or `config` (`kind` and `category` remain immutable). When `config` is provided, partial-merge semantics apply — omitted keys preserve existing stored values (including secrets, non-secret fields, and legacy keys), empty or whitespace-only non-secret strings explicitly clear those keys, omitted or whitespace-only secret fields preserve existing stored secrets, and non-empty secrets replace them. For legacy `sprintbox` records migrated to official API credentials (`auth_login` + `auth_key`), deprecated legacy keys stored on the row (such as `api_token`) are cleaned up automatically during merge.
+      description: |
+        Updates provider `name` and/or `config` (`kind` and `category` are immutable).
+        `config` uses partial-merge semantics: omitted keys stay unchanged, blank non-secret values
+        clear the field, blank secret values preserve the stored encrypted secret, and non-empty
+        secret values replace it.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4656,7 +4665,7 @@ components:
     TransitTransport:
       type: string
       enum: ["xhttp", "vision"]
-      description: Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP + `xtls-rprx-vision` + REALITY). WireGuard (`wg0`) transit always remains plaintext `xhttp` without `flow`.
+      description: Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP + `xtls-rprx-vision` + REALITY). Private / Overlay (`wg0`) transit always remains plaintext `xhttp` without `flow`.
 
     UserStatus:
       type: string

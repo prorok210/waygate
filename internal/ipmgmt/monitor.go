@@ -40,7 +40,7 @@ type ProbeTarget struct {
 }
 
 // CheckResult captures the outcome of one IPv4 or IPv6 health check.
-// Fields map directly to the SQLite ip_checks table.
+// Fields map directly to the PostgreSQL ip_checks table.
 type CheckResult struct {
 	NodeID    int64     `json:"node_id"`
 	IP        string    `json:"ip"`

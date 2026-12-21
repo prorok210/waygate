@@ -182,11 +182,11 @@ func TestSessionLifecycleAndSHA256Storage(t *testing.T) {
 	require.NotEmpty(t, loginRes.SessionToken)
 	require.NotEmpty(t, loginRes.CSRFToken)
 
-	// Verify SQLite stores ONLY SHA-256(token), never the raw token.
+	// Verify PostgreSQL stores ONLY SHA-256(token), never the raw token.
 	sessions, err := st.ListSessionsByAdminID(ctx, admin.ID)
 	require.NoError(t, err)
 	require.Len(t, sessions, 1)
-	require.NotEqual(t, loginRes.SessionToken, sessions[0].TokenHash, "raw session token must NEVER be stored in SQLite")
+	require.NotEqual(t, loginRes.SessionToken, sessions[0].TokenHash, "raw session token must NEVER be stored in PostgreSQL")
 	require.Equal(t, HashToken(loginRes.SessionToken), sessions[0].TokenHash)
 
 	// Authenticate request with valid cookie and verify cookie attributes on HTTPS.

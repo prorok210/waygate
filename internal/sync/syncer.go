@@ -150,7 +150,7 @@ type NodeStatusUpdate struct {
 	LastError       string
 }
 
-// ClusterSyncer bridges SQLite persistence, encryption, multi-core config generation,
+// ClusterSyncer bridges PostgreSQL persistence, encryption, multi-core config generation,
 // gateway probing, metrics collection, traffic/quota enforcement, and mTLS agent RPCs.
 type ClusterSyncer struct {
 	store                  *store.Store
@@ -919,10 +919,10 @@ func (s *ClusterSyncer) logReconcileError(ctx context.Context, recErr *Reconcile
 }
 
 // ReconcileCluster loads enabled nodes, subscriptions, chains, and gateways
-// from SQLite, decrypts secrets via crypto.Box, validates and builds all per-core
+// from PostgreSQL, decrypts secrets via crypto.Box, validates and builds all per-core
 // configs fail-closed BEFORE pushing to any node, pushes in reverse topological order
 // via /agent/v1/core/config (or legacy /agent/v1/xray/config fallback), and persists
-// node status fields in SQLite.
+// node status fields in PostgreSQL.
 func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
@@ -960,7 +960,7 @@ func (s *ClusterSyncer) reconcileClusterLocked(ctx context.Context) error {
 }
 
 // SyncNode builds and pushes the core configuration for a single enabled node
-// and persists its updated status fields in SQLite.
+// and persists its updated status fields in PostgreSQL.
 func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, error) {
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
@@ -1356,7 +1356,7 @@ func (s *ClusterSyncer) recoverStoppedCoreLocked(
 }
 
 // RestartNode triggers POST /agent/v1/core/restart (falling back to /agent/v1/xray/restart
-// on legacy xray agents) serialized under syncMu, persists updated runtime status in SQLite,
+// on legacy xray agents) serialized under syncMu, persists updated runtime status in PostgreSQL,
 // and re-syncs live users on enabled nodes with SupportsLiveUserSync.
 func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, error) {
 	s.syncMu.Lock()

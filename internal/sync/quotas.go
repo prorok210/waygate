@@ -24,7 +24,7 @@ func (s *ClusterSyncer) ApplyTrafficDeltas(ctx context.Context, _ int64, ts int6
 
 // ApplyNodeTraffic implements metrics.NodeTrafficHandler by atomically reconciling
 // per-node cumulative baselines (and any legacy deltas), scheduled UTC quota resets,
-// subscription traffic increments, and status transitions in one SQLite RW transaction,
+// subscription traffic increments, and status transitions in one PostgreSQL transaction,
 // then triggering live user sync if any subscription's active status changed.
 func (s *ClusterSyncer) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []metrics.NodeTrafficSnapshot) error {
 	if err := ctx.Err(); err != nil {
@@ -117,7 +117,7 @@ func isAllowedTrafficEmail(raw string) bool {
 }
 
 // ApplyTrafficAndQuotas processes scheduled UTC period quota resets (day/week/month),
-// adds uplink + downlink traffic deltas per user in SQLite, automatically transitions
+// adds uplink + downlink traffic deltas per user in PostgreSQL, automatically transitions
 // users to "limited" (traffic_limit_bytes > 0 && used >= limit) or "expired"
 // (expire_at != nil && !now.Before(*expire_at)), restores "limited" users to "active"
 // after a scheduled quota reset (unless expired or manually disabled), and triggers

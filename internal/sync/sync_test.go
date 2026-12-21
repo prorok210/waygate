@@ -862,7 +862,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	assert.NotContains(t, string(relayCfgRaw), `"client-p443`)
 	assert.NotContains(t, string(relayCfgRaw), `"client-p8446`)
 
-	// Verify persisted SQLite node status fields.
+	// Verify persisted PostgreSQL node status fields.
 	gotExit, err := st.GetNodeByID(ctx, exitNode.ID)
 	require.NoError(t, err)
 	assert.Equal(t, xray.ConfigHash(exitCfgRaw), gotExit.LastConfigHash)
