@@ -55,6 +55,9 @@ func runJoinWithEUID(ctx context.Context, args []string, getenv func(string) str
 	if err != nil {
 		return err
 	}
+	if err := preflightJoinOutputPaths(jf); err != nil {
+		return err
+	}
 	if jf.nodeName == "" {
 		if h, herr := os.Hostname(); herr == nil {
 			jf.nodeName = strings.TrimSpace(h)
@@ -224,57 +227,125 @@ func writeJoinNextSteps(stdout io.Writer, cfgPath, configDir string, euid int) {
 	_, _ = fmt.Fprintf(stdout, "next steps:\n  waygate-agent serve --config %s\n", cfgPath)
 }
 
+type joinOutputPaths struct {
+	configDir string
+	dataDir   string
+	pkiDir    string
+	caPath    string
+	keyPath   string
+	certPath  string
+	cfgPath   string
+}
+
+func resolveJoinOutputPaths(jf joinFlags) joinOutputPaths {
+	configDir := filepath.Clean(jf.configDir)
+	dataDir := filepath.Clean(jf.dataDir)
+	pkiDir := filepath.Join(configDir, "pki")
+	cfgPath := jf.configOut
+	if cfgPath == "" {
+		cfgPath = filepath.Join(configDir, "agent.json")
+	}
+	return joinOutputPaths{
+		configDir: configDir,
+		dataDir:   dataDir,
+		pkiDir:    pkiDir,
+		caPath:    filepath.Join(pkiDir, "ca.crt"),
+		keyPath:   filepath.Join(pkiDir, "node.key"),
+		certPath:  filepath.Join(pkiDir, "node.crt"),
+		cfgPath:   filepath.Clean(cfgPath),
+	}
+}
+
+type joinPreflightError struct {
+	msg string
+	err error
+}
+
+func (e *joinPreflightError) Error() string { return e.msg }
+func (e *joinPreflightError) Unwrap() error { return e.err }
+
+func preflightJoinOutputPaths(jf joinFlags) error {
+	paths := resolveJoinOutputPaths(jf)
+	if err := pki.CheckWritableDir(paths.configDir); err != nil {
+		return formatJoinPreflightError(paths.configDir, err)
+	}
+	if err := pki.CheckWritableDir(paths.pkiDir); err != nil {
+		return formatJoinPreflightError(paths.pkiDir, err)
+	}
+	for _, p := range []string{paths.caPath, paths.keyPath, paths.certPath} {
+		if err := pki.CheckWritableSecretFile(p); err != nil {
+			return formatJoinPreflightError(p, err)
+		}
+	}
+	if cfgDir := filepath.Dir(paths.cfgPath); cfgDir != paths.configDir {
+		if err := pki.CheckWritableDir(cfgDir); err != nil {
+			return formatJoinPreflightError(cfgDir, err)
+		}
+	}
+	if err := pki.CheckWritableSecretFile(paths.cfgPath); err != nil {
+		return formatJoinPreflightError(paths.cfgPath, err)
+	}
+	return nil
+}
+
+func formatJoinPreflightError(target string, err error) error {
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		return &joinPreflightError{
+			msg: fmt.Sprintf("cannot write %s before enroll (fix 0700 ownership or run as waygate-agent)", target),
+			err: err,
+		}
+	case errors.Is(err, pki.ErrInsecurePermissions):
+		// Keep Error() concise and free of "private key" so agent.SanitizeError
+		// preserves the actionable hint on CLI stderr instead of redacting it.
+		return &joinPreflightError{
+			msg: fmt.Sprintf("insecure mode on %s before enroll (expected 0700)", target),
+			err: err,
+		}
+	default:
+		return fmt.Errorf("preflight %s failed before enroll: %w", target, err)
+	}
+}
+
 func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (cfgPath, pkiDir string, err error) {
-	cleanConfigDir := filepath.Clean(jf.configDir)
-	cleanDataDir := filepath.Clean(jf.dataDir)
-	if err := pki.EnsureDir(cleanConfigDir); err != nil {
+	paths := resolveJoinOutputPaths(jf)
+	if err := pki.EnsureDir(paths.configDir); err != nil {
 		return "", "", fmt.Errorf("prepare config dir: %w", err)
 	}
-	pkiDir = filepath.Join(cleanConfigDir, "pki")
-	if err := pki.EnsureDir(pkiDir); err != nil {
+	if err := pki.EnsureDir(paths.pkiDir); err != nil {
 		return "", "", fmt.Errorf("prepare pki dir: %w", err)
 	}
 
-	caPath := filepath.Join(pkiDir, "ca.crt")
-	certPath := filepath.Join(pkiDir, "node.crt")
-	keyPath := filepath.Join(pkiDir, "node.key")
-
-	if err := pki.WriteSecretFile(caPath, res.CACertPEM); err != nil {
+	if err := pki.WriteSecretFile(paths.caPath, res.CACertPEM); err != nil {
 		return "", "", fmt.Errorf("write ca.crt: %w", err)
 	}
-	if err := pki.WriteSecretFile(keyPath, res.NodeKeyPEM); err != nil {
+	if err := pki.WriteSecretFile(paths.keyPath, res.NodeKeyPEM); err != nil {
 		return "", "", fmt.Errorf("write node.key: %w", err)
 	}
-	if err := pki.WriteSecretFile(certPath, res.NodeCertPEM); err != nil {
+	if err := pki.WriteSecretFile(paths.certPath, res.NodeCertPEM); err != nil {
 		return "", "", fmt.Errorf("write node.crt: %w", err)
 	}
 
-	cfgPath = jf.configOut
-	if cfgPath == "" {
-		cfgPath = filepath.Join(cleanConfigDir, "agent.json")
-	}
-	cfgPath = filepath.Clean(cfgPath)
-
-	runtimeDir := filepath.Join(cleanDataDir, "runtime")
+	runtimeDir := filepath.Join(paths.dataDir, "runtime")
 	agentCfg := AgentConfig{
 		Mode:                   agentModeReverse,
 		ControlPlaneAddr:       jf.serverURL,
 		TunnelKeepaliveSec:     defaultJoinTunnelKeepaliveSec,
 		Role:                   "node",
 		CoreType:               agent.CoreTypeNone,
-		DataDir:                cleanDataDir,
-		StatePath:              filepath.Join(cleanDataDir, "state.json"),
-		CoresDir:               filepath.Join(cleanDataDir, "cores"),
+		DataDir:                paths.dataDir,
+		StatePath:              filepath.Join(paths.dataDir, "state.json"),
+		CoresDir:               filepath.Join(paths.dataDir, "cores"),
 		RuntimeDir:             runtimeDir,
-		LogsDir:                filepath.Join(cleanDataDir, "logs"),
-		TLSCertsDir:            filepath.Join(cleanDataDir, "tls-certs"),
-		CACertPath:             caPath,
+		LogsDir:                filepath.Join(paths.dataDir, "logs"),
+		TLSCertsDir:            filepath.Join(paths.dataDir, "tls-certs"),
+		CACertPath:             paths.caPath,
 		MirrorCacheEnabled:     true,
 		MirrorCacheStaleTTLSec: int(agent.DefaultMirrorCacheStaleTTL / time.Second),
 		MirrorCacheMaxEntries:  agent.DefaultMirrorCacheMaxEntries,
 		MirrorCacheMaxBytes:    int(agent.DefaultMirrorCacheMaxBytes),
-		ServerCertPath:         certPath,
-		ServerKeyPath:          keyPath,
+		ServerCertPath:         paths.certPath,
+		ServerKeyPath:          paths.keyPath,
 		XrayConfigPath:         filepath.Join(runtimeDir, agent.CoreTypeXray, "config.json"),
 		XrayLastGoodPath:       filepath.Join(runtimeDir, agent.CoreTypeXray, "last-good.json"),
 		XrayBin:                "xray",
@@ -293,10 +364,10 @@ func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (cfgPath, p
 		return "", "", fmt.Errorf("marshal agent config: %w", err)
 	}
 	rawCfg = append(rawCfg, '\n')
-	if err := pki.WriteSecretFile(cfgPath, rawCfg); err != nil {
+	if err := pki.WriteSecretFile(paths.cfgPath, rawCfg); err != nil {
 		return "", "", fmt.Errorf("write agent config: %w", err)
 	}
-	return cfgPath, pkiDir, nil
+	return paths.cfgPath, paths.pkiDir, nil
 }
 
 func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, stderr io.Writer) error {

@@ -1630,3 +1630,237 @@ func TestParseServeConfigMirrorCacheSettingsAndWiring(t *testing.T) {
 	_, err = parseServeConfig([]string{"--config", zeroTTLFile}, noEnv, &errBuf)
 	require.Error(t, err)
 }
+
+type countingListener struct {
+	net.Listener
+	count atomic.Int32
+}
+
+func (l *countingListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err == nil {
+		l.count.Add(1)
+	}
+	return conn, err
+}
+
+func TestRunJoinPreflightPreventsEnrollmentOnBadOutputPaths(t *testing.T) {
+	dir := t.TempDir()
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	srvCert, err := pki.IssueTunnelServerCert(ca, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil)
+	require.NoError(t, err)
+	caFP := pki.CertFingerprintSHA256(ca.Cert)
+
+	reg := tunnel.NewRegistry(nil, nil)
+	srv, err := tunnel.NewServer(tunnel.ServerConfig{
+		Registry:      reg,
+		CACertPEM:     ca.CertPEM,
+		ServerCertPEM: srvCert.CertPEM,
+		ServerKeyPEM:  srvCert.KeyPEM,
+		ResolveNode: func(context.Context, string) (int64, error) {
+			return 0, os.ErrNotExist
+		},
+		EnrollHandler: func(_ context.Context, _ tunnel.EnrollRequest, _ string) (*tunnel.EnrollResponse, int, string, error) {
+			return nil, http.StatusInternalServerError, "unexpected_enroll", os.ErrInvalid
+		},
+	})
+	require.NoError(t, err)
+
+	baseLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	ln := &countingListener{Listener: baseLn}
+	srvCtx, cancelSrv := context.WithCancel(context.Background())
+	srvErrCh := make(chan error, 1)
+	go func() { srvErrCh <- srv.Serve(srvCtx, ln) }()
+	defer func() {
+		cancelSrv()
+		assert.NoError(t, <-srvErrCh)
+	}()
+
+	serverURL := "tls://" + ln.Addr().String()
+	dataDir := filepath.Join(dir, "data")
+	noEnv := func(string) string { return "" }
+	nonRoot := func() int { return 1000 }
+
+	invokeExpectNoEnroll := func(t *testing.T, args []string) error {
+		t.Helper()
+		var outBuf, errBuf bytes.Buffer
+		before := ln.count.Load()
+		err := runJoinWithEUID(context.Background(), args, noEnv, nonRoot, &outBuf, &errBuf)
+		assert.Equal(t, before, ln.count.Load(), "enroll server must receive 0 connections")
+		return err
+	}
+
+	t.Run("unwritable_config_dir", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("permission mode 0500 is bypassed as root")
+		}
+		cfgDir := filepath.Join(dir, "ro-config-dir")
+		require.NoError(t, os.Mkdir(cfgDir, 0o700))
+		require.NoError(t, os.Chmod(cfgDir, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(cfgDir, 0o700) })
+
+		err := invokeExpectNoEnroll(t, []string{
+			"--server", serverURL,
+			"--token", "wgj_preflight_ro_dir",
+			"--ca-sha256", caFP,
+			"--config-dir", cfgDir,
+			"--data-dir", dataDir,
+		})
+		require.ErrorIs(t, err, os.ErrPermission)
+		assert.Contains(t, err.Error(), cfgDir)
+		assert.Contains(t, err.Error(), "cannot write")
+		assert.Contains(t, err.Error(), "0700")
+		assert.Contains(t, err.Error(), "waygate-agent")
+		assert.NotContains(t, err.Error(), ".waygate-preflight-")
+	})
+
+	t.Run("unwritable_config_out_parent", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("permission mode 0500 is bypassed as root")
+		}
+		cfgDir := filepath.Join(dir, "writable-cfg-dir-for-out")
+		require.NoError(t, os.Mkdir(cfgDir, 0o700))
+		require.NoError(t, os.Chmod(cfgDir, 0o700))
+
+		roOutParent := filepath.Join(dir, "ro-out-parent")
+		require.NoError(t, os.Mkdir(roOutParent, 0o700))
+		require.NoError(t, os.Chmod(roOutParent, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(roOutParent, 0o700) })
+
+		cfgOut := filepath.Join(roOutParent, "agent.json")
+		err := invokeExpectNoEnroll(t, []string{
+			"--server", serverURL,
+			"--token", "wgj_preflight_ro_out",
+			"--ca-sha256", caFP,
+			"--config-dir", cfgDir,
+			"--config-out", cfgOut,
+			"--data-dir", dataDir,
+		})
+		require.ErrorIs(t, err, os.ErrPermission)
+		assert.Contains(t, err.Error(), roOutParent)
+		assert.NotContains(t, err.Error(), cfgOut)
+		assert.Contains(t, err.Error(), "cannot write")
+		assert.Contains(t, err.Error(), "0700")
+		assert.Contains(t, err.Error(), "waygate-agent")
+		assert.NotContains(t, err.Error(), ".waygate-preflight-")
+	})
+
+	t.Run("insecure_mode_0755_config_dir", func(t *testing.T) {
+		cfgDir := filepath.Join(dir, "insecure-cfg-dir")
+		require.NoError(t, os.Mkdir(cfgDir, 0o700))
+		require.NoError(t, os.Chmod(cfgDir, 0o755))
+
+		err := invokeExpectNoEnroll(t, []string{
+			"--server", serverURL,
+			"--token", "wgj_preflight_0755",
+			"--ca-sha256", caFP,
+			"--config-dir", cfgDir,
+			"--data-dir", dataDir,
+		})
+		require.ErrorIs(t, err, pki.ErrInsecurePermissions)
+		assert.Contains(t, err.Error(), cfgDir)
+		assert.Contains(t, err.Error(), "0700")
+		assert.Contains(t, err.Error(), "before enroll")
+		assert.NotContains(t, agent.SanitizeError(err), "[redacted]")
+	})
+
+	t.Run("symlink_config_out", func(t *testing.T) {
+		cfgDir := filepath.Join(dir, "sym-out-cfg-dir")
+		require.NoError(t, os.Mkdir(cfgDir, 0o700))
+		require.NoError(t, os.Chmod(cfgDir, 0o700))
+
+		target := filepath.Join(cfgDir, "target.json")
+		require.NoError(t, os.WriteFile(target, []byte("{}"), 0o600))
+		cfgOut := filepath.Join(cfgDir, "agent.json")
+		require.NoError(t, os.Symlink(target, cfgOut))
+
+		err := invokeExpectNoEnroll(t, []string{
+			"--server", serverURL,
+			"--token", "wgj_preflight_sym_out",
+			"--ca-sha256", caFP,
+			"--config-dir", cfgDir,
+			"--config-out", cfgOut,
+			"--data-dir", dataDir,
+		})
+		require.ErrorIs(t, err, pki.ErrSymlink)
+		assert.Contains(t, err.Error(), cfgOut)
+	})
+
+	t.Run("symlink_node_key", func(t *testing.T) {
+		cfgDir := filepath.Join(dir, "sym-key-cfg-dir")
+		pkiDir := filepath.Join(cfgDir, "pki")
+		require.NoError(t, os.MkdirAll(pkiDir, 0o700))
+		require.NoError(t, os.Chmod(cfgDir, 0o700))
+		require.NoError(t, os.Chmod(pkiDir, 0o700))
+
+		target := filepath.Join(pkiDir, "target.key")
+		require.NoError(t, os.WriteFile(target, []byte("dummy"), 0o600))
+		nodeKey := filepath.Join(pkiDir, "node.key")
+		require.NoError(t, os.Symlink(target, nodeKey))
+
+		err := invokeExpectNoEnroll(t, []string{
+			"--server", serverURL,
+			"--token", "wgj_preflight_sym_key",
+			"--ca-sha256", caFP,
+			"--config-dir", cfgDir,
+			"--data-dir", dataDir,
+		})
+		require.ErrorIs(t, err, pki.ErrSymlink)
+		assert.Contains(t, err.Error(), nodeKey)
+	})
+
+	t.Run("cli_run_stderr_not_truncated", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("permission mode 0500 is bypassed as root")
+		}
+		unwritableDir := filepath.Join(dir, "long-config-dir", "waygate-agent")
+		require.NoError(t, os.MkdirAll(unwritableDir, 0o700))
+		require.NoError(t, os.Chmod(filepath.Dir(unwritableDir), 0o700))
+		require.NoError(t, os.Chmod(unwritableDir, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(unwritableDir, 0o700) })
+
+		var stdout, stderr bytes.Buffer
+		before := ln.count.Load()
+		exitCode := run([]string{
+			"join",
+			"--server", serverURL,
+			"--token", "wgj_preflight_cli_stderr",
+			"--ca-sha256", caFP,
+			"--config-dir", unwritableDir,
+		}, &stdout, &stderr)
+		assert.Equal(t, 1, exitCode)
+		assert.Equal(t, before, ln.count.Load(), "enroll server must receive 0 connections")
+		errText := stderr.String()
+		assert.Contains(t, errText, "cannot write")
+		assert.Contains(t, errText, unwritableDir)
+		assert.Contains(t, errText, "0700")
+		assert.Contains(t, errText, "waygate-agent")
+		assert.NotContains(t, errText, ".waygate-preflight-")
+		assert.NotContains(t, errText, "[redacted]")
+	})
+
+	t.Run("cli_run_insecure_mode_not_redacted", func(t *testing.T) {
+		insecureDir := filepath.Join(dir, "insecure-cli-dir")
+		require.NoError(t, os.Mkdir(insecureDir, 0o700))
+		require.NoError(t, os.Chmod(insecureDir, 0o755))
+
+		var stdout, stderr bytes.Buffer
+		before := ln.count.Load()
+		exitCode := run([]string{
+			"join",
+			"--server", serverURL,
+			"--token", "wgj_preflight_cli_mode",
+			"--ca-sha256", caFP,
+			"--config-dir", insecureDir,
+		}, &stdout, &stderr)
+		assert.Equal(t, 1, exitCode)
+		assert.Equal(t, before, ln.count.Load(), "enroll server must receive 0 connections")
+		errText := stderr.String()
+		assert.Contains(t, errText, "insecure mode")
+		assert.Contains(t, errText, insecureDir)
+		assert.Contains(t, errText, "0700")
+		assert.NotContains(t, errText, "[redacted]")
+	})
+}

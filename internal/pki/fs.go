@@ -28,6 +28,111 @@ func EnsureDir(dir string) error {
 	return ensureDirNoSymlink(filepath.Clean(dir))
 }
 
+// CheckWritableDir verifies without creating dir that existing path components
+// are non-symlink directories (except allowed Darwin system symlinks), that dir
+// itself has mode 0700 if it already exists, and that the nearest existing
+// directory allows creating and removing a mode-0600 file.
+func CheckWritableDir(dir string) error {
+	if strings.TrimSpace(dir) == "" || strings.ContainsRune(dir, 0) {
+		return fmt.Errorf("%w: invalid directory path", ErrInvalidConfig)
+	}
+	clean := filepath.Clean(dir)
+	components, cur := splitPathComponents(clean)
+	nearestDir := cur
+	if nearestDir == "" {
+		nearestDir = "."
+	}
+
+	targetExists := true
+	for _, part := range components {
+		if cur == "" {
+			cur = part
+		} else {
+			cur = filepath.Join(cur, part)
+		}
+		info, err := os.Lstat(cur)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				targetExists = false
+				break
+			}
+			return err
+		}
+		if err := verifyExistingDirComponent(cur, info); err != nil {
+			return err
+		}
+		nearestDir = cur
+	}
+	if targetExists {
+		if err := verifyLeafDir(clean); err != nil {
+			return err
+		}
+	}
+	return probeDirWritable(nearestDir)
+}
+
+// CheckWritableSecretFile verifies without creating path or its missing parent
+// directories that path is valid, its parent passes CheckWritableDir, and any
+// existing entry at path is a regular non-symlink file.
+func CheckWritableSecretFile(path string) error {
+	clean, err := validateFilePath(path)
+	if err != nil {
+		return err
+	}
+	if err := CheckWritableDir(filepath.Dir(clean)); err != nil {
+		return err
+	}
+	return verifyTargetRegularOrMissing(clean)
+}
+
+func verifyTargetRegularOrMissing(clean string) error {
+	info, err := os.Lstat(clean)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(clean))
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: target path is not a regular file", ErrInvalidConfig)
+	}
+	return nil
+}
+
+func probeDirWritable(dir string) error {
+	var randBuf [12]byte
+	if _, err := io.ReadFull(rand.Reader, randBuf[:]); err != nil {
+		return fmt.Errorf("pki: preflight temp name entropy failed: %w", err)
+	}
+	tmpPath := filepath.Join(dir, ".waygate-preflight-"+hex.EncodeToString(randBuf[:]))
+
+	//nolint:gosec // G304: dir was verified symlink-free and tmpPath uses random suffix with O_CREATE|O_EXCL|O_NOFOLLOW.
+	f, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL|openNoFollow, fileMode)
+	if err != nil {
+		return stripPreflightPathErr(dir, err)
+	}
+	closeErr := f.Close()
+	rmErr := os.Remove(tmpPath)
+	if closeErr != nil {
+		return stripPreflightPathErr(dir, closeErr)
+	}
+	if rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+		return stripPreflightPathErr(dir, rmErr)
+	}
+	return nil
+}
+
+func stripPreflightPathErr(dir string, err error) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return fmt.Errorf("pki: directory not writable %s: %w", dir, pe.Err)
+	}
+	return err
+}
+
 // WriteSecretFile atomically writes data to path with mode 0600 inside a 0700
 // directory, strictly refusing symlinks on parent directories or target path.
 func WriteSecretFile(path string, data []byte) error {
@@ -45,15 +150,8 @@ func WriteSecretFile(path string, data []byte) error {
 	}
 
 	// Refuse overwriting an existing symlink or directory.
-	if info, lerr := os.Lstat(clean); lerr == nil {
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(clean))
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("%w: target path is not a regular file", ErrInvalidConfig)
-		}
-	} else if !errors.Is(lerr, os.ErrNotExist) {
-		return lerr
+	if err := verifyTargetRegularOrMissing(clean); err != nil {
+		return err
 	}
 
 	tmpPath, err := writeTempFile(dir, filepath.Base(clean), data)
@@ -67,15 +165,8 @@ func WriteSecretFile(path string, data []byte) error {
 	}()
 
 	// Re-check target immediately before rename to narrow any TOCTOU window.
-	if info, lerr := os.Lstat(clean); lerr == nil {
-		if info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(clean))
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("%w: target path is not a regular file", ErrInvalidConfig)
-		}
-	} else if !errors.Is(lerr, os.ErrNotExist) {
-		return lerr
+	if err := verifyTargetRegularOrMissing(clean); err != nil {
+		return err
 	}
 
 	if err := os.Rename(tmpPath, clean); err != nil {
