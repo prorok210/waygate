@@ -102,7 +102,7 @@ export function validateSafeName(value: string): string | null {
   return null;
 }
 
-function parseIPv4Octets(ip: string): [number, number, number, number] | null {
+export function parseIPv4Octets(ip: string): [number, number, number, number] | null {
   const parts = ip.split('.');
   if (parts.length !== 4) return null;
   const nums: number[] = [];
@@ -124,7 +124,7 @@ function isForbiddenAgentIPv4(octets: [number, number, number, number]): boolean
   return false;
 }
 
-function isValidIPv6Syntax(ip: string): boolean {
+export function isValidIPv6Syntax(ip: string): boolean {
   if (!ip || ip.includes('%') || ip.includes('.')) return false;
   const halves = ip.split('::');
   if (halves.length > 2) return false;

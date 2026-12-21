@@ -17,8 +17,11 @@ import { useI18n } from '@/i18n';
 import { cloneConfigObject, updateTopConfigField } from '../../model/nodeCoreModel';
 import { formatNodePortError } from '../../model/nodeNumericValidation';
 import { parseSingboxClientInbounds, resolveSingboxGlobalValues } from '../../model/singboxModel';
-import { formatSingboxCoverTlsPortError, isValidRealityHostPort } from '../../model/singboxRealityValidation';
-import { isDomainHostname } from '../../model/clientInboundsModel';
+import {
+  formatSingboxCoverTlsPortError,
+  formatSingboxRealityDestError,
+  formatSingboxRealitySniError,
+} from '../../model/singboxRealityValidation';
 import { UnsignedIntInput } from './NumericFieldInput';
 
 function truncateKey(value: string, head = 16, tail = 6): string {
@@ -63,16 +66,8 @@ export function SingboxTransitIdentitySection({
     coreConfig.transit_port !== undefined
       ? formatNodePortError(values.transit_port, t, { forbidApiPort: true })
       : undefined;
-  const realitySniTrimmed = values.reality_sni.trim();
-  const realitySniErr =
-    realitySniTrimmed && !isDomainHostname(realitySniTrimmed)
-      ? t('cores.singboxForm.validationRealitySni')
-      : undefined;
-  const realityDestTrimmed = values.reality_dest.trim();
-  const realityDestErr =
-    values.reality_mode === 'external' && realityDestTrimmed && !isValidRealityHostPort(realityDestTrimmed)
-      ? t('cores.singboxForm.validationRealityDest')
-      : undefined;
+  const realitySniErr = formatSingboxRealitySniError(values.reality_sni, t);
+  const realityDestErr = formatSingboxRealityDestError(values.reality_dest, values.reality_mode, t);
   const coverTlsPortErr = formatSingboxCoverTlsPortError(
     values.cover_tls_port,
     {

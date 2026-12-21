@@ -344,9 +344,15 @@ func validateSingboxNodeCoverPortCollisions(cfg *SingboxCoreConfig) error {
 	if cfg.CoverTLSPort <= 0 || (cfg.RealityMode != "" && cfg.RealityMode != RealityModeSelfSteal) {
 		return nil
 	}
-	for _, inb := range cfg.ClientInbounds {
-		if inb.EffectiveEnabled() && SingboxInboundNetwork(inb.Protocol) == "tcp" && inb.Port == cfg.CoverTLSPort {
-			return fmt.Errorf("xray: singbox cover_tls_port %d collides with client_inbound %q", cfg.CoverTLSPort, inb.Tag)
+	if len(cfg.ClientInbounds) == 0 {
+		if cfg.CoverTLSPort == DefaultPublicPort {
+			return fmt.Errorf("xray: singbox cover_tls_port %d collides with default client inbound (%d)", cfg.CoverTLSPort, DefaultPublicPort)
+		}
+	} else {
+		for _, inb := range cfg.ClientInbounds {
+			if inb.EffectiveEnabled() && SingboxInboundNetwork(inb.Protocol) == "tcp" && inb.Port == cfg.CoverTLSPort {
+				return fmt.Errorf("xray: singbox cover_tls_port %d collides with client_inbound %q", cfg.CoverTLSPort, inb.Tag)
+			}
 		}
 	}
 	for _, tin := range cfg.TransitInbounds {

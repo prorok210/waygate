@@ -187,6 +187,30 @@ export const SingboxExternalReality = meta.story({
   },
 });
 
+const singboxRealityValidationErrorConfig: Record<string, unknown> = {
+  ...singboxConfig,
+  reality_mode: 'self_steal',
+  reality_sni: '198.51.100.1',
+  cover_tls_port: 10085,
+};
+
+export const SingboxRealityValidationError = meta.story({
+  beforeEach({ msw }) {
+    msw.use(...withCoreConfigHandler(singboxRealityValidationErrorConfig, 'singbox'));
+  },
+  args: {
+    initialDriver: 'singbox',
+    node: {
+      ...primaryNode,
+      core_type: 'singbox',
+      reality_mode: 'self_steal',
+      reality_sni: '198.51.100.1',
+      cover_tls_port: 10085,
+      core_config: singboxRealityValidationErrorConfig,
+    },
+  },
+});
+
 export const SingboxEmptyInbounds = meta.story({
   beforeEach({ msw }) {
     msw.use(...withCoreConfigHandler({ log_level: 'warn', transit_port: 8444 }, 'singbox'));

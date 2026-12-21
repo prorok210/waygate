@@ -526,6 +526,26 @@ describe('singboxModel', () => {
       validateSingboxConfig(
         {
           reality_mode: 'self_steal',
+          cover_tls_port: 443,
+        },
+        passthroughT,
+      ),
+    ).toContain('validationCoverTlsPortCollision');
+
+    expect(
+      validateSingboxConfig(
+        {
+          reality_mode: 'external',
+          cover_tls_port: 443,
+        },
+        passthroughT,
+      ),
+    ).toBeNull();
+
+    expect(
+      validateSingboxConfig(
+        {
+          reality_mode: 'self_steal',
           cover_tls_port: 8445,
           transit_inbounds: [{ tag: 'tr-8445', port: 8445, transport: 'vision' }],
         },

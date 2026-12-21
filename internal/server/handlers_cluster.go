@@ -2861,16 +2861,20 @@ func syncSingboxNodeCoreAndLegacy(node *store.Node, normJSON, rawSubmittedJSON s
 
 func applySingboxLegacyMask(node *store.Node, cfg *core.SingboxCoreConfig, mask legacyNodeFieldMask) {
 	if mask.RealityMode {
-		cfg.RealityMode = node.RealityMode
+		cfg.RealityMode = strings.ToLower(strings.TrimSpace(node.RealityMode))
 	}
 	if mask.RealitySNI {
 		cfg.RealitySNI = node.RealitySNI
 	}
 	if mask.RealityDest {
 		cfg.RealityDest = node.RealityDest
+	} else if mask.RealityMode && cfg.RealityMode == xray.RealityModeSelfSteal {
+		cfg.RealityDest = ""
 	}
 	if mask.CoverTLSPort {
 		cfg.CoverTLSPort = node.CoverTLSPort
+	} else if mask.RealityMode && cfg.RealityMode == xray.RealityModeExternal {
+		cfg.CoverTLSPort = 0
 	}
 }
 

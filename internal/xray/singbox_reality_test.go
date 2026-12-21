@@ -84,6 +84,11 @@ func TestSingboxCoreConfigRealityValidationAndNormalization(t *testing.T) {
 			want: "client_inbound",
 		},
 		{
+			name: "cover port default 443 collision when client_inbounds empty",
+			raw:  `{"cover_tls_port":443}`,
+			want: "default client inbound",
+		},
+		{
 			name: "cover port enabled transit inbound collision",
 			raw: `{
 				"cover_tls_port": 8445,

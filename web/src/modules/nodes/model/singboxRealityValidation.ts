@@ -2,25 +2,11 @@ import type { SingboxInboundConfig } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { XRAY_API_PORT, isDomainHostname } from './clientInboundsModel';
 import { isRecord } from './nodeCoreModel';
-import { SINGBOX_CLASH_API_PORT } from './transitInboundsModel';
+import { isValidIPv6Syntax, parseIPv4Octets } from './nodeValidation';
+
+export const SINGBOX_CLASH_API_PORT = 9090;
 
 const PORT_DIGITS_RE = /^[1-9][0-9]{0,4}$/;
-const IPV4_PART_RE = /^(?:0|[1-9][0-9]{0,2})$/;
-
-function isValidIPv4Literal(host: string): boolean {
-  const parts = host.split('.');
-  if (parts.length !== 4) return false;
-  return parts.every((p) => IPV4_PART_RE.test(p) && Number(p) <= 255);
-}
-
-function isValidIPv6Literal(host: string): boolean {
-  if (!host.includes(':') || host.includes('%') || /[^0-9a-fA-F:.]/.test(host)) {
-    return false;
-  }
-  const halves = host.split('::');
-  if (halves.length > 2) return false;
-  return true;
-}
 
 export function isValidRealityHostPort(raw: string): boolean {
   const trimmed = raw.trim();
@@ -34,13 +20,13 @@ export function isValidRealityHostPort(raw: string): boolean {
     if (closeIdx <= 1) return false;
     host = trimmed.slice(1, closeIdx);
     portStr = trimmed.slice(closeIdx + 2);
-    if (!isValidIPv6Literal(host)) return false;
+    if (!isValidIPv6Syntax(host)) return false;
   } else {
     const colonIdx = trimmed.lastIndexOf(':');
     if (colonIdx <= 0 || trimmed.indexOf(':') !== colonIdx) return false;
     host = trimmed.slice(0, colonIdx);
     portStr = trimmed.slice(colonIdx + 1);
-    if (!isDomainHostname(host) && !isValidIPv4Literal(host)) return false;
+    if (!isDomainHostname(host) && !parseIPv4Octets(host)) return false;
   }
   if (!PORT_DIGITS_RE.test(portStr)) return false;
   const port = Number(portStr);
@@ -52,11 +38,17 @@ function findEnabledSingboxInboundCollision(
   clientInbounds: readonly SingboxInboundConfig[],
   coreConfig: Record<string, unknown>,
 ): boolean {
-  for (const ib of clientInbounds) {
-    const p = ib.protocol.trim().toLowerCase();
-    const isTcp = p !== 'hysteria2' && p !== 'tuic';
-    if (ib.enabled !== false && isTcp && ib.port === port) {
+  if (clientInbounds.length === 0) {
+    if (port === 443) {
       return true;
+    }
+  } else {
+    for (const ib of clientInbounds) {
+      const p = ib.protocol.trim().toLowerCase();
+      const isTcp = p !== 'hysteria2' && p !== 'tuic';
+      if (ib.enabled !== false && isTcp && ib.port === port) {
+        return true;
+      }
     }
   }
   if (Array.isArray(coreConfig.transit_inbounds)) {
@@ -67,6 +59,29 @@ function findEnabledSingboxInboundCollision(
     }
   }
   return false;
+}
+
+export function formatSingboxRealitySniError(sni: string, t: TranslateFn): string | undefined {
+  const trimmed = sni.trim();
+  if (trimmed && !isDomainHostname(trimmed)) {
+    return t('cores.singboxForm.validationRealitySni');
+  }
+  return undefined;
+}
+
+export function formatSingboxRealityDestError(
+  dest: string,
+  realityMode: 'self_steal' | 'external',
+  t: TranslateFn,
+): string | undefined {
+  if (realityMode !== 'external') {
+    return undefined;
+  }
+  const trimmed = dest.trim();
+  if (trimmed && !isValidRealityHostPort(trimmed)) {
+    return t('cores.singboxForm.validationRealityDest');
+  }
+  return undefined;
 }
 
 export function formatSingboxCoverTlsPortError(
@@ -109,26 +124,23 @@ export function validateSingboxNodeReality(
   coreConfig: Record<string, unknown>,
   t: TranslateFn,
 ): string | null {
-  const sni = params.reality_sni.trim();
-  if (sni && !isDomainHostname(sni)) {
-    return t('cores.singboxForm.validationRealitySni');
+  const sniErr = formatSingboxRealitySniError(params.reality_sni, t);
+  if (sniErr) {
+    return sniErr;
   }
   if (params.reality_mode === 'external') {
-    const dest = params.reality_dest.trim();
-    if (dest && !isValidRealityHostPort(dest)) {
-      return t('cores.singboxForm.validationRealityDest');
-    }
-    return null;
+    return formatSingboxRealityDestError(params.reality_dest, params.reality_mode, t) ?? null;
   }
-  const coverErr = formatSingboxCoverTlsPortError(
-    params.cover_tls_port,
-    {
-      realityMode: params.reality_mode,
-      transitPort: params.transit_port,
-      clientInbounds,
-      coreConfig,
-    },
-    t,
+  return (
+    formatSingboxCoverTlsPortError(
+      params.cover_tls_port,
+      {
+        realityMode: params.reality_mode,
+        transitPort: params.transit_port,
+        clientInbounds,
+        coreConfig,
+      },
+      t,
+    ) ?? null
   );
-  return coverErr ?? null;
 }

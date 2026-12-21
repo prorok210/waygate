@@ -225,11 +225,8 @@ func (d *SingboxDriver) ValidateNode(nc NodeContext) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := ParseSingboxCoreConfig(nc.EffectiveCoreConfigJSON())
+	cfg, err := SingboxCoreConfigFromNode(nc.NormalizedNode())
 	if err != nil {
-		return err
-	}
-	if err := validateSingboxNodeCoverPortCollisions(nc, &cfg); err != nil {
 		return err
 	}
 	if _, err := xray.ExtractNodeManagedTLSSpecs(nc.NormalizedNode()); err != nil {
@@ -342,21 +339,6 @@ func extractJSONObjectKeys(raw string) map[string]struct{} {
 		keys[k] = struct{}{}
 	}
 	return keys
-}
-
-func validateSingboxNodeCoverPortCollisions(nc NodeContext, cfg *SingboxCoreConfig) error {
-	if cfg.CoverTLSPort > 0 || cfg.RealityMode == xray.RealityModeExternal {
-		return nil
-	}
-	if nc.Node.CoverTLSPort <= 0 || (nc.Node.RealityMode != "" && nc.Node.RealityMode != xray.RealityModeSelfSteal) {
-		return nil
-	}
-	for _, tin := range cfg.TransitInbounds {
-		if tin.EffectiveEnabled() && tin.Port == nc.Node.CoverTLSPort {
-			return fmt.Errorf("core: singbox transit_inbound %q port %d collides with node cover_tls_port (%d)", tin.Tag, tin.Port, nc.Node.CoverTLSPort)
-		}
-	}
-	return nil
 }
 
 // ManagedTLSSpecs returns deduplicated managed ACME TLS certificate specs declared on a sing-box node.

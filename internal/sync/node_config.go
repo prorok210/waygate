@@ -758,31 +758,7 @@ func applyCandidateNodeOverrides(
 }
 
 func syncCandidateSingboxNode(candidateNode *store.Node, rawSubmittedJSON string) error {
-	tempNC := xray.NodeConfig{
-		ID:               candidateNode.ID,
-		Name:             candidateNode.Name,
-		CoreType:         candidateNode.CoreType,
-		CoreConfigJSON:   candidateNode.CoreConfigJSON,
-		ConfigMode:       candidateNode.ConfigMode,
-		PublicIPv4:       candidateNode.PublicIPv4,
-		PublicIPv6:       candidateNode.PublicIPv6,
-		PublicDomain:     candidateNode.PublicDomain,
-		PublishIPv6:      candidateNode.PublishIPv6,
-		WGIP:             candidateNode.WGIP,
-		RealityMode:      candidateNode.RealityMode,
-		RealitySNI:       candidateNode.RealitySNI,
-		RealityDest:      candidateNode.RealityDest,
-		CoverTLSPort:     candidateNode.CoverTLSPort,
-		ExitSNIMux:       candidateNode.ExitSNIMux,
-		DirectPort:       candidateNode.DirectPort,
-		TransitPort:      candidateNode.TransitPort,
-		ClientTransport:  candidateNode.ClientTransport,
-		TransitTransport: candidateNode.TransitTransport,
-		RealityPublicKey: candidateNode.RealityPublicKey,
-		RealityShortID:   candidateNode.RealityShortID,
-		HostLabelBase:    candidateNode.HostLabelBase,
-		Enabled:          candidateNode.Enabled,
-	}
+	tempNC := storeNodeToXrayNodeConfig(*candidateNode)
 	sbCfg, sberr := core.MergeSingboxCoreConfigFromNode(tempNC, rawSubmittedJSON)
 	if sberr != nil {
 		return fmt.Errorf("%w: %w", ErrConfigValidation, sberr)
@@ -799,31 +775,7 @@ func syncCandidateSingboxNode(candidateNode *store.Node, rawSubmittedJSON string
 }
 
 func syncCandidateXrayNode(candidateNode *store.Node) error {
-	tempNC := xray.NodeConfig{
-		ID:               candidateNode.ID,
-		Name:             candidateNode.Name,
-		CoreType:         candidateNode.CoreType,
-		CoreConfigJSON:   candidateNode.CoreConfigJSON,
-		ConfigMode:       candidateNode.ConfigMode,
-		PublicIPv4:       candidateNode.PublicIPv4,
-		PublicIPv6:       candidateNode.PublicIPv6,
-		PublicDomain:     candidateNode.PublicDomain,
-		PublishIPv6:      candidateNode.PublishIPv6,
-		WGIP:             candidateNode.WGIP,
-		RealityMode:      candidateNode.RealityMode,
-		RealitySNI:       candidateNode.RealitySNI,
-		RealityDest:      candidateNode.RealityDest,
-		CoverTLSPort:     candidateNode.CoverTLSPort,
-		ExitSNIMux:       candidateNode.ExitSNIMux,
-		DirectPort:       candidateNode.DirectPort,
-		TransitPort:      candidateNode.TransitPort,
-		ClientTransport:  candidateNode.ClientTransport,
-		TransitTransport: candidateNode.TransitTransport,
-		RealityPublicKey: candidateNode.RealityPublicKey,
-		RealityShortID:   candidateNode.RealityShortID,
-		HostLabelBase:    candidateNode.HostLabelBase,
-		Enabled:          candidateNode.Enabled,
-	}
+	tempNC := storeNodeToXrayNodeConfig(*candidateNode)
 	xCfg, xerr := core.XrayCoreConfigFromNode(tempNC)
 	if xerr != nil {
 		return fmt.Errorf("%w: %w", ErrConfigValidation, xerr)

@@ -17,7 +17,8 @@ import {
   resolveNodeOccupiedPorts,
 } from './clientInboundsModel';
 import { cloneConfigObject, isRecord } from './nodeCoreModel';
-import { parseSingboxClientInbounds, isSingboxInboundUDP } from './singboxModel';
+import { parseSingboxClientInbounds, isSingboxInboundUDP, resolveSingboxGlobalValues } from './singboxModel';
+import { SINGBOX_CLASH_API_PORT } from './singboxRealityValidation';
 import {
   type AnytlsTransitDraftFields,
   type AnytlsTransitFieldErrors,
@@ -30,7 +31,7 @@ import { normalizeTlsCertSource, resolveEffectiveInboundTlsCertSource } from './
 export type TransitInboundProtocol = 'vless' | 'anytls';
 
 export const MAX_TRANSIT_INBOUNDS = 16;
-export const SINGBOX_CLASH_API_PORT = 9090;
+export { SINGBOX_CLASH_API_PORT };
 
 const RESERVED_TRANSIT_EXACT = new Set(['v4', 'v6', 'wg', 'wg-tcp']);
 const RESERVED_TRANSIT_SUFFIXES = ['-v4', '-v6', '-wg', '-wg-tcp'] as const;
@@ -385,7 +386,8 @@ export function resolveTransitOccupiedPorts(
     return { primaryTransitPort: occ.transitPort, clientPorts, otherTransitPorts, coverPorts };
   }
 
-  const primaryTransitPort = asPosInt(coreConfig.transit_port) || node?.transit_port || 8444;
+  const sbGlobals = resolveSingboxGlobalValues(coreConfig, node);
+  const primaryTransitPort = sbGlobals.transit_port;
   const sbClientInbounds = parseSingboxClientInbounds(coreConfig);
   if (sbClientInbounds.length === 0) {
     clientPorts.add(443);
@@ -407,13 +409,8 @@ export function resolveTransitOccupiedPorts(
       }
     }
   }
-  if (
-    node &&
-    (!node.reality_mode || node.reality_mode === 'self_steal') &&
-    typeof node.cover_tls_port === 'number' &&
-    node.cover_tls_port > 0
-  ) {
-    coverPorts.add(node.cover_tls_port);
+  if (sbGlobals.reality_mode === 'self_steal' && sbGlobals.cover_tls_port > 0) {
+    coverPorts.add(sbGlobals.cover_tls_port);
   }
   return { primaryTransitPort, clientPorts, otherTransitPorts, coverPorts };
 }
