@@ -11437,7 +11437,7 @@ copied: boolean
 
 error: string | null
 
-generated: { ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null
+generated: { ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; manual_join_command?: string | undefined; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null
 
 isExpired: boolean
 
@@ -11485,6 +11485,7 @@ remainingSec: number</code></pre>
       server_url: &#39;tls://tunnel.example.com:9443&#39;,
       ca_sha256: SAMPLE_CA,
       join_command: SAMPLE_CMD,
+      manual_join_command: SAMPLE_MANUAL_CMD,
       tunnel_enabled: true,
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
@@ -11499,7 +11500,7 @@ remainingSec: number</code></pre>
     onRevoke={() =&gt; {}}
   /&gt;
 );</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -11519,6 +11520,7 @@ remainingSec: number</code></pre>
       server_url: &#39;tls://tunnel.example.com:9443&#39;,
       ca_sha256: SAMPLE_CA,
       join_command: SAMPLE_CMD,
+      manual_join_command: SAMPLE_MANUAL_CMD,
       tunnel_enabled: true,
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
@@ -11533,7 +11535,7 @@ remainingSec: number</code></pre>
     onRevoke={() =&gt; {}}
   /&gt;
 );</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -11553,6 +11555,7 @@ remainingSec: number</code></pre>
       server_url: &#39;tls://tunnel.example.com:9443&#39;,
       ca_sha256: SAMPLE_CA,
       join_command: SAMPLE_CMD,
+      manual_join_command: SAMPLE_MANUAL_CMD,
       tunnel_enabled: true,
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
@@ -11567,7 +11570,7 @@ remainingSec: number</code></pre>
     onRevoke={() =&gt; {}}
   /&gt;
 );</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -11587,6 +11590,7 @@ remainingSec: number</code></pre>
       server_url: &#39;tls://tunnel.example.com:9443&#39;,
       ca_sha256: SAMPLE_CA,
       join_command: SAMPLE_CMD,
+      manual_join_command: SAMPLE_MANUAL_CMD,
       tunnel_enabled: true,
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
@@ -11601,7 +11605,7 @@ remainingSec: number</code></pre>
     onRevoke={() =&gt; {}}
   /&gt;
 );</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -11621,6 +11625,7 @@ remainingSec: number</code></pre>
       server_url: &#39;tls://tunnel.example.com:9443&#39;,
       ca_sha256: SAMPLE_CA,
       join_command: SAMPLE_CMD,
+      manual_join_command: SAMPLE_MANUAL_CMD,
       tunnel_enabled: true,
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
@@ -11635,7 +11640,7 @@ remainingSec: number</code></pre>
     onRevoke={() =&gt; {}}
   /&gt;
 );</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -11655,6 +11660,7 @@ remainingSec: number</code></pre>
       server_url: &#39;tls://tunnel.example.com:9443&#39;,
       ca_sha256: SAMPLE_CA,
       join_command: SAMPLE_CMD,
+      manual_join_command: SAMPLE_MANUAL_CMD,
       tunnel_enabled: true,
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
@@ -11669,7 +11675,7 @@ remainingSec: number</code></pre>
     onRevoke={() =&gt; {}}
   /&gt;
 );</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically.</div>
             </div>
         </div>
     
@@ -18201,7 +18207,7 @@ copied: boolean
 
 error: string | null
 
-generated: { ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null
+generated: { ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; manual_join_command?: string | undefined; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null
 
 hideActions?: boolean = false
 
@@ -18296,6 +18302,7 @@ tunnelEnabled: boolean</code></pre>
       server_url: &#39;tls://tunnel.example.com:9443&#39;,
       ca_sha256: SAMPLE_CA,
       join_command: SAMPLE_CMD,
+      manual_join_command: SAMPLE_MANUAL_CMD,
       tunnel_enabled: true,
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
@@ -18311,7 +18318,7 @@ tunnelEnabled: boolean</code></pre>
     onCopy={() =&gt; {}}
   /&gt;
 );</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -18335,6 +18342,7 @@ tunnelEnabled: boolean</code></pre>
       server_url: &#39;tls://tunnel.example.com:9443&#39;,
       ca_sha256: SAMPLE_CA,
       join_command: SAMPLE_CMD,
+      manual_join_command: SAMPLE_MANUAL_CMD,
       tunnel_enabled: true,
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
@@ -18356,7 +18364,7 @@ tunnelEnabled: boolean</code></pre>
     ]}
   /&gt;
 );</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -18380,6 +18388,7 @@ tunnelEnabled: boolean</code></pre>
       server_url: &#39;tls://tunnel.example.com:9443&#39;,
       ca_sha256: SAMPLE_CA,
       join_command: SAMPLE_CMD,
+      manual_join_command: SAMPLE_MANUAL_CMD,
       tunnel_enabled: true,
       expires_at: &#39;2026-12-05T13:00:00Z&#39;,
       created_at: &#39;2026-12-05T12:45:00Z&#39;,
@@ -18395,7 +18404,7 @@ tunnelEnabled: boolean</code></pre>
     onCopy={() =&gt; {}}
   /&gt;
 );</code></pre>
-              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically.</div>
+              <div class="snippet-warning">Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">

@@ -139,7 +139,7 @@
         "modules-nodes-reversetunneljoinsection--generated-command-active": {
           "id": "modules-nodes-reversetunneljoinsection--generated-command-active",
           "name": "Generated Command Active",
-          "snippet": "const GeneratedCommandActive = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n  />\n);",
+          "snippet": "const GeneratedCommandActive = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n  />\n);",
           "template": [
             "const GeneratedCommandActive = () => (\n  <ReverseTunnelJoinSection",
             {
@@ -181,7 +181,7 @@
             {
               "kind": "attr",
               "arg": "generated",
-              "text": "\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "text": "\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
               "space": "\n    "
             },
             {
@@ -265,12 +265,12 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically."
         },
         "modules-nodes-reversetunneljoinsection--generated-with-applied-presets": {
           "id": "modules-nodes-reversetunneljoinsection--generated-with-applied-presets",
           "name": "Generated With Applied Presets",
-          "snippet": "const GeneratedWithAppliedPresets = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n    appliedPresetTags={[\n      'Label: FI Edge',\n      'Domain: edge-fi-05.example.com',\n      'VM: hetzner-de (edge-fi-05-vm)',\n      'DNS: edge-fi-05.example.com',\n    ]}\n  />\n);",
+          "snippet": "const GeneratedWithAppliedPresets = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n    appliedPresetTags={[\n      'Label: FI Edge',\n      'Domain: edge-fi-05.example.com',\n      'VM: hetzner-de (edge-fi-05-vm)',\n      'DNS: edge-fi-05.example.com',\n    ]}\n  />\n);",
           "template": [
             "const GeneratedWithAppliedPresets = () => (\n  <ReverseTunnelJoinSection",
             {
@@ -312,7 +312,7 @@
             {
               "kind": "attr",
               "arg": "generated",
-              "text": "\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "text": "\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
               "space": "\n    "
             },
             {
@@ -403,12 +403,12 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically."
         },
         "modules-nodes-reversetunneljoinsection--generated-command-copied": {
           "id": "modules-nodes-reversetunneljoinsection--generated-command-copied",
           "name": "Generated Command Copied",
-          "snippet": "const GeneratedCommandCopied = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    remainingSec={874}\n    isExpired={false}\n    copied\n    error={null}\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n  />\n);",
+          "snippet": "const GeneratedCommandCopied = () => (\n  <ReverseTunnelJoinSection\n    tunnelEnabled\n    loadingStatus={false}\n    nodeName=\"edge-eu-01\"\n    onNodeNameChange={() => {}}\n    ttlMinutes=\"15\"\n    onTtlMinutesChange={() => {}}\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    remainingSec={874}\n    isExpired={false}\n    copied\n    error={null}\n    isGenerating={false}\n    isRevoking={false}\n    onGenerate={() => {}}\n    onRevoke={() => {}}\n    onCopy={() => {}}\n  />\n);",
           "template": [
             "const GeneratedCommandCopied = () => (\n  <ReverseTunnelJoinSection",
             {
@@ -450,7 +450,7 @@
             {
               "kind": "attr",
               "arg": "generated",
-              "text": "\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
+              "text": "\n    generated={{\n      id: 1,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}",
               "space": "\n    "
             },
             {
@@ -534,7 +534,7 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD` could not be resolved statically."
+          "warning": "Incomplete snippet: `SAMPLE_CA`, `SAMPLE_CMD`, `SAMPLE_MANUAL_CMD` could not be resolved statically."
         },
         "modules-nodes-reversetunneljoinsection--tunnel-listener-disabled": {
           "id": "modules-nodes-reversetunneljoinsection--tunnel-listener-disabled",

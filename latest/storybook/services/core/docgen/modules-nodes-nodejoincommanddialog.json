@@ -52,7 +52,7 @@
             "name": "generated",
             "required": true,
             "type": {
-              "name": "{ ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null"
+              "name": "{ ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; manual_join_command?: string | undefined; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null"
             },
             "description": "",
             "defaultValue": null,
@@ -260,11 +260,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null"
+            "value": "{ ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; manual_join_command?: string | undefined; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null"
           },
           "table": {
             "type": {
-              "summary": "{ ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null"
+              "summary": "{ ca_sha256: string; created_at: string; expires_at: string; id: number; join_command: string; manual_join_command?: string | undefined; node_name: string; server_url: string; token: string; tunnel_enabled: boolean; } | null"
             }
           }
         },
