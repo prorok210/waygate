@@ -33,19 +33,29 @@ async function openAuthedPage(
   return api;
 }
 
+function unquoteShellToken(raw: string): string {
+  if (raw.startsWith("'") && raw.endsWith("'")) {
+    return raw.slice(1, -1).replaceAll(`'"'"'`, "'");
+  }
+  return raw;
+}
+
 function parseJoinCommandFlags(cmd: string): {
   server: string;
   token: string;
   caSha256: string;
+  name?: string;
 } {
+  const tokenMatch = cmd.match(/WAYGATE_JOIN_TOKEN=('(?:[^']|'"'"')*'|[^\s]+)/);
   const extract = (flag: string): string => {
-    const match = cmd.match(new RegExp(`--${flag}\\s+['"]?([^\\s'"]+)['"]?`));
-    return match?.[1] ?? '';
+    const match = cmd.match(new RegExp(`--${flag}\\s+('(?:[^']|'"'"')*'|[^\\s]+)`));
+    return match?.[1] ? unquoteShellToken(match[1]) : '';
   };
   return {
     server: extract('server'),
-    token: extract('token'),
+    token: tokenMatch?.[1] ? unquoteShellToken(tokenMatch[1]) : '',
     caSha256: extract('ca-sha256'),
+    name: extract('name') || undefined,
   };
 }
 
@@ -213,7 +223,9 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
     const reverseNodeName = uniqueSuffix('rev-mirror');
     await page.locator('#reverse-join-node-name').fill(reverseNodeName);
     await page.getByTestId('generate-join-command-btn').click();
-    await expect(page.getByTestId('reverse-join-command-text')).toContainText('waygate-agent join');
+    await expect(page.getByTestId('reverse-join-command-text')).toContainText('install-agent.sh');
+    await expect(page.getByTestId('reverse-join-command-text')).toContainText('WAYGATE_JOIN_TOKEN=');
+    await expect(page.getByTestId('reverse-join-command-text')).not.toContainText('--token');
     const joinCmdText = (await page.getByTestId('reverse-join-command-text').textContent()) ?? '';
     const flags = parseJoinCommandFlags(joinCmdText);
 
@@ -226,16 +238,18 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
         'join',
         '--server',
         flags.server,
-        '--token',
-        flags.token,
         '--ca-sha256',
         flags.caSha256,
         '--name',
-        reverseNodeName,
+        flags.name ?? reverseNodeName,
         '--data-dir',
         agentDataDir,
       ],
-      { cwd: REPO_ROOT, timeout: 15_000 },
+      {
+        cwd: REPO_ROOT,
+        timeout: 15_000,
+        env: { ...process.env, WAYGATE_JOIN_TOKEN: flags.token },
+      },
     );
 
     // Pin mirror listener host to loopback for sandboxed E2E execution.

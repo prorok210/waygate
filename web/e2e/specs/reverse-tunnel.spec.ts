@@ -31,19 +31,27 @@ async function openAuthedPage(
   return api;
 }
 
+function unquoteShellToken(raw: string): string {
+  if (raw.startsWith("'") && raw.endsWith("'")) {
+    return raw.slice(1, -1).replaceAll(`'"'"'`, "'");
+  }
+  return raw;
+}
+
 function parseJoinCommandFlags(cmd: string): {
   server: string;
   token: string;
   caSha256: string;
   name?: string;
 } {
+  const tokenMatch = cmd.match(/WAYGATE_JOIN_TOKEN=('(?:[^']|'"'"')*'|[^\s]+)/);
   const extract = (flag: string): string => {
-    const match = cmd.match(new RegExp(`--${flag}\\s+['"]?([^\\s'"]+)['"]?`));
-    return match?.[1] ?? '';
+    const match = cmd.match(new RegExp(`--${flag}\\s+('(?:[^']|'"'"')*'|[^\\s]+)`));
+    return match?.[1] ? unquoteShellToken(match[1]) : '';
   };
   return {
     server: extract('server'),
-    token: extract('token'),
+    token: tokenMatch?.[1] ? unquoteShellToken(tokenMatch[1]) : '',
     caSha256: extract('ca-sha256'),
     name: extract('name') || undefined,
   };
@@ -114,10 +122,20 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
     const commandBox = page.getByTestId('reverse-join-command-box');
     await expect(commandBox).toBeVisible();
     await expect(joinSection).toBeHidden();
-    await expect(page.getByTestId('reverse-join-command-text')).toContainText('waygate-agent join');
+    await expect(page.getByTestId('reverse-join-command-text')).toContainText('install-agent.sh');
+    await expect(page.getByTestId('reverse-join-command-text')).toContainText('WAYGATE_JOIN_TOKEN=');
     await expect(page.getByTestId('reverse-join-command-text')).toContainText('--ca-sha256');
+    await expect(page.getByTestId('reverse-join-command-text')).not.toContainText('--token');
     await expect(commandBox).toContainText('Single-use token. The node generates its key locally');
     await expect(commandBox).not.toContainText(/SHA-256|\bCSR\b/);
+
+    const manualToggle = page.getByTestId('toggle-manual-join-command-btn');
+    await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+    await manualToggle.click();
+    await expect(manualToggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByTestId('manual-join-command-text')).toContainText('waygate-agent join');
+    await expect(page.getByTestId('manual-join-command-text')).toContainText('WAYGATE_JOIN_TOKEN=');
+    await expect(page.getByTestId('manual-join-command-text')).not.toContainText('--token');
 
     // Revoke first token and verify Node Join Command dialog closes cleanly.
     await page.getByTestId('revoke-join-token-btn').click();
@@ -151,16 +169,18 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
       'join',
       '--server',
       flags.server,
-      '--token',
-      flags.token,
       '--ca-sha256',
       flags.caSha256,
       '--name',
-      reverseNodeName,
+      flags.name ?? reverseNodeName,
       '--data-dir',
       agentDataDir,
     ];
-    await execFileAsync(agentBin, joinArgs, { cwd: REPO_ROOT, timeout: 15_000 });
+    await execFileAsync(agentBin, joinArgs, {
+      cwd: REPO_ROOT,
+      timeout: 15_000,
+      env: { ...process.env, WAYGATE_JOIN_TOKEN: flags.token },
+    });
 
     const agentConfigPath = path.join(agentDataDir, 'agent.json');
     expect(fs.existsSync(agentConfigPath)).toBe(true);
@@ -260,6 +280,8 @@ test.describe('Reverse Tunnel Onboarding & Mixed Cluster (#196)', () => {
       await expect(ruCommandBox).toBeVisible();
       await expect(ruCommandBox).toContainText('Одноразовый токен. Узел локально создаст ключ');
       await expect(ruCommandBox).not.toContainText(/SHA-256|\bCSR\b/);
+      await page.getByTestId('toggle-manual-join-command-btn').click();
+      await expect(page.getByTestId('manual-join-command-text')).toContainText('waygate-agent join');
       const drawerGeneratedOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
       );

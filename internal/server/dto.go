@@ -132,17 +132,18 @@ type NodeJoinTokenDTO struct {
 }
 
 // CreateNodeJoinTokenResponse is returned (201 Created) by POST /api/v1/node-join-tokens.
-// Token and JoinCommand are returned once on creation and never retrievable afterwards.
+// Token, JoinCommand, and ManualJoinCommand are returned once on creation and never retrievable afterwards.
 type CreateNodeJoinTokenResponse struct {
-	ID            int64     `json:"id"`
-	Token         string    `json:"token"`
-	NodeName      string    `json:"node_name"`
-	ServerURL     string    `json:"server_url"`
-	CASHA256      string    `json:"ca_sha256"`
-	JoinCommand   string    `json:"join_command"`
-	TunnelEnabled bool      `json:"tunnel_enabled"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID                int64     `json:"id"`
+	Token             string    `json:"token"`
+	NodeName          string    `json:"node_name"`
+	ServerURL         string    `json:"server_url"`
+	CASHA256          string    `json:"ca_sha256"`
+	JoinCommand       string    `json:"join_command"`
+	ManualJoinCommand string    `json:"manual_join_command,omitempty"`
+	TunnelEnabled     bool      `json:"tunnel_enabled"`
+	ExpiresAt         time.Time `json:"expires_at"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // ListNodeJoinTokensResponse is returned by GET /api/v1/node-join-tokens.

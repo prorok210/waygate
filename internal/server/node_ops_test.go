@@ -1475,3 +1475,67 @@ func TestNodeDNSSyncEndpointValidationAndErrors(t *testing.T) {
 	require.Len(t, out.Changes, 1)
 	assert.Equal(t, "updated", out.Changes[0].Action)
 }
+
+func TestFormatJoinCommandsAndShellSingleQuote(t *testing.T) {
+	caFP := strings.Repeat("a", 64)
+
+	assert.Equal(t, "''", shellSingleQuote(""))
+	assert.Equal(t, `'plain-value'`, shellSingleQuote("plain-value"))
+	assert.Equal(t, `'it'"'"'s a $(test)'`, shellSingleQuote("it's a $(test)"))
+
+	oneLiner := formatJoinCommand("tls://tunnel.example.com:9443", "wgj_tok'1", caFP, "edge-01")
+	assert.Equal(
+		t,
+		"curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh | sudo WAYGATE_JOIN_TOKEN='wgj_tok'\"'\"'1' sh -s -- --server 'tls://tunnel.example.com:9443' --ca-sha256 '"+caFP+"' --name 'edge-01'",
+		oneLiner,
+	)
+	assert.NotContains(t, oneLiner, "--token")
+
+	oneLinerNoName := formatJoinCommand("tls://tunnel.example.com:9443", "wgj_tok", caFP, "")
+	assert.NotContains(t, oneLinerNoName, "--name")
+	assert.NotContains(t, oneLinerNoName, "--token")
+
+	manual := formatManualJoinCommand("tls://tunnel.example.com:9443", "wgj_tok'1", caFP, "edge-01")
+	assert.Equal(
+		t,
+		"WAYGATE_JOIN_TOKEN='wgj_tok'\"'\"'1' waygate-agent join --server 'tls://tunnel.example.com:9443' --ca-sha256 '"+caFP+"' --name 'edge-01'",
+		manual,
+	)
+	assert.NotContains(t, manual, "--token")
+
+	manualNoName := formatManualJoinCommand("tls://tunnel.example.com:9443", "wgj_tok", caFP, "")
+	assert.NotContains(t, manualNoName, "--name")
+	assert.NotContains(t, manualNoName, "--token")
+}
+
+func TestCreateNodeJoinTokenReturnsOneLinerAndManualCommands(t *testing.T) {
+	pkiDir := filepath.Join(t.TempDir(), "pki")
+	require.NoError(t, pki.EnsureDir(pkiDir))
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	require.NoError(t, pki.SaveCA(filepath.Join(pkiDir, "ca.crt"), filepath.Join(pkiDir, "ca.key"), ca))
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.PKIDir = pkiDir
+		cfg.AgentTunnelEnabled = true
+		cfg.AgentTunnelPublicURL = "tls://tunnel.example.com:9443"
+	})
+	sess := env.fastLogin(t)
+
+	rec := env.doReq(http.MethodPost, "/api/v1/node-join-tokens", map[string]any{
+		"node_name":   "edge-inst-01",
+		"ttl_minutes": 15,
+	}, sess)
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+
+	var out CreateNodeJoinTokenResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	assert.True(t, out.TunnelEnabled)
+	assert.Equal(t, "edge-inst-01", out.NodeName)
+	assert.Len(t, out.CASHA256, 64)
+	assert.Equal(t, formatJoinCommand(out.ServerURL, out.Token, out.CASHA256, out.NodeName), out.JoinCommand)
+	assert.Equal(t, formatManualJoinCommand(out.ServerURL, out.Token, out.CASHA256, out.NodeName), out.ManualJoinCommand)
+	assert.Contains(t, out.JoinCommand, defaultAgentInstallerURL)
+	assert.NotContains(t, out.JoinCommand, "--token")
+	assert.NotContains(t, out.ManualJoinCommand, "--token")
+}

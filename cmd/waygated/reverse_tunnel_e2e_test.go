@@ -123,8 +123,14 @@ func TestReverseTunnelEnrollmentMixedClusterAndRPCsE2E(t *testing.T) {
 	assert.True(t, createdTok.TunnelEnabled)
 	assert.NotEmpty(t, createdTok.Token)
 	assert.Len(t, createdTok.CASHA256, 64)
-	assert.Contains(t, createdTok.JoinCommand, "waygate-agent join")
+	assert.Contains(t, createdTok.JoinCommand, "install-agent.sh")
+	assert.Contains(t, createdTok.JoinCommand, "WAYGATE_JOIN_TOKEN=")
 	assert.Contains(t, createdTok.JoinCommand, createdTok.CASHA256)
+	assert.NotContains(t, createdTok.JoinCommand, "--token")
+	assert.Contains(t, createdTok.ManualJoinCommand, "waygate-agent join")
+	assert.Contains(t, createdTok.ManualJoinCommand, "WAYGATE_JOIN_TOKEN=")
+	assert.Contains(t, createdTok.ManualJoinCommand, createdTok.CASHA256)
+	assert.NotContains(t, createdTok.ManualJoinCommand, "--token")
 
 	// 2. Enroll via CA-SHA256-pinned TLS POST /agent/enroll (local keygen + CSR).
 	enrolled, err := tunnel.Enroll(context.Background(), tunnel.EnrollClientConfig{
