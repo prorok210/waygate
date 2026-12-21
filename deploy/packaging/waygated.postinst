@@ -1,0 +1,78 @@
+#!/bin/sh
+set -eu
+umask 077
+
+case "${1:-configure}" in
+  configure|1|2)
+    ;;
+  abort-upgrade|abort-remove|abort-deconfigure)
+    exit 0
+    ;;
+  *)
+    ;;
+esac
+
+if [ -x /usr/sbin/nologin ]; then
+  NOLOGIN="/usr/sbin/nologin"
+elif command -v nologin >/dev/null 2>&1; then
+  NOLOGIN="$(command -v nologin)"
+elif [ -x /sbin/nologin ]; then
+  NOLOGIN="/sbin/nologin"
+else
+  NOLOGIN="/usr/sbin/nologin"
+fi
+
+if ! getent group waygate >/dev/null 2>&1; then
+  if command -v groupadd >/dev/null 2>&1; then
+    groupadd --system waygate
+  elif command -v addgroup >/dev/null 2>&1; then
+    addgroup --system waygate
+  else
+    echo "waygated postinst: neither groupadd nor addgroup found" >&2
+    exit 1
+  fi
+fi
+
+if ! getent passwd waygate >/dev/null 2>&1; then
+  if command -v useradd >/dev/null 2>&1; then
+    useradd --system --gid waygate --home-dir /var/lib/waygate --no-create-home --shell "$NOLOGIN" waygate
+  elif command -v adduser >/dev/null 2>&1; then
+    adduser --system --ingroup waygate --home /var/lib/waygate --no-create-home --shell "$NOLOGIN" waygate
+  else
+    echo "waygated postinst: neither useradd nor adduser found" >&2
+    exit 1
+  fi
+fi
+
+ensure_dir() {
+  d="$1"
+  owner="$2"
+  mode="$3"
+  if [ -L "$d" ]; then
+    echo "waygated postinst: refusing symlink directory: $d" >&2
+    exit 1
+  fi
+  if [ -e "$d" ] && [ ! -d "$d" ]; then
+    echo "waygated postinst: path exists and is not a directory: $d" >&2
+    exit 1
+  fi
+  if [ ! -d "$d" ]; then
+    # shellcheck disable=SC2174 # umask 077 restricts intermediate dirs; parents are ensured first.
+    mkdir -p -m "$mode" "$d"
+  fi
+  if [ ! -L "$d" ]; then
+    chown "$owner" "$d"
+    chmod "$mode" "$d"
+  else
+    echo "waygated postinst: refusing symlink directory: $d" >&2
+    exit 1
+  fi
+}
+
+ensure_dir /etc/waygate root:waygate 0750
+ensure_dir /var/lib/waygate waygate:waygate 0700
+ensure_dir /var/lib/waygate/pki waygate:waygate 0700
+
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
