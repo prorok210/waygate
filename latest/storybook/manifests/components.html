@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/87 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">85/87 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/87 without API description</a><span class="filter-pill ok" aria-disabled="true">484 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">197/484 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/87 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">85/87 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/87 without API description</a><span class="filter-pill ok" aria-disabled="true">487 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">200/487 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -8422,7 +8422,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-34-nodes-nodeconfigworkbench-props" class="badge ok as-toggle">10 prop types</label>
         <label for="c-34-nodes-nodeconfigworkbench-info" class="badge info as-toggle">1 info</label>
-        <label for="c-34-nodes-nodeconfigworkbench-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
+        <label for="c-34-nodes-nodeconfigworkbench-stories" class="badge ok as-toggle">10 stories · 10 incomplete</label>
         
         
       </div>
@@ -8596,6 +8596,63 @@ import { fn } from 'storybook/test';</code></pre>
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `primaryNode`, `...primaryNode`, `singboxConfig` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox External Reality</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxExternalReality = () =&gt; (
+  &lt;NodeConfigWorkbench
+    nodeId={primaryNode.id}
+    agentAddr={primaryNode.agent_addr}
+    node={{
+      ...primaryNode,
+      core_type: &#39;singbox&#39;,
+      reality_mode: &#39;external&#39;,
+      reality_sni: &#39;cdn.example.com&#39;,
+      reality_dest: &#39;cdn.example.com:443&#39;,
+      cover_tls_port: 0,
+      core_config: singboxExternalRealityConfig,
+    }}
+    chains={MOCK_CHAINS}
+    nodes={MOCK_NODES}
+    onDirtyChange={fn()}
+    onSaveSuccess={fn()}
+    initialDriver=&quot;singbox&quot;
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `primaryNode`, `...primaryNode`, `singboxExternalRealityConfig` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Singbox Reality Validation Error</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const SingboxRealityValidationError = () =&gt; (
+  &lt;NodeConfigWorkbench
+    nodeId={primaryNode.id}
+    agentAddr={primaryNode.agent_addr}
+    node={{
+      ...primaryNode,
+      core_type: &#39;singbox&#39;,
+      reality_mode: &#39;self_steal&#39;,
+      reality_sni: &#39;198.51.100.1&#39;,
+      cover_tls_port: 10085,
+      core_config: singboxRealityValidationErrorConfig,
+    }}
+    chains={MOCK_CHAINS}
+    nodes={MOCK_NODES}
+    onDirtyChange={fn()}
+    onSaveSuccess={fn()}
+    initialDriver=&quot;singbox&quot;
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `primaryNode`, `...primaryNode`, `singboxRealityValidationErrorConfig` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
@@ -9377,7 +9434,7 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
       <div class="badges">
         <label for="c-38-nodes-nodecoretab-props" class="badge ok as-toggle">19 prop types</label>
         <label for="c-38-nodes-nodecoretab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-38-nodes-nodecoretab-stories" class="badge ok as-toggle">11 stories · 11 incomplete</label>
+        <label for="c-38-nodes-nodecoretab-stories" class="badge ok as-toggle">12 stories · 12 incomplete</label>
         
         
       </div>
@@ -9807,6 +9864,46 @@ import { fn } from 'storybook/test';</code></pre>
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...xrayDetail`, `xrayDetail`, `singboxMultiprotocolConfig` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Active Singbox External Reality</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const ActiveSingboxExternalReality = () =&gt; (
+  &lt;NodeCoreTab
+    detail={{
+      ...singboxStoryArgs.detail,
+      node: {
+        ...singboxStoryArgs.detail.node,
+        reality_mode: &#39;external&#39;,
+        reality_sni: &#39;cdn.example.com&#39;,
+        reality_dest: &#39;cdn.example.com:443&#39;,
+        cover_tls_port: 0,
+        core_config: singboxExternalRealityConfig,
+      },
+    }}
+    chains={MOCK_CHAINS}
+    nodes={MOCK_NODES}
+    activatingCore={null}
+    coreSwitchPending={false}
+    syncPending={false}
+    restartPending={false}
+    coreInstallStatus={null}
+    coreInstallActive={false}
+    onActivateCore={fn()}
+    onDeactivateCore={fn()}
+    onSync={fn()}
+    onRestart={fn()}
+    onOpenXrayInstall={fn()}
+    onDismissCoreInstall={fn()}
+    onDirtyChange={fn()}
+    onOpenSingboxInstall={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...singboxStoryArgs.detail`, `singboxStoryArgs`, `singboxExternalRealityConfig` could not be resolved statically.</div>
             </div>
             <div class="note ok">
               <div class="row">
