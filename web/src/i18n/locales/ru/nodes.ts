@@ -3,6 +3,7 @@ import type { nodesEn } from '../en/nodes';
 import { nodesCoreRu } from './nodesCore';
 import { nodesCoreInstallRu } from './nodesCoreInstall';
 import { nodesDetailHostRu, nodesDetailIpTabRu } from './nodesDetail';
+import { nodesDnsSyncRu } from './nodesDnsSync';
 import { nodesAddDrawerProvidersRu, nodesDiscoveryRu } from './nodesDiscovery';
 import { nodesAddDrawerReverseRu, nodesTunnelRu } from './nodesTunnel';
 import { nodesWorkbenchRu } from './nodesWorkbench';
@@ -422,6 +423,7 @@ export const nodesRu = {
   },
   workbench: nodesWorkbenchRu,
   coreInstall: nodesCoreInstallRu,
+  dnsSync: nodesDnsSyncRu,
   ...nodesCoreRu,
   ...nodesDiscoveryRu,
   mirrorsCountBadge: '{{active}}/{{total}} зерк.',

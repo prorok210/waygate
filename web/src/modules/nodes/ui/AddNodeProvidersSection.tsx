@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import type { CloudServerDTO, ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
 import {
   Button,
-  CloseIcon,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuRoot,
@@ -18,7 +17,9 @@ import {
   providerHasServerCapabilities,
 } from '../hooks/useNodeProviderBindings';
 import { DERIVED_VM_META_KEY_SET, type BoundServerInfo } from '../model/serverDiscovery';
+import { BoundProviderHeader, UnbindProviderButton } from './NodeBoundProviderChrome';
 import { NodeDnsProviderEditor } from './NodeDnsProviderEditor';
+import { NodeSyncDnsOnSaveField } from './NodeSyncDnsOnSaveField';
 import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
 import { ProviderServerPicker } from './ProviderServerPicker';
 
@@ -78,64 +79,9 @@ export interface AddNodeProvidersSectionProps {
   onDnsProviderChange: (id: string) => void;
   onIpMetaChange: (meta: Record<string, string>) => void;
   onDnsMetaChange: (meta: Record<string, string>, opts?: { fqdn?: string }) => void;
-}
-
-function BoundProviderHeader({
-  provider,
-  descriptor,
-  fallbackId,
-}: {
-  provider?: ProviderDTO;
-  descriptor?: ProviderDescriptorDTO;
-  fallbackId: string;
-}) {
-  const name = provider?.name ?? `#${fallbackId}`;
-  const kindLabel = descriptor?.display_name ?? provider?.kind ?? '';
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-2">
-      <ProviderLogo
-        kind={provider?.kind ?? descriptor?.kind ?? ''}
-        category={provider?.category}
-        source={descriptor?.source}
-        size="xs"
-        className="shrink-0"
-      />
-      <span translate="no" className="truncate text-[0.8125rem] font-medium text-fg">
-        {name}
-      </span>
-      {kindLabel ? (
-        <span translate="no" className="type-mono-sm truncate text-fg-muted">
-          {kindLabel}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-function UnbindProviderButton({
-  testId,
-  label,
-  disabled,
-  onClick,
-}: {
-  testId: string;
-  label: string;
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      data-testid={testId}
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      className="inline-flex items-center justify-center rounded-sm p-1 text-fg-secondary transition-colors hover:bg-crit-tint hover:text-crit focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-45"
-    >
-      <CloseIcon size={13} />
-    </button>
-  );
+  syncDnsOnSave?: boolean;
+  onSyncDnsOnSaveChange?: (checked: boolean) => void;
+  syncDnsDisabledReason?: string;
 }
 
 export function AddNodeProvidersSection({
@@ -165,8 +111,14 @@ export function AddNodeProvidersSection({
   onDnsProviderChange,
   onIpMetaChange,
   onDnsMetaChange,
+  syncDnsOnSave,
+  onSyncDnsOnSaveChange,
+  syncDnsDisabledReason,
 }: AddNodeProvidersSectionProps) {
   const { t } = useI18n();
+  const canShowSyncDnsOnSave =
+    Boolean(onSyncDnsOnSaveChange) &&
+    Boolean(selectedDnsProvider && providerHasDnsCapabilities(selectedDnsProvider, selectedDnsDescriptor));
 
   const availableProviders = allProviders.filter((p) => {
     const idStr = String(p.id);
@@ -439,6 +391,15 @@ export function AddNodeProvidersSection({
                   />
                 </div>
               )}
+              {canShowSyncDnsOnSave && onSyncDnsOnSaveChange ? (
+                <NodeSyncDnsOnSaveField
+                  idPrefix={idPrefix}
+                  checked={Boolean(syncDnsOnSave)}
+                  disabled={disabled}
+                  disabledReason={syncDnsDisabledReason}
+                  onChange={onSyncDnsOnSaveChange}
+                />
+              ) : null}
             </div>
           ) : null}
         </div>

@@ -29,6 +29,10 @@ export const nodesMutations = {
     mutationOptions({
       mutationFn: (id: number) => nodesApi.sync(id),
     }),
+  syncDns: () =>
+    mutationOptions({
+      mutationFn: (id: number) => nodesApi.syncDns(id),
+    }),
   restart: () =>
     mutationOptions({
       mutationFn: (id: number) => nodesApi.restart(id),

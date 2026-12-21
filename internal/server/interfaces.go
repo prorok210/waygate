@@ -176,6 +176,7 @@ type IPService interface {
 	RollbackRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
 	RotateNodeIP(ctx context.Context, actor string, nodeID int64, family string) (*NodeRotateIPResponse, error)
 	RebootNode(ctx context.Context, actor string, nodeID int64) (*NodeRebootResponse, error)
+	SyncNodeDNS(ctx context.Context, actor string, nodeID int64) (*NodeDNSSyncResponse, error)
 }
 
 // NotifyTester abstracts sending an on-demand test notification through configured

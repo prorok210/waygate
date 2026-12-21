@@ -1233,6 +1233,30 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{id}/dns/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Synchronize a node's DNS A/AAAA records via its bound DNS provider
+         * @description Explicitly creates or updates A and (when `publish_ipv6` is enabled) AAAA DNS records
+         *     for the node's target domain (`dns_provider_meta.record_name` or `public_domain`) using
+         *     its bound `dns_provider_id` (`can_manage_dns: true`). Unchanged records are reported
+         *     with action `unchanged` without redundant upstream writes. Partial failures attempt
+         *     best-effort rollback and record a sanitized audit event.
+         */
+        post: operations["syncNodeDNS"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{id}/hostinfo": {
         parameters: {
             query?: never;
@@ -3727,6 +3751,32 @@ export type components = {
             mtls_cert: components["schemas"]["NodeMTLSCertDTO"];
             node: components["schemas"]["NodeDTO"];
             xray_status: components["schemas"]["NodeXrayStatusDTO"];
+        };
+        /** @enum {string} */
+        NodeDNSRecordChangeAction: "created" | "updated" | "unchanged";
+        NodeDNSRecordChangeDTO: {
+            action: components["schemas"]["NodeDNSRecordChangeAction"];
+            content: string;
+            name: string;
+            previous_content?: string;
+            proxied: boolean;
+            record_id: string;
+            ttl: number;
+            /** @enum {string} */
+            type: "A" | "AAAA";
+            zone_id: string;
+        };
+        NodeDNSSyncResponse: {
+            changes: components["schemas"]["NodeDNSRecordChangeDTO"][];
+            domain: string;
+            /** Format: int64 */
+            node_id: number;
+            ok: boolean;
+            /** Format: int64 */
+            provider_id: number;
+            provider_kind: string;
+            provider_name: string;
+            zone_id?: string;
         };
         NodeDTO: {
             /**
@@ -8307,6 +8357,42 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    syncNodeDNS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description Node DNS records synchronized. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeDNSSyncResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getNodeHostInfo: {

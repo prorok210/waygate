@@ -223,6 +223,7 @@ type DNSRecordChange struct {
 	Name            string `json:"name"`
 	Created         bool   `json:"created"`
 	Deleted         bool   `json:"deleted,omitempty"`
+	Unchanged       bool   `json:"unchanged,omitempty"`
 	PreviousContent string `json:"previous_content"`
 	PreviousTTL     int    `json:"previous_ttl"`
 	PreviousProxied bool   `json:"previous_proxied"`

@@ -565,6 +565,80 @@ func (_c *MockIPService_RunChecks_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
+// SyncNodeDNS provides a mock function for the type MockIPService
+func (_mock *MockIPService) SyncNodeDNS(ctx context.Context, actor string, nodeID int64) (*NodeDNSSyncResponse, error) {
+	ret := _mock.Called(ctx, actor, nodeID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SyncNodeDNS")
+	}
+
+	var r0 *NodeDNSSyncResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64) (*NodeDNSSyncResponse, error)); ok {
+		return returnFunc(ctx, actor, nodeID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64) *NodeDNSSyncResponse); ok {
+		r0 = returnFunc(ctx, actor, nodeID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*NodeDNSSyncResponse)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int64) error); ok {
+		r1 = returnFunc(ctx, actor, nodeID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockIPService_SyncNodeDNS_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SyncNodeDNS'
+type MockIPService_SyncNodeDNS_Call struct {
+	*mock.Call
+}
+
+// SyncNodeDNS is a helper method to define mock.On call
+//   - ctx context.Context
+//   - actor string
+//   - nodeID int64
+func (_e *MockIPService_Expecter) SyncNodeDNS(ctx any, actor any, nodeID any) *MockIPService_SyncNodeDNS_Call {
+	return &MockIPService_SyncNodeDNS_Call{Call: _e.mock.On("SyncNodeDNS", ctx, actor, nodeID)}
+}
+
+func (_c *MockIPService_SyncNodeDNS_Call) Run(run func(ctx context.Context, actor string, nodeID int64)) *MockIPService_SyncNodeDNS_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockIPService_SyncNodeDNS_Call) Return(nodeDNSSyncResponse *NodeDNSSyncResponse, err error) *MockIPService_SyncNodeDNS_Call {
+	_c.Call.Return(nodeDNSSyncResponse, err)
+	return _c
+}
+
+func (_c *MockIPService_SyncNodeDNS_Call) RunAndReturn(run func(ctx context.Context, actor string, nodeID int64) (*NodeDNSSyncResponse, error)) *MockIPService_SyncNodeDNS_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // VerifyRotation provides a mock function for the type MockIPService
 func (_mock *MockIPService) VerifyRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error) {
 	ret := _mock.Called(ctx, actor, rotationID)

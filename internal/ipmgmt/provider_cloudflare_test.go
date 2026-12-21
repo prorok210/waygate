@@ -554,3 +554,178 @@ func TestCloudflareProviderListZones(t *testing.T) {
 	assert.NotContains(t, err.Error(), testToken)
 	assert.Contains(t, err.Error(), "[REDACTED]")
 }
+
+func TestCloudflareProvider_UnchangedSkipsPutAndRollbackSkipsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	const (
+		testToken = "cf-unchanged-tok"
+		zoneID    = "zone-example-03"
+	)
+
+	var (
+		mu       sync.Mutex
+		putCalls int
+		records  = map[string]cfDNSRecordPayload{
+			"A|node.example.com": {
+				ID:      "rec-a-1",
+				Type:    "A",
+				Name:    "node.example.com",
+				Content: "198.51.100.10",
+				TTL:     120,
+				Proxied: true,
+			},
+			"AAAA|node.example.com": {
+				ID:      "rec-aaaa-1",
+				Type:    "AAAA",
+				Name:    "node.example.com",
+				Content: "2001:db8::10",
+				TTL:     120,
+				Proxied: false,
+			},
+		}
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		prefix := "/zones/" + zoneID + "/dns_records"
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == prefix:
+			key := r.URL.Query().Get("type") + "|" + r.URL.Query().Get("name")
+			var list []cfDNSRecordPayload
+			if rec, ok := records[key]; ok {
+				list = append(list, rec)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "errors": []any{}, "result": list})
+		case r.Method == http.MethodPut:
+			putCalls++
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":500,"message":"unexpected PUT"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prov, err := NewProvider(ProviderKindCloudflare, map[string]string{
+		"api_token": testToken,
+		"zone_id":   zoneID,
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+	dnsProv, ok := prov.(DNSProvider)
+	require.True(t, ok)
+
+	proxiedTrue := true
+	proxiedFalse := false
+	changes, err := dnsProv.UpdateRecords(context.Background(), DNSUpdateRequest{
+		Records: []DNSRecord{
+			{Type: "A", Name: "node.example.com", Content: "198.51.100.10", TTL: 120, Proxied: &proxiedTrue},
+			{Type: "AAAA", Name: "node.example.com", Content: "2001:0db8:0000:0000::10", TTL: 120, Proxied: &proxiedFalse},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, changes, 2)
+	assert.True(t, changes[0].Unchanged)
+	assert.True(t, changes[1].Unchanged)
+	assert.Equal(t, "unchanged", DNSRecordChangeAction(changes[0]))
+	assert.Equal(t, "unchanged", DNSRecordChangeAction(changes[1]))
+
+	mu.Lock()
+	assert.Equal(t, 0, putCalls, "unchanged records must not issue PUT requests")
+	mu.Unlock()
+
+	assert.Equal(t, "created", DNSRecordChangeAction(DNSRecordChange{Created: true}))
+	assert.Equal(t, "updated", DNSRecordChangeAction(DNSRecordChange{
+		PreviousContent: "192.0.2.1",
+		NewContent:      "198.51.100.1",
+		PreviousTTL:     120,
+		NewTTL:          120,
+	}))
+	assert.Equal(t, "updated", DNSRecordChangeAction(DNSRecordChange{
+		PreviousContent: "198.51.100.1",
+		NewContent:      "198.51.100.1",
+		PreviousTTL:     120,
+		NewTTL:          300,
+	}))
+	assert.Equal(t, "unchanged", DNSRecordChangeAction(DNSRecordChange{
+		PreviousContent: "2001:0db8::1",
+		NewContent:      "2001:db8::1",
+		PreviousTTL:     120,
+		NewTTL:          120,
+		PreviousProxied: false,
+		NewProxied:      false,
+	}))
+
+	// Rollback must skip Unchanged entries and issue zero PUTs.
+	assert.True(t, rollbackPartialDNSChanges(context.Background(), dnsProv, zoneID, changes))
+	mu.Lock()
+	assert.Equal(t, 0, putCalls)
+	mu.Unlock()
+}
+
+func TestCloudflareProvider_ProxiedCustomTTLNormalizedAsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	const (
+		testToken = "cf-proxied-ttl-tok"
+		zoneID    = "zone-example-04"
+	)
+
+	var (
+		mu       sync.Mutex
+		putCalls int
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		prefix := "/zones/" + zoneID + "/dns_records"
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == prefix:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"errors":  []any{},
+				"result": []cfDNSRecordPayload{{
+					ID:      "rec-a-proxied",
+					Type:    "A",
+					Name:    "proxied.example.com",
+					Content: "198.51.100.44",
+					TTL:     1,
+					Proxied: true,
+				}},
+			})
+		case r.Method == http.MethodPut:
+			putCalls++
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"success":false,"errors":[{"code":500,"message":"unexpected PUT"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prov, err := NewProvider(ProviderKindCloudflare, map[string]string{
+		"api_token": testToken,
+		"zone_id":   zoneID,
+	}, WithBaseURL(srv.URL))
+	require.NoError(t, err)
+	dnsProv, ok := prov.(DNSProvider)
+	require.True(t, ok)
+
+	proxiedTrue := true
+	changes, err := dnsProv.UpdateRecords(context.Background(), DNSUpdateRequest{
+		Records: []DNSRecord{
+			{Type: "A", Name: "proxied.example.com", Content: "198.51.100.44", TTL: 300, Proxied: &proxiedTrue},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, changes, 1)
+	assert.True(t, changes[0].Unchanged)
+	assert.Equal(t, 1, changes[0].NewTTL)
+	assert.Equal(t, "unchanged", DNSRecordChangeAction(changes[0]))
+
+	mu.Lock()
+	assert.Equal(t, 0, putCalls, "proxied record with ttl=1 must match requested proxied ttl=300 without PUT")
+	mu.Unlock()
+}

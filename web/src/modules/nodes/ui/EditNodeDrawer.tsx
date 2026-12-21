@@ -130,6 +130,9 @@ function EditNodeDrawerBody({ open, onOpenChange, node }: EditNodeDrawerProps) {
             onDnsProviderChange={fields.setDnsProviderId}
             onIpMetaChange={fields.setIpProviderMeta}
             onDnsMetaChange={fields.setDnsProviderMeta}
+            syncDnsOnSave={providers.syncDnsOnSave}
+            onSyncDnsOnSaveChange={providers.setSyncDnsOnSave}
+            syncDnsDisabledReason={providers.syncDnsDisabledReason}
           />
         </div>
 

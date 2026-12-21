@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
 import type { IPRotationDTO, NodeDetailDTO, ProviderDescriptorDTO, ProviderDTO } from '@/api/types';
 import { ipApi } from '@/modules/ip';
 import { NodeIPAndProvidersTab, NodeProvidersCard, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
-import { selectRadixOption } from '@/test/testUtils';
+import { createUser, selectRadixOption } from '@/test/testUtils';
 import { makeNode, makeNodeDetail, renderWithProviders } from './testHelpers';
 
 const CATALOG: ProviderDescriptorDTO[] = [
@@ -167,7 +166,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('allows manual staged Change IP without VM provider, omits duplicated Reboot, and triggers Run IP Check', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const runChecksSpy = vi
       .spyOn(ipApi, 'runChecks')
       .mockRejectedValueOnce(new Error('probe timeout'))
@@ -220,7 +219,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('supports automatic provider rotate in ChangeNodeIPDrawer, IP checks table, and unbinding providers to null', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const detailWithProvider = makeNodeDetail({
       node: makeNode({ ip_provider_id: 5, dns_provider_id: 8 }),
       ip_provider: BOUND_IP_PROVIDER,
@@ -315,7 +314,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('renders active RotationStepper inline, locks Change IP button, and inspects historical rotations', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const rotations: IPRotationDTO[] = [
       {
         id: 14,
@@ -375,7 +374,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('binds a provider via AddNodeProvidersSection, renders typed node_fields + Manual server parameters, and saves metadata', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(
       makeNode({
         ip_provider_id: 5,
@@ -418,7 +417,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('embeds live Cloud VM status strip with IP drift warning & Sync IP inside Providers card, plus Find by IP in edit mode', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const serversSpy = vi.spyOn(providersApi, 'servers').mockResolvedValue({
       items: [
         {
@@ -524,7 +523,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('respects fresh backend bound_node_id during Find by IP so occupied VMs are never matched', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'servers').mockResolvedValue({
       items: [
@@ -858,5 +857,152 @@ describe('NodeIPAndProvidersTab', () => {
     );
     expect(mobileDetailText.className).toContain('break-words');
     expect(mobileDetailText.className).toContain('[overflow-wrap:anywhere]');
+  });
+
+  it('syncs DNS via confirmation dialog, shows created/updated/unchanged result banner, and handles errors with retry', async () => {
+    const user = createUser();
+    const syncSpy = vi
+      .spyOn(nodesApi, 'syncDns')
+      .mockResolvedValueOnce({
+        ok: true,
+        node_id: 1,
+        provider_id: 8,
+        provider_name: 'cf-dns',
+        provider_kind: 'cloudflare',
+        domain: 'edge-eu-01.example.com',
+        zone_id: 'zone-1',
+        changes: [
+          {
+            type: 'A',
+            name: 'edge-eu-01.example.com',
+            action: 'updated',
+            zone_id: 'zone-1',
+            record_id: 'rec-a',
+            previous_content: '192.0.2.10',
+            content: '198.51.100.11',
+            ttl: 120,
+            proxied: false,
+          },
+          {
+            type: 'AAAA',
+            name: 'edge-eu-01.example.com',
+            action: 'unchanged',
+            zone_id: 'zone-1',
+            record_id: 'rec-aaaa',
+            content: '2001:db8::11',
+            ttl: 120,
+            proxied: true,
+          },
+        ],
+      })
+      .mockRejectedValueOnce(
+        new ApiError({ status: 502, code: 'ip_rotation_failed', error: 'upstream timeout' }),
+      );
+
+    const { wrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab
+        detail={makeNodeDetail({
+          node: makeNode({
+            dns_provider_id: 8,
+            dns_provider_meta: { record_name: 'edge-eu-01.example.com', ttl: '120', proxied: 'false' },
+            public_ipv4: '198.51.100.11',
+            public_ipv6: '2001:db8::11',
+            publish_ipv6: true,
+          }),
+          dns_provider: BOUND_DNS_PROVIDER,
+        })}
+      />,
+    );
+    render(wrapper);
+
+    const syncBtn = await screen.findByTestId('node-sync-dns-btn');
+    expect(syncBtn).toBeEnabled();
+    await user.click(syncBtn);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getAllByText('edge-eu-01.example.com').length).toBeGreaterThanOrEqual(2);
+    expect(within(dialog).getByText('198.51.100.11')).toBeInTheDocument();
+    expect(within(dialog).getByText('2001:db8::11')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByTestId('node-sync-dns-confirm-btn'));
+    await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(1));
+
+    const banner = await screen.findByTestId('node-dns-sync-result');
+    expect(banner).toHaveTextContent('192.0.2.10 → 198.51.100.11');
+    expect(banner).toHaveTextContent('Updated');
+    expect(banner).toHaveTextContent('Unchanged');
+    expect(banner).toHaveTextContent('Proxied');
+
+    // Second sync fails -> error banner shown with Retry button.
+    await user.click(syncBtn);
+    await user.click(await screen.findByTestId('node-sync-dns-confirm-btn'));
+    await waitFor(() => expect(syncSpy).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId('node-dns-sync-result')).toHaveTextContent('upstream timeout');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('disables Sync DNS button with explanatory title when publishable IP is missing and supports inline edit sync-on-save', async () => {
+    const user = createUser();
+    vi.spyOn(providersApi, 'list').mockResolvedValue({ items: PROVIDERS });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: CATALOG });
+    vi.spyOn(providersApi, 'listZones').mockResolvedValue({
+      items: [{ id: 'zone-1', name: 'example.com' }],
+    });
+    const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(
+      makeNode({
+        dns_provider_id: 8,
+        dns_provider_meta: { zone_id: 'zone-1', record_name: 'edge-eu-01.example.com' },
+      }),
+    );
+    const syncSpy = vi
+      .spyOn(nodesApi, 'syncDns')
+      .mockRejectedValueOnce(
+        new ApiError({ status: 502, code: 'ip_rotation_failed', error: 'dns api down' }),
+      );
+
+    const { wrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab
+        detail={makeNodeDetail({
+          node: makeNode({
+            dns_provider_id: 8,
+            dns_provider_meta: { zone_id: 'zone-1', record_name: 'edge-eu-01.example.com' },
+            public_ipv4: '',
+            public_ipv6: '2001:db8::11',
+            publish_ipv6: false,
+          }),
+          dns_provider: BOUND_DNS_PROVIDER,
+        })}
+      />,
+    );
+    const { unmount } = render(wrapper);
+    const disabledBtn = await screen.findByTestId('node-sync-dns-btn');
+    expect(disabledBtn).toBeDisabled();
+    expect(disabledBtn.getAttribute('title')).toMatch(/Publish IPv6 is disabled/i);
+    unmount();
+
+    // Inline edit mode: sync-on-save defaults to false; checking it runs syncDns after patch and warns on failure.
+    const { wrapper: editableWrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab
+        detail={makeNodeDetail({
+          node: makeNode({
+            dns_provider_id: 8,
+            dns_provider_meta: { zone_id: 'zone-1', record_name: 'edge-eu-01.example.com' },
+            public_ipv4: '198.51.100.11',
+          }),
+          dns_provider: BOUND_DNS_PROVIDER,
+        })}
+      />,
+    );
+    render(editableWrapper);
+
+    await user.click(await screen.findByTestId('node-providers-edit-btn'));
+    const checkbox = await screen.findByTestId('node-detail-providers-sync-dns-on-save');
+    expect(checkbox).not.toBeChecked();
+    await user.click(checkbox);
+    await user.click(screen.getByTestId('node-providers-save-btn'));
+
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(1));
+    expect(await screen.findByText(/Saved, but DNS sync failed/i)).toBeInTheDocument();
   });
 });

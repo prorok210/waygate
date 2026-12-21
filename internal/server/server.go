@@ -396,6 +396,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/nodes/{id}/config/reset", s.routeNodeConfigReset)
 	m.HandleFunc("/api/v1/nodes/{id}/rotate-ip", s.routeNodeRotateIP)
 	m.HandleFunc("/api/v1/nodes/{id}/reboot", s.routeNodeReboot)
+	m.HandleFunc("/api/v1/nodes/{id}/dns/sync", s.routeNodeDNSSync)
 	m.HandleFunc("/api/v1/nodes/{id}/provider-info", s.routeNodeProviderInfo)
 	m.HandleFunc("/api/v1/nodes/{id}/sync", s.routeNodeSync)
 	m.HandleFunc("/api/v1/nodes/{id}/restart", s.routeNodeRestart)

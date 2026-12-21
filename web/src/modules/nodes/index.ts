@@ -183,7 +183,27 @@ export type { ProviderServerPickerProps } from './ui/ProviderServerPicker';
 export { NodeDnsProviderEditor } from './ui/NodeDnsProviderEditor';
 export type { NodeDnsProviderEditorProps } from './ui/NodeDnsProviderEditor';
 export { NodeProvidersCard } from './ui/NodeProvidersCard';
-export type { NodeProvidersCardProps } from './ui/NodeProvidersCard';
+export type { NodeProvidersCardProps, NodeProvidersDnsSyncState } from './ui/NodeProvidersCard';
+export { NodeDnsSyncDialog } from './ui/NodeDnsSyncDialog';
+export type { NodeDnsSyncDialogProps } from './ui/NodeDnsSyncDialog';
+export { NodeDnsSyncResultBanner } from './ui/NodeDnsSyncResultBanner';
+export type { NodeDnsSyncResultBannerProps } from './ui/NodeDnsSyncResultBanner';
+export { NodeSyncDnsOnSaveField } from './ui/NodeSyncDnsOnSaveField';
+export type { NodeSyncDnsOnSaveFieldProps } from './ui/NodeSyncDnsOnSaveField';
+export {
+  formatDnsSyncTtlLabel,
+  isCloudflareDnsKind,
+  resolveDnsSyncTtlDisplay,
+  resolveNodeDnsSyncPreview,
+  summarizeDnsSyncChanges,
+} from './model/dnsSync';
+export type {
+  DnsSyncDisabledReasonKey,
+  DnsSyncRecordTarget,
+  DnsSyncSummaryCounts,
+  DnsSyncTtlDisplay,
+  NodeDnsSyncPreview,
+} from './model/dnsSync';
 export {
   humanizeMetaKey,
   resolveMetaFieldLabel,

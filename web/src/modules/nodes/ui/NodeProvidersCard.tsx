@@ -1,26 +1,40 @@
 import type {
   NodeBoundProviderDTO,
+  NodeDNSSyncResponse,
   NodeDTO,
   ProviderCapabilitiesDTO,
   ProviderDTO,
   ProviderDescriptorDTO,
-  ProviderZoneDTO,
 } from '@/api/types';
-import { Button, EditIcon, InlineAlertBanner, Plus, Refresh, Skeleton, StatusBadge } from '@/common/ui';
+import { Button, EditIcon, Plus, Refresh } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ProviderCapabilityBadges, ProviderLogo } from '@/modules/providers';
 import type { UseNodeCloudProviderInfoResult } from '../hooks/useNodeCloudProviderInfo';
-import { resolveProviderMetaDisplayItems } from '../model/providerMetaDisplay';
-import {
-  DERIVED_VM_META_KEY_SET,
-  formatCloudVmStatusLabel,
-  getCloudVmStatusTone,
-} from '../model/serverDiscovery';
+import type { NodeDnsSyncPreview } from '../model/dnsSync';
+import { DERIVED_VM_META_KEY_SET } from '../model/serverDiscovery';
 import {
   AddNodeProvidersSection,
   type NodeDnsZonesState,
   type NodeServerDiscoveryState,
 } from './AddNodeProvidersSection';
+import { NodeDnsSyncDialog } from './NodeDnsSyncDialog';
+import { NodeDnsSyncResultBanner } from './NodeDnsSyncResultBanner';
+import { InlineCloudVmStrip, ProviderMetaStrip } from './NodeProviderSummaryStrips';
+
+export interface NodeProvidersDnsSyncState {
+  preview: NodeDnsSyncPreview;
+  disabledReason?: string;
+  dialogOpen: boolean;
+  isPending: boolean;
+  lastResult: NodeDNSSyncResponse | null;
+  lastError: string | null;
+  syncOnSave: boolean;
+  onSyncOnSaveChange: (checked: boolean) => void;
+  onOpenDialog: () => void;
+  onDialogOpenChange: (open: boolean) => void;
+  onConfirmSync: () => void;
+  onDismissResult: () => void;
+}
 
 export interface NodeProvidersCardProps {
   node: NodeDTO;
@@ -48,6 +62,7 @@ export interface NodeProvidersCardProps {
   onDnsProviderChange: (id: string) => void;
   onIpMetaChange: (meta: Record<string, string>) => void;
   onDnsMetaChange: (meta: Record<string, string>) => void;
+  dnsSync?: NodeProvidersDnsSyncState;
 }
 
 interface UnifiedBoundProvider {
@@ -81,149 +96,6 @@ function collectMetaPairs(meta?: Record<string, string>): Array<{ key: string; v
     .map(([key, value]) => ({ key, value }));
 }
 
-function InlineCloudVmStrip({ cloudInfo }: { cloudInfo: UseNodeCloudProviderInfoResult }) {
-  const { t } = useI18n();
-  const server = cloudInfo.data?.server ?? null;
-  const hasDrift = Boolean(cloudInfo.data?.ipv4_drift || cloudInfo.data?.ipv6_drift);
-
-  if (cloudInfo.isLoading && !cloudInfo.data) {
-    return <Skeleton className="h-9 w-full" />;
-  }
-
-  if (cloudInfo.error) {
-    return (
-      <InlineAlertBanner
-        severity="error"
-        title={t('nodes.cloudStatus.errorPrefix')}
-        message={cloudInfo.error}
-        action={{
-          label: t('nodes.cloudStatus.refresh'),
-          onClick: cloudInfo.refresh,
-          loading: cloudInfo.isFetching,
-        }}
-      />
-    );
-  }
-
-  if (!server) return null;
-
-  const statusLabel = formatCloudVmStatusLabel(server.status, t);
-  const locationParts = [server.datacenter || server.location, server.server_type].filter(Boolean);
-
-  return (
-    <div data-testid="node-cloud-status-card" className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input/60 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2 text-[0.8125rem]">
-          <StatusBadge tone={getCloudVmStatusTone(server.status)} label={statusLabel} size="sm" />
-          <span translate="no" className="font-medium text-fg">
-            {server.name}
-          </span>
-          <span translate="no" className="type-mono-sm text-fg-muted">
-            #{server.id || cloudInfo.serverId}
-          </span>
-          {locationParts.length > 0 ? (
-            <>
-              <span aria-hidden="true" className="text-fg-muted">
-                ·
-              </span>
-              <span translate="no" className="type-mono-sm text-fg-secondary">
-                {locationParts.join(' · ')}
-              </span>
-            </>
-          ) : null}
-        </div>
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          leftIcon={<Refresh size={13} />}
-          loading={cloudInfo.isFetching}
-          onClick={cloudInfo.refresh}
-        >
-          {t('nodes.cloudStatus.refresh')}
-        </Button>
-      </div>
-
-      {hasDrift ? (
-        <InlineAlertBanner
-          severity="warning"
-          title={t('nodes.cloudStatus.driftTitle')}
-          message={t('nodes.cloudStatus.driftMessage')}
-          action={{
-            label: t('nodes.cloudStatus.syncIpAction'),
-            onClick: () => cloudInfo.syncIpFromProvider(server),
-            loading: cloudInfo.isSyncingIp,
-          }}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function ProviderMetaStrip({
-  providerId,
-  pairs,
-  descriptor,
-  dnsZones,
-  showEmpty,
-}: {
-  providerId: number;
-  pairs: ReadonlyArray<{ key: string; value: string }>;
-  descriptor?: ProviderDescriptorDTO;
-  dnsZones: readonly ProviderZoneDTO[];
-  showEmpty: boolean;
-}) {
-  const { t, lang } = useI18n();
-  const items = resolveProviderMetaDisplayItems({
-    pairs,
-    descriptor,
-    dnsZones,
-    t,
-    lang,
-  });
-
-  if (items.length === 0) {
-    if (!showEmpty) return null;
-    return (
-      <div
-        data-testid={`bound-provider-meta-${providerId}`}
-        className="flex items-center rounded-md border border-line-hairline bg-input/60 px-3 py-2"
-      >
-        <span className="type-meta text-fg-muted">{t('nodes.ipTab.noProviderMeta')}</span>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      data-testid={`bound-provider-meta-${providerId}`}
-      className="rounded-md border border-line-hairline bg-input/60 px-3 py-2"
-    >
-      <dl className="m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 text-[0.8125rem]">
-        {items.map((item) => (
-          <div
-            key={item.key}
-            className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"
-          >
-            <dt className="type-meta shrink-0 text-fg-muted">{item.label}:</dt>
-            <dd className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <span translate="no" className="type-mono-sm wrap-anywhere font-medium text-fg">
-                {item.primaryValue}
-              </span>
-              {item.secondaryValue ? (
-                <span translate="no" className="type-mono-sm wrap-anywhere text-fg-muted">
-                  ({item.secondaryValue})
-                </span>
-              ) : null}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
-}
-
 export function NodeProvidersCard({
   node,
   boundIpProvider,
@@ -250,6 +122,7 @@ export function NodeProvidersCard({
   onDnsProviderChange,
   onIpMetaChange,
   onDnsMetaChange,
+  dnsSync,
 }: NodeProvidersCardProps) {
   const { t } = useI18n();
 
@@ -344,6 +217,9 @@ export function NodeProvidersCard({
           onDnsProviderChange={onDnsProviderChange}
           onIpMetaChange={onIpMetaChange}
           onDnsMetaChange={(next) => onDnsMetaChange(next)}
+          syncDnsOnSave={dnsSync?.syncOnSave}
+          onSyncDnsOnSaveChange={dnsSync?.onSyncOnSaveChange}
+          syncDnsDisabledReason={dnsSync?.disabledReason}
         />
       </form>
     );
@@ -406,7 +282,24 @@ export function NodeProvidersCard({
                     </span>
                   </div>
 
-                  <ProviderCapabilityBadges capabilities={capabilities} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ProviderCapabilityBadges capabilities={capabilities} />
+                    {dnsSync && capabilities.can_manage_dns ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<Refresh size={13} />}
+                        loading={dnsSync.isPending}
+                        disabled={Boolean(dnsSync.disabledReason)}
+                        title={dnsSync.disabledReason}
+                        data-testid="node-sync-dns-btn"
+                        onClick={dnsSync.onOpenDialog}
+                      >
+                        {t('nodes.dnsSync.buttonLabel')}
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
 
                 {isCloudVmRow && cloudInfo ? <InlineCloudVmStrip cloudInfo={cloudInfo} /> : null}
@@ -418,11 +311,33 @@ export function NodeProvidersCard({
                   dnsZones={dnsZones.zones}
                   showEmpty={!hasCloudStrip}
                 />
+
+                {dnsSync && capabilities.can_manage_dns && (dnsSync.lastResult || dnsSync.lastError) ? (
+                  <NodeDnsSyncResultBanner
+                    result={dnsSync.lastResult}
+                    error={dnsSync.lastError}
+                    retrying={dnsSync.isPending}
+                    onRetry={dnsSync.onConfirmSync}
+                    onDismiss={dnsSync.onDismissResult}
+                  />
+                ) : null}
               </div>
             );
           })}
         </div>
       )}
+
+      {dnsSync && boundDnsProvider && boundDnsProvider.capabilities.can_manage_dns ? (
+        <NodeDnsSyncDialog
+          open={dnsSync.dialogOpen}
+          onOpenChange={dnsSync.onDialogOpenChange}
+          providerName={boundDnsProvider.name}
+          providerKind={boundDnsProvider.kind}
+          preview={dnsSync.preview}
+          loading={dnsSync.isPending}
+          onConfirm={dnsSync.onConfirmSync}
+        />
+      ) : null}
     </section>
   );
 }

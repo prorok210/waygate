@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
 import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { EditNodeDrawer, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
-import { selectRadixOption } from '@/test/testUtils';
+import { createUser, selectRadixOption } from '@/test/testUtils';
 import { makeNode, renderWithProviders } from './testHelpers';
 
 const CLOUD_CATALOG: ProviderDescriptorDTO[] = [
@@ -102,7 +101,7 @@ describe('EditNodeDrawer', () => {
   });
 
   it('validates agent_addr, surfaces 409 errors as toast, and patches host/network + provider fields', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const onOpenChange = vi.fn();
     const patchSpy = vi
       .spyOn(nodesApi, 'patch')
@@ -174,7 +173,7 @@ describe('EditNodeDrawer', () => {
   });
 
   it('locks Public IPv4/IPv6 when a server-discovery cloud provider is bound and locks Public Hostname when a DNS provider is bound', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: PROVIDERS });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: CLOUD_CATALOG });
     vi.spyOn(providersApi, 'servers').mockResolvedValue({
@@ -239,5 +238,50 @@ describe('EditNodeDrawer', () => {
         ip_provider_meta: expect.objectContaining({ server_id: 'srv-500' }),
       }),
     );
+  });
+
+  it('keeps sync-dns-on-save unchecked by default on edit and only calls syncDns when checked (with warning toast on failure)', async () => {
+    const user = createUser();
+    vi.spyOn(providersApi, 'list').mockResolvedValue({ items: PROVIDERS });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: CLOUD_CATALOG });
+    vi.spyOn(providersApi, 'listZones').mockResolvedValue({
+      items: [{ id: 'zone-1', name: 'example.com' }],
+    });
+    const boundNode = makeNode({
+      dns_provider_id: 8,
+      dns_provider_meta: { zone_id: 'zone-1', record_name: 'edge-eu-01.example.com' },
+      public_ipv4: '198.51.100.11',
+      public_domain: 'edge-eu-01.example.com',
+    });
+    const patchSpy = vi.spyOn(nodesApi, 'patch').mockResolvedValue(boundNode);
+    const syncSpy = vi
+      .spyOn(nodesApi, 'syncDns')
+      .mockRejectedValueOnce(
+        new ApiError({ status: 502, code: 'ip_rotation_failed', error: 'cloudflare unavailable' }),
+      );
+    const onOpenChange = vi.fn();
+
+    const { wrapper } = renderWithProviders(
+      <EditNodeDrawer open onOpenChange={onOpenChange} node={boundNode} />,
+    );
+    const { unmount } = render(wrapper);
+
+    const checkbox = await screen.findByTestId('edit-node-providers-sync-dns-on-save');
+    expect(checkbox).not.toBeChecked();
+    await user.click(screen.getByTestId('edit-node-save-btn'));
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+    expect(syncSpy).not.toHaveBeenCalled();
+    unmount();
+
+    const { wrapper: wrapper2 } = renderWithProviders(
+      <EditNodeDrawer open onOpenChange={onOpenChange} node={boundNode} />,
+    );
+    render(wrapper2);
+
+    const checkbox2 = await screen.findByTestId('edit-node-providers-sync-dns-on-save');
+    await user.click(checkbox2);
+    await user.click(screen.getByTestId('edit-node-save-btn'));
+    await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(1));
+    expect(await screen.findByText(/Saved, but DNS sync failed/i)).toBeInTheDocument();
   });
 });
