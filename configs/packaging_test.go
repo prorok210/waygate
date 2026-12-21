@@ -11,11 +11,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const sharedPostremoveScript = "deploy/packaging/systemd-reload.postrm"
+
 type nfpmPackageSpec struct {
-	ID         string
-	Scripts    map[string]string
-	HasContent bool
-	ContentBad []string
+	Scripts                   map[string]string
+	HasContent                bool
+	ForbiddenOwnershipEntries []string
+}
+
+type expectedPackageContract struct {
+	id      string
+	user    string
+	homeDir string
+	dirs    []string
 }
 
 func TestGoreleaserPackagingScripts(t *testing.T) {
@@ -23,60 +31,59 @@ func TestGoreleaserPackagingScripts(t *testing.T) {
 	require.NoError(t, err, "read .goreleaser.yaml")
 
 	pkgs := parseGoreleaserNfpms(string(rawBytes))
-	require.Contains(t, pkgs, "waygated")
-	require.Contains(t, pkgs, "waygate-agent")
 
-	expectedDirs := map[string][]string{
-		"waygate-agent": {
-			"ensure_dir /etc/waygate-agent waygate-agent:waygate-agent 0700",
-			"ensure_dir /etc/waygate-agent/pki waygate-agent:waygate-agent 0700",
-			"ensure_dir /var/lib/waygate-agent waygate-agent:waygate-agent 0700",
-			"ensure_dir /var/lib/waygate-agent/cores waygate-agent:waygate-agent 0700",
-			"ensure_dir /var/lib/waygate-agent/runtime waygate-agent:waygate-agent 0700",
-			"ensure_dir /var/lib/waygate-agent/runtime/xray waygate-agent:waygate-agent 0700",
-			"ensure_dir /var/lib/waygate-agent/runtime/singbox waygate-agent:waygate-agent 0700",
-			"ensure_dir /var/lib/waygate-agent/runtime/haproxy waygate-agent:waygate-agent 0700",
-			"ensure_dir /var/lib/waygate-agent/logs waygate-agent:waygate-agent 0700",
-			"ensure_dir /var/lib/waygate-agent/tls-certs waygate-agent:waygate-agent 0700",
-			"ensure_dir /var/lib/waygate-agent/mirrors waygate-agent:waygate-agent 0700",
+	contracts := []expectedPackageContract{
+		{
+			id:      "waygate-agent",
+			user:    "waygate-agent",
+			homeDir: "/var/lib/waygate-agent",
+			dirs: []string{
+				"ensure_dir /etc/waygate-agent waygate-agent:waygate-agent 0700",
+				"ensure_dir /etc/waygate-agent/pki waygate-agent:waygate-agent 0700",
+				"ensure_dir /var/lib/waygate-agent waygate-agent:waygate-agent 0700",
+				"ensure_dir /var/lib/waygate-agent/cores waygate-agent:waygate-agent 0700",
+				"ensure_dir /var/lib/waygate-agent/runtime waygate-agent:waygate-agent 0700",
+				"ensure_dir /var/lib/waygate-agent/runtime/xray waygate-agent:waygate-agent 0700",
+				"ensure_dir /var/lib/waygate-agent/runtime/singbox waygate-agent:waygate-agent 0700",
+				"ensure_dir /var/lib/waygate-agent/runtime/haproxy waygate-agent:waygate-agent 0700",
+				"ensure_dir /var/lib/waygate-agent/logs waygate-agent:waygate-agent 0700",
+				"ensure_dir /var/lib/waygate-agent/tls-certs waygate-agent:waygate-agent 0700",
+				"ensure_dir /var/lib/waygate-agent/mirrors waygate-agent:waygate-agent 0700",
+			},
 		},
-		"waygated": {
-			"ensure_dir /etc/waygate root:waygate 0750",
-			"ensure_dir /var/lib/waygate waygate:waygate 0700",
-			"ensure_dir /var/lib/waygate/pki waygate:waygate 0700",
+		{
+			id:      "waygated",
+			user:    "waygate",
+			homeDir: "/var/lib/waygate",
+			dirs: []string{
+				"ensure_dir /etc/waygate root:waygate 0750",
+				"ensure_dir /var/lib/waygate waygate:waygate 0700",
+				"ensure_dir /var/lib/waygate/pki waygate:waygate 0700",
+			},
 		},
 	}
 
-	users := map[string]string{
-		"waygate-agent": "waygate-agent",
-		"waygated":      "waygate",
-	}
-	homeDirs := map[string]string{
-		"waygate-agent": "/var/lib/waygate-agent",
-		"waygated":      "/var/lib/waygate",
-	}
-	exampleFiles := map[string]string{
-		"waygate-agent": "/etc/waygate-agent/agent.example.json",
-		"waygated":      "/etc/waygate/waygated.example.json",
-	}
+	require.Len(t, pkgs, len(contracts), "unexpected number of nfpm package entries")
 
-	for id, spec := range pkgs {
-		t.Run(id, func(t *testing.T) {
-			assert.True(t, spec.HasContent, "nfpm %s must declare contents", id)
-			assert.Empty(t, spec.ContentBad, "nfpm %s contents must not set user/group in tar headers", id)
+	for _, contract := range contracts {
+		t.Run(contract.id, func(t *testing.T) {
+			spec, ok := pkgs[contract.id]
+			require.True(t, ok, "missing nfpm package %s", contract.id)
+			assert.True(t, spec.HasContent, "nfpm %s must declare contents", contract.id)
+			assert.Empty(t, spec.ForbiddenOwnershipEntries, "nfpm %s contents must not set user/group in tar headers", contract.id)
+			assert.Equal(t, sharedPostremoveScript, spec.Scripts["postremove"], "nfpm %s must use shared postremove script", contract.id)
 
-			user := users[id]
 			for _, key := range []string{"postinstall", "preremove", "postremove"} {
 				relPath := spec.Scripts[key]
-				require.NotEmpty(t, relPath, "nfpm %s missing scripts.%s", id, key)
+				require.NotEmpty(t, relPath, "nfpm %s missing scripts.%s", contract.id, key)
 				script := readAndValidatePOSIXScript(t, filepath.Join("..", relPath))
 				assertNoDestructiveOps(t, relPath, script)
 
 				switch key {
 				case "postinstall":
-					assertPostinstContract(t, script, user, homeDirs[id], exampleFiles[id], expectedDirs[id])
+					assertPostinstContract(t, script, contract.user, contract.homeDir, contract.dirs)
 				case "preremove":
-					assertPrermContract(t, script, id+".service")
+					assertPrermContract(t, script, contract.id+".service")
 				case "postremove":
 					assertPostrmContract(t, script)
 				}
@@ -121,11 +128,22 @@ func assertNoDestructiveOps(t *testing.T, relPath, script string) {
 	}
 }
 
-func assertPostinstContract(t *testing.T, script, user, homeDir, exampleFile string, dirs []string) {
+func assertPostinstContract(t *testing.T, script, user, homeDir string, dirs []string) {
 	t.Helper()
-	assert.Contains(t, script, "command -v nologin")
-	assert.Contains(t, script, "/usr/sbin/nologin")
-	assert.Contains(t, script, "/sbin/nologin")
+	assert.Contains(t, script, "\nset -eu\numask 077\n")
+
+	nologinBlock := strings.Join([]string{
+		`if [ -x /usr/sbin/nologin ]; then`,
+		`  NOLOGIN="/usr/sbin/nologin"`,
+		`elif command -v nologin >/dev/null 2>&1; then`,
+		`  NOLOGIN="$(command -v nologin)"`,
+		`elif [ -x /sbin/nologin ]; then`,
+		`  NOLOGIN="/sbin/nologin"`,
+		`else`,
+		`  NOLOGIN="/usr/sbin/nologin"`,
+		`fi`,
+	}, "\n")
+	assert.Contains(t, script, nologinBlock)
 
 	assert.Contains(t, script, "getent group "+user)
 	assert.Contains(t, script, "groupadd --system "+user)
@@ -135,6 +153,7 @@ func assertPostinstContract(t *testing.T, script, user, homeDir, exampleFile str
 	assert.Contains(t, script, "useradd --system --gid "+user+" --home-dir "+homeDir+" --no-create-home --shell \"$NOLOGIN\" "+user)
 
 	assert.Contains(t, script, "if [ -L \"$d\" ]; then")
+	assert.Contains(t, script, `mkdir -p -m "$mode" "$d"`)
 	assert.Contains(t, script, "if [ ! -L \"$d\" ]; then")
 	assert.Contains(t, script, "exit 1")
 
@@ -142,11 +161,8 @@ func assertPostinstContract(t *testing.T, script, user, homeDir, exampleFile str
 		assert.Contains(t, script, dirLine)
 	}
 
-	assert.Contains(t, script, "EXAMPLE_CFG="+exampleFile)
-	assert.Contains(t, script, "if [ ! -L \"$EXAMPLE_CFG\" ] && [ -f \"$EXAMPLE_CFG\" ]; then")
-	assert.Contains(t, script, "chown root:"+user+" \"$EXAMPLE_CFG\"")
-	assert.Contains(t, script, "chmod 0640 \"$EXAMPLE_CFG\"")
-
+	assert.NotContains(t, script, "EXAMPLE_CFG")
+	assert.NotContains(t, script, "example.json")
 	assert.NotContains(t, script, "agent.json")
 	assert.NotContains(t, script, "waygated.json")
 	assert.Contains(t, script, "if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then")
@@ -190,7 +206,7 @@ func parseGoreleaserNfpms(raw string) map[string]*nfpmPackageSpec {
 		indent := len(line) - len(strings.TrimLeft(line, " "))
 		if indent == 2 && strings.HasPrefix(trimmed, "- id:") {
 			id := strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "- id:")), `"'`)
-			current = &nfpmPackageSpec{ID: id, Scripts: make(map[string]string)}
+			current = &nfpmPackageSpec{Scripts: make(map[string]string)}
 			out[id] = current
 			section = ""
 			continue
@@ -199,7 +215,7 @@ func parseGoreleaserNfpms(raw string) map[string]*nfpmPackageSpec {
 			continue
 		}
 		if indent == 4 {
-			section = parseNfpmTopField(current, trimmed)
+			section = applyNfpmTopField(current, trimmed)
 			continue
 		}
 		if indent >= 6 {
@@ -209,7 +225,7 @@ func parseGoreleaserNfpms(raw string) map[string]*nfpmPackageSpec {
 	return out
 }
 
-func parseNfpmTopField(current *nfpmPackageSpec, trimmed string) string {
+func applyNfpmTopField(current *nfpmPackageSpec, trimmed string) string {
 	switch trimmed {
 	case "contents:":
 		current.HasContent = true
@@ -225,7 +241,7 @@ func parseNfpmNestedField(current *nfpmPackageSpec, section, trimmed string) {
 	switch section {
 	case "contents":
 		if strings.HasPrefix(trimmed, "user:") || strings.HasPrefix(trimmed, "group:") {
-			current.ContentBad = append(current.ContentBad, trimmed)
+			current.ForbiddenOwnershipEntries = append(current.ForbiddenOwnershipEntries, trimmed)
 		}
 	case "scripts":
 		key, val, ok := strings.Cut(trimmed, ":")

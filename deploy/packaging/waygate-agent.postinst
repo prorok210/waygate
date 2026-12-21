@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+umask 077
 
 case "${1:-configure}" in
   configure|1|2)
@@ -11,15 +12,14 @@ case "${1:-configure}" in
     ;;
 esac
 
-NOLOGIN="$(command -v nologin 2>/dev/null || true)"
-if [ -z "$NOLOGIN" ]; then
-  if [ -x /usr/sbin/nologin ]; then
-    NOLOGIN=/usr/sbin/nologin
-  elif [ -x /sbin/nologin ]; then
-    NOLOGIN=/sbin/nologin
-  else
-    NOLOGIN=/sbin/nologin
-  fi
+if [ -x /usr/sbin/nologin ]; then
+  NOLOGIN="/usr/sbin/nologin"
+elif command -v nologin >/dev/null 2>&1; then
+  NOLOGIN="$(command -v nologin)"
+elif [ -x /sbin/nologin ]; then
+  NOLOGIN="/sbin/nologin"
+else
+  NOLOGIN="/usr/sbin/nologin"
 fi
 
 if ! getent group waygate-agent >/dev/null 2>&1; then
@@ -57,7 +57,8 @@ ensure_dir() {
     exit 1
   fi
   if [ ! -d "$d" ]; then
-    mkdir -p "$d"
+    # shellcheck disable=SC2174 # umask 077 restricts intermediate dirs; parents are ensured first.
+    mkdir -p -m "$mode" "$d"
   fi
   if [ ! -L "$d" ]; then
     chown "$owner" "$d"
@@ -79,12 +80,6 @@ ensure_dir /var/lib/waygate-agent/runtime/haproxy waygate-agent:waygate-agent 07
 ensure_dir /var/lib/waygate-agent/logs waygate-agent:waygate-agent 0700
 ensure_dir /var/lib/waygate-agent/tls-certs waygate-agent:waygate-agent 0700
 ensure_dir /var/lib/waygate-agent/mirrors waygate-agent:waygate-agent 0700
-
-EXAMPLE_CFG=/etc/waygate-agent/agent.example.json
-if [ ! -L "$EXAMPLE_CFG" ] && [ -f "$EXAMPLE_CFG" ]; then
-  chown root:waygate-agent "$EXAMPLE_CFG"
-  chmod 0640 "$EXAMPLE_CFG"
-fi
 
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload >/dev/null 2>&1 || true

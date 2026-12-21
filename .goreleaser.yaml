@@ -87,7 +87,7 @@ nfpms:
     scripts:
       postinstall: deploy/packaging/waygated.postinst
       preremove: deploy/packaging/waygated.prerm
-      postremove: deploy/packaging/waygated.postrm
+      postremove: deploy/packaging/systemd-reload.postrm
 
   - id: waygate-agent
     ids:
@@ -111,7 +111,7 @@ nfpms:
     scripts:
       postinstall: deploy/packaging/waygate-agent.postinst
       preremove: deploy/packaging/waygate-agent.prerm
-      postremove: deploy/packaging/waygate-agent.postrm
+      postremove: deploy/packaging/systemd-reload.postrm
 
 checksum:
   name_template: SHA256SUMS
