@@ -42,8 +42,12 @@ func TestCheckWritableDir(t *testing.T) {
 		require.NoError(t, os.Chmod(roDir, 0o500))
 		t.Cleanup(func() { _ = os.Chmod(roDir, 0o700) })
 
-		require.ErrorIs(t, CheckWritableDir(roDir), os.ErrPermission)
-		require.ErrorIs(t, CheckWritableDir(filepath.Join(roDir, "child")), os.ErrPermission)
+		roErr := CheckWritableDir(roDir)
+		require.ErrorIs(t, roErr, os.ErrPermission)
+		assert.NotContains(t, roErr.Error(), ".waygate-preflight-")
+		childErr := CheckWritableDir(filepath.Join(roDir, "child"))
+		require.ErrorIs(t, childErr, os.ErrPermission)
+		assert.NotContains(t, childErr.Error(), ".waygate-preflight-")
 	}
 
 	// Insecure directory modes looser than 0700 fail with ErrInsecurePermissions.
