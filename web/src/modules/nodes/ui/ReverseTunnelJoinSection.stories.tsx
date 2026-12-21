@@ -2,7 +2,8 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { ReverseTunnelJoinSection } from './ReverseTunnelJoinSection';
 
 const SAMPLE_CA = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-const SAMPLE_CMD = `waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_example_token_placeholder --ca-sha256 ${SAMPLE_CA} --name edge-eu-01`;
+const SAMPLE_CMD = `curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh | sudo WAYGATE_JOIN_TOKEN='wgj_example_token_placeholder' sh -s -- --server 'tls://tunnel.example.com:9443' --ca-sha256 '${SAMPLE_CA}' --name 'edge-eu-01'`;
+const SAMPLE_MANUAL_CMD = `WAYGATE_JOIN_TOKEN='wgj_example_token_placeholder' waygate-agent join --server 'tls://tunnel.example.com:9443' --ca-sha256 '${SAMPLE_CA}' --name 'edge-eu-01'`;
 
 const meta = {
   title: 'Modules/Nodes/ReverseTunnelJoinSection',
@@ -41,6 +42,7 @@ export const GeneratedCommandActive: Story = {
       server_url: 'tls://tunnel.example.com:9443',
       ca_sha256: SAMPLE_CA,
       join_command: SAMPLE_CMD,
+      manual_join_command: SAMPLE_MANUAL_CMD,
       tunnel_enabled: true,
       expires_at: '2026-12-05T13:00:00Z',
       created_at: '2026-12-05T12:45:00Z',

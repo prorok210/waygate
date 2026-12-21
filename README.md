@@ -98,10 +98,21 @@ systemctl reload waygated
 
 ### `waygate-agent` (Node Agent)
 
+One-liner install and enroll on Linux (`amd64` / `arm64`):
+
+```sh
+curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh | \
+  sudo WAYGATE_JOIN_TOKEN='<token>' sh -s -- \
+    --server 'tls://tunnel.example.com:9443' \
+    --ca-sha256 '<64-hex>'
+```
+
+Manual CLI:
+
 ```sh
 waygate-agent version
-waygate-agent join --server <tls://host:port|wss://host/path> \
-  [--token-file <0600-path> | --token <one-time-token>] --ca-sha256 <hex-fingerprint> \
+WAYGATE_JOIN_TOKEN='<token>' waygate-agent join --server <tls://host:port|wss://host/path> \
+  --ca-sha256 <hex-fingerprint> \
   [--name <node>] [--config-dir /etc/waygate-agent] \
   [--data-dir /var/lib/waygate-agent] [--config-out <path>] [--serve]
 waygate-agent serve [--config <path>] [--listen <ip:port|:port>] [--role node] \

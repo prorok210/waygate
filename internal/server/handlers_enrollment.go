@@ -23,10 +23,11 @@ import (
 )
 
 const (
-	defaultJoinTokenTTLMin = 15
-	minJoinTokenTTLMin     = 1
-	maxJoinTokenTTLMin     = 1440 // 24 hours
-	rawJoinTokenBytes      = 32
+	defaultJoinTokenTTLMin   = 15
+	minJoinTokenTTLMin       = 1
+	maxJoinTokenTTLMin       = 1440 // 24 hours
+	rawJoinTokenBytes        = 32
+	defaultAgentInstallerURL = "https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh"
 )
 
 type createNodeJoinTokenRequest struct {
@@ -141,6 +142,7 @@ func (s *Server) handleCreateNodeJoinToken(w http.ResponseWriter, r *http.Reques
 
 	serverURL := s.effectiveTunnelServerURL()
 	joinCmd := formatJoinCommand(serverURL, rawToken, caFP, rec.NodeName)
+	manualJoinCmd := formatManualJoinCommand(serverURL, rawToken, caFP, rec.NodeName)
 
 	auditCtx, cancel := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancel()
@@ -148,15 +150,16 @@ func (s *Server) handleCreateNodeJoinToken(w http.ResponseWriter, r *http.Reques
 
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, CreateNodeJoinTokenResponse{
-		ID:            rec.ID,
-		Token:         rawToken,
-		NodeName:      rec.NodeName,
-		ServerURL:     serverURL,
-		CASHA256:      caFP,
-		JoinCommand:   joinCmd,
-		TunnelEnabled: true,
-		ExpiresAt:     rec.ExpiresAt,
-		CreatedAt:     now,
+		ID:                rec.ID,
+		Token:             rawToken,
+		NodeName:          rec.NodeName,
+		ServerURL:         serverURL,
+		CASHA256:          caFP,
+		JoinCommand:       joinCmd,
+		ManualJoinCommand: manualJoinCmd,
+		TunnelEnabled:     true,
+		ExpiresAt:         rec.ExpiresAt,
+		CreatedAt:         now,
 	})
 }
 
@@ -303,36 +306,38 @@ func (s *Server) effectiveTunnelServerURL() string {
 
 func formatJoinCommand(serverURL, rawToken, caFP, nodeName string) string {
 	var b strings.Builder
-	b.WriteString("waygate-agent join --server ")
-	b.WriteString(shellQuoteArg(serverURL))
-	b.WriteString(" --token ")
-	b.WriteString(shellQuoteArg(rawToken))
+	b.WriteString("curl -fsSL ")
+	b.WriteString(defaultAgentInstallerURL)
+	b.WriteString(" | sudo WAYGATE_JOIN_TOKEN=")
+	b.WriteString(shellSingleQuote(rawToken))
+	b.WriteString(" sh -s -- --server ")
+	b.WriteString(shellSingleQuote(serverURL))
 	b.WriteString(" --ca-sha256 ")
-	b.WriteString(shellQuoteArg(caFP))
+	b.WriteString(shellSingleQuote(caFP))
 	if nodeName != "" {
 		b.WriteString(" --name ")
-		b.WriteString(shellQuoteArg(nodeName))
+		b.WriteString(shellSingleQuote(nodeName))
 	}
 	return b.String()
 }
 
-func shellQuoteArg(s string) string {
-	if s == "" {
-		return "''"
+func formatManualJoinCommand(serverURL, rawToken, caFP, nodeName string) string {
+	var b strings.Builder
+	b.WriteString("WAYGATE_JOIN_TOKEN=")
+	b.WriteString(shellSingleQuote(rawToken))
+	b.WriteString(" waygate-agent join --server ")
+	b.WriteString(shellSingleQuote(serverURL))
+	b.WriteString(" --ca-sha256 ")
+	b.WriteString(shellSingleQuote(caFP))
+	if nodeName != "" {
+		b.WriteString(" --name ")
+		b.WriteString(shellSingleQuote(nodeName))
 	}
-	for i := 0; i < len(s); i++ {
-		if !isShellSafeByte(s[i]) {
-			return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
-		}
-	}
-	return s
+	return b.String()
 }
 
-func isShellSafeByte(c byte) bool {
-	if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
-		return true
-	}
-	return strings.IndexByte("-_.:/@", c) >= 0
+func shellSingleQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'"
 }
 
 func joinTokenToDTO(tok store.NodeJoinToken, now time.Time) NodeJoinTokenDTO {

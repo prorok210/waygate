@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import type { CreateNodeJoinTokenResponse } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Button, Check, Copy, InlineAlertBanner, Pill, PillLabel, StatusBadge } from '@/common/ui';
+import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
+import { Button, Check, Chevron, Copy, InlineAlertBanner, Pill, PillLabel, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { formatCountdown } from '../hooks/useReverseJoinToken';
 
@@ -27,18 +29,38 @@ export function JoinCommandBox({
 }: JoinCommandBoxProps) {
   const { t } = useI18n();
   const isInline = variant === 'inline';
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualCopyError, setManualCopyError] = useState<string | null>(null);
+
+  const manualCommand = generated.manual_join_command?.trim() ?? '';
+  const { copiedKey, copy } = useCopyFeedback({
+    resetMs: 2000,
+    onSuccess: () => setManualCopyError(null),
+    onError: () => setManualCopyError(t('nodes.addDrawer.reverseCopyError')),
+  });
+  const manualCopied = copiedKey === 'manual' && !manualCopyError;
+
+  const handleCopyManual = () => {
+    if (!manualCommand) return;
+    if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
+      setManualCopyError(t('nodes.addDrawer.reverseCopyError'));
+      return;
+    }
+    setManualCopyError(null);
+    void copy('manual', manualCommand);
+  };
 
   return (
     <div
       data-testid="reverse-join-command-box"
       className={cn(
-        'flex flex-col',
+        'flex min-w-0 flex-col',
         isInline ? 'gap-3 rounded-lg border border-info/35 bg-surface p-3.5' : 'gap-4',
       )}
     >
       {error ? <InlineAlertBanner severity="error" message={error} /> : null}
 
-      <div className={cn('flex flex-col', isInline ? 'gap-3' : 'gap-2.5')}>
+      <div className={cn('flex min-w-0 flex-col', isInline ? 'gap-3' : 'gap-2.5')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className={isInline ? 'type-meta font-semibold text-fg' : 'type-table text-fg'}>
             {t('nodes.addDrawer.reverseCommandLabel')}
@@ -60,7 +82,7 @@ export function JoinCommandBox({
           aria-label={t('nodes.addDrawer.reverseCommandLabel')}
           data-testid="reverse-join-command-text"
           className={cn(
-            'type-mono-sm m-0 overflow-x-auto rounded-md border border-line-hairline bg-input text-fg select-all',
+            'type-mono-sm m-0 max-w-full rounded-md border border-line-hairline bg-input text-fg whitespace-pre-wrap break-all select-all',
             isInline ? 'px-3 py-2.5' : 'px-3.5 py-3',
           )}
         >
@@ -84,6 +106,63 @@ export function JoinCommandBox({
           </Button>
         </div>
       </div>
+
+      {manualCommand ? (
+        <div className="flex min-w-0 flex-col border-t border-line-hairline pt-2.5">
+          <button
+            type="button"
+            aria-expanded={manualOpen}
+            data-testid="toggle-manual-join-command-btn"
+            onClick={() => setManualOpen((prev) => !prev)}
+            className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          >
+            <span className="type-meta font-medium text-fg-secondary">
+              {t('nodes.addDrawer.reverseManualToggle')}
+            </span>
+            <Chevron
+              size={14}
+              className={cn(
+                'shrink-0 text-fg-secondary transition-transform duration-150 ease-out',
+                manualOpen && 'rotate-180',
+              )}
+            />
+          </button>
+
+          {manualOpen ? (
+            <div className="flex min-w-0 flex-col gap-2.5 pt-2">
+              <span className="type-meta text-fg-secondary">{t('nodes.addDrawer.reverseManualHint')}</span>
+              {manualCopyError ? <InlineAlertBanner severity="error" message={manualCopyError} /> : null}
+              <pre
+                translate="no"
+                tabIndex={0}
+                aria-label={t('nodes.addDrawer.reverseManualCommandLabel')}
+                data-testid="manual-join-command-text"
+                className={cn(
+                  'type-mono-sm m-0 max-w-full rounded-md border border-line-hairline bg-input text-fg whitespace-pre-wrap break-all select-all',
+                  isInline ? 'px-3 py-2.5' : 'px-3.5 py-3',
+                )}
+              >
+                <code>{manualCommand}</code>
+              </pre>
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="shrink-0 whitespace-nowrap"
+                  data-testid="copy-manual-join-command-btn"
+                  leftIcon={manualCopied ? <Check size={14} /> : <Copy size={14} />}
+                  onClick={handleCopyManual}
+                >
+                  {manualCopied
+                    ? t('nodes.addDrawer.reverseCopiedBtn')
+                    : t('nodes.addDrawer.reverseCopyManualBtn')}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {appliedPresetTags.length > 0 ? (
         <div

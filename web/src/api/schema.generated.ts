@@ -2809,8 +2809,10 @@ export type components = {
             expires_at: string;
             /** Format: int64 */
             id: number;
-            /** @description Ready-to-run `waygate-agent join` CLI command. */
+            /** @description Ready-to-run one-liner command that downloads and runs `install-agent.sh` using `WAYGATE_JOIN_TOKEN`. */
             join_command: string;
+            /** @description Optional manual `waygate-agent join` command using `WAYGATE_JOIN_TOKEN` for hosts where the agent binary is already installed. */
+            manual_join_command?: string;
             node_name: string;
             /** @example tls://tunnel.example.com:9443 */
             server_url: string;

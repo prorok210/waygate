@@ -39,7 +39,9 @@ describe('Reverse tunnel UI & onboarding', () => {
       server_url: 'tls://tunnel.example.com:9443',
       ca_sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
       join_command:
-        'waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_test_token --ca-sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef --name edge-rev-01',
+        "curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh | sudo WAYGATE_JOIN_TOKEN='wgj_test_token' sh -s -- --server 'tls://tunnel.example.com:9443' --ca-sha256 '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' --name 'edge-rev-01'",
+      manual_join_command:
+        "WAYGATE_JOIN_TOKEN='wgj_test_token' waygate-agent join --server 'tls://tunnel.example.com:9443' --ca-sha256 '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' --name 'edge-rev-01'",
       tunnel_enabled: true,
       expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
       created_at: new Date().toISOString(),
@@ -64,7 +66,15 @@ describe('Reverse tunnel UI & onboarding', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(await screen.findByRole('heading', { name: 'Node Join Command' })).toBeInTheDocument();
     expect(screen.getByTestId('reverse-join-command-box')).toBeInTheDocument();
-    expect(screen.getByTestId('reverse-join-command-text')).toHaveTextContent('waygate-agent join');
+    expect(screen.getByTestId('reverse-join-command-text')).toHaveTextContent('install-agent.sh');
+    expect(screen.getByTestId('reverse-join-command-text')).not.toHaveTextContent('--token');
+    const manualToggle = screen.getByTestId('toggle-manual-join-command-btn');
+    expect(manualToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('manual-join-command-text')).not.toBeInTheDocument();
+    await user.click(manualToggle);
+    expect(manualToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('manual-join-command-text')).toHaveTextContent('waygate-agent join');
+    expect(screen.getByTestId('manual-join-command-text')).not.toHaveTextContent('--token');
     expect(screen.queryByTestId('reverse-tunnel-join-section')).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId('revoke-join-token-btn'));
@@ -92,7 +102,10 @@ describe('Reverse tunnel UI & onboarding', () => {
       node_name: 'edge-rev-02',
       server_url: 'tls://tunnel.example.com:9443',
       ca_sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-      join_command: 'waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_preset_token',
+      join_command:
+        "curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh | sudo WAYGATE_JOIN_TOKEN='wgj_preset_token' sh -s -- --server 'tls://tunnel.example.com:9443' --ca-sha256 '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'",
+      manual_join_command:
+        "WAYGATE_JOIN_TOKEN='wgj_preset_token' waygate-agent join --server 'tls://tunnel.example.com:9443' --ca-sha256 '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'",
       tunnel_enabled: true,
       expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
       created_at: new Date().toISOString(),
@@ -315,7 +328,10 @@ describe('Reverse tunnel UI & onboarding', () => {
       node_name: '',
       server_url: 'tls://tunnel.example.com:9443',
       ca_sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-      join_command: 'waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_clip_test',
+      join_command:
+        "curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh | sudo WAYGATE_JOIN_TOKEN='wgj_clip_test' sh -s -- --server 'tls://tunnel.example.com:9443' --ca-sha256 '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'",
+      manual_join_command:
+        "WAYGATE_JOIN_TOKEN='wgj_clip_test' waygate-agent join --server 'tls://tunnel.example.com:9443' --ca-sha256 '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'",
       tunnel_enabled: true,
       expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
       created_at: new Date().toISOString(),
@@ -336,6 +352,10 @@ describe('Reverse tunnel UI & onboarding', () => {
       await user.click(screen.getByTestId('copy-join-command-btn'));
       expect(await screen.findByText(/Clipboard is unavailable/i)).toBeInTheDocument();
       expect(screen.getByTestId('copy-join-command-btn')).toHaveTextContent(/Copy command/i);
+
+      await user.click(screen.getByTestId('toggle-manual-join-command-btn'));
+      await user.click(screen.getByTestId('copy-manual-join-command-btn'));
+      expect(screen.getByTestId('copy-manual-join-command-btn')).toHaveTextContent(/Copy manual command/i);
     } finally {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: origClipboard });
     }
@@ -454,7 +474,10 @@ describe('Reverse tunnel UI & onboarding', () => {
       node_name: 'edge-eu-01',
       server_url: 'tls://tunnel.example.com:9443',
       ca_sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
-      join_command: 'waygate-agent join --server tls://tunnel.example.com:9443 --token wgj_copy_check',
+      join_command:
+        "curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh | sudo WAYGATE_JOIN_TOKEN='wgj_copy_check' sh -s -- --server 'tls://tunnel.example.com:9443' --ca-sha256 '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'",
+      manual_join_command:
+        "WAYGATE_JOIN_TOKEN='wgj_copy_check' waygate-agent join --server 'tls://tunnel.example.com:9443' --ca-sha256 '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'",
       tunnel_enabled: true,
       expires_at: new Date(Date.now() + 15 * 60_000).toISOString(),
       created_at: new Date().toISOString(),
@@ -483,7 +506,8 @@ describe('Reverse tunnel UI & onboarding', () => {
       const { wrapper } = renderWithProviders(<ReverseTunnelJoinSection {...props} />, { lang });
       const { unmount } = render(wrapper);
       const section = screen.getByTestId('reverse-tunnel-join-section');
-      const text = section.textContent ?? '';
+      const toggle = screen.getByTestId('toggle-manual-join-command-btn');
+      const text = `${section.textContent ?? ''} ${toggle.textContent ?? ''}`;
 
       expect(text).not.toMatch(/yamux/i);
       expect(text).not.toMatch(/mTLS 1\.3/i);
@@ -493,9 +517,11 @@ describe('Reverse tunnel UI & onboarding', () => {
       if (lang === 'en') {
         expect(text).toContain('encrypted reverse tunnel');
         expect(text).toContain('Single-use token. The node generates its key locally');
+        expect(text).toContain('Already installed the agent?');
       } else {
         expect(text).toContain('зашифрованному обратному туннелю');
         expect(text).toContain('Одноразовый токен. Узел локально создаст ключ');
+        expect(text).toContain('Агент уже установлен?');
       }
       unmount();
     }

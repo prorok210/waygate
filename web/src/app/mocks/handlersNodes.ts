@@ -30,26 +30,16 @@ import { clearMockNodePending, markMockNodesPending } from './pendingStore';
 
 const MOCK_CA_SHA256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const MOCK_TUNNEL_URL = 'tls://tunnel.example.com:9443';
-const STRUCTURAL_NODE_PATCH_FIELDS = new Set([
-  'name',
-  'public_domain',
-  'public_ipv4',
-  'public_ipv6',
-  'wg_ip',
-  'agent_addr',
-  'direct_port',
-  'transit_port',
-  'client_transport',
-  'transit_transport',
-  'core_type',
-  'config_mode',
-  'core_config',
-  'reality_sni',
-  'reality_public_key',
-  'reality_private_key',
-  'reality_short_id',
-  'enabled',
-]);
+const MOCK_INSTALLER_URL = 'https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh';
+
+function shellSingleQuote(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+const STRUCTURAL_NODE_PATCH_FIELDS = new Set(
+  'name public_domain public_ipv4 public_ipv6 wg_ip agent_addr direct_port transit_port client_transport transit_transport core_type config_mode core_config reality_sni reality_public_key reality_private_key reality_short_id enabled'.split(
+    ' ',
+  ),
+);
 let mockJoinTokenNextId = 100;
 
 function findMockBoundServerConflict(
@@ -99,7 +89,7 @@ export const nodeHandlers = [
     const now = new Date();
     const expires = new Date(now.getTime() + ttlMin * 60_000);
     const token = `wgj_mocktoken_${id}_example`;
-    const nameArg = nodeName ? ` --name ${nodeName}` : '';
+    const nameArg = nodeName ? ` --name ${shellSingleQuote(nodeName)}` : '';
     return HttpResponse.json(
       {
         id,
@@ -107,7 +97,8 @@ export const nodeHandlers = [
         node_name: nodeName,
         server_url: MOCK_TUNNEL_URL,
         ca_sha256: MOCK_CA_SHA256,
-        join_command: `waygate-agent join --server ${MOCK_TUNNEL_URL} --token ${token} --ca-sha256 ${MOCK_CA_SHA256}${nameArg}`,
+        join_command: `curl -fsSL ${MOCK_INSTALLER_URL} | sudo WAYGATE_JOIN_TOKEN=${shellSingleQuote(token)} sh -s -- --server ${shellSingleQuote(MOCK_TUNNEL_URL)} --ca-sha256 ${shellSingleQuote(MOCK_CA_SHA256)}${nameArg}`,
+        manual_join_command: `WAYGATE_JOIN_TOKEN=${shellSingleQuote(token)} waygate-agent join --server ${shellSingleQuote(MOCK_TUNNEL_URL)} --ca-sha256 ${shellSingleQuote(MOCK_CA_SHA256)}${nameArg}`,
         tunnel_enabled: true,
         expires_at: expires.toISOString(),
         created_at: now.toISOString(),
