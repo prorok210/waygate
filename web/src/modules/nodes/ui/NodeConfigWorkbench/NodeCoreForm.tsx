@@ -165,6 +165,7 @@ export function NodeCoreForm({
             onChangeConfig={onChangeConfig}
           />
           <SingboxTransitIdentitySection
+            node={node}
             coreConfig={coreConfig}
             realityPublicKey={realityPublicKey ?? node?.reality_public_key}
             keygenPending={keygenPending}

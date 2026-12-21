@@ -708,6 +708,7 @@ func applyCandidateNodeOverrides(
 ) (store.Node, core.CoreDriver, core.CoreSpec, *string, error) {
 	candidateNode := base
 	var overrideTmpl *string
+	var rawSubmittedCoreJSON string
 	if cand != nil {
 		if cand.CoreType != nil {
 			candidateNode.CoreType = normalizeNodeCoreType(*cand.CoreType)
@@ -721,6 +722,7 @@ func applyCandidateNodeOverrides(
 				rawStr = "{}"
 			}
 			candidateNode.CoreConfigJSON = rawStr
+			rawSubmittedCoreJSON = rawStr
 		}
 		overrideTmpl = cand.ConfigTemplate
 	}
@@ -742,40 +744,38 @@ func applyCandidateNodeOverrides(
 	candidateNode.ConfigMode = configMode
 	candidateNode.CoreConfigJSON = normCoreJSON
 
-	if coreType == core.CoreTypeXray {
+	switch coreType {
+	case core.CoreTypeXray:
 		if err := syncCandidateXrayNode(&candidateNode); err != nil {
+			return store.Node{}, nil, core.CoreSpec{}, nil, err
+		}
+	case core.CoreTypeSingbox:
+		if err := syncCandidateSingboxNode(&candidateNode, rawSubmittedCoreJSON); err != nil {
 			return store.Node{}, nil, core.CoreSpec{}, nil, err
 		}
 	}
 	return candidateNode, drv, drv.Spec(), overrideTmpl, nil
 }
 
-func syncCandidateXrayNode(candidateNode *store.Node) error {
-	tempNC := xray.NodeConfig{
-		ID:               candidateNode.ID,
-		Name:             candidateNode.Name,
-		CoreType:         candidateNode.CoreType,
-		CoreConfigJSON:   candidateNode.CoreConfigJSON,
-		ConfigMode:       candidateNode.ConfigMode,
-		PublicIPv4:       candidateNode.PublicIPv4,
-		PublicIPv6:       candidateNode.PublicIPv6,
-		PublicDomain:     candidateNode.PublicDomain,
-		PublishIPv6:      candidateNode.PublishIPv6,
-		WGIP:             candidateNode.WGIP,
-		RealityMode:      candidateNode.RealityMode,
-		RealitySNI:       candidateNode.RealitySNI,
-		RealityDest:      candidateNode.RealityDest,
-		CoverTLSPort:     candidateNode.CoverTLSPort,
-		ExitSNIMux:       candidateNode.ExitSNIMux,
-		DirectPort:       candidateNode.DirectPort,
-		TransitPort:      candidateNode.TransitPort,
-		ClientTransport:  candidateNode.ClientTransport,
-		TransitTransport: candidateNode.TransitTransport,
-		RealityPublicKey: candidateNode.RealityPublicKey,
-		RealityShortID:   candidateNode.RealityShortID,
-		HostLabelBase:    candidateNode.HostLabelBase,
-		Enabled:          candidateNode.Enabled,
+func syncCandidateSingboxNode(candidateNode *store.Node, rawSubmittedJSON string) error {
+	tempNC := storeNodeToXrayNodeConfig(*candidateNode)
+	sbCfg, sberr := core.MergeSingboxCoreConfigFromNode(tempNC, rawSubmittedJSON)
+	if sberr != nil {
+		return fmt.Errorf("%w: %w", ErrConfigValidation, sberr)
 	}
+	if err := core.ApplySingboxCoreConfigToNode(sbCfg, &tempNC); err != nil {
+		return fmt.Errorf("%w: %w", ErrConfigValidation, err)
+	}
+	candidateNode.CoreConfigJSON = tempNC.CoreConfigJSON
+	candidateNode.RealityMode = tempNC.RealityMode
+	candidateNode.RealitySNI = tempNC.RealitySNI
+	candidateNode.RealityDest = tempNC.RealityDest
+	candidateNode.CoverTLSPort = tempNC.CoverTLSPort
+	return nil
+}
+
+func syncCandidateXrayNode(candidateNode *store.Node) error {
+	tempNC := storeNodeToXrayNodeConfig(*candidateNode)
 	xCfg, xerr := core.XrayCoreConfigFromNode(tempNC)
 	if xerr != nil {
 		return fmt.Errorf("%w: %w", ErrConfigValidation, xerr)

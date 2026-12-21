@@ -4771,10 +4771,17 @@ export type components = {
             block_private_ips?: "auto" | "true" | "false";
             /** @description Client-facing inbound listeners hosted on this sing-box node (`hysteria2`, `tuic`, `anytls`, `vless`). */
             client_inbounds?: components["schemas"]["SingboxInboundConfig"][];
+            /** @description Local cover TLS port for `self_steal` REALITY mode (`0` leaves unset). */
+            cover_tls_port?: number;
             /** @enum {string} */
             domain_strategy?: "auto" | "prefer_ipv4" | "prefer_ipv6" | "ipv4_only" | "ipv6_only";
             /** @enum {string} */
             log_level?: "trace" | "debug" | "info" | "warn" | "error" | "fatal" | "panic";
+            /** @description Default external REALITY target (`host:port`) when `reality_mode` is `external`. */
+            reality_dest?: string;
+            reality_mode?: components["schemas"]["RealityMode"];
+            /** @description Default REALITY serverName (SNI) used by inter-node transit and inherited by REALITY inbounds when unset. */
+            reality_sni?: string;
             sniff?: boolean;
             transit_grpc_service_name?: string;
             /** @description Additional named inter-node transit inbound listeners hosted on this sing-box node alongside the primary transit inbound. */

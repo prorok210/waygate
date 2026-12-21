@@ -492,4 +492,62 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
 
     assertNoErrors();
   });
+
+  test('edits and persists node-level REALITY SNI, cover_tls_port, and external mode on sing-box workbench', async ({
+    api,
+    harness,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const node = await apiSeed.createNode(api, harness.agentAddr, {
+      name: uniqueSuffix('sb-reality'),
+      core_type: 'singbox',
+      public_ipv4: RFC_NODES.alpha.public_ipv4,
+      wg_ip: RFC_NODES.alpha.wg_ip,
+      reality_mode: 'self_steal',
+      reality_sni: '',
+      cover_tls_port: 0,
+      core_config: { log_level: 'warn', transit_port: 8444, client_inbounds: [] },
+    });
+
+    await injectSessionCookies(page, api);
+    await page.goto(`/nodes/${node.id}/core/edit?driver=singbox`);
+
+    await expect(page.locator('#sb-reality-sni')).toBeVisible();
+    await page.locator('#sb-reality-sni').fill('cdn.example.com');
+    await page.locator('#sb-cover-tls-port').fill('9443');
+    await page.getByTestId('workbench-save-btn').click();
+    await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByTestId('node-singbox-spec-view')).toContainText('Self-steal');
+    await expect(page.getByTestId('node-singbox-spec-view')).toContainText('cdn.example.com');
+    await expect(page.getByTestId('node-singbox-spec-view')).toContainText(':9443');
+
+    await page.goto(`/nodes/${node.id}/core/edit?driver=singbox`);
+    await page.getByTestId('sb-reality-mode').getByRole('radio', { name: 'External' }).click();
+    await page.locator('#sb-reality-dest').fill('203.0.113.99:443');
+    await page.getByTestId('workbench-save-btn').click();
+    await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByTestId('node-singbox-spec-view')).toContainText('External');
+    await expect(page.getByTestId('node-singbox-spec-view')).toContainText('203.0.113.99:443');
+
+    const cfgRes = await api.get<{ core_config?: Record<string, unknown> }>(
+      `/api/v1/nodes/${node.id}/config`,
+    );
+    expect(cfgRes.core_config).toMatchObject({
+      reality_mode: 'external',
+      reality_sni: 'cdn.example.com',
+      reality_dest: '203.0.113.99:443',
+    });
+    expect(cfgRes.core_config).not.toHaveProperty('cover_tls_port');
+
+    assertNoErrors();
+  });
 });

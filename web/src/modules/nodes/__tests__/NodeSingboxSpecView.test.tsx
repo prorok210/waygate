@@ -267,4 +267,37 @@ describe('NodeSingboxSpecView unified table & detail drawer', () => {
     expect(within(anytlsDrawer).getByText('stop=8, 0=30-30')).toBeInTheDocument();
     expect(within(anytlsDrawer).getByText('45s')).toBeInTheDocument();
   });
+
+  it('displays node-level REALITY mode, SNI, and cover port or external dest in the transit spec card', () => {
+    const selfStealNode = makeNode({
+      id: 12,
+      core_type: 'singbox',
+      reality_mode: 'self_steal',
+      reality_sni: 'self.example.com',
+      cover_tls_port: 9443,
+      core_config: { transit_port: 8444, client_inbounds: [] },
+    });
+    const first = renderWithProviders(<NodeSingboxSpecView node={selfStealNode} />);
+    const { unmount } = render(first.wrapper);
+    expect(screen.getByText('Self-steal')).toBeInTheDocument();
+    expect(screen.getByText('self.example.com')).toBeInTheDocument();
+    expect(screen.getByText(':9443')).toBeInTheDocument();
+    unmount();
+
+    const externalNode = makeNode({
+      id: 13,
+      core_type: 'singbox',
+      reality_mode: 'external',
+      reality_sni: 'ext.example.com',
+      reality_dest: 'ext.example.com:443',
+      cover_tls_port: 0,
+      core_config: { transit_port: 8444, client_inbounds: [] },
+    });
+    const second = renderWithProviders(<NodeSingboxSpecView node={externalNode} />);
+    render(second.wrapper);
+    expect(screen.getByText('External')).toBeInTheDocument();
+    expect(screen.getByText('ext.example.com')).toBeInTheDocument();
+    expect(screen.getByText('ext.example.com:443')).toBeInTheDocument();
+    expect(screen.queryByText(':9443')).not.toBeInTheDocument();
+  });
 });
