@@ -3,6 +3,7 @@ package ipmgmt
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strconv"
 	"strings"
 )
@@ -202,10 +203,40 @@ func buildNodeDNSRecords(fqdn, rawIPv4, rawIPv6 string, ttl int, proxied *bool) 
 	return records, nil
 }
 
+func canonicalIPMatch(a, b string) bool {
+	ta := strings.TrimSpace(a)
+	tb := strings.TrimSpace(b)
+	if ta == "" || tb == "" {
+		return ta == "" && tb == ""
+	}
+	pa, errA := netip.ParseAddr(ta)
+	pb, errB := netip.ParseAddr(tb)
+	if errA == nil && errB == nil {
+		return pa.Unmap() == pb.Unmap()
+	}
+	return strings.EqualFold(ta, tb)
+}
+
+// DNSRecordChangeAction classifies a DNSRecordChange as "created", "unchanged", or "updated".
+func DNSRecordChangeAction(ch DNSRecordChange) string {
+	if ch.Created {
+		return "created"
+	}
+	if ch.Unchanged || (canonicalIPMatch(ch.PreviousContent, ch.NewContent) &&
+		ch.PreviousTTL == ch.NewTTL &&
+		ch.PreviousProxied == ch.NewProxied) {
+		return "unchanged"
+	}
+	return "updated"
+}
+
 func rollbackPartialDNSChanges(ctx context.Context, dnsProv DNSProvider, defaultZoneID string, changes []DNSRecordChange) bool {
 	allOK := true
 	for i := len(changes) - 1; i >= 0; i-- {
 		ch := changes[i]
+		if ch.Unchanged {
+			continue
+		}
 		zid := ch.ZoneID
 		if zid == "" {
 			zid = defaultZoneID

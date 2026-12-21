@@ -1,4 +1,4 @@
-import { fn } from 'storybook/test';
+import { expect, fn, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { handlers } from '@/app/mocks/handlers';
@@ -21,7 +21,13 @@ const meta = preview.meta({
   },
 });
 
-export const DirectNodeWithProviders = meta.story({});
+export const DirectNodeWithProviders = meta.story({
+  play: async () => {
+    const dialog = await within(document.body).findByRole('dialog');
+    const checkbox = await within(dialog).findByTestId('edit-node-providers-sync-dns-on-save');
+    await expect(checkbox).not.toBeChecked();
+  },
+});
 
 export const ReverseTunnelNode = meta.story({
   args: {

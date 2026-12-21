@@ -16,6 +16,11 @@ import {
   validateSafeName,
 } from '../model/nodeValidation';
 import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
+import {
+  formatDnsSyncErrorMessage,
+  formatDnsSyncSuccessDescription,
+  resolveDnsSyncPreviewForForm,
+} from './dnsSyncMessages';
 import { useNodeProviderBindings } from './useNodeProviderBindings';
 
 export interface UseNodeTopologyFormOptions {
@@ -57,6 +62,7 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
   const [dnsProviderId, setDnsProviderId] = useState(initialDnsProviderId);
   const [ipProviderMeta, setIpProviderMeta] = useState<Record<string, string>>(initialIpMeta);
   const [dnsProviderMeta, setDnsProviderMeta] = useState<Record<string, string>>(initialDnsMeta);
+  const [syncDnsOnSave, setSyncDnsOnSave] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const bindings = useNodeProviderBindings({
@@ -71,6 +77,15 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
   const isIpLockedByProvider = Boolean(bindings.canDiscoverServers);
   const isDnsLockedByProvider = Boolean(bindings.canManageDns);
   const hasSelectedVmServer = Boolean((ipProviderMeta.server_id ?? '').trim());
+  const syncDnsPreview = resolveDnsSyncPreviewForForm({
+    canManageDns: isDnsLockedByProvider,
+    publicDomain: publicDomain.trim(),
+    publicIpv4: publicIpv4.trim(),
+    publicIpv6: publicIpv6.trim(),
+    publishIpv6,
+    dnsMeta: dnsProviderMeta,
+    t,
+  });
 
   const providersDirty =
     ipProviderId !== initialIpProviderId ||
@@ -91,7 +106,7 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
     providersDirty;
 
   const patchMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const trimmedAgentAddr = agentAddr.trim();
       const cleanedIpMeta = ipProviderId ? cleanMeta(ipProviderMeta) : {};
       const cleanedDnsMeta = dnsProviderId ? cleanMeta(dnsProviderMeta) : {};
@@ -127,9 +142,24 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
             }
           : {}),
       };
-      return nodesApi.patch(node.id, patch);
+      const updated = await nodesApi.patch(node.id, patch);
+      const shouldSyncDns =
+        syncDnsOnSave && Boolean(dnsProviderId) && isDnsLockedByProvider && syncDnsPreview.preview.ready;
+      if (!shouldSyncDns) {
+        return { updated, dnsSyncDesc: null as string | null, dnsSyncErr: null as string | null };
+      }
+      try {
+        const syncRes = await nodesApi.syncDns(updated.id);
+        return {
+          updated,
+          dnsSyncDesc: formatDnsSyncSuccessDescription(syncRes, t),
+          dnsSyncErr: null,
+        };
+      } catch (err) {
+        return { updated, dnsSyncDesc: null, dnsSyncErr: formatDnsSyncErrorMessage(err, t) };
+      }
     },
-    onSuccess: (updated) => {
+    onSuccess: ({ updated, dnsSyncDesc, dnsSyncErr }) => {
       setFormError(null);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.providerInfo(node.id) });
@@ -138,7 +168,22 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
       if (providersDirty) {
         void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       }
-      toast({ severity: 'success', title: t('nodes.chainsTab.settingsSaved', { name: updated.name }) });
+      if (dnsSyncErr) {
+        toast({
+          severity: 'warning',
+          title: t('nodes.dnsSync.toastSavedWithSyncErrorTitle'),
+          description: t('nodes.dnsSync.toastSavedWithSyncErrorDesc', {
+            saved: t('nodes.chainsTab.settingsSaved', { name: updated.name }),
+            error: dnsSyncErr,
+          }),
+        });
+      } else {
+        toast({
+          severity: 'success',
+          title: t('nodes.chainsTab.settingsSaved', { name: updated.name }),
+          ...(dnsSyncDesc ? { description: dnsSyncDesc } : {}),
+        });
+      }
       onSaved?.();
     },
     onError: (err) => {
@@ -245,6 +290,9 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
       isIpLockedByProvider,
       hasSelectedVmServer,
       isDnsLockedByProvider,
+      syncDnsOnSave,
+      setSyncDnsOnSave,
+      syncDnsDisabledReason: syncDnsPreview.disabledReason,
       dnsZones: bindings.dnsZones,
       serverDiscovery: {
         supported: bindings.canDiscoverServers,

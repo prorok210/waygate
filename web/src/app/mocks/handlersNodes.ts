@@ -353,6 +353,72 @@ export const nodeHandlers = [
       status: 'finished',
     });
   }),
+  http.post('/api/v1/nodes/:id/dns/sync', ({ params }) => {
+    const node = getMockNode(parseId(params.id));
+    if (!node) return notFound('node');
+    if (!node.dns_provider_id) {
+      return HttpResponse.json(
+        { code: 'bad_request', error: 'node has no bound dns_provider_id' },
+        { status: 400 },
+      );
+    }
+    const domain = node.dns_provider_meta?.record_name?.trim() || node.public_domain.trim();
+    if (!domain) {
+      return HttpResponse.json(
+        { code: 'bad_request', error: 'node has no public_domain or dns_meta record_name' },
+        { status: 400 },
+      );
+    }
+    const ipv4 = node.public_ipv4.trim();
+    const ipv6 = node.publish_ipv6 ? node.public_ipv6.trim() : '';
+    if (!ipv4 && !ipv6) {
+      return HttpResponse.json(
+        { code: 'bad_request', error: 'node has no publishable IP address' },
+        { status: 400 },
+      );
+    }
+    const zoneId = node.dns_provider_meta?.zone_id?.trim() || 'zone-example-001';
+    const rawTtl = Number.parseInt(node.dns_provider_meta?.ttl ?? '', 10);
+    const ttl = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 1;
+    const proxied = (node.dns_provider_meta?.proxied ?? '').trim().toLowerCase() === 'true';
+    const changes = [];
+    if (ipv4) {
+      changes.push({
+        type: 'A' as const,
+        name: domain,
+        action: 'updated' as const,
+        zone_id: zoneId,
+        record_id: `rec-a-${node.id}`,
+        previous_content: '192.0.2.99',
+        content: ipv4,
+        ttl,
+        proxied,
+      });
+    }
+    if (ipv6) {
+      changes.push({
+        type: 'AAAA' as const,
+        name: domain,
+        action: 'unchanged' as const,
+        zone_id: zoneId,
+        record_id: `rec-aaaa-${node.id}`,
+        previous_content: ipv6,
+        content: ipv6,
+        ttl,
+        proxied,
+      });
+    }
+    return HttpResponse.json({
+      ok: true,
+      node_id: node.id,
+      provider_id: node.dns_provider_id,
+      provider_name: 'cf-example-dns',
+      provider_kind: 'cloudflare',
+      domain,
+      zone_id: zoneId,
+      changes,
+    });
+  }),
   http.post('/api/v1/nodes/:id/rotate-ip', async ({ params, request }) => {
     const nodeId = parseId(params.id);
     const existing = getMockNode(nodeId);

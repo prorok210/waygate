@@ -590,6 +590,189 @@ func (s *ipServiceAdapter) prepareNodeReboot(
 	return prov, rebooter, strings.TrimSpace(ipMeta["server_id"]), ipSecrets, nil
 }
 
+type preparedNodeDNSSync struct {
+	node         *store.Node
+	provider     *store.Provider
+	dnsProv      ipmgmt.DNSProvider
+	dnsMeta      map[string]string
+	targetDomain string
+	ipv4         string
+	ipv6         string
+	secrets      []string
+}
+
+func (s *ipServiceAdapter) SyncNodeDNS(ctx context.Context, actor string, nodeID int64) (*server.NodeDNSSyncResponse, error) {
+	if s == nil || s.store == nil || s.providers == nil {
+		return nil, fmt.Errorf("%w: IP service is not configured", ipmgmt.ErrInvalidConfig)
+	}
+	if nodeID <= 0 {
+		return nil, fmt.Errorf("%w: node_id must be positive", ipmgmt.ErrInvalidConfig)
+	}
+
+	release, err := s.acquireNodeOp(nodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	prep, err := s.prepareNodeDNSSync(ctx, actor, nodeID)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := ipmgmt.UpdateNodeDNSRecords(ctx, prep.dnsProv, ipmgmt.NodeDNSUpdateRequest{
+		PublicDomain: prep.node.PublicDomain,
+		DNSMeta:      prep.dnsMeta,
+		IPv4:         prep.ipv4,
+		IPv6:         prep.ipv6,
+		Secrets:      prep.secrets,
+	})
+	if err != nil {
+		domain := prep.targetDomain
+		rolledBack := false
+		if res != nil {
+			if res.Domain != "" {
+				domain = res.Domain
+			}
+			rolledBack = res.RolledBack
+		}
+		s.recordNodeAudit(ctx, actor, "node.dns.sync.failed", nodeID, map[string]any{
+			"provider_id":   prep.provider.ID,
+			"provider_kind": prep.provider.Kind,
+			"domain":        domain,
+			"rolled_back":   rolledBack,
+			"error":         sanitizeProviderMessage(err, prep.secrets...),
+		})
+		return nil, err
+	}
+
+	changes := make([]server.NodeDNSRecordChangeDTO, 0, len(res.Changes))
+	zoneID := res.ZoneID
+	for _, ch := range res.Changes {
+		if zoneID == "" && ch.ZoneID != "" {
+			zoneID = ch.ZoneID
+		}
+		changes = append(changes, server.NodeDNSRecordChangeDTO{
+			Type:            ch.Type,
+			Name:            ch.Name,
+			Action:          ipmgmt.DNSRecordChangeAction(ch),
+			ZoneID:          ch.ZoneID,
+			RecordID:        ch.RecordID,
+			PreviousContent: ch.PreviousContent,
+			Content:         ch.NewContent,
+			TTL:             ch.NewTTL,
+			Proxied:         ch.NewProxied,
+		})
+	}
+	s.recordNodeAudit(ctx, actor, "node.dns.sync", nodeID, map[string]any{
+		"provider_id":   prep.provider.ID,
+		"provider_kind": prep.provider.Kind,
+		"domain":        res.Domain,
+		"zone_id":       zoneID,
+		"changes":       changes,
+	})
+	return &server.NodeDNSSyncResponse{
+		OK:           true,
+		NodeID:       nodeID,
+		ProviderID:   prep.provider.ID,
+		ProviderName: prep.provider.Name,
+		ProviderKind: prep.provider.Kind,
+		Domain:       res.Domain,
+		ZoneID:       zoneID,
+		Changes:      changes,
+	}, nil
+}
+
+func (s *ipServiceAdapter) prepareNodeDNSSync(ctx context.Context, actor string, nodeID int64) (*preparedNodeDNSSync, error) {
+	node, err := s.store.GetNodeByID(ctx, nodeID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, ipmgmt.ErrNotFound
+		}
+		return nil, err
+	}
+	if node.DNSProviderID == nil || *node.DNSProviderID <= 0 {
+		s.recordNodeAudit(ctx, actor, "node.dns.sync.failed", nodeID, map[string]any{
+			"error": "node has no bound DNS provider",
+		})
+		return nil, fmt.Errorf("%w: node %q has no bound dns_provider_id", ipmgmt.ErrInvalidConfig, node.Name)
+	}
+	dnsMeta, err := ipmgmt.ParseProviderMetaJSON(node.DNSProviderMetaJSON)
+	if err != nil {
+		s.recordNodeAudit(ctx, actor, "node.dns.sync.failed", nodeID, map[string]any{
+			"error": "invalid dns_provider_meta_json",
+		})
+		return nil, err
+	}
+	targetDomain := firstNonEmptyString(dnsMeta["record_name"], node.PublicDomain)
+	if targetDomain == "" {
+		s.recordNodeAudit(ctx, actor, "node.dns.sync.failed", nodeID, map[string]any{
+			"error": "node has no target DNS domain",
+		})
+		return nil, fmt.Errorf("%w: node %q has no public_domain or dns_meta record_name", ipmgmt.ErrInvalidConfig, node.Name)
+	}
+	ipv4, ipv6, err := resolveNodeDNSSyncIPs(node)
+	if err != nil {
+		s.recordNodeAudit(ctx, actor, "node.dns.sync.failed", nodeID, map[string]any{
+			"domain": targetDomain,
+			"error":  sanitizeProviderMessage(err),
+		})
+		return nil, err
+	}
+	provRec, err := s.store.GetProviderByID(ctx, *node.DNSProviderID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, ipmgmt.ErrNotFound
+		}
+		return nil, err
+	}
+	dnsSecrets := s.collectProviderSecrets(ctx, provRec.ID)
+	prov, err := s.providers.ResolveProvider(ctx, provRec.ID)
+	if err != nil {
+		s.recordNodeAudit(ctx, actor, "node.dns.sync.failed", nodeID, map[string]any{
+			"provider_id":   provRec.ID,
+			"provider_kind": provRec.Kind,
+			"domain":        targetDomain,
+			"error":         sanitizeProviderMessage(err, dnsSecrets...),
+		})
+		return nil, err
+	}
+	dnsProv, ok := prov.(ipmgmt.DNSProvider)
+	if !prov.Capabilities().CanManageDNS || !ok {
+		s.recordNodeAudit(ctx, actor, "node.dns.sync.failed", nodeID, map[string]any{
+			"provider_id":   provRec.ID,
+			"provider_kind": provRec.Kind,
+			"domain":        targetDomain,
+			"error":         "provider does not support DNS management",
+		})
+		return nil, fmt.Errorf("%w: provider %q does not support DNS management", ipmgmt.ErrUnsupported, prov.Kind())
+	}
+	return &preparedNodeDNSSync{
+		node:         node,
+		provider:     provRec,
+		dnsProv:      dnsProv,
+		dnsMeta:      dnsMeta,
+		targetDomain: targetDomain,
+		ipv4:         ipv4,
+		ipv6:         ipv6,
+		secrets:      dnsSecrets,
+	}, nil
+}
+
+func resolveNodeDNSSyncIPs(node *store.Node) (ipv4, ipv6 string, err error) {
+	ipv4 = strings.TrimSpace(node.PublicIPv4)
+	if node.PublishIPv6 {
+		ipv6 = strings.TrimSpace(node.PublicIPv6)
+	}
+	if ipv4 == "" && ipv6 == "" {
+		if strings.TrimSpace(node.PublicIPv6) != "" && !node.PublishIPv6 {
+			return "", "", fmt.Errorf("%w: node has no publishable IP (enable publish_ipv6 or set public_ipv4)", ipmgmt.ErrInvalidConfig)
+		}
+		return "", "", fmt.Errorf("%w: node has no public_ipv4 or publishable public_ipv6", ipmgmt.ErrInvalidConfig)
+	}
+	return ipv4, ipv6, nil
+}
+
 func (s *ipServiceAdapter) collectProviderSecrets(ctx context.Context, providerID int64) []string {
 	if s.store == nil || s.box == nil || providerID <= 0 {
 		return nil

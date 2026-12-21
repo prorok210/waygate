@@ -344,6 +344,31 @@ type NodeRebootResponse struct {
 	Rebooted bool   `json:"rebooted"`
 }
 
+// NodeDNSRecordChangeDTO describes one DNS record outcome from POST /api/v1/nodes/{id}/dns/sync.
+type NodeDNSRecordChangeDTO struct {
+	Type            string `json:"type"`
+	Name            string `json:"name"`
+	Action          string `json:"action"`
+	ZoneID          string `json:"zone_id"`
+	RecordID        string `json:"record_id"`
+	PreviousContent string `json:"previous_content,omitempty"`
+	Content         string `json:"content"`
+	TTL             int    `json:"ttl"`
+	Proxied         bool   `json:"proxied"`
+}
+
+// NodeDNSSyncResponse is returned by POST /api/v1/nodes/{id}/dns/sync.
+type NodeDNSSyncResponse struct {
+	OK           bool                     `json:"ok"`
+	NodeID       int64                    `json:"node_id"`
+	ProviderID   int64                    `json:"provider_id"`
+	ProviderName string                   `json:"provider_name"`
+	ProviderKind string                   `json:"provider_kind"`
+	Domain       string                   `json:"domain"`
+	ZoneID       string                   `json:"zone_id,omitempty"`
+	Changes      []NodeDNSRecordChangeDTO `json:"changes"`
+}
+
 // NodeSyncResponse is returned by POST /api/v1/nodes/{id}/sync.
 type NodeSyncResponse struct {
 	OK         bool   `json:"ok"`

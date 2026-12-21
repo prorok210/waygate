@@ -1396,3 +1396,82 @@ func TestWebdockProviderTestDiscoverAndProviderInfo(t *testing.T) {
 	assert.Nil(t, missDTO.Server)
 	assert.Equal(t, "server_not_found", missDTO.ErrorCode)
 }
+
+func TestNodeDNSSyncEndpointValidationAndErrors(t *testing.T) {
+	// Unwired IPService -> 503.
+	envUnwired := newTestEnv(t)
+	sessUnwired := envUnwired.fastLogin(t)
+	node := &store.Node{
+		Name:         "dns-node",
+		AgentAddr:    "10.250.0.41:9223",
+		PublicIPv4:   "198.51.100.41",
+		PublicDomain: "dns-node.example.com",
+		Enabled:      true,
+	}
+	require.NoError(t, envUnwired.st.CreateNode(t.Context(), node))
+	idStr := strconv.FormatInt(node.ID, 10)
+	assert.Equal(t, http.StatusServiceUnavailable, envUnwired.doReq(http.MethodPost, "/api/v1/nodes/"+idStr+"/dns/sync", nil, sessUnwired).Code)
+
+	ipSvc := NewMockIPService(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.IP = ipSvc
+	})
+	sess := env.fastLogin(t)
+	require.NoError(t, env.st.CreateNode(t.Context(), node))
+	idStr = strconv.FormatInt(node.ID, 10)
+	path := "/api/v1/nodes/" + idStr + "/dns/sync"
+
+	// Auth, CSRF, method, validation & 404.
+	assert.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodPost, path, nil, nil).Code)
+	assert.Equal(t, http.StatusForbidden, env.doReqWithHeaders(http.MethodPost, path, nil, sess, map[string]string{"X-Waygate-CSRF": ""}).Code)
+	assert.Equal(t, http.StatusMethodNotAllowed, env.doReq(http.MethodGet, path, nil, sess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/nodes/abc/dns/sync", nil, sess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, path, map[string]any{"extra": true}, sess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, path, "null", sess).Code)
+	assert.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/nodes/999999/dns/sync", nil, sess).Code)
+
+	// Error mapping: ErrInvalidConfig -> 400, ErrUnsupported -> 400, ErrRotationBusy -> 409, generic -> 502.
+	ipSvc.EXPECT().SyncNodeDNS(mock.Anything, mock.Anything, node.ID).Return(nil, ipmgmt.ErrInvalidConfig).Once()
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, path, map[string]any{}, sess).Code)
+
+	ipSvc.EXPECT().SyncNodeDNS(mock.Anything, mock.Anything, node.ID).Return(nil, ipmgmt.ErrUnsupported).Once()
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, path, nil, sess).Code)
+
+	ipSvc.EXPECT().SyncNodeDNS(mock.Anything, mock.Anything, node.ID).Return(nil, ipmgmt.ErrRotationBusy).Once()
+	assert.Equal(t, http.StatusConflict, env.doReq(http.MethodPost, path, nil, sess).Code)
+
+	ipSvc.EXPECT().SyncNodeDNS(mock.Anything, mock.Anything, node.ID).Return(nil, errors.New("upstream failed")).Once()
+	assert.Equal(t, http.StatusBadGateway, env.doReq(http.MethodPost, path, nil, sess).Code)
+
+	// 200 success.
+	ipSvc.EXPECT().SyncNodeDNS(mock.Anything, mock.Anything, node.ID).Return(&NodeDNSSyncResponse{
+		OK:           true,
+		NodeID:       node.ID,
+		ProviderID:   2,
+		ProviderName: "cf-dns",
+		ProviderKind: "cloudflare",
+		Domain:       "dns-node.example.com",
+		ZoneID:       "zone-1",
+		Changes: []NodeDNSRecordChangeDTO{
+			{
+				Type:            "A",
+				Name:            "dns-node.example.com",
+				Action:          "updated",
+				ZoneID:          "zone-1",
+				RecordID:        "rec-a-1",
+				PreviousContent: "192.0.2.1",
+				Content:         "198.51.100.41",
+				TTL:             120,
+				Proxied:         false,
+			},
+		},
+	}, nil).Once()
+	rec := env.doReq(http.MethodPost, path, map[string]any{}, sess)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var out NodeDNSSyncResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+	assert.True(t, out.OK)
+	assert.Equal(t, "dns-node.example.com", out.Domain)
+	require.Len(t, out.Changes, 1)
+	assert.Equal(t, "updated", out.Changes[0].Action)
+}

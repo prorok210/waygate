@@ -252,3 +252,105 @@ export const RussianLocale = meta.story({
     await expect(dnsStrip).toHaveTextContent('TTL (сек):');
   },
 });
+
+const SAMPLE_DNS_PREVIEW = {
+  domain: 'edge-de-01.example.com',
+  zoneId: 'zone-example-001',
+  ipv4: '198.51.100.10',
+  ipv6: '2001:db8::10',
+  ipv6Skipped: false,
+  ttl: '60',
+  proxied: false,
+  records: [
+    { type: 'A' as const, name: 'edge-de-01.example.com', content: '198.51.100.10' },
+    { type: 'AAAA' as const, name: 'edge-de-01.example.com', content: '2001:db8::10' },
+  ],
+  ready: true,
+  disabledReasonKey: null,
+};
+
+export const DnsSyncResultBanner = meta.story({
+  args: {
+    boundDnsProvider: {
+      ...BOUND_DNS_PROVIDER,
+      capabilities: DESCRIPTOR_BY_KIND.get('cloudflare')!.capabilities,
+    },
+    dnsSync: {
+      preview: SAMPLE_DNS_PREVIEW,
+      dialogOpen: false,
+      isPending: false,
+      lastResult: {
+        ok: true,
+        node_id: 1,
+        provider_id: 2,
+        provider_name: 'cf-example-dns',
+        provider_kind: 'cloudflare',
+        domain: 'edge-de-01.example.com',
+        zone_id: 'zone-example-001',
+        changes: [
+          {
+            type: 'A',
+            name: 'edge-de-01.example.com',
+            action: 'updated',
+            zone_id: 'zone-example-001',
+            record_id: 'rec-a-1',
+            previous_content: '192.0.2.99',
+            content: '198.51.100.10',
+            ttl: 60,
+            proxied: false,
+          },
+          {
+            type: 'AAAA',
+            name: 'edge-de-01.example.com',
+            action: 'unchanged',
+            zone_id: 'zone-example-001',
+            record_id: 'rec-aaaa-1',
+            content: '2001:db8::10',
+            ttl: 60,
+            proxied: false,
+          },
+        ],
+      },
+      lastError: null,
+      syncOnSave: false,
+      onSyncOnSaveChange: fn(),
+      onOpenDialog: fn(),
+      onDialogOpenChange: fn(),
+      onConfirmSync: fn(),
+      onDismissResult: fn(),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByTestId('node-sync-dns-btn')).toBeEnabled();
+    await expect(canvas.getByTestId('node-dns-sync-result')).toHaveTextContent('192.0.2.99 → 198.51.100.10');
+  },
+});
+
+export const DnsSyncErrorAndDisabled = meta.story({
+  args: {
+    boundDnsProvider: {
+      ...BOUND_DNS_PROVIDER,
+      capabilities: DESCRIPTOR_BY_KIND.get('cloudflare')!.capabilities,
+    },
+    dnsSync: {
+      preview: { ...SAMPLE_DNS_PREVIEW, ready: false, disabledReasonKey: 'missingIp' },
+      disabledReason: 'Set a public IPv4 (or published IPv6) address to sync DNS.',
+      dialogOpen: false,
+      isPending: false,
+      lastResult: null,
+      lastError: 'cloudflare API error HTTP 502: upstream timeout',
+      syncOnSave: false,
+      onSyncOnSaveChange: fn(),
+      onOpenDialog: fn(),
+      onDialogOpenChange: fn(),
+      onConfirmSync: fn(),
+      onDismissResult: fn(),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByTestId('node-sync-dns-btn')).toBeDisabled();
+    await expect(canvas.getByTestId('node-dns-sync-result')).toHaveTextContent('upstream timeout');
+  },
+});

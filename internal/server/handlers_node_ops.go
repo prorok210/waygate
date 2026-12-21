@@ -477,6 +477,45 @@ func (s *Server) routeNodeReboot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+func (s *Server) routeNodeDNSSync(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+		return
+	}
+	var empty struct{}
+	if err := decodeStrictJSON(w, r, &empty, true); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+
+	ctx := r.Context()
+	if _, err := s.store.GetNodeByID(ctx, id); err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
+	}
+	if s.ip == nil {
+		writeServiceUnavailable(w, "IP service is not configured")
+		return
+	}
+
+	// Audit recording is delegated to the wired IPService to avoid duplicate audit entries.
+	resp, err := s.ip.SyncNodeDNS(ctx, ac.Admin.Username, id)
+	if err != nil {
+		writeIPServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 func (s *Server) routeNodeProviderInfo(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireAuth(w, r); !ok {
 		return

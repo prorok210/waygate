@@ -1,6 +1,7 @@
 import { nodesCoreEn } from './nodesCore';
 import { nodesCoreInstallEn } from './nodesCoreInstall';
 import { nodesDetailHostEn, nodesDetailIpTabEn } from './nodesDetail';
+import { nodesDnsSyncEn } from './nodesDnsSync';
 import { nodesAddDrawerProvidersEn, nodesDiscoveryEn } from './nodesDiscovery';
 import { nodesAddDrawerReverseEn, nodesTunnelEn } from './nodesTunnel';
 import { nodesWorkbenchEn } from './nodesWorkbench';
@@ -422,6 +423,7 @@ export const nodesEn = {
   },
   workbench: nodesWorkbenchEn,
   coreInstall: nodesCoreInstallEn,
+  dnsSync: nodesDnsSyncEn,
   ...nodesCoreEn,
   ...nodesDiscoveryEn,
   mirrorsCountBadge: '{{active}}/{{total}} mirrors',

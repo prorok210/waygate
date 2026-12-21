@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { AgentProbeResponse, CloudServerDTO, NodeDTO } from '@/api/types';
+import type { CloudServerDTO, NodeDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
@@ -18,17 +18,22 @@ import {
 } from '../model/addNode.schema';
 import type { AddNodeFormValues } from '../model/addNode.schema';
 import { findMatchingZoneForDomain, normalizeDnsName } from '../model/dnsConfig';
-import { validateAgentAddr } from '../model/nodeValidation';
 import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
+import {
+  formatDnsSyncErrorMessage,
+  formatDnsSyncSuccessDescription,
+  resolveDnsSyncPreviewForForm,
+} from './dnsSyncMessages';
+import { type ProbeAutoFilledField, useAddNodeProbe } from './useAddNodeProbe';
 import { useNodeProviderBindings } from './useNodeProviderBindings';
+
+export type { ProbeAutoFilledField };
 
 export interface UseAddNodeFormOptions {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated?: (node: NodeDTO) => void;
 }
-
-export type ProbeAutoFilledField = 'publicIpv4' | 'publicIpv6' | 'wgIp';
 
 type AddNodeErrorField = 'name' | 'agentAddr';
 
@@ -46,25 +51,41 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
 
   const [apiError, setApiError] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [probeResult, setProbeResult] = useState<AgentProbeResponse | null>(null);
-  const [probeError, setProbeError] = useState<string | null>(null);
-  const [autoFilledFields, setAutoFilledFields] = useState<ProbeAutoFilledField[]>([]);
-  const [preservedUserFields, setPreservedUserFields] = useState(false);
+  const [syncDnsOnSave, setSyncDnsOnSave] = useState(true);
 
   const createMutation = useMutation({
-    mutationFn: async (values: AddNodeFormValues) => {
-      const payload = buildCreateNodePayload(values);
-      return nodesApi.create(payload);
+    mutationFn: async (params: { values: AddNodeFormValues; shouldSyncDns: boolean }) => {
+      const node = await nodesApi.create(buildCreateNodePayload(params.values));
+      if (!params.shouldSyncDns) {
+        return { node, dnsSyncDesc: null as string | null, dnsSyncErr: null as string | null };
+      }
+      try {
+        const res = await nodesApi.syncDns(node.id);
+        return { node, dnsSyncDesc: formatDnsSyncSuccessDescription(res, t), dnsSyncErr: null };
+      } catch (err) {
+        return { node, dnsSyncDesc: null, dnsSyncErr: formatDnsSyncErrorMessage(err, t) };
+      }
     },
-    onSuccess: (node) => {
+    onSuccess: ({ node, dnsSyncDesc, dnsSyncErr }) => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
-      toast({
-        severity: 'success',
-        title: t('nodes.toasts.createdTitle', { name: node.name }),
-        description: t('nodes.toasts.createdReadyDescription'),
-      });
+      if (dnsSyncErr) {
+        toast({
+          severity: 'warning',
+          title: t('nodes.dnsSync.toastCreatedWithSyncErrorTitle'),
+          description: t('nodes.dnsSync.toastCreatedWithSyncErrorDesc', {
+            name: node.name,
+            error: dnsSyncErr,
+          }),
+        });
+      } else {
+        toast({
+          severity: 'success',
+          title: t('nodes.toasts.createdTitle', { name: node.name }),
+          description: dnsSyncDesc ?? t('nodes.toasts.createdReadyDescription'),
+        });
+      }
       onCreated?.(node);
       resetForm();
       onOpenChange(false);
@@ -116,7 +137,20 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     onSubmit: ({ value }) => {
       if (createMutation.isPending) return;
       setApiError(null);
-      createMutation.mutate(value);
+      const preview = resolveDnsSyncPreviewForForm({
+        canManageDns: Boolean(value.dnsProviderId) && isDnsLockedByProvider,
+        publicDomain: value.publicDomain,
+        publicIpv4: value.publicIpv4,
+        publicIpv6: value.publicIpv6,
+        publishIpv6: false,
+        dnsMeta: value.dnsProviderMeta,
+        t,
+      });
+      createMutation.mutate({
+        values: value,
+        shouldSyncDns:
+          syncDnsOnSave && Boolean(value.dnsProviderId) && isDnsLockedByProvider && preview.preview.ready,
+      });
     },
   });
 
@@ -134,70 +168,14 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
   });
 
   const isIpLockedByProvider = Boolean(bindings.canDiscoverServers);
-
-  const probeMutation = useMutation({
-    mutationFn: (agentAddr: string) => nodesApi.probeAgent(agentAddr),
-    onSuccess: (res) => {
-      setProbeResult(res);
-      setProbeError(null);
-
-      const current = form.state.values;
-      const ipLocked = isIpLockedByProvider;
-      const filled: ProbeAutoFilledField[] = [];
-      let preserved = false;
-
-      if (!ipLocked && res.detected_ipv4) {
-        if (!current.publicIpv4.trim()) {
-          form.setFieldValue('publicIpv4', res.detected_ipv4);
-          filled.push('publicIpv4');
-        } else if (current.publicIpv4.trim() !== res.detected_ipv4) {
-          preserved = true;
-        }
-      }
-      if (!ipLocked && res.detected_ipv6) {
-        if (!current.publicIpv6.trim()) {
-          form.setFieldValue('publicIpv6', res.detected_ipv6);
-          filled.push('publicIpv6');
-        } else if (current.publicIpv6.trim() !== res.detected_ipv6) {
-          preserved = true;
-        }
-      }
-      if (res.detected_wg_ip) {
-        if (!current.wgIp.trim()) {
-          form.setFieldValue('wgIp', res.detected_wg_ip);
-          filled.push('wgIp');
-        } else if (current.wgIp.trim() !== res.detected_wg_ip) {
-          preserved = true;
-        }
-      }
-
-      setAutoFilledFields(filled);
-      setPreservedUserFields(preserved);
-    },
-    onError: (err) => {
-      setProbeResult(null);
-      setAutoFilledFields([]);
-      setPreservedUserFields(false);
-      if (err instanceof ApiError) {
-        setProbeError(`${err.code}: ${err.error}`);
-      } else {
-        setProbeError(err instanceof Error ? err.message : t('nodes.addDrawer.probeFailedFallback'));
-      }
-    },
-  });
-
-  const clearProbeState = () => {
-    setProbeResult(null);
-    setProbeError(null);
-    setAutoFilledFields([]);
-    setPreservedUserFields(false);
-  };
+  const probe = useAddNodeProbe({ form, isIpLockedByProvider });
 
   const resetForm = () => {
     form.reset();
     setSettingsOpen(false);
     setApiError(null);
-    clearProbeState();
+    setSyncDnsOnSave(true);
+    probe.clearProbeState();
   };
 
   const clearSubmitErrorOn = (key: keyof AddNodeFormValues) => {
@@ -212,24 +190,9 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
   const afterFieldChange = (key: keyof AddNodeFormValues) => {
     clearSubmitErrorOn(key);
     if (key === 'agentAddr') {
-      clearProbeState();
+      probe.clearProbeState();
     }
     if (apiError) setApiError(null);
-  };
-
-  const handleProbeAgent = () => {
-    const addr = form.state.values.agentAddr.trim();
-    const addrErr = validateAgentAddr(addr);
-    if (addrErr) {
-      form.setFieldMeta('agentAddr', (prev) => ({
-        ...prev,
-        errorMap: { ...prev.errorMap, onSubmit: addrErr },
-      }));
-      clearProbeState();
-      return;
-    }
-    setProbeError(null);
-    probeMutation.mutate(addr);
   };
 
   const isDirty = Boolean(
@@ -337,6 +300,16 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     }
   };
 
+  const syncDnsPreview = resolveDnsSyncPreviewForForm({
+    canManageDns: isDnsLockedByProvider,
+    publicDomain: effectiveValues.publicDomain,
+    publicIpv4: effectiveValues.publicIpv4,
+    publicIpv6: effectiveValues.publicIpv6,
+    publishIpv6: false,
+    dnsMeta: effectiveValues.dnsProviderMeta,
+    t,
+  });
+
   const makeFieldSetter =
     <K extends keyof AddNodeFormValues>(key: K, locked = false) =>
     (val: AddNodeFormValues[K]) => {
@@ -378,13 +351,18 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
       },
     },
     dnsZones: bindings.dnsZones,
+    syncDns: {
+      onSave: syncDnsOnSave,
+      setOnSave: setSyncDnsOnSave,
+      disabledReason: syncDnsPreview.disabledReason,
+    },
     probe: {
-      result: probeResult,
-      error: probeError,
-      isPending: probeMutation.isPending,
-      autoFilledFields,
-      preservedUserFields,
-      checkAgent: handleProbeAgent,
+      result: probe.result,
+      error: probe.error,
+      isPending: probe.isPending,
+      autoFilledFields: probe.autoFilledFields,
+      preservedUserFields: probe.preservedUserFields,
+      checkAgent: probe.checkAgent,
     },
     fields: {
       ...values,

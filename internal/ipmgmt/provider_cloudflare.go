@@ -502,6 +502,23 @@ func (p *CloudflareProvider) updateRecord(ctx context.Context, zoneID string, vr
 		newProxied = *vr.proxied
 	}
 
+	if canonicalIPMatch(existing.Content, vr.content) && existing.TTL == newTTL && existing.Proxied == newProxied {
+		return DNSRecordChange{
+			ZoneID:          zoneID,
+			RecordID:        recID,
+			Type:            vr.recType,
+			Name:            vr.name,
+			Created:         false,
+			Unchanged:       true,
+			PreviousContent: existing.Content,
+			PreviousTTL:     existing.TTL,
+			PreviousProxied: existing.Proxied,
+			NewContent:      existing.Content,
+			NewTTL:          existing.TTL,
+			NewProxied:      existing.Proxied,
+		}, nil
+	}
+
 	payload := cfDNSRecordPayload{
 		Type:    vr.recType,
 		Name:    vr.name,

@@ -1,5 +1,5 @@
 import { HttpResponse, http } from 'msw';
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import type { IPCheckDTO } from '@/api/types';
 import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';
@@ -217,6 +217,20 @@ export const RussianLocale = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByTestId('node-cloud-status-card');
+    await waitForButtonsSettled(canvasElement);
+  },
+});
+
+export const SyncDnsInteractiveFlow = meta.story({
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const syncBtn = await canvas.findByTestId('node-sync-dns-btn');
+    await expect(syncBtn).toBeEnabled();
+    await userEvent.click(syncBtn);
+    const confirmBtn = await within(document.body).findByTestId('node-sync-dns-confirm-btn');
+    await userEvent.click(confirmBtn);
+    const banner = await canvas.findByTestId('node-dns-sync-result');
+    await expect(banner).toHaveTextContent('Updated');
     await waitForButtonsSettled(canvasElement);
   },
 });

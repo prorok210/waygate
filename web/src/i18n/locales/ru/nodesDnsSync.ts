@@ -1,0 +1,45 @@
+import type { DeepStringify } from '../../types';
+import type { nodesDnsSyncEn } from '../en/nodesDnsSync';
+
+export const nodesDnsSyncRu = {
+  buttonLabel: 'Синхронизировать DNS',
+  dialogTitle: 'Синхронизация DNS-записей',
+  dialogDescription:
+    'Создаст или обновит DNS-записи через {{provider}} по текущему домену и публикуемым IP-адресам узла.',
+  confirmAction: 'Синхронизировать',
+  targetDomainLabel: 'Целевой FQDN',
+  ttlLabel: 'TTL',
+  ttlAuto: 'Авто',
+  ttlInline: 'TTL {{ttl}}',
+  proxiedLabel: 'Проксирование Cloudflare',
+  proxiedOn: 'Проксируется',
+  proxiedOff: 'Только DNS',
+  recordsPreviewLabel: 'Записи для синхронизации',
+  ipv6SkippedNotice: 'У узла указан IPv6, но «Публиковать IPv6» выключено — запись AAAA будет пропущена.',
+  resultTitle: 'DNS синхронизирован',
+  summaryCounts: 'создано: {{created}} · обновлено: {{updated}} · без изменений: {{unchanged}}',
+  noChangesReturned: 'Провайдер не вернул изменений DNS-записей.',
+  dismissResultAria: 'Скрыть результат синхронизации DNS',
+  errorBannerTitle: 'Ошибка синхронизации DNS',
+  retryAction: 'Повторить',
+  failedFallback: 'Не удалось синхронизировать DNS-записи.',
+  toastSuccessTitle: 'DNS синхронизирован',
+  toastSuccessDesc: '{{domain}}: создано {{created}}, обновлено {{updated}}, без изменений {{unchanged}}',
+  toastFailedTitle: 'Ошибка синхронизации DNS',
+  toastSavedWithSyncErrorTitle: 'Сохранено, но DNS не синхронизирован',
+  toastSavedWithSyncErrorDesc: '{{saved}} Ошибка DNS: {{error}}',
+  toastCreatedWithSyncErrorTitle: 'Узел создан, но DNS не синхронизирован',
+  toastCreatedWithSyncErrorDesc: 'Узел {{name}} создан, но синхронизация DNS не удалась: {{error}}',
+  syncOnSaveLabel: 'Синхронизировать DNS при сохранении',
+  syncOnSaveHelper: 'Обновит A и публикуемые AAAA-записи через привязанный DNS-провайдер после сохранения.',
+  actions: {
+    created: 'Создана',
+    updated: 'Обновлена',
+    unchanged: 'Без изменений',
+  },
+  disabledReasons: {
+    missingDomain: 'Укажите публичный домен или имя DNS-записи для синхронизации.',
+    missingIp: 'Укажите публичный IPv4 (или публикуемый IPv6) для синхронизации DNS.',
+    ipv6NotPublished: 'IPv6 задан, но «Публиковать IPv6» выключено. Включите его или задайте IPv4.',
+  },
+} as const satisfies DeepStringify<typeof nodesDnsSyncEn>;

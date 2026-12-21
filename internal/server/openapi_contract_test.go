@@ -727,6 +727,41 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	}, nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/reboot", nil, sess, http.StatusOK)
 
+	// POST /api/v1/nodes/{id}/dns/sync
+	ipSvc.EXPECT().SyncNodeDNS(mock.Anything, mock.Anything, node1.ID).Return(&NodeDNSSyncResponse{
+		OK:           true,
+		NodeID:       node1.ID,
+		ProviderID:   2,
+		ProviderName: "cf-dns",
+		ProviderKind: "cloudflare",
+		Domain:       "edge1.example.com",
+		ZoneID:       "zone-1",
+		Changes: []NodeDNSRecordChangeDTO{
+			{
+				Type:            "A",
+				Name:            "edge1.example.com",
+				Action:          "updated",
+				ZoneID:          "zone-1",
+				RecordID:        "rec-1",
+				PreviousContent: "192.0.2.10",
+				Content:         "203.0.113.55",
+				TTL:             120,
+				Proxied:         false,
+			},
+			{
+				Type:     "AAAA",
+				Name:     "edge1.example.com",
+				Action:   "unchanged",
+				ZoneID:   "zone-1",
+				RecordID: "rec-2",
+				Content:  "2001:db8::55",
+				TTL:      120,
+				Proxied:  false,
+			},
+		},
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/dns/sync", map[string]any{}, sess, http.StatusOK)
+
 	// GET/PUT /api/v1/nodes/{id}/config & preview/validate/reset
 	nc.EXPECT().GetNodeConfig(mock.Anything, node1.ID, false).Return(&clustersync.NodeConfigSnapshot{
 		NodeID:         node1.ID,

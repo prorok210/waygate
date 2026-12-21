@@ -27,6 +27,7 @@ import type {
   NodeConfigValidateRequest,
   NodeConfigValidationDTO,
   NodeCoreSwitchResponse,
+  NodeDNSSyncResponse,
   NodeDTO,
   NodeDetailDTO,
   NodeHostInfoDTO,
@@ -114,6 +115,7 @@ export const nodesApi = {
   providerInfo: (id: number, options?: RequestOptions) =>
     apiClient.get<NodeProviderInfoDTO>(`/api/v1/nodes/${id}/provider-info`, options),
   sync: (id: number) => apiClient.post<NodeSyncResponse>(`/api/v1/nodes/${id}/sync`),
+  syncDns: (id: number) => apiClient.post<NodeDNSSyncResponse>(`/api/v1/nodes/${id}/dns/sync`),
   restart: (id: number) => apiClient.post<NodeRestartResponse>(`/api/v1/nodes/${id}/restart`),
   reboot: (id: number) => apiClient.post<NodeRebootResponse>(`/api/v1/nodes/${id}/reboot`),
   rotateIp: (id: number, body: NodeRotateIPRequest) =>

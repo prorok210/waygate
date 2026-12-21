@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { CloudServerDTO, IPCheckDTO, IPRotationDTO, NodeDetailDTO } from '@/api/types';
+import type {
+  CloudServerDTO,
+  IPCheckDTO,
+  IPRotationDTO,
+  NodeDNSSyncResponse,
+  NodeDetailDTO,
+} from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { findActiveRotation, ipApi, ipKeys, ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
@@ -10,7 +16,9 @@ import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import { resolveEffectiveDnsZoneId } from '../model/dnsConfig';
 import { validateProviderMetaEntry } from '../model/nodeValidation';
 import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
+import { formatDnsSyncErrorMessage, formatDnsSyncSuccessDescription } from './dnsSyncMessages';
 import { useNodeCloudProviderInfo } from './useNodeCloudProviderInfo';
+import { useNodeDnsSync } from './useNodeDnsSync';
 import { useNodeProviderBindings } from './useNodeProviderBindings';
 
 export interface UseNodeIPAndProvidersOptions {
@@ -43,6 +51,7 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
     setIpMeta(node.ip_provider_meta ?? {});
     setDnsMeta(node.dns_provider_meta ?? {});
     setBindingError(null);
+    dnsSync.setSyncDnsOnSave(false);
   };
 
   const startEditingProviders = () => {
@@ -199,8 +208,17 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
     },
   });
 
+  const dnsSync = useNodeDnsSync({
+    node,
+    editingProviders,
+    canManageDns: Boolean(
+      editingProviders ? bindings.canManageDns : detail.dns_provider?.capabilities.can_manage_dns,
+    ),
+    dnsMeta,
+  });
+
   const saveBindingsMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const cleanMeta = (raw: Record<string, string>) => {
         const out: Record<string, string> = {};
         for (const [k, v] of Object.entries(raw)) {
@@ -231,16 +249,35 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
         const err = validateProviderMetaEntry(k, v);
         if (err) throw new Error(err);
       }
-      return nodesApi.patch(node.id, {
+      const updatedNode = await nodesApi.patch(node.id, {
         ip_provider_id: ipProviderId ? Number.parseInt(ipProviderId, 10) : null,
         dns_provider_id: dnsProviderId ? Number.parseInt(dnsProviderId, 10) : null,
         ip_provider_meta: cleanedIpMeta,
         dns_provider_meta: cleanedDnsMeta,
       });
+      const shouldSyncDns =
+        dnsSync.syncDnsOnSave &&
+        Boolean(dnsProviderId) &&
+        bindings.canManageDns &&
+        dnsSync.syncDnsPreview.preview.ready;
+      if (!shouldSyncDns) {
+        return {
+          updatedNode,
+          dnsSyncRes: null as NodeDNSSyncResponse | null,
+          dnsSyncErr: null as string | null,
+        };
+      }
+      try {
+        const dnsSyncRes = await nodesApi.syncDns(updatedNode.id);
+        return { updatedNode, dnsSyncRes, dnsSyncErr: null };
+      } catch (err) {
+        return { updatedNode, dnsSyncRes: null, dnsSyncErr: formatDnsSyncErrorMessage(err, t) };
+      }
     },
-    onSuccess: (updatedNode) => {
+    onSuccess: ({ updatedNode, dnsSyncRes, dnsSyncErr }) => {
       setBindingError(null);
       setEditingProviders(false);
+      dnsSync.setSyncDnsOnSave(false);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
       if (updatedNode.ip_provider_id !== null) {
         void queryClient.invalidateQueries({ queryKey: nodesKeys.providerInfo(node.id) });
@@ -249,7 +286,28 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
       }
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
-      toast({ severity: 'success', title: t('nodes.ipTab.bindingsUpdated') });
+      if (dnsSyncRes) {
+        dnsSync.setLastError(null);
+        dnsSync.setLastResult(dnsSyncRes);
+        toast({
+          severity: 'success',
+          title: t('nodes.ipTab.bindingsUpdated'),
+          description: formatDnsSyncSuccessDescription(dnsSyncRes, t),
+        });
+      } else if (dnsSyncErr) {
+        dnsSync.setLastResult(null);
+        dnsSync.setLastError(dnsSyncErr);
+        toast({
+          severity: 'warning',
+          title: t('nodes.dnsSync.toastSavedWithSyncErrorTitle'),
+          description: t('nodes.dnsSync.toastSavedWithSyncErrorDesc', {
+            saved: t('nodes.ipTab.bindingsUpdated'),
+            error: dnsSyncErr,
+          }),
+        });
+      } else {
+        toast({ severity: 'success', title: t('nodes.ipTab.bindingsUpdated') });
+      }
     },
     onError: (err) => {
       const description =
@@ -310,6 +368,8 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
     bindingError,
     runCheckMutation,
     saveBindingsMutation,
+    syncDnsMutation: dnsSync.syncDnsMutation,
+    dnsSync: dnsSync.state,
     cloudInfo,
     dnsZones: {
       ...bindings.dnsZones,

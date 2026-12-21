@@ -127,6 +127,7 @@ export function NodeIPAndProvidersTab({
         onDnsProviderChange={state.setDnsProviderId}
         onIpMetaChange={state.setIpMeta}
         onDnsMetaChange={state.setDnsMeta}
+        dnsSync={state.dnsSync}
       />
 
       {/* 2. Unified IP Health, Active Rotation, & History card */}
