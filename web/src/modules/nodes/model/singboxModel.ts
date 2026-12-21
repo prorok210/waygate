@@ -3,6 +3,7 @@ import type { TranslateFn } from '@/i18n';
 import { isDomainHostname } from './clientInboundsModel';
 import { cloneConfigObject, isRecord } from './nodeCoreModel';
 import { validateSingboxMasqueradeValue } from './singboxMasquerade';
+import { validateSingboxNodeReality } from './singboxRealityValidation';
 import {
   normalizeOptionalTlsCertSource,
   normalizeTlsAcmeChallenge,
@@ -34,10 +35,19 @@ export interface SingboxResolvedGlobal {
   transit_transport: 'vision' | 'ws' | 'grpc';
   transit_ws_path: string;
   transit_grpc_service_name: string;
+  reality_mode: 'self_steal' | 'external';
+  reality_sni: string;
+  reality_dest: string;
+  cover_tls_port: number;
   domain_strategy: string;
   block_private_ips: 'auto' | 'true' | 'false';
   sniff: boolean;
 }
+
+export type SingboxRealityNodeDefaults = Pick<
+  NodeDTO,
+  'reality_mode' | 'reality_sni' | 'reality_dest' | 'cover_tls_port'
+>;
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9_]|-[a-z0-9_])*$/;
 const PORT_DIGITS_RE = /^[0-9]+$/;
@@ -76,9 +86,31 @@ function normalizeBlockPrivate(val: unknown): 'auto' | 'true' | 'false' {
   return 'auto';
 }
 
-export function resolveSingboxGlobalValues(coreConfig: Record<string, unknown>): SingboxResolvedGlobal {
+function hasOwn(obj: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
+export function resolveSingboxGlobalValues(
+  coreConfig: Record<string, unknown>,
+  node?: Partial<SingboxRealityNodeDefaults>,
+): SingboxResolvedGlobal {
   const ttRaw = asStr(coreConfig.transit_transport, 'vision').trim().toLowerCase();
   const transit_transport = ttRaw === 'ws' || ttRaw === 'grpc' ? ttRaw : 'vision';
+
+  const modeRaw = hasOwn(coreConfig, 'reality_mode')
+    ? asStr(coreConfig.reality_mode, '').trim().toLowerCase()
+    : (node?.reality_mode ?? '').trim().toLowerCase();
+  const reality_mode: 'self_steal' | 'external' = modeRaw === 'external' ? 'external' : 'self_steal';
+
+  const reality_sni = hasOwn(coreConfig, 'reality_sni')
+    ? asStr(coreConfig.reality_sni, '')
+    : (node?.reality_sni ?? '');
+  const reality_dest = hasOwn(coreConfig, 'reality_dest')
+    ? asStr(coreConfig.reality_dest, '')
+    : (node?.reality_dest ?? '');
+  const cover_tls_port = hasOwn(coreConfig, 'cover_tls_port')
+    ? asNum(coreConfig.cover_tls_port, 0)
+    : (node?.cover_tls_port ?? 0);
 
   return {
     log_level: asStr(coreConfig.log_level, 'warn') || 'warn',
@@ -86,6 +118,10 @@ export function resolveSingboxGlobalValues(coreConfig: Record<string, unknown>):
     transit_transport,
     transit_ws_path: asStr(coreConfig.transit_ws_path, '/transit-ws') || '/transit-ws',
     transit_grpc_service_name: asStr(coreConfig.transit_grpc_service_name, 'transit-grpc') || 'transit-grpc',
+    reality_mode,
+    reality_sni,
+    reality_dest,
+    cover_tls_port,
     domain_strategy: asStr(coreConfig.domain_strategy, 'auto') || 'auto',
     block_private_ips: normalizeBlockPrivate(coreConfig.block_private_ips),
     sniff: asBool(coreConfig.sniff, true),
@@ -248,12 +284,16 @@ export function validateSingboxConfig(
   t: TranslateFn,
   options?: { node?: NodeDTO; dnsZones?: readonly ProviderZoneDTO[] },
 ): string | null {
-  const global = resolveSingboxGlobalValues(coreConfig);
+  const global = resolveSingboxGlobalValues(coreConfig, options?.node);
   if (!Number.isInteger(global.transit_port) || global.transit_port < 1 || global.transit_port > 65535) {
     return t('cores.singboxForm.validationTransitPort');
   }
 
   const inbounds = parseSingboxClientInbounds(coreConfig);
+  const realityErr = validateSingboxNodeReality(global, inbounds, coreConfig, t);
+  if (realityErr) {
+    return realityErr;
+  }
   if (inbounds.length > 16) {
     return t('cores.singboxForm.validationMaxInbounds');
   }

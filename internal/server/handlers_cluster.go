@@ -2798,12 +2798,16 @@ func syncNodeCoreAndLegacy(reg *core.Registry, node *store.Node, coreConfigExpli
 	if !ok {
 		return fmt.Errorf("unsupported core_type %q", coreType)
 	}
+	rawSubmittedJSON := node.CoreConfigJSON
 	normJSON, err := drv.NormalizeCoreConfig(node.CoreConfigJSON)
 	if err != nil {
 		return err
 	}
 	node.CoreConfigJSON = normJSON
 
+	if coreType == core.CoreTypeSingbox {
+		return syncSingboxNodeCoreAndLegacy(node, normJSON, rawSubmittedJSON, coreConfigExplicit, mask)
+	}
 	if coreType != core.CoreTypeXray {
 		return nil
 	}
@@ -2830,6 +2834,48 @@ func syncNodeCoreAndLegacy(reg *core.Registry, node *store.Node, coreConfigExpli
 	}
 	copySyncedXrayFieldsToStoreNode(node, tempNC)
 	return nil
+}
+
+func syncSingboxNodeCoreAndLegacy(node *store.Node, normJSON, rawSubmittedJSON string, coreConfigExplicit bool, mask legacyNodeFieldMask) error {
+	var rawMerge string
+	if coreConfigExplicit {
+		rawMerge = rawSubmittedJSON
+	}
+	tempNC := storeNodeToGraphConfig(*node)
+	tempNC.CoreConfigJSON = normJSON
+	merged, err := core.MergeSingboxCoreConfigFromNode(tempNC, rawMerge)
+	if err != nil {
+		return err
+	}
+	applySingboxLegacyMask(node, &merged, mask)
+	if err := core.ApplySingboxCoreConfigToNode(merged, &tempNC); err != nil {
+		return err
+	}
+	node.CoreConfigJSON = tempNC.CoreConfigJSON
+	node.RealityMode = tempNC.RealityMode
+	node.RealitySNI = tempNC.RealitySNI
+	node.RealityDest = tempNC.RealityDest
+	node.CoverTLSPort = tempNC.CoverTLSPort
+	return nil
+}
+
+func applySingboxLegacyMask(node *store.Node, cfg *core.SingboxCoreConfig, mask legacyNodeFieldMask) {
+	if mask.RealityMode {
+		cfg.RealityMode = strings.ToLower(strings.TrimSpace(node.RealityMode))
+	}
+	if mask.RealitySNI {
+		cfg.RealitySNI = node.RealitySNI
+	}
+	if mask.RealityDest {
+		cfg.RealityDest = node.RealityDest
+	} else if mask.RealityMode && cfg.RealityMode == xray.RealityModeSelfSteal {
+		cfg.RealityDest = ""
+	}
+	if mask.CoverTLSPort {
+		cfg.CoverTLSPort = node.CoverTLSPort
+	} else if mask.RealityMode && cfg.RealityMode == xray.RealityModeExternal {
+		cfg.CoverTLSPort = 0
+	}
 }
 
 func applyCoreConfigToNodeFields(node *store.Node, parsedCfg core.XrayCoreConfig, mask legacyNodeFieldMask) {

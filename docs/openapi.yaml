@@ -10103,6 +10103,19 @@ components:
           type: string
         transit_grpc_service_name:
           type: string
+        reality_mode:
+          $ref: "#/components/schemas/RealityMode"
+        reality_sni:
+          type: string
+          description: Default REALITY serverName (SNI) used by inter-node transit and inherited by REALITY inbounds when unset.
+        reality_dest:
+          type: string
+          description: Default external REALITY target (`host:port`) when `reality_mode` is `external`.
+        cover_tls_port:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          description: Local cover TLS port for `self_steal` REALITY mode (`0` leaves unset).
         domain_strategy:
           type: string
           enum: [auto, prefer_ipv4, prefer_ipv6, ipv4_only, ipv6_only]

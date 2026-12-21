@@ -203,6 +203,9 @@ const singboxMultiprotocolConfig: Record<string, unknown> = {
   log_level: 'warn',
   transit_port: 8444,
   transit_transport: 'vision',
+  reality_mode: 'self_steal',
+  reality_sni: 'cdn.example.com',
+  cover_tls_port: 9443,
   domain_strategy: 'auto',
   block_private_ips: 'auto',
   sniff: true,
@@ -276,6 +279,49 @@ export const ActiveSingbox = meta.story({
     msw.use(...singboxMswHandlers);
   },
   args: singboxStoryArgs,
+});
+
+const singboxExternalRealityConfig: Record<string, unknown> = {
+  ...singboxMultiprotocolConfig,
+  reality_mode: 'external',
+  reality_sni: 'cdn.example.com',
+  reality_dest: 'cdn.example.com:443',
+  cover_tls_port: 0,
+};
+
+export const ActiveSingboxExternalReality = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get('/api/v1/nodes/1/config', () => {
+        const snap = buildMockNodeConfig(1)!;
+        return HttpResponse.json({
+          ...snap,
+          core_type: 'singbox',
+          core_config: singboxExternalRealityConfig,
+          rendered_config: JSON.stringify(
+            { log: { level: 'warn' }, inbounds: [{ type: 'hysteria2', tag: 'client-in-hy2-8443' }] },
+            null,
+            2,
+          ),
+        });
+      }),
+      ...handlers,
+    );
+  },
+  args: {
+    ...singboxStoryArgs,
+    detail: {
+      ...singboxStoryArgs.detail,
+      node: {
+        ...singboxStoryArgs.detail.node,
+        reality_mode: 'external',
+        reality_sni: 'cdn.example.com',
+        reality_dest: 'cdn.example.com:443',
+        cover_tls_port: 0,
+        core_config: singboxExternalRealityConfig,
+      },
+    },
+  },
 });
 
 export const ActiveSingboxRussian = meta.story({

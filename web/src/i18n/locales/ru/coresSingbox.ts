@@ -91,4 +91,11 @@ export const coresSingboxRu = {
     'Тело ответа не должно превышать 64 КиБ или содержать недопустимые управляющие символы.',
   validationNoneRequiresLoopback: 'Режим «none» требует адрес привязки 127.0.0.1 или ::1.',
   validationNoneVisionIncompatible: 'VLESS Vision требует TLS или REALITY.',
+  realityDestHint: 'Внешняя цель TLS (host:port) для пересылки рукопожатия.',
+  validationRealitySni: 'REALITY SNI должен быть корректным доменным именем.',
+  validationRealityDest: 'REALITY Dest должен быть в формате host:port (например, cdn.example.com:443).',
+  validationCoverTlsPortRange: 'Порт Cover TLS должен быть от 1 до 65535.',
+  validationCoverTlsPortApiCollision: 'Порт Cover TLS {{port}} конфликтует с зарезервированным API-портом.',
+  validationCoverTlsPortCollision:
+    'Порт Cover TLS {{port}} конфликтует с transit_port или включённым входом.',
 } as const satisfies DeepStringify<typeof coresSingboxEn>;

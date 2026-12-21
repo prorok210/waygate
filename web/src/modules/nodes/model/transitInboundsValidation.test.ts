@@ -169,6 +169,46 @@ describe('transitInboundsModel & validation', () => {
       }).port,
     ).toMatch(/client inbound/i);
 
+    // Draft coreConfig overrides stale node reality_mode / cover_tls_port.
+    const externalDraftCfg: Record<string, unknown> = {
+      ...SINGBOX_NODE.core_config,
+      reality_mode: 'external',
+      reality_dest: 'cdn.example.com:443',
+      cover_tls_port: 0,
+    };
+    expect(
+      validateTransitInboundDraft({
+        draft: { ...createEmptyTransitInboundDraft(9443), tag: 'sb-ext-9443', port: '9443' },
+        coreConfig: externalDraftCfg,
+        coreKind: 'singbox',
+        node: { ...SINGBOX_NODE, reality_mode: 'self_steal', cover_tls_port: 9443 },
+        t,
+      }).port,
+    ).toBeUndefined();
+
+    const freshNode: typeof SINGBOX_NODE = {
+      ...SINGBOX_NODE,
+      reality_mode: 'self_steal',
+      cover_tls_port: 0,
+      core_config: { transit_port: 8444, client_inbounds: [] },
+    };
+    const draftCoverCfg: Record<string, unknown> = {
+      transit_port: 8444,
+      reality_mode: 'self_steal',
+      cover_tls_port: 8445,
+      client_inbounds: [],
+    };
+    expect(
+      validateTransitInboundDraft({
+        draft: { ...createEmptyTransitInboundDraft(8445), tag: 'sb-cov-draft', port: '8445' },
+        coreConfig: draftCoverCfg,
+        coreKind: 'singbox',
+        node: freshNode,
+        t,
+      }).port,
+    ).toMatch(/cover/i);
+    expect(suggestNextTransitPort(draftCoverCfg, 'singbox', freshNode)).not.toBe(8445);
+
     expect(suggestNextTransitPort(xrayCfg, 'xray', XRAY_NODE)).toBe(8446);
   });
 

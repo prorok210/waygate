@@ -406,4 +406,96 @@ describe('SingboxConfigWorkbench', () => {
     await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(2));
     expect(previewSpy.mock.calls[1]?.[1].core_config).not.toHaveProperty('short_ids');
   });
+
+  it('edits node-level REALITY SNI, cover_tls_port, and switches to external mode without Raw JSON', async () => {
+    const user = createUser();
+    const freshSbNode = makeNode({
+      id: 11,
+      name: 'sb-reality-11',
+      core_type: 'singbox',
+      core_configured: true,
+      core_running: true,
+      reality_mode: 'self_steal',
+      reality_sni: '',
+      reality_dest: '',
+      cover_tls_port: 0,
+      core_config: {
+        log_level: 'warn',
+        transit_port: 8444,
+        transit_transport: 'vision',
+        client_inbounds: [],
+      },
+    });
+
+    let currentCoreConfig: Record<string, unknown> = { ...(freshSbNode.core_config ?? {}) };
+    vi.spyOn(nodesApi, 'getConfig').mockImplementation(async () => ({
+      node_id: 11,
+      core_type: 'singbox',
+      config_mode: 'managed',
+      config_template: '',
+      core_config: currentCoreConfig,
+      rendered_config: '{"inbounds":[]}',
+      rendered_hash: 'sb111',
+      deployed_config: '{"inbounds":[]}',
+      deployed_hash: 'sb111',
+      in_sync: true,
+      secrets_masked: true,
+    }));
+
+    const updateSpy = vi.spyOn(nodesApi, 'updateConfig').mockImplementation(async (_id, payload) => {
+      currentCoreConfig = { ...(payload.core_config ?? {}) };
+      return {
+        applied: true,
+        applied_hash: 'sb222',
+        rendered_hash: 'sb222',
+        core_type: 'singbox',
+        config_mode: 'managed',
+        core_config: currentCoreConfig,
+        node: freshSbNode,
+      };
+    });
+
+    const { wrapper } = renderWithProviders(
+      <NodeConfigWorkbench
+        nodeId={11}
+        agentAddr="10.250.0.11:9223"
+        node={freshSbNode}
+        initialDriver="singbox"
+      />,
+    );
+    render(wrapper);
+
+    const sniInput = await screen.findByLabelText(/Default REALITY SNI/i);
+    const coverInput = screen.getByLabelText(/Cover TLS Port/i);
+    expect(sniInput).toHaveValue('');
+    expect(coverInput).toHaveValue('');
+
+    // Inline port collision feedback on 10085
+    await user.type(coverInput, '10085');
+    expect(screen.getByText(/reserved loopback API port/i)).toBeInTheDocument();
+
+    await user.clear(coverInput);
+    await user.type(coverInput, '9443');
+    await user.type(sniInput, 'cdn.example.com');
+    await user.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
+    expect(updateSpy.mock.calls[0]?.[1].core_config).toMatchObject({
+      reality_sni: 'cdn.example.com',
+      cover_tls_port: 9443,
+    });
+
+    // Switch to External mode -> clears cover_tls_port to 0 and saves reality_dest
+    await user.click(within(screen.getByTestId('sb-reality-mode')).getByRole('radio', { name: 'External' }));
+    expect(screen.queryByLabelText(/Cover TLS Port/i)).not.toBeInTheDocument();
+    const destInput = screen.getByLabelText(/Target Dest/i);
+    await user.type(destInput, 'cdn.example.com:443');
+    await user.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(2));
+    expect(updateSpy.mock.calls[1]?.[1].core_config).toMatchObject({
+      reality_mode: 'external',
+      reality_sni: 'cdn.example.com',
+      reality_dest: 'cdn.example.com:443',
+      cover_tls_port: 0,
+    });
+  });
 });
