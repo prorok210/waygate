@@ -63,6 +63,7 @@ type ExecXrayRunner struct {
 	workDir        string
 	supervisor     *ProcessSupervisor
 	commandTimeout time.Duration
+	versionCache   binaryVersionCache
 }
 
 // NewExecXrayRunner validates cfg and constructs an ExecXrayRunner.
@@ -187,11 +188,22 @@ func (r *ExecXrayRunner) IsRunning(_ context.Context) (bool, error) {
 	return r.supervisor.IsRunning(CoreTypeXray), nil
 }
 
-// Version parses the installed Xray version via `xray version`.
+// Version parses the installed Xray version via `xray version`, caching the
+// subprocess output by resolved binary (canonical path, mtime, size).
 func (r *ExecXrayRunner) Version(ctx context.Context) (string, error) {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.effectiveXrayBin(), "version")
+	bin := r.effectiveXrayBin()
+	resolved, id, statOK := statBinaryIdentity(bin, nil)
+	if statOK {
+		if cached, ok := r.versionCache.Lookup(resolved, id); ok {
+			return parseXrayVersionOutput(cached), nil
+		}
+	}
+	out, err := runBoundedCommand(ctx, r.commandTimeout, bin, "version")
 	if err != nil {
 		return "", fmt.Errorf("xray version failed: %w", err)
+	}
+	if statOK {
+		r.versionCache.Store(resolved, id, out)
 	}
 	return parseXrayVersionOutput(out), nil
 }

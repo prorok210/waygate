@@ -309,6 +309,18 @@ type SampleStore interface {
 	DeleteSamplesBefore(ctx context.Context, cutoffTS int64) (int64, error)
 }
 
+// BatchSampleStore is an optional SampleStore extension that persists a cycle's
+// metric samples in a single batch operation (e.g., PostgreSQL COPY).
+type BatchSampleStore interface {
+	InsertSamples(ctx context.Context, samples []Sample) error
+}
+
+// AggregatedSampleStore is an optional SampleStore extension that computes downsampled
+// timeseries buckets directly in the database instead of loading raw rows into memory.
+type AggregatedSampleStore interface {
+	QueryAggregatedSamples(ctx context.Context, nodeID, fromTS, toTS, bucketSec int64) ([]AggregatedPoint, error)
+}
+
 // AlertStore persists alert rules and alert event lifecycles.
 type AlertStore interface {
 	ListAlertRules(ctx context.Context) ([]AlertRule, error)

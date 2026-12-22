@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"slices"
 	"sort"
@@ -32,6 +33,13 @@ type loadedCluster struct {
 	haproxyMirrors map[int64]core.HAProxyMirrorConfig
 }
 
+type loadClusterOpts struct {
+	decryptSecrets    bool
+	onlyNodeID        int64
+	allowUnconfigured bool
+	nonBlockingDNS    bool
+}
+
 // loadClusterState loads cluster nodes, subscriptions, and chains, and (when decryptSecrets is true)
 // decrypts REALITY private keys and external gateway configs via crypto.Box.
 // If onlyNodeID > 0, only that node's REALITY private key is decrypted (for single-node sync);
@@ -41,19 +49,37 @@ func (s *ClusterSyncer) loadClusterState(ctx context.Context, decryptSecrets boo
 }
 
 func (s *ClusterSyncer) loadClusterStateWithOpts(ctx context.Context, decryptSecrets bool, onlyNodeID int64, allowUnconfigured bool) (*loadedCluster, error) {
-	allNodes, subs, chains, err := s.loadClusterEntities(ctx)
-	if err != nil {
-		return nil, err
-	}
+	return s.loadClusterStateWithConfig(ctx, loadClusterOpts{
+		decryptSecrets:    decryptSecrets,
+		onlyNodeID:        onlyNodeID,
+		allowUnconfigured: allowUnconfigured,
+	})
+}
 
-	nodeConfigs, nodeContexts, err := s.buildClusterNodeConfigsWithOpts(allNodes, decryptSecrets, onlyNodeID, allowUnconfigured)
+func (s *ClusterSyncer) loadClusterStateWithConfig(ctx context.Context, opts loadClusterOpts) (*loadedCluster, error) {
+	snap, err := s.store.LoadClusterSnapshot(ctx)
+	if err != nil {
+		return nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: load cluster snapshot: %w", err),
+		}
+	}
+	return s.buildLoadedClusterFromSnapshot(ctx, snap, opts)
+}
+
+func (s *ClusterSyncer) buildLoadedClusterFromSnapshot(ctx context.Context, snap *store.ClusterSnapshot, opts loadClusterOpts) (*loadedCluster, error) {
+	if snap == nil {
+		return nil, fmt.Errorf("%w: cluster snapshot is required", ErrInvalidConfig)
+	}
+	nodeConfigs, nodeContexts, err := s.buildClusterNodeConfigsWithOpts(snap.Nodes, opts.decryptSecrets, opts.onlyNodeID, opts.allowUnconfigured)
 	if err != nil {
 		return nil, err
 	}
 
 	clusterIPs := xray.CollectClusterIPs(nodeConfigs)
-	if decryptSecrets && s.resolveIPs != nil {
-		if err := s.validateExternalRealityDests(ctx, nodeConfigs, clusterIPs, onlyNodeID); err != nil {
+	if opts.decryptSecrets && s.resolveIPs != nil {
+		if err := s.validateExternalRealityDests(ctx, nodeConfigs, clusterIPs, opts.onlyNodeID, opts.nonBlockingDNS); err != nil {
 			return nil, err
 		}
 	}
@@ -63,11 +89,12 @@ func (s *ClusterSyncer) loadClusterStateWithOpts(ctx context.Context, decryptSec
 		chainConfigs []xray.ChainConfig
 		bindings     []xray.SubscriptionBinding
 	)
-	if len(chains) > 0 {
-		chainConfigs, bindings, err = s.loadGraphChainState(ctx, chains, subs, clusterIPs, decryptSecrets, now)
+	if len(snap.Chains) > 0 {
+		chainConfigs, err = s.buildClusterChainConfigs(ctx, snap.Chains, snap.Gateways, clusterIPs, opts.decryptSecrets, opts.nonBlockingDNS)
 		if err != nil {
 			return nil, err
 		}
+		bindings = buildSubscriptionBindings(snap.Subscriptions, snap.SubscriptionChains, now)
 	}
 
 	defaults := s.effectiveCoreDefaults()
@@ -81,54 +108,18 @@ func (s *ClusterSyncer) loadClusterStateWithOpts(ctx context.Context, decryptSec
 		XPaddingBytes: defaults.XPaddingBytes,
 		Fingerprint:   defaults.Fingerprint,
 	}
-	graph, err := s.resolveLoadedGraph(state, allNodes, decryptSecrets, onlyNodeID)
+	graph, err := s.resolveLoadedGraph(state, snap.Nodes, opts.decryptSecrets, opts.onlyNodeID)
 	if err != nil {
 		return nil, err
-	}
-	haproxyMirrors, err := loadHAProxyMirrorsFromStore(ctx, s.store, s.effectiveHAProxyMirrorPort())
-	if err != nil {
-		return nil, &ReconcileError{
-			Stage:  ReconcileStageValidate,
-			Reason: "failed to load cluster state",
-			Err:    fmt.Errorf("sync: list mirrors: %w", err),
-		}
 	}
 
 	return &loadedCluster{
 		state:          state,
-		storeNodes:     allNodes,
+		storeNodes:     snap.Nodes,
 		nodeContexts:   nodeContexts,
 		graph:          graph,
-		haproxyMirrors: haproxyMirrors,
+		haproxyMirrors: buildHAProxyMirrorsMap(snap.Mirrors, s.effectiveHAProxyMirrorPort()),
 	}, nil
-}
-
-func (s *ClusterSyncer) loadClusterEntities(ctx context.Context) ([]store.Node, []store.Subscription, []store.Chain, error) {
-	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
-	if err != nil {
-		return nil, nil, nil, &ReconcileError{
-			Stage:  ReconcileStageValidate,
-			Reason: "failed to load cluster state",
-			Err:    fmt.Errorf("sync: list nodes: %w", err),
-		}
-	}
-	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
-	if err != nil {
-		return nil, nil, nil, &ReconcileError{
-			Stage:  ReconcileStageValidate,
-			Reason: "failed to load cluster state",
-			Err:    fmt.Errorf("sync: list subscriptions: %w", err),
-		}
-	}
-	chains, err := s.store.ListChains(ctx)
-	if err != nil {
-		return nil, nil, nil, &ReconcileError{
-			Stage:  ReconcileStageValidate,
-			Reason: "failed to load cluster state",
-			Err:    fmt.Errorf("sync: list chains: %w", err),
-		}
-	}
-	return allNodes, subs, chains, nil
 }
 
 func (s *ClusterSyncer) resolveLoadedGraph(
@@ -170,7 +161,7 @@ func (s *ClusterSyncer) loadGraphChainState(
 			Err:    fmt.Errorf("sync: list subscription chains: %w", err),
 		}
 	}
-	chainConfigs, err := s.buildClusterChainConfigs(ctx, chains, gateways, clusterIPs, decryptSecrets)
+	chainConfigs, err := s.buildClusterChainConfigs(ctx, chains, gateways, clusterIPs, decryptSecrets, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -183,6 +174,7 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 	gateways []store.ExternalGateway,
 	clusterIPs []netip.Addr,
 	decryptSecrets bool,
+	nonBlockingDNS bool,
 ) ([]xray.ChainConfig, error) {
 	gwByID := make(map[int64]store.ExternalGateway, len(gateways))
 	for _, gw := range gateways {
@@ -213,7 +205,7 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 			var gwOutbound json.RawMessage
 			if decryptSecrets && c.Enabled && c.EgressMode != xray.ChainModeBlackhole && h.IsGateway() {
 				tag := fmt.Sprintf("gw-c%d-h%d", c.ID, h.HopOrder)
-				resolved, err := s.resolveGatewayOutboundByID(ctx, c.ID, h.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs)
+				resolved, err := s.resolveGatewayOutboundByID(ctx, c.ID, h.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs, nonBlockingDNS)
 				if err != nil {
 					return nil, err
 				}
@@ -240,6 +232,7 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 				gwByID,
 				parsedByGW,
 				clusterIPs,
+				nonBlockingDNS,
 			)
 			if err != nil {
 				return nil, err
@@ -259,6 +252,7 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 	gwByID map[int64]store.ExternalGateway,
 	parsedByGW map[int64]*upstream.ParsedUpstream,
 	clusterIPs []netip.Addr,
+	nonBlockingDNS bool,
 ) (json.RawMessage, error) {
 	if gwID <= 0 {
 		return nil, fmt.Errorf("sync: chain %d gateway %q has no gateway_id", chainID, tag)
@@ -284,13 +278,7 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 				Err:    fmt.Errorf("sync: decrypt gateway %d config for chain %d failed", gw.ID, chainID),
 			}
 		}
-		valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
-		if s.resolveIPs != nil {
-			valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
-				return s.resolveIPs(ctx, host)
-			}
-		}
-		parsed, err = upstream.ParseNormalized(plainCfg, valOpts)
+		parsed, err = s.parseGatewayConfigForSync(ctx, plainCfg, clusterIPs, nonBlockingDNS)
 		if err != nil {
 			return nil, fmt.Errorf("sync: validate gateway %d for chain %d: %w", gw.ID, chainID, err)
 		}
@@ -304,6 +292,61 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 		return nil, fmt.Errorf("sync: build gateway outbound %q for chain %d: %w", tag, chainID, err)
 	}
 	return outboundJSON, nil
+}
+
+func (s *ClusterSyncer) parseGatewayConfigForSync(
+	ctx context.Context,
+	plainCfg string,
+	clusterIPs []netip.Addr,
+	nonBlockingDNS bool,
+) (*upstream.ParsedUpstream, error) {
+	valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
+	if !nonBlockingDNS && s.resolveIPs != nil {
+		valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
+			return s.resolveExternalIPs(ctx, host)
+		}
+		return upstream.ParseNormalized(plainCfg, valOpts)
+	}
+	parsed, err := upstream.ParseNormalized(plainCfg, valOpts)
+	if err != nil {
+		return nil, err
+	}
+	if nonBlockingDNS && s.dnsCache != nil {
+		if resolver := s.cachedNonBlockingResolver(parsed.Summary.Host); resolver != nil {
+			valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
+				return resolver(ctx, host)
+			}
+			return upstream.ParseNormalized(plainCfg, valOpts)
+		}
+	}
+	return parsed, nil
+}
+
+func (s *ClusterSyncer) resolveExternalIPs(ctx context.Context, host string) ([]netip.Addr, error) {
+	if s.dnsCache != nil {
+		return s.dnsCache.ResolveFresh(ctx, host)
+	}
+	if s.resolveIPs != nil {
+		return s.resolveIPs(ctx, host)
+	}
+	return nil, nil
+}
+
+func (s *ClusterSyncer) cachedNonBlockingResolver(host string) xray.IPResolver {
+	trimmed := strings.TrimSpace(host)
+	if trimmed == "" || s.dnsCache == nil {
+		return nil
+	}
+	if _, err := netip.ParseAddr(trimmed); err == nil {
+		return nil
+	}
+	ips, hit, err := s.dnsCache.LookupNonBlocking(trimmed)
+	if !hit {
+		return nil
+	}
+	return func(context.Context, string) ([]netip.Addr, error) {
+		return ips, err
+	}
 }
 
 func buildSubscriptionBindings(subs []store.Subscription, subChains []store.SubscriptionChain, now time.Time) []xray.SubscriptionBinding {
@@ -485,7 +528,13 @@ func (s *ClusterSyncer) maybeDecryptNodeTemplate(n store.Node, decryptSecrets bo
 	return plain, true, nil
 }
 
-func (s *ClusterSyncer) validateExternalRealityDests(ctx context.Context, nodeConfigs []xray.NodeConfig, clusterIPs []netip.Addr, onlyNodeID int64) error {
+func (s *ClusterSyncer) validateExternalRealityDests(
+	ctx context.Context,
+	nodeConfigs []xray.NodeConfig,
+	clusterIPs []netip.Addr,
+	onlyNodeID int64,
+	nonBlockingDNS bool,
+) error {
 	for _, nc := range nodeConfigs {
 		ct := normalizeNodeCoreType(nc.CoreType)
 		if ct != core.CoreTypeXray && ct != core.CoreTypeSingbox {
@@ -496,7 +545,8 @@ func (s *ClusterSyncer) validateExternalRealityDests(ctx context.Context, nodeCo
 			continue
 		}
 		for _, dest := range xray.CollectNodeExternalRealityDests(nc) {
-			if err := xray.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, s.resolveIPs); err != nil {
+			resolver := s.externalDestResolver(dest, nonBlockingDNS)
+			if err := xray.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, resolver); err != nil {
 				wrapped := fmt.Errorf("sync: validate external reality_dest %q for node %q: %w", dest, nc.Name, err)
 				return &ReconcileError{
 					NodeID:   nc.ID,
@@ -509,6 +559,17 @@ func (s *ClusterSyncer) validateExternalRealityDests(ctx context.Context, nodeCo
 		}
 	}
 	return nil
+}
+
+func (s *ClusterSyncer) externalDestResolver(dest string, nonBlockingDNS bool) xray.IPResolver {
+	if !nonBlockingDNS {
+		return s.resolveExternalIPs
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(dest))
+	if err != nil {
+		return nil
+	}
+	return s.cachedNonBlockingResolver(host)
 }
 
 func effectiveSubscriptionStatus(sub store.Subscription, now time.Time) string {

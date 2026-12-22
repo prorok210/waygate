@@ -175,6 +175,15 @@ func (m *MirrorManager) scheduleMirrorProvision(mirrorID int64, spec mirrorProvi
 	}()
 }
 
+func (m *MirrorManager) cleanupDeletedMirrorState(mirrorID int64, slot *mirrorProvisionSlot) {
+	m.provMu.Lock()
+	delete(m.provJobs, mirrorID)
+	if cur, ok := m.provSlots[mirrorID]; ok && (slot == nil || cur == slot) {
+		delete(m.provSlots, mirrorID)
+	}
+	m.provMu.Unlock()
+}
+
 func (m *MirrorManager) finishMirrorJob(mirrorID int64, gen uint64) {
 	m.provMu.Lock()
 	if st, ok := m.provJobs[mirrorID]; ok && st.gen == gen {
@@ -397,9 +406,21 @@ func (m *MirrorManager) reconcileOldMirrorNodes(ctx context.Context, spec mirror
 			return false
 		}
 		if oldNode.haproxySNI && m.syncNodeCore != nil {
-			_ = m.syncNodeCore(ctx, oldNode.nodeID)
+			if err := m.syncNodeCore(ctx, oldNode.nodeID); err != nil {
+				m.logger.Warn("sync old mirror node core failed",
+					"mirror_id", spec.mirrorID,
+					"node_id", oldNode.nodeID,
+					"err", SanitizeReconcileText(err.Error()),
+				)
+			}
 		}
-		_ = m.ReconcileNode(ctx, oldNode.nodeID)
+		if err := m.ReconcileNode(ctx, oldNode.nodeID); err != nil {
+			m.logger.Warn("reconcile old mirror node failed",
+				"mirror_id", spec.mirrorID,
+				"node_id", oldNode.nodeID,
+				"err", SanitizeReconcileText(err.Error()),
+			)
+		}
 	}
 	m.clearOldNodesPending(spec.mirrorID, spec.gen)
 	return true

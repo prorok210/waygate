@@ -685,11 +685,11 @@ func (s *Server) notifyNodePostUpdate(prevConnMode, prevAgentAddr, prevIPv4, pre
 	if prevConnMode == store.NodeConnectionModeReverse && node.ConnectionMode != store.NodeConnectionModeReverse && s.tunnelStatus != nil {
 		s.tunnelStatus.CloseNodeTunnel(node.ID)
 	}
-	if prevAgentAddr != node.AgentAddr {
-		s.maybeEvictNodeClient(prevAgentAddr)
+	if prevConnMode != node.ConnectionMode || prevAgentAddr != node.AgentAddr {
+		s.maybeEvictNode(node.ID, prevAgentAddr)
 	}
 	if !node.Enabled {
-		s.maybeEvictNodeClient(node.AgentAddr)
+		s.maybeEvictNode(node.ID, node.AgentAddr)
 	}
 	curIPv4 := canonicalMonitorIP(node.PublicIPv4)
 	curIPv6 := canonicalMonitorIP(node.PublicIPv6)
@@ -1493,7 +1493,7 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *au
 		writeStoreError(w, err, "node not found", "cannot delete node referenced by existing chain")
 		return
 	}
-	s.maybeEvictNodeClient(existing.AgentAddr)
+	s.maybeEvictNode(existing.ID, existing.AgentAddr)
 	if s.tunnelStatus != nil {
 		s.tunnelStatus.CloseNodeTunnel(existing.ID)
 	}
@@ -2137,6 +2137,21 @@ type liveUserSyncer interface {
 
 type nodeClientEvictor interface {
 	EvictNodeClient(addr string)
+}
+
+type nodeByIDEvictor interface {
+	EvictNode(nodeID int64, addr string)
+}
+
+func (s *Server) maybeEvictNode(nodeID int64, addr string) {
+	if s.nodes == nil {
+		return
+	}
+	if evictor, ok := s.nodes.(nodeByIDEvictor); ok {
+		evictor.EvictNode(nodeID, addr)
+		return
+	}
+	s.maybeEvictNodeClient(addr)
 }
 
 func (s *Server) maybeEvictNodeClient(addr string) {

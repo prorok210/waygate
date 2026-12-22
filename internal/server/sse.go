@@ -34,6 +34,8 @@ const (
 	SSEEventAlertTransition = "alert_transition"
 	// SSEEventMirrorsUpdated is the event name emitted when managed subscription mirrors change.
 	SSEEventMirrorsUpdated = "mirrors.updated"
+	// SSEEventNodeTLSCertsUpdated is the event name emitted when managed node TLS certificates change.
+	SSEEventNodeTLSCertsUpdated = "node_tls_certs.updated"
 	// SSEEventClusterPending is the event name emitted when cluster pending-apply state changes.
 	SSEEventClusterPending = "cluster_pending"
 
@@ -287,6 +289,23 @@ func (h *SSEHub) PublishMirrorsUpdated(ts int64) {
 		ts = time.Now().UTC().Unix()
 	}
 	h.Publish(SSEEventMirrorsUpdated, SSEMirrorsUpdatedEvent{Timestamp: ts})
+}
+
+// SSENodeTLSCertsUpdatedEvent is emitted on SSE event "node_tls_certs.updated" whenever managed node TLS certificates change state.
+type SSENodeTLSCertsUpdatedEvent struct {
+	NodeID    int64 `json:"node_id"`
+	Timestamp int64 `json:"timestamp"`
+}
+
+// PublishNodeTLSCertsUpdated emits a sanitized node_tls_certs.updated SSE notification.
+func (h *SSEHub) PublishNodeTLSCertsUpdated(nodeID, ts int64) {
+	if ts <= 0 {
+		ts = time.Now().UTC().Unix()
+	}
+	h.Publish(SSEEventNodeTLSCertsUpdated, SSENodeTLSCertsUpdatedEvent{
+		NodeID:    nodeID,
+		Timestamp: ts,
+	})
 }
 
 // SSEClusterPendingEvent is emitted on SSE event "cluster_pending" when pending-apply state changes.

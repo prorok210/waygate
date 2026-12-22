@@ -797,3 +797,93 @@ func TestCollectorNodeTrafficHandlerNormalEmptyAndShutdownFlush(t *testing.T) {
 		assert.True(t, flushHasDeadline)
 	})
 }
+
+type batchRecordingSampleStore struct {
+	memSampleStore
+	batchCalls   int
+	singleCalls  int
+	failBatchErr error
+	failSingleID int64
+}
+
+func (s *batchRecordingSampleStore) InsertSample(ctx context.Context, sample Sample) error {
+	s.mu.Lock()
+	s.singleCalls++
+	failID := s.failSingleID
+	s.mu.Unlock()
+	if failID != 0 && sample.NodeID == failID {
+		return errors.New("foreign key violation for deleted node")
+	}
+	return s.memSampleStore.InsertSample(ctx, sample)
+}
+
+func (s *batchRecordingSampleStore) InsertSamples(_ context.Context, samples []Sample) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.batchCalls++
+	if s.failBatchErr != nil {
+		return s.failBatchErr
+	}
+	s.samples = append(s.samples, samples...)
+	return nil
+}
+
+func TestCollectorBatchSampleStoreAndPartialFallback(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1700001000, 0).UTC()
+	nodes := []NodeTarget{
+		{ID: 1, Name: "edge-1", Enabled: true},
+		{ID: 2, Name: "edge-2", Enabled: true},
+		{ID: 3, Name: "edge-3", Enabled: true},
+	}
+	fetcher := &fakeFetcher{
+		nodes: nodes,
+		fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
+			return NodeSnapshot{
+				NodeID:      node.ID,
+				NodeName:    node.Name,
+				Timestamp:   now.Unix(),
+				Reachable:   true,
+				XrayUp:      true,
+				CPUPct:      float64(node.ID * 10),
+				ActiveUsers: int(node.ID),
+			}, nil
+		},
+	}
+
+	t.Run("batches all samples in one InsertSamples call per cycle", func(t *testing.T) {
+		t.Parallel()
+		st := &batchRecordingSampleStore{}
+		col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, st, nil, nil)
+		require.NoError(t, err)
+
+		snaps, err := col.CollectOnce(context.Background())
+		require.NoError(t, err)
+		require.Len(t, snaps, 3)
+
+		assert.Equal(t, 1, st.batchCalls, "expected single batch InsertSamples call per collection cycle")
+		assert.Zero(t, st.singleCalls, "expected zero per-row InsertSample calls when batch succeeds")
+		assert.Len(t, st.Samples(), 3)
+	})
+
+	t.Run("falls back to per-sample inserts when multi-row batch fails", func(t *testing.T) {
+		t.Parallel()
+		st := &batchRecordingSampleStore{
+			failBatchErr: errors.New("copy failed: fk violation"),
+			failSingleID: 2,
+		}
+		col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, st, nil, nil)
+		require.NoError(t, err)
+
+		_, err = col.CollectOnce(context.Background())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "node 2")
+
+		assert.Equal(t, 1, st.batchCalls)
+		assert.Equal(t, 3, st.singleCalls)
+		saved := st.Samples()
+		require.Len(t, saved, 2, "healthy nodes 1 and 3 must still be persisted")
+		gotIDs := []int64{saved[0].NodeID, saved[1].NodeID}
+		assert.ElementsMatch(t, []int64{1, 3}, gotIDs)
+	})
+}

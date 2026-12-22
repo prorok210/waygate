@@ -589,3 +589,156 @@ func TestConcurrentCumulativeTrafficBaselineReconciliation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1200+4*300), gotSub.TrafficUsedBytes)
 }
+
+func TestApplyNodeTrafficBatchLocksOnlyCandidateSubscriptionsAndOrdersNodes(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	node1, subA := createTrafficTestNodeAndSub(t, st, "lock-node-1", "alice-lock", "main", 0, "none", now)
+	node2, subB := createTrafficTestNodeAndSub(t, st, "lock-node-2", "bob-lock", "main", 0, "none", now)
+
+	// Also create a subscription that is already due for expiry to verify zero-delta candidate selection still locks & expires it.
+	past := now.Add(-1 * time.Hour)
+	_, subExpiring := createTrafficTestNodeAndSub(t, st, "lock-node-3", "carol-lock", "expiring", 0, "none", now)
+	subExpiring.ExpireAt = &past
+	require.NoError(t, st.UpdateSubscription(ctx, subExpiring))
+
+	// Hold an exclusive row lock on unrelated subB in a separate PG transaction.
+	lockTx, err := st.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = lockTx.Rollback(ctx) }()
+
+	var lockedID int64
+	require.NoError(t, lockTx.QueryRow(ctx, `SELECT id FROM subscriptions WHERE id = $1 FOR UPDATE`, subB.ID).Scan(&lockedID))
+	require.Equal(t, subB.ID, lockedID)
+
+	// Unsorted node order [node2, node1] updating only subA must complete immediately without blocking on subB.
+	batchCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	res, err := st.ApplyNodeTrafficBatch(batchCtx, []NodeTrafficBatchEntry{
+		{
+			NodeID:   node2.ID,
+			Mode:     NodeTrafficModeLegacy,
+			Counters: []TrafficCounterEntry{{Email: subA.XrayEmail + "#c1", UplinkBytes: 300, DownlinkBytes: 400}},
+		},
+		{
+			NodeID:   node1.ID,
+			Mode:     NodeTrafficModeLegacy,
+			Counters: []TrafficCounterEntry{{Email: subA.XrayEmail + "#c1", UplinkBytes: 100, DownlinkBytes: 200}},
+		},
+	}, ApplyNodeTrafficBatchOptions{
+		Now:                      now,
+		ResolveSubscriptionEmail: testResolveChainEmail,
+	})
+	require.NoError(t, err, "ApplyNodeTrafficBatch must not lock unrelated subscription subB")
+	assert.True(t, res.ActiveStatusChanged)
+	assert.Equal(t, 2, res.AppliedNodes)
+
+	gotA, err := st.GetSubscriptionByID(ctx, subA.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1000), gotA.TrafficUsedBytes)
+
+	gotExp, err := st.GetSubscriptionByID(ctx, subExpiring.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "expired", gotExp.Status)
+
+	// Zero-delta batch with no remaining candidates must also complete without blocking on subB.
+	batchCtx2, cancel2 := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel2()
+	res2, err := st.ApplyNodeTrafficBatch(batchCtx2, nil, ApplyNodeTrafficBatchOptions{
+		Now:                      now,
+		ResolveSubscriptionEmail: testResolveChainEmail,
+	})
+	require.NoError(t, err)
+	assert.False(t, res2.ActiveStatusChanged)
+	assert.Zero(t, res2.AppliedNodes)
+}
+
+func TestInsertMetricSamplesBatchCopy(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	node1 := &Node{Name: "copy-m1", AgentAddr: "10.250.0.21:9223", PublicIPv4: "198.51.100.21", Enabled: true}
+	node2 := &Node{Name: "copy-m2", AgentAddr: "10.250.0.22:9223", PublicIPv4: "198.51.100.22", Enabled: true}
+	require.NoError(t, st.CreateNode(ctx, node1))
+	require.NoError(t, st.CreateNode(ctx, node2))
+
+	// Empty slice is a no-op.
+	require.NoError(t, st.InsertMetricSamples(ctx, nil))
+
+	// Invalid sample rejected before COPY.
+	err := st.InsertMetricSamples(ctx, []MetricSample{
+		{NodeID: node1.ID, TS: now.Unix(), CPUPct: 10},
+		{NodeID: 0, TS: now.Unix(), CPUPct: 20},
+	})
+	require.ErrorIs(t, err, ErrInvalidInput)
+
+	samples := []MetricSample{
+		{
+			NodeID: node1.ID, TS: now.Unix(), CPUPct: 12.5,
+			MemUsedBytes: 1024, MemTotalBytes: 4096,
+			NetRxBps: 500, NetTxBps: 700, DiskUsedPct: 33.2, Load1: 0.4, XrayUp: true, ActiveUsers: 3,
+		},
+		{
+			NodeID: node1.ID, TS: now.Unix() + 15, CPUPct: 22.5,
+			MemUsedBytes: 2048, MemTotalBytes: 4096,
+			NetRxBps: 900, NetTxBps: 1100, DiskUsedPct: 34.0, Load1: 0.8, XrayUp: false, ActiveUsers: 5,
+		},
+		{
+			NodeID: node2.ID, TS: now.Unix(), CPUPct: 55.0,
+			MemUsedBytes: 3072, MemTotalBytes: 8192,
+			NetRxBps: 1500, NetTxBps: 2500, DiskUsedPct: 41.0, Load1: 1.2, XrayUp: true, ActiveUsers: 8,
+		},
+	}
+	require.NoError(t, st.InsertMetricSamples(ctx, samples))
+
+	got1, err := st.ListMetricSamples(ctx, node1.ID, now.Unix(), now.Unix()+60)
+	require.NoError(t, err)
+	require.Len(t, got1, 2)
+	assert.InDelta(t, 12.5, got1[0].CPUPct, 1e-6)
+	assert.True(t, got1[0].XrayUp)
+	assert.Equal(t, 3, got1[0].ActiveUsers)
+	assert.InDelta(t, 22.5, got1[1].CPUPct, 1e-6)
+	assert.False(t, got1[1].XrayUp)
+
+	got2, err := st.ListMetricSamples(ctx, node2.ID, now.Unix(), now.Unix()+60)
+	require.NoError(t, err)
+	require.Len(t, got2, 1)
+	assert.Equal(t, int64(3072), got2[0].MemUsedBytes)
+	assert.Equal(t, 8, got2[0].ActiveUsers)
+
+	// Non-existent FK node fails cleanly.
+	err = st.InsertMetricSamples(ctx, []MetricSample{
+		{NodeID: 999999, TS: now.Unix(), CPUPct: 10},
+	})
+	require.Error(t, err)
+}
+
+func TestWithTopologyTxCanceledContextUnlocksCleanly(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	// Cancel ctx inside WithTopologyTx to trigger rollback on a canceled context;
+	// rollbackTxDetached must abort the PG tx before pg_advisory_unlock runs.
+	txCtx, cancel := context.WithCancel(ctx)
+	err := st.WithTopologyTx(txCtx, func(cbCtx context.Context, ttx *TopologyTx) error {
+		_, lerr := ttx.LoadSnapshot(cbCtx)
+		require.NoError(t, lerr)
+		cancel()
+		return cbCtx.Err()
+	})
+	require.ErrorIs(t, err, context.Canceled)
+
+	// Subsequent WithTopologyTx must immediately acquire the advisory lock and commit cleanly.
+	nextCtx, nextCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer nextCancel()
+	err = st.WithTopologyTx(nextCtx, func(cbCtx context.Context, ttx *TopologyTx) error {
+		snap, lerr := ttx.LoadSnapshot(cbCtx)
+		require.NoError(t, lerr)
+		require.NotNil(t, snap)
+		return nil
+	})
+	require.NoError(t, err)
+}

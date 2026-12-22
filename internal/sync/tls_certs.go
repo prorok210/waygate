@@ -188,6 +188,14 @@ func (m *NodeTLSCertManager) nodeSyncLock(nodeID int64) *sync.Mutex {
 	return mu
 }
 
+// ACMEIssueTimeout returns the configured per-certificate ACME issuance timeout.
+func (m *NodeTLSCertManager) ACMEIssueTimeout() time.Duration {
+	if m == nil || m.acmeIssueTimeout <= 0 {
+		return defaultNodeTLSIssueTimeout
+	}
+	return m.acmeIssueTimeout
+}
+
 // ValidateNodeManagedTLSCerts validates managed ACME TLS prerequisites for a candidate node
 // configuration, enforcing DNS provider & zone ownership (DNS-01) and port 443 constraints (TLS-ALPN-01).
 func (m *NodeTLSCertManager) ValidateNodeManagedTLSCerts(ctx context.Context, node store.Node) error {
@@ -203,8 +211,8 @@ func (m *NodeTLSCertManager) ValidateNodeManagedTLSCerts(ctx context.Context, no
 				return zerr
 			}
 		case store.NodeTLSChallengeTLSALPN01:
-			if spec.CDNPort > 0 && spec.CDNPort != xray.DefaultPublicPort {
-				return fmt.Errorf("%w: tls_alpn01 challenge for domain %q requires external port 443 (got cdn_port %d)", ErrNodeTLSCertInvalid, spec.Domain, spec.CDNPort)
+			if aerr := m.validateALPNChallengeForNode(ctx, node, spec); aerr != nil {
+				return aerr
 			}
 		}
 	}
@@ -246,6 +254,9 @@ func (m *NodeTLSCertManager) ReconcileNodeDesiredCerts(ctx context.Context, node
 	if err != nil {
 		return nil, 0, err
 	}
+	if pruned > 0 {
+		m.notifyUpdated(node.ID)
+	}
 	if len(specs) == 0 {
 		return nil, pruned, nil
 	}
@@ -256,18 +267,15 @@ func (m *NodeTLSCertManager) ReconcileNodeDesiredCerts(ctx context.Context, node
 	return certs, pruned, nil
 }
 
-// EnsureAndSyncNodeCerts reconciles desired node_tls_certs rows, issues any missing/expired
-// certificates, and syncs all active bundles to the node agent.
-func (m *NodeTLSCertManager) EnsureAndSyncNodeCerts(ctx context.Context, node store.Node, skipCoreReload bool) error {
+// EnsureNodeCertsIssued reconciles desired node_tls_certs rows and issues any missing
+// or expired certificates via ACME without holding ClusterSyncer.syncMu or reconcileMu.
+func (m *NodeTLSCertManager) EnsureNodeCertsIssued(ctx context.Context, node store.Node) (int64, error) {
 	certs, pruned, err := m.ReconcileNodeDesiredCerts(ctx, node)
 	if err != nil {
-		return err
+		return pruned, err
 	}
 	if len(certs) == 0 {
-		if pruned > 0 {
-			return m.syncNodeCerts(ctx, node, nil, skipCoreReload)
-		}
-		return nil
+		return pruned, nil
 	}
 
 	now := m.clock()
@@ -277,15 +285,48 @@ func (m *NodeTLSCertManager) EnsureAndSyncNodeCerts(ctx context.Context, node st
 			continue
 		}
 		if _, ierr := m.issueAndPersistCert(ctx, node, c.ID); ierr != nil {
-			return ierr
+			return pruned, ierr
 		}
 	}
+	return pruned, nil
+}
 
-	freshCerts, err := m.store.ListNodeTLSCerts(ctx, node.ID)
+// SyncNodeCertsFromStore pushes already-issued active certificates from PostgreSQL to
+// the node agent without performing slow external ACME issuance.
+func (m *NodeTLSCertManager) SyncNodeCertsFromStore(
+	ctx context.Context,
+	node store.Node,
+	skipCoreReload bool,
+	syncIfEmpty bool,
+) error {
+	certs, pruned, err := m.ReconcileNodeDesiredCerts(ctx, node)
 	if err != nil {
 		return err
 	}
-	return m.syncNodeCerts(ctx, node, freshCerts, skipCoreReload)
+	if len(certs) == 0 {
+		if pruned > 0 || syncIfEmpty {
+			return m.syncNodeCerts(ctx, node, nil, skipCoreReload)
+		}
+		return nil
+	}
+
+	now := m.clock()
+	for _, c := range certs {
+		if !hasActiveUnexpiredCert(c, now) {
+			return fmt.Errorf("%w: managed TLS certificate for domain %q is not yet issued or expired", ErrNodeTLSCertInvalid, c.Domain)
+		}
+	}
+	return m.syncNodeCerts(ctx, node, certs, skipCoreReload)
+}
+
+// EnsureAndSyncNodeCerts reconciles desired node_tls_certs rows, issues any missing/expired
+// certificates, and syncs all active bundles to the node agent.
+func (m *NodeTLSCertManager) EnsureAndSyncNodeCerts(ctx context.Context, node store.Node, skipCoreReload bool) error {
+	pruned, err := m.EnsureNodeCertsIssued(ctx, node)
+	if err != nil {
+		return err
+	}
+	return m.SyncNodeCertsFromStore(ctx, node, skipCoreReload, pruned > 0)
 }
 
 func hasActiveUnexpiredCert(c store.NodeTLSCert, now time.Time) bool {
@@ -380,13 +421,13 @@ func (m *NodeTLSCertManager) issueAndPersistCert(ctx context.Context, node store
 	}
 	if m.acme == nil {
 		err = fmt.Errorf("%w: ACME manager is not configured", ErrNodeTLSCertInvalid)
-		m.persistCertError(ctx, certID, SanitizeReconcileText(err.Error()))
+		m.persistCertError(ctx, node.ID, certID, SanitizeReconcileText(err.Error()))
 		return nil, err
 	}
 
 	req, err := m.buildIssueRequest(ctx, node, *cert)
 	if err != nil {
-		m.persistCertError(ctx, certID, SanitizeReconcileText(err.Error()))
+		m.persistCertError(ctx, node.ID, certID, SanitizeReconcileText(err.Error()))
 		return nil, err
 	}
 
@@ -394,7 +435,7 @@ func (m *NodeTLSCertManager) issueAndPersistCert(ctx context.Context, node store
 	defer cancel()
 	issued, err := m.acme.Issue(issueCtx, req)
 	if err != nil {
-		m.persistCertError(ctx, certID, SanitizeReconcileText(err.Error()))
+		m.persistCertError(ctx, node.ID, certID, SanitizeReconcileText(err.Error()))
 		return nil, err
 	}
 
@@ -457,10 +498,13 @@ func extractLeafNotBefore(certPEM string) *time.Time {
 	return &v
 }
 
-func (m *NodeTLSCertManager) persistCertError(ctx context.Context, certID int64, reason string) {
+func (m *NodeTLSCertManager) persistCertError(ctx context.Context, nodeID, certID int64, reason string) {
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultNodeTLSFailureWriteWait)
 	defer cancel()
 	_ = m.store.UpdateNodeTLSCertStatus(writeCtx, certID, store.NodeTLSCertStatusError, reason)
+	if nodeID > 0 {
+		m.notifyUpdated(nodeID)
+	}
 }
 
 func (m *NodeTLSCertManager) buildIssueRequest(ctx context.Context, node store.Node, cert store.NodeTLSCert) (acme.IssueRequest, error) {
@@ -495,7 +539,7 @@ func (m *NodeTLSCertManager) buildIssueRequest(ctx context.Context, node store.N
 		return req, nil
 
 	case store.NodeTLSChallengeTLSALPN01:
-		if err := validateALPNChallengePortForNode(m.registry, node, cert.Domain); err != nil {
+		if err := m.validateALPNChallengePortForNode(ctx, node, cert.Domain); err != nil {
 			return acme.IssueRequest{}, err
 		}
 		mirrorCli, err := m.resolveALPNChallengeClient(node)
@@ -538,17 +582,107 @@ func (m *NodeTLSCertManager) effectiveCertDNSProviderID(node store.Node, cert st
 	return node.DNSProviderID
 }
 
-func validateALPNChallengePortForNode(reg *core.Registry, node store.Node, domain string) error {
-	specs, err := core.ResolveNodeManagedTLSSpecs(reg, core.NodeContextFromNode(storeNodeToXrayNodeConfig(node)))
+func (m *NodeTLSCertManager) validateALPNChallengePortForNode(ctx context.Context, node store.Node, domain string) error {
+	specs, err := core.ResolveNodeManagedTLSSpecs(m.registry, core.NodeContextFromNode(storeNodeToXrayNodeConfig(node)))
 	if err != nil {
 		return err
 	}
 	for _, spec := range specs {
-		if spec.Domain == domain && spec.CDNPort > 0 && spec.CDNPort != xray.DefaultPublicPort {
-			return fmt.Errorf("%w: tls_alpn01 challenge for domain %q requires external port 443 (got cdn_port %d)", ErrNodeTLSCertInvalid, domain, spec.CDNPort)
+		if spec.Domain == domain {
+			return m.validateALPNChallengeForNode(ctx, node, spec)
 		}
 	}
+	return m.validateALPNChallengeForNode(ctx, node, core.ManagedTLSCertSpec{Domain: domain})
+}
+
+func (m *NodeTLSCertManager) validateALPNChallengeForNode(ctx context.Context, node store.Node, spec core.ManagedTLSCertSpec) error {
+	if spec.CDNPort > 0 && spec.CDNPort != xray.DefaultPublicPort {
+		return fmt.Errorf("%w: tls_alpn01 challenge for domain %q requires external port 443 (got cdn_port %d)", ErrNodeTLSCertInvalid, spec.Domain, spec.CDNPort)
+	}
+	if owner, owned := proxyCoreOwnsTCPPort443(ctx, m.registry, m.store, node); owned {
+		return fmt.Errorf(
+			"%w: tls_alpn01 challenge for domain %q cannot bind dedicated port 443 because %s already owns TCP port 443; use dns01 or disable/move the port 443 listener",
+			ErrNodeTLSCertInvalid,
+			spec.Domain,
+			owner,
+		)
+	}
 	return nil
+}
+
+func proxyCoreOwnsTCPPort443(ctx context.Context, reg *core.Registry, st *store.Store, node store.Node) (string, bool) {
+	ct := normalizeNodeCoreType(node.CoreType)
+	switch ct {
+	case core.CoreTypeNone:
+		return "", false
+	case core.CoreTypeHAProxy:
+		return haproxyOwnsTCPPort443(ctx, st, node)
+	default:
+		if node.ExitSNIMux {
+			return "external SNI proxy (exit_sni_mux=true)", true
+		}
+		nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
+		if owner, owned := checkDriverInboundsOwnTCP443(reg, nc, ct); owned {
+			return owner, true
+		}
+		return coverTLSOwnsTCPPort443(node, ct)
+	}
+}
+
+func haproxyOwnsTCPPort443(ctx context.Context, st *store.Store, node store.Node) (string, bool) {
+	if effectiveNodeMirrorPorts(node).haproxyDefaultPort == xray.DefaultPublicPort {
+		return "haproxy", true
+	}
+	if st == nil || node.ID <= 0 {
+		return "", false
+	}
+	chains, err := st.ListChainsUsingNode(ctx, node.ID, true)
+	if err != nil {
+		return "", false
+	}
+	for _, ch := range chains {
+		if ch.EntryPort == 0 || ch.EntryPort == xray.DefaultPublicPort {
+			return "haproxy chain frontend", true
+		}
+	}
+	return "", false
+}
+
+func coverTLSOwnsTCPPort443(node store.Node, coreType string) (string, bool) {
+	ports := effectiveNodeMirrorPorts(node)
+	if ports.coverTLSPort == xray.DefaultPublicPort ||
+		ports.namedCoverTLSPorts[xray.DefaultPublicPort] != "" ||
+		ports.namedTransitCoverTLSPorts[xray.DefaultPublicPort] != "" {
+		return coreType + " cover_tls_port", true
+	}
+	return "", false
+}
+
+func checkDriverInboundsOwnTCP443(reg *core.Registry, nc core.NodeContext, coreType string) (string, bool) {
+	if clientInbs, err := core.ResolveNodeClientInbounds(reg, nc); err == nil {
+		for _, inb := range clientInbs {
+			if !inb.Enabled || inb.Network == core.InboundNetworkUDP {
+				continue
+			}
+			if inb.BehindSNIMux {
+				return "external SNI proxy (exit_sni_mux=true)", true
+			}
+			if inb.ListenPort == xray.DefaultPublicPort {
+				return coreType + " client inbound", true
+			}
+		}
+	}
+	if transitInbs, err := core.ResolveNodeTransitInbounds(reg, nc); err == nil {
+		for _, tin := range transitInbs {
+			if !tin.Enabled || tin.Network == core.InboundNetworkUDP {
+				continue
+			}
+			if tin.ListenPort == xray.DefaultPublicPort {
+				return coreType + " transit inbound", true
+			}
+		}
+	}
+	return "", false
 }
 
 func (m *NodeTLSCertManager) resolveAndVerifyDNSZone(ctx context.Context, node store.Node, domain string, strictListErr bool) (string, error) {

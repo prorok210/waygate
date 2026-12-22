@@ -332,18 +332,23 @@ func (s *Server) handleDeleteMirror(w http.ResponseWriter, r *http.Request, ac *
 		s.writeMirrorError(w, err)
 		return
 	}
-	if err := s.mirrors.DeleteMirror(r.Context(), id, cleanupDNS); err != nil {
-		s.writeMirrorError(w, err)
+	delErr := s.mirrors.DeleteMirror(r.Context(), id, cleanupDNS)
+	if delErr != nil && !errors.Is(delErr, clustersync.ErrMirrorPostDeleteCleanup) {
+		s.writeMirrorError(w, delErr)
 		return
 	}
-	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
-	defer cancelPost()
-	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.delete", "mirror", strconv.FormatInt(id, 10), map[string]any{
+	auditMeta := map[string]any{
 		"node_id":     existing.NodeID,
 		"domain":      existing.Domain,
 		"listen_port": existing.ListenPort,
 		"cleanup_dns": cleanupDNS,
-	})
+	}
+	if delErr != nil {
+		auditMeta["cleanup_warning"] = SanitizeSSEText(delErr.Error(), 240)
+	}
+	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancelPost()
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.delete", "mirror", strconv.FormatInt(id, 10), auditMeta)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 

@@ -1,10 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -405,7 +407,13 @@ func (s *Store) ApplyNodeTrafficBatch(
 	var res ApplyNodeTrafficBatchResult
 	deltaByEmail := make(map[string]int64)
 
-	for _, entry := range entries {
+	// Lock nodes in deterministic ascending node_id order to prevent lock-order deadlocks.
+	sortedEntries := slices.Clone(entries)
+	slices.SortStableFunc(sortedEntries, func(a, b NodeTrafficBatchEntry) int {
+		return cmp.Compare(a.NodeID, b.NodeID)
+	})
+
+	for _, entry := range sortedEntries {
 		if err := applySingleNodeTrafficTx(ctx, tx, entry, now, resolveEmail, emailFilter, deltaByEmail, &res); err != nil {
 			return ApplyNodeTrafficBatchResult{}, err
 		}
@@ -571,7 +579,15 @@ func applySubscriptionQuotasTx(
 	deltaByEmail map[string]int64,
 	now time.Time,
 ) (bool, error) {
-	subs, err := listSubscriptionsForUpdateTx(ctx, tx)
+	changedEmails := collectPositiveDeltaEmails(deltaByEmail)
+	changedIDs, err := listCandidateQuotaSubscriptionIDsTx(ctx, tx, changedEmails, now)
+	if err != nil {
+		return false, err
+	}
+	if len(changedIDs) == 0 {
+		return false, nil
+	}
+	subs, err := listSubscriptionsByIDsForUpdateTx(ctx, tx, changedIDs)
 	if err != nil {
 		return false, err
 	}
@@ -587,6 +603,20 @@ func applySubscriptionQuotasTx(
 		}
 	}
 	return activeStatusChanged, nil
+}
+
+func collectPositiveDeltaEmails(deltaByEmail map[string]int64) []string {
+	if len(deltaByEmail) == 0 {
+		return []string{}
+	}
+	out := make([]string, 0, len(deltaByEmail))
+	for email, delta := range deltaByEmail {
+		if delta > 0 && email != "" {
+			out = append(out, email)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func updateOneSubscriptionQuotaTx(
@@ -767,11 +797,56 @@ func queryNodeTrafficBaselinesMap(ctx context.Context, q pgQuerier, nodeID int64
 	return out, nil
 }
 
-func listSubscriptionsForUpdateTx(ctx context.Context, tx pgx.Tx) ([]Subscription, error) {
-	rows, err := tx.Query(ctx,
-		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` ORDER BY u.username ASC, s.name ASC, s.id ASC FOR UPDATE OF s`)
+func listCandidateQuotaSubscriptionIDsTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	changedEmails []string,
+	now time.Time,
+) ([]int64, error) {
+	if changedEmails == nil {
+		changedEmails = []string{}
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT s.id
+		FROM subscriptions s
+		WHERE (cardinality($1::text[]) > 0 AND s.xray_email = ANY($1::text[]))
+		   OR (s.status NOT IN ('disabled', 'expired') AND s.expire_at IS NOT NULL AND s.expire_at <= $2)
+		   OR (s.status NOT IN ('disabled', 'expired', 'limited') AND s.traffic_limit_bytes > 0 AND s.traffic_used_bytes >= s.traffic_limit_bytes)
+		   OR (s.traffic_reset_strategy = 'day' AND COALESCE(s.last_reset_at, s.created_at) < $3)
+		   OR (s.traffic_reset_strategy = 'week' AND COALESCE(s.last_reset_at, s.created_at) < $4)
+		   OR (s.traffic_reset_strategy = 'month' AND COALESCE(s.last_reset_at, s.created_at) < $5)
+		ORDER BY s.id ASC`,
+		changedEmails, now, startOfUTCDay(now), startOfUTCWeek(now), startOfUTCMonth(now),
+	)
 	if err != nil {
-		return nil, mapDBError("store: list subscriptions in tx", err)
+		return nil, mapDBError("store: select candidate quota subscription ids", err)
+	}
+	defer rows.Close()
+
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("store: scan candidate quota subscription id: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate candidate quota subscription ids: %w", err)
+	}
+	return ids, nil
+}
+
+func listSubscriptionsByIDsForUpdateTx(ctx context.Context, tx pgx.Tx, ids []int64) ([]Subscription, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx,
+		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` WHERE s.id = ANY($1) ORDER BY s.id ASC FOR UPDATE OF s`,
+		ids,
+	)
+	if err != nil {
+		return nil, mapDBError("store: lock subscriptions in tx", err)
 	}
 	defer rows.Close()
 

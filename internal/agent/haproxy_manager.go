@@ -44,6 +44,7 @@ type ExecHAProxyRunner struct {
 	workDir        string
 	supervisor     *ProcessSupervisor
 	commandTimeout time.Duration
+	versionCache   binaryVersionCache
 }
 
 // NewExecHAProxyRunner validates cfg and constructs an ExecHAProxyRunner.
@@ -159,11 +160,21 @@ func (r *ExecHAProxyRunner) IsRunning(_ context.Context) (bool, error) {
 	return r.supervisor.IsRunning(CoreTypeHAProxy), nil
 }
 
-// Version parses the installed HAProxy version via `haproxy -v`.
+// Version parses the installed HAProxy version via `haproxy -v`, caching the
+// subprocess output by resolved binary (canonical path, mtime, size).
 func (r *ExecHAProxyRunner) Version(ctx context.Context) (string, error) {
+	resolved, id, statOK := statBinaryIdentity(r.haproxyBin, nil)
+	if statOK {
+		if cached, ok := r.versionCache.Lookup(resolved, id); ok {
+			return parseHAProxyVersionOutput(cached), nil
+		}
+	}
 	out, err := runBoundedCommand(ctx, r.commandTimeout, r.haproxyBin, "-v")
 	if err != nil {
 		return "", fmt.Errorf("haproxy version failed: %w", err)
+	}
+	if statOK {
+		r.versionCache.Store(resolved, id, out)
 	}
 	return parseHAProxyVersionOutput(out), nil
 }

@@ -23,7 +23,7 @@ This document covers cross-endpoint Admin API invariants not visible in individu
 - **Referential integrity (`409 conflict`):** referenced nodes, gateways, and inbounds cannot be deleted, disabled, or switched incompatibly while used by chains; self-delete, deleting the last admin, and deleting built-in alert rules are rejected.
 - **Auth mutation UX:** wrong current password or TOTP code on `/auth/change-password` and `/auth/totp/{enable,disable}` returns `400` (not `401`) so typos do not drop active UI sessions; success rotates session and CSRF tokens.
 - **Provider `PATCH` partial merge:** omitted `config` keys stay unchanged; blank non-secret values clear the key; blank secret values preserve the stored encrypted secret; non-empty secret values replace it.
-- **Async jobs & SSE:** core installs (`POST /nodes/{id}/core/install` -> `202`) and mirror provisioning (`status: "provisioning"`) run asynchronously. `GET /api/v1/events/stream` (`admin_listen` only, cookie-authenticated, bounded client cap `429`) emits `retry: 3000`, keepalive comments, and events `metric_tick`, `node_status`, `alert_transition`, `mirrors.updated`, and `cluster_pending`.
+- **Async jobs & SSE:** core installs (`POST /nodes/{id}/core/install` -> `202`) and mirror provisioning (`status: "provisioning"`) run asynchronously. `GET /api/v1/events/stream` (`admin_listen` only, cookie-authenticated, bounded client cap `429`) emits `retry: 3000`, keepalive comments, and events `metric_tick`, `node_status`, `alert_transition`, `mirrors.updated`, `node_tls_certs.updated`, and `cluster_pending`.
 
 ---
 

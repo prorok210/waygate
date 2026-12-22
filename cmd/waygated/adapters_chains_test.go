@@ -21,11 +21,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/acme"
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/notify"
+	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -1879,4 +1882,400 @@ func TestResolveTransitProbeTargetAnyTLSSingbox(t *testing.T) {
 	assert.Equal(t, "anytls.example.com", req.SNI)
 	assert.Equal(t, []string{"h2"}, req.ALPN)
 	assert.Empty(t, req.Mode)
+}
+
+func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	var failValidationDNS atomic.Bool
+	syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
+		Store:           st,
+		Box:             box,
+		ClientFactory:   factory,
+		DefaultProbeURL: "http://198.51.100.99/ip",
+		ResolveIPs: func(_ context.Context, host string) ([]netip.Addr, error) {
+			if host == "gw-vbc.example.com" && failValidationDNS.Load() {
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			}
+			return []netip.Addr{netip.MustParseAddr("203.0.113.10")}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+	gwSvc.syncer = syncer
+	chSvc.syncer = syncer
+	gwSvc.resolveIPs = func(_ context.Context, _ string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("203.0.113.10")}, nil
+	}
+
+	n1 := seedTestAdapterNode(t, st, box, "vbc-node-1", "127.0.0.1:19201", "198.51.100.11", "10.250.0.11")
+	n2 := seedTestAdapterNode(t, st, box, "vbc-node-2", "127.0.0.1:19202", "198.51.100.12", "10.250.0.12")
+
+	// Seed a valid external gateway + chain + subscription binding.
+	gw, err := gwSvc.CreateGateway(ctx, "admin", "vbc-gw", "socks5://user1:pass1@gw-vbc.example.com:1080")
+	require.NoError(t, err)
+
+	baseChain, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "vbc-base",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+		},
+	})
+	require.NoError(t, err)
+
+	user := &store.User{Username: "vbc-user", Status: "active"}
+	require.NoError(t, st.CreateUser(ctx, user))
+	sub := &store.Subscription{
+		UserID:    user.ID,
+		Name:      "main",
+		XrayEmail: "vbc-user/main",
+		VLESSUUID: "11111111-1111-4111-8111-111111111111",
+		SubToken:  "vbc-sub-token-01",
+		Status:    "active",
+	}
+	require.NoError(t, st.CreateSubscription(ctx, sub))
+	require.NoError(t, st.SetSubscriptionChains(ctx, sub.ID, []store.SubscriptionChain{
+		{ChainID: baseChain.ID, ClientUUID: sub.VLESSUUID},
+	}))
+
+	// 1. Trigger ValidateClusterSnapshot failure (gateway hostname resolves to loopback during cluster dry-run):
+	//    CreateChain must fail BEFORE inserting any chain row into PostgreSQL.
+	failValidationDNS.Store(true)
+	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "vbc-should-not-commit",
+		EntryPort:  8445,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+		},
+	})
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	chainsAfterBadCreate, err := st.ListChains(ctx)
+	require.NoError(t, err)
+	require.Len(t, chainsAfterBadCreate, 1)
+	assert.Equal(t, baseChain.ID, chainsAfterBadCreate[0].ID)
+
+	// 2. UpdateChain failing ValidateClusterSnapshot must leave chains, hops, and subscription_chains untouched.
+	_, err = chSvc.UpdateChain(ctx, "admin", &store.Chain{
+		ID:         baseChain.ID,
+		Name:       "vbc-base-bad-update",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	})
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+
+	unchangedChain, err := st.GetChainByID(ctx, baseChain.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "vbc-base", unchangedChain.Name)
+	require.Len(t, unchangedChain.Hops, 1)
+
+	unchangedBindings, err := st.ListSubscriptionChains(ctx, sub.ID)
+	require.NoError(t, err)
+	require.Len(t, unchangedBindings, 1)
+	assert.Equal(t, sub.VLESSUUID, unchangedBindings[0].ClientUUID)
+
+	// 3. UpdateGateway failing ValidateClusterSnapshot must fail before writing to DB, leaving gateway untouched.
+	badName := "vbc-gw-bad"
+	newRaw := "socks5://user2:pass2@gw-vbc.example.com:1080"
+	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{
+		Name:      &badName,
+		RawConfig: &newRaw,
+	})
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+
+	unchangedGW, err := st.GetExternalGatewayByID(ctx, gw.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "vbc-gw", unchangedGW.Name)
+
+	// 4. Restore valid DNS and verify UpdateChain commits chain + hops + bindings atomically,
+	//    and DeleteChain validates candidate snapshot before committing deletion.
+	failValidationDNS.Store(false)
+	secondChain, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "vbc-second",
+		EntryPort:  8445,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+		},
+	})
+	require.NoError(t, err)
+
+	updated, err := chSvc.UpdateChain(ctx, "admin", &store.Chain{
+		ID:         baseChain.ID,
+		Name:       "vbc-base-twohop",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "vbc-base-twohop", updated.Name)
+	require.Len(t, updated.Hops, 2)
+
+	require.NoError(t, chSvc.DeleteChain(ctx, "admin", secondChain.ID))
+	_, err = st.GetChainByID(ctx, secondChain.ID)
+	require.ErrorIs(t, err, store.ErrNotFound)
+	assert.Empty(t, factory.snapshotCalls(), "validate-before-commit DB mutations must not trigger implicit agent applies")
+}
+
+type applyChangesTestDNSProvider struct {
+	zones []ipmgmt.DNSZone
+}
+
+var (
+	_ ipmgmt.DNSProvider       = (*applyChangesTestDNSProvider)(nil)
+	_ ipmgmt.TXTRecordProvider = (*applyChangesTestDNSProvider)(nil)
+	_ ipmgmt.ZoneLister        = (*applyChangesTestDNSProvider)(nil)
+)
+
+func (p *applyChangesTestDNSProvider) Kind() string                             { return ipmgmt.ProviderKindCloudflare }
+func (p *applyChangesTestDNSProvider) ValidateConfig(_ map[string]string) error { return nil }
+func (p *applyChangesTestDNSProvider) Capabilities() ipmgmt.Capabilities {
+	return ipmgmt.Capabilities{CanManageDNS: true, CanManageTXT: true}
+}
+func (p *applyChangesTestDNSProvider) ListZones(_ context.Context) ([]ipmgmt.DNSZone, error) {
+	return p.zones, nil
+}
+func (p *applyChangesTestDNSProvider) UpdateRecords(_ context.Context, _ ipmgmt.DNSUpdateRequest) ([]ipmgmt.DNSRecordChange, error) {
+	return nil, nil
+}
+func (p *applyChangesTestDNSProvider) UpsertTXTRecord(_ context.Context, _ ipmgmt.TXTUpsertRequest) (ipmgmt.TXTRecordChange, error) {
+	return ipmgmt.TXTRecordChange{}, nil
+}
+func (p *applyChangesTestDNSProvider) DeleteTXTRecord(_ context.Context, _ ipmgmt.TXTDeleteRequest) error {
+	return nil
+}
+
+type applyChangesTestProviderResolver struct {
+	prov ipmgmt.DNSProvider
+}
+
+func (r *applyChangesTestProviderResolver) ResolveDNSProvider(_ context.Context, _ int64) (ipmgmt.DNSProvider, error) {
+	return r.prov, nil
+}
+
+type applyChangesTestACMEIssuer struct {
+	entered   chan struct{}
+	release   chan struct{}
+	once      sync.Once
+	calls     atomic.Int32
+	onIssueFn func(callNum int32)
+}
+
+func (a *applyChangesTestACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error) {
+	n := a.calls.Add(1)
+	if a.onIssueFn != nil {
+		a.onIssueFn(n)
+	}
+	a.once.Do(func() { close(a.entered) })
+	select {
+	case <-a.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	ca, err := pki.InitCA()
+	if err != nil {
+		return nil, err
+	}
+	leaf, err := pki.IssueNodeCert(ca, req.Domain, []netip.Addr{netip.MustParseAddr("198.51.100.41")}, []string{req.Domain})
+	if err != nil {
+		return nil, err
+	}
+	return &acme.IssuedCert{
+		CertPEM:     string(leaf.CertPEM),
+		KeyPEM:      string(leaf.KeyPEM),
+		NotAfter:    time.Now().UTC().Add(90 * 24 * time.Hour),
+		Issuer:      "Test ACME",
+		Fingerprint: strings.Repeat("c", 64),
+	}, nil
+}
+
+type applyChangesTLSCapableClient struct {
+	*scriptedAgentClient
+}
+
+var (
+	_ clustersync.CoreAgentClient    = (*applyChangesTLSCapableClient)(nil)
+	_ clustersync.TLSCertAgentClient = (*applyChangesTLSCapableClient)(nil)
+)
+
+func (c *applyChangesTLSCapableClient) ApplyCoreConfig(ctx context.Context, req *proto.ApplyCoreConfigRequest) (*proto.ApplyCoreConfigResponse, error) {
+	if err := c.ctrl.onApply(ctx, c.node, &proto.ApplyConfigRequest{
+		ConfigJSON:   []byte(req.Config),
+		ExpectedHash: req.ExpectedHash,
+	}); err != nil {
+		return nil, err
+	}
+	return &proto.ApplyCoreConfigResponse{
+		CoreType:    core.CoreTypeXray,
+		Applied:     true,
+		ConfigHash:  req.ExpectedHash,
+		CoreVersion: "25.5.0",
+	}, nil
+}
+
+func (c *applyChangesTLSCapableClient) ValidateCoreConfig(context.Context, *proto.ValidateCoreConfigRequest) (*proto.ValidateCoreConfigResponse, error) {
+	return &proto.ValidateCoreConfigResponse{Valid: true}, nil
+}
+
+func (c *applyChangesTLSCapableClient) Health(context.Context) (*proto.HealthResponse, error) {
+	return &proto.HealthResponse{
+		CoreType:    core.CoreTypeXray,
+		CoreRunning: true,
+		XrayRunning: true,
+		TLSCertsDir: "/var/lib/waygate-agent/tls-certs",
+	}, nil
+}
+
+func (c *applyChangesTLSCapableClient) GetCoreConfig(context.Context) (*proto.GetCoreConfigResponse, error) {
+	return &proto.GetCoreConfigResponse{CoreType: core.CoreTypeXray}, nil
+}
+
+func (c *applyChangesTLSCapableClient) RestartCore(context.Context, *proto.RestartCoreRequest) (*proto.RestartCoreResponse, error) {
+	return &proto.RestartCoreResponse{Restarted: true}, nil
+}
+
+func (c *applyChangesTLSCapableClient) SyncTLSCerts(_ context.Context, req *proto.SyncTLSCertsRequest) (*proto.SyncTLSCertsResponse, error) {
+	synced := make([]proto.SyncedTLSCertInfo, 0, len(req.Certs))
+	for _, item := range req.Certs {
+		synced = append(synced, proto.SyncedTLSCertInfo{Domain: item.Domain})
+	}
+	return &proto.SyncTLSCertsResponse{
+		Synced:  synced,
+		Changed: true,
+	}, nil
+}
+
+type applyChangesTLSCapableFactory struct {
+	*scriptedAgentFactory
+}
+
+func (f *applyChangesTLSCapableFactory) ClientForNode(node store.Node) (clustersync.AgentClient, error) {
+	return &applyChangesTLSCapableClient{
+		scriptedAgentClient: &scriptedAgentClient{node: node, ctrl: f.scriptedAgentFactory},
+	}, nil
+}
+
+func TestApplyClusterChangesPreIssuesTLSOnceOutsideReconcileMu(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	key := make([]byte, crypto.KeySize)
+	_, err := rand.Read(key)
+	require.NoError(t, err)
+	box, err := crypto.NewBox(key)
+	require.NoError(t, err)
+
+	prov := &store.Provider{Name: "cf-apply-once", Kind: ipmgmt.ProviderKindCloudflare, Category: "dns", ConfigEnc: "v1:dummy"}
+	require.NoError(t, st.CreateProvider(ctx, prov))
+
+	n1 := seedTestAdapterNode(t, st, box, "tls-apply-1", "127.0.0.1:19311", "198.51.100.41", "10.250.0.41")
+	n1.CoreType = core.CoreTypeXray
+	n1.ConfigMode = core.ConfigModeManaged
+	n1.PublicDomain = "apply1.example.com"
+	n1.DNSProviderID = &prov.ID
+	n1.DNSProviderMetaJSON = `{"zone_id":"z1","zone_name":"example.com"}`
+	n1.CoreConfigJSON = `{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"dns01","tls_sni":"apply1.example.com"}`
+	require.NoError(t, st.UpdateNode(ctx, n1))
+
+	factory := &applyChangesTLSCapableFactory{scriptedAgentFactory: &scriptedAgentFactory{}}
+	reconcileMu := &sync.Mutex{}
+	var heldDuringIssue atomic.Bool
+
+	issuer := &applyChangesTestACMEIssuer{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		onIssueFn: func(_ int32) {
+			if reconcileMu.TryLock() {
+				reconcileMu.Unlock()
+			} else {
+				heldDuringIssue.Store(true)
+			}
+		},
+	}
+
+	certMgr, err := clustersync.NewNodeTLSCertManager(clustersync.NodeTLSCertManagerConfig{
+		Store:     st,
+		Box:       box,
+		Clients:   factory,
+		Providers: &applyChangesTestProviderResolver{prov: &applyChangesTestDNSProvider{zones: []ipmgmt.DNSZone{{ID: "z1", Name: "example.com"}}}},
+		ACME:      issuer,
+	})
+	require.NoError(t, err)
+
+	syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+	syncer.SetTLSCertManager(certMgr)
+
+	adapter := &nodeControllerAdapter{
+		syncer:      syncer,
+		reconcileMu: reconcileMu,
+	}
+
+	type applyOut struct {
+		res *clustersync.ClusterApplyResult
+		err error
+	}
+	done := make(chan applyOut, 1)
+	go func() {
+		res, aerr := adapter.ApplyClusterChanges(ctx)
+		done <- applyOut{res: res, err: aerr}
+	}()
+
+	select {
+	case <-issuer.entered:
+	case out := <-done:
+		require.FailNowf(t, "ApplyClusterChanges returned before ACME issuance", "err=%v", out.err)
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "timed out waiting for ACME issuance")
+	}
+
+	// While ACME issuance runs for n1, reconcileMu must NOT be held.
+	require.True(t, reconcileMu.TryLock(), "reconcileMu must not be held during ApplyClusterChanges ACME pre-issuance")
+	reconcileMu.Unlock()
+
+	// Seed a second enabled managed_acme node BEFORE releasing n1's ACME call.
+	// If ApplyClusterChanges mistakenly called EnsureClusterTLSCerts a second time inside reconcileMu,
+	// issuer.Issue would run a second time for n2 while reconcileMu is held!
+	n2 := seedTestAdapterNode(t, st, box, "tls-apply-2", "127.0.0.1:19312", "198.51.100.42", "10.250.0.42")
+	n2.CoreType = core.CoreTypeXray
+	n2.ConfigMode = core.ConfigModeManaged
+	n2.PublicDomain = "apply2.example.com"
+	n2.DNSProviderID = &prov.ID
+	n2.DNSProviderMetaJSON = `{"zone_id":"z1","zone_name":"example.com"}`
+	n2.CoreConfigJSON = `{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"dns01","tls_sni":"apply2.example.com"}`
+	require.NoError(t, st.UpdateNode(ctx, n2))
+
+	close(issuer.release)
+
+	out := <-done
+	// Even if n2 fails apply because its cert wasn't pre-issued yet, ACME Issue MUST have run only once
+	// and NEVER while holding reconcileMu.
+	_ = out
+	assert.Equal(t, int32(1), issuer.calls.Load(), "EnsureClusterTLSCerts must run once outside reconcileMu, never a second time inside ApplyPendingChanges")
+	assert.False(t, heldDuringIssue.Load(), "reconcileMu must never be held during ACME issuance")
 }

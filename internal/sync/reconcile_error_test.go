@@ -500,7 +500,8 @@ func TestReconcileCluster_DBAndDecryptErrorsUseStaticReasonAndLogDetails(t *test
 		logged := logBuf.String()
 		assert.Contains(t, logged, "level=ERROR")
 		assert.Contains(t, logged, "stage=validate")
-		assert.Contains(t, logged, "sync: list nodes:")
+		assert.Contains(t, logged, "sync: load cluster snapshot:")
+		assert.Contains(t, logged, "closed pool")
 	})
 
 	t.Run("gateway decrypt failure uses static reason and logs server-side detail", func(t *testing.T) {

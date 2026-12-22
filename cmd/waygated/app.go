@@ -275,7 +275,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		sessionCleanupInterval:  defaults.sessionCleanupInterval,
 		driftReconcileInterval:  defaults.driftReconcileInterval,
 		disableMetricsCollector: o.disableMetricsCollector,
-		errCh:                   make(chan error, 2),
+		errCh:                   make(chan error, 3),
 	}
 
 	var cleanups []func()
@@ -779,7 +779,6 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 			resolveIPs:       resolveIPs,
 			defaultProbeURL:  a.cfg.ProbeURL,
 			probeTimeout:     upstream.DefaultProbeTimeout,
-			revertTimeout:    upstream.DefaultRevertTimeout,
 			now:              a.clock,
 			reconcileMu:      reconcileMu,
 			onPendingChanged: a.publishClusterPending,

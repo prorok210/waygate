@@ -165,10 +165,10 @@ func TestCheckNodeInboundsForSingleChainNamedTransit(t *testing.T) {
 		},
 	}
 
-	assert.True(t, checkNodeInboundsForSingleChain(&exitNode, core.CoreTypeXray, namedChain, nodeByID, []string{"transit-sb-vision-v4"}))
-	assert.False(t, checkNodeInboundsForSingleChain(&exitNode, core.CoreTypeXray, namedChain, nodeByID, []string{"transit-v4"}))
-	assert.False(t, checkNodeInboundsForSingleChain(&exitNode, core.CoreTypeXray, primaryChain, nodeByID, []string{"transit-sb-vision-v4"}))
-	assert.True(t, checkNodeInboundsForSingleChain(&exitNode, core.CoreTypeXray, primaryChain, nodeByID, []string{"transit-v4"}))
+	assert.True(t, checkNodeInboundsForSingleChain(core.DefaultRegistry(), &exitNode, core.CoreTypeXray, namedChain, nodeByID, []string{"transit-sb-vision-v4"}))
+	assert.False(t, checkNodeInboundsForSingleChain(core.DefaultRegistry(), &exitNode, core.CoreTypeXray, namedChain, nodeByID, []string{"transit-v4"}))
+	assert.False(t, checkNodeInboundsForSingleChain(core.DefaultRegistry(), &exitNode, core.CoreTypeXray, primaryChain, nodeByID, []string{"transit-sb-vision-v4"}))
+	assert.True(t, checkNodeInboundsForSingleChain(core.DefaultRegistry(), &exitNode, core.CoreTypeXray, primaryChain, nodeByID, []string{"transit-v4"}))
 }
 
 func TestCoreSwitchBlockedByTransitInboundRefAndProbeDedupKeepsDistinctTags(t *testing.T) {
@@ -296,6 +296,6 @@ func TestAutoTransitInboundResolutionInSync(t *testing.T) {
 		},
 	}
 	nodeByID := map[int64]store.Node{sbNode.ID: sbNode, xrayExit.ID: xrayExit}
-	assert.True(t, checkNodeInboundsForSingleChain(&xrayExit, core.CoreTypeXray, chain, nodeByID, []string{"transit-sb-grpc-v4"}))
-	assert.False(t, checkNodeInboundsForSingleChain(&xrayExit, core.CoreTypeXray, chain, nodeByID, []string{"transit-v4"}))
+	assert.True(t, checkNodeInboundsForSingleChain(core.DefaultRegistry(), &xrayExit, core.CoreTypeXray, chain, nodeByID, []string{"transit-sb-grpc-v4"}))
+	assert.False(t, checkNodeInboundsForSingleChain(core.DefaultRegistry(), &xrayExit, core.CoreTypeXray, chain, nodeByID, []string{"transit-v4"}))
 }
