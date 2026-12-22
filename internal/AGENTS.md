@@ -6,7 +6,7 @@ Backend supplement to the root [`AGENTS.md`](../AGENTS.md) for all Go work under
 
 The Waygate backend implements:
 
-- **`waygated`** — control plane with isolated Admin/UI, Subscription, and Agent Reverse-Tunnel listeners, PostgreSQL persistence (`pgxpool`), HTTP/JSON mTLS agent client, **Xray / sing-box / HAProxy** configuration compiler, Managed Subscription Mirrors & ACME cert orchestration, metrics collector, alert engine, Telegram notifier/bot, and DNS sync *(legacy VM providers / IP rotation / stdio plugin loader are deprecated for Wave 1 removal)*.
+- **`waygated`** — control plane with isolated Admin/UI, Subscription, and Agent Reverse-Tunnel listeners, PostgreSQL persistence (`pgxpool`), HTTP/JSON mTLS agent client, **Xray / sing-box / HAProxy** configuration compiler, Managed Subscription Mirrors & ACME cert orchestration, metrics collector, alert engine, Telegram notifier/bot, and DNS sync *(legacy VM providers / IP rotation / stdio plugin loader are deprecated and scheduled for removal)*.
 - **`waygate-agent`** — node daemon communicating over HTTP/JSON TLS 1.3 mTLS (`reverse` outbound tunnel via `tls://`/`wss://` + `yamux`, or legacy `listen` mode), dynamic core lifecycle management (`none`, `xray`, `singbox`, `haproxy`), embedded `ProcessSupervisor` and `CoreInstaller`, HTTPS subscription mirrors, `/proc`/`/sys` host metrics, and isolated route probing.
 - **`waygate-provider-example`** — deprecated reference external provider plugin over JSON-over-stdio.
 

@@ -675,7 +675,7 @@ paths:
       description: |
         Validates `agent_addr` fail-closed (canonical literal IPv4/IPv6 or RFC 1123 DNS `host:port` verified against mTLS SAN),
         queries `GET /agent/v1/health` and `GET /agent/v1/hostinfo` over mTLS without creating any database row,
-        and returns detected agent/core metadata plus auto-detected public IPv4, public IPv6, and WireGuard overlay addresses.
+        and returns detected agent/core metadata plus auto-detected public IPv4, public IPv6, and Private / Overlay (`wg0`) addresses.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4730,7 +4730,7 @@ components:
       minLength: 2
       maxLength: 32
       pattern: "^[a-z][a-z0-9_-]{1,31}$"
-      description: Built-in (`hetzner`, `cloudflare`, `sprintbox` official `api.from.sh/sprintbox` VM discovery & reboot adapter, `webdock` official `api.webdock.io/v1` VM discovery & reboot adapter) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable).
+      description: Built-in (`hetzner`, `cloudflare`, `sprintbox`, `webdock`) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable).
 
     ProviderCategory:
       type: string
@@ -5409,7 +5409,7 @@ components:
           example: false
         wg_ip:
           type: string
-          description: Optional WireGuard overlay IP (RFC 1918 / ULA / CGNAT) used for `wg0` inter-hop transit.
+          description: Optional Private / Overlay IP (RFC 1918 / ULA / CGNAT) used for `wg0` inter-hop transit.
           example: 10.250.0.1
         reality_mode:
           $ref: "#/components/schemas/RealityMode"
@@ -5562,7 +5562,7 @@ components:
           example: false
         wg_ip:
           type: string
-          description: Optional WireGuard `wg0` overlay IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`).
+          description: Optional Private / Overlay (`wg0`) IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`).
           example: 10.250.0.1
         reality_mode:
           $ref: "#/components/schemas/RealityMode"
@@ -5682,7 +5682,7 @@ components:
           description: Advertise `public_ipv6` in client subscriptions.
         wg_ip:
           type: string
-          description: Optional WireGuard `wg0` overlay IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`).
+          description: Optional Private / Overlay (`wg0`) IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`).
         reality_mode:
           $ref: "#/components/schemas/RealityMode"
         reality_sni:
@@ -8270,7 +8270,7 @@ components:
         config:
           type: object
           maxProperties: 32
-          description: Partial provider configuration key/value updates. Omitted keys preserve existing stored values (including secrets, non-secret fields, and legacy keys); empty or whitespace-only non-secret strings clear the field; omitted or whitespace-only secret fields preserve stored secrets; non-empty secrets replace them.
+          description: Partial key/value config update. Omitted keys stay unchanged, blank non-secrets clear the key, blank secrets preserve stored credentials, and non-empty secrets replace them.
           additionalProperties:
             type: string
             maxLength: 4096

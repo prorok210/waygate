@@ -1,6 +1,6 @@
 # External Provider Plugins (`providers_dir` / JSON-over-stdio v1)
 
-> **Deprecation Notice:** Built-in cloud VM providers (`hetzner`, `sprintbox`, `webdock`), automated IP rotation, and the external JSON-over-stdio plugin SDK (`providers_dir`) are frozen and scheduled for removal in Wave 1, replaced by host-native IP auto-detection from `waygate-agent`. Cloudflare DNS sync and Managed Subscription Mirrors remain supported.
+> **Deprecation Notice:** Built-in cloud VM providers (`hetzner`, `sprintbox`, `webdock`), automated IP rotation, and the external JSON-over-stdio plugin SDK (`providers_dir`) are frozen and scheduled for removal in an upcoming release, replaced by host-native IP auto-detection from `waygate-agent`. Cloudflare DNS sync and Managed Subscription Mirrors remain supported.
 
 ## Context & Architectural Decision (ADR)
 

@@ -1415,7 +1415,7 @@ export type paths = {
          * Probe a remote waygate-agent over mTLS before adding a node
          * @description Validates `agent_addr` fail-closed (canonical literal IPv4/IPv6 or RFC 1123 DNS `host:port` verified against mTLS SAN),
          *     queries `GET /agent/v1/health` and `GET /agent/v1/hostinfo` over mTLS without creating any database row,
-         *     and returns detected agent/core metadata plus auto-detected public IPv4, public IPv6, and WireGuard overlay addresses.
+         *     and returns detected agent/core metadata plus auto-detected public IPv4, public IPv6, and Private / Overlay (`wg0`) addresses.
          */
         post: operations["probeNodeAgent"];
         delete?: never;
@@ -2936,7 +2936,7 @@ export type components = {
             transit_port?: number;
             transit_transport?: components["schemas"]["TransitTransport"];
             /**
-             * @description Optional WireGuard `wg0` overlay IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`).
+             * @description Optional Private / Overlay (`wg0`) IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`).
              * @example 10.250.0.1
              */
             wg_ip?: string;
@@ -3943,7 +3943,7 @@ export type components = {
              */
             updated_at: string;
             /**
-             * @description Optional WireGuard overlay IP (RFC 1918 / ULA / CGNAT) used for `wg0` inter-hop transit.
+             * @description Optional Private / Overlay IP (RFC 1918 / ULA / CGNAT) used for `wg0` inter-hop transit.
              * @example 10.250.0.1
              */
             wg_ip: string;
@@ -4396,12 +4396,12 @@ export type components = {
             /** @description Inter-node transit listen port (default `8444`). */
             transit_port?: number;
             transit_transport?: components["schemas"]["TransitTransport"];
-            /** @description Optional WireGuard `wg0` overlay IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`). */
+            /** @description Optional Private / Overlay (`wg0`) IP in RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), or ULA (`fd00::/8`). */
             wg_ip?: string;
         };
         PatchProviderRequest: {
             /**
-             * @description Partial provider configuration key/value updates. Omitted keys preserve existing stored values (including secrets, non-secret fields, and legacy keys); empty or whitespace-only non-secret strings clear the field; omitted or whitespace-only secret fields preserve stored secrets; non-empty secrets replace them.
+             * @description Partial key/value config update. Omitted keys stay unchanged, blank non-secrets clear the key, blank secrets preserve stored credentials, and non-empty secrets replace them.
              * @example {
              *       "zone_id": "zone-example-002"
              *     }
@@ -4660,7 +4660,7 @@ export type components = {
         };
         /** @enum {string} */
         ProviderFieldType: "text" | "password" | "select";
-        /** @description Built-in (`hetzner`, `cloudflare`, `sprintbox` official `api.from.sh/sprintbox` VM discovery & reboot adapter, `webdock` official `api.webdock.io/v1` VM discovery & reboot adapter) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable). */
+        /** @description Built-in (`hetzner`, `cloudflare`, `sprintbox`, `webdock`) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable). */
         ProviderKind: string;
         ProviderListResponse: {
             items: components["schemas"]["ProviderDTO"][];
