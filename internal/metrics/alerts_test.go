@@ -1290,4 +1290,66 @@ func TestAlertEngineAsyncWorkerNonBlockingBackpressureAndShutdownDrain(t *testin
 		err = engine.Close(shutCtx)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 	})
+
+	t.Run("close_stops_dispatching_remaining_queued_items_after_cancel", func(t *testing.T) {
+		t.Parallel()
+		rules := []AlertRule{
+			{ID: 1, Name: "CPU", Metric: MetricCPUPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true},
+			{ID: 2, Name: "RAM", Metric: MetricMemUsedPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true},
+			{ID: 3, Name: "Disk", Metric: MetricDiskUsedPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true},
+		}
+		store := newMemAlertStore(rules...)
+		var sendCalls atomic.Int32
+		entered := make(chan struct{}, 1)
+		notifier := &countingBlockingNotifier{
+			entered: entered,
+			calls:   &sendCalls,
+		}
+		engine, err := NewAlertEngine(
+			store,
+			notifier,
+			WithClock(func() time.Time { return now }),
+			WithNotifyQueueSize(8),
+		)
+		require.NoError(t, err)
+
+		// Queue 3 alerts; alert #1 blocks until workerCtx cancels.
+		_, err = engine.Evaluate(context.Background(), []NodeSnapshot{{
+			NodeID:        1,
+			NodeName:      "edge-1",
+			Reachable:     true,
+			CPUPct:        95,
+			MemUsedBytes:  95,
+			MemTotalBytes: 100,
+			DiskUsedPct:   95,
+		}})
+		require.NoError(t, err)
+
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			require.FailNow(t, "worker never started alert #1")
+		}
+
+		shutCtx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+		defer cancel()
+		err = engine.Close(shutCtx)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, int32(1), sendCalls.Load(), "remaining queued alerts must not be dispatched after Close cancels workerCtx")
+	})
+}
+
+type countingBlockingNotifier struct {
+	entered chan struct{}
+	calls   *atomic.Int32
+}
+
+func (n *countingBlockingNotifier) SendAlert(ctx context.Context, _ AlertEvent) error {
+	n.calls.Add(1)
+	select {
+	case n.entered <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return ctx.Err()
 }

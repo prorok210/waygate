@@ -129,6 +129,29 @@ func (c *dnsResolveCache) LookupNonBlocking(host string) ([]netip.Addr, bool, er
 	return slices.Clone(entry.ips), true, entry.err
 }
 
+// LookupFreshCached returns a cached DNS entry only if it is present and unexpired,
+// without performing any network I/O or spawning asynchronous background refreshes.
+func (c *dnsResolveCache) LookupFreshCached(host string) ([]netip.Addr, bool, error) {
+	if c == nil || c.resolveFn == nil {
+		return nil, false, nil
+	}
+	key := normalizeDNSCacheHost(host)
+	if key == "" {
+		return nil, false, nil
+	}
+	now := c.now()
+
+	c.mu.Lock()
+	entry, ok := c.entries[key]
+	fresh := ok && now.Before(entry.expiresAt)
+	c.mu.Unlock()
+
+	if !fresh {
+		return nil, false, nil
+	}
+	return slices.Clone(entry.ips), true, entry.err
+}
+
 func (c *dnsResolveCache) store(host string, ips []netip.Addr, err error) {
 	key := normalizeDNSCacheHost(host)
 	if key == "" {

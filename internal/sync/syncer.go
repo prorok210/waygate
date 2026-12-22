@@ -54,6 +54,11 @@ var (
 
 	// ErrRestartFailed indicates an agent failed to restart Xray cleanly.
 	ErrRestartFailed = errors.New("sync: agent failed to restart xray")
+
+	// ErrDNSCacheMiss indicates strict in-transaction validation encountered a non-IP
+	// hostname that was absent or expired in the syncer DNS cache; callers must refresh
+	// DNS outside WithTopologyTx and retry once.
+	ErrDNSCacheMiss = errors.New("sync: DNS cache miss during in-tx validation")
 )
 
 var (
@@ -1192,7 +1197,7 @@ func (s *ClusterSyncer) nodeNeedsFullConfigForRouting(
 			decryptSecrets:    true,
 			onlyNodeID:        node.ID,
 			allowUnconfigured: true,
-			nonBlockingDNS:    true,
+			dnsMode:           dnsValidationNonBlockingBestEffort,
 		})
 	} else {
 		decrypted, err = s.loadClusterState(ctx, true, node.ID)
@@ -2391,7 +2396,7 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 
 	now := s.now().UTC()
 	ver = firstNonEmpty(ver, item.node.LastCoreVersion, item.node.LastXrayVersion)
-	appliedHash := firstNonEmpty(respHash, item.node.LastConfigHash)
+	observedHash := firstNonEmpty(strings.TrimSpace(respHash), item.node.ObservedConfigHash)
 
 	if !applied {
 		if prev, ok := s.getAppliedConfig(item.node.ID); ok && !strings.EqualFold(prev.fullHash, strings.TrimSpace(respHash)) {
@@ -2401,10 +2406,10 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 		if msg == "" {
 			msg = fmt.Sprintf("agent rejected %s config", item.coreType)
 		}
-		_ = s.store.UpdateNodeStatus(ctx, item.node.ID, now, ver, appliedHash, msg)
+		s.recordRejectedApplyStatus(ctx, item.node, now, ver, observedHash, msg)
 		s.emitNodeStatusFromModel(ctx, item.node, false, &now, ver, msg)
 		wrapped := fmt.Errorf("%w: node %q (rolled_back=%t): %s", ErrConfigApplyFailed, item.node.Name, rolledBack, msg)
-		return ver, appliedHash, &ReconcileError{
+		return ver, observedHash, &ReconcileError{
 			NodeID:     item.node.ID,
 			NodeName:   item.node.Name,
 			Stage:      ClassifyAgentApplyStage(respErr, rolledBack),
@@ -2416,10 +2421,10 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 	if !strings.EqualFold(respHash, expectedHash) {
 		s.clearAppliedConfig(item.node.ID)
 		msg := "agent applied config hash mismatch"
-		_ = s.store.UpdateNodeStatus(ctx, item.node.ID, now, ver, appliedHash, msg)
+		s.recordRejectedApplyStatus(ctx, item.node, now, ver, observedHash, msg)
 		s.emitNodeStatusFromModel(ctx, item.node, false, &now, ver, msg)
 		wrapped := fmt.Errorf("%w: node %q: %s", ErrConfigApplyFailed, item.node.Name, msg)
-		return ver, appliedHash, &ReconcileError{
+		return ver, observedHash, &ReconcileError{
 			NodeID:   item.node.ID,
 			NodeName: item.node.Name,
 			Stage:    ReconcileStageApply,
@@ -2443,6 +2448,17 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 	}
 	s.emitNodeStatusFromModel(ctx, item.node, true, &now, ver, warnErr)
 	return ver, expectedHash, nil
+}
+
+func (s *ClusterSyncer) recordRejectedApplyStatus(ctx context.Context, node store.Node, now time.Time, ver, observedHash, errMsg string) {
+	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+		LastSeenAt:         now,
+		LastXrayVersion:    ver,
+		LastCoreVersion:    ver,
+		ObservedConfigHash: observedHash,
+		CoreRunning:        node.CoreRunning,
+	})
+	_ = s.store.UpdateNodeLastError(ctx, node.ID, errMsg)
 }
 
 func (s *ClusterSyncer) ensureNodeTLSCertsBeforeApply(ctx context.Context, node store.Node) error {
@@ -2696,7 +2712,7 @@ func (s *ClusterSyncer) evaluateGraphTransitStatus(
 		parsedByGW := make(map[int64]*upstream.ParsedUpstream)
 		resolveDialer = func(chainID int64, hop store.ChainHop) (json.RawMessage, error) {
 			tag := fmt.Sprintf("gw-c%d-h%d", chainID, hop.HopOrder)
-			return s.resolveGatewayOutboundByID(ctx, chainID, hop.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs, false)
+			return s.resolveGatewayOutboundByID(ctx, chainID, hop.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs, dnsValidationBlocking)
 		}
 	}
 

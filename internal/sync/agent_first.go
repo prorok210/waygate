@@ -263,7 +263,7 @@ func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrConfigConflict, err)
 	}
-	chainConfigs, err := s.buildClusterChainConfigs(ctx, allChains, nil, nil, false, false)
+	chainConfigs, err := s.buildClusterChainConfigs(ctx, allChains, nil, nil, false, dnsValidationBlocking)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrConfigConflict, err)
 	}

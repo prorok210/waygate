@@ -167,31 +167,48 @@ func (c *Service) prevalidateDeleteChainDNS(ctx context.Context, id int64) error
 	return c.prevalidateSnapshotDNS(ctx, cloneSnapshotWithoutChain(preSnap, id))
 }
 
+func runWithDNSCacheRetry(prevalidate func() error, runTx func() error) error {
+	for attempt := range 2 {
+		if err := prevalidate(); err != nil {
+			return err
+		}
+		err := runTx()
+		if err == nil || !errors.Is(err, clustersync.ErrDNSCacheMiss) || attempt == 1 {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *Service) CreateChain(ctx context.Context, actor string, chain *store.Chain) (*store.Chain, error) {
 	if chain == nil {
 		return nil, fmt.Errorf("%w: chain is required", store.ErrInvalidInput)
 	}
-	if err := c.prevalidateCreateChainDNS(ctx, chain); err != nil {
-		return nil, err
-	}
-	unlock := c.lockReconcile()
-	defer unlock()
-
-	if err := c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
-		snap, err := ttx.LoadSnapshot(txCtx)
-		if err != nil {
-			return err
-		}
-		if err := prepareAndValidateChainWithSnapshot(snap, chain, nil); err != nil {
-			return err
-		}
-		if chain.Enabled && c.Syncer != nil {
-			if err := c.validateSnapshotInTx(txCtx, cloneSnapshotWithCreatedChain(snap, *chain)); err != nil {
-				return err
-			}
-		}
-		return ttx.CreateChain(txCtx, chain)
-	}); err != nil {
+	orig := cloneChainForPrevalidation(*chain)
+	err := runWithDNSCacheRetry(
+		func() error { return c.prevalidateCreateChainDNS(ctx, &orig) },
+		func() error {
+			*chain = cloneChainForPrevalidation(orig)
+			unlock := c.lockReconcile()
+			defer unlock()
+			return c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
+				snap, err := ttx.LoadSnapshot(txCtx)
+				if err != nil {
+					return err
+				}
+				if err := prepareAndValidateChainWithSnapshot(snap, chain, nil); err != nil {
+					return err
+				}
+				if chain.Enabled && c.Syncer != nil {
+					if err := c.validateSnapshotInTx(txCtx, cloneSnapshotWithCreatedChain(snap, *chain)); err != nil {
+						return err
+					}
+				}
+				return ttx.CreateChain(txCtx, chain)
+			})
+		},
+	)
+	if err != nil {
 		return nil, err
 	}
 
@@ -215,36 +232,39 @@ func (c *Service) UpdateChain(ctx context.Context, actor string, chain *store.Ch
 	if chain == nil {
 		return nil, fmt.Errorf("%w: chain is required", store.ErrInvalidInput)
 	}
-	if err := c.prevalidateUpdateChainDNS(ctx, chain); err != nil {
-		return nil, err
-	}
-
-	unlock := c.lockReconcile()
-	defer unlock()
-
-	if err := c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
-		snap, err := ttx.LoadSnapshot(txCtx)
-		if err != nil {
-			return err
-		}
-		prev, ok := findChainInSnapshot(snap.Chains, chain.ID)
-		if !ok {
-			return store.ErrNotFound
-		}
-		if err := prepareAndValidateChainWithSnapshot(snap, chain, &prev); err != nil {
-			return err
-		}
-		uuidPlan, err := planChainUUIDReallocationsFromSnapshot(snap, chain)
-		if err != nil {
-			return err
-		}
-		if (prev.Enabled || chain.Enabled) && c.Syncer != nil {
-			if err := c.validateSnapshotInTx(txCtx, cloneSnapshotWithUpdatedChain(snap, *chain, uuidPlan)); err != nil {
-				return err
-			}
-		}
-		return ttx.UpdateChainWithBindings(txCtx, chain, toStoreBindingUpdates(uuidPlan))
-	}); err != nil {
+	orig := cloneChainForPrevalidation(*chain)
+	err := runWithDNSCacheRetry(
+		func() error { return c.prevalidateUpdateChainDNS(ctx, &orig) },
+		func() error {
+			*chain = cloneChainForPrevalidation(orig)
+			unlock := c.lockReconcile()
+			defer unlock()
+			return c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
+				snap, err := ttx.LoadSnapshot(txCtx)
+				if err != nil {
+					return err
+				}
+				prev, ok := findChainInSnapshot(snap.Chains, chain.ID)
+				if !ok {
+					return store.ErrNotFound
+				}
+				if err := prepareAndValidateChainWithSnapshot(snap, chain, &prev); err != nil {
+					return err
+				}
+				uuidPlan, err := planChainUUIDReallocationsFromSnapshot(snap, chain)
+				if err != nil {
+					return err
+				}
+				if (prev.Enabled || chain.Enabled) && c.Syncer != nil {
+					if err := c.validateSnapshotInTx(txCtx, cloneSnapshotWithUpdatedChain(snap, *chain, uuidPlan)); err != nil {
+						return err
+					}
+				}
+				return ttx.UpdateChainWithBindings(txCtx, chain, toStoreBindingUpdates(uuidPlan))
+			})
+		},
+	)
+	if err != nil {
 		return nil, err
 	}
 
@@ -501,33 +521,35 @@ func cloneSubscriptionBindings(in []store.SubscriptionChain) []store.Subscriptio
 }
 
 func (c *Service) DeleteChain(ctx context.Context, actor string, id int64) error {
-	if err := c.prevalidateDeleteChainDNS(ctx, id); err != nil {
-		return err
-	}
-	unlock := c.lockReconcile()
-	defer unlock()
-
 	var deletedPrev *store.Chain
-	if err := c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
-		snap, err := ttx.LoadSnapshot(txCtx)
-		if err != nil {
-			return err
-		}
-		prev, ok := findChainInSnapshot(snap.Chains, id)
-		if !ok {
-			return store.ErrNotFound
-		}
-		if prev.Enabled && c.Syncer != nil {
-			if err := c.validateSnapshotInTx(txCtx, cloneSnapshotWithoutChain(snap, id)); err != nil {
-				return err
-			}
-		}
-		if err := ttx.DeleteChain(txCtx, id); err != nil {
-			return err
-		}
-		deletedPrev = &prev
-		return nil
-	}); err != nil {
+	err := runWithDNSCacheRetry(
+		func() error { return c.prevalidateDeleteChainDNS(ctx, id) },
+		func() error {
+			unlock := c.lockReconcile()
+			defer unlock()
+			return c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
+				snap, err := ttx.LoadSnapshot(txCtx)
+				if err != nil {
+					return err
+				}
+				prev, ok := findChainInSnapshot(snap.Chains, id)
+				if !ok {
+					return store.ErrNotFound
+				}
+				if prev.Enabled && c.Syncer != nil {
+					if err := c.validateSnapshotInTx(txCtx, cloneSnapshotWithoutChain(snap, id)); err != nil {
+						return err
+					}
+				}
+				if err := ttx.DeleteChain(txCtx, id); err != nil {
+					return err
+				}
+				deletedPrev = &prev
+				return nil
+			})
+		},
+	)
+	if err != nil {
 		return err
 	}
 

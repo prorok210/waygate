@@ -2213,3 +2213,103 @@ func TestChainAndGatewayMutationsResolveDNSOutsideWithTopologyTx(t *testing.T) {
 	assert.False(t, topologyLockHeld.Load(), "DeleteChain must not hold WithTopologyTx advisory lock during DNS resolution")
 	assert.False(t, reconcileLockHeld.Load(), "DeleteChain must not hold reconcileMu during DNS resolution")
 }
+
+func TestChainMutationRetriesOnceOnDNSCacheMissAndFailsClosedOnSSRF(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	reconcileMu := &sync.Mutex{}
+	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, reconcileMu)
+
+	n1 := seedTestAdapterNode(t, st, box, "retry-node-1", "127.0.0.1:19411", "198.51.100.71", "10.250.0.71")
+	n2 := seedTestAdapterNode(t, st, box, "retry-node-2", "127.0.0.1:19412", "198.51.100.72", "10.250.0.72")
+
+	var (
+		resolveCalls         atomic.Int32
+		failSSRFHost         atomic.Bool
+		injectConcurrentNode atomic.Bool
+		injectedHostMu       sync.Mutex
+		injectedHost         = "late-arriving-ssrf.example.com"
+	)
+	injectConcurrentNode.Store(true)
+
+	syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
+		Store:           st,
+		Box:             box,
+		ClientFactory:   factory,
+		DefaultProbeURL: "http://198.51.100.99/ip",
+		ResolveIPs: func(rctx context.Context, host string) ([]netip.Addr, error) {
+			resolveCalls.Add(1)
+			if host == "gw-retry.example.com" && injectConcurrentNode.CompareAndSwap(true, false) {
+				injectedHostMu.Lock()
+				lateHost := injectedHost
+				injectedHostMu.Unlock()
+				// Concurrently mutate n2 to reference a brand-new external REALITY dest that was
+				// NOT in attempt 0's prevalidation snapshot -> WithTopologyTx MUST hit ErrDNSCacheMiss!
+				n2.RealityMode = topology.RealityModeExternal
+				n2.RealitySNI = lateHost
+				n2.RealityDest = lateHost + ":443"
+				if uerr := st.UpdateNode(rctx, n2); uerr != nil {
+					return nil, uerr
+				}
+			}
+			if host == "late-arriving-ssrf.example.com" && failSSRFHost.Load() {
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			}
+			return []netip.Addr{netip.MustParseAddr("203.0.113.71")}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	gwSvc.Syncer = syncer
+	chSvc.Syncer = syncer
+	gwSvc.ResolveIPs = func(_ context.Context, _ string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("203.0.113.71")}, nil
+	}
+
+	gw, err := gwSvc.CreateGateway(ctx, "admin", "retry-gw", "socks5://u:p@gw-retry.example.com:1080")
+	require.NoError(t, err)
+
+	// 1. Fail-closed TOCTOU test: concurrent node introduces late-arriving-ssrf.example.com -> 127.0.0.1.
+	// Attempt 0 hits ErrDNSCacheMiss in tx; retry prevalidates fresh snapshot, detects SSRF, and refuses commit.
+	failSSRFHost.Store(true)
+	resolveCalls.Store(0)
+	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "retry-fail-closed-chain",
+		EntryPort:  8443,
+		EgressMode: topology.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID}},
+	})
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	chainsAfterSSRF, err := st.ListChains(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, chainsAfterSSRF, "unvalidated or SSRF-failing concurrent host must never commit")
+	assert.GreaterOrEqual(t, resolveCalls.Load(), int32(2), "retry must refresh DNS on the late-arriving host")
+
+	// 2. Safe retry test: introduce a fresh uncached public hostname between prevalidate and tx ->
+	// attempt 0 hits ErrDNSCacheMiss in tx, retry prevalidates outside locks, and attempt 1 commits cleanly.
+	failSSRFHost.Store(false)
+	n2.RealityMode = topology.RealityModeSelfSteal
+	n2.RealitySNI = ""
+	n2.RealityDest = ""
+	require.NoError(t, st.UpdateNode(ctx, n2))
+	injectedHostMu.Lock()
+	injectedHost = "late-arriving-ok.example.com"
+	injectedHostMu.Unlock()
+	injectConcurrentNode.Store(true)
+	resolveCalls.Store(0)
+
+	created, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "retry-safe-commit-chain",
+		EntryPort:  8443,
+		EgressMode: topology.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID}},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, created)
+	assert.GreaterOrEqual(t, resolveCalls.Load(), int32(2), "CreateChain must retry once after ErrDNSCacheMiss and commit")
+}

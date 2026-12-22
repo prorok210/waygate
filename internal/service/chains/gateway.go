@@ -132,14 +132,21 @@ func (g *GatewayService) UpdateGateway(ctx context.Context, actor string, id int
 	if err != nil {
 		return nil, err
 	}
-	if err := g.prevalidateGatewayUpdateDNS(ctx, id, req.RawConfig != nil, upd); err != nil {
-		return nil, err
-	}
 
-	unlock := g.lockReconcile()
-	defer unlock()
-
-	savedGW, needReconcile, err := g.commitValidatedGatewayUpdate(ctx, id, req.RawConfig != nil, upd)
+	var (
+		savedGW       *store.ExternalGateway
+		needReconcile bool
+	)
+	err = runWithDNSCacheRetry(
+		func() error { return g.prevalidateGatewayUpdateDNS(ctx, id, req.RawConfig != nil, upd) },
+		func() error {
+			unlock := g.lockReconcile()
+			defer unlock()
+			var commitErr error
+			savedGW, needReconcile, commitErr = g.commitValidatedGatewayUpdate(ctx, id, req.RawConfig != nil, upd)
+			return commitErr
+		},
+	)
 	if err != nil {
 		return nil, err
 	}

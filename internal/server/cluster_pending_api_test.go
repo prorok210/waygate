@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -190,4 +191,135 @@ func TestClusterPendingAndApplyEndpoints(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("partial apply 502 includes per-node report and writes partial cluster.apply audit", func(t *testing.T) {
+		nc := NewMockNodeController(t)
+		env := newTestEnv(t, func(cfg *Config) {
+			cfg.Nodes = nc
+		})
+		sess := env.fastLogin(t)
+
+		partialRes := &clustersync.ClusterApplyResult{
+			AppliedNodes: []int64{10},
+			AppliedCount: 1,
+			FailedNodes:  []int64{20},
+			SkippedNodes: []int64{30},
+		}
+		nc.EXPECT().ApplyClusterChanges(mock.Anything).Return(partialRes, &clustersync.ReconcileError{
+			NodeID:   20,
+			NodeName: "exit-20",
+			Stage:    clustersync.ReconcileStageApply,
+			Reason:   "agent timeout",
+			Err:      errors.New("dial tcp 10.250.0.20:9223: i/o timeout"),
+		}).Once()
+
+		rec := env.doReq(http.MethodPost, "/api/v1/cluster/apply", nil, sess)
+		require.Equal(t, http.StatusBadGateway, rec.Code, rec.Body.String())
+
+		var errEnv ErrorEnvelope
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &errEnv))
+		assert.Equal(t, "reconcile_failed", errEnv.Code)
+		assert.Equal(t, int64(20), errEnv.NodeID)
+		assert.Equal(t, "exit-20", errEnv.NodeName)
+		require.NotNil(t, errEnv.AppliedCount)
+		assert.Equal(t, 1, *errEnv.AppliedCount)
+		assert.Equal(t, []int64{10}, errEnv.AppliedNodes)
+		assert.Equal(t, []int64{20}, errEnv.FailedNodes)
+		assert.Equal(t, []int64{30}, errEnv.SkippedNodes)
+
+		audits, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "cluster.apply"})
+		require.NoError(t, err)
+		require.Len(t, audits, 1, "partial apply with AppliedCount > 0 must record cluster.apply audit")
+		assert.Contains(t, audits[0].MetaJSON, `"partial":true`)
+		assert.Contains(t, audits[0].MetaJSON, `"applied_count":1`)
+		assert.Contains(t, audits[0].MetaJSON, `"applied_nodes":"[10]"`)
+		assert.Contains(t, audits[0].MetaJSON, `"failed_nodes":"[20]"`)
+		assert.Contains(t, audits[0].MetaJSON, `"skipped_nodes":"[30]"`)
+	})
+}
+
+func TestTopologyChangedCallbackOnNonStructuralNodePatchAndGatewayFallback(t *testing.T) {
+	var topoInvalidations atomic.Int32
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.OnTopologyChanged = func() {
+			topoInvalidations.Add(1)
+		}
+	})
+	sess := env.fastLogin(t)
+
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	createRec := env.doReq(http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":                "topo-inv-node",
+		"agent_addr":          "127.0.0.1:19801",
+		"public_ipv4":         "198.51.100.181",
+		"public_ipv6":         "2001:db8::181",
+		"reality_sni":         "topo-inv.example.com",
+		"reality_private_key": kp.PrivateKey,
+		"reality_public_key":  kp.PublicKey,
+		"reality_short_id":    kp.ShortID,
+		"host_label_base":     "eu-1",
+		"publish_ipv6":        false,
+	}, sess)
+	require.Equal(t, http.StatusCreated, createRec.Code, createRec.Body.String())
+	var node NodeDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &node))
+
+	// Subscribe to SSE stream to verify non-structural edits do NOT emit spurious cluster_pending events.
+	ts := httptest.NewServer(env.srv)
+	t.Cleanup(ts.Close)
+	sseReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, ts.URL+"/api/v1/events/stream", nil)
+	require.NoError(t, err)
+	for _, c := range sess.cookies {
+		sseReq.AddCookie(c)
+	}
+	sseResp, err := ts.Client().Do(sseReq)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sseResp.Body.Close() })
+	require.Equal(t, http.StatusOK, sseResp.StatusCode)
+
+	eventCh := make(chan string, 16)
+	go func() {
+		sc := bufio.NewScanner(sseResp.Body)
+		for sc.Scan() {
+			if ev, ok := strings.CutPrefix(sc.Text(), "event:"); ok {
+				eventCh <- strings.TrimSpace(ev)
+			}
+		}
+	}()
+
+	// 1. Non-structural PATCH updating publish_ipv6 -> MUST invoke OnTopologyChanged without cluster_pending SSE.
+	topoInvalidations.Store(0)
+	recV6 := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10), map[string]any{
+		"publish_ipv6": true,
+	}, sess)
+	require.Equal(t, http.StatusOK, recV6.Code, recV6.Body.String())
+	assert.Equal(t, int32(1), topoInvalidations.Load(), "publish_ipv6 edit must invalidate topology cache")
+
+	// 2. Non-structural PATCH updating host_label_base -> MUST invoke OnTopologyChanged without cluster_pending SSE.
+	recLabel := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10), map[string]any{
+		"host_label_base": "eu-west",
+	}, sess)
+	require.Equal(t, http.StatusOK, recLabel.Code, recLabel.Body.String())
+	assert.Equal(t, int32(2), topoInvalidations.Load(), "host_label_base edit must invalidate topology cache")
+
+	// Drain any events briefly and assert no cluster_pending SSE event was emitted by non-structural node patches.
+	deadline := time.After(80 * time.Millisecond)
+drainLoop:
+	for {
+		select {
+		case ev := <-eventCh:
+			assert.NotEqual(t, SSEEventClusterPending, ev, "non-structural node patch must not emit spurious cluster_pending SSE")
+		case <-deadline:
+			break drainLoop
+		}
+	}
+
+	// 3. POST /api/v1/gateways fallback path (s.gateways == nil) -> MUST invoke OnTopologyChanged.
+	recGW := env.doReq(http.MethodPost, "/api/v1/gateways", map[string]any{
+		"name":       "fallback-gw",
+		"raw_config": "socks5://u:p@203.0.113.181:1080",
+	}, sess)
+	require.Equal(t, http.StatusCreated, recGW.Code, recGW.Body.String())
+	assert.Equal(t, int32(3), topoInvalidations.Load(), "gateway fallback create must invalidate topology cache")
 }

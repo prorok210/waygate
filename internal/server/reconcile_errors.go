@@ -26,6 +26,10 @@ type reconcileDiagnostics struct {
 }
 
 func (s *Server) writeReconcileError(w http.ResponseWriter, r *http.Request, err error) {
+	s.writeClusterApplyReconcileError(w, r, err, nil)
+}
+
+func (s *Server) writeClusterApplyReconcileError(w http.ResponseWriter, r *http.Request, err error, res *clustersync.ClusterApplyResult) {
 	isRevert := errors.Is(err, ErrChainRevertFailed)
 	diag := extractReconcileDiagnostics(err, isRevert)
 
@@ -48,14 +52,28 @@ func (s *Server) writeReconcileError(w http.ResponseWriter, r *http.Request, err
 		logger.ErrorContext(ctx, "cluster reconcile failed", attrs...)
 	}
 
-	writeJSON(w, http.StatusBadGateway, ErrorEnvelope{
+	env := ErrorEnvelope{
 		Code:     "reconcile_failed",
 		Error:    formatReconcileErrorMessage(isRevert, diag),
 		NodeID:   diag.NodeID,
 		NodeName: diag.NodeName,
 		Stage:    diag.Stage,
 		Reason:   diag.Reason,
-	})
+	}
+	if res != nil {
+		appliedCount := max(res.AppliedCount, 0)
+		env.AppliedCount = &appliedCount
+		if len(res.AppliedNodes) > 0 {
+			env.AppliedNodes = append([]int64(nil), res.AppliedNodes...)
+		}
+		if len(res.FailedNodes) > 0 {
+			env.FailedNodes = append([]int64(nil), res.FailedNodes...)
+		}
+		if len(res.SkippedNodes) > 0 {
+			env.SkippedNodes = append([]int64(nil), res.SkippedNodes...)
+		}
+	}
+	writeJSON(w, http.StatusBadGateway, env)
 }
 
 func extractReconcileDiagnostics(err error, isRevert bool) reconcileDiagnostics {

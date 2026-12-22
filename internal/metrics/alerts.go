@@ -142,6 +142,9 @@ func (e *AlertEngine) runNotifyWorker() {
 		if job.item == nil {
 			continue
 		}
+		if e.workerCtx.Err() != nil {
+			return
+		}
 		sendCtx, cancel := context.WithTimeout(e.workerCtx, e.notifyTimeout)
 		err := e.notifier.SendAlert(sendCtx, job.item.event)
 		cancel()

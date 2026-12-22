@@ -1,8 +1,10 @@
 package sync
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"strings"
 	"sync"
@@ -831,7 +833,10 @@ func TestApplyPendingChangesReturnsFullPerNodeReportAndAggregatedErrors(t *testi
 	clients[exitFail2.ID].EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(nil, errFail2).Once()
 	// entrySkipped MUST NOT be touched because its downstream exit-fail-1 failed.
 
-	syncer, err := NewClusterSyncer(SyncerConfig{Store: st, Box: box, ClientFactory: factory})
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	syncer, err := NewClusterSyncer(SyncerConfig{Store: st, Box: box, ClientFactory: factory, Logger: logger})
 	require.NoError(t, err)
 	t.Cleanup(syncer.Close)
 
@@ -842,6 +847,10 @@ func TestApplyPendingChangesReturnsFullPerNodeReportAndAggregatedErrors(t *testi
 	var recErr *ReconcileError
 	require.ErrorAs(t, applyErr, &recErr, "aggregated error must still satisfy errors.As(*ReconcileError)")
 
+	loggedOutput := logBuf.String()
+	assert.Contains(t, loggedOutput, "exit-fail-1", "failApplyReconcile must log every ReconcileError in joined wave failures")
+	assert.Contains(t, loggedOutput, "exit-fail-2", "failApplyReconcile must log non-first ReconcileError entries too")
+
 	require.NotNil(t, res, "ApplyPendingChanges must return full per-node report even on partial wave failure")
 	assert.Equal(t, []int64{exitOK.ID, entryOK.ID}, res.AppliedNodes)
 	assert.Equal(t, 2, res.AppliedCount)
@@ -851,4 +860,77 @@ func TestApplyPendingChangesReturnsFullPerNodeReportAndAggregatedErrors(t *testi
 	require.NotNil(t, res.Pending)
 	assert.True(t, res.Pending.HasPending)
 	assert.Equal(t, 3, res.Pending.PendingCount)
+}
+
+func TestValidateClusterSnapshotInTxFailsClosedOnDNSCacheMiss(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	var resolveCalls int
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: NewMockAgentClientFactory(t),
+		Clock: func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return now
+		},
+		ResolveIPs: func(_ context.Context, _ string) ([]netip.Addr, error) {
+			mu.Lock()
+			resolveCalls++
+			mu.Unlock()
+			return []netip.Addr{netip.MustParseAddr("203.0.113.40")}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	node := seedChainNode(t, st, box, "tx-dns-node", "127.0.0.1:29701", "198.51.100.141", "", "10.250.0.141", false)
+	node.RealityMode = topology.RealityModeExternal
+	node.RealitySNI = "uncached-dest.example.com"
+	node.RealityDest = "uncached-dest.example.com:443"
+	require.NoError(t, st.UpdateNode(ctx, node))
+
+	gw := seedTestGateway(t, st, box, "tx-dns-gw", "socks5://u:p@uncached-gw.example.com:1080")
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "tx-dns-chain", EntryPort: 8443, EgressMode: topology.ChainModeGateway, GatewayID: &gw.ID, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
+	}))
+
+	snap, err := st.LoadClusterSnapshot(ctx)
+	require.NoError(t, err)
+
+	// 1. Cold cache: ValidateClusterSnapshotInTx MUST fail closed with ErrDNSCacheMiss
+	// without issuing live DNS lookups inside the transaction.
+	err = syncer.ValidateClusterSnapshotInTx(ctx, snap)
+	require.ErrorIs(t, err, ErrDNSCacheMiss)
+	mu.Lock()
+	assert.Zero(t, resolveCalls, "ValidateClusterSnapshotInTx must never perform live DNS I/O")
+	mu.Unlock()
+
+	// 2. Warm only the external REALITY dest, leaving the gateway uncached: MUST still fail closed with ErrDNSCacheMiss.
+	_, err = syncer.dnsCache.ResolveFresh(ctx, "uncached-dest.example.com")
+	require.NoError(t, err)
+	err = syncer.ValidateClusterSnapshotInTx(ctx, snap)
+	require.ErrorIs(t, err, ErrDNSCacheMiss)
+
+	// 3. PrevalidateClusterSnapshotDNS warms both hosts -> ValidateClusterSnapshotInTx succeeds with zero live DNS.
+	require.NoError(t, syncer.PrevalidateClusterSnapshotDNS(ctx, snap))
+	mu.Lock()
+	callsBeforeTx := resolveCalls
+	mu.Unlock()
+
+	require.NoError(t, syncer.ValidateClusterSnapshotInTx(ctx, snap))
+	mu.Lock()
+	assert.Equal(t, callsBeforeTx, resolveCalls, "cached ValidateClusterSnapshotInTx must not issue network DNS")
+	now = now.Add(10 * time.Minute)
+	mu.Unlock()
+
+	// 4. After TTL expiry, ValidateClusterSnapshotInTx fails closed again with ErrDNSCacheMiss.
+	err = syncer.ValidateClusterSnapshotInTx(ctx, snap)
+	require.ErrorIs(t, err, ErrDNSCacheMiss)
 }

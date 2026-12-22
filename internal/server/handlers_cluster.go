@@ -672,6 +672,8 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 	s.publishPatchedNodeStatus(postCtx, *node)
 	if res.pendingChanged || res.prevNode.Enabled != node.Enabled || normalizeCoreTypeForDiff(res.prevNode.CoreType) != normalizeCoreTypeForDiff(node.CoreType) {
 		s.publishClusterPendingUpdated()
+	} else {
+		s.notifyTopologyChanged()
 	}
 	writeJSON(w, http.StatusOK, s.enrichNodeDTO(*node))
 }

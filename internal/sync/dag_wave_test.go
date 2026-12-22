@@ -624,3 +624,151 @@ func TestSubProviderTopologyCacheHitTTLExpiryAndExplicitInvalidation(t *testing.
 	require.Len(t, pAfterTTL.Endpoints, 2)
 	assert.Equal(t, int64(3), sp.TopologyCacheLoads())
 }
+
+func TestRawModeHAProxyUndecryptedCompilesOnDecryptSecretsFalseAndOnlyNodeID(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	// Two managed Xray exits sharing the exact same RealitySNI ("dup-sni.example.com"),
+	// fronted by ONE raw-mode HAProxy node on port 443. In managed HAProxy mode this
+	// duplicate SNI is illegal, but in raw mode the operator supplies custom HAProxy rules.
+	exit1 := seedChainNode(t, st, box, "raw-ha-exit-1", "127.0.0.1:19521", "198.51.100.111", "", "10.250.0.111", false)
+	exit1.RealitySNI = "dup-sni.example.com"
+	require.NoError(t, st.UpdateNode(ctx, exit1))
+
+	exit2 := seedChainNode(t, st, box, "raw-ha-exit-2", "127.0.0.1:19522", "198.51.100.112", "", "10.250.0.112", false)
+	exit2.RealitySNI = "dup-sni.example.com"
+	require.NoError(t, st.UpdateNode(ctx, exit2))
+
+	haNode := &store.Node{
+		Name:       "raw-ha-front",
+		AgentAddr:  "127.0.0.1:19520",
+		PublicIPv4: "198.51.100.110",
+		WGIP:       "10.250.0.110",
+		CoreType:   core.CoreTypeHAProxy,
+		ConfigMode: core.ConfigModeRaw,
+		Enabled:    true,
+	}
+	rawHAProxyCfg := "global\n  maxconn 2048\ndefaults\n  mode tcp\nfrontend ft_custom\n  bind *:443\n  default_backend bk_custom\nbackend bk_custom\n  server s1 198.51.100.111:443\n"
+	require.NoError(t, st.CreateNode(ctx, haNode))
+	encTmpl, err := box.EncryptStringV2(rawHAProxyCfg, store.AADNodeConfigTemplate(haNode.ID))
+	require.NoError(t, err)
+	haNode.ConfigTemplateEnc = encTmpl
+	require.NoError(t, st.UpdateNode(ctx, haNode))
+
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "raw-ha-c1", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit1.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "raw-ha-c2", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit2.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: NewMockAgentClientFactory(t),
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	// 1. Full decrypt compile succeeds.
+	loadedFull, err := syncer.loadClusterState(ctx, true, 0)
+	require.NoError(t, err)
+	require.NotNil(t, loadedFull.compiled)
+
+	// 2. decryptSecrets=false (SyncUsersLive path) must NOT falsely fail HAProxy managed edge checks.
+	loadedNoSecrets, err := syncer.loadClusterState(ctx, false, 0)
+	require.NoError(t, err)
+	require.NotNil(t, loadedNoSecrets.compiled)
+
+	// 3. onlyNodeID=exit1.ID (single-node SyncNode path) leaves haNode undecrypted and must ALSO compile cleanly.
+	loadedSingleNode, err := syncer.loadClusterState(ctx, true, exit1.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loadedSingleNode.compiled)
+}
+
+func TestPushItemRejectedApplyAndHashMismatchPreserveLastConfigHash(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	node := seedChainNode(t, st, box, "reject-preserve-node", "127.0.0.1:19531", "198.51.100.121", "", "10.250.0.121", false)
+
+	const prevAppliedHash = "previously-applied-hash-v1"
+	require.NoError(t, st.UpdateNodeAppliedStatus(ctx, node.ID, now.Add(-time.Minute), "25.4.0", prevAppliedHash, "prev-struct-v1", ""))
+	require.NoError(t, st.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+		LastSeenAt:         now.Add(-30 * time.Second),
+		LastCoreVersion:    "25.4.0",
+		ObservedConfigHash: prevAppliedHash,
+		CoreRunning:        true,
+	}))
+
+	factory := NewMockAgentClientFactory(t)
+	client := NewMockAgentClient(t)
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == node.ID })).Return(client, nil).Times(2)
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	loaded, err := syncer.loadClusterState(ctx, true, node.ID)
+	require.NoError(t, err)
+	freshNode, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	item, err := syncer.renderClusterNodeConfig(loaded, *freshNode)
+	require.NoError(t, err)
+
+	// 1. Rejected apply (Applied: false, RolledBack: true): observed_config_hash updates,
+	// last_error records rejection, CoreRunning is preserved, and last_config_hash is untouched!
+	client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(&proto.ApplyConfigResponse{
+		Applied:     false,
+		RolledBack:  true,
+		ConfigHash:  "agent-rolled-back-hash",
+		XrayVersion: "25.5.0",
+		Error:       "xray -test rejected candidate config",
+	}, nil).Once()
+
+	_, _, err = syncer.pushItemWithOptions(ctx, item, false)
+	require.ErrorIs(t, err, ErrConfigApplyFailed)
+
+	afterReject, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, prevAppliedHash, afterReject.LastConfigHash, "rejected apply must never clobber last_config_hash")
+	assert.Equal(t, "agent-rolled-back-hash", afterReject.ObservedConfigHash)
+	assert.True(t, afterReject.CoreRunning, "rejected apply must preserve core_running state")
+	assert.Contains(t, afterReject.LastError, "xray -test rejected candidate config")
+
+	// 2. Hash mismatch (Applied: true, wrong ConfigHash): observed_config_hash updates,
+	// last_error records mismatch, CoreRunning is preserved, and last_config_hash is untouched!
+	item.node = *afterReject
+	client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(&proto.ApplyConfigResponse{
+		Applied:     true,
+		ConfigHash:  "unexpected-agent-hash",
+		XrayVersion: "25.5.0",
+	}, nil).Once()
+
+	_, _, err = syncer.pushItemWithOptions(ctx, item, false)
+	require.ErrorIs(t, err, ErrConfigApplyFailed)
+
+	afterMismatch, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, prevAppliedHash, afterMismatch.LastConfigHash, "hash mismatch must never clobber last_config_hash")
+	assert.Equal(t, "unexpected-agent-hash", afterMismatch.ObservedConfigHash)
+	assert.True(t, afterMismatch.CoreRunning, "hash mismatch must preserve core_running state")
+	assert.Equal(t, "agent applied config hash mismatch", afterMismatch.LastError)
+}

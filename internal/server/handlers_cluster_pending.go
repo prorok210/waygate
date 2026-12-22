@@ -75,8 +75,19 @@ func (s *Server) routeClusterApply(w http.ResponseWriter, r *http.Request) {
 	defer cancelApply()
 	res, err := s.nodes.ApplyClusterChanges(applyCtx)
 	if err != nil {
+		if res != nil && res.AppliedCount > 0 {
+			auditCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+			_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "cluster.apply", "cluster", "cluster", map[string]any{
+				"partial":       true,
+				"applied_count": res.AppliedCount,
+				"applied_nodes": nonNilInt64Slice(res.AppliedNodes),
+				"failed_nodes":  nonNilInt64Slice(res.FailedNodes),
+				"skipped_nodes": nonNilInt64Slice(res.SkippedNodes),
+			})
+			cancelAudit()
+		}
 		s.publishClusterPendingUpdated()
-		s.writeReconcileError(w, r, err)
+		s.writeClusterApplyReconcileError(w, r, err, res)
 		return
 	}
 	if res == nil {
@@ -86,15 +97,9 @@ func (s *Server) routeClusterApply(w http.ResponseWriter, r *http.Request) {
 			SkippedNodes: []int64{},
 		}
 	}
-	if res.AppliedNodes == nil {
-		res.AppliedNodes = []int64{}
-	}
-	if res.FailedNodes == nil {
-		res.FailedNodes = []int64{}
-	}
-	if res.SkippedNodes == nil {
-		res.SkippedNodes = []int64{}
-	}
+	res.AppliedNodes = nonNilInt64Slice(res.AppliedNodes)
+	res.FailedNodes = nonNilInt64Slice(res.FailedNodes)
+	res.SkippedNodes = nonNilInt64Slice(res.SkippedNodes)
 	res.Pending = normalizeClusterPending(res.Pending)
 
 	auditCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
@@ -105,4 +110,11 @@ func (s *Server) routeClusterApply(w http.ResponseWriter, r *http.Request) {
 	})
 	s.publishClusterPendingUpdated()
 	writeJSON(w, http.StatusOK, res)
+}
+
+func nonNilInt64Slice(in []int64) []int64 {
+	if in == nil {
+		return []int64{}
+	}
+	return in
 }

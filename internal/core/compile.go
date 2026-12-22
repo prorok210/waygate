@@ -16,9 +16,25 @@ func TopologicalNodeOrder(nodes []topology.NodeConfig, chains []topology.ChainCo
 	return topology.TopologicalNodeOrder(nodes, chains)
 }
 
+// CompileOptions configures optional extensions for CompileClusterWithOptions.
+type CompileOptions struct {
+	RequireGateways bool
+	// RawModeNodeIDs optionally marks nodes whose stored config_mode is "raw"
+	// even when their template payload was intentionally left undecrypted.
+	RawModeNodeIDs map[int64]bool
+}
+
 // CompileCluster validates cluster nodes through the registered CoreDrivers and compiles
 // the cluster topology via the single topology compiler (topology.CompileClusterWithOptions).
 func CompileCluster(reg *Registry, state topology.ClusterState, requireGateways bool) (*topology.CompiledCluster, error) {
+	return CompileClusterWithOptions(reg, state, CompileOptions{
+		RequireGateways: requireGateways,
+	})
+}
+
+// CompileClusterWithOptions validates cluster nodes through the registered CoreDrivers
+// and compiles the cluster topology with explicit CompileOptions.
+func CompileClusterWithOptions(reg *Registry, state topology.ClusterState, opts CompileOptions) (*topology.CompiledCluster, error) {
 	if reg == nil {
 		reg = DefaultRegistry()
 	}
@@ -44,14 +60,15 @@ func CompileCluster(reg *Registry, state topology.ClusterState, requireGateways 
 	}
 
 	compiled, err := topology.CompileClusterWithOptions(state, topology.CompileOptions{
-		RequireGatewayConfig: requireGateways,
+		RequireGatewayConfig: opts.RequireGateways,
 		ResolveCapabilities:  resolveCaps,
+		RawModeNodeIDs:       opts.RawModeNodeIDs,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	if err := validateDriverL4Edges(nodesByID, driversByNodeID, compiled.HAProxyEdgesByNodeID); err != nil {
+	if err := validateDriverL4Edges(nodesByID, driversByNodeID, compiled.HAProxyEdgesByNodeID, opts.RawModeNodeIDs); err != nil {
 		return nil, err
 	}
 
@@ -92,6 +109,7 @@ func validateDriverL4Edges(
 	nodesByID map[int64]NodeContext,
 	driversByNodeID map[int64]CoreDriver,
 	edgesByNode map[int64][]HAProxyEdge,
+	rawModeNodeIDs map[int64]bool,
 ) error {
 	nodeIDs := make([]int64, 0, len(edgesByNode))
 	for id := range edgesByNode {
@@ -101,7 +119,7 @@ func validateDriverL4Edges(
 
 	for _, nodeID := range nodeIDs {
 		nc := nodesByID[nodeID]
-		if nc.EffectiveConfigMode() == ConfigModeRaw {
+		if nc.EffectiveConfigMode() == ConfigModeRaw || rawModeNodeIDs[nodeID] {
 			continue
 		}
 		if validator, ok := driversByNodeID[nodeID].(L4EdgeValidator); ok {

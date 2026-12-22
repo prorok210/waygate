@@ -213,7 +213,7 @@ func haproxyEdgeTargetPort(c CompiledChain, nextVN CompiledNode) int {
 	return EffectiveNodeXrayTargetPort(nextVN, 0)
 }
 
-func validateHAProxyEdges(nodesByID map[int64]CompiledNode, edgesByNode map[int64][]HAProxyEdge) error {
+func validateHAProxyEdges(nodesByID map[int64]CompiledNode, edgesByNode map[int64][]HAProxyEdge, rawModeNodeIDs map[int64]bool) error {
 	nodeIDs := make([]int64, 0, len(edgesByNode))
 	for id := range edgesByNode {
 		nodeIDs = append(nodeIDs, id)
@@ -222,7 +222,7 @@ func validateHAProxyEdges(nodesByID map[int64]CompiledNode, edgesByNode map[int6
 
 	for _, nodeID := range nodeIDs {
 		vn := nodesByID[nodeID]
-		if strings.EqualFold(strings.TrimSpace(vn.Cfg.ConfigMode), ConfigModeRaw) {
+		if strings.EqualFold(strings.TrimSpace(vn.Cfg.ConfigMode), ConfigModeRaw) || rawModeNodeIDs[nodeID] {
 			continue
 		}
 		if err := validateHAProxyNodeEdges(vn, edgesByNode[nodeID]); err != nil {

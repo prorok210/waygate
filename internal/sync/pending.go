@@ -79,15 +79,15 @@ func (s *ClusterSyncer) ValidateCluster(ctx context.Context) error {
 // a pre-loaded (optionally candidate-mutated) ClusterSnapshot without writing to PostgreSQL,
 // pushing to agents, or holding syncMu.
 func (s *ClusterSyncer) ValidateClusterSnapshot(ctx context.Context, snap *store.ClusterSnapshot) error {
-	return s.validateClusterSnapshot(ctx, snap, false)
+	return s.validateClusterSnapshot(ctx, snap, dnsValidationBlocking)
 }
 
 // ValidateClusterSnapshotInTx runs pure in-memory dry-run compilation and validation against
 // a candidate ClusterSnapshot inside a database transaction without blocking on external DNS
-// lookups. Callers should run PrevalidateClusterSnapshotDNS before opening WithTopologyTx so
-// external REALITY destinations and gateway hostnames are freshly resolved and cached.
+// lookups. It requires fresh cached DNS results for every non-IP external hostname and fails
+// closed with ErrDNSCacheMiss on any cache miss so callers can refresh DNS outside WithTopologyTx.
 func (s *ClusterSyncer) ValidateClusterSnapshotInTx(ctx context.Context, snap *store.ClusterSnapshot) error {
-	return s.validateClusterSnapshot(ctx, snap, true)
+	return s.validateClusterSnapshot(ctx, snap, dnsValidationRequireCached)
 }
 
 // PrevalidateClusterSnapshotDNS resolves and SSRF-validates external REALITY destinations
@@ -111,18 +111,18 @@ func (s *ClusterSyncer) PrevalidateClusterSnapshotDNS(ctx context.Context, snap 
 		return err
 	}
 	clusterIPs := topology.CollectClusterIPs(nodeConfigs)
-	if err := s.validateExternalRealityDests(ctx, nodeConfigs, clusterIPs, 0, false); err != nil {
+	if err := s.validateExternalRealityDests(ctx, nodeConfigs, clusterIPs, 0, dnsValidationBlocking); err != nil {
 		return err
 	}
 	if len(snap.Chains) > 0 {
-		if _, err := s.buildClusterChainConfigs(ctx, snap.Chains, snap.Gateways, clusterIPs, true, false); err != nil {
+		if _, err := s.buildClusterChainConfigs(ctx, snap.Chains, snap.Gateways, clusterIPs, true, dnsValidationBlocking); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (s *ClusterSyncer) validateClusterSnapshot(ctx context.Context, snap *store.ClusterSnapshot, nonBlockingDNS bool) error {
+func (s *ClusterSyncer) validateClusterSnapshot(ctx context.Context, snap *store.ClusterSnapshot, dnsMode dnsValidationMode) error {
 	if s == nil || s.box == nil {
 		return fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
 	}
@@ -131,7 +131,7 @@ func (s *ClusterSyncer) validateClusterSnapshot(ctx context.Context, snap *store
 	}
 	loaded, err := s.buildLoadedClusterFromSnapshot(ctx, snap, loadClusterOpts{
 		decryptSecrets: true,
-		nonBlockingDNS: nonBlockingDNS,
+		dnsMode:        dnsMode,
 	})
 	if err != nil {
 		return err
@@ -242,12 +242,35 @@ func (s *ClusterSyncer) failApplyReconcile(ctx context.Context, err error) error
 	if err == nil {
 		return nil
 	}
-	var recErr *ReconcileError
-	if errors.As(err, &recErr) && recErr != nil {
-		s.logReconcileError(ctx, recErr)
+	seen := make(map[*ReconcileError]struct{})
+	logged := s.logAllReconcileErrors(ctx, err, seen)
+	if logged > 0 {
 		return err
 	}
 	return s.failReconcile(ctx, err)
+}
+
+func (s *ClusterSyncer) logAllReconcileErrors(ctx context.Context, err error, seen map[*ReconcileError]struct{}) int {
+	if err == nil {
+		return 0
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		total := 0
+		for _, sub := range joined.Unwrap() {
+			total += s.logAllReconcileErrors(ctx, sub, seen)
+		}
+		return total
+	}
+	var recErr *ReconcileError
+	if errors.As(err, &recErr) && recErr != nil {
+		if _, dup := seen[recErr]; dup {
+			return 0
+		}
+		seen[recErr] = struct{}{}
+		s.logReconcileError(ctx, recErr)
+		return 1
+	}
+	return 0
 }
 
 func (s *ClusterSyncer) applyPendingTopoNodesLocked(ctx context.Context, loaded *loadedCluster) (*ClusterApplyResult, error) {
@@ -282,10 +305,14 @@ func (s *ClusterSyncer) applyPendingTopoNodesLocked(ctx context.Context, loaded 
 }
 
 func (s *ClusterSyncer) computePendingChanges(ctx context.Context, nonBlockingDNS bool) (*ClusterPendingChanges, error) {
+	dnsMode := dnsValidationBlocking
+	if nonBlockingDNS {
+		dnsMode = dnsValidationNonBlockingBestEffort
+	}
 	loaded, err := s.loadClusterStateWithConfig(ctx, loadClusterOpts{
 		decryptSecrets:    true,
 		allowUnconfigured: true,
-		nonBlockingDNS:    nonBlockingDNS,
+		dnsMode:           dnsMode,
 	})
 	if err != nil {
 		return nil, err
