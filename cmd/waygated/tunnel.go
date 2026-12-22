@@ -210,20 +210,7 @@ func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, info tunne
 			LastConfigHash:  node.LastConfigHash,
 			CoreRunning:     node.CoreRunning,
 		}
-		if peerIP := remoteAddrHost(info.RemoteAddr); peerIP != "" {
-			if addr, fam, vErr := ipmgmt.ValidatePublicIP(peerIP); vErr == nil {
-				hostAuthoritative := node.DetectedIPSource == store.NodeDetectedIPSourceHostInterface
-				if fam == ipmgmt.FamilyIPv4 && (!hostAuthoritative || node.DetectedIPv4 == "") {
-					status.HasDetectedIPs = true
-					status.DetectedIPSource = store.NodeDetectedIPSourceTunnelPeer
-					status.DetectedIPv4 = addr.String()
-				} else if fam == ipmgmt.FamilyIPv6 && (!hostAuthoritative || node.DetectedIPv6 == "") {
-					status.HasDetectedIPs = true
-					status.DetectedIPSource = store.NodeDetectedIPSourceTunnelPeer
-					status.DetectedIPv6 = addr.String()
-				}
-			}
-		}
+		applyTunnelPeerDetectedIP(&status, node, info.RemoteAddr)
 		_ = a.store.UpdateNodeAgentRuntimeStatus(ctx, nodeID, status)
 	} else {
 		lastSeen = node.LastSeenAt
@@ -242,6 +229,34 @@ func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, info tunne
 		LastXrayVersion: node.LastXrayVersion,
 		LastError:       server.SanitizeSSEText(node.LastError, 256),
 	})
+}
+
+func applyTunnelPeerDetectedIP(status *store.NodeRuntimeStatus, node *store.Node, remoteAddr string) {
+	peerIP := remoteAddrHost(remoteAddr)
+	if peerIP == "" {
+		return
+	}
+	addr, fam, err := ipmgmt.ValidatePublicIP(peerIP)
+	if err != nil {
+		return
+	}
+	hostAuthoritative := node.DetectedIPSource == store.NodeDetectedIPSourceHostInterface
+	switch fam {
+	case ipmgmt.FamilyIPv4:
+		if hostAuthoritative && node.DetectedIPv4 != "" {
+			return
+		}
+		status.DetectedIPv4 = addr.String()
+	case ipmgmt.FamilyIPv6:
+		if hostAuthoritative && node.DetectedIPv6 != "" {
+			return
+		}
+		status.DetectedIPv6 = addr.String()
+	default:
+		return
+	}
+	status.HasDetectedIPs = true
+	status.DetectedIPSource = store.NodeDetectedIPSourceTunnelPeer
 }
 
 var errEnrollPKIUnavailable = errors.New("internal CA is not available")
