@@ -99,9 +99,14 @@ func TestResolveFormatWithExplicit(t *testing.T) {
 		}{
 			{"sing_box", "sing-box 1.11", "*/*", FormatSingBox},
 			{"sfa_token", "SFA/1.11", "*/*", FormatSingBox},
+			{"sfm_token", "SFM/1.12.0 (macOS)", "*/*", FormatSingBox},
+			{"sft_token", "SFT/1.11.2 (tvOS)", "*/*", FormatSingBox},
 			{"sfa_word_not_matched", "TransferAgent/1.0", "text/html", FormatHTML},
+			{"sfm_word_not_matched", "SoftModem/1.0", "text/html", FormatHTML},
+			{"sft_word_not_matched", "SwiftTransfer/1.0", "text/html", FormatHTML},
 			{"clash_mihomo", "Mihomo/1.19", "*/*", FormatClash},
 			{"meta_token", "Clash.Meta/1.18", "*/*", FormatClash},
+			{"hiddify_routed_to_clash", "HiddifyNext/2.0.5", "text/html,*/*", FormatClash},
 			{"browser_html", "Mozilla/5.0", "text/html,application/xhtml+xml", FormatHTML},
 			{"browser_html_q0", "Mozilla/5.0", "text/html;q=0, application/json", FormatJSON},
 			{"vpn_client_ignores_html_accept", "Happ/2.0", "text/html,*/*", FormatVLESS},
@@ -120,6 +125,67 @@ func TestResolveFormatWithExplicit(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestSingBoxCompatDetectionAndResolution(t *testing.T) {
+	t.Parallel()
+
+	detectCases := []struct {
+		ua   string
+		want string
+	}{
+		{"", SingBoxCompatModern},
+		{"curl/8.7.1", SingBoxCompatModern},
+		{"sing-box/1.9.7", SingBoxCompatLegacy},
+		{"sing-box/1.10.3", SingBoxCompatLegacy},
+		{"sing-box 1.11.4", SingBoxCompatLegacy},
+		{"sing-box/1.12.0", SingBoxCompatModern},
+		{"sing-box/1.12.0-beta.1", SingBoxCompatModern},
+		{"sing-box/1.13.0", SingBoxCompatModern},
+		{"SFA/1.10.2 (Android)", SingBoxCompatLegacy},
+		{"SFA/1.11.0 (Android)", SingBoxCompatLegacy},
+		{"SFA/1.12.0 (Android)", SingBoxCompatModern},
+		{"SFI/1.11.2 (iOS)", SingBoxCompatLegacy},
+		{"SFI/1.12.1 (iOS)", SingBoxCompatModern},
+		{"SFM/1.11.0 (macOS)", SingBoxCompatLegacy},
+		{"SFM/1.12.0 (macOS)", SingBoxCompatModern},
+		{"SFT/1.10.5 (tvOS)", SingBoxCompatLegacy},
+		{"SFT/1.12.0 (tvOS)", SingBoxCompatModern},
+		{"SoftModem/1.10.0", SingBoxCompatModern},
+	}
+	for _, tc := range detectCases {
+		assert.Equalf(t, tc.want, DetectSingBoxCompat(tc.ua), "DetectSingBoxCompat(%q)", tc.ua)
+	}
+
+	// Explicit query param overrides UA detection; "auto" defers to UA.
+	reqLegacy := httptest.NewRequest(http.MethodGet, "/sub/tok?singbox_compat=1.11", nil)
+	reqLegacy.Header.Set("User-Agent", "sing-box/1.12.0")
+	got, err := ResolveSingBoxCompat(reqLegacy)
+	require.NoError(t, err)
+	assert.Equal(t, SingBoxCompatLegacy, got)
+
+	reqModern := httptest.NewRequest(http.MethodGet, "/sub/tok?singbox_compat=1.12", nil)
+	reqModern.Header.Set("User-Agent", "SFA/1.10.2")
+	got, err = ResolveSingBoxCompat(reqModern)
+	require.NoError(t, err)
+	assert.Equal(t, SingBoxCompatModern, got)
+
+	reqAuto := httptest.NewRequest(http.MethodGet, "/sub/tok?singbox_compat=auto", nil)
+	reqAuto.Header.Set("User-Agent", "SFI/1.11.0")
+	got, err = ResolveSingBoxCompat(reqAuto)
+	require.NoError(t, err)
+	assert.Equal(t, SingBoxCompatLegacy, got)
+
+	for _, bad := range []string{
+		"/sub/tok?singbox_compat=1.9",
+		"/sub/tok?singbox_compat=invalid",
+		"/sub/tok?singbox_compat=1.11&singbox_compat=1.12",
+		"/sub/tok?a=%ZZ",
+	} {
+		req := httptest.NewRequest(http.MethodGet, bad, nil)
+		_, err := ResolveSingBoxCompat(req)
+		require.ErrorIsf(t, err, ErrInvalidSingBoxCompat, "target=%q", bad)
+	}
 }
 
 func TestNegotiatePageLang(t *testing.T) {

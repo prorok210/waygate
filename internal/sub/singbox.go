@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/prorok210/waygate/internal/subutil"
 )
 
 type singBoxConfig struct {
@@ -30,22 +32,24 @@ type singBoxDNS struct {
 }
 
 type singBoxDNSServer struct {
-	Tag    string `json:"tag"`
-	Type   string `json:"type"`
-	Server string `json:"server,omitempty"`
-	Detour string `json:"detour,omitempty"`
+	Tag     string `json:"tag"`
+	Type    string `json:"type,omitempty"`
+	Server  string `json:"server,omitempty"`
+	Address string `json:"address,omitempty"`
+	Detour  string `json:"detour,omitempty"`
 }
 
 type singBoxDNSRule struct {
-	Action string `json:"action,omitempty"`
-	Server string `json:"server,omitempty"`
+	Action   string `json:"action,omitempty"`
+	Outbound string `json:"outbound,omitempty"`
+	Server   string `json:"server,omitempty"`
 }
 
 type singBoxRoute struct {
 	Rules                 []singBoxRouteRule `json:"rules"`
 	Final                 string             `json:"final"`
 	AutoDetectInterface   bool               `json:"auto_detect_interface"`
-	DefaultDomainResolver string             `json:"default_domain_resolver"`
+	DefaultDomainResolver string             `json:"default_domain_resolver,omitempty"`
 }
 
 type singBoxRouteRule struct {
@@ -75,8 +79,10 @@ func RenderSingBoxAt(p *Profile, now time.Time) ([]byte, error) {
 	return RenderSingBoxWithOptions(p, now, RenderOptions{})
 }
 
-// RenderSingBoxWithOptions renders a valid sing-box 1.12+ JSON configuration with
-// optional client template overrides evaluated at time now.
+// RenderSingBoxWithOptions renders a valid sing-box JSON configuration with
+// optional client template overrides and schema compatibility version (1.11 or 1.12+)
+// evaluated at time now. Xray XHTTP endpoints are excluded because upstream sing-box
+// does not implement the XHTTP wire protocol.
 func RenderSingBoxWithOptions(p *Profile, now time.Time, opts RenderOptions) ([]byte, error) {
 	eps, err := normalizeProfileEndpoints(p, now)
 	if err != nil {
@@ -84,44 +90,91 @@ func RenderSingBoxWithOptions(p *Profile, now time.Time, opts RenderOptions) ([]
 	}
 
 	effOpts := effectiveRenderOptions(p, opts)
+	compat, err := resolveRenderSingBoxCompat(effOpts.SingboxCompat)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidProfile, err)
+	}
+	legacy := compat == subutil.SingBoxCompatLegacy
+
 	var tplMap map[string]any
 	if effOpts.SingboxTemplate != "" {
-		tplMap, err = parseAndValidateJSONTemplate(effOpts.SingboxTemplate, singboxAllowedTopKeys, "outbounds")
+		tplMap, err = parseAndValidateJSONTemplate(effOpts.SingboxTemplate, singboxAllowedTopKeys, "")
 		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidProfile, err)
+		}
+		if err := validateSingBoxTemplateOutbounds(tplMap); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrInvalidProfile, err)
 		}
 	}
 
-	reserved := map[string]struct{}{
-		singBoxSelectorTag:      {},
-		singBoxURLTestTag:       {},
-		singBoxDirectTag:        {},
-		singBoxReservedBlockTag: {},
-	}
-	tags := deduplicateTags(eps, reserved)
-	outbounds := buildSingBoxOutbounds(p.VLESSUUID, eps, tags)
-	cfg := buildSingBoxConfig(outbounds)
+	compatEps := filterSingBoxEndpoints(eps)
+	reserved := buildSingBoxReservedTags(tplMap)
+	tags := deduplicateTags(compatEps, reserved)
+	epOutbounds := buildSingBoxEndpointOutbounds(p.VLESSUUID, compatEps, tags)
+	outbounds := buildSingBoxOutbounds(epOutbounds, tags, legacy)
+	cfg := buildSingBoxConfig(outbounds, legacy)
 
 	if tplMap == nil {
-		data, err := json.MarshalIndent(cfg, "", "  ")
-		if err != nil {
-			return nil, err
-		}
-		return append(data, '\n'), nil
+		return marshalSingBoxJSON(cfg)
 	}
 
-	merged, err := mergeSingBoxTemplate(cfg, outbounds, tplMap)
+	merged, err := mergeSingBoxTemplate(cfg, outbounds, epOutbounds, tags, legacy, tplMap)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidProfile, err)
 	}
-	data, err := json.MarshalIndent(merged, "", "  ")
+	return marshalSingBoxJSON(merged)
+}
+
+func resolveRenderSingBoxCompat(raw string) (string, error) {
+	compat, err := subutil.ParseSingBoxCompat(raw)
+	if err != nil {
+		return "", err
+	}
+	if compat == "" {
+		return subutil.SingBoxCompatModern, nil
+	}
+	return compat, nil
+}
+
+func marshalSingBoxJSON(v any) ([]byte, error) {
+	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return nil, err
 	}
 	return append(data, '\n'), nil
 }
 
-func mergeSingBoxTemplate(cfg singBoxConfig, outbounds []singBoxMap, tplMap map[string]any) (map[string]any, error) {
+func buildSingBoxReservedTags(tplMap map[string]any) map[string]struct{} {
+	reserved := map[string]struct{}{
+		singBoxSelectorTag:      {},
+		singBoxURLTestTag:       {},
+		singBoxDirectTag:        {},
+		singBoxReservedBlockTag: {},
+	}
+	if tplMap == nil {
+		return reserved
+	}
+	rawGroups, _ := tplMap["outbounds"].([]any)
+	for _, item := range rawGroups {
+		gm, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if tag, ok := gm["tag"].(string); ok && tag != "" {
+			reserved[tag] = struct{}{}
+		}
+	}
+	return reserved
+}
+
+func mergeSingBoxTemplate(
+	cfg singBoxConfig,
+	defaultOutbounds []singBoxMap,
+	epOutbounds []singBoxMap,
+	tags []string,
+	legacy bool,
+	tplMap map[string]any,
+) (map[string]any, error) {
 	rawBase, err := json.Marshal(cfg)
 	if err != nil {
 		return nil, err
@@ -138,56 +191,228 @@ func mergeSingBoxTemplate(cfg singBoxConfig, outbounds []singBoxMap, tplMap map[
 		override[k] = v
 	}
 	merged := deepMergeMaps(baseMap, override)
-	merged["outbounds"] = outbounds
+	customRaw, _ := tplMap["outbounds"].([]any)
+	if len(customRaw) == 0 {
+		merged["outbounds"] = defaultOutbounds
+		return merged, nil
+	}
+	merged["outbounds"] = mergeSingBoxTemplateOutbounds(merged, customRaw, epOutbounds, tags, legacy)
 	return merged, nil
 }
 
-func buildSingBoxOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []string) []singBoxMap {
-	outbounds := make([]singBoxMap, 0, len(eps)+3)
-	if len(eps) > 0 {
-		selectorOutbounds := make([]string, 0, len(tags)+2)
-		selectorOutbounds = append(selectorOutbounds, singBoxURLTestTag)
-		selectorOutbounds = append(selectorOutbounds, tags...)
-		selectorOutbounds = append(selectorOutbounds, singBoxDirectTag)
-
-		outbounds = append(outbounds, singBoxMap{
-			"type":      "selector",
-			"tag":       singBoxSelectorTag,
-			"outbounds": selectorOutbounds,
-			"default":   singBoxURLTestTag,
-		})
-
-		urltestOutbounds := make([]string, len(tags))
-		copy(urltestOutbounds, tags)
-		outbounds = append(outbounds, singBoxMap{
-			"type":      "urltest",
-			"tag":       singBoxURLTestTag,
-			"outbounds": urltestOutbounds,
-			"url":       singBoxProbeURL,
-			"interval":  "5m",
-			"tolerance": 50,
-		})
-
-		for i, ep := range eps {
-			uuid := ep.clientUUID
-			if uuid == "" {
-				uuid = vlessUUID
-			}
-			outbounds = append(outbounds, buildSingBoxEndpointOutbound(tags[i], uuid, ep))
+func mergeSingBoxTemplateOutbounds(
+	merged map[string]any,
+	customRaw []any,
+	epOutbounds []singBoxMap,
+	tags []string,
+	legacy bool,
+) []singBoxMap {
+	customGroups := make([]singBoxMap, 0, len(customRaw))
+	customTags := make(map[string]struct{}, len(customRaw))
+	for _, item := range customRaw {
+		gm, ok := item.(map[string]any)
+		if !ok {
+			continue
 		}
-	} else {
-		outbounds = append(outbounds, singBoxMap{
+		expanded := expandSingBoxGroupOutbound(gm, tags)
+		customGroups = append(customGroups, expanded)
+		if tag, ok := expanded["tag"].(string); ok && tag != "" {
+			customTags[tag] = struct{}{}
+		}
+	}
+
+	referenced := collectReferencedOutboundTags(merged, customGroups)
+	out := make([]singBoxMap, 0, len(customGroups)+len(epOutbounds)+4)
+	out = append(out, customGroups...)
+
+	_, hasCustomSelector := customTags[singBoxSelectorTag]
+	_, hasCustomURLTest := customTags[singBoxURLTestTag]
+	needDefaultSelector := !hasCustomSelector && hasTag(referenced, singBoxSelectorTag)
+	if needDefaultSelector {
+		out = append(out, buildDefaultSingBoxSelector(tags, hasCustomURLTest))
+	}
+	if !hasCustomURLTest && len(tags) > 0 && (needDefaultSelector || hasTag(referenced, singBoxURLTestTag)) {
+		out = append(out, buildDefaultSingBoxURLTest(tags))
+	}
+
+	out = append(out, epOutbounds...)
+	out = append(out, singBoxMap{"type": "direct", "tag": singBoxDirectTag})
+	if legacy {
+		out = append(out, singBoxMap{"type": "block", "tag": singBoxReservedBlockTag})
+	}
+	return out
+}
+
+func expandSingBoxGroupOutbound(gm map[string]any, tags []string) singBoxMap {
+	cp := make(singBoxMap, len(gm))
+	for k, v := range gm {
+		if k == "outbounds" {
+			cp[k] = expandSingBoxProxySentinel(v, tags)
+			continue
+		}
+		cp[k] = v
+	}
+	return cp
+}
+
+func expandSingBoxProxySentinel(raw any, tags []string) any {
+	list, ok := raw.([]any)
+	if !ok {
+		return raw
+	}
+	out := make([]string, 0, len(list)+len(tags))
+	for _, item := range list {
+		s, isStr := item.(string)
+		if !isStr {
+			continue
+		}
+		if s == proxyListSentinel {
+			out = append(out, tags...)
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func collectReferencedOutboundTags(merged map[string]any, customGroups []singBoxMap) map[string]struct{} {
+	refs := make(map[string]struct{})
+	collectRouteReferencedTags(refs, merged["route"])
+	collectDNSReferencedTags(refs, merged["dns"])
+	collectGroupReferencedTags(refs, customGroups)
+	return refs
+}
+
+func collectRouteReferencedTags(refs map[string]struct{}, rawRoute any) {
+	route, ok := rawRoute.(map[string]any)
+	if !ok {
+		return
+	}
+	addStringTag(refs, route["final"])
+	rules, ok := route["rules"].([]any)
+	if !ok {
+		return
+	}
+	for _, item := range rules {
+		if rm, ok := item.(map[string]any); ok {
+			addStringTag(refs, rm["outbound"])
+		}
+	}
+}
+
+func collectDNSReferencedTags(refs map[string]struct{}, rawDNS any) {
+	dns, ok := rawDNS.(map[string]any)
+	if !ok {
+		return
+	}
+	servers, ok := dns["servers"].([]any)
+	if !ok {
+		return
+	}
+	for _, item := range servers {
+		if sm, ok := item.(map[string]any); ok {
+			addStringTag(refs, sm["detour"])
+		}
+	}
+}
+
+func collectGroupReferencedTags(refs map[string]struct{}, customGroups []singBoxMap) {
+	for _, gm := range customGroups {
+		addStringTag(refs, gm["default"])
+		list, ok := gm["outbounds"].([]string)
+		if !ok {
+			continue
+		}
+		for _, tag := range list {
+			if tag != "" {
+				refs[tag] = struct{}{}
+			}
+		}
+	}
+}
+
+func addStringTag(dst map[string]struct{}, v any) {
+	if s, ok := v.(string); ok && s != "" {
+		dst[s] = struct{}{}
+	}
+}
+
+func hasTag(set map[string]struct{}, tag string) bool {
+	_, ok := set[tag]
+	return ok
+}
+
+func buildSingBoxEndpointOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []string) []singBoxMap {
+	out := make([]singBoxMap, 0, len(eps))
+	for i, ep := range eps {
+		uuid := ep.clientUUID
+		if uuid == "" {
+			uuid = vlessUUID
+		}
+		out = append(out, buildSingBoxEndpointOutbound(tags[i], uuid, ep))
+	}
+	return out
+}
+
+func buildDefaultSingBoxSelector(tags []string, skipURLTest bool) singBoxMap {
+	if len(tags) == 0 {
+		return singBoxMap{
 			"type":      "selector",
 			"tag":       singBoxSelectorTag,
 			"outbounds": []string{singBoxDirectTag},
 			"default":   singBoxDirectTag,
-		})
+		}
 	}
+	selectorOutbounds := make([]string, 0, len(tags)+2)
+	defaultTarget := tags[0]
+	if !skipURLTest {
+		selectorOutbounds = append(selectorOutbounds, singBoxURLTestTag)
+		defaultTarget = singBoxURLTestTag
+	}
+	selectorOutbounds = append(selectorOutbounds, tags...)
+	selectorOutbounds = append(selectorOutbounds, singBoxDirectTag)
+	return singBoxMap{
+		"type":      "selector",
+		"tag":       singBoxSelectorTag,
+		"outbounds": selectorOutbounds,
+		"default":   defaultTarget,
+	}
+}
 
+func buildDefaultSingBoxURLTest(tags []string) singBoxMap {
+	urltestOutbounds := make([]string, len(tags))
+	copy(urltestOutbounds, tags)
+	return singBoxMap{
+		"type":      "urltest",
+		"tag":       singBoxURLTestTag,
+		"outbounds": urltestOutbounds,
+		"url":       singBoxProbeURL,
+		"interval":  "5m",
+		"tolerance": 50,
+	}
+}
+
+func buildSingBoxOutbounds(epOutbounds []singBoxMap, tags []string, legacy bool) []singBoxMap {
+	capHint := len(epOutbounds) + 3
+	if legacy {
+		capHint++
+	}
+	outbounds := make([]singBoxMap, 0, capHint)
+	outbounds = append(outbounds, buildDefaultSingBoxSelector(tags, false))
+	if len(tags) > 0 {
+		outbounds = append(outbounds, buildDefaultSingBoxURLTest(tags))
+		outbounds = append(outbounds, epOutbounds...)
+	}
 	outbounds = append(outbounds, singBoxMap{
 		"type": "direct",
 		"tag":  singBoxDirectTag,
 	})
+	if legacy {
+		outbounds = append(outbounds, singBoxMap{
+			"type": "block",
+			"tag":  singBoxReservedBlockTag,
+		})
+	}
 	return outbounds
 }
 
@@ -362,29 +587,15 @@ func buildSingBoxTLS(ep normalizedEndpoint) singBoxMap {
 	}
 }
 
-func buildSingBoxConfig(outbounds []singBoxMap) singBoxConfig {
+func buildSingBoxConfig(outbounds []singBoxMap, legacy bool) singBoxConfig {
+	dns := buildSingBoxDNS(legacy)
+	route := buildSingBoxRoute(legacy)
 	return singBoxConfig{
 		Log: singBoxLog{
 			Level:     "warn",
 			Timestamp: true,
 		},
-		DNS: singBoxDNS{
-			Servers: []singBoxDNSServer{
-				{
-					Tag:    singBoxDNSRemoteTag,
-					Type:   "https",
-					Server: "1.1.1.1",
-					Detour: singBoxSelectorTag,
-				},
-				{
-					Tag:  singBoxDNSLocalTag,
-					Type: "local",
-				},
-			},
-			Rules:    []singBoxDNSRule{},
-			Final:    singBoxDNSRemoteTag,
-			Strategy: "prefer_ipv4",
-		},
+		DNS: dns,
 		Inbounds: []singBoxMap{
 			{
 				"type":         "tun",
@@ -401,28 +612,92 @@ func buildSingBoxConfig(outbounds []singBoxMap) singBoxConfig {
 			},
 		},
 		Outbounds: outbounds,
-		Route: singBoxRoute{
+		Route:     route,
+	}
+}
+
+func buildSingBoxDNS(legacy bool) singBoxDNS {
+	if legacy {
+		return singBoxDNS{
+			Servers: []singBoxDNSServer{
+				{
+					Tag:     singBoxDNSRemoteTag,
+					Address: "https://1.1.1.1/dns-query",
+					Detour:  singBoxSelectorTag,
+				},
+				{
+					Tag:     singBoxDNSLocalTag,
+					Address: "local",
+					Detour:  singBoxDirectTag,
+				},
+			},
+			Rules: []singBoxDNSRule{
+				{
+					Outbound: "any",
+					Server:   singBoxDNSLocalTag,
+				},
+			},
+			Final:    singBoxDNSRemoteTag,
+			Strategy: "prefer_ipv4",
+		}
+	}
+	return singBoxDNS{
+		Servers: []singBoxDNSServer{
+			{
+				Tag:    singBoxDNSRemoteTag,
+				Type:   "https",
+				Server: "1.1.1.1",
+				Detour: singBoxSelectorTag,
+			},
+			{
+				Tag:  singBoxDNSLocalTag,
+				Type: "local",
+			},
+		},
+		Rules:    []singBoxDNSRule{},
+		Final:    singBoxDNSRemoteTag,
+		Strategy: "prefer_ipv4",
+	}
+}
+
+func buildSingBoxRoute(legacy bool) singBoxRoute {
+	if legacy {
+		return singBoxRoute{
 			Rules: []singBoxRouteRule{
 				{
-					Action: "sniff",
-				},
-				{
-					Protocol: "dns",
-					Action:   "hijack-dns",
-				},
-				{
 					Protocol: "bittorrent",
-					Action:   "reject",
+					Outbound: singBoxReservedBlockTag,
 				},
 				{
 					IPISPrivate: true,
 					Outbound:    singBoxDirectTag,
 				},
 			},
-			Final:                 singBoxSelectorTag,
-			AutoDetectInterface:   true,
-			DefaultDomainResolver: singBoxDNSLocalTag,
+			Final:               singBoxSelectorTag,
+			AutoDetectInterface: true,
+		}
+	}
+	return singBoxRoute{
+		Rules: []singBoxRouteRule{
+			{
+				Action: "sniff",
+			},
+			{
+				Protocol: "dns",
+				Action:   "hijack-dns",
+			},
+			{
+				Protocol: "bittorrent",
+				Action:   "reject",
+			},
+			{
+				IPISPrivate: true,
+				Outbound:    singBoxDirectTag,
+			},
 		},
+		Final:                 singBoxSelectorTag,
+		AutoDetectInterface:   true,
+		DefaultDomainResolver: singBoxDNSLocalTag,
 	}
 }
 
@@ -462,11 +737,7 @@ func applySingBoxTransport(ob singBoxMap, ep normalizedEndpoint) {
 			"service_name": ep.effectiveGRPCServiceName(),
 		}
 
-	case TransportHTTP, TransportXHTTP:
-		// Upstream sing-box does not natively implement Xray's xhttp/splithttp wire
-		// protocol. For "http" endpoints this emits the native HTTP transport; for
-		// "xhttp" endpoints it preserves schema-valid output while the HTTP handler
-		// emits X-Waygate-Format-Warning (or rejects with 422 in strict mode).
+	case TransportHTTP:
 		transport := singBoxMap{
 			"type": "http",
 			"path": ep.xhttpPath,

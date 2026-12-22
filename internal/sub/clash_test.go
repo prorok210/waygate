@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestRenderClash_ValidStructureAndIPv6Quoting(t *testing.T) {
@@ -814,13 +815,55 @@ rules:
 		"unknown-top-key: true",
 		"proxies:\n  - name: evil\n    type: socks5",
 		"dns: &anchor\n  enable: true",
+		"dns: &a\n  enable: true\nntp: *a",
+		"dns:\n  <<: {enable: true}",
+		"mode: !custom rule",
+		"mode: !!binary aGVsbG8=",
+		"mode: rule\n---\nmode: global",
+		"true: 1",
+		"port: .nan",
+		"port: .inf",
 		"\tbad-indent: true",
 		"mode: \"rule\"\nmode: \"global\"",
 		"log-level: \"info\x00\"",
+		strings.Repeat("dns:\n  ", 35) + "enable: true",
+		func() string {
+			var b strings.Builder
+			b.WriteString("rules:\n")
+			for i := 0; i < maxTemplateYAMLNodes+10; i++ {
+				b.WriteString("  - \"DIRECT\"\n")
+			}
+			return b.String()
+		}(),
 	}
 	for _, bad := range badClashTemplates {
 		_, err := RenderClashWithOptions(p, now, RenderOptions{ClashTemplate: bad})
-		require.ErrorIs(t, err, ErrInvalidProfile)
-		require.ErrorIs(t, err, ErrInvalidClientTemplate)
+		require.ErrorIsf(t, err, ErrInvalidProfile, "template=%q", bad[:min(len(bad), 60)])
+		require.ErrorIsf(t, err, ErrInvalidClientTemplate, "template=%q", bad[:min(len(bad), 60)])
 	}
+
+	// Verify real YAML round-trip of flow mappings, escaped single quotes, and long multiline label.
+	richTpl := `
+dns: {enable: true, ipv6: false}
+proxy-groups:
+  - name: 'It''s Custom'
+    type: select
+    proxies:
+      - "__WAYGATE_PROXIES__"
+      - "DIRECT"
+`
+	pLong := sampleActiveProfile(now)
+	pLong.Endpoints = pLong.Endpoints[:1]
+	pLong.Endpoints[0].Label = "Long edge label with spaces " + strings.Repeat("segment ", 14) + "\n  - name: \"pwned\""
+	richOut, err := RenderClashWithOptions(pLong, now, RenderOptions{ClashTemplate: richTpl})
+	require.NoError(t, err)
+	var decoded map[string]any
+	require.NoError(t, yaml.Unmarshal([]byte(richOut), &decoded))
+	proxies := requireSubSlice(t, decoded["proxies"])
+	require.Len(t, proxies, 1)
+	assert.Equal(t, pLong.Endpoints[0].Label, requireSubMap(t, proxies[0])["name"])
+	groups := requireSubSlice(t, decoded["proxy-groups"])
+	require.Len(t, groups, 1)
+	assert.Equal(t, "It's Custom", requireSubMap(t, groups[0])["name"])
+	assert.Equal(t, false, requireSubMap(t, decoded["dns"])["ipv6"])
 }

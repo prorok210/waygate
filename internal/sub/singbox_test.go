@@ -173,6 +173,8 @@ func assertSingBox112Schema(t *testing.T, raw []byte) map[string]any {
 func TestRenderSingBox_ValidConfigStructure(t *testing.T) {
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
+	p.Endpoints[0].Transport = TransportVision
+	p.Endpoints[1].Transport = TransportHTTP
 
 	raw, err := RenderSingBoxAt(p, now)
 	require.NoError(t, err, "RenderSingBoxAt")
@@ -356,6 +358,7 @@ func TestRenderSingBox_TagDeduplicationAndReservedCollisions(t *testing.T) {
 			Port:      443,
 			SNI:       "relay.example.com",
 			PublicKey: "test-reality-pubkey-example-0001",
+			Transport: TransportVision,
 			Family:    "ipv4",
 		},
 		{
@@ -364,6 +367,7 @@ func TestRenderSingBox_TagDeduplicationAndReservedCollisions(t *testing.T) {
 			Port:      443,
 			SNI:       "relay.example.com",
 			PublicKey: "test-reality-pubkey-example-0001",
+			Transport: TransportVision,
 			Family:    "ipv6",
 		},
 		{
@@ -372,6 +376,7 @@ func TestRenderSingBox_TagDeduplicationAndReservedCollisions(t *testing.T) {
 			Port:      443,
 			SNI:       "exit.example.com",
 			PublicKey: "test-reality-pubkey-example-0002",
+			Transport: TransportVision,
 		},
 	}
 
@@ -420,12 +425,15 @@ func TestRenderSingBox_EmptyEndpointsAndInactive(t *testing.T) {
 func TestRenderSingBox_DefaultAndExplicitFingerprint(t *testing.T) {
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
+	p.Endpoints[0].Transport = TransportVision
+	p.Endpoints[1].Transport = TransportVision
 	p.Endpoints = append(p.Endpoints, Endpoint{
 		Label:     "Default FP",
 		Host:      "198.51.100.30",
 		SNI:       "default-fp.example.com",
 		PublicKey: "test-reality-pubkey-example-0003",
 		ShortID:   "a1b2c3d4",
+		Transport: TransportVision,
 	})
 
 	raw, err := RenderSingBoxAt(p, now)
@@ -523,10 +531,182 @@ func TestRenderSingBox_HTTPUpgradeSecuritySockoptAndTemplateOverride(t *testing.
 	for _, bad := range []string{
 		`{"bad_section": 1}`,
 		`{"outbounds": [{"type": "direct", "tag": "hijack"}]}`,
+		`{"outbounds": [{"type": "selector", "tag": "NoSentinel", "outbounds": ["direct"]}]}`,
+		`{"outbounds": [{"type": "selector", "tag": "direct", "outbounds": ["__WAYGATE_PROXIES__"]}]}`,
+		`{"outbounds": [{"type": "selector", "tag": "Dup", "outbounds": ["__WAYGATE_PROXIES__"]}, {"type": "urltest", "tag": "Dup", "outbounds": ["__WAYGATE_PROXIES__"]}]}`,
 		`not json`,
 	} {
 		_, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxTemplate: bad})
 		require.ErrorIs(t, err, ErrInvalidProfile)
 		require.ErrorIs(t, err, ErrInvalidClientTemplate)
 	}
+}
+
+func assertSingBox111LegacySchema(t *testing.T, raw []byte) map[string]any {
+	t.Helper()
+	var doc map[string]any
+	require.NoErrorf(t, json.Unmarshal(raw, &doc), "invalid sing-box 1.11 JSON:\n%s", string(raw))
+
+	dnsObj := requireSubMap(t, doc["dns"])
+	servers := requireSubSlice(t, dnsObj["servers"])
+	require.Len(t, servers, 2)
+	dnsByTag := make(map[string]map[string]any)
+	for _, item := range servers {
+		s := requireSubMap(t, item)
+		assert.NotContains(t, s, "type", "legacy 1.11 DNS server must omit type")
+		assert.NotEmpty(t, s["address"], "legacy 1.11 DNS server must set address")
+		dnsByTag[requireSubString(t, s["tag"])] = s
+	}
+	assert.Equal(t, "https://1.1.1.1/dns-query", dnsByTag["remote"]["address"])
+	assert.Equal(t, "local", dnsByTag["local"]["address"])
+	assert.Equal(t, "direct", dnsByTag["local"]["detour"])
+
+	dnsRules := requireSubSlice(t, dnsObj["rules"])
+	require.Len(t, dnsRules, 1)
+	assert.Equal(t, "any", requireSubMap(t, dnsRules[0])["outbound"])
+
+	routeObj := requireSubMap(t, doc["route"])
+	assert.NotContains(t, routeObj, "default_domain_resolver", "legacy 1.11 route must omit default_domain_resolver")
+	for _, item := range requireSubSlice(t, routeObj["rules"]) {
+		r := requireSubMap(t, item)
+		assert.NotContains(t, r, "action", "legacy 1.10/1.11 route rule must omit action")
+	}
+
+	outByTag := make(map[string]map[string]any)
+	for _, item := range requireSubSlice(t, doc["outbounds"]) {
+		ob := requireSubMap(t, item)
+		outByTag[requireSubString(t, ob["tag"])] = ob
+	}
+	require.Contains(t, outByTag, "block")
+	assert.Equal(t, "block", outByTag["block"]["type"])
+	return doc
+}
+
+func TestRenderSingBox_Legacy111SchemaAndInvalidCompat(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.Endpoints[0].Transport = TransportVision
+	p.Endpoints[1].Transport = TransportWS
+
+	for _, compat := range []string{"1.10", "1.11", "legacy"} {
+		raw, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxCompat: compat})
+		require.NoErrorf(t, err, "compat=%q", compat)
+		assertSingBox111LegacySchema(t, raw)
+	}
+
+	rawModern, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxCompat: "1.12+"})
+	require.NoError(t, err)
+	assertSingBox112Schema(t, rawModern)
+
+	_, err = RenderSingBoxWithOptions(p, now, RenderOptions{SingboxCompat: "1.9"})
+	require.ErrorIs(t, err, ErrInvalidProfile)
+}
+
+func TestRenderSingBox_TemplateProxyListSentinel(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.Endpoints = []Endpoint{
+		{
+			Label:     "CustomSelect",
+			Host:      "198.51.100.10",
+			Port:      443,
+			SNI:       "node1.example.com",
+			PublicKey: "test-reality-pubkey-example-0001",
+			ShortID:   "01020304",
+			Transport: TransportVision,
+		},
+		{
+			Label:     "Exit Vision",
+			Host:      "203.0.113.20",
+			Port:      443,
+			SNI:       "node2.example.com",
+			PublicKey: "test-reality-pubkey-example-0002",
+			ShortID:   "05060708",
+			Transport: TransportVision,
+		},
+	}
+
+	t.Run("custom_waygate_replaces_default_and_expands_sentinel", func(t *testing.T) {
+		tpl := `{
+			"log": {"level": "debug"},
+			"outbounds": [
+				{"type": "selector", "tag": "Waygate", "outbounds": ["__WAYGATE_PROXIES__", "direct"], "default": "Exit Vision"}
+			]
+		}`
+		raw, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxTemplate: tpl})
+		require.NoError(t, err)
+		doc := assertSingBox112Schema(t, raw)
+		byTag := make(map[string]map[string]any)
+		for _, item := range requireSubSlice(t, doc["outbounds"]) {
+			ob := requireSubMap(t, item)
+			byTag[requireSubString(t, ob["tag"])] = ob
+		}
+		assert.NotContains(t, byTag, "Auto", "unused default Auto must be omitted when custom Waygate does not reference it")
+		assert.Equal(t, []any{"CustomSelect", "Exit Vision", "direct"}, byTag["Waygate"]["outbounds"])
+		assert.Equal(t, "Exit Vision", byTag["Waygate"]["default"])
+	})
+
+	t.Run("custom_group_with_route_and_dns_override_avoids_dangling_refs", func(t *testing.T) {
+		tpl := `{
+			"dns": {
+				"servers": [
+					{"tag": "remote", "type": "https", "server": "1.1.1.1", "detour": "Primary"},
+					{"tag": "local", "type": "local"}
+				]
+			},
+			"route": {"final": "Primary"},
+			"outbounds": [
+				{"type": "selector", "tag": "Primary", "outbounds": ["Fast", "__WAYGATE_PROXIES__", "direct"]},
+				{"type": "urltest", "tag": "Fast", "outbounds": ["__WAYGATE_PROXIES__"], "url": "https://www.gstatic.com/generate_204", "interval": "3m"}
+			]
+		}`
+		raw, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxTemplate: tpl})
+		require.NoError(t, err)
+		doc := assertSingBox112Schema(t, raw)
+		byTag := make(map[string]map[string]any)
+		for _, item := range requireSubSlice(t, doc["outbounds"]) {
+			ob := requireSubMap(t, item)
+			byTag[requireSubString(t, ob["tag"])] = ob
+		}
+		assert.NotContains(t, byTag, "Waygate")
+		assert.NotContains(t, byTag, "Auto")
+		assert.Equal(t, []any{"Fast", "CustomSelect", "Exit Vision", "direct"}, byTag["Primary"]["outbounds"])
+		assert.Equal(t, []any{"CustomSelect", "Exit Vision"}, byTag["Fast"]["outbounds"])
+	})
+
+	t.Run("custom_group_without_route_override_keeps_default_waygate_and_deduplicates_tag", func(t *testing.T) {
+		tpl := `{
+			"outbounds": [
+				{"type": "selector", "tag": "CustomSelect", "outbounds": ["__WAYGATE_PROXIES__", "direct"]}
+			]
+		}`
+		raw, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxTemplate: tpl})
+		require.NoError(t, err)
+		doc := assertSingBox112Schema(t, raw)
+		byTag := make(map[string]map[string]any)
+		for _, item := range requireSubSlice(t, doc["outbounds"]) {
+			ob := requireSubMap(t, item)
+			byTag[requireSubString(t, ob["tag"])] = ob
+		}
+		require.Contains(t, byTag, "Waygate")
+		require.Contains(t, byTag, "Auto")
+		// Endpoint with colliding label "CustomSelect" was deduplicated to "CustomSelect #2".
+		assert.Equal(t, []any{"CustomSelect #2", "Exit Vision", "direct"}, byTag["CustomSelect"]["outbounds"])
+	})
+
+	t.Run("xhttp_endpoints_filtered_and_never_rewritten_to_http", func(t *testing.T) {
+		pMixed := sampleActiveProfile(now)
+		pMixed.Endpoints[0].Transport = TransportXHTTP
+		pMixed.Endpoints[1].Transport = TransportVision
+		raw, err := RenderSingBoxAt(pMixed, now)
+		require.NoError(t, err)
+		doc := assertSingBox112Schema(t, raw)
+		for _, item := range requireSubSlice(t, doc["outbounds"]) {
+			ob := requireSubMap(t, item)
+			if ob["type"] == "vless" {
+				assert.Equal(t, "Exit IPv6", ob["tag"])
+				assert.NotContains(t, ob, "transport")
+			}
+		}
+	})
 }

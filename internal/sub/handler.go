@@ -791,6 +791,10 @@ func (h *subHandler) validateSubscriptionRequest(w http.ResponseWriter, r *http.
 		writePlainError(w, r, http.StatusBadRequest, "invalid format\n")
 		return "", "", false
 	}
+	if _, err := subutil.ResolveSingBoxCompat(r); err != nil {
+		writePlainError(w, r, http.StatusBadRequest, "invalid singbox_compat\n")
+		return "", "", false
+	}
 	return token, format, true
 }
 
@@ -925,19 +929,26 @@ func (h *subHandler) renderActiveSingBox(
 	profile *Profile,
 	now time.Time,
 ) (body []byte, contentType, formatWarning, csp string, ok bool) {
+	compat, err := subutil.ResolveSingBoxCompat(r)
+	if err != nil {
+		writePlainError(w, r, http.StatusBadRequest, "invalid singbox_compat\n")
+		return nil, "", "", "", false
+	}
 	hasXHTTP := HasXHTTPEndpoints(profile)
 	renderTarget := profile
-	if hasXHTTP && h.strictSingBoxTransport {
+	if hasXHTTP {
 		filtered, hasCompat := FilterSingBoxCompatibleProfile(profile)
-		if !hasCompat {
+		if !hasCompat && h.strictSingBoxTransport {
 			w.Header().Set(HeaderFormatWarning, WarningSingBoxXHTTPUnsupported)
 			h.logEvent(r.Context(), slog.LevelWarn, "subscription_singbox_xhttp_rejected")
 			writePlainError(w, r, http.StatusUnprocessableEntity, "sing-box format does not support Xray XHTTP transport; use format=vless or format=clash\n")
 			return nil, "", "", "", false
 		}
-		renderTarget = filtered
+		if hasCompat {
+			renderTarget = filtered
+		}
 	}
-	out, err := RenderSingBoxAt(renderTarget, now)
+	out, err := RenderSingBoxWithOptions(renderTarget, now, RenderOptions{SingboxCompat: compat})
 	if err != nil {
 		h.writeRenderError(w, r, FormatSingBox)
 		return nil, "", "", "", false

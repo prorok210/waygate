@@ -118,6 +118,10 @@ func TestMultiprotocolURIAndBase64(t *testing.T) {
 	assert.Equal(t, "anytls-user-secret", anyURL.User.Username())
 	assert.Equal(t, "[2001:db8::10]:10443", anyURL.Host)
 	assert.Equal(t, "any.example.com", anyURL.Query().Get("sni"))
+	assert.Equal(t, "chrome", anyURL.Query().Get("fp"))
+	assert.Equal(t, "30s", anyURL.Query().Get("idle_session_check_interval"))
+	assert.Equal(t, "30s", anyURL.Query().Get("idle_session_timeout"))
+	assert.Equal(t, "5", anyURL.Query().Get("min_idle_session"))
 
 	assert.True(t, strings.HasPrefix(lines[3], "vless://"+p.VLESSUUID+"@203.0.113.20:443?"))
 }
