@@ -441,6 +441,46 @@
               }
             ]
           },
+          "mobileSkeletonHeight": {
+            "name": "mobileSkeletonHeight",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "DataTableProps",
+              "fileName": "src/common/ui/DataTable.types.ts"
+            },
+            "declarations": [
+              {
+                "name": "DataTableProps",
+                "fileName": "src/common/ui/DataTable.types.ts"
+              }
+            ]
+          },
+          "mobileSkeletonCount": {
+            "name": "mobileSkeletonCount",
+            "required": false,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "4"
+            },
+            "parent": {
+              "name": "DataTableProps",
+              "fileName": "src/common/ui/DataTable.types.ts"
+            },
+            "declarations": [
+              {
+                "name": "DataTableProps",
+                "fileName": "src/common/ui/DataTable.types.ts"
+              }
+            ]
+          },
           "labels": {
             "name": "labels",
             "required": false,
@@ -797,6 +837,35 @@
           "table": {
             "type": {
               "summary": "(row: DemoNodeRow, context: { isSelected: boolean; isExpanded: boolean; }) => ReactNode"
+            }
+          }
+        },
+        "mobileSkeletonHeight": {
+          "name": "mobileSkeletonHeight",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        },
+        "mobileSkeletonCount": {
+          "name": "mobileSkeletonCount",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            },
+            "defaultValue": {
+              "summary": "4"
             }
           }
         },

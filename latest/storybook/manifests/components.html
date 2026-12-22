@@ -3690,7 +3690,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> DataTable</h2>
       <div class="badges">
-        <label for="c-12-ui-datatable-props" class="badge ok as-toggle">23 prop types</label>
+        <label for="c-12-ui-datatable-props" class="badge ok as-toggle">25 prop types</label>
         <label for="c-12-ui-datatable-info" class="badge info as-toggle">1 info</label>
         <label for="c-12-ui-datatable-stories" class="badge ok as-toggle">2 stories</label>
         
@@ -3726,7 +3726,7 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">23 prop types</span>
+              <span class="badge ok">25 prop types</span>
             </div>
             <pre><code>Component: src/common/ui/index.ts::DataTable</code></pre>
             <pre><code>Props:</code></pre>
@@ -3749,6 +3749,10 @@ isFiltered?: boolean = false
 labels?: DataTableLabels
 
 loading?: boolean = false
+
+mobileSkeletonCount?: number = 4
+
+mobileSkeletonHeight?: number
 
 onRetry?: () =&gt; void
 
@@ -18473,7 +18477,7 @@ size?: &quot;sm&quot; | &quot;md&quot; = &#39;md&#39;
 
 tone?: &quot;ok&quot; | &quot;warn&quot; | &quot;crit&quot; | &quot;info&quot; | &quot;violet&quot; | &quot;teal&quot; | &quot;orchid&quot; | &quot;muted&quot;
 
-variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quot;disabled&quot; | &quot;in_sync&quot; | &quot;drifted&quot; | &quot;apply_error&quot; | &quot;unknown&quot; | &quot;active&quot; | &quot;limited&quot; | &quot;expired&quot; | &quot;critical&quot; | &quot;warning&quot; | &quot;info&quot; | &quot;resolved&quot; | &quot;muted&quot; | &quot;planned&quot; | &quot;gated&quot; | &quot;cutting_over&quot; | &quot;verifying&quot; | &quot;rolling_back&quot; | &quot;completed&quot; | &quot;rolled_back&quot; | &quot;failed&quot; | &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;</code></pre>
+variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quot;disabled&quot; | &quot;in_sync&quot; | &quot;drifted&quot; | &quot;apply_error&quot; | &quot;unknown&quot; | &quot;active&quot; | &quot;limited&quot; | &quot;expired&quot; | &quot;critical&quot; | &quot;warning&quot; | &quot;info&quot; | &quot;resolved&quot; | &quot;muted&quot; | &quot;neutral&quot; | &quot;planned&quot; | &quot;gated&quot; | &quot;cutting_over&quot; | &quot;verifying&quot; | &quot;rolling_back&quot; | &quot;completed&quot; | &quot;rolled_back&quot; | &quot;failed&quot; | &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;</code></pre>
           </div>
         </div>
     
