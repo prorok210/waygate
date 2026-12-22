@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError } from '@/api/client';
 import type { NodeDetailDTO, ProviderDescriptorDTO, ProviderDTO } from '@/api/types';
+import { AuthProvider } from '@/modules/auth';
 import { ipApi } from '@/modules/ip';
-import { NodeIPAndProvidersTab, NodeProvidersCard, nodesApi } from '@/modules/nodes';
+import { NodeIPAndProvidersTab, NodeProvidersCard, nodesApi, useProviderZones } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { createUser, selectRadixOption } from '@/test/testUtils';
 import { makeNode, makeNodeDetail, renderWithProviders } from '@/test/nodeTestHelpers';
@@ -701,5 +702,47 @@ describe('NodeIPAndProvidersTab', () => {
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(1));
     expect(await screen.findByText(/Saved, but DNS sync failed/i)).toBeInTheDocument();
+  });
+
+  it('does not call POST /api/v1/providers/zones when a Viewer inspects a DNS-bound node or triggers refresh', async () => {
+    const user = createUser();
+    const listZonesSpy = vi.spyOn(providersApi, 'listZones').mockResolvedValue({ items: [] });
+
+    function AutoLoadZonesProbe() {
+      const { refresh } = useProviderZones(
+        { id: BOUND_DNS_PROVIDER.id, kind: BOUND_DNS_PROVIDER.kind },
+        true,
+        CATALOG[0],
+      );
+      return (
+        <button type="button" data-testid="probe-refresh-zones" onClick={refresh}>
+          Refresh zones
+        </button>
+      );
+    }
+
+    const { wrapper } = renderWithProviders(
+      <AuthProvider
+        skipInitialBoot
+        initialAdmin={{ id: 9, username: 'dns-viewer', role: 'viewer', totp_enabled: false }}
+      >
+        <AutoLoadZonesProbe />
+        <NodeIPAndProvidersTab
+          detail={makeNodeDetail({
+            node: makeNode({
+              dns_provider_id: 8,
+              dns_provider_meta: { zone_id: 'zone-1', record_name: 'edge-eu-01.example.com' },
+              public_ipv4: '198.51.100.11',
+            }),
+            dns_provider: BOUND_DNS_PROVIDER,
+          })}
+        />
+      </AuthProvider>,
+    );
+    render(wrapper);
+
+    expect(await screen.findByText('cf-dns')).toBeInTheDocument();
+    await user.click(screen.getByTestId('probe-refresh-zones'));
+    expect(listZonesSpy).not.toHaveBeenCalled();
   });
 });

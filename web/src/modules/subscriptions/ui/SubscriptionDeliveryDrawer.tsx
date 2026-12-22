@@ -54,7 +54,7 @@ export function SubscriptionDeliveryDrawer({
         footer={
           sub ? (
             <>
-              {onEditSubscription ? (
+              {onEditSubscription && delivery.canViewLinks ? (
                 <Button variant="secondary" size="sm" onClick={() => onEditSubscription(sub)}>
                   {t('subscriptions.deliveryDrawer.editSubscription')}
                 </Button>
@@ -87,37 +87,49 @@ export function SubscriptionDeliveryDrawer({
               />
             ) : null}
 
-            <SubscriptionDeliveryHero
-              sub={sub}
-              subUrl={delivery.subUrl}
-              safeQrUri={delivery.safeQrUri}
-              linksLoading={delivery.linksLoading}
-              copiedKey={delivery.copiedKey}
-              rotating={delivery.rotating}
-              deliverySources={delivery.deliverySources}
-              activeSourceId={delivery.activeSourceId}
-              defaultSourceId={delivery.defaultSourceId}
-              onSelectSource={delivery.selectSource}
-              onSetDefaultSource={delivery.setAsDefaultSource}
-              onCopy={(key, text, label) => void delivery.handleCopy(key, text, label)}
-              onRotateClick={() => delivery.setRotateConfirmOpen(true)}
-              onNavigateUser={() => onOpenChange(false)}
-              onManageMirrors={() => onOpenChange(false)}
-            />
+            {delivery.canViewLinks ? (
+              <>
+                <SubscriptionDeliveryHero
+                  sub={sub}
+                  subUrl={delivery.subUrl}
+                  safeQrUri={delivery.safeQrUri}
+                  linksLoading={delivery.linksLoading}
+                  copiedKey={delivery.copiedKey}
+                  rotating={delivery.rotating}
+                  deliverySources={delivery.deliverySources}
+                  activeSourceId={delivery.activeSourceId}
+                  defaultSourceId={delivery.defaultSourceId}
+                  onSelectSource={delivery.selectSource}
+                  onSetDefaultSource={delivery.setAsDefaultSource}
+                  onCopy={(key, text, label) => void delivery.handleCopy(key, text, label)}
+                  onRotateClick={() => delivery.setRotateConfirmOpen(true)}
+                  onNavigateUser={() => onOpenChange(false)}
+                  onManageMirrors={() => onOpenChange(false)}
+                />
 
-            <SubscriptionFormatPreview
-              activeTab={delivery.activeTab}
-              onTabChange={delivery.setActiveTab}
-              formats={delivery.activeFormats}
-              xrayUrl={delivery.xrayUrl}
-              xrayJsonUrl={delivery.xrayJsonUrl}
-              loading={delivery.linksLoading}
-              errorMessage={delivery.linksErrorMessage}
-              onRetry={delivery.retryLinks}
-              showSingboxXhttpWarning={delivery.hasXhttpNode || delivery.singboxApiUnprocessable}
-              copiedKey={delivery.copiedKey}
-              onCopy={(key, text, label) => void delivery.handleCopy(key, text, label)}
-            />
+                <SubscriptionFormatPreview
+                  activeTab={delivery.activeTab}
+                  onTabChange={delivery.setActiveTab}
+                  formats={delivery.activeFormats}
+                  xrayUrl={delivery.xrayUrl}
+                  xrayJsonUrl={delivery.xrayJsonUrl}
+                  loading={delivery.linksLoading}
+                  errorMessage={delivery.linksErrorMessage}
+                  onRetry={delivery.retryLinks}
+                  showSingboxXhttpWarning={delivery.hasXhttpNode || delivery.singboxApiUnprocessable}
+                  copiedKey={delivery.copiedKey}
+                  onCopy={(key, text, label) => void delivery.handleCopy(key, text, label)}
+                />
+              </>
+            ) : (
+              <div data-testid="delivery-viewer-restricted">
+                <InlineAlertBanner
+                  severity="info"
+                  title={t('subscriptions.deliveryDrawer.viewerRestrictedTitle')}
+                  message={t('subscriptions.deliveryDrawer.viewerRestrictedDesc')}
+                />
+              </div>
+            )}
 
             <section
               aria-label={t('subscriptions.deliveryDrawer.assignedChainsAria')}
@@ -149,9 +161,11 @@ export function SubscriptionDeliveryDrawer({
                             <span className="type-meta text-fg-muted">· {chain.chain_label}</span>
                           ) : null}
                         </div>
-                        <span translate="no" className="type-mono-sm truncate text-fg-secondary">
-                          client_uuid: {chain.client_uuid}
-                        </span>
+                        {chain.client_uuid ? (
+                          <span translate="no" className="type-mono-sm truncate text-fg-secondary">
+                            client_uuid: {chain.client_uuid}
+                          </span>
+                        ) : null}
                       </div>
                       <Link
                         to="/chains"

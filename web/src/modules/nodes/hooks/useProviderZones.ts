@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import { useOptionalAuth } from '@/modules/auth';
 import { providersApi, providersKeys } from '@/modules/providers';
 import { providerSupportsZoneListing } from '../model/dnsConfig';
 
@@ -27,10 +28,11 @@ export function useProviderZones(
   descriptor?: ProviderDescriptorDTO,
 ): UseProviderZonesResult {
   const queryClient = useQueryClient();
+  const { canMutate } = useOptionalAuth();
   const supported = providerSupportsZoneListing(provider, descriptor);
   const providerId = provider?.id ?? 0;
   const kind = provider?.kind ?? '';
-  const active = Boolean(enabled && supported && providerId > 0);
+  const active = Boolean(enabled && canMutate && supported && providerId > 0);
   const queryKey = useMemo(
     () => [...providersKeys.all(), 'node-zones', providerId, kind] as const,
     [kind, providerId],
@@ -52,7 +54,7 @@ export function useProviderZones(
   });
 
   const refresh = useCallback(() => {
-    if (!supported || providerId <= 0) return;
+    if (!canMutate || !supported || providerId <= 0) return;
     void queryClient
       .fetchQuery({
         queryKey,
@@ -68,7 +70,7 @@ export function useProviderZones(
         retry: false,
       })
       .catch(() => {});
-  }, [kind, providerId, queryClient, queryKey, supported]);
+  }, [canMutate, kind, providerId, queryClient, queryKey, supported]);
 
   return {
     supported,

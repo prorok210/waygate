@@ -135,6 +135,9 @@ export const subscriptionsEn = {
     loadError: 'Failed to load subscription details.',
     inactiveWarning:
       'Subscription unavailable — Public listener returns 403 for client formats until reactivated',
+    viewerRestrictedTitle: 'Subscription credentials restricted',
+    viewerRestrictedDesc:
+      'Live subscription tokens, URLs, QR codes, and client payload links are hidden for Viewer accounts. Sign in as an Operator or Owner to inspect or rotate delivery links.',
     summaryAria: 'Subscription delivery summary',
     openUserAria: 'Open user {{username}}',
     expLabel: 'Exp {{date}}',

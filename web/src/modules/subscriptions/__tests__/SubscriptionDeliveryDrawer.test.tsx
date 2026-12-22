@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChainDTO, NodeDTO, SubscriptionDTO, SubscriptionPreviewDTO } from '@/api/types';
+import { AuthProvider } from '@/modules/auth';
 import { renderWithProviders } from '@/test/testUtils';
 import { subscriptionsApi } from '../api/subscriptions.queries';
 import { SubscriptionDeliveryDrawer } from '../ui/SubscriptionDeliveryDrawer';
@@ -450,5 +451,50 @@ describe('SubscriptionDeliveryDrawer', () => {
 
     const primaryBtn = await screen.findByRole('button', { name: /Primary/i });
     expect(primaryBtn).not.toHaveTextContent('tok_secret_rel_01');
+  });
+
+  it('shows localized read-only notice for Viewer accounts without calling GET /subscriptions/{id}/subscription', async () => {
+    const maskedSub = makeSub({
+      sub_token: '',
+      sub_url: '',
+      mirror_urls: [],
+      vless_uuid: '',
+      chains: [
+        {
+          chain_id: 1,
+          chain_name: 'eu-xhttp-relay',
+          chain_label: 'EU Relay',
+          client_uuid: '',
+        },
+      ],
+    });
+    const getSpy = vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(maskedSub);
+    const linksSpy = vi.spyOn(subscriptionsApi, 'links').mockResolvedValue(makePreview());
+
+    renderWithProviders(
+      <AuthProvider
+        skipInitialBoot
+        initialAdmin={{ id: 5, username: 'audit-viewer', role: 'viewer', totp_enabled: false }}
+      >
+        <SubscriptionDeliveryDrawer
+          open
+          onOpenChange={vi.fn()}
+          subscriptionId={maskedSub.id}
+          initialSubscription={maskedSub}
+          chains={sampleChains}
+          nodes={sampleNodes}
+          onEditSubscription={vi.fn()}
+        />
+      </AuthProvider>,
+    );
+
+    const restrictedBanner = await screen.findByTestId('delivery-viewer-restricted');
+    expect(restrictedBanner).toHaveTextContent('Subscription credentials restricted');
+    expect(screen.getByText('eu-xhttp-relay')).toBeInTheDocument();
+    expect(screen.queryByText(/client_uuid:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Subscription' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rotate Token' })).not.toBeInTheDocument();
+    expect(linksSpy).not.toHaveBeenCalled();
+    expect(getSpy).toHaveBeenCalled();
   });
 });

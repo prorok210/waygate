@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/store"
+	clustersync "github.com/prorok210/waygate/internal/sync"
 )
 
 func createAdminSessionWithRole(t *testing.T, env *testEnv, username, password, role string) (*auth.AdminIdentity, *clientSession) {
@@ -44,8 +46,10 @@ func createAdminSessionWithRole(t *testing.T, env *testEnv, username, password, 
 }
 
 func TestRBACRouteMatrixAndLastOwnerAndViewerMasking(t *testing.T) {
+	mockNodes := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.AllowUnsafeRawConfig = true
+		cfg.Nodes = mockNodes
 	})
 
 	ownerSess := env.fastLogin(t)
@@ -84,6 +88,22 @@ func TestRBACRouteMatrixAndLastOwnerAndViewerMasking(t *testing.T) {
 	require.NoError(t, json.Unmarshal(nodeRec.Body.Bytes(), &nodeDTO))
 	nodeIDStr := strconv.FormatInt(nodeDTO.ID, 10)
 	subIDStr := strconv.FormatInt(subDTO.ID, 10)
+	userIDStr := strconv.FormatInt(userDTO.ID, 10)
+
+	// Attach a chain to the subscription so we also verify chains[].client_uuid masking on GET /api/v1/users/{id}.
+	rbacChain := &store.Chain{
+		Name:       "rbac-chain",
+		EntryPort:  8443,
+		EgressMode: "direct",
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nodeDTO.ID},
+		},
+	}
+	require.NoError(t, env.st.CreateChain(context.Background(), rbacChain))
+	require.NoError(t, env.st.SetSubscriptionChains(context.Background(), subDTO.ID, []store.SubscriptionChain{
+		{ChainID: rbacChain.ID, ClientUUID: subDTO.VLESSUUID},
+	}))
 
 	// Create operator and viewer accounts via POST /api/v1/admins with explicit roles.
 	opAdmin, opSess := createAdminSessionWithRole(t, env, "rbac-op", "OperatorPass#987654", auth.RoleOperator)
@@ -128,6 +148,30 @@ func TestRBACRouteMatrixAndLastOwnerAndViewerMasking(t *testing.T) {
 	assert.Empty(t, vwSubDTO.SubToken)
 	assert.Empty(t, vwSubDTO.VLESSUUID)
 
+	// GET /api/v1/users/{id} must also mask all nested subscription secrets and chains[].client_uuid for viewers.
+	vwUserRec := env.doReq(http.MethodGet, "/api/v1/users/"+userIDStr, nil, vwSess)
+	require.Equal(t, http.StatusOK, vwUserRec.Code)
+	var vwUserDetail UserDetailDTO
+	require.NoError(t, json.Unmarshal(vwUserRec.Body.Bytes(), &vwUserDetail))
+	require.Len(t, vwUserDetail.Subscriptions, 1)
+	assert.Empty(t, vwUserDetail.Subscriptions[0].SubToken)
+	assert.Empty(t, vwUserDetail.Subscriptions[0].SubURL)
+	assert.Empty(t, vwUserDetail.Subscriptions[0].MirrorURLs)
+	assert.Empty(t, vwUserDetail.Subscriptions[0].VLESSUUID)
+	require.Len(t, vwUserDetail.Subscriptions[0].Chains, 1)
+	assert.Empty(t, vwUserDetail.Subscriptions[0].Chains[0].ClientUUID)
+
+	// Operator still receives unmasked nested subscription secrets on GET /api/v1/users/{id}.
+	opUserRec := env.doReq(http.MethodGet, "/api/v1/users/"+userIDStr, nil, opSess)
+	require.Equal(t, http.StatusOK, opUserRec.Code)
+	var opUserDetail UserDetailDTO
+	require.NoError(t, json.Unmarshal(opUserRec.Body.Bytes(), &opUserDetail))
+	require.Len(t, opUserDetail.Subscriptions, 1)
+	assert.NotEmpty(t, opUserDetail.Subscriptions[0].SubToken)
+	assert.NotEmpty(t, opUserDetail.Subscriptions[0].VLESSUUID)
+	require.Len(t, opUserDetail.Subscriptions[0].Chains, 1)
+	assert.NotEmpty(t, opUserDetail.Subscriptions[0].Chains[0].ClientUUID)
+
 	assertForbidden := func(method, path string, body any, sess *clientSession) {
 		t.Helper()
 		rec := env.doReq(method, path, body, sess)
@@ -170,10 +214,25 @@ func TestRBACRouteMatrixAndLastOwnerAndViewerMasking(t *testing.T) {
 	assertForbidden(http.MethodPost, "/api/v1/providers/zones", map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "tok"}}, opSess)
 	assertForbidden(http.MethodPost, "/api/v1/nodes/"+nodeIDStr+"/config/reveal-secrets", nil, opSess)
 
-	// Even with step-up active, operator cannot set config_mode="raw".
+	// Even with step-up active, operator cannot set config_mode="raw" or preview with reveal_secrets=true.
 	stepUpOp := env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]string{"password": "OperatorPass#987654"}, opSess)
 	require.Equal(t, http.StatusOK, stepUpOp.Code)
 	assertForbidden(http.MethodPatch, "/api/v1/nodes/"+nodeIDStr, map[string]any{"config_mode": "raw"}, opSess)
+	assertForbidden(http.MethodPost, "/api/v1/nodes/"+nodeIDStr+"/config/preview", map[string]any{"reveal_secrets": true}, opSess)
+
+	// Operator CAN preview node config when reveal_secrets=false.
+	mockNodes.EXPECT().PreviewNodeConfig(mock.Anything, nodeDTO.ID, clustersync.NodeConfigCandidate{
+		RevealSecrets: false,
+	}).Return(&clustersync.NodeConfigPreview{
+		NodeID:         nodeDTO.ID,
+		CoreType:       "xray",
+		ConfigMode:     "managed",
+		RenderedConfig: `{"inbounds":[]}`,
+		RenderedHash:   "sha256:test",
+		SecretsMasked:  true,
+	}, nil).Once()
+	opPreviewRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+nodeIDStr+"/config/preview", map[string]any{"reveal_secrets": false}, opSess)
+	assert.Equal(t, http.StatusOK, opPreviewRec.Code, "operator preview without reveal_secrets should succeed: %s", opPreviewRec.Body.String())
 
 	// --- OWNER & LAST-OWNER INVARIANT CHECKS ---
 	// 1. Owner cannot demote the sole remaining owner (409 conflict).

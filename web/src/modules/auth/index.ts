@@ -1,10 +1,11 @@
 export { authMutations } from './api/auth.mutations';
 export { authApi, authKeys, authQueries } from './api/auth.queries';
-export { AuthProvider, useAuth } from './hooks/AuthContext';
+export { AuthProvider, useAuth, useOptionalAuth } from './hooks/AuthContext';
 export type {
   AuthContextValue,
   AuthProviderProps,
   AuthStatus,
+  OptionalAuthState,
   TotpChallengeState,
 } from './hooks/AuthContext';
 export { useSignIn } from './hooks/useSignIn';

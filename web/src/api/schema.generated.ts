@@ -64,7 +64,7 @@ export type paths = {
         put?: never;
         /**
          * Reset an admin account password
-         * @description Requires either an active step-up verification window or inline acting admin `current_password` (and `totp_code` or recovery code when TOTP is enabled). Revokes all active sessions and TOTP challenges of the target admin.
+         * @description Requires the `owner` role (`403 forbidden`) and either an active step-up verification window or inline acting admin `current_password` (and `totp_code` or recovery code when TOTP is enabled). Revokes all active sessions and TOTP challenges and immediately disconnects active SSE streams of the target admin.
          */
         post: operations["resetAdminPassword"];
         delete?: never;
@@ -999,7 +999,7 @@ export type paths = {
         get: operations["getNodeConfig"];
         /**
          * Update node core type, config mode, core config, or template/raw payload
-         * @description Updates node core settings and optionally applies them to the agent. Using `config_mode: "raw"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise) and an active step-up verification window (`403 step_up_required`).
+         * @description Updates node core settings and optionally applies them to the agent. Using `config_mode: "raw"` requires the `owner` role (`403 forbidden`), opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise), and an active step-up verification window (`403 step_up_required`).
          */
         put: operations["updateNodeConfig"];
         post?: never;
@@ -1020,7 +1020,7 @@ export type paths = {
         put?: never;
         /**
          * Preview candidate core wire config without persisting changes
-         * @description Renders a candidate core config preview without mutating persisted state. Using `config_mode: "raw"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise), and `reveal_secrets: true` requires an active step-up verification window (`403 step_up_required`).
+         * @description Renders a candidate core config preview without mutating persisted state. Using `config_mode: "raw"` requires the `owner` role (`403 forbidden`) and opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise); setting `reveal_secrets: true` requires the `owner` role (`403 forbidden`) and an active step-up verification window (`403 step_up_required`).
          */
         post: operations["previewNodeConfig"];
         delete?: never;
@@ -1057,7 +1057,7 @@ export type paths = {
         put?: never;
         /**
          * Reveal unredacted node core config, private keys, and templates
-         * @description Requires an active step-up verification window and always records a `node.config.reveal_secrets` audit event. Response carries `Cache-Control: no-store`.
+         * @description Requires the `owner` role (`403 forbidden`), an active step-up verification window (`403 step_up_required`), and always records a `node.config.reveal_secrets` audit event. Response carries `Cache-Control: no-store`.
          */
         post: operations["revealNodeConfigSecrets"];
         delete?: never;
@@ -1784,7 +1784,12 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get a VPN user account with summary metrics and owned subscriptions */
+        /**
+         * Get a VPN user account with summary metrics and owned subscriptions
+         * @description Returns user account details and owned subscriptions. For `viewer` role accounts, secret
+         *     subscription credentials (`subscriptions[].sub_token`, `sub_url`, `mirror_urls`,
+         *     `vless_uuid`, and `chains[].client_uuid`) are masked.
+         */
         get: operations["getUser"];
         put?: never;
         post?: never;
@@ -3452,7 +3457,7 @@ export type components = {
             name: string;
         };
         /**
-         * @description Node configuration mode. `raw` mode is disabled by default (`403 raw_config_disabled` unless `allow_unsafe_raw_config` is enabled), and raw config mutations require an active step-up verification window (`403 step_up_required`).
+         * @description Node configuration mode. `raw` mode is disabled by default (`403 raw_config_disabled` unless `allow_unsafe_raw_config` is enabled), requires the `owner` role (`403 forbidden`), and raw config mutations require an active step-up verification window (`403 step_up_required`).
          * @enum {string}
          */
         NodeConfigMode: "managed" | "template" | "raw";
@@ -4783,7 +4788,7 @@ export type components = {
         };
         SSESessionExpiredEvent: {
             /**
-             * @description Reason the SSE stream was closed (for example `session_expired`, `session_rotated`, `logout`, `session_revoked`, `password_changed`, `password_reset`, `role_changed`, or `admin_deleted`).
+             * @description Reason the SSE stream was closed (for example `session_expired`, `session_rotated`, `logout`, `session_revoked`, `password_changed`, `password_reset`, `totp_enabled`, `totp_disabled`, `role_changed`, or `admin_deleted`).
              * @example session_expired
              */
             reason: string;

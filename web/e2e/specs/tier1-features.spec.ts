@@ -3330,7 +3330,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('option', { name: 'Viewer', exact: true }).click();
       await expectToast(page, 'Role updated');
 
-      // Verify viewer experience: read-only banner, no Admin Accounts nav, Viewer badge on /account, owner-only /settings/admins, 403 on mutations
+      // Seed a user + subscription so viewer masking & delivery drawer read-only UX are verified end-to-end
+      const seededUser = await apiSeed.createUser(api, { username: uniqueSuffix('rbac-sub-user') });
+      const seededSub = await apiSeed.createSubscription(api, seededUser.id, {
+        name: uniqueSuffix('rbac-sub'),
+      });
+
+      // Verify viewer experience: read-only banner, no Admin Accounts nav, Viewer badge on /account, owner-only /settings/admins,
+      // masked GET /api/v1/users/{id}, 403 on mutations, and ZERO 403 browser responses across settings & delivery drawer
       const viewerApi = new ApiTestClient(harness.baseURL);
       await loginViaAPI(viewerApi, viewerName, viewerPass);
       const viewerMutate = await viewerApi.requestRaw('POST', '/api/v1/users', {
@@ -3338,19 +3345,61 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       });
       expect(viewerMutate.status).toBe(403);
 
-      await page.context().clearCookies();
-      await attachAuthenticatedSession(page, viewerApi);
-      await page.goto(`${harness.baseURL}/account`);
-      await expect(page.getByTestId('viewer-readonly-banner')).toBeVisible();
-      await expect(page.getByTestId('account-role-badge')).toHaveText('Viewer');
-      await expect(
-        page
-          .getByRole('complementary', { name: 'Sidebar rail' })
-          .getByRole('link', { name: 'Admin Accounts' }),
-      ).toHaveCount(0);
+      const viewerUserDetail = await viewerApi.get<{
+        subscriptions?: Array<{
+          id: number;
+          sub_token?: string;
+          sub_url?: string;
+          vless_uuid?: string;
+        }>;
+      }>(`/api/v1/users/${seededUser.id}`);
+      const maskedSub = viewerUserDetail.subscriptions?.find((item) => item.id === seededSub.id);
+      expect(maskedSub).toBeDefined();
+      expect(maskedSub?.sub_token ?? '').toBe('');
+      expect(maskedSub?.sub_url ?? '').toBe('');
+      expect(maskedSub?.vless_uuid ?? '').toBe('');
 
-      await page.goto(`${harness.baseURL}/settings/admins`);
-      await expect(page.getByText('Owner role required')).toBeVisible();
+      const viewer403Responses: string[] = [];
+      const onResponse = (res: { status: () => number; url: () => string }) => {
+        if (res.status() === 403) {
+          viewer403Responses.push(res.url());
+        }
+      };
+      page.on('response', onResponse);
+
+      try {
+        await page.context().clearCookies();
+        await attachAuthenticatedSession(page, viewerApi);
+        await page.goto(`${harness.baseURL}/account`);
+        await expect(page.getByTestId('viewer-readonly-banner')).toBeVisible();
+        await expect(page.getByTestId('account-role-badge')).toHaveText('Viewer');
+        await expect(
+          page
+            .getByRole('complementary', { name: 'Sidebar rail' })
+            .getByRole('link', { name: 'Admin Accounts' }),
+        ).toHaveCount(0);
+
+        await page.goto(`${harness.baseURL}/settings?tab=sub-page`);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.locator('#settings-tab-sub-page')).toHaveAttribute('aria-selected', 'true');
+
+        await page.goto(`${harness.baseURL}/users`);
+        const seededUserRow = page.locator('tbody tr', { hasText: seededUser.username });
+        await expect(seededUserRow).toBeVisible();
+        await seededUserRow.getByText('1 / 1 active').click();
+        const expanded = page.locator('table').getByTestId('user-expanded-subscriptions');
+        await expect(expanded).toBeVisible();
+        await expanded.getByRole('button', { name: 'Delivery & QR' }).click();
+        await expect(page.getByTestId('delivery-viewer-restricted')).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Edit Subscription' })).toHaveCount(0);
+        await page.keyboard.press('Escape');
+
+        await page.goto(`${harness.baseURL}/settings/admins`);
+        await expect(page.getByText('Owner role required')).toBeVisible();
+        expect(viewer403Responses).toEqual([]);
+      } finally {
+        page.off('response', onResponse);
+      }
       assertNoErrors();
     });
 

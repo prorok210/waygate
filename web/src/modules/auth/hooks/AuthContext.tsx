@@ -79,6 +79,7 @@ function captureReturnUrl(): string | null {
 export interface AuthProviderProps {
   children: ReactNode;
   skipInitialBoot?: boolean;
+  initialAdmin?: AdminIdentity | null;
   onSyncWarning?: (warning: string) => void;
   onSessionCleared?: () => void;
 }
@@ -86,12 +87,17 @@ export interface AuthProviderProps {
 export function AuthProvider({
   children,
   skipInitialBoot = false,
+  initialAdmin = null,
   onSyncWarning,
   onSessionCleared,
 }: AuthProviderProps) {
-  const initialStatus: AuthStatus = skipInitialBoot ? 'unauthenticated' : 'booting';
+  const initialStatus: AuthStatus = initialAdmin
+    ? 'authenticated'
+    : skipInitialBoot
+      ? 'unauthenticated'
+      : 'booting';
   const [status, setStatus] = useState<AuthStatus>(initialStatus);
-  const [admin, setAdmin] = useState<AdminIdentity | null>(null);
+  const [admin, setAdmin] = useState<AdminIdentity | null>(initialAdmin);
   const [csrfToken, setCsrfTokenState] = useState<string | null>(null);
   const [totpChallenge, setTotpChallengeState] = useState<TotpChallengeState | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -385,4 +391,53 @@ export function useAuth(): AuthContextValue {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return ctx;
+}
+
+export interface OptionalAuthState {
+  admin: AdminIdentity | null;
+  role: AdminRole | null;
+  isOwner: boolean;
+  isOperator: boolean;
+  isViewer: boolean;
+  canMutate: boolean;
+}
+
+const DEFAULT_OPTIONAL_AUTH: OptionalAuthState = {
+  admin: null,
+  role: null,
+  isOwner: true,
+  isOperator: true,
+  isViewer: false,
+  canMutate: true,
+};
+
+const BOOTING_OPTIONAL_AUTH: OptionalAuthState = {
+  admin: null,
+  role: null,
+  isOwner: false,
+  isOperator: false,
+  isViewer: false,
+  canMutate: false,
+};
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useOptionalAuth(): OptionalAuthState {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    return DEFAULT_OPTIONAL_AUTH;
+  }
+  if (ctx.status === 'booting') {
+    return BOOTING_OPTIONAL_AUTH;
+  }
+  if (!ctx.admin) {
+    return DEFAULT_OPTIONAL_AUTH;
+  }
+  return {
+    admin: ctx.admin,
+    role: ctx.role,
+    isOwner: ctx.isOwner,
+    isOperator: ctx.isOperator,
+    isViewer: ctx.isViewer,
+    canMutate: ctx.canMutate,
+  };
 }

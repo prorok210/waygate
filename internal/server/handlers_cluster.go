@@ -1899,6 +1899,11 @@ func (s *Server) routeUserByID(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err, "user not found", "")
 			return
 		}
+		if !auth.RoleAtLeast(ac.Admin.Role, auth.RoleOperator) {
+			for i := range detail.Subscriptions {
+				detail.Subscriptions[i] = maskSubscriptionDTOForViewer(detail.Subscriptions[i])
+			}
+		}
 		writeJSON(w, http.StatusOK, detail)
 	case http.MethodPatch:
 		s.handlePatchUser(w, r, ac, id)

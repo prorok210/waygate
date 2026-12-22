@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -132,19 +133,18 @@ func runCryptoRotateKey(
 	}
 	defer func() { _ = st.Close() }()
 
-	if opts.inPlace && !opts.dryRun {
-		backupPath := fmt.Sprintf("%s.prev.%s", masterPath, oldBox.KeyID())
-		if err := crypto.SaveKeyAtomic(backupPath, oldKeyBytes); err != nil {
-			return fmt.Errorf("write previous master key backup %s: %w", backupPath, err)
-		}
-	}
-
-	report, err := st.RotateEncryptionKey(ctx, oldBox, newBox, store.RotateKeyOptions{DryRun: opts.dryRun})
+	staged, err := stageRotationKeyFiles(opts, masterPath, oldBox.KeyID(), oldKeyBytes, newBox.KeyID(), newKeyBytes, createdNewKeyFile)
 	if err != nil {
 		return err
 	}
 
-	if err := finalizeRotatedKeyFiles(opts, masterPath, newKeyBytes, createdNewKeyFile); err != nil {
+	report, err := st.RotateEncryptionKey(ctx, oldBox, newBox, store.RotateKeyOptions{DryRun: opts.dryRun})
+	if err != nil {
+		cleanupStagedRotationKeyFiles(staged)
+		return err
+	}
+
+	if err := finalizeRotatedKeyFiles(opts, masterPath, staged); err != nil {
 		return err
 	}
 
@@ -240,20 +240,73 @@ func prepareNewRotationBox(opts rotateKeyCLIOptions, currentKey []byte) (*crypto
 	return box, keyBytes, strings.TrimSpace(opts.newKeyFile) != "", nil
 }
 
-func finalizeRotatedKeyFiles(opts rotateKeyCLIOptions, masterPath string, newKeyBytes []byte, createdNewKeyFile bool) error {
+type stagedRotationKeyFiles struct {
+	backupPath        string
+	stagedNewPath     string
+	createdNewKeyFile string
+}
+
+// stageRotationKeyFiles durably persists the newly generated key (and backup for --in-place)
+// with 0600 permissions, O_NOFOLLOW, and fsync BEFORE mutating the database so a crash or
+// I/O failure after DB commit can never orphan the database without its new key on disk.
+func stageRotationKeyFiles(
+	opts rotateKeyCLIOptions,
+	masterPath string,
+	oldKeyID string,
+	oldKeyBytes []byte,
+	newKeyID string,
+	newKeyBytes []byte,
+	createdNewKeyFile bool,
+) (stagedRotationKeyFiles, error) {
 	if opts.dryRun {
-		return nil
+		return stagedRotationKeyFiles{}, nil
 	}
 	if opts.inPlace {
-		if err := crypto.SaveKeyAtomic(masterPath, newKeyBytes); err != nil {
-			return fmt.Errorf("replace master key %s (database already rotated; recover from backup or write key manually): %w", masterPath, err)
+		backupPath := fmt.Sprintf("%s.prev.%s", masterPath, oldKeyID)
+		if err := crypto.SaveKeyAtomic(backupPath, oldKeyBytes); err != nil {
+			return stagedRotationKeyFiles{}, fmt.Errorf("write previous master key backup %s: %w", backupPath, err)
 		}
-		return nil
+		stagedNewPath := fmt.Sprintf("%s.new.%s", masterPath, newKeyID)
+		if err := crypto.SaveKeyAtomic(stagedNewPath, newKeyBytes); err != nil {
+			return stagedRotationKeyFiles{}, fmt.Errorf("stage new master key %s: %w", stagedNewPath, err)
+		}
+		return stagedRotationKeyFiles{
+			backupPath:    backupPath,
+			stagedNewPath: stagedNewPath,
+		}, nil
 	}
 	if createdNewKeyFile {
 		if err := crypto.SaveKeyAtomic(opts.newKeyFile, newKeyBytes); err != nil {
-			return fmt.Errorf("save new master key %s (database already rotated): %w", opts.newKeyFile, err)
+			return stagedRotationKeyFiles{}, fmt.Errorf("stage new master key %s: %w", opts.newKeyFile, err)
 		}
+		return stagedRotationKeyFiles{createdNewKeyFile: opts.newKeyFile}, nil
+	}
+	return stagedRotationKeyFiles{}, nil
+}
+
+func cleanupStagedRotationKeyFiles(staged stagedRotationKeyFiles) {
+	if staged.stagedNewPath != "" {
+		_ = os.Remove(staged.stagedNewPath)
+	}
+	if staged.createdNewKeyFile != "" {
+		_ = os.Remove(staged.createdNewKeyFile)
+	}
+}
+
+func finalizeRotatedKeyFiles(opts rotateKeyCLIOptions, masterPath string, staged stagedRotationKeyFiles) error {
+	if opts.dryRun || !opts.inPlace {
+		return nil
+	}
+	if info, lerr := os.Lstat(masterPath); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("refusing to replace symlink master key %s (database already rotated; staged new key preserved at %s)", masterPath, staged.stagedNewPath)
+	}
+	if err := os.Rename(staged.stagedNewPath, masterPath); err != nil {
+		return fmt.Errorf("promote staged master key %s to %s (database already rotated; move %s to %s manually): %w",
+			staged.stagedNewPath, masterPath, staged.stagedNewPath, masterPath, err)
+	}
+	if dir, err := os.Open(filepath.Dir(masterPath)); err == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
 	}
 	return nil
 }

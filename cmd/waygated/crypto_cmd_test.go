@@ -93,6 +93,9 @@ func TestCLICryptoRotateKeyEndToEnd(t *testing.T) {
 	backupPath := newKeyPath + ".prev." + newBox.KeyID()
 	_, err = os.Lstat(backupPath)
 	require.NoError(t, err)
+	stagedMatches, err := filepath.Glob(newKeyPath + ".new.*")
+	require.NoError(t, err)
+	assert.Empty(t, stagedMatches, "staged .new.<kid> key file must be atomically promoted and not left behind")
 
 	finalKey, err := crypto.LoadKey(newKeyPath)
 	require.NoError(t, err)
@@ -109,6 +112,76 @@ func TestCLICryptoRotateKeyEndToEnd(t *testing.T) {
 	plain, err = finalBox.DecryptStringV2(gotProv.ConfigEnc, store.AADProviderConfig(prov.ID))
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"api_token":"secret-cf"}`, plain)
+}
+
+func TestCLICryptoRotateKeyCrashSafeStaging(t *testing.T) {
+	lookupEnv, dsn := testDBEnv(t, nil)
+	tmpDir := t.TempDir()
+	require.NoError(t, os.Chmod(tmpDir, 0o700))
+	masterKeyPath := filepath.Join(tmpDir, "master.key")
+	cfgPath := filepath.Join(tmpDir, "waygated.json")
+
+	oldKey, err := crypto.LoadOrCreateKey(masterKeyPath)
+	require.NoError(t, err)
+	oldBox, err := crypto.NewBox(oldKey)
+	require.NoError(t, err)
+
+	cfgBytes, err := json.Marshal(map[string]any{
+		"master_key_path": masterKeyPath,
+		"pki_dir":         filepath.Join(tmpDir, "pki"),
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(cfgPath, cfgBytes, 0o600))
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, store.OpenOptions{DSN: dsn, AutoMigrate: true})
+	require.NoError(t, err)
+	enc, err := oldBox.EncryptString(`{"api_token":"crash-safe-secret"}`)
+	require.NoError(t, err)
+	prov := &store.Provider{Name: "cf-stage-test", Kind: "cloudflare", Category: "dns", ConfigEnc: enc}
+	require.NoError(t, st.CreateProvider(ctx, prov))
+	require.NoError(t, st.Close())
+
+	// 1. Staging failure (--new-key-file pointing at a symlink) aborts BEFORE rotating DB.
+	symlinkTarget := filepath.Join(tmpDir, "real-target.key")
+	symlinkNewKey := filepath.Join(tmpDir, "symlink-new.key")
+	require.NoError(t, os.Symlink(symlinkTarget, symlinkNewKey))
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"crypto", "rotate-key", "--config", cfgPath, "--new-key-file", symlinkNewKey}, nil, &stdout, &stderr, lookupEnv)
+	require.NotEqual(t, 0, code, "rotation must abort when staging target is a symlink")
+
+	// DB must remain untouched and decryptable with the original key.
+	st, err = store.Open(ctx, store.OpenOptions{DSN: dsn, AutoMigrate: false})
+	require.NoError(t, err)
+	gotProv, err := st.GetProviderByID(ctx, prov.ID)
+	require.NoError(t, err)
+	assert.Equal(t, enc, gotProv.ConfigEnc, "DB ciphertext must be untouched after staging failure")
+	plain, err := crypto.DecryptField(oldBox, gotProv.ConfigEnc, store.AADProviderConfig(prov.ID))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"api_token":"crash-safe-secret"}`, plain)
+
+	// 2. DB failure cleans up staged .new.<kid> file cleanly while leaving DB untouched.
+	badProv := &store.Provider{Name: "cf-corrupt", Kind: "cloudflare", Category: "dns", ConfigEnc: "v2:deadbeef:not-valid-base64!!!"}
+	require.NoError(t, st.CreateProvider(ctx, badProv))
+	require.NoError(t, st.Close())
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"crypto", "rotate-key", "--config", cfgPath, "--in-place"}, nil, &stdout, &stderr, lookupEnv)
+	require.NotEqual(t, 0, code, "rotation must fail on corrupt DB ciphertext")
+
+	stagedMatches, err := filepath.Glob(masterKeyPath + ".new.*")
+	require.NoError(t, err)
+	assert.Empty(t, stagedMatches, "staged .new.<kid> key file must be removed when DB rotation rolls back")
+
+	// 3. Post-commit finalize error reports the exact stagedNewPath for operator recovery.
+	missingStaged := filepath.Join(tmpDir, "master.key.new.aabbccdd")
+	err = finalizeRotatedKeyFiles(rotateKeyCLIOptions{inPlace: true}, masterKeyPath, stagedRotationKeyFiles{
+		stagedNewPath: missingStaged,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), missingStaged)
 }
 
 func TestWarnInsecureRemotePostgresDSN(t *testing.T) {

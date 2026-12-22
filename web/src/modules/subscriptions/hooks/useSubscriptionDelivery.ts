@@ -12,6 +12,7 @@ import type {
 import { sanitizeSvgToDataUri } from '@/common/sanitizeSvg';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { subscriptionsApi, subscriptionsKeys } from '../api/subscriptions.queries';
 import { buildDerivedFormatUrl, detectBoundChainUsesXhttp } from '../model/formatters';
 
@@ -88,6 +89,7 @@ export function useSubscriptionDelivery({
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
+  const { canMutate, isViewer } = useOptionalAuth();
 
   const [activeTab, setActiveTab] = useState<DeliveryFormatTab>('vless');
   const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false);
@@ -120,7 +122,7 @@ export function useSubscriptionDelivery({
   const linksQuery = useQuery<SubscriptionPreviewDTO>({
     queryKey: subscriptionsKeys.links(subscriptionId ?? 0),
     queryFn: () => subscriptionsApi.links(subscriptionId!),
-    enabled,
+    enabled: enabled && canMutate,
   });
 
   const sub = subQuery.data ?? (initialSubscription?.id === subscriptionId ? initialSubscription : undefined);
@@ -275,7 +277,7 @@ export function useSubscriptionDelivery({
   });
 
   const quickAction = (() => {
-    if (!sub || sub.user_status !== 'active') return undefined;
+    if (!canMutate || !sub || sub.user_status !== 'active') return undefined;
     if (sub.status === 'disabled') {
       return {
         label: t('common.enable'),
@@ -322,11 +324,13 @@ export function useSubscriptionDelivery({
     setRotateConfirmOpen,
     copiedKey,
     handleCopy,
+    canViewLinks: canMutate,
+    isViewer,
     subLoading: subQuery.isLoading && !sub,
     subErrorMessage,
     retrySub: () => void subQuery.refetch(),
-    linksLoading: linksQuery.isLoading,
-    linksErrorMessage,
+    linksLoading: canMutate && linksQuery.isLoading,
+    linksErrorMessage: canMutate ? linksErrorMessage : null,
     retryLinks: () => void linksQuery.refetch(),
     quickAction,
     rotating: rotateMutation.isPending,
