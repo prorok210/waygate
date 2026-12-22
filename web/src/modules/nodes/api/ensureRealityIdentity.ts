@@ -1,5 +1,5 @@
 import type { NodeDTO, PatchNodeRequest } from '@/api/types';
-import { supportsRealityIdentityCore } from '../model/workbenchValidation';
+import { supportsRealityIdentityCore } from '../model/nodeValidation';
 import { nodesApi } from './nodes.queries';
 
 /**

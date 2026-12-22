@@ -9,7 +9,7 @@ import { nodesApi, validateAgentAddr, validateProviderMetaEntry } from '@/module
 import { providersApi } from '@/modules/providers';
 import { NodesPage } from '@/pages/NodesPage';
 import { selectRadixOption } from '@/test/testUtils';
-import { SAMPLE_CORES, makeChain, makeNode, renderWithProviders } from './testHelpers';
+import { SAMPLE_CORES, makeChain, makeNode, renderWithProviders } from '@/test/nodeTestHelpers';
 
 function LocationProbe() {
   const loc = useLocation();

@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError, apiClient, configureApiClient, setCsrfToken } from '@/api/client';
 import { I18nProvider } from '@/i18n';
-import { nodesApi } from '@/modules/nodes/api/nodes.queries';
+import { nodesApi } from '@/modules/nodes';
 import { AuthProvider, useAuth } from '../hooks/AuthContext';
 import { StepUpDialog } from '../ui/StepUpDialog';
 

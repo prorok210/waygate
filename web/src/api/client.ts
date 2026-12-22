@@ -1,4 +1,6 @@
+import createClient from 'openapi-fetch';
 import { ApiError, ByteBudgetError, parseErrorEnvelope, parseRetryAfter } from './errors';
+import type { paths } from './schema.generated';
 import {
   notifySyncWarningHandlers,
   registerSyncWarningHandler,
@@ -12,6 +14,8 @@ export { registerSyncWarningHandler, type SyncWarningHandler };
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
 
+const SYNTHETIC_ORIGIN = 'http://waygate.local';
+
 const PUBLIC_AUTH_PATHS = new Set(['/api/v1/auth/login', '/api/v1/auth/totp']);
 const CSRF_SYNC_PATHS = new Set([
   '/api/v1/auth/login',
@@ -23,6 +27,7 @@ const CSRF_SYNC_PATHS = new Set([
 ]);
 
 const utf8Encoder = new TextEncoder();
+const responsePathMap = new WeakMap<Response, string>();
 
 export function getUtf8ByteLength(value: string | unknown): number {
   const raw = typeof value === 'string' ? value : JSON.stringify(value);
@@ -90,6 +95,17 @@ function normalizePath(path: string): string {
   return idx >= 0 ? path.slice(0, idx) : path;
 }
 
+function toRelativePath(rawUrl: string): string {
+  if (!rawUrl) return '';
+  if (rawUrl.startsWith('/')) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return rawUrl;
+  }
+}
+
 function isUnsafeMethod(method: string): boolean {
   const upper = method.toUpperCase();
   return upper === 'POST' || upper === 'PUT' || upper === 'PATCH' || upper === 'DELETE';
@@ -149,24 +165,24 @@ async function refreshCsrfToken(): Promise<string> {
   return inflightCsrfRefresh;
 }
 
-export interface RequestOptions {
+export type RequestOptions = {
   signal?: AbortSignal;
   maxBodyBytes?: number;
   headers?: Record<string, string>;
-}
+};
 
 interface ExecuteRetryState {
   csrfRetried?: boolean;
   stepUpRetried?: boolean;
 }
 
-async function executeRequest<T>(
+async function executeTransportFetch(
   method: string,
   path: string,
-  body?: unknown,
+  serializedBody: string | undefined,
   options: RequestOptions = {},
   retryState: ExecuteRetryState = {},
-): Promise<T> {
+): Promise<Response> {
   const normalizedPath = normalizePath(path);
   const isPublicAuth = PUBLIC_AUTH_PATHS.has(normalizedPath);
   const headers: Record<string, string> = {
@@ -174,11 +190,11 @@ async function executeRequest<T>(
     ...options.headers,
   };
 
-  let serializedBody: string | undefined;
-  if (body !== undefined) {
-    serializedBody = JSON.stringify(body);
+  if (serializedBody !== undefined) {
     assertByteBudget(serializedBody, options.maxBodyBytes ?? MAX_JSON_BODY_BYTES, 'Request payload');
-    headers['Content-Type'] = 'application/json';
+    if (!headers['Content-Type'] && !headers['content-type']) {
+      headers['Content-Type'] = 'application/json';
+    }
   }
 
   if (isUnsafeMethod(method) && !isPublicAuth && csrfTokenMemory) {
@@ -209,7 +225,10 @@ async function executeRequest<T>(
 
     if (res.status === 403 && apiErr.code === 'csrf_failed' && !retryState.csrfRetried && !isPublicAuth) {
       await refreshCsrfToken();
-      return executeRequest<T>(method, path, body, options, { ...retryState, csrfRetried: true });
+      return executeTransportFetch(method, path, serializedBody, options, {
+        ...retryState,
+        csrfRetried: true,
+      });
     }
 
     if (
@@ -222,12 +241,97 @@ async function executeRequest<T>(
     ) {
       const verified = await clientCallbacks.onStepUpRequired();
       if (verified) {
-        return executeRequest<T>(method, path, body, options, { ...retryState, stepUpRetried: true });
+        return executeTransportFetch(method, path, serializedBody, options, {
+          ...retryState,
+          stepUpRetried: true,
+        });
       }
     }
 
     throw apiErr;
   }
+
+  responsePathMap.set(res, path);
+  return res;
+}
+
+class WaygateRequest extends globalThis.Request {
+  readonly rawSerializedBody?: string;
+
+  constructor(input: RequestInfo | URL, init?: RequestInit) {
+    super(input, init);
+    if (typeof init?.body === 'string' && init.body.length > 0) {
+      this.rawSerializedBody = init.body;
+    }
+  }
+}
+
+function openApiTransportFetch(request: Request): Promise<Response> {
+  const relativePath = toRelativePath(request.url);
+  const headers: Record<string, string> = {};
+  request.headers.forEach((value, key) => {
+    const lower = key.toLowerCase();
+    if (lower === 'content-type') {
+      headers['Content-Type'] = value;
+    } else if (lower === 'accept') {
+      headers.Accept = value;
+    } else {
+      headers[key] = value;
+    }
+  });
+
+  const upperMethod = request.method.toUpperCase();
+  const maxBodyBytes = (request as Request & { maxBodyBytes?: number }).maxBodyBytes;
+  const transportOptions: RequestOptions = {
+    signal: request.signal,
+    headers,
+    maxBodyBytes,
+  };
+
+  if (request instanceof WaygateRequest) {
+    return executeTransportFetch(upperMethod, relativePath, request.rawSerializedBody, transportOptions);
+  }
+
+  if (upperMethod === 'GET' || upperMethod === 'HEAD') {
+    return executeTransportFetch(upperMethod, relativePath, undefined, transportOptions);
+  }
+
+  return request
+    .text()
+    .then((rawText) =>
+      executeTransportFetch(
+        upperMethod,
+        relativePath,
+        rawText.length > 0 ? rawText : undefined,
+        transportOptions,
+      ),
+    );
+}
+
+export const openapiClient = createClient<paths>({
+  baseUrl: SYNTHETIC_ORIGIN,
+  credentials: 'same-origin',
+  Request: WaygateRequest,
+  fetch: openApiTransportFetch,
+});
+
+export async function unwrapOpenApi<T>(
+  promise: Promise<{ data?: T; error?: unknown; response: Response }>,
+): Promise<T> {
+  const { data, response } = await promise;
+  const path = responsePathMap.get(response) ?? toRelativePath(response.url);
+  updateCsrfFromPayload(path, data);
+  return data as T;
+}
+
+async function executeRequest<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  options: RequestOptions = {},
+): Promise<T> {
+  const serializedBody = body !== undefined ? JSON.stringify(body) : undefined;
+  const res = await executeTransportFetch(method, path, serializedBody, options);
 
   if (res.status === 204) {
     return undefined as T;

@@ -6,7 +6,7 @@ function escapeCssAttrValue(value: string): string {
 
 /**
  * Selects an option by its underlying `value` (matching `data-option-value` on SelectItem)
- * on a custom Waygate `@ui-sdk/react/select` `Select` trigger (`role="combobox"`).
+ * on a custom Waygate `@base-ui/react` `Select` trigger (`role="combobox"`).
  */
 export async function selectRadixOption(page: Page, trigger: Locator, value: string): Promise<void> {
   await expect(trigger).toBeVisible();
@@ -22,7 +22,7 @@ export async function selectRadixOption(page: Page, trigger: Locator, value: str
 }
 
 /**
- * Selects an option by visible label/regex on a custom Waygate `@ui-sdk/react/select` trigger.
+ * Selects an option by visible label/regex on a custom Waygate `@base-ui/react` `Select` trigger.
  */
 export async function selectRadixOptionByLabel(
   page: Page,
@@ -42,14 +42,14 @@ export async function selectRadixOptionByLabel(
 }
 
 /**
- * Asserts the controlled value of a custom Waygate `@ui-sdk/react/select` trigger via `data-value`.
+ * Asserts the controlled value of a custom Waygate `@base-ui/react` `Select` trigger via `data-value`.
  */
 export async function expectRadixSelectValue(trigger: Locator, expectedValue: string): Promise<void> {
   await expect(trigger).toHaveAttribute('data-value', expectedValue);
 }
 
 /**
- * Reads the current underlying value (`data-value`) of a custom Waygate `@ui-sdk/react/select` trigger.
+ * Reads the current underlying value (`data-value`) of a custom Waygate `@base-ui/react` `Select` trigger.
  */
 export async function getRadixSelectValue(trigger: Locator): Promise<string> {
   return (await trigger.getAttribute('data-value')) ?? '';

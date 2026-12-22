@@ -140,6 +140,7 @@ export function useCreateAdminForm(
 
   useDirtyGuard({
     isDirty: open && isDirty,
+    scope: 'admin',
     message: t('admins.createDialog.dirtyGuard'),
   });
 

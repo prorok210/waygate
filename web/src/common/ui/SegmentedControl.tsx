@@ -1,9 +1,7 @@
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
-import {
-  SegmentedControl as SdkSegmentedControl,
-  SegmentedControlItem,
-} from '@ui-sdk/react/segmented-control';
+import { Radio } from '@base-ui/react/radio';
+import { RadioGroup } from '@base-ui/react/radio-group';
 import { cn } from '@/common/cn';
 import { PillLabel } from './Pill';
 
@@ -39,13 +37,14 @@ export function SegmentedControl<T extends string = string>({
   disabled = false,
   className,
 }: SegmentedControlProps<T>) {
+  const groupId = useId();
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const enabledIndices = options
     .map((opt, idx) => (!disabled && !opt.disabled ? idx : -1))
     .filter((idx) => idx >= 0);
 
-  const handleBoundaryKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+  const handleBoundaryKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (enabledIndices.length <= 1) return;
     if (event.key !== 'Home' && event.key !== 'End') return;
     const targetIdx = event.key === 'Home' ? enabledIndices[0] : enabledIndices[enabledIndices.length - 1];
@@ -60,15 +59,14 @@ export function SegmentedControl<T extends string = string>({
   };
 
   return (
-    <SdkSegmentedControl
+    <RadioGroup
       value={value}
       onValueChange={(next) => {
-        if (next !== null && next !== value) {
+        if (next !== null && next !== undefined && next !== value) {
           onValueChange(next as T);
         }
       }}
       disabled={disabled}
-      loop
       aria-label={ariaLabel}
       className={cn(
         variant === 'underline'
@@ -80,9 +78,13 @@ export function SegmentedControl<T extends string = string>({
       )}
     >
       {options.map((opt, idx) => (
-        <SegmentedControlItem
+        <Radio.Root
           key={opt.value}
-          ref={(el) => {
+          render={(props) => (
+            <button {...props} type="button" id={`${groupId}-${idx}`} aria-labelledby={undefined} />
+          )}
+          nativeButton
+          ref={(el: HTMLButtonElement | null) => {
             itemRefs.current[idx] = el;
           }}
           value={opt.value}
@@ -105,8 +107,8 @@ export function SegmentedControl<T extends string = string>({
           )}
         >
           {typeof opt.label === 'string' ? <PillLabel>{opt.label}</PillLabel> : opt.label}
-        </SegmentedControlItem>
+        </Radio.Root>
       ))}
-    </SdkSegmentedControl>
+    </RadioGroup>
   );
 }

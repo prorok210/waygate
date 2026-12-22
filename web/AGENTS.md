@@ -6,17 +6,17 @@ Frontend supplement to the root [`AGENTS.md`](../AGENTS.md) for all React/TypeSc
 
 `web/` is the Waygate administrative SPA console (EN / RU) covering cluster overview and telemetry, nodes (with host-native IP detection & drift remediation), multi-hop chains, external gateways, users and subscriptions, managed subscription mirrors, alerts, DNS providers, settings, administrators, and audit logs.
 
-**Tech Stack:** React 19, TypeScript 5.9, Vite, Tailwind CSS v4, `@ui-sdk/react`, TanStack Router / Query / Table / Form, Zod, Recharts, Lucide, `@dnd-kit`, Storybook 11, Vitest (jsdom + Browser Playwright), Playwright E2E, MSW v3.
+**Tech Stack:** React 19, TypeScript 5.9, Vite, Tailwind CSS v4, `@base-ui/react`, `openapi-fetch`, TanStack Router / Query / Form, `zod/mini`, custom SVG telemetry charts, Lucide, `@dnd-kit`, Storybook 11, Vitest (jsdom + Browser Playwright), Playwright E2E, MSW v3.
 
 ## Architecture
 
 Layered modular layout under `web/src/`:
 
-- `src/api/` — pure HTTP client (`client.ts`) and generated OpenAPI types (`schema.generated.ts`). Zero React or UI imports.
+- `src/api/` — typed `openapi-fetch` HTTP transport (`client.ts`), centralized query key factories (`queryKeys.ts`), SSE + fallback client (`sseClient.ts`, `dirtyGuards.ts`), and generated OpenAPI types (`schema.generated.ts`). Zero React or UI imports.
 - `src/common/` — domain-agnostic utilities, formatters, and shared hooks (`hooks/`).
-- `src/common/ui/` — design-system UI primitives. The sole layer permitted to import restricted UI vendor packages (`@ui-sdk/*`, `lucide-react`, `recharts`, `@tanstack/react-table`).
+- `src/common/ui/` — design-system UI primitives (including custom SVG `TelemetryChart` and `DataTable`). The sole layer permitted to import restricted UI vendor packages (`@base-ui/react`, `lucide-react`).
 - `src/i18n/` — EN / RU localization (`locales/en/`, `locales/ru/`) and language switcher (`LangSwitcher.tsx`).
-- `src/modules/<name>/` — 19 domain feature modules (`account`, `admins`, `alerts`, `audit`, `auth`, `chains`, `cluster`, `cores`, `gateways`, `ip`, `live`, `mirrors`, `nodes`, `overview`, `providers`, `settings`, `shell`, `subscriptions`, `users`), each structured as:
+- `src/modules/<name>/` — 21 domain feature modules (`account`, `admins`, `alerts`, `audit`, `auth`, `chains`, `cluster`, `cores`, `gateways`, `ip`, `live`, `mirrors`, `node-config`, `node-enrollment`, `nodes`, `overview`, `providers`, `settings`, `shell`, `subscriptions`, `users`), each structured as:
   - `model/` — pure domain logic, Zod validation schemas, and types (no React/TanStack/UI).
   - `api/` — API request functions (no React/UI).
   - `hooks/` — React Query/Form hooks and side effects.
@@ -49,7 +49,7 @@ Enforced automatically by `eslint` (`--max-warnings 0`), Prettier, `token-lint.m
 - Use `import type` for type-only imports (`@typescript-eslint/consistent-type-imports`); unused vars/params must be prefixed with `_`.
 - Add all user-facing strings to both `src/i18n/locales/en/` and `src/i18n/locales/ru/` — never hardcode UI copy.
 - Accompany new or modified UI components and screens with updated `*.stories.tsx` and tests.
-- **UI vendor confinement:** `@ui-sdk/*`, `lucide-react`, `recharts`, and `@tanstack/react-table` may be imported **only** in `src/common/ui/` (and tests/stories); `@dnd-kit/*` is permitted in interactive modules such as `chains`.
+- **UI vendor confinement:** `@base-ui/react` and `lucide-react` may be imported **only** in `src/common/ui/` (and tests/stories); `@dnd-kit/*` is permitted in interactive modules such as `chains`.
 - **Module boundaries & zero cycles:** every `src/modules/<name>/` directory exposes its public API via `index.ts`; cross-module imports must use `@/modules/<name>` (deep imports forbidden); zero circular dependencies.
 - **Layer dependency direction:**
   - `src/api/` cannot import React, TanStack, `common/`, `i18n/`, `modules/`, `pages/`, or `app/`.

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, screen } from 'storybook/test';
 import preview from '../../../.storybook/preview';
 import { Combobox, type ComboboxOption, type ComboboxProps } from './Combobox';
 
@@ -57,7 +57,7 @@ export const Default = meta.story({
     const input = canvas.getByRole('combobox', { name: 'Select server from provider' });
     await userEvent.click(input);
     await userEvent.type(input, 'hel1');
-    const opt = await canvas.findByRole('option', { name: /edge-fi-05-vm/i });
+    const opt = await screen.findByRole('option', { name: /edge-fi-05-vm/i });
     await userEvent.click(opt);
     await expect(input).toHaveValue('edge-fi-05-vm — 198.51.100.105');
   },
@@ -79,7 +79,7 @@ export const EmptyNoMatches = meta.story({
   play: async ({ canvas, userEvent }) => {
     const input = canvas.getByRole('combobox', { name: 'Select server from provider' });
     await userEvent.click(input);
-    await expect(await canvas.findByText('No matching servers found.')).toBeInTheDocument();
+    await expect(await screen.findByText('No matching servers found.')).toBeInTheDocument();
   },
 });
 

@@ -11,31 +11,19 @@ const NO_DEEP_MODULE_IMPORTS = {
 
 const UI_VENDOR_RESTRICTED_PATHS = [
   {
-    name: '@ui-sdk/core',
-    message: 'Confine @ui-sdk imports to `src/common/ui/` primitives.',
-  },
-  {
-    name: '@ui-sdk/react',
-    message: 'Confine @ui-sdk imports to `src/common/ui/` primitives.',
+    name: '@base-ui/react',
+    message: 'Confine @base-ui/react imports to `src/common/ui/` primitives.',
   },
   {
     name: 'lucide-react',
     message: 'Confine lucide-react imports to `src/common/ui/` primitives.',
   },
-  {
-    name: 'recharts',
-    message: 'Confine recharts imports to `src/common/ui/` primitives.',
-  },
-  {
-    name: '@tanstack/react-table',
-    message: 'Confine @tanstack/react-table imports to `src/common/ui/` primitives.',
-  },
 ];
 
 const UI_VENDOR_RESTRICTED_PATTERNS = [
   {
-    group: ['@ui-sdk/*', '@ui-sdk/**'],
-    message: 'Confine @ui-sdk/* imports to `src/common/ui/` primitives.',
+    group: ['@base-ui/react/*', '@base-ui/react/**'],
+    message: 'Confine @base-ui/react/* imports to `src/common/ui/` primitives.',
   },
 ];
 

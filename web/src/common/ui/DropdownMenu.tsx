@@ -1,13 +1,6 @@
 import { Fragment, forwardRef, isValidElement } from 'react';
-import type { ComponentPropsWithoutRef, ReactNode } from 'react';
-import {
-  Menu as SdkMenu,
-  MenuContent as SdkMenuContent,
-  MenuGroupLabel as SdkMenuGroupLabel,
-  MenuItem as SdkMenuItem,
-  MenuSeparator as SdkMenuSeparator,
-  MenuTrigger as SdkMenuTrigger,
-} from '@ui-sdk/react/menu';
+import type { ComponentPropsWithoutRef, ReactElement, ReactNode } from 'react';
+import { Menu as BaseMenu } from '@base-ui/react/menu';
 import { cn } from '@/common/cn';
 
 export interface DropdownMenuRootProps {
@@ -19,13 +12,13 @@ export interface DropdownMenuRootProps {
 
 export function DropdownMenuRoot({ open, defaultOpen, onOpenChange, children }: DropdownMenuRootProps) {
   return (
-    <SdkMenu
+    <BaseMenu.Root
       open={open}
       defaultOpen={open === undefined ? defaultOpen : undefined}
       onOpenChange={onOpenChange ? (next) => onOpenChange(next) : undefined}
     >
       {children}
-    </SdkMenu>
+    </BaseMenu.Root>
   );
 }
 
@@ -40,12 +33,14 @@ export interface DropdownMenuTriggerProps extends Omit<
 export const DropdownMenuTrigger = forwardRef<HTMLButtonElement, DropdownMenuTriggerProps>(
   ({ asChild = false, children, ...rest }, ref) => {
     if (asChild && isValidElement(children)) {
-      return <SdkMenuTrigger ref={ref} render={children} {...rest} />;
+      const childEl = children as ReactElement;
+      const isNonNative = typeof childEl.type === 'string' && childEl.type !== 'button';
+      return <BaseMenu.Trigger ref={ref} render={childEl} nativeButton={!isNonNative} {...rest} />;
     }
     return (
-      <SdkMenuTrigger ref={ref} {...rest}>
+      <BaseMenu.Trigger ref={ref} {...rest}>
         {children}
-      </SdkMenuTrigger>
+      </BaseMenu.Trigger>
     );
   },
 );
@@ -65,22 +60,28 @@ export const DropdownMenuContent = forwardRef<HTMLDivElement, DropdownMenuConten
     { className, sideOffset = 8, align = 'end', side, alignOffset, collisionPadding, children, ...rest },
     ref,
   ) => (
-    <SdkMenuContent
-      ref={ref}
-      side={side}
-      sideOffset={sideOffset}
-      align={align}
-      alignOffset={alignOffset}
-      collisionPadding={collisionPadding}
-      className={cn(
-        'z-[60] m-0 min-w-[180px] rounded-md border border-line-rim bg-elevated p-1.5 shadow-overlay',
-        'focus-visible:outline-none focus-visible:shadow-overlay',
-        className,
-      )}
-      {...rest}
-    >
-      {children}
-    </SdkMenuContent>
+    <BaseMenu.Portal>
+      <BaseMenu.Positioner
+        side={side}
+        sideOffset={sideOffset}
+        align={align}
+        alignOffset={alignOffset}
+        collisionPadding={collisionPadding}
+        className="z-[60]"
+      >
+        <BaseMenu.Popup
+          ref={ref}
+          className={cn(
+            'z-[60] m-0 min-w-[180px] rounded-md border border-line-rim bg-elevated p-1.5 shadow-overlay',
+            'focus-visible:outline-none focus-visible:shadow-overlay',
+            className,
+          )}
+          {...rest}
+        >
+          {children}
+        </BaseMenu.Popup>
+      </BaseMenu.Positioner>
+    </BaseMenu.Portal>
   ),
 );
 DropdownMenuContent.displayName = 'DropdownMenuContent';
@@ -97,13 +98,16 @@ export interface DropdownMenuItemProps extends Omit<
 }
 
 export const DropdownMenuItem = forwardRef<HTMLDivElement, DropdownMenuItemProps>(
-  ({ className, tone = 'default', icon, disabled, value, onSelect, children, ...rest }, ref) => (
-    <SdkMenuItem
+  ({ className, tone = 'default', icon, disabled, value, onSelect, onClick, children, ...rest }, ref) => (
+    <BaseMenu.Item
       ref={ref}
-      value={value}
       disabled={disabled}
-      destructive={tone === 'danger' || undefined}
-      onSelect={onSelect}
+      data-value={value}
+      data-destructive={tone === 'danger' ? '' : undefined}
+      onClick={(event) => {
+        onClick?.(event);
+        onSelect?.(event.nativeEvent);
+      }}
       className={cn(
         'waygate-touch-target type-table flex cursor-pointer items-center gap-2 rounded-sm px-3 py-2 select-none',
         'transition-[background-color,color] duration-150 ease-out',
@@ -122,20 +126,20 @@ export const DropdownMenuItem = forwardRef<HTMLDivElement, DropdownMenuItemProps
         </span>
       ) : null}
       <span className="min-w-0 flex-1 truncate">{children}</span>
-    </SdkMenuItem>
+    </BaseMenu.Item>
   ),
 );
 DropdownMenuItem.displayName = 'DropdownMenuItem';
 
 export function DropdownMenuSeparator({ className }: { className?: string }) {
-  return <SdkMenuSeparator className={cn('my-1 h-px bg-line-hairline', className)} />;
+  return <BaseMenu.Separator className={cn('my-1 h-px bg-line-hairline', className)} />;
 }
 
 export function DropdownMenuLabel({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <SdkMenuGroupLabel className={cn('type-meta px-3 py-1.5 text-fg-muted', className)}>
+    <div role="presentation" className={cn('type-meta px-3 py-1.5 text-fg-muted', className)}>
       {children}
-    </SdkMenuGroupLabel>
+    </div>
   );
 }
 

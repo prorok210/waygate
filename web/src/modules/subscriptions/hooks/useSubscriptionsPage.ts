@@ -49,6 +49,7 @@ export function useSubscriptionsPage() {
 
   useDirtyGuard({
     isDirty: isMirrorDefaultsDirty,
+    scope: 'subscription',
     message: t('settings.dirtyTabDialog.guardMessage'),
   });
 

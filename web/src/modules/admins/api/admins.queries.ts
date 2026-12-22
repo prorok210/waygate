@@ -1,31 +1,24 @@
 import { queryOptions } from '@tanstack/react-query';
-import { apiClient } from '@/api/client';
+import { openapiClient, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
-import type {
-  AdminDTO,
-  AdminListResponse,
-  CreateAdminRequest,
-  OKResponse,
-  ResetAdminPasswordRequest,
-} from '@/api/types';
-import { createQueryKeys } from '@/common/queryKeys';
+import { adminsKeys } from '@/api/queryKeys';
+import type { CreateAdminRequest, ResetAdminPasswordRequest } from '@/api/types';
 
-const keys = createQueryKeys('admins');
-
-export const adminsKeys = {
-  all: () => keys.all,
-};
+export { adminsKeys };
 
 export const adminsApi = {
-  list: (options?: RequestOptions) => apiClient.get<AdminListResponse>('/api/v1/admins', options),
-  create: (body: CreateAdminRequest) => apiClient.post<AdminDTO>('/api/v1/admins', body),
-  remove: (id: number) => apiClient.delete<OKResponse>(`/api/v1/admins/${id}`),
+  list: (options?: RequestOptions) => unwrapOpenApi(openapiClient.GET('/api/v1/admins', options)),
+  create: (body: CreateAdminRequest) => unwrapOpenApi(openapiClient.POST('/api/v1/admins', { body })),
+  remove: (id: number) =>
+    unwrapOpenApi(openapiClient.DELETE('/api/v1/admins/{id}', { params: { path: { id } } })),
   resetPassword: (id: number, body: ResetAdminPasswordRequest) =>
-    apiClient.post<OKResponse>(`/api/v1/admins/${id}/reset-password`, body),
+    unwrapOpenApi(
+      openapiClient.POST('/api/v1/admins/{id}/reset-password', { params: { path: { id } }, body }),
+    ),
 };
 
 export const adminsQueries = {
-  all: keys.all,
+  all: adminsKeys.all(),
   list: () =>
     queryOptions({
       queryKey: adminsKeys.all(),

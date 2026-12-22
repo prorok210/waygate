@@ -1,37 +1,30 @@
 import { queryOptions } from '@tanstack/react-query';
-import { apiClient, triStatePatch } from '@/api/client';
+import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
-import type {
-  ChainDTO,
-  ChainListResponse,
-  ChainProbeResultDTO,
-  CreateChainRequest,
-  OKResponse,
-  PatchChainRequest,
-  ProbeChainRequest,
-} from '@/api/types';
-import { createQueryKeys } from '@/common/queryKeys';
+import { chainsKeys } from '@/api/queryKeys';
+import type { CreateChainRequest, PatchChainRequest, ProbeChainRequest } from '@/api/types';
 
-const keys = createQueryKeys('chains');
-
-export const chainsKeys = {
-  all: () => keys.all,
-  detail: (id: number) => keys.of(id),
-};
+export { chainsKeys };
 
 export const chainsApi = {
-  list: (options?: RequestOptions) => apiClient.get<ChainListResponse>('/api/v1/chains', options),
-  get: (id: number, options?: RequestOptions) => apiClient.get<ChainDTO>(`/api/v1/chains/${id}`, options),
-  create: (body: CreateChainRequest) => apiClient.post<ChainDTO>('/api/v1/chains', body),
+  list: (options?: RequestOptions) => unwrapOpenApi(openapiClient.GET('/api/v1/chains', options)),
+  get: (id: number, options?: RequestOptions) =>
+    unwrapOpenApi(openapiClient.GET('/api/v1/chains/{id}', { ...options, params: { path: { id } } })),
+  create: (body: CreateChainRequest) => unwrapOpenApi(openapiClient.POST('/api/v1/chains', { body })),
   patch: (id: number, patch: PatchChainRequest) =>
-    apiClient.patch<ChainDTO>(`/api/v1/chains/${id}`, triStatePatch(patch)),
-  remove: (id: number) => apiClient.delete<OKResponse>(`/api/v1/chains/${id}`),
+    unwrapOpenApi(
+      openapiClient.PATCH('/api/v1/chains/{id}', { params: { path: { id } }, body: triStatePatch(patch) }),
+    ),
+  remove: (id: number) =>
+    unwrapOpenApi(openapiClient.DELETE('/api/v1/chains/{id}', { params: { path: { id } } })),
   probe: (id: number, body?: ProbeChainRequest) =>
-    apiClient.post<ChainProbeResultDTO>(`/api/v1/chains/${id}/probe`, body ?? {}),
+    unwrapOpenApi(
+      openapiClient.POST('/api/v1/chains/{id}/probe', { params: { path: { id } }, body: body ?? {} }),
+    ),
 };
 
 export const chainsQueries = {
-  all: keys.all,
+  all: chainsKeys.all(),
   list: () =>
     queryOptions({
       queryKey: chainsKeys.all(),

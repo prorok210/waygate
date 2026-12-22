@@ -199,7 +199,7 @@ describe('common/ui Overlays & Controls', () => {
     expect(onEdit).not.toHaveBeenCalled();
   });
 
-  it('opens tokenized Radix Select, handles empty-string sentinel options, descriptions, disabled items, and keyboard navigation', async () => {
+  it('opens tokenized Base UI Select, handles empty-string sentinel options, descriptions, disabled items, and keyboard navigation', async () => {
     const user = userEvent.setup({ delay: null });
     const onValueChange = vi.fn();
 
@@ -423,7 +423,7 @@ describe('common/ui Overlays & Controls', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Edit Policy' });
     expect(dialog.className).toContain('z-50');
-    expect(dialog.previousElementSibling?.className).toContain('z-50');
+    expect(dialog.parentElement?.querySelector('[data-slot="dialog-backdrop"]')?.className).toContain('z-50');
 
     await user.keyboard('{Escape}');
     expect(screen.getByRole('alert')).toHaveTextContent('You have unsaved changes. Discard them?');
@@ -731,5 +731,94 @@ describe('common/ui Overlays & Controls', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('closes an open Select inside a dirty Drawer on Escape without triggering the Drawer discard prompt', async () => {
+    const user = userEvent.setup({ delay: null });
+
+    function DrawerWithSelectHarness() {
+      const [open, setOpen] = useState(true);
+      const [mode, setMode] = useState('dedicated');
+      return (
+        <Drawer open={open} onOpenChange={setOpen} title="Mirror Drawer" dirty>
+          <Select
+            id="drawer-select-mode"
+            ariaLabel="Listen Mode"
+            value={mode}
+            onValueChange={setMode}
+            options={[
+              { value: 'dedicated', label: 'Dedicated Port' },
+              { value: 'shared', label: 'Shared :443' },
+            ]}
+          />
+        </Drawer>
+      );
+    }
+
+    render(<DrawerWithSelectHarness />);
+
+    const trigger = screen.getByRole('combobox', { name: 'Listen Mode' });
+    await user.click(trigger);
+    expect(await screen.findByRole('listbox')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Mirror Drawer' })).toBeInTheDocument();
+  });
+
+  it('portals toasts at z-[80] outside modal Drawer aria-hidden siblings, remains dismissible, and never collides with form getByLabel', async () => {
+    const user = userEvent.setup({ delay: null });
+
+    function ToastWithModalDrawerHarness() {
+      const { toast } = useToast();
+      const [drawerOpen, setDrawerOpen] = useState(true);
+      return (
+        <div data-testid="app-root-shell">
+          <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} title="Edit Node">
+            <Button
+              onClick={() =>
+                toast({
+                  severity: 'error',
+                  title: 'Chain "alpha-chain" failed validation.',
+                })
+              }
+            >
+              Trigger Drawer Error
+            </Button>
+            <label>
+              <input type="checkbox" />
+              alpha-chain
+            </label>
+          </Drawer>
+        </div>
+      );
+    }
+
+    render(
+      <ToastProvider>
+        <ToastWithModalDrawerHarness />
+      </ToastProvider>,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Edit Node' });
+    await user.click(within(dialog).getByRole('button', { name: 'Trigger Drawer Error' }));
+
+    const alertToast = screen.getByRole('alert');
+    expect(alertToast).toHaveTextContent('Chain "alpha-chain" failed validation.');
+    // Must be portaled outside the app shell's modal aria-hidden sibling tree
+    const appShell = document.querySelector('[data-testid="app-root-shell"]');
+    expect(appShell?.contains(alertToast)).toBe(false);
+    expect(alertToast.closest('[aria-hidden="true"]')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Notifications' }).className).toContain('z-[80]');
+
+    // Must match strictly the checkbox, never the toast alert/status div
+    const checkbox = screen.getByLabelText('alpha-chain');
+    expect(checkbox).toHaveAttribute('type', 'checkbox');
+
+    // Toast remains interactive and dismissible while modal Drawer stays open
+    await user.click(within(alertToast).getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit Node' })).toBeInTheDocument();
   });
 });

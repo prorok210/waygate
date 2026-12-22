@@ -1,47 +1,54 @@
 import { queryOptions } from '@tanstack/react-query';
-import { apiClient, triStatePatch } from '@/api/client';
+import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
-import { toQueryString } from '@/api/queryString';
-import type {
-  CreateSubscriptionRequest,
-  OKResponse,
-  PatchSubscriptionRequest,
-  SubscriptionDTO,
-  SubscriptionListResponse,
-  SubscriptionPreviewDTO,
-} from '@/api/types';
-import { createQueryKeys } from '@/common/queryKeys';
+import { subscriptionsKeys, type SubscriptionsListParams } from '@/api/queryKeys';
+import type { CreateSubscriptionRequest, PatchSubscriptionRequest } from '@/api/types';
 
-const keys = createQueryKeys('subscriptions');
-
-export interface SubscriptionsListParams {
-  user_id?: number;
-  status?: string;
-}
-
-export const subscriptionsKeys = {
-  all: () => keys.all,
-  list: (params?: SubscriptionsListParams) => keys.of(params ?? {}),
-  detail: (id: number) => keys.of(id),
-  links: (id: number) => keys.of(id, 'links'),
-};
+export { subscriptionsKeys, type SubscriptionsListParams };
 
 export const subscriptionsApi = {
   list: (params?: SubscriptionsListParams, options?: RequestOptions) =>
-    apiClient.get<SubscriptionListResponse>(`/api/v1/subscriptions${toQueryString({ ...params })}`, options),
+    unwrapOpenApi(
+      openapiClient.GET('/api/v1/subscriptions', {
+        ...options,
+        params: params
+          ? {
+              query: params as {
+                user_id?: number;
+                status?: 'active' | 'disabled' | 'limited' | 'expired';
+              },
+            }
+          : undefined,
+      }),
+    ),
   get: (id: number, options?: RequestOptions) =>
-    apiClient.get<SubscriptionDTO>(`/api/v1/subscriptions/${id}`, options),
-  create: (body: CreateSubscriptionRequest) => apiClient.post<SubscriptionDTO>('/api/v1/subscriptions', body),
+    unwrapOpenApi(openapiClient.GET('/api/v1/subscriptions/{id}', { ...options, params: { path: { id } } })),
+  create: (body: CreateSubscriptionRequest) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/subscriptions', { body })),
   patch: (id: number, patch: PatchSubscriptionRequest) =>
-    apiClient.patch<SubscriptionDTO>(`/api/v1/subscriptions/${id}`, triStatePatch(patch)),
-  remove: (id: number) => apiClient.delete<OKResponse>(`/api/v1/subscriptions/${id}`),
-  rotateToken: (id: number) => apiClient.post<SubscriptionDTO>(`/api/v1/subscriptions/${id}/rotate-token`),
+    unwrapOpenApi(
+      openapiClient.PATCH('/api/v1/subscriptions/{id}', {
+        params: { path: { id } },
+        body: triStatePatch(patch),
+      }),
+    ),
+  remove: (id: number) =>
+    unwrapOpenApi(openapiClient.DELETE('/api/v1/subscriptions/{id}', { params: { path: { id } } })),
+  rotateToken: (id: number) =>
+    unwrapOpenApi(
+      openapiClient.POST('/api/v1/subscriptions/{id}/rotate-token', { params: { path: { id } } }),
+    ),
   links: (id: number, options?: RequestOptions) =>
-    apiClient.get<SubscriptionPreviewDTO>(`/api/v1/subscriptions/${id}/subscription`, options),
+    unwrapOpenApi(
+      openapiClient.GET('/api/v1/subscriptions/{id}/subscription', {
+        ...options,
+        params: { path: { id } },
+      }),
+    ),
 };
 
 export const subscriptionsQueries = {
-  all: keys.all,
+  all: subscriptionsKeys.all(),
   list: (params?: SubscriptionsListParams) =>
     queryOptions({
       queryKey: subscriptionsKeys.list(params),

@@ -1,17 +1,6 @@
-import { Children, Fragment, forwardRef, isValidElement } from 'react';
+import { Children, Fragment, forwardRef, isValidElement, useRef, useState } from 'react';
 import type { ChangeEvent, ChangeEventHandler, ReactElement, ReactNode } from 'react';
-import {
-  Select as SdkSelect,
-  SelectContent,
-  SelectGroup,
-  SelectGroupLabel,
-  SelectItem,
-  SelectItemIndicator,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from '@ui-sdk/react/select';
-import type { ListData } from '@ui-sdk/react/select';
+import { Select as BaseSelect } from '@base-ui/react/select';
 import { cn } from '@/common/cn';
 import { Check, Chevron } from './icons';
 
@@ -148,28 +137,18 @@ function hasOptionWithEmptyValue(entries: readonly ParsedSelectEntry[]): boolean
   return false;
 }
 
-function toSdkListData(entries: readonly ParsedSelectEntry[]): ListData {
-  return entries.flatMap<ListData[number]>((entry, idx) => {
+function toLabelMap(entries: readonly ParsedSelectEntry[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const entry of entries) {
     if (entry.kind === 'option') {
-      return [
-        {
-          value: encodeItemValue(entry.option.value),
-          label: entry.option.label,
-          disabled: entry.option.disabled,
-        },
-      ];
+      map[encodeItemValue(entry.option.value)] = entry.option.label;
+    } else {
+      for (const opt of entry.options) {
+        map[encodeItemValue(opt.value)] = opt.label;
+      }
     }
-    const groupItem = {
-      type: 'group' as const,
-      label: entry.label,
-      items: entry.options.map((opt) => ({
-        value: encodeItemValue(opt.value),
-        label: opt.label,
-        disabled: opt.disabled,
-      })),
-    };
-    return idx > 0 ? [{ type: 'separator' as const }, groupItem] : [groupItem];
-  });
+  }
+  return map;
 }
 
 function dedupeIdList(value: unknown): string | undefined {
@@ -180,7 +159,7 @@ function dedupeIdList(value: unknown): string | undefined {
 
 function SelectItemRow({ option }: { option: SelectOption }) {
   return (
-    <SelectItem
+    <BaseSelect.Item
       value={encodeItemValue(option.value)}
       label={option.label}
       disabled={option.disabled}
@@ -194,15 +173,15 @@ function SelectItemRow({ option }: { option: SelectOption }) {
       )}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span>{option.label}</span>
+        <BaseSelect.ItemText>{option.label}</BaseSelect.ItemText>
         {option.description ? (
           <span className="type-meta text-fg-secondary">{option.description}</span>
         ) : null}
       </div>
-      <SelectItemIndicator className="absolute top-1/2 right-2.5 inline-flex -translate-y-1/2 items-center text-accent-signal">
+      <BaseSelect.ItemIndicator className="absolute top-1/2 right-2.5 inline-flex -translate-y-1/2 items-center text-accent-signal">
         <Check size={14} />
-      </SelectItemIndicator>
-    </SelectItem>
+      </BaseSelect.ItemIndicator>
+    </BaseSelect.Item>
   );
 }
 
@@ -259,7 +238,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
             : null
           : defaultValue;
 
-    const sdkItems = toSdkListData(entries);
+    const itemsMap = toLabelMap(entries);
 
     const resolvedAriaLabel = ariaLabel ?? ariaLabelAttr;
     const resolvedAriaDescribedBy = ariaDescribedBy ?? ariaDescribedByAttr;
@@ -282,26 +261,65 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
       }
     };
 
+    const [open, setOpen] = useState(false);
+    const handledPointerDownRef = useRef(false);
+
+    const setSelectOpen = (nextOpen: boolean) => {
+      setOpen(nextOpen);
+      onOpenChange?.(nextOpen);
+    };
+
     return (
-      <SdkSelect
+      <BaseSelect.Root
         name={name}
-        items={sdkItems}
+        items={itemsMap}
         value={encodedValue}
         defaultValue={encodedDefaultValue}
+        open={open}
         onValueChange={handleValueChange}
-        onOpenChange={onOpenChange ? (nextOpen) => onOpenChange(nextOpen) : undefined}
-        placeholder={placeholder}
+        onOpenChange={(nextOpen) => setSelectOpen(nextOpen)}
         disabled={disabled}
         required={required}
       >
-        <SelectTrigger
+        <BaseSelect.Trigger
           ref={ref}
           id={id}
           aria-label={resolvedAriaLabel}
           aria-describedby={resolvedAriaDescribedBy}
           aria-invalid={isInvalid || undefined}
           data-value={normalizedValue ?? ''}
-          render={(props) => <button {...props} aria-describedby={dedupeIdList(props['aria-describedby'])} />}
+          render={(props) => (
+            <button
+              {...props}
+              type="button"
+              aria-describedby={dedupeIdList(props['aria-describedby'])}
+              onMouseDown={(e) => {
+                if (e.button === 0 && !disabled) {
+                  handledPointerDownRef.current = true;
+                  return;
+                }
+                props.onMouseDown?.(e);
+              }}
+              onClick={(e) => {
+                if (handledPointerDownRef.current) {
+                  handledPointerDownRef.current = false;
+                  if (!disabled) {
+                    setSelectOpen(!open);
+                  }
+                  return;
+                }
+                props.onClick?.(e);
+              }}
+              onKeyDown={(e) => {
+                handledPointerDownRef.current = false;
+                props.onKeyDown?.(e);
+              }}
+              onBlur={(e) => {
+                handledPointerDownRef.current = false;
+                props.onBlur?.(e);
+              }}
+            />
+          )}
           className={cn(
             'group inline-flex w-full items-center justify-between gap-2 rounded-md border bg-input text-left text-fg',
             'transition-[border-color,background-color,box-shadow] duration-150 ease-out',
@@ -310,48 +328,55 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
             'data-[placeholder]:text-fg-muted',
             size === 'sm' ? 'h-8 px-2.5 text-[0.75rem]' : 'h-11 px-3 text-[1rem] md:h-9 md:text-[0.875rem]',
             isInvalid
-              ? 'border-crit hover:border-crit focus:border-crit focus:ring-1 focus:ring-crit/35 data-[open]:border-crit data-[open]:ring-1 data-[open]:ring-crit/35'
-              : 'border-line-control hover:border-line-control-hover focus:border-focus-ring focus:ring-1 focus:ring-focus-ring/35 data-[open]:border-focus-ring data-[open]:ring-1 data-[open]:ring-focus-ring/35',
+              ? 'border-crit hover:border-crit focus:border-crit focus:ring-1 focus:ring-crit/35 data-[popup-open]:border-crit data-[popup-open]:ring-1 data-[popup-open]:ring-crit/35'
+              : 'border-line-control hover:border-line-control-hover focus:border-focus-ring focus:ring-1 focus:ring-focus-ring/35 data-[popup-open]:border-focus-ring data-[popup-open]:ring-1 data-[popup-open]:ring-focus-ring/35',
             className,
           )}
         >
           <span className="min-w-0 flex-1 truncate">
-            <SelectValue placeholder={placeholder} />
+            <BaseSelect.Value placeholder={placeholder} />
           </span>
           <Chevron
             size={14}
-            className="shrink-0 text-fg-secondary transition-transform duration-150 ease-out group-data-[open]:rotate-180"
+            className="shrink-0 text-fg-secondary transition-transform duration-150 ease-out group-data-[popup-open]:rotate-180"
           />
-        </SelectTrigger>
+        </BaseSelect.Trigger>
 
-        <SelectContent
-          sideOffset={6}
-          className={cn(
-            'z-[60] m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto p-1.5',
-            'rounded-md border border-line-rim bg-elevated shadow-overlay',
-            'focus-visible:outline-none focus-visible:shadow-overlay',
-            contentClassName,
-          )}
-        >
-          {entries.map((entry, idx) =>
-            entry.kind === 'option' ? (
-              <SelectItemRow key={`opt-${entry.option.value}-${idx}`} option={entry.option} />
-            ) : (
-              <SelectGroup key={`grp-${entry.label}-${idx}`} className="py-0.5">
-                {idx > 0 ? <SelectSeparator className="my-1 h-px bg-line-hairline" /> : null}
-                {entry.label ? (
-                  <SelectGroupLabel className="type-header px-2.5 py-1.5 text-fg-muted">
-                    {entry.label}
-                  </SelectGroupLabel>
-                ) : null}
-                {entry.options.map((opt, optIdx) => (
-                  <SelectItemRow key={`gopt-${opt.value}-${optIdx}`} option={opt} />
-                ))}
-              </SelectGroup>
-            ),
-          )}
-        </SelectContent>
-      </SdkSelect>
+        {open ? (
+          <BaseSelect.Portal>
+            <BaseSelect.Positioner alignItemWithTrigger={false} sideOffset={6} className="z-[60]">
+              <BaseSelect.Popup
+                className={cn(
+                  'z-[60] m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto p-1.5',
+                  'rounded-md border border-line-rim bg-elevated shadow-overlay',
+                  'focus-visible:outline-none focus-visible:shadow-overlay',
+                  contentClassName,
+                )}
+              >
+                <BaseSelect.List>
+                  {entries.map((entry, idx) =>
+                    entry.kind === 'option' ? (
+                      <SelectItemRow key={`opt-${entry.option.value}-${idx}`} option={entry.option} />
+                    ) : (
+                      <BaseSelect.Group key={`grp-${entry.label}-${idx}`} className="py-0.5">
+                        {idx > 0 ? <BaseSelect.Separator className="my-1 h-px bg-line-hairline" /> : null}
+                        {entry.label ? (
+                          <BaseSelect.GroupLabel className="type-header px-2.5 py-1.5 text-fg-muted">
+                            {entry.label}
+                          </BaseSelect.GroupLabel>
+                        ) : null}
+                        {entry.options.map((opt, optIdx) => (
+                          <SelectItemRow key={`gopt-${opt.value}-${optIdx}`} option={opt} />
+                        ))}
+                      </BaseSelect.Group>
+                    ),
+                  )}
+                </BaseSelect.List>
+              </BaseSelect.Popup>
+            </BaseSelect.Positioner>
+          </BaseSelect.Portal>
+        ) : null}
+      </BaseSelect.Root>
     );
   },
 );

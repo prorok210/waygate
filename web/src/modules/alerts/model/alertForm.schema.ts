@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/mini';
 import type {
   AlertMetric,
   AlertMutePreset,
@@ -91,61 +91,63 @@ export const alertRuleFormSchema = z
     enabled: z.boolean(),
     clearMute: z.boolean(),
   })
-  .superRefine((values, ctx) => {
-    const trimmedName = values.name.trim();
-    if (!trimmedName || trimmedName.length > 128) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['name'],
-        message: 'valNameLength' satisfies AlertRuleFormErrorCode,
-      });
-    } else if (hasControlChars(trimmedName)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['name'],
-        message: 'valNameControl' satisfies AlertRuleFormErrorCode,
-      });
-    }
+  .check(
+    z.superRefine((values, ctx) => {
+      const trimmedName = values.name.trim();
+      if (!trimmedName || trimmedName.length > 128) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['name'],
+          message: 'valNameLength' satisfies AlertRuleFormErrorCode,
+        });
+      } else if (hasControlChars(trimmedName)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['name'],
+          message: 'valNameControl' satisfies AlertRuleFormErrorCode,
+        });
+      }
 
-    const trimmedThreshold = values.thresholdInput.trim();
-    if (trimmedThreshold === '') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['thresholdInput'],
-        message: 'valThresholdRequired' satisfies AlertRuleFormErrorCode,
-      });
-    } else if (!Number.isFinite(Number(trimmedThreshold))) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['thresholdInput'],
-        message: 'valThresholdFinite' satisfies AlertRuleFormErrorCode,
-      });
-    }
+      const trimmedThreshold = values.thresholdInput.trim();
+      if (trimmedThreshold === '') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['thresholdInput'],
+          message: 'valThresholdRequired' satisfies AlertRuleFormErrorCode,
+        });
+      } else if (!Number.isFinite(Number(trimmedThreshold))) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['thresholdInput'],
+          message: 'valThresholdFinite' satisfies AlertRuleFormErrorCode,
+        });
+      }
 
-    const trimmedDuration = values.durationSecInput.trim();
-    if (trimmedDuration === '') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['durationSecInput'],
-        message: 'valDurationRequired' satisfies AlertRuleFormErrorCode,
-      });
-    } else if (!/^\d+$/.test(trimmedDuration)) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['durationSecInput'],
-        message: 'valDurationInteger' satisfies AlertRuleFormErrorCode,
-      });
-    } else {
-      const durationSec = Number(trimmedDuration);
-      if (!Number.isSafeInteger(durationSec) || durationSec < 0) {
+      const trimmedDuration = values.durationSecInput.trim();
+      if (trimmedDuration === '') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['durationSecInput'],
+          message: 'valDurationRequired' satisfies AlertRuleFormErrorCode,
+        });
+      } else if (!/^\d+$/.test(trimmedDuration)) {
         ctx.addIssue({
           code: 'custom',
           path: ['durationSecInput'],
           message: 'valDurationInteger' satisfies AlertRuleFormErrorCode,
         });
+      } else {
+        const durationSec = Number(trimmedDuration);
+        if (!Number.isSafeInteger(durationSec) || durationSec < 0) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['durationSecInput'],
+            message: 'valDurationInteger' satisfies AlertRuleFormErrorCode,
+          });
+        }
       }
-    }
-  });
+    }),
+  );
 
 export function buildCreateAlertRulePayload(values: AlertRuleFormValues): CreateAlertRuleRequest {
   return {
@@ -216,68 +218,70 @@ export function createAlertMuteFormSchema(nowMs: number = Date.now()) {
       untilInput: z.string(),
       reason: z.string(),
     })
-    .superRefine((values, ctx) => {
-      const parsedRuleId = values.ruleId ? Number.parseInt(values.ruleId, 10) : null;
-      const parsedNodeId = values.nodeId ? Number.parseInt(values.nodeId, 10) : null;
+    .check(
+      z.superRefine((values, ctx) => {
+        const parsedRuleId = values.ruleId ? Number.parseInt(values.ruleId, 10) : null;
+        const parsedNodeId = values.nodeId ? Number.parseInt(values.nodeId, 10) : null;
 
-      if (!parsedRuleId && !parsedNodeId) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [],
-          message: 'valTargetRequired' satisfies AlertMuteFormErrorCode,
-        });
-      }
+        if (!parsedRuleId && !parsedNodeId) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [],
+            message: 'valTargetRequired' satisfies AlertMuteFormErrorCode,
+          });
+        }
 
-      const trimmedReason = values.reason.trim();
-      if (trimmedReason.length > 256) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['reason'],
-          message: 'valReasonLength' satisfies AlertMuteFormErrorCode,
-        });
-      } else if (hasControlChars(trimmedReason)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['reason'],
-          message: 'valReasonControl' satisfies AlertMuteFormErrorCode,
-        });
-      }
+        const trimmedReason = values.reason.trim();
+        if (trimmedReason.length > 256) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['reason'],
+            message: 'valReasonLength' satisfies AlertMuteFormErrorCode,
+          });
+        } else if (hasControlChars(trimmedReason)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['reason'],
+            message: 'valReasonControl' satisfies AlertMuteFormErrorCode,
+          });
+        }
 
-      if (values.preset === 'custom') {
-        if (values.customMode === 'duration') {
-          const parsedSec = Number(values.durationSecInput.trim());
-          if (!Number.isInteger(parsedSec) || parsedSec < 1 || parsedSec > MAX_MUTE_DURATION_SEC) {
-            ctx.addIssue({
-              code: 'custom',
-              path: ['durationSecInput'],
-              message: 'valDurationRange' satisfies AlertMuteFormErrorCode,
-            });
-          }
-        } else {
-          const rawUntil = values.untilInput.trim();
-          const parsedTs = parseUtcUntilTimestamp(rawUntil);
-          if (!rawUntil || Number.isNaN(parsedTs)) {
-            ctx.addIssue({
-              code: 'custom',
-              path: ['untilInput'],
-              message: 'valUntilFormat' satisfies AlertMuteFormErrorCode,
-            });
-          } else if (parsedTs <= nowMs) {
-            ctx.addIssue({
-              code: 'custom',
-              path: ['untilInput'],
-              message: 'valUntilFuture' satisfies AlertMuteFormErrorCode,
-            });
-          } else if (parsedTs - nowMs > MAX_MUTE_DURATION_SEC * 1000) {
-            ctx.addIssue({
-              code: 'custom',
-              path: ['untilInput'],
-              message: 'valUntilMax' satisfies AlertMuteFormErrorCode,
-            });
+        if (values.preset === 'custom') {
+          if (values.customMode === 'duration') {
+            const parsedSec = Number(values.durationSecInput.trim());
+            if (!Number.isInteger(parsedSec) || parsedSec < 1 || parsedSec > MAX_MUTE_DURATION_SEC) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['durationSecInput'],
+                message: 'valDurationRange' satisfies AlertMuteFormErrorCode,
+              });
+            }
+          } else {
+            const rawUntil = values.untilInput.trim();
+            const parsedTs = parseUtcUntilTimestamp(rawUntil);
+            if (!rawUntil || Number.isNaN(parsedTs)) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['untilInput'],
+                message: 'valUntilFormat' satisfies AlertMuteFormErrorCode,
+              });
+            } else if (parsedTs <= nowMs) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['untilInput'],
+                message: 'valUntilFuture' satisfies AlertMuteFormErrorCode,
+              });
+            } else if (parsedTs - nowMs > MAX_MUTE_DURATION_SEC * 1000) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['untilInput'],
+                message: 'valUntilMax' satisfies AlertMuteFormErrorCode,
+              });
+            }
           }
         }
-      }
-    });
+      }),
+    );
 }
 
 export function buildCreateAlertMutePayload(values: AlertMuteFormValues): CreateAlertMuteRequest {

@@ -302,7 +302,7 @@ describe('UsersPage', () => {
       .mockRejectedValueOnce(
         new ApiError({ status: 409, code: 'conflict', error: 'username already exists' }),
       )
-      .mockResolvedValueOnce(sampleUsers[0]!);
+      .mockResolvedValueOnce({ ...sampleUsers[0]!, subscriptions: [] });
 
     renderUsersPage('/users');
 
@@ -457,7 +457,9 @@ describe('UsersPage', () => {
 
   it('shows inline validation error and blocks submit when initial subscription Limit (GiB) is negative', async () => {
     const user = userEvent.setup({ delay: null });
-    const createSpy = vi.spyOn(usersApi, 'create').mockResolvedValue(sampleUsers[0]!);
+    const createSpy = vi
+      .spyOn(usersApi, 'create')
+      .mockResolvedValue({ ...sampleUsers[0]!, subscriptions: [] });
 
     renderUsersPage('/users');
 
@@ -480,7 +482,9 @@ describe('UsersPage', () => {
 
   it('blocks submit when cleared initial subscription Limit (GiB) is empty and allows Unlimited quick-fill for 0 bytes', async () => {
     const user = userEvent.setup({ delay: null });
-    const createSpy = vi.spyOn(usersApi, 'create').mockResolvedValue(sampleUsers[0]!);
+    const createSpy = vi
+      .spyOn(usersApi, 'create')
+      .mockResolvedValue({ ...sampleUsers[0]!, subscriptions: [] });
 
     renderUsersPage('/users');
 

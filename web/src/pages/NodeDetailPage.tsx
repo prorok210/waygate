@@ -18,18 +18,20 @@ import { chainsQueries } from '@/modules/chains';
 import { clusterQueries } from '@/modules/cluster';
 import { MirrorFormDrawer, NodeMirrorsCompactList } from '@/modules/mirrors';
 import {
-  EditNodeDrawer,
   NodeCoreTab,
+  XrayInstallDialog,
+  useNodeCoreInstall,
+  useNodeCoreReleases,
+} from '@/modules/node-config';
+import {
+  EditNodeDrawer,
   NodeDetailActions,
   NodeDetailNotices,
   NodeIPAndProvidersTab,
   NodeOverviewTab,
   NodeTelemetryTab,
-  XrayInstallDialog,
   nodesQueries,
   resolveInstalledCoreInfo,
-  useNodeCoreInstall,
-  useNodeCoreReleases,
   useNodeDetail,
   useNodeHostDiagnostics,
 } from '@/modules/nodes';
