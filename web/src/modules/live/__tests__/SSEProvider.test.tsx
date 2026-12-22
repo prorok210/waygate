@@ -284,6 +284,41 @@ describe('SSEProvider', () => {
     expect(MockProviderEventSource.instances.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('reconnects without signing out on session_expired session_rotated event', () => {
+    vi.useFakeTimers();
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+      const onUnauthorized = vi.fn();
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <SSEProvider onUnauthorized={onUnauthorized}>
+            <div>child</div>
+          </SSEProvider>
+        </QueryClientProvider>,
+      );
+
+      const es = MockProviderEventSource.instances[0];
+      expect(es).toBeDefined();
+
+      act(() => {
+        es?.emitNamed('session_expired', { reason: 'session_rotated' });
+      });
+
+      expect(onUnauthorized).not.toHaveBeenCalled();
+      expect(es?.readyState).toBe(2);
+
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+
+      expect(MockProviderEventSource.instances.length).toBeGreaterThanOrEqual(2);
+      expect(onUnauthorized).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('scopes dirtyGuards so editing a chain never suppresses node_status updates, while a dirty node guard scopes strictly to its nodeId', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');

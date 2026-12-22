@@ -268,10 +268,29 @@ func TestSSEHubDisconnectOnAuthLifecycleAndExpiry(t *testing.T) {
 	readUntilLine(t, rdOp, `"reason":"role_changed"`)
 	_ = respOp.Body.Close()
 
-	// 4. Advancing clock past session expiry disconnects ownerSess2 on next heartbeat.
-	env.advance(25 * time.Hour)
+	// 4. Password change disconnects other sessions with password_changed and rotates the caller stream with session_rotated.
+	ownerSess3 := env.fastLogin(t)
+	resp3, rd3, cancel3 := openSSE(ownerSess3)
+	defer func() { cancel3(); _ = resp3.Body.Close() }()
+	pwRec := env.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+		"current_password": env.adminPwd,
+		"new_password":     "RotatedOwnerPass#2026!",
+	}, ownerSess2)
+	require.Equal(t, http.StatusOK, pwRec.Code)
+	readUntilLine(t, rd3, "event: session_expired")
+	readUntilLine(t, rd3, `"reason":"password_changed"`)
 	readUntilLine(t, rd2, "event: session_expired")
-	readUntilLine(t, rd2, `"reason":"session_expired"`)
+	readUntilLine(t, rd2, `"reason":"session_rotated"`)
+	_ = resp3.Body.Close()
+	_ = resp2.Body.Close()
+
+	// 5. Advancing clock past session expiry disconnects a fresh session on next heartbeat.
+	freshSess := &clientSession{cookies: pwRec.Result().Cookies()}
+	respFresh, rdFresh, cancelFresh := openSSE(freshSess)
+	defer func() { cancelFresh(); _ = respFresh.Body.Close() }()
+	env.advance(25 * time.Hour)
+	readUntilLine(t, rdFresh, "event: session_expired")
+	readUntilLine(t, rdFresh, `"reason":"session_expired"`)
 }
 
 func TestSplitRateLimitersAndAccountBackoffIsolation(t *testing.T) {

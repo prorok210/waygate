@@ -370,13 +370,14 @@ func (s *Server) routeTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.sseHub.DisconnectAdmin(ac.Admin.ID, "totp_enabled")
+	s.sseHub.DisconnectOtherSessions(ac.Admin.ID, ac.Session.ID, "totp_enabled")
 	auth.SetSessionCookies(w, r, freshSess.SessionToken, freshSess.CSRFToken, freshSess.ExpiresAt, s.now(), s.cookieOptions())
 	writeJSON(w, http.StatusOK, TOTPEnableResponse{
 		TOTPEnabled:   true,
 		RecoveryCodes: codes,
 		CSRFToken:     freshSess.CSRFToken,
 	})
+	s.sseHub.DisconnectSession(ac.Session.ID, "session_rotated")
 }
 
 func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
@@ -422,12 +423,13 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.sseHub.DisconnectAdmin(ac.Admin.ID, "totp_disabled")
+	s.sseHub.DisconnectOtherSessions(ac.Admin.ID, ac.Session.ID, "totp_disabled")
 	auth.SetSessionCookies(w, r, freshSess.SessionToken, freshSess.CSRFToken, freshSess.ExpiresAt, s.now(), s.cookieOptions())
 	writeJSON(w, http.StatusOK, TOTPDisableResponse{
 		TOTPEnabled: false,
 		CSRFToken:   freshSess.CSRFToken,
 	})
+	s.sseHub.DisconnectSession(ac.Session.ID, "session_rotated")
 }
 
 func (s *Server) routeAuthSessions(w http.ResponseWriter, r *http.Request) {
@@ -544,12 +546,13 @@ func (s *Server) routeAuthChangePassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	s.sseHub.DisconnectAdmin(ac.Admin.ID, "password_changed")
+	s.sseHub.DisconnectOtherSessions(ac.Admin.ID, ac.Session.ID, "password_changed")
 	auth.SetSessionCookies(w, r, freshSess.SessionToken, freshSess.CSRFToken, freshSess.ExpiresAt, s.now(), s.cookieOptions())
 	writeJSON(w, http.StatusOK, ChangePasswordResponse{
 		OK:        true,
 		CSRFToken: freshSess.CSRFToken,
 	})
+	s.sseHub.DisconnectSession(ac.Session.ID, "session_rotated")
 }
 
 func writeAuthBusy(w http.ResponseWriter) {

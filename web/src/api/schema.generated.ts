@@ -4783,7 +4783,7 @@ export type components = {
         };
         SSESessionExpiredEvent: {
             /**
-             * @description Reason the SSE stream was closed (for example `session_expired`, `logout`, `session_revoked`, `password_changed`, `password_reset`, `role_changed`, or `admin_deleted`).
+             * @description Reason the SSE stream was closed (for example `session_expired`, `session_rotated`, `logout`, `session_revoked`, `password_changed`, `password_reset`, `role_changed`, or `admin_deleted`).
              * @example session_expired
              */
             reason: string;

@@ -251,29 +251,30 @@ export class SSEClient {
       'cluster_pending',
     ];
     for (const eventType of dataEvents) {
-      es.addEventListener(eventType, (ev) => {
-        this.dispatchEvent(eventType, ev as MessageEvent<string>);
-      });
+      es.addEventListener(eventType, (ev) => this.dispatchEvent(eventType, ev as MessageEvent<string>));
     }
-    es.addEventListener('session_expired', (ev) => {
-      this.handleSessionExpired(ev as MessageEvent<string>);
-    });
+    es.addEventListener('session_expired', (ev) => this.handleSessionExpired(ev as MessageEvent<string>));
   }
 
   private handleSessionExpired(ev: MessageEvent<string>): void {
     let reason = 'session_expired';
     try {
       const parsed = JSON.parse(ev.data) as Partial<SSEEventMap['session_expired']> | null;
-      if (parsed && typeof parsed.reason === 'string' && parsed.reason.length > 0) {
-        reason = parsed.reason;
-      }
+      if (parsed && typeof parsed.reason === 'string' && parsed.reason.length > 0) reason = parsed.reason;
     } catch {
-      // Fall back to default session_expired reason on malformed payload.
+      /* default reason */
     }
     this.dispatchEvent('session_expired', { data: JSON.stringify({ reason }) } as MessageEvent<string>);
     if (reason === 'role_changed') {
       this.options.onRoleChanged?.();
       this.reconnectNow();
+      return;
+    }
+    if (reason === 'session_rotated') {
+      this.closeEventSource();
+      this.clearSseRetryTimer();
+      this.setState('reconnecting');
+      this.sseRetryTimer = setTimeout(() => this.reconnectNow(), 150);
       return;
     }
     this.stop();
