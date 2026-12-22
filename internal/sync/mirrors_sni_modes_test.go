@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
@@ -19,10 +19,10 @@ import (
 
 type fakeACMEForMirrorModes struct {
 	t       *testing.T
-	onIssue func(ctx context.Context, req acme.IssueRequest)
+	onIssue func(ctx context.Context, req certs.IssueRequest)
 }
 
-func (f *fakeACMEForMirrorModes) Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error) {
+func (f *fakeACMEForMirrorModes) Issue(ctx context.Context, req certs.IssueRequest) (*certs.IssuedCert, error) {
 	if f.onIssue != nil {
 		f.onIssue(ctx, req)
 	}
@@ -35,9 +35,9 @@ func (f *fakeACMEForMirrorModes) Issue(ctx context.Context, req acme.IssueReques
 		}
 	}
 	certPEM, keyPEM, _, _ := generateSyncTestCertPEM(f.t, req.Domain, time.Now().Add(-time.Hour), time.Now().Add(48*time.Hour))
-	return &acme.IssuedCert{
+	return &certs.IssuedCert{
 		CertPEM:     certPEM,
-		KeyPEM:      keyPEM,
+		KeyPEM:      []byte(keyPEM),
 		NotAfter:    time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second),
 		Issuer:      "Test ACME",
 		Fingerprint: "fp-" + req.Domain,
@@ -421,7 +421,7 @@ func TestHAProxySNICoordinatedSyncACMEAndCoreSwitchGuard(t *testing.T) {
 	var order []string
 	acmeHook := &fakeACMEForMirrorModes{
 		t: t,
-		onIssue: func(_ context.Context, _ acme.IssueRequest) {
+		onIssue: func(_ context.Context, _ certs.IssueRequest) {
 			mu.Lock()
 			order = append(order, "acme_issue_configs="+string(rune('0'+len(appliedConfigs))))
 			mu.Unlock()
@@ -523,4 +523,74 @@ func (c *echoHashHAProxyAgentClient) ApplyCoreConfig(_ context.Context, req *pro
 		CoreVersion: "2.8.5",
 		ConfigHash:  req.ExpectedHash,
 	}, nil
+}
+
+func TestSingboxMirrorTCPPortCollisionAndUDPAllowance(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, box := openAgentFirstTestStoreAndBox(t)
+
+	// sing-box node with TCP VLESS on :8443 and UDP-only Hysteria2 on :443.
+	sbNode := &store.Node{
+		Name:           "rev-sb-ports",
+		ConnectionMode: store.NodeConnectionModeReverse,
+		AgentID:        "agent-rev-sb-ports",
+		PublicIPv4:     "192.0.2.91",
+		CoreType:       core.CoreTypeSingbox,
+		ConfigMode:     core.ConfigModeManaged,
+		CoreConfigJSON: `{
+			"client_inbounds": [
+				{"tag":"hy2-udp","protocol":"hysteria2","port":443,"tls_cert_file":"/etc/ssl/certs/node.pem","tls_key_file":"/etc/ssl/private/node.key"},
+				{"tag":"vless-tcp","protocol":"vless","port":8443,"transport":"vision","security_mode":"reality","reality_sni":"cdn.example.com","reality_dest":"cdn.example.com:443"}
+			]
+		}`,
+		Enabled: true,
+	}
+	require.NoError(t, st.CreateNode(ctx, sbNode))
+
+	sbAgent := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeSingbox},
+			agentVersion:        "0.6.0",
+		},
+		mirrorSupported:       true,
+		canBindPrivilegedPort: true,
+	}
+	mgr, err := NewMirrorManager(MirrorManagerConfig{
+		Store:            st,
+		Box:              box,
+		Clients:          &mirrorTestClientFactory{byNode: map[int64]AgentClient{sbNode.ID: sbAgent}},
+		HasTunnelSession: func(int64) bool { return true },
+		ResolveIPs: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("192.0.2.91")}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer mgr.Close()
+
+	// 1. Dedicated mirror on TCP :8443 conflicts with sing-box TCP client inbound "vless-tcp".
+	pfConflict, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:     sbNode.ID,
+		Domain:     "sb-conflict.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 8443,
+		TLSMode:    store.MirrorTLSModeCustomPEM,
+	})
+	require.NoError(t, err)
+	assert.False(t, pfConflict.OK)
+	assert.True(t, pfConflict.PortConflict)
+	assert.NotEmpty(t, pfConflict.Hints)
+	assert.Equal(t, "port_conflicts_singbox_client_inbound_port", pfConflict.Hints[0].Code)
+
+	// 2. Dedicated mirror on TCP :443 does NOT collide with UDP-only Hysteria2 on :443.
+	pfUDP443, err := mgr.PreflightMirror(ctx, MirrorPreflightInput{
+		NodeID:     sbNode.ID,
+		Domain:     "sb-udp443.example.com",
+		ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 443,
+		TLSMode:    store.MirrorTLSModeCustomPEM,
+	})
+	require.NoError(t, err)
+	assert.True(t, pfUDP443.OK, "UDP-only Hysteria2 on :443 must not block TCP mirror on :443: %+v", pfUDP443.Errors)
+	assert.False(t, pfUDP443.PortConflict)
 }

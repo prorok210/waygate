@@ -1,3 +1,4 @@
+import { useLocation } from '@tanstack/react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -6,10 +7,17 @@ import { clearProbePreferences, readProbePreferences } from '@/common/probePrefe
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { AuthProvider } from '@/modules/auth';
+import { ExternalMirrorUrlsCard } from '@/modules/settings';
 import { stripPreviewScripts } from '@/modules/settings/model/stripPreviewScripts';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { selectRadixOption } from '@/test/testUtils';
+
+function SubscriptionsRedirectProbe() {
+  const loc = useLocation();
+  const searchStr = typeof loc.searchStr === 'string' ? loc.searchStr : '';
+  return <div data-testid="subscriptions-redirect-target">{`${loc.pathname}${searchStr}`}</div>;
+}
 
 function renderSettingsPage(initialEntry = '/settings') {
   const queryClient = new QueryClient({
@@ -26,7 +34,11 @@ function renderSettingsPage(initialEntry = '/settings') {
           <AuthProvider skipInitialBoot>
             <TestMemoryRouter
               initialEntries={[initialEntry]}
-              routes={[{ path: '/settings', element: <SettingsPage /> }]}
+              routes={[
+                { path: '/settings', element: <SettingsPage /> },
+                { path: '/subscriptions', element: <SubscriptionsRedirectProbe /> },
+                { path: '/external-mirrors-test', element: <ExternalMirrorUrlsCard /> },
+              ]}
             />
           </AuthProvider>
         </ToastProvider>
@@ -136,7 +148,7 @@ describe('SettingsPage (S17)', () => {
     });
   });
 
-  it('displays placeholder warning on general tab, enforces dirty tab guard, and saves general settings', async () => {
+  it('displays placeholder warning on general tab, enforces dirty tab guard, and preserves manual mirror URLs on save', async () => {
     const user = userEvent.setup({ delay: null });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -146,7 +158,7 @@ describe('SettingsPage (S17)', () => {
           profile_update_hours: 12,
           sub_base_url: 'https://placeholder.example.com',
           sub_base_url_placeholder: true,
-          sub_mirror_urls: [],
+          sub_mirror_urls: ['https://sub-ru.example.com'],
           sub_prefix: '/sub',
         });
       }
@@ -166,6 +178,8 @@ describe('SettingsPage (S17)', () => {
     renderSettingsPage('/settings?tab=general');
 
     expect(await screen.findByText(/Subscription base URL uses a placeholder/i)).toBeInTheDocument();
+    // Manual mirror URLs live in Subscriptions -> Mirrors (no duplicate textarea in General)
+    expect(screen.queryByLabelText(/Subscription Mirror URLs/i)).not.toBeInTheDocument();
 
     const titleInput = screen.getByLabelText(/Profile Title/i);
     await user.clear(titleInput);
@@ -183,7 +197,6 @@ describe('SettingsPage (S17)', () => {
     await user.type(screen.getByLabelText(/Subscription Base URL/i), 'https://sub.example.com');
     await user.clear(screen.getByLabelText(/Subscription Path Prefix/i));
     await user.type(screen.getByLabelText(/Subscription Path Prefix/i), '/edge-sub');
-    await user.type(screen.getByLabelText(/Subscription Mirror URLs/i), 'https://sub-ru.example.com');
 
     await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
 
@@ -221,29 +234,28 @@ describe('SettingsPage (S17)', () => {
       return jsonResponse({});
     });
 
-    renderSettingsPage('/settings?tab=general');
+    renderSettingsPage('/external-mirrors-test');
 
-    const mirrorsInput = await screen.findByLabelText(/Subscription Mirror URLs/i);
+    const mirrorsInput = await screen.findByLabelText(/Add Mirror URL/i);
+    const addBtn = screen.getByTestId('add-external-mirror-url-button');
+
     await user.type(mirrorsInput, 'http://insecure.example.com');
-    await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
+    await user.click(addBtn);
     expect(await screen.findByText(/Every mirror URL must use https:\/\//i)).toBeInTheDocument();
 
     await user.clear(mirrorsInput);
     await user.type(mirrorsInput, 'https://sub-ru.example.com/extra');
-    await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
+    await user.click(addBtn);
     expect(await screen.findByText(/must contain only scheme and host/i)).toBeInTheDocument();
 
     await user.clear(mirrorsInput);
     await user.type(mirrorsInput, 'https://sub.example.com');
-    await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
+    await user.click(addBtn);
     expect(await screen.findByText(/must not duplicate the primary base URL/i)).toBeInTheDocument();
 
-    const baseInput = screen.getByLabelText(/Subscription Base URL/i);
-    await user.clear(baseInput);
-    await user.type(baseInput, 'https://sub.example.com:443');
     await user.clear(mirrorsInput);
-    await user.type(mirrorsInput, 'https://sub.example.com');
-    await user.click(screen.getByRole('button', { name: 'Save General Settings' }));
+    await user.type(mirrorsInput, 'https://sub.example.com:443');
+    await user.click(addBtn);
     expect(await screen.findByText(/must not duplicate the primary base URL/i)).toBeInTheDocument();
 
     expect(
@@ -590,7 +602,7 @@ describe('SettingsPage (S17)', () => {
     });
   });
 
-  it('links from General & Routing to /subscriptions?tab=mirrors and exposes Mirror defaults tab in Settings', async () => {
+  it('links from General & Routing to /subscriptions?tab=mirrors and redirects legacy /settings?tab=mirrors', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/settings/general')) {
@@ -603,44 +615,26 @@ describe('SettingsPage (S17)', () => {
           sub_prefix: '/sub',
         });
       }
-      if (url.endsWith('/api/v1/settings/mirrors')) {
-        return jsonResponse({
-          zones: [
-            {
-              dns_provider_id: 2,
-              zone_id: 'zone-example-001',
-              zone_name: 'example.com',
-              is_default: true,
-              provider_name: 'cf-dns',
-              provider_kind: 'cloudflare',
-              can_manage_txt: true,
-            },
-          ],
-          subdomain_strategy: 'word_pair',
-          subdomain_prefix: '',
-          default_tls_mode: 'auto',
-          default_acme_provider: 'letsencrypt',
-          default_acme_email: 'ops@example.com',
-          default_auto_dns: true,
-          default_dns_proxied: false,
-        });
-      }
-      if (url.includes('/api/v1/providers')) {
-        return jsonResponse({ items: [] });
-      }
       return jsonResponse({});
     });
 
-    renderSettingsPage('/settings?tab=general');
+    const user = userEvent.setup({ delay: null });
+    const { unmount } = renderSettingsPage('/settings?tab=general');
 
     const manageLink = await screen.findByRole('link', { name: /Manage mirrors/i });
     expect(manageLink).toHaveAttribute('href', '/subscriptions?tab=mirrors');
+    expect(screen.queryByRole('tab', { name: 'Mirrors' })).not.toBeInTheDocument();
 
-    const mirrorsTab = screen.getByRole('tab', { name: 'Mirrors' });
-    expect(mirrorsTab).toBeInTheDocument();
-    await userEvent.setup({ delay: null }).click(mirrorsTab);
-    expect(await screen.findByTestId('settings-mirror-defaults-tab')).toBeInTheDocument();
-    expect(await screen.findByTestId('bound-zone-row-example.com')).toBeInTheDocument();
+    // Clicking Manage mirrors navigates to /subscriptions?tab=mirrors (managed view, NOT defaults)
+    await user.click(manageLink);
+    expect(await screen.findByTestId('subscriptions-redirect-target')).toHaveTextContent(
+      '/subscriptions?tab=mirrors',
+    );
+    unmount();
+
+    renderSettingsPage('/settings?tab=mirrors');
+    const redirected = await screen.findByTestId('subscriptions-redirect-target');
+    expect(redirected).toHaveTextContent('/subscriptions?tab=mirrors&section=defaults');
   });
 
   it('stripPreviewScripts removes inline and external script blocks while preserving styles and SVG', () => {

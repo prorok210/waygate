@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/prorok210/waygate/internal/acme"
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
@@ -203,7 +203,7 @@ type App struct {
 	tunnelRegistry     *tunnel.Registry
 	tunnelServer       *tunnel.Server
 	syncer             *clustersync.ClusterSyncer
-	acmeMgr            *acme.Manager
+	acmeMgr            *certs.Manager
 	acmeHTTPClient     *http.Client
 	mirrorMgr          *clustersync.MirrorManager
 	tlsCertMgr         *clustersync.NodeTLSCertManager
@@ -1010,6 +1010,7 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 	a.spawnLoop(func() { a.runDriftReconcileLoop(runCtx) })
 	if a.mirrorMgr != nil {
 		a.spawnLoop(func() { a.mirrorMgr.RunHealthLoop(runCtx) })
+		a.spawnLoop(func() { a.mirrorMgr.RunRenewalLoop(runCtx) })
 	}
 	if a.tlsCertMgr != nil {
 		a.spawnLoop(func() { a.tlsCertMgr.RunRenewalLoop(runCtx) })

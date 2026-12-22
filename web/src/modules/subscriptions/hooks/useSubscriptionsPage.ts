@@ -1,15 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { SubscriptionDTO, SubscriptionStatus } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useDirtyGuard } from '@/modules/live';
+import type { MirrorsSectionView } from '@/modules/mirrors';
 import { subscriptionsApi, subscriptionsKeys } from '../api/subscriptions.queries';
 import { extractSubscriptionOnlineIps } from '../model/formatters';
 
 export type SubscriptionStatusFilter = '' | SubscriptionStatus;
 export type SubscriptionsTab = 'subscriptions' | 'mirrors';
+
+type PendingMirrorLeave =
+  { kind: 'tab'; tab: SubscriptionsTab } | { kind: 'section'; section: MirrorsSectionView };
+
+function resolveMirrorSection(raw: string | null): MirrorsSectionView {
+  if (raw === 'manual' || raw === 'defaults') return raw;
+  return 'managed';
+}
 
 const VALID_STATUS_VALUES: readonly SubscriptionStatusFilter[] = [
   '',
@@ -26,6 +36,21 @@ export function useSubscriptionsPage() {
   const [searchParams, updateSearchParams] = useSyncedSearchParams();
 
   const activeTab: SubscriptionsTab = searchParams.get('tab') === 'mirrors' ? 'mirrors' : 'subscriptions';
+  const activeMirrorSection: MirrorsSectionView = resolveMirrorSection(searchParams.get('section'));
+  const [mirrorDefaultsDirty, setMirrorDefaultsDirty] = useState(false);
+  const [pendingMirrorLeave, setPendingMirrorLeave] = useState<PendingMirrorLeave | null>(null);
+
+  const isMirrorDefaultsDirty =
+    activeTab === 'mirrors' && activeMirrorSection === 'defaults' && mirrorDefaultsDirty;
+
+  const setMirrorDefaultsDirtyStable = useCallback((dirty: boolean) => {
+    setMirrorDefaultsDirty(dirty);
+  }, []);
+
+  useDirtyGuard({
+    isDirty: isMirrorDefaultsDirty,
+    message: t('settings.dirtyTabDialog.guardMessage'),
+  });
 
   const statusParam = (searchParams.get('status') ?? '') as SubscriptionStatusFilter;
   const validStatus: SubscriptionStatusFilter = VALID_STATUS_VALUES.includes(statusParam) ? statusParam : '';
@@ -140,10 +165,48 @@ export function useSubscriptionsPage() {
       : t('subscriptions.loadError')
     : null;
 
+  const commitTab = (next: SubscriptionsTab) => {
+    setMirrorDefaultsDirty(false);
+    updateSearchParams(next === 'mirrors' ? { tab: 'mirrors', sub: null } : { tab: null, section: null });
+  };
+
+  const commitMirrorSection = (next: MirrorsSectionView) => {
+    setMirrorDefaultsDirty(false);
+    updateSearchParams({ tab: 'mirrors', sub: null, section: next === 'managed' ? null : next });
+  };
+
   return {
     activeTab,
-    setActiveTab: (next: SubscriptionsTab) =>
-      updateSearchParams(next === 'mirrors' ? { tab: 'mirrors', sub: null } : { tab: null }),
+    activeMirrorSection,
+    pendingMirrorLeave: pendingMirrorLeave !== null,
+    onMirrorDefaultsDirtyChange: setMirrorDefaultsDirtyStable,
+    setActiveTab: (next: SubscriptionsTab) => {
+      if (next === activeTab) return;
+      if (isMirrorDefaultsDirty) {
+        setPendingMirrorLeave({ kind: 'tab', tab: next });
+        return;
+      }
+      commitTab(next);
+    },
+    setMirrorSection: (next: MirrorsSectionView) => {
+      if (next === activeMirrorSection) return;
+      if (isMirrorDefaultsDirty) {
+        setPendingMirrorLeave({ kind: 'section', section: next });
+        return;
+      }
+      commitMirrorSection(next);
+    },
+    cancelMirrorLeave: () => setPendingMirrorLeave(null),
+    confirmMirrorLeave: () => {
+      if (!pendingMirrorLeave) return;
+      const target = pendingMirrorLeave;
+      setPendingMirrorLeave(null);
+      if (target.kind === 'tab') {
+        commitTab(target.tab);
+      } else {
+        commitMirrorSection(target.section);
+      }
+    },
     validStatus,
     parsedUserId,
     parsedSubId,

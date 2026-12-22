@@ -4,7 +4,6 @@ import type { MirrorDTO, NodeDTO } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { handlers } from '@/app/mocks/handlers';
 import { MOCK_MIRRORS } from '@/app/mocks/mirrorStore';
-import { MirrorDefaultsSettingsTab } from './MirrorDefaultsSettingsTab';
 import { MirrorDeleteDialog } from './MirrorDeleteDialog';
 import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsSettingsTab } from './MirrorsSettingsTab';
@@ -175,7 +174,7 @@ export const DrawerCreatePreflight = meta.story({
 });
 
 export const SettingsDefaultsTab = meta.story({
-  render: () => <MirrorDefaultsSettingsTab />,
+  render: () => <MirrorsSettingsTab nodes={STORY_NODES} section="defaults" />,
   play: async ({ canvas }) => {
     await expect(await canvas.findByTestId('settings-mirror-defaults-tab')).toBeVisible();
     await expect(await canvas.findByTestId('bound-zone-row-example.com')).toBeVisible();

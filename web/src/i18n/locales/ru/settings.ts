@@ -12,7 +12,6 @@ export const settingsRu = {
     general: 'Общие и маршрутизация',
     core: 'Ядро и шаблоны',
     subPage: 'Страница подписки',
-    mirrors: 'Зеркала подписок',
     telegram: 'Telegram-бот',
     system: 'Система',
   },
@@ -47,10 +46,6 @@ export const settingsRu = {
     subPrefixLabel: 'Префикс пути подписок',
     subPrefixHelper: 'Префикс маршрута слушателя подписок (например, /sub).',
     subPrefixPlaceholder: '/sub…',
-    subMirrorUrlsLabel: 'Зеркальные URL подписок',
-    subMirrorUrlsHelper:
-      'Опциональные зеркальные https:// источники (по одному в строке, например reverse-proxy на RU-релее). Показываются рядом с основным URL в карточке подписки, QR и на HTML-странице.',
-    subMirrorUrlsPlaceholder: 'https://sub-ru.example.com\nhttps://sub-backup.example.com',
     saveButton: 'Сохранить общие настройки',
     validation: {
       profileTitle: 'Название профиля должно содержать 1–128 печатных символов.',

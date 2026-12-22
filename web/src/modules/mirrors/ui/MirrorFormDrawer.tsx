@@ -238,6 +238,7 @@ function MirrorFormDrawerBody({
           onSelectZone={form.selectBoundZone}
           onRegenerate={form.regenerateSubdomain}
           onSwitchMode={form.switchDomainMode}
+          onBindZonesClick={() => onOpenChange(false)}
         />
 
         {form.preflightError ? <InlineAlertBanner severity="error" message={form.preflightError} /> : null}

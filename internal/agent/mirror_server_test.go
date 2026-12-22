@@ -1737,3 +1737,128 @@ func TestMirrorServerStaleCacheInFlightRacesAgainstRevocationAndApplyReads(t *te
 		assert.Equal(t, "body", string(body))
 	})
 }
+
+func TestMirrorServerFloodShedsFastToStaleCacheUpToSevenDays(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now().UTC()
+	var clockMu sync.Mutex
+	curNow := now
+	clockFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curNow
+	}
+
+	slowStarted := make(chan struct{}, 2)
+	releaseSlow := make(chan struct{})
+	var releaseOnce sync.Once
+	unlockSlow := func() { releaseOnce.Do(func() { close(releaseSlow) }) }
+
+	var upstreamHits atomic.Int32
+	dialFn := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits.Add(1)
+		if strings.Contains(r.URL.Path, "slow-token-") {
+			slowStarted <- struct{}{}
+			<-releaseSlow
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, "vless://cached-7d-payload")
+	}))
+
+	ms := NewMirrorServer(MirrorServerConfig{
+		ListenHost:       "127.0.0.1",
+		DialSubProxy:     dialFn,
+		Clock:            clockFn,
+		ProxyTimeout:     5 * time.Second,
+		MaxUpstreamConns: 2,
+		StaleCache: &MirrorStaleCacheConfig{
+			Enabled:  true,
+			StaleTTL: MaxMirrorCacheStaleTTL,
+		},
+	})
+	defer ms.Close(context.Background())
+	defer unlockSlow()
+
+	cert, key, pool := generateTestLeafCertPEM(t, "flood7d.example.com", now.Add(30*24*time.Hour))
+	port := reserveFreeTCPPort(t)
+	_, err := ms.Apply(context.Background(), []proto.MirrorSyncItem{
+		{ID: 88, Domain: "flood7d.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "sub"},
+	})
+	require.NoError(t, err)
+
+	cli := newMirrorHTTPClient(t, pool, "flood7d.example.com", ms.BoundAddr(port))
+	defer cli.CloseIdleConnections()
+	baseURL := "https://flood7d.example.com:" + strconv.Itoa(port)
+
+	// 1. Warm cache with live 200 OK.
+	resp, err := cli.Get(baseURL + "/sub/token-7d-abcdef123456?format=vless")
+	require.NoError(t, err)
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Empty(t, resp.Header.Get(HeaderMirrorCache))
+	assert.Equal(t, "vless://cached-7d-payload", string(body))
+
+	// 2. Advance clock by 6d23h (still within 7-day MaxMirrorCacheStaleTTL) and saturate MaxUpstreamConns (2).
+	clockMu.Lock()
+	curNow = now.Add(MaxMirrorCacheStaleTTL - time.Hour)
+	clockMu.Unlock()
+
+	slowDone := make(chan struct{}, 2)
+	for i := range 2 {
+		go func(idx int) {
+			defer func() { slowDone <- struct{}{} }()
+			r, rerr := cli.Get(baseURL + "/sub/slow-token-" + strconv.Itoa(idx) + "?format=vless")
+			if r != nil {
+				_, _ = io.Copy(io.Discard, r.Body)
+				_ = r.Body.Close()
+			}
+			_ = rerr
+		}(i)
+	}
+	<-slowStarted
+	<-slowStarted
+
+	// 3. Excess requests during upstream saturation shed immediately (<500ms) to 7-day stale cache.
+	hitsBeforeFlood := upstreamHits.Load()
+	floodStart := time.Now()
+	for range 4 {
+		r, rerr := cli.Get(baseURL + "/sub/token-7d-abcdef123456?format=vless")
+		require.NoError(t, rerr)
+		b, berr := io.ReadAll(r.Body)
+		_ = r.Body.Close()
+		require.NoError(t, berr)
+		assert.Equal(t, http.StatusOK, r.StatusCode)
+		assert.Equal(t, "STALE", r.Header.Get(HeaderMirrorCache))
+		assert.Equal(t, "vless://cached-7d-payload", string(b))
+	}
+	assert.Less(t, time.Since(floodStart), 500*time.Millisecond, "saturated mirror must shed fast to stale cache")
+	assert.Equal(t, hitsBeforeFlood, upstreamHits.Load(), "shed flood requests must not dial upstream")
+
+	// 4. Past 7-day MaxMirrorCacheStaleTTL, saturated uncached fallback returns 502 instead of expired snapshot.
+	clockMu.Lock()
+	curNow = now.Add(MaxMirrorCacheStaleTTL + time.Minute)
+	clockMu.Unlock()
+	expiredResp, err := cli.Get(baseURL + "/sub/token-7d-abcdef123456?format=vless")
+	require.NoError(t, err)
+	_ = expiredResp.Body.Close()
+	assert.Equal(t, http.StatusBadGateway, expiredResp.StatusCode)
+
+	unlockSlow()
+	<-slowDone
+	<-slowDone
+}
+
+func TestFormatMirrorBindErrorDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	inUseErr := formatMirrorBindError(8443, "port 8443", errors.New("listen tcp :8443: bind: address already in use"))
+	require.ErrorIs(t, inUseErr, ErrMirrorBind)
+	assert.Contains(t, inUseErr.Error(), "already bound")
+
+	permErr := formatMirrorBindError(443, "port 443", errors.New("listen tcp :443: bind: permission denied"))
+	require.ErrorIs(t, permErr, ErrMirrorBind)
+	assert.Contains(t, permErr.Error(), "CAP_NET_BIND_SERVICE")
+}

@@ -29,14 +29,15 @@ import (
 )
 
 const (
-	maxEnrollBodyBytes       = 64 << 10 // 64 KiB
-	wsHandshakeReadLimit     = 64 << 10 // 64 KiB cap until inner mTLS handshake succeeds
-	defaultEnrollRatePerMin  = 10
-	defaultMaxPendingHandshk = 64
-	defaultMaxPendingPerIP   = 4
-	defaultHTTPReadHeader    = 5 * time.Second
-	defaultHTTPIdleTimeout   = 60 * time.Second
-	defaultEnrollDeadline    = 15 * time.Second
+	maxEnrollBodyBytes         = 64 << 10 // 64 KiB
+	wsHandshakeReadLimit       = 64 << 10 // 64 KiB cap until inner mTLS handshake succeeds
+	defaultEnrollRatePerMin    = 10
+	defaultMaxPendingHandshk   = 64
+	defaultMaxPendingPerIP     = 4
+	defaultHTTPReadHeader      = 5 * time.Second
+	defaultHTTPIdleTimeout     = 60 * time.Second
+	defaultSubProxyIdleTimeout = 15 * time.Second
+	defaultEnrollDeadline      = 15 * time.Second
 )
 
 // NodeResolver resolves a verified mTLS client certificate identity (e.g. agent_id)
@@ -65,6 +66,7 @@ type ServerConfig struct {
 	HandshakeTimeout          time.Duration
 	MaxStreamsPerNode         int
 	MaxSubProxyStreamsPerNode int
+	MaxGlobalSubProxyStreams  int
 	MaxPendingHandshakes      int
 	MaxPendingPerIP           int
 	EnrollRateLimitMin        int
@@ -89,6 +91,7 @@ type Server struct {
 	handshakeTimeout          time.Duration
 	maxStreamsPerNode         int
 	maxSubProxyStreamsPerNode int
+	globalSubProxyBudget      *StreamBudget
 	enrollLimiter             *ratelimit.Limiter
 	logger                    *slog.Logger
 	directHandshakeSem        chan struct{}
@@ -132,6 +135,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if maxSubProxyStreams <= 0 {
 		maxSubProxyStreams = DefaultMaxReverseStreams
 	}
+	maxGlobalSubProxyStreams := cfg.MaxGlobalSubProxyStreams
+	if maxGlobalSubProxyStreams <= 0 {
+		maxGlobalSubProxyStreams = DefaultMaxGlobalSubProxyStreams
+	}
 	maxPending := cfg.MaxPendingHandshakes
 	if maxPending <= 0 {
 		maxPending = defaultMaxPendingHandshk
@@ -163,6 +170,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		handshakeTimeout:          handshakeTimeout,
 		maxStreamsPerNode:         maxStreams,
 		maxSubProxyStreamsPerNode: maxSubProxyStreams,
+		globalSubProxyBudget:      NewStreamBudget(maxGlobalSubProxyStreams),
 		enrollLimiter: ratelimit.New(ratelimit.Config{
 			Limit:  rateLimit,
 			Window: time.Minute,
@@ -176,6 +184,15 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 	s.tlsSnap.Store(snap)
 	return s, nil
+}
+
+// SubProxyBudgetStats returns live occupancy and cumulative rejections of the
+// server-wide SubProxy data-plane stream budget across all reverse-tunnel nodes.
+func (s *Server) SubProxyBudgetStats() StreamBudgetStats {
+	if s == nil {
+		return StreamBudgetStats{}
+	}
+	return s.globalSubProxyBudget.Stats()
 }
 
 // ReloadCredentials validates and atomically swaps CA and tunnel server TLS credentials.
@@ -401,13 +418,14 @@ func (s *Server) serveVerifiedTunnelConn(
 	)
 	if s.subProxyHandler != nil {
 		if h := s.subProxyHandler(nodeID); h != nil {
-			subLn := NewBoundedListener(yamuxSess, s.maxSubProxyStreamsPerNode)
+			perNodeSubProxyBudget := NewStreamBudget(s.maxSubProxyStreamsPerNode)
+			subLn := NewBoundedListenerWithBudgets(yamuxSess, perNodeSubProxyBudget, s.globalSubProxyBudget)
 			subProxySrv = &http.Server{
 				Handler:           h,
 				ReadHeaderTimeout: defaultHTTPReadHeader,
 				ReadTimeout:       15 * time.Second,
 				WriteTimeout:      30 * time.Second,
-				IdleTimeout:       defaultHTTPIdleTimeout,
+				IdleTimeout:       defaultSubProxyIdleTimeout,
 				MaxHeaderBytes:    16 << 10,
 				ErrorLog:          log.New(io.Discard, "", 0),
 			}

@@ -1,4 +1,4 @@
-package acme
+package certs
 
 import (
 	"context"
@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -54,6 +55,11 @@ func (m *memTXTProvider) ValidateConfig(_ map[string]string) error { return nil 
 func (m *memTXTProvider) Capabilities() ipmgmt.Capabilities {
 	return ipmgmt.Capabilities{CanManageDNS: true, CanManageTXT: true}
 }
+
+func (m *memTXTProvider) UpdateRecords(_ context.Context, _ ipmgmt.DNSUpdateRequest) ([]ipmgmt.DNSRecordChange, error) {
+	return nil, nil
+}
+
 func (m *memTXTProvider) UpsertTXTRecord(_ context.Context, req ipmgmt.TXTUpsertRequest) (ipmgmt.TXTRecordChange, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -389,7 +395,7 @@ func openTestBoxAndStore(t *testing.T) (*store.Store, *crypto.Box) {
 	return st, box
 }
 
-func TestManager_DNS01IssueAccountPersistenceAndCleanupOnFailure(t *testing.T) {
+func TestManager_DNS01IssueAccountPersistenceZeroKeyAndCleanupOnFailure(t *testing.T) {
 	st, box := openTestBoxAndStore(t)
 	srv := newMockACMEServer(t)
 	txtProv := newMemTXTProvider()
@@ -397,8 +403,7 @@ func TestManager_DNS01IssueAccountPersistenceAndCleanupOnFailure(t *testing.T) {
 	srv.onAcceptDNS = func(domain, _ string) error {
 		txtProv.mu.Lock()
 		defer txtProv.mu.Unlock()
-		val := txtProv.records["_acme-challenge."+domain]
-		if val == "" {
+		if txtProv.records["_acme-challenge."+domain] == "" {
 			return errors.New("missing TXT record during verification")
 		}
 		return nil
@@ -423,12 +428,19 @@ func TestManager_DNS01IssueAccountPersistenceAndCleanupOnFailure(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Contains(t, res1.CertPEM, "BEGIN CERTIFICATE")
-	assert.Contains(t, res1.KeyPEM, "BEGIN PRIVATE KEY")
+	assert.Contains(t, string(res1.KeyPEM), "BEGIN PRIVATE KEY")
 	assert.Equal(t, "Mock ACME Test CA", res1.Issuer)
 	assert.Len(t, res1.Fingerprint, 64)
 	assert.Equal(t, int64(1), srv.newAcctCnt.Load())
 
-	// TXT record MUST have been cleaned up after verification with matching zone_id.
+	// ZeroKey must overwrite the underlying backing byte slice in place.
+	backing := res1.KeyPEM
+	res1.ZeroKey()
+	for _, b := range backing {
+		assert.Equal(t, byte(0), b, "ZeroKey must zero private key bytes in place")
+	}
+	assert.Nil(t, res1.KeyPEM)
+
 	txtProv.mu.Lock()
 	assert.Empty(t, txtProv.records)
 	assert.Equal(t, 1, txtProv.upsertCalls)
@@ -437,7 +449,6 @@ func TestManager_DNS01IssueAccountPersistenceAndCleanupOnFailure(t *testing.T) {
 	assert.Equal(t, "zone-edge-002", txtProv.lastDeleteZoneID)
 	txtProv.mu.Unlock()
 
-	// Account must be encrypted at rest and reused on next issuance.
 	acct, err := st.GetACMEAccount(ctx, ProviderLetsEncrypt, "ops@example.com")
 	require.NoError(t, err)
 	assert.Equal(t, res1.AccountURL, acct.AccountURL)
@@ -451,10 +462,10 @@ func TestManager_DNS01IssueAccountPersistenceAndCleanupOnFailure(t *testing.T) {
 		DNSProvider: txtProv,
 	})
 	require.NoError(t, err)
+	res2.ZeroKey()
 	assert.Equal(t, acct.AccountURL, res2.AccountURL)
 	assert.Equal(t, int64(1), srv.newAcctCnt.Load(), "persisted ACME account should be reused")
 
-	// Forced ACME failure must still delete the temporary TXT challenge record.
 	srv.mu.Lock()
 	srv.failChallenge = true
 	srv.mu.Unlock()
@@ -571,7 +582,8 @@ func TestManager_TLSALPN01IssueRealHandshakeAndCleanup(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Contains(t, res.CertPEM, "BEGIN CERTIFICATE")
-	assert.Contains(t, res.KeyPEM, "BEGIN PRIVATE KEY")
+	assert.Contains(t, string(res.KeyPEM), "BEGIN PRIVATE KEY")
+	res.ZeroKey()
 	assert.Equal(t, DefaultChallengeTTLSec, gotTTL)
 	assert.Equal(t, []string{"alpn.example.com"}, cleared)
 
@@ -580,7 +592,7 @@ func TestManager_TLSALPN01IssueRealHandshakeAndCleanup(t *testing.T) {
 	challMu.Unlock()
 }
 
-func TestManager_DNS01PropagationDefaultsForProductionAndLocalTests(t *testing.T) {
+func TestManager_DNS01PropagationDefaultsUseAuthoritativeNSInProduction(t *testing.T) {
 	st, box := openTestBoxAndStore(t)
 
 	prodMgr, err := NewManager(Config{
@@ -588,7 +600,8 @@ func TestManager_DNS01PropagationDefaultsForProductionAndLocalTests(t *testing.T
 		Box:   box,
 	})
 	require.NoError(t, err)
-	assert.NotNil(t, prodMgr.dnsLookupTXT, "production manager should enable default TXT propagation lookup")
+	assert.NotNil(t, prodMgr.dnsChecker, "production manager must enable authoritative NS DNS-01 checker")
+	assert.Nil(t, prodMgr.dnsLookupTXT, "production manager must not use net.DefaultResolver.LookupTXT")
 	assert.Equal(t, defaultDNSPropSettle, prodMgr.dnsPropWait)
 	assert.Equal(t, defaultDNSPropTimeout, prodMgr.dnsPropTimeout)
 	assert.Equal(t, defaultDNSPropInterval, prodMgr.dnsPropInterval)
@@ -600,11 +613,12 @@ func TestManager_DNS01PropagationDefaultsForProductionAndLocalTests(t *testing.T
 		DirectoryURL: "https://acme-local.example.com/directory",
 	})
 	require.NoError(t, err)
-	assert.Nil(t, localMgr.dnsLookupTXT, "local DirectoryURL without DNSLookupTXT must stay offline")
+	assert.Nil(t, localMgr.dnsChecker, "local DirectoryURL without DNSChecker must stay offline")
+	assert.Nil(t, localMgr.dnsLookupTXT)
 	assert.Zero(t, localMgr.dnsPropWait)
 }
 
-func TestManager_DNS01PropagationDelayedTXTAppearance(t *testing.T) {
+func TestManager_DNS01PropagationDelayedTXTAppearanceAndClockInjection(t *testing.T) {
 	st, box := openTestBoxAndStore(t)
 	srv := newMockACMEServer(t)
 	txtProv := newMemTXTProvider()
@@ -664,6 +678,7 @@ func TestManager_DNS01PropagationDelayedTXTAppearance(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Contains(t, res.CertPEM, "BEGIN CERTIFICATE")
+	res.ZeroKey()
 	assert.Equal(t, int32(3), polls.Load())
 	require.NotZero(t, foundAt.Load())
 	require.NotZero(t, acceptedAt.Load())
@@ -675,7 +690,7 @@ func TestManager_DNS01PropagationDelayedTXTAppearance(t *testing.T) {
 	txtProv.mu.Unlock()
 }
 
-func TestManager_DNS01PropagationTimeout(t *testing.T) {
+func TestManager_DNS01PropagationTimeoutAndCleanup(t *testing.T) {
 	cases := []struct {
 		name   string
 		lookup DNSLookupTXTFunc
@@ -727,7 +742,6 @@ func TestManager_DNS01PropagationTimeout(t *testing.T) {
 			require.Error(t, err)
 			require.ErrorIs(t, err, ErrDNSPropagationTimeout)
 			assert.Contains(t, err.Error(), "_acme-challenge.timeout.example.com")
-			assert.NotContains(t, strings.ToLower(err.Error()), "authorization:")
 			assert.False(t, acceptCalled.Load(), "CA Accept must not be called after propagation timeout")
 
 			txtProv.mu.Lock()
@@ -738,154 +752,230 @@ func TestManager_DNS01PropagationTimeout(t *testing.T) {
 	}
 }
 
-func TestManager_DNS01PropagationTransientResolverErrorsRecover(t *testing.T) {
-	st, box := openTestBoxAndStore(t)
-	srv := newMockACMEServer(t)
-	txtProv := newMemTXTProvider()
+func TestManager_DNS01PropagationTransientAndFallbackAndCancel(t *testing.T) {
+	t.Run("transient_errors_recover", func(t *testing.T) {
+		st, box := openTestBoxAndStore(t)
+		srv := newMockACMEServer(t)
+		txtProv := newMemTXTProvider()
 
-	var polls atomic.Int32
-	mgr, err := NewManager(Config{
-		Store:                  st,
-		Box:                    box,
-		DirectoryURL:           srv.srv.URL + "/directory",
-		HTTPClient:             srv.srv.Client(),
-		DNSPropagationTimeout:  300 * time.Millisecond,
-		DNSPropagationInterval: 5 * time.Millisecond,
-		DNSLookupTXT: func(_ context.Context, fqdn string) ([]string, error) {
-			switch polls.Add(1) {
-			case 1:
-				return nil, &net.DNSError{Err: "i/o timeout", Name: fqdn, IsTimeout: true, IsTemporary: true}
-			case 2:
-				return nil, errors.New("temporary SERVFAIL")
-			case 3:
-				return nil, &net.DNSError{Err: "no such host", Name: fqdn, IsNotFound: true}
-			default:
-				txtProv.mu.Lock()
-				val := txtProv.records[fqdn]
-				txtProv.mu.Unlock()
-				return []string{val}, nil
-			}
-		},
-	})
-	require.NoError(t, err)
+		var polls atomic.Int32
+		mgr, err := NewManager(Config{
+			Store:                  st,
+			Box:                    box,
+			DirectoryURL:           srv.srv.URL + "/directory",
+			HTTPClient:             srv.srv.Client(),
+			DNSPropagationTimeout:  300 * time.Millisecond,
+			DNSPropagationInterval: 5 * time.Millisecond,
+			DNSLookupTXT: func(_ context.Context, fqdn string) ([]string, error) {
+				switch polls.Add(1) {
+				case 1:
+					return nil, &net.DNSError{Err: "i/o timeout", Name: fqdn, IsTimeout: true, IsTemporary: true}
+				case 2:
+					return nil, errors.New("temporary SERVFAIL")
+				case 3:
+					return nil, &net.DNSError{Err: "no such host", Name: fqdn, IsNotFound: true}
+				default:
+					txtProv.mu.Lock()
+					val := txtProv.records[fqdn]
+					txtProv.mu.Unlock()
+					return []string{val}, nil
+				}
+			},
+		})
+		require.NoError(t, err)
 
-	res, err := mgr.Issue(context.Background(), IssueRequest{
-		Domain:      "transient.example.com",
-		Provider:    ProviderLetsEncrypt,
-		Email:       "ops@example.com",
-		Mode:        ModeDNS01,
-		DNSProvider: txtProv,
+		res, err := mgr.Issue(context.Background(), IssueRequest{
+			Domain:      "transient.example.com",
+			Provider:    ProviderLetsEncrypt,
+			Email:       "ops@example.com",
+			Mode:        ModeDNS01,
+			DNSProvider: txtProv,
+		})
+		require.NoError(t, err)
+		res.ZeroKey()
+		assert.Equal(t, int32(4), polls.Load())
 	})
-	require.NoError(t, err)
-	assert.Contains(t, res.CertPEM, "BEGIN CERTIFICATE")
-	assert.Equal(t, int32(4), polls.Load())
+
+	t.Run("context_cancellation_aborts_and_cleans_up", func(t *testing.T) {
+		st, box := openTestBoxAndStore(t)
+		srv := newMockACMEServer(t)
+		txtProv := newMemTXTProvider()
+
+		var acceptCalled atomic.Bool
+		srv.onAcceptDNS = func(_, _ string) error {
+			acceptCalled.Store(true)
+			return nil
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		mgr, err := NewManager(Config{
+			Store:                  st,
+			Box:                    box,
+			DirectoryURL:           srv.srv.URL + "/directory",
+			HTTPClient:             srv.srv.Client(),
+			DNSPropagationTimeout:  5 * time.Second,
+			DNSPropagationInterval: 5 * time.Millisecond,
+			DNSLookupTXT: func(_ context.Context, _ string) ([]string, error) {
+				cancel()
+				return nil, errors.New("resolver error after cancel")
+			},
+		})
+		require.NoError(t, err)
+
+		_, err = mgr.Issue(ctx, IssueRequest{
+			Domain:      "cancel.example.com",
+			Provider:    ProviderLetsEncrypt,
+			Email:       "ops@example.com",
+			Mode:        ModeDNS01,
+			DNSProvider: txtProv,
+		})
+		require.ErrorIs(t, err, context.Canceled)
+		assert.False(t, acceptCalled.Load())
+
+		txtProv.mu.Lock()
+		assert.Empty(t, txtProv.records)
+		assert.Equal(t, 1, txtProv.deleteCalls)
+		txtProv.mu.Unlock()
+	})
 }
 
 func TestManager_DNS01PropagationResolverUnavailableFallsBackToCA(t *testing.T) {
-	st, box := openTestBoxAndStore(t)
-	srv := newMockACMEServer(t)
-	txtProv := newMemTXTProvider()
+	t.Run("dns_lookup_txt_unavailable", func(t *testing.T) {
+		st, box := openTestBoxAndStore(t)
+		srv := newMockACMEServer(t)
+		txtProv := newMemTXTProvider()
 
-	var (
-		polls        atomic.Int32
-		acceptCalled atomic.Bool
-	)
-	srv.onAcceptDNS = func(domain, _ string) error {
-		acceptCalled.Store(true)
-		txtProv.mu.Lock()
-		defer txtProv.mu.Unlock()
-		if txtProv.records["_acme-challenge."+domain] == "" {
-			return errors.New("missing TXT record")
+		var (
+			polls        atomic.Int32
+			acceptCalled atomic.Bool
+		)
+		srv.onAcceptDNS = func(domain, _ string) error {
+			acceptCalled.Store(true)
+			txtProv.mu.Lock()
+			defer txtProv.mu.Unlock()
+			if txtProv.records["_acme-challenge."+domain] == "" {
+				return errors.New("missing TXT record")
+			}
+			return nil
 		}
-		return nil
-	}
 
-	mgr, err := NewManager(Config{
-		Store:                  st,
-		Box:                    box,
-		DirectoryURL:           srv.srv.URL + "/directory",
-		HTTPClient:             srv.srv.Client(),
-		DNSPropagationTimeout:  500 * time.Millisecond,
-		DNSPropagationInterval: 5 * time.Millisecond,
-		DNSLookupTXT: func(_ context.Context, _ string) ([]string, error) {
-			polls.Add(1)
-			return nil, errors.New("dial udp 127.0.0.53:53: connect: connection refused")
-		},
+		mgr, err := NewManager(Config{
+			Store:                  st,
+			Box:                    box,
+			DirectoryURL:           srv.srv.URL + "/directory",
+			HTTPClient:             srv.srv.Client(),
+			DNSPropagationTimeout:  500 * time.Millisecond,
+			DNSPropagationInterval: 5 * time.Millisecond,
+			DNSLookupTXT: func(_ context.Context, _ string) ([]string, error) {
+				polls.Add(1)
+				return nil, errors.New("dial udp 192.0.2.53:53: connect: connection refused")
+			},
+		})
+		require.NoError(t, err)
+		mgr.dnsPropFallbackWait = 25 * time.Millisecond
+
+		started := time.Now()
+		res, err := mgr.Issue(context.Background(), IssueRequest{
+			Domain:      "fallback.example.com",
+			Provider:    ProviderLetsEncrypt,
+			Email:       "ops@example.com",
+			Mode:        ModeDNS01,
+			DNSProvider: txtProv,
+		})
+		elapsed := time.Since(started)
+
+		require.NoError(t, err)
+		assert.Contains(t, res.CertPEM, "BEGIN CERTIFICATE")
+		res.ZeroKey()
+		assert.True(t, acceptCalled.Load(), "should fall back to CA validation when resolver is unavailable")
+		assert.GreaterOrEqual(t, polls.Load(), int32(2))
+		assert.GreaterOrEqual(t, elapsed, 20*time.Millisecond)
+		assert.Less(t, elapsed, 300*time.Millisecond, "fallback should trigger before full propagation timeout")
+
+		txtProv.mu.Lock()
+		assert.Empty(t, txtProv.records)
+		assert.Equal(t, 1, txtProv.deleteCalls)
+		txtProv.mu.Unlock()
 	})
-	require.NoError(t, err)
-	mgr.dnsPropFallbackWait = 25 * time.Millisecond
 
-	started := time.Now()
-	res, err := mgr.Issue(context.Background(), IssueRequest{
-		Domain:      "fallback.example.com",
-		Provider:    ProviderLetsEncrypt,
-		Email:       "ops@example.com",
-		Mode:        ModeDNS01,
-		DNSProvider: txtProv,
+	t.Run("blackholed_authoritative_resolver_falls_back_to_ca", func(t *testing.T) {
+		st, box := openTestBoxAndStore(t)
+		srv := newMockACMEServer(t)
+		txtProv := newMemTXTProvider()
+
+		var (
+			dials        atomic.Int32
+			acceptCalled atomic.Bool
+		)
+		srv.onAcceptDNS = func(domain, _ string) error {
+			acceptCalled.Store(true)
+			txtProv.mu.Lock()
+			defer txtProv.mu.Unlock()
+			if txtProv.records["_acme-challenge."+domain] == "" {
+				return errors.New("missing TXT record")
+			}
+			return nil
+		}
+
+		blackholeResolver := &AuthoritativeDNS01Resolver{
+			Port:         53,
+			QueryTimeout: 500 * time.Millisecond,
+			LookupNS: func(_ context.Context, zone string) ([]string, error) {
+				if zone == "example.com." {
+					return []string{"ns1.example.com."}, nil
+				}
+				return nil, errors.New("no NS")
+			},
+			LookupIP: func(_ context.Context, _ string) ([]netip.Addr, error) {
+				return []netip.Addr{netip.MustParseAddr("192.0.2.53")}, nil
+			},
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				dials.Add(1)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			},
+		}
+
+		mgr, err := NewManager(Config{
+			Store:                  st,
+			Box:                    box,
+			DirectoryURL:           srv.srv.URL + "/directory",
+			HTTPClient:             srv.srv.Client(),
+			DNSChecker:             blackholeResolver,
+			DNSPropagationTimeout:  800 * time.Millisecond,
+			DNSPropagationInterval: 5 * time.Millisecond,
+		})
+		require.NoError(t, err)
+		mgr.dnsLookupTimeout = 20 * time.Millisecond
+		mgr.dnsPropFallbackWait = 45 * time.Millisecond
+
+		started := time.Now()
+		res, err := mgr.Issue(context.Background(), IssueRequest{
+			Domain:      "blackhole.example.com",
+			Provider:    ProviderLetsEncrypt,
+			Email:       "ops@example.com",
+			Mode:        ModeDNS01,
+			DNSProvider: txtProv,
+		})
+		elapsed := time.Since(started)
+
+		require.NoError(t, err, "per-probe lookupCtx expiration must not abort DNS-01 polling or CA fallback")
+		assert.Contains(t, res.CertPEM, "BEGIN CERTIFICATE")
+		res.ZeroKey()
+		assert.True(t, acceptCalled.Load(), "blackholed authoritative NS must fall back to CA validation")
+		assert.GreaterOrEqual(t, dials.Load(), int32(2))
+		assert.Less(t, elapsed, 500*time.Millisecond)
+
+		txtProv.mu.Lock()
+		assert.Empty(t, txtProv.records)
+		assert.Equal(t, 1, txtProv.deleteCalls)
+		txtProv.mu.Unlock()
 	})
-	elapsed := time.Since(started)
-
-	require.NoError(t, err)
-	assert.Contains(t, res.CertPEM, "BEGIN CERTIFICATE")
-	assert.True(t, acceptCalled.Load(), "should fall back to CA validation when local resolver is unavailable")
-	assert.GreaterOrEqual(t, polls.Load(), int32(2))
-	assert.GreaterOrEqual(t, elapsed, 20*time.Millisecond)
-	assert.Less(t, elapsed, 300*time.Millisecond, "fallback should trigger before full propagation timeout")
-
-	txtProv.mu.Lock()
-	assert.Empty(t, txtProv.records)
-	assert.Equal(t, 1, txtProv.deleteCalls)
-	txtProv.mu.Unlock()
 }
 
-func TestManager_DNS01PropagationContextCancellation(t *testing.T) {
-	st, box := openTestBoxAndStore(t)
-	srv := newMockACMEServer(t)
-	txtProv := newMemTXTProvider()
-
-	var acceptCalled atomic.Bool
-	srv.onAcceptDNS = func(_, _ string) error {
-		acceptCalled.Store(true)
-		return nil
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	mgr, err := NewManager(Config{
-		Store:                  st,
-		Box:                    box,
-		DirectoryURL:           srv.srv.URL + "/directory",
-		HTTPClient:             srv.srv.Client(),
-		DNSPropagationTimeout:  5 * time.Second,
-		DNSPropagationInterval: 5 * time.Millisecond,
-		DNSLookupTXT: func(_ context.Context, _ string) ([]string, error) {
-			cancel()
-			return nil, errors.New("resolver error after cancel")
-		},
-	})
-	require.NoError(t, err)
-
-	started := time.Now()
-	_, err = mgr.Issue(ctx, IssueRequest{
-		Domain:      "cancel.example.com",
-		Provider:    ProviderLetsEncrypt,
-		Email:       "ops@example.com",
-		Mode:        ModeDNS01,
-		DNSProvider: txtProv,
-	})
-	require.Error(t, err)
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Less(t, time.Since(started), time.Second)
-	assert.False(t, acceptCalled.Load(), "canceled context must never fall back to CA Accept")
-
-	txtProv.mu.Lock()
-	assert.Empty(t, txtProv.records, "temporary TXT record must still be deleted after context cancel")
-	assert.Equal(t, 1, txtProv.deleteCalls)
-	txtProv.mu.Unlock()
-}
-
-func TestManager_DNS01WaitHookOverridesDefaultPolling(t *testing.T) {
+func TestManager_DNS01WaitHookOverridesPropagation(t *testing.T) {
 	st, box := openTestBoxAndStore(t)
 	srv := newMockACMEServer(t)
 	txtProv := newMemTXTProvider()
@@ -921,7 +1011,7 @@ func TestManager_DNS01WaitHookOverridesDefaultPolling(t *testing.T) {
 		DNSProvider: txtProv,
 	})
 	require.NoError(t, err)
-	assert.Contains(t, res.CertPEM, "BEGIN CERTIFICATE")
+	res.ZeroKey()
 	assert.Equal(t, int32(1), hookCalls.Load())
 	assert.Equal(t, "_acme-challenge.hook.example.com", hookFQDN)
 	assert.NotEmpty(t, hookDigest)

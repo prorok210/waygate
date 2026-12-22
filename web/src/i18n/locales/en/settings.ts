@@ -9,7 +9,6 @@ export const settingsEn = {
     general: 'General & Routing',
     core: 'Core & Templates',
     subPage: 'Subscription Page',
-    mirrors: 'Mirrors',
     telegram: 'Telegram Bot',
     system: 'System',
   },
@@ -44,10 +43,6 @@ export const settingsEn = {
     subPrefixLabel: 'Subscription Path Prefix',
     subPrefixHelper: 'Route prefix mounted by the subscription listener (e.g. /sub).',
     subPrefixPlaceholder: '/sub…',
-    subMirrorUrlsLabel: 'Subscription Mirror URLs',
-    subMirrorUrlsHelper:
-      'Optional mirror https:// origins (one per line, e.g. reverse proxy on a regional relay). Shown alongside the primary URL in delivery cards, QR codes, and the subscription page.',
-    subMirrorUrlsPlaceholder: 'https://sub-ru.example.com\nhttps://sub-backup.example.com',
     saveButton: 'Save General Settings',
     validation: {
       profileTitle: 'Profile title must be 1–128 printable characters.',

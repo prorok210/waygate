@@ -44,7 +44,7 @@ curl -fsS --max-time 3 -X POST "https://waygate.example.com/api/v1/alerts/webhoo
 
 ## 4. Node Agent mTLS Contract (`/agent/v1/*`)
 
-`waygate-agent` serves an internal HTTP/JSON API (`internal/agent/server.go`, `internal/proto`) over TLS 1.3 mTLS (`RequireAndVerifyClientCert`, `DisallowUnknownFields`) via reverse-tunnel `yamux` streams or direct `:9223`:
+`waygate-agent` serves an internal HTTP/JSON API (`internal/agent/server.go`, `internal/proto`) over TLS 1.3 mTLS (`RequireAndVerifyClientCert`, `DisallowUnknownFields`) via reverse-tunnel `yamux` streams or direct `:9223`. Reverse subscription mirror proxy streams (`SubProxy`) run under isolated per-node and server-wide stream budgets separate from `/agent/v1/*` control-plane RPCs:
 
 | Method & Path | Purpose |
 | --- | --- |

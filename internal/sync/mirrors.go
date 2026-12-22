@@ -15,14 +15,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 )
 
 const (
-	mirrorKeyAAD              = "subscription_mirrors.key_pem"
+	mirrorKeyAAD              = certs.MirrorKeyAAD
 	defaultMirrorCheckEvery   = 30 * time.Second
 	defaultMirrorProbeTimeout = 8 * time.Second
 	defaultSubPrefix          = "sub"
@@ -69,6 +69,7 @@ type MirrorManagerConfig struct {
 	SyncNodeCore              func(ctx context.Context, nodeID int64) error
 	HAProxyMirrorPort         int
 	CheckInterval             time.Duration
+	RenewCheckInterval        time.Duration
 	ProbeTimeout              time.Duration
 	RenewBefore               time.Duration
 	RenewBackoffMin           time.Duration
@@ -152,11 +153,6 @@ type UpdateMirrorInput struct {
 	Enabled          *bool
 }
 
-type mirrorNodeLock struct {
-	mu   sync.Mutex
-	refs int
-}
-
 // MirrorManager orchestrates database CRUD, agent config synchronization over reverse tunnels,
 // automated ACME DNS-01/TLS-ALPN-01 issuance and renewal, auto-DNS provisioning,
 // periodic HTTPS healthchecks with hysteresis failover, and dynamic subscription mirror feeds.
@@ -173,10 +169,9 @@ type MirrorManager struct {
 	syncNodeCore            func(ctx context.Context, nodeID int64) error
 	haproxyMirrorPort       int
 	checkInterval           time.Duration
+	renewCheckInterval      time.Duration
 	probeTimeout            time.Duration
 	renewBefore             time.Duration
-	renewBackoffMin         time.Duration
-	renewBackoffMax         time.Duration
 	acmeIssueTimeout        time.Duration
 	allowPrivateHealthcheck bool
 	resolveIPs              func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -185,11 +180,8 @@ type MirrorManager struct {
 	clock                   func() time.Time
 	logger                  *slog.Logger
 
-	nodeLocksMu sync.Mutex
-	nodeLocks   map[int64]*mirrorNodeLock
-
-	renewMu      sync.Mutex
-	renewBackoff map[int64]renewBackoffState
+	nodeLocks    *certs.KeyedLocker
+	renewBackoff *certs.BackoffTracker
 
 	provMu    sync.Mutex
 	provSlots map[int64]*mirrorProvisionSlot
@@ -207,47 +199,7 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 	if cfg.Store == nil || cfg.Box == nil || cfg.Clients == nil {
 		return nil, fmt.Errorf("%w: store, key box, and agent clients are required", ErrInvalidConfig)
 	}
-	checkEvery := cfg.CheckInterval
-	if checkEvery <= 0 {
-		checkEvery = defaultMirrorCheckEvery
-	}
-	probeTimeout := cfg.ProbeTimeout
-	if probeTimeout <= 0 {
-		probeTimeout = defaultMirrorProbeTimeout
-	}
-	renewBefore := cfg.RenewBefore
-	if renewBefore <= 0 {
-		renewBefore = defaultMirrorRenewBefore
-	}
-	renewBackoffMin := cfg.RenewBackoffMin
-	if renewBackoffMin <= 0 {
-		renewBackoffMin = defaultMirrorRenewMinBackoff
-	}
-	renewBackoffMax := cfg.RenewBackoffMax
-	if renewBackoffMax <= 0 {
-		renewBackoffMax = defaultMirrorRenewMaxBackoff
-	}
-	if renewBackoffMax < renewBackoffMin {
-		renewBackoffMax = renewBackoffMin
-	}
-	acmeIssueTimeout := cfg.ACMEIssueTimeout
-	if acmeIssueTimeout <= 0 {
-		acmeIssueTimeout = defaultMirrorACMEIssueTimeout
-	}
-	clock := cfg.Clock
-	if clock == nil {
-		clock = func() time.Time { return time.Now().UTC() }
-	}
-	logger := cfg.Logger
-	if logger == nil {
-		logger = slog.Default()
-	}
-	roots := cfg.SystemRoots
-	if roots == nil {
-		if sysPool, err := x509.SystemCertPool(); err == nil {
-			roots = sysPool
-		}
-	}
+	applyMirrorManagerDefaults(&cfg)
 	bgCtx, cancel := context.WithCancel(context.Background())
 
 	return &MirrorManager{
@@ -262,25 +214,52 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 		onUpdated:               cfg.OnMirrorsUpdated,
 		syncNodeCore:            cfg.SyncNodeCore,
 		haproxyMirrorPort:       cfg.HAProxyMirrorPort,
-		checkInterval:           checkEvery,
-		probeTimeout:            probeTimeout,
-		renewBefore:             renewBefore,
-		renewBackoffMin:         renewBackoffMin,
-		renewBackoffMax:         renewBackoffMax,
-		acmeIssueTimeout:        acmeIssueTimeout,
+		checkInterval:           cfg.CheckInterval,
+		renewCheckInterval:      cfg.RenewCheckInterval,
+		probeTimeout:            cfg.ProbeTimeout,
+		renewBefore:             cfg.RenewBefore,
+		acmeIssueTimeout:        cfg.ACMEIssueTimeout,
 		allowPrivateHealthcheck: cfg.AllowPrivateHealthcheck,
 		resolveIPs:              cfg.ResolveIPs,
 		probeDialFn:             cfg.ProbeDialFn,
-		systemRoots:             roots,
-		clock:                   clock,
-		logger:                  logger,
-		nodeLocks:               make(map[int64]*mirrorNodeLock),
-		renewBackoff:            make(map[int64]renewBackoffState),
+		systemRoots:             cfg.SystemRoots,
+		clock:                   cfg.Clock,
+		logger:                  cfg.Logger,
+		nodeLocks:               certs.NewKeyedLocker(),
+		renewBackoff:            certs.NewBackoffTracker(cfg.RenewBackoffMin, cfg.RenewBackoffMax),
 		provSlots:               make(map[int64]*mirrorProvisionSlot),
 		provJobs:                make(map[int64]*mirrorJobState),
 		bgCtx:                   bgCtx,
 		cancel:                  cancel,
 	}, nil
+}
+
+func applyMirrorManagerDefaults(cfg *MirrorManagerConfig) {
+	cfg.CheckInterval = durationOrDefault(cfg.CheckInterval, defaultMirrorCheckEvery)
+	cfg.RenewCheckInterval = durationOrDefault(cfg.RenewCheckInterval, defaultMirrorRenewCheckEvery)
+	cfg.ProbeTimeout = durationOrDefault(cfg.ProbeTimeout, defaultMirrorProbeTimeout)
+	cfg.RenewBefore = durationOrDefault(cfg.RenewBefore, defaultMirrorRenewBefore)
+	cfg.RenewBackoffMin = durationOrDefault(cfg.RenewBackoffMin, defaultMirrorRenewMinBackoff)
+	cfg.RenewBackoffMax = max(durationOrDefault(cfg.RenewBackoffMax, defaultMirrorRenewMaxBackoff), cfg.RenewBackoffMin)
+	cfg.ACMEIssueTimeout = durationOrDefault(cfg.ACMEIssueTimeout, defaultMirrorACMEIssueTimeout)
+	if cfg.Clock == nil {
+		cfg.Clock = func() time.Time { return time.Now().UTC() }
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	if cfg.SystemRoots == nil {
+		if sysPool, err := x509.SystemCertPool(); err == nil {
+			cfg.SystemRoots = sysPool
+		}
+	}
+}
+
+func durationOrDefault(v, fallback time.Duration) time.Duration {
+	if v <= 0 {
+		return fallback
+	}
+	return v
 }
 
 // Close cancels background provisioning and tunnel-sync tasks and waits for completion.
@@ -299,6 +278,7 @@ func (m *MirrorManager) Close() {
 }
 
 // RunHealthLoop periodically checks all enabled mirrors and reconciles status/failover until ctx is canceled.
+// ACME certificate renewal runs in the separate RunRenewalLoop worker so slow ACME calls never block health checks.
 func (m *MirrorManager) RunHealthLoop(ctx context.Context) {
 	ticker := time.NewTicker(m.checkInterval)
 	defer ticker.Stop()
@@ -310,7 +290,6 @@ func (m *MirrorManager) RunHealthLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			m.runHealthPass(ctx)
-			m.runRenewalPass(ctx)
 		}
 	}
 }
@@ -542,12 +521,13 @@ func (m *MirrorManager) CreateMirror(ctx context.Context, in CreateMirrorInput) 
 	}
 
 	if spec, ok := m.planMirrorCreateProvision(*created); ok {
-		slot := m.mirrorSlot(created.ID)
+		slot, releaseSlot := m.acquireMirrorSlot(created.ID)
 		slot.writeMu.Lock()
 		if m.currentGeneration(created.ID) == 0 {
 			m.scheduleMirrorProvision(created.ID, spec)
 		}
 		slot.writeMu.Unlock()
+		releaseSlot()
 	}
 	m.notifyAll(ctx)
 	return created, nil
@@ -601,7 +581,7 @@ func (m *MirrorManager) prepareNewMirrorModel(
 		if err != nil {
 			return nil, err
 		}
-		encKey, err := m.box.EncryptWithAAD([]byte(strings.TrimSpace(in.KeyPEM)+"\n"), []byte(mirrorKeyAAD))
+		encKey, err := certs.SealPrivateKey(m.box, []byte(in.KeyPEM), mirrorKeyAAD)
 		if err != nil {
 			return nil, fmt.Errorf("encrypt mirror key: %w", err)
 		}
@@ -618,9 +598,9 @@ func (m *MirrorManager) prepareNewMirrorModel(
 	}
 	acmeProvider := strings.ToLower(strings.TrimSpace(in.ACMEProvider))
 	if acmeProvider == "" {
-		acmeProvider = acme.ProviderLetsEncrypt
+		acmeProvider = certs.ProviderLetsEncrypt
 	}
-	if _, err := acme.DirectoryURLForProvider(acmeProvider); err != nil {
+	if _, err := certs.DirectoryURLForProvider(acmeProvider); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrMirrorInvalid, err)
 	}
 	model.ACMEProvider = acmeProvider
@@ -631,7 +611,8 @@ func (m *MirrorManager) prepareNewMirrorModel(
 // UpdateMirror updates mirror attributes/credentials, schedules asynchronous provisioning/reconciliation
 // when required, cancels any superseded in-flight provisioning, and refreshes mirror feeds.
 func (m *MirrorManager) UpdateMirror(ctx context.Context, id int64, in UpdateMirrorInput) (*store.SubscriptionMirror, error) {
-	slot := m.mirrorSlot(id)
+	slot, releaseSlot := m.acquireMirrorSlot(id)
+	defer releaseSlot()
 	slot.writeMu.Lock()
 
 	existing, err := m.store.GetMirror(ctx, id)
@@ -821,9 +802,9 @@ func applyMirrorDNSAndACMEPatch(target *store.SubscriptionMirror, in UpdateMirro
 	if in.ACMEProvider != nil {
 		ap := strings.ToLower(strings.TrimSpace(*in.ACMEProvider))
 		if ap == "" {
-			ap = acme.ProviderLetsEncrypt
+			ap = certs.ProviderLetsEncrypt
 		}
-		if _, err := acme.DirectoryURLForProvider(ap); err != nil {
+		if _, err := certs.DirectoryURLForProvider(ap); err != nil {
 			return fmt.Errorf("%w: %w", ErrMirrorInvalid, err)
 		}
 		target.ACMEProvider = ap
@@ -852,7 +833,7 @@ func (m *MirrorManager) patchMirrorCertAndKey(
 	if err != nil {
 		return err
 	}
-	encKey, err := m.box.EncryptWithAAD([]byte(strings.TrimSpace(*in.KeyPEM)+"\n"), []byte(mirrorKeyAAD))
+	encKey, err := certs.SealPrivateKey(m.box, []byte(*in.KeyPEM), mirrorKeyAAD)
 	if err != nil {
 		return fmt.Errorf("encrypt mirror key: %w", err)
 	}
@@ -873,7 +854,7 @@ func (m *MirrorManager) preserveExistingMirrorCert(
 			return fmt.Errorf("%w: ACME manager is not configured", ErrMirrorInvalid)
 		}
 		if target.ACMEProvider == "" {
-			target.ACMEProvider = acme.ProviderLetsEncrypt
+			target.ACMEProvider = certs.ProviderLetsEncrypt
 		}
 		if oldDomain != target.Domain || oldTLSMode != target.TLSMode {
 			target.CertPEM = ""
@@ -903,7 +884,9 @@ func (m *MirrorManager) preserveExistingMirrorCert(
 // first, cleans up in-memory provisioning/backoff state, notifies mirror feeds, resyncs/reconciles
 // the node, optionally cleans up Auto-DNS A/AAAA records last, and returns any joined post-delete errors.
 func (m *MirrorManager) DeleteMirror(ctx context.Context, id int64, cleanupDNS bool) error {
-	slot := m.mirrorSlot(id)
+	slot, releaseSlot := m.acquireMirrorSlot(id)
+	defer releaseSlot()
+
 	slot.writeMu.Lock()
 	if _, err := m.store.GetMirror(ctx, id); err != nil {
 		slot.writeMu.Unlock()
@@ -935,7 +918,6 @@ func (m *MirrorManager) DeleteMirror(ctx context.Context, id int64, cleanupDNS b
 	if err != nil {
 		return err
 	}
-	m.resetRenewBackoff(id)
 	m.cleanupDeletedMirrorState(id, slot)
 	m.notifyAll(ctx)
 
@@ -1052,6 +1034,7 @@ func (m *MirrorManager) OnNodeChanged(ctx context.Context, nodeID int64) {
 	node, err := m.store.GetNodeByID(ctx, nodeID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
+			m.pruneDeletedMirrorsFromStore(ctx)
 			m.notifyAll(ctx)
 		}
 		return
@@ -1216,11 +1199,12 @@ func (m *MirrorManager) markNodeMirrorsError(ctx context.Context, mirrors []stor
 		if !mir.Enabled {
 			continue
 		}
-		slot := m.mirrorSlot(mir.ID)
+		slot, releaseSlot := m.acquireMirrorSlot(mir.ID)
 		slot.writeMu.Lock()
 		fresh, err := m.store.GetMirror(ctx, mir.ID)
 		if err != nil || !fresh.Enabled {
 			slot.writeMu.Unlock()
+			releaseSlot()
 			continue
 		}
 		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
@@ -1231,6 +1215,7 @@ func (m *MirrorManager) markNodeMirrorsError(ctx context.Context, mirrors []stor
 			LastError:           reason,
 		})
 		slot.writeMu.Unlock()
+		releaseSlot()
 	}
 }
 
@@ -1246,12 +1231,13 @@ func (m *MirrorManager) markNodeMirrorsOnSyncFailure(
 		if !mir.Enabled {
 			continue
 		}
-		slot := m.mirrorSlot(mir.ID)
+		slot, releaseSlot := m.acquireMirrorSlot(mir.ID)
 		slot.writeMu.Lock()
 		fresh, err := m.store.GetMirror(ctx, mir.ID)
 		if err != nil || !fresh.Enabled || (!offline && isMirrorPreservedOnPartialSyncFailure(*fresh, runningHint)) {
 			// Preserve currently running mirrors on partial rollback; non-running mirrors surface the error.
 			slot.writeMu.Unlock()
+			releaseSlot()
 			continue
 		}
 		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
@@ -1262,6 +1248,7 @@ func (m *MirrorManager) markNodeMirrorsOnSyncFailure(
 			LastError:           reason,
 		})
 		slot.writeMu.Unlock()
+		releaseSlot()
 	}
 }
 
@@ -1321,11 +1308,12 @@ func (m *MirrorManager) applySyncResponseStatuses(
 		if reason == "" {
 			reason = "agent mirror listener is not running"
 		}
-		slot := m.mirrorSlot(mir.ID)
+		slot, releaseSlot := m.acquireMirrorSlot(mir.ID)
 		slot.writeMu.Lock()
 		fresh, err := m.store.GetMirror(ctx, mir.ID)
 		if err != nil || !fresh.Enabled {
 			slot.writeMu.Unlock()
+			releaseSlot()
 			continue
 		}
 		_ = m.store.UpdateMirrorRuntime(ctx, mir.ID, store.MirrorRuntimeUpdate{
@@ -1336,6 +1324,7 @@ func (m *MirrorManager) applySyncResponseStatuses(
 			LastError:           reason,
 		})
 		slot.writeMu.Unlock()
+		releaseSlot()
 	}
 }
 
@@ -1345,12 +1334,19 @@ type precheckedNodeAgentState struct {
 }
 
 func (m *MirrorManager) runHealthPass(ctx context.Context) {
-	enabled := true
-	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{Enabled: &enabled})
+	allMirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{})
 	if err != nil {
 		return
 	}
-	m.runHealthPassForMirrors(ctx, mirrors, nil)
+	m.pruneStaleStateForLiveMirrors(allMirrors)
+
+	enabledMirrors := make([]store.SubscriptionMirror, 0, len(allMirrors))
+	for _, mir := range allMirrors {
+		if mir.Enabled {
+			enabledMirrors = append(enabledMirrors, mir)
+		}
+	}
+	m.runHealthPassForMirrors(ctx, enabledMirrors, nil)
 	m.notifyAll(ctx)
 }
 
@@ -1542,7 +1538,8 @@ func (m *MirrorManager) recordMirrorPreconditionFailure(
 	failures int,
 	reason string,
 ) {
-	slot := m.mirrorSlot(mir.ID)
+	slot, releaseSlot := m.acquireMirrorSlot(mir.ID)
+	defer releaseSlot()
 	slot.writeMu.Lock()
 	defer slot.writeMu.Unlock()
 	if m.isProvisioningInFlight(mir.ID) {
@@ -1569,7 +1566,8 @@ func (m *MirrorManager) recordMirrorPreconditionFailureForGen(
 	failures int,
 	reason string,
 ) {
-	slot := m.mirrorSlot(mirrorID)
+	slot, releaseSlot := m.acquireMirrorSlot(mirrorID)
+	defer releaseSlot()
 	slot.writeMu.Lock()
 	defer slot.writeMu.Unlock()
 	if !m.isCurrentGeneration(mirrorID, gen) {
@@ -1594,7 +1592,8 @@ func (m *MirrorManager) ensureMirrorNotRunningError(
 	now time.Time,
 	st proto.MirrorRuntimeStatus,
 ) {
-	slot := m.mirrorSlot(mir.ID)
+	slot, releaseSlot := m.acquireMirrorSlot(mir.ID)
+	defer releaseSlot()
 	slot.writeMu.Lock()
 	defer slot.writeMu.Unlock()
 	if m.isProvisioningInFlight(mir.ID) {
@@ -1610,7 +1609,8 @@ func (m *MirrorManager) ensureMirrorNotRunningErrorForGen(
 	now time.Time,
 	st proto.MirrorRuntimeStatus,
 ) {
-	slot := m.mirrorSlot(mirrorID)
+	slot, releaseSlot := m.acquireMirrorSlot(mirrorID)
+	defer releaseSlot()
 	slot.writeMu.Lock()
 	defer slot.writeMu.Unlock()
 	if !m.isCurrentGeneration(mirrorID, gen) {
@@ -1651,7 +1651,8 @@ func (m *MirrorManager) recordAgentVerifyFailure(
 	now time.Time,
 	err error,
 ) {
-	slot := m.mirrorSlot(mir.ID)
+	slot, releaseSlot := m.acquireMirrorSlot(mir.ID)
+	defer releaseSlot()
 	slot.writeMu.Lock()
 	defer slot.writeMu.Unlock()
 	if m.isProvisioningInFlight(mir.ID) {
@@ -1852,25 +1853,7 @@ func (m *MirrorManager) requireReverseNode(ctx context.Context, nodeID int64) (*
 }
 
 func (m *MirrorManager) lockNode(nodeID int64) func() {
-	m.nodeLocksMu.Lock()
-	entry, ok := m.nodeLocks[nodeID]
-	if !ok {
-		entry = &mirrorNodeLock{}
-		m.nodeLocks[nodeID] = entry
-	}
-	entry.refs++
-	m.nodeLocksMu.Unlock()
-
-	entry.mu.Lock()
-	return func() {
-		entry.mu.Unlock()
-		m.nodeLocksMu.Lock()
-		entry.refs--
-		if entry.refs == 0 && m.nodeLocks[nodeID] == entry {
-			delete(m.nodeLocks, nodeID)
-		}
-		m.nodeLocksMu.Unlock()
-	}
+	return m.nodeLocks.Lock(nodeID)
 }
 
 func (m *MirrorManager) notifyEffectiveMirrors(ctx context.Context) {

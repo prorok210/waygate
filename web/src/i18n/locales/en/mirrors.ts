@@ -12,16 +12,16 @@ export const mirrorsEn = {
   searchPlaceholder: 'Filter by domain or node…',
   tableAria: 'Subscription mirrors table',
   sectionSwitch: {
-    aria: 'Mirror type',
+    aria: 'Mirror section',
     managed: 'Managed ({{count}})',
     manual: 'Manual URLs ({{count}})',
+    defaults: 'Defaults & Zones',
   },
   defaultsBar: {
     defaultZonePrefix: 'Default zone:',
     moreZonesCount: '+{{count}} more',
-    noZoneBound:
-      'Bind a DNS zone in Settings to auto-generate subdomains and manage DNS & TLS automatically.',
-    configureLink: 'Mirror settings',
+    noZoneBound: 'Bind a DNS zone to auto-generate subdomains and manage DNS & TLS automatically.',
+    configureLink: 'Defaults & zones',
     bindZoneLink: 'Bind DNS zone',
   },
   settings: {
@@ -48,7 +48,6 @@ export const mirrorsEn = {
     defaultsHeading: 'Subdomain & Deployment Defaults',
     defaultsDescription:
       'Pre-filled automatically whenever you create a new mirror. You can still override any option per mirror.',
-    openMirrorsLink: 'Open Mirrors',
     strategyLabel: 'Subdomain Naming Style',
     strategyHelper: 'Generates neutral English word subdomains automatically; always editable by hand.',
     strategyOptions: {
@@ -184,7 +183,7 @@ export const mirrorsEn = {
     urlPreviewPrefix: 'Mirror URL:',
     switchToManualDomain: 'Enter domain manually',
     switchToBoundZone: 'Use bound zone',
-    bindZonesHintLink: 'Bind DNS zone in Settings',
+    bindZonesHintLink: 'Bind DNS zone',
     boundZoneProviderLabel: 'Bound DNS zone & provider',
     advancedHeading: 'Advanced settings',
     listenModeLabel: 'Listen Mode',
@@ -303,5 +302,5 @@ export const mirrorsEn = {
   tabsAria: 'Subscriptions sections',
   manageMirrorsLink: 'Manage mirrors',
   generalHint:
-    'Managed HTTPS mirrors are configured in Subscriptions → Mirrors (defaults in Settings → Mirrors).',
+    'Managed HTTPS mirrors, manual fallback URLs, and DNS/TLS defaults are configured in Subscriptions → Mirrors.',
 } as const;
