@@ -297,7 +297,7 @@ export const MOCK_WEBHOOK_STATUS: SecurityWebhookStatusDTO = {
   max_body_bytes: 16384,
 };
 
-export { MOCK_IP_CHECKS, MOCK_IP_ROTATIONS } from './fixturesIp';
+export { MOCK_IP_CHECKS } from './fixturesIp';
 
 function makeAudit(
   id: number,
@@ -321,10 +321,10 @@ function makeAudit(
 export const MOCK_AUDIT_LOGS: AuditDTO[] = [
   makeAudit(
     906,
-    'ip.rotation.cutover',
-    'ip_rotation',
-    '801',
-    { node: 'exit-us-03', new_ipv4: '203.0.113.88' },
+    'node.dns.sync',
+    'node',
+    '1',
+    { node: 'core-de-02', domain: 'core-de-02.example.com' },
     '2026-12-02T14:54:00Z',
   ),
   makeAudit(
@@ -390,7 +390,6 @@ export const MOCK_TELEGRAM_SETTINGS: TelegramSettingsDTO = {
   api_base_url: 'https://telegram.example.com',
   allowed_chat_ids: [100200300],
   allowed_user_ids: [],
-  allow_mutations: false,
 };
 
 export const MOCK_SUB_PAGE_SETTINGS: SubscriptionPageSettingsDTO = {

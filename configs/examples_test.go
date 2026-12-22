@@ -102,7 +102,6 @@ func TestWaygatedExampleConfig(t *testing.T) {
 	assert.Equal(t, "/etc/waygate/telegram.token", cfg.Telegram.BotTokenFile)
 	assert.Empty(t, cfg.Telegram.AllowedChatIDs)
 	assert.Empty(t, cfg.Telegram.AllowedUserIDs)
-	assert.False(t, cfg.Telegram.AllowMutations, "Telegram AllowMutations safe default must be false")
 	assert.Equal(t, "https://api.telegram.org", cfg.Telegram.APIBaseURL)
 	assert.False(t, cfg.SecurityWebhook.Enabled)
 	assert.Equal(t, "/etc/waygate/security-webhook.secret", cfg.SecurityWebhook.SecretFile)

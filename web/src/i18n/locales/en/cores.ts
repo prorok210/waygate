@@ -123,7 +123,7 @@ export const coresEn = {
     tlsAcmeZonesLoadWarn:
       'Could not refresh provider DNS zones ({{error}}); domain ownership will be checked against bound node zone metadata.',
     tlsAcmeMissingDnsProviderWarn:
-      'No DNS provider is bound to this node. Bind a Cloudflare DNS provider on the IP / DNS tab or switch challenge to TLS-ALPN-01.',
+      'No DNS provider is bound to this node. Bind a Cloudflare DNS provider on the IP & DNS tab or switch challenge to TLS-ALPN-01.',
     tlsSni: 'TLS SNI',
     tlsSniPlaceholder: 'origin.example.com',
     tlsAlpn: 'TLS ALPN',
@@ -153,7 +153,7 @@ export const coresEn = {
     splitTargetExplicit: 'Explicit endpoint',
     splitTargetExplicitDesc: 'External CDN hostname or public IP address',
     splitTargetNode: 'Managed cluster node',
-    splitTargetNodeDesc: 'Cluster node that follows IP rotations automatically',
+    splitTargetNodeDesc: 'Cluster node that follows public IP updates automatically',
     splitNodeLabel: 'Download Node',
     splitNodePlaceholder: 'Select a cluster node…',
     splitAddress: 'Download Address',
@@ -177,7 +177,7 @@ export const coresEn = {
     validationTlsAcmeDomainRequired:
       'Set a valid domain name in TLS SNI or Node Public Domain when Managed ACME TLS is enabled.',
     validationTlsAcmeDnsProviderRequired:
-      'Bind a DNS provider on the node IP / DNS tab to use DNS-01 Managed ACME.',
+      'Bind a DNS provider on the node IP & DNS tab to use DNS-01 Managed ACME.',
     validationTlsAcmeDomainOutsideZones:
       'Domain does not belong to any DNS zone owned by this node’s DNS provider.',
     validationTlsAlpnPort443Required:

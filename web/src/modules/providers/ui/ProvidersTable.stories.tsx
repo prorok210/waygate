@@ -7,30 +7,27 @@ import { ProvidersTable } from './ProvidersTable';
 const STORY_PROVIDERS: ProviderDTO[] = [
   {
     id: 1,
-    name: 'hetzner-eu-primary',
-    kind: 'hetzner',
-    category: 'vm',
-    configured_keys: ['api_token'],
-    public_config: {},
+    name: 'cf-dns-primary',
+    kind: 'cloudflare',
+    category: 'dns',
+    configured_keys: ['api_token', 'zone_id'],
+    public_config: { zone_id: 'zone-example-001' },
     last_test_ok: true,
     last_test_at: '2026-12-01T12:00:00Z',
-    last_test_detail: 'Hetzner Cloud API reachable',
+    last_test_detail: 'Cloudflare zone accessible',
     created_at: '2026-11-10T08:00:00Z',
     updated_at: '2026-12-01T12:00:00Z',
   },
   {
     id: 2,
-    name: 'sprintbox-spb',
-    kind: 'sprintbox',
-    category: 'vm',
-    configured_keys: ['auth_key', 'auth_login', 'base_url'],
-    public_config: {
-      auth_login: 'a123456',
-      base_url: 'https://api.from.sh/sprintbox',
-    },
+    name: 'cf-dns-staging',
+    kind: 'cloudflare',
+    category: 'dns',
+    configured_keys: ['api_token', 'zone_id'],
+    public_config: { zone_id: 'zone-example-002' },
     last_test_ok: false,
     last_test_at: '2026-12-01T12:00:00Z',
-    last_test_detail: 'sprintbox API error HTTP 400 (40003): Access denies',
+    last_test_detail: 'Cloudflare API error HTTP 401: Invalid access token',
     created_at: '2026-11-12T08:00:00Z',
     updated_at: '2026-12-01T12:00:00Z',
   },
@@ -40,7 +37,7 @@ const STORY_PROVIDERS: ProviderDTO[] = [
     kind: 'cloudflare',
     category: 'dns',
     configured_keys: ['api_token', 'zone_id'],
-    public_config: { zone_id: 'zone-example-001' },
+    public_config: { zone_id: 'zone-example-003' },
     last_test_ok: null,
     last_test_at: null,
     last_test_detail: '',
@@ -130,15 +127,15 @@ export const ErrorState = meta.story({
   },
 });
 
-export const ManyBoundNodesAndLegacy = meta.story({
+export const ManyBoundNodesAndUnknownKind = meta.story({
   args: {
     providers: [
       STORY_PROVIDERS[0]!,
       {
         id: 9,
-        name: 'legacy-manual-provider',
-        kind: 'manual',
-        category: 'vm',
+        name: 'unknown-dns-provider',
+        kind: 'unknown-dns',
+        category: 'dns',
         configured_keys: [],
         public_config: {},
         last_test_ok: null,

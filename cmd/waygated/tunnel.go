@@ -18,6 +18,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -152,14 +153,42 @@ func (a *App) resolveTunnelNode(ctx context.Context, agentIdentity string) (int6
 	return node.ID, nil
 }
 
-func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, _ tunnel.SessionInfo) {
+func remoteAddrHost(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	var host string
+	if h, _, err := net.SplitHostPort(trimmed); err == nil {
+		host = h
+	} else {
+		host = strings.TrimPrefix(strings.TrimSuffix(trimmed, "]"), "[")
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.Unmap().String()
+	}
+	return host
+}
+
+func (a *App) tunnelPeerIPForNode(nodeID int64) string {
+	if a == nil || a.tunnelRegistry == nil || nodeID <= 0 {
+		return ""
+	}
+	info, ok := a.tunnelRegistry.GetSessionInfo(nodeID)
+	if !ok || !info.Connected {
+		return ""
+	}
+	return remoteAddrHost(info.RemoteAddr)
+}
+
+func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, info tunnel.SessionInfo) {
 	if a.hybridFactory != nil {
 		a.hybridFactory.EvictNode(nodeID)
 	}
 	if a.mirrorMgr != nil {
 		a.mirrorMgr.OnNodeTunnelChange(nodeID, connected)
 	}
-	if a.store == nil || a.sseHub == nil {
+	if a.store == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -173,16 +202,21 @@ func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, _ tunnel.S
 	var lastSeen *time.Time
 	if connected {
 		lastSeen = &now
-		_ = a.store.UpdateNodeAgentRuntimeStatus(ctx, nodeID, store.NodeRuntimeStatus{
+		status := store.NodeRuntimeStatus{
 			LastSeenAt:         now,
 			AgentVersion:       node.AgentVersion,
 			LastXrayVersion:    node.LastXrayVersion,
 			LastCoreVersion:    node.LastCoreVersion,
 			ObservedConfigHash: node.ObservedConfigHash,
 			CoreRunning:        node.CoreRunning,
-		})
+		}
+		applyTunnelPeerDetectedIP(&status, node, info.RemoteAddr)
+		_ = a.store.UpdateNodeAgentRuntimeStatus(ctx, nodeID, status)
 	} else {
 		lastSeen = node.LastSeenAt
+	}
+	if a.sseHub == nil {
+		return
 	}
 	a.sseHub.PublishNodeStatus(server.SSENodeStatusEvent{
 		TS:              now.Unix(),
@@ -195,6 +229,34 @@ func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, _ tunnel.S
 		LastXrayVersion: node.LastXrayVersion,
 		LastError:       server.SanitizeSSEText(node.LastError, 256),
 	})
+}
+
+func applyTunnelPeerDetectedIP(status *store.NodeRuntimeStatus, node *store.Node, remoteAddr string) {
+	peerIP := remoteAddrHost(remoteAddr)
+	if peerIP == "" {
+		return
+	}
+	addr, fam, err := ipmgmt.ValidatePublicIP(peerIP)
+	if err != nil {
+		return
+	}
+	hostAuthoritative := node.DetectedIPSource == store.NodeDetectedIPSourceHostInterface
+	switch fam {
+	case ipmgmt.FamilyIPv4:
+		if hostAuthoritative && node.DetectedIPv4 != "" {
+			return
+		}
+		status.DetectedIPv4 = addr.String()
+	case ipmgmt.FamilyIPv6:
+		if hostAuthoritative && node.DetectedIPv6 != "" {
+			return
+		}
+		status.DetectedIPv6 = addr.String()
+	default:
+		return
+	}
+	status.HasDetectedIPs = true
+	status.DetectedIPSource = store.NodeDetectedIPSourceTunnelPeer
 }
 
 var errEnrollPKIUnavailable = errors.New("internal CA is not available")
@@ -224,6 +286,8 @@ func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, r
 		return nil, http.StatusBadRequest, "bad_request", verErr
 	}
 
+	detected := resolveEnrolledDetectedIPs(req.DetectedIPv4, req.DetectedIPv6, remoteIP)
+
 	var (
 		caCertPEM   []byte
 		nodeCertPEM []byte
@@ -243,7 +307,7 @@ func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, r
 		nodeCertPEM = signedPEM
 
 		nodeName := resolveEnrolledNodeName(tok.NodeName, reqName, agentID)
-		return buildEnrolledNodeFromToken(tok, nodeName, agentID, agentVer), nil
+		return buildEnrolledNodeFromToken(tok, nodeName, agentID, agentVer, detected, now), nil
 	})
 	if err != nil {
 		return mapEnrollError(err)
@@ -261,26 +325,76 @@ func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, r
 	}, http.StatusCreated, "", nil
 }
 
-func buildEnrolledNodeFromToken(tok store.NodeJoinToken, nodeName, agentID, agentVer string) *store.Node {
-	ipMetaJSON := "{}"
-	if tok.IPProviderID != nil {
-		ipMetaJSON = tok.IPProviderMetaJSON
+type enrolledDetectedIPs struct {
+	ipv4   string
+	ipv6   string
+	source string
+}
+
+func resolveEnrolledDetectedIPs(reqV4, reqV6, remoteIP string) enrolledDetectedIPs {
+	var out enrolledDetectedIPs
+	if addr, err := ipmgmt.ValidatePublicIPFamily(reqV4, ipmgmt.FamilyIPv4); err == nil {
+		out.ipv4 = addr.String()
+		out.source = store.NodeDetectedIPSourceHostInterface
 	}
+	if addr, err := ipmgmt.ValidatePublicIPFamily(reqV6, ipmgmt.FamilyIPv6); err == nil {
+		out.ipv6 = addr.String()
+		out.source = store.NodeDetectedIPSourceHostInterface
+	}
+	if peerHost := remoteAddrHost(remoteIP); peerHost != "" {
+		if addr, fam, err := ipmgmt.ValidatePublicIP(peerHost); err == nil {
+			if fam == ipmgmt.FamilyIPv4 && out.ipv4 == "" {
+				out.ipv4 = addr.String()
+				if out.source == "" {
+					out.source = store.NodeDetectedIPSourceTunnelPeer
+				}
+			} else if fam == ipmgmt.FamilyIPv6 && out.ipv6 == "" {
+				out.ipv6 = addr.String()
+				if out.source == "" {
+					out.source = store.NodeDetectedIPSourceTunnelPeer
+				}
+			}
+		}
+	}
+	return out
+}
+
+func buildEnrolledNodeFromToken(
+	tok store.NodeJoinToken,
+	nodeName, agentID, agentVer string,
+	detected enrolledDetectedIPs,
+	now time.Time,
+) *store.Node {
 	dnsMetaJSON := "{}"
 	if tok.DNSProviderID != nil {
 		dnsMetaJSON = tok.DNSProviderMetaJSON
+	}
+	pubV4 := strings.TrimSpace(tok.PublicIPv4)
+	if pubV4 == "" {
+		pubV4 = detected.ipv4
+	}
+	pubV6 := strings.TrimSpace(tok.PublicIPv6)
+	if pubV6 == "" {
+		pubV6 = detected.ipv6
+	}
+	var detectedAt *time.Time
+	if detected.ipv4 != "" || detected.ipv6 != "" {
+		ts := now.UTC()
+		detectedAt = &ts
 	}
 	return &store.Node{
 		Name:                nodeName,
 		ConnectionMode:      store.NodeConnectionModeReverse,
 		AgentID:             agentID,
 		AgentAddr:           "",
-		PublicIPv4:          tok.PublicIPv4,
-		PublicIPv6:          tok.PublicIPv6,
+		PublicIPv4:          pubV4,
+		PublicIPv6:          pubV6,
+		DetectedIPv4:        detected.ipv4,
+		DetectedIPv6:        detected.ipv6,
+		DetectedIPSource:    detected.source,
+		DetectedIPAt:        detectedAt,
 		PublicDomain:        tok.PublicDomain,
 		HostLabelBase:       tok.HostLabelBase,
-		IPProviderID:        cloneOptionalInt64(tok.IPProviderID),
-		IPProviderMetaJSON:  ipMetaJSON,
 		DNSProviderID:       cloneOptionalInt64(tok.DNSProviderID),
 		DNSProviderMetaJSON: dnsMetaJSON,
 		CoreType:            core.CoreTypeNone,
@@ -301,8 +415,14 @@ func enrolledNodeAuditMeta(node *store.Node, remoteIP string) map[string]any {
 		"enabled":         node.Enabled,
 		"remote_ip":       remoteIP,
 	}
-	if node.IPProviderID != nil {
-		meta["ip_provider_id"] = *node.IPProviderID
+	if node.DetectedIPv4 != "" {
+		meta["detected_ipv4"] = node.DetectedIPv4
+	}
+	if node.DetectedIPv6 != "" {
+		meta["detected_ipv6"] = node.DetectedIPv6
+	}
+	if node.DetectedIPSource != "" {
+		meta["detected_ip_source"] = node.DetectedIPSource
 	}
 	if node.DNSProviderID != nil {
 		meta["dns_provider_id"] = *node.DNSProviderID
@@ -333,12 +453,9 @@ func cloneOptionalInt64(p *int64) *int64 {
 }
 
 func mapEnrollError(err error) (*tunnel.EnrollResponse, int, string, error) {
-	var boundErr *store.ProviderServerBoundError
 	switch {
 	case errors.Is(err, store.ErrInvalidJoinToken):
 		return nil, http.StatusUnauthorized, "invalid_token", errors.New("invalid or expired join token")
-	case errors.As(err, &boundErr):
-		return nil, http.StatusConflict, "server_already_bound", errors.New("cloud server is already bound to another node")
 	case errors.Is(err, store.ErrConflict):
 		return nil, http.StatusConflict, "conflict", errors.New("a node with this name already exists")
 	case errors.Is(err, errEnrollPKIUnavailable):

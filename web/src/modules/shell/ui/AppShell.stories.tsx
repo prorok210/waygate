@@ -1,7 +1,7 @@
 import { expect, fn, userEvent } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { MOCK_ME } from '@/app/mocks/fixtures';
-import { MOCK_ALERT_EVENTS, MOCK_ALERT_MUTES, MOCK_IP_ROTATIONS } from '@/app/mocks/fixturesOps';
+import { MOCK_ALERT_EVENTS, MOCK_ALERT_MUTES } from '@/app/mocks/fixturesOps';
 import { handlers } from '@/app/mocks/handlers';
 import { AppShell } from './AppShell';
 
@@ -20,8 +20,6 @@ const meta = preview.meta({
     onReconnectSSE: fn(),
     firingAlerts: MOCK_ALERT_EVENTS.filter((e) => e.state === 'firing'),
     activeMutes: MOCK_ALERT_MUTES,
-    rotations: MOCK_IP_ROTATIONS,
-    activeRotation: MOCK_IP_ROTATIONS[0] ?? null,
     onSignOut: fn(),
     liveSync: false,
     children: (
@@ -29,7 +27,7 @@ const meta = preview.meta({
         <h1 className="type-display text-fg">Overview</h1>
         <p className="type-body text-fg-secondary">
           Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert
-          and rotation indicators.
+          indicators.
         </p>
       </div>
     ),
@@ -86,8 +84,6 @@ export const ClearState = meta.story({
   args: {
     firingAlerts: [],
     activeMutes: [],
-    rotations: [],
-    activeRotation: null,
     sseState: 'live',
   },
   play: async ({ canvas }) => {

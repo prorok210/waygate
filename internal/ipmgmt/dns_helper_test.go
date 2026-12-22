@@ -270,31 +270,3 @@ func TestUpdateNodeDNSRecords_CloudflareAndRollback(t *testing.T) {
 	assert.NotContains(t, err.Error(), extraSecret)
 	assert.Contains(t, err.Error(), "[REDACTED]")
 }
-
-func TestUpdateNodeDNSRecords_PluginDNSProvider(t *testing.T) {
-	ctx := context.Background()
-	pluginDir := sharedExamplePluginsDir(t)
-
-	reg := NewRegistry()
-	require.NoError(t, reg.LoadPluginsDir(ctx, pluginDir))
-
-	provAny, err := reg.NewProvider("example-dns", map[string]string{
-		"api_token": "tok-example-dns",
-		"zone_id":   "zone-example-001",
-	})
-	require.NoError(t, err)
-	dnsProv, ok := provAny.(DNSProvider)
-	require.True(t, ok)
-
-	res, err := UpdateNodeDNSRecords(ctx, dnsProv, NodeDNSUpdateRequest{
-		PublicDomain: "node1.example.com",
-		IPv4:         "203.0.113.200",
-		IPv6:         "2001:db8::200",
-	})
-	require.NoError(t, err)
-	require.NotNil(t, res)
-	assert.Equal(t, "node1.example.com", res.Domain)
-	require.Len(t, res.Changes, 2)
-	assert.Equal(t, "203.0.113.200", res.Changes[0].NewContent)
-	assert.Equal(t, "2001:db8::200", res.Changes[1].NewContent)
-}

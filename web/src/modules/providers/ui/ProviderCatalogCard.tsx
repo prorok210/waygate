@@ -6,9 +6,6 @@ import { ProviderCapabilityBadges } from './ProviderCapabilityBadges';
 import { ProviderLogo } from './ProviderLogo';
 
 const CATALOG_DESCRIPTION_KEY_BY_KIND: Readonly<Record<string, I18nKey>> = {
-  hetzner: 'providers.catalogDescriptions.hetzner',
-  sprintbox: 'providers.catalogDescriptions.sprintbox',
-  webdock: 'providers.catalogDescriptions.webdock',
   cloudflare: 'providers.catalogDescriptions.cloudflare',
 };
 

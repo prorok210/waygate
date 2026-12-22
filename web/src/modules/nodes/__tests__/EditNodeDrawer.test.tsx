@@ -4,27 +4,10 @@ import { ApiError } from '@/api/client';
 import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { EditNodeDrawer, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
-import { createUser, selectRadixOption } from '@/test/testUtils';
+import { createUser } from '@/test/testUtils';
 import { makeNode, renderWithProviders } from './testHelpers';
 
-const CLOUD_CATALOG: ProviderDescriptorDTO[] = [
-  {
-    kind: 'hetzner',
-    display_name: 'Hetzner Cloud',
-    category: 'vm',
-    source: 'builtin',
-    description: 'Hetzner Cloud',
-    capabilities: {
-      can_allocate_ip: true,
-      can_manage_dns: false,
-      can_reboot_server: true,
-      can_rotate_ip: true,
-      can_discover_servers: true,
-      requires_manual_ip: false,
-    },
-    fields: [],
-    node_fields: [{ key: 'server_id', label: 'Server ID', type: 'text', required: true, secret: false }],
-  },
+const DNS_CATALOG: ProviderDescriptorDTO[] = [
   {
     kind: 'cloudflare',
     display_name: 'Cloudflare DNS',
@@ -32,12 +15,8 @@ const CLOUD_CATALOG: ProviderDescriptorDTO[] = [
     source: 'builtin',
     description: 'Cloudflare DNS',
     capabilities: {
-      can_allocate_ip: false,
       can_manage_dns: true,
-      can_reboot_server: false,
-      can_rotate_ip: false,
-      can_discover_servers: false,
-      requires_manual_ip: false,
+      can_manage_txt: true,
     },
     fields: [],
     node_fields: [
@@ -48,16 +27,6 @@ const CLOUD_CATALOG: ProviderDescriptorDTO[] = [
 ];
 
 const PROVIDERS: ProviderDTO[] = [
-  {
-    id: 5,
-    name: 'hetzner-eu',
-    kind: 'hetzner',
-    category: 'vm',
-    configured_keys: ['api_token'],
-    public_config: {},
-    created_at: '2026-12-01T00:00:00Z',
-    updated_at: '2026-12-01T00:00:00Z',
-  },
   {
     id: 8,
     name: 'cf-dns',
@@ -75,7 +44,6 @@ describe('EditNodeDrawer', () => {
     vi.restoreAllMocks();
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: [] });
-    vi.spyOn(providersApi, 'servers').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'listZones').mockResolvedValue({ items: [] });
   });
 
@@ -172,24 +140,10 @@ describe('EditNodeDrawer', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('locks Public IPv4/IPv6 when a server-discovery cloud provider is bound and locks Public Hostname when a DNS provider is bound', async () => {
+  it('keeps Public IPv4/IPv6 editable while locking Public Hostname when a DNS provider is bound', async () => {
     const user = createUser();
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: PROVIDERS });
-    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: CLOUD_CATALOG });
-    vi.spyOn(providersApi, 'servers').mockResolvedValue({
-      items: [
-        {
-          id: 'srv-500',
-          name: 'de-cloud-500',
-          status: 'running',
-          datacenter: 'fsn1-dc14',
-          location: 'fsn1',
-          server_type: 'cpx21',
-          public_ipv4: '203.0.113.50',
-          public_ipv6: '2001:db8::50',
-        },
-      ],
-    });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: DNS_CATALOG });
     vi.spyOn(providersApi, 'listZones').mockResolvedValue({
       items: [{ id: 'zone-1', name: 'example.com' }],
     });
@@ -205,26 +159,19 @@ describe('EditNodeDrawer', () => {
     expect(within(dialog).getByLabelText(/Public IPv6/i)).toBeEnabled();
     expect(within(dialog).getByLabelText(/Public Hostname/i)).toBeEnabled();
 
-    // Bind cloud VM provider -> Public IPv4 & IPv6 lock immediately
+    // Bind DNS provider -> Public Hostname locks, Public IPv4/IPv6 remain editable
     await waitFor(() =>
       expect(within(dialog).getByTestId('edit-node-providers-bind-provider-btn')).toBeEnabled(),
     );
     await user.click(within(dialog).getByTestId('edit-node-providers-bind-provider-btn'));
-    await user.click(await screen.findByRole('menuitem', { name: /hetzner-eu/i }));
-
-    expect(within(dialog).getByLabelText(/Public IPv4/i)).toBeDisabled();
-    expect(within(dialog).getByLabelText(/Public IPv6/i)).toBeDisabled();
-
-    // Selecting server updates locked IPv4 & IPv6
-    const serverCombo = await within(dialog).findByLabelText(/^Server$/i);
-    await selectRadixOption(user, serverCombo, 'srv-500');
-    expect(within(dialog).getByLabelText(/Public IPv4/i)).toHaveValue('203.0.113.50');
-    expect(within(dialog).getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8::50');
-
-    // Bind DNS provider -> Public Hostname locks
-    await user.click(within(dialog).getByTestId('edit-node-providers-bind-provider-btn'));
     await user.click(await screen.findByRole('menuitem', { name: /cf-dns/i }));
     expect(within(dialog).getByLabelText(/Public Hostname/i)).toBeDisabled();
+    expect(within(dialog).getByLabelText(/Public IPv4/i)).toBeEnabled();
+    expect(within(dialog).getByLabelText(/Public IPv6/i)).toBeEnabled();
+
+    const ipv4Input = within(dialog).getByLabelText(/Public IPv4/i);
+    await user.clear(ipv4Input);
+    await user.type(ipv4Input, '203.0.113.50');
 
     await user.click(screen.getByTestId('edit-node-save-btn'));
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
@@ -232,10 +179,7 @@ describe('EditNodeDrawer', () => {
       1,
       expect.objectContaining({
         public_ipv4: '203.0.113.50',
-        public_ipv6: '2001:db8::50',
-        ip_provider_id: 5,
         dns_provider_id: 8,
-        ip_provider_meta: expect.objectContaining({ server_id: 'srv-500' }),
       }),
     );
   });
@@ -243,7 +187,7 @@ describe('EditNodeDrawer', () => {
   it('keeps sync-dns-on-save unchecked by default on edit and only calls syncDns when checked (with warning toast on failure)', async () => {
     const user = createUser();
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: PROVIDERS });
-    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: CLOUD_CATALOG });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: DNS_CATALOG });
     vi.spyOn(providersApi, 'listZones').mockResolvedValue({
       items: [{ id: 'zone-1', name: 'example.com' }],
     });
@@ -257,7 +201,7 @@ describe('EditNodeDrawer', () => {
     const syncSpy = vi
       .spyOn(nodesApi, 'syncDns')
       .mockRejectedValueOnce(
-        new ApiError({ status: 502, code: 'ip_rotation_failed', error: 'cloudflare unavailable' }),
+        new ApiError({ status: 502, code: 'dns_sync_failed', error: 'cloudflare unavailable' }),
       );
     const onOpenChange = vi.fn();
 

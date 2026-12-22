@@ -47,17 +47,28 @@ function cloneInstalledCores(cores?: InstalledCoreInfoDTO[]): InstalledCoreInfoD
   return cores ? cores.map((c) => ({ ...c })) : undefined;
 }
 
+function withComputedDrift(node: NodeDTO): NodeDTO {
+  const pub4 = (node.public_ipv4 ?? '').trim();
+  const det4 = (node.detected_ipv4 ?? '').trim();
+  const pub6 = (node.public_ipv6 ?? '').trim();
+  const det6 = (node.detected_ipv6 ?? '').trim();
+  return {
+    ...node,
+    ipv4_drift: Boolean(det4 && pub4 !== det4),
+    ipv6_drift: Boolean(det6 && pub6 !== det6),
+  };
+}
+
 function cloneNode(node: NodeDTO): NodeDTO {
   const clonedCoreConfig = node.core_config
     ? (JSON.parse(JSON.stringify(node.core_config)) as Record<string, unknown>)
     : undefined;
-  const base: NodeDTO = {
+  const base: NodeDTO = withComputedDrift({
     ...node,
     core_config: clonedCoreConfig,
     dns_provider_meta: { ...node.dns_provider_meta },
-    ip_provider_meta: { ...node.ip_provider_meta },
     installed_cores: cloneInstalledCores(node.installed_cores),
-  };
+  });
   return {
     ...base,
     client_inbounds: projectMockNodeClientInbounds(base),
@@ -245,10 +256,10 @@ export function createMockNode(body: Partial<CreateNodeRequest>): NodeDTO {
     transit_port: body.transit_port ?? 8444,
     dns_provider_id: body.dns_provider_id ?? null,
     dns_provider_meta: { ...(body.dns_provider_meta ?? {}) },
-    ip_provider_id: body.ip_provider_id ?? null,
-    ip_provider_meta: { ...(body.ip_provider_meta ?? {}) },
     enabled,
     host_label_base: body.host_label_base ?? '',
+    ipv4_drift: false,
+    ipv6_drift: false,
     last_config_hash: configured ? '7b4e9c10a2f1d804' : '',
     last_core_version: defaultCoreVersion,
     last_xray_version: coreType === 'xray' ? defaultCoreVersion : '',
@@ -275,19 +286,16 @@ export function patchMockNode(id: number, patch: Partial<NodeDTO>): NodeDTO | nu
   const idx = nodesState.findIndex((n) => n.id === id);
   if (idx === -1) return null;
   const current = nodesState[idx]!;
-  let updated: NodeDTO = {
+  let updated: NodeDTO = withComputedDrift({
     ...current,
     ...patch,
     id: current.id,
     dns_provider_meta: patch.dns_provider_meta
       ? { ...patch.dns_provider_meta }
       : { ...current.dns_provider_meta },
-    ip_provider_meta: patch.ip_provider_meta
-      ? { ...patch.ip_provider_meta }
-      : { ...current.ip_provider_meta },
     core_config: patch.core_config ? { ...patch.core_config } : current.core_config,
     updated_at: STORY_NOW,
-  };
+  });
 
   if (patch.core_type !== undefined) {
     updated = applyCoreTransition(updated, normalizeMockCoreType(patch.core_type)).node;

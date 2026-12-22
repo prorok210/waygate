@@ -1,24 +1,15 @@
 import { expect, fn, within } from 'storybook/test';
 import type { NodeBoundProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { MOCK_NODES, MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS } from '@/app/mocks/fixtures';
-import { MOCK_CLOUDFLARE_ZONES, MOCK_CLOUD_SERVERS } from '@/app/mocks/fixturesProviders';
+import { MOCK_CLOUDFLARE_ZONES } from '@/app/mocks/fixturesProviders';
 import preview from '../../../../.storybook/preview';
-import type { UseNodeCloudProviderInfoResult } from '../hooks/useNodeCloudProviderInfo';
 import { NodeProvidersCard } from './NodeProvidersCard';
 
 const DESCRIPTOR_BY_KIND = new Map<string, ProviderDescriptorDTO>(
   MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),
 );
 
-const BOUND_VM_PROVIDER: NodeBoundProviderDTO = {
-  id: 1,
-  name: 'hetzner-de',
-  kind: 'hetzner',
-  category: 'vm',
-  configured_keys: ['api_token'],
-  capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,
-  meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },
-};
+const CLOUDFLARE_DESC = DESCRIPTOR_BY_KIND.get('cloudflare')!;
 
 const BOUND_DNS_PROVIDER: NodeBoundProviderDTO = {
   id: 2,
@@ -26,7 +17,7 @@ const BOUND_DNS_PROVIDER: NodeBoundProviderDTO = {
   kind: 'cloudflare',
   category: 'dns',
   configured_keys: ['api_token', 'zone_id'],
-  capabilities: MOCK_PROVIDER_CATALOG[1]!.capabilities,
+  capabilities: CLOUDFLARE_DESC.capabilities,
   meta: {
     zone_id: 'zone-example-001',
     record_name: 'edge-de-01.example.com',
@@ -35,62 +26,9 @@ const BOUND_DNS_PROVIDER: NodeBoundProviderDTO = {
   },
 };
 
-const COMBINED_DESCRIPTOR: ProviderDescriptorDTO = {
-  ...MOCK_PROVIDER_CATALOG[0]!,
-  kind: 'combined_cloud_dns',
-  display_name: 'Combined Cloud & DNS',
-  category: 'vm',
-  capabilities: {
-    ...MOCK_PROVIDER_CATALOG[0]!.capabilities,
-    can_manage_dns: true,
-    can_discover_servers: false,
-  },
-};
-
-DESCRIPTOR_BY_KIND.set(COMBINED_DESCRIPTOR.kind, COMBINED_DESCRIPTOR);
-
-const COMBINED_PROVIDER: NodeBoundProviderDTO = {
-  id: 12,
-  name: 'cloud-all-in-one',
-  kind: 'combined_cloud_dns',
-  category: 'vm',
-  configured_keys: ['api_token', 'zone_id'],
-  capabilities: COMBINED_DESCRIPTOR.capabilities,
-  meta: {
-    server_id: 'srv-combined-01',
-    zone_id: 'zone-example-001',
-    record_name: 'edge-combined.example.com',
-  },
-};
-
-const CLOUD_INFO_READY: UseNodeCloudProviderInfoResult = {
-  enabled: true,
-  serverId: '42001001',
-  providerName: 'hetzner-de',
-  data: {
-    node_id: 1,
-    supported: true,
-    provider_id: 1,
-    provider_name: 'hetzner-de',
-    provider_kind: 'hetzner',
-    server_id: '42001001',
-    server: MOCK_CLOUD_SERVERS[1]![0]!,
-    ipv4_drift: false,
-    ipv6_drift: false,
-  },
-  isLoading: false,
-  isFetching: false,
-  error: null,
-  isSyncingIp: false,
-  refresh: fn(),
-  syncIpFromProvider: fn(),
-};
-
 const BASE_NODE = {
   ...MOCK_NODES[0]!,
-  ip_provider_id: 1,
   dns_provider_id: 2,
-  ip_provider_meta: BOUND_VM_PROVIDER.meta,
   dns_provider_meta: BOUND_DNS_PROVIDER.meta,
 };
 
@@ -100,30 +38,15 @@ const meta = preview.meta({
   parameters: { layout: 'padded' },
   args: {
     node: BASE_NODE,
-    boundIpProvider: BOUND_VM_PROVIDER,
     boundDnsProvider: BOUND_DNS_PROVIDER,
-    cloudInfo: CLOUD_INFO_READY,
     editing: false,
     saving: false,
     allProviders: MOCK_PROVIDERS,
     descriptorByKind: DESCRIPTOR_BY_KIND,
-    ipProviderId: '1',
     dnsProviderId: '2',
-    ipMeta: BOUND_VM_PROVIDER.meta,
     dnsMeta: BOUND_DNS_PROVIDER.meta,
-    selectedIpProvider: MOCK_PROVIDERS[0],
-    selectedDnsProvider: MOCK_PROVIDERS[1],
-    selectedIpDescriptor: MOCK_PROVIDER_CATALOG[0],
-    selectedDnsDescriptor: MOCK_PROVIDER_CATALOG[1],
-    serverDiscovery: {
-      supported: true,
-      servers: MOCK_CLOUD_SERVERS[1]!,
-      isLoading: false,
-      isFetching: false,
-      error: null,
-      refresh: fn(),
-      onSelectServer: fn(),
-    },
+    selectedDnsProvider: MOCK_PROVIDERS[0],
+    selectedDnsDescriptor: CLOUDFLARE_DESC,
     dnsZones: {
       supported: true,
       zones: MOCK_CLOUDFLARE_ZONES,
@@ -135,17 +58,14 @@ const meta = preview.meta({
     onStartEdit: fn(),
     onCancelEdit: fn(),
     onSave: fn(),
-    onIpProviderChange: fn(),
     onDnsProviderChange: fn(),
-    onIpMetaChange: fn(),
     onDnsMetaChange: fn(),
   },
 });
 
-export const MixedVmAndDnsWithZoneNames = meta.story({
+export const BoundCloudflareDnsWithZoneNames = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByTestId('node-cloud-status-card')).toBeVisible();
     const dnsStrip = canvas.getByTestId('bound-provider-meta-2');
     await expect(dnsStrip).toBeVisible();
     await expect(dnsStrip).toHaveTextContent('Zone ID:');
@@ -159,13 +79,9 @@ export const DnsWithoutZonesAndEmptyMeta = meta.story({
   args: {
     node: {
       ...BASE_NODE,
-      ip_provider_id: null,
-      ip_provider_meta: {},
       dns_provider_meta: {},
     },
-    boundIpProvider: null,
     boundDnsProvider: { ...BOUND_DNS_PROVIDER, meta: {} },
-    cloudInfo: undefined,
     dnsZones: {
       supported: true,
       zones: [],
@@ -183,29 +99,23 @@ export const DnsWithoutZonesAndEmptyMeta = meta.story({
   },
 });
 
-export const CombinedSingleProvider = meta.story({
+export const UnboundDnsProvider = meta.story({
   args: {
     node: {
       ...BASE_NODE,
-      ip_provider_id: 12,
-      dns_provider_id: 12,
-      ip_provider_meta: { server_id: 'srv-combined-01' },
-      dns_provider_meta: {
-        zone_id: 'zone-example-001',
-        record_name: 'edge-combined.example.com',
-      },
+      dns_provider_id: null,
+      dns_provider_meta: {},
     },
-    boundIpProvider: COMBINED_PROVIDER,
-    boundDnsProvider: COMBINED_PROVIDER,
-    cloudInfo: undefined,
+    boundDnsProvider: null,
+    dnsProviderId: '',
+    dnsMeta: {},
+    selectedDnsProvider: undefined,
+    selectedDnsDescriptor: undefined,
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const strip = canvas.getByTestId('bound-provider-meta-12');
-    await expect(strip).toHaveTextContent('Server ID:');
-    await expect(strip).toHaveTextContent('srv-combined-01');
-    await expect(strip).toHaveTextContent('Zone ID:');
-    await expect(strip).toHaveTextContent('example.com');
+    await expect(canvas.getByText('No DNS provider bound to this node yet.')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Bind DNS provider' })).toBeVisible();
   },
 });
 
@@ -271,10 +181,6 @@ const SAMPLE_DNS_PREVIEW = {
 
 export const DnsSyncResultBanner = meta.story({
   args: {
-    boundDnsProvider: {
-      ...BOUND_DNS_PROVIDER,
-      capabilities: DESCRIPTOR_BY_KIND.get('cloudflare')!.capabilities,
-    },
     dnsSync: {
       preview: SAMPLE_DNS_PREVIEW,
       dialogOpen: false,
@@ -329,10 +235,6 @@ export const DnsSyncResultBanner = meta.story({
 
 export const DnsSyncErrorAndDisabled = meta.story({
   args: {
-    boundDnsProvider: {
-      ...BOUND_DNS_PROVIDER,
-      capabilities: DESCRIPTOR_BY_KIND.get('cloudflare')!.capabilities,
-    },
     dnsSync: {
       preview: { ...SAMPLE_DNS_PREVIEW, ready: false, disabledReasonKey: 'missingIp' },
       disabledReason: 'Set a public IPv4 (or published IPv6) address to sync DNS.',

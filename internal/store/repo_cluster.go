@@ -95,6 +95,16 @@ func normalizeAndValidateNodeConnectionMode(mode string) (string, error) {
 	return trimmed, nil
 }
 
+func normalizeAndValidateNodeDetectedIPSource(source string) (string, error) {
+	trimmed := strings.ToLower(strings.TrimSpace(source))
+	switch trimmed {
+	case "", NodeDetectedIPSourceHostInterface, NodeDetectedIPSourceTunnelPeer:
+		return trimmed, nil
+	default:
+		return "", fmt.Errorf("%w: detected_ip_source must be '', 'host_interface', or 'tunnel_peer'", ErrInvalidInput)
+	}
+}
+
 func prepareNodeMutableFields(n *Node) error {
 	connMode, err := normalizeAndValidateNodeConnectionMode(n.ConnectionMode)
 	if err != nil {
@@ -120,10 +130,6 @@ func prepareNodeMutableFields(n *Node) error {
 	if err != nil {
 		return err
 	}
-	ipMeta, err := normalizeNodeJSONObject("ip_provider_meta_json", n.IPProviderMetaJSON)
-	if err != nil {
-		return err
-	}
 	dnsMeta, err := normalizeNodeJSONObject("dns_provider_meta_json", n.DNSProviderMetaJSON)
 	if err != nil {
 		return err
@@ -132,127 +138,49 @@ func prepareNodeMutableFields(n *Node) error {
 	if err != nil {
 		return err
 	}
+	detectedSource, err := normalizeAndValidateNodeDetectedIPSource(n.DetectedIPSource)
+	if err != nil {
+		return err
+	}
 	n.ConnectionMode = connMode
 	n.AgentID = strings.TrimSpace(n.AgentID)
+	n.DetectedIPv4 = strings.TrimSpace(n.DetectedIPv4)
+	n.DetectedIPv6 = strings.TrimSpace(n.DetectedIPv6)
+	n.DetectedIPSource = detectedSource
 	n.CoreType = coreType
 	n.CoreConfigJSON = coreConfigJSON
 	n.ConfigMode = configMode
 	n.InstalledCoresJSON = installedCores
 	n.ClientTransport = clientTransport
 	n.TransitTransport = transitTransport
-	n.IPProviderMetaJSON = ipMeta
 	n.DNSProviderMetaJSON = dnsMeta
 	syncNodeCoreVersionFields(n)
 	return nil
 }
 
-func validateNodeProviderBindingTx(ctx context.Context, tx pgx.Tx, field string, providerID *int64, expectedCategory string) error {
+func validateDNSProviderBindingTx(ctx context.Context, tx pgx.Tx, providerID *int64) error {
 	if providerID == nil {
 		return nil
 	}
 	if *providerID <= 0 {
-		return fmt.Errorf("%w: %s must be a positive provider id", ErrInvalidInput, field)
+		return fmt.Errorf("%w: dns_provider_id must be a positive provider id", ErrInvalidInput)
 	}
 	var category string
 	err := tx.QueryRow(ctx, `SELECT category FROM providers WHERE id = $1 FOR SHARE`, *providerID).Scan(&category)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("%w: %s references unknown provider %d", ErrInvalidInput, field, *providerID)
+			return fmt.Errorf("%w: dns_provider_id references unknown provider %d", ErrInvalidInput, *providerID)
 		}
 		return mapDBError("store: validate node provider binding", err)
 	}
-	if category != expectedCategory {
-		return fmt.Errorf("%w: %s provider %d has category %q, expected %q", ErrInvalidInput, field, *providerID, category, expectedCategory)
-	}
-	return nil
-}
-
-// ProviderServerBoundError indicates that a cloud provider server_id is already bound to another node.
-type ProviderServerBoundError struct {
-	ProviderID int64
-	ServerID   string
-	NodeID     int64
-	NodeName   string
-}
-
-func (e *ProviderServerBoundError) Error() string {
-	return fmt.Sprintf("store: provider %d server %q is already bound to node %q (%d)", e.ProviderID, e.ServerID, e.NodeName, e.NodeID)
-}
-
-// Unwrap allows errors.Is(err, ErrConflict) checks to match server binding conflicts.
-func (e *ProviderServerBoundError) Unwrap() error {
-	return ErrConflict
-}
-
-// ExtractProviderServerID parses a provider metadata JSON object and returns
-// its trimmed server_id value, or empty string when absent or malformed.
-func ExtractProviderServerID(rawJSON string) string {
-	trimmed := strings.TrimSpace(rawJSON)
-	if trimmed == "" || trimmed == "{}" {
-		return ""
-	}
-	var meta map[string]string
-	if err := json.Unmarshal([]byte(trimmed), &meta); err != nil {
-		return ""
-	}
-	return strings.TrimSpace(meta["server_id"])
-}
-
-func validateNodeServerBindingUniqueTx(ctx context.Context, tx pgx.Tx, ipProviderID *int64, ipProviderMetaJSON string, excludeNodeID int64) error {
-	if ipProviderID == nil || *ipProviderID <= 0 {
-		return nil
-	}
-	serverID := ExtractProviderServerID(ipProviderMetaJSON)
-	if serverID == "" {
-		return nil
-	}
-
-	// Serialize concurrent bindings of the same (ip_provider_id, server_id) per schema.
-	lockKey := fmt.Sprintf("waygate:node_server:%d:%s", *ipProviderID, serverID)
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1), hashtext(current_schema()))`, lockKey); err != nil {
-		return mapDBError("store: lock provider server binding uniqueness", err)
-	}
-
-	rows, err := tx.Query(ctx, `
-		SELECT id, name, ip_provider_meta_json::text
-		FROM nodes
-		WHERE ip_provider_id = $1 AND id <> $2
-		ORDER BY id ASC`,
-		*ipProviderID, excludeNodeID)
-	if err != nil {
-		return mapDBError("store: check provider server binding uniqueness", err)
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var (
-			otherID   int64
-			otherName string
-			otherMeta string
-		)
-		if err := rows.Scan(&otherID, &otherName, &otherMeta); err != nil {
-			return fmt.Errorf("store: scan provider server binding check: %w", err)
-		}
-		if ExtractProviderServerID(otherMeta) == serverID {
-			return &ProviderServerBoundError{
-				ProviderID: *ipProviderID,
-				ServerID:   serverID,
-				NodeID:     otherID,
-				NodeName:   otherName,
-			}
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("store: iterate provider server binding check: %w", err)
+	if category != "dns" {
+		return fmt.Errorf("%w: dns_provider_id provider %d has category %q, expected \"dns\"", ErrInvalidInput, *providerID, category)
 	}
 	return nil
 }
 
 func validateNodeProviderBindingsTx(ctx context.Context, tx pgx.Tx, n *Node) error {
-	if err := validateNodeProviderBindingTx(ctx, tx, "ip_provider_id", n.IPProviderID, "vm"); err != nil {
-		return err
-	}
-	return validateNodeProviderBindingTx(ctx, tx, "dns_provider_id", n.DNSProviderID, "dns")
+	return validateDNSProviderBindingTx(ctx, tx, n.DNSProviderID)
 }
 
 func prepareNewNode(n *Node) error {
@@ -279,6 +207,7 @@ func prepareNewNode(n *Node) error {
 		n.UpdatedAt = utcTime(n.UpdatedAt)
 	}
 	n.LastSeenAt = utcPtrTime(n.LastSeenAt)
+	n.DetectedIPAt = utcPtrTime(n.DetectedIPAt)
 	if n.RealityMode == "" {
 		n.RealityMode = "self_steal"
 	}
@@ -295,41 +224,44 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 	var id int64
 	err := tx.QueryRow(ctx, `
 		INSERT INTO nodes(
-			name, connection_mode, agent_id, agent_addr, public_ipv4, public_ipv6, public_domain,
-			publish_ipv6, wg_ip,
+			name, connection_mode, agent_id, agent_addr,
+			public_ipv4, public_ipv6, detected_ipv4, detected_ipv6, detected_ip_source, detected_ip_at,
+			public_domain, publish_ipv6, wg_ip,
 			core_type, core_config_json, config_mode, config_template_enc,
 			agent_version, installed_cores_json, core_running, traffic_stats_mode,
 			reality_mode, reality_sni, reality_dest, cover_tls_port,
 			exit_sni_mux, direct_port, transit_port,
 			client_transport, transit_transport,
 			reality_private_key_enc, reality_public_key, reality_short_id,
-			host_label_base, ip_provider_id, ip_provider_meta_json,
+			host_label_base,
 			dns_provider_id, dns_provider_meta_json,
 			enabled, last_seen_at, last_core_version,
 			last_config_hash, observed_config_hash, last_structural_hash, last_error, created_at, updated_at
 		) VALUES(
-			$1, $2, $3, $4, $5, $6, $7,
-			$8, $9,
-			$10, $11::jsonb, $12, $13,
+			$1, $2, $3, $4,
+			$5, $6, $7, $8, $9, $10,
+			$11, $12, $13,
 			$14, $15::jsonb, $16, $17,
-			$18, $19, $20, $21,
-			$22, $23, $24,
-			$25, $26,
-			$27, $28, $29,
-			$30, $31, $32::jsonb,
-			$33, $34::jsonb,
-			$35, $36, $37,
-			$38, $39, $40, $41, $42, $43
+			$18, $19::jsonb, $20, $21,
+			$22, $23, $24, $25,
+			$26, $27, $28,
+			$29, $30,
+			$31, $32, $33,
+			$34,
+			$35, $36::jsonb,
+			$37, $38, $39,
+			$40, $41, $42, $43, $44, $45
 		) RETURNING id`,
-		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
-		n.PublishIPv6, n.WGIP,
+		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr,
+		n.PublicIPv4, n.PublicIPv6, n.DetectedIPv4, n.DetectedIPv6, n.DetectedIPSource, n.DetectedIPAt,
+		n.PublicDomain, n.PublishIPv6, n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
 		n.AgentVersion, n.InstalledCoresJSON, n.CoreRunning, n.TrafficStatsMode,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		n.ExitSNIMux, n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
-		n.HostLabelBase, n.IPProviderID, n.IPProviderMetaJSON,
+		n.HostLabelBase,
 		n.DNSProviderID, n.DNSProviderMetaJSON,
 		n.Enabled, n.LastSeenAt, n.LastCoreVersion,
 		n.LastConfigHash, n.ObservedConfigHash, n.LastStructuralHash, n.LastError, n.CreatedAt, n.UpdatedAt,
@@ -360,9 +292,6 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 	if err := validateNodeProviderBindingsTx(ctx, tx, n); err != nil {
 		return err
 	}
-	if err := validateNodeServerBindingUniqueTx(ctx, tx, n.IPProviderID, n.IPProviderMetaJSON, 0); err != nil {
-		return err
-	}
 
 	id, err := insertNodeTx(ctx, tx, n)
 	if err != nil {
@@ -377,15 +306,16 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 }
 
 const nodeSelectColumns = `
-	id, name, connection_mode, agent_id, agent_addr, public_ipv4, public_ipv6, public_domain,
-	publish_ipv6, wg_ip,
+	id, name, connection_mode, agent_id, agent_addr,
+	public_ipv4, public_ipv6, detected_ipv4, detected_ipv6, detected_ip_source, detected_ip_at,
+	public_domain, publish_ipv6, wg_ip,
 	core_type, core_config_json::text, config_mode, config_template_enc,
 	agent_version, installed_cores_json::text, core_running, traffic_stats_mode,
 	reality_mode, reality_sni, reality_dest, cover_tls_port,
 	exit_sni_mux, direct_port, transit_port,
 	client_transport, transit_transport,
 	reality_private_key_enc, reality_public_key, reality_short_id,
-	host_label_base, ip_provider_id, ip_provider_meta_json::text,
+	host_label_base,
 	dns_provider_id, dns_provider_meta_json::text,
 	enabled, last_seen_at, last_core_version,
 	last_config_hash, observed_config_hash, last_structural_hash, last_error, created_at, updated_at`
@@ -393,15 +323,16 @@ const nodeSelectColumns = `
 func scanNode(scanner pgx.Row) (*Node, error) {
 	var n Node
 	if err := scanner.Scan(
-		&n.ID, &n.Name, &n.ConnectionMode, &n.AgentID, &n.AgentAddr, &n.PublicIPv4, &n.PublicIPv6, &n.PublicDomain,
-		&n.PublishIPv6, &n.WGIP,
+		&n.ID, &n.Name, &n.ConnectionMode, &n.AgentID, &n.AgentAddr,
+		&n.PublicIPv4, &n.PublicIPv6, &n.DetectedIPv4, &n.DetectedIPv6, &n.DetectedIPSource, &n.DetectedIPAt,
+		&n.PublicDomain, &n.PublishIPv6, &n.WGIP,
 		&n.CoreType, &n.CoreConfigJSON, &n.ConfigMode, &n.ConfigTemplateEnc,
 		&n.AgentVersion, &n.InstalledCoresJSON, &n.CoreRunning, &n.TrafficStatsMode,
 		&n.RealityMode, &n.RealitySNI, &n.RealityDest, &n.CoverTLSPort,
 		&n.ExitSNIMux, &n.DirectPort, &n.TransitPort,
 		&n.ClientTransport, &n.TransitTransport,
 		&n.RealityPrivateKeyEnc, &n.RealityPublicKey, &n.RealityShortID,
-		&n.HostLabelBase, &n.IPProviderID, &n.IPProviderMetaJSON,
+		&n.HostLabelBase,
 		&n.DNSProviderID, &n.DNSProviderMetaJSON,
 		&n.Enabled, &n.LastSeenAt, &n.LastCoreVersion,
 		&n.LastConfigHash, &n.ObservedConfigHash, &n.LastStructuralHash, &n.LastError, &n.CreatedAt, &n.UpdatedAt,
@@ -418,9 +349,9 @@ func scanNode(scanner pgx.Row) (*Node, error) {
 	} else {
 		n.InstalledCoresJSON = compactJSON(n.InstalledCoresJSON)
 	}
-	n.IPProviderMetaJSON = compactJSON(n.IPProviderMetaJSON)
 	n.DNSProviderMetaJSON = compactJSON(n.DNSProviderMetaJSON)
 	syncNodeCoreVersionFields(&n)
+	n.DetectedIPAt = utcPtrTime(n.DetectedIPAt)
 	n.LastSeenAt = utcPtrTime(n.LastSeenAt)
 	n.CreatedAt = utcTime(n.CreatedAt)
 	n.UpdatedAt = utcTime(n.UpdatedAt)
@@ -514,9 +445,6 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 	if err := validateNodeProviderBindingsTx(ctx, tx, n); err != nil {
 		return err
 	}
-	if err := validateNodeServerBindingUniqueTx(ctx, tx, n.IPProviderID, n.IPProviderMetaJSON, n.ID); err != nil {
-		return err
-	}
 
 	tag, err := tx.Exec(ctx, `
 		UPDATE nodes SET
@@ -528,11 +456,11 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			exit_sni_mux = $22, direct_port = $23, transit_port = $24,
 			client_transport = $25, transit_transport = $26,
 			reality_private_key_enc = $27, reality_public_key = $28, reality_short_id = $29,
-			host_label_base = $30, ip_provider_id = $31, ip_provider_meta_json = $32::jsonb,
-			dns_provider_id = $33, dns_provider_meta_json = $34::jsonb,
-			enabled = $35, last_seen_at = $36, last_core_version = $37,
-			last_config_hash = $38, observed_config_hash = $39, last_structural_hash = $40, last_error = $41, updated_at = $42
-		WHERE id = $43`,
+			host_label_base = $30,
+			dns_provider_id = $31, dns_provider_meta_json = $32::jsonb,
+			enabled = $33, last_seen_at = $34, last_core_version = $35,
+			last_config_hash = $36, observed_config_hash = $37, last_structural_hash = $38, last_error = $39, updated_at = $40
+		WHERE id = $41`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.PublishIPv6, n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
@@ -541,7 +469,7 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		n.ExitSNIMux, n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
-		n.HostLabelBase, n.IPProviderID, n.IPProviderMetaJSON,
+		n.HostLabelBase,
 		n.DNSProviderID, n.DNSProviderMetaJSON,
 		n.Enabled, n.LastSeenAt, n.LastCoreVersion,
 		n.LastConfigHash, n.ObservedConfigHash, n.LastStructuralHash, n.LastError, n.UpdatedAt, n.ID,
@@ -652,20 +580,30 @@ func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenA
 
 // UpdateNodeAgentRuntimeStatus updates runtime telemetry fields reported by waygate-agent
 // (last_seen_at, agent_version, last_core_version, observed_config_hash,
-// installed_cores_json, core_running, traffic_stats_mode) without touching last_config_hash,
-// last_error, or administrative configuration columns.
-func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st NodeRuntimeStatus) error {
-	seenAt := st.LastSeenAt
-	if seenAt.IsZero() {
-		seenAt = nowUTC()
-	} else {
-		seenAt = utcTime(seenAt)
+// installed_cores_json, core_running, traffic_stats_mode, and optional detected host IPs)
+// without touching last_config_hash, last_error, or administrative configuration columns
+// (except auto-filling empty public_ipv4 / public_ipv6 when detected public IPs are reported).
+type preparedNodeRuntimeStatus struct {
+	seenAt        time.Time
+	agentVer      string
+	coreVer       string
+	installedJSON *string
+	statsMode     *string
+	detIPv4       string
+	detIPv6       string
+	detSource     string
+}
+
+func prepareNodeRuntimeStatus(st NodeRuntimeStatus) (preparedNodeRuntimeStatus, error) {
+	seenAt := nowUTC()
+	if !st.LastSeenAt.IsZero() {
+		seenAt = utcTime(st.LastSeenAt)
 	}
 	var installedJSON *string
 	if st.HasInstalledCores || strings.TrimSpace(st.InstalledCoresJSON) != "" {
 		norm, err := normalizeNodeJSONArray("installed_cores_json", st.InstalledCoresJSON)
 		if err != nil {
-			return err
+			return preparedNodeRuntimeStatus{}, err
 		}
 		installedJSON = &norm
 	}
@@ -675,14 +613,41 @@ func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st N
 		switch mode {
 		case "", "v2ray_api", "clash_api", "unavailable":
 		default:
-			return fmt.Errorf("%w: invalid traffic_stats_mode %q", ErrInvalidInput, st.TrafficStatsMode)
+			return preparedNodeRuntimeStatus{}, fmt.Errorf("%w: invalid traffic_stats_mode %q", ErrInvalidInput, st.TrafficStatsMode)
 		}
 		statsMode = &mode
 	}
-	agentVer := strings.TrimSpace(st.AgentVersion)
+	detSource := ""
+	if st.HasDetectedIPs {
+		normSource, err := normalizeAndValidateNodeDetectedIPSource(st.DetectedIPSource)
+		if err != nil {
+			return preparedNodeRuntimeStatus{}, err
+		}
+		if normSource == "" {
+			return preparedNodeRuntimeStatus{}, fmt.Errorf("%w: detected_ip_source is required when HasDetectedIPs is true", ErrInvalidInput)
+		}
+		detSource = normSource
+	}
 	coreVer := st.LastCoreVersion
 	if coreVer == "" {
 		coreVer = st.LastXrayVersion
+	}
+	return preparedNodeRuntimeStatus{
+		seenAt:        seenAt,
+		agentVer:      strings.TrimSpace(st.AgentVersion),
+		coreVer:       coreVer,
+		installedJSON: installedJSON,
+		statsMode:     statsMode,
+		detIPv4:       strings.TrimSpace(st.DetectedIPv4),
+		detIPv6:       strings.TrimSpace(st.DetectedIPv6),
+		detSource:     detSource,
+	}, nil
+}
+
+func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st NodeRuntimeStatus) error {
+	p, err := prepareNodeRuntimeStatus(st)
+	if err != nil {
+		return err
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
@@ -693,20 +658,131 @@ func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st N
 		    installed_cores_json = COALESCE($5::jsonb, installed_cores_json),
 		    core_running = $6,
 		    traffic_stats_mode = COALESCE($7, traffic_stats_mode),
-		    updated_at = $8
-		WHERE id = $9`,
-		seenAt,
-		agentVer,
-		coreVer,
+		    detected_ipv4 = CASE
+		        WHEN NOT $8 THEN detected_ipv4
+		        WHEN $11 = 'host_interface' THEN $9
+		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv4 = '' AND $9 <> '' THEN $9 ELSE detected_ipv4 END
+		        WHEN $9 <> '' THEN $9
+		        ELSE detected_ipv4
+		    END,
+		    detected_ipv6 = CASE
+		        WHEN NOT $8 THEN detected_ipv6
+		        WHEN $11 = 'host_interface' THEN $10
+		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv6 = '' AND $10 <> '' THEN $10 ELSE detected_ipv6 END
+		        WHEN $10 <> '' THEN $10
+		        ELSE detected_ipv6
+		    END,
+		    detected_ip_source = CASE
+		        WHEN NOT $8 THEN detected_ip_source
+		        WHEN $11 = 'tunnel_peer' AND detected_ip_source = 'host_interface' THEN detected_ip_source
+		        ELSE $11
+		    END,
+		    detected_ip_at = CASE
+		        WHEN NOT $8 THEN detected_ip_at
+		        WHEN $11 = 'tunnel_peer' AND detected_ip_source = 'host_interface'
+		             AND NOT ((detected_ipv4 = '' AND $9 <> '') OR (detected_ipv6 = '' AND $10 <> ''))
+		        THEN detected_ip_at
+		        ELSE $1
+		    END,
+		    public_ipv4 = CASE
+		        WHEN $8 AND public_ipv4 = '' AND $9 <> ''
+		             AND NOT ($11 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv4 <> '')
+		        THEN $9
+		        ELSE public_ipv4
+		    END,
+		    public_ipv6 = CASE
+		        WHEN $8 AND public_ipv6 = '' AND $10 <> ''
+		             AND NOT ($11 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv6 <> '')
+		        THEN $10
+		        ELSE public_ipv6
+		    END,
+		    updated_at = $12
+		WHERE id = $13`,
+		p.seenAt,
+		p.agentVer,
+		p.coreVer,
 		st.ObservedConfigHash,
-		installedJSON,
+		p.installedJSON,
 		st.CoreRunning,
-		statsMode,
+		p.statsMode,
+		st.HasDetectedIPs,
+		p.detIPv4,
+		p.detIPv6,
+		p.detSource,
 		nowUTC(),
 		id,
 	)
 	if err != nil {
 		return mapDBError("store: update node agent runtime status", err)
+	}
+	return requireAffected(tag)
+}
+
+// RecordNodeDetectedIPs updates a node's observed public IPv4/IPv6 addresses and source,
+// auto-filling public_ipv4/public_ipv6 only when they are currently empty.
+func (s *Store) RecordNodeDetectedIPs(ctx context.Context, id int64, ipv4, ipv6, source string, detectedAt time.Time) error {
+	if id <= 0 {
+		return fmt.Errorf("%w: node id is required", ErrInvalidInput)
+	}
+	normSource, err := normalizeAndValidateNodeDetectedIPSource(source)
+	if err != nil {
+		return err
+	}
+	if normSource == "" {
+		return fmt.Errorf("%w: detected_ip_source is required", ErrInvalidInput)
+	}
+	detIPv4 := strings.TrimSpace(ipv4)
+	detIPv6 := strings.TrimSpace(ipv6)
+	if detIPv4 == "" && detIPv6 == "" {
+		return fmt.Errorf("%w: at least one detected IP is required", ErrInvalidInput)
+	}
+	if detectedAt.IsZero() {
+		detectedAt = nowUTC()
+	} else {
+		detectedAt = utcTime(detectedAt)
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE nodes
+		SET detected_ipv4 = CASE
+		        WHEN $3 = 'host_interface' THEN $1
+		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv4 = '' AND $1 <> '' THEN $1 ELSE detected_ipv4 END
+		        WHEN $1 <> '' THEN $1
+		        ELSE detected_ipv4
+		    END,
+		    detected_ipv6 = CASE
+		        WHEN $3 = 'host_interface' THEN $2
+		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv6 = '' AND $2 <> '' THEN $2 ELSE detected_ipv6 END
+		        WHEN $2 <> '' THEN $2
+		        ELSE detected_ipv6
+		    END,
+		    detected_ip_source = CASE
+		        WHEN $3 = 'tunnel_peer' AND detected_ip_source = 'host_interface' THEN detected_ip_source
+		        ELSE $3
+		    END,
+		    detected_ip_at = CASE
+		        WHEN $3 = 'tunnel_peer' AND detected_ip_source = 'host_interface'
+		             AND NOT ((detected_ipv4 = '' AND $1 <> '') OR (detected_ipv6 = '' AND $2 <> ''))
+		        THEN detected_ip_at
+		        ELSE $4
+		    END,
+		    public_ipv4 = CASE
+		        WHEN public_ipv4 = '' AND $1 <> ''
+		             AND NOT ($3 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv4 <> '')
+		        THEN $1
+		        ELSE public_ipv4
+		    END,
+		    public_ipv6 = CASE
+		        WHEN public_ipv6 = '' AND $2 <> ''
+		             AND NOT ($3 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv6 <> '')
+		        THEN $2
+		        ELSE public_ipv6
+		    END,
+		    updated_at = $5
+		WHERE id = $6`,
+		detIPv4, detIPv6, normSource, detectedAt, nowUTC(), id,
+	)
+	if err != nil {
+		return mapDBError("store: record node detected ips", err)
 	}
 	return requireAffected(tag)
 }
@@ -718,22 +794,6 @@ func (s *Store) UpdateNodeIPs(ctx context.Context, id int64, ipv4, ipv6 string) 
 		ipv4, ipv6, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node ips", err)
-	}
-	return requireAffected(tag)
-}
-
-// UpdateNodeIPProviderMeta narrowly updates a node's ip_provider_meta_json without touching
-// core_config_json or other concurrently edited node columns.
-func (s *Store) UpdateNodeIPProviderMeta(ctx context.Context, id int64, metaJSON string) error {
-	normalized, err := normalizeNodeJSONObject("ip_provider_meta_json", metaJSON)
-	if err != nil {
-		return err
-	}
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE nodes SET ip_provider_meta_json = $1, updated_at = $2 WHERE id = $3`,
-		normalized, nowUTC(), id)
-	if err != nil {
-		return mapDBError("store: update node ip_provider_meta_json", err)
 	}
 	return requireAffected(tag)
 }

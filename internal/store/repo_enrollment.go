@@ -17,7 +17,7 @@ var ErrInvalidJoinToken = errors.New("store: invalid or expired join token")
 const nodeJoinTokenColumns = `
 	id, token_hash, node_name,
 	host_label_base, public_domain, public_ipv4, public_ipv6, enabled,
-	ip_provider_id, ip_provider_meta_json::text, dns_provider_id, dns_provider_meta_json::text,
+	dns_provider_id, dns_provider_meta_json::text,
 	created_by, expires_at, used_at, used_node_id, revoked_at, created_at`
 
 func scanNodeJoinToken(scanner pgx.Row) (*NodeJoinToken, error) {
@@ -28,13 +28,12 @@ func scanNodeJoinToken(scanner pgx.Row) (*NodeJoinToken, error) {
 	if err := scanner.Scan(
 		&t.ID, &t.TokenHash, &t.NodeName,
 		&t.HostLabelBase, &t.PublicDomain, &t.PublicIPv4, &t.PublicIPv6, &enabledVal,
-		&t.IPProviderID, &t.IPProviderMetaJSON, &t.DNSProviderID, &t.DNSProviderMetaJSON,
+		&t.DNSProviderID, &t.DNSProviderMetaJSON,
 		&t.CreatedBy, &t.ExpiresAt,
 		&t.UsedAt, &t.UsedNodeID, &t.RevokedAt, &t.CreatedAt,
 	); err != nil {
 		return nil, err
 	}
-	t.IPProviderMetaJSON = compactJSON(t.IPProviderMetaJSON)
 	t.DNSProviderMetaJSON = compactJSON(t.DNSProviderMetaJSON)
 	t.Enabled = &enabledVal
 	t.ExpiresAt = utcTime(t.ExpiresAt)
@@ -44,20 +43,16 @@ func scanNodeJoinToken(scanner pgx.Row) (*NodeJoinToken, error) {
 	return &t, nil
 }
 
-func prepareNodeJoinToken(tok *NodeJoinToken) (ipMeta, dnsMeta string, enabledVal bool, err error) {
+func prepareNodeJoinToken(tok *NodeJoinToken) (dnsMeta string, enabledVal bool, err error) {
 	if tok == nil || strings.TrimSpace(tok.TokenHash) == "" {
-		return "", "", false, fmt.Errorf("%w: token_hash is required", ErrInvalidInput)
+		return "", false, fmt.Errorf("%w: token_hash is required", ErrInvalidInput)
 	}
 	if tok.ExpiresAt.IsZero() {
-		return "", "", false, fmt.Errorf("%w: expires_at is required", ErrInvalidInput)
-	}
-	ipMeta, err = normalizeNodeJSONObject("ip_provider_meta_json", tok.IPProviderMetaJSON)
-	if err != nil {
-		return "", "", false, err
+		return "", false, fmt.Errorf("%w: expires_at is required", ErrInvalidInput)
 	}
 	dnsMeta, err = normalizeNodeJSONObject("dns_provider_meta_json", tok.DNSProviderMetaJSON)
 	if err != nil {
-		return "", "", false, err
+		return "", false, err
 	}
 	if tok.CreatedAt.IsZero() {
 		tok.CreatedAt = nowUTC()
@@ -65,12 +60,12 @@ func prepareNodeJoinToken(tok *NodeJoinToken) (ipMeta, dnsMeta string, enabledVa
 		tok.CreatedAt = utcTime(tok.CreatedAt)
 	}
 	tok.ExpiresAt = utcTime(tok.ExpiresAt)
-	return ipMeta, dnsMeta, tok.EffectiveEnabled(), nil
+	return dnsMeta, tok.EffectiveEnabled(), nil
 }
 
 // CreateNodeJoinToken stores a hashed one-time enrollment token and optional node onboarding presets.
 func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) error {
-	ipMeta, dnsMeta, enabledVal, err := prepareNodeJoinToken(tok)
+	dnsMeta, enabledVal, err := prepareNodeJoinToken(tok)
 	if err != nil {
 		return err
 	}
@@ -86,13 +81,7 @@ func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) err
 		}
 	}()
 
-	if err := validateNodeProviderBindingTx(ctx, tx, "ip_provider_id", tok.IPProviderID, "vm"); err != nil {
-		return err
-	}
-	if err := validateNodeProviderBindingTx(ctx, tx, "dns_provider_id", tok.DNSProviderID, "dns"); err != nil {
-		return err
-	}
-	if err := validateNodeServerBindingUniqueTx(ctx, tx, tok.IPProviderID, ipMeta, 0); err != nil {
+	if err := validateDNSProviderBindingTx(ctx, tx, tok.DNSProviderID); err != nil {
 		return err
 	}
 
@@ -101,9 +90,9 @@ func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) err
 		INSERT INTO node_join_tokens(
 			token_hash, node_name,
 			host_label_base, public_domain, public_ipv4, public_ipv6, enabled,
-			ip_provider_id, ip_provider_meta_json, dns_provider_id, dns_provider_meta_json,
+			dns_provider_id, dns_provider_meta_json,
 			created_by, expires_at, used_at, used_node_id, revoked_at, created_at
-		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11::jsonb, $12, $13, NULL, NULL, NULL, $14)
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, NULL, NULL, NULL, $12)
 		RETURNING id`,
 		strings.TrimSpace(tok.TokenHash),
 		strings.TrimSpace(tok.NodeName),
@@ -112,8 +101,6 @@ func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) err
 		strings.TrimSpace(tok.PublicIPv4),
 		strings.TrimSpace(tok.PublicIPv6),
 		enabledVal,
-		tok.IPProviderID,
-		ipMeta,
 		tok.DNSProviderID,
 		dnsMeta,
 		strings.TrimSpace(tok.CreatedBy),
@@ -128,7 +115,6 @@ func (s *Store) CreateNodeJoinToken(ctx context.Context, tok *NodeJoinToken) err
 	committed = true
 	tok.ID = id
 	tok.Enabled = &enabledVal
-	tok.IPProviderMetaJSON = ipMeta
 	tok.DNSProviderMetaJSON = dnsMeta
 	return nil
 }
@@ -260,9 +246,6 @@ func (s *Store) ConsumeNodeJoinTokenAndCreateNode(
 		return nil, err
 	}
 	if err := validateNodeProviderBindingsTx(ctx, tx, node); err != nil {
-		return nil, err
-	}
-	if err := validateNodeServerBindingUniqueTx(ctx, tx, node.IPProviderID, node.IPProviderMetaJSON, 0); err != nil {
 		return nil, err
 	}
 	nodeID, err := insertNodeTx(ctx, tx, node)

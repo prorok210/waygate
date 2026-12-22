@@ -4,9 +4,8 @@ import { handlers, resetMockState } from '@/app/mocks/handlers';
 import preview from '../../../../.storybook/preview';
 import { EditProviderDrawer } from './EditProviderDrawer';
 
-const CF_PROVIDER = MOCK_PROVIDERS[1]!;
+const CF_PROVIDER = MOCK_PROVIDERS.find((p) => p.kind === 'cloudflare')!;
 const CF_DESCRIPTOR = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')!;
-const SB_DESCRIPTOR = MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')!;
 
 const meta = preview.meta({
   title: 'Providers/EditProviderDrawer',
@@ -62,30 +61,28 @@ export const ConnectionFailedInEdit = meta.story({
   },
 });
 
-export const SprintboxAdvancedExpanded = meta.story({
+export const CloudflareAdvancedExpanded = meta.story({
   args: {
     provider: {
       id: 7,
-      name: 'sb-custom-eu',
-      kind: 'sprintbox',
-      category: 'vm',
-      configured_keys: ['auth_key', 'auth_login', 'base_url'],
+      name: 'cf-custom-proxy',
+      kind: 'cloudflare',
+      category: 'dns',
+      configured_keys: ['api_token', 'base_url'],
       public_config: {
-        auth_login: 'a123456',
-        base_url: 'https://proxy.example.com/sprintbox',
+        base_url: 'https://proxy.example.com/client/v4',
       },
       created_at: '2026-11-12T08:00:00Z',
       updated_at: '2026-12-01T12:00:00Z',
     },
-    descriptor: SB_DESCRIPTOR,
+    descriptor: CF_DESCRIPTOR,
   },
   play: async () => {
     const dialog = await screen.findByRole('dialog');
-    await expect(within(dialog).getByLabelText(/Account Login \(AUTH-LOGIN\)/i)).toHaveValue('a123456');
-    await expect(within(dialog).getByTestId('saved-secret-auth_key')).toBeVisible();
-    await expect(within(dialog).getByTestId('sprintbox-credentials-note')).toBeVisible();
+    await expect(within(dialog).getByTestId('saved-secret-api_token')).toBeVisible();
+    await expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeVisible();
     await expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveValue(
-      'https://proxy.example.com/sprintbox',
+      'https://proxy.example.com/client/v4',
     );
   },
 });

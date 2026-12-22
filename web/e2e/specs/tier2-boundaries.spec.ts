@@ -4,7 +4,6 @@ import type {
   AlertRuleListResponse,
   AuditListResponse,
   ChainDTO,
-  IPRotationDTO,
   NodeConfigSnapshotDTO,
   NodeDTO,
   TOTPSetupResponse,
@@ -20,12 +19,10 @@ import {
 import { selectRadixOption } from '../fixtures/radix-select';
 import {
   RFC_GATEWAY_IPS,
-  RFC_ROTATION_TARGETS,
   buildCreateAdminPayload,
   buildCreateChainPayload,
   buildCreateNodePayload,
   buildHaproxyNodePayload,
-  buildPlanRotationPayload,
   uniqueSuffix,
 } from '../fixtures/test-data';
 import {
@@ -832,13 +829,13 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await resetState();
     });
 
-    test('S13.B1 deleting a bound provider warns about affected nodes, returns 200 OK, and unbinds node ip_provider_id to null', async ({
+    test('S13.B1 deleting a bound DNS provider warns about affected nodes, returns 200 OK, and unbinds node dns_provider_id to null', async ({
       page,
       api,
       harness,
     }) => {
-      const prov = await apiSeed.createProvider(api, { name: 'bound-prov', kind: 'sprintbox' });
-      const node = await apiSeed.createNode(api, harness.agentAddr, { ip_provider_id: prov.id });
+      const prov = await apiSeed.createProvider(api, { name: 'bound-prov', kind: 'cloudflare' });
+      const node = await apiSeed.createNode(api, harness.agentAddr, { dns_provider_id: prov.id });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/providers`);
@@ -861,10 +858,10 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await expect(page.locator('tr', { hasText: prov.name })).toHaveCount(0);
       const nodeDetail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
-      expect(nodeDetail.node.ip_provider_id).toBeNull();
+      expect(nodeDetail.node.dns_provider_id).toBeNull();
     });
 
-    test('S13.B2 invalid provider kind and missing required credentials fail closed with 400', async ({
+    test('S13.B2 invalid or removed VM provider kinds and missing required credentials fail closed with 400', async ({
       page,
       api,
       harness,
@@ -875,14 +872,19 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       });
       expect(badKind.status).toBe(400);
 
-      const manualCreate = await api.requestRaw('POST', '/api/v1/providers', {
-        name: 'manual-rejected',
-        kind: 'manual',
-      });
-      expect(manualCreate.status).toBe(400);
+      for (const removedKind of ['manual', 'hetzner', 'sprintbox', 'webdock']) {
+        const res = await api.requestRaw('POST', '/api/v1/providers', {
+          name: `${removedKind}-rejected`,
+          kind: removedKind,
+        });
+        expect(res.status).toBe(400);
+      }
+
+      const vmCategory = await api.requestRaw('GET', '/api/v1/providers?category=vm');
+      expect(vmCategory.status).toBe(400);
 
       const catalog = await api.get<{ items: Array<{ kind: string }> }>('/api/v1/providers/catalog');
-      expect(catalog.items.some((item) => item.kind === 'manual')).toBe(false);
+      expect(catalog.items.map((item) => item.kind)).toEqual(['cloudflare']);
 
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/providers`);
@@ -904,20 +906,19 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       api,
       harness,
     }) => {
-      const prov = await apiSeed.createProvider(api, { name: 'dup-prov-name', kind: 'sprintbox' });
+      const prov = await apiSeed.createProvider(api, { name: 'dup-prov-name', kind: 'cloudflare' });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/providers`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
       await expect(page).toHaveURL(/\/providers\/new$/);
       await page
-        .getByTestId('provider-catalog-card-sprintbox')
+        .getByTestId('provider-catalog-card-cloudflare')
         .getByRole('button', { name: 'Create' })
         .click();
       const dialog = page.getByRole('dialog');
       await dialog.locator('#add-prov-name').fill(prov.name);
-      await dialog.locator('#provider-field-auth_login').fill('a123456');
-      await dialog.locator('#provider-field-auth_key').fill('synthetic-dup-sb-key');
+      await dialog.locator('#provider-field-api_token').fill('synthetic-dup-cf-token');
       await dialog.getByRole('button', { name: 'Create Provider' }).click();
 
       await expect(dialog.getByText(/409|conflict/i)).toBeVisible();
@@ -929,12 +930,12 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       harness,
     }) => {
       const provA = await apiSeed.createProvider(api, {
-        name: uniqueSuffix('sb-conflict-a'),
-        kind: 'sprintbox',
+        name: uniqueSuffix('cf-conflict-a'),
+        kind: 'cloudflare',
       });
       const provB = await apiSeed.createProvider(api, {
-        name: uniqueSuffix('sb-conflict-b'),
-        kind: 'sprintbox',
+        name: uniqueSuffix('cf-conflict-b'),
+        kind: 'cloudflare',
       });
       await attachAuthenticatedSession(page, api);
 
@@ -1401,77 +1402,28 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
     });
   });
 
-  test.describe.serial('S12 — IP Rotation Offline Gate 409, Rollback 409 & Concurrent Guard', () => {
+  test.describe.serial('S12 — Removed IP Rotation & VM Endpoints Fail Closed (404)', () => {
     test.beforeEach(async ({ resetState }) => {
       await resetState();
     });
 
-    test('S12.B1 offline Pre-Cutover Gate fails with 409 ErrGateFailed keeping Planned state', async ({
-      page,
+    test('S12.B1 removed rotation, reboot, and VM server discovery endpoints return 404', async ({
       api,
       harness,
     }) => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      const rotation = await api.post<IPRotationDTO>(
-        '/api/v1/ip/rotations/plan',
-        buildPlanRotationPayload(node.id, { new_ipv4: RFC_ROTATION_TARGETS.newIpv4 }),
+      const prov = await apiSeed.createProvider(api, { name: 'cf-dns-b1', kind: 'cloudflare' });
+
+      expect((await api.requestRaw('GET', '/api/v1/ip/rotations')).status).toBe(404);
+      expect((await api.requestRaw('POST', '/api/v1/ip/rotations/plan', { node_id: node.id })).status).toBe(
+        404,
       );
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip&rotation=${rotation.id}`);
-      await page.getByRole('button', { name: 'Run Pre-Cutover Gate' }).click();
-
-      await expect(page.getByText('rotation_error').first()).toBeVisible();
-      await expect(page.getByText('Pre-cutover gate failed').first()).toBeVisible();
-
-      const list = await api.get<{ items: IPRotationDTO[] }>(`/api/v1/ip/rotations?node_id=${node.id}`);
-      const updated = list.items.find((r) => r.id === rotation.id);
-      expect(updated?.state).toBe('planned');
-      expect(updated?.error).toBeTruthy();
-    });
-
-    test('S12.B2 Rollback is absent in Planned UI and returns 409 conflict on API', async ({
-      page,
-      api,
-      harness,
-    }) => {
-      const node = await apiSeed.createNode(api, harness.agentAddr);
-      const rotation = await api.post<IPRotationDTO>(
-        '/api/v1/ip/rotations/plan',
-        buildPlanRotationPayload(node.id),
-      );
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip&rotation=${rotation.id}`);
-      await expect(page.getByRole('button', { name: 'Rollback Rotation' })).toHaveCount(0);
-
-      const res = await api.requestRaw('POST', `/api/v1/ip/rotations/${rotation.id}/rollback`, {});
-      expect(res.status).toBe(409);
-    });
-
-    test('S12.B5 concurrent active rotation locks Change IP button and returns 409 conflict on API', async ({
-      page,
-      api,
-      harness,
-    }) => {
-      const node = await apiSeed.createNode(api, harness.agentAddr);
-      const rotation = await api.post<IPRotationDTO>(
-        '/api/v1/ip/rotations/plan',
-        buildPlanRotationPayload(node.id),
-      );
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
-      await expect(
-        page.getByText(new RegExp(`Staged rotation #${rotation.id} is currently active`)),
-      ).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Change IP', exact: true })).toBeDisabled();
-
-      const res = await api.requestRaw('POST', '/api/v1/ip/rotations/plan', {
-        node_id: node.id,
-        new_ipv4: '198.51.100.21',
-      });
-      expect(res.status).toBe(409);
+      expect(
+        (await api.requestRaw('POST', `/api/v1/nodes/${node.id}/rotate-ip`, { family: 'ipv4' })).status,
+      ).toBe(404);
+      expect((await api.requestRaw('POST', `/api/v1/nodes/${node.id}/reboot`, {})).status).toBe(404);
+      expect((await api.requestRaw('GET', `/api/v1/nodes/${node.id}/provider-info`)).status).toBe(404);
+      expect((await api.requestRaw('GET', `/api/v1/providers/${prov.id}/servers`)).status).toBe(404);
     });
   });
 

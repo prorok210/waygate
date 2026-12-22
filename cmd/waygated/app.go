@@ -214,7 +214,6 @@ type App struct {
 	alertEngine        *metrics.AlertEngine
 	collector          *metrics.Collector
 	ipMonitor          *ipmgmt.Monitor
-	rotationMgr        *ipmgmt.RotationManager
 	providerRegistry   *ipmgmt.Registry
 	providerResolver   *ipProviderResolverAdapter
 	providerHTTPClient *http.Client
@@ -333,7 +332,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	if err := a.initHTTPServers(&o, defaults.resolveIPs); err != nil {
 		return nil, err
 	}
-	a.wireTelegramControl()
+	a.wireTelegramAlertMuter()
 
 	ok = true
 	return a, nil
@@ -515,6 +514,7 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 			return a.settingsMgr.CurrentCoreDefaults()
 		},
 		ResolveIPs:   resolveIPs,
+		TunnelPeerIP: a.tunnelPeerIPForNode,
 		OnNodeStatus: a.handleSyncerNodeStatus,
 		Logger:       a.logger,
 	})
@@ -569,7 +569,6 @@ func (a *App) initSettingsAndTelegram(o *appOptions) error {
 			BotToken:          token,
 			AllowedChatIDs:    a.cfg.Telegram.AllowedChatIDs,
 			AllowedUserIDs:    a.cfg.Telegram.AllowedUserIDs,
-			AllowMutations:    a.cfg.Telegram.AllowMutations,
 			APIBaseURL:        tgBaseURL,
 			AllowLoopbackHTTP: o.telegramBaseURL != "",
 		},
@@ -656,12 +655,6 @@ func (a *App) initIPSubsystems(o *appOptions) error {
 	}
 
 	providerRegistry := ipmgmt.NewRegistry()
-	if a.cfg.ProvidersDir != "" {
-		if err := providerRegistry.LoadPluginsDir(context.Background(), a.cfg.ProvidersDir); err != nil {
-			return fmt.Errorf("waygated: load provider plugins: %w", err)
-		}
-	}
-
 	providerHTTPClient := ipmgmt.NewHTTPClient(ipmgmt.DefaultHTTPTimeout)
 	providerResolver := &ipProviderResolverAdapter{
 		store:      a.store,
@@ -670,25 +663,11 @@ func (a *App) initIPSubsystems(o *appOptions) error {
 		httpClient: providerHTTPClient,
 		opts:       append([]ipmgmt.ProviderOption(nil), o.providerOpts...),
 	}
-	rotationMgr, err := ipmgmt.NewRotationManager(ipmgmt.RotationManagerConfig{
-		Store:      &ipRotationStoreAdapter{store: a.store},
-		Nodes:      &ipNodeUpdaterAdapter{store: a.store, monitor: ipMonitor},
-		Reconciler: a.syncer,
-		Prober:     ipProber,
-		Providers:  providerResolver,
-		Audit:      a.authMgr.Audit(),
-		Now:        a.clock,
-	})
-	if err != nil {
-		providerHTTPClient.CloseIdleConnections()
-		return fmt.Errorf("waygated: init ip rotation manager: %w", err)
-	}
 
 	a.ipMonitor = ipMonitor
 	a.providerRegistry = providerRegistry
 	a.providerResolver = providerResolver
 	a.providerHTTPClient = providerHTTPClient
-	a.rotationMgr = rotationMgr
 	return nil
 }
 
@@ -798,10 +777,7 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 			store:     a.store,
 			box:       a.box,
 			monitor:   a.ipMonitor,
-			rotation:  a.rotationMgr,
-			registry:  a.providerRegistry,
 			providers: a.providerResolver,
-			syncer:    a.syncer,
 			audit:     a.authMgr.Audit(),
 		},
 		Notify:               a.telegramMgr,

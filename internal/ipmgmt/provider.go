@@ -11,22 +11,13 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 )
 
 const (
-	// ProviderKindManual is the universal manual IP mode for any VPS hoster.
-	ProviderKindManual = "manual"
-	// ProviderKindHetzner is the Hetzner Cloud REST API v1 provider.
-	ProviderKindHetzner = "hetzner"
 	// ProviderKindCloudflare is the Cloudflare API v4 DNS provider.
 	ProviderKindCloudflare = "cloudflare"
-	// ProviderKindSprintbox is the official Sprintbox API (api.from.sh/sprintbox) provider.
-	ProviderKindSprintbox = "sprintbox"
-	// ProviderKindWebdock is the official Webdock REST API v1 (api.webdock.io/v1) provider.
-	ProviderKindWebdock = "webdock"
 
 	// DefaultHTTPTimeout bounds external provider API requests.
 	DefaultHTTPTimeout = 15 * time.Second
@@ -34,26 +25,13 @@ const (
 	MaxAPIResponseBytes int64 = 1 << 20
 )
 
-// Capabilities advertises which automated operations a Provider supports.
+// Capabilities advertises which automated DNS operations a Provider supports.
 type Capabilities struct {
-	CanAllocateIP      bool     `json:"can_allocate_ip"`
-	CanManageDNS       bool     `json:"can_manage_dns"`
-	CanManageTXT       bool     `json:"can_manage_txt,omitempty"`
-	RequiresManualIP   bool     `json:"requires_manual_ip"`
-	CanRotateIP        bool     `json:"can_rotate_ip"`
-	CanRebootServer    bool     `json:"can_reboot_server"`
-	CanDiscoverServers bool     `json:"can_discover_servers"`
-	RotationFlow       []string `json:"rotation_flow,omitempty"`
+	CanManageDNS bool `json:"can_manage_dns"`
+	CanManageTXT bool `json:"can_manage_txt,omitempty"`
 }
 
-func cloneCapabilities(c Capabilities) Capabilities {
-	if c.RotationFlow != nil {
-		c.RotationFlow = slices.Clone(c.RotationFlow)
-	}
-	return c
-}
-
-// Provider is the unified interface implemented by all IP and DNS providers.
+// Provider is the unified interface implemented by all DNS providers.
 type Provider interface {
 	Kind() string
 	ValidateConfig(cfg map[string]string) error
@@ -69,7 +47,7 @@ type ConnectionTestResult struct {
 }
 
 // ConnectionTester is implemented by providers capable of verifying live API
-// reachability and credentials without mutating external cloud or DNS resources.
+// reachability and credentials without mutating external DNS resources.
 type ConnectionTester interface {
 	Provider
 	TestConnection(ctx context.Context) (ConnectionTestResult, error)
@@ -87,114 +65,6 @@ type DNSZone struct {
 type ZoneLister interface {
 	Provider
 	ListZones(ctx context.Context) ([]DNSZone, error)
-}
-
-// AllocateRequest describes a cloud IP allocation request.
-type AllocateRequest struct {
-	Family     string            `json:"family"`               // "ipv4" | "ipv6"
-	Name       string            `json:"name,omitempty"`       // optional resource label
-	ServerID   string            `json:"server_id,omitempty"`  // target server/VDS ID
-	Datacenter string            `json:"datacenter,omitempty"` // datacenter / location
-	IPType     string            `json:"ip_type,omitempty"`    // provider-specific subtype (e.g. "primary" | "floating")
-	Labels     map[string]string `json:"labels,omitempty"`
-}
-
-// AllocatedIP describes an IP resource returned by a cloud IPProvider.
-type AllocatedIP struct {
-	ID       string `json:"id"`
-	IP       string `json:"ip"`
-	Family   string `json:"family"`
-	IPType   string `json:"ip_type,omitempty"`
-	Assigned bool   `json:"assigned"`
-	ServerID string `json:"server_id,omitempty"`
-}
-
-// AssignRequest attaches an allocated IP to a server/VDS.
-type AssignRequest struct {
-	IPID     string `json:"ip_id"`
-	IP       string `json:"ip,omitempty"`
-	IPType   string `json:"ip_type,omitempty"`
-	ServerID string `json:"server_id"`
-}
-
-// IPProvider is implemented by cloud providers capable of allocating, assigning,
-// and releasing public IPv4/IPv6 addresses.
-type IPProvider interface {
-	Provider
-	AllocateIP(ctx context.Context, req AllocateRequest) (*AllocatedIP, error)
-	AssignIP(ctx context.Context, req AssignRequest) error
-	ReleaseIP(ctx context.Context, ipID string) error
-}
-
-// RotatePrimaryIPRequest describes a provider-driven primary IP replacement on a server.
-type RotatePrimaryIPRequest struct {
-	Family      string            `json:"family,omitempty"`        // "ipv4" | "ipv6" (defaults to "ipv4")
-	IPType      string            `json:"ip_type,omitempty"`       // optional override ("primary" | "floating")
-	ServerID    string            `json:"server_id,omitempty"`     // overrides provider default server_id
-	PrimaryIPID string            `json:"primary_ip_id,omitempty"` // optional; auto-discovered from server if empty
-	Datacenter  string            `json:"datacenter,omitempty"`    // optional datacenter override
-	Name        string            `json:"name,omitempty"`          // optional label for newly created IP
-	Labels      map[string]string `json:"labels,omitempty"`
-}
-
-// RotatePrimaryIPResult captures the outcome (and partial checkpoint details on failure)
-// of a primary IP rotation.
-type RotatePrimaryIPResult struct {
-	OldIPID        string   `json:"old_ip_id,omitempty"`
-	OldIP          string   `json:"old_ip,omitempty"`
-	NewIPID        string   `json:"new_ip_id,omitempty"`
-	NewIP          string   `json:"new_ip,omitempty"`
-	Family         string   `json:"family"`
-	ServerID       string   `json:"server_id"`
-	StepsCompleted []string `json:"steps_completed,omitempty"`
-	FailedStep     string   `json:"failed_step,omitempty"`
-}
-
-// PrimaryIPRotator is implemented by VM providers that support automated
-// server-bound primary IP rotation (e.g., Hetzner Cloud Primary IPs).
-type PrimaryIPRotator interface {
-	Provider
-	RotatePrimaryIP(ctx context.Context, req RotatePrimaryIPRequest) (RotatePrimaryIPResult, error)
-}
-
-// RebootServerRequest describes a VPS reboot request.
-type RebootServerRequest struct {
-	ServerID string `json:"server_id,omitempty"` // overrides provider default server_id
-}
-
-// RebootServerResult captures the result of a VPS reboot action.
-type RebootServerResult struct {
-	ServerID string `json:"server_id,omitempty"`
-	ActionID string `json:"action_id,omitempty"`
-	Status   string `json:"status,omitempty"`
-	Rebooted bool   `json:"rebooted"`
-}
-
-// ServerRebooter is implemented by VM providers that support rebooting a server.
-type ServerRebooter interface {
-	Provider
-	RebootServer(ctx context.Context, req RebootServerRequest) (RebootServerResult, error)
-}
-
-// CloudServer represents a cloud VM discovered from an external VM provider.
-type CloudServer struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Status        string `json:"status"`
-	Datacenter    string `json:"datacenter,omitempty"`
-	Location      string `json:"location,omitempty"`
-	ServerType    string `json:"server_type,omitempty"`
-	PublicIPv4    string `json:"public_ipv4,omitempty"`
-	PublicIPv6    string `json:"public_ipv6,omitempty"`
-	PrimaryIPv4ID string `json:"primary_ipv4_id,omitempty"`
-	PrimaryIPv6ID string `json:"primary_ipv6_id,omitempty"`
-}
-
-// ServerDiscoverer is implemented by VM providers that support listing and inspecting cloud servers.
-type ServerDiscoverer interface {
-	Provider
-	ListServers(ctx context.Context) ([]CloudServer, error)
-	GetServer(ctx context.Context, serverID string) (*CloudServer, error)
 }
 
 // DNSRecord represents a single A or AAAA DNS record mutation.
@@ -282,8 +152,6 @@ type providerOptions struct {
 	baseURL          string
 	httpClient       *http.Client
 	timeout          time.Duration
-	pollInterval     time.Duration
-	actionTimeout    time.Duration
 	maxResponseBytes int64
 	lookupNetIP      lookupNetIPFunc
 }
@@ -315,20 +183,6 @@ func WithTimeout(timeout time.Duration) ProviderOption {
 	}
 }
 
-// WithPollInterval overrides the polling interval for asynchronous provider actions.
-func WithPollInterval(d time.Duration) ProviderOption {
-	return func(o *providerOptions) {
-		o.pollInterval = d
-	}
-}
-
-// WithActionTimeout overrides the overall timeout for asynchronous provider actions.
-func WithActionTimeout(d time.Duration) ProviderOption {
-	return func(o *providerOptions) {
-		o.actionTimeout = d
-	}
-}
-
 // WithMaxResponseBytes caps the maximum HTTP response body size read from a provider.
 func WithMaxResponseBytes(limit int64) ProviderOption {
 	return func(o *providerOptions) {
@@ -352,8 +206,7 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 	}
 }
 
-// NewProvider instantiates and validates a provider by kind ("manual",
-// "hetzner", "cloudflare", "sprintbox", or "webdock").
+// NewProvider instantiates and validates a DNS provider by kind ("cloudflare").
 func NewProvider(kind string, cfg map[string]string, opts ...ProviderOption) (Provider, error) {
 	var o providerOptions
 	for _, opt := range opts {
@@ -363,16 +216,8 @@ func NewProvider(kind string, cfg map[string]string, opts ...ProviderOption) (Pr
 	}
 
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case ProviderKindManual:
-		return newManualProvider(cfg)
-	case ProviderKindHetzner:
-		return newHetznerProvider(cfg, o)
 	case ProviderKindCloudflare:
 		return newCloudflareProvider(cfg, o)
-	case ProviderKindSprintbox:
-		return newSprintboxProvider(cfg, o)
-	case ProviderKindWebdock:
-		return newWebdockProvider(cfg, o)
 	default:
 		return nil, fmt.Errorf("%w: unsupported provider kind %q", ErrInvalidConfig, kind)
 	}
@@ -583,17 +428,6 @@ func (c *apiClient) doJSONWithHeaders(ctx context.Context, method, path string, 
 		contentType = "application/json"
 	}
 	return c.doRequestWithHeaders(ctx, method, path, contentType, bodyReader, nil)
-}
-
-func (c *apiClient) doForm(ctx context.Context, path string, form url.Values, extraHeaders map[string]string) (int, []byte, error) {
-	var bodyReader io.Reader
-	var contentType string
-	if len(form) > 0 {
-		bodyReader = strings.NewReader(form.Encode())
-		contentType = "application/x-www-form-urlencoded"
-	}
-	status, _, raw, err := c.doRequestWithHeaders(ctx, http.MethodPost, path, contentType, bodyReader, extraHeaders)
-	return status, raw, err
 }
 
 func (c *apiClient) doRequestWithHeaders(

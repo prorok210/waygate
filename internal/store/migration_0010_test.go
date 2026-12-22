@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func openStoreThroughMigration(t *testing.T, maxVersion int) (*Store, string) {
+func openStoreThroughMigration(t *testing.T, maxVersion int) *Store {
 	t.Helper()
 	ctx := context.Background()
 	dsn := newTestSchemaDSN(t)
@@ -54,39 +54,24 @@ func openStoreThroughMigration(t *testing.T, maxVersion int) (*Store, string) {
 		}))
 	}
 	require.NoError(t, st.seedDefaultAlertRulesOnConn(ctx, conn))
-	return st, dsn
-}
-
-func applySingleEmbeddedMigration(t *testing.T, st *Store, filename string, version int) {
-	t.Helper()
-	ctx := context.Background()
-	raw, err := fs.ReadFile(migrationsFS, path.Join("migrations", filename))
-	require.NoError(t, err)
-	conn, err := st.pool.Acquire(ctx)
-	require.NoError(t, err)
-	defer conn.Release()
-	require.NoError(t, applyMigrationOnConn(ctx, conn, migration{
-		version: version,
-		name:    filename,
-		sql:     string(raw),
-	}))
+	return st
 }
 
 func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	// 1. Start at schema v8 and seed pre-migration data (including duplicates & legacy columns).
-	st, _ := openStoreThroughMigration(t, 8)
+	// 1. Start at schema v9 (after 0009_host_ip_remove_vm_providers.sql) and seed pre-0010 data.
+	st := openStoreThroughMigration(t, 9)
 	baseTime := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	var nodeID int64
 	err := st.pool.QueryRow(ctx, `
 		INSERT INTO nodes(
-			name, agent_addr, public_ipv4, enabled,
+			name, agent_addr, public_ipv4, detected_ipv4, detected_ip_source, enabled,
 			last_xray_version, last_core_version, last_config_hash,
 			created_at, updated_at
-		) VALUES('legacy-node', '10.250.0.91:9223', '198.51.100.91', TRUE,
+		) VALUES('legacy-node', '10.250.0.91:9223', '198.51.100.91', '198.51.100.91', 'host_interface', TRUE,
 			'25.4.0', '', 'pushed-hash-1', $1, $1)
 		RETURNING id`, baseTime).Scan(&nodeID)
 	require.NoError(t, err)
@@ -113,27 +98,19 @@ func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 		VALUES($1, NULL, 'rule', 'Node unreachable', 'critical', 'firing', 1, 'new cluster dup', $2) RETURNING id`,
 		ruleID, baseTime).Scan(&dupClusterNewID))
 
-	// Seed duplicate active IP rotations on the same node.
-	var rotOldID, rotNewID int64
-	require.NoError(t, st.pool.QueryRow(ctx, `
-		INSERT INTO ip_rotations(node_id, state, created_at, updated_at)
-		VALUES($1, 'planned', $2, $2) RETURNING id`,
-		nodeID, baseTime.Add(-5*time.Minute)).Scan(&rotOldID))
-	require.NoError(t, st.pool.QueryRow(ctx, `
-		INSERT INTO ip_rotations(node_id, state, created_at, updated_at)
-		VALUES($1, 'cutting_over', $2, $2) RETURNING id`,
-		nodeID, baseTime).Scan(&rotNewID))
-
 	// Seed pre-migration metric sample for sampled_at backfill verification.
 	_, err = st.pool.Exec(ctx, `
 		INSERT INTO metric_samples(node_id, ts, cpu_pct, xray_up)
 		VALUES($1, 1700000000, 12.5, TRUE)`, nodeID)
 	require.NoError(t, err)
 
-	// 2. Apply migration 0010.
-	applySingleEmbeddedMigration(t, st, "0010_indexes_metrics_retention_cleanup.sql", 10)
+	// 2. Run the real Store.Migrate path (v9 -> v10).
+	require.NoError(t, st.Migrate(ctx))
+	ver, err := st.SchemaVersion(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 10, ver)
 
-	// 3. Verify all expected indexes exist.
+	// 3. Verify all expected migration 0010 indexes exist.
 	for _, idxName := range []string{
 		"idx_chains_gateway_id",
 		"idx_alert_events_node_id",
@@ -141,10 +118,7 @@ func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 		"idx_node_join_tokens_dns_provider_id",
 		"idx_node_join_tokens_used_node_id",
 		"idx_node_tls_certs_dns_provider_id",
-		"idx_ip_rotations_provider_id",
-		"idx_node_join_tokens_ip_provider_id",
 		"uq_alert_events_firing_rule_node",
-		"uq_ip_rotations_active_node",
 		"idx_alert_events_resolved_retention",
 		"idx_metric_samples_sampled_at",
 	} {
@@ -155,7 +129,7 @@ func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 		assert.Equal(t, 1, count, "expected index %s to exist after migration 0010", idxName)
 	}
 
-	// 4. Verify deduplication and partial unique constraints.
+	// 4. Verify deduplication and partial unique constraint on firing rule alerts.
 	oldNodeEv, err := st.GetAlertEventByID(ctx, dupNodeOldID)
 	require.NoError(t, err)
 	assert.Equal(t, "resolved", oldNodeEv.State)
@@ -180,15 +154,6 @@ func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 	require.NoError(t, st.CreateAlertEvent(ctx, &AlertEvent{RuleID: 0, NodeID: &nodeID, Source: AlertSourceWebhook, RuleName: "ssh", State: "firing"}))
 	require.NoError(t, st.CreateAlertEvent(ctx, &AlertEvent{RuleID: ruleID, NodeID: &nodeID, Source: AlertSourceRule, State: "resolved"}))
 
-	// Duplicate active IP rotation was marked failed, and a new concurrent active rotation conflicts.
-	var oldRotState, newRotState string
-	require.NoError(t, st.pool.QueryRow(ctx, `SELECT state FROM ip_rotations WHERE id = $1`, rotOldID).Scan(&oldRotState))
-	require.NoError(t, st.pool.QueryRow(ctx, `SELECT state FROM ip_rotations WHERE id = $1`, rotNewID).Scan(&newRotState))
-	assert.Equal(t, "failed", oldRotState)
-	assert.Equal(t, "cutting_over", newRotState)
-	_, err = st.pool.Exec(ctx, `INSERT INTO ip_rotations(node_id, state, created_at, updated_at) VALUES($1, 'planned', $2, $2)`, nodeID, baseTime)
-	require.Error(t, err)
-
 	// 5. Verify column cleanup & backfills: last_xray_version dropped, acme_dns_creds_enc dropped, observed_config_hash backfilled.
 	for _, dropped := range []struct{ tbl, col string }{
 		{"nodes", "last_xray_version"},
@@ -208,14 +173,18 @@ func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 	assert.Equal(t, "25.4.0", gotNode.LastXrayVersion)
 	assert.Equal(t, "pushed-hash-1", gotNode.LastConfigHash)
 	assert.Equal(t, "pushed-hash-1", gotNode.ObservedConfigHash)
+	assert.Equal(t, "198.51.100.91", gotNode.DetectedIPv4)
 
-	// UpdateNodeAgentRuntimeStatus updates observed_config_hash WITHOUT touching last_config_hash.
+	// UpdateNodeAgentRuntimeStatus updates observed_config_hash and detected IPs WITHOUT touching last_config_hash.
 	require.NoError(t, st.UpdateNodeAgentRuntimeStatus(ctx, nodeID, NodeRuntimeStatus{
 		LastSeenAt:         baseTime.Add(time.Minute),
 		AgentVersion:       "0.12.0",
 		LastCoreVersion:    "25.5.0",
 		ObservedConfigHash: "stale-observed-hash",
 		CoreRunning:        true,
+		HasDetectedIPs:     true,
+		DetectedIPv4:       "203.0.113.91",
+		DetectedIPSource:   NodeDetectedIPSourceHostInterface,
 	}))
 	afterTelemetry, err := st.GetNodeByID(ctx, nodeID)
 	require.NoError(t, err)
@@ -223,6 +192,8 @@ func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 	assert.Equal(t, "stale-observed-hash", afterTelemetry.ObservedConfigHash)
 	assert.Equal(t, "25.5.0", afterTelemetry.LastCoreVersion)
 	assert.Equal(t, "25.5.0", afterTelemetry.LastXrayVersion)
+	assert.Equal(t, "203.0.113.91", afterTelemetry.DetectedIPv4)
+	assert.Equal(t, "198.51.100.91", afterTelemetry.PublicIPv4, "configured public_ipv4 must not be overwritten on drift")
 
 	// 6. Verify metric_samples.sampled_at generated TIMESTAMPTZ column works with backfill & pgx.CopyFrom.
 	var sampledAt time.Time

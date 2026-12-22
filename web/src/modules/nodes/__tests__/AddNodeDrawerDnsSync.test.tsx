@@ -15,12 +15,8 @@ const DNS_CATALOG: ProviderDescriptorDTO[] = [
     source: 'builtin',
     description: 'Cloudflare DNS',
     capabilities: {
-      can_allocate_ip: false,
       can_manage_dns: true,
-      can_reboot_server: false,
-      can_rotate_ip: false,
-      can_discover_servers: false,
-      requires_manual_ip: false,
+      can_manage_txt: true,
     },
     fields: [],
     node_fields: [
@@ -75,7 +71,7 @@ describe('AddNodeDrawer DNS sync-on-save', () => {
     const syncSpy = vi
       .spyOn(nodesApi, 'syncDns')
       .mockRejectedValueOnce(
-        new ApiError({ status: 502, code: 'ip_rotation_failed', error: 'cloudflare rate limited' }),
+        new ApiError({ status: 502, code: 'dns_sync_failed', error: 'cloudflare rate limited' }),
       );
 
     const { wrapper } = renderWithProviders(<AddNodeDrawer open onOpenChange={onOpenChange} />);

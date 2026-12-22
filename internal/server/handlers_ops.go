@@ -10,7 +10,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -637,8 +636,8 @@ func (s *Server) routeProvidersCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	category := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("category")))
-	if category != "" && category != "vm" && category != "dns" {
-		writeError(w, http.StatusBadRequest, "bad_request", "category must be 'vm' or 'dns'")
+	if category != "" && category != "dns" {
+		writeError(w, http.StatusBadRequest, "bad_request", "category must be 'dns'")
 		return
 	}
 	descriptors := s.catalog.ListDescriptors()
@@ -660,8 +659,8 @@ func (s *Server) routeProviders(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		category := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("category")))
-		if category != "" && category != "vm" && category != "dns" {
-			writeError(w, http.StatusBadRequest, "bad_request", "category must be 'vm' or 'dns'")
+		if category != "" && category != "dns" {
+			writeError(w, http.StatusBadRequest, "bad_request", "category must be 'dns'")
 			return
 		}
 		providers, err := s.store.ListProviders(r.Context())
@@ -827,15 +826,6 @@ func mergeProviderConfig(desc ipmgmt.ProviderDescriptor, existing, incoming map[
 			continue
 		}
 		merged[k] = trimmed
-	}
-	if desc.Kind == ipmgmt.ProviderKindSprintbox &&
-		strings.TrimSpace(merged["auth_login"]) != "" &&
-		strings.TrimSpace(merged["auth_key"]) != "" {
-		for _, legacyKey := range ipmgmt.SprintboxLegacyConfigKeys() {
-			if _, inIncoming := incoming[legacyKey]; !inIncoming {
-				delete(merged, legacyKey)
-			}
-		}
 	}
 	return merged
 }
@@ -1236,7 +1226,6 @@ func (s *Server) handlePatchProvider(w http.ResponseWriter, r *http.Request, ac 
 		writeStoreError(w, err, "provider not found", "provider with this name already exists")
 		return
 	}
-	s.invalidateProviderServersCache(updated.ID)
 
 	var respDTO ProviderDTO
 	if updatedDTO != nil {
@@ -1304,7 +1293,6 @@ func (s *Server) handleDeleteProvider(w http.ResponseWriter, r *http.Request, ac
 		writeStoreError(w, err, "provider not found", "")
 		return
 	}
-	s.invalidateProviderServersCache(id)
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "provider.delete", "provider", strconv.FormatInt(id, 10), nil)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
@@ -1480,10 +1468,6 @@ func (s *Server) routeProviderTestByID(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "provider not found", "")
 		return
 	}
-	if strings.EqualFold(p.Kind, ipmgmt.ProviderKindManual) {
-		writeError(w, http.StatusBadRequest, "bad_request", "provider does not support connection testing")
-		return
-	}
 
 	storedCfg, ok := s.decryptStoredProviderConfig(w, *p)
 	if !ok {
@@ -1541,430 +1525,6 @@ func (s *Server) recordProviderTestAudit(ctx context.Context, actor string, p st
 		meta["detail"] = resp.Detail
 	}
 	_ = s.auth.Audit().Record(auditCtx, actor, "provider.test", "provider", strconv.FormatInt(p.ID, 10), meta)
-}
-
-const (
-	providerDiscoveryCacheTTL = 30 * time.Second
-	providerDiscoveryTimeout  = 15 * time.Second
-)
-
-type providerServersCacheEntry struct {
-	items       []CloudServerDTO
-	providerUpd time.Time
-	expiresAt   time.Time
-}
-
-func (s *Server) getCachedProviderServers(providerID int64, providerUpd time.Time) ([]CloudServerDTO, bool) {
-	now := s.now()
-	s.serverDiscoveryMu.Lock()
-	defer s.serverDiscoveryMu.Unlock()
-	if s.serverDiscoveryCache == nil {
-		return nil, false
-	}
-	entry, ok := s.serverDiscoveryCache[providerID]
-	if !ok || !entry.providerUpd.Equal(providerUpd) || !now.Before(entry.expiresAt) {
-		return nil, false
-	}
-	return slices.Clone(entry.items), true
-}
-
-func (s *Server) setCachedProviderServers(providerID int64, providerUpd time.Time, items []CloudServerDTO) {
-	s.serverDiscoveryMu.Lock()
-	defer s.serverDiscoveryMu.Unlock()
-	if s.serverDiscoveryCache == nil {
-		s.serverDiscoveryCache = make(map[int64]providerServersCacheEntry)
-	}
-	s.serverDiscoveryCache[providerID] = providerServersCacheEntry{
-		items:       slices.Clone(items),
-		providerUpd: providerUpd,
-		expiresAt:   s.now().Add(providerDiscoveryCacheTTL),
-	}
-}
-
-func (s *Server) invalidateProviderServersCache(providerID int64) {
-	s.serverDiscoveryMu.Lock()
-	defer s.serverDiscoveryMu.Unlock()
-	delete(s.serverDiscoveryCache, providerID)
-}
-
-func parseBoolQueryParam(r *http.Request, name string) (bool, error) {
-	raw := strings.TrimSpace(r.URL.Query().Get(name))
-	if raw == "" {
-		return false, nil
-	}
-	switch strings.ToLower(raw) {
-	case "true", "1", "yes":
-		return true, nil
-	case "false", "0", "no":
-		return false, nil
-	default:
-		return false, fmt.Errorf("invalid %s query parameter", name)
-	}
-}
-
-func (s *Server) providerSupportsDiscovery(p store.Provider) bool {
-	if p.Category != string(ipmgmt.CategoryVM) {
-		return false
-	}
-	if desc, ok := s.catalog.GetDescriptor(p.Kind); ok && !desc.Capabilities.CanDiscoverServers {
-		return false
-	}
-	return true
-}
-
-func (s *Server) resolveDiscoveryProvider(ctx context.Context, p store.Provider) (ipmgmt.ServerDiscoverer, error) {
-	if !s.providerSupportsDiscovery(p) {
-		return nil, ipmgmt.ErrUnsupported
-	}
-	if s.providerResolver == nil {
-		return nil, errResolverUnavailable
-	}
-	inst, err := s.providerResolver.ResolveProvider(ctx, p)
-	if err != nil {
-		return nil, err
-	}
-	disc, ok := inst.(ipmgmt.ServerDiscoverer)
-	if !ok || !inst.Capabilities().CanDiscoverServers {
-		return nil, ipmgmt.ErrUnsupported
-	}
-	return disc, nil
-}
-
-func (s *Server) routeProviderServers(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAuth(w, r); !ok {
-		return
-	}
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w, http.MethodGet)
-		return
-	}
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider id")
-		return
-	}
-	refresh, err := parseBoolQueryParam(r, "refresh")
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
-	}
-
-	p, err := s.store.GetProviderByID(r.Context(), id)
-	if err != nil {
-		writeStoreError(w, err, "provider not found", "")
-		return
-	}
-	if !s.providerSupportsDiscovery(*p) {
-		writeError(w, http.StatusBadRequest, "discovery_unsupported", "provider does not support server discovery")
-		return
-	}
-	if !refresh {
-		if cached, ok := s.getCachedProviderServers(id, p.UpdatedAt); ok {
-			enriched, bindErr := s.attachServerBindings(r.Context(), id, cached)
-			if bindErr != nil {
-				writeStoreError(w, bindErr, "", "")
-				return
-			}
-			writeJSON(w, http.StatusOK, ProviderServersResponse{Items: enriched})
-			return
-		}
-	}
-
-	callCtx, cancel := context.WithTimeout(r.Context(), providerDiscoveryTimeout)
-	defer cancel()
-	disc, err := s.resolveDiscoveryProvider(callCtx, *p)
-	if err != nil {
-		writeProviderDiscoveryError(w, err, "failed to resolve provider for server discovery")
-		return
-	}
-	servers, err := disc.ListServers(callCtx)
-	if err != nil {
-		writeProviderDiscoveryError(w, err, "failed to list servers from provider")
-		return
-	}
-	items := cloudServersToDTO(servers)
-	s.setCachedProviderServers(id, p.UpdatedAt, items)
-	enriched, err := s.attachServerBindings(r.Context(), id, items)
-	if err != nil {
-		writeStoreError(w, err, "", "")
-		return
-	}
-	writeJSON(w, http.StatusOK, ProviderServersResponse{Items: enriched})
-}
-
-func (s *Server) attachServerBindings(ctx context.Context, providerID int64, items []CloudServerDTO) ([]CloudServerDTO, error) {
-	out := slices.Clone(items)
-	if len(out) == 0 {
-		return out, nil
-	}
-	boundByServerID, err := s.boundServersByProvider(ctx, providerID, 0)
-	if err != nil {
-		return nil, err
-	}
-	for i := range out {
-		if bound, ok := boundByServerID[strings.TrimSpace(out[i].ID)]; ok {
-			nodeID := bound.ID
-			out[i].BoundNodeID = &nodeID
-			out[i].BoundNodeName = bound.Name
-		}
-	}
-	return out, nil
-}
-
-var errResolverUnavailable = errors.New("provider resolver is not configured")
-
-func writeProviderDiscoveryError(w http.ResponseWriter, err error, badGatewayMsg string) {
-	switch {
-	case errors.Is(err, errResolverUnavailable):
-		writeServiceUnavailable(w, "provider resolver is not configured")
-	case errors.Is(err, ipmgmt.ErrUnsupported):
-		writeError(w, http.StatusBadRequest, "discovery_unsupported", "provider does not support server discovery")
-	case errors.Is(err, ipmgmt.ErrNotFound):
-		writeError(w, http.StatusNotFound, "not_found", "cloud server not found")
-	case errors.Is(err, ipmgmt.ErrInvalidConfig):
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid server discovery input")
-	default:
-		writeError(w, http.StatusBadGateway, "bad_gateway", badGatewayMsg)
-	}
-}
-
-func (s *Server) routeIPRotations(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAuth(w, r); !ok {
-		return
-	}
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w, http.MethodGet)
-		return
-	}
-	limit, err := parseClampedLimit(r.URL.Query().Get("limit"), 50, 200)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
-	}
-	var nodeIDPtr *int64
-	if rawNode := strings.TrimSpace(r.URL.Query().Get("node_id")); rawNode != "" {
-		nid, err := parsePositiveID(rawNode)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "invalid node_id")
-			return
-		}
-		nodeIDPtr = &nid
-	}
-
-	ctx := r.Context()
-	rotations, err := s.store.ListIPRotations(ctx, nodeIDPtr, limit)
-	if err != nil {
-		writeStoreError(w, err, "", "")
-		return
-	}
-	nodeNames := s.nodeNameMap(ctx)
-	items := make([]IPRotationDTO, 0, len(rotations))
-	for _, rot := range rotations {
-		items = append(items, ipRotationToDTO(rot, nodeNames))
-	}
-	writeList(w, items)
-}
-
-func validatePlanRotationIDs(req PlanRotationRequest) error {
-	if req.NodeID <= 0 {
-		return errors.New("node_id is required")
-	}
-	if req.ProviderID != nil && *req.ProviderID <= 0 {
-		return errors.New("provider_id must be > 0")
-	}
-	if req.DNSProviderID != nil && *req.DNSProviderID <= 0 {
-		return errors.New("dns_provider_id must be > 0")
-	}
-	return nil
-}
-
-func validatePlanRotationRequest(req *PlanRotationRequest) error {
-	if err := validatePlanRotationIDs(*req); err != nil {
-		return err
-	}
-	req.NewIPv4 = strings.TrimSpace(req.NewIPv4)
-	req.NewIPv6 = strings.TrimSpace(req.NewIPv6)
-	req.Domain = strings.TrimSpace(req.Domain)
-
-	if req.NewIPv4 != "" && req.AllocateIPv4 {
-		return errors.New("cannot specify both new_ipv4 and allocate_ipv4")
-	}
-	if req.NewIPv6 != "" && req.AllocateIPv6 {
-		return errors.New("cannot specify both new_ipv6 and allocate_ipv6")
-	}
-	if req.NewIPv4 == "" && req.NewIPv6 == "" && !req.AllocateIPv4 && !req.AllocateIPv6 {
-		return errors.New("rotation must specify new_ipv4, new_ipv6, allocate_ipv4, or allocate_ipv6")
-	}
-	if (req.AllocateIPv4 || req.AllocateIPv6) && req.ProviderID == nil {
-		return errors.New("provider_id is required when allocating IPs")
-	}
-	return validatePlanRotationTargets(req)
-}
-
-func validatePlanRotationTargets(req *PlanRotationRequest) error {
-	if req.NewIPv4 != "" {
-		ip, err := ipmgmt.ValidatePublicIPFamily(req.NewIPv4, ipmgmt.FamilyIPv4)
-		if err != nil {
-			return errors.New("invalid new_ipv4")
-		}
-		req.NewIPv4 = ip.String()
-	}
-	if req.NewIPv6 != "" {
-		ip, err := ipmgmt.ValidatePublicIPFamily(req.NewIPv6, ipmgmt.FamilyIPv6)
-		if err != nil {
-			return errors.New("invalid new_ipv6")
-		}
-		req.NewIPv6 = ip.String()
-	}
-	if req.Domain != "" {
-		fqdn, err := ipmgmt.ValidateFQDN(req.Domain)
-		if err != nil {
-			return errors.New("invalid domain")
-		}
-		req.Domain = fqdn
-	}
-	return nil
-}
-
-func (s *Server) verifyPlanRotationRefs(ctx context.Context, w http.ResponseWriter, req PlanRotationRequest) bool {
-	if _, err := s.store.GetNodeByID(ctx, req.NodeID); err != nil {
-		writeStoreError(w, err, "node not found", "")
-		return false
-	}
-	if req.ProviderID != nil {
-		ipProv, err := s.store.GetProviderByID(ctx, *req.ProviderID)
-		if err != nil {
-			writeStoreError(w, err, "provider not found", "")
-			return false
-		}
-		if (req.AllocateIPv4 || req.AllocateIPv6) && !s.providerCanAllocateIP(*ipProv) {
-			writeError(w, http.StatusBadRequest, "bad_request", "provider_id must reference an IP allocation provider")
-			return false
-		}
-	}
-	if req.DNSProviderID != nil {
-		dnsProv, err := s.store.GetProviderByID(ctx, *req.DNSProviderID)
-		if err != nil {
-			writeStoreError(w, err, "DNS provider not found", "")
-			return false
-		}
-		if !s.providerCanManageDNS(*dnsProv) {
-			writeError(w, http.StatusBadRequest, "bad_request", "dns_provider_id must reference a DNS provider")
-			return false
-		}
-	}
-	return true
-}
-
-func (s *Server) providerCanAllocateIP(p store.Provider) bool {
-	if desc, ok := s.catalog.GetDescriptor(p.Kind); ok {
-		return desc.Capabilities.CanAllocateIP
-	}
-	return p.Kind != ipmgmt.ProviderKindManual &&
-		p.Kind != ipmgmt.ProviderKindCloudflare &&
-		p.Kind != ipmgmt.ProviderKindSprintbox &&
-		p.Kind != ipmgmt.ProviderKindWebdock &&
-		p.Category != "dns"
-}
-
-func (s *Server) providerCanManageDNS(p store.Provider) bool {
-	if desc, ok := s.catalog.GetDescriptor(p.Kind); ok {
-		return desc.Capabilities.CanManageDNS
-	}
-	return p.Kind == ipmgmt.ProviderKindCloudflare || p.Category == "dns"
-}
-
-func (s *Server) routeIPRotationsPlan(w http.ResponseWriter, r *http.Request) {
-	ac, ok := s.requireAuth(w, r)
-	if !ok {
-		return
-	}
-	if r.Method != http.MethodPost {
-		writeMethodNotAllowed(w, http.MethodPost)
-		return
-	}
-
-	var req PlanRotationRequest
-	if err := decodeStrictJSON(w, r, &req, false); err != nil {
-		handleDecodeError(w, err)
-		return
-	}
-	if err := validatePlanRotationRequest(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
-	}
-
-	ctx := r.Context()
-	if !s.verifyPlanRotationRefs(ctx, w, req) {
-		return
-	}
-	if s.ip == nil {
-		writeServiceUnavailable(w, "IP rotation service is not configured")
-		return
-	}
-
-	// Audit recording is delegated to the wired IPService (ipmgmt.RotationManager),
-	// matching GatewayService/ChainService to avoid duplicate ip.rotation.* / ip_rotation.* entries.
-	rot, err := s.ip.PlanRotation(ctx, ac.Admin.Username, req)
-	if err != nil {
-		writeIPServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, ipRotationToDTO(*rot, s.nodeNameMap(ctx)))
-}
-
-func (s *Server) routeIPRotationAction(action string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ac, ok := s.requireAuth(w, r)
-		if !ok {
-			return
-		}
-		if r.Method != http.MethodPost {
-			writeMethodNotAllowed(w, http.MethodPost)
-			return
-		}
-		id, err := parsePositiveID(r.PathValue("id"))
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_request", "invalid rotation id")
-			return
-		}
-		var empty struct{}
-		if err := decodeStrictJSON(w, r, &empty, true); err != nil {
-			handleDecodeError(w, err)
-			return
-		}
-
-		ctx := r.Context()
-		if _, err := s.store.GetIPRotationByID(ctx, id); err != nil {
-			writeStoreError(w, err, "rotation not found", "")
-			return
-		}
-		if s.ip == nil {
-			writeServiceUnavailable(w, "IP rotation service is not configured")
-			return
-		}
-
-		// Audit recording is delegated to the wired IPService (ipmgmt.RotationManager).
-		var rot *store.IPRotation
-		switch action {
-		case "gate":
-			rot, err = s.ip.GateRotation(ctx, ac.Admin.Username, id)
-		case "cutover":
-			rot, err = s.ip.CutoverRotation(ctx, ac.Admin.Username, id)
-		case "verify":
-			rot, err = s.ip.VerifyRotation(ctx, ac.Admin.Username, id)
-		case "rollback":
-			rot, err = s.ip.RollbackRotation(ctx, ac.Admin.Username, id)
-		default:
-			writeError(w, http.StatusNotFound, "not_found", "unknown rotation action")
-			return
-		}
-		if err != nil {
-			writeIPServiceError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, ipRotationToDTO(*rot, s.nodeNameMap(ctx)))
-	}
 }
 
 func (s *Server) routeAudit(w http.ResponseWriter, r *http.Request) {
@@ -2138,12 +1698,10 @@ func writeIPServiceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ipmgmt.ErrUnsupported):
 		writeError(w, http.StatusBadRequest, "bad_request", "operation not supported by provider")
 	case errors.Is(err, store.ErrInvalidInput), errors.Is(err, ipmgmt.ErrInvalidIP), errors.Is(err, ipmgmt.ErrInvalidConfig):
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid rotation input")
-	case errors.Is(err, store.ErrConflict), errors.Is(err, ipmgmt.ErrInvalidTransition), errors.Is(err, ipmgmt.ErrRotationBusy), errors.Is(err, ipmgmt.ErrGateFailed):
-		writeError(w, http.StatusConflict, "conflict", "rotation state conflict")
-	case errors.Is(err, ipmgmt.ErrVerifyFailed):
-		writeError(w, http.StatusBadGateway, "ip_rotation_failed", "IP rotation verification failed")
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid DNS or IP input")
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", "node operation conflict")
 	default:
-		writeError(w, http.StatusBadGateway, "ip_rotation_failed", "IP rotation operation failed")
+		writeError(w, http.StatusBadGateway, "dns_sync_failed", "DNS sync operation failed")
 	}
 }

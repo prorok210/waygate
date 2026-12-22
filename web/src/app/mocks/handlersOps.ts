@@ -8,7 +8,6 @@ import type {
   CreateAlertRuleRequest,
   GeneralSettingsDTO,
   InstallNodeCoreRequest,
-  PlanRotationRequest,
   ProbeAgentRequest,
   SwitchNodeCoreRequest,
   TimeseriesRange,
@@ -29,13 +28,7 @@ import {
   MOCK_WEBHOOK_STATUS,
   buildMockTimeseries,
 } from './fixturesOps';
-import {
-  listMockIpChecks,
-  listMockIpRotations,
-  planMockIpRotation,
-  runMockIpChecks,
-  stepMockIpRotation,
-} from './ipStore';
+import { listMockIpChecks, runMockIpChecks } from './ipStore';
 import {
   buildMockMetricsSummary,
   buildMockNodeMetricSummary,
@@ -165,7 +158,7 @@ export const opsHandlers = [
     HttpResponse.json({ ok: true, event_id: 599, muted: false }),
   ),
 
-  // IP Checks & Rotations
+  // IP Checks
   http.get('/api/v1/ip/checks', ({ request }) => {
     const url = new URL(request.url);
     const nodeIdRaw = url.searchParams.get('node_id');
@@ -177,30 +170,6 @@ export const opsHandlers = [
   http.post('/api/v1/ip/checks/run', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as { node_id?: number };
     return HttpResponse.json({ items: runMockIpChecks(body.node_id) });
-  }),
-  http.get('/api/v1/ip/rotations', ({ request }) => {
-    const url = new URL(request.url);
-    const nodeIdRaw = url.searchParams.get('node_id');
-    const limitRaw = url.searchParams.get('limit');
-    const nodeId = nodeIdRaw ? parseId(nodeIdRaw) : undefined;
-    const limit = limitRaw ? parseId(limitRaw) : undefined;
-    return HttpResponse.json({ items: listMockIpRotations({ nodeId, limit }) });
-  }),
-  http.post('/api/v1/ip/rotations/plan', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<PlanRotationRequest>;
-    const result = planMockIpRotation(body);
-    if (result.error) {
-      return HttpResponse.json(
-        { code: result.error.code, error: result.error.error },
-        { status: result.error.status },
-      );
-    }
-    return HttpResponse.json(result.rotation!, { status: 201 });
-  }),
-  http.post('/api/v1/ip/rotations/:id/:step', ({ params }) => {
-    const updated = stepMockIpRotation(parseId(params.id), String(params.step ?? ''));
-    if (!updated) return notFound('ip rotation');
-    return HttpResponse.json(updated);
   }),
 
   // Audit, Admins & Settings

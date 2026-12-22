@@ -80,10 +80,6 @@ var forbiddenMetaValueSubstrings = []string{
 	"auth=",
 }
 
-type nodeRotateIPRequest struct {
-	Family string `json:"family"`
-}
-
 func validateAndMarshalProviderMeta(raw map[string]string, field string) (string, error) {
 	if len(raw) == 0 {
 		return "{}", nil
@@ -171,9 +167,6 @@ func matchesForbiddenMetaValue(val string) bool {
 }
 
 func (s *Server) validateNodeProviderBindings(ctx context.Context, n *store.Node) error {
-	if err := s.validateSingleNodeProviderBinding(ctx, n.IPProviderID, "ip_provider_id", "vm"); err != nil {
-		return err
-	}
 	return s.validateSingleNodeProviderBinding(ctx, n.DNSProviderID, "dns_provider_id", "dns")
 }
 
@@ -261,10 +254,6 @@ func (s *Server) routeNodeDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) assembleNodeDetail(ctx context.Context, node *store.Node) (NodeDetailDTO, error) {
-	ipProvider, err := s.buildNodeBoundProviderDTO(ctx, node.IPProviderID, node.IPProviderMetaJSON)
-	if err != nil {
-		return NodeDetailDTO{}, err
-	}
 	dnsProvider, err := s.buildNodeBoundProviderDTO(ctx, node.DNSProviderID, node.DNSProviderMetaJSON)
 	if err != nil {
 		return NodeDetailDTO{}, err
@@ -295,7 +284,6 @@ func (s *Server) assembleNodeDetail(ctx context.Context, node *store.Node) (Node
 
 	return NodeDetailDTO{
 		Node:           s.enrichNodeDTO(*node),
-		IPProvider:     ipProvider,
 		DNSProvider:    dnsProvider,
 		XrayStatus:     xrayStatus,
 		MTLSCert:       certStatusToDTO(pki.InspectNodeCertFile(s.pkiDir, node.Name, now)),
@@ -357,12 +345,11 @@ func (s *Server) buildNodeBoundProviderDTO(ctx context.Context, providerID *int6
 	if hasDesc {
 		caps = desc.Capabilities
 	}
-	if (!hasDesc || desc.Source != ipmgmt.SourcePlugin) && s.providerResolver != nil {
+	if s.providerResolver != nil {
 		if inst, rErr := s.providerResolver.ResolveProvider(ctx, *p); rErr == nil && inst != nil {
 			caps = inst.Capabilities()
 		}
 	}
-	caps = applyNodeProviderCapabilityOverrides(p.Kind, meta, caps)
 
 	return &NodeBoundProviderDTO{
 		ID:             dto.ID,
@@ -373,69 +360,6 @@ func (s *Server) buildNodeBoundProviderDTO(ctx context.Context, providerID *int6
 		Capabilities:   capabilitiesToDTO(caps),
 		Meta:           meta,
 	}, nil
-}
-
-func applyNodeProviderCapabilityOverrides(kind string, meta map[string]string, caps ipmgmt.Capabilities) ipmgmt.Capabilities {
-	if kind != ipmgmt.ProviderKindHetzner {
-		return caps
-	}
-	switch strings.ToLower(strings.TrimSpace(meta["ip_type"])) {
-	case ipmgmt.HetznerIPTypeFloating:
-		caps.CanRotateIP = false
-		caps.RotationFlow = nil
-	case ipmgmt.HetznerIPTypePrimary:
-		caps.CanRotateIP = true
-		caps.RotationFlow = ipmgmt.HetznerPrimaryRotationFlow()
-	}
-	return caps
-}
-
-func (s *Server) routeNodeRotateIP(w http.ResponseWriter, r *http.Request) {
-	ac, ok := s.requireAuth(w, r)
-	if !ok {
-		return
-	}
-	if r.Method != http.MethodPost {
-		writeMethodNotAllowed(w, http.MethodPost)
-		return
-	}
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
-		return
-	}
-
-	var req nodeRotateIPRequest
-	if err := decodeStrictJSON(w, r, &req, true); err != nil {
-		handleDecodeError(w, err)
-		return
-	}
-	family := strings.ToLower(strings.TrimSpace(req.Family))
-	if family == "" {
-		family = ipmgmt.FamilyIPv4
-	}
-	if family != ipmgmt.FamilyIPv4 && family != ipmgmt.FamilyIPv6 {
-		writeError(w, http.StatusBadRequest, "bad_request", "family must be 'ipv4' or 'ipv6'")
-		return
-	}
-
-	ctx := r.Context()
-	if _, err := s.store.GetNodeByID(ctx, id); err != nil {
-		writeStoreError(w, err, "node not found", "")
-		return
-	}
-	if s.ip == nil {
-		writeServiceUnavailable(w, "IP service is not configured")
-		return
-	}
-
-	// Audit recording is delegated to the wired IPService to avoid duplicate audit entries.
-	resp, err := s.ip.RotateNodeIP(ctx, ac.Admin.Username, id, family)
-	if err != nil {
-		writeIPServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) prepareEmptyNodeIPAction(w http.ResponseWriter, r *http.Request) (string, int64, bool) {
@@ -468,20 +392,6 @@ func (s *Server) prepareEmptyNodeIPAction(w http.ResponseWriter, r *http.Request
 	return ac.Admin.Username, id, true
 }
 
-func (s *Server) routeNodeReboot(w http.ResponseWriter, r *http.Request) {
-	actor, id, ok := s.prepareEmptyNodeIPAction(w, r)
-	if !ok {
-		return
-	}
-	// Audit recording is delegated to the wired IPService to avoid duplicate audit entries.
-	resp, err := s.ip.RebootNode(r.Context(), actor, id)
-	if err != nil {
-		writeIPServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
-}
-
 func (s *Server) routeNodeDNSSync(w http.ResponseWriter, r *http.Request) {
 	actor, id, ok := s.prepareEmptyNodeIPAction(w, r)
 	if !ok {
@@ -494,109 +404,6 @@ func (s *Server) routeNodeDNSSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
-}
-
-func (s *Server) routeNodeProviderInfo(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAuth(w, r); !ok {
-		return
-	}
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w, http.MethodGet)
-		return
-	}
-	id, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
-		return
-	}
-
-	ctx := r.Context()
-	node, err := s.store.GetNodeByID(ctx, id)
-	if err != nil {
-		writeStoreError(w, err, "node not found", "")
-		return
-	}
-
-	meta := parseProviderMetaOrEmpty(node.IPProviderMetaJSON)
-	serverID := strings.TrimSpace(meta["server_id"])
-	resp := NodeProviderInfoDTO{
-		NodeID:         node.ID,
-		Supported:      false,
-		ServerID:       serverID,
-		NodePublicIPv4: strings.TrimSpace(node.PublicIPv4),
-		NodePublicIPv6: strings.TrimSpace(node.PublicIPv6),
-	}
-	srvDTO, provider, supported, err := s.fetchNodeProviderServer(ctx, node, serverID)
-	if provider != nil {
-		resp.ProviderID = &provider.ID
-		resp.ProviderName = provider.Name
-		resp.ProviderKind = provider.Kind
-	}
-	if err != nil {
-		if errors.Is(err, errResolverUnavailable) {
-			writeServiceUnavailable(w, "provider resolver is not configured")
-			return
-		}
-		resp.Supported = supported
-		if errors.Is(err, ipmgmt.ErrNotFound) {
-			resp.ErrorCode = "server_not_found"
-			resp.Error = "cloud server was not found in provider account"
-		} else {
-			resp.ErrorCode = "provider_error"
-			resp.Error = "failed to fetch cloud server status from provider"
-		}
-		writeJSON(w, http.StatusOK, resp)
-		return
-	}
-	if !supported || srvDTO == nil {
-		writeJSON(w, http.StatusOK, resp)
-		return
-	}
-
-	resp.Supported = true
-	resp.Server = srvDTO
-	resp.IPv4Drift = !canonicalIPsEqual(resp.NodePublicIPv4, srvDTO.PublicIPv4)
-	resp.IPv6Drift = !canonicalIPsEqual(resp.NodePublicIPv6, srvDTO.PublicIPv6)
-	writeJSON(w, http.StatusOK, resp)
-}
-
-func (s *Server) fetchNodeProviderServer(
-	ctx context.Context,
-	node *store.Node,
-	serverID string,
-) (*CloudServerDTO, *store.Provider, bool, error) {
-	if node == nil || node.IPProviderID == nil || *node.IPProviderID <= 0 {
-		return nil, nil, false, nil
-	}
-	p, err := s.store.GetProviderByID(ctx, *node.IPProviderID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, nil, false, nil
-		}
-		return nil, nil, false, err
-	}
-	if !s.providerSupportsDiscovery(*p) || serverID == "" {
-		return nil, p, false, nil
-	}
-
-	callCtx, cancel := context.WithTimeout(ctx, providerDiscoveryTimeout)
-	defer cancel()
-	disc, err := s.resolveDiscoveryProvider(callCtx, *p)
-	if err != nil {
-		if errors.Is(err, ipmgmt.ErrUnsupported) {
-			return nil, p, false, nil
-		}
-		return nil, p, true, err
-	}
-	srv, err := disc.GetServer(callCtx, serverID)
-	if err != nil {
-		if errors.Is(err, ipmgmt.ErrUnsupported) {
-			return nil, p, false, nil
-		}
-		return nil, p, true, err
-	}
-	dto := cloudServerToDTO(*srv)
-	return &dto, p, true, nil
 }
 
 func canonicalIPsEqual(a, b string) bool {

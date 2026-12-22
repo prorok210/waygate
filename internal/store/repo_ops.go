@@ -995,26 +995,23 @@ func (s *Store) PruneIPChecks(ctx context.Context, before time.Time) (int64, err
 	return tag.RowsAffected(), nil
 }
 
-func normalizeProviderCategory(kind, category string) (string, error) {
+func normalizeProviderCategory(category string) (string, error) {
 	cat := strings.ToLower(strings.TrimSpace(category))
 	if cat == "" {
-		if strings.EqualFold(strings.TrimSpace(kind), "cloudflare") {
-			return "dns", nil
-		}
-		return "vm", nil
+		return "dns", nil
 	}
-	if cat != "vm" && cat != "dns" {
-		return "", fmt.Errorf("%w: provider category must be 'vm' or 'dns'", ErrInvalidInput)
+	if cat != "dns" {
+		return "", fmt.Errorf("%w: provider category must be 'dns'", ErrInvalidInput)
 	}
 	return cat, nil
 }
 
-// CreateProvider inserts a new IP/DNS provider configuration.
+// CreateProvider inserts a new DNS provider configuration.
 func (s *Store) CreateProvider(ctx context.Context, p *Provider) error {
 	if p == nil || p.Name == "" || p.Kind == "" {
 		return fmt.Errorf("%w: provider name and kind are required", ErrInvalidInput)
 	}
-	category, err := normalizeProviderCategory(p.Kind, p.Category)
+	category, err := normalizeProviderCategory(p.Category)
 	if err != nil {
 		return err
 	}
@@ -1108,13 +1105,13 @@ func (s *Store) ListProviders(ctx context.Context) ([]Provider, error) {
 	return out, nil
 }
 
-// UpdateProvider updates an existing provider's name, kind, category, encrypted config,
+// UpdateProvider updates an existing DNS provider's name, kind, category, encrypted config,
 // and persisted connection test fields.
 func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 	if p == nil || p.ID <= 0 || p.Name == "" || p.Kind == "" {
 		return fmt.Errorf("%w: provider id, name, and kind are required", ErrInvalidInput)
 	}
-	category, err := normalizeProviderCategory(p.Kind, p.Category)
+	category, err := normalizeProviderCategory(p.Category)
 	if err != nil {
 		return err
 	}
@@ -1122,45 +1119,7 @@ func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 	p.UpdatedAt = nowUTC()
 	p.LastTestAt = utcPtrTime(p.LastTestAt)
 
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("store: begin update provider: %w", err)
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			_ = tx.Rollback(ctx)
-		}
-	}()
-
-	var existingCategory string
-	if err := tx.QueryRow(ctx, `SELECT category FROM providers WHERE id = $1 FOR UPDATE`, p.ID).Scan(&existingCategory); err != nil {
-		return mapDBError("store: update provider lookup", err)
-	}
-	if existingCategory != p.Category {
-		var refCount int
-		if err := tx.QueryRow(
-			ctx,
-			`SELECT (
-				(SELECT COUNT(*) FROM nodes WHERE ip_provider_id = $1 OR dns_provider_id = $1) +
-				(SELECT COUNT(*) FROM subscription_mirrors WHERE dns_provider_id = $1)
-			)`,
-			p.ID,
-		).Scan(&refCount); err != nil {
-			return mapDBError("store: update provider ref check", err)
-		}
-		if refCount > 0 {
-			return fmt.Errorf(
-				"store: update provider: %w: cannot change category from %q to %q while referenced by %d resource(s)",
-				ErrConflict,
-				existingCategory,
-				p.Category,
-				refCount,
-			)
-		}
-	}
-
-	tag, err := tx.Exec(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE providers
 		SET name = $1, kind = $2, category = $3, config_enc = $4,
 		    last_test_ok = $5, last_test_at = $6, last_test_detail = $7, updated_at = $8
@@ -1171,14 +1130,7 @@ func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 	if err != nil {
 		return mapDBError("store: update provider", err)
 	}
-	if err := requireAffected(tag); err != nil {
-		return err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("store: commit update provider: %w", err)
-	}
-	committed = true
-	return nil
+	return requireAffected(tag)
 }
 
 // UpdateProviderConnectionStatus records the latest connection test result for a provider
@@ -1215,136 +1167,6 @@ func (s *Store) DeleteProvider(ctx context.Context, id int64) error {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM providers WHERE id = $1`, id)
 	if err != nil {
 		return mapDBError("store: delete provider", err)
-	}
-	return requireAffected(tag)
-}
-
-// CreateIPRotation inserts a new IP rotation state machine record.
-func (s *Store) CreateIPRotation(ctx context.Context, r *IPRotation) error {
-	if r == nil || r.NodeID <= 0 || r.State == "" {
-		return fmt.Errorf("%w: ip rotation node_id and state are required", ErrInvalidInput)
-	}
-	now := nowUTC()
-	if r.CreatedAt.IsZero() {
-		r.CreatedAt = now
-	} else {
-		r.CreatedAt = utcTime(r.CreatedAt)
-	}
-	if r.UpdatedAt.IsZero() {
-		r.UpdatedAt = r.CreatedAt
-	} else {
-		r.UpdatedAt = utcTime(r.UpdatedAt)
-	}
-	if r.PlanJSON == "" {
-		r.PlanJSON = "{}"
-	}
-	if r.RollbackJSON == "" {
-		r.RollbackJSON = "{}"
-	}
-
-	var id int64
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO ip_rotations(
-			node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
-			plan_json, rollback_json, error, created_at, updated_at
-		) VALUES($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12)
-		RETURNING id`,
-		r.NodeID, r.ProviderID, r.State, r.OldIPv4, r.NewIPv4, r.OldIPv6, r.NewIPv6,
-		r.PlanJSON, r.RollbackJSON, r.Error, r.CreatedAt, r.UpdatedAt,
-	).Scan(&id)
-	if err != nil {
-		return mapDBError("store: create ip rotation", err)
-	}
-	r.ID = id
-	return nil
-}
-
-const ipRotationSelectColumns = `
-	id, node_id, provider_id, state, old_ipv4, new_ipv4, old_ipv6, new_ipv6,
-	plan_json::text, rollback_json::text, error, created_at, updated_at`
-
-func scanIPRotation(scanner pgx.Row) (*IPRotation, error) {
-	var r IPRotation
-	if err := scanner.Scan(
-		&r.ID, &r.NodeID, &r.ProviderID, &r.State, &r.OldIPv4, &r.NewIPv4, &r.OldIPv6, &r.NewIPv6,
-		&r.PlanJSON, &r.RollbackJSON, &r.Error, &r.CreatedAt, &r.UpdatedAt,
-	); err != nil {
-		return nil, err
-	}
-	r.PlanJSON = compactJSON(r.PlanJSON)
-	r.RollbackJSON = compactJSON(r.RollbackJSON)
-	r.CreatedAt = utcTime(r.CreatedAt)
-	r.UpdatedAt = utcTime(r.UpdatedAt)
-	return &r, nil
-}
-
-// GetIPRotationByID fetches an IP rotation record by ID.
-func (s *Store) GetIPRotationByID(ctx context.Context, id int64) (*IPRotation, error) {
-	row := s.pool.QueryRow(ctx, `SELECT `+ipRotationSelectColumns+` FROM ip_rotations WHERE id = $1`, id)
-	r, err := scanIPRotation(row)
-	if err != nil {
-		return nil, mapDBError("store: get ip rotation by id", err)
-	}
-	return r, nil
-}
-
-// ListIPRotations returns IP rotations optionally filtered by nodeID, newest first.
-func (s *Store) ListIPRotations(ctx context.Context, nodeID *int64, limit int) ([]IPRotation, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	query := `SELECT ` + ipRotationSelectColumns + ` FROM ip_rotations`
-	var args []any
-	if nodeID != nil {
-		args = append(args, *nodeID)
-		query += fmt.Sprintf(` WHERE node_id = $%d`, len(args))
-	}
-	args = append(args, limit)
-	query += fmt.Sprintf(` ORDER BY created_at DESC, id DESC LIMIT $%d`, len(args))
-
-	rows, err := s.pool.Query(ctx, query, args...)
-	if err != nil {
-		return nil, mapDBError("store: list ip rotations", err)
-	}
-	defer rows.Close()
-
-	var out []IPRotation
-	for rows.Next() {
-		r, err := scanIPRotation(rows)
-		if err != nil {
-			return nil, fmt.Errorf("store: scan ip rotation: %w", err)
-		}
-		out = append(out, *r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate ip rotations: %w", err)
-	}
-	return out, nil
-}
-
-// UpdateIPRotation persists state, IPs, plans, and error updates for an IP rotation.
-func (s *Store) UpdateIPRotation(ctx context.Context, r *IPRotation) error {
-	if r == nil || r.ID <= 0 {
-		return fmt.Errorf("%w: ip rotation id is required", ErrInvalidInput)
-	}
-	if r.PlanJSON == "" {
-		r.PlanJSON = "{}"
-	}
-	if r.RollbackJSON == "" {
-		r.RollbackJSON = "{}"
-	}
-	r.UpdatedAt = nowUTC()
-
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE ip_rotations SET
-			provider_id = $1, state = $2, old_ipv4 = $3, new_ipv4 = $4, old_ipv6 = $5, new_ipv6 = $6,
-			plan_json = $7::jsonb, rollback_json = $8::jsonb, error = $9, updated_at = $10
-		WHERE id = $11`,
-		r.ProviderID, r.State, r.OldIPv4, r.NewIPv4, r.OldIPv6, r.NewIPv6,
-		r.PlanJSON, r.RollbackJSON, r.Error, r.UpdatedAt, r.ID,
-	)
-	if err != nil {
-		return mapDBError("store: update ip rotation", err)
 	}
 	return requireAffected(tag)
 }

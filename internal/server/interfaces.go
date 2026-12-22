@@ -152,30 +152,10 @@ type ChainService interface {
 	ProbeChain(ctx context.Context, actor string, id int64, probeURL string) (*ChainProbeResult, error)
 }
 
-// PlanRotationRequest carries parameters for POST /api/v1/ip/rotations/plan.
-type PlanRotationRequest struct {
-	NodeID        int64  `json:"node_id"`
-	ProviderID    *int64 `json:"provider_id,omitempty"`
-	DNSProviderID *int64 `json:"dns_provider_id,omitempty"`
-	NewIPv4       string `json:"new_ipv4,omitempty"`
-	NewIPv6       string `json:"new_ipv6,omitempty"`
-	AllocateIPv4  bool   `json:"allocate_ipv4,omitempty"`
-	AllocateIPv6  bool   `json:"allocate_ipv6,omitempty"`
-	Domain        string `json:"domain,omitempty"`
-}
-
-// IPService abstracts on-demand IP health probes, resumable IP rotation state transitions,
-// and node-bound provider operations (IP rotation & VPS reboot).
-// When nil, read/provider endpoints work out of the box while live probe/rotation mutations fail closed with 503.
+// IPService abstracts on-demand IP health probes and node-bound DNS record synchronization.
+// When nil, read/provider endpoints work out of the box while live probe/DNS mutations fail closed with 503.
 type IPService interface {
 	RunChecks(ctx context.Context, nodeID int64) ([]store.IPCheck, error)
-	PlanRotation(ctx context.Context, actor string, req PlanRotationRequest) (*store.IPRotation, error)
-	GateRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
-	CutoverRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
-	VerifyRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
-	RollbackRotation(ctx context.Context, actor string, rotationID int64) (*store.IPRotation, error)
-	RotateNodeIP(ctx context.Context, actor string, nodeID int64, family string) (*NodeRotateIPResponse, error)
-	RebootNode(ctx context.Context, actor string, nodeID int64) (*NodeRebootResponse, error)
 	SyncNodeDNS(ctx context.Context, actor string, nodeID int64) (*NodeDNSSyncResponse, error)
 }
 

@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -17,7 +16,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -34,7 +32,6 @@ import (
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
-	"github.com/prorok210/waygate/internal/notify"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
@@ -587,18 +584,6 @@ func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
 }
 
-type stubClusterReconciler struct {
-	failNext bool
-}
-
-func (r *stubClusterReconciler) ReconcileCluster(_ context.Context) error {
-	if r.failNext {
-		r.failNext = false
-		return errors.New("simulated reconcile error")
-	}
-	return nil
-}
-
 func TestMigrateCLI(t *testing.T) {
 	dir := t.TempDir()
 	dataDir := filepath.Join(dir, "data")
@@ -632,7 +617,7 @@ func TestMigrateCLI(t *testing.T) {
 	errBuf.Reset()
 	code := run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv)
 	require.Equal(t, 0, code, "migrate stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=8")
+	assert.Contains(t, out.String(), "schema_version=9")
 	assert.NotContains(t, out.String(), dsn, "migrate stdout must not leak DSN")
 	assert.NotContains(t, out.String(), "waygate:waygate", "migrate stdout must not leak credentials")
 
@@ -640,7 +625,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv), "idempotent migrate stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=8")
+	assert.Contains(t, out.String(), "schema_version=9")
 
 	ctx := context.Background()
 	st, err := store.Open(ctx, store.OpenOptions{DSN: dsn, MaxConns: 4, MinConns: 0, AutoMigrate: false})
@@ -655,7 +640,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate"}, nil, &out, &errBuf, envLookup), "migrate via env stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=8")
+	assert.Contains(t, out.String(), "schema_version=9")
 	assert.NotContains(t, out.String(), envDSN)
 
 	// 5. `waygated migrate` via database.url_file honors 0600 and rejects 0644/symlink fail-closed.
@@ -673,7 +658,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate", "--config", fileCfgPath}, nil, &out, &errBuf, noEnv), "migrate via url_file stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=8")
+	assert.Contains(t, out.String(), "schema_version=9")
 
 	require.NoError(t, os.Chmod(urlFile, 0o644))
 	out.Reset()
@@ -778,82 +763,6 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 		got := append([]string(nil), factory.evicted...)
 		factory.mu.Unlock()
 		assert.Equal(t, []string{"10.250.0.1:9223"}, got)
-	})
-
-	t.Run("rotation_lister_and_monitor_reset_target", func(t *testing.T) {
-		ctx := context.Background()
-		st := openTestStore(t)
-
-		node := &store.Node{
-			Name:        "exit-rot",
-			AgentAddr:   "10.250.0.1:9223",
-			PublicIPv4:  "198.51.100.10",
-			PublicIPv6:  "2001:db8::10",
-			RealityMode: "self_steal",
-			RealitySNI:  "exit.example.com",
-			Enabled:     true,
-		}
-		require.NoError(t, st.CreateNode(ctx, node), "CreateNode")
-
-		mon, err := ipmgmt.NewMonitor(ipmgmt.MonitorConfig{
-			Prober:           failingStubProber{},
-			FailureThreshold: 3,
-		})
-		require.NoError(t, err, "NewMonitor")
-		monNode := ipmgmt.MonitoredNode{
-			ID:         node.ID,
-			Name:       node.Name,
-			PublicIPv4: node.PublicIPv4,
-			PublicIPv6: node.PublicIPv6,
-			Port:       443,
-			Enabled:    true,
-		}
-		for i := range 3 {
-			_, checkErr := mon.CheckNode(ctx, monNode)
-			require.NoError(t, checkErr, "CheckNode(%d)", i)
-		}
-		require.True(t, mon.IsDegraded(node.ID, "198.51.100.10"))
-		require.True(t, mon.IsDegraded(node.ID, "2001:db8::10"))
-
-		updater := &ipNodeUpdaterAdapter{store: st, monitor: mon}
-		require.NoError(t, updater.UpdateNodeIPs(ctx, node.ID, "203.0.113.10", "2001:db8::10"), "UpdateNodeIPs (IPv4 changed)")
-		assert.Equal(t, 0, mon.ConsecutiveFailures(node.ID, "198.51.100.10"))
-		assert.False(t, mon.IsDegraded(node.ID, "198.51.100.10"))
-		assert.Equal(t, 3, mon.ConsecutiveFailures(node.ID, "2001:db8::10"))
-		assert.True(t, mon.IsDegraded(node.ID, "2001:db8::10"))
-
-		require.NoError(t, updater.UpdateNodeIPs(ctx, node.ID, "203.0.113.10", "2001:db8::20"), "UpdateNodeIPs (IPv6 changed)")
-		assert.Equal(t, 0, mon.ConsecutiveFailures(node.ID, "2001:db8::10"))
-		assert.False(t, mon.IsDegraded(node.ID, "2001:db8::10"))
-
-		// Verify RotationLister rejects overlapping non-terminal rotations across restarts.
-		rotStore := &ipRotationStoreAdapter{store: st}
-		rotMgr1, err := ipmgmt.NewRotationManager(ipmgmt.RotationManagerConfig{
-			Store:      rotStore,
-			Nodes:      updater,
-			Reconciler: &stubClusterReconciler{},
-			Prober:     failingStubProber{},
-		})
-		require.NoError(t, err, "NewRotationManager #1")
-		_, err = rotMgr1.Plan(ctx, "admin", ipmgmt.PlanRequest{
-			NodeID:  node.ID,
-			NewIPv4: "192.0.2.55",
-		})
-		require.NoError(t, err, "Plan #1")
-
-		// Fresh RotationManager (empty in-memory activeByNode map) must still reject via RotationLister!
-		rotMgr2, err := ipmgmt.NewRotationManager(ipmgmt.RotationManagerConfig{
-			Store:      rotStore,
-			Nodes:      updater,
-			Reconciler: &stubClusterReconciler{},
-			Prober:     failingStubProber{},
-		})
-		require.NoError(t, err, "NewRotationManager #2")
-		_, err = rotMgr2.Plan(ctx, "admin", ipmgmt.PlanRequest{
-			NodeID:  node.ID,
-			NewIPv4: "192.0.2.66",
-		})
-		require.ErrorIs(t, err, ipmgmt.ErrRotationBusy)
 	})
 
 	t.Run("retention_cleanup_prunes_ip_checks_and_drift_ticker_runs", func(t *testing.T) {
@@ -1469,69 +1378,6 @@ func TestAppReloadPKILiveHotReload(t *testing.T) {
 	require.NoError(t, uninitApp.ReloadPKI(), "ReloadPKI must activate freshly initialized PKI")
 }
 
-func TestAppLoadsProvidersDirAndResolvesPlugins(t *testing.T) {
-	baseDir := t.TempDir()
-	dataDir := filepath.Join(baseDir, "data")
-	pkiDir := filepath.Join(baseDir, "pki")
-	pluginDir := filepath.Join(baseDir, "providers.d")
-	require.NoError(t, os.MkdirAll(dataDir, 0o700))
-	require.NoError(t, os.MkdirAll(pluginDir, 0o750))
-	var outBuf, errBuf bytes.Buffer
-	require.Equal(t, 0, run([]string{"pki", "init", "--pki-dir", pkiDir}, nil, &outBuf, &errBuf, noEnv), "stderr=%s", errBuf.String())
-
-	vmBin := filepath.Join(pluginDir, "example-vm")
-	buildCmd := exec.Command("go", "build", "-o", vmBin, "../../cmd/waygate-provider-example")
-	out, err := buildCmd.CombinedOutput()
-	require.NoError(t, err, "build waygate-provider-example: %s", string(out))
-	require.NoError(t, os.Chmod(vmBin, 0o750))
-	warmCmd := exec.Command(vmBin)
-	warmCmd.Stdin = strings.NewReader(`{"protocol_version":1,"action":"manifest"}`)
-	warmOut, warmErr := warmCmd.CombinedOutput()
-	require.NoError(t, warmErr, "warm waygate-provider-example: %s", string(warmOut))
-
-	cfg := config.Default()
-	cfg.DataDir = dataDir
-	setTestDatabase(t, &cfg)
-	cfg.MasterKeyPath = filepath.Join(dataDir, "master.key")
-	cfg.PKIDir = pkiDir
-	cfg.ProvidersDir = pluginDir
-
-	adminLn, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	subLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		_ = adminLn.Close()
-		require.NoError(t, err)
-	}
-
-	app, err := NewApp(&cfg, WithListeners(adminLn, subLn))
-	require.NoError(t, err)
-	defer func() { _ = app.Close(context.Background()) }()
-
-	desc, ok := app.providerRegistry.GetDescriptor("example-vm")
-	require.True(t, ok)
-	assert.Equal(t, ipmgmt.SourcePlugin, desc.Source)
-	assert.Equal(t, ipmgmt.CategoryVM, desc.Category)
-
-	// Unsafe symlink providers_dir fails NewApp closed.
-	symDir := filepath.Join(baseDir, "sym-providers")
-	require.NoError(t, os.Symlink(pluginDir, symDir))
-	badCfg := cfg
-	badCfg.DataDir = filepath.Join(baseDir, "data2")
-	setTestDatabase(t, &badCfg)
-	badCfg.MasterKeyPath = filepath.Join(badCfg.DataDir, "master.key")
-	badCfg.ProvidersDir = symDir
-	badAdminLn, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	badSubLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		_ = badAdminLn.Close()
-		require.NoError(t, err)
-	}
-	_, err = NewApp(&badCfg, WithListeners(badAdminLn, badSubLn))
-	require.Error(t, err)
-}
-
 type recordingPortProber struct {
 	mu      sync.Mutex
 	calls   []ipmgmt.ProbeTarget
@@ -1746,20 +1592,17 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	assert.True(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
 	assert.Equal(t, 3, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
 
-	// Both Telegram IP health helpers must detect the active :443 failure even though :4443 was written after :443 and passed.
+	// Telegram IP health helper must detect the active :443 failure even though :4443 was written after :443 and passed.
 	tgProv := &telegramStatusProvider{store: st}
 	assert.False(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
-	assert.False(t, tgIsNodeIPHealthy(ctx, st, *nEntry))
 	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nTransit))
-	assert.True(t, tgIsNodeIPHealthy(ctx, st, *nTransit))
 
 	// 3. Delete ch443 -> synchronous onChainsChanged prunes :443 failure while preserving :4443!
 	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch443.ID))
 	assert.False(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4), "deleting failing :443 chain must clear degradation synchronously")
 	assert.Equal(t, 0, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
-	// Telegram helpers ignore the historical :443 failure because only :4443 is active now.
+	// Telegram helper ignores the historical :443 failure because only :4443 is active now.
 	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
-	assert.True(t, tgIsNodeIPHealthy(ctx, st, *nEntry))
 
 	// Re-enabling :443 and passing a check on :443 makes newest row per (ip, family, port) healthy
 	// even with older :443 failures present in history.
@@ -1773,7 +1616,6 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	_, err = ipSvc.RunChecks(ctx, nEntry.ID)
 	require.NoError(t, err)
 	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
-	assert.True(t, tgIsNodeIPHealthy(ctx, st, *nEntry))
 	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch443Again.ID))
 
 	// 4. Failed ValidateCluster clean rollback must NOT wipe active failure state.
@@ -1798,74 +1640,6 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	assert.False(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
 	assert.Equal(t, 0, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
 	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
-	assert.True(t, tgIsNodeIPHealthy(ctx, st, *nEntry))
-}
-
-func TestTelegramControlProvider_ToggleChainReconcilesIPMonitor(t *testing.T) {
-	ctx := context.Background()
-	factory := &scriptedAgentFactory{}
-	var recMu sync.Mutex
-	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &recMu)
-
-	nEntry := seedTestAdapterNode(t, st, box, "tg-entry-1", "127.0.0.1:19521", "198.51.100.31", "10.250.0.31")
-
-	prober := &recordingPortProber{}
-	prober.setFail("198.51.100.31", 443, true)
-
-	mon, err := ipmgmt.NewMonitor(ipmgmt.MonitorConfig{
-		Prober:           prober,
-		Store:            &ipCheckStoreAdapter{store: st},
-		FailureThreshold: 2,
-	})
-	require.NoError(t, err)
-
-	app := &App{
-		store:       st,
-		syncer:      chSvc.Syncer,
-		ipMonitor:   mon,
-		reconcileMu: chSvc.ReconcileMu,
-		telegramMgr: newReloadableTelegramManager(nil, time.Second, nil),
-		clock:       time.Now,
-	}
-	chSvc.OnChainsChanged = app.reconcileIPMonitorTargets
-	app.wireTelegramControl()
-
-	ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
-		Name: "tg-entry-443", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
-		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID}},
-	})
-	require.NoError(t, err)
-
-	ipSvc := &ipServiceAdapter{store: st, box: box, monitor: mon}
-	for range 2 {
-		_, runErr := ipSvc.RunChecks(ctx, nEntry.ID)
-		require.NoError(t, runErr)
-	}
-	require.True(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
-	require.Equal(t, 2, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
-
-	tgCtrl := app.telegramMgr.controlProvider
-	require.NotNil(t, tgCtrl)
-	actor := notify.TelegramActor{ChatID: -10012345, UserID: 42, Username: "ops"}
-
-	// Clean rollback during ToggleChain must preserve existing failure state.
-	origKey := nEntry.RealityPrivateKeyEnc
-	nEntry.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
-	require.NoError(t, st.UpdateNode(ctx, nEntry))
-	_, err = tgCtrl.ToggleChain(ctx, actor, ch.ID)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "rolled back")
-	assert.True(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
-	assert.Equal(t, 2, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
-
-	// Successful ToggleChain disabling the last active entry chain synchronously clears monitor degradation.
-	nEntry.RealityPrivateKeyEnc = origKey
-	require.NoError(t, st.UpdateNode(ctx, nEntry))
-	detail, err := tgCtrl.ToggleChain(ctx, actor, ch.ID)
-	require.NoError(t, err)
-	assert.False(t, detail.Summary.Enabled)
-	assert.False(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
-	assert.Equal(t, 0, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
 }
 
 func TestAppProviderPatchAndConnectionTestFlow(t *testing.T) {

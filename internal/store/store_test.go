@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -165,7 +166,6 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 		"alert_mutes",
 		"ip_checks",
 		"providers",
-		"ip_rotations",
 		"audit_log",
 		"subscription_mirrors",
 		"acme_accounts",
@@ -186,7 +186,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	for _, tbl := range expectedTables {
 		assert.True(t, existing[tbl], "missing expected table %q", tbl)
 	}
-	for _, removedTbl := range []string{"egress_slots", "upstreams", "upstream_history"} {
+	for _, removedTbl := range []string{"egress_slots", "upstreams", "upstream_history", "ip_rotations"} {
 		assert.False(t, existing[removedTbl], "legacy table %q should not exist", removedTbl)
 	}
 
@@ -194,7 +194,6 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	for _, idxName := range []string{
 		"idx_sessions_admin_id",
 		"idx_sessions_expires_at",
-		"idx_nodes_ip_provider_id",
 		"idx_nodes_dns_provider_id",
 		"idx_nodes_agent_id",
 		"idx_metric_samples_node_ts",
@@ -207,8 +206,6 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 		"idx_ip_checks_node_checked",
 		"idx_ip_checks_node_ip_family_time",
 		"idx_ip_checks_checked_at",
-		"idx_ip_rotations_node_state",
-		"idx_ip_rotations_created_at",
 		"idx_audit_log_created_at",
 		"idx_audit_log_target",
 		"idx_users_status",
@@ -302,40 +299,6 @@ func (s *StoreSuite) TestConcurrentDeleteAdminIfNotLastAndServerBindingUniquenes
 	remaining, err := s.store.ListAdmins(s.ctx)
 	s.Require().NoError(err)
 	s.Len(remaining, 1)
-
-	// 2. Concurrent CreateNode binding the same (ip_provider_id, server_id) allows exactly one winner.
-	vm := &Provider{Name: "race-vm", Kind: "hetzner", Category: "vm", ConfigEnc: "v1:cfg"}
-	s.Require().NoError(s.store.CreateProvider(s.ctx, vm))
-
-	var (
-		nodeWG       sync.WaitGroup
-		nodeCreated  atomic.Int32
-		nodeConflict atomic.Int32
-	)
-	for i := range 6 {
-		nodeWG.Add(1)
-		go func(idx int) {
-			defer nodeWG.Done()
-			err := s.store.CreateNode(s.ctx, &Node{
-				Name:               fmt.Sprintf("race-node-%d", idx),
-				AgentAddr:          fmt.Sprintf("10.250.0.%d:9223", 10+idx),
-				IPProviderID:       &vm.ID,
-				IPProviderMetaJSON: `{"server_id":"srv-999"}`,
-				Enabled:            true,
-			})
-			switch {
-			case err == nil:
-				nodeCreated.Add(1)
-			case strings.Contains(err.Error(), "already bound"):
-				nodeConflict.Add(1)
-			default:
-				s.T().Errorf("unexpected create node error: %v", err)
-			}
-		}(i)
-	}
-	nodeWG.Wait()
-	s.Equal(int32(1), nodeCreated.Load())
-	s.Equal(int32(5), nodeConflict.Load())
 }
 
 func (s *StoreSuite) TestAdminsAndSessionsCRUD() {
@@ -630,7 +593,7 @@ func (s *StoreSuite) TestMetricsAlertsIPChecksProvidersRotationsAndAuditCRUD() {
 	s.Require().NoError(err)
 	s.Equal(int64(2), prunedChecks)
 
-	// Providers & IP rotations.
+	// DNS Providers.
 	prov := &Provider{
 		Name:      "cf-dns",
 		Kind:      "cloudflare",
@@ -638,56 +601,25 @@ func (s *StoreSuite) TestMetricsAlertsIPChecksProvidersRotationsAndAuditCRUD() {
 	}
 	s.Require().NoError(s.store.CreateProvider(s.ctx, prov))
 	s.Equal("dns", prov.Category)
-	s.Require().ErrorIs(s.store.CreateProvider(s.ctx, &Provider{Name: "bad-cat", Kind: "custom-vm", Category: "invalid"}), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.CreateProvider(s.ctx, &Provider{Name: "bad-cat", Kind: "cloudflare", Category: "vm"}), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.CreateProvider(s.ctx, &Provider{Name: "bad-cat-2", Kind: "cloudflare", Category: "invalid"}), ErrInvalidInput)
 	s.Require().ErrorIs(s.store.CreateProvider(s.ctx, &Provider{Name: "bad-len", Kind: "x"}), ErrInvalidInput)
 	s.Require().ErrorIs(s.store.CreateProvider(s.ctx, &Provider{Name: "bad-fmt", Kind: "Bad_Kind"}), ErrInvalidInput)
-	pluginProv := &Provider{
-		Name:      "plugin-vm",
-		Kind:      "example-vm",
-		Category:  "vm",
-		ConfigEnc: "v1:opaque-plugin-config",
-	}
-	s.Require().NoError(s.store.CreateProvider(s.ctx, pluginProv))
-	gotPlugin, err := s.store.GetProviderByID(s.ctx, pluginProv.ID)
-	s.Require().NoError(err)
-	s.Equal("vm", gotPlugin.Category)
-	s.Equal("example-vm", gotPlugin.Kind)
 	prov.ConfigEnc = "v1:opaque-provider-config-v2"
 	s.Require().NoError(s.store.UpdateProvider(s.ctx, prov))
-
-	rot := &IPRotation{
-		NodeID:       node.ID,
-		ProviderID:   &prov.ID,
-		State:        "planned",
-		OldIPv4:      "198.51.100.20",
-		NewIPv4:      "198.51.100.21",
-		PlanJSON:     `{"step":"gate"}`,
-		RollbackJSON: `{"old_ipv4":"198.51.100.20"}`,
-	}
-	s.Require().NoError(s.store.CreateIPRotation(s.ctx, rot))
-	rot.State = "completed"
-	s.Require().NoError(s.store.UpdateIPRotation(s.ctx, rot))
-	gotRot, err := s.store.GetIPRotationByID(s.ctx, rot.ID)
-	s.Require().NoError(err)
-	s.Equal("completed", gotRot.State)
-	s.Equal("198.51.100.21", gotRot.NewIPv4)
-
-	rots, err := s.store.ListIPRotations(s.ctx, &node.ID, 10)
-	s.Require().NoError(err)
-	s.Len(rots, 1)
 
 	// Audit log.
 	s.Require().NoError(s.store.AppendAuditLog(s.ctx, &AuditLog{
 		Actor:      "admin",
-		Action:     "ip.rotate",
+		Action:     "node.dns.sync",
 		TargetKind: "node",
 		TargetID:   "exit-ops",
-		MetaJSON:   `{"new_ipv4":"198.51.100.21"}`,
+		MetaJSON:   `{"ipv4":"198.51.100.21"}`,
 	}))
 	audits, err := s.store.ListAuditLogs(s.ctx, AuditLogFilter{Actor: "admin", TargetKind: "node", Limit: 10})
 	s.Require().NoError(err)
 	s.Require().Len(audits, 1)
-	s.Equal("ip.rotate", audits[0].Action)
+	s.Equal("node.dns.sync", audits[0].Action)
 }
 
 func (s *StoreSuite) TestStoreConcurrentAccessRaceSafe() {
@@ -1500,18 +1432,6 @@ func (s *StoreSuite) TestNodeMulticoreCRUDAndValidation() {
 }
 
 func (s *StoreSuite) TestNodeProviderBindingsCRUDAndValidation() {
-	vmProv1 := &Provider{
-		Name:      "hetzner-vm-1",
-		Kind:      "hetzner",
-		Category:  "vm",
-		ConfigEnc: "v1:opaque-vm-1",
-	}
-	vmProv2 := &Provider{
-		Name:      "hetzner-vm-2",
-		Kind:      "hetzner",
-		Category:  "vm",
-		ConfigEnc: "v1:opaque-vm-2",
-	}
 	dnsProv1 := &Provider{
 		Name:      "cf-dns-1",
 		Kind:      "cloudflare",
@@ -1524,12 +1444,10 @@ func (s *StoreSuite) TestNodeProviderBindingsCRUDAndValidation() {
 		Category:  "dns",
 		ConfigEnc: "v1:opaque-dns-2",
 	}
-	s.Require().NoError(s.store.CreateProvider(s.ctx, vmProv1))
-	s.Require().NoError(s.store.CreateProvider(s.ctx, vmProv2))
 	s.Require().NoError(s.store.CreateProvider(s.ctx, dnsProv1))
 	s.Require().NoError(s.store.CreateProvider(s.ctx, dnsProv2))
 
-	// 1. CreateNode without provider bindings defaults metadata to "{}" and IDs to nil.
+	// 1. CreateNode without DNS provider binding defaults metadata to "{}" and ID to nil.
 	unbound := &Node{
 		Name:         "node-unbound",
 		AgentAddr:    "10.250.0.20:9223",
@@ -1538,55 +1456,39 @@ func (s *StoreSuite) TestNodeProviderBindingsCRUDAndValidation() {
 		Enabled:      true,
 	}
 	s.Require().NoError(s.store.CreateNode(s.ctx, unbound))
-	s.Nil(unbound.IPProviderID)
 	s.Nil(unbound.DNSProviderID)
-	s.Equal("{}", unbound.IPProviderMetaJSON)
 	s.Equal("{}", unbound.DNSProviderMetaJSON)
 
 	gotUnbound, err := s.store.GetNodeByID(s.ctx, unbound.ID)
 	s.Require().NoError(err)
-	s.Nil(gotUnbound.IPProviderID)
 	s.Nil(gotUnbound.DNSProviderID)
-	s.Equal("{}", gotUnbound.IPProviderMetaJSON)
 	s.Equal("{}", gotUnbound.DNSProviderMetaJSON)
 
 	byNameUnbound, err := s.store.GetNodeByName(s.ctx, "node-unbound")
 	s.Require().NoError(err)
-	s.Nil(byNameUnbound.IPProviderID)
 	s.Nil(byNameUnbound.DNSProviderID)
-	s.Equal("{}", byNameUnbound.IPProviderMetaJSON)
 	s.Equal("{}", byNameUnbound.DNSProviderMetaJSON)
 
-	// 2. CreateNode with valid vm and dns bindings + JSON object metadata.
+	// 2. CreateNode with valid DNS binding + JSON object metadata.
 	bound := &Node{
 		Name:                "node-bound",
 		AgentAddr:           "10.250.0.21:9223",
 		PublicIPv4:          "198.51.100.21",
 		PublicDomain:        "bound.example.com",
-		IPProviderID:        &vmProv1.ID,
-		IPProviderMetaJSON:  `  {"server_id":"101","location":"fsn1"}  `,
 		DNSProviderID:       &dnsProv1.ID,
 		DNSProviderMetaJSON: `{"zone_id":"zone-1","record":"bound.example.com"}`,
 		Enabled:             true,
 	}
 	s.Require().NoError(s.store.CreateNode(s.ctx, bound))
-	s.JSONEq(`{"server_id":"101","location":"fsn1"}`, bound.IPProviderMetaJSON)
-	s.Equal(byte('{'), bound.IPProviderMetaJSON[0])
-	s.Equal(byte('}'), bound.IPProviderMetaJSON[len(bound.IPProviderMetaJSON)-1])
 
 	gotBound, err := s.store.GetNodeByID(s.ctx, bound.ID)
 	s.Require().NoError(err)
-	s.Require().NotNil(gotBound.IPProviderID)
-	s.Equal(vmProv1.ID, *gotBound.IPProviderID)
-	s.JSONEq(`{"server_id":"101","location":"fsn1"}`, gotBound.IPProviderMetaJSON)
 	s.Require().NotNil(gotBound.DNSProviderID)
 	s.Equal(dnsProv1.ID, *gotBound.DNSProviderID)
 	s.JSONEq(`{"zone_id":"zone-1","record":"bound.example.com"}`, gotBound.DNSProviderMetaJSON)
 
 	byNameBound, err := s.store.GetNodeByName(s.ctx, "node-bound")
 	s.Require().NoError(err)
-	s.Require().NotNil(byNameBound.IPProviderID)
-	s.Equal(vmProv1.ID, *byNameBound.IPProviderID)
 	s.Require().NotNil(byNameBound.DNSProviderID)
 	s.Equal(dnsProv1.ID, *byNameBound.DNSProviderID)
 
@@ -1594,19 +1496,14 @@ func (s *StoreSuite) TestNodeProviderBindingsCRUDAndValidation() {
 	s.Require().NoError(err)
 	s.Require().Len(listed, 2)
 	s.Equal("node-bound", listed[0].Name)
-	s.Require().NotNil(listed[0].IPProviderID)
-	s.Equal(vmProv1.ID, *listed[0].IPProviderID)
 	s.Require().NotNil(listed[0].DNSProviderID)
 	s.Equal(dnsProv1.ID, *listed[0].DNSProviderID)
-	s.JSONEq(`{"server_id":"101","location":"fsn1"}`, listed[0].IPProviderMetaJSON)
 	s.JSONEq(`{"zone_id":"zone-1","record":"bound.example.com"}`, listed[0].DNSProviderMetaJSON)
 	s.Equal("node-unbound", listed[1].Name)
-	s.Nil(listed[1].IPProviderID)
 	s.Nil(listed[1].DNSProviderID)
-	s.Equal("{}", listed[1].IPProviderMetaJSON)
 	s.Equal("{}", listed[1].DNSProviderMetaJSON)
 
-	// 3. Targeted updates preserve provider bindings & metadata.
+	// 3. Targeted updates preserve DNS provider bindings & metadata.
 	s.Require().NoError(s.store.UpdateNodeStatus(s.ctx, bound.ID, time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), "25.4.0", "hash-1", ""))
 	s.Require().NoError(s.store.UpdateNodeRuntimeStatus(s.ctx, bound.ID, time.Date(2026, 11, 10, 1, 0, 0, 0, time.UTC), "25.4.1", "hash-2"))
 	s.Require().NoError(s.store.UpdateNodeLastError(s.ctx, bound.ID, "transient err"))
@@ -1614,44 +1511,31 @@ func (s *StoreSuite) TestNodeProviderBindingsCRUDAndValidation() {
 
 	afterTargeted, err := s.store.GetNodeByID(s.ctx, bound.ID)
 	s.Require().NoError(err)
-	s.Require().NotNil(afterTargeted.IPProviderID)
-	s.Equal(vmProv1.ID, *afterTargeted.IPProviderID)
-	s.JSONEq(`{"server_id":"101","location":"fsn1"}`, afterTargeted.IPProviderMetaJSON)
 	s.Require().NotNil(afterTargeted.DNSProviderID)
 	s.Equal(dnsProv1.ID, *afterTargeted.DNSProviderID)
 	s.JSONEq(`{"zone_id":"zone-1","record":"bound.example.com"}`, afterTargeted.DNSProviderMetaJSON)
 
-	// 4. UpdateNode swaps bindings & metadata, then clears bindings back to nil + "{}".
-	afterTargeted.IPProviderID = &vmProv2.ID
-	afterTargeted.IPProviderMetaJSON = `{"server_id":"202","primary_ip_id":"999"}`
+	// 4. UpdateNode swaps DNS binding & metadata, then clears binding back to nil + "{}".
 	afterTargeted.DNSProviderID = &dnsProv2.ID
 	afterTargeted.DNSProviderMetaJSON = `{"record":"edge.example.com"}`
 	s.Require().NoError(s.store.UpdateNode(s.ctx, afterTargeted))
 
 	afterSwap, err := s.store.GetNodeByID(s.ctx, bound.ID)
 	s.Require().NoError(err)
-	s.Require().NotNil(afterSwap.IPProviderID)
-	s.Equal(vmProv2.ID, *afterSwap.IPProviderID)
-	s.JSONEq(`{"server_id":"202","primary_ip_id":"999"}`, afterSwap.IPProviderMetaJSON)
 	s.Require().NotNil(afterSwap.DNSProviderID)
 	s.Equal(dnsProv2.ID, *afterSwap.DNSProviderID)
 	s.JSONEq(`{"record":"edge.example.com"}`, afterSwap.DNSProviderMetaJSON)
 
 	// Clear bindings via UpdateNode.
 	cleared := *afterSwap
-	cleared.IPProviderID = nil
-	cleared.IPProviderMetaJSON = ""
 	cleared.DNSProviderID = nil
 	cleared.DNSProviderMetaJSON = "   "
 	s.Require().NoError(s.store.UpdateNode(s.ctx, &cleared))
-	s.Equal("{}", cleared.IPProviderMetaJSON)
 	s.Equal("{}", cleared.DNSProviderMetaJSON)
 
 	afterClear, err := s.store.GetNodeByID(s.ctx, bound.ID)
 	s.Require().NoError(err)
-	s.Nil(afterClear.IPProviderID)
 	s.Nil(afterClear.DNSProviderID)
-	s.Equal("{}", afterClear.IPProviderMetaJSON)
 	s.Equal("{}", afterClear.DNSProviderMetaJSON)
 
 	// 5. Validation rejections (ErrInvalidInput) on CreateNode and UpdateNode.
@@ -1663,19 +1547,9 @@ func (s *StoreSuite) TestNodeProviderBindingsCRUDAndValidation() {
 		name string
 		mut  func(*Node)
 	}{
-		{"ip_provider_id zero", func(n *Node) { n.IPProviderID = &zeroID }},
-		{"ip_provider_id negative", func(n *Node) { n.IPProviderID = &negID }},
-		{"ip_provider_id missing", func(n *Node) { n.IPProviderID = &missingID }},
-		{"ip_provider_id wrong category", func(n *Node) { n.IPProviderID = &dnsProv1.ID }},
 		{"dns_provider_id zero", func(n *Node) { n.DNSProviderID = &zeroID }},
 		{"dns_provider_id negative", func(n *Node) { n.DNSProviderID = &negID }},
 		{"dns_provider_id missing", func(n *Node) { n.DNSProviderID = &missingID }},
-		{"dns_provider_id wrong category", func(n *Node) { n.DNSProviderID = &vmProv1.ID }},
-		{"ip_meta malformed", func(n *Node) { n.IPProviderMetaJSON = "{" }},
-		{"ip_meta array", func(n *Node) { n.IPProviderMetaJSON = "[]" }},
-		{"ip_meta null", func(n *Node) { n.IPProviderMetaJSON = "null" }},
-		{"ip_meta number", func(n *Node) { n.IPProviderMetaJSON = "123" }},
-		{"ip_meta string", func(n *Node) { n.IPProviderMetaJSON = `"str"` }},
 		{"dns_meta malformed", func(n *Node) { n.DNSProviderMetaJSON = "{bad" }},
 		{"dns_meta array", func(n *Node) { n.DNSProviderMetaJSON = "[]" }},
 		{"dns_meta null", func(n *Node) { n.DNSProviderMetaJSON = "null" }},
@@ -1702,28 +1576,16 @@ func (s *StoreSuite) TestNodeProviderBindingsCRUDAndValidation() {
 	nonExistent.Name = "missing-node"
 	s.Require().ErrorIs(s.store.UpdateNode(s.ctx, &nonExistent), ErrNotFound)
 
-	// 6. DeleteProvider on bound providers sets node FKs to NULL while preserving row & metadata.
+	// 6. DeleteProvider on bound DNS provider sets node FK to NULL while preserving row & metadata.
 	rebound := *afterClear
-	rebound.IPProviderID = &vmProv1.ID
-	rebound.IPProviderMetaJSON = `{"server_id":"303"}`
 	rebound.DNSProviderID = &dnsProv1.ID
 	rebound.DNSProviderMetaJSON = `{"record":"keep.example.com"}`
 	s.Require().NoError(s.store.UpdateNode(s.ctx, &rebound))
 
-	s.Require().NoError(s.store.DeleteProvider(s.ctx, vmProv1.ID))
-	afterVMDelete, err := s.store.GetNodeByID(s.ctx, rebound.ID)
-	s.Require().NoError(err)
-	s.Nil(afterVMDelete.IPProviderID)
-	s.JSONEq(`{"server_id":"303"}`, afterVMDelete.IPProviderMetaJSON)
-	s.Require().NotNil(afterVMDelete.DNSProviderID)
-	s.Equal(dnsProv1.ID, *afterVMDelete.DNSProviderID)
-
 	s.Require().NoError(s.store.DeleteProvider(s.ctx, dnsProv1.ID))
 	afterDNSDelete, err := s.store.GetNodeByID(s.ctx, rebound.ID)
 	s.Require().NoError(err)
-	s.Nil(afterDNSDelete.IPProviderID)
 	s.Nil(afterDNSDelete.DNSProviderID)
-	s.JSONEq(`{"server_id":"303"}`, afterDNSDelete.IPProviderMetaJSON)
 	s.JSONEq(`{"record":"keep.example.com"}`, afterDNSDelete.DNSProviderMetaJSON)
 }
 
@@ -1879,6 +1741,8 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{6, "0006_chain_hop_fallback_transit_inbound.sql"},
 		{7, "0007_node_traffic_stats_mode.sql"},
 		{8, "0008_session_step_up.sql"},
+		{9, "0009_host_ip_remove_vm_providers.sql"},
+		{10, "0010_indexes_metrics_retention_cleanup.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -2228,73 +2092,281 @@ func (s *StoreSuite) TestUsersSubscriptionsAggregatesSettingsAndLastAdmin() {
 	s.Require().ErrorIs(err, ErrNotFound)
 }
 
-func (s *StoreSuite) TestUpdateProviderCategoryGuard() {
-	vmProv := &Provider{
-		Name:      "guard-vm",
-		Kind:      "example-vm",
-		Category:  "vm",
-		ConfigEnc: "v1:vm-cfg",
-	}
+func (s *StoreSuite) TestUpdateProviderDNSOnlyGuard() {
 	dnsProv := &Provider{
 		Name:      "guard-dns",
-		Kind:      "example-dns",
+		Kind:      "cloudflare",
 		Category:  "dns",
 		ConfigEnc: "v1:dns-cfg",
 	}
-	s.Require().NoError(s.store.CreateProvider(s.ctx, vmProv))
 	s.Require().NoError(s.store.CreateProvider(s.ctx, dnsProv))
 
 	// Updating unknown provider returns ErrNotFound.
 	s.Require().ErrorIs(s.store.UpdateProvider(s.ctx, &Provider{
 		ID:       999999,
 		Name:     "missing",
-		Kind:     "example-vm",
-		Category: "vm",
+		Kind:     "cloudflare",
+		Category: "dns",
 	}), ErrNotFound)
 
 	node := &Node{
 		Name:          "guard-node",
 		AgentAddr:     "10.250.0.44:9223",
 		PublicIPv4:    "198.51.100.44",
-		IPProviderID:  &vmProv.ID,
 		DNSProviderID: &dnsProv.ID,
 		Enabled:       true,
 	}
 	s.Require().NoError(s.store.CreateNode(s.ctx, node))
 
-	// Same-category updates succeed while referenced.
-	vmProv.Name = "guard-vm-renamed"
-	vmProv.ConfigEnc = "v1:vm-cfg-2"
-	s.Require().NoError(s.store.UpdateProvider(s.ctx, vmProv))
-
+	// DNS updates succeed while referenced.
 	dnsProv.Name = "guard-dns-renamed"
 	dnsProv.ConfigEnc = "v1:dns-cfg-2"
 	s.Require().NoError(s.store.UpdateProvider(s.ctx, dnsProv))
 
-	// Cross-category mutation fails with ErrConflict while referenced via ip_provider_id or dns_provider_id.
-	vmToDNS := *vmProv
-	vmToDNS.Category = "dns"
-	s.Require().ErrorIs(s.store.UpdateProvider(s.ctx, &vmToDNS), ErrConflict)
-
+	// Non-DNS category updates fail fail-closed.
 	dnsToVM := *dnsProv
 	dnsToVM.Category = "vm"
-	s.Require().ErrorIs(s.store.UpdateProvider(s.ctx, &dnsToVM), ErrConflict)
+	s.Require().ErrorIs(s.store.UpdateProvider(s.ctx, &dnsToVM), ErrInvalidInput)
 
-	// Verify DB categories were not mutated.
-	gotVM, err := s.store.GetProviderByID(s.ctx, vmProv.ID)
+	// DB CHECK constraint also rejects direct SQL inserts of non-DNS categories.
+	_, err := s.store.pool.Exec(s.ctx, `
+		INSERT INTO providers(name, kind, category, config_enc, created_at, updated_at)
+		VALUES('raw-vm', 'legacy', 'vm', 'v1:x', NOW(), NOW())`)
+	s.Require().Error(err)
+}
+
+func (s *StoreSuite) TestNodeDetectedIPAutoFillAndDriftPreservation() {
+	n := &Node{
+		Name:           "detect-node",
+		ConnectionMode: NodeConnectionModeReverse,
+		AgentID:        "agent-detect-1",
+		CoreType:       "none",
+		Enabled:        true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, n))
+	s.Empty(n.PublicIPv4)
+	s.Empty(n.PublicIPv6)
+	s.Empty(n.DetectedIPv4)
+	s.Empty(n.DetectedIPv6)
+	s.Nil(n.DetectedIPAt)
+
+	t1 := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	// 1. Tunnel peer observation auto-fills public_ipv4 when empty.
+	s.Require().NoError(s.store.RecordNodeDetectedIPs(s.ctx, n.ID, "198.51.100.10", "", NodeDetectedIPSourceTunnelPeer, t1))
+	got, err := s.store.GetNodeByID(s.ctx, n.ID)
 	s.Require().NoError(err)
-	s.Equal("vm", gotVM.Category)
-	gotDNS, err := s.store.GetProviderByID(s.ctx, dnsProv.ID)
+	s.Equal("198.51.100.10", got.PublicIPv4)
+	s.Equal("198.51.100.10", got.DetectedIPv4)
+	s.Empty(got.DetectedIPv6)
+	s.Equal(NodeDetectedIPSourceTunnelPeer, got.DetectedIPSource)
+	s.Require().NotNil(got.DetectedIPAt)
+	s.True(got.DetectedIPAt.Equal(t1))
+
+	// 2. Host interface report with IPv4 + IPv6 auto-fills empty public_ipv6, does NOT overwrite existing public_ipv4 on drift.
+	t2 := t1.Add(time.Minute)
+	s.Require().NoError(s.store.UpdateNodeAgentRuntimeStatus(s.ctx, n.ID, NodeRuntimeStatus{
+		LastSeenAt:       t2,
+		AgentVersion:     "1.0.0",
+		DetectedIPv4:     "203.0.113.55",
+		DetectedIPv6:     "2001:db8::55",
+		DetectedIPSource: NodeDetectedIPSourceHostInterface,
+		HasDetectedIPs:   true,
+	}))
+	got, err = s.store.GetNodeByID(s.ctx, n.ID)
 	s.Require().NoError(err)
-	s.Equal("dns", gotDNS.Category)
+	s.Equal("198.51.100.10", got.PublicIPv4)  // Configured IPv4 preserved so drift is visible.
+	s.Equal("2001:db8::55", got.PublicIPv6)   // Empty IPv6 auto-filled.
+	s.Equal("203.0.113.55", got.DetectedIPv4) // Detected IPv4 updated.
+	s.Equal("2001:db8::55", got.DetectedIPv6) // Detected IPv6 updated.
+	s.Equal(NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+	s.Require().NotNil(got.DetectedIPAt)
+	s.True(got.DetectedIPAt.Equal(t2))
 
-	// Unbind both providers from the node -> cross-category updates now succeed.
-	node.IPProviderID = nil
-	node.DNSProviderID = nil
-	s.Require().NoError(s.store.UpdateNode(s.ctx, node))
+	// 3. Tunnel peer reconnect MUST NOT clobber authoritative host_interface IPs, source, or timestamp.
+	t3 := t2.Add(time.Minute)
+	s.Require().NoError(s.store.RecordNodeDetectedIPs(s.ctx, n.ID, "192.0.2.77", "", NodeDetectedIPSourceTunnelPeer, t3))
+	got, err = s.store.GetNodeByID(s.ctx, n.ID)
+	s.Require().NoError(err)
+	s.Equal("203.0.113.55", got.DetectedIPv4)
+	s.Equal("2001:db8::55", got.DetectedIPv6)
+	s.Equal(NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+	s.Require().NotNil(got.DetectedIPAt)
+	s.True(got.DetectedIPAt.Equal(t2))
 
-	s.Require().NoError(s.store.UpdateProvider(s.ctx, &vmToDNS))
-	s.Require().NoError(s.store.UpdateProvider(s.ctx, &dnsToVM))
+	// Same non-overwriting guarantee via UpdateNodeAgentRuntimeStatus.
+	t3b := t3.Add(15 * time.Second)
+	s.Require().NoError(s.store.UpdateNodeAgentRuntimeStatus(s.ctx, n.ID, NodeRuntimeStatus{
+		LastSeenAt:       t3b,
+		AgentVersion:     "1.0.0",
+		DetectedIPv4:     "192.0.2.88",
+		DetectedIPSource: NodeDetectedIPSourceTunnelPeer,
+		HasDetectedIPs:   true,
+	}))
+	got, err = s.store.GetNodeByID(s.ctx, n.ID)
+	s.Require().NoError(err)
+	s.Equal("203.0.113.55", got.DetectedIPv4)
+	s.Equal("2001:db8::55", got.DetectedIPv6)
+	s.Equal(NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+	s.Require().NotNil(got.DetectedIPAt)
+	s.True(got.DetectedIPAt.Equal(t2))
+
+	// 4. Health update with HasDetectedIPs=false preserves detected_* columns.
+	t4 := t3.Add(time.Minute)
+	s.Require().NoError(s.store.UpdateNodeAgentRuntimeStatus(s.ctx, n.ID, NodeRuntimeStatus{
+		LastSeenAt:     t4,
+		AgentVersion:   "1.0.1",
+		HasDetectedIPs: false,
+	}))
+	got, err = s.store.GetNodeByID(s.ctx, n.ID)
+	s.Require().NoError(err)
+	s.Equal("203.0.113.55", got.DetectedIPv4)
+	s.Equal("2001:db8::55", got.DetectedIPv6)
+
+	// 5. Host interface report dropping IPv6 clears detected_ipv6 cleanly.
+	t5 := t4.Add(time.Minute)
+	s.Require().NoError(s.store.UpdateNodeAgentRuntimeStatus(s.ctx, n.ID, NodeRuntimeStatus{
+		LastSeenAt:       t5,
+		DetectedIPv4:     "203.0.113.55",
+		DetectedIPv6:     "",
+		DetectedIPSource: NodeDetectedIPSourceHostInterface,
+		HasDetectedIPs:   true,
+	}))
+	got, err = s.store.GetNodeByID(s.ctx, n.ID)
+	s.Require().NoError(err)
+	s.Equal("203.0.113.55", got.DetectedIPv4)
+	s.Empty(got.DetectedIPv6)
+
+	// 5b. When host_interface left IPv6 empty, tunnel_peer may fill the missing IPv6
+	// without overwriting detected_ipv4 or downgrading detected_ip_source.
+	t5b := t5.Add(15 * time.Second)
+	s.Require().NoError(s.store.RecordNodeDetectedIPs(s.ctx, n.ID, "192.0.2.99", "2001:db8::99", NodeDetectedIPSourceTunnelPeer, t5b))
+	got, err = s.store.GetNodeByID(s.ctx, n.ID)
+	s.Require().NoError(err)
+	s.Equal("203.0.113.55", got.DetectedIPv4)
+	s.Equal("2001:db8::99", got.DetectedIPv6)
+	s.Equal(NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+	s.Require().NotNil(got.DetectedIPAt)
+	s.True(got.DetectedIPAt.Equal(t5b))
+
+	// 5c. On a node whose source is strictly tunnel_peer, subsequent tunnel_peer updates that family while preserving the other family.
+	peerOnly := &Node{
+		Name:           "detect-peer-only",
+		ConnectionMode: NodeConnectionModeReverse,
+		AgentID:        "agent-detect-peer-only",
+		CoreType:       "none",
+		Enabled:        true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, peerOnly))
+	s.Require().NoError(s.store.RecordNodeDetectedIPs(s.ctx, peerOnly.ID, "198.51.100.21", "2001:db8::21", NodeDetectedIPSourceTunnelPeer, t1))
+	s.Require().NoError(s.store.RecordNodeDetectedIPs(s.ctx, peerOnly.ID, "198.51.100.22", "", NodeDetectedIPSourceTunnelPeer, t2))
+	gotPeer, err := s.store.GetNodeByID(s.ctx, peerOnly.ID)
+	s.Require().NoError(err)
+	s.Equal("198.51.100.22", gotPeer.DetectedIPv4)
+	s.Equal("2001:db8::21", gotPeer.DetectedIPv6)
+	s.Equal(NodeDetectedIPSourceTunnelPeer, gotPeer.DetectedIPSource)
+
+	// 6. UpdateNode does not clobber detected_* columns when updating configured IPs.
+	got.PublicIPv4 = "203.0.113.55"
+	got.DetectedIPv4 = "stale-ignored"
+	s.Require().NoError(s.store.UpdateNode(s.ctx, got))
+	reloaded, err := s.store.GetNodeByID(s.ctx, n.ID)
+	s.Require().NoError(err)
+	s.Equal("203.0.113.55", reloaded.PublicIPv4)
+	s.Equal("203.0.113.55", reloaded.DetectedIPv4)
+
+	// 7. Invalid detected_ip_source rejected.
+	s.Require().ErrorIs(s.store.RecordNodeDetectedIPs(s.ctx, n.ID, "198.51.100.1", "", "invalid_src", t5), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.RecordNodeDetectedIPs(s.ctx, n.ID, "", "", NodeDetectedIPSourceHostInterface, t5), ErrInvalidInput)
+}
+
+func TestMigration0009UpgradeFromLegacyVMProviders(t *testing.T) {
+	ctx := context.Background()
+	dsn := newTestSchemaDSN(t)
+
+	// Open raw pool without auto-migrate, apply migrations 1..8 manually, seed legacy VM rows, then run Migrate().
+	st, err := Open(ctx, OpenOptions{DSN: dsn, MaxConns: 2, AutoMigrate: false})
+	require.ErrorIs(t, err, ErrSchemaOutOfDate)
+	_ = st
+
+	pool, err := pgxpool.New(ctx, dsn)
+	require.NoError(t, err)
+	defer pool.Close()
+
+	conn, err := pool.Acquire(ctx)
+	require.NoError(t, err)
+	_, err = conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL)`)
+	require.NoError(t, err)
+
+	migs, err := loadEmbeddedMigrations()
+	require.NoError(t, err)
+	for _, m := range migs {
+		if m.version >= 9 {
+			break
+		}
+		require.NoError(t, applyMigrationOnConn(ctx, conn, m))
+	}
+
+	// Seed legacy VM provider, DNS provider, node referencing both, join token referencing both, and ip_rotations row.
+	var vmID, dnsID, nodeID int64
+	require.NoError(t, conn.QueryRow(ctx, `
+		INSERT INTO providers(name, kind, category, config_enc, created_at, updated_at)
+		VALUES('legacy-vm', 'legacy', 'vm', 'v1:vm', NOW(), NOW()) RETURNING id`).Scan(&vmID))
+	require.NoError(t, conn.QueryRow(ctx, `
+		INSERT INTO providers(name, kind, category, config_enc, created_at, updated_at)
+		VALUES('keep-cf', 'cloudflare', 'dns', 'v1:cf', NOW(), NOW()) RETURNING id`).Scan(&dnsID))
+	require.NoError(t, conn.QueryRow(ctx, `
+		INSERT INTO nodes(name, agent_addr, public_ipv4, ip_provider_id, ip_provider_meta_json, dns_provider_id, dns_provider_meta_json, created_at, updated_at)
+		VALUES('legacy-node', '10.250.0.10:9223', '198.51.100.10', $1, '{"server_id":"42"}'::jsonb, $2, '{"zone_id":"z1"}'::jsonb, NOW(), NOW())
+		RETURNING id`, vmID, dnsID).Scan(&nodeID))
+	_, err = conn.Exec(ctx, `
+		INSERT INTO node_join_tokens(token_hash, node_name, ip_provider_id, dns_provider_id, expires_at, created_at)
+		VALUES('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'tok-node', $1, $2, NOW() + interval '1 hour', NOW())`,
+		vmID, dnsID)
+	require.NoError(t, err)
+	_, err = conn.Exec(ctx, `
+		INSERT INTO ip_rotations(node_id, provider_id, state, old_ipv4, new_ipv4, created_at, updated_at)
+		VALUES($1, $2, 'completed', '198.51.100.10', '203.0.113.10', NOW(), NOW())`, nodeID, vmID)
+	require.NoError(t, err)
+	conn.Release()
+	pool.Close()
+
+	// Now run standard Open(..., AutoMigrate: true) which applies migrations 0009+.
+	upgraded, err := Open(ctx, OpenOptions{DSN: dsn, MaxConns: 2, AutoMigrate: true})
+	require.NoError(t, err)
+	defer func() { _ = upgraded.Close() }()
+
+	ver, err := upgraded.SchemaVersion(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 10, ver)
+
+	// Legacy VM provider deleted, DNS provider preserved.
+	provs, err := upgraded.ListProviders(ctx)
+	require.NoError(t, err)
+	require.Len(t, provs, 1)
+	assert.Equal(t, dnsID, provs[0].ID)
+	assert.Equal(t, "dns", provs[0].Category)
+
+	// Node preserved with DNS binding intact and empty detected IP defaults.
+	gotNode, err := upgraded.GetNodeByID(ctx, nodeID)
+	require.NoError(t, err)
+	require.NotNil(t, gotNode.DNSProviderID)
+	assert.Equal(t, dnsID, *gotNode.DNSProviderID)
+	assert.JSONEq(t, `{"zone_id":"z1"}`, gotNode.DNSProviderMetaJSON)
+	assert.Empty(t, gotNode.DetectedIPv4)
+	assert.Empty(t, gotNode.DetectedIPSource)
+
+	// Join token preserved with DNS binding intact.
+	toks, err := upgraded.ListNodeJoinTokens(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, toks, 1)
+	require.NotNil(t, toks[0].DNSProviderID)
+	assert.Equal(t, dnsID, *toks[0].DNSProviderID)
+
+	// ip_rotations table is gone.
+	var rotExists bool
+	require.NoError(t, upgraded.pool.QueryRow(ctx, `
+		SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'ip_rotations')`).Scan(&rotExists))
+	assert.False(t, rotExists)
 }
 
 func (s *StoreSuite) TestDefaultAlertRulesSeedingIdempotencyAndPreservation() {

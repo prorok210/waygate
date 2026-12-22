@@ -50,6 +50,7 @@ Every managed node is uniform and can serve simultaneously as an entry, intermed
 
 - **Node addressing & listeners:**
   - `public_domain`, `public_ipv4`, `public_ipv6`, and `publish_ipv6` (`BOOLEAN`, default `false` — keeping `false` allows IPv6 inter-hop transit without advertising IPv6 endpoints to clients).
+  - **Host-native IPv4/IPv6 auto-detection & drift reporting:** `waygate-agent` inspects host network interfaces for non-private global unicast IPv4/IPv6 addresses and reports them during `join` enrollment and on `/agent/v1/health` (with reverse-tunnel peer IP fallback in `waygated`; loopback, RFC 1918, CGNAT, link-local, and ULA addresses are never recorded as public). Unspecified `public_ipv4`/`public_ipv6` fields auto-fill cleanly; when a host's public IP later changes, `waygated` preserves the configured IP, flags `ipv4_drift`/`ipv6_drift`, and lets operators apply the detected IP (with optional DNS sync) in one click from the Node Detail **IP & DNS** tab.
   - Optional Private/Overlay IP (`wg_ip` in DB/API, selected via `transit_family: "wg0"`): works over WireGuard, AmneziaWG, Tailscale, ZeroTier, cloud VPCs, or any RFC 1918 / CGNAT / ULA address without requiring a `wg0` interface name.
   - `behind_sni_mux` (`exit_sni_mux`): routes `:443` client entry through a front-end SNI mux via `acceptProxyProtocol` on loopback `direct_port` (typically `:8443`).
   - Up to 16 named `client_inbounds[]` and 16 named `transit_inbounds[]` per Xray/sing-box node for heterogeneous protocols, ports, TLS/ACME, or CDN profiles.
@@ -84,14 +85,14 @@ Every managed node is uniform and can serve simultaneously as an entry, intermed
 ## 6. Monitoring, Alerts, Telegram & DNS
 
 - **Telemetry, alerts & retention (`internal/metrics`):** polls agents every 15-30s, stores `metric_samples` (with a generated `sampled_at TIMESTAMPTZ` column and default 14-day retention pruned in bounded chunks), broadcasts live updates over SSE, and evaluates rules across 14 metrics (`cpu_pct`, `mem_used_pct`, `net_rx_bps`, `net_tx_bps`, `disk_used_pct`, `load1`, `node_down`, `xray_down`, `transit_down`, `transit_degraded`, `ip_unhealthy`, `cert_expiry_days`, `mirror_down`, `mirror_cert_expiry_days`) with scoped alert mutes, partial-unique deduplication on firing rule alerts, and optional inbound security webhooks. Periodic retention jobs also prune `audit_log` (90 days) and resolved `alert_events` (30 days, preserving active firing alerts) in bounded batches.
-- **Telegram (`internal/notify`):** delivers firing/resolved alert notifications and serves 6 bot commands (`/start`, `/help`, `/menu`, `/status`, `/nodes`, `/alerts`) plus an inline interactive menu with status views, PNG charts, alert muting, and optional subscription/chain actions (read-only by default via `allow_mutations: false` with optional `allowed_user_ids` sender filtering).
-- **DNS & deprecated VM providers (`internal/ipmgmt`):** Cloudflare DNS A/AAAA sync and ACME DNS-01 TXT management remain supported. Legacy cloud VM providers (`hetzner`, `sprintbox`, `webdock`), automated IP rotation, and external JSON-over-stdio plugins ([`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md)) are deprecated and scheduled for removal in favor of host-native IP auto-detection from `waygate-agent`.
+- **Telegram (`internal/notify`):** delivers firing/resolved alert notifications, serves 5 read-only bot commands (`/start`, `/help`, `/status`, `/nodes`, `/alerts`), and supports `From.ID`-verified (`allowed_user_ids`) alert muting with zero cluster-mutating callbacks.
+- **Host IP health & DNS sync (`internal/ipmgmt`, `internal/sync`):** runs periodic and on-demand node IP reachability checks (`ip_checks`), tracks host-native detected IPv4/IPv6 drift, and synchronizes Cloudflare DNS A/AAAA records and ACME DNS-01 TXT records.
 
 ---
 
 ## 7. PostgreSQL Storage Overview
 
-Authoritative table definitions, columns, constraints, and indexes live in [`internal/store/migrations/`](../internal/store/migrations/) — versioned migrations (`0001_init.sql` through `0010_indexes_metrics_retention_cleanup.sql`) running under a schema-scoped `pg_advisory_lock` across the domain tables (plus `schema_migrations`):
+Authoritative table definitions, columns, constraints, and indexes live in [`internal/store/migrations/`](../internal/store/migrations/) — **10 versioned migrations** (`0001_init.sql` through `0010_indexes_metrics_retention_cleanup.sql`) running under a schema-scoped `pg_advisory_lock` across **23 domain tables** (plus `schema_migrations`):
 
 - **Auth & audit (3):** `admins`, `sessions`, `audit_log`
 - **Cluster & TLS (3):** `nodes`, `node_join_tokens`, `node_tls_certs`
@@ -99,6 +100,6 @@ Authoritative table definitions, columns, constraints, and indexes live in [`int
 - **Users, subscriptions & traffic (5):** `users`, `subscriptions`, `subscription_chains`, `node_traffic_state`, `node_traffic_baselines`
 - **Managed mirrors & ACME (2):** `subscription_mirrors`, `acme_accounts`
 - **Observability & alerts (4):** `metric_samples`, `alert_rules`, `alert_events`, `alert_mutes`
-- **Settings & legacy IP/providers (4):** `app_settings`, `providers`, `ip_checks`, `ip_rotations`
+- **Settings, DNS & IP checks (3):** `app_settings`, `providers`, `ip_checks`
 
 For deployment, systemd units, Docker Compose, and backups, see [`docs/DEPLOYMENT.md`](DEPLOYMENT.md).

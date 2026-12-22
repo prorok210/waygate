@@ -1,9 +1,8 @@
 import { HttpResponse, http } from 'msw';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import type { IPCheckDTO } from '@/api/types';
 import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';
-import { MOCK_CLOUD_SERVERS } from '@/app/mocks/fixturesProviders';
 import { handlers } from '@/app/mocks/handlers';
 import { NodeIPAndProvidersTab } from './NodeIPAndProvidersTab';
 
@@ -73,17 +72,60 @@ const meta = preview.meta({
   },
   args: {
     detail: detail1,
+    onEditNode: fn(),
   },
 });
 
 export const DefaultBoundNode = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(await canvas.findByRole('button', { name: 'Change IP' })).toBeEnabled();
-    await expect(canvas.getByRole('button', { name: 'Run IP Check' })).toBeEnabled();
-    await canvas.findByTestId('node-cloud-status-card');
+    await expect(await canvas.findByRole('button', { name: 'Run IP Check' })).toBeEnabled();
+    await expect(canvas.getByRole('button', { name: 'Edit IP' })).toBeEnabled();
+    await expect(canvas.getByText('Host IP in sync')).toBeVisible();
     await expect(canvas.getByTestId('bound-provider-meta-2')).toHaveTextContent('Zone ID:');
     await expect(canvas.getAllByText('[2001:db8::10]:443').length).toBeGreaterThan(0);
+    await waitForButtonsSettled(canvasElement);
+  },
+});
+
+export const HostIpDriftedBanner = meta.story({
+  args: {
+    detail: detail3,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const driftBanner = await canvas.findByTestId('host-ip-drift-banner');
+    await expect(driftBanner).toBeVisible();
+    await expect(driftBanner).toHaveTextContent('203.0.113.77 → 203.0.113.88');
+    await expect(canvas.getByTestId('apply-detected-ip-btn')).toBeEnabled();
+    await waitForButtonsSettled(canvasElement);
+  },
+});
+
+export const DualStackDriftTunnelPeer = meta.story({
+  args: {
+    detail: {
+      ...detail1,
+      node: {
+        ...detail1.node,
+        public_ipv4: '192.0.2.10',
+        public_ipv6: '2001:db8::10',
+        detected_ipv4: '198.51.100.77',
+        detected_ipv6: '2001:db8::99',
+        detected_ip_source: 'tunnel_peer',
+        detected_ip_at: '2026-12-02T14:58:00Z',
+        ipv4_drift: true,
+        ipv6_drift: true,
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const driftBanner = await canvas.findByTestId('host-ip-drift-banner');
+    await expect(driftBanner).toHaveTextContent('IPv4: 192.0.2.10 → 198.51.100.77');
+    await expect(driftBanner).toHaveTextContent('IPv6: 2001:db8::10 → 2001:db8::99');
+    await expect(canvas.getByText(/Tunnel peer/i)).toBeVisible();
+    await expect(canvas.getByRole('switch', { name: 'Sync DNS after applying' })).toBeChecked();
     await waitForButtonsSettled(canvasElement);
   },
 });
@@ -153,52 +195,25 @@ export const HealthChecksLongErrorDetail = meta.story({
   },
 });
 
-export const ActiveRotationAndFailingProbe = meta.story({
-  args: {
-    detail: detail3,
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(await canvas.findByRole('button', { name: 'Verify New IP & Complete' })).toBeVisible();
-    await expect(canvas.getByRole('button', { name: 'Change IP' })).toBeDisabled();
-    await waitForButtonsSettled(canvasElement);
-  },
-});
-
-export const DriftedOffVM = meta.story({
-  beforeEach({ msw }) {
-    const offSrv = MOCK_CLOUD_SERVERS[1]![2]!;
-    msw.use(
-      http.get('/api/v1/nodes/:id/provider-info', () =>
-        HttpResponse.json({
-          node_id: 1,
-          supported: true,
-          provider_id: 1,
-          provider_name: 'hetzner-de',
-          provider_kind: 'hetzner',
-          server_id: offSrv.id,
-          server: offSrv,
-          ipv4_drift: true,
-          ipv6_drift: true,
-          node_public_ipv4: detail1.node.public_ipv4,
-          node_public_ipv6: detail1.node.public_ipv6,
-        }),
-      ),
-      ...handlers,
-    );
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await canvas.findByText(/Node public IP differs from provider VM/i);
-    await waitForButtonsSettled(canvasElement);
-  },
-});
-
 export const UnboundManualNode = meta.story({
   args: {
-    detail: unboundDetail,
+    detail: {
+      ...unboundDetail,
+      node: {
+        ...unboundDetail.node,
+        detected_ipv4: '',
+        detected_ipv6: '',
+        detected_ip_source: undefined,
+        detected_ip_at: null,
+        ipv4_drift: false,
+        ipv6_drift: false,
+      },
+    },
   },
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText('Not detected yet')).toBeVisible();
+    await expect(canvas.getByText('No DNS provider bound to this node yet.')).toBeVisible();
     await waitForButtonsSettled(canvasElement);
   },
 });
@@ -206,7 +221,7 @@ export const UnboundManualNode = meta.story({
 export const RussianLocale = meta.story({
   globals: { locale: 'ru' },
   args: {
-    detail: { ...detail1, latest_ip_checks: MIXED_LONG_ERROR_CHECKS },
+    detail: { ...detail3, latest_ip_checks: MIXED_LONG_ERROR_CHECKS },
   },
   beforeEach({ msw }) {
     msw.use(
@@ -216,7 +231,7 @@ export const RussianLocale = meta.story({
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await canvas.findByTestId('node-cloud-status-card');
+    await expect(await canvas.findByText('Расхождение IP хоста')).toBeVisible();
     await waitForButtonsSettled(canvasElement);
   },
 });

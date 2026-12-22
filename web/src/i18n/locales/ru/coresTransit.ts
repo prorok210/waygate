@@ -4,7 +4,7 @@ export const coresTransitRu = {
   validationTransitTlsAcmeDomainRequired:
     'Укажите корректный домен в Transit TLS SNI или в публичном домене узла для ACME TLS.',
   validationTransitTlsAcmeDnsProviderRequired:
-    'Привяжите DNS-провайдер во вкладке IP / DNS узла для DNS-01 ACME транзита.',
+    'Привяжите DNS-провайдер во вкладке IP & DNS узла для DNS-01 ACME транзита.',
   validationTransitTlsAcmeDomainOutsideZones:
     'Домен транзитного TLS не принадлежит ни одной DNS-зоне провайдера узла.',
   validationTransitTlsAlpnPort443Required:

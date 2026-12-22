@@ -296,23 +296,6 @@ func TestLiveCollectorSnapshotSurfacesTransitDegradedInTelegramProviders(t *test
 	require.Len(t, summaries, 1)
 	assert.True(t, summaries[0].TransitOK)
 	assert.True(t, summaries[0].TransitDegraded)
-
-	ctrlProv := &telegramControlProvider{
-		store:          st,
-		latestSnapshot: collector.LatestSnapshot,
-		now:            func() time.Time { return now },
-	}
-	listed, err := ctrlProv.ListNodes(ctx)
-	require.NoError(t, err)
-	require.Len(t, listed, 1)
-	assert.True(t, listed[0].TransitOK)
-	assert.True(t, listed[0].TransitDegraded)
-
-	detail, err := ctrlProv.NodeDetail(ctx, n.ID)
-	require.NoError(t, err)
-	assert.True(t, detail.Summary.TransitOK)
-	assert.True(t, detail.Summary.TransitDegraded)
-	assert.Equal(t, detailMsg, detail.TransitDetail)
 }
 
 type staticSnapshotFetcher struct {

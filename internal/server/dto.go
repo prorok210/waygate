@@ -128,7 +128,6 @@ type NodeJoinTokenDTO struct {
 	PublicIPv4    string     `json:"public_ipv4,omitempty"`
 	PublicIPv6    string     `json:"public_ipv6,omitempty"`
 	Enabled       bool       `json:"enabled"`
-	IPProviderID  *int64     `json:"ip_provider_id,omitempty"`
 	DNSProviderID *int64     `json:"dns_provider_id,omitempty"`
 	CreatedBy     string     `json:"created_by"`
 	Status        string     `json:"status"`
@@ -183,6 +182,12 @@ type NodeDTO struct {
 	ConfigMode       string                          `json:"config_mode"`
 	PublicIPv4       string                          `json:"public_ipv4"`
 	PublicIPv6       string                          `json:"public_ipv6"`
+	DetectedIPv4     string                          `json:"detected_ipv4,omitempty"`
+	DetectedIPv6     string                          `json:"detected_ipv6,omitempty"`
+	DetectedIPSource string                          `json:"detected_ip_source,omitempty"`
+	DetectedIPAt     *time.Time                      `json:"detected_ip_at,omitempty"`
+	IPv4Drift        bool                            `json:"ipv4_drift"`
+	IPv6Drift        bool                            `json:"ipv6_drift"`
 	PublicDomain     string                          `json:"public_domain"`
 	PublishIPv6      bool                            `json:"publish_ipv6"`
 	WGIP             string                          `json:"wg_ip"`
@@ -199,8 +204,6 @@ type NodeDTO struct {
 	HostLabelBase    string                          `json:"host_label_base"`
 	ClientTransport  string                          `json:"client_transport"`
 	TransitTransport string                          `json:"transit_transport"`
-	IPProviderID     *int64                          `json:"ip_provider_id"`
-	IPProviderMeta   map[string]string               `json:"ip_provider_meta"`
 	DNSProviderID    *int64                          `json:"dns_provider_id"`
 	DNSProviderMeta  map[string]string               `json:"dns_provider_meta"`
 	Enabled          bool                            `json:"enabled"`
@@ -268,6 +271,8 @@ type NodeHostInfoDTO struct {
 	Interfaces    []proto.HostInterfaceInfo `json:"interfaces"`
 	TCPCongestion string                    `json:"tcp_congestion"`
 	Connections   proto.HostConnectionsInfo `json:"connections"`
+	DetectedIPv4  string                    `json:"detected_ipv4,omitempty"`
+	DetectedIPv6  string                    `json:"detected_ipv6,omitempty"`
 }
 
 // NodeBoundProviderDTO represents a provider bound to a node with live capabilities and per-node metadata.
@@ -318,39 +323,12 @@ type NodeLatestMetricsDTO struct {
 // NodeDetailDTO is returned by GET /api/v1/nodes/{id}/detail.
 type NodeDetailDTO struct {
 	Node           NodeDTO               `json:"node"`
-	IPProvider     *NodeBoundProviderDTO `json:"ip_provider"`
 	DNSProvider    *NodeBoundProviderDTO `json:"dns_provider"`
 	XrayStatus     NodeXrayStatusDTO     `json:"xray_status"`
 	MTLSCert       NodeMTLSCertDTO       `json:"mtls_cert"`
 	Chains         []ChainDTO            `json:"chains"`
 	LatestMetrics  *NodeLatestMetricsDTO `json:"latest_metrics"`
 	LatestIPChecks []IPCheckDTO          `json:"latest_ip_checks"`
-}
-
-// NodeRotateIPResponse is returned by POST /api/v1/nodes/{id}/rotate-ip.
-type NodeRotateIPResponse struct {
-	OK             bool     `json:"ok"`
-	NodeID         int64    `json:"node_id"`
-	Family         string   `json:"family"`
-	OldIP          string   `json:"old_ip"`
-	NewIP          string   `json:"new_ip"`
-	StepsCompleted []string `json:"steps_completed"`
-	DNSUpdated     bool     `json:"dns_updated"`
-	DNSDomain      string   `json:"dns_domain,omitempty"`
-	DNSError       string   `json:"dns_error,omitempty"`
-	Reconciled     bool     `json:"reconciled"`
-	ReconcileError string   `json:"reconcile_error,omitempty"`
-	Node           NodeDTO  `json:"node"`
-}
-
-// NodeRebootResponse is returned by POST /api/v1/nodes/{id}/reboot.
-type NodeRebootResponse struct {
-	OK       bool   `json:"ok"`
-	NodeID   int64  `json:"node_id"`
-	ServerID string `json:"server_id"`
-	ActionID string `json:"action_id,omitempty"`
-	Status   string `json:"status,omitempty"`
-	Rebooted bool   `json:"rebooted"`
 }
 
 // NodeDNSRecordChangeDTO describes one DNS record outcome from POST /api/v1/nodes/{id}/dns/sync.
@@ -558,7 +536,6 @@ type TelegramSettingsDTO struct {
 	BotTokenConfigured bool    `json:"bot_token_configured"`
 	AllowedChatIDs     []int64 `json:"allowed_chat_ids"`
 	AllowedUserIDs     []int64 `json:"allowed_user_ids"`
-	AllowMutations     bool    `json:"allow_mutations"`
 	APIBaseURL         string  `json:"api_base_url"`
 }
 
@@ -782,7 +759,7 @@ type IPCheckDTO struct {
 	CheckedAt time.Time `json:"checked_at"`
 }
 
-// ProviderDTO represents a cloud/DNS provider exposing configured_keys and non-secret public_config.
+// ProviderDTO represents a DNS provider exposing configured_keys and non-secret public_config.
 type ProviderDTO struct {
 	ID             int64             `json:"id"`
 	Name           string            `json:"name"`
@@ -817,37 +794,10 @@ type ProviderFieldDTO struct {
 	Options     []string `json:"options,omitempty"`
 }
 
-// ProviderCapabilitiesDTO describes automated capabilities advertised by a provider.
+// ProviderCapabilitiesDTO describes automated DNS capabilities advertised by a provider.
 type ProviderCapabilitiesDTO struct {
-	CanAllocateIP      bool     `json:"can_allocate_ip"`
-	CanManageDNS       bool     `json:"can_manage_dns"`
-	CanManageTXT       bool     `json:"can_manage_txt,omitempty"`
-	RequiresManualIP   bool     `json:"requires_manual_ip"`
-	CanRotateIP        bool     `json:"can_rotate_ip"`
-	CanRebootServer    bool     `json:"can_reboot_server"`
-	CanDiscoverServers bool     `json:"can_discover_servers"`
-	RotationFlow       []string `json:"rotation_flow,omitempty"`
-}
-
-// CloudServerDTO represents a cloud VM discovered from a VM provider.
-type CloudServerDTO struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Status        string `json:"status"`
-	Datacenter    string `json:"datacenter,omitempty"`
-	Location      string `json:"location,omitempty"`
-	ServerType    string `json:"server_type,omitempty"`
-	PublicIPv4    string `json:"public_ipv4,omitempty"`
-	PublicIPv6    string `json:"public_ipv6,omitempty"`
-	PrimaryIPv4ID string `json:"primary_ipv4_id,omitempty"`
-	PrimaryIPv6ID string `json:"primary_ipv6_id,omitempty"`
-	BoundNodeID   *int64 `json:"bound_node_id,omitempty"`
-	BoundNodeName string `json:"bound_node_name,omitempty"`
-}
-
-// ProviderServersResponse wraps cloud VMs discovered from a provider account.
-type ProviderServersResponse struct {
-	Items []CloudServerDTO `json:"items"`
+	CanManageDNS bool `json:"can_manage_dns"`
+	CanManageTXT bool `json:"can_manage_txt,omitempty"`
 }
 
 // ProviderZoneDTO represents a DNS zone accessible to a DNS provider account.
@@ -862,24 +812,7 @@ type ProviderZonesResponse struct {
 	Items []ProviderZoneDTO `json:"items"`
 }
 
-// NodeProviderInfoDTO describes on-demand live VM metadata and IP drift for a node.
-type NodeProviderInfoDTO struct {
-	NodeID         int64           `json:"node_id"`
-	Supported      bool            `json:"supported"`
-	ProviderID     *int64          `json:"provider_id,omitempty"`
-	ProviderName   string          `json:"provider_name,omitempty"`
-	ProviderKind   string          `json:"provider_kind,omitempty"`
-	ServerID       string          `json:"server_id,omitempty"`
-	Server         *CloudServerDTO `json:"server"`
-	IPv4Drift      bool            `json:"ipv4_drift"`
-	IPv6Drift      bool            `json:"ipv6_drift"`
-	NodePublicIPv4 string          `json:"node_public_ipv4,omitempty"`
-	NodePublicIPv6 string          `json:"node_public_ipv6,omitempty"`
-	ErrorCode      string          `json:"error_code,omitempty"`
-	Error          string          `json:"error,omitempty"`
-}
-
-// ProviderDescriptorDTO describes a built-in or external plugin provider from the catalog.
+// ProviderDescriptorDTO describes a built-in DNS provider from the catalog.
 type ProviderDescriptorDTO struct {
 	Kind         string                  `json:"kind"`
 	Category     string                  `json:"category"`
@@ -889,24 +822,6 @@ type ProviderDescriptorDTO struct {
 	Capabilities ProviderCapabilitiesDTO `json:"capabilities"`
 	Fields       []ProviderFieldDTO      `json:"fields"`
 	NodeFields   []ProviderFieldDTO      `json:"node_fields,omitempty"`
-}
-
-// IPRotationDTO represents a resumable IP rotation state machine record.
-type IPRotationDTO struct {
-	ID         int64           `json:"id"`
-	NodeID     int64           `json:"node_id"`
-	NodeName   string          `json:"node_name"`
-	ProviderID *int64          `json:"provider_id"`
-	State      string          `json:"state"`
-	OldIPv4    string          `json:"old_ipv4"`
-	NewIPv4    string          `json:"new_ipv4"`
-	OldIPv6    string          `json:"old_ipv6"`
-	NewIPv6    string          `json:"new_ipv6"`
-	Plan       json.RawMessage `json:"plan"`
-	Rollback   json.RawMessage `json:"rollback"`
-	Error      string          `json:"error"`
-	CreatedAt  time.Time       `json:"created_at"`
-	UpdatedAt  time.Time       `json:"updated_at"`
 }
 
 // AuditDTO represents an immutable sanitized audit log entry.
@@ -937,6 +852,10 @@ func NodeToDTO(n store.Node) NodeDTO {
 	coreType, configMode, clientTransport, transitTransport, connMode := normalizeNodeDTODefaults(n)
 	lastCoreVersion, lastXrayVersion := resolveNodeDTOVersions(n, coreType)
 	coreConfigured := coreType != core.CoreTypeNone
+	detV4 := strings.TrimSpace(n.DetectedIPv4)
+	detV6 := strings.TrimSpace(n.DetectedIPv6)
+	ipv4Drift := detV4 != "" && !canonicalIPsEqual(n.PublicIPv4, detV4)
+	ipv6Drift := detV6 != "" && !canonicalIPsEqual(n.PublicIPv6, detV6)
 
 	dto := NodeDTO{
 		ID:               n.ID,
@@ -956,6 +875,12 @@ func NodeToDTO(n store.Node) NodeDTO {
 		ConfigMode:       configMode,
 		PublicIPv4:       n.PublicIPv4,
 		PublicIPv6:       n.PublicIPv6,
+		DetectedIPv4:     detV4,
+		DetectedIPv6:     detV6,
+		DetectedIPSource: strings.TrimSpace(n.DetectedIPSource),
+		DetectedIPAt:     n.DetectedIPAt,
+		IPv4Drift:        ipv4Drift,
+		IPv6Drift:        ipv6Drift,
 		PublicDomain:     n.PublicDomain,
 		PublishIPv6:      n.PublishIPv6,
 		WGIP:             n.WGIP,
@@ -972,8 +897,6 @@ func NodeToDTO(n store.Node) NodeDTO {
 		HostLabelBase:    n.HostLabelBase,
 		ClientTransport:  clientTransport,
 		TransitTransport: transitTransport,
-		IPProviderID:     cloneInt64Ptr(n.IPProviderID),
-		IPProviderMeta:   parseProviderMetaOrEmpty(n.IPProviderMetaJSON),
 		DNSProviderID:    cloneInt64Ptr(n.DNSProviderID),
 		DNSProviderMeta:  parseProviderMetaOrEmpty(n.DNSProviderMetaJSON),
 		Enabled:          n.Enabled,
@@ -1205,6 +1128,8 @@ func hostInfoToDTO(nodeID int64, resp *proto.HostInfoResponse) NodeHostInfoDTO {
 		Interfaces:    ifaces,
 		TCPCongestion: resp.TCPCongestion,
 		Connections:   resp.Connections,
+		DetectedIPv4:  strings.TrimSpace(resp.DetectedIPv4),
+		DetectedIPv6:  strings.TrimSpace(resp.DetectedIPv6),
 	}
 }
 
@@ -1402,25 +1327,6 @@ func ipCheckToDTO(c store.IPCheck, nodeNames map[int64]string) IPCheckDTO {
 	}
 }
 
-func ipRotationToDTO(r store.IPRotation, nodeNames map[int64]string) IPRotationDTO {
-	return IPRotationDTO{
-		ID:         r.ID,
-		NodeID:     r.NodeID,
-		NodeName:   nodeNames[r.NodeID],
-		ProviderID: r.ProviderID,
-		State:      r.State,
-		OldIPv4:    r.OldIPv4,
-		NewIPv4:    r.NewIPv4,
-		OldIPv6:    r.OldIPv6,
-		NewIPv6:    r.NewIPv6,
-		Plan:       rawJSONObjectOrEmpty(r.PlanJSON),
-		Rollback:   rawJSONObjectOrEmpty(r.RollbackJSON),
-		Error:      r.Error,
-		CreatedAt:  r.CreatedAt,
-		UpdatedAt:  r.UpdatedAt,
-	}
-}
-
 func auditToDTO(a store.AuditLog) AuditDTO {
 	return AuditDTO{
 		ID:         a.ID,
@@ -1433,53 +1339,15 @@ func auditToDTO(a store.AuditLog) AuditDTO {
 	}
 }
 
-func providerCategory(kind string) string {
-	switch kind {
-	case ipmgmt.ProviderKindCloudflare:
-		return "dns"
-	default:
-		return "vm"
-	}
+func providerCategory(_ string) string {
+	return string(ipmgmt.CategoryDNS)
 }
 
 func capabilitiesToDTO(c ipmgmt.Capabilities) ProviderCapabilitiesDTO {
-	var flow []string
-	if len(c.RotationFlow) > 0 {
-		flow = slices.Clone(c.RotationFlow)
-	}
 	return ProviderCapabilitiesDTO{
-		CanAllocateIP:      c.CanAllocateIP,
-		CanManageDNS:       c.CanManageDNS,
-		CanManageTXT:       c.CanManageTXT,
-		RequiresManualIP:   c.RequiresManualIP,
-		CanRotateIP:        c.CanRotateIP,
-		CanRebootServer:    c.CanRebootServer,
-		CanDiscoverServers: c.CanDiscoverServers,
-		RotationFlow:       flow,
+		CanManageDNS: c.CanManageDNS,
+		CanManageTXT: c.CanManageTXT,
 	}
-}
-
-func cloudServerToDTO(s ipmgmt.CloudServer) CloudServerDTO {
-	return CloudServerDTO{
-		ID:            s.ID,
-		Name:          s.Name,
-		Status:        s.Status,
-		Datacenter:    s.Datacenter,
-		Location:      s.Location,
-		ServerType:    s.ServerType,
-		PublicIPv4:    s.PublicIPv4,
-		PublicIPv6:    s.PublicIPv6,
-		PrimaryIPv4ID: s.PrimaryIPv4ID,
-		PrimaryIPv6ID: s.PrimaryIPv6ID,
-	}
-}
-
-func cloudServersToDTO(in []ipmgmt.CloudServer) []CloudServerDTO {
-	out := make([]CloudServerDTO, len(in))
-	for i, s := range in {
-		out[i] = cloudServerToDTO(s)
-	}
-	return out
 }
 
 func dnsZonesToDTO(in []ipmgmt.DNSZone) []ProviderZoneDTO {

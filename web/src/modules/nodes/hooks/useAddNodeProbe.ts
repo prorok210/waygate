@@ -10,8 +10,8 @@ import { validateAgentAddr } from '../model/nodeValidation';
 
 export type ProbeAutoFilledField = 'publicIpv4' | 'publicIpv6' | 'wgIp';
 
-export function useAddNodeProbe(params: { form: AnyFormApi; isIpLockedByProvider: boolean }) {
-  const { form, isIpLockedByProvider } = params;
+export function useAddNodeProbe(params: { form: AnyFormApi }) {
+  const { form } = params;
   const { t } = useI18n();
   const [probeResult, setProbeResult] = useState<AgentProbeResponse | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
@@ -28,7 +28,7 @@ export function useAddNodeProbe(params: { form: AnyFormApi; isIpLockedByProvider
       const filled: ProbeAutoFilledField[] = [];
       let preserved = false;
 
-      if (!isIpLockedByProvider && res.detected_ipv4) {
+      if (res.detected_ipv4) {
         if (!current.publicIpv4.trim()) {
           form.setFieldValue('publicIpv4', res.detected_ipv4);
           filled.push('publicIpv4');
@@ -36,7 +36,7 @@ export function useAddNodeProbe(params: { form: AnyFormApi; isIpLockedByProvider
           preserved = true;
         }
       }
-      if (!isIpLockedByProvider && res.detected_ipv6) {
+      if (res.detected_ipv6) {
         if (!current.publicIpv6.trim()) {
           form.setFieldValue('publicIpv6', res.detected_ipv6);
           filled.push('publicIpv6');

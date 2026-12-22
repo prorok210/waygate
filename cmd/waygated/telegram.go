@@ -19,10 +19,10 @@ var (
 // reloadableTelegramManager safely manages a hot-reloadable notify.TelegramBot,
 // draining any previous polling goroutine before activating a new bot instance.
 type reloadableTelegramManager struct {
-	statusProvider  notify.StatusProvider
-	controlProvider notify.ControlProvider
-	pollTimeout     time.Duration
-	onError         func(error)
+	statusProvider notify.StatusProvider
+	alertMuter     notify.AlertMuter
+	pollTimeout    time.Duration
+	onError        func(error)
 
 	reloadMu sync.Mutex
 	mu       sync.RWMutex
@@ -41,8 +41,8 @@ func newReloadableTelegramManager(statusProvider notify.StatusProvider, pollTime
 	}
 }
 
-// SetControlProvider attaches ctrl to the active TelegramBot and preserves it across reloads.
-func (m *reloadableTelegramManager) SetControlProvider(ctrl notify.ControlProvider) {
+// SetAlertMuter attaches muter to the active TelegramBot and preserves it across reloads.
+func (m *reloadableTelegramManager) SetAlertMuter(muter notify.AlertMuter) {
 	if m == nil {
 		return
 	}
@@ -50,12 +50,12 @@ func (m *reloadableTelegramManager) SetControlProvider(ctrl notify.ControlProvid
 	defer m.reloadMu.Unlock()
 
 	m.mu.Lock()
-	m.controlProvider = ctrl
+	m.alertMuter = muter
 	cur := m.current
 	m.mu.Unlock()
 
 	if cur != nil {
-		cur.SetControlProvider(ctrl)
+		cur.SetAlertMuter(muter)
 	}
 }
 
@@ -64,7 +64,7 @@ func (m *reloadableTelegramManager) buildBot(cfg server.TelegramRuntimeConfig) (
 		return nil, nil
 	}
 	m.mu.RLock()
-	ctrl := m.controlProvider
+	muter := m.alertMuter
 	m.mu.RUnlock()
 
 	bot, err := notify.NewTelegramBot(notify.TelegramConfig{
@@ -73,10 +73,9 @@ func (m *reloadableTelegramManager) buildBot(cfg server.TelegramRuntimeConfig) (
 		AllowLoopbackHTTP: cfg.AllowLoopbackHTTP,
 		AllowedChatIDs:    cfg.AllowedChatIDs,
 		AllowedUserIDs:    cfg.AllowedUserIDs,
-		AllowMutations:    cfg.AllowMutations,
 		PollTimeout:       m.pollTimeout,
 		OnError:           m.onError,
-		Control:           ctrl,
+		AlertMuter:        muter,
 	}, m.statusProvider)
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init telegram bot: %w", err)

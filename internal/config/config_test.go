@@ -760,34 +760,6 @@ func TestSubPageTemplateFileValidationAndLoading(t *testing.T) {
 	}
 }
 
-func TestProvidersDirValidationAndEnvOverride(t *testing.T) {
-	dir := t.TempDir()
-	providersPath := filepath.Join(dir, "providers.d")
-
-	cfg, err := LoadWithEnv("", envWithTestDB(map[string]string{
-		"WAYGATE_PROVIDERS_DIR": providersPath + "/",
-	}))
-	require.NoError(t, err)
-	assert.Equal(t, filepath.Clean(providersPath), cfg.ProvidersDir)
-	assert.Contains(t, cfg.String(), "ProvidersDir:")
-
-	var logBuf bytes.Buffer
-	slog.New(slog.NewTextHandler(&logBuf, nil)).Info("cfg", "config", cfg)
-	assert.Contains(t, logBuf.String(), "providers_dir=")
-
-	jsonCfgPath := filepath.Join(dir, "providers-dir.json")
-	require.NoError(t, os.WriteFile(jsonCfgPath, []byte(fmt.Sprintf(`{"providers_dir": %q}`, providersPath)), 0o600))
-	fromJSON, err := LoadWithEnv(jsonCfgPath, envWithTestDB(nil))
-	require.NoError(t, err)
-	assert.Equal(t, filepath.Clean(providersPath), fromJSON.ProvidersDir)
-
-	for _, bad := range []string{"/tmp/bad\x00dir", "/tmp/bad\ndir", " /tmp/leading-space", "/tmp/trailing-space "} {
-		c := defaultValidConfig()
-		c.ProvidersDir = bad
-		require.ErrorIs(t, c.Validate(), ErrInvalidConfig, "bad providers_dir=%q", bad)
-	}
-}
-
 func TestSecurityWebhookConfigValidationAndRedaction(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.Chmod(dir, 0o700))
@@ -1124,4 +1096,43 @@ func TestAgentTunnelConfigValidationAndEnv(t *testing.T) {
 		c.AgentTunnelPublicURL = badURL
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad AgentTunnelPublicURL=%q", badURL)
 	}
+}
+
+func TestLegacyRemovedConfigFieldsIgnoredOnDecode(t *testing.T) {
+	dir := t.TempDir()
+	noEnv := func(string) (string, bool) { return "", false }
+
+	// Existing waygated.json files containing removed providers_dir and telegram.allow_mutations
+	// must continue booting cleanly after upgrade without enabling removed features.
+	legacyCfgPath := filepath.Join(dir, "waygated-legacy.json")
+	legacyJSON := `{
+		"data_dir": "/var/lib/waygate",
+		"database": {
+			"url": "postgres://waygate:waygate@127.0.0.1:5432/waygate?sslmode=disable"
+		},
+		"providers_dir": "/var/lib/waygate/providers",
+		"telegram": {
+			"enabled": false,
+			"allow_mutations": true
+		}
+	}`
+	require.NoError(t, os.WriteFile(legacyCfgPath, []byte(legacyJSON), 0o600))
+
+	cfg, err := LoadWithEnv(legacyCfgPath, noEnv)
+	require.NoError(t, err)
+	assert.Equal(t, "/var/lib/waygate", cfg.DataDir)
+	assert.False(t, cfg.Telegram.Enabled)
+
+	// DisallowUnknownFields remains enforced for genuinely unknown keys.
+	unknownCfgPath := filepath.Join(dir, "waygated-unknown.json")
+	unknownJSON := `{
+		"database": {
+			"url": "postgres://waygate:waygate@127.0.0.1:5432/waygate?sslmode=disable"
+		},
+		"providers_dir": "/var/lib/waygate/providers",
+		"unknown_key": true
+	}`
+	require.NoError(t, os.WriteFile(unknownCfgPath, []byte(unknownJSON), 0o600))
+	_, err = LoadWithEnv(unknownCfgPath, noEnv)
+	require.ErrorIs(t, err, ErrInvalidConfig)
 }

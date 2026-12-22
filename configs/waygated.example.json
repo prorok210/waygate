@@ -9,7 +9,6 @@
     "connect_timeout_sec": 10,
     "auto_migrate": true
   },
-  "providers_dir": "",
   "admin_listen": "127.0.0.1:8090",
   "sub_listen": "127.0.0.1:8091",
   "agent_tunnel_listen": "127.0.0.1:9443",
@@ -38,7 +37,6 @@
     "bot_token_file": "/etc/waygate/telegram.token",
     "allowed_chat_ids": [],
     "allowed_user_ids": [],
-    "allow_mutations": false,
     "api_base_url": "https://api.telegram.org"
   },
   "security_webhook": {

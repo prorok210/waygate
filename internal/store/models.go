@@ -34,6 +34,11 @@ const (
 	NodeConnectionModeDirect = "direct"
 	// NodeConnectionModeReverse identifies outbound agent -> CP reverse-tunnel nodes.
 	NodeConnectionModeReverse = "reverse"
+
+	// NodeDetectedIPSourceHostInterface identifies public IPs detected from host network interfaces.
+	NodeDetectedIPSourceHostInterface = "host_interface"
+	// NodeDetectedIPSourceTunnelPeer identifies a public IP observed from the agent's reverse-tunnel TCP peer.
+	NodeDetectedIPSourceTunnelPeer = "tunnel_peer"
 )
 
 // Node represents a row in the nodes table.
@@ -46,6 +51,10 @@ type Node struct {
 	AgentAddr            string
 	PublicIPv4           string
 	PublicIPv6           string
+	DetectedIPv4         string
+	DetectedIPv6         string
+	DetectedIPSource     string // "" | "host_interface" | "tunnel_peer"
+	DetectedIPAt         *time.Time
 	PublicDomain         string
 	PublishIPv6          bool
 	WGIP                 string
@@ -70,8 +79,6 @@ type Node struct {
 	RealityPublicKey     string
 	RealityShortID       string
 	HostLabelBase        string
-	IPProviderID         *int64
-	IPProviderMetaJSON   string
 	DNSProviderID        *int64
 	DNSProviderMetaJSON  string
 	Enabled              bool
@@ -104,6 +111,10 @@ type NodeRuntimeStatus struct {
 	CoreRunning         bool
 	TrafficStatsMode    string
 	HasTrafficStatsMode bool
+	DetectedIPv4        string
+	DetectedIPv6        string
+	DetectedIPSource    string // "" | "host_interface" | "tunnel_peer"
+	HasDetectedIPs      bool
 }
 
 // User represents a row in the users table (person/account).
@@ -285,31 +296,14 @@ type IPCheck struct {
 type Provider struct {
 	ID             int64
 	Name           string
-	Kind           string // built-in or external plugin kind
-	Category       string // "vm" | "dns"
+	Kind           string // built-in DNS provider kind (e.g. "cloudflare")
+	Category       string // "dns"
 	ConfigEnc      string
 	LastTestOK     *bool
 	LastTestAt     *time.Time
 	LastTestDetail string
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
-}
-
-// IPRotation represents a row in the ip_rotations table.
-type IPRotation struct {
-	ID           int64
-	NodeID       int64
-	ProviderID   *int64
-	State        string // "planned" | "gated" | "cutting_over" | "verifying" | "completed" | "rolling_back" | "rolled_back" | "failed"
-	OldIPv4      string
-	NewIPv4      string
-	OldIPv6      string
-	NewIPv6      string
-	PlanJSON     string
-	RollbackJSON string
-	Error        string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
 }
 
 // AuditLog represents a row in the audit_log table.
@@ -433,8 +427,6 @@ type NodeJoinToken struct {
 	PublicIPv4          string
 	PublicIPv6          string
 	Enabled             *bool // nil defaults to true on create
-	IPProviderID        *int64
-	IPProviderMetaJSON  string
 	DNSProviderID       *int64
 	DNSProviderMetaJSON string
 	CreatedBy           string

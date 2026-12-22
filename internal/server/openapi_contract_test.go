@@ -325,8 +325,8 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 	t.Run("Mirrors", func(t *testing.T) {
 		testOpenAPIMirrors(t, h)
 	})
-	t.Run("IPProvidersAndRotations", func(t *testing.T) {
-		testOpenAPIIPProvidersAndRotations(t, h)
+	t.Run("DNSProvidersAndIPChecks", func(t *testing.T) {
+		testOpenAPIDNSProvidersAndIPChecks(t, h)
 	})
 	t.Run("AdminsAndSettings", func(t *testing.T) {
 		testOpenAPIAdminsAndSettings(t, h)
@@ -556,18 +556,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodGet, "/api/v1/node-join-tokens", nil, sess, http.StatusOK)
 	h.do(env, http.MethodDelete, "/api/v1/node-join-tokens/"+strconv.FormatInt(jtResp.ID, 10), nil, sess, http.StatusOK)
 
-	// Create VM and DNS providers for node-binding contract validation.
-	vmProvRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
-		"name": "contract-vm-prov",
-		"kind": "sprintbox",
-		"config": map[string]any{
-			"auth_login": "a123456",
-			"auth_key":   "sb-contract-key-value",
-		},
-	}, sess, http.StatusCreated)
-	var vmProv ProviderDTO
-	require.NoError(t, json.Unmarshal(vmProvRec.Body.Bytes(), &vmProv))
-
+	// Create DNS provider for node-binding contract validation.
 	dnsProvRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "contract-dns-prov",
 		"kind": "cloudflare",
@@ -588,8 +577,6 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		"public_ipv4":       "198.51.100.70",
 		"public_ipv6":       "2001:db8::70",
 		"enabled":           false,
-		"ip_provider_id":    vmProv.ID,
-		"ip_provider_meta":  map[string]any{"server_id": "srv-preset-1"},
 		"dns_provider_id":   dnsProv.ID,
 		"dns_provider_meta": map[string]any{"record_name": "preset.example.com"},
 	}, sess, http.StatusCreated)
@@ -644,8 +631,6 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		"host_label_base":     "Edge",
 		"client_transport":    "xhttp",
 		"transit_transport":   "xhttp",
-		"ip_provider_id":      vmProv.ID,
-		"ip_provider_meta":    map[string]any{"server_id": "srv-1", "location": "fsn1"},
 		"dns_provider_id":     dnsProv.ID,
 		"dns_provider_meta":   map[string]any{"record_name": "edge1.example.com"},
 		"enabled":             true,
@@ -653,8 +638,8 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	var node1 NodeDTO
 	require.NoError(t, json.Unmarshal(node1Rec.Body.Bytes(), &node1))
 	assert.Equal(t, "edge1.example.com", node1.PublicDomain)
-	require.NotNil(t, node1.IPProviderID)
-	assert.Equal(t, vmProv.ID, *node1.IPProviderID)
+	require.NotNil(t, node1.DNSProviderID)
+	assert.Equal(t, dnsProv.ID, *node1.DNSProviderID)
 
 	node2Rec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
 		"name":              "contract-node-2",
@@ -676,18 +661,18 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodGet, "/api/v1/nodes", nil, sess, http.StatusOK)
 	h.do(env, http.MethodGet, "/api/v1/nodes?enabled=true", nil, sess, http.StatusOK)
 
-	// PATCH /api/v1/nodes/{id} (including setting and clearing provider bindings; no silent SyncNode)
+	// PATCH /api/v1/nodes/{id} (including setting and clearing DNS provider bindings; no silent SyncNode)
 	node1IDStr := strconv.FormatInt(node1.ID, 10)
 	node2IDStr := strconv.FormatInt(node2.ID, 10)
 	h.do(env, http.MethodPatch, "/api/v1/nodes/"+node2IDStr, map[string]any{
 		"public_domain":     "edge2.example.com",
 		"host_label_base":   "Edge-Updated",
 		"transit_transport": "xhttp",
-		"ip_provider_id":    vmProv.ID,
+		"dns_provider_id":   dnsProv.ID,
 	}, sess, http.StatusOK)
 	h.do(env, http.MethodPatch, "/api/v1/nodes/"+node2IDStr, map[string]any{
-		"ip_provider_id":   nil,
-		"ip_provider_meta": map[string]any{},
+		"dns_provider_id":   nil,
+		"dns_provider_meta": map[string]any{},
 	}, sess, http.StatusOK)
 
 	// GET /api/v1/nodes/{id}/detail
@@ -706,38 +691,12 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		Memory:        proto.HostMemoryInfo{RAMTotalBytes: 2 << 30, RAMUsedBytes: 1 << 30, RAMAvailBytes: 1 << 30},
 		Disks:         []proto.HostDiskInfo{{Mountpoint: "/", Device: "/dev/sda1", FSType: "ext4", TotalBytes: 20 << 30, UsedBytes: 5 << 30, AvailBytes: 15 << 30, UsedPct: 25.0}},
 		Interfaces:    []proto.HostInterfaceInfo{{Name: "eth0", IPv4: []string{"198.51.100.10"}, IPv6: []string{"2001:db8::10"}, MTU: 1500, State: "up"}},
+		DetectedIPv4:  "198.51.100.10",
+		DetectedIPv6:  "2001:db8::10",
 		TCPCongestion: "bbr",
 		Connections:   proto.HostConnectionsInfo{TCP: 12, UDP: 4, Total: 16},
 	}, nil).Once()
 	h.do(env, http.MethodGet, "/api/v1/nodes/"+node1IDStr+"/hostinfo", nil, sess, http.StatusOK)
-
-	// POST /api/v1/nodes/{id}/rotate-ip
-	rotatedNode := node1
-	rotatedNode.PublicIPv4 = "203.0.113.55"
-	ipSvc.EXPECT().RotateNodeIP(mock.Anything, mock.Anything, node1.ID, "ipv4").Return(&NodeRotateIPResponse{
-		OK:             true,
-		NodeID:         node1.ID,
-		Family:         "ipv4",
-		OldIP:          "198.51.100.10",
-		NewIP:          "203.0.113.55",
-		StepsCompleted: []string{"poweroff", "unassign_primary_ip", "delete_primary_ip", "create_primary_ip", "assign_primary_ip", "poweron"},
-		DNSUpdated:     true,
-		DNSDomain:      "edge1.example.com",
-		Reconciled:     true,
-		Node:           rotatedNode,
-	}, nil).Once()
-	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/rotate-ip", map[string]any{"family": "ipv4"}, sess, http.StatusOK)
-
-	// POST /api/v1/nodes/{id}/reboot
-	ipSvc.EXPECT().RebootNode(mock.Anything, mock.Anything, node1.ID).Return(&NodeRebootResponse{
-		OK:       true,
-		NodeID:   node1.ID,
-		ServerID: "srv-1",
-		ActionID: "act-42",
-		Status:   "running",
-		Rebooted: true,
-	}, nil).Once()
-	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/reboot", nil, sess, http.StatusOK)
 
 	// POST /api/v1/nodes/{id}/dns/sync
 	ipSvc.EXPECT().SyncNodeDNS(mock.Anything, mock.Anything, node1.ID).Return(&NodeDNSSyncResponse{
@@ -1018,7 +977,6 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	// DELETE /api/v1/nodes/{id}
 	h.do(env, http.MethodDelete, "/api/v1/nodes/"+node2IDStr, nil, sess, http.StatusOK)
 	h.do(env, http.MethodDelete, "/api/v1/nodes/"+node1IDStr, nil, sess, http.StatusOK)
-	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(vmProv.ID, 10), nil, sess, http.StatusOK)
 	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(dnsProv.ID, 10), nil, sess, http.StatusOK)
 }
 
@@ -1330,15 +1288,35 @@ func testOpenAPIMetricsAndAlerts(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodDelete, "/api/v1/alerts/rules/"+ruleIDStr, nil, sess, http.StatusOK)
 }
 
-func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
+func testOpenAPIDNSProvidersAndIPChecks(t *testing.T, h *contractHarness) {
 	t.Helper()
-	reg := ipmgmt.NewRegistry()
-	require.NoError(t, reg.LoadPluginsDir(context.Background(), sharedServerPluginsDir(t)))
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/user/tokens/verify":
+			_, _ = w.Write([]byte(`{"success":true,"errors":[],"result":{"id":"tok","status":"active"}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/zones":
+			_, _ = w.Write([]byte(`{"success":true,"errors":[],"result":[{"id":"zone-contract-001","name":"example.com","status":"active"}]}`))
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/zones/"):
+			zoneID := strings.TrimPrefix(r.URL.Path, "/zones/")
+			_, _ = w.Write([]byte(`{"success":true,"errors":[],"result":{"id":"` + zoneID + `","name":"example.com","status":"active"}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer ts.Close()
 
+	reg := ipmgmt.NewRegistry()
 	mockIP := NewMockIPService(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.IP = mockIP
 		cfg.ProviderCatalog = reg
+		cfg.ProviderResolver = testHTTPProviderResolver{
+			cipher:  cfg.Cipher,
+			catalog: reg,
+			baseURL: ts.URL,
+			client:  ts.Client(),
+		}
 	})
 	sess := env.fastLogin(t)
 	ctx := context.Background()
@@ -1347,76 +1325,14 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	catRec := h.do(env, http.MethodGet, "/api/v1/providers/catalog", nil, sess, http.StatusOK)
 	var catResp ListEnvelope[ProviderDescriptorDTO]
 	require.NoError(t, json.Unmarshal(catRec.Body.Bytes(), &catResp))
-	assert.GreaterOrEqual(t, len(catResp.Items), 4)
-	for _, desc := range catResp.Items {
-		if desc.Kind == "hetzner" || desc.Kind == "sprintbox" || desc.Kind == "webdock" || desc.Kind == "example-vm" {
-			assert.True(t, desc.Capabilities.CanDiscoverServers, "kind=%s must support discovery", desc.Kind)
-			assert.True(t, desc.Capabilities.CanRebootServer, "kind=%s must support reboot", desc.Kind)
-		}
-		if desc.Kind == "sprintbox" || desc.Kind == "webdock" {
-			assert.False(t, desc.Capabilities.CanAllocateIP)
-			assert.False(t, desc.Capabilities.CanRotateIP)
-			assert.True(t, desc.Capabilities.RequiresManualIP)
-		}
-	}
+	require.Len(t, catResp.Items, 1)
+	assert.Equal(t, "cloudflare", catResp.Items[0].Kind)
+	assert.True(t, catResp.Items[0].Capabilities.CanManageDNS)
+	assert.True(t, catResp.Items[0].Capabilities.CanManageTXT)
 
-	h.do(env, http.MethodGet, "/api/v1/providers/catalog?category=vm", nil, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/providers/catalog?category=dns", nil, sess, http.StatusOK)
 
-	// POST /api/v1/providers (external plugin provider)
-	pluginProvRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
-		"name": "contract-plugin-vm",
-		"kind": "example-vm",
-		"config": map[string]string{
-			"api_token": "example-plugin-contract-token",
-			"region":    "eu-central",
-		},
-	}, sess, http.StatusCreated)
-	var pluginProv ProviderDTO
-	require.NoError(t, json.Unmarshal(pluginProvRec.Body.Bytes(), &pluginProv))
-	assert.Equal(t, "example-vm", pluginProv.Kind)
-	assert.Equal(t, "vm", pluginProv.Category)
-	exerciseOpenAPIPluginProviderEditAndTest(t, h, env, sess, pluginProv)
-
-	// GET /api/v1/providers/{id}/servers
-	serversRec := h.do(env, http.MethodGet, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10)+"/servers?refresh=true", nil, sess, http.StatusOK)
-	var serversResp ProviderServersResponse
-	require.NoError(t, json.Unmarshal(serversRec.Body.Bytes(), &serversResp))
-	assert.GreaterOrEqual(t, len(serversResp.Items), 3)
-
-	node := &store.Node{
-		Name:               "ip-node-1",
-		AgentAddr:          "10.250.0.30:9223",
-		PublicIPv4:         "198.51.100.30",
-		IPProviderID:       &pluginProv.ID,
-		IPProviderMetaJSON: `{"server_id":"ex-srv-1"}`,
-		Enabled:            true,
-	}
-	require.NoError(t, env.st.CreateNode(ctx, node))
-
-	// GET /api/v1/providers/{id}/servers returns live bound_node_id & bound_node_name
-	boundServersRec := h.do(env, http.MethodGet, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10)+"/servers", nil, sess, http.StatusOK)
-	var boundServersResp ProviderServersResponse
-	require.NoError(t, json.Unmarshal(boundServersRec.Body.Bytes(), &boundServersResp))
-	require.NotEmpty(t, boundServersResp.Items)
-	require.NotNil(t, boundServersResp.Items[0].BoundNodeID)
-	assert.Equal(t, node.ID, *boundServersResp.Items[0].BoundNodeID)
-	assert.Equal(t, node.Name, boundServersResp.Items[0].BoundNodeName)
-
-	// GET /api/v1/nodes/{id}/provider-info
-	pInfoRec := h.do(env, http.MethodGet, "/api/v1/nodes/"+strconv.FormatInt(node.ID, 10)+"/provider-info", nil, sess, http.StatusOK)
-	var pInfoResp NodeProviderInfoDTO
-	require.NoError(t, json.Unmarshal(pInfoRec.Body.Bytes(), &pInfoResp))
-	assert.True(t, pInfoResp.Supported)
-	assert.True(t, pInfoResp.IPv4Drift)
-	require.NotNil(t, pInfoResp.Server)
-	assert.Equal(t, "ex-srv-1", pInfoResp.Server.ID)
-
-	node.IPProviderID = nil
-	node.IPProviderMetaJSON = "{}"
-	require.NoError(t, env.st.UpdateNode(ctx, node))
-	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(pluginProv.ID, 10), nil, sess, http.StatusOK)
-
-	// POST /api/v1/providers
+	// POST /api/v1/providers (Cloudflare DNS)
 	provRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "contract-cf",
 		"kind": "cloudflare",
@@ -1427,9 +1343,20 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	}, sess, http.StatusCreated)
 	var prov ProviderDTO
 	require.NoError(t, json.Unmarshal(provRec.Body.Bytes(), &prov))
+	assert.Equal(t, "cloudflare", prov.Kind)
+	assert.Equal(t, "dns", prov.Category)
+	exerciseOpenAPIProviderEditTestAndZones(t, h, env, sess, prov)
 
 	// GET /api/v1/providers
 	h.do(env, http.MethodGet, "/api/v1/providers?category=dns", nil, sess, http.StatusOK)
+
+	node := &store.Node{
+		Name:       "ip-node-1",
+		AgentAddr:  "10.250.0.30:9223",
+		PublicIPv4: "198.51.100.30",
+		Enabled:    true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, node))
 
 	// POST /api/v1/ip/checks/run
 	mockIP.EXPECT().RunChecks(mock.Anything, node.ID).
@@ -1454,84 +1381,28 @@ func testOpenAPIIPProvidersAndRotations(t *testing.T, h *contractHarness) {
 	// GET /api/v1/ip/checks
 	h.do(env, http.MethodGet, "/api/v1/ip/checks?node_id="+strconv.FormatInt(node.ID, 10)+"&limit=10", nil, sess, http.StatusOK)
 
-	// POST /api/v1/ip/rotations/plan
-	mockIP.EXPECT().PlanRotation(mock.Anything, "admin", mock.Anything).
-		RunAndReturn(func(callCtx context.Context, _ string, req PlanRotationRequest) (*store.IPRotation, error) {
-			rot := &store.IPRotation{
-				NodeID:       req.NodeID,
-				ProviderID:   req.ProviderID,
-				State:        "planned",
-				OldIPv4:      "198.51.100.30",
-				NewIPv4:      req.NewIPv4,
-				PlanJSON:     `{"steps":["gate","cutover","verify"]}`,
-				RollbackJSON: `{"restore_ipv4":"198.51.100.30"}`,
-			}
-			if err := env.st.CreateIPRotation(callCtx, rot); err != nil {
-				return nil, err
-			}
-			return rot, nil
-		}).Once()
-	planRec := h.do(env, http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
-		"node_id":         node.ID,
-		"dns_provider_id": prov.ID,
-		"new_ipv4":        "203.0.113.30",
-		"domain":          "exit.example.com",
-	}, sess, http.StatusCreated)
-	var rot IPRotationDTO
-	require.NoError(t, json.Unmarshal(planRec.Body.Bytes(), &rot))
-	rotIDStr := strconv.FormatInt(rot.ID, 10)
-
-	// GET /api/v1/ip/rotations
-	h.do(env, http.MethodGet, "/api/v1/ip/rotations?node_id="+strconv.FormatInt(node.ID, 10)+"&limit=10", nil, sess, http.StatusOK)
-
-	// POST /api/v1/ip/rotations/{id}/{gate,cutover,verify,rollback}
-	transition := func(state string) func(context.Context, string, int64) (*store.IPRotation, error) {
-		return func(callCtx context.Context, _ string, id int64) (*store.IPRotation, error) {
-			cur, err := env.st.GetIPRotationByID(callCtx, id)
-			if err != nil {
-				return nil, err
-			}
-			cur.State = state
-			if err := env.st.UpdateIPRotation(callCtx, cur); err != nil {
-				return nil, err
-			}
-			return cur, nil
-		}
-	}
-	mockIP.EXPECT().GateRotation(mock.Anything, "admin", rot.ID).RunAndReturn(transition("gated")).Once()
-	h.do(env, http.MethodPost, "/api/v1/ip/rotations/"+rotIDStr+"/gate", nil, sess, http.StatusOK)
-
-	mockIP.EXPECT().CutoverRotation(mock.Anything, "admin", rot.ID).RunAndReturn(transition("verifying")).Once()
-	h.do(env, http.MethodPost, "/api/v1/ip/rotations/"+rotIDStr+"/cutover", nil, sess, http.StatusOK)
-
-	mockIP.EXPECT().VerifyRotation(mock.Anything, "admin", rot.ID).RunAndReturn(transition("completed")).Once()
-	h.do(env, http.MethodPost, "/api/v1/ip/rotations/"+rotIDStr+"/verify", nil, sess, http.StatusOK)
-
-	mockIP.EXPECT().RollbackRotation(mock.Anything, "admin", rot.ID).RunAndReturn(transition("rolled_back")).Once()
-	h.do(env, http.MethodPost, "/api/v1/ip/rotations/"+rotIDStr+"/rollback", nil, sess, http.StatusOK)
-
 	// DELETE /api/v1/providers/{id}
 	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(prov.ID, 10), nil, sess, http.StatusOK)
 }
 
-func exerciseOpenAPIPluginProviderEditAndTest(
+func exerciseOpenAPIProviderEditTestAndZones(
 	t *testing.T,
 	h *contractHarness,
 	env *testEnv,
 	sess *clientSession,
-	pluginProv ProviderDTO,
+	prov ProviderDTO,
 ) {
 	t.Helper()
 
-	idStr := strconv.FormatInt(pluginProv.ID, 10)
-	candSecret := "example-plugin-candidate-token"
+	idStr := strconv.FormatInt(prov.ID, 10)
+	candSecret := "example-cf-candidate-token"
 
 	// POST /api/v1/providers/test (new candidate config)
 	testNewRec := h.do(env, http.MethodPost, "/api/v1/providers/test", map[string]any{
-		"kind": "example-vm",
+		"kind": "cloudflare",
 		"config": map[string]string{
 			"api_token": candSecret,
-			"region":    "eu-central",
+			"zone_id":   "zone-contract-001",
 		},
 	}, sess, http.StatusOK)
 	var testNewResp ProviderTestResponse
@@ -1541,54 +1412,65 @@ func exerciseOpenAPIPluginProviderEditAndTest(
 
 	// POST /api/v1/providers/test (editing existing provider while preserving stored secret)
 	testEditRec := h.do(env, http.MethodPost, "/api/v1/providers/test", map[string]any{
-		"kind":        "example-vm",
-		"provider_id": pluginProv.ID,
+		"kind":        "cloudflare",
+		"provider_id": prov.ID,
 		"config": map[string]string{
-			"region": "us-east",
+			"zone_id": "zone-contract-002",
 		},
 	}, sess, http.StatusOK)
 	var testEditResp ProviderTestResponse
 	require.NoError(t, json.Unmarshal(testEditRec.Body.Bytes(), &testEditResp))
 	assert.True(t, testEditResp.OK)
-	assertNoSecretLeak(t, "POST /providers/test edit", testEditRec.Body.String(), "example-plugin-contract-token")
+	assertNoSecretLeak(t, "POST /providers/test edit", testEditRec.Body.String(), "example-contract-token")
 
 	// PATCH /api/v1/providers/{id} (rename + update non-secret field while keeping secret)
 	patchRec := h.do(env, http.MethodPatch, "/api/v1/providers/"+idStr, map[string]any{
-		"name": "contract-plugin-vm-edited",
+		"name": "contract-cf-edited",
 		"config": map[string]string{
-			"region": "us-east",
+			"zone_id": "zone-contract-002",
 		},
 	}, sess, http.StatusOK)
 	var patched ProviderDTO
 	require.NoError(t, json.Unmarshal(patchRec.Body.Bytes(), &patched))
-	assert.Equal(t, "contract-plugin-vm-edited", patched.Name)
-	assert.Equal(t, map[string]string{"region": "us-east"}, patched.PublicConfig)
+	assert.Equal(t, "contract-cf-edited", patched.Name)
+	assert.Equal(t, map[string]string{"zone_id": "zone-contract-002"}, patched.PublicConfig)
 	assert.Contains(t, patched.ConfiguredKeys, "api_token")
-	assertNoSecretLeak(t, "PATCH /providers/{id}", patchRec.Body.String(), "example-plugin-contract-token")
+	assertNoSecretLeak(t, "PATCH /providers/{id}", patchRec.Body.String(), "example-contract-token")
 
 	// POST /api/v1/providers/{id}/test
 	testSavedRec := h.do(env, http.MethodPost, "/api/v1/providers/"+idStr+"/test", nil, sess, http.StatusOK)
 	var testSavedResp ProviderTestResponse
 	require.NoError(t, json.Unmarshal(testSavedRec.Body.Bytes(), &testSavedResp))
 	assert.True(t, testSavedResp.OK)
-	assertNoSecretLeak(t, "POST /providers/{id}/test", testSavedRec.Body.String(), "example-plugin-contract-token")
+	assertNoSecretLeak(t, "POST /providers/{id}/test", testSavedRec.Body.String(), "example-contract-token")
 
 	// POST /api/v1/providers (omitted name -> sequential auto-generated name)
 	autoNameRec := h.do(env, http.MethodPost, "/api/v1/providers", map[string]any{
-		"kind": "example-vm",
+		"kind": "cloudflare",
 		"config": map[string]string{
 			"api_token": candSecret,
-			"region":    "eu-central",
+			"zone_id":   "zone-contract-001",
 		},
 	}, sess, http.StatusCreated)
 	var autoProv ProviderDTO
 	require.NoError(t, json.Unmarshal(autoNameRec.Body.Bytes(), &autoProv))
-	assert.Equal(t, "example-vm-1", autoProv.Name)
+	assert.Equal(t, "cloudflare-1", autoProv.Name)
 	h.do(env, http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(autoProv.ID, 10), nil, sess, http.StatusOK)
 
-	// POST /api/v1/providers/zones (unsupported plugin kind validates 400 error contract)
+	// POST /api/v1/providers/zones (Cloudflare returns 200 with zones; unknown kind validates 400 error contract)
+	zonesRec := h.do(env, http.MethodPost, "/api/v1/providers/zones", map[string]any{
+		"kind": "cloudflare",
+		"config": map[string]string{
+			"api_token": candSecret,
+		},
+	}, sess, http.StatusOK)
+	var zonesResp ProviderZonesResponse
+	require.NoError(t, json.Unmarshal(zonesRec.Body.Bytes(), &zonesResp))
+	require.Len(t, zonesResp.Items, 1)
+	assert.Equal(t, "example.com", zonesResp.Items[0].Name)
+
 	h.do(env, http.MethodPost, "/api/v1/providers/zones", map[string]any{
-		"kind": "example-vm",
+		"kind": "unknown-kind",
 		"config": map[string]string{
 			"api_token": candSecret,
 		},
@@ -1675,7 +1557,6 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 		"bot_token":        "123456:" + tgTok,
 		"allowed_chat_ids": []int64{10001},
 		"allowed_user_ids": []int64{5001},
-		"allow_mutations":  false,
 		"api_base_url":     "https://api.telegram.org",
 	}, sess, http.StatusOK)
 

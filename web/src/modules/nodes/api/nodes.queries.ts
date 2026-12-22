@@ -32,11 +32,7 @@ import type {
   NodeDetailDTO,
   NodeHostInfoDTO,
   NodeListResponse,
-  NodeProviderInfoDTO,
-  NodeRebootResponse,
   NodeRestartResponse,
-  NodeRotateIPRequest,
-  NodeRotateIPResponse,
   NodeSyncResponse,
   NodeTLSCertDTO,
   ListNodeTLSCertsResponse,
@@ -57,7 +53,6 @@ export const nodesKeys = {
   list: (enabled?: boolean) => keys.of('list', { enabled }),
   detail: (id: number) => keys.of('detail', id),
   hostinfo: (id: number) => keys.of('hostinfo', id),
-  providerInfo: (id: number) => keys.of('providerInfo', id),
   configAll: (id: number) => keys.of('config', id),
   config: (id: number, revealSecrets: boolean) => keys.of('config', id, { revealSecrets }),
   tlsCerts: (id: number) => keys.of('tlsCerts', id),
@@ -112,14 +107,9 @@ export const nodesApi = {
     apiClient.get<NodeDetailDTO>(`/api/v1/nodes/${id}/detail`, options),
   hostinfo: (id: number, options?: RequestOptions) =>
     apiClient.get<NodeHostInfoDTO>(`/api/v1/nodes/${id}/hostinfo`, options),
-  providerInfo: (id: number, options?: RequestOptions) =>
-    apiClient.get<NodeProviderInfoDTO>(`/api/v1/nodes/${id}/provider-info`, options),
   sync: (id: number) => apiClient.post<NodeSyncResponse>(`/api/v1/nodes/${id}/sync`),
   syncDns: (id: number) => apiClient.post<NodeDNSSyncResponse>(`/api/v1/nodes/${id}/dns/sync`),
   restart: (id: number) => apiClient.post<NodeRestartResponse>(`/api/v1/nodes/${id}/restart`),
-  reboot: (id: number) => apiClient.post<NodeRebootResponse>(`/api/v1/nodes/${id}/reboot`),
-  rotateIp: (id: number, body: NodeRotateIPRequest) =>
-    apiClient.post<NodeRotateIPResponse>(`/api/v1/nodes/${id}/rotate-ip`, body),
   getConfig: (id: number, revealSecrets = false, options?: RequestOptions) =>
     revealSecrets
       ? apiClient.post<NodeConfigSnapshotDTO>(`/api/v1/nodes/${id}/config/reveal-secrets`, {}, options)
@@ -183,11 +173,6 @@ export const nodesQueries = {
     queryOptions({
       queryKey: nodesKeys.hostinfo(id),
       queryFn: ({ signal }) => nodesApi.hostinfo(id, { signal }),
-    }),
-  providerInfo: (id: number) =>
-    queryOptions({
-      queryKey: nodesKeys.providerInfo(id),
-      queryFn: ({ signal }) => nodesApi.providerInfo(id, { signal }),
     }),
   config: (id: number, revealSecrets = false) =>
     queryOptions({

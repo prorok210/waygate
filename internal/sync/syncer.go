@@ -138,6 +138,10 @@ type SyncerConfig struct {
 	// OnNodeStatus is an optional hook invoked when node config sync, restart,
 	// transport error, or live user sync error state changes.
 	OnNodeStatus func(ctx context.Context, update NodeStatusUpdate)
+	// TunnelPeerIP optionally returns the remote peer IP address observed for a
+	// reverse-tunnel node's active session as a fallback when host interfaces do
+	// not directly carry a public IP (e.g. NAT-ed cloud VMs).
+	TunnelPeerIP func(nodeID int64) string
 	// Logger optionally receives structured reconcile error logs; defaults to slog.Default().
 	Logger *slog.Logger
 }
@@ -175,6 +179,7 @@ type ClusterSyncer struct {
 	coreDefaultsFunc       func() CoreDefaults
 	resolveIPs             func(ctx context.Context, host string) ([]netip.Addr, error)
 	onNodeStatus           func(ctx context.Context, update NodeStatusUpdate)
+	tunnelPeerIP           func(nodeID int64) string
 	logger                 *slog.Logger
 	tlsCertMgr             *NodeTLSCertManager
 
@@ -252,6 +257,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		coreDefaultsFunc:       cfg.CoreDefaultsFunc,
 		resolveIPs:             cfg.ResolveIPs,
 		onNodeStatus:           cfg.OnNodeStatus,
+		tunnelPeerIP:           cfg.TunnelPeerIP,
 		logger:                 cfg.Logger,
 		appliedNodes:           make(map[int64]nodeAppliedConfig),
 		completedInstallJobs:   make(map[int64]string),
@@ -905,15 +911,70 @@ func (s *ClusterSyncer) fetchNodeHealth(ctx context.Context, node store.Node, op
 	return client, health, nil
 }
 
+func validateReportedPublicIP(raw, family string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	addr, err := ipmgmt.ValidatePublicIPFamily(trimmed, family)
+	if err != nil {
+		return ""
+	}
+	return addr.String()
+}
+
+func (s *ClusterSyncer) resolveReportedDetectedIPs(nodeID int64, health *proto.HealthResponse) (ipv4, ipv6, source string, ok bool) {
+	if health != nil {
+		ipv4 = validateReportedPublicIP(health.DetectedIPv4, ipmgmt.FamilyIPv4)
+		ipv6 = validateReportedPublicIP(health.DetectedIPv6, ipmgmt.FamilyIPv6)
+		if ipv4 != "" || ipv6 != "" {
+			source = store.NodeDetectedIPSourceHostInterface
+		}
+	}
+	if ipv4 != "" && ipv6 != "" {
+		return ipv4, ipv6, source, true
+	}
+	s.applyTunnelPeerFallback(nodeID, &ipv4, &ipv6, &source)
+	return ipv4, ipv6, source, source != ""
+}
+
+func (s *ClusterSyncer) applyTunnelPeerFallback(nodeID int64, ipv4, ipv6, source *string) {
+	if s == nil || s.tunnelPeerIP == nil || nodeID <= 0 {
+		return
+	}
+	peerRaw := strings.TrimSpace(s.tunnelPeerIP(nodeID))
+	if peerRaw == "" {
+		return
+	}
+	addr, family, err := ipmgmt.ValidatePublicIP(peerRaw)
+	if err != nil {
+		return
+	}
+	switch {
+	case family == ipmgmt.FamilyIPv4 && *ipv4 == "":
+		*ipv4 = addr.String()
+	case family == ipmgmt.FamilyIPv6 && *ipv6 == "":
+		*ipv6 = addr.String()
+	default:
+		return
+	}
+	if *source == "" {
+		*source = store.NodeDetectedIPSourceTunnelPeer
+	}
+}
+
 func (s *ClusterSyncer) maybePersistNodeInstalledCores(ctx context.Context, node store.Node, health *proto.HealthResponse) {
-	if s == nil || s.store == nil || node.ID <= 0 || health == nil || len(health.InstalledCores) == 0 {
+	if s == nil || s.store == nil || node.ID <= 0 || health == nil {
 		return
 	}
 	installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores)
-	if !hasInstalled {
-		return
-	}
-	if canonicalJSONForHash(installedJSON) == canonicalJSONForHash(node.InstalledCoresJSON) {
+	coresChanged := hasInstalled && canonicalJSONForHash(installedJSON) != canonicalJSONForHash(node.InstalledCoresJSON)
+
+	detV4, detV6, detSource, hasDetected := s.resolveReportedDetectedIPs(node.ID, health)
+	ipChanged := hasDetected && (detV4 != node.DetectedIPv4 || detV6 != node.DetectedIPv6 || detSource != node.DetectedIPSource ||
+		(node.PublicIPv4 == "" && detV4 != "") || (node.PublicIPv6 == "" && detV6 != ""))
+
+	if !coresChanged && !ipChanged {
 		return
 	}
 	ver := firstNonEmpty(healthCoreVersion(health), node.LastCoreVersion, node.LastXrayVersion)
@@ -925,8 +986,12 @@ func (s *ClusterSyncer) maybePersistNodeInstalledCores(ctx context.Context, node
 		LastCoreVersion:    ver,
 		ObservedConfigHash: observedHash,
 		InstalledCoresJSON: installedJSON,
-		HasInstalledCores:  true,
+		HasInstalledCores:  coresChanged,
 		CoreRunning:        healthCoreRunning(health, normalizeNodeCoreType(node.CoreType)),
+		DetectedIPv4:       detV4,
+		DetectedIPv6:       detV6,
+		DetectedIPSource:   detSource,
+		HasDetectedIPs:     hasDetected,
 	})
 }
 
@@ -1853,6 +1918,7 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 	installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores)
 	agentVersion := strings.TrimSpace(health.AgentVersion)
 	statsMode, hasStatsMode := normalizeReportedTrafficStatsMode(coreUnconfigured, health, mresp)
+	detV4, detV6, detSource, hasDetected := s.resolveReportedDetectedIPs(node.ID, health)
 	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
 		LastSeenAt:          now,
 		AgentVersion:        agentVersion,
@@ -1864,6 +1930,10 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 		CoreRunning:         coreRunning,
 		TrafficStatsMode:    statsMode,
 		HasTrafficStatsMode: hasStatsMode,
+		DetectedIPv4:        detV4,
+		DetectedIPv6:        detV6,
+		DetectedIPSource:    detSource,
+		HasDetectedIPs:      hasDetected,
 	})
 
 	traffic, activeUsers, trafficSnap, onlineIPs, err := s.collectSnapshotTrafficAndOnlineIPs(

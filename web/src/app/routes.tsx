@@ -215,14 +215,9 @@ export function IPLifecycleRedirectRoute() {
     return null;
   }
   const nodeIdParam = searchParams.get('node_id');
-  const rotationParam = searchParams.get('rotation');
 
   if (nodeIdParam && /^\d+$/.test(nodeIdParam)) {
-    const nextParams = new URLSearchParams({ tab: 'ip' });
-    if (rotationParam && /^\d+$/.test(rotationParam)) {
-      nextParams.set('rotation', rotationParam);
-    }
-    return <RouterRedirect to={`/nodes/${nodeIdParam}?${nextParams.toString()}`} replace />;
+    return <RouterRedirect to={`/nodes/${nodeIdParam}?tab=ip`} replace />;
   }
 
   return <RouterRedirect to="/nodes" replace />;

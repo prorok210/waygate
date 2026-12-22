@@ -16,13 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
-	"github.com/prorok210/waygate/internal/notify"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/service/chains"
 	"github.com/prorok210/waygate/internal/store"
@@ -317,43 +315,4 @@ func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
 		return nil
 	})
 	_ = ctx
-}
-
-func TestTelegramBuildChainDetailPolymorphicHops(t *testing.T) {
-	ctx := context.Background()
-	factory := &scriptedAgentFactory{}
-	st, box, gwSvc, _ := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
-
-	n1 := seedTestAdapterNode(t, st, box, "edge-tg", "127.0.0.1:19331", "198.51.100.1", "10.250.0.1")
-	n2 := seedTestAdapterNode(t, st, box, "exit-tg", "127.0.0.1:19332", "198.51.100.2", "10.250.0.2")
-	gw, err := gwSvc.CreateGateway(ctx, "admin", "gw-tg", "socks5://u:p@203.0.113.51:1080#GWTG")
-	require.NoError(t, err)
-
-	ch := &store.Chain{
-		Name:       "tg-poly",
-		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
-		Enabled:    true,
-		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: xray.TransitFamilyAuto},
-			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555555"},
-		},
-	}
-	require.NoError(t, st.CreateChain(ctx, ch))
-
-	provider := &telegramControlProvider{store: st}
-	detail, err := provider.buildChainDetail(ctx, ch)
-	require.NoError(t, err)
-	require.Len(t, detail.Hops, 3)
-
-	assert.Equal(t, notify.ChainHopDetail{
-		HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, NodeName: "edge-tg", TransitFamily: xray.TransitFamilyIPv4,
-	}, detail.Hops[0])
-	assert.Equal(t, notify.ChainHopDetail{
-		HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, GatewayName: "gw-tg", TransitFamily: xray.TransitFamilyAuto,
-	}, detail.Hops[1])
-	assert.Equal(t, notify.ChainHopDetail{
-		HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, NodeName: "exit-tg", TransitFamily: xray.TransitFamilyIPv6,
-	}, detail.Hops[2])
 }

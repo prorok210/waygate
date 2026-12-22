@@ -1,9 +1,16 @@
 import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '@/api/client';
 import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
 import { providersApi, providersKeys } from '@/modules/providers';
 import { providerSupportsZoneListing } from '../model/dnsConfig';
-import { formatProviderQueryError } from './useProviderServers';
+
+function formatProviderQueryError(err: unknown): string | null {
+  if (!err) return null;
+  if (err instanceof ApiError) return err.error || err.message;
+  if (err instanceof Error) return err.message;
+  return String(err);
+}
 
 export interface UseProviderZonesResult {
   supported: boolean;

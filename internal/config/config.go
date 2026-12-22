@@ -68,7 +68,6 @@ type TelegramConfig struct {
 	BotTokenFile   string  `json:"bot_token_file"`
 	AllowedChatIDs []int64 `json:"allowed_chat_ids"`
 	AllowedUserIDs []int64 `json:"allowed_user_ids"`
-	AllowMutations bool    `json:"allow_mutations"`
 	APIBaseURL     string  `json:"api_base_url"`
 
 	botToken string
@@ -106,8 +105,8 @@ func (t *TelegramConfig) LoadBotToken() (string, error) {
 
 // String formats TelegramConfig safely with the bot token redacted.
 func (t TelegramConfig) String() string {
-	return fmt.Sprintf("TelegramConfig{Enabled:%t, BotTokenFile:%q, AllowedChatCount:%d, AllowedUserCount:%d, AllowMutations:%t, APIBaseURL:%q, BotToken:%s}",
-		t.Enabled, t.BotTokenFile, len(t.AllowedChatIDs), len(t.AllowedUserIDs), t.AllowMutations, t.APIBaseURL, redactedValue)
+	return fmt.Sprintf("TelegramConfig{Enabled:%t, BotTokenFile:%q, AllowedChatCount:%d, AllowedUserCount:%d, APIBaseURL:%q, BotToken:%s}",
+		t.Enabled, t.BotTokenFile, len(t.AllowedChatIDs), len(t.AllowedUserIDs), t.APIBaseURL, redactedValue)
 }
 
 // GoString formats TelegramConfig safely for %#v without exposing secrets.
@@ -122,7 +121,6 @@ func (t TelegramConfig) LogValue() slog.Value {
 		slog.String("bot_token_file", t.BotTokenFile),
 		slog.Int("allowed_chats", len(t.AllowedChatIDs)),
 		slog.Int("allowed_users", len(t.AllowedUserIDs)),
-		slog.Bool("allow_mutations", t.AllowMutations),
 		slog.String("api_base_url", t.APIBaseURL),
 		slog.String("bot_token", redactedValue),
 	)
@@ -207,7 +205,6 @@ type Config struct {
 	Database      DatabaseConfig `json:"database"`
 	MasterKeyPath string         `json:"master_key_path"`
 	PKIDir        string         `json:"pki_dir"`
-	ProvidersDir  string         `json:"providers_dir"`
 
 	AdminListen          string `json:"admin_listen"`
 	SubListen            string `json:"sub_listen"`
@@ -351,12 +348,6 @@ func (c *Config) validatePaths() error {
 		if err := validateConfigPathField(field.name, field.val); err != nil {
 			return err
 		}
-	}
-	if c.ProvidersDir != "" {
-		if err := validateConfigPathField("providers_dir", c.ProvidersDir); err != nil {
-			return err
-		}
-		c.ProvidersDir = filepath.Clean(c.ProvidersDir)
 	}
 	return nil
 }
@@ -622,8 +613,8 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, ProvidersDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, TransitPayloadProbeIntervalSec:%d, TransitPayloadProbeBytes:%d, TransitPayloadProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, AllowUnsafeRawConfig:%t, Telegram:%s, SecurityWebhook:%s}",
-		c.DataDir, c.Database.String(), c.MasterKeyPath, c.PKIDir, c.ProvidersDir,
+		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, TransitPayloadProbeIntervalSec:%d, TransitPayloadProbeBytes:%d, TransitPayloadProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, AllowUnsafeRawConfig:%t, Telegram:%s, SecurityWebhook:%s}",
+		c.DataDir, c.Database.String(), c.MasterKeyPath, c.PKIDir,
 		c.AdminListen, c.SubListen, c.AgentTunnelListen, c.AgentTunnelPublicURL,
 		c.SubBaseURL, c.SubMirrorURLs, subPrefixDisplay,
 		c.ProfileTitle, c.ProfileUpdateHours, c.SubPageTemplateFile,
@@ -650,7 +641,6 @@ func (c Config) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.String("data_dir", c.DataDir),
 		slog.Any("database", c.Database),
-		slog.String("providers_dir", c.ProvidersDir),
 		slog.String("admin_listen", c.AdminListen),
 		slog.String("sub_listen", c.SubListen),
 		slog.String("agent_tunnel_listen", c.AgentTunnelListen),
@@ -712,8 +702,11 @@ type rawTelegramConfig struct {
 	BotTokenFile   *string  `json:"bot_token_file"`
 	AllowedChatIDs *[]int64 `json:"allowed_chat_ids"`
 	AllowedUserIDs *[]int64 `json:"allowed_user_ids"`
-	AllowMutations *bool    `json:"allow_mutations"`
 	APIBaseURL     *string  `json:"api_base_url"`
+
+	// LegacyAllowMutations is accepted and ignored on decode so existing
+	// waygated.json files upgrade cleanly without failing strict JSON decoding.
+	LegacyAllowMutations *bool `json:"allow_mutations"`
 }
 
 type rawSecurityWebhookConfig struct {
@@ -728,7 +721,6 @@ type rawConfig struct {
 	Database                       *rawDatabaseConfig        `json:"database"`
 	MasterKeyPath                  *string                   `json:"master_key_path"`
 	PKIDir                         *string                   `json:"pki_dir"`
-	ProvidersDir                   *string                   `json:"providers_dir"`
 	AdminListen                    *string                   `json:"admin_listen"`
 	SubListen                      *string                   `json:"sub_listen"`
 	AgentTunnelListen              *string                   `json:"agent_tunnel_listen"`
@@ -754,6 +746,10 @@ type rawConfig struct {
 	AllowUnsafeRawConfig           *bool                     `json:"allow_unsafe_raw_config"`
 	Telegram                       *rawTelegramConfig        `json:"telegram"`
 	SecurityWebhook                *rawSecurityWebhookConfig `json:"security_webhook"`
+
+	// LegacyProvidersDir is accepted and ignored on decode so existing
+	// waygated.json files upgrade cleanly without failing strict JSON decoding.
+	LegacyProvidersDir *string `json:"providers_dir"`
 }
 
 func decodeStrictJSON(data []byte, dst *rawConfig) error {
@@ -818,7 +814,6 @@ func applyStringEnvOverrides(raw *rawConfig, lookup func(string) (string, bool))
 		{"WAYGATE_DATA_DIR", &raw.DataDir},
 		{"WAYGATE_MASTER_KEY_PATH", &raw.MasterKeyPath},
 		{"WAYGATE_PKI_DIR", &raw.PKIDir},
-		{"WAYGATE_PROVIDERS_DIR", &raw.ProvidersDir},
 		{"WAYGATE_ADMIN_LISTEN", &raw.AdminListen},
 		{"WAYGATE_SUB_LISTEN", &raw.SubListen},
 		{"WAYGATE_AGENT_TUNNEL_LISTEN", &raw.AgentTunnelListen},
@@ -915,13 +910,6 @@ func applyTelegramEnvOverrides(raw *rawConfig, lookup func(string) (string, bool
 			return fmt.Errorf("%w: invalid WAYGATE_TELEGRAM_ALLOWED_USER_IDS: %w", ErrInvalidConfig, err)
 		}
 		ensureTG().AllowedUserIDs = &ids
-	}
-	if v, ok := lookup("WAYGATE_TELEGRAM_ALLOW_MUTATIONS"); ok {
-		b, err := strconv.ParseBool(strings.TrimSpace(v))
-		if err != nil {
-			return fmt.Errorf("%w: invalid boolean in WAYGATE_TELEGRAM_ALLOW_MUTATIONS", ErrInvalidConfig)
-		}
-		ensureTG().AllowMutations = &b
 	}
 	return nil
 }
@@ -1039,7 +1027,6 @@ func materializeConfig(raw rawConfig) Config {
 	}
 	applyOpt(&cfg.MasterKeyPath, raw.MasterKeyPath)
 	applyOpt(&cfg.PKIDir, raw.PKIDir)
-	applyOpt(&cfg.ProvidersDir, raw.ProvidersDir)
 	applyOpt(&cfg.AdminListen, raw.AdminListen)
 	applyOpt(&cfg.SubListen, raw.SubListen)
 	applyOpt(&cfg.AgentTunnelListen, raw.AgentTunnelListen)
@@ -1086,7 +1073,6 @@ func applyTelegramRaw(dst *TelegramConfig, src *rawTelegramConfig) {
 	if src.AllowedUserIDs != nil {
 		dst.AllowedUserIDs = append([]int64(nil), (*src.AllowedUserIDs)...)
 	}
-	applyOpt(&dst.AllowMutations, src.AllowMutations)
 	applyOpt(&dst.APIBaseURL, src.APIBaseURL)
 }
 

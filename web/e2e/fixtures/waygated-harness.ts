@@ -33,7 +33,6 @@ import { RFC_PROBE_URL } from './test-data';
 import {
   assertNoSymlinksOnPath,
   DEFAULT_RUNTIME_FILE_PATH,
-  EXAMPLE_PROVIDER_BIN_PATH,
   REPO_ROOT,
   resolveRuntimeFilePath,
   resolveScratchTmpDir,
@@ -100,14 +99,12 @@ export interface StartHarnessOptions {
   withVite?: boolean;
   withReverseTunnel?: boolean;
   withAgentControlServer?: boolean;
-  withExamplePlugins?: boolean;
   keepRunDirOnStop?: boolean;
   certNames?: string[];
   adminUsername?: string;
   adminPassword?: string;
   metricsIntervalSec?: number;
   agentTimeoutSec?: number;
-  providersDir?: string;
   allowUnsafeRawConfig?: boolean;
 }
 
@@ -482,52 +479,6 @@ export async function ensureWaygateAgentBinary(forceRebuild = false): Promise<st
   return WAYGATE_AGENT_BIN_PATH;
 }
 
-export async function ensureExampleProviderBinary(forceRebuild = false): Promise<string> {
-  fs.mkdirSync(SCRATCH_TMP_DIR, { recursive: true, mode: 0o700 });
-  assertNoSymlinksOnPath(SCRATCH_TMP_DIR);
-
-  if (!forceRebuild && fs.existsSync(EXAMPLE_PROVIDER_BIN_PATH)) {
-    const stat = fs.statSync(EXAMPLE_PROVIDER_BIN_PATH);
-    if (stat.isFile() && (stat.mode & 0o111) !== 0) {
-      return EXAMPLE_PROVIDER_BIN_PATH;
-    }
-  }
-
-  await execFileAsync(
-    'go',
-    ['build', '-trimpath', '-o', EXAMPLE_PROVIDER_BIN_PATH, './cmd/waygate-provider-example'],
-    {
-      cwd: REPO_ROOT,
-      timeout: 120_000,
-    },
-  );
-
-  return EXAMPLE_PROVIDER_BIN_PATH;
-}
-
-export async function ensureExampleProviderPluginDir(forceRebuild = false): Promise<string> {
-  fs.mkdirSync(SCRATCH_TMP_DIR, { recursive: true, mode: 0o700 });
-  const pluginDir = path.join(SCRATCH_TMP_DIR, 'example-providers-d');
-  fs.mkdirSync(pluginDir, { recursive: true, mode: 0o750 });
-  fs.chmodSync(pluginDir, 0o750);
-  assertNoSymlinksOnPath(pluginDir);
-
-  const vmPluginPath = path.join(pluginDir, 'example-vm');
-  if (!forceRebuild && fs.existsSync(vmPluginPath)) {
-    const stat = fs.statSync(vmPluginPath);
-    if (stat.isFile() && (stat.mode & 0o111) !== 0) {
-      return pluginDir;
-    }
-  }
-
-  await execFileAsync('go', ['build', '-trimpath', '-o', vmPluginPath, './cmd/waygate-provider-example'], {
-    cwd: REPO_ROOT,
-    timeout: 120_000,
-  });
-  fs.chmodSync(vmPluginPath, 0o750);
-  return pluginDir;
-}
-
 async function runWaygatedCli(
   binPath: string,
   args: string[],
@@ -755,8 +706,6 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       ? !embeddedWaygated || Boolean(options.unreachableApi)
       : needsStaticProxy || needsViteDev;
   const withReverseTunnel = options.withReverseTunnel ?? false;
-  const withExamplePlugins = options.withExamplePlugins ?? false;
-  const providersDir = withExamplePlugins ? path.join(runDir, 'providers.d') : undefined;
   const portCount = 5 + (withFrontendProxy ? 1 : 0) + (withReverseTunnel ? 1 : 0);
   const ports = await allocateDistinctPorts(portCount);
   const adminPort = ports[0]!;
@@ -872,16 +821,6 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       tertiaryMockAgentServer.start(),
     ]);
 
-    if (providersDir) {
-      const exampleBin = await ensureExampleProviderBinary();
-      fs.mkdirSync(providersDir, { recursive: true, mode: 0o750 });
-      fs.chmodSync(providersDir, 0o750);
-      const vmPluginPath = path.join(providersDir, 'example-vm');
-      fs.copyFileSync(exampleBin, vmPluginPath);
-      fs.chmodSync(vmPluginPath, 0o750);
-      await runWaygatedCli(vmPluginPath, [], process.env, '{"protocol_version":1,"action":"manifest"}\n');
-    }
-
     runtimeState.waygatedBootstrapped = true;
   };
 
@@ -900,9 +839,6 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       WAYGATE_METRICS_INTERVAL_SEC: String(metricsIntervalSec),
       WAYGATE_AGENT_TIMEOUT_SEC: String(agentTimeoutSec),
       WAYGATE_PROBE_URL: RFC_PROBE_URL,
-      ...(options.providersDir || providersDir
-        ? { WAYGATE_PROVIDERS_DIR: options.providersDir ?? providersDir }
-        : {}),
       ...(options.allowUnsafeRawConfig ? { WAYGATE_ALLOW_UNSAFE_RAW_CONFIG: 'true' } : {}),
       ...(tunnelPort && tunnelUrl
         ? {

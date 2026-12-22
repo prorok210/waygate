@@ -8,8 +8,7 @@ import { ProviderConfigDialog } from '../ui/ProviderConfigDialog';
 import { SAMPLE_CATALOG, SAMPLE_PROVIDERS, makeNode } from './fixtures';
 
 const CF_DESCRIPTOR = SAMPLE_CATALOG.find((d) => d.kind === 'cloudflare')!;
-const SB_DESCRIPTOR = SAMPLE_CATALOG.find((d) => d.kind === 'sprintbox')!;
-const CF_PROVIDER = SAMPLE_PROVIDERS.find((p) => p.kind === 'cloudflare')!;
+const CF_PROVIDER = SAMPLE_PROVIDERS[0]!;
 
 const MOCK_ZONES = [
   { id: 'zone-example-001', name: 'example.com', status: 'active' },
@@ -49,7 +48,7 @@ describe('EditProviderDrawer', () => {
     );
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/Edit Provider · cf-dns/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Edit Provider · cf-dns-primary/i)).toBeInTheDocument();
     expect(within(dialog).getByTestId('saved-secret-api_token')).toBeInTheDocument();
     expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeInTheDocument();
     expect(within(dialog).getByText('Token configured')).toBeInTheDocument();
@@ -83,7 +82,7 @@ describe('EditProviderDrawer', () => {
     );
 
     const nameInput = within(dialog).getByLabelText(/Provider Instance Name/i);
-    expect(nameInput).toHaveValue('cf-dns');
+    expect(nameInput).toHaveValue('cf-dns-primary');
     expect(nameInput).toHaveAttribute('autocomplete', 'off');
 
     await user.clear(nameInput);
@@ -207,7 +206,7 @@ describe('EditProviderDrawer', () => {
 
     await waitFor(() =>
       expect(patchSpy).toHaveBeenCalledWith(CF_PROVIDER.id, {
-        name: 'cf-dns',
+        name: 'cf-dns-primary',
         config: { zone_id: '' },
       }),
     );
@@ -215,37 +214,35 @@ describe('EditProviderDrawer', () => {
   });
 
   it('auto-expands Advanced options when provider has saved advanced public_config values', async () => {
-    const sbProvider = {
+    const cfCustom = {
       id: 7,
-      name: 'sb-custom',
-      kind: 'sprintbox',
-      category: 'vm' as const,
-      configured_keys: ['auth_key', 'auth_login', 'base_url'],
+      name: 'cf-custom-url',
+      kind: 'cloudflare',
+      category: 'dns' as const,
+      configured_keys: ['api_token', 'base_url'],
       public_config: {
-        auth_login: 'a123456',
-        base_url: 'https://proxy.example.com/sprintbox',
+        base_url: 'https://proxy.example.com/client/v4',
       },
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-01T00:00:00Z',
     };
 
     renderWithProviders(
-      <EditProviderDrawer provider={sbProvider} descriptor={SB_DESCRIPTOR} onClose={vi.fn()} />,
+      <EditProviderDrawer provider={cfCustom} descriptor={CF_DESCRIPTOR} onClose={vi.fn()} />,
     );
 
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText(/Account Login \(AUTH-LOGIN\)/i)).toHaveValue('a123456');
-    expect(within(dialog).getByTestId('saved-secret-auth_key')).toBeVisible();
-    expect(within(dialog).getByTestId('sprintbox-credentials-note')).toBeVisible();
-    expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveValue('https://proxy.example.com/sprintbox');
+    expect(within(dialog).getByTestId('saved-secret-api_token')).toBeVisible();
+    expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeVisible();
+    expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveValue('https://proxy.example.com/client/v4');
   });
 
   it('separates catalog loading skeleton from permanently missing descriptor warning and disables Test Connection', async () => {
-    const legacyManual = {
+    const unknownProvider = {
       id: 99,
-      name: 'legacy-manual',
-      kind: 'manual',
-      category: 'vm' as const,
+      name: 'unknown-dns',
+      kind: 'unknown-dns',
+      category: 'dns' as const,
       configured_keys: [],
       public_config: {},
       created_at: '2026-11-01T00:00:00Z',
@@ -254,7 +251,7 @@ describe('EditProviderDrawer', () => {
 
     const { rerender } = renderWithProviders(
       <EditProviderDrawer
-        provider={legacyManual}
+        provider={unknownProvider}
         descriptor={undefined}
         catalogLoading={true}
         onClose={vi.fn()}
@@ -268,7 +265,7 @@ describe('EditProviderDrawer', () => {
 
     rerender(
       <EditProviderDrawer
-        provider={legacyManual}
+        provider={unknownProvider}
         descriptor={undefined}
         catalogLoading={false}
         onClose={vi.fn()}
@@ -356,11 +353,11 @@ describe('EditProviderDrawer', () => {
 
   it('auto-expands collapsed Advanced section when a required advanced field fails validation', async () => {
     const user = userEvent.setup({ delay: null });
-    const pluginWithRequiredAdvanced = {
+    const customWithRequiredAdvanced = {
       ...CF_DESCRIPTOR,
-      kind: 'adv-plugin',
-      display_name: 'Adv Plugin',
-      source: 'plugin' as const,
+      kind: 'adv-dns',
+      display_name: 'Adv DNS',
+      source: 'builtin' as const,
       fields: [
         { key: 'api_token', label: 'API Token', type: 'password' as const, required: true, secret: true },
         {
@@ -378,7 +375,7 @@ describe('EditProviderDrawer', () => {
       <ProviderConfigDialog
         mode="create"
         open
-        descriptor={pluginWithRequiredAdvanced}
+        descriptor={customWithRequiredAdvanced}
         onOpenChange={vi.fn()}
       />,
     );

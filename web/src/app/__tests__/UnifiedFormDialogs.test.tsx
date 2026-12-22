@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import type { AlertRuleDTO, NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { MuteDrawer, RuleBuilderDrawer } from '@/modules/alerts';
 import { GatewayFormDrawer } from '@/modules/gateways';
-import { ChangeNodeIPDrawer } from '@/modules/ip';
 import { AddNodeDrawer, nodesApi } from '@/modules/nodes';
 import { EditProviderDrawer, ProviderConfigDialog, providersApi } from '@/modules/providers';
 import { SubscriptionFormDrawer } from '@/modules/subscriptions';
@@ -35,8 +34,8 @@ const SAMPLE_NODE: NodeDTO = {
   reality_sni: 'edge-eu-01.example.com',
   reality_dest: 'example.com:443',
   client_transport: 'xhttp',
-  ip_provider_id: null,
-  ip_provider_meta: {},
+  ipv4_drift: false,
+  ipv6_drift: false,
   dns_provider_id: null,
   dns_provider_meta: {},
   enabled: true,
@@ -49,10 +48,10 @@ const SAMPLE_NODE: NodeDTO = {
 };
 
 const SAMPLE_PROVIDER: ProviderDTO = {
-  id: 1,
-  name: 'hetzner-main',
-  kind: 'hetzner',
-  category: 'vm',
+  id: 2,
+  name: 'cf-dns-main',
+  kind: 'cloudflare',
+  category: 'dns',
   configured_keys: ['api_token'],
   public_config: {},
   created_at: '2026-12-01T00:00:00Z',
@@ -61,10 +60,10 @@ const SAMPLE_PROVIDER: ProviderDTO = {
 
 const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
   {
-    kind: 'hetzner',
-    display_name: 'Hetzner Cloud',
-    description: 'Hetzner VM & IP provider',
-    category: 'vm',
+    kind: 'cloudflare',
+    display_name: 'Cloudflare DNS',
+    description: 'Manage DNS A/AAAA and TXT records via Cloudflare API',
+    category: 'dns',
     source: 'builtin',
     fields: [
       {
@@ -81,34 +80,30 @@ const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
         required: false,
         secret: false,
         advanced: true,
-        placeholder: 'https://api.hetzner.cloud/v1',
+        placeholder: 'https://api.cloudflare.com/client/v4',
       },
     ],
     node_fields: [
       {
-        key: 'server_id',
-        label: 'Server ID',
+        key: 'zone_id',
+        label: 'Zone ID',
         type: 'text',
-        required: true,
-        secret: false,
-        placeholder: '123456',
-      },
-      {
-        key: 'ip_type',
-        label: 'IP Type',
-        type: 'select',
         required: false,
         secret: false,
-        options: ['primary', 'floating'],
+        placeholder: 'zone-example-1',
+      },
+      {
+        key: 'record_name',
+        label: 'Record Name',
+        type: 'text',
+        required: false,
+        secret: false,
+        placeholder: 'edge-eu-01.example.com',
       },
     ],
     capabilities: {
-      can_allocate_ip: true,
-      can_rotate_ip: true,
-      can_reboot_server: true,
-      can_discover_servers: true,
-      can_manage_dns: false,
-      requires_manual_ip: false,
+      can_manage_dns: true,
+      can_manage_txt: true,
     },
   },
 ];
@@ -144,14 +139,14 @@ describe('Unified centered resource form dialogs', () => {
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [SAMPLE_PROVIDER] });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: SAMPLE_CATALOG });
-    vi.spyOn(providersApi, 'servers').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'listZones').mockResolvedValue({ items: [] });
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('renders all 10 create/edit forms in centered Dialogs with expected md/lg sizes', async () => {
+  it('renders all 8 create/edit forms in centered Dialogs with expected md/lg sizes', async () => {
     const cases: Array<{
       name: string;
       size: 'md' | 'lg';
@@ -220,21 +215,6 @@ describe('Unified centered resource form dialogs', () => {
             <MuteDrawer open onOpenChange={vi.fn()} rules={[SAMPLE_RULE]} nodes={[SAMPLE_NODE]} />,
           ),
       },
-      {
-        name: 'ChangeNodeIPDrawer',
-        size: 'lg',
-        render: () =>
-          renderWithProviders(
-            <ChangeNodeIPDrawer
-              open
-              onOpenChange={vi.fn()}
-              node={SAMPLE_NODE}
-              ipProvider={null}
-              dnsProvider={null}
-              onQuickRotate={vi.fn()}
-            />,
-          ),
-      },
     ];
 
     for (const entry of cases) {
@@ -265,10 +245,10 @@ describe('Unified centered resource form dialogs', () => {
     const menu = await screen.findByRole('menu');
     expect(menu.className).toContain('z-[60]');
 
-    await user.click(within(menu).getByRole('menuitem', { name: /hetzner-main/i }));
+    await user.click(within(menu).getByRole('menuitem', { name: /cf-dns-main/i }));
 
     // Selecting an item in the portaled menu MUST NOT trigger the dirty-discard alert or close Dialog
-    expect(within(dialog).getByTestId('add-node-bound-vm-provider')).toHaveTextContent('hetzner-main');
+    expect(within(dialog).getByTestId('add-node-bound-dns-provider')).toHaveTextContent('cf-dns-main');
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalled();
 
@@ -279,11 +259,11 @@ describe('Unified centered resource form dialogs', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('supports Select inside dirty MuteDrawer centered Dialog and preserves nested ConfirmDialog in ChangeNodeIPDrawer', async () => {
+  it('supports Select inside dirty MuteDrawer centered Dialog without triggering the discard guard', async () => {
     const user = userEvent.setup({ delay: null });
     const onOpenChange = vi.fn();
 
-    const { unmount } = renderWithProviders(
+    renderWithProviders(
       <MuteDrawer open onOpenChange={onOpenChange} rules={[SAMPLE_RULE]} nodes={[SAMPLE_NODE]} />,
     );
 
@@ -294,49 +274,9 @@ describe('Unified centered resource form dialogs', () => {
     await selectRadixOption(user, within(muteDialog).getByLabelText(/Target Node/i), '1');
     expect(within(muteDialog).queryByRole('alert')).not.toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalled();
-    unmount();
-
-    renderWithProviders(
-      <ChangeNodeIPDrawer
-        open
-        onOpenChange={vi.fn()}
-        node={SAMPLE_NODE}
-        ipProvider={{
-          id: 5,
-          name: 'hetzner-main',
-          kind: 'hetzner',
-          category: 'vm',
-          configured_keys: ['api_token'],
-          meta: {},
-          capabilities: {
-            can_allocate_ip: true,
-            can_rotate_ip: true,
-            can_reboot_server: true,
-            can_discover_servers: true,
-            can_manage_dns: false,
-            requires_manual_ip: false,
-          },
-        }}
-        dnsProvider={null}
-        onQuickRotate={vi.fn()}
-      />,
-    );
-
-    const rotateDialog = await screen.findByRole('dialog', { name: /Change IP · edge-eu-01/ });
-    expectCenteredDialog(rotateDialog, 'lg');
-
-    await user.click(within(rotateDialog).getByRole('button', { name: 'Rotate IP Now' }));
-    const confirmDialog = await screen.findByRole('alertdialog');
-    expect(confirmDialog).toBeInTheDocument();
-    expect(confirmDialog.className).toContain('z-[70]');
-
-    // Closing the nested ConfirmDialog via Cancel leaves the parent centered Dialog open
-    await user.click(within(confirmDialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: /Change IP · edge-eu-01/ })).toBeInTheDocument();
   });
 
-  it('validates GatewayFormDrawer, ProviderConfigDialog, EditProviderDrawer, and ChangeNodeIPDrawer via TanStack Form + Zod schemas', async () => {
+  it('validates GatewayFormDrawer, ProviderConfigDialog, and EditProviderDrawer via TanStack Form + Zod schemas', async () => {
     const user = userEvent.setup({ delay: null });
 
     // 1. GatewayFormDrawer create requires rawConfig, then clears error on input
@@ -382,24 +322,6 @@ describe('Unified centered resource form dialogs', () => {
     await user.click(within(editDialog).getByRole('button', { name: 'Save Changes' }));
     expect(await within(editDialog).findByText('Provider name is required.')).toBeInTheDocument();
     editRender.unmount();
-
-    // 4. ChangeNodeIPDrawer in manual mode requires at least one target IP
-    renderWithProviders(
-      <ChangeNodeIPDrawer
-        open
-        onOpenChange={vi.fn()}
-        node={SAMPLE_NODE}
-        ipProvider={null}
-        dnsProvider={null}
-        onQuickRotate={vi.fn()}
-      />,
-    );
-    const changeIpDialog = await screen.findByRole('dialog', { name: /Change IP · edge-eu-01/ });
-    await user.click(within(changeIpDialog).getByRole('button', { name: 'Create Rotation Plan' }));
-    expect(
-      await within(changeIpDialog).findByText('Specify at least one new IPv4 or IPv6 address.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it('validates agent_addr in AddNodeDrawer and resets form and probe state cleanly on close', async () => {

@@ -11,7 +11,6 @@ import type {
   ProviderCategory,
   ProviderDTO,
   ProviderListResponse,
-  ProviderServersResponse,
   ProviderTestResponse,
   ProviderZonesResponse,
   TestProviderRequest,
@@ -25,8 +24,6 @@ export const providersKeys = {
   catalog: (category?: ProviderCategory) => keys.of('catalog', category ?? 'all'),
   lists: () => keys.of('list'),
   list: (category?: ProviderCategory) => keys.of('list', category ?? 'all'),
-  serversAll: () => keys.of('servers'),
-  servers: (id: number) => keys.of('servers', id),
 };
 
 export const providersApi = {
@@ -37,11 +34,6 @@ export const providersApi = {
     ),
   list: (category?: ProviderCategory, options?: RequestOptions) =>
     apiClient.get<ProviderListResponse>(`/api/v1/providers${toQueryString({ category })}`, options),
-  servers: (id: number, refresh = false, options?: RequestOptions) =>
-    apiClient.get<ProviderServersResponse>(
-      `/api/v1/providers/${id}/servers${toQueryString({ refresh: refresh ? true : undefined })}`,
-      options,
-    ),
   create: (body: CreateProviderRequest) => apiClient.post<ProviderDTO>('/api/v1/providers', body),
   patch: (id: number, body: PatchProviderRequest) =>
     apiClient.patch<ProviderDTO>(`/api/v1/providers/${id}`, body),
@@ -64,11 +56,5 @@ export const providersQueries = {
     queryOptions({
       queryKey: providersKeys.list(category),
       queryFn: ({ signal }) => providersApi.list(category, { signal }),
-    }),
-  servers: (id: number) =>
-    queryOptions({
-      queryKey: providersKeys.servers(id),
-      queryFn: ({ signal }) => providersApi.servers(id, false, { signal }),
-      staleTime: 25_000,
     }),
 };

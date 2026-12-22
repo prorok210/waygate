@@ -3,8 +3,7 @@ import type { nodesEn } from '../en/nodes';
 import { nodesCoreRu } from './nodesCore';
 import { nodesCoreInstallRu } from './nodesCoreInstall';
 import { nodesDetailHostRu, nodesDetailIpTabRu } from './nodesDetail';
-import { nodesDnsSyncRu } from './nodesDnsSync';
-import { nodesAddDrawerProvidersRu, nodesDiscoveryRu } from './nodesDiscovery';
+import { nodesAddDrawerDnsRu, nodesDnsSyncRu } from './nodesDnsSync';
 import { nodesAddDrawerReverseRu, nodesTunnelRu } from './nodesTunnel';
 import { nodesWorkbenchRu } from './nodesWorkbench';
 
@@ -13,7 +12,7 @@ export const nodesRu = {
   breadcrumbNotFound: 'Не найдено',
   addNode: 'Добавить узел',
   ipBadges: {
-    rotationChip: 'Смена IP #{{id}} · {{state}}',
+    ipDriftChip: 'Смена IP',
   },
   searchAriaLabel: 'Поиск узлов',
   searchPlaceholder: 'Поиск по имени, IP или mTLS-адресу…',
@@ -47,7 +46,6 @@ export const nodesRu = {
   restart: 'Перезапустить',
   restartCore: 'Перезапустить ядро',
   coreNotConfiguredActionHint: 'Сначала настройте прокси-ядро на узле для синхронизации и перезапуска.',
-  rebootVm: 'Перезагрузить',
   makeSubscriptionMirror: 'Сделать зеркалом подписки',
   mirrorRequiresReverseHint: 'Зеркала подписок поддерживаются только на узлах с reverse-туннелем.',
   mirrorRequiresEnabledHint: 'Включите узел, чтобы создать зеркало подписки.',
@@ -178,9 +176,6 @@ export const nodesRu = {
     restartFallbackTitle: 'Перезапустить ядро',
     restartDescription:
       'Перезапускает процесс прокси-ядра на агенте узла и кратковременно прерывает активные соединения.',
-    rebootTitle: 'Перезагрузить {{name}}?',
-    rebootDescription:
-      'Отправляет команду жёсткой перезагрузки облачному провайдеру и временно прерывает трафик на узле.',
     deleteTitle: 'Удалить узел {{name}}?',
     deleteFallbackTitle: 'Удалить узел',
     deleteDescription: 'Безвозвратно удаляет запись узла и зашифрованный приватный ключ REALITY.',
@@ -207,10 +202,6 @@ export const nodesRu = {
     restartFailedTitle: 'Ошибка перезапуска',
     coreRestartFailedTitle: 'Не удалось перезапустить ядро',
     restartFailedFallback: 'Не удалось перезапустить ядро.',
-    rebootTriggeredTitle: 'Перезагрузка VM запущена',
-    rebootTriggeredDescription: 'Сервер {{serverId}} · {{status}}',
-    rebootFailedTitle: 'Ошибка перезагрузки VM',
-    rebootFailedFallback: 'Не удалось перезагрузить VM.',
     nodeEnabled: 'Узел {{name}} включён',
     nodeDisabled: 'Узел {{name}} отключён',
     stateUpdateFailed: 'Не удалось обновить статус узла',
@@ -278,24 +269,22 @@ export const nodesRu = {
     realityPrivateKey: 'Приватный ключ REALITY',
     realityPublicKey: 'Публичный ключ REALITY',
     realityShortId: 'REALITY Short ID',
-    sectionProviders: 'Облачные и DNS-провайдеры (опционально)',
-    vmIpProvider: 'VM / IP провайдер',
+    sectionProviders: 'DNS-провайдер (опционально)',
     dnsProvider: 'DNS провайдер',
     unbound: 'Не привязан',
-    ipProviderMeta: 'Метаданные IP-провайдера',
     dnsProviderMeta: 'Метаданные DNS-провайдера',
-    ...nodesAddDrawerProvidersRu,
+    ...nodesAddDrawerDnsRu,
     metaSchemaEmptyHelper:
       'Этот провайдер не задаёт отдельных полей узла; при необходимости добавьте несекретные пары ключ/значение.',
     metaCustomToggle: 'Дополнительные ключи ({{count}})',
     metaCustomLabel: 'Произвольные метаданные',
     addMetaBtn: 'Добавить',
     metaDefaultHelper:
-      'Только несекретные идентификаторы (например, server_id, location, zone_id). Секреты отклоняются.',
+      'Только несекретные идентификаторы DNS (например, zone_id, record_name, ttl). Секреты отклоняются.',
     metaKeyAria: 'Ключ метаданных: {{label}}',
     metaValueAria: 'Значение метаданных: {{label}}',
-    metaKeyPlaceholder: 'ключ (напр. server_id)',
-    metaValuePlaceholder: 'значение (напр. 12345)',
+    metaKeyPlaceholder: 'ключ (напр. zone_id)',
+    metaValuePlaceholder: 'значение (напр. zone-example-1)',
     removeMetaAria: 'Удалить метаданные {{key}}',
     valueForMetaAria: 'Значение для {{key}}',
     maxMetaError: 'Достигнут предел записей метаданных ({{max}}).',
@@ -308,7 +297,7 @@ export const nodesRu = {
     telemetry: 'Телеметрия',
     core: 'Ядро',
     diagnostics: 'Диагностика хоста',
-    ipProviders: 'IP и провайдеры',
+    ipProviders: 'IP и DNS',
     chains: 'Цепочки',
     chainsWithCount: 'Цепочки ({{count}})',
   },
@@ -429,7 +418,6 @@ export const nodesRu = {
   coreInstall: nodesCoreInstallRu,
   dnsSync: nodesDnsSyncRu,
   ...nodesCoreRu,
-  ...nodesDiscoveryRu,
   mirrorsCountBadge: '{{active}}/{{total}} зерк.',
   mirrorsCountBadgeAria: '{{active}} активных из {{total}} зеркал подписок',
   generateRealityKeypair: 'Сгенерировать ключи REALITY',

@@ -1,14 +1,7 @@
-import type {
-  NodeConfigSnapshotDTO,
-  NodeDTO,
-  NodeDetailDTO,
-  NodeHostInfoDTO,
-  NodeProviderInfoDTO,
-} from '@/api/types';
+import type { NodeConfigSnapshotDTO, NodeDTO, NodeDetailDTO, NodeHostInfoDTO } from '@/api/types';
 import { listMockChains } from './chainStore';
 import { renderMockNamedInboundBlocks } from './clientInboundsProjection';
 import { MOCK_PROVIDER_CATALOG, STORY_NOW_UNIX } from './fixtures';
-import { MOCK_CLOUD_SERVERS, MOCK_CLOUD_SERVERS_BY_KIND } from './fixturesProviders';
 import { listMockIpChecks } from './ipStore';
 import { buildMockNodeMetricSummary, getMockNode, isMockNodeConfigured } from './nodeStore';
 import { isMockNodePending } from './pendingStore';
@@ -20,33 +13,12 @@ export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
   const metric = buildMockNodeMetricSummary(node);
   const configured = isMockNodeConfigured(node);
   const providers = listMockProviders();
-  const ipProvider = providers.find((p) => p.id === node.ip_provider_id);
   const dnsProvider = providers.find((p) => p.id === node.dns_provider_id);
-  const ipDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === ipProvider?.kind);
   const dnsDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === dnsProvider?.kind);
-
-  const effectiveIpCaps =
-    ipProvider && ipDesc
-      ? ipProvider.kind === 'hetzner' && (node.ip_provider_meta?.ip_type ?? '').toLowerCase() === 'floating'
-        ? { ...ipDesc.capabilities, can_rotate_ip: false, rotation_flow: undefined }
-        : ipDesc.capabilities
-      : null;
 
   return {
     node,
     chains: listMockChains().filter((c) => c.hops.some((h) => h.kind === 'node' && h.node_id === nodeId)),
-    ip_provider:
-      ipProvider && effectiveIpCaps
-        ? {
-            id: ipProvider.id,
-            name: ipProvider.name,
-            kind: ipProvider.kind,
-            category: ipProvider.category,
-            configured_keys: ipProvider.configured_keys,
-            capabilities: effectiveIpCaps,
-            meta: node.ip_provider_meta,
-          }
-        : null,
     dns_provider:
       dnsProvider && dnsDesc
         ? {
@@ -91,63 +63,6 @@ export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
   };
 }
 
-export function buildMockNodeProviderInfo(nodeId: number): NodeProviderInfoDTO | null {
-  const node = getMockNode(nodeId);
-  if (!node) return null;
-
-  const ipProvider = listMockProviders().find((p) => p.id === node.ip_provider_id);
-  const ipDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === ipProvider?.kind);
-  const serverId = (node.ip_provider_meta?.server_id ?? '').trim();
-
-  if (!ipProvider || !ipDesc?.capabilities.can_discover_servers || !serverId) {
-    return {
-      node_id: node.id,
-      supported: false,
-      provider_id: ipProvider?.id ?? null,
-      provider_name: ipProvider?.name,
-      provider_kind: ipProvider?.kind,
-      server_id: serverId || undefined,
-      server: null,
-      ipv4_drift: false,
-      ipv6_drift: false,
-      node_public_ipv4: node.public_ipv4,
-      node_public_ipv6: node.public_ipv6,
-    };
-  }
-
-  const servers = MOCK_CLOUD_SERVERS[ipProvider.id] ?? MOCK_CLOUD_SERVERS_BY_KIND[ipProvider.kind] ?? [];
-  const server = servers.find((s) => s.id === serverId) ?? null;
-  if (!server) {
-    return {
-      node_id: node.id,
-      supported: false,
-      provider_id: ipProvider.id,
-      provider_name: ipProvider.name,
-      provider_kind: ipProvider.kind,
-      server_id: serverId,
-      server: null,
-      ipv4_drift: false,
-      ipv6_drift: false,
-      node_public_ipv4: node.public_ipv4,
-      node_public_ipv6: node.public_ipv6,
-    };
-  }
-
-  return {
-    node_id: node.id,
-    supported: true,
-    provider_id: ipProvider.id,
-    provider_name: ipProvider.name,
-    provider_kind: ipProvider.kind,
-    server_id: serverId,
-    server,
-    ipv4_drift: (node.public_ipv4 ?? '').trim() !== (server.public_ipv4 ?? '').trim(),
-    ipv6_drift: (node.public_ipv6 ?? '').trim() !== (server.public_ipv6 ?? '').trim(),
-    node_public_ipv4: node.public_ipv4,
-    node_public_ipv6: node.public_ipv6,
-  };
-}
-
 const MOCK_DISTRO_PROFILES = [
   { distro: 'Debian GNU/Linux 12 (bookworm)', distro_id: 'debian', kernel: '6.1.0-26-amd64' },
   { distro: 'Ubuntu 24.04.1 LTS', distro_id: 'ubuntu', kernel: '6.8.0-49-generic' },
@@ -174,6 +89,8 @@ export function buildMockNodeHostInfo(nodeId: number): NodeHostInfoDTO | null {
     tcp_congestion: 'bbr',
     uptime_sec: 1_842_900 + nodeId * 3600,
     timestamp: STORY_NOW_UNIX,
+    detected_ipv4: node.detected_ipv4 || node.public_ipv4 || undefined,
+    detected_ipv6: node.detected_ipv6 || node.public_ipv6 || undefined,
     cpu: { cores: 4, model: 'AMD EPYC 7763 64-Core Processor' },
     memory: {
       ram_total_bytes: metric.mem_total_bytes,

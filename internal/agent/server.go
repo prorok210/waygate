@@ -435,6 +435,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		Role:           s.role,
 		TLSCertsDir:    s.effectiveTLSCertsDir(),
 	}
+	s.populateHealthExtras(r, status, &resp)
+	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) populateHealthExtras(r *http.Request, status proto.CoreStatus, resp *proto.HealthResponse) {
 	if ctrl, ok := s.core.(CoreLifecycleController); ok {
 		cores := ctrl.InstalledCores(r.Context())
 		if !wantsBuildTags(r) {
@@ -460,7 +465,11 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		resp.CanBindPrivilegedPort = CanBindPrivilegedPort()
 		resp.Mirrors = s.mirrorServer.Statuses()
 	}
-	proto.WriteJSON(w, http.StatusOK, resp)
+	if wantsHostIPs(r) {
+		ips := s.detectHostPublicIPs()
+		resp.DetectedIPv4 = ips.IPv4
+		resp.DetectedIPv6 = ips.IPv6
+	}
 }
 
 func (s *Server) handleSyncMirrors(w http.ResponseWriter, r *http.Request) {
@@ -703,6 +712,10 @@ func (s *Server) handleHostInfo(w http.ResponseWriter, r *http.Request) {
 	if info.Interfaces == nil {
 		info.Interfaces = []proto.HostInterfaceInfo{}
 	}
+	if !wantsHostIPs(r) {
+		info.DetectedIPv4 = ""
+		info.DetectedIPv6 = ""
+	}
 	proto.WriteJSON(w, http.StatusOK, info)
 }
 
@@ -850,6 +863,24 @@ func wantsBuildTags(r *http.Request) bool {
 	}
 	val := strings.TrimSpace(r.Header.Get(proto.HeaderIncludeBuildTags))
 	return val == "1" || strings.EqualFold(val, "true")
+}
+
+func wantsHostIPs(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	val := strings.TrimSpace(r.Header.Get(proto.HeaderIncludeHostIPs))
+	return val == "1" || strings.EqualFold(val, "true")
+}
+
+func (s *Server) detectHostPublicIPs() HostPublicIPs {
+	if s == nil || s.hostInfo == nil {
+		return HostPublicIPs{}
+	}
+	if detector, ok := s.hostInfo.(publicIPDetector); ok {
+		return detector.DetectPublicIPs()
+	}
+	return HostPublicIPs{}
 }
 
 func stripInstalledCoreBuildTags(cores []proto.InstalledCoreInfo) []proto.InstalledCoreInfo {

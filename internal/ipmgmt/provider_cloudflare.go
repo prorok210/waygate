@@ -80,16 +80,11 @@ func (p *CloudflareProvider) Kind() string {
 	return ProviderKindCloudflare
 }
 
-// Capabilities advertises DNS A/AAAA and ACME TXT management without cloud IP allocation.
+// Capabilities advertises DNS A/AAAA and ACME TXT management.
 func (p *CloudflareProvider) Capabilities() Capabilities {
 	return Capabilities{
-		CanAllocateIP:    false,
-		CanManageDNS:     true,
-		CanManageTXT:     true,
-		RequiresManualIP: false,
-		CanRotateIP:      false,
-		CanRebootServer:  false,
-		RotationFlow:     nil,
+		CanManageDNS: true,
+		CanManageTXT: true,
 	}
 }
 
