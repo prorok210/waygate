@@ -388,6 +388,9 @@ func (d *SingboxDriver) ValidateWireConfig(raw []byte) error {
 			return err
 		}
 	}
+	if err := validateSingboxLogSection(obj, ErrInvalidRawConfig); err != nil {
+		return err
+	}
 	if err := validateRawSingboxOutbounds(obj); err != nil {
 		return err
 	}
@@ -600,6 +603,9 @@ func prepareSingboxRenderState(ctx RenderContext) (xray.ClusterState, NodeContex
 func mergeSingboxTemplateDoc(managed map[string]any, rawTemplate string, buildTags *proto.CoreBuildTags) (map[string]any, error) {
 	tmplObj, err := parseJSONObjectStrict(rawTemplate, MaxTemplateBytes, ErrInvalidTemplate)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateSingboxLogSection(tmplObj, ErrInvalidTemplate); err != nil {
 		return nil, err
 	}
 	if err := validateSingboxTemplateDocExperimental(tmplObj, sliceOfMaps(managed["inbounds"]), buildTags); err != nil {

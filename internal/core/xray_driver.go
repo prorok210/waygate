@@ -845,6 +845,9 @@ func renderXrayTemplateMode(managed *xray.Config, templateText string) ([]byte, 
 }
 
 func validateXrayTemplateSafety(tmplObj map[string]any, managed *xray.Config) error {
+	if err := validateXrayLogSection(tmplObj, ErrInvalidTemplate); err != nil {
+		return err
+	}
 	if err := validateTemplateAPISection(tmplObj); err != nil {
 		return err
 	}
@@ -1257,6 +1260,9 @@ func validateMergedOutboundsGraph(merged map[string]any) error {
 }
 
 func validateRawXrayStructure(obj map[string]any) error {
+	if err := validateXrayLogSection(obj, ErrInvalidRawConfig); err != nil {
+		return err
+	}
 	if err := validateRawXrayInbounds(obj); err != nil {
 		return err
 	}

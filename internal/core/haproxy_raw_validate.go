@@ -449,17 +449,35 @@ func validateHAProxyTCPResponseTokens(args []string, lineNum int) error {
 
 func validateHAProxyConditionTokens(tokens []string, lineNum int) error {
 	for _, tok := range tokens {
-		lower := strings.ToLower(tok)
-		if lower == "-f" || lower == "--file" ||
-			strings.Contains(lower, "lua.") ||
-			strings.Contains(lower, "env(") ||
-			strings.Contains(lower, "file(") ||
-			strings.HasPrefix(lower, "http") ||
-			strings.HasPrefix(lower, "/") {
+		if isHAProxySafeNbsrvToken(tok) {
+			continue
+		}
+		if isForbiddenHAProxyConditionToken(tok) {
 			return fmt.Errorf("%w: line %d: forbidden token %q in condition/ACL", ErrInvalidRawConfig, lineNum, tok)
 		}
 	}
 	return nil
+}
+
+func isHAProxySafeNbsrvToken(tok string) bool {
+	lower := strings.ToLower(tok)
+	if !strings.HasPrefix(lower, "nbsrv(") || !strings.HasSuffix(tok, ")") {
+		return false
+	}
+	inner := tok[len("nbsrv(") : len(tok)-1]
+	return isSafeHAProxyIdent(inner)
+}
+
+func isForbiddenHAProxyConditionToken(tok string) bool {
+	lower := strings.ToLower(tok)
+	return strings.HasPrefix(lower, "-f") ||
+		strings.HasPrefix(lower, "--file") ||
+		strings.Contains(lower, "lua.") ||
+		strings.Contains(lower, "env(") ||
+		strings.Contains(lower, "file(") ||
+		strings.HasPrefix(lower, "http") ||
+		strings.Contains(tok, "..") ||
+		strings.ContainsAny(tok, "/,()")
 }
 
 func validateHAProxyServerTokens(args []string, lineNum int) error {

@@ -36,7 +36,7 @@ frontend ft_443
     tcp-request inspect-delay 5s
     tcp-request content accept if { req_ssl_hello_type 1 }
     acl sni_ok req.ssl_sni -i edge.example.com
-    use_backend bk_main if sni_ok
+    use_backend bk_main if sni_ok nbsrv(bk_main)
     default_backend bk_main
 
 backend bk_main
@@ -62,6 +62,11 @@ backend bk_main
 		{"backslash escape bypass", "global\n    l\\ua-load /tmp/pwn.lua\nfrontend ft\n    bind 0.0.0.0:443\n"},
 		{"env expansion", "global\n    maxconn ${MAXCONN}\nfrontend ft\n    bind 0.0.0.0:443\n"},
 		{"acl -f file read", "frontend ft\n    bind 0.0.0.0:443\n    acl leak req.ssl_sni -f /etc/waygate-agent/pki/node.key\n"},
+		{"acl -f attached path", "frontend ft\n    bind 0.0.0.0:443\n    acl leak req.ssl_sni -f/etc/waygate-agent/pki/node.key\n"},
+		{"acl map converter file read", "frontend ft\n    bind 0.0.0.0:443\n    acl leak req.ssl_sni,map(/etc/waygate-agent/pki/agent.key) -m found\n"},
+		{"acl map_str converter file read", "frontend ft\n    bind 0.0.0.0:443\n    acl leak req.ssl_sni,map_str(/etc/waygate-agent/agent.json) -m found\n"},
+		{"use_backend inline map file read", "frontend ft\n    bind 0.0.0.0:443\n    use_backend bk if { req.ssl_sni,map(/etc/waygate-agent/pki/agent.key) -m found }\nbackend bk\n    server s1 198.51.100.20:443\n"},
+		{"nbsrv traversal", "frontend ft\n    bind 0.0.0.0:443\n    use_backend bk if nbsrv(../etc/passwd)\nbackend bk\n    server s1 198.51.100.20:443\n"},
 		{"unix bind socket", "frontend ft\n    bind unix@/tmp/haproxy.sock\n"},
 		{"bind ssl crt", "frontend ft\n    bind 0.0.0.0:443 ssl crt /etc/waygate-agent/pki/node.crt\n"},
 		{"server loopback SSRF", "frontend ft\n    bind 0.0.0.0:443\n    default_backend bk\nbackend bk\n    server api 127.0.0.1:10085\n"},
@@ -117,6 +122,26 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 			"raw TLS certFile in agent PKI",
 			`{"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"},{"tag":"client","listen":"0.0.0.0","port":443,"protocol":"vless","streamSettings":{"security":"tls","tlsSettings":{"certificates":[{"certificateFile":"/etc/waygate-agent/pki/node.crt","keyFile":"/etc/waygate-agent/pki/node.key"}]}}}]}`,
 		},
+		{
+			"raw log.access clobbers agent.json",
+			`{"log":{"access":"/etc/waygate-agent/agent.json"},"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"}]}`,
+		},
+		{
+			"raw log.error clobbers agent PKI key",
+			`{"log":{"error":"/etc/waygate-agent/pki/agent.key"},"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"}]}`,
+		},
+		{
+			"raw log.access clobbers state.json",
+			`{"log":{"access":"/var/lib/waygate-agent/state.json"},"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"}]}`,
+		},
+		{
+			"raw log.error clobbers managed ACME cert",
+			`{"log":{"error":"/var/lib/waygate-agent/tls-certs/example.com/privkey.pem"},"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"}]}`,
+		},
+		{
+			"raw log.access non-string",
+			`{"log":{"access":123},"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"}]}`,
+		},
 	}
 
 	for _, tc := range rawBad {
@@ -125,11 +150,11 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 		})
 	}
 
-	// Valid public burstObservatory destination passes in raw mode.
-	validBurstRaw := `{"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"}],"burstObservatory":{"subjectSelector":["a"],"pingConfig":{"destination":"https://example.com/generate_204","interval":"30s"}}}`
+	// Valid public burstObservatory destination and safe log paths pass in raw mode.
+	validBurstRaw := `{"log":{"access":"none","error":""},"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"}],"burstObservatory":{"subjectSelector":["a"],"pingConfig":{"destination":"https://example.com/generate_204","interval":"30s"}}}`
 	require.NoError(t, drv.ValidateWireConfig([]byte(validBurstRaw)))
 
-	// Template mode rejects burstObservatory SSRF and PKI certFile, and rejects spoofed transit-wg on 0.0.0.0.
+	// Template mode rejects burstObservatory SSRF, PKI certFile, log path clobber, and spoofed transit-wg on 0.0.0.0.
 	baseNode := xray.NodeConfig{
 		ID: 1, Name: "xr-hard", PublicIPv4: "198.51.100.5", WGIP: "10.250.0.5",
 		RealityMode: xray.RealityModeSelfSteal, RealitySNI: "hard.example.com", CoverTLSPort: 9443,
@@ -140,6 +165,9 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 		`{"burstObservatory":{"subjectSelector":["a"],"pingConfig":{"destination":"http://169.254.169.254/latest/meta-data"}}}`,
 		`{"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"},{"tag":"transit-wg","listen":"0.0.0.0","port":8444,"protocol":"vless","streamSettings":{"security":"none"}}]}`,
 		`{"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"},{"tag":"t","listen":"0.0.0.0","port":9444,"protocol":"vless","streamSettings":{"security":"tls","tlsSettings":{"certificates":[{"certificateFile":"/etc/waygate-agent/pki/node.crt","keyFile":"/etc/waygate-agent/pki/node.key"}]}}}]}`,
+		`{"log":{"access":"/etc/waygate-agent/agent.json"}}`,
+		`{"log":{"error":"/var/lib/waygate-agent/state.json"}}`,
+		`{"log":{"error":"/var/lib/waygate-agent/tls-certs/example.com/privkey.pem"}}`,
 	} {
 		n := baseNode
 		n.ConfigTemplate = tmpl
@@ -149,6 +177,44 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 		})
 		require.ErrorIs(t, rerr, ErrInvalidTemplate, "template %s should fail", tmpl)
 	}
+
+	// RFC 6598 CGNAT (100.64.0.0/10) wg_ip transit-wg inbound MUST stay valid in Xray template mode
+	// while raw mode continues rejecting plaintext transit-wg.
+	cgnatEntry := xray.NodeConfig{
+		ID: 10, Name: "xr-cgnat-entry", PublicIPv4: "198.51.100.10", WGIP: "100.64.0.10",
+		RealityMode: xray.RealityModeSelfSteal, RealitySNI: "entry.example.com", CoverTLSPort: 9443,
+		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
+		CoreType: CoreTypeXray, ConfigMode: ConfigModeManaged, Enabled: true,
+	}
+	cgnatExit := xray.NodeConfig{
+		ID: 11, Name: "xr-cgnat-exit", PublicIPv4: "198.51.100.11", WGIP: "100.64.0.11",
+		RealityMode: xray.RealityModeSelfSteal, RealitySNI: "exit.example.com", CoverTLSPort: 9443,
+		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
+		CoreType: CoreTypeXray, ConfigMode: ConfigModeManaged, Enabled: true,
+	}
+	cgnatChain := xray.ChainConfig{
+		ID: 1, Name: "cgnat-wg-chain", Enabled: true, EgressMode: "direct",
+		Hops: []xray.ChainHopConfig{
+			{HopOrder: 0, Kind: "node", NodeID: cgnatEntry.ID},
+			{HopOrder: 1, Kind: "node", NodeID: cgnatExit.ID, TransitFamily: "wg0", TransitUUID: "11111111-1111-4111-8111-111111111111"},
+		},
+	}
+	managedRes, err := drv.Render(RenderContext{
+		State:    xray.ClusterState{Nodes: []xray.NodeConfig{cgnatEntry, cgnatExit}, Chains: []xray.ChainConfig{cgnatChain}},
+		NodeName: cgnatExit.Name,
+	})
+	require.NoError(t, err)
+	cgnatExitTmpl := cgnatExit
+	cgnatExitTmpl.ConfigMode = ConfigModeTemplate
+	cgnatExitTmpl.ConfigTemplate = string(managedRes.WireConfig)
+	_, err = drv.Render(RenderContext{
+		State:    xray.ClusterState{Nodes: []xray.NodeConfig{cgnatEntry, cgnatExitTmpl}, Chains: []xray.ChainConfig{cgnatChain}},
+		NodeName: cgnatExitTmpl.Name,
+	})
+	require.NoError(t, err, "CGNAT 100.64.0.11 managed transit-wg must remain valid in Xray template mode")
+	// Raw mode still rejects plaintext transit-wg on CGNAT.
+	rawCGNATPlain := `{"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"},{"tag":"transit-wg","listen":"100.64.0.11","port":8444,"protocol":"vless","streamSettings":{"security":"none"}}]}`
+	require.ErrorIs(t, drv.ValidateWireConfig([]byte(rawCGNATPlain)), ErrInvalidRawConfig)
 }
 
 func TestSingboxHardeningBlocksTransitWGBypassClashUIAndPKIPaths(t *testing.T) {
@@ -169,6 +235,11 @@ func TestSingboxHardeningBlocksTransitWGBypassClashUIAndPKIPaths(t *testing.T) {
 		{"clash_api external_ui", `{"inbounds":[{"type":"vless","tag":"c","listen":"127.0.0.1","listen_port":8443}],"experimental":{"clash_api":{"external_controller":"127.0.0.1:9090","external_ui":"/var/lib/waygate-agent/ui"}}}`},
 		{"cache_file path traversal", `{"inbounds":[{"type":"vless","tag":"c","listen":"127.0.0.1","listen_port":8443}],"experimental":{"cache_file":{"enabled":true,"path":"/etc/waygate-agent/pki/cache.db"}}}`},
 		{"tls key_path in agent PKI", `{"inbounds":[{"type":"anytls","tag":"at","listen":"::","listen_port":443,"tls":{"enabled":true,"certificate_path":"/etc/waygate-agent/pki/node.crt","key_path":"/etc/waygate-agent/pki/node.key"}}]}`},
+		{"log.output clobbers agent.json", `{"log":{"output":"/etc/waygate-agent/agent.json"},"inbounds":[{"type":"socks","tag":"s","listen":"127.0.0.1","listen_port":1080}]}`},
+		{"log.output clobbers agent PKI key", `{"log":{"output":"/etc/waygate-agent/pki/agent.key"},"inbounds":[{"type":"socks","tag":"s","listen":"127.0.0.1","listen_port":1080}]}`},
+		{"log.output clobbers state.json", `{"log":{"output":"/var/lib/waygate-agent/state.json"},"inbounds":[{"type":"socks","tag":"s","listen":"127.0.0.1","listen_port":1080}]}`},
+		{"log.output clobbers managed ACME cert", `{"log":{"output":"/var/lib/waygate-agent/tls-certs/example.com/privkey.pem"},"inbounds":[{"type":"socks","tag":"s","listen":"127.0.0.1","listen_port":1080}]}`},
+		{"log.output non-string", `{"log":{"output":42},"inbounds":[{"type":"socks","tag":"s","listen":"127.0.0.1","listen_port":1080}]}`},
 	}
 
 	for _, tc := range rawBad {
@@ -177,8 +248,9 @@ func TestSingboxHardeningBlocksTransitWGBypassClashUIAndPKIPaths(t *testing.T) {
 		})
 	}
 
-	// Valid loopback socks + safe runtime cache_file path + managed ACME tls-certs path pass.
+	// Valid loopback socks + safe runtime cache_file path + managed ACME tls-certs path + stdout log pass.
 	validRaw := `{
+		"log": {"level": "warn", "output": "stdout"},
 		"inbounds": [
 			{"type":"socks","tag":"local-socks","listen":"127.0.0.1","listen_port":1080},
 			{"type":"anytls","tag":"at","listen":"::","listen_port":443,"tls":{"enabled":true,"certificate_path":"/var/lib/waygate-agent/tls-certs/example.com/fullchain.pem","key_path":"/var/lib/waygate-agent/tls-certs/example.com/privkey.pem"}}
@@ -188,6 +260,25 @@ func TestSingboxHardeningBlocksTransitWGBypassClashUIAndPKIPaths(t *testing.T) {
 		}
 	}`
 	require.NoError(t, drv.ValidateWireConfig([]byte(validRaw)))
+
+	// Template mode also rejects log.output clobber paths while allowing stdout/stderr/safe log paths.
+	managedDoc := map[string]any{
+		"log":      map[string]any{"level": "warn"},
+		"inbounds": []any{map[string]any{"type": "socks", "tag": "s", "listen": "127.0.0.1", "listen_port": 1080}},
+	}
+	for _, badTmpl := range []string{
+		`{"log":{"output":"/etc/waygate-agent/agent.json"}}`,
+		`{"log":{"output":"/etc/waygate-agent/pki/agent.key"}}`,
+		`{"log":{"output":"/var/lib/waygate-agent/state.json"}}`,
+		`{"log":{"output":"/var/lib/waygate-agent/tls-certs/example.com/privkey.pem"}}`,
+	} {
+		_, err := mergeSingboxTemplateDoc(managedDoc, badTmpl, nil)
+		require.ErrorIs(t, err, ErrInvalidTemplate, "singbox template %s must fail", badTmpl)
+	}
+	_, err := mergeSingboxTemplateDoc(managedDoc, `{"log":{"output":"stderr"}}`, nil)
+	require.NoError(t, err)
+	_, err = mergeSingboxTemplateDoc(managedDoc, `{"log":{"output":"/var/log/sing-box.log"}}`, nil)
+	require.NoError(t, err)
 }
 
 func TestValidateLocalFilePathBlocksWaygatePKIAndAllowsManagedACME(t *testing.T) {

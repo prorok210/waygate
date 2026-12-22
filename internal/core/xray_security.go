@@ -2,7 +2,7 @@ package core
 
 import (
 	"fmt"
-	"net/netip"
+	"path"
 	"strings"
 
 	"github.com/prorok210/waygate/internal/upstream"
@@ -480,20 +480,75 @@ func collectManagedWGTransitListens(managed *xray.Config) map[string]string {
 			continue
 		}
 		listen := strings.TrimSpace(inb.Listen)
-		if isStrictPrivateWGIP(listen) {
+		if listen != "" && xray.ValidateWGIP(listen) == nil {
 			allowed[tag] = listen
 		}
 	}
 	return allowed
 }
 
-func isStrictPrivateWGIP(raw string) bool {
-	ip, err := netip.ParseAddr(raw)
-	if err != nil || ip.Zone() != "" {
-		return false
+func validateCoreLogFilePath(raw, fieldName string, sentinel error) error {
+	if err := xray.ValidateLocalFilePath(raw, fieldName); err != nil {
+		return fmt.Errorf("%w: %w", sentinel, err)
 	}
-	ip = ip.Unmap()
-	return ip.IsPrivate() && !ip.IsLoopback() && !ip.IsUnspecified() && !ip.IsLinkLocalUnicast()
+	clean := strings.ToLower(path.Clean(raw))
+	if clean == "/var/lib/waygate-agent" || strings.HasPrefix(clean, "/var/lib/waygate-agent/") {
+		return fmt.Errorf("%w: %s must not write under /var/lib/waygate-agent", sentinel, fieldName)
+	}
+	return nil
+}
+
+func validateXrayLogSection(obj map[string]any, sentinel error) error {
+	logVal, hasLog := obj["log"]
+	if !hasLog || logVal == nil {
+		return nil
+	}
+	logMap, ok := logVal.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: log must be a JSON object", sentinel)
+	}
+	for _, field := range []string{"access", "error"} {
+		val, exists := logMap[field]
+		if !exists || val == nil {
+			continue
+		}
+		s, ok := val.(string)
+		if !ok {
+			return fmt.Errorf("%w: log.%s must be a string", sentinel, field)
+		}
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" || strings.EqualFold(trimmed, "none") {
+			continue
+		}
+		if err := validateCoreLogFilePath(s, "log."+field, sentinel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateSingboxLogSection(obj map[string]any, sentinel error) error {
+	logVal, hasLog := obj["log"]
+	if !hasLog || logVal == nil {
+		return nil
+	}
+	logMap, ok := logVal.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: log must be a JSON object", sentinel)
+	}
+	val, exists := logMap["output"]
+	if !exists || val == nil {
+		return nil
+	}
+	s, ok := val.(string)
+	if !ok {
+		return fmt.Errorf("%w: log.output must be a string", sentinel)
+	}
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" || strings.EqualFold(trimmed, "stdout") || strings.EqualFold(trimmed, "stderr") {
+		return nil
+	}
+	return validateCoreLogFilePath(s, "log.output", sentinel)
 }
 
 func validatePlaintextVLESSInboundLoopback(inb map[string]any, requireExplicitSecurity bool, allowedWGListen map[string]string, sentinel error) error {
@@ -520,7 +575,7 @@ func validatePlaintextVLESSInboundLoopback(inb map[string]any, requireExplicitSe
 		return nil
 	}
 	if allowedWGListen != nil {
-		if expectedIP, ok := allowedWGListen[normTag]; ok && expectedIP != "" && trimmedListen == expectedIP && isStrictPrivateWGIP(trimmedListen) {
+		if expectedIP, ok := allowedWGListen[normTag]; ok && expectedIP != "" && trimmedListen == expectedIP && xray.ValidateWGIP(trimmedListen) == nil {
 			return nil
 		}
 	}

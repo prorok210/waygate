@@ -312,6 +312,10 @@ var forbiddenCustomHTMLTags = map[string]struct{}{
 	"portal":        {},
 	"foreignobject": {},
 	"noscript":      {},
+	"animate":       {},
+	"set":           {},
+	"use":           {},
+	"link":          {},
 }
 
 var urlBearingHTMLAttrs = map[string]struct{}{
@@ -385,10 +389,31 @@ func validateCustomHTMLAttributes(tag string, attrs []html.Attribute) error {
 		if tag == "meta" && key == "http-equiv" {
 			return fmt.Errorf("forbidden <meta http-equiv> directive")
 		}
+		if key == "srcset" {
+			if err := validateCustomHTMLSrcset(attr.Val); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, isURL := urlBearingHTMLAttrs[key]; isURL {
 			if err := validateCustomHTMLAttrURL(key, attr.Val); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+func validateCustomHTMLSrcset(rawVal string) error {
+	// Validate each comma-separated candidate as a whole (after stripping whitespace/controls)
+	// so `img.png 1x, javascript:alert(1) 2x`, `img.png,javascript:alert(1)`, and embedded
+	// tab/newline obfuscations like `ja&#x09;vascript:alert(1) 1x` are all rejected.
+	for _, part := range strings.Split(rawVal, ",") {
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		if err := validateCustomHTMLAttrURL("srcset", part); err != nil {
+			return err
 		}
 	}
 	return nil

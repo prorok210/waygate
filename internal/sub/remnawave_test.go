@@ -416,3 +416,41 @@ func TestHandler_JSONAndDynamicConfigLiveReload(t *testing.T) {
 	require.Equal(t, http.StatusOK, recAcceptJSON.Code)
 	assert.Equal(t, "application/json; charset=utf-8", recAcceptJSON.Header().Get("Content-Type"))
 }
+
+func TestCustomHTMLSanitizerRejectsSVGAnimationLinkAndUnsafeSrcset(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+
+	badTemplates := []struct {
+		name string
+		html string
+	}{
+		{"svg animate", `<html><body><svg><a href="https://example.com"><animate attributeName="href" to="javascript:alert(1)"/></a></svg></body></html>`},
+		{"svg set", `<html><body><svg><set attributeName="href" to="javascript:alert(1)"/></svg></body></html>`},
+		{"svg use", `<html><body><svg><use href="https://evil.example.com/sprite.svg#x"/></svg></body></html>`},
+		{"link dns-prefetch", `<html><head><link rel="dns-prefetch" href="https://leak.example.com"/></head><body>ok</body></html>`},
+		{"srcset javascript", `<html><body><img srcset="javascript:alert(1) 1x"/></body></html>`},
+		{"srcset second candidate javascript", `<html><body><img srcset="https://example.com/a.png 1x, javascript:alert(1) 2x"/></body></html>`},
+		{"srcset tab obfuscated javascript", `<html><body><img srcset="ja&#x09;vascript:alert(1) 1x"/></body></html>`},
+		{"srcset data html", `<html><body><img srcset="data:text/html,<svg/> 1x"/></body></html>`},
+	}
+	for _, tc := range badTemplates {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateCustomTemplate(tc.html)
+			require.ErrorIs(t, err, ErrInvalidCustomTemplate, "template %q must be rejected", tc.html)
+		})
+	}
+
+	safeSrcset := `<html><body><img src="https://example.com/a.png" srcset="https://example.com/a.png 1x, https://example.com/b.png 2x" alt="logo"/></body></html>`
+	require.NoError(t, ValidateCustomTemplate(safeSrcset))
+
+	p := sampleActiveProfile(now)
+	p.PageConfig = &PageConfig{
+		CustomTemplateEnabled: true,
+		CustomTemplateHTML:    safeSrcset,
+	}
+	out, csp, err := RenderHTMLWithCSP(p, now, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, `srcset="https://example.com/a.png 1x, https://example.com/b.png 2x"`)
+	assert.Contains(t, csp, "script-src 'none'")
+}
