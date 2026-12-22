@@ -557,3 +557,51 @@ func indexStr(s, sub string) int {
 	}
 	return -1
 }
+
+func TestTunnelServerShutdownWaitGroupRace(t *testing.T) {
+	ca, srvCK, agentCK := setupTunnelPKI(t)
+	clientTLS, err := pki.ClientTLSConfig(ca.CertPEM, agentCK.CertPEM, agentCK.KeyPEM, "localhost")
+	require.NoError(t, err)
+
+	// Repeatedly race concurrent incoming TLS/WSS dials against Serve() context cancellation
+	// to verify s.closing prevents wg.Add concurrently with wg.Wait under -race.
+	for range 8 {
+		reg := tunnel.NewRegistry(nil, nil)
+		addr, stopSrv, srvDone := startTunnelServer(t, ca, srvCK, reg,
+			func(_ context.Context, _ string) (int64, error) { return 1, nil },
+			nil,
+		)
+
+		var dialWG sync.WaitGroup
+		startCh := make(chan struct{})
+		for range 8 {
+			dialWG.Add(1)
+			go func() {
+				defer dialWG.Done()
+				<-startCh
+				d := tls.Dialer{
+					NetDialer: &net.Dialer{Timeout: 500 * time.Millisecond},
+					Config:    clientTLS.Clone(),
+				}
+				conn, derr := d.DialContext(context.Background(), "tcp", addr)
+				if derr != nil {
+					return
+				}
+				_, _ = conn.Write([]byte("GET /ws/agent HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n"))
+				time.Sleep(5 * time.Millisecond)
+				_ = conn.Close()
+			}()
+		}
+
+		close(startCh)
+		time.Sleep(2 * time.Millisecond)
+		stopSrv()
+
+		select {
+		case <-srvDone:
+		case <-time.After(3 * time.Second):
+			require.FailNow(t, "tunnel.Server.Serve hung during concurrent shutdown")
+		}
+		dialWG.Wait()
+	}
+}

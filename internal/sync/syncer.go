@@ -62,9 +62,10 @@ var (
 )
 
 const (
-	defaultDNSResolveTimeout = 3 * time.Second
-	maxDNSResolveTimeout     = 10 * time.Second
-	transitProbeRPCHeadroom  = 2 * time.Second
+	defaultDNSResolveTimeout   = 3 * time.Second
+	maxDNSResolveTimeout       = 10 * time.Second
+	transitProbeRPCHeadroom    = 2 * time.Second
+	maxConcurrentTransitProbes = 8
 )
 
 // NewBoundedDNSResolver returns an xray.IPResolver backed by net.DefaultResolver.LookupNetIP
@@ -192,6 +193,8 @@ type ClusterSyncer struct {
 	payloadProbeMu    sync.Mutex
 	payloadProbeCache map[payloadProbeCacheKey]payloadProbeCacheEntry
 	payloadProbeSem   chan struct{}
+
+	dnsCache *dnsResolveCache
 }
 
 type nodeAppliedConfig struct {
@@ -252,6 +255,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		releaseCache:           make(map[string]cachedCoreReleases),
 		payloadProbeCache:      make(map[payloadProbeCacheKey]payloadProbeCacheEntry),
 		payloadProbeSem:        make(chan struct{}, maxConcurrentBackgroundPayloadProbes),
+		dnsCache:               newDNSResolveCache(cfg.ResolveIPs, clock),
 	}, nil
 }
 
@@ -342,9 +346,16 @@ func (s *ClusterSyncer) primeNodeRuntimeInfo(ctx context.Context, node store.Nod
 	return updated, changed, nil
 }
 
-// Close releases any idle connections held by the underlying client factory.
+// Close releases any idle connections held by the underlying client factory
+// and stops background DNS cache refresh workers.
 func (s *ClusterSyncer) Close() {
-	if s == nil || s.clientFactory == nil {
+	if s == nil {
+		return
+	}
+	if s.dnsCache != nil {
+		s.dnsCache.Close()
+	}
+	if s.clientFactory == nil {
 		return
 	}
 	if closer, ok := s.clientFactory.(interface{ Close() }); ok {
@@ -365,6 +376,28 @@ func (s *ClusterSyncer) EvictNodeClient(addr string) {
 	}
 	if evictor, ok := s.clientFactory.(interface{ Evict(string) }); ok {
 		evictor.Evict(addr)
+	}
+}
+
+// EvictNode evicts all cached client connections and per-node runtime state (applied
+// hashes and TLS cert dirs) for both direct and reverse-mode nodes keyed by nodeID.
+func (s *ClusterSyncer) EvictNode(nodeID int64, addr string) {
+	if s == nil {
+		return
+	}
+	if nodeID > 0 {
+		s.nodeStateMu.Lock()
+		delete(s.appliedNodes, nodeID)
+		delete(s.agentTLSCertsDirs, nodeID)
+		s.nodeStateMu.Unlock()
+		if s.clientFactory != nil {
+			if evictor, ok := s.clientFactory.(interface{ EvictNode(int64) }); ok {
+				evictor.EvictNode(nodeID)
+			}
+		}
+	}
+	if strings.TrimSpace(addr) != "" {
+		s.EvictNodeClient(addr)
 	}
 }
 
@@ -419,6 +452,7 @@ func (s *ClusterSyncer) evictAppliedConfigByAddr(addr string) {
 	for id, st := range s.appliedNodes {
 		if st.agentAddr == trimmed {
 			delete(s.appliedNodes, id)
+			delete(s.agentTLSCertsDirs, id)
 		}
 	}
 	s.nodeStateMu.Unlock()
@@ -761,11 +795,8 @@ func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loa
 			return err
 		}
 		if primed {
-			reloaded, rerr := s.loadClusterState(ctx, true, 0)
-			if rerr != nil {
-				return rerr
-			}
-			updatedItem, rerr := s.renderClusterNodeConfig(reloaded, updatedNode)
+			s.updateLoadedClusterNodeInPlace(loaded, updatedNode)
+			updatedItem, rerr := s.renderClusterNodeConfig(loaded, updatedNode)
 			if rerr != nil {
 				return rerr
 			}
@@ -784,6 +815,39 @@ func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loa
 		return err
 	}
 	return s.reconcileHealthyTopoNodeLocked(ctx, loaded, client, item, health, matchKind, prevFullHash)
+}
+
+func (s *ClusterSyncer) updateLoadedClusterNodeInPlace(loaded *loadedCluster, updatedNode store.Node) {
+	if loaded == nil {
+		return
+	}
+	tlsDir := s.nodeTLSCertsDir(updatedNode.ID)
+	for i := range loaded.storeNodes {
+		if loaded.storeNodes[i].ID == updatedNode.ID {
+			loaded.storeNodes[i] = updatedNode
+			break
+		}
+	}
+	for i := range loaded.state.Nodes {
+		if loaded.state.Nodes[i].ID == updatedNode.ID {
+			loaded.state.Nodes[i].TLSCertsDir = tlsDir
+			break
+		}
+	}
+	if nctx, ok := loaded.nodeContexts[updatedNode.ID]; ok {
+		nctx.Node.TLSCertsDir = tlsDir
+		if normalizeNodeCoreType(updatedNode.CoreType) == core.CoreTypeSingbox {
+			nctx.BuildTags = singboxBuildTagsFromNode(updatedNode)
+		}
+		loaded.nodeContexts[updatedNode.ID] = nctx
+	}
+}
+
+func (s *ClusterSyncer) effectiveRegistry() *core.Registry {
+	if s != nil && s.registry != nil {
+		return s.registry
+	}
+	return core.DefaultRegistry()
 }
 
 func (s *ClusterSyncer) reconcileHealthyTopoNodeLocked(
@@ -924,6 +988,12 @@ func (s *ClusterSyncer) logReconcileError(ctx context.Context, recErr *Reconcile
 // via /agent/v1/core/config (or legacy /agent/v1/xray/config fallback), and persists
 // node status fields in PostgreSQL.
 func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
+	if err := s.EnsureClusterTLSCerts(ctx); err != nil {
+		recErr := ensureReconcileError(err)
+		s.logReconcileError(ctx, recErr)
+		return recErr
+	}
+
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 
@@ -962,15 +1032,18 @@ func (s *ClusterSyncer) reconcileClusterLocked(ctx context.Context) error {
 // SyncNode builds and pushes the core configuration for a single enabled node
 // and persists its updated status fields in PostgreSQL.
 func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, error) {
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-
 	if nodeID <= 0 {
 		return "", fmt.Errorf("%w: nodeID must be positive", ErrInvalidConfig)
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	if err := s.ensureNodeTLSCertsByIDUnlocked(ctx, nodeID); err != nil {
+		return "", err
+	}
+
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
 
 	node, err := s.store.GetNodeByID(ctx, nodeID)
 	if err != nil {
@@ -1042,6 +1115,7 @@ func (s *ClusterSyncer) nodeHasStructuralDrift(node store.Node, desiredChainRout
 
 func (s *ClusterSyncer) nodeNeedsFullConfigForRouting(
 	ctx context.Context,
+	snap *store.ClusterSnapshot,
 	node store.Node,
 	desiredChainRoutingSig, desiredNodeStructSig string,
 ) bool {
@@ -1060,7 +1134,20 @@ func (s *ClusterSyncer) nodeNeedsFullConfigForRouting(
 	if strings.TrimSpace(node.LastStructuralHash) == "" {
 		return true
 	}
-	decrypted, err := s.loadClusterState(ctx, true, node.ID)
+	var (
+		decrypted *loadedCluster
+		err       error
+	)
+	if snap != nil {
+		decrypted, err = s.buildLoadedClusterFromSnapshot(ctx, snap, loadClusterOpts{
+			decryptSecrets:    true,
+			onlyNodeID:        node.ID,
+			allowUnconfigured: true,
+			nonBlockingDNS:    true,
+		})
+	} else {
+		decrypted, err = s.loadClusterState(ctx, true, node.ID)
+	}
 	if err != nil {
 		return true
 	}
@@ -1089,7 +1176,15 @@ func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
 		return err
 	}
 
-	loaded, err := s.loadClusterState(ctx, false, 0)
+	snap, err := s.store.LoadClusterSnapshot(ctx)
+	if err != nil {
+		return &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: load cluster snapshot: %w", err),
+		}
+	}
+	loaded, err := s.buildLoadedClusterFromSnapshot(ctx, snap, loadClusterOpts{decryptSecrets: false})
 	if err != nil {
 		return err
 	}
@@ -1098,7 +1193,7 @@ func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
 
 	var errs []error
 	for _, node := range enabled {
-		if err := s.syncSingleNodeUsersOrDriftLocked(ctx, loaded, node); err != nil {
+		if err := s.syncSingleNodeUsersOrDriftLocked(ctx, snap, loaded, node); err != nil {
 			if errors.Is(err, ErrProtectedInbound) {
 				return err
 			}
@@ -1111,6 +1206,7 @@ func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
 
 func (s *ClusterSyncer) syncSingleNodeUsersOrDriftLocked(
 	ctx context.Context,
+	snap *store.ClusterSnapshot,
 	loaded *loadedCluster,
 	node store.Node,
 ) error {
@@ -1124,7 +1220,7 @@ func (s *ClusterSyncer) syncSingleNodeUsersOrDriftLocked(
 	}
 	nodeChainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
 	nodeStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
-	if s.nodeNeedsFullConfigForRouting(ctx, node, nodeChainSig, nodeStructSig) {
+	if s.nodeNeedsFullConfigForRouting(ctx, snap, node, nodeChainSig, nodeStructSig) {
 		// Structural / multi-chain routing change requires explicit Apply; do not restart silently.
 		return nil
 	}
@@ -1888,7 +1984,6 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 		TrafficSnapshot:  trafficSnap,
 		UserOnlineIPs:    onlineIPs,
 	}
-	PopulateMirrorSnapshotMetrics(ctx, s.store, now, &snap)
 	return snap, nil
 }
 
@@ -2289,11 +2384,105 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 }
 
 func (s *ClusterSyncer) ensureNodeTLSCertsBeforeApply(ctx context.Context, node store.Node) error {
+	return s.syncPersistedNodeTLSCertsBeforeApply(ctx, node, false)
+}
+
+func (s *ClusterSyncer) syncPersistedNodeTLSCertsBeforeApply(ctx context.Context, node store.Node, syncIfEmpty bool) error {
 	mgr := s.getTLSCertManager()
 	if mgr == nil {
 		return nil
 	}
-	return mgr.EnsureAndSyncNodeCerts(ctx, node, true)
+	return mgr.SyncNodeCertsFromStore(ctx, node, true, syncIfEmpty)
+}
+
+// EnsureClusterTLSCerts issues any missing or expired managed TLS certificates across
+// all enabled nodes WITHOUT holding syncMu so slow ACME/DNS-01 challenges never block
+// cluster synchronization or UI reads.
+func (s *ClusterSyncer) EnsureClusterTLSCerts(ctx context.Context) error {
+	mgr := s.getTLSCertManager()
+	if mgr == nil || s.store == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	nodes, ok := s.listEnabledNodesForTLSPreIssue(ctx)
+	if !ok {
+		return nil
+	}
+	for _, n := range nodes {
+		if normalizeNodeCoreType(n.CoreType) == core.CoreTypeNone || isUnconfiguredInitialCoreSwitchNode(n) {
+			continue
+		}
+		if err := s.ensureNodeTLSCertsIssuedUnlocked(ctx, mgr, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *ClusterSyncer) listEnabledNodesForTLSPreIssue(ctx context.Context) ([]store.Node, bool) {
+	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{EnabledOnly: true})
+	if err != nil {
+		// Defer authoritative DB failure handling to the subsequent locked loadClusterState phase.
+		return nil, false
+	}
+	return nodes, true
+}
+
+// EnsureNodeTLSCertsDetached issues any missing or expired managed TLS certificates for
+// node using a detached ACME-sized timeout budget WITHOUT holding syncMu.
+func (s *ClusterSyncer) EnsureNodeTLSCertsDetached(ctx context.Context, node store.Node) error {
+	mgr := s.getTLSCertManager()
+	if mgr == nil || !node.Enabled || normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
+		return nil
+	}
+	issueCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.acmePreIssueTimeout(mgr))
+	defer cancel()
+	return s.ensureNodeTLSCertsIssuedUnlocked(issueCtx, mgr, node)
+}
+
+func (s *ClusterSyncer) ensureNodeTLSCertsByIDUnlocked(ctx context.Context, nodeID int64) error {
+	mgr := s.getTLSCertManager()
+	if mgr == nil || s.store == nil || nodeID <= 0 {
+		return nil
+	}
+	node, ok := s.getNodeForTLSPreIssue(ctx, nodeID)
+	if !ok {
+		return nil
+	}
+	return s.ensureNodeTLSCertsIssuedUnlocked(ctx, mgr, node)
+}
+
+func (s *ClusterSyncer) getNodeForTLSPreIssue(ctx context.Context, nodeID int64) (store.Node, bool) {
+	node, err := s.store.GetNodeByID(ctx, nodeID)
+	if err != nil || !node.Enabled || normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
+		return store.Node{}, false
+	}
+	return *node, true
+}
+
+func (s *ClusterSyncer) ensureNodeTLSCertsIssuedUnlocked(ctx context.Context, mgr *NodeTLSCertManager, node store.Node) error {
+	if _, err := mgr.EnsureNodeCertsIssued(ctx, node); err != nil {
+		s.clearAppliedConfig(node.ID)
+		_ = s.recordNodeTransportError(ctx, node, err)
+		return &ReconcileError{
+			NodeID:   node.ID,
+			NodeName: node.Name,
+			Stage:    ReconcileStageApply,
+			Reason:   sanitizeSyncText(err.Error()),
+			Err:      err,
+		}
+	}
+	return nil
+}
+
+func (s *ClusterSyncer) acmePreIssueTimeout(mgr *NodeTLSCertManager) time.Duration {
+	issueTimeout := defaultNodeTLSIssueTimeout
+	if mgr != nil && mgr.ACMEIssueTimeout() > 0 {
+		issueTimeout = mgr.ACMEIssueTimeout()
+	}
+	return max(issueTimeout+30*time.Second, defaultDetachedApplyTimeout)
 }
 
 func (s *ClusterSyncer) applyCoreConfigWithFallback(
@@ -2422,7 +2611,8 @@ func (s *ClusterSyncer) evaluateGraphTransitStatus(
 	if err != nil {
 		return transitEvalResult{}, fmt.Errorf("sync: list nodes for transit check: %w", err)
 	}
-	if !checkGraphNodeInboundsForCore(node, chains, allNodes, health.ActiveInbounds) {
+	reg := s.effectiveRegistry()
+	if !checkGraphNodeInboundsForCoreWithRegistry(reg, node, chains, allNodes, health.ActiveInbounds) {
 		return transitEvalResult{}, nil
 	}
 
@@ -2444,11 +2634,11 @@ func (s *ClusterSyncer) evaluateGraphTransitStatus(
 		parsedByGW := make(map[int64]*upstream.ParsedUpstream)
 		resolveDialer = func(chainID int64, hop store.ChainHop) (json.RawMessage, error) {
 			tag := fmt.Sprintf("gw-c%d-h%d", chainID, hop.HopOrder)
-			return s.resolveGatewayOutboundByID(ctx, chainID, hop.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs)
+			return s.resolveGatewayOutboundByID(ctx, chainID, hop.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs, false)
 		}
 	}
 
-	targets, ok := collectGraphOutgoingProbeTargetsWithDialers(node.ID, chains, allNodes, resolveDialer)
+	targets, ok := collectGraphOutgoingProbeTargetsWithRegistry(reg, node.ID, chains, allNodes, resolveDialer)
 	if !ok {
 		return transitEvalResult{}, nil
 	}
@@ -2463,6 +2653,10 @@ func (s *ClusterSyncer) evaluateGraphTransitStatus(
 }
 
 func checkGraphNodeInboundsForCore(node *store.Node, chains []store.Chain, allNodes []store.Node, activeInbounds []string) bool {
+	return checkGraphNodeInboundsForCoreWithRegistry(core.DefaultRegistry(), node, chains, allNodes, activeInbounds)
+}
+
+func checkGraphNodeInboundsForCoreWithRegistry(reg *core.Registry, node *store.Node, chains []store.Chain, allNodes []store.Node, activeInbounds []string) bool {
 	if node == nil {
 		return false
 	}
@@ -2478,7 +2672,7 @@ func checkGraphNodeInboundsForCore(node *store.Node, chains []store.Chain, allNo
 	nodeByID[node.ID] = *node
 
 	for _, c := range chains {
-		if !checkNodeInboundsForSingleChain(node, coreType, c, nodeByID, activeInbounds) {
+		if !checkNodeInboundsForSingleChain(reg, node, coreType, c, nodeByID, activeInbounds) {
 			return false
 		}
 	}
@@ -2486,6 +2680,7 @@ func checkGraphNodeInboundsForCore(node *store.Node, chains []store.Chain, allNo
 }
 
 func checkNodeInboundsForSingleChain(
+	reg *core.Registry,
 	node *store.Node,
 	coreType string,
 	c store.Chain,
@@ -2517,7 +2712,7 @@ func checkNodeInboundsForSingleChain(
 		if i <= termIdx && !hasEntryInboundForChain(coreType, activeInbounds, c.EntryPort, c.ClientInboundTag) {
 			return false
 		}
-		if i > termIdx && !hasNodeHopTransitInbounds(activeInbounds, *node, hops, i, nodeByID) {
+		if i > termIdx && !hasNodeHopTransitInbounds(reg, activeInbounds, *node, hops, i, nodeByID) {
 			return false
 		}
 	}
@@ -2525,6 +2720,7 @@ func checkNodeInboundsForSingleChain(
 }
 
 func hasNodeHopTransitInbounds(
+	reg *core.Registry,
 	activeInbounds []string,
 	node store.Node,
 	hops []store.ChainHop,
@@ -2532,7 +2728,7 @@ func hasNodeHopTransitInbounds(
 	nodeByID map[int64]store.Node,
 ) bool {
 	h := hops[idx]
-	effTag := resolveEffectiveTransitTagForSync(prevHopCoreType(hops, idx, nodeByID), node, h.TransitFamily, h.TransitInboundTag)
+	effTag := resolveEffectiveTransitTagForSyncWithRegistry(reg, prevHopCoreType(hops, idx, nodeByID), node, h.TransitFamily, h.TransitInboundTag)
 	if !hasTransitInboundForFamilyAndTag(activeInbounds, h.TransitFamily, effTag) {
 		return false
 	}
@@ -2769,7 +2965,7 @@ func formatGatewayPathKey(gwIDs []int64) string {
 }
 
 func collectGraphOutgoingProbeTargets(nodeID int64, chains []store.Chain, allNodes []store.Node) ([]transitProbeTarget, bool) {
-	return collectGraphOutgoingProbeTargetsWithDialers(nodeID, chains, allNodes, nil)
+	return collectGraphOutgoingProbeTargetsWithRegistry(core.DefaultRegistry(), nodeID, chains, allNodes, nil)
 }
 
 func collectGraphOutgoingProbeTargetsWithDialers(
@@ -2778,6 +2974,19 @@ func collectGraphOutgoingProbeTargetsWithDialers(
 	allNodes []store.Node,
 	resolveDialer dialerOutboundResolver,
 ) ([]transitProbeTarget, bool) {
+	return collectGraphOutgoingProbeTargetsWithRegistry(core.DefaultRegistry(), nodeID, chains, allNodes, resolveDialer)
+}
+
+func collectGraphOutgoingProbeTargetsWithRegistry(
+	reg *core.Registry,
+	nodeID int64,
+	chains []store.Chain,
+	allNodes []store.Node,
+	resolveDialer dialerOutboundResolver,
+) ([]transitProbeTarget, bool) {
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
 	nodeByID := make(map[int64]store.Node, len(allNodes))
 	for _, n := range allNodes {
 		nodeByID[n.ID] = n
@@ -2790,7 +2999,7 @@ func collectGraphOutgoingProbeTargetsWithDialers(
 		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole || len(c.Hops) < 2 {
 			continue
 		}
-		if !collectChainOutgoingProbeTargets(nodeID, c, nodeByID, seenEdges, &targets, resolveDialer) {
+		if !collectChainOutgoingProbeTargetsWithRegistry(reg, nodeID, c, nodeByID, seenEdges, &targets, resolveDialer) {
 			return nil, false
 		}
 	}
@@ -2805,12 +3014,24 @@ func collectChainOutgoingProbeTargets(
 	targets *[]transitProbeTarget,
 	resolveDialer dialerOutboundResolver,
 ) bool {
+	return collectChainOutgoingProbeTargetsWithRegistry(core.DefaultRegistry(), nodeID, c, nodeByID, seenEdges, targets, resolveDialer)
+}
+
+func collectChainOutgoingProbeTargetsWithRegistry(
+	reg *core.Registry,
+	nodeID int64,
+	c store.Chain,
+	nodeByID map[int64]store.Node,
+	seenEdges map[transitEdgeKey]struct{},
+	targets *[]transitProbeTarget,
+	resolveDialer dialerOutboundResolver,
+) bool {
 	hops := sortedStoreChainHops(c.Hops)
 	for i := 0; i < len(hops)-1; i++ {
 		if !hops[i].IsNode() || hops[i].NodeIDValue() != nodeID {
 			continue
 		}
-		if !collectSingleOutgoingEdge(c.ID, c.EntryPort, c.ClientInboundTag, hops, i, nodeByID, seenEdges, targets, resolveDialer) {
+		if !collectSingleOutgoingEdge(reg, c.ID, c.EntryPort, c.ClientInboundTag, hops, i, nodeByID, seenEdges, targets, resolveDialer) {
 			return false
 		}
 	}
@@ -2818,6 +3039,7 @@ func collectChainOutgoingProbeTargets(
 }
 
 func resolveEdgeTransitMeta(
+	reg *core.Registry,
 	srcNode, nextNode store.Node,
 	fam string,
 	nextHop store.ChainHop,
@@ -2825,7 +3047,7 @@ func resolveEdgeTransitMeta(
 	clientInboundTag string,
 ) (string, string, int) {
 	srcCore := normalizeNodeCoreType(srcNode.CoreType)
-	transitInboundTag := resolveEffectiveTransitTagForSync(srcCore, nextNode, fam, nextHop.TransitInboundTag)
+	transitInboundTag := resolveEffectiveTransitTagForSyncWithRegistry(reg, srcCore, nextNode, fam, nextHop.TransitInboundTag)
 	if srcCore == core.CoreTypeHAProxy {
 		return transitInboundTag, "", resolveL4ProbePort(entryPort, clientInboundTag, nextNode)
 	}
@@ -2833,7 +3055,7 @@ func resolveEdgeTransitMeta(
 	if fam != xray.TransitFamilyWG0 {
 		fbInboundTag = strings.TrimSpace(nextHop.FallbackTransitInboundTag)
 	}
-	return transitInboundTag, fbInboundTag, resolveHopProbePortForKey(nextNode, transitInboundTag, fam)
+	return transitInboundTag, fbInboundTag, resolveHopProbePortForKeyWithRegistry(reg, nextNode, transitInboundTag, fam)
 }
 
 func stampProbeTargetMeta(target *transitProbeTarget, fromNodeID int64, gatewayPath string) {
@@ -2850,6 +3072,7 @@ func stampProbeTargetMeta(target *transitProbeTarget, fromNodeID int64, gatewayP
 }
 
 func collectSingleOutgoingEdge(
+	reg *core.Registry,
 	chainID int64,
 	entryPort int,
 	clientInboundTag string,
@@ -2882,7 +3105,7 @@ func collectSingleOutgoingEdge(
 		return false
 	}
 	srcNode := nodeByID[hops[startIdx].NodeIDValue()]
-	transitInboundTag, fbInboundTag, edgePort := resolveEdgeTransitMeta(srcNode, nextNode, fam, nextHop, entryPort, clientInboundTag)
+	transitInboundTag, fbInboundTag, edgePort := resolveEdgeTransitMeta(reg, srcNode, nextNode, fam, nextHop, entryPort, clientInboundTag)
 	key := transitEdgeKey{
 		nextNodeID:                nextNodeID,
 		family:                    fam,
@@ -2896,7 +3119,7 @@ func collectSingleOutgoingEdge(
 	}
 	seenEdges[key] = struct{}{}
 
-	target, appendTarget, ok := resolveOutgoingEdgeTarget(chainID, entryPort, clientInboundTag, srcNode, nextNode, fam, transitInboundTag, fbInboundTag, gwHops, resolveDialer)
+	target, appendTarget, ok := resolveOutgoingEdgeTarget(reg, chainID, entryPort, clientInboundTag, srcNode, nextNode, fam, transitInboundTag, fbInboundTag, gwHops, resolveDialer)
 	if !ok {
 		return false
 	}
@@ -2918,6 +3141,7 @@ func effectiveTransitFamily(fam string) string {
 }
 
 func resolveOutgoingEdgeTarget(
+	reg *core.Registry,
 	chainID int64,
 	entryPort int,
 	clientInboundTag string,
@@ -2940,12 +3164,12 @@ func resolveOutgoingEdgeTarget(
 		return target, ok, ok
 	}
 	if fbInboundTag != "" {
-		return buildFallbackInboundProbeTarget(chainID, nextNode, transitInboundTag, fbInboundTag, fam, gwHops, resolveDialer)
+		return buildFallbackInboundProbeTarget(reg, chainID, nextNode, transitInboundTag, fbInboundTag, fam, gwHops, resolveDialer)
 	}
 	if xray.IsPreferTransitFamily(fam) {
-		return buildPreferHopProbeTargetForInbound(chainID, nextNode, transitInboundTag, fam, gwHops, resolveDialer)
+		return buildPreferHopProbeTargetForInbound(reg, chainID, nextNode, transitInboundTag, fam, gwHops, resolveDialer)
 	}
-	target, needProbe, ok := buildHopProbeTargetForInbound(nextNode, transitInboundTag, fam)
+	target, needProbe, ok := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, transitInboundTag, fam)
 	if !ok || !needProbe {
 		return transitProbeTarget{}, false, ok
 	}
@@ -2960,6 +3184,7 @@ func resolveOutgoingEdgeTarget(
 }
 
 func buildFallbackInboundProbeTarget(
+	reg *core.Registry,
 	chainID int64,
 	nextNode store.Node,
 	primaryTag, fallbackTag, fam string,
@@ -2977,11 +3202,11 @@ func buildFallbackInboundProbeTarget(
 		}
 	}
 	if xray.IsPreferTransitFamily(fam) {
-		primary, need, ok := buildPreferHopProbeTargetForInbound(chainID, nextNode, primaryTag, fam, gwHops, resolveDialer)
+		primary, need, ok := buildPreferHopProbeTargetForInbound(reg, chainID, nextNode, primaryTag, fam, gwHops, resolveDialer)
 		if !ok || !need || primary.Fallback == nil {
 			return transitProbeTarget{}, false, false
 		}
-		backup, needFB, okFB := buildHopProbeTargetForInbound(nextNode, fallbackTag, xray.TransitFamilyIPv4)
+		backup, needFB, okFB := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, fallbackTag, xray.TransitFamilyIPv4)
 		if !okFB || !needFB {
 			return transitProbeTarget{}, false, false
 		}
@@ -2992,8 +3217,8 @@ func buildFallbackInboundProbeTarget(
 		primary.ExtraFallbacks = []transitProbeTarget{backup}
 		return primary, true, true
 	}
-	primary, need1, ok1 := buildHopProbeTargetForInbound(nextNode, primaryTag, fam)
-	backup, need2, ok2 := buildHopProbeTargetForInbound(nextNode, fallbackTag, fam)
+	primary, need1, ok1 := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, primaryTag, fam)
+	backup, need2, ok2 := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, fallbackTag, fam)
 	if !ok1 || !ok2 || !need1 || !need2 {
 		return transitProbeTarget{}, false, false
 	}
@@ -3024,6 +3249,7 @@ func buildPreferL4PassthroughProbeTarget(entryPort int, clientInboundTag string,
 }
 
 func buildPreferHopProbeTargetForInbound(
+	reg *core.Registry,
 	chainID int64,
 	nextNode store.Node,
 	transitInboundTag string,
@@ -3033,8 +3259,8 @@ func buildPreferHopProbeTargetForInbound(
 ) (transitProbeTarget, bool, bool) {
 	primaryFam := xray.PrimaryTransitFamily(fam)
 	fallbackFam := xray.FallbackTransitFamily(fam)
-	primary, need1, ok1 := buildHopProbeTargetForInbound(nextNode, transitInboundTag, primaryFam)
-	fallback, need2, ok2 := buildHopProbeTargetForInbound(nextNode, transitInboundTag, fallbackFam)
+	primary, need1, ok1 := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, transitInboundTag, primaryFam)
+	fallback, need2, ok2 := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, transitInboundTag, fallbackFam)
 	if !ok1 || !ok2 || !need1 || !need2 {
 		return transitProbeTarget{}, false, false
 	}
@@ -3124,11 +3350,18 @@ func prevHopCoreType(hops []store.ChainHop, idx int, nodeByID map[int64]store.No
 }
 
 func resolveEffectiveTransitTagForSync(prevCoreType string, nextNode store.Node, family, rawTag string) string {
+	return resolveEffectiveTransitTagForSyncWithRegistry(core.DefaultRegistry(), prevCoreType, nextNode, family, rawTag)
+}
+
+func resolveEffectiveTransitTagForSyncWithRegistry(reg *core.Registry, prevCoreType string, nextNode store.Node, family, rawTag string) string {
 	trimmed := strings.TrimSpace(rawTag)
 	if trimmed != "" || prevCoreType != core.CoreTypeSingbox || normalizeNodeCoreType(nextNode.CoreType) != core.CoreTypeXray || family == xray.TransitFamilyWG0 {
 		return trimmed
 	}
-	inbounds, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToXrayNodeConfig(nextNode)))
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	inbounds, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(storeNodeToXrayNodeConfig(nextNode)))
 	if err != nil {
 		return trimmed
 	}
@@ -3140,7 +3373,11 @@ func resolveEffectiveTransitTagForSync(prevCoreType string, nextNode store.Node,
 }
 
 func resolveHopProbePortForKey(nextNode store.Node, transitInboundTag, family string) int {
-	if target, need, ok := buildHopProbeTargetForInbound(nextNode, transitInboundTag, xray.PrimaryTransitFamily(family)); ok && need {
+	return resolveHopProbePortForKeyWithRegistry(core.DefaultRegistry(), nextNode, transitInboundTag, family)
+}
+
+func resolveHopProbePortForKeyWithRegistry(reg *core.Registry, nextNode store.Node, transitInboundTag, family string) int {
+	if target, need, ok := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, transitInboundTag, xray.PrimaryTransitFamily(family)); ok && need {
 		return target.Port
 	}
 	if nextNode.TransitPort > 0 {
@@ -3154,9 +3391,13 @@ func buildHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget
 }
 
 func buildHopProbeTargetForInbound(nextNode store.Node, transitInboundTag, family string) (transitProbeTarget, bool, bool) {
+	return buildHopProbeTargetForInboundWithRegistry(core.DefaultRegistry(), nextNode, transitInboundTag, family)
+}
+
+func buildHopProbeTargetForInboundWithRegistry(reg *core.Registry, nextNode store.Node, transitInboundTag, family string) (transitProbeTarget, bool, bool) {
 	tag := strings.TrimSpace(transitInboundTag)
 	if tag != "" {
-		return buildNamedHopProbeTarget(nextNode, tag, family)
+		return buildNamedHopProbeTargetWithRegistry(reg, nextNode, tag, family)
 	}
 	ct := normalizeNodeCoreType(nextNode.CoreType)
 	if ct == core.CoreTypeSingbox {
@@ -3213,11 +3454,14 @@ func buildSingboxPrimaryHopProbeTarget(nextNode store.Node, family string) (tran
 	return target, true, true
 }
 
-func buildNamedHopProbeTarget(nextNode store.Node, tag, family string) (transitProbeTarget, bool, bool) {
+func buildNamedHopProbeTargetWithRegistry(reg *core.Registry, nextNode store.Node, tag, family string) (transitProbeTarget, bool, bool) {
 	if family == xray.TransitFamilyWG0 {
 		return transitProbeTarget{}, false, false
 	}
-	inbounds, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToXrayNodeConfig(nextNode)))
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	inbounds, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(storeNodeToXrayNodeConfig(nextNode)))
 	if err != nil {
 		return transitProbeTarget{}, false, false
 	}
@@ -3385,16 +3629,50 @@ func (s *ClusterSyncer) runTransitTargetProbesDetailed(ctx context.Context, prob
 		return transitEvalResult{ok: true, degraded: degraded, detail: sanitizeSyncText(detail)}
 	}
 
+	failed, degradedDetails := s.runBoundedTransitProbes(probeCtx, cancel, prober, targets, timeoutSec, rpcTimeout)
+	if failed || ctx.Err() != nil {
+		return transitEvalResult{}
+	}
+	if len(degradedDetails) > 0 {
+		sort.Strings(degradedDetails)
+		return transitEvalResult{
+			ok:       true,
+			degraded: true,
+			detail:   sanitizeSyncText(strings.Join(degradedDetails, "; ")),
+		}
+	}
+	return transitEvalResult{ok: true}
+}
+
+func (s *ClusterSyncer) runBoundedTransitProbes(
+	probeCtx context.Context,
+	cancel context.CancelFunc,
+	prober TransitProbeClient,
+	targets []transitProbeTarget,
+	timeoutSec int,
+	rpcTimeout time.Duration,
+) (bool, []string) {
 	var (
 		wg              sync.WaitGroup
 		failed          atomic.Bool
 		degradedMu      sync.Mutex
 		degradedDetails []string
 	)
+	sem := make(chan struct{}, min(len(targets), maxConcurrentTransitProbes))
+probeLoop:
 	for _, tgt := range targets {
+		select {
+		case sem <- struct{}{}:
+		case <-probeCtx.Done():
+			break probeLoop
+		}
 		wg.Add(1)
 		go func(t transitProbeTarget) {
 			defer wg.Done()
+			defer func() { <-sem }()
+			if probeCtx.Err() != nil {
+				return
+			}
 			ok, degraded, detail := s.probeTransitTargetWithFallback(probeCtx, prober, t, timeoutSec, rpcTimeout)
 			if !ok {
 				failed.Store(true)
@@ -3409,18 +3687,7 @@ func (s *ClusterSyncer) runTransitTargetProbesDetailed(ctx context.Context, prob
 		}(tgt)
 	}
 	wg.Wait()
-	if failed.Load() || ctx.Err() != nil {
-		return transitEvalResult{}
-	}
-	if len(degradedDetails) > 0 {
-		sort.Strings(degradedDetails)
-		return transitEvalResult{
-			ok:       true,
-			degraded: true,
-			detail:   sanitizeSyncText(strings.Join(degradedDetails, "; ")),
-		}
-	}
-	return transitEvalResult{ok: true}
+	return failed.Load(), degradedDetails
 }
 
 func (s *ClusterSyncer) probeTransitTargetWithFallback(
@@ -3599,6 +3866,14 @@ type NodeProbeTarget struct {
 // (port + SNI) that node exposes across enabled, non-blackhole chains where it serves
 // as hop 0. Loopback-only (security_mode="none") and UDP-only inbounds are skipped.
 func ResolveNodeProbeTargets(node store.Node, chains []store.Chain, allNodes []store.Node) []NodeProbeTarget {
+	return ResolveNodeProbeTargetsWithRegistry(core.DefaultRegistry(), node, chains, allNodes)
+}
+
+// ResolveNodeProbeTargetsWithRegistry behaves like ResolveNodeProbeTargets using reg.
+func ResolveNodeProbeTargetsWithRegistry(reg *core.Registry, node store.Node, chains []store.Chain, allNodes []store.Node) []NodeProbeTarget {
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
 	coreType := normalizeNodeCoreType(node.CoreType)
 	if node.ID <= 0 || len(chains) == 0 || coreType == core.CoreTypeNone {
 		return nil
@@ -3606,7 +3881,7 @@ func ResolveNodeProbeTargets(node store.Node, chains []store.Chain, allNodes []s
 	nodeByID := buildProbeNodeIndex(node, allNodes)
 	var ownInbounds []core.ClientInboundDescriptor
 	if coreType == core.CoreTypeXray || coreType == core.CoreTypeSingbox {
-		ownInbounds, _ = core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(minimalXrayNodeConfig(node)))
+		ownInbounds, _ = core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(minimalXrayNodeConfig(node)))
 	}
 
 	byPort := make(map[int]string)
@@ -3764,17 +4039,21 @@ func IsNodeIPHealthy(ctx context.Context, st *store.Store, node *store.Node) boo
 	if st == nil {
 		return true
 	}
-	return evaluateIPHealthyWithStore(ctx, st, node)
+	return evaluateIPHealthyWithStoreAndRegistry(ctx, st, core.DefaultRegistry(), node)
 }
 
 func (s *ClusterSyncer) evaluateIPHealthy(ctx context.Context, node *store.Node) bool {
 	if s == nil || s.store == nil {
 		return true
 	}
-	return evaluateIPHealthyWithStore(ctx, s.store, node)
+	return evaluateIPHealthyWithStoreAndRegistry(ctx, s.store, s.effectiveRegistry(), node)
 }
 
 func evaluateIPHealthyWithStore(ctx context.Context, st ipHealthStore, node *store.Node) bool {
+	return evaluateIPHealthyWithStoreAndRegistry(ctx, st, core.DefaultRegistry(), node)
+}
+
+func evaluateIPHealthyWithStoreAndRegistry(ctx context.Context, st ipHealthStore, reg *core.Registry, node *store.Node) bool {
 	if st == nil || node == nil || normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
 		return true
 	}
@@ -3786,7 +4065,7 @@ func evaluateIPHealthyWithStore(ctx context.Context, st ipHealthStore, node *sto
 
 	var activePorts map[int]struct{}
 	if chains, err := st.ListChainsUsingNode(ctx, node.ID, true); err == nil {
-		targets := ResolveNodeProbeTargets(*node, chains, nil)
+		targets := ResolveNodeProbeTargetsWithRegistry(reg, *node, chains, nil)
 		if len(targets) == 0 {
 			return true
 		}

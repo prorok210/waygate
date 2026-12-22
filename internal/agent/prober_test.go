@@ -13,8 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1150,4 +1152,71 @@ func TestProberDialerChainE2EAndSecurity(t *testing.T) {
 		}
 		assert.Zero(t, launcher.calls, "launcher must never run on rejected dialer_chain_json")
 	})
+}
+
+func TestExecProbeLauncherSanitizesEnvAndUsesProcessGroup(t *testing.T) {
+	t.Setenv("WAYGATE_AGENT_SECRET_TOKEN", "top-secret-must-not-leak")
+	t.Setenv("WAYGATE_CUSTOM_CRED", "secret-2")
+
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "probe.json")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`{}`), 0o600))
+
+	envOut := filepath.Join(tmp, "env.txt")
+	pgidOut := filepath.Join(tmp, "pgid.txt")
+	childPidOut := filepath.Join(tmp, "child.pid")
+	fakeBin := filepath.Join(tmp, "fake-xray-probe")
+
+	script := "#!/bin/sh\n" +
+		"env > '" + envOut + "'\n" +
+		"sleep 30 &\n" +
+		"child=$!\n" +
+		"echo $child > '" + childPidOut + "'\n" +
+		"echo \"$$ $(ps -o pgid= -p $$ | tr -d ' ')\" > '" + pgidOut + "'\n" +
+		"wait\n"
+	require.NoError(t, os.WriteFile(fakeBin, []byte(script), 0o700))
+
+	launcher := &ExecProbeLauncher{XrayBin: fakeBin}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	proc, err := launcher.Start(ctx, cfgPath, "")
+	require.NoError(t, err)
+	defer func() {
+		_ = proc.Kill()
+		_ = proc.Wait()
+	}()
+
+	require.Eventually(t, func() bool {
+		raw, rerr := os.ReadFile(pgidOut)
+		return rerr == nil && len(strings.TrimSpace(string(raw))) > 0
+	}, 3*time.Second, 20*time.Millisecond)
+
+	// 1. Verify WAYGATE_* env vars were stripped by buildCoreChildEnv.
+	envRaw, err := os.ReadFile(envOut)
+	require.NoError(t, err)
+	assert.NotContains(t, string(envRaw), "WAYGATE_AGENT_SECRET_TOKEN")
+	assert.NotContains(t, string(envRaw), "top-secret-must-not-leak")
+	assert.NotContains(t, string(envRaw), "WAYGATE_CUSTOM_CRED")
+
+	// 2. Verify Setpgid: true placed the child in its own process group (pgid == pid).
+	pgidRaw, err := os.ReadFile(pgidOut)
+	require.NoError(t, err)
+	fields := strings.Fields(string(pgidRaw))
+	require.Len(t, fields, 2)
+	assert.Equal(t, fields[0], fields[1], "probe child must be leader of its own process group")
+
+	childPIDRaw, err := os.ReadFile(childPidOut)
+	require.NoError(t, err)
+	childPID, err := strconv.Atoi(strings.TrimSpace(string(childPIDRaw)))
+	require.NoError(t, err)
+
+	// 3. Killing the probe process kills the entire process group (including grandchild `sleep 30`).
+	require.NoError(t, proc.Kill())
+	_ = proc.Wait()
+
+	require.Eventually(t, func() bool {
+		serr := syscall.Kill(childPID, 0)
+		return errors.Is(serr, syscall.ESRCH)
+	}, 2*time.Second, 20*time.Millisecond, "grandchild in probe process group must be terminated on Kill()")
 }

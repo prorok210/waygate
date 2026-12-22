@@ -197,3 +197,49 @@ func TestQueryTimeseries(t *testing.T) {
 	_, err = QueryTimeseries(context.Background(), store, 7, TimeseriesRange("99d"), now)
 	require.Error(t, err)
 }
+
+type aggregatedOnlySampleStore struct {
+	listCalls int
+	aggCalls  int
+	gotNodeID int64
+	gotFrom   int64
+	gotTo     int64
+	gotBucket int64
+	points    []AggregatedPoint
+}
+
+func (s *aggregatedOnlySampleStore) InsertSample(context.Context, Sample) error { return nil }
+func (s *aggregatedOnlySampleStore) DeleteSamplesBefore(context.Context, int64) (int64, error) {
+	return 0, nil
+}
+func (s *aggregatedOnlySampleStore) ListSamples(context.Context, int64, int64, int64) ([]Sample, error) {
+	s.listCalls++
+	return nil, nil
+}
+func (s *aggregatedOnlySampleStore) QueryAggregatedSamples(_ context.Context, nodeID, fromTS, toTS, bucketSec int64) ([]AggregatedPoint, error) {
+	s.aggCalls++
+	s.gotNodeID = nodeID
+	s.gotFrom = fromTS
+	s.gotTo = toTS
+	s.gotBucket = bucketSec
+	return s.points, nil
+}
+
+func TestQueryTimeseriesDelegatesToAggregatedSampleStore(t *testing.T) {
+	t.Parallel()
+
+	now := time.Unix(1700003600, 0).UTC()
+	st := &aggregatedOnlySampleStore{
+		points: []AggregatedPoint{{Timestamp: 1700000000, SampleCount: 4, CPUPct: 42.5}},
+	}
+	pts, err := QueryTimeseries(context.Background(), st, 11, Range24h, now)
+	require.NoError(t, err)
+	require.Len(t, pts, 1)
+	assert.InDelta(t, 42.5, pts[0].CPUPct, 1e-6)
+	assert.Equal(t, 1, st.aggCalls)
+	assert.Zero(t, st.listCalls, "ListSamples must not be called when AggregatedSampleStore is available")
+	assert.Equal(t, int64(11), st.gotNodeID)
+	assert.Equal(t, now.Add(-24*time.Hour).Unix(), st.gotFrom)
+	assert.Equal(t, now.Unix(), st.gotTo)
+	assert.Equal(t, int64(900), st.gotBucket)
+}

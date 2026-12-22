@@ -302,12 +302,7 @@ func (c *Collector) flushTrafficOnShutdown(ctx context.Context, snapshots []Node
 }
 
 func (c *Collector) persistAndEvaluateSnapshots(ctx context.Context, snapshots []NodeSnapshot, nowUnix int64) ([]AlertEvent, []error) {
-	var errs []error
-	for _, snap := range snapshots {
-		if err := c.samples.InsertSample(ctx, snap.ToSample()); err != nil {
-			errs = append(errs, fmt.Errorf("insert sample for node %d: %w", snap.NodeID, err))
-		}
-	}
+	errs := c.persistSamples(ctx, snapshots)
 	if err := c.applyTrafficDeltas(ctx, snapshots, nowUnix); err != nil {
 		errs = append(errs, err)
 	}
@@ -321,6 +316,43 @@ func (c *Collector) persistAndEvaluateSnapshots(ctx context.Context, snapshots [
 		}
 	}
 	return transitions, errs
+}
+
+func (c *Collector) persistSamples(ctx context.Context, snapshots []NodeSnapshot) []error {
+	if len(snapshots) == 0 {
+		return nil
+	}
+	if batchStore, ok := c.samples.(BatchSampleStore); ok {
+		batch := make([]Sample, len(snapshots))
+		for i, snap := range snapshots {
+			batch[i] = snap.ToSample()
+		}
+		err := batchStore.InsertSamples(ctx, batch)
+		if err == nil {
+			return nil
+		}
+		if len(batch) == 1 || ctx.Err() != nil {
+			return []error{fmt.Errorf("insert sample for node %d: %w", batch[0].NodeID, err)}
+		}
+		// Fall back to per-sample inserts when a multi-node COPY fails (e.g. one
+		// concurrently deleted node violating FK) so healthy nodes are still recorded.
+		return c.persistSamplesIndividually(ctx, batch)
+	}
+	batch := make([]Sample, len(snapshots))
+	for i, snap := range snapshots {
+		batch[i] = snap.ToSample()
+	}
+	return c.persistSamplesIndividually(ctx, batch)
+}
+
+func (c *Collector) persistSamplesIndividually(ctx context.Context, samples []Sample) []error {
+	var errs []error
+	for _, sample := range samples {
+		if err := c.samples.InsertSample(ctx, sample); err != nil {
+			errs = append(errs, fmt.Errorf("insert sample for node %d: %w", sample.NodeID, err))
+		}
+	}
+	return errs
 }
 
 func (c *Collector) applyTrafficDeltas(ctx context.Context, snapshots []NodeSnapshot, nowUnix int64) error {

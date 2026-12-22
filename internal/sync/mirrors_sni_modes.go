@@ -701,6 +701,10 @@ func loadHAProxyMirrorsFromStore(ctx context.Context, st *store.Store, backendPo
 	if err != nil {
 		return nil, err
 	}
+	return buildHAProxyMirrorsMap(mirrors, backendPort), nil
+}
+
+func buildHAProxyMirrorsMap(mirrors []store.SubscriptionMirror, backendPort int) map[int64]core.HAProxyMirrorConfig {
 	if backendPort <= 0 {
 		backendPort = proto.DefaultHAProxyMirrorLoopbackPort
 	}
@@ -712,7 +716,7 @@ func loadHAProxyMirrorsFromStore(ctx context.Context, st *store.Store, backendPo
 		byNode[mir.NodeID] = append(byNode[mir.NodeID], mir.Domain)
 	}
 	if len(byNode) == 0 {
-		return nil, nil
+		return nil
 	}
 	out := make(map[int64]core.HAProxyMirrorConfig, len(byNode))
 	for nodeID, domains := range byNode {
@@ -723,7 +727,7 @@ func loadHAProxyMirrorsFromStore(ctx context.Context, st *store.Store, backendPo
 			BackendPort: backendPort,
 		}
 	}
-	return out, nil
+	return out
 }
 
 func containsFoldedDomain(list []string, candidate string) bool {

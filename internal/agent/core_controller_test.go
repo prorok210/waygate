@@ -883,3 +883,97 @@ func TestCoreControllerStartRuntimeReattachBootAndStoppedFlag(t *testing.T) {
 	assert.Equal(t, id1, supRe2.InstanceID(CoreTypeXray))
 	assert.Equal(t, 0, xRunner2.restartCalls, "reattach must not restart surviving core")
 }
+
+func TestCoreControllerProbeCacheAndSingboxSingleExec(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	require.NoError(t, os.Chmod(tmp, 0o700))
+
+	sbCountFile := filepath.Join(tmp, "sb.count")
+	xrayCountFile := filepath.Join(tmp, "xray.count")
+	sbScript := filepath.Join(tmp, "fake-sing-box")
+	xrayScript := filepath.Join(tmp, "fake-xray")
+
+	writeCountingScript := func(path, countFile, output string) {
+		t.Helper()
+		body := "#!/bin/sh\nprintf 'x\\n' >> '" + countFile + "'\nprintf '" + output + "'\n"
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o700))
+	}
+	readCount := func(countFile string) int {
+		raw, err := os.ReadFile(countFile)
+		if errors.Is(err, os.ErrNotExist) {
+			return 0
+		}
+		require.NoError(t, err)
+		return strings.Count(string(raw), "\n")
+	}
+
+	writeCountingScript(sbScript, sbCountFile, "sing-box version 1.11.4\\nTags: with_v2ray_api, with_clash_api\\n")
+	writeCountingScript(xrayScript, xrayCountFile, "Xray 25.4.0 (Xray, Penetrates Everything.)\\n")
+
+	sbRunner, err := NewExecSingboxRunner(ExecSingboxRunnerConfig{
+		SingboxBin: sbScript,
+		ConfigPath: filepath.Join(tmp, "singbox.json"),
+		WorkDir:    tmp,
+	})
+	require.NoError(t, err)
+	xRunner, err := NewExecXrayRunner(ExecXrayRunnerConfig{
+		XrayBin:    xrayScript,
+		ConfigPath: filepath.Join(tmp, "xray.json"),
+		WorkDir:    tmp,
+	})
+	require.NoError(t, err)
+
+	ctrl, err := NewCoreController(CoreControllerConfig{
+		InitialCoreType:     CoreTypeSingbox,
+		StatePath:           filepath.Join(tmp, "state.json"),
+		XrayRunner:          xRunner,
+		XrayBin:             xrayScript,
+		XrayConfigPath:      filepath.Join(tmp, "xray.json"),
+		XrayLastGoodPath:    filepath.Join(tmp, "xray.lastgood.json"),
+		XrayTempBaseDir:     tmp,
+		SingboxRunner:       sbRunner,
+		SingboxBin:          sbScript,
+		SingboxConfigPath:   filepath.Join(tmp, "singbox.json"),
+		SingboxLastGoodPath: filepath.Join(tmp, "singbox.lastgood.json"),
+		SingboxTempBaseDir:  tmp,
+	})
+	require.NoError(t, err)
+	defer func() { _ = ctrl.Close() }()
+
+	// Simulate 5 consecutive /agent/v1/health scrapes (Status + InstalledCores).
+	for range 5 {
+		status := ctrl.Status(ctx)
+		assert.Equal(t, CoreTypeSingbox, status.CoreType)
+		assert.Equal(t, "1.11.4", status.CoreVersion)
+
+		installed := ctrl.InstalledCores(ctx)
+		require.Len(t, installed, 3)
+		assert.True(t, installed[0].Available)
+		assert.Equal(t, "25.4.0", installed[0].Version)
+		assert.True(t, installed[2].Available)
+		assert.Equal(t, "1.11.4", installed[2].Version)
+		require.NotNil(t, installed[2].BuildTags)
+		assert.True(t, installed[2].BuildTags.Known)
+		assert.True(t, installed[2].BuildTags.HasV2RayAPI)
+		assert.True(t, installed[2].BuildTags.HasClashAPI)
+	}
+
+	assert.Equal(t, 1, readCount(sbCountFile), "sing-box version must execute once across Status + InstalledCores cycles")
+	assert.Equal(t, 1, readCount(xrayCountFile), "xray version must execute once across InstalledCores cycles")
+
+	// Updating the binary (changed content/size + mtime) must invalidate both runner & probe caches immediately.
+	writeCountingScript(sbScript, sbCountFile, "sing-box version 1.12.9-updated\\nTags: with_clash_api\\n")
+	future := time.Now().Add(2 * time.Second)
+	require.NoError(t, os.Chtimes(sbScript, future, future))
+
+	statusAfter := ctrl.Status(ctx)
+	assert.Equal(t, "1.12.9-updated", statusAfter.CoreVersion)
+	installedAfter := ctrl.InstalledCores(ctx)
+	require.Len(t, installedAfter, 3)
+	assert.Equal(t, "1.12.9-updated", installedAfter[2].Version)
+	require.NotNil(t, installedAfter[2].BuildTags)
+	assert.False(t, installedAfter[2].BuildTags.HasV2RayAPI)
+	assert.True(t, installedAfter[2].BuildTags.HasClashAPI)
+	assert.Equal(t, 2, readCount(sbCountFile), "updated binary should execute exactly once more across Status + InstalledCores")
+}

@@ -249,9 +249,9 @@ func (a *App) initNodeTLSCerts(providerResolver clustersync.MirrorProviderResolv
 		Providers: providerResolver,
 		ACME:      acmeMgr,
 		Registry:  core.DefaultRegistry(),
-		OnCertsUpdated: func(_ int64) {
+		OnCertsUpdated: func(nodeID int64) {
 			if a.sseHub != nil {
-				a.sseHub.PublishMirrorsUpdated(a.clock().Unix())
+				a.sseHub.PublishNodeTLSCertsUpdated(nodeID, a.clock().Unix())
 			}
 		},
 		Clock:  a.clock,

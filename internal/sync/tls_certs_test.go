@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -298,7 +299,7 @@ func TestNodeTLSCertManagerTLSALPN01AndMissingProviderError(t *testing.T) {
 		PublicIPv4:     "192.0.2.20",
 		PublicDomain:   "alpn.example.com",
 		CoreType:       "xray",
-		CoreConfigJSON: `{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"tls_alpn01"}`,
+		CoreConfigJSON: `{"primary_inbound_enabled":false,"client_inbounds":[{"tag":"ws-8443","port":8443,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"tls_alpn01","tls_sni":"alpn.example.com"}]}`,
 		DirectPort:     8443,
 		TransitPort:    8444,
 		Enabled:        true,
@@ -602,4 +603,336 @@ func TestColdSyncerUsesHealthTLSCertsDirBeforeRendering(t *testing.T) {
 	secondWire := fakeAgent.coreApplies[1].Config
 	fakeAgent.mu.Unlock()
 	assert.Contains(t, secondWire, "/var/lib/waygate-rev/tls-certs/cold.example.com.crt")
+}
+
+func TestTLSALPN01RejectedWhenProxyCoreOwnsPort443(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.Open(t)
+	box, err := crypto.NewBox(bytes.Repeat([]byte{0x44}, crypto.KeySize))
+	require.NoError(t, err)
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	encKey, err := box.EncryptString(kp.PrivateKey)
+	require.NoError(t, err)
+
+	certMgr, err := NewNodeTLSCertManager(NodeTLSCertManagerConfig{
+		Store: s,
+		Box:   box,
+	})
+	require.NoError(t, err)
+
+	baseNode := func(name, coreType, cfgJSON string, exitSNIMux bool) store.Node {
+		return store.Node{
+			Name:                 name,
+			CoreType:             coreType,
+			ConfigMode:           core.ConfigModeManaged,
+			CoreConfigJSON:       cfgJSON,
+			ExitSNIMux:           exitSNIMux,
+			PublicIPv4:           "192.0.2.43",
+			PublicDomain:         name + ".example.com",
+			RealityPrivateKeyEnc: encKey,
+			RealityPublicKey:     kp.PublicKey,
+			RealityShortID:       "01020304",
+			CoverTLSPort:         18443,
+			DirectPort:           8443,
+			TransitPort:          8444,
+			ClientTransport:      xray.ClientTransportXHTTP,
+			TransitTransport:     xray.ClientTransportXHTTP,
+			Enabled:              true,
+		}
+	}
+
+	rejected := []struct {
+		name string
+		node store.Node
+	}{
+		{
+			name: "xray primary inbound owns TCP 443",
+			node: baseNode("xray-primary-443", core.CoreTypeXray,
+				`{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"tls_alpn01","tls_sni":"xray-primary-443.example.com"}`, false),
+		},
+		{
+			name: "xray named client inbound owns TCP 443",
+			node: baseNode("xray-named-443", core.CoreTypeXray,
+				`{"primary_inbound_enabled":false,"client_inbounds":[{"tag":"tls-443","port":443,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"tls_alpn01","tls_sni":"xray-named-443.example.com"}]}`, false),
+		},
+		{
+			name: "xray exit_sni_mux owns TCP 443",
+			node: baseNode("xray-sni-mux", core.CoreTypeXray,
+				`{"primary_inbound_enabled":false,"client_inbounds":[{"tag":"tls-8443","port":8443,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"tls_alpn01","tls_sni":"xray-sni-mux.example.com"}]}`, true),
+		},
+		{
+			name: "singbox TCP 443 inbound conflicts with TLS-ALPN-01",
+			node: baseNode("sb-tcp-443", core.CoreTypeSingbox,
+				`{"client_inbounds":[{"tag":"anytls-443","protocol":"anytls","port":443,"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"tls_alpn01","tls_sni":"sb-tcp-443.example.com"}]}`, false),
+		},
+	}
+
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			err := certMgr.ValidateNodeManagedTLSCerts(ctx, tc.node)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "443")
+		})
+	}
+
+	allowed := []struct {
+		name string
+		node store.Node
+	}{
+		{
+			name: "xray non-443 named inbound with primary_inbound_enabled=false",
+			node: baseNode("xray-8443-ok", core.CoreTypeXray,
+				`{"primary_inbound_enabled":false,"client_inbounds":[{"tag":"tls-8443","port":8443,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"tls_alpn01","tls_sni":"xray-8443-ok.example.com"}]}`, false),
+		},
+		{
+			name: "singbox UDP 443 hysteria2 plus TCP 9443 anytls",
+			node: baseNode("sb-udp-443-ok", core.CoreTypeSingbox,
+				`{"client_inbounds":[{"tag":"hy2-443","protocol":"hysteria2","port":443,"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"tls_alpn01","tls_sni":"sb-udp-443-ok.example.com"},{"tag":"anytls-9443","protocol":"anytls","port":9443,"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"tls_alpn01","tls_sni":"sb-udp-443-ok.example.com"}]}`, false),
+		},
+	}
+
+	for _, tc := range allowed {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, certMgr.ValidateNodeManagedTLSCerts(ctx, tc.node))
+		})
+	}
+}
+
+type blockingTLSCertACMEIssuer struct {
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingTLSCertACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error) {
+	b.once.Do(func() { close(b.entered) })
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	ca, err := pki.InitCA()
+	if err != nil {
+		return nil, err
+	}
+	leaf, err := pki.IssueNodeCert(ca, req.Domain, []netip.Addr{netip.MustParseAddr("192.0.2.88")}, []string{req.Domain})
+	if err != nil {
+		return nil, err
+	}
+	return &acme.IssuedCert{
+		CertPEM:     string(leaf.CertPEM),
+		KeyPEM:      string(leaf.KeyPEM),
+		NotAfter:    time.Now().UTC().Add(90 * 24 * time.Hour),
+		Issuer:      "Test ACME",
+		Fingerprint: string(bytes.Repeat([]byte{'b'}, 64)),
+	}, nil
+}
+
+func TestACMEIssuanceRunsOutsideSyncMuAndSurvivesShortAgentTimeout(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.Open(t)
+	box, err := crypto.NewBox(bytes.Repeat([]byte{0x55}, crypto.KeySize))
+	require.NoError(t, err)
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	encKey, err := box.EncryptString(kp.PrivateKey)
+	require.NoError(t, err)
+
+	prov := &store.Provider{Name: "cf-nonblock", Kind: ipmgmt.ProviderKindCloudflare, Category: "dns", ConfigEnc: "v1:dummy"}
+	require.NoError(t, s.CreateProvider(ctx, prov))
+
+	node := &store.Node{
+		Name:                 "acme-unlock-node",
+		AgentAddr:            "127.0.0.1:19841",
+		PublicIPv4:           "192.0.2.88",
+		PublicDomain:         "unlock.example.com",
+		DNSProviderID:        &prov.ID,
+		DNSProviderMetaJSON:  `{"zone_id":"z1","zone_name":"example.com"}`,
+		CoreType:             core.CoreTypeXray,
+		CoreConfigJSON:       `{}`,
+		ConfigMode:           core.ConfigModeManaged,
+		RealityPrivateKeyEnc: encKey,
+		RealityPublicKey:     kp.PublicKey,
+		RealityShortID:       "01020304",
+		CoverTLSPort:         18443,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.ClientTransportXHTTP,
+		Enabled:              true,
+	}
+	require.NoError(t, s.CreateNode(ctx, node))
+
+	fakeAgent := &tlsSyncFakeAgent{tlsCertsDir: "/var/lib/waygate-agent/tls-certs"}
+	dnsProv := &fakeZoneListerDNSProvider{zones: []ipmgmt.DNSZone{{ID: "z1", Name: "example.com"}}}
+	blockingIssuer := &blockingTLSCertACMEIssuer{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+
+	var updatedNodeID atomic.Int64
+	certMgr, err := NewNodeTLSCertManager(NodeTLSCertManagerConfig{
+		Store:            s,
+		Box:              box,
+		Clients:          singleFakeFactory{agent: fakeAgent},
+		Providers:        &fakeMirrorProviderResolver{byID: map[int64]ipmgmt.DNSProvider{prov.ID: dnsProv}},
+		ACME:             blockingIssuer,
+		ACMEIssueTimeout: 5 * time.Second,
+		OnCertsUpdated: func(nodeID int64) {
+			updatedNodeID.Store(nodeID)
+		},
+	})
+	require.NoError(t, err)
+
+	// Configure a short AgentTimeout (150ms) to prove ACME issuance does NOT inherit it.
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         s,
+		Box:           box,
+		ClientFactory: singleFakeFactory{agent: fakeAgent},
+		AgentTimeout:  150 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+	syncer.SetTLSCertManager(certMgr)
+
+	rawCfg := json.RawMessage(`{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"dns01","tls_sni":"unlock.example.com"}`)
+	type updateOut struct {
+		res *NodeConfigApplyResult
+		err error
+	}
+	done := make(chan updateOut, 1)
+	go func() {
+		res, uerr := syncer.UpdateNodeConfig(ctx, node.ID, NodeConfigCandidate{
+			CoreConfig: &rawCfg,
+			Apply:      true,
+		})
+		done <- updateOut{res: res, err: uerr}
+	}()
+
+	select {
+	case <-blockingIssuer.entered:
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "timed out waiting for ACME issuance to start")
+	}
+
+	// While ACME issuance is in-flight, syncMu must NOT be held and PendingChanges must not block.
+	require.True(t, syncer.syncMu.TryLock(), "syncMu must not be held during ACME certificate issuance")
+	syncer.syncMu.Unlock()
+
+	pCtx, pCancel := context.WithTimeout(ctx, 1*time.Second)
+	_, perr := syncer.PendingChanges(pCtx)
+	pCancel()
+	require.NoError(t, perr)
+
+	// Hold ACME longer than AgentTimeout (150ms) to prove ACME is not killed by agentTimeout.
+	time.Sleep(220 * time.Millisecond)
+	close(blockingIssuer.release)
+
+	out := <-done
+	require.NoError(t, out.err, "ACME issuance must survive longer than AgentTimeout")
+	require.NotNil(t, out.res)
+	assert.True(t, out.res.Applied)
+	assert.Equal(t, node.ID, updatedNodeID.Load(), "OnCertsUpdated must fire with node ID")
+}
+
+func TestUpdateNodeConfigDisableDuringACMEAbortsFailClosed(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.Open(t)
+	box, err := crypto.NewBox(bytes.Repeat([]byte{0x66}, crypto.KeySize))
+	require.NoError(t, err)
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	encKey, err := box.EncryptString(kp.PrivateKey)
+	require.NoError(t, err)
+
+	prov := &store.Provider{Name: "cf-disable-race", Kind: ipmgmt.ProviderKindCloudflare, Category: "dns", ConfigEnc: "v1:dummy"}
+	require.NoError(t, s.CreateProvider(ctx, prov))
+
+	node := &store.Node{
+		Name:                 "acme-disable-race",
+		AgentAddr:            "127.0.0.1:19842",
+		PublicIPv4:           "192.0.2.89",
+		PublicDomain:         "disable-race.example.com",
+		DNSProviderID:        &prov.ID,
+		DNSProviderMetaJSON:  `{"zone_id":"z1","zone_name":"example.com"}`,
+		CoreType:             core.CoreTypeXray,
+		CoreConfigJSON:       `{}`,
+		ConfigMode:           core.ConfigModeManaged,
+		RealityPrivateKeyEnc: encKey,
+		RealityPublicKey:     kp.PublicKey,
+		RealityShortID:       "01020304",
+		CoverTLSPort:         18443,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.ClientTransportXHTTP,
+		Enabled:              true,
+	}
+	require.NoError(t, s.CreateNode(ctx, node))
+
+	fakeAgent := &tlsSyncFakeAgent{tlsCertsDir: "/var/lib/waygate-agent/tls-certs"}
+	dnsProv := &fakeZoneListerDNSProvider{zones: []ipmgmt.DNSZone{{ID: "z1", Name: "example.com"}}}
+	blockingIssuer := &blockingTLSCertACMEIssuer{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+
+	certMgr, err := NewNodeTLSCertManager(NodeTLSCertManagerConfig{
+		Store:     s,
+		Box:       box,
+		Clients:   singleFakeFactory{agent: fakeAgent},
+		Providers: &fakeMirrorProviderResolver{byID: map[int64]ipmgmt.DNSProvider{prov.ID: dnsProv}},
+		ACME:      blockingIssuer,
+	})
+	require.NoError(t, err)
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         s,
+		Box:           box,
+		ClientFactory: singleFakeFactory{agent: fakeAgent},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+	syncer.SetTLSCertManager(certMgr)
+
+	rawCfg := json.RawMessage(`{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"dns01","tls_sni":"disable-race.example.com"}`)
+	type updateOut struct {
+		res *NodeConfigApplyResult
+		err error
+	}
+	done := make(chan updateOut, 1)
+	go func() {
+		res, uerr := syncer.UpdateNodeConfig(ctx, node.ID, NodeConfigCandidate{
+			CoreConfig: &rawCfg,
+			Apply:      true,
+		})
+		done <- updateOut{res: res, err: uerr}
+	}()
+
+	select {
+	case <-blockingIssuer.entered:
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "timed out waiting for ACME issuance")
+	}
+
+	// Simulate another admin disabling the node while ACME issuance is in flight.
+	cur, err := s.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	cur.Enabled = false
+	require.NoError(t, s.UpdateNode(ctx, cur))
+
+	close(blockingIssuer.release)
+
+	out := <-done
+	require.NoError(t, out.err)
+	require.NotNil(t, out.res)
+	assert.False(t, out.res.Applied)
+	assert.Equal(t, ErrNodeDisabled.Error(), out.res.ApplyError)
+	require.NotNil(t, out.res.Node)
+	assert.False(t, out.res.Node.Enabled, "result.Node must reflect fresh reloaded disabled state")
+
+	fakeAgent.mu.Lock()
+	assert.Empty(t, fakeAgent.coreApplies, "must never push config to a node disabled during ACME issuance")
+	fakeAgent.mu.Unlock()
 }

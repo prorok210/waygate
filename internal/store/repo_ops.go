@@ -10,6 +10,11 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+var metricSampleCopyColumns = []string{
+	"node_id", "ts", "cpu_pct", "mem_used_bytes", "mem_total_bytes",
+	"net_rx_bps", "net_tx_bps", "disk_used_pct", "load1", "xray_up", "active_users",
+}
+
 // InsertMetricSample persists a single node metric snapshot.
 func (s *Store) InsertMetricSample(ctx context.Context, m *MetricSample) error {
 	if m == nil || m.NodeID <= 0 || m.TS <= 0 {
@@ -29,6 +34,34 @@ func (s *Store) InsertMetricSample(ctx context.Context, m *MetricSample) error {
 		return mapDBError("store: insert metric sample", err)
 	}
 	m.ID = id
+	return nil
+}
+
+// InsertMetricSamples persists a batch of node metric snapshots using PostgreSQL COPY.
+func (s *Store) InsertMetricSamples(ctx context.Context, samples []MetricSample) error {
+	if len(samples) == 0 {
+		return nil
+	}
+	for i := range samples {
+		if samples[i].NodeID <= 0 || samples[i].TS <= 0 {
+			return fmt.Errorf("%w: metric sample[%d] node_id and ts > 0 are required", ErrInvalidInput, i)
+		}
+	}
+	_, err := s.pool.CopyFrom(
+		ctx,
+		pgx.Identifier{"metric_samples"},
+		metricSampleCopyColumns,
+		pgx.CopyFromSlice(len(samples), func(i int) ([]any, error) {
+			m := samples[i]
+			return []any{
+				m.NodeID, m.TS, m.CPUPct, m.MemUsedBytes, m.MemTotalBytes,
+				m.NetRxBps, m.NetTxBps, m.DiskUsedPct, m.Load1, m.XrayUp, m.ActiveUsers,
+			}, nil
+		}),
+	)
+	if err != nil {
+		return mapDBError("store: insert metric samples", err)
+	}
 	return nil
 }
 

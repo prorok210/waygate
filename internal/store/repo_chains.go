@@ -632,16 +632,19 @@ func hydrateChainsHops(ctx context.Context, q pgQuerier, chains []Chain) error {
 	if len(chains) == 0 {
 		return nil
 	}
+	ids := make([]int64, len(chains))
 	idxByID := make(map[int64]int, len(chains))
 	for i := range chains {
+		ids[i] = chains[i].ID
 		idxByID[chains[i].ID] = i
 	}
 	rows, err := q.Query(ctx, `
 		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid
 		FROM chain_hops
-		ORDER BY chain_id ASC, hop_order ASC`)
+		WHERE chain_id = ANY($1)
+		ORDER BY chain_id ASC, hop_order ASC`, ids)
 	if err != nil {
-		return mapDBError("store: list all chain hops", err)
+		return mapDBError("store: list chain hops", err)
 	}
 	defer rows.Close()
 

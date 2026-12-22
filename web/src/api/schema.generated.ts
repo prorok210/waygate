@@ -604,6 +604,7 @@ export type paths = {
          *     - `node_status`: `SSENodeStatusEvent`
          *     - `alert_transition`: `SSEAlertTransitionEvent`
          *     - `mirrors.updated`: `SSEMirrorsUpdatedEvent`
+         *     - `node_tls_certs.updated`: `SSENodeTLSCertsUpdatedEvent`
          *     - `cluster_pending`: `SSEClusterPendingEvent`
          *     Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
          */
@@ -4304,7 +4305,7 @@ export type components = {
          */
         NodeTLSCertStatus: "pending" | "valid" | "expiring" | "error";
         /**
-         * @description ACME validation challenge mechanism used for certificate issuance and renewal.
+         * @description ACME validation challenge mechanism used for certificate issuance and renewal. `tls_alpn01` requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
          * @enum {string}
          */
         NodeTLSChallengeType: "dns01" | "tls_alpn01";
@@ -5126,6 +5127,18 @@ export type components = {
             /** @example true */
             xray_up: boolean;
         };
+        SSENodeTLSCertsUpdatedEvent: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            node_id: number;
+            /**
+             * Format: int64
+             * @example 1700000000
+             */
+            timestamp: number;
+        };
         StepUpRequest: {
             /** Format: password */
             password: string;
@@ -5773,7 +5786,7 @@ export type components = {
          */
         XraySecurityMode: "reality" | "tls" | "none";
         /**
-         * @description ACME validation challenge used when `tls_cert_source` is `managed_acme`.
+         * @description ACME validation challenge used when `tls_cert_source` is `managed_acme`. `tls_alpn01` requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
          * @enum {string}
          */
         XrayTLSACMEChallenge: "dns01" | "tls_alpn01";

@@ -2469,6 +2469,7 @@ paths:
         - `node_status`: `SSENodeStatusEvent`
         - `alert_transition`: `SSEAlertTransitionEvent`
         - `mirrors.updated`: `SSEMirrorsUpdatedEvent`
+        - `node_tls_certs.updated`: `SSENodeTLSCertsUpdatedEvent`
         - `cluster_pending`: `SSEClusterPendingEvent`
         Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
       security:
@@ -5896,7 +5897,7 @@ components:
     NodeTLSChallengeType:
       type: string
       enum: [dns01, tls_alpn01]
-      description: ACME validation challenge mechanism used for certificate issuance and renewal.
+      description: ACME validation challenge mechanism used for certificate issuance and renewal. `tls_alpn01` requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
 
     NodeTLSCertDTO:
       type: object
@@ -7691,6 +7692,19 @@ components:
       type: object
       required: [timestamp]
       properties:
+        timestamp:
+          type: integer
+          format: int64
+          example: 1700000000
+
+    SSENodeTLSCertsUpdatedEvent:
+      type: object
+      required: [node_id, timestamp]
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          example: 1
         timestamp:
           type: integer
           format: int64
@@ -9688,7 +9702,7 @@ components:
     XrayTLSACMEChallenge:
       type: string
       enum: [dns01, tls_alpn01]
-      description: ACME validation challenge used when `tls_cert_source` is `managed_acme`.
+      description: ACME validation challenge used when `tls_cert_source` is `managed_acme`. `tls_alpn01` requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
 
     XrayXHTTPDownloadTargetMode:
       type: string
