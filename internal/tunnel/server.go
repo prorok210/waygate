@@ -103,6 +103,8 @@ type Server struct {
 	watchRevocations          func(ctx context.Context, onSerial func(serialHex string)) error
 	onCertRevoked             func(serialHex string)
 	revocationSyncInterval    time.Duration
+	revocationMu              sync.Mutex
+	seenRevokedSerials        map[string]struct{}
 	trustProxyClient          bool
 	trustedProxies            []netip.Prefix
 	keepAliveInterval         time.Duration
@@ -154,6 +156,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		watchRevocations:          cfg.WatchRevocations,
 		onCertRevoked:             cfg.OnCertRevoked,
 		revocationSyncInterval:    cfg.RevocationSyncInterval,
+		seenRevokedSerials:        make(map[string]struct{}),
 		trustProxyClient:          cfg.TrustProxyClient,
 		trustedProxies:            append([]netip.Prefix(nil), cfg.TrustedProxies...),
 		keepAliveInterval:         cfg.KeepAliveInterval,
@@ -486,10 +489,10 @@ func (s *Server) serveVerifiedTunnelConn(
 
 	peerSerial := extractPeerCertSerial(cs)
 	token := s.registry.RegisterWithSerial(nodeID, agentIdentity, transport, remoteIP, peerSerial, bounded)
-	s.logger.Info("reverse tunnel connected", "node_id", nodeID, "agent_id", agentIdentity, "transport", transport, "remote_ip", remoteIP, "cert_serial", peerSerial)
+	connected := false
 
 	defer func() {
-		if s.registry.Unregister(nodeID, token) {
+		if s.registry.Unregister(nodeID, token) && connected {
 			s.logger.Info("reverse tunnel disconnected", "node_id", nodeID, "agent_id", agentIdentity, "transport", transport)
 		}
 		if subProxySrv != nil {
@@ -504,6 +507,14 @@ func (s *Server) serveVerifiedTunnelConn(
 			<-subProxyDone
 		}
 	}()
+
+	// Re-check revocation after registration so any revocation committed between
+	// the initial handshake check and RegisterWithSerial drops synchronously with zero window.
+	if s.checkPeerCertRevoked(ctx, cs, transport, remoteIP, agentIdentity) {
+		return
+	}
+	connected = true
+	s.logger.Info("reverse tunnel connected", "node_id", nodeID, "agent_id", agentIdentity, "transport", transport, "remote_ip", remoteIP, "cert_serial", peerSerial)
 
 	select {
 	case <-bounded.CloseChan():

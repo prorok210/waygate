@@ -1,4 +1,4 @@
-import { expect, fn, screen, within } from 'storybook/test';
+import { expect, fn, screen, waitFor, within } from 'storybook/test';
 import { MOCK_CHAINS, MOCK_NODES, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';
 import { handlers, resetMockState } from '@/app/mocks/handlers';
 import preview from '../../../../.storybook/preview';
@@ -40,6 +40,9 @@ export const RotateTokenTwoModeDialog = meta.story({
         name: /Rotate subscription link only/i,
       }),
     ).not.toBeChecked();
+    await waitFor(async () => {
+      await expect(within(alertDialog).getByRole('button', { name: 'Revoke & Reissue' })).toBeVisible();
+    });
   },
 });
 
@@ -61,5 +64,10 @@ export const RotateTokenTwoModeDialogRussian = meta.story({
         name: /Обновить только ссылку подписки/i,
       }),
     ).not.toBeChecked();
+    await waitFor(async () => {
+      await expect(
+        within(alertDialog).getByRole('button', { name: 'Отозвать и перевыпустить' }),
+      ).toBeVisible();
+    });
   },
 });

@@ -173,7 +173,14 @@ func (s *Store) listenRevocationsOnce(ctx context.Context, onSerial func(serialH
 	if err != nil {
 		return err
 	}
-	defer conn.Release()
+	defer func() {
+		// Close the underlying connection before releasing so pgxpool destroys it
+		// instead of returning a LISTEN-subscribed session to the idle pool.
+		closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = conn.Conn().Close(closeCtx)
+		cancel()
+		conn.Release()
+	}()
 
 	var channel string
 	if err := conn.QueryRow(ctx, `SELECT `+pkiRevocationChannelExpr).Scan(&channel); err != nil {

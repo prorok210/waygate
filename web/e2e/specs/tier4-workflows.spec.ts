@@ -272,7 +272,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
 
     // Rotate token inside Delivery Drawer
     await page.getByRole('dialog').getByRole('button', { name: 'Rotate Token' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke & Reissue' }).click();
     await expectToast(page, 'Subscription token rotated');
 
     const newLinks = await api.get<SubscriptionPreviewDTO>(`/api/v1/subscriptions/${sub.id}/subscription`);

@@ -254,13 +254,14 @@ describe('SubscriptionDeliveryDrawer', () => {
     });
     expect(fullRadio).toBeChecked();
     expect(linkOnlyRadio).not.toBeChecked();
+    expect(within(alertDialog).getByRole('button', { name: 'Revoke & Reissue' })).toBeInTheDocument();
 
-    await user.click(within(alertDialog).getByRole('button', { name: 'Rotate Token' }));
+    await user.click(within(alertDialog).getByRole('button', { name: 'Revoke & Reissue' }));
     await waitFor(() => {
       expect(rotateSpy).toHaveBeenCalledWith(10, { rotate_credentials: true });
     });
 
-    // Re-open dialog: defaults back to full mode, then selecting link-only sends rotate_credentials: false.
+    // Re-open dialog: defaults back to full mode, then selecting link-only updates the confirm label and sends rotate_credentials: false.
     await user.click(screen.getByRole('button', { name: 'Rotate Token' }));
     const alertDialog2 = screen.getByRole('alertdialog');
     expect(
@@ -268,12 +269,13 @@ describe('SubscriptionDeliveryDrawer', () => {
         name: /Revoke & reissue credentials \+ subscription link/i,
       }),
     ).toBeChecked();
+    expect(within(alertDialog2).getByRole('button', { name: 'Revoke & Reissue' })).toBeInTheDocument();
     await user.click(
       within(alertDialog2).getByRole('radio', {
         name: /Rotate subscription link only/i,
       }),
     );
-    await user.click(within(alertDialog2).getByRole('button', { name: 'Rotate Token' }));
+    await user.click(within(alertDialog2).getByRole('button', { name: 'Rotate Link Only' }));
     await waitFor(() => {
       expect(rotateSpy).toHaveBeenLastCalledWith(10, { rotate_credentials: false });
     });

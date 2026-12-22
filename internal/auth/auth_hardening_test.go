@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -135,4 +136,133 @@ func TestTOTPBackoffHookAndStepUpFailureReset(t *testing.T) {
 	require.NoError(t, err)
 	_, err = mgr.CompleteTOTP(ctx, lr6.ChallengeToken, "000000", "198.51.100.9")
 	require.ErrorIs(t, err, ErrTOTPBackoff)
+}
+
+type stepUpTestStore struct {
+	*store.Store
+	allowCanceledGetAdmin bool
+	failDeleteSession     atomic.Bool
+}
+
+func (s *stepUpTestStore) GetAdminByID(ctx context.Context, id int64) (*store.Admin, error) {
+	if s.allowCanceledGetAdmin {
+		ctx = context.WithoutCancel(ctx)
+	}
+	return s.Store.GetAdminByID(ctx, id)
+}
+
+func (s *stepUpTestStore) DeleteSessionByIDForAdmin(ctx context.Context, sessionID, adminID int64) error {
+	if s.failDeleteSession.Load() {
+		return errors.New("transient db delete failure")
+	}
+	return s.Store.DeleteSessionByIDForAdmin(ctx, sessionID, adminID)
+}
+
+func TestVerifyStepUpRevokesSessionEvenWhenContextCanceled(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	st := openTestStore(t)
+	wrapped := &stepUpTestStore{Store: st, allowCanceledGetAdmin: true}
+	mgr, err := NewManager(ManagerConfig{
+		Store:        wrapped,
+		Cipher:       newTestBox(t),
+		SessionTTL:   time.Hour,
+		ChallengeTTL: 5 * time.Minute,
+		Issuer:       "Waygate",
+		Now:          func() time.Time { return now },
+	})
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	pwd := newTestPassword(t)
+	adm, err := mgr.CreateAdmin(ctx, "stepup-cancel", pwd)
+	require.NoError(t, err)
+	loginRes, err := mgr.Login(ctx, "stepup-cancel", pwd, "198.51.100.12")
+	require.NoError(t, err)
+	sess, err := st.GetSessionByTokenHash(ctx, HashToken(loginRes.SessionToken))
+	require.NoError(t, err)
+
+	for range 4 {
+		_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "pki.revoke")
+		require.ErrorIs(t, err, ErrInvalidCredentials)
+	}
+
+	// 5th failure arrives with an already-canceled request context (simulating client disconnect
+	// during verification): session MUST still be deleted and audited using a detached context.
+	canceledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = mgr.VerifyStepUp(canceledCtx, sess.ID, adm.ID, "", "", "pki.revoke")
+	require.ErrorIs(t, err, ErrStepUpSessionRevoked)
+
+	_, err = st.GetSessionByTokenHash(ctx, HashToken(loginRes.SessionToken))
+	require.ErrorIs(t, err, store.ErrNotFound, "session must be deleted from PostgreSQL despite canceled ctx")
+
+	logs, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Limit: 20})
+	require.NoError(t, err)
+	var sawRevoked, sawFailed bool
+	for _, entry := range logs {
+		if entry.Actor == "stepup-cancel" && entry.Action == "auth.step_up.session_revoked" {
+			sawRevoked = true
+		}
+		if entry.Actor == "stepup-cancel" && entry.Action == "auth.step_up.failed" {
+			sawFailed = true
+		}
+	}
+	assert.True(t, sawRevoked, "expected auth.step_up.session_revoked audit log despite canceled ctx")
+	assert.True(t, sawFailed, "expected auth.step_up.failed audit log despite canceled ctx")
+}
+
+func TestVerifyStepUpRetainsFailureCounterWhenDeleteFails(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	st := openTestStore(t)
+	wrapped := &stepUpTestStore{Store: st}
+	mgr, err := NewManager(ManagerConfig{
+		Store:        wrapped,
+		Cipher:       newTestBox(t),
+		SessionTTL:   time.Hour,
+		ChallengeTTL: 5 * time.Minute,
+		Issuer:       "Waygate",
+		Now:          func() time.Time { return now },
+	})
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	pwd := newTestPassword(t)
+	adm, err := mgr.CreateAdmin(ctx, "stepup-retry", pwd)
+	require.NoError(t, err)
+	loginRes, err := mgr.Login(ctx, "stepup-retry", pwd, "198.51.100.13")
+	require.NoError(t, err)
+	sess, err := st.GetSessionByTokenHash(ctx, HashToken(loginRes.SessionToken))
+	require.NoError(t, err)
+
+	for range 4 {
+		_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "pki.revoke")
+		require.ErrorIs(t, err, ErrInvalidCredentials)
+	}
+
+	// Simulate transient DB failure on the 5th attempt: counter must NOT reset.
+	wrapped.failDeleteSession.Store(true)
+	_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "pki.revoke")
+	require.ErrorIs(t, err, ErrStepUpSessionRevoked)
+
+	mgr.stepUpFailMu.Lock()
+	remaining := mgr.stepUpFailures[sess.ID]
+	mgr.stepUpFailMu.Unlock()
+	assert.GreaterOrEqual(t, remaining, maxStepUpFailuresPerSession, "counter must not reset when session delete fails")
+
+	// Once DB recovers, the very next failed attempt immediately revokes and resets the counter.
+	wrapped.failDeleteSession.Store(false)
+	_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "pki.revoke")
+	require.ErrorIs(t, err, ErrStepUpSessionRevoked)
+
+	_, err = st.GetSessionByTokenHash(ctx, HashToken(loginRes.SessionToken))
+	require.ErrorIs(t, err, store.ErrNotFound)
+
+	mgr.stepUpFailMu.Lock()
+	_, exists := mgr.stepUpFailures[sess.ID]
+	mgr.stepUpFailMu.Unlock()
+	assert.False(t, exists, "counter should reset once session deletion succeeds")
 }

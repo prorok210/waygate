@@ -2592,7 +2592,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Rotate Token' }).click();
       const linkOnlyDialog = page.getByRole('alertdialog');
       await linkOnlyDialog.getByRole('radio', { name: /Rotate subscription link only/i }).check();
-      await linkOnlyDialog.getByRole('button', { name: 'Rotate Token' }).click();
+      await linkOnlyDialog.getByRole('button', { name: 'Rotate Link Only' }).click();
       await expectToast(page, 'Subscription token rotated');
       await expect(linkOnlyDialog).toBeHidden();
 
@@ -2611,7 +2611,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(
         fullDialog.getByRole('radio', { name: /Revoke & reissue credentials \+ subscription link/i }),
       ).toBeChecked();
-      await fullDialog.getByRole('button', { name: 'Rotate Token' }).click();
+      await fullDialog.getByRole('button', { name: 'Revoke & Reissue' }).click();
       await expect(fullDialog).toBeHidden();
       await expectToast(page, 'Subscription token rotated');
 

@@ -27,6 +27,7 @@ const (
 
 	maxStepUpFailuresPerSession = 5
 	maxStepUpFailureSessions    = 4096
+	stepUpRevocationTimeout     = 5 * time.Second
 )
 
 var (
@@ -519,7 +520,14 @@ func (m *Manager) VerifyStepUp(ctx context.Context, sessionID, adminID int64, pa
 }
 
 func (m *Manager) recordStepUpFailure(ctx context.Context, sessionID int64, admin *store.Admin, reason, action string) error {
-	_ = m.audit.Record(ctx, admin.Username, "auth.step_up.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
+	baseCtx := ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(baseCtx), stepUpRevocationTimeout)
+	defer cancel()
+
+	_ = m.audit.Record(revokeCtx, admin.Username, "auth.step_up.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
 		"reason": reason,
 		"action": action,
 	})
@@ -530,13 +538,17 @@ func (m *Manager) recordStepUpFailure(ctx context.Context, sessionID int64, admi
 	if failures < maxStepUpFailuresPerSession {
 		return nil
 	}
-	m.resetStepUpFailures(sessionID)
-	_ = m.store.DeleteSessionByIDForAdmin(ctx, sessionID, admin.ID)
-	_ = m.audit.Record(ctx, admin.Username, "auth.step_up.session_revoked", "session", strconv.FormatInt(sessionID, 10), map[string]any{
+	delErr := m.store.DeleteSessionByIDForAdmin(revokeCtx, sessionID, admin.ID)
+	deleted := delErr == nil || errors.Is(delErr, store.ErrNotFound)
+	if deleted {
+		m.resetStepUpFailures(sessionID)
+	}
+	_ = m.audit.Record(revokeCtx, admin.Username, "auth.step_up.session_revoked", "session", strconv.FormatInt(sessionID, 10), map[string]any{
 		"admin_id": admin.ID,
 		"failures": failures,
 		"reason":   reason,
 		"action":   action,
+		"deleted":  deleted,
 	})
 	return ErrStepUpSessionRevoked
 }

@@ -108,23 +108,19 @@ func (a *App) initReverseTunnel(o *appOptions) error {
 	}
 
 	srv, err := tunnel.NewServer(tunnel.ServerConfig{
-		ListenAddr:             listenAddr,
-		CACertPEM:              caPEM,
-		ServerCertPEM:          certPEM,
-		ServerKeyPEM:           keyPEM,
-		Registry:               a.tunnelRegistry,
-		ResolveNode:            a.resolveTunnelNode,
-		EnrollHandler:          a.handleAgentEnroll,
-		SubProxyHandler:        subProxyFactory,
-		IsCertRevoked:          a.store.IsCertSerialRevoked,
-		ListRevokedSerials:     a.listRevokedCertSerials,
-		WatchRevocations:       a.store.WatchRevokedCertSerials,
-		OnCertRevoked:          a.handleLiveCertRevoked,
-		RevocationSyncInterval: tunnel.DefaultRevocationSyncInterval,
-		TrustProxyClient:       a.cfg.TrustProxyClient,
-		TrustedProxies:         trustedProxies,
-		Clock:                  a.clock,
-		Logger:                 a.logger,
+		ListenAddr:       listenAddr,
+		CACertPEM:        caPEM,
+		ServerCertPEM:    certPEM,
+		ServerKeyPEM:     keyPEM,
+		Registry:         a.tunnelRegistry,
+		ResolveNode:      a.resolveTunnelNode,
+		EnrollHandler:    a.handleAgentEnroll,
+		SubProxyHandler:  subProxyFactory,
+		IsCertRevoked:    a.store.IsCertSerialRevoked,
+		TrustProxyClient: a.cfg.TrustProxyClient,
+		TrustedProxies:   trustedProxies,
+		Clock:            a.clock,
+		Logger:           a.logger,
 	})
 	if err != nil {
 		return fmt.Errorf("waygated: init reverse-tunnel server: %w", err)
@@ -133,6 +129,8 @@ func (a *App) initReverseTunnel(o *appOptions) error {
 	a.preTunnelLn = o.tunnelLn
 	return nil
 }
+
+const defaultPKIRevocationQueryTimeout = 5 * time.Second
 
 func (a *App) listRevokedCertSerials(ctx context.Context) ([]string, error) {
 	rows, err := a.store.ListRevokedCertSerials(ctx)
@@ -146,6 +144,126 @@ func (a *App) listRevokedCertSerials(ctx context.Context) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+func (a *App) seedPKIRevocationWatermark(ctx context.Context) {
+	if a.store == nil {
+		return
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, defaultPKIRevocationQueryTimeout)
+	serials, err := a.listRevokedCertSerials(checkCtx)
+	cancel()
+	if err != nil {
+		return
+	}
+	a.seenRevokedMu.Lock()
+	if a.seenRevokedSerials == nil {
+		a.seenRevokedSerials = make(map[string]struct{}, len(serials))
+	}
+	for _, raw := range serials {
+		if norm, normErr := store.NormalizeCertSerialHex(raw); normErr == nil {
+			a.seenRevokedSerials[norm] = struct{}{}
+		}
+	}
+	a.seenRevokedMu.Unlock()
+}
+
+func (a *App) runPKIRevocationWatcher(ctx context.Context) {
+	if a.store == nil {
+		return
+	}
+	_ = a.store.WatchRevokedCertSerials(ctx, a.applyLiveCertRevocation)
+}
+
+func (a *App) runPeriodicPKIRevocationSync(ctx context.Context) {
+	if a.store == nil {
+		return
+	}
+	interval := a.revocationSyncInterval
+	if interval <= 0 {
+		interval = tunnel.DefaultRevocationSyncInterval
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			a.syncPKIRevocationsOnce(ctx)
+		}
+	}
+}
+
+func (a *App) syncPKIRevocationsOnce(ctx context.Context) {
+	checkCtx, cancel := context.WithTimeout(ctx, defaultPKIRevocationQueryTimeout)
+	serials, err := a.listRevokedCertSerials(checkCtx)
+	cancel()
+	if err != nil || len(serials) == 0 {
+		return
+	}
+
+	revokedSet := make(map[string]struct{}, len(serials))
+	var newlyRevoked []string
+	a.seenRevokedMu.Lock()
+	if a.seenRevokedSerials == nil {
+		a.seenRevokedSerials = make(map[string]struct{}, len(serials))
+	}
+	for _, raw := range serials {
+		norm, normErr := store.NormalizeCertSerialHex(raw)
+		if normErr != nil {
+			continue
+		}
+		revokedSet[norm] = struct{}{}
+		if _, seen := a.seenRevokedSerials[norm]; !seen {
+			a.seenRevokedSerials[norm] = struct{}{}
+			newlyRevoked = append(newlyRevoked, norm)
+		}
+	}
+	a.seenRevokedMu.Unlock()
+
+	if a.tunnelRegistry != nil {
+		for _, info := range a.tunnelRegistry.ListSessions() {
+			if info.PeerCertSerial == "" {
+				continue
+			}
+			if _, revoked := revokedSet[info.PeerCertSerial]; revoked {
+				a.closeTunnelByCertSerial(info.PeerCertSerial)
+			}
+		}
+	}
+	for _, norm := range newlyRevoked {
+		a.closeTunnelByCertSerial(norm)
+		a.handleLiveCertRevoked(norm)
+	}
+}
+
+func (a *App) applyLiveCertRevocation(serialHex string) {
+	norm, err := store.NormalizeCertSerialHex(serialHex)
+	if err != nil {
+		return
+	}
+	a.seenRevokedMu.Lock()
+	if a.seenRevokedSerials == nil {
+		a.seenRevokedSerials = make(map[string]struct{})
+	}
+	a.seenRevokedSerials[norm] = struct{}{}
+	a.seenRevokedMu.Unlock()
+
+	a.closeTunnelByCertSerial(norm)
+	a.handleLiveCertRevoked(norm)
+}
+
+func (a *App) closeTunnelByCertSerial(norm string) {
+	if a.tunnelRegistry == nil || norm == "" {
+		return
+	}
+	if closed := a.tunnelRegistry.CloseByCertSerial(norm); closed > 0 && a.logger != nil {
+		a.logger.Warn("reverse tunnel closed by live certificate revocation",
+			"cert_serial", norm,
+			"sessions_closed", closed,
+		)
+	}
 }
 
 func (a *App) handleLiveCertRevoked(_ string) {

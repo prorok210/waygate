@@ -237,7 +237,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       await expect(page.getByRole('button', { name: 'Copy Xray link' })).toBeVisible();
       await page.getByRole('button', { name: 'Rotate Token' }).click();
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke & Reissue' }).click();
 
       await expectToast(page, 'Subscription token rotated');
 

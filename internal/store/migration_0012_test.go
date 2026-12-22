@@ -180,3 +180,77 @@ func TestWatchRevokedCertSerialsReceivesPGNotify(t *testing.T) {
 		t.Fatal("timed out waiting for PG LISTEN/NOTIFY revocation signal")
 	}
 }
+
+func TestWatchRevokedCertSerialsClosesListenerConnOnExit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dsn := newTestSchemaDSN(t)
+
+	listenerStore, err := Open(ctx, OpenOptions{
+		DSN:            dsn,
+		MaxConns:       1,
+		MinConns:       0,
+		ConnectTimeout: 10 * time.Second,
+		AutoMigrate:    true,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listenerStore.Close() })
+
+	writerStore, err := Open(ctx, OpenOptions{
+		DSN:            dsn,
+		MaxConns:       2,
+		MinConns:       0,
+		ConnectTimeout: 10 * time.Second,
+		AutoMigrate:    false,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = writerStore.Close() })
+
+	// Capture the PID of the single pooled connection that WatchRevokedCertSerials will acquire.
+	var pidBefore int32
+	require.NoError(t, listenerStore.pool.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pidBefore))
+
+	watchCtx, cancel := context.WithCancel(ctx)
+	gotCh := make(chan string, 4)
+	doneCh := make(chan struct{})
+	go func() {
+		defer close(doneCh)
+		_ = listenerStore.WatchRevokedCertSerials(watchCtx, func(serialHex string) {
+			gotCh <- serialHex
+		})
+	}()
+
+	// Wait until LISTEN is active by delivering a real NOTIFY via writerStore.
+	require.Eventually(t, func() bool {
+		_ = writerStore.RevokeCertSerial(ctx, &RevokedCertSerial{
+			SerialHex: "00:AB:CD:12:34",
+			SubjectCN: "agent-pool-close-test",
+			Reason:    "test",
+			RevokedBy: "cli",
+		})
+		select {
+		case got := <-gotCh:
+			return got == "abcd1234"
+		default:
+			return false
+		}
+	}, 5*time.Second, 50*time.Millisecond, "expected active LISTEN to receive NOTIFY")
+
+	// Cancel watcher and wait for listenRevocationsOnce defer to close & release the connection.
+	cancel()
+	select {
+	case <-doneCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for WatchRevokedCertSerials to exit")
+	}
+
+	// Acquire from the single-connection pool: it MUST be a brand-new PG backend with zero LISTEN channels.
+	var (
+		pidAfter int32
+		channels []string
+	)
+	require.NoError(t, listenerStore.pool.QueryRow(ctx, `SELECT pg_backend_pid(), ARRAY(SELECT pg_listening_channels())`).Scan(&pidAfter, &channels))
+	assert.NotEqual(t, pidBefore, pidAfter, "listener backend connection must be closed/discarded on exit, not recycled")
+	assert.Empty(t, channels, "subsequently acquired pooled connection must not retain active LISTEN channels")
+	assert.GreaterOrEqual(t, listenerStore.pool.Stat().NewConnsCount(), int64(2))
+}

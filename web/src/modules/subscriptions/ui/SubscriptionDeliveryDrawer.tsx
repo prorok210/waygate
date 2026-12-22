@@ -206,7 +206,11 @@ export function SubscriptionDeliveryDrawer({
         variant="destructive"
         title={t('subscriptions.deliveryDrawer.rotateDialogTitle')}
         description={t('subscriptions.deliveryDrawer.rotateDialogDesc')}
-        confirmLabel={t('subscriptions.rotateToken')}
+        confirmLabel={
+          delivery.rotateCredentials
+            ? t('subscriptions.deliveryDrawer.rotateConfirmFull')
+            : t('subscriptions.deliveryDrawer.rotateConfirmLinkOnly')
+        }
         cancelLabel={t('common.cancel')}
         loading={delivery.rotating}
         onConfirm={delivery.confirmRotate}
