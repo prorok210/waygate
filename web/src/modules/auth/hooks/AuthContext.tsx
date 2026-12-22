@@ -1,11 +1,22 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  createContext,
+  lazy,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, clearCsrfToken, configureApiClient, setCsrfToken } from '@/api/client';
 import type { AdminIdentity, HealthResponse } from '@/api/types';
 import { isSubpathMockMode } from '@/common/router';
 import { authApi } from '../api/auth.queries';
 import { isAuthPath } from '../model/returnUrl';
-import { StepUpDialog } from '../ui/StepUpDialog';
+
+const StepUpDialog = lazy(() => import('../ui/StepUpDialog').then((m) => ({ default: m.StepUpDialog })));
 
 export type AuthStatus = 'booting' | 'unreachable' | 'unauthenticated' | 'totp_required' | 'authenticated';
 
@@ -324,13 +335,15 @@ export function AuthProvider({
     <AuthContext.Provider value={value}>
       {children}
       {stepUpOpen ? (
-        <StepUpDialog
-          open={stepUpOpen}
-          requiresTotp={Boolean(admin?.totp_enabled)}
-          username={admin?.username}
-          onSuccess={() => settleStepUp(true)}
-          onCancel={() => settleStepUp(false)}
-        />
+        <Suspense fallback={null}>
+          <StepUpDialog
+            open={stepUpOpen}
+            requiresTotp={Boolean(admin?.totp_enabled)}
+            username={admin?.username}
+            onSuccess={() => settleStepUp(true)}
+            onCancel={() => settleStepUp(false)}
+          />
+        </Suspense>
       ) : null}
     </AuthContext.Provider>
   );

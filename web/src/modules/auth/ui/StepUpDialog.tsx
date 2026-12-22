@@ -1,6 +1,11 @@
 import type { FormEvent } from 'react';
 import type { StepUpRequest, StepUpResponse } from '@/api/types';
-import { Button, Dialog, FormField, InlineAlertBanner, Lock, SecretInput, TextInput } from '@/common/ui';
+import { Button } from '@/common/ui/Button';
+import { Dialog } from '@/common/ui/Dialog';
+import { FormField, TextInput } from '@/common/ui/FormField';
+import { InlineAlertBanner } from '@/common/ui/InlineAlertBanner';
+import { SecretInput } from '@/common/ui/SecretInput';
+import { Lock } from '@/common/ui/icons/ActionIcons';
 import { useI18n } from '@/i18n';
 import { useStepUpDialog } from '../hooks/useStepUpDialog';
 
