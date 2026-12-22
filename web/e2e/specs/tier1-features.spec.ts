@@ -88,7 +88,8 @@ function attachPageErrorGuards(page: Page, options: ErrorGuardOptions = {}): () 
       text === 'Failed to load resource: the server responded with a status of 403 (Forbidden)' &&
       (msg.location().url.endsWith('/api/v1/auth/totp/setup') ||
         msg.location().url.endsWith('/api/v1/admins') ||
-        msg.location().url.endsWith('/config/reveal-secrets'))
+        msg.location().url.endsWith('/config/reveal-secrets') ||
+        /\/api\/v1\/nodes\/\d+\/config$/.test(msg.location().url))
     ) {
       return;
     }
@@ -1129,14 +1130,16 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
     test('S05.6 raw mode edits and Reset to Defaults restores builder mode', async ({
       page,
-      api,
-      harness,
+      startIsolated,
     }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
-      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
+      const isolated = await startIsolated({ allowUnsafeRawConfig: true });
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      const node = await apiSeed.createNode(api, isolated.agentAddr);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
+      await page.goto(`${isolated.baseURL}/nodes/${node.id}/core/edit`);
       const modeGroup = page.getByRole('radiogroup', { name: 'Configuration mode' });
       await expect(modeGroup.getByRole('radio', { name: /Template/i })).toHaveCount(0);
       await modeGroup.getByRole('radio', { name: 'Raw' }).click();
@@ -1166,6 +1169,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       );
       await page.locator('#workbench-template-editor').fill(validRaw);
       await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await confirmStepUpDialog(page, isolated.adminCredentials.password);
       await expectToast(page, 'Configuration saved & applied');
       await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
       await expect(page.getByRole('heading', { level: 3, name: 'Raw Configuration' })).toBeVisible();
