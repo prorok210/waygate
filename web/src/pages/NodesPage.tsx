@@ -14,7 +14,8 @@ import {
   mirrorsQueries,
   summarizeMirrorsByNode,
 } from '@/modules/mirrors';
-import { AddNodeDrawer, NodesTable, useNodesInventory } from '@/modules/nodes';
+import { AddNodeDrawer } from '@/modules/node-enrollment';
+import { NodesTable, useNodesInventory } from '@/modules/nodes';
 
 export function NodesPage() {
   const { t } = useI18n();

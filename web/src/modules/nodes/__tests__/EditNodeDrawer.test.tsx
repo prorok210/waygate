@@ -5,7 +5,7 @@ import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
 import { EditNodeDrawer, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { createUser } from '@/test/testUtils';
-import { makeNode, renderWithProviders } from './testHelpers';
+import { makeNode, renderWithProviders } from '@/test/nodeTestHelpers';
 
 const DNS_CATALOG: ProviderDescriptorDTO[] = [
   {

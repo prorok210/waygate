@@ -199,7 +199,7 @@ describe('common/ui Overlays & Controls', () => {
     expect(onEdit).not.toHaveBeenCalled();
   });
 
-  it('opens tokenized Radix Select, handles empty-string sentinel options, descriptions, disabled items, and keyboard navigation', async () => {
+  it('opens tokenized Base UI Select, handles empty-string sentinel options, descriptions, disabled items, and keyboard navigation', async () => {
     const user = userEvent.setup({ delay: null });
     const onValueChange = vi.fn();
 
@@ -423,7 +423,7 @@ describe('common/ui Overlays & Controls', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Edit Policy' });
     expect(dialog.className).toContain('z-50');
-    expect(dialog.previousElementSibling?.className).toContain('z-50');
+    expect(dialog.parentElement?.querySelector('[data-slot="dialog-backdrop"]')?.className).toContain('z-50');
 
     await user.keyboard('{Escape}');
     expect(screen.getByRole('alert')).toHaveTextContent('You have unsaved changes. Discard them?');
@@ -731,5 +731,73 @@ describe('common/ui Overlays & Controls', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('closes an open Select inside a dirty Drawer on Escape without triggering the Drawer discard prompt', async () => {
+    const user = userEvent.setup({ delay: null });
+
+    function DrawerWithSelectHarness() {
+      const [open, setOpen] = useState(true);
+      const [mode, setMode] = useState('dedicated');
+      return (
+        <Drawer open={open} onOpenChange={setOpen} title="Mirror Drawer" dirty>
+          <Select
+            id="drawer-select-mode"
+            ariaLabel="Listen Mode"
+            value={mode}
+            onValueChange={setMode}
+            options={[
+              { value: 'dedicated', label: 'Dedicated Port' },
+              { value: 'shared', label: 'Shared :443' },
+            ]}
+          />
+        </Drawer>
+      );
+    }
+
+    render(<DrawerWithSelectHarness />);
+
+    const trigger = screen.getByRole('combobox', { name: 'Listen Mode' });
+    await user.click(trigger);
+    expect(await screen.findByRole('listbox')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Mirror Drawer' })).toBeInTheDocument();
+  });
+
+  it('does not match form getByLabel queries on toast status regions and keeps viewport z-[45] below modal drawers', async () => {
+    const user = userEvent.setup({ delay: null });
+
+    function ToastAndCheckboxHarness() {
+      const { toast } = useToast();
+      return (
+        <div>
+          <Button
+            onClick={() => toast({ severity: 'success', title: 'Chain "alpha-chain" created and applied.' })}
+          >
+            Trigger
+          </Button>
+          <label>
+            <input type="checkbox" />
+            alpha-chain
+          </label>
+        </div>
+      );
+    }
+
+    render(
+      <ToastProvider>
+        <ToastAndCheckboxHarness />
+      </ToastProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Trigger' }));
+    expect(screen.getByRole('status')).toHaveTextContent('alpha-chain');
+    // Must match strictly the checkbox, never the toast status div
+    const checkbox = screen.getByLabelText('alpha-chain');
+    expect(checkbox).toHaveAttribute('type', 'checkbox');
+    expect(screen.getByRole('region', { name: 'Notifications' }).className).toContain('z-[45]');
   });
 });

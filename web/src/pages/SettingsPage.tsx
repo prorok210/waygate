@@ -31,6 +31,7 @@ export function SettingsPage() {
 
   useDirtyGuard({
     isDirty: !isLegacyMirrorsTab && activeTab !== 'system' && tabDirty,
+    scope: 'settings',
     message: t('settings.dirtyTabDialog.guardMessage'),
   });
 

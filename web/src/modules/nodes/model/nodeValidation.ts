@@ -302,6 +302,10 @@ export function validateProviderMetaEntry(key: string, value: string): string | 
   return null;
 }
 
+export function supportsRealityIdentityCore(coreType?: string): boolean {
+  return coreType === 'xray' || coreType === 'singbox';
+}
+
 export {
   buildNodeCoreMetaParts,
   findBlockingChainsForNode,

@@ -239,4 +239,70 @@ describe('SSEClient', () => {
 
     client.stop();
   });
+
+  it('escapes polling fallback via exponential backoff retry back to live SSE and calls onResume', async () => {
+    const onPollData = vi.fn();
+    const onResume = vi.fn();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/events/stream') {
+        return new Response('service unavailable', { status: 503 });
+      }
+      if (url === '/api/v1/metrics/summary') {
+        return new Response(
+          JSON.stringify({
+            total_users: 1,
+            active_users: 1,
+            total_subscriptions: 1,
+            active_subscriptions: 1,
+            active_alerts_count: 0,
+            nodes: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ items: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const client = new SSEClient({
+      onPollData,
+      onResume,
+      pollIntervalMs: 15_000,
+      sseRetryBaseMs: 30_000,
+      sseRetryMaxMs: 120_000,
+    });
+    client.start();
+
+    // Force immediate fallback to polling via 503 stream probe (flush async probe microtasks without advancing timers)
+    MockEventSource.instances[0]?.emitError(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.getState()).toBe('polling');
+
+    // First recovery attempt fires after sseRetryBaseMs (30s)
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(MockEventSource.instances).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(MockEventSource.instances).toHaveLength(2);
+    expect(client.getState()).toBe('connecting');
+
+    // First recovery attempt fails -> falls back to polling with doubled backoff (60s)
+    MockEventSource.instances[1]?.emitError(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.getState()).toBe('polling');
+
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(MockEventSource.instances).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(MockEventSource.instances).toHaveLength(3);
+
+    // Second recovery attempt succeeds -> returns to live and triggers onResume
+    MockEventSource.instances[2]?.emitOpen();
+    expect(client.getState()).toBe('live');
+    expect(onResume).toHaveBeenCalledTimes(1);
+
+    client.stop();
+  });
 });

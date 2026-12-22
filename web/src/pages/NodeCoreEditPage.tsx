@@ -22,12 +22,10 @@ import {
   NodeConfigWorkbench,
   NodeCoreUninstalledGuard,
   XrayInstallDialog,
-  isNodeCoreConfigured,
-  nodesQueries,
-  resolveInstalledCoreInfo,
   useNodeCoreInstall,
   useNodeCoreReleases,
-} from '@/modules/nodes';
+} from '@/modules/node-config';
+import { isNodeCoreConfigured, nodesQueries, resolveInstalledCoreInfo } from '@/modules/nodes';
 
 export function NodeCoreEditPage() {
   const { id } = useParams({ strict: false });

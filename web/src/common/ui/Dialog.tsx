@@ -1,12 +1,6 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
-import {
-  Dialog as SdkDialog,
-  DialogBackdrop,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from '@ui-sdk/react/dialog';
+import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn } from '@/common/cn';
 import { useDiscardConfirm } from '@/common/hooks/useDiscardConfirm';
 import { Button, CloseButton } from './Button';
@@ -38,66 +32,6 @@ const SIZE_CLASSES: Record<DialogSize, string> = {
   xl: 'max-w-[940px]',
 };
 
-type ModalHideStore = {
-  counts: WeakMap<Element, number>;
-  originals: WeakMap<Element, string | null>;
-};
-
-const MODAL_HIDE_KEY = Symbol.for('waygate.ui.modalAriaHidden');
-
-function getModalHideStore(): ModalHideStore {
-  const host = globalThis as Record<PropertyKey, unknown>;
-  let store = host[MODAL_HIDE_KEY] as ModalHideStore | undefined;
-  if (!store) {
-    store = { counts: new WeakMap(), originals: new WeakMap() };
-    host[MODAL_HIDE_KEY] = store;
-  }
-  return store;
-}
-
-function hideModalOutside(contentEl: HTMLElement): () => void {
-  const store = getModalHideStore();
-  const hidden: Element[] = [];
-  let current: HTMLElement | null = contentEl;
-  while (current && current !== document.body && current.parentElement) {
-    const parent: HTMLElement = current.parentElement;
-    for (const sibling of Array.from(parent.children)) {
-      if (sibling === current) continue;
-      const tag = sibling.tagName;
-      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEMPLATE' || tag === 'LINK' || tag === 'META') {
-        continue;
-      }
-      const ariaLive = sibling.getAttribute('aria-live');
-      if (ariaLive && ariaLive !== 'off') continue;
-      const prevCount = store.counts.get(sibling) ?? 0;
-      if (prevCount === 0) {
-        store.originals.set(sibling, sibling.getAttribute('aria-hidden'));
-        sibling.setAttribute('aria-hidden', 'true');
-      }
-      store.counts.set(sibling, prevCount + 1);
-      hidden.push(sibling);
-    }
-    current = parent;
-  }
-  return () => {
-    for (const el of hidden) {
-      const nextCount = (store.counts.get(el) ?? 1) - 1;
-      if (nextCount <= 0) {
-        store.counts.delete(el);
-        const original = store.originals.get(el);
-        store.originals.delete(el);
-        if (original === null || original === undefined) {
-          el.removeAttribute('aria-hidden');
-        } else {
-          el.setAttribute('aria-hidden', original);
-        }
-      } else {
-        store.counts.set(el, nextCount);
-      }
-    }
-  };
-}
-
 export function Dialog({
   open,
   onOpenChange,
@@ -116,6 +50,8 @@ export function Dialog({
   bodyClassName,
 }: DialogProps) {
   const { confirmDiscardOpen, setConfirmDiscardOpen } = useDiscardConfirm(open, dirty);
+  const popupRef = useRef<HTMLDivElement | null>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
 
   const attemptClose = () => {
     if (dirty) {
@@ -131,18 +67,17 @@ export function Dialog({
     onOpenChange(false);
   };
 
-  const showDiscardConfirm = confirmDiscardOpen;
-
-  const contentRef = useCallback(
+  const setPopupNode = useCallback(
     (el: HTMLDivElement | null) => {
+      popupRef.current = el;
       if (!el || !open) return;
-      const previousActive =
+      if (
         document.activeElement instanceof HTMLElement &&
         document.activeElement !== document.body &&
         !el.contains(document.activeElement)
-          ? document.activeElement
-          : null;
-      const restoreOutside = hideModalOutside(el);
+      ) {
+        previousActiveRef.current = document.activeElement;
+      }
       if (!el.contains(document.activeElement)) {
         const firstFormControl = el.querySelector<HTMLElement>(
           'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
@@ -153,7 +88,8 @@ export function Dialog({
         (firstFocusable ?? el).focus({ preventScroll: true });
       }
       return () => {
-        restoreOutside();
+        const previousActive = previousActiveRef.current;
+        previousActiveRef.current = null;
         if (
           previousActive &&
           previousActive.isConnected &&
@@ -168,13 +104,21 @@ export function Dialog({
     [open],
   );
 
+  const resolveInitialFocus = useCallback(() => {
+    const el = popupRef.current;
+    if (!el) return true;
+    const firstFormControl = el.querySelector<HTMLElement>(
+      'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
+    );
+    return firstFormControl ?? true;
+  }, []);
+
+  const showDiscardConfirm = confirmDiscardOpen;
+
   return (
-    <SdkDialog
+    <BaseDialog.Root
       open={open}
-      dismissible={!dirty}
-      onDismissAttempt={() => {
-        setConfirmDiscardOpen(true);
-      }}
+      modal
       onOpenChange={(next, details) => {
         if (!next) {
           if (dirty) {
@@ -190,66 +134,76 @@ export function Dialog({
         }
       }}
     >
-      <DialogBackdrop className="fixed inset-0 z-50 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px]" />
-      <DialogContent
-        ref={contentRef}
-        className={cn(
-          'fixed top-1/2 left-1/2 z-50 m-0 flex max-h-[calc(100vh-32px)] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden',
-          'rounded-xl border border-line-rim bg-elevated p-0 shadow-overlay',
-          'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',
-          SIZE_CLASSES[size],
-          className,
-        )}
-      >
-        {hideHeader ? (
-          <>
-            <DialogTitle className="sr-only">{title}</DialogTitle>
-            <DialogDescription className="sr-only">{description ?? title}</DialogDescription>
-          </>
-        ) : (
-          <header
-            className={cn(
-              'flex shrink-0 justify-between gap-3 border-b border-line-hairline px-6 py-4',
-              description ? 'items-start' : 'items-center',
-            )}
-          >
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <DialogTitle className="type-heading-display truncate text-fg">{title}</DialogTitle>
-              {description ? (
-                <DialogDescription className="type-body text-fg-secondary">{description}</DialogDescription>
-              ) : (
-                <DialogDescription className="sr-only">{title}</DialogDescription>
+      <BaseDialog.Portal>
+        <BaseDialog.Backdrop
+          data-slot="dialog-backdrop"
+          className="fixed inset-0 z-50 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px]"
+        />
+        <BaseDialog.Popup
+          ref={setPopupNode}
+          aria-modal="true"
+          initialFocus={resolveInitialFocus}
+          finalFocus={() => previousActiveRef.current ?? true}
+          className={cn(
+            'fixed top-1/2 left-1/2 z-50 m-0 flex max-h-[calc(100vh-32px)] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden',
+            'rounded-xl border border-line-rim bg-elevated p-0 shadow-overlay',
+            'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',
+            SIZE_CLASSES[size],
+            className,
+          )}
+        >
+          {hideHeader ? (
+            <>
+              <BaseDialog.Title className="sr-only">{title}</BaseDialog.Title>
+              <BaseDialog.Description className="sr-only">{description ?? title}</BaseDialog.Description>
+            </>
+          ) : (
+            <header
+              className={cn(
+                'flex shrink-0 justify-between gap-3 border-b border-line-hairline px-6 py-4',
+                description ? 'items-start' : 'items-center',
               )}
+            >
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <BaseDialog.Title className="type-heading-display truncate text-fg">{title}</BaseDialog.Title>
+                {description ? (
+                  <BaseDialog.Description className="type-body text-fg-secondary">
+                    {description}
+                  </BaseDialog.Description>
+                ) : (
+                  <BaseDialog.Description className="sr-only">{title}</BaseDialog.Description>
+                )}
+              </div>
+              <CloseButton aria-label={closeLabel} onClick={attemptClose} />
+            </header>
+          )}
+
+          {showDiscardConfirm ? (
+            <div
+              role="alert"
+              className="mx-6 mt-4 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-md border border-warn/40 bg-warn-tint p-3"
+            >
+              <span className="type-table text-fg">{dirtyMessage}</span>
+              <div className="flex items-center gap-2">
+                <Button variant="secondary" size="sm" onClick={() => setConfirmDiscardOpen(false)}>
+                  {keepEditingLabel}
+                </Button>
+                <Button variant="danger" size="sm" onClick={handleDiscard}>
+                  {discardLabel}
+                </Button>
+              </div>
             </div>
-            <CloseButton aria-label={closeLabel} onClick={attemptClose} />
-          </header>
-        )}
+          ) : null}
 
-        {showDiscardConfirm ? (
-          <div
-            role="alert"
-            className="mx-6 mt-4 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-md border border-warn/40 bg-warn-tint p-3"
-          >
-            <span className="type-table text-fg">{dirtyMessage}</span>
-            <div className="flex items-center gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setConfirmDiscardOpen(false)}>
-                {keepEditingLabel}
-              </Button>
-              <Button variant="danger" size="sm" onClick={handleDiscard}>
-                {discardLabel}
-              </Button>
-            </div>
-          </div>
-        ) : null}
+          <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 py-5', bodyClassName)}>{children}</div>
 
-        <div className={cn('min-h-0 flex-1 overflow-y-auto px-6 py-5', bodyClassName)}>{children}</div>
-
-        {footer ? (
-          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line-hairline px-6 py-4">
-            {typeof footer === 'function' ? footer({ requestClose: attemptClose }) : footer}
-          </footer>
-        ) : null}
-      </DialogContent>
-    </SdkDialog>
+          {footer ? (
+            <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line-hairline px-6 py-4">
+              {typeof footer === 'function' ? footer({ requestClose: attemptClose }) : footer}
+            </footer>
+          ) : null}
+        </BaseDialog.Popup>
+      </BaseDialog.Portal>
+    </BaseDialog.Root>
   );
 }

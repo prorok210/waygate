@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { TelemetryChart } from '../TelemetryChart';
-import { DEFAULT_CHART_WIDTH } from '../TelemetryRechartsPlot';
+import { DEFAULT_CHART_WIDTH } from '../TelemetrySvgPlot';
 import type { TelemetrySeriesPoint } from '../telemetryMath';
 
 const SAMPLE_POINTS: TelemetrySeriesPoint[] = [
@@ -57,7 +57,7 @@ class MockResizeObserver {
   }
 }
 
-describe('TelemetryChart responsive width (Recharts ResponsiveContainer)', () => {
+describe('TelemetryChart responsive width (custom SVG plot)', () => {
   const originalResizeObserver = globalThis.ResizeObserver;
   const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
   const originalClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
@@ -91,10 +91,10 @@ describe('TelemetryChart responsive width (Recharts ResponsiveContainer)', () =>
       </TestMemoryRouter>,
     );
 
-    const svg = container.querySelector('svg.recharts-surface');
+    const svg = container.querySelector('svg.telemetry-svg-surface');
     expect(svg).not.toBeNull();
     expect(svg).toHaveAttribute('viewBox', `0 0 ${DEFAULT_CHART_WIDTH} 220`);
-    expect(container.querySelector('.telemetry-primary-area .recharts-area-curve')).not.toBeNull();
+    expect(container.querySelector('.telemetry-primary-area .telemetry-area-curve')).not.toBeNull();
     expect(screen.getByTestId('telemetry-chart-average')).toHaveTextContent('Window avg');
   });
 
@@ -124,10 +124,10 @@ describe('TelemetryChart responsive width (Recharts ResponsiveContainer)', () =>
       </TestMemoryRouter>,
     );
 
-    const svg = container.querySelector('svg.recharts-surface')!;
+    const svg = container.querySelector('svg.telemetry-svg-surface')!;
     expect(svg).toHaveAttribute('viewBox', '0 0 960 220');
 
-    const primaryCurve = container.querySelector('.telemetry-primary-area .recharts-area-curve');
+    const primaryCurve = container.querySelector('.telemetry-primary-area .telemetry-area-curve');
     expect(primaryCurve).not.toBeNull();
     const widePathD = primaryCurve!.getAttribute('d') ?? '';
     // Midpoint of 3 points with YAxis width=48, margin.right=16: 48 + (960 - 48 - 16) / 2 = 496
@@ -144,10 +144,10 @@ describe('TelemetryChart responsive width (Recharts ResponsiveContainer)', () =>
       }
     });
 
-    const resizedSvg = container.querySelector('svg.recharts-surface')!;
+    const resizedSvg = container.querySelector('svg.telemetry-svg-surface')!;
     expect(resizedSvg).toHaveAttribute('viewBox', '0 0 420 220');
     const narrowPathD =
-      container.querySelector('.telemetry-primary-area .recharts-area-curve')?.getAttribute('d') ?? '';
+      container.querySelector('.telemetry-primary-area .telemetry-area-curve')?.getAttribute('d') ?? '';
     expect(narrowPathD).not.toBe(widePathD);
 
     // Switching to Table View disconnects Recharts ResizeObserver cleanly

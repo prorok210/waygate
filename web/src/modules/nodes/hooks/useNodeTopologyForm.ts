@@ -5,8 +5,8 @@ import type { NodeDTO, PatchNodeRequest } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
+import { stableJson } from '@/common/stableJson';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
-import { stableJson } from '../model/configSyntax';
 import { resolveEffectiveDnsZoneId } from '../model/dnsConfig';
 import {
   isReverseTunnelNode,

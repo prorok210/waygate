@@ -42,8 +42,8 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(screen.queryByText(/24h Baseline/i)).not.toBeInTheDocument();
 
     // No hatched peak box cluttering the curve; chart uses semantic CSS vars (no raw hex)
-    expect(container.querySelector('.recharts-reference-area')).toBeNull();
-    const surface = container.querySelector('svg.recharts-surface');
+    expect(container.querySelector('pattern')).toBeNull();
+    const surface = container.querySelector('svg.telemetry-svg-surface');
     expect(surface).not.toBeNull();
     expect(surface!.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);
 
@@ -76,9 +76,9 @@ describe('TelemetryChart & telemetryMath', () => {
     await user.click(screen.getByRole('radio', { name: '24h' }));
     expect(onRangeChange).toHaveBeenCalledWith('24h');
 
-    // Both Recharts Area curves initially render
-    expect(container.querySelector('.telemetry-primary-area .recharts-area-curve')).not.toBeNull();
-    expect(container.querySelector('.telemetry-secondary-area .recharts-area-curve')).not.toBeNull();
+    // Both SVG area curves initially render
+    expect(container.querySelector('.telemetry-primary-area .telemetry-area-curve')).not.toBeNull();
+    expect(container.querySelector('.telemetry-secondary-area .telemetry-area-curve')).not.toBeNull();
 
     // Legend toggle secondary off, primary remains locked on
     const txLegend = screen.getByRole('button', { name: 'TX' });
@@ -89,7 +89,7 @@ describe('TelemetryChart & telemetryMath', () => {
 
     await user.click(rxLegend);
     expect(rxLegend).toHaveAttribute('aria-pressed', 'true');
-    expect(container.querySelector('.telemetry-primary-area .recharts-area-curve')).not.toBeNull();
+    expect(container.querySelector('.telemetry-primary-area .telemetry-area-curve')).not.toBeNull();
 
     // Keyboard scrubbing on accessible role="img" container (without nested tabbable elements)
     const chartImg = screen.getByRole('img');
@@ -241,11 +241,11 @@ describe('TelemetryChart & telemetryMath', () => {
       </TestMemoryRouter>,
     );
 
-    const svg = container.querySelector('svg.recharts-surface');
+    const svg = container.querySelector('svg.telemetry-svg-surface');
     expect(svg).not.toBeNull();
     expect(svg!.innerHTML).not.toContain('NaN');
 
-    const secondaryCurve = container.querySelector('.telemetry-secondary-area .recharts-area-curve');
+    const secondaryCurve = container.querySelector('.telemetry-secondary-area .telemetry-area-curve');
     expect(secondaryCurve).not.toBeNull();
     // Index 1 of 3 points maps to YAxis width (48) + 0.5 * plot width (576) = 336
     expect(secondaryCurve!.getAttribute('d')).toMatch(/^M336(?:\.0)?,/);

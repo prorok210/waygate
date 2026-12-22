@@ -33,7 +33,8 @@ import {
   useChainProbes,
 } from '@/modules/chains';
 import { gatewaysQueries } from '@/modules/gateways';
-import { nodesKeys, nodesQueries, useQuickCreateTransitInbound } from '@/modules/nodes';
+import { useQuickCreateTransitInbound } from '@/modules/node-config';
+import { nodesKeys, nodesQueries } from '@/modules/nodes';
 import { subscriptionsKeys, subscriptionsQueries } from '@/modules/subscriptions';
 
 export interface ChainDetailPageProps {

@@ -1,39 +1,37 @@
 import { queryOptions } from '@tanstack/react-query';
-import { apiClient, triStatePatch } from '@/api/client';
+import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
+import { gatewaysKeys } from '@/api/queryKeys';
 import type {
   CreateGatewayRequest,
-  GatewayDTO,
-  GatewayListResponse,
-  OKResponse,
   PatchGatewayRequest,
   ProbeGatewayRequest,
   ProbeRawGatewayRequest,
-  ProbeResultDTO,
 } from '@/api/types';
-import { createQueryKeys } from '@/common/queryKeys';
 
-const keys = createQueryKeys('gateways');
-
-export const gatewaysKeys = {
-  all: () => keys.all,
-  detail: (id: number) => keys.of(id),
-};
+export { gatewaysKeys };
 
 export const gatewaysApi = {
-  list: (options?: RequestOptions) => apiClient.get<GatewayListResponse>('/api/v1/gateways', options),
-  get: (id: number, options?: RequestOptions) => apiClient.get<GatewayDTO>(`/api/v1/gateways/${id}`, options),
-  create: (body: CreateGatewayRequest) => apiClient.post<GatewayDTO>('/api/v1/gateways', body),
+  list: (options?: RequestOptions) => unwrapOpenApi(openapiClient.GET('/api/v1/gateways', options)),
+  get: (id: number, options?: RequestOptions) =>
+    unwrapOpenApi(openapiClient.GET('/api/v1/gateways/{id}', { ...options, params: { path: { id } } })),
+  create: (body: CreateGatewayRequest) => unwrapOpenApi(openapiClient.POST('/api/v1/gateways', { body })),
   patch: (id: number, patch: PatchGatewayRequest) =>
-    apiClient.patch<GatewayDTO>(`/api/v1/gateways/${id}`, triStatePatch(patch)),
-  remove: (id: number) => apiClient.delete<OKResponse>(`/api/v1/gateways/${id}`),
+    unwrapOpenApi(
+      openapiClient.PATCH('/api/v1/gateways/{id}', { params: { path: { id } }, body: triStatePatch(patch) }),
+    ),
+  remove: (id: number) =>
+    unwrapOpenApi(openapiClient.DELETE('/api/v1/gateways/{id}', { params: { path: { id } } })),
   probe: (id: number, body?: ProbeGatewayRequest) =>
-    apiClient.post<ProbeResultDTO>(`/api/v1/gateways/${id}/probe`, body ?? {}),
-  probeRaw: (body: ProbeRawGatewayRequest) => apiClient.post<ProbeResultDTO>('/api/v1/gateways/probe', body),
+    unwrapOpenApi(
+      openapiClient.POST('/api/v1/gateways/{id}/probe', { params: { path: { id } }, body: body ?? {} }),
+    ),
+  probeRaw: (body: ProbeRawGatewayRequest) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/gateways/probe', { body })),
 };
 
 export const gatewaysQueries = {
-  all: keys.all,
+  all: gatewaysKeys.all(),
   list: () =>
     queryOptions({
       queryKey: gatewaysKeys.all(),

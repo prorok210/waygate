@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
 import { NodeDnsProviderEditor } from '../ui/NodeDnsProviderEditor';
-import { renderWithProviders } from './testHelpers';
+import { renderWithProviders } from '@/test/nodeTestHelpers';
 
 const ZONES: ProviderZoneDTO[] = [
   { id: 'z-1', name: 'example.com', status: 'active' },

@@ -21,7 +21,7 @@ import {
   makeNode,
   makeNodeDetail,
   renderWithProviders,
-} from './testHelpers';
+} from '@/test/nodeTestHelpers';
 
 const DEFAULT_CONFIG_SNAPSHOT = {
   node_id: 1,

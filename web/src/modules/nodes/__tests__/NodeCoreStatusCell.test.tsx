@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { NodeCoreStatusCell } from '../ui/NodeCoreStatusCell';
-import { makeNode, renderWithProviders } from './testHelpers';
+import { makeNode, renderWithProviders } from '@/test/nodeTestHelpers';
 
 describe('NodeCoreStatusCell', () => {
   it('renders a unified core + status chip with a live dot in cell layout', () => {

@@ -32,7 +32,9 @@ const AuthenticatedApp = lazy(async () => {
   const [, mod] = await Promise.all([loadLocale(getActiveLang()), import('./AuthenticatedApp')]);
   return { default: mod.AuthenticatedApp };
 });
-const AddNodeDrawer = lazy(() => import('@/modules/nodes').then((m) => ({ default: m.AddNodeDrawer })));
+const AddNodeDrawer = lazy(() =>
+  import('@/modules/node-enrollment').then((m) => ({ default: m.AddNodeDrawer })),
+);
 const OverviewPage = lazy(() => import('@/pages/OverviewPage').then((m) => ({ default: m.OverviewPage })));
 const NodesPage = lazy(() => import('@/pages/NodesPage').then((m) => ({ default: m.NodesPage })));
 const NodeDetailPage = lazy(() =>

@@ -7,7 +7,7 @@ import {
   classifyCoreUptime,
   computeCoreUptimePct,
 } from '@/modules/nodes';
-import { renderWithProviders } from './testHelpers';
+import { renderWithProviders } from '@/test/nodeTestHelpers';
 
 function makePoint(ts: number, xrayUpRatio: number): MetricPointDTO {
   return {

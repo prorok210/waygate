@@ -1,6 +1,6 @@
-import { isValidElement, useCallback } from 'react';
-import type { MouseEvent, ReactNode } from 'react';
-import { Popover as SdkPopover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
+import { isValidElement, useCallback, useId, useRef } from 'react';
+import type { MouseEvent, ReactElement, ReactNode } from 'react';
+import { Popover as BasePopover } from '@base-ui/react/popover';
 import { cn } from '@/common/cn';
 import { useHoverPopover } from '@/common/hooks/useHoverPopover';
 
@@ -35,6 +35,8 @@ export function HoverPopover({
   contentTestId,
   onContentClick,
 }: HoverPopoverProps) {
+  const generatedTriggerId = useId();
+  const popupRef = useRef<HTMLDivElement | null>(null);
   const { isOpen, handleOpenChange, handlePointerEnter, handlePointerLeave, isHoverOpened } = useHoverPopover(
     {
       open,
@@ -45,47 +47,87 @@ export function HoverPopover({
   );
 
   const hoverOpened = isHoverOpened();
-  const contentRef = useCallback(
+  const triggerElement = isValidElement<{ id?: string }>(trigger)
+    ? (trigger as ReactElement<{ id?: string }>)
+    : null;
+  const triggerId = triggerElement?.props.id ?? generatedTriggerId;
+  const isNonNativeTrigger = Boolean(
+    triggerElement && typeof triggerElement.type === 'string' && triggerElement.type !== 'button',
+  );
+
+  const setPopupNode = useCallback(
     (el: HTMLDivElement | null) => {
-      if (el && isOpen && !hoverOpened && !el.contains(document.activeElement)) {
+      popupRef.current = el;
+      if (!el || !isOpen) return;
+      if (!hoverOpened && !el.contains(document.activeElement)) {
         el.focus({ preventScroll: true });
       }
+      return () => {
+        if (!hoverOpened) {
+          const triggerEl = document.getElementById(triggerId);
+          if (
+            triggerEl &&
+            (!document.activeElement ||
+              document.activeElement === document.body ||
+              el.contains(document.activeElement))
+          ) {
+            triggerEl.focus({ preventScroll: true });
+          }
+        }
+      };
     },
-    [isOpen, hoverOpened],
+    [hoverOpened, isOpen, triggerId],
   );
 
   return (
-    <SdkPopover open={isOpen} onOpenChange={(next) => handleOpenChange(next)}>
-      {isValidElement(trigger) ? (
-        <PopoverTrigger
-          render={trigger}
+    <BasePopover.Root open={isOpen} onOpenChange={(next) => handleOpenChange(next)}>
+      {triggerElement ? (
+        <BasePopover.Trigger
+          id={triggerId}
+          render={triggerElement}
+          nativeButton={!isNonNativeTrigger}
           onPointerEnter={handlePointerEnter}
           onPointerLeave={handlePointerLeave}
         />
       ) : (
-        <PopoverTrigger onPointerEnter={handlePointerEnter} onPointerLeave={handlePointerLeave}>
+        <BasePopover.Trigger
+          id={triggerId}
+          onPointerEnter={handlePointerEnter}
+          onPointerLeave={handlePointerLeave}
+        >
           {trigger}
-        </PopoverTrigger>
+        </BasePopover.Trigger>
       )}
-      <PopoverContent
-        ref={contentRef}
-        side={side}
-        align={align}
-        sideOffset={sideOffset}
-        collisionPadding={collisionPadding}
-        initialFocus={hoverOpened ? 'none' : 'content'}
-        finalFocus={hoverOpened ? 'none' : undefined}
-        data-testid={contentTestId}
-        onClick={onContentClick}
-        onPointerEnter={handlePointerEnter}
-        onPointerLeave={handlePointerLeave}
-        className={cn(
-          'z-[60] m-0 min-w-[220px] max-w-[320px] rounded-lg border border-line-rim bg-elevated p-2.5 shadow-overlay focus-visible:outline-none focus-visible:shadow-overlay',
-          contentClassName,
-        )}
-      >
-        {children}
-      </PopoverContent>
-    </SdkPopover>
+      {isOpen ? (
+        <BasePopover.Portal>
+          <BasePopover.Positioner
+            side={side}
+            align={align}
+            sideOffset={sideOffset}
+            collisionPadding={collisionPadding}
+            className="z-[60]"
+          >
+            <BasePopover.Popup
+              ref={setPopupNode}
+              role="dialog"
+              tabIndex={-1}
+              aria-labelledby={triggerId}
+              initialFocus={hoverOpened ? false : popupRef}
+              finalFocus={hoverOpened ? false : true}
+              data-testid={contentTestId}
+              onClick={onContentClick}
+              onPointerEnter={handlePointerEnter}
+              onPointerLeave={handlePointerLeave}
+              className={cn(
+                'z-[60] m-0 min-w-[220px] max-w-[320px] rounded-lg border border-line-rim bg-elevated p-2.5 shadow-overlay focus-visible:outline-none focus-visible:shadow-overlay',
+                contentClassName,
+              )}
+            >
+              {children}
+            </BasePopover.Popup>
+          </BasePopover.Positioner>
+        </BasePopover.Portal>
+      ) : null}
+    </BasePopover.Root>
   );
 }

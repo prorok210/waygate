@@ -2,6 +2,7 @@ export {
   hasDirtyGuardForNode,
   registerDirtyGuard,
   type DirtyGuardEntry,
+  type DirtyGuardScope,
   type SSEConnectionState,
 } from '@/api/sseClient';
 export { SSEProvider, type SSEProviderProps } from './hooks/SSEProvider';

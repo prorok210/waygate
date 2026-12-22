@@ -3,7 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MetricsSummaryResponse } from '@/api/types';
-import { SSEProvider, useSSE } from '@/modules/live';
+import { SSEProvider, useDirtyGuard, useSSE } from '@/modules/live';
 
 class MockProviderEventSource {
   static instances: MockProviderEventSource[] = [];
@@ -234,5 +234,98 @@ describe('SSEProvider', () => {
     });
 
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'tlsCerts', 7] });
+  });
+
+  it('scopes dirtyGuards so editing a chain never suppresses node_status updates, while a dirty node guard scopes strictly to its nodeId', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+
+    function DirtyGuardHarness({ chainDirty, nodeDirtyId }: { chainDirty: boolean; nodeDirtyId?: number }) {
+      const chainGuard = useDirtyGuard({ isDirty: chainDirty, scope: 'chain' });
+      const nodeGuard = useDirtyGuard({
+        isDirty: nodeDirtyId !== undefined,
+        scope: 'node',
+        nodeId: nodeDirtyId,
+      });
+      return (
+        <div>
+          <span data-testid="chain-remote-update">{String(chainGuard.hasRemoteUpdate)}</span>
+          <span data-testid="node-remote-update">{String(nodeGuard.hasRemoteUpdate)}</span>
+        </div>
+      );
+    }
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <SSEProvider>
+          <DirtyGuardHarness chainDirty />
+        </SSEProvider>
+      </QueryClientProvider>,
+    );
+
+    const es = MockProviderEventSource.instances[0];
+    expect(es).toBeDefined();
+
+    // Chain dirty guard must NOT suppress node_status invalidation for node 7
+    act(() => {
+      es?.emitNamed('node_status', {
+        ts: 1796083260,
+        action: 'updated',
+        node_id: 7,
+        name: 'edge-de-07',
+        enabled: true,
+        xray_up: true,
+        last_seen_at: '2026-12-01T00:01:00Z',
+        last_xray_version: '25.1.1',
+        last_error: '',
+      });
+    });
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'list'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 7] });
+    expect(screen.getByTestId('chain-remote-update')).toHaveTextContent('false');
+
+    invalidateSpy.mockClear();
+
+    // Activate node-scoped dirty guard for node 7 only
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <SSEProvider>
+          <DirtyGuardHarness chainDirty={false} nodeDirtyId={7} />
+        </SSEProvider>
+      </QueryClientProvider>,
+    );
+
+    act(() => {
+      es?.emitNamed('node_status', {
+        ts: 1796083270,
+        action: 'updated',
+        node_id: 7,
+        name: 'edge-de-07',
+        enabled: true,
+        xray_up: true,
+        last_seen_at: '2026-12-01T00:01:10Z',
+        last_xray_version: '25.1.1',
+        last_error: '',
+      });
+    });
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 7] });
+    expect(screen.getByTestId('node-remote-update')).toHaveTextContent('true');
+
+    // Unrelated node 8 must STILL invalidate even while node 7 is dirty
+    act(() => {
+      es?.emitNamed('node_status', {
+        ts: 1796083280,
+        action: 'updated',
+        node_id: 8,
+        name: 'exit-nl-08',
+        enabled: true,
+        xray_up: true,
+        last_seen_at: '2026-12-01T00:01:20Z',
+        last_xray_version: '25.1.1',
+        last_error: '',
+      });
+    });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 8] });
   });
 });
