@@ -334,6 +334,68 @@ describe('SettingsPage (S17)', () => {
     });
   });
 
+  it('auto-expands Expert Override on template validation failure from collapsed state and stays open with focus while typing', async () => {
+    const user = userEvent.setup({ delay: null });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/settings') && (!init?.method || init.method === 'GET')) {
+        return jsonResponse({
+          default_fingerprint: 'firefox',
+          xhttp_path: '/xhttp',
+          xhttp_mode: 'stream-one',
+          x_padding_bytes: '100-1000',
+          clash_template: 'invalid\u0000tpl',
+          singbox_template: '',
+          xray_json_template: '',
+        });
+      }
+      return jsonResponse({
+        default_fingerprint: 'firefox',
+        xhttp_path: '/xhttp',
+        xhttp_mode: 'stream-one',
+        x_padding_bytes: '100-1000',
+        clash_template: 'port: 7890',
+        singbox_template: '',
+        xray_json_template: '',
+      });
+    });
+
+    renderSettingsPage('/settings?tab=core');
+
+    const toggle = await screen.findByTestId('core-expert-override-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('core-expert-override-panel')).not.toBeInTheDocument();
+
+    // Clicking Save with an invalid template while collapsed auto-expands the Expert Override panel
+    await user.click(screen.getByRole('button', { name: 'Save Core Settings' }));
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(await screen.findByText(/cannot contain NUL bytes/i)).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalledWith('/api/v1/settings', expect.objectContaining({ method: 'PUT' }));
+
+    // Manual toggle still collapses cleanly while invalid, and re-submitting re-expands it
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('core-expert-override-panel')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Save Core Settings' }));
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const clashInput = await screen.findByLabelText(/Clash YAML Template Source/i);
+
+    // Typing clears the field error — accordion MUST stay expanded and retain focus mid-typing
+    clashInput.focus();
+    await user.clear(clashInput);
+    await user.type(clashInput, 'port: 7890');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('core-expert-override-panel')).toBeInTheDocument();
+    expect(clashInput).toHaveFocus();
+    expect(clashInput).toHaveValue('port: 7890');
+
+    await user.click(screen.getByRole('button', { name: 'Save Core Settings' }));
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith('/api/v1/settings', expect.objectContaining({ method: 'PUT' }));
+    });
+  });
+
   it('renders subscription-page preview inside sandbox="" iframe with Desktop/Mobile toggle and handles 400 sanitizer errors', async () => {
     const user = userEvent.setup({ delay: null });
     let previewCalls = 0;

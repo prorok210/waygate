@@ -287,10 +287,10 @@ describe('AuditPage (S14)', () => {
     expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
   });
 
-  it('preserves unknown deep-linked action and target_kind values inside dropdown controls', async () => {
+  it('preserves unknown and whitespace-padded deep-linked action and target_kind values inside dropdown controls', async () => {
     vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(1, 1) });
 
-    renderAuditPage('/audit?action=custom.legacy&target_kind=legacy_entity');
+    const { unmount } = renderAuditPage('/audit?action=%20custom.legacy%20&target_kind=%20legacy_entity%20');
     await screen.findByText(/Showing entries 1–1 \(Page 1\)/);
 
     expect(screen.getByRole('combobox', { name: 'Action' })).toHaveAttribute('data-value', 'custom.legacy');
@@ -300,5 +300,14 @@ describe('AuditPage (S14)', () => {
       'legacy_entity',
     );
     expect(screen.getByRole('combobox', { name: 'Target Kind' })).toHaveTextContent('legacy_entity');
+
+    unmount();
+    renderAuditPage('/audit?action=%20&target_kind=%20');
+    await screen.findByText(/Showing entries 1–1 \(Page 1\)/);
+
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveAttribute('data-value', '');
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('All actions');
+    expect(screen.getByRole('combobox', { name: 'Target Kind' })).toHaveAttribute('data-value', '');
+    expect(screen.getByRole('combobox', { name: 'Target Kind' })).toHaveTextContent('All target kinds');
   });
 });

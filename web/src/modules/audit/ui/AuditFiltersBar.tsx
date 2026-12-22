@@ -59,13 +59,16 @@ export function AuditFiltersBar({
 }: AuditFiltersBarProps) {
   const { t } = useI18n();
 
+  const normalizedAction = draftAction.trim();
+  const normalizedTargetKind = draftTargetKind.trim();
+
   const hasFilters =
     isFiltered ||
-    Boolean(draftActor.trim() || draftAction.trim() || draftTargetKind.trim() || draftTargetId.trim());
+    Boolean(draftActor.trim() || normalizedAction || normalizedTargetKind || draftTargetId.trim());
 
-  const extraActions = collectExtraAuditValues(KNOWN_AUDIT_ACTIONS, [draftAction, ...observedActions]);
+  const extraActions = collectExtraAuditValues(KNOWN_AUDIT_ACTIONS, [normalizedAction, ...observedActions]);
   const extraTargetKinds = collectExtraAuditValues(KNOWN_AUDIT_TARGET_KINDS, [
-    draftTargetKind,
+    normalizedTargetKind,
     ...observedTargetKinds,
   ]);
 
@@ -113,7 +116,7 @@ export function AuditFiltersBar({
           name="action"
           size="sm"
           aria-label={t('audit.filterAction')}
-          value={draftAction}
+          value={normalizedAction}
           onValueChange={onDraftActionChange}
           className="h-9 text-[0.8125rem]"
         >
@@ -148,7 +151,7 @@ export function AuditFiltersBar({
           name="target_kind"
           size="sm"
           aria-label={t('audit.filterTargetKind')}
-          value={draftTargetKind}
+          value={normalizedTargetKind}
           options={targetKindOptions}
           onValueChange={onDraftTargetKindChange}
           className="h-9 text-[0.8125rem]"

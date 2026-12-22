@@ -27,8 +27,8 @@ export function AuditPage() {
   const [searchParams, updateParams] = useSyncedSearchParams();
 
   const appliedActor = searchParams.get('actor') ?? '';
-  const appliedAction = searchParams.get('action') ?? '';
-  const appliedTargetKind = searchParams.get('target_kind') ?? '';
+  const appliedAction = (searchParams.get('action') ?? '').trim();
+  const appliedTargetKind = (searchParams.get('target_kind') ?? '').trim();
   const appliedTargetId = searchParams.get('target_id') ?? '';
   const pageSize = parseAuditPageSize(searchParams.get('limit'));
   const urlPage = parseInitialAuditPage(searchParams.get('offset'), pageSize);

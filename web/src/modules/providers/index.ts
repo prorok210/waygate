@@ -4,7 +4,6 @@ export {
   buildEditFieldValues,
   buildInitialFieldValues,
   groupBoundNodesByProvider,
-  groupProvidersByKind,
   isSecretProviderField,
   listProviderCapabilities,
   resolveProviderConnectionState,

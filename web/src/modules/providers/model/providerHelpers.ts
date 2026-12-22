@@ -36,19 +36,6 @@ export function listProviderCapabilities(
   return items;
 }
 
-export function groupProvidersByKind(
-  providers: readonly Schemas['ProviderDTO'][],
-): Map<string, Schemas['ProviderDTO'][]> {
-  const map = new Map<string, Schemas['ProviderDTO'][]>();
-  for (const prov of providers) {
-    const key = prov.kind.toLowerCase();
-    const list = map.get(key) ?? [];
-    list.push(prov);
-    map.set(key, list);
-  }
-  return map;
-}
-
 export type ProviderConnectionTestState =
   | {
       ok: true;

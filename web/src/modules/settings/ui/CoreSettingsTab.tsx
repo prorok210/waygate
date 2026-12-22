@@ -90,10 +90,26 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
   const { t, lang } = useI18n();
   const state = useCoreSettings(onDirtyChange);
   const [expertOpen, setExpertOpen] = useState(false);
+  const [prevHasTemplateError, setPrevHasTemplateError] = useState(false);
+
+  const hasTemplateError = Boolean(
+    state.fieldErrors.clash_template ||
+    state.fieldErrors.singbox_template ||
+    state.fieldErrors.xray_json_template,
+  );
+  if (hasTemplateError !== prevHasTemplateError) {
+    setPrevHasTemplateError(hasTemplateError);
+    if (hasTemplateError && !expertOpen) {
+      setExpertOpen(true);
+    }
+  }
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     state.submitCore();
+    if (hasTemplateError) {
+      setExpertOpen(true);
+    }
   };
 
   if (state.isLoading) {
@@ -132,12 +148,6 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
     state.form.singbox_template.trim() ||
     state.form.xray_json_template.trim(),
   );
-  const hasTemplateError = Boolean(
-    state.fieldErrors.clash_template ||
-    state.fieldErrors.singbox_template ||
-    state.fieldErrors.xray_json_template,
-  );
-  const isExpertExpanded = expertOpen || hasTemplateError;
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
@@ -246,7 +256,7 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
           type="button"
           id="core-expert-override-toggle"
           data-testid="core-expert-override-toggle"
-          aria-expanded={isExpertExpanded}
+          aria-expanded={expertOpen}
           aria-controls="core-expert-override-panel"
           onClick={() => setExpertOpen((prev) => !prev)}
           className="waygate-touch-target flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-elevated/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring sm:px-6"
@@ -270,12 +280,12 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
             size={16}
             className={cn(
               'shrink-0 text-fg-secondary transition-transform duration-150',
-              isExpertExpanded && 'rotate-180',
+              expertOpen && 'rotate-180',
             )}
           />
         </button>
 
-        {isExpertExpanded ? (
+        {expertOpen ? (
           <div
             id="core-expert-override-panel"
             data-testid="core-expert-override-panel"

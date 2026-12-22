@@ -30,7 +30,8 @@ export const mirrorsEn = {
       'Choose which DNS zones from your providers are used for subscription mirrors. New mirrors automatically pick the default zone and generate a readable subdomain.',
     bindZoneButton: 'Bind Zone',
     closeZonePicker: 'Hide',
-    noDnsProvidersHint: 'No DNS providers configured yet. Connect Cloudflare in Providers to bind zones.',
+    noDnsProvidersHint:
+      'No DNS providers configured yet. Connect Cloudflare in Settings → DNS to bind zones.',
     refreshZones: 'Refresh zones',
     loadingZones: 'Loading zones from provider…',
     noProviderZones: 'No zones found for this provider.',
@@ -212,8 +213,8 @@ export const mirrorsEn = {
     dnsProviderPlaceholder: 'Select DNS provider…',
     dnsProviderTxtTag: 'TXT supported',
     dnsProviderNoTxtTag: 'No TXT support',
-    noDnsProvidersHint: 'No DNS providers configured yet. Add Cloudflare in Providers first.',
-    manageProvidersLink: 'Open Providers',
+    noDnsProvidersHint: 'No DNS providers configured yet. Add Cloudflare in Settings → DNS first.',
+    manageProvidersLink: 'Open DNS Settings',
     autoDnsLabel: 'Auto-manage DNS A/AAAA records',
     autoDnsHelper:
       'Automatically creates/updates A/AAAA records to this node IP and keeps them updated when the node IP changes.',
