@@ -1,23 +1,6 @@
-import type {
-  BoundMirrorZoneDTO,
-  BoundMirrorZoneInput,
-  MirrorDefaultTLSMode,
-  MirrorSettingsDTO,
-  MirrorSubdomainStrategy,
-  MirrorTLSMode,
-  UpdateMirrorSettingsRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 
-export type {
-  BoundMirrorZoneDTO,
-  BoundMirrorZoneInput,
-  MirrorDefaultTLSMode,
-  MirrorSettingsDTO,
-  MirrorSubdomainStrategy,
-  UpdateMirrorSettingsRequest,
-};
-
-export const DEFAULT_MIRROR_SETTINGS: MirrorSettingsDTO = {
+export const DEFAULT_MIRROR_SETTINGS: Schemas['MirrorSettingsDTO'] = {
   zones: [],
   subdomain_strategy: 'word_pair',
   subdomain_prefix: '',
@@ -49,26 +32,28 @@ export function isValidZoneName(raw: string): boolean {
 }
 
 export function zoneSelectionKey(
-  zone: Pick<BoundMirrorZoneDTO, 'dns_provider_id' | 'zone_id' | 'zone_name'>,
+  zone: Pick<Schemas['BoundMirrorZoneDTO'], 'dns_provider_id' | 'zone_id' | 'zone_name'>,
 ): string {
   const idPart = zone.zone_id.trim() || normalizeZoneName(zone.zone_name);
   return `${zone.dns_provider_id}:${idPart}`;
 }
 
-export function getDefaultBoundZone(zones: readonly BoundMirrorZoneDTO[]): BoundMirrorZoneDTO | undefined {
+export function getDefaultBoundZone(
+  zones: readonly Schemas['BoundMirrorZoneDTO'][],
+): Schemas['BoundMirrorZoneDTO'] | undefined {
   const activeZones = zones.filter((z) => !z.provider_missing);
   return activeZones.find((z) => z.is_default) ?? activeZones[0];
 }
 
 export function resolveEffectiveDefaultTlsMode(
-  preferred: MirrorDefaultTLSMode,
+  preferred: Schemas['MirrorDefaultTLSMode'],
   options: {
     hasBoundZone: boolean;
     zoneCanManageTxt?: boolean;
     listenPort: number;
     dnsProxied: boolean;
   },
-): MirrorTLSMode {
+): Schemas['MirrorTLSMode'] {
   if (preferred === 'custom_pem') return 'custom_pem';
   if (preferred === 'acme_dns01') {
     return options.hasBoundZone && options.zoneCanManageTxt !== false ? 'acme_dns01' : 'acme_alpn01';
@@ -88,10 +73,10 @@ export function resolveEffectiveDefaultTlsMode(
 
 export function matchDomainToBoundZone(
   domain: string,
-  zones: readonly BoundMirrorZoneDTO[],
+  zones: readonly Schemas['BoundMirrorZoneDTO'][],
   preferredZoneId?: string,
   preferredZoneName?: string,
-): { zone: BoundMirrorZoneDTO; subdomain: string } | null {
+): { zone: Schemas['BoundMirrorZoneDTO']; subdomain: string } | null {
   const cleanDomain = domain.trim().toLowerCase().replace(/\.$/, '');
   if (!cleanDomain) return null;
 
@@ -126,9 +111,9 @@ export interface MirrorSettingsValidationErrors {
   default_acme_email?: 'invalidEmail';
 }
 
-export function validateMirrorSettingsDraft(draft: MirrorSettingsDTO): {
+export function validateMirrorSettingsDraft(draft: Schemas['MirrorSettingsDTO']): {
   errors: MirrorSettingsValidationErrors;
-  payload: UpdateMirrorSettingsRequest | null;
+  payload: Schemas['UpdateMirrorSettingsRequest'] | null;
 } {
   const errors: MirrorSettingsValidationErrors = {};
   const prefix = draft.subdomain_prefix.trim().toLowerCase();
@@ -151,7 +136,7 @@ export function validateMirrorSettingsDraft(draft: MirrorSettingsDTO): {
     return { errors, payload: null };
   }
 
-  const normalizedZones: BoundMirrorZoneInput[] = draft.zones
+  const normalizedZones: Schemas['BoundMirrorZoneInput'][] = draft.zones
     .filter((z) => !z.provider_missing && z.dns_provider_id > 0 && isValidZoneName(z.zone_name))
     .map((z) => ({
       dns_provider_id: z.dns_provider_id,
@@ -182,7 +167,10 @@ export function validateMirrorSettingsDraft(draft: MirrorSettingsDTO): {
   };
 }
 
-export function areMirrorSettingsEqual(a: MirrorSettingsDTO, b: MirrorSettingsDTO): boolean {
+export function areMirrorSettingsEqual(
+  a: Schemas['MirrorSettingsDTO'],
+  b: Schemas['MirrorSettingsDTO'],
+): boolean {
   if (
     a.subdomain_strategy !== b.subdomain_strategy ||
     a.subdomain_prefix !== b.subdomain_prefix ||

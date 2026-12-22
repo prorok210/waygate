@@ -1,18 +1,18 @@
-import type { ClusterPendingChangesResponse, ClusterPendingNodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Dialog, InlineAlertBanner, Pill, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface ApplyChangesModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  pending: ClusterPendingChangesResponse | null | undefined;
+  pending: Schemas['ClusterPendingChangesResponse'] | null | undefined;
   loading?: boolean;
   applying: boolean;
   applyError: string | null;
   onConfirmApply: () => void;
 }
 
-function getRestartModeLabelKey(mode: ClusterPendingNodeDTO['restart_mode']) {
+function getRestartModeLabelKey(mode: Schemas['ClusterPendingNodeDTO']['restart_mode']) {
   switch (mode) {
     case 'restart':
       return 'cluster.applyModal.restartMode.restart' as const;
@@ -23,7 +23,7 @@ function getRestartModeLabelKey(mode: ClusterPendingNodeDTO['restart_mode']) {
   }
 }
 
-function getReasonLabelKey(reason: ClusterPendingNodeDTO['reason']) {
+function getReasonLabelKey(reason: Schemas['ClusterPendingNodeDTO']['reason']) {
   return reason === 'not_applied'
     ? ('cluster.applyModal.reason.not_applied' as const)
     : ('cluster.applyModal.reason.config_changed' as const);

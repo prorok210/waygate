@@ -1,12 +1,12 @@
-import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
-export const MOCK_CLOUDFLARE_ZONES: ProviderZoneDTO[] = [
+export const MOCK_CLOUDFLARE_ZONES: Schemas['ProviderZoneDTO'][] = [
   { id: 'zone-example-001', name: 'example.com', status: 'active' },
   { id: 'zone-example-002', name: 'edge.example.com', status: 'active' },
   { id: 'zone-example-003', name: 'vpn.example.com', status: 'active' },
 ];
 
-export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
+export const MOCK_PROVIDER_CATALOG: Schemas['ProviderDescriptorDTO'][] = [
   {
     kind: 'cloudflare',
     display_name: 'Cloudflare DNS',
@@ -84,7 +84,7 @@ export const MOCK_PROVIDER_CATALOG: ProviderDescriptorDTO[] = [
   },
 ];
 
-export const MOCK_PROVIDERS: ProviderDTO[] = [
+export const MOCK_PROVIDERS: Schemas['ProviderDTO'][] = [
   {
     id: 2,
     name: 'cf-dns',

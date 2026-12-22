@@ -1,7 +1,7 @@
 import { HttpResponse, http } from 'msw';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { IPCheckDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';
 import { handlers } from '@/app/mocks/handlers';
 import { NodeIPAndProvidersTab } from './NodeIPAndProvidersTab';
@@ -10,7 +10,7 @@ const detail1 = buildMockNodeDetail(1)!;
 const detail3 = buildMockNodeDetail(3)!;
 const unboundDetail = buildMockNodeDetail(4)!;
 
-const HEALTHY_CHECKS: IPCheckDTO[] = [
+const HEALTHY_CHECKS: Schemas['IPCheckDTO'][] = [
   {
     id: 9101,
     node_id: detail1.node.id,
@@ -37,7 +37,7 @@ const HEALTHY_CHECKS: IPCheckDTO[] = [
   },
 ];
 
-const MIXED_LONG_ERROR_CHECKS: IPCheckDTO[] = [
+const MIXED_LONG_ERROR_CHECKS: Schemas['IPCheckDTO'][] = [
   HEALTHY_CHECKS[0]!,
   {
     id: 9103,

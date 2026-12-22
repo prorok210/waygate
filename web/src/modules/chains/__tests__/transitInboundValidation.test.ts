@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import {
   type ChainDraft,
@@ -20,7 +20,7 @@ import {
   selectBestCompatibleTransitInbound,
 } from '../model/transitInboundValidation';
 
-const singboxEntry: NodeDTO = {
+const singboxEntry: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 101,
   name: 'sb-entry-01',
@@ -35,7 +35,7 @@ const singboxEntry: NodeDTO = {
   transit_inbounds: undefined,
 };
 
-const xrayPrimaryXhttpOnly: NodeDTO = {
+const xrayPrimaryXhttpOnly: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 102,
   name: 'xray-exit-xhttp',
@@ -52,7 +52,7 @@ const xrayPrimaryXhttpOnly: NodeDTO = {
   transit_inbounds: undefined,
 };
 
-const xrayMultiTransit: NodeDTO = {
+const xrayMultiTransit: Schemas['NodeDTO'] = {
   ...xrayPrimaryXhttpOnly,
   id: 103,
   name: 'xray-exit-multi',
@@ -374,7 +374,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
   });
 
   it('rejects non-empty transit_inbound_tag on the terminating hop behind an HAProxy entry node', () => {
-    const haEntry: NodeDTO = {
+    const haEntry: Schemas['NodeDTO'] = {
       ...MOCK_NODES[1]!,
       id: 109,
       name: 'ha-entry-01',
@@ -419,7 +419,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
   });
 
   it('clears stale transitInboundTag when a hop becomes hop 0 or moves into the terminating position', () => {
-    const haEntry: NodeDTO = {
+    const haEntry: Schemas['NodeDTO'] = {
       ...MOCK_NODES[1]!,
       id: 110,
       name: 'ha-entry-02',
@@ -428,7 +428,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
       wg_ip: '10.250.0.20',
       core_config: { default_listen_port: 443, sni_routing_mode: 'auto', send_proxy_v2: false },
     };
-    const nodesById = new Map<number, NodeDTO>([
+    const nodesById = new Map<number, Schemas['NodeDTO']>([
       [singboxEntry.id, singboxEntry],
       [xrayMultiTransit.id, xrayMultiTransit],
       [xrayPrimaryXhttpOnly.id, xrayPrimaryXhttpOnly],
@@ -505,7 +505,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
   });
 
   it('auto-selects compatible transit inbound on reverse assembly order without overriding explicit Primary', () => {
-    const haEntry: NodeDTO = {
+    const haEntry: Schemas['NodeDTO'] = {
       ...MOCK_NODES[1]!,
       id: 111,
       name: 'ha-entry-03',
@@ -514,7 +514,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
       wg_ip: '10.250.0.21',
       core_config: { default_listen_port: 443, sni_routing_mode: 'auto', send_proxy_v2: false },
     };
-    const nodesById = new Map<number, NodeDTO>([
+    const nodesById = new Map<number, Schemas['NodeDTO']>([
       [singboxEntry.id, singboxEntry],
       [xrayMultiTransit.id, xrayMultiTransit],
       [xrayPrimaryXhttpOnly.id, xrayPrimaryXhttpOnly],
@@ -590,7 +590,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
   });
 
   it('resolves auto mode in grpc -> ws -> vision priority with lexical tag tie-break and updates display port', () => {
-    const xrayPriority: NodeDTO = {
+    const xrayPriority: Schemas['NodeDTO'] = {
       ...xrayPrimaryXhttpOnly,
       id: 120,
       name: 'xray-exit-prio',
@@ -721,7 +721,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
     expect(wg0Eff.descriptor?.is_default).toBe(true);
 
     // Primary compatible skips fallback even if grpc exists.
-    const xrayPrimaryVision: NodeDTO = {
+    const xrayPrimaryVision: Schemas['NodeDTO'] = {
       ...xrayPriority,
       transit_transport: 'vision',
       core_config: { transit_transport: 'vision', transit_port: 8444 },
@@ -743,7 +743,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
     expect(primaryOkEff.descriptor?.is_default).toBe(true);
 
     // Explicit incompatible tag stays fail-closed.
-    const xrayAltXhttp: NodeDTO = {
+    const xrayAltXhttp: Schemas['NodeDTO'] = {
       ...xrayPrimaryXhttpOnly,
       id: 121,
       transit_inbounds: [
@@ -800,7 +800,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
   });
 
   it('validates, sanitizes, and round-trips fallbackTransitInboundTag across all constraints', () => {
-    const xrayEntry: NodeDTO = {
+    const xrayEntry: Schemas['NodeDTO'] = {
       ...MOCK_NODES[0]!,
       id: 201,
       name: 'xray-entry-fb',
@@ -813,7 +813,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
       core_config: { transit_port: 8444, transit_transport: 'xhttp' },
       transit_inbounds: undefined,
     };
-    const xrayExitWithBackup: NodeDTO = {
+    const xrayExitWithBackup: Schemas['NodeDTO'] = {
       ...xrayPrimaryXhttpOnly,
       id: 202,
       name: 'xray-exit-fb',
@@ -891,7 +891,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
         },
       ],
     };
-    const xrayNoDomain: NodeDTO = {
+    const xrayNoDomain: Schemas['NodeDTO'] = {
       ...xrayExitWithBackup,
       id: 203,
       name: 'xray-no-domain',
@@ -899,8 +899,8 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
     };
 
     const twoHop = (
-      entry: NodeDTO,
-      exit: NodeDTO,
+      entry: Schemas['NodeDTO'],
+      exit: Schemas['NodeDTO'],
       overrides: Partial<ChainDraft['hops'][number]> = {},
     ): ChainDraft =>
       makeDraft({
@@ -1085,7 +1085,7 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
   });
 
   it('allows anytls transit only on sing-box -> sing-box and never auto-selects it cross-core', () => {
-    const sbExitAnytls: NodeDTO = {
+    const sbExitAnytls: Schemas['NodeDTO'] = {
       ...singboxEntry,
       id: 301,
       name: 'sb-exit-anytls',
@@ -1120,13 +1120,13 @@ describe('transitInboundValidation & cross-core chain graph validation', () => {
         },
       ],
     };
-    const sbExitOnlyAnytls: NodeDTO = {
+    const sbExitOnlyAnytls: Schemas['NodeDTO'] = {
       ...sbExitAnytls,
       id: 302,
       name: 'sb-exit-only-anytls',
       transit_inbounds: [sbExitAnytls.transit_inbounds![1]!],
     };
-    const xrEntry: NodeDTO = {
+    const xrEntry: Schemas['NodeDTO'] = {
       ...xrayPrimaryXhttpOnly,
       id: 303,
       name: 'xray-entry-anytls',

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { NodeDTO, NodeTLSCertDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -23,7 +23,7 @@ import {
 import { SpecCard } from './NodeCoreReadOnlyParts';
 
 export interface NodeTlsCertsCardProps {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   coreConfig?: Record<string, unknown>;
 }
 
@@ -54,7 +54,7 @@ export function NodeTlsCertsCard({ node, coreConfig }: NodeTlsCertsCardProps) {
       setRenewError(null);
       queryClient.setQueryData(
         nodesKeys.tlsCerts(node.id),
-        (prev: { items: NodeTLSCertDTO[] } | undefined) => {
+        (prev: { items: Schemas['NodeTLSCertDTO'][] } | undefined) => {
           if (!prev) return { items: [updated] };
           return {
             items: prev.items.map((item) => (item.id === updated.id ? updated : item)),
@@ -77,7 +77,7 @@ export function NodeTlsCertsCard({ node, coreConfig }: NodeTlsCertsCardProps) {
     return null;
   }
 
-  const statusLabel = (status: NodeTLSCertDTO['status']) => {
+  const statusLabel = (status: Schemas['NodeTLSCertDTO']['status']) => {
     switch (status) {
       case 'valid':
         return t('nodes.coreTab.tlsCertStatusValid');

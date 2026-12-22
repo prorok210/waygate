@@ -1,6 +1,6 @@
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
-export const MOCK_SINGBOX_NODE: NodeDTO = {
+export const MOCK_SINGBOX_NODE: Schemas['NodeDTO'] = {
   id: 5,
   name: 'edge-nl-05',
   agent_addr: '10.250.0.5:9223',

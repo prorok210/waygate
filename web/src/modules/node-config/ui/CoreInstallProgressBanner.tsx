@@ -1,4 +1,4 @@
-import type { CoreInstallStatusDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Check, InlineAlertBanner, LiveDot } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -13,7 +13,7 @@ import {
 } from '@/modules/nodes';
 
 export interface CoreInstallProgressBannerProps {
-  status: CoreInstallStatusDTO;
+  status: Schemas['CoreInstallStatusDTO'];
   onDismiss?: () => void;
   className?: string;
 }

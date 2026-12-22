@@ -1,4 +1,4 @@
-import type { AlertMetric, AlertOperator, AlertRuleDTO, AlertSeverity } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { Button, Dialog, FormField, InlineAlertBanner, Lock, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -8,13 +8,13 @@ import { ALERT_METRIC_OPTIONS, ALERT_OPERATOR_OPTIONS, ALERT_SEVERITY_OPTIONS } 
 export interface RuleBuilderDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  rule?: AlertRuleDTO | null;
+  rule?: Schemas['AlertRuleDTO'] | null;
 }
 
 export type RuleBuilderModalProps = RuleBuilderDrawerProps;
 
 interface RuleBuilderFormProps {
-  rule: AlertRuleDTO | null;
+  rule: Schemas['AlertRuleDTO'] | null;
   onClose: () => void;
 }
 
@@ -119,7 +119,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
                     name="metric"
                     value={field.state.value}
                     disabled={isBuiltin}
-                    onChange={(e) => field.handleChange(e.target.value as AlertMetric)}
+                    onChange={(e) => field.handleChange(e.target.value as Schemas['AlertMetric'])}
                   >
                     {ALERT_METRIC_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -154,7 +154,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
                     name="operator"
                     value={field.state.value}
                     disabled={isBuiltin}
-                    onChange={(e) => field.handleChange(e.target.value as AlertOperator)}
+                    onChange={(e) => field.handleChange(e.target.value as Schemas['AlertOperator'])}
                   >
                     {ALERT_OPERATOR_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -253,7 +253,7 @@ function RuleBuilderForm({ rule, onClose }: RuleBuilderFormProps) {
                 id="rule-severity"
                 name="severity"
                 value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value as AlertSeverity)}
+                onChange={(e) => field.handleChange(e.target.value as Schemas['AlertSeverity'])}
               >
                 {ALERT_SEVERITY_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>

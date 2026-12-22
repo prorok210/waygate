@@ -1,4 +1,4 @@
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -23,7 +23,7 @@ import { ReverseTunnelJoinSection } from './ReverseTunnelJoinSection';
 export interface AddNodeDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated?: (node: NodeDTO) => void;
+  onCreated?: (node: Schemas['NodeDTO']) => void;
 }
 
 export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerProps) {

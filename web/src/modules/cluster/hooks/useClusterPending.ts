@@ -1,16 +1,16 @@
 import { useCallback, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { ClusterApplyResponse, ClusterPendingChangesResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { type ToastInput, useOptionalToast } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
 import { clusterKeys, clusterMutations, clusterQueries } from '../api/cluster.queries';
 
 export interface UseClusterPendingOptions {
   enabled?: boolean;
-  pendingOverride?: ClusterPendingChangesResponse;
+  pendingOverride?: Schemas['ClusterPendingChangesResponse'];
   onToast?: (input: ToastInput) => void;
-  onApplySuccess?: (res: ClusterApplyResponse) => void;
+  onApplySuccess?: (res: Schemas['ClusterApplyResponse']) => void;
 }
 
 export function useClusterPending(options: UseClusterPendingOptions = {}) {
@@ -34,7 +34,7 @@ export function useClusterPending(options: UseClusterPendingOptions = {}) {
     },
     onSuccess: (res) => {
       setApplyError(null);
-      queryClient.setQueryData<ClusterPendingChangesResponse>(clusterKeys.pending(), res.pending);
+      queryClient.setQueryData<Schemas['ClusterPendingChangesResponse']>(clusterKeys.pending(), res.pending);
       void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
       void queryClient.invalidateQueries({ queryKey: ['nodes'] });
       void queryClient.invalidateQueries({ queryKey: ['chains'] });

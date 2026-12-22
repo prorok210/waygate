@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError } from '@/api/client';
-import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { EditNodeDrawer, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { createUser } from '@/test/testUtils';
 import { makeNode, renderWithProviders } from '@/test/nodeTestHelpers';
 
-const DNS_CATALOG: ProviderDescriptorDTO[] = [
+const DNS_CATALOG: Schemas['ProviderDescriptorDTO'][] = [
   {
     kind: 'cloudflare',
     display_name: 'Cloudflare DNS',
@@ -26,7 +26,7 @@ const DNS_CATALOG: ProviderDescriptorDTO[] = [
   },
 ];
 
-const PROVIDERS: ProviderDTO[] = [
+const PROVIDERS: Schemas['ProviderDTO'][] = [
   {
     id: 8,
     name: 'cf-dns',

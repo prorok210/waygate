@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { ChainDTO, NodeDTO, SingboxInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Chevron, NavChains, Pill, isInteractiveDescendant } from '@/common/ui';
 import { useI18n, type TranslateFn } from '@/i18n';
@@ -11,16 +11,16 @@ import { SpecCard } from './NodeCoreReadOnlyParts';
 import { NodeSingboxInboundDetailDrawer } from './NodeSingboxInboundDetailDrawer';
 
 export interface NodeSingboxInboundsSpecCardProps {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   coreConfig?: Record<string, unknown>;
-  chains?: readonly ChainDTO[];
-  nodes?: readonly NodeDTO[];
+  chains?: readonly Schemas['ChainDTO'][];
+  nodes?: readonly Schemas['NodeDTO'][];
 }
 
 const GRID_COLS_CLASS =
   'md:grid-cols-[minmax(150px,1.25fr)_96px_104px_minmax(130px,1.05fr)_minmax(150px,1.3fr)_minmax(145px,1.1fr)_32px]';
 
-function buildInboundSecurityFlags(ib: SingboxInboundConfig, t: TranslateFn): string[] {
+function buildInboundSecurityFlags(ib: Schemas['SingboxInboundConfig'], t: TranslateFn): string[] {
   const flags: string[] = [];
   const secMode = ib.protocol === 'vless' ? (ib.security_mode || 'reality').toLowerCase() : 'tls';
   if (secMode === 'tls' && ib.tls_cert_source === 'managed_acme') {

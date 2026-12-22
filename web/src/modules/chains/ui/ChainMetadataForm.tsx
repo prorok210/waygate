@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { ChainEgressMode, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatHostPort } from '@/common/format';
 import { blockNonDigitKeyDown } from '@/common/numericInput';
@@ -12,8 +12,8 @@ export interface ChainMetadataFormProps {
   draft: ChainDraft;
   entryPortInput: string;
   defaultEntryPort?: number;
-  gateways: GatewayDTO[];
-  terminatingNode?: NodeDTO | null;
+  gateways: Schemas['GatewayDTO'][];
+  terminatingNode?: Schemas['NodeDTO'] | null;
   terminatingHopIdx?: number;
   nameError?: string;
   labelError?: string;
@@ -26,7 +26,7 @@ export interface ChainMetadataFormProps {
   onEntryPortChange: (raw: string) => void;
   onClientInboundTagChange?: (nextTag: string) => void;
   onEnabledChange: (enabled: boolean) => void;
-  onEgressModeChange: (mode: ChainEgressMode) => void;
+  onEgressModeChange: (mode: Schemas['ChainEgressMode']) => void;
   onGatewayChange: (gatewayId: number | null) => void;
 }
 

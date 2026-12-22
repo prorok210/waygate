@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useBlocker, useNavigate, useParams } from '@tanstack/react-router';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
-import type { InstallNodeCoreRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   Chevron,
@@ -179,7 +179,7 @@ export function NodeCoreEditPage() {
           ? t('nodes.coreTab.setupPageTitle')
           : t('nodes.coreTab.editPageTitle');
 
-  const handleSubmitGuardInstall = async (request: InstallNodeCoreRequest) => {
+  const handleSubmitGuardInstall = async (request: Schemas['InstallNodeCoreRequest']) => {
     try {
       await coreInstall.startInstall(request);
       setInstallDialogOpen(false);

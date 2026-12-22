@@ -1,12 +1,12 @@
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export type NodeTransportBadgesNode = Pick<
-  NodeDTO,
+  Schemas['NodeDTO'],
   'core_type' | 'core_configured' | 'client_transport' | 'transit_transport' | 'config_mode'
 > &
-  Partial<Pick<NodeDTO, 'direct_port' | 'transit_port' | 'core_config' | 'client_inbounds'>>;
+  Partial<Pick<Schemas['NodeDTO'], 'direct_port' | 'transit_port' | 'core_config' | 'client_inbounds'>>;
 
-type NodeClientInboundItem = NonNullable<NodeDTO['client_inbounds']>[number];
+type NodeClientInboundItem = NonNullable<Schemas['NodeDTO']['client_inbounds']>[number];
 
 export interface PopoverInboundRow {
   tag: string;

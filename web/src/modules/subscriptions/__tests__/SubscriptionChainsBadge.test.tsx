@@ -1,11 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { SubscriptionChainDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { renderWithProviders } from '@/test/testUtils';
 import { SubscriptionChainsBadge } from '../ui/SubscriptionChainsBadge';
 
-const sampleChains: SubscriptionChainDTO[] = [
+const sampleChains: Schemas['SubscriptionChainDTO'][] = [
   {
     chain_id: 7,
     chain_name: 'eu-xhttp-relay',

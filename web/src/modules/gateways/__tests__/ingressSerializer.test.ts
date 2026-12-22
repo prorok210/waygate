@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { UpstreamProtocol } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { parseIngressConfig } from '../model/ingressParser';
 import {
   createDefaultIngressState,
@@ -7,7 +7,7 @@ import {
   serializeIngressConfig,
 } from '../model/ingressSerializer';
 
-const ALL_PROTOCOLS: UpstreamProtocol[] = [
+const ALL_PROTOCOLS: Schemas['UpstreamProtocol'][] = [
   'vless',
   'shadowsocks',
   'vmess',
@@ -17,7 +17,7 @@ const ALL_PROTOCOLS: UpstreamProtocol[] = [
   'http',
 ];
 
-function validBase(protocol: UpstreamProtocol, port = '443') {
+function validBase(protocol: Schemas['UpstreamProtocol'], port = '443') {
   return {
     ...createDefaultIngressState(protocol),
     host: '198.51.100.40',

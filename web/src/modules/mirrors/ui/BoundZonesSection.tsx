@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   Check,
@@ -19,17 +19,17 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { DnsProviderOption } from '../hooks/useMirrorSettings';
-import { type BoundMirrorZoneDTO, zoneSelectionKey } from '../model/mirrorSettings';
+import { zoneSelectionKey } from '../model/mirrorSettings';
 
 export interface BoundZonesSectionProps {
-  zones: readonly BoundMirrorZoneDTO[];
+  zones: readonly Schemas['BoundMirrorZoneDTO'][];
   dnsProviders: readonly DnsProviderOption[];
   pickerOpen: boolean;
   onTogglePicker: (open: boolean) => void;
   selectedProviderId: string;
   onSelectProviderId: (id: string) => void;
   selectedProviderEntry?: DnsProviderOption;
-  providerZones: readonly ProviderZoneDTO[];
+  providerZones: readonly Schemas['ProviderZoneDTO'][];
   providerZonesLoading: boolean;
   providerZonesError: string | null;
   onRefetchProviderZones: () => void;
@@ -38,7 +38,7 @@ export interface BoundZonesSectionProps {
   manualZoneId: string;
   onManualZoneIdChange: (val: string) => void;
   manualZoneError: string | null;
-  onBindProviderZone: (zone: ProviderZoneDTO) => void;
+  onBindProviderZone: (zone: Schemas['ProviderZoneDTO']) => void;
   onBindManualZone: () => void;
   onSetDefaultZone: (key: string) => void;
   onRemoveZone: (key: string) => void;
@@ -104,7 +104,11 @@ export function BoundZonesSection({
       {dnsProviders.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-input px-3.5 py-3">
           <span className="type-meta text-fg-secondary">{t('mirrors.settings.noDnsProvidersHint')}</span>
-          <Link to="/providers" className="type-meta font-medium text-accent-signal hover:underline">
+          <Link
+            to="/settings"
+            search={{ tab: 'dns' }}
+            className="type-meta font-medium text-accent-signal hover:underline"
+          >
             {t('mirrors.form.manageProvidersLink')} →
           </Link>
         </div>

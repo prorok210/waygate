@@ -1,4 +1,4 @@
-import type { CreateNodeJoinTokenResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Dialog } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { JoinCommandBox } from './JoinCommandBox';
@@ -6,7 +6,7 @@ import { JoinCommandBox } from './JoinCommandBox';
 export interface NodeJoinCommandDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  generated: CreateNodeJoinTokenResponse | null;
+  generated: Schemas['CreateNodeJoinTokenResponse'] | null;
   appliedPresetTags?: readonly string[];
   remainingSec: number;
   isExpired: boolean;

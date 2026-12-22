@@ -1,16 +1,16 @@
-import type { IPCheckDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 function makeIpCheck(
   id: number,
   nodeId: number,
   nodeName: string,
-  family: IPCheckDTO['family'],
+  family: Schemas['IPCheckDTO']['family'],
   ip: string,
   ok: boolean,
   rttMs: number,
   detail: string,
   checkedAt: string,
-): IPCheckDTO {
+): Schemas['IPCheckDTO'] {
   return {
     id,
     node_id: nodeId,
@@ -25,7 +25,7 @@ function makeIpCheck(
   };
 }
 
-export const MOCK_IP_CHECKS: IPCheckDTO[] = [
+export const MOCK_IP_CHECKS: Schemas['IPCheckDTO'][] = [
   makeIpCheck(
     704,
     1,

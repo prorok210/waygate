@@ -1,17 +1,17 @@
-import type { SubscriptionDTO, UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, InlineAlertBanner, Plus, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import { QuotaDisplay, SubscriptionChainsBadge, formatDateShortUTC } from '@/modules/subscriptions';
 
 export interface UserExpandedSubscriptionsProps {
-  user: UserDTO;
-  subscriptions: readonly SubscriptionDTO[];
+  user: Schemas['UserDTO'];
+  subscriptions: readonly Schemas['SubscriptionDTO'][];
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
-  onAddSubscription: (user: UserDTO) => void;
-  onOpenDelivery: (sub: SubscriptionDTO) => void;
-  onEditSubscription: (sub: SubscriptionDTO) => void;
+  onAddSubscription: (user: Schemas['UserDTO']) => void;
+  onOpenDelivery: (sub: Schemas['SubscriptionDTO']) => void;
+  onEditSubscription: (sub: Schemas['SubscriptionDTO']) => void;
 }
 
 export function UserExpandedSubscriptions({

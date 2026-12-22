@@ -1,22 +1,7 @@
-import type {
-  AdminDTO,
-  AlertEventDTO,
-  AlertMuteDTO,
-  AlertRuleDTO,
-  AuditDTO,
-  CoreSettingsDTO,
-  GeneralSettingsDTO,
-  MetricPointDTO,
-  MetricsSummaryResponse,
-  MetricsTimeseriesResponse,
-  SecurityWebhookStatusDTO,
-  SubscriptionPageSettingsDTO,
-  TelegramSettingsDTO,
-  TimeseriesRange,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { STORY_NOW, STORY_NOW_UNIX } from './fixtures';
 
-export const MOCK_METRICS_SUMMARY: MetricsSummaryResponse = {
+export const MOCK_METRICS_SUMMARY: Schemas['MetricsSummaryResponse'] = {
   active_alerts_count: 1,
   active_subscriptions: 2,
   total_subscriptions: 3,
@@ -111,14 +96,14 @@ export const MOCK_METRICS_SUMMARY: MetricsSummaryResponse = {
   ],
 };
 
-const RANGE_STEP_SEC: Record<TimeseriesRange, number> = {
+const RANGE_STEP_SEC: Record<Schemas['TimeseriesRange'], number> = {
   '1h': 180,
   '6h': 900,
   '24h': 3600,
   '7d': 21600,
 };
 
-const RANGE_POINTS: Record<TimeseriesRange, number> = {
+const RANGE_POINTS: Record<Schemas['TimeseriesRange'], number> = {
   '1h': 20,
   '6h': 24,
   '24h': 24,
@@ -126,15 +111,15 @@ const RANGE_POINTS: Record<TimeseriesRange, number> = {
 };
 
 export interface MockTimeseriesOptions {
-  baseNode?: MetricsSummaryResponse['nodes'][number];
+  baseNode?: Schemas['MetricsSummaryResponse']['nodes'][number];
   coreConfigured?: boolean;
 }
 
 export function buildMockTimeseries(
   nodeId: number,
-  range: TimeseriesRange,
+  range: Schemas['TimeseriesRange'],
   options?: MockTimeseriesOptions,
-): MetricsTimeseriesResponse {
+): Schemas['MetricsTimeseriesResponse'] {
   const step = RANGE_STEP_SEC[range];
   const count = RANGE_POINTS[range];
   const baseNode =
@@ -143,7 +128,7 @@ export function buildMockTimeseries(
     MOCK_METRICS_SUMMARY.nodes[0]!;
   const coreConfigured = options?.coreConfigured ?? true;
   const phase = nodeId * 1.15;
-  const points: MetricPointDTO[] = [];
+  const points: Schemas['MetricPointDTO'][] = [];
 
   for (let i = 0; i < count; i += 1) {
     const offset = (count - 1 - i) * step;
@@ -183,12 +168,12 @@ function makeRule(
   id: number,
   name: string,
   builtinKey: string | null,
-  metric: AlertRuleDTO['metric'],
-  operator: AlertRuleDTO['operator'],
+  metric: Schemas['AlertRuleDTO']['metric'],
+  operator: Schemas['AlertRuleDTO']['operator'],
   threshold: number,
   durationSec: number,
-  severity: AlertRuleDTO['severity'],
-): AlertRuleDTO {
+  severity: Schemas['AlertRuleDTO']['severity'],
+): Schemas['AlertRuleDTO'] {
   return {
     id,
     name,
@@ -204,7 +189,7 @@ function makeRule(
   };
 }
 
-export const MOCK_ALERT_RULES: AlertRuleDTO[] = [
+export const MOCK_ALERT_RULES: Schemas['AlertRuleDTO'][] = [
   makeRule(1, 'Node Unreachable', 'node_down', 'node_down', '==', 1, 120, 'critical'),
   makeRule(2, 'Xray Process Down', 'xray_down', 'xray_down', '==', 1, 60, 'critical'),
   makeRule(3, 'Chain Transit Failure', 'transit_down', 'transit_down', '==', 1, 180, 'critical'),
@@ -226,7 +211,7 @@ export const MOCK_ALERT_RULES: AlertRuleDTO[] = [
   ),
 ];
 
-export const MOCK_ALERT_EVENTS: AlertEventDTO[] = [
+export const MOCK_ALERT_EVENTS: Schemas['AlertEventDTO'][] = [
   {
     id: 501,
     rule_id: 2,
@@ -274,7 +259,7 @@ export const MOCK_ALERT_EVENTS: AlertEventDTO[] = [
   },
 ];
 
-export const MOCK_ALERT_MUTES: AlertMuteDTO[] = [
+export const MOCK_ALERT_MUTES: Schemas['AlertMuteDTO'][] = [
   {
     id: 301,
     rule_id: 4,
@@ -289,7 +274,7 @@ export const MOCK_ALERT_MUTES: AlertMuteDTO[] = [
   },
 ];
 
-export const MOCK_WEBHOOK_STATUS: SecurityWebhookStatusDTO = {
+export const MOCK_WEBHOOK_STATUS: Schemas['SecurityWebhookStatusDTO'] = {
   enabled: true,
   endpoint_path: '/api/v1/alerts/webhook/security',
   auth_header: 'Authorization: Bearer <token> or X-Waygate-Webhook-Token',
@@ -306,7 +291,7 @@ function makeAudit(
   targetId: string,
   meta: Record<string, unknown>,
   createdAt: string,
-): AuditDTO {
+): Schemas['AuditDTO'] {
   return {
     id,
     actor: 'admin-ops',
@@ -318,7 +303,7 @@ function makeAudit(
   };
 }
 
-export const MOCK_AUDIT_LOGS: AuditDTO[] = [
+export const MOCK_AUDIT_LOGS: Schemas['AuditDTO'][] = [
   makeAudit(
     906,
     'node.dns.sync',
@@ -329,7 +314,7 @@ export const MOCK_AUDIT_LOGS: AuditDTO[] = [
   ),
   makeAudit(
     905,
-    'alert.mute.create',
+    'alert_mute.create',
     'alert_mute',
     '301',
     { node: 'edge-eu-01', preset: '3h' },
@@ -345,10 +330,17 @@ export const MOCK_AUDIT_LOGS: AuditDTO[] = [
     { user: 'boris', name: 'iphone-16' },
     '2026-12-02T11:40:00Z',
   ),
-  makeAudit(901, 'auth.login', 'admin', '1', { totp: true, ip: '198.51.100.14' }, '2026-12-02T09:00:00Z'),
+  makeAudit(
+    901,
+    'auth.login.success',
+    'admin',
+    '1',
+    { totp: true, ip: '198.51.100.14' },
+    '2026-12-02T09:00:00Z',
+  ),
 ];
 
-export const MOCK_ADMINS: AdminDTO[] = [
+export const MOCK_ADMINS: Schemas['AdminDTO'][] = [
   {
     id: 1,
     username: 'admin-ops',
@@ -367,7 +359,7 @@ export const MOCK_ADMINS: AdminDTO[] = [
   },
 ];
 
-export const MOCK_CORE_SETTINGS: CoreSettingsDTO = {
+export const MOCK_CORE_SETTINGS: Schemas['CoreSettingsDTO'] = {
   default_fingerprint: 'firefox',
   xhttp_mode: 'stream-one',
   xhttp_path: '/xhttp',
@@ -377,7 +369,7 @@ export const MOCK_CORE_SETTINGS: CoreSettingsDTO = {
   xray_json_template: '',
 };
 
-export const MOCK_GENERAL_SETTINGS: GeneralSettingsDTO = {
+export const MOCK_GENERAL_SETTINGS: Schemas['GeneralSettingsDTO'] = {
   profile_title: 'Waygate Edge',
   profile_update_hours: 12,
   sub_base_url: 'https://sub.example.com',
@@ -386,7 +378,7 @@ export const MOCK_GENERAL_SETTINGS: GeneralSettingsDTO = {
   sub_prefix: '/sub',
 };
 
-export const MOCK_TELEGRAM_SETTINGS: TelegramSettingsDTO = {
+export const MOCK_TELEGRAM_SETTINGS: Schemas['TelegramSettingsDTO'] = {
   enabled: true,
   bot_token_configured: true,
   api_base_url: 'https://telegram.example.com',
@@ -394,7 +386,7 @@ export const MOCK_TELEGRAM_SETTINGS: TelegramSettingsDTO = {
   allowed_user_ids: [],
 };
 
-export const MOCK_SUB_PAGE_SETTINGS: SubscriptionPageSettingsDTO = {
+export const MOCK_SUB_PAGE_SETTINGS: Schemas['SubscriptionPageSettingsDTO'] = {
   title: 'Waygate Access',
   subtitle: 'Fast encrypted profiles for desktop and mobile',
   announcement: 'EU XHTTP relay upgraded to 25.1.1',

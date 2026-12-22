@@ -1,11 +1,5 @@
 import { useState } from 'react';
-import type {
-  NodeDTO,
-  ProviderDTO,
-  ProviderZoneDTO,
-  XrayTLSACMEChallenge,
-  XrayTLSCertSource,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { FormField, InlineAlertBanner, SegmentedControl, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { composeFqdnForZone, findMatchingZoneForDomain, splitRecordNameForZone } from '@/modules/nodes';
@@ -18,8 +12,8 @@ import {
 } from '../../model/tlsCertsModel';
 
 export interface TlsCertSourceDraftFields {
-  tls_cert_source: '' | XrayTLSCertSource;
-  tls_acme_challenge: '' | XrayTLSACMEChallenge;
+  tls_cert_source: '' | Schemas['XrayTLSCertSource'];
+  tls_acme_challenge: '' | Schemas['XrayTLSACMEChallenge'];
   tls_sni: string;
   tls_cert_file: string;
   tls_key_file: string;
@@ -36,9 +30,9 @@ export interface XrayTlsCertSourceFieldsProps<T extends TlsCertSourceDraftFields
   isPrimary: boolean;
   draft: T;
   errors: TlsCertSourceFieldErrors;
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   dnsZonesError?: string | null;
   coreConfig: Record<string, unknown>;
   certPathPlaceholder?: string;
@@ -67,7 +61,7 @@ export function XrayTlsCertSourceFields<T extends TlsCertSourceDraftFields>({
   const { t } = useI18n();
 
   const parentSource = normalizeTlsCertSource(coreConfig.tls_cert_source);
-  const effectiveSource: XrayTLSCertSource = isPrimary
+  const effectiveSource: Schemas['XrayTLSCertSource'] = isPrimary
     ? draft.tls_cert_source === 'managed_acme'
       ? 'managed_acme'
       : 'custom'
@@ -89,7 +83,7 @@ export function XrayTlsCertSourceFields<T extends TlsCertSourceDraftFields>({
 
   const effectiveDomain = resolveEffectiveManagedTlsDomain(draft.tls_sni, node?.public_domain);
   const hasValidDomain = isValidManagedTlsDomain(effectiveDomain);
-  const effectiveChallenge: XrayTLSACMEChallenge =
+  const effectiveChallenge: Schemas['XrayTLSACMEChallenge'] =
     draft.tls_acme_challenge === 'tls_alpn01' ? 'tls_alpn01' : 'dns01';
   const missingDnsProvider =
     effectiveSource === 'managed_acme' && effectiveChallenge === 'dns01' && !node?.dns_provider_id;
@@ -134,7 +128,7 @@ export function XrayTlsCertSourceFields<T extends TlsCertSourceDraftFields>({
       <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
         <FormField id={`${idPrefix}-tls-cert-source`} label={t('cores.xrayForm.tlsCertSourceLabel')}>
           <div className="flex h-11 items-center md:h-9">
-            <SegmentedControl<XrayTLSCertSource>
+            <SegmentedControl<Schemas['XrayTLSCertSource']>
               aria-label={t('cores.xrayForm.tlsCertSourceAria')}
               size="sm"
               className="w-fit"
@@ -176,7 +170,7 @@ export function XrayTlsCertSourceFields<T extends TlsCertSourceDraftFields>({
                 onChange((prev) => ({
                   ...prev,
                   tls_cert_source: 'managed_acme',
-                  tls_acme_challenge: e.target.value as XrayTLSACMEChallenge,
+                  tls_acme_challenge: e.target.value as Schemas['XrayTLSACMEChallenge'],
                 }))
               }
             >

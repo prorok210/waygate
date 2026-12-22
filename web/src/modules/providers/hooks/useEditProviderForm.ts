@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
-import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -19,9 +19,9 @@ import { translateConfigFieldErrors, translateProviderFormError } from './useCre
 import { useTestProviderConfigMutation, useUpdateProviderMutation } from './useProviderMutations';
 
 export function useEditProviderForm(options: {
-  provider: ProviderDTO;
-  descriptor: ProviderDescriptorDTO | undefined;
-  onUpdated?: (updated: ProviderDTO) => void;
+  provider: Schemas['ProviderDTO'];
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined;
+  onUpdated?: (updated: Schemas['ProviderDTO']) => void;
   onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void;
   onClose: () => void;
 }) {

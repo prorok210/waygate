@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { CoreInstallStatusDTO, InstallNodeCoreRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { nodesApi, nodesKeys, nodesQueries } from '@/modules/nodes';
 import { isCoreInstallActive, isCoreInstallTerminal } from '@/modules/nodes';
 
 const CORE_INSTALL_POLL_INTERVAL_MS = 1500;
 
-function buildTerminalKey(status: CoreInstallStatusDTO): string {
+function buildTerminalKey(status: Schemas['CoreInstallStatusDTO']): string {
   return `${status.job_id ?? ''}:${status.state}:${status.finished_at ?? ''}:${status.version ?? ''}`;
 }
 
@@ -62,12 +62,12 @@ export function useNodeCoreInstall(nodeId: number | null, enabled = true) {
   }, [nodeId, queryClient, rawStatus]);
 
   const installMutation = useMutation({
-    mutationFn: (body: InstallNodeCoreRequest) => nodesApi.installCore(nodeId!, body),
+    mutationFn: (body: Schemas['InstallNodeCoreRequest']) => nodesApi.installCore(nodeId!, body),
     onSuccess: (res, variables) => {
       if (nodeId === null) return;
       setDismissedKey(null);
       awaitingTerminalRef.current = true;
-      const seededStatus: CoreInstallStatusDTO = {
+      const seededStatus: Schemas['CoreInstallStatusDTO'] = {
         job_id: res.job_id,
         core_type: res.core_type,
         state: res.state,
@@ -75,7 +75,10 @@ export function useNodeCoreInstall(nodeId: number | null, enabled = true) {
         reinstall: variables.reinstall,
         progress_pct: res.state === 'succeeded' ? 100 : 5,
       };
-      queryClient.setQueryData<CoreInstallStatusDTO>(nodesKeys.coreInstallStatus(nodeId), seededStatus);
+      queryClient.setQueryData<Schemas['CoreInstallStatusDTO']>(
+        nodesKeys.coreInstallStatus(nodeId),
+        seededStatus,
+      );
       void queryClient.invalidateQueries({ queryKey: nodesKeys.coreInstallStatus(nodeId) });
     },
     onError: (err) => {
@@ -108,6 +111,6 @@ export function useNodeCoreInstall(nodeId: number | null, enabled = true) {
     statusQuery,
     installMutation,
     dismissBanner,
-    startInstall: (body: InstallNodeCoreRequest) => installMutation.mutateAsync(body),
+    startInstall: (body: Schemas['InstallNodeCoreRequest']) => installMutation.mutateAsync(body),
   };
 }

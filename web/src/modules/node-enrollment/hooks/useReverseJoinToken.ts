@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  CreateNodeJoinTokenRequest,
-  CreateNodeJoinTokenResponse,
-  NodeConnectionMode,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ApiError } from '@/api/client';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -26,9 +22,9 @@ export function useReverseJoinToken() {
   const { toast } = useToast();
   const { t } = useI18n();
 
-  const [selectedMode, setSelectedMode] = useState<NodeConnectionMode | null>(null);
+  const [selectedMode, setSelectedMode] = useState<Schemas['NodeConnectionMode'] | null>(null);
   const [ttlMinutes, setTtlMinutes] = useState('15');
-  const [generated, setGenerated] = useState<CreateNodeJoinTokenResponse | null>(null);
+  const [generated, setGenerated] = useState<Schemas['CreateNodeJoinTokenResponse'] | null>(null);
   const [appliedPresetTags, setAppliedPresetTags] = useState<string[]>([]);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [copied, setCopied] = useState(false);
@@ -45,7 +41,7 @@ export function useReverseJoinToken() {
   // Default to reverse-tunnel one-command onboarding whenever waygated has agent_tunnel_listen
   // enabled (or while still loading so the dialog never flashes Direct -> One-Command);
   // fall back cleanly to direct mode when the tunnel listener is disabled or unavailable.
-  const connectionMode: NodeConnectionMode =
+  const connectionMode: Schemas['NodeConnectionMode'] =
     selectedMode ??
     (tokensQuery.isSuccess
       ? tunnelEnabled
@@ -80,7 +76,7 @@ export function useReverseJoinToken() {
   }, [copied]);
 
   const handleGenerate = (
-    request: Omit<CreateNodeJoinTokenRequest, 'ttl_minutes'>,
+    request: Omit<Schemas['CreateNodeJoinTokenRequest'], 'ttl_minutes'>,
     presetTags: readonly string[] = [],
     onSuccess?: () => void,
   ) => {

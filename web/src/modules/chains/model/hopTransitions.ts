@@ -1,4 +1,4 @@
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainDraft, ChainHopDraft } from './chainDraft';
 import { resolveTerminatingHopIdx } from './graphValidation';
 import {
@@ -17,7 +17,7 @@ export interface HopsTransitionResult {
 export function applyHopsTransition(
   prev: ChainDraft,
   rawNextHops: ChainHopDraft[],
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): HopsTransitionResult {
   const sanitizedHops = sanitizeHopTransitInboundTags(rawNextHops, nodesById);
   const { hops: nextHops, autoSelected } = autoSelectCompatibleTransitInbounds(

@@ -1,9 +1,9 @@
 import preview from '../../../../.storybook/preview';
-import type { UserDetailDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_SUBSCRIPTIONS, MOCK_USERS } from '@/app/mocks/fixtures';
 import { UserOverviewCard } from './UserOverviewCard';
 
-const FULL_USER: UserDetailDTO = {
+const FULL_USER: Schemas['UserDetailDTO'] = {
   ...MOCK_USERS[0]!,
   subscriptions_count: 2,
   active_subscriptions_count: 2,
@@ -23,7 +23,7 @@ const FULL_USER: UserDetailDTO = {
   ],
 };
 
-const SPARSE_USER: UserDetailDTO = {
+const SPARSE_USER: Schemas['UserDetailDTO'] = {
   ...MOCK_USERS[1]!,
   display_name: '',
   telegram_id: '',
@@ -36,7 +36,7 @@ const SPARSE_USER: UserDetailDTO = {
   active_subscriptions_count: 0,
 };
 
-const DISABLED_MANY_IPS_USER: UserDetailDTO = {
+const DISABLED_MANY_IPS_USER: Schemas['UserDetailDTO'] = {
   ...MOCK_USERS[2]!,
   status: 'disabled',
   subscriptions_count: 2,
@@ -50,7 +50,7 @@ const DISABLED_MANY_IPS_USER: UserDetailDTO = {
   ],
 };
 
-const LONG_VALUES_USER: UserDetailDTO = {
+const LONG_VALUES_USER: Schemas['UserDetailDTO'] = {
   ...FULL_USER,
   display_name: 'Alexandra Bartholomew-Kowalski (Platform SRE Lead EU-Central)',
   telegram_id: '@alexandra_platform_sre_ops',

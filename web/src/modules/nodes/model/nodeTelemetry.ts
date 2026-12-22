@@ -1,4 +1,4 @@
-import type { MetricPointDTO, NodeLatestMetricsDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   formatBitsPerSec,
   formatBytes,
@@ -26,7 +26,9 @@ export interface NodeTelemetrySeriesBundle {
   load1: NodeTelemetryPoint[];
 }
 
-export function buildNodeTelemetrySeries(points: readonly MetricPointDTO[]): NodeTelemetrySeriesBundle {
+export function buildNodeTelemetrySeries(
+  points: readonly Schemas['MetricPointDTO'][],
+): NodeTelemetrySeriesBundle {
   const sorted = [...points].filter((p) => Number.isFinite(p.ts)).sort((a, b) => a.ts - b.ts);
   const cpu: NodeTelemetryPoint[] = [];
   const memory: NodeTelemetryPoint[] = [];
@@ -60,7 +62,7 @@ export function buildNodeTelemetrySeries(points: readonly MetricPointDTO[]): Nod
 
 export type DiskHealthLevel = 'none' | 'healthy' | 'elevated' | 'critical';
 
-export function classifyDiskUsage(metrics: NodeLatestMetricsDTO | null | undefined): {
+export function classifyDiskUsage(metrics: Schemas['NodeLatestMetricsDTO'] | null | undefined): {
   value: string;
   level: DiskHealthLevel;
   tone: 'default' | 'ok' | 'warn' | 'crit';
@@ -97,7 +99,9 @@ export interface CoreUptimeSummary {
   totalCount: number;
 }
 
-export function buildCoreAvailabilityBuckets(points: readonly MetricPointDTO[]): CoreAvailabilityBucket[] {
+export function buildCoreAvailabilityBuckets(
+  points: readonly Schemas['MetricPointDTO'][],
+): CoreAvailabilityBucket[] {
   const sorted = [...points].filter((p) => Number.isFinite(p.ts)).sort((a, b) => a.ts - b.ts);
   const buckets: CoreAvailabilityBucket[] = [];
   for (const p of sorted) {
@@ -111,7 +115,7 @@ export function buildCoreAvailabilityBuckets(points: readonly MetricPointDTO[]):
   return buckets;
 }
 
-export function computeCoreUptimePct(points: readonly MetricPointDTO[]): number | null {
+export function computeCoreUptimePct(points: readonly Schemas['MetricPointDTO'][]): number | null {
   const buckets = buildCoreAvailabilityBuckets(points);
   if (buckets.length === 0) return null;
   const sum = buckets.reduce((acc, b) => acc + b.ratio, 0);
@@ -166,8 +170,8 @@ export interface NodeTelemetryViewModel {
 }
 
 export function buildNodeTelemetryViewModel(
-  latestMetrics: NodeLatestMetricsDTO | null | undefined,
-  points: readonly MetricPointDTO[],
+  latestMetrics: Schemas['NodeLatestMetricsDTO'] | null | undefined,
+  points: readonly Schemas['MetricPointDTO'][],
   usersUnit = 'users',
 ): NodeTelemetryViewModel {
   const series = buildNodeTelemetrySeries(points);

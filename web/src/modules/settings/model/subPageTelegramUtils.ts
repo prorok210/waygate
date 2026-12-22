@@ -1,9 +1,4 @@
-import type {
-  SubPageAppId,
-  SubscriptionPageSettingsDTO,
-  TelegramSettingsDTO,
-  UpdateSubscriptionPageSettingsRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   MAX_JSON_BODY_BYTES,
   MAX_TEMPLATE_BYTES,
@@ -12,7 +7,7 @@ import {
   hasAsciiControlChars,
 } from './settingsUtils';
 
-export const SUB_PAGE_APPS: ReadonlyArray<{ id: SubPageAppId; label: string }> = [
+export const SUB_PAGE_APPS: ReadonlyArray<{ id: Schemas['SubPageAppId']; label: string }> = [
   { id: 'happ', label: 'Happ' },
   { id: 'v2rayng', label: 'v2rayNG' },
   { id: 'hiddify', label: 'Hiddify' },
@@ -28,7 +23,7 @@ export interface SubPageFormState {
   support_url: string;
   default_lang: 'en' | 'ru';
   default_theme: 'system' | 'dark' | 'light';
-  enabled_apps: SubPageAppId[];
+  enabled_apps: Schemas['SubPageAppId'][];
   custom_template_enabled: boolean;
   custom_template_html: string;
 }
@@ -45,7 +40,7 @@ export const DEFAULT_SUBPAGE_FORM: SubPageFormState = {
   custom_template_html: '',
 };
 
-export function toSubPageFormState(dto: SubscriptionPageSettingsDTO): SubPageFormState {
+export function toSubPageFormState(dto: Schemas['SubscriptionPageSettingsDTO']): SubPageFormState {
   return {
     title: dto.title,
     subtitle: dto.subtitle,
@@ -74,7 +69,7 @@ export type SubPageFieldIssue =
 
 export function validateSubPageForm(form: SubPageFormState): {
   errors: Partial<Record<keyof SubPageFormState, SubPageFieldIssue>>;
-  payload: UpdateSubscriptionPageSettingsRequest | null;
+  payload: Schemas['UpdateSubscriptionPageSettingsRequest'] | null;
 } {
   const errors: Partial<Record<keyof SubPageFormState, SubPageFieldIssue>> = {};
 
@@ -128,7 +123,7 @@ export function validateSubPageForm(form: SubPageFormState): {
     return { errors, payload: null };
   }
 
-  const payload: UpdateSubscriptionPageSettingsRequest = {
+  const payload: Schemas['UpdateSubscriptionPageSettingsRequest'] = {
     title: form.title.trim(),
     subtitle: form.subtitle.trim(),
     announcement: form.announcement.trim(),
@@ -164,7 +159,7 @@ export const DEFAULT_TELEGRAM_BASELINE: TelegramFormBaseline = {
   api_base_url: 'https://api.telegram.org',
 };
 
-export function toTelegramBaseline(dto: TelegramSettingsDTO): TelegramFormBaseline {
+export function toTelegramBaseline(dto: Schemas['TelegramSettingsDTO']): TelegramFormBaseline {
   return {
     enabled: dto.enabled,
     allowed_chat_ids: [...dto.allowed_chat_ids],

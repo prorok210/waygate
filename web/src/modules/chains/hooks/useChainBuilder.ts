@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { arrayMove } from '@dnd-kit/sortable';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { ChainDTO, ChainEgressMode, ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
@@ -41,11 +41,11 @@ export interface SubmitErrorState {
 
 export interface UseChainBuilderParams {
   ready: boolean;
-  nodes: NodeDTO[];
-  gateways: GatewayDTO[];
-  existingChains: ChainDTO[];
-  initialChain: ChainDTO | null;
-  onSuccess?: (saved: ChainDTO, opts: { applyAfterSave: boolean }) => void;
+  nodes: Schemas['NodeDTO'][];
+  gateways: Schemas['GatewayDTO'][];
+  existingChains: Schemas['ChainDTO'][];
+  initialChain: Schemas['ChainDTO'] | null;
+  onSuccess?: (saved: Schemas['ChainDTO'], opts: { applyAfterSave: boolean }) => void;
   onClusterMutated?: () => void;
 }
 
@@ -147,7 +147,7 @@ export function useChainBuilder({
   );
 
   const handleInsertCatalogResource = useCallback(
-    (kind: ChainHopKind, id: number, insertAt?: number) => {
+    (kind: Schemas['ChainHopKind'], id: number, insertAt?: number) => {
       setSubmitError(null);
       const current = latestDraftRef.current;
       const targetIdx =
@@ -286,7 +286,7 @@ export function useChainBuilder({
     },
   });
 
-  const handleEgressModeChange = (mode: ChainEgressMode) => {
+  const handleEgressModeChange = (mode: Schemas['ChainEgressMode']) => {
     setSubmitError(null);
     updateDraftFromUser((prev) => ({
       ...prev,

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { IPCheckDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { summarizeClusterIPStatus } from './ipUtils';
 
-function makeCheck(overrides: Partial<IPCheckDTO>): IPCheckDTO {
+function makeCheck(overrides: Partial<Schemas['IPCheckDTO']>): Schemas['IPCheckDTO'] {
   return {
     id: 1,
     node_id: 1,
@@ -20,7 +20,7 @@ function makeCheck(overrides: Partial<IPCheckDTO>): IPCheckDTO {
 
 describe('ipUtils', () => {
   it('summarizes latest checks deduplicated per node + family and highlights failing nodes', () => {
-    const checks: IPCheckDTO[] = [
+    const checks: Schemas['IPCheckDTO'][] = [
       // Stale failing check on node 1 ipv4 — superseded by newer passing check id=2
       makeCheck({
         id: 1,

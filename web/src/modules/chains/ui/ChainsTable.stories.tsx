@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { expect, fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { ChainDTO, ChainProbeResultDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { type ChainStatusFilter, ChainsTable } from './ChainsTable';
 
-const HAPROXY_CUSTOM_DEFAULT_NODE: NodeDTO = {
+const HAPROXY_CUSTOM_DEFAULT_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[1]!,
   id: 20,
   name: 'edge-ha-8443',
@@ -16,9 +16,9 @@ const HAPROXY_CUSTOM_DEFAULT_NODE: NodeDTO = {
   },
 };
 
-const ALL_STORY_NODES: NodeDTO[] = [...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE];
+const ALL_STORY_NODES: Schemas['NodeDTO'][] = [...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE];
 
-const STORY_CHAINS: ChainDTO[] = [
+const STORY_CHAINS: Schemas['ChainDTO'][] = [
   MOCK_CHAINS[0]!,
   MOCK_CHAINS[1]!,
   {
@@ -69,7 +69,7 @@ const STORY_CHAINS: ChainDTO[] = [
   },
 ];
 
-const STORY_PROBES: Record<number, ChainProbeResultDTO> = {
+const STORY_PROBES: Record<number, Schemas['ChainProbeResultDTO']> = {
   1: {
     chain_id: 1,
     ok: true,
@@ -148,7 +148,7 @@ function InteractiveChainsTableStory({
   initialFilter = 'all',
   initialSearch = '',
 }: {
-  chains?: ChainDTO[];
+  chains?: Schemas['ChainDTO'][];
   loading?: boolean;
   error?: string | null;
   subsError?: boolean;

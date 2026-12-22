@@ -1,13 +1,5 @@
 import { z } from 'zod/mini';
-import type {
-  CreateUserRequest,
-  InitialSubscriptionRequest,
-  PatchUserRequest,
-  SubscriptionStatus,
-  TrafficResetStrategy,
-  UserDTO,
-  UserStatus,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { validateVPNUsername } from './validateVPNUsername';
 
 const GIB = 1024 * 1024 * 1024;
@@ -18,19 +10,22 @@ export interface UserFormValues {
   username: string;
   displayName: string;
   telegramId: string;
-  status: UserStatus;
+  status: Schemas['UserStatus'];
   note: string;
   includeInitialSub: boolean;
   subName: string;
-  subStatus: SubscriptionStatus;
+  subStatus: Schemas['SubscriptionStatus'];
   subLimitGiB: string;
-  subResetStrategy: TrafficResetStrategy;
+  subResetStrategy: Schemas['TrafficResetStrategy'];
   subExpireDate: string;
   subChainIds: number[];
   subNote: string;
 }
 
-export function createUserFormDefaultValues(mode: 'create' | 'edit', user?: UserDTO | null): UserFormValues {
+export function createUserFormDefaultValues(
+  mode: 'create' | 'edit',
+  user?: Schemas['UserDTO'] | null,
+): UserFormValues {
   return {
     username: mode === 'edit' && user ? user.username : '',
     displayName: mode === 'edit' && user ? user.display_name : '',
@@ -106,9 +101,9 @@ export function createUserFormSchema(mode: 'create' | 'edit') {
     );
 }
 
-export function buildCreateUserPayload(values: UserFormValues): CreateUserRequest {
+export function buildCreateUserPayload(values: UserFormValues): Schemas['CreateUserRequest'] {
   const normalizedUsername = validateVPNUsername(values.username).normalized;
-  const body: CreateUserRequest = {
+  const body: Schemas['CreateUserRequest'] = {
     username: normalizedUsername,
     display_name: values.displayName.trim(),
     telegram_id: values.telegramId.trim(),
@@ -119,7 +114,7 @@ export function buildCreateUserPayload(values: UserFormValues): CreateUserReques
   if (values.includeInitialSub) {
     const parsedGiB = Number(values.subLimitGiB.trim());
     const limitBytes = parsedGiB === 0 ? 0 : Math.round(parsedGiB * GIB);
-    const initialSub: InitialSubscriptionRequest = {
+    const initialSub: Schemas['InitialSubscriptionRequest'] = {
       name: values.subName.trim() || 'default',
       status: values.subStatus,
       traffic_limit_bytes: limitBytes,
@@ -136,9 +131,12 @@ export function buildCreateUserPayload(values: UserFormValues): CreateUserReques
   return body;
 }
 
-export function buildPatchUserPayload(values: UserFormValues, user: UserDTO): PatchUserRequest {
+export function buildPatchUserPayload(
+  values: UserFormValues,
+  user: Schemas['UserDTO'],
+): Schemas['PatchUserRequest'] {
   const normalizedUsername = validateVPNUsername(values.username).normalized;
-  const patch: PatchUserRequest = {};
+  const patch: Schemas['PatchUserRequest'] = {};
   if (normalizedUsername !== user.username) patch.username = normalizedUsername;
   if (values.displayName.trim() !== user.display_name) patch.display_name = values.displayName.trim();
   if (values.telegramId.trim() !== user.telegram_id) patch.telegram_id = values.telegramId.trim();

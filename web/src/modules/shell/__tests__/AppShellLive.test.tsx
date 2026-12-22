@@ -3,12 +3,12 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
-import type { AlertEventDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { I18nProvider } from '@/i18n';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { AppShell } from '../index';
 
-const FIRING_RULE_ALERT: AlertEventDTO = {
+const FIRING_RULE_ALERT: Schemas['AlertEventDTO'] = {
   id: 42,
   rule_id: 3,
   rule_name: 'node_unreachable',
@@ -24,7 +24,7 @@ const FIRING_RULE_ALERT: AlertEventDTO = {
   resolved_at: null,
 };
 
-const FIRING_WEBHOOK_ALERT: AlertEventDTO = {
+const FIRING_WEBHOOK_ALERT: Schemas['AlertEventDTO'] = {
   id: 43,
   rule_id: null,
   rule_name: 'webhook_security_event',
@@ -428,7 +428,7 @@ describe('AppShell live wiring', () => {
   it('prunes mutedAlertIds when firing alert resolves and restores Mute 1h button when it re-fires', async () => {
     setCsrfToken('csrf-shell-refire');
     const user = userEvent.setup({ delay: null });
-    let currentAlerts: AlertEventDTO[] = [FIRING_RULE_ALERT];
+    let currentAlerts: Schemas['AlertEventDTO'][] = [FIRING_RULE_ALERT];
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);

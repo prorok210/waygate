@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { NodeDNSSyncResponse, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
@@ -11,7 +11,7 @@ import {
 } from './dnsSyncMessages';
 
 export function useNodeDnsSync(params: {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   editingProviders: boolean;
   canManageDns: boolean;
   dnsMeta: Record<string, string>;
@@ -23,7 +23,7 @@ export function useNodeDnsSync(params: {
 
   const [syncDnsOnSave, setSyncDnsOnSave] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [lastResult, setLastResult] = useState<NodeDNSSyncResponse | null>(null);
+  const [lastResult, setLastResult] = useState<Schemas['NodeDNSSyncResponse'] | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
 
   const syncDnsPreview = useMemo(

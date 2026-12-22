@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { TimeseriesRange } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Skeleton } from '@/common/ui';
 import {
@@ -16,7 +16,7 @@ import type {
 export interface NodeCoreAvailabilityStripProps {
   buckets: readonly CoreAvailabilityBucket[];
   summary: CoreUptimeSummary | null;
-  range: TimeseriesRange;
+  range: Schemas['TimeseriesRange'];
   coreLabel?: string;
   loading?: boolean;
   error?: string | null;

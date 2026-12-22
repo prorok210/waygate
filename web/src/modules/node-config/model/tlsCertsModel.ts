@@ -1,27 +1,20 @@
-import type {
-  NodeDTO,
-  NodeTLSChallengeType,
-  NodeTLSCertStatus,
-  ProviderZoneDTO,
-  XrayTLSACMEChallenge,
-  XrayTLSCertSource,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { findMatchingZoneForDomain, normalizeDnsName } from '@/modules/nodes';
 
 const DOMAIN_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-export function normalizeTlsCertSource(raw: unknown): XrayTLSCertSource {
+export function normalizeTlsCertSource(raw: unknown): Schemas['XrayTLSCertSource'] {
   return typeof raw === 'string' && raw.trim().toLowerCase() === 'managed_acme' ? 'managed_acme' : 'custom';
 }
 
-export function normalizeOptionalTlsCertSource(raw: unknown): '' | XrayTLSCertSource {
+export function normalizeOptionalTlsCertSource(raw: unknown): '' | Schemas['XrayTLSCertSource'] {
   if (typeof raw !== 'string') return '';
   const norm = raw.trim().toLowerCase();
   if (norm === 'managed_acme' || norm === 'custom') return norm;
   return '';
 }
 
-export function normalizeTlsAcmeChallenge(raw: unknown): '' | XrayTLSACMEChallenge {
+export function normalizeTlsAcmeChallenge(raw: unknown): '' | Schemas['XrayTLSACMEChallenge'] {
   if (typeof raw !== 'string') return '';
   const norm = raw.trim().toLowerCase();
   if (norm === 'dns01' || norm === 'tls_alpn01') return norm;
@@ -29,11 +22,11 @@ export function normalizeTlsAcmeChallenge(raw: unknown): '' | XrayTLSACMEChallen
 }
 
 export function resolveEffectiveInboundTlsCertSource(params: {
-  inboundSource: '' | XrayTLSCertSource;
+  inboundSource: '' | Schemas['XrayTLSCertSource'];
   inboundCertFile: string;
   inboundKeyFile: string;
-  parentSource: XrayTLSCertSource;
-}): XrayTLSCertSource {
+  parentSource: Schemas['XrayTLSCertSource'];
+}): Schemas['XrayTLSCertSource'] {
   if (params.inboundSource) return params.inboundSource;
   if (params.inboundCertFile.trim() || params.inboundKeyFile.trim()) return 'custom';
   return params.parentSource === 'managed_acme' ? 'managed_acme' : 'custom';
@@ -62,7 +55,10 @@ function isInboundSecurityTls(entry: Record<string, unknown>, coreType?: string)
   return proto === 'hysteria2' || proto === 'tuic' || proto === 'anytls';
 }
 
-export function hasNodeManagedAcmeTls(node: NodeDTO, coreConfig?: Record<string, unknown>): boolean {
+export function hasNodeManagedAcmeTls(
+  node: Schemas['NodeDTO'],
+  coreConfig?: Record<string, unknown>,
+): boolean {
   if (
     node.client_inbounds?.some((ib) => ib.security_mode === 'tls' && ib.tls_cert_source === 'managed_acme')
   ) {
@@ -100,7 +96,7 @@ export function hasNodeManagedAcmeTls(node: NodeDTO, coreConfig?: Record<string,
     const rec = entry as Record<string, unknown>;
     if (!isInboundSecurityTls(rec)) return false;
     const rawSrc = typeof rec.tls_cert_source === 'string' ? rec.tls_cert_source.trim().toLowerCase() : '';
-    const inboundSource: '' | XrayTLSCertSource =
+    const inboundSource: '' | Schemas['XrayTLSCertSource'] =
       rawSrc === 'managed_acme' || rawSrc === 'custom' ? rawSrc : '';
     const effSource = resolveEffectiveInboundTlsCertSource({
       inboundSource,
@@ -114,7 +110,7 @@ export function hasNodeManagedAcmeTls(node: NodeDTO, coreConfig?: Record<string,
 
 export type TlsCertStatusTone = 'ok' | 'warn' | 'info' | 'err';
 
-export function getTlsCertStatusTone(status: NodeTLSCertStatus): TlsCertStatusTone {
+export function getTlsCertStatusTone(status: Schemas['NodeTLSCertStatus']): TlsCertStatusTone {
   switch (status) {
     case 'valid':
       return 'ok';
@@ -127,7 +123,7 @@ export function getTlsCertStatusTone(status: NodeTLSCertStatus): TlsCertStatusTo
   }
 }
 
-export function formatTlsChallengeLabel(challenge: NodeTLSChallengeType): string {
+export function formatTlsChallengeLabel(challenge: Schemas['NodeTLSChallengeType']): string {
   return challenge === 'tls_alpn01' ? 'TLS-ALPN-01' : 'DNS-01';
 }
 
@@ -138,7 +134,10 @@ export function formatTlsCertDate(iso?: string | null): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function resolveNodeMetaZoneName(node?: NodeDTO, zones?: readonly ProviderZoneDTO[]): string {
+export function resolveNodeMetaZoneName(
+  node?: Schemas['NodeDTO'],
+  zones?: readonly Schemas['ProviderZoneDTO'][],
+): string {
   const metaZoneId = (node?.dns_provider_meta?.zone_id ?? '').trim();
   if (metaZoneId && zones && zones.length > 0) {
     const matched = zones.find((z) => z.id === metaZoneId);
@@ -149,8 +148,8 @@ export function resolveNodeMetaZoneName(node?: NodeDTO, zones?: readonly Provide
 
 export function isManagedTlsDomainOwned(params: {
   domain: string;
-  node?: NodeDTO;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
 }): boolean {
   const norm = normalizeDnsName(params.domain);
   if (!norm) return false;
@@ -166,9 +165,9 @@ export function isManagedTlsDomainOwned(params: {
 
 export function resolveDefaultManagedZone(params: {
   domain: string;
-  node?: NodeDTO;
-  dnsZones: readonly ProviderZoneDTO[];
-}): ProviderZoneDTO | null {
+  node?: Schemas['NodeDTO'];
+  dnsZones: readonly Schemas['ProviderZoneDTO'][];
+}): Schemas['ProviderZoneDTO'] | null {
   if (params.dnsZones.length === 0) return null;
   const fromDomain = findMatchingZoneForDomain(params.domain, params.dnsZones);
   if (fromDomain) return fromDomain;
@@ -187,12 +186,13 @@ export type ManagedAcmeTlsValidationIssue =
 
 export function validateManagedAcmeTlsFields(params: {
   tlsSni: string;
-  challenge: '' | XrayTLSACMEChallenge;
+  challenge: '' | Schemas['XrayTLSACMEChallenge'];
   cdnPort?: number | string | null;
-  node?: NodeDTO;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
 }): ManagedAcmeTlsValidationIssue | null {
-  const effChallenge: XrayTLSACMEChallenge = params.challenge === 'tls_alpn01' ? 'tls_alpn01' : 'dns01';
+  const effChallenge: Schemas['XrayTLSACMEChallenge'] =
+    params.challenge === 'tls_alpn01' ? 'tls_alpn01' : 'dns01';
   if (effChallenge === 'dns01' && params.node !== undefined && !params.node.dns_provider_id) {
     return 'dns_provider_required';
   }

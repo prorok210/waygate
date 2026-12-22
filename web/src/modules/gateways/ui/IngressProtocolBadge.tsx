@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { UpstreamProtocol } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Pill,
@@ -14,11 +14,14 @@ import {
 } from '@/common/ui';
 
 export interface IngressProtocolBadgeProps {
-  protocol: UpstreamProtocol;
+  protocol: Schemas['UpstreamProtocol'];
   className?: string;
 }
 
-const PROTOCOL_CONFIG: Record<UpstreamProtocol, { label: string; classes: string; icon: ReactNode }> = {
+const PROTOCOL_CONFIG: Record<
+  Schemas['UpstreamProtocol'],
+  { label: string; classes: string; icon: ReactNode }
+> = {
   vless: {
     label: 'VLESS',
     classes: 'bg-teal-tint text-series-teal',

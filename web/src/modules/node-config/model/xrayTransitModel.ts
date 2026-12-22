@@ -1,10 +1,4 @@
-import type {
-  NodeDTO,
-  ProviderZoneDTO,
-  XraySecurityMode,
-  XrayTLSACMEChallenge,
-  XrayTLSCertSource,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   isValidManagedTlsDomain,
   normalizeTlsAcmeChallenge,
@@ -19,9 +13,9 @@ export type XrayTransitTransport = 'xhttp' | 'vision' | 'ws' | 'grpc' | 'httpupg
 export interface XrayTransitResolvedConfig {
   transit_transport: XrayTransitTransport;
   transit_port: number;
-  transit_security_mode: XraySecurityMode;
-  transit_tls_cert_source: XrayTLSCertSource;
-  transit_tls_acme_challenge: '' | XrayTLSACMEChallenge;
+  transit_security_mode: Schemas['XraySecurityMode'];
+  transit_tls_cert_source: Schemas['XrayTLSCertSource'];
+  transit_tls_acme_challenge: '' | Schemas['XrayTLSACMEChallenge'];
   transit_tls_cert_file: string;
   transit_tls_key_file: string;
   transit_sni: string;
@@ -65,7 +59,7 @@ export function normalizeXrayTransitTransport(raw: unknown, fallback = 'xhttp'):
 }
 
 export function resolveXrayTransitValues(
-  node: NodeDTO | undefined,
+  node: Schemas['NodeDTO'] | undefined,
   coreConfig: Record<string, unknown>,
 ): XrayTransitResolvedConfig {
   const listenRaw = readStr(coreConfig.transit_none_listen_addr, '127.0.0.1').trim();
@@ -100,7 +94,7 @@ export function resolveXrayTransitValues(
 
 export function setXrayTransitSecurityModeConfig(
   coreConfig: Record<string, unknown>,
-  mode: XraySecurityMode,
+  mode: Schemas['XraySecurityMode'],
 ): Record<string, unknown> {
   const next = JSON.parse(JSON.stringify(coreConfig)) as Record<string, unknown>;
   next.transit_security_mode = mode;
@@ -127,10 +121,13 @@ export function findXrayTransitValidationCode(
   coreConfig: Record<string, unknown>,
   fallbackTransitTransport = 'xhttp',
   nodePublicDomain?: string | null,
-  node?: NodeDTO,
-  dnsZones?: readonly ProviderZoneDTO[],
+  node?: Schemas['NodeDTO'],
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][],
 ): XrayTransitValidationCode | null {
-  const tr = resolveXrayTransitValues({ transit_transport: fallbackTransitTransport } as NodeDTO, coreConfig);
+  const tr = resolveXrayTransitValues(
+    { transit_transport: fallbackTransitTransport } as Schemas['NodeDTO'],
+    coreConfig,
+  );
 
   if (tr.transit_security_mode === 'tls') {
     if (tr.transit_tls_cert_source === 'managed_acme') {

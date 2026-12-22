@@ -1,15 +1,15 @@
 import { mutationOptions } from '@tanstack/react-query';
-import type { CreateAlertMuteRequest, CreateAlertRuleRequest, PatchAlertRuleRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { alertsApi } from './alerts.queries';
 
 export const alertsMutations = {
   createRule: () =>
     mutationOptions({
-      mutationFn: (body: CreateAlertRuleRequest) => alertsApi.createRule(body),
+      mutationFn: (body: Schemas['CreateAlertRuleRequest']) => alertsApi.createRule(body),
     }),
   patchRule: () =>
     mutationOptions({
-      mutationFn: ({ id, patch }: { id: number; patch: PatchAlertRuleRequest }) =>
+      mutationFn: ({ id, patch }: { id: number; patch: Schemas['PatchAlertRuleRequest'] }) =>
         alertsApi.patchRule(id, patch),
     }),
   removeRule: () =>
@@ -18,7 +18,7 @@ export const alertsMutations = {
     }),
   createMute: () =>
     mutationOptions({
-      mutationFn: (body: CreateAlertMuteRequest) => alertsApi.createMute(body),
+      mutationFn: (body: Schemas['CreateAlertMuteRequest']) => alertsApi.createMute(body),
     }),
   removeMute: () =>
     mutationOptions({

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import type { ChainDTO, ChainHopProbeResultDTO, ChainProbeResultDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { CloseIcon, Pill, StatusCrit, StatusOk, StatusWarn } from '@/common/ui';
@@ -36,7 +36,7 @@ export interface ChainInlineEdgeProps {
   hopOrder: number;
   transitFamily: string;
   probing: boolean;
-  hopProbe?: ChainHopProbeResultDTO;
+  hopProbe?: Schemas['ChainHopProbeResultDTO'];
   delayMs?: number;
   className?: string;
 }
@@ -189,9 +189,9 @@ export function ChainInlineProbeLegend() {
 }
 
 export interface ChainInlineProbeBarProps {
-  chain: ChainDTO;
+  chain: Schemas['ChainDTO'];
   probing: boolean;
-  probeResult: ChainProbeResultDTO | null;
+  probeResult: Schemas['ChainProbeResultDTO'] | null;
   onClearProbe?: (chainId: number) => void;
 }
 

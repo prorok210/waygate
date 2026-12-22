@@ -1,4 +1,4 @@
-import type { NodeDTO, PatchNodeRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { supportsRealityIdentityCore } from '../model/nodeValidation';
 import { nodesApi } from './nodes.queries';
 
@@ -10,12 +10,12 @@ import { nodesApi } from './nodes.queries';
 export async function ensureNodeRealityIdentity(
   nodeId: number,
   coreType: string | undefined,
-  node: NodeDTO | undefined,
-): Promise<NodeDTO | undefined> {
+  node: Schemas['NodeDTO'] | undefined,
+): Promise<Schemas['NodeDTO'] | undefined> {
   if (!node || !supportsRealityIdentityCore(coreType)) return node;
   if (node.reality_public_key && node.reality_sni) return node;
   try {
-    const patch: PatchNodeRequest = {};
+    const patch: Schemas['PatchNodeRequest'] = {};
     if (!node.reality_public_key) {
       const pair = await nodesApi.realityKeygen();
       patch.reality_private_key = pair.private_key;

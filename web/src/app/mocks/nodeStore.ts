@@ -1,11 +1,4 @@
-import type {
-  CreateNodeRequest,
-  InstalledCoreInfoDTO,
-  MetricsSummaryResponse,
-  NodeConfigUpdateRequest,
-  NodeDTO,
-  NodeMetricSummaryDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { projectMockNodeClientInbounds } from './clientInboundsProjection';
 import { projectMockNodeTransitInbounds } from './transitInboundsProjection';
 import { MOCK_NODES, STORY_NOW } from './fixtures';
@@ -20,10 +13,10 @@ export const DEFAULT_MOCK_CORE_VERSIONS = {
 } as const;
 
 export interface SwitchMockCoreResult {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   previousCoreType: MockCoreType;
   coreVersion: string;
-  installedCores: InstalledCoreInfoDTO[];
+  installedCores: Schemas['InstalledCoreInfoDTO'][];
 }
 
 export function normalizeMockVersion(raw: string | undefined | null): string {
@@ -38,16 +31,20 @@ export function normalizeMockCoreType(raw?: string | null): MockCoreType {
   return 'xray';
 }
 
-export function isMockNodeConfigured(node: Pick<NodeDTO, 'core_type' | 'core_configured'>): boolean {
+export function isMockNodeConfigured(
+  node: Pick<Schemas['NodeDTO'], 'core_type' | 'core_configured'>,
+): boolean {
   if (node.core_configured === false) return false;
   return (node.core_type ?? '').trim().toLowerCase() !== 'none';
 }
 
-function cloneInstalledCores(cores?: InstalledCoreInfoDTO[]): InstalledCoreInfoDTO[] | undefined {
+function cloneInstalledCores(
+  cores?: Schemas['InstalledCoreInfoDTO'][],
+): Schemas['InstalledCoreInfoDTO'][] | undefined {
   return cores ? cores.map((c) => ({ ...c })) : undefined;
 }
 
-function withComputedDrift(node: NodeDTO): NodeDTO {
+function withComputedDrift(node: Schemas['NodeDTO']): Schemas['NodeDTO'] {
   const pub4 = (node.public_ipv4 ?? '').trim();
   const det4 = (node.detected_ipv4 ?? '').trim();
   const pub6 = (node.public_ipv6 ?? '').trim();
@@ -59,11 +56,11 @@ function withComputedDrift(node: NodeDTO): NodeDTO {
   };
 }
 
-function cloneNode(node: NodeDTO): NodeDTO {
+function cloneNode(node: Schemas['NodeDTO']): Schemas['NodeDTO'] {
   const clonedCoreConfig = node.core_config
     ? (JSON.parse(JSON.stringify(node.core_config)) as Record<string, unknown>)
     : undefined;
-  const base: NodeDTO = withComputedDrift({
+  const base: Schemas['NodeDTO'] = withComputedDrift({
     ...node,
     core_config: clonedCoreConfig,
     dns_provider_meta: { ...node.dns_provider_meta },
@@ -76,7 +73,7 @@ function cloneNode(node: NodeDTO): NodeDTO {
   };
 }
 
-function defaultInstalledCores(coreType: MockCoreType, running: boolean): InstalledCoreInfoDTO[] {
+function defaultInstalledCores(coreType: MockCoreType, running: boolean): Schemas['InstalledCoreInfoDTO'][] {
   return [
     {
       type: 'xray',
@@ -102,7 +99,7 @@ function defaultInstalledCores(coreType: MockCoreType, running: boolean): Instal
   ];
 }
 
-function defaultCoreConfig(node: NodeDTO, coreType: MockCoreType): Record<string, unknown> {
+function defaultCoreConfig(node: Schemas['NodeDTO'], coreType: MockCoreType): Record<string, unknown> {
   if (coreType === 'xray') {
     return {
       client_transport: node.client_transport || 'xhttp',
@@ -134,7 +131,7 @@ function defaultCoreConfig(node: NodeDTO, coreType: MockCoreType): Record<string
   return {};
 }
 
-function applyCoreTransition(current: NodeDTO, target: MockCoreType): SwitchMockCoreResult {
+function applyCoreTransition(current: Schemas['NodeDTO'], target: MockCoreType): SwitchMockCoreResult {
   const previousCoreType = isMockNodeConfigured(current) ? normalizeMockCoreType(current.core_type) : 'none';
   const configured = target !== 'none';
   const running = configured && current.enabled;
@@ -146,7 +143,7 @@ function applyCoreTransition(current: NodeDTO, target: MockCoreType): SwitchMock
   const ensureCoreEntry = (type: 'xray' | 'haproxy' | 'singbox', defaultManaged: boolean) => {
     const existing = baseCores.find((c) => c.type === type);
     if (existing) return existing;
-    const added: InstalledCoreInfoDTO = {
+    const added: Schemas['InstalledCoreInfoDTO'] = {
       type,
       available: true,
       version: DEFAULT_MOCK_CORE_VERSIONS[type],
@@ -180,7 +177,7 @@ function applyCoreTransition(current: NodeDTO, target: MockCoreType): SwitchMock
     service_active: running && c.type === target,
   }));
 
-  const updated: NodeDTO = {
+  const updated: Schemas['NodeDTO'] = {
     ...current,
     core_type: target,
     core_configured: configured,
@@ -203,7 +200,7 @@ function applyCoreTransition(current: NodeDTO, target: MockCoreType): SwitchMock
   };
 }
 
-let nodesState: NodeDTO[] = MOCK_NODES.map(cloneNode);
+let nodesState: Schemas['NodeDTO'][] = MOCK_NODES.map(cloneNode);
 let nextNodeId = Math.max(0, ...MOCK_NODES.map((n) => n.id)) + 1;
 
 export function resetMockNodeStore(): void {
@@ -211,18 +208,18 @@ export function resetMockNodeStore(): void {
   nextNodeId = Math.max(0, ...MOCK_NODES.map((n) => n.id)) + 1;
 }
 
-export function listMockNodes(enabled?: boolean): NodeDTO[] {
+export function listMockNodes(enabled?: boolean): Schemas['NodeDTO'][] {
   const filtered =
     typeof enabled === 'boolean' ? nodesState.filter((n) => n.enabled === enabled) : nodesState;
   return filtered.map(cloneNode);
 }
 
-export function getMockNode(id: number): NodeDTO | undefined {
+export function getMockNode(id: number): Schemas['NodeDTO'] | undefined {
   const found = nodesState.find((n) => n.id === id);
   return found ? cloneNode(found) : undefined;
 }
 
-export function createMockNode(body: Partial<CreateNodeRequest>): NodeDTO {
+export function createMockNode(body: Partial<Schemas['CreateNodeRequest']>): Schemas['NodeDTO'] {
   const id = nextNodeId++;
   const coreType = normalizeMockCoreType(body.core_type);
   const configured = coreType !== 'none';
@@ -236,7 +233,7 @@ export function createMockNode(body: Partial<CreateNodeRequest>): NodeDTO {
         : coreType === 'singbox'
           ? DEFAULT_MOCK_CORE_VERSIONS.singbox
           : '';
-  const created: NodeDTO = {
+  const created: Schemas['NodeDTO'] = {
     id,
     name: body.name?.trim() || `node-${id}`,
     agent_addr: body.agent_addr?.trim() || `10.250.0.${id}:9223`,
@@ -282,11 +279,11 @@ export function createMockNode(body: Partial<CreateNodeRequest>): NodeDTO {
   return cloneNode(created);
 }
 
-export function patchMockNode(id: number, patch: Partial<NodeDTO>): NodeDTO | null {
+export function patchMockNode(id: number, patch: Partial<Schemas['NodeDTO']>): Schemas['NodeDTO'] | null {
   const idx = nodesState.findIndex((n) => n.id === id);
   if (idx === -1) return null;
   const current = nodesState[idx]!;
-  let updated: NodeDTO = withComputedDrift({
+  let updated: Schemas['NodeDTO'] = withComputedDrift({
     ...current,
     ...patch,
     id: current.id,
@@ -341,7 +338,7 @@ export function markMockNodeCoreInstalled(
   id: number,
   coreType: 'xray' | 'singbox',
   version: string,
-): NodeDTO | null {
+): Schemas['NodeDTO'] | null {
   const idx = nodesState.findIndex((n) => n.id === id);
   if (idx === -1) return null;
   const current = nodesState[idx]!;
@@ -366,7 +363,7 @@ export function markMockNodeCoreInstalled(
       service_active: isActive && Boolean(current.core_running),
     });
   }
-  const updated: NodeDTO = {
+  const updated: Schemas['NodeDTO'] = {
     ...current,
     installed_cores: cores,
     last_core_version: isActive ? cleanVersion : current.last_core_version,
@@ -377,15 +374,18 @@ export function markMockNodeCoreInstalled(
   return cloneNode(updated);
 }
 
-export function markMockNodeXrayInstalled(id: number, version: string): NodeDTO | null {
+export function markMockNodeXrayInstalled(id: number, version: string): Schemas['NodeDTO'] | null {
   return markMockNodeCoreInstalled(id, 'xray', version);
 }
 
-export function updateMockNodeConfig(id: number, body: Partial<NodeConfigUpdateRequest>): NodeDTO | null {
+export function updateMockNodeConfig(
+  id: number,
+  body: Partial<Schemas['NodeConfigUpdateRequest']>,
+): Schemas['NodeDTO'] | null {
   const idx = nodesState.findIndex((n) => n.id === id);
   if (idx === -1) return null;
   const current = nodesState[idx]!;
-  const updated: NodeDTO = {
+  const updated: Schemas['NodeDTO'] = {
     ...current,
     config_mode: body.config_mode ?? current.config_mode ?? 'managed',
     core_config: body.core_config ? { ...body.core_config } : current.core_config,
@@ -395,7 +395,7 @@ export function updateMockNodeConfig(id: number, body: Partial<NodeConfigUpdateR
   return cloneNode(updated);
 }
 
-export function buildMockNodeMetricSummary(node: NodeDTO): NodeMetricSummaryDTO {
+export function buildMockNodeMetricSummary(node: Schemas['NodeDTO']): Schemas['NodeMetricSummaryDTO'] {
   const seeded = MOCK_METRICS_SUMMARY.nodes.find((m) => m.node_id === node.id);
   const configured = isMockNodeConfigured(node);
   const coreUp = node.enabled && configured ? (node.core_running ?? seeded?.xray_up ?? true) : false;
@@ -432,7 +432,7 @@ export function buildMockNodeMetricSummary(node: NodeDTO): NodeMetricSummaryDTO 
   };
 }
 
-export function buildMockMetricsSummary(): MetricsSummaryResponse {
+export function buildMockMetricsSummary(): Schemas['MetricsSummaryResponse'] {
   return {
     ...MOCK_METRICS_SUMMARY,
     nodes: nodesState.map(buildMockNodeMetricSummary),

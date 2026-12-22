@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { SubscriptionDTO, SubscriptionStatus } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -10,7 +10,7 @@ import type { MirrorsSectionView } from '@/modules/mirrors';
 import { subscriptionsApi, subscriptionsKeys } from '../api/subscriptions.queries';
 import { extractSubscriptionOnlineIps } from '../model/formatters';
 
-export type SubscriptionStatusFilter = '' | SubscriptionStatus;
+export type SubscriptionStatusFilter = '' | Schemas['SubscriptionStatus'];
 export type SubscriptionsTab = 'subscriptions' | 'mirrors';
 
 type PendingMirrorLeave =
@@ -71,9 +71,9 @@ export function useSubscriptionsPage() {
   const [formState, setFormState] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
-    subscription: SubscriptionDTO | null;
+    subscription: Schemas['SubscriptionDTO'] | null;
   }>({ open: false, mode: 'create', subscription: null });
-  const [deleteTarget, setDeleteTarget] = useState<SubscriptionDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Schemas['SubscriptionDTO'] | null>(null);
   const [resettingId, setResettingId] = useState<number | null>(null);
 
   const listParams = useMemo(
@@ -90,7 +90,7 @@ export function useSubscriptionsPage() {
   });
 
   const resetTrafficMutation = useMutation({
-    mutationFn: (sub: SubscriptionDTO) => {
+    mutationFn: (sub: Schemas['SubscriptionDTO']) => {
       setResettingId(sub.id);
       return subscriptionsApi.patch(sub.id, { reset_traffic: true });
     },
@@ -225,7 +225,7 @@ export function useSubscriptionsPage() {
     errorMessage,
     retryList: () => void subscriptionsQuery.refetch(),
     resettingTraffic: resetTrafficMutation.isPending,
-    resetTraffic: (sub: SubscriptionDTO) => resetTrafficMutation.mutate(sub),
+    resetTraffic: (sub: Schemas['SubscriptionDTO']) => resetTrafficMutation.mutate(sub),
     deleting: deleteMutation.isPending,
     confirmDelete: async () => {
       if (deleteTarget) {

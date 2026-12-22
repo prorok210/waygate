@@ -1,24 +1,24 @@
 import { expect } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { NodeCoreStatusCell } from './NodeCoreStatusCell';
 
-const xrayRunning: NodeDTO = {
+const xrayRunning: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   core_type: 'xray',
   core_configured: true,
   core_running: true,
 };
 
-const haproxyRunning: NodeDTO = {
+const haproxyRunning: Schemas['NodeDTO'] = {
   ...MOCK_NODES[1]!,
   core_type: 'haproxy',
   core_configured: true,
   core_running: true,
 };
 
-const xrayDownError: NodeDTO = {
+const xrayDownError: Schemas['NodeDTO'] = {
   ...MOCK_NODES[2]!,
   core_type: 'xray',
   core_configured: true,
@@ -26,7 +26,7 @@ const xrayDownError: NodeDTO = {
   enabled: true,
 };
 
-const haproxyDisabled: NodeDTO = {
+const haproxyDisabled: Schemas['NodeDTO'] = {
   ...MOCK_NODES[1]!,
   id: 5,
   name: 'relay-disabled-05',
@@ -36,14 +36,14 @@ const haproxyDisabled: NodeDTO = {
   enabled: false,
 };
 
-const agentOnly: NodeDTO = {
+const agentOnly: Schemas['NodeDTO'] = {
   ...MOCK_NODES[3]!,
   core_type: 'none',
   core_configured: false,
   core_running: false,
 };
 
-const singboxRunning: NodeDTO = {
+const singboxRunning: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 6,
   name: 'sb-edge-06',
@@ -52,7 +52,7 @@ const singboxRunning: NodeDTO = {
   core_running: true,
 };
 
-const singboxDown: NodeDTO = {
+const singboxDown: Schemas['NodeDTO'] = {
   ...MOCK_NODES[2]!,
   id: 7,
   name: 'sb-down-07',
@@ -116,7 +116,7 @@ export const InlineLayout = meta.story({
   },
 });
 
-const comparisonCases: Array<{ label: string; node: NodeDTO }> = [
+const comparisonCases: Array<{ label: string; node: Schemas['NodeDTO'] }> = [
   { label: 'Xray Running', node: xrayRunning },
   { label: 'HAProxy Running', node: haproxyRunning },
   { label: 'Xray Down (crit)', node: xrayDownError },

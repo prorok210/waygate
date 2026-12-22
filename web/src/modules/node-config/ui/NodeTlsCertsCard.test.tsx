@@ -2,12 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
-import type { NodeDTO, NodeTLSCertDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { renderWithProviders } from '@/test/testUtils';
 import { nodesApi } from '@/modules/nodes';
 import { NodeTlsCertsCard } from './NodeTlsCertsCard';
 
-const tlsNode: NodeDTO = {
+const tlsNode: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   public_domain: 'edge.example.com',
   core_config: {
@@ -24,7 +24,7 @@ describe('NodeTlsCertsCard', () => {
   });
 
   it('renders cert statuses and handles manual renew success and failure', async () => {
-    const initialCert: NodeTLSCertDTO = {
+    const initialCert: Schemas['NodeTLSCertDTO'] = {
       id: 11,
       node_id: tlsNode.id,
       domain: 'edge.example.com',
@@ -73,7 +73,7 @@ describe('NodeTlsCertsCard', () => {
   });
 
   it('renders for sing-box nodes whose hysteria2 inbound omits security_mode', async () => {
-    const singboxNode: NodeDTO = {
+    const singboxNode: Schemas['NodeDTO'] = {
       ...MOCK_NODES[0]!,
       id: 22,
       core_type: 'singbox',

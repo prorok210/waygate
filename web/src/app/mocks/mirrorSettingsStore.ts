@@ -1,8 +1,8 @@
-import type { MirrorSettingsDTO, UpdateMirrorSettingsRequest } from '@/modules/mirrors';
+import type { Schemas } from '@/api/types';
 import { MOCK_PROVIDER_CATALOG } from './fixtures';
 import { listMockProviders } from './providerStore';
 
-const INITIAL_MOCK_MIRROR_SETTINGS: MirrorSettingsDTO = {
+const INITIAL_MOCK_MIRROR_SETTINGS: Schemas['MirrorSettingsDTO'] = {
   zones: [
     {
       dns_provider_id: 2,
@@ -23,16 +23,16 @@ const INITIAL_MOCK_MIRROR_SETTINGS: MirrorSettingsDTO = {
   default_dns_proxied: false,
 };
 
-function cloneMirrorSettings(src: MirrorSettingsDTO): MirrorSettingsDTO {
+function cloneMirrorSettings(src: Schemas['MirrorSettingsDTO']): Schemas['MirrorSettingsDTO'] {
   return {
     ...src,
     zones: src.zones.map((z) => ({ ...z })),
   };
 }
 
-let mirrorSettingsState: MirrorSettingsDTO = cloneMirrorSettings(INITIAL_MOCK_MIRROR_SETTINGS);
+let mirrorSettingsState: Schemas['MirrorSettingsDTO'] = cloneMirrorSettings(INITIAL_MOCK_MIRROR_SETTINGS);
 
-function hydrateMirrorSettings(raw: MirrorSettingsDTO): MirrorSettingsDTO {
+function hydrateMirrorSettings(raw: Schemas['MirrorSettingsDTO']): Schemas['MirrorSettingsDTO'] {
   const providers = listMockProviders('dns');
   const provById = new Map(providers.map((p) => [p.id, p]));
   const txtByKind = new Map(
@@ -64,11 +64,13 @@ export function resetMockMirrorSettingsStore(): void {
   mirrorSettingsState = cloneMirrorSettings(INITIAL_MOCK_MIRROR_SETTINGS);
 }
 
-export function getMockMirrorSettings(): MirrorSettingsDTO {
+export function getMockMirrorSettings(): Schemas['MirrorSettingsDTO'] {
   return hydrateMirrorSettings(cloneMirrorSettings(mirrorSettingsState));
 }
 
-export function updateMockMirrorSettings(req: UpdateMirrorSettingsRequest): MirrorSettingsDTO {
+export function updateMockMirrorSettings(
+  req: Schemas['UpdateMirrorSettingsRequest'],
+): Schemas['MirrorSettingsDTO'] {
   const zones = (req.zones ?? []).map((z) => ({
     dns_provider_id: z.dns_provider_id,
     zone_id: z.zone_id.trim(),

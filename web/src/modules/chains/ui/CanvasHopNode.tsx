@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { ChainHopKind, ChainHopTransitFamily, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Chevron, CloseIcon, Pill, Select, StatusCrit } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -27,8 +27,8 @@ export interface CanvasHopNodeProps {
   totalHops: number;
   draft: ChainDraft;
   role: ChainHopRole;
-  nodes: NodeDTO[];
-  gateways: GatewayDTO[];
+  nodes: Schemas['NodeDTO'][];
+  gateways: Schemas['GatewayDTO'][];
   issues: GraphValidationIssue[];
   probeState: InlineProbeState;
   isDragging: boolean;
@@ -154,7 +154,7 @@ export function CanvasHopNode({
           ? t('chains.egressDropRole')
           : t('chains.egressRole');
 
-  const handleKindChange = (nextKind: ChainHopKind) => {
+  const handleKindChange = (nextKind: Schemas['ChainHopKind']) => {
     if (index === 0 || nextKind === hop.kind) return;
     onChange(index, buildHopAfterKindChange(hop, nextKind, nodeOptions, gatewayOptions));
   };
@@ -358,7 +358,7 @@ export function CanvasHopNode({
               onValueChange={(nextVal) =>
                 onChange(index, {
                   ...hop,
-                  transitFamily: nextVal as ChainHopTransitFamily,
+                  transitFamily: nextVal as Schemas['ChainHopTransitFamily'],
                   transitInboundTag: nextVal === 'wg0' ? '' : hop.transitInboundTag,
                   fallbackTransitInboundTag: nextVal === 'wg0' ? '' : hop.fallbackTransitInboundTag,
                 })

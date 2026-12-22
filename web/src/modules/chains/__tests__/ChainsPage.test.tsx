@@ -2,7 +2,7 @@ import { useLocation } from '@tanstack/react-router';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
@@ -152,18 +152,18 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
   });
 
   it('probes all enabled chains via Probe All with live progress and updates Last Probe cells in-place (RTT & Failed at Hop N)', async () => {
-    const enabledChain2: ChainDTO = {
+    const enabledChain2: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[0]!,
       id: 3,
       name: 'us-transit-west',
       label: 'US West',
       enabled: true,
     };
-    const allChains: ChainDTO[] = [SAMPLE_CHAINS[0]!, SAMPLE_CHAINS[1]!, enabledChain2];
+    const allChains: Schemas['ChainDTO'][] = [SAMPLE_CHAINS[0]!, SAMPLE_CHAINS[1]!, enabledChain2];
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: allChains });
 
-    let resolveChain1: ((val: ChainProbeResultDTO) => void) | undefined;
-    let resolveChain3: ((val: ChainProbeResultDTO) => void) | undefined;
+    let resolveChain1: ((val: Schemas['ChainProbeResultDTO']) => void) | undefined;
+    let resolveChain3: ((val: Schemas['ChainProbeResultDTO']) => void) | undefined;
 
     const probeSpy = vi.spyOn(chainsApi, 'probe').mockImplementation((chainId: number) => {
       if (chainId === 1) {
@@ -308,7 +308,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
 
   it('localizes EGRESS column (desktop + mobile) and fallback probe errors in RU mode', async () => {
     const user = userEvent.setup({ delay: null });
-    const blackholeChain: ChainDTO = {
+    const blackholeChain: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[1]!,
       id: 3,
       name: 'drop-blackhole',
@@ -357,14 +357,14 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     };
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [...SAMPLE_NODES, customDefaultHaNode] });
 
-    const autoXrayChain: ChainDTO = {
+    const autoXrayChain: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[1]!,
       id: 10,
       name: 'xray-default-entry',
       entry_port: 0,
       enabled: true,
     };
-    const autoHaChain: ChainDTO = {
+    const autoHaChain: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[0]!,
       id: 11,
       name: 'ha-default-8443',
@@ -374,7 +374,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
         SAMPLE_CHAINS[0]!.hops[1]!,
       ],
     };
-    const customPortChain: ChainDTO = {
+    const customPortChain: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[1]!,
       id: 12,
       name: 'custom-9443',

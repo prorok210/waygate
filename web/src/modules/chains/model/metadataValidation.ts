@@ -1,4 +1,4 @@
-import type { GatewayDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { parseStrictPort } from '@/common/parsePort';
 import type { ChainDraft, GraphValidationIssue } from './chainDraft';
 
@@ -25,7 +25,7 @@ function hasControlChars(value: string): boolean {
 
 export function validateChainMetadata(
   draft: ChainDraft,
-  gatewaysById: ReadonlyMap<number, GatewayDTO>,
+  gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>,
   issues: GraphValidationIssue[],
 ): void {
   const trimmedName = draft.name.trim();

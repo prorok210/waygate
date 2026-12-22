@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SubscriptionDTO, UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { chainsApi } from '@/modules/chains';
 import { mirrorsApi } from '@/modules/mirrors';
@@ -14,7 +14,7 @@ import { SubscriptionsPage } from '@/pages/SubscriptionsPage';
 import { renderWithRoutes } from '@/test/testUtils';
 import { subscriptionsApi } from '../api/subscriptions.queries';
 
-const sampleUsers: UserDTO[] = [
+const sampleUsers: Schemas['UserDTO'][] = [
   {
     id: 1,
     username: 'alice.ops',
@@ -31,7 +31,7 @@ const sampleUsers: UserDTO[] = [
   },
 ];
 
-const sampleSubs: SubscriptionDTO[] = [
+const sampleSubs: Schemas['SubscriptionDTO'][] = [
   {
     id: 10,
     user_id: 1,
@@ -103,7 +103,7 @@ describe('SubscriptionsPage', () => {
 
   it('renders Unlimited pill without empty progressbar, always-visible inline filters with no Filters toggle, and conditional Reset', async () => {
     const user = userEvent.setup({ delay: null });
-    const unlimitedSub: SubscriptionDTO = {
+    const unlimitedSub: Schemas['SubscriptionDTO'] = {
       ...sampleSubs[0]!,
       id: 12,
       name: 'phone-unlimited',
@@ -136,7 +136,7 @@ describe('SubscriptionsPage', () => {
   });
 
   it('renders Online IPs multi-chip list for 0, 1, and multiple simultaneous IPs with +N overflow badge', async () => {
-    const subsWithIps: SubscriptionDTO[] = [
+    const subsWithIps: Schemas['SubscriptionDTO'][] = [
       { ...sampleSubs[0]!, id: 101, name: 'sub-offline', connected_ip: null },
       { ...sampleSubs[0]!, id: 102, name: 'sub-single', connected_ip: '192.0.2.84' },
       {
@@ -205,7 +205,7 @@ describe('SubscriptionsPage', () => {
 
   it('syncs search input when ?search= changes externally while preserving local typing with spaces', async () => {
     const user = userEvent.setup({ delay: null });
-    const multiSubs: SubscriptionDTO[] = [
+    const multiSubs: Schemas['SubscriptionDTO'][] = [
       ...sampleSubs,
       {
         ...sampleSubs[0]!,
@@ -255,7 +255,7 @@ describe('SubscriptionsPage', () => {
 
   it('renders SubscriptionChainsBadge with 0-chain pill, direct chain links, and +more overflow popover', async () => {
     const user = userEvent.setup({ delay: null });
-    const subsWithChains: SubscriptionDTO[] = [
+    const subsWithChains: Schemas['SubscriptionDTO'][] = [
       { ...sampleSubs[0]!, id: 201, name: 'sub-unbound', chain_ids: [], chains: [] },
       {
         ...sampleSubs[0]!,

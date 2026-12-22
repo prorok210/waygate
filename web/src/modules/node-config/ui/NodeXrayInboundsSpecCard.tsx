@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { ChainDTO, ClientInboundDescriptor, NodeDTO, XrayClientInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Chevron, NavChains, Pill, isInteractiveDescendant } from '@/common/ui';
 import { useI18n, type TranslateFn } from '@/i18n';
@@ -17,20 +17,20 @@ import { SpecCard } from './NodeCoreReadOnlyParts';
 import { NodeXrayInboundDetailDrawer } from './NodeXrayInboundDetailDrawer';
 
 export interface NodeXrayInboundsSpecCardProps {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   coreConfig?: Record<string, unknown>;
-  chains?: readonly ChainDTO[];
-  nodes?: readonly NodeDTO[];
+  chains?: readonly Schemas['ChainDTO'][];
+  nodes?: readonly Schemas['NodeDTO'][];
 }
 
 const GRID_COLS_CLASS =
   'md:grid-cols-[minmax(150px,1.25fr)_72px_92px_minmax(130px,1.05fr)_minmax(150px,1.3fr)_minmax(145px,1.1fr)_32px]';
 
 function buildInboundTableRow(params: {
-  ib: ClientInboundDescriptor;
+  ib: Schemas['ClientInboundDescriptor'];
   primaryValues: XrayResolvedConfig;
-  namedCfg?: XrayClientInboundConfig;
-  node: NodeDTO;
+  namedCfg?: Schemas['XrayClientInboundConfig'];
+  node: Schemas['NodeDTO'];
   t: TranslateFn;
 }): {
   secMode: string;
@@ -94,7 +94,7 @@ export function NodeXrayInboundsSpecCard({
   const inbounds = useMemo(() => getNodeClientInbounds(node), [node]);
   const primaryValues = useMemo(() => resolveXrayFormValues(node, effectiveConfig), [node, effectiveConfig]);
   const namedConfigByTag = useMemo(() => {
-    const map = new Map<string, XrayClientInboundConfig>();
+    const map = new Map<string, Schemas['XrayClientInboundConfig']>();
     for (const cfg of parseXrayClientInbounds(effectiveConfig)) {
       if (cfg.tag) map.set(cfg.tag, cfg);
     }

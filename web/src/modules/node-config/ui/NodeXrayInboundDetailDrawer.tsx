@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { ChainDTO, ClientInboundDescriptor, NodeDTO, XrayClientInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatHostPort } from '@/common/format';
 import { Drawer, NavChains, Pill } from '@/common/ui';
@@ -16,12 +16,12 @@ import { CopyableSpecValue, SpecRow } from './NodeCoreReadOnlyParts';
 export interface NodeXrayInboundDetailDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  inbound: ClientInboundDescriptor | null;
+  inbound: Schemas['ClientInboundDescriptor'] | null;
   primaryValues: XrayResolvedConfig;
-  namedCfg?: XrayClientInboundConfig;
-  boundChains: readonly ChainDTO[];
-  node: NodeDTO;
-  nodes: readonly NodeDTO[];
+  namedCfg?: Schemas['XrayClientInboundConfig'];
+  boundChains: readonly Schemas['ChainDTO'][];
+  node: Schemas['NodeDTO'];
+  nodes: readonly Schemas['NodeDTO'][];
 }
 
 function formatEndpoint(host: string, port?: number): string {
@@ -34,7 +34,7 @@ function formatEndpoint(host: string, port?: number): string {
 
 function formatSplitLabel(
   dl: XraySplitDownloadValues,
-  nodes: readonly NodeDTO[],
+  nodes: readonly Schemas['NodeDTO'][],
   t: TranslateFn,
 ): string | null {
   if (!dl.enabled) return null;

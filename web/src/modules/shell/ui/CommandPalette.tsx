@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import type { AdminRole } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
 import { CloseButton, Dialog, Plus, Search } from '@/common/ui';
@@ -15,7 +15,7 @@ export type { CommandPaletteAction, CommandPaletteEntity };
 export interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  adminRole?: AdminRole | null;
+  adminRole?: Schemas['AdminRole'] | null;
   entities?: CommandPaletteEntity[];
   quickActions?: CommandPaletteAction[];
   loading?: boolean;
@@ -74,7 +74,7 @@ function CommandPaletteBody({
               id: 'action-add-provider',
               label: t('nav.commandActionAddProvider'),
               subtitle: t('nav.commandActionAddProviderSub'),
-              onSelect: () => void navigate({ to: '/providers/new' }),
+              onSelect: () => void navigate({ to: '/settings', search: { tab: 'dns', action: 'new' } }),
             },
             {
               id: 'action-create-chain',

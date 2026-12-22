@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
-import type { MetricPointDTO, NodeDTO, TimeseriesRange } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { metricsQueries } from '../api/metrics.queries';
 import { aggregateClusterTimeseries, extractOverviewTelemetrySeries } from '../model/telemetrySeries';
@@ -8,10 +8,10 @@ import type { TelemetryMetricKey } from '../model/telemetrySeries';
 
 export type TelemetryTarget = 'all' | number;
 
-export function useOverviewTelemetry(nodes: readonly NodeDTO[]) {
+export function useOverviewTelemetry(nodes: readonly Schemas['NodeDTO'][]) {
   const { t } = useI18n();
   const [activeMetric, setActiveMetric] = useState<TelemetryMetricKey>('throughput');
-  const [range, setRange] = useState<TimeseriesRange>('1h');
+  const [range, setRange] = useState<Schemas['TimeseriesRange']>('1h');
   const [selectedTarget, setSelectedTarget] = useState<TelemetryTarget>('all');
 
   const effectiveTarget = useMemo<TelemetryTarget | null>(() => {
@@ -30,10 +30,10 @@ export function useOverviewTelemetry(nodes: readonly NodeDTO[]) {
     queries: targetNodeIds.map((nodeId) => metricsQueries.timeseries(nodeId, range)),
   });
 
-  const rawTimeseriesPoints = useMemo<readonly MetricPointDTO[]>(() => {
+  const rawTimeseriesPoints = useMemo<readonly Schemas['MetricPointDTO'][]>(() => {
     if (effectiveTarget === null) return [];
     if (effectiveTarget === 'all') {
-      const series: (readonly MetricPointDTO[])[] = [];
+      const series: (readonly Schemas['MetricPointDTO'][])[] = [];
       for (const query of timeseriesQueries) {
         if (query.data?.points && query.data.points.length > 0) {
           series.push(query.data.points);

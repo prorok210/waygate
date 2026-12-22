@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { FormEvent } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { AlertMutePreset } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { alertsMutations } from '../api/alerts.mutations';
@@ -123,7 +123,7 @@ export function useMuteForm({ initialRuleId, initialNodeId, onClose }: UseMuteFo
     }
   };
 
-  const setPreset = (next: AlertMutePreset) => {
+  const setPreset = (next: Schemas['AlertMutePreset']) => {
     form.setFieldValue('preset', next);
     clearCustomErrors();
   };

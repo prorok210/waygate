@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -46,7 +46,7 @@ export interface LiveFleetListProps {
   busyActions: Readonly<Record<number, 'sync' | 'restart'>>;
   rowErrors: Readonly<Record<number, string>>;
   onSyncNode: (nodeId: number) => void;
-  onRequestRestart: (node: NodeDTO) => void;
+  onRequestRestart: (node: Schemas['NodeDTO']) => void;
   error?: string | null;
   onRetry?: () => void;
   className?: string;

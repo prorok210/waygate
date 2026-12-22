@@ -1,4 +1,4 @@
-import type { ChainDTO, NodeDTO, NodeSubscriptionPreviewsDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 const SAMPLE_PREVIEW_UUID = '00000000-0000-4000-8000-000000000001';
 
@@ -20,8 +20,8 @@ function asRec(v: unknown): Record<string, unknown> {
 
 function buildMockDownloadSettings(
   coreConfig: Record<string, unknown>,
-  node: NodeDTO,
-  allNodes: readonly NodeDTO[],
+  node: Schemas['NodeDTO'],
+  allNodes: readonly Schemas['NodeDTO'][],
 ): Record<string, unknown> | undefined {
   const dl = asRec(coreConfig.xhttp_download);
   if (dl.enabled !== true) return undefined;
@@ -92,13 +92,13 @@ function buildMockDownloadSettings(
 }
 
 export function buildMockNodeSubscriptionPreviews(
-  node: NodeDTO,
+  node: Schemas['NodeDTO'],
   coreType: string,
   configMode: string,
   coreConfig: Record<string, unknown>,
-  allNodes: readonly NodeDTO[],
-  chains: readonly ChainDTO[] = [],
-): NodeSubscriptionPreviewsDTO | undefined {
+  allNodes: readonly Schemas['NodeDTO'][],
+  chains: readonly Schemas['ChainDTO'][] = [],
+): Schemas['NodeSubscriptionPreviewsDTO'] | undefined {
   if (configMode === 'raw') return undefined;
   if (coreType === 'singbox') {
     const inbounds = Array.isArray(coreConfig.client_inbounds) ? coreConfig.client_inbounds : [];

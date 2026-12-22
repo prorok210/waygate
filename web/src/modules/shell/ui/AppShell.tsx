@@ -2,7 +2,7 @@ import { useCallback, useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { SSEConnectionState } from '@/api/sseClient';
-import type { AdminIdentity, AlertEventDTO, AlertMuteDTO, ClusterPendingChangesResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { InlineAlertBanner } from '@/common/ui';
 import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -23,21 +23,21 @@ import { NotificationsDrawer } from './NotificationsDrawer';
 import { TopPillNavBar } from './TopPillNavBar';
 
 export interface AppShellProps {
-  admin: AdminIdentity | null;
+  admin: Schemas['AdminIdentity'] | null;
   sseState: SSEConnectionState;
   ssePaused?: boolean;
   onTogglePauseSSE?: () => void;
   onReconnectSSE: () => void;
-  firingAlerts?: AlertEventDTO[];
-  activeMutes?: AlertMuteDTO[];
-  onMuteAlert1h?: (alertEvent: AlertEventDTO) => void;
-  onInspectAlert?: (alertEvent: AlertEventDTO) => void;
+  firingAlerts?: Schemas['AlertEventDTO'][];
+  activeMutes?: Schemas['AlertMuteDTO'][];
+  onMuteAlert1h?: (alertEvent: Schemas['AlertEventDTO']) => void;
+  onInspectAlert?: (alertEvent: Schemas['AlertEventDTO']) => void;
   onSignOut: () => void;
   commandEntities?: CommandPaletteEntity[];
   commandActions?: CommandPaletteAction[];
   defaultSidebarExpanded?: boolean;
   liveSync?: boolean;
-  pendingChanges?: ClusterPendingChangesResponse | null;
+  pendingChanges?: Schemas['ClusterPendingChangesResponse'] | null;
   onToast?: (input: ToastInput) => void;
   children: ReactNode;
 }

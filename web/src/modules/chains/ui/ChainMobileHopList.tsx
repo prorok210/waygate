@@ -1,11 +1,5 @@
 import { Fragment, useMemo } from 'react';
-import type {
-  ChainHopKind,
-  ChainHopTransitFamily,
-  ChainProbeResultDTO,
-  GatewayDTO,
-  NodeDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Chevron, CloseIcon, Pill, Select, StatusCrit } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -32,9 +26,9 @@ import { MobileEdgeConnector, MobileEgressCard, MobileEntryCard } from './ChainM
 export interface ChainMobileHopListProps {
   draft: ChainDraft;
   analysis: GraphAnalysis;
-  nodes: NodeDTO[];
-  gateways: GatewayDTO[];
-  probeResult: ChainProbeResultDTO | null;
+  nodes: Schemas['NodeDTO'][];
+  gateways: Schemas['GatewayDTO'][];
+  probeResult: Schemas['ChainProbeResultDTO'] | null;
   probing: boolean;
   entryDisplay: string;
   entryTooltip: string;
@@ -149,7 +143,7 @@ export function ChainMobileHopList({
           transitFamily: hop.transitFamily,
         });
 
-        const handleKindChange = (nextKind: ChainHopKind) => {
+        const handleKindChange = (nextKind: Schemas['ChainHopKind']) => {
           if (idx === 0 || nextKind === hop.kind) return;
           onHopChange(idx, buildHopAfterKindChange(hop, nextKind, nodeOptions, gatewayOptions));
         };
@@ -291,7 +285,7 @@ export function ChainMobileHopList({
                       onValueChange={(nextVal) =>
                         onHopChange(idx, {
                           ...hop,
-                          transitFamily: nextVal as ChainHopTransitFamily,
+                          transitFamily: nextVal as Schemas['ChainHopTransitFamily'],
                           transitInboundTag: nextVal === 'wg0' ? '' : hop.transitInboundTag,
                           fallbackTransitInboundTag: nextVal === 'wg0' ? '' : hop.fallbackTransitInboundTag,
                         })

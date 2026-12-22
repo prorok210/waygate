@@ -1,11 +1,11 @@
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { CoreHaproxy, CoreSingbox, CoreXray, LiveDot, StatusBadge, StatusMuted } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getNodeCoreStatus } from '../model/nodeValidation';
 
 export interface NodeCoreStatusCellProps {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   layout?: 'cell' | 'inline';
 }
 

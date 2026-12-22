@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { NodeDTO, NodeListResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
@@ -17,8 +17,8 @@ export interface QuickCreateTransitInput {
 }
 
 export interface UseQuickCreateTransitInboundParams {
-  nodesById: ReadonlyMap<number, NodeDTO>;
-  onCreated?: (result: { node: NodeDTO; tag: string; transport: string; port: number }) => void;
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>;
+  onCreated?: (result: { node: Schemas['NodeDTO']; tag: string; transport: string; port: number }) => void;
 }
 
 export function useQuickCreateTransitInbound({ nodesById, onCreated }: UseQuickCreateTransitInboundParams) {
@@ -44,7 +44,7 @@ export function useQuickCreateTransitInbound({ nodesById, onCreated }: UseQuickC
     },
     onSuccess: ({ updated, inbound, nodeName }) => {
       const savedNode = updated.node;
-      queryClient.setQueriesData<NodeListResponse>({ queryKey: nodesKeys.all() }, (prev) => {
+      queryClient.setQueriesData<Schemas['NodeListResponse']>({ queryKey: nodesKeys.all() }, (prev) => {
         if (!prev || !Array.isArray(prev.items)) return prev;
         return {
           ...prev,

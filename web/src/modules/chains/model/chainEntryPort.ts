@@ -1,4 +1,4 @@
-import type { ChainHopKind, ChainHopTransitFamily, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { getNodeCoreType, parseHAProxyCoreConfig } from './chainDraft';
 import { resolveNodeClientInbound } from './clientInboundValidation';
 import { resolveEffectiveNodeTransitInbound } from './transitInboundValidation';
@@ -11,7 +11,7 @@ export type ChainEntryPortSource = 'custom' | 'xray_default' | 'haproxy_default'
 
 export interface EntryHopLike {
   hop_order?: number;
-  kind: ChainHopKind;
+  kind: Schemas['ChainHopKind'];
   node_id?: number | null;
   nodeId?: number | null;
 }
@@ -19,7 +19,7 @@ export interface EntryHopLike {
 export interface ResolveChainEntryPortInput {
   entryPort: number;
   hops: readonly EntryHopLike[];
-  nodesById: ReadonlyMap<number, NodeDTO>;
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>;
   clientInboundTag?: string;
 }
 
@@ -31,14 +31,14 @@ export interface ChainEntryPortInfo {
 }
 
 export interface ResolveHopDisplayPortInput {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   hopIndex: number;
   entryPort: number;
   role?: 'entry_relay' | 'client_termination' | 'egress';
   clientInboundTag?: string;
   transitInboundTag?: string;
-  prevNode?: NodeDTO;
-  transitFamily?: ChainHopTransitFamily;
+  prevNode?: Schemas['NodeDTO'];
+  transitFamily?: Schemas['ChainHopTransitFamily'];
 }
 
 export interface HopDisplayPortInfo {
@@ -207,15 +207,15 @@ export function resolveHopDisplayPort({
 }
 
 export interface FormatHopMetadataLineInput {
-  selectedNode?: NodeDTO;
-  selectedGateway?: GatewayDTO;
+  selectedNode?: Schemas['NodeDTO'];
+  selectedGateway?: Schemas['GatewayDTO'];
   hopIndex: number;
   entryPort: number;
   role?: 'entry_relay' | 'client_termination' | 'egress';
   clientInboundTag?: string;
   transitInboundTag?: string;
-  prevNode?: NodeDTO;
-  transitFamily?: ChainHopTransitFamily;
+  prevNode?: Schemas['NodeDTO'];
+  transitFamily?: Schemas['ChainHopTransitFamily'];
 }
 
 /**

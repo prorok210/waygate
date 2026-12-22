@@ -1,6 +1,6 @@
 import { useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
-import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { BentoDrillButton } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -15,11 +15,11 @@ import type { PatchbayHopSpec } from './WrappingPatchbay';
 import { WrappingPatchbay } from './WrappingPatchbay';
 
 export interface TransitPatchbayProps {
-  chain?: ChainDTO | null;
+  chain?: Schemas['ChainDTO'] | null;
   draft?: ChainDraft | null;
-  nodes: NodeDTO[];
-  gateways: GatewayDTO[];
-  probeResult?: ChainProbeResultDTO | null;
+  nodes: Schemas['NodeDTO'][];
+  gateways: Schemas['GatewayDTO'][];
+  probeResult?: Schemas['ChainProbeResultDTO'] | null;
   analysis?: GraphAnalysis;
   title?: string;
   headerAction?: ReactNode;

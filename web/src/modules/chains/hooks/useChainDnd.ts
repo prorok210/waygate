@@ -16,7 +16,7 @@ import {
   useSensors,
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
-import type { ChainHopKind, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainDraft } from '../model/chainDraft';
 import {
   CANVAS_DROPZONE_ID,
@@ -144,9 +144,9 @@ const DND_MEASURING = {
 
 export interface UseChainDndParams {
   draft: ChainDraft;
-  nodesById: ReadonlyMap<number, NodeDTO>;
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>;
   onReorderHops: (fromIdx: number, toIdx: number) => void;
-  onInsertCatalogResource: (kind: ChainHopKind, id: number, insertAt?: number) => void;
+  onInsertCatalogResource: (kind: Schemas['ChainHopKind'], id: number, insertAt?: number) => void;
 }
 
 export function useChainDnd({ draft, nodesById, onReorderHops, onInsertCatalogResource }: UseChainDndParams) {

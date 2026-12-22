@@ -1,4 +1,4 @@
-import type { SubscriptionPagePreviewResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatApiError } from '@/common/formatApiError';
 import { InlineAlertBanner, SegmentedControl, Skeleton } from '@/common/ui';
@@ -7,7 +7,7 @@ import type { PreviewViewport } from '../hooks/useSubPagePreview';
 import { stripPreviewScripts } from '../model/stripPreviewScripts';
 
 export interface SubPagePreviewPaneProps {
-  preview: SubscriptionPagePreviewResponse | null;
+  preview: Schemas['SubscriptionPagePreviewResponse'] | null;
   loading: boolean;
   error: { code?: string; message: string } | null;
   viewport: PreviewViewport;

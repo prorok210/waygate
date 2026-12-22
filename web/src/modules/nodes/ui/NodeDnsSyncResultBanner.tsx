@@ -1,17 +1,17 @@
-import type { NodeDNSRecordChangeAction, NodeDNSSyncResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, CloseIcon, InlineAlertBanner, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { formatDnsSyncTtlLabel, isCloudflareDnsKind, summarizeDnsSyncChanges } from '../model/dnsSync';
 
 export interface NodeDnsSyncResultBannerProps {
-  result: NodeDNSSyncResponse | null;
+  result: Schemas['NodeDNSSyncResponse'] | null;
   error: string | null;
   retrying?: boolean;
   onRetry?: () => void;
   onDismiss: () => void;
 }
 
-const ACTION_TONE: Record<NodeDNSRecordChangeAction, 'ok' | 'info' | 'muted'> = {
+const ACTION_TONE: Record<Schemas['NodeDNSRecordChangeAction'], 'ok' | 'info' | 'muted'> = {
   created: 'ok',
   updated: 'info',
   unchanged: 'muted',

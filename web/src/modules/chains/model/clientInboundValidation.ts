@@ -1,4 +1,4 @@
-import type { ChainDTO, ClientInboundDescriptor, NodeDTO, XraySecurityMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainDraft, GraphValidationIssue } from './chainDraft';
 import {
   getEffectiveNodeSNI,
@@ -12,7 +12,7 @@ import {
 const DEFAULT_PUBLIC_PORT = 443;
 const DEFAULT_DIRECT_PORT = 8443;
 
-function normalizeSecurityMode(raw: unknown): XraySecurityMode {
+function normalizeSecurityMode(raw: unknown): Schemas['XraySecurityMode'] {
   const s = typeof raw === 'string' ? raw.trim().toLowerCase() : 'reality';
   if (s === 'tls' || s === 'none') return s;
   return 'reality';
@@ -26,7 +26,9 @@ function readOptionalPositiveInt(val: unknown): number | undefined {
  * Synthesizes a fallback primary ClientInboundDescriptor when a NodeDTO
  * (for example in legacy test fixtures) omits `client_inbounds`.
  */
-export function synthesizePrimaryInboundDescriptor(node: NodeDTO): ClientInboundDescriptor {
+export function synthesizePrimaryInboundDescriptor(
+  node: Schemas['NodeDTO'],
+): Schemas['ClientInboundDescriptor'] {
   const cfg = node.core_config ?? {};
   const securityMode = normalizeSecurityMode(cfg.security_mode);
   const behindSniMux = Boolean(node.behind_sni_mux || node.exit_sni_mux || cfg.exit_sni_mux === true);
@@ -87,7 +89,9 @@ export function synthesizePrimaryInboundDescriptor(node: NodeDTO): ClientInbound
  * Returns the list of client inbound descriptors available on a node.
  * Non-terminating (`haproxy`, `none`) nodes return an empty list.
  */
-export function getNodeClientInbounds(node: NodeDTO | null | undefined): ClientInboundDescriptor[] {
+export function getNodeClientInbounds(
+  node: Schemas['NodeDTO'] | null | undefined,
+): Schemas['ClientInboundDescriptor'][] {
   if (!node || !isNodeCoreConfiguredForChain(node)) {
     return [];
   }
@@ -114,9 +118,9 @@ export function getNodeClientInbounds(node: NodeDTO | null | undefined): ClientI
  * Returns `null` when the node does not expose client inbounds or the named tag does not exist.
  */
 export function resolveNodeClientInbound(
-  node: NodeDTO | null | undefined,
+  node: Schemas['NodeDTO'] | null | undefined,
   tag?: string | null,
-): ClientInboundDescriptor | null {
+): Schemas['ClientInboundDescriptor'] | null {
   const inbounds = getNodeClientInbounds(node);
   if (inbounds.length === 0) return null;
   const trimmed = (tag ?? '').trim();
@@ -129,7 +133,10 @@ export function resolveNodeClientInbound(
   return inbounds.find((ib) => ib.tag === trimmed) ?? null;
 }
 
-export function getEffectiveInboundSNI(node: NodeDTO | null | undefined, tag?: string | null): string {
+export function getEffectiveInboundSNI(
+  node: Schemas['NodeDTO'] | null | undefined,
+  tag?: string | null,
+): string {
   if (!node) return '';
   const trimmed = (tag ?? '').trim();
   const inbound = resolveNodeClientInbound(node, trimmed);
@@ -139,7 +146,7 @@ export function getEffectiveInboundSNI(node: NodeDTO | null | undefined, tag?: s
   return trimmed ? '' : getEffectiveNodeSNI(node);
 }
 
-function formatL4UnsupportedReason(inbound: ClientInboundDescriptor): string {
+function formatL4UnsupportedReason(inbound: Schemas['ClientInboundDescriptor']): string {
   if (inbound.behind_sni_mux) return 'behind_sni_mux';
   if ((inbound.network ?? '').trim().toLowerCase() === 'udp') {
     return inbound.protocol ? `network "udp", protocol "${inbound.protocol}"` : 'network "udp"';
@@ -148,7 +155,7 @@ function formatL4UnsupportedReason(inbound: ClientInboundDescriptor): string {
 }
 
 export function getInboundAcceptProxyProtocol(
-  node: NodeDTO | null | undefined,
+  node: Schemas['NodeDTO'] | null | undefined,
   tag: string | null | undefined,
   fallback: boolean,
 ): boolean {
@@ -166,7 +173,7 @@ export function getInboundAcceptProxyProtocol(
 
 function resolveTerminatingIdxRaw(
   hops: ReadonlyArray<{ kind: 'node' | 'gateway'; nodeId: number | null }>,
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): number {
   for (let i = 0; i < hops.length; i += 1) {
     const hop = hops[i];
@@ -182,9 +189,9 @@ function resolveTerminatingIdxRaw(
 export interface ValidateChainClientInboundParams {
   draft: ChainDraft;
   terminatingHopIdx: number;
-  terminatingNode: NodeDTO | null;
-  nodesById: ReadonlyMap<number, NodeDTO>;
-  existingChains: readonly ChainDTO[];
+  terminatingNode: Schemas['NodeDTO'] | null;
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>;
+  existingChains: readonly Schemas['ChainDTO'][];
   editingChainId?: number | null;
   issues: GraphValidationIssue[];
 }
@@ -297,9 +304,9 @@ function validateNamedInboundCoexistence(params: {
   draft: ChainDraft;
   tag: string;
   terminatingHopIdx: number;
-  terminatingNode: NodeDTO;
-  nodesById: ReadonlyMap<number, NodeDTO>;
-  existingChains: readonly ChainDTO[];
+  terminatingNode: Schemas['NodeDTO'];
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>;
+  existingChains: readonly Schemas['ChainDTO'][];
   editingChainId?: number | null;
   issues: GraphValidationIssue[];
 }): void {

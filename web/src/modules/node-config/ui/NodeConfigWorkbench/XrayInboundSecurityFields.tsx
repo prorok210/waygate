@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { NodeDTO, ProviderDTO, ProviderZoneDTO, XraySecurityMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { FormField, InlineAlertBanner, SegmentedControl, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -19,11 +19,11 @@ export interface XrayInboundSecurityFieldsProps {
   isPrimary?: boolean;
   draft: XrayClientInboundDraft;
   errors: InboundFieldErrors;
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   dnsZonesError?: string | null;
-  nodes?: readonly NodeDTO[];
+  nodes?: readonly Schemas['NodeDTO'][];
   coreConfig: Record<string, unknown>;
   onChange: (updater: (prev: XrayClientInboundDraft) => XrayClientInboundDraft) => void;
 }
@@ -70,7 +70,7 @@ export function XrayInboundSecurityFields({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
         <span className="type-table text-fg">{t('cores.xrayForm.securityModeLabel')}</span>
-        <SegmentedControl<XraySecurityMode>
+        <SegmentedControl<Schemas['XraySecurityMode']>
           aria-label={t('cores.xrayForm.securityModeAria')}
           size="md"
           className="w-fit"

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { AdminDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/modules/auth';
@@ -25,7 +25,7 @@ export interface StepUpResetFieldErrors {
 }
 
 export function useStepUpResetPassword(
-  target: AdminDTO | null,
+  target: Schemas['AdminDTO'] | null,
   onOpenChange: (open: boolean) => void,
   onInvalidField?: (field: keyof StepUpResetFieldErrors) => void,
 ) {

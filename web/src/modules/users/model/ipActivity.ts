@@ -1,17 +1,17 @@
-import type { SubscriptionDTO, SubscriptionStatus, UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { extractSubscriptionOnlineIps } from '@/modules/subscriptions';
 
 export interface UserIpActivityEntry {
   ip: string;
   subscriptionId: number | null;
   subscriptionName: string | null;
-  subscriptionStatus: SubscriptionStatus | null;
+  subscriptionStatus: Schemas['SubscriptionStatus'] | null;
 }
 
 export function groupSubscriptionsByUserId(
-  subscriptions: readonly SubscriptionDTO[],
-): Map<number, SubscriptionDTO[]> {
-  const map = new Map<number, SubscriptionDTO[]>();
+  subscriptions: readonly Schemas['SubscriptionDTO'][],
+): Map<number, Schemas['SubscriptionDTO'][]> {
+  const map = new Map<number, Schemas['SubscriptionDTO'][]>();
   for (const sub of subscriptions) {
     const existing = map.get(sub.user_id);
     if (existing) {
@@ -28,8 +28,8 @@ export function groupSubscriptionsByUserId(
  * Falls back to `user.connected_ip` when subscription-level IP attribution is not yet loaded.
  */
 export function buildUserIpActivity(
-  user: Pick<UserDTO, 'id' | 'connected_ip'>,
-  subscriptions?: readonly SubscriptionDTO[],
+  user: Pick<Schemas['UserDTO'], 'id' | 'connected_ip'>,
+  subscriptions?: readonly Schemas['SubscriptionDTO'][],
 ): UserIpActivityEntry[] {
   const entries: UserIpActivityEntry[] = [];
   const seen = new Set<string>();

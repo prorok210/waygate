@@ -1,4 +1,4 @@
-import type { NodeSubscriptionPreviewsDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ConfirmDialog, Dialog, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { DiffLine, SideBySideRow } from '../../model/configSyntax';
@@ -25,7 +25,7 @@ export interface NodeConfigWorkbenchDialogsProps {
   diffOpen: boolean;
   previewOpen: boolean;
   previewPending: boolean;
-  subscriptionPreviews: NodeSubscriptionPreviewsDTO | null;
+  subscriptionPreviews: Schemas['NodeSubscriptionPreviewsDTO'] | null;
   pendingCoreSwitchApply: boolean | null;
   resetConfirmOpen: boolean;
   savePending: boolean;

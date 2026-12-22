@@ -1,5 +1,5 @@
 import { ApiError } from '@/api/client';
-import type { NodeDNSSyncResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { nodesApi } from '../api/nodes.queries';
 import {
@@ -9,7 +9,7 @@ import {
 } from '../model/dnsSync';
 
 export interface PostSaveDnsSyncOutcome {
-  dnsSyncRes: NodeDNSSyncResponse | null;
+  dnsSyncRes: Schemas['NodeDNSSyncResponse'] | null;
   dnsSyncDesc: string | null;
   dnsSyncErr: string | null;
 }
@@ -32,7 +32,7 @@ export function getDnsSyncDisabledReasonText(
   return t(`nodes.dnsSync.disabledReasons.${key}`);
 }
 
-export function formatDnsSyncSuccessDescription(res: NodeDNSSyncResponse, t: TranslateFn): string {
+export function formatDnsSyncSuccessDescription(res: Schemas['NodeDNSSyncResponse'], t: TranslateFn): string {
   const counts = summarizeDnsSyncChanges(res.changes);
   return t('nodes.dnsSync.toastSuccessDesc', {
     domain: res.domain,

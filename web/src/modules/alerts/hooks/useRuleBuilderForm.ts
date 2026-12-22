@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { FormEvent } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { AlertRuleDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { alertsMutations } from '../api/alerts.mutations';
@@ -17,7 +17,7 @@ import type { AlertRuleFormErrorCode } from '../model/alertForm.schema';
 import { ALERT_METRIC_OPTIONS, extractAlertApiError } from '../model/alertMetadata';
 
 export interface UseRuleBuilderFormOptions {
-  rule: AlertRuleDTO | null;
+  rule: Schemas['AlertRuleDTO'] | null;
   onClose: () => void;
 }
 

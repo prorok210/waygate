@@ -1,4 +1,4 @@
-import type { SessionInfoDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatDateTime } from '@/common/format';
 import { Button, ConfirmDialog, DataTable, EmptyState, NavAccount, StatusBadge } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
@@ -11,7 +11,7 @@ export function SessionsTab() {
   const tableLabels = useDataTableLabels();
   const state = useSessionsTab();
 
-  const columns: DataTableColumn<SessionInfoDTO>[] = [
+  const columns: DataTableColumn<Schemas['SessionInfoDTO']>[] = [
     {
       key: 'client',
       header: t('account.sessions.columns.client'),
@@ -86,7 +86,7 @@ export function SessionsTab() {
     },
   ];
 
-  const renderMobileCard = (row: SessionInfoDTO) => (
+  const renderMobileCard = (row: Schemas['SessionInfoDTO']) => (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-start justify-between gap-2">
         <span

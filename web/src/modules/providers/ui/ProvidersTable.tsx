@@ -1,4 +1,4 @@
-import type { NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import {
   Button,
@@ -19,11 +19,11 @@ import { ProviderBoundNodesCell } from './ProviderBoundNodesCell';
 import { ProviderLogo } from './ProviderLogo';
 
 export interface ProvidersTableProps {
-  providers: ProviderDTO[];
-  descriptorByKind: ReadonlyMap<string, ProviderDescriptorDTO>;
+  providers: Schemas['ProviderDTO'][];
+  descriptorByKind: ReadonlyMap<string, Schemas['ProviderDescriptorDTO']>;
   catalogLoading?: boolean;
   catalogError?: boolean;
-  boundNodesByProvider: ReadonlyMap<number, NodeDTO[]>;
+  boundNodesByProvider: ReadonlyMap<number, Schemas['NodeDTO'][]>;
   testingIds?: ReadonlySet<number>;
   testStatesById?: Readonly<Record<number, ProviderConnectionTestState>>;
   search: string;
@@ -32,17 +32,17 @@ export interface ProvidersTableProps {
   error: string | null;
   onRetry: () => void;
   onAdd: () => void;
-  onSelectNode?: (node: NodeDTO) => void;
-  onTestConnection: (provider: ProviderDTO) => void;
-  onEdit: (provider: ProviderDTO) => void;
-  onDelete: (provider: ProviderDTO) => void;
+  onSelectNode?: (node: Schemas['NodeDTO']) => void;
+  onTestConnection: (provider: Schemas['ProviderDTO']) => void;
+  onEdit: (provider: Schemas['ProviderDTO']) => void;
+  onDelete: (provider: Schemas['ProviderDTO']) => void;
 }
 
 function ProviderConnectionCell({
   provider,
   liveState,
 }: {
-  provider: ProviderDTO;
+  provider: Schemas['ProviderDTO'];
   liveState: ProviderConnectionTestState | undefined;
 }) {
   const { t } = useI18n();
@@ -93,10 +93,10 @@ export function ProvidersTable({
   const lookupDescriptor = (kind: string) =>
     descriptorByKind.get(kind) ?? descriptorByKind.get(kind.toLowerCase());
 
-  const isTestSupported = (prov: ProviderDTO) =>
+  const isTestSupported = (prov: Schemas['ProviderDTO']) =>
     catalogLoading || catalogError || Boolean(lookupDescriptor(prov.kind));
 
-  const columns: DataTableColumn<ProviderDTO>[] = [
+  const columns: DataTableColumn<Schemas['ProviderDTO']>[] = [
     {
       key: 'name',
       header: t('providers.colProvider'),
@@ -172,7 +172,7 @@ export function ProvidersTable({
     },
   ];
 
-  const renderMobileCard = (prov: ProviderDTO) => {
+  const renderMobileCard = (prov: Schemas['ProviderDTO']) => {
     const desc = lookupDescriptor(prov.kind);
     const bound = boundNodesByProvider.get(prov.id) ?? [];
     const testState = resolveProviderConnectionState(prov, testStatesById?.[prov.id]);

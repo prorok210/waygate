@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { MetricPointDTO, NodeDTO, NodeMetricSummaryDTO, SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   buildSortedFleetRows,
   computeFleetAggregates,
@@ -51,7 +51,9 @@ function makeNode(overrides: Partial<NodeWithOptionalApplyError> = {}): NodeWith
   };
 }
 
-function makeMetric(overrides: Partial<NodeMetricSummaryDTO> = {}): NodeMetricSummaryDTO {
+function makeMetric(
+  overrides: Partial<Schemas['NodeMetricSummaryDTO']> = {},
+): Schemas['NodeMetricSummaryDTO'] {
   return {
     node_id: 1,
     name: 'edge-eu-01',
@@ -122,22 +124,22 @@ describe('fleetStatus (C1 truth invariants)', () => {
   });
 
   it('excludes disabled nodes from Needs Attention and sorts attention nodes to the top', () => {
-    const healthy: NodeDTO = makeNode({ id: 1, name: 'alpha-healthy' });
-    const disabled: NodeDTO = makeNode({
+    const healthy: Schemas['NodeDTO'] = makeNode({ id: 1, name: 'alpha-healthy' });
+    const disabled: Schemas['NodeDTO'] = makeNode({
       id: 2,
       name: 'beta-disabled',
       enabled: false,
       last_error: 'old err',
     });
-    const degraded: NodeDTO = makeNode({
+    const degraded: Schemas['NodeDTO'] = makeNode({
       id: 3,
       name: 'zeta-degraded',
       last_error: 'agent health timed out',
     });
-    const unreachable: NodeDTO = makeNode({ id: 4, name: 'omega-down' });
-    const pending: NodeDTO = makeNode({ id: 5, name: 'delta-pending', last_seen_at: null });
+    const unreachable: Schemas['NodeDTO'] = makeNode({ id: 4, name: 'omega-down' });
+    const pending: Schemas['NodeDTO'] = makeNode({ id: 5, name: 'delta-pending', last_seen_at: null });
 
-    const metrics = new Map<number, NodeMetricSummaryDTO>([
+    const metrics = new Map<number, Schemas['NodeMetricSummaryDTO']>([
       [1, makeMetric({ node_id: 1, xray_up: true })],
       [3, makeMetric({ node_id: 3, xray_up: true })],
       [4, makeMetric({ node_id: 4, xray_up: false })],
@@ -188,7 +190,7 @@ describe('fleetStatus (C1 truth invariants)', () => {
       core_running: false,
       last_error: 'agent heartbeat timeout',
     });
-    const metrics = new Map<number, NodeMetricSummaryDTO>([
+    const metrics = new Map<number, Schemas['NodeMetricSummaryDTO']>([
       [10, makeMetric({ node_id: 10, name: 'standby-fi-04', xray_up: false, last_error: '' })],
       [11, makeMetric({ node_id: 11, name: 'standby-err-05', xray_up: false, last_error: '' })],
     ]);
@@ -272,7 +274,7 @@ describe('fleetStatus (C1 truth invariants)', () => {
 });
 
 describe('telemetrySeries', () => {
-  const SAMPLE_POINTS: MetricPointDTO[] = [
+  const SAMPLE_POINTS: Schemas['MetricPointDTO'][] = [
     {
       ts: 1733074800,
       cpu_pct: 22.4,
@@ -327,7 +329,7 @@ describe('telemetrySeries', () => {
   });
 });
 
-function makeSub(overrides: Partial<SubscriptionDTO> = {}): SubscriptionDTO {
+function makeSub(overrides: Partial<Schemas['SubscriptionDTO']> = {}): Schemas['SubscriptionDTO'] {
   return {
     id: 1,
     user_id: 10,

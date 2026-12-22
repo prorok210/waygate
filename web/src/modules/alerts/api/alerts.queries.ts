@@ -2,15 +2,15 @@ import { queryOptions } from '@tanstack/react-query';
 import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
 import { alertsKeys, type AlertEventsListParams } from '@/api/queryKeys';
-import type { CreateAlertMuteRequest, CreateAlertRuleRequest, PatchAlertRuleRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export { alertsKeys, type AlertEventsListParams };
 
 export const alertsApi = {
   listRules: (options?: RequestOptions) => unwrapOpenApi(openapiClient.GET('/api/v1/alerts/rules', options)),
-  createRule: (body: CreateAlertRuleRequest) =>
+  createRule: (body: Schemas['CreateAlertRuleRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/alerts/rules', { body })),
-  patchRule: (id: number, patch: PatchAlertRuleRequest) =>
+  patchRule: (id: number, patch: Schemas['PatchAlertRuleRequest']) =>
     unwrapOpenApi(
       openapiClient.PATCH('/api/v1/alerts/rules/{id}', {
         params: { path: { id } },
@@ -31,7 +31,7 @@ export const alertsApi = {
       }),
     ),
   listMutes: (options?: RequestOptions) => unwrapOpenApi(openapiClient.GET('/api/v1/alerts/mutes', options)),
-  createMute: (body: CreateAlertMuteRequest) =>
+  createMute: (body: Schemas['CreateAlertMuteRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/alerts/mutes', { body })),
   removeMute: (id: number) =>
     unwrapOpenApi(openapiClient.DELETE('/api/v1/alerts/mutes/{id}', { params: { path: { id } } })),

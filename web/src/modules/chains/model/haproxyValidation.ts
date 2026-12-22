@@ -1,4 +1,4 @@
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainDraft, GraphValidationIssue } from './chainDraft';
 import {
   getNodeCoreType,
@@ -10,7 +10,7 @@ import { getEffectiveInboundSNI, getInboundAcceptProxyProtocol } from './clientI
 
 export function resolveTerminatingHopIdx(
   hops: ReadonlyArray<{ kind: 'node' | 'gateway'; nodeId: number | null }>,
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): number {
   for (let i = 0; i < hops.length; i += 1) {
     const hop = hops[i];
@@ -25,9 +25,9 @@ export function resolveTerminatingHopIdx(
 
 export function validateHAProxySharedPorts(
   draft: ChainDraft,
-  terminatingNode: NodeDTO,
-  nodesById: ReadonlyMap<number, NodeDTO>,
-  existingChains: readonly ChainDTO[],
+  terminatingNode: Schemas['NodeDTO'],
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
+  existingChains: readonly Schemas['ChainDTO'][],
   editingChainId: number | null | undefined,
   issues: GraphValidationIssue[],
 ): void {

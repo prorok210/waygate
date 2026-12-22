@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { ChainDTO, NodeConfigSnapshotDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -16,10 +16,10 @@ function truncateMiddle(value: string, head = 16, tail = 6): string {
 }
 
 export interface NodeSingboxSpecViewProps {
-  node: NodeDTO;
-  snapshot?: NodeConfigSnapshotDTO;
-  chains?: readonly ChainDTO[];
-  nodes?: readonly NodeDTO[];
+  node: Schemas['NodeDTO'];
+  snapshot?: Schemas['NodeConfigSnapshotDTO'];
+  chains?: readonly Schemas['ChainDTO'][];
+  nodes?: readonly Schemas['NodeDTO'][];
 }
 
 export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }: NodeSingboxSpecViewProps) {

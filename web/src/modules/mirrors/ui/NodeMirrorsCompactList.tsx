@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   DropdownMenuContent,
@@ -14,7 +14,7 @@ import { type MirrorRecordDTO, mirrorsQueries } from '../api/mirrors.queries';
 import { getMirrorCertExpiryStatus } from '../model/mirrorValidation';
 
 export interface NodeMirrorsCompactListProps {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   onAddMirror: () => void;
   onEditMirror: (mirror: MirrorRecordDTO) => void;
 }

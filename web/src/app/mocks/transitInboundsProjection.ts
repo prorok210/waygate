@@ -1,4 +1,4 @@
-import type { NodeDTO, TransitInboundDescriptor, XraySecurityMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 function asStr(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
@@ -8,7 +8,7 @@ function asPosInt(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.trunc(v) : undefined;
 }
 
-function normalizeSecMode(raw: unknown): XraySecurityMode {
+function normalizeSecMode(raw: unknown): Schemas['XraySecurityMode'] {
   const s = asStr(raw, 'reality').trim().toLowerCase();
   if (s === 'tls' || s === 'none') return s;
   return 'reality';
@@ -21,7 +21,7 @@ function isDomainHost(host: string): boolean {
 }
 
 function resolveSni(
-  sec: XraySecurityMode,
+  sec: Schemas['XraySecurityMode'],
   realitySni: string,
   tlsSni: string,
   publicDomain: string,
@@ -35,7 +35,10 @@ function resolveSni(
   return realitySni || undefined;
 }
 
-function projectXrayTransitInbounds(node: NodeDTO, cfg: Record<string, unknown>): TransitInboundDescriptor[] {
+function projectXrayTransitInbounds(
+  node: Schemas['NodeDTO'],
+  cfg: Record<string, unknown>,
+): Schemas['TransitInboundDescriptor'][] {
   const primaryPort = asPosInt(cfg.transit_port) ?? node.transit_port ?? 8444;
   const primarySec = normalizeSecMode(cfg.transit_security_mode);
   const primaryTransport = asStr(cfg.transit_transport, node.transit_transport || 'xhttp')
@@ -59,7 +62,7 @@ function projectXrayTransitInbounds(node: NodeDTO, cfg: Record<string, unknown>)
         : 'dns01'
       : undefined;
 
-  const out: TransitInboundDescriptor[] = [
+  const out: Schemas['TransitInboundDescriptor'][] = [
     {
       tag: '',
       is_default: true,
@@ -134,15 +137,15 @@ function projectXrayTransitInbounds(node: NodeDTO, cfg: Record<string, unknown>)
 }
 
 function projectSingboxTransitInbounds(
-  node: NodeDTO,
+  node: Schemas['NodeDTO'],
   cfg: Record<string, unknown>,
-): TransitInboundDescriptor[] {
+): Schemas['TransitInboundDescriptor'][] {
   const primaryPort = asPosInt(cfg.transit_port) ?? node.transit_port ?? 8444;
   const primaryTransport = asStr(cfg.transit_transport, 'vision').trim().toLowerCase() || 'vision';
   const publicDomain = (node.public_domain ?? '').trim().toLowerCase();
   const primaryRealitySni = (node.reality_sni ?? '').trim();
 
-  const out: TransitInboundDescriptor[] = [
+  const out: Schemas['TransitInboundDescriptor'][] = [
     {
       tag: '',
       is_default: true,
@@ -192,7 +195,9 @@ function projectSingboxTransitInbounds(
   return out;
 }
 
-export function projectMockNodeTransitInbounds(node: NodeDTO): TransitInboundDescriptor[] {
+export function projectMockNodeTransitInbounds(
+  node: Schemas['NodeDTO'],
+): Schemas['TransitInboundDescriptor'][] {
   const coreType = (node.core_type ?? 'xray').trim().toLowerCase();
   const cfg = (node.core_config ?? {}) as Record<string, unknown>;
   if (coreType === 'xray') return projectXrayTransitInbounds(node, cfg);

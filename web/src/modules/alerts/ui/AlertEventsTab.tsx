@@ -1,13 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type {
-  AlertEventDTO,
-  AlertEventSource,
-  AlertEventState,
-  AlertMuteDTO,
-  AlertRuleDTO,
-  AlertSeverity,
-  NodeDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import {
   ArrowUpRight,
@@ -25,33 +17,33 @@ import { findMatchingMute, formatMuteUntilShort } from '../model/alertMutes';
 import { AlertEventsToolbar } from './AlertEventsToolbar';
 
 export interface AlertEventsTabProps {
-  events: AlertEventDTO[];
-  activeMutes: readonly AlertMuteDTO[];
-  nodes: readonly NodeDTO[];
-  rules: readonly AlertRuleDTO[];
+  events: Schemas['AlertEventDTO'][];
+  activeMutes: readonly Schemas['AlertMuteDTO'][];
+  nodes: readonly Schemas['NodeDTO'][];
+  rules: readonly Schemas['AlertRuleDTO'][];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
-  stateFilter: 'all' | AlertEventState;
-  severityFilter: 'all' | AlertSeverity;
-  sourceFilter: 'all' | AlertEventSource;
+  stateFilter: 'all' | Schemas['AlertEventState'];
+  severityFilter: 'all' | Schemas['AlertSeverity'];
+  sourceFilter: 'all' | Schemas['AlertEventSource'];
   nodeFilter: string;
   ruleFilter: string;
   search: string;
   eventLimit: AlertEventLimit;
-  onStateFilterChange: (next: 'all' | AlertEventState) => void;
-  onSeverityFilterChange: (next: 'all' | AlertSeverity) => void;
-  onSourceFilterChange: (next: 'all' | AlertEventSource) => void;
+  onStateFilterChange: (next: 'all' | Schemas['AlertEventState']) => void;
+  onSeverityFilterChange: (next: 'all' | Schemas['AlertSeverity']) => void;
+  onSourceFilterChange: (next: 'all' | Schemas['AlertEventSource']) => void;
   onNodeFilterChange: (next: string) => void;
   onRuleFilterChange: (next: string) => void;
   onSearchChange: (next: string) => void;
   onLimitChange: (next: AlertEventLimit) => void;
   onClearFilters: () => void;
-  onInspectEvent: (ev: AlertEventDTO) => void;
-  onMuteEvent: (ev: AlertEventDTO) => void;
+  onInspectEvent: (ev: Schemas['AlertEventDTO']) => void;
+  onMuteEvent: (ev: Schemas['AlertEventDTO']) => void;
 }
 
-function severityVariant(severity: AlertEventDTO['severity']): StatusVariant {
+function severityVariant(severity: Schemas['AlertEventDTO']['severity']): StatusVariant {
   return severity;
 }
 
@@ -93,7 +85,7 @@ export function AlertEventsTab({
     ruleFilter !== '' ||
     search.trim() !== '';
 
-  const getMutedLabel = (ev: AlertEventDTO): string | null => {
+  const getMutedLabel = (ev: Schemas['AlertEventDTO']): string | null => {
     if (ev.state !== 'firing') return null;
     const match = findMatchingMute(ev, activeMutes);
     if (!match) return null;
@@ -103,13 +95,13 @@ export function AlertEventsTab({
       : t('alerts.events.mutedUntilResolved');
   };
 
-  const getSeverityLabel = (severity: AlertEventDTO['severity']): string => {
+  const getSeverityLabel = (severity: Schemas['AlertEventDTO']['severity']): string => {
     if (severity === 'critical') return t('alerts.events.severityCritical');
     if (severity === 'warning') return t('alerts.events.severityWarning');
     return t('alerts.events.severityInfo');
   };
 
-  const columns: DataTableColumn<AlertEventDTO>[] = [
+  const columns: DataTableColumn<Schemas['AlertEventDTO']>[] = [
     {
       key: 'fired_at',
       header: t('alerts.events.colFiredAt'),

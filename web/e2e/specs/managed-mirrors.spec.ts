@@ -531,6 +531,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
         config: { api_token: 'example-cloudflare-e2e-token', zone_id: 'example-zone-001' },
       });
       await page.goto(`${isolated.baseURL}/providers`);
+      await expect(page).toHaveURL(/\/settings\?tab=dns$/);
       await expect(page.getByRole('table').getByText('cf-dns-e2e')).toBeVisible({ timeout: 10_000 });
 
       // Legacy /settings?tab=mirrors bookmark redirects cleanly to Subscriptions -> Mirrors -> Defaults & Zones

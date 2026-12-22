@@ -1,4 +1,4 @@
-import type { AlertEventSource, AlertEventState, AlertRuleDTO, AlertSeverity, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Select, TextInput } from '@/common/ui';
 import type { SelectOption } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -6,18 +6,18 @@ import { EVENT_LIMIT_OPTIONS } from '../model/alertMetadata';
 import type { AlertEventLimit } from '../model/alertMetadata';
 
 export interface AlertEventsToolbarProps {
-  nodes: readonly NodeDTO[];
-  rules: readonly AlertRuleDTO[];
-  stateFilter: 'all' | AlertEventState;
-  severityFilter: 'all' | AlertSeverity;
-  sourceFilter: 'all' | AlertEventSource;
+  nodes: readonly Schemas['NodeDTO'][];
+  rules: readonly Schemas['AlertRuleDTO'][];
+  stateFilter: 'all' | Schemas['AlertEventState'];
+  severityFilter: 'all' | Schemas['AlertSeverity'];
+  sourceFilter: 'all' | Schemas['AlertEventSource'];
   nodeFilter: string;
   ruleFilter: string;
   search: string;
   eventLimit: AlertEventLimit;
-  onStateFilterChange: (next: 'all' | AlertEventState) => void;
-  onSeverityFilterChange: (next: 'all' | AlertSeverity) => void;
-  onSourceFilterChange: (next: 'all' | AlertEventSource) => void;
+  onStateFilterChange: (next: 'all' | Schemas['AlertEventState']) => void;
+  onSeverityFilterChange: (next: 'all' | Schemas['AlertSeverity']) => void;
+  onSourceFilterChange: (next: 'all' | Schemas['AlertEventSource']) => void;
   onNodeFilterChange: (next: string) => void;
   onRuleFilterChange: (next: string) => void;
   onSearchChange: (next: string) => void;
@@ -94,7 +94,7 @@ export function AlertEventsToolbar({
         aria-label={t('alerts.events.filterStateLabel')}
         value={stateFilter}
         options={stateOptions}
-        onValueChange={(next) => onStateFilterChange(next as 'all' | AlertEventState)}
+        onValueChange={(next) => onStateFilterChange(next as 'all' | Schemas['AlertEventState'])}
         className="w-full sm:w-auto sm:min-w-[125px]"
       />
 
@@ -104,7 +104,7 @@ export function AlertEventsToolbar({
         aria-label={t('alerts.events.filterSeverityLabel')}
         value={severityFilter}
         options={severityOptions}
-        onValueChange={(next) => onSeverityFilterChange(next as 'all' | AlertSeverity)}
+        onValueChange={(next) => onSeverityFilterChange(next as 'all' | Schemas['AlertSeverity'])}
         className="w-full sm:w-auto sm:min-w-[130px]"
       />
 
@@ -114,7 +114,7 @@ export function AlertEventsToolbar({
         aria-label={t('alerts.events.filterSourceLabel')}
         value={sourceFilter}
         options={sourceOptions}
-        onValueChange={(next) => onSourceFilterChange(next as 'all' | AlertEventSource)}
+        onValueChange={(next) => onSourceFilterChange(next as 'all' | Schemas['AlertEventSource'])}
         className="w-full sm:w-auto sm:min-w-[125px]"
       />
 

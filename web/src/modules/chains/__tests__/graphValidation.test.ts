@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChainDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   type ChainDraft,
   MAX_CHAIN_HOPS,
@@ -584,7 +584,7 @@ describe('graphValidation', () => {
   });
 
   it('enforces HAProxy shared (nodeId, port) SNI uniqueness and sni_routing_mode=off conflict', () => {
-    const existingChain: ChainDTO = {
+    const existingChain: Schemas['ChainDTO'] = {
       id: 99,
       name: 'existing-ha-chain',
       label: 'Existing',
@@ -830,7 +830,7 @@ describe('graphValidation', () => {
     expect('transit_family' in reorderedCreate.hops[0]!).toBe(false);
     expect(reorderedCreate.hops[1]?.transit_family).toBe('ipv6_prefer');
 
-    const existingGatewayChain: ChainDTO = {
+    const existingGatewayChain: Schemas['ChainDTO'] = {
       id: 55,
       name: 'strict-chain',
       label: 'Strict',

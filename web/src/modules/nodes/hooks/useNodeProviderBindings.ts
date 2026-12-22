@@ -1,19 +1,19 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { NodeBoundProviderDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { providersQueries } from '@/modules/providers';
 import { useProviderZones } from './useProviderZones';
 
 export interface UseNodeProviderBindingsOptions {
   enabled: boolean;
   dnsProviderId: string;
-  fallbackDnsProvider?: NodeBoundProviderDTO | null;
+  fallbackDnsProvider?: Schemas['NodeBoundProviderDTO'] | null;
   autoLoadZones?: boolean;
 }
 
 export function providerHasDnsCapabilities(
-  provider: ProviderDTO,
-  descriptor?: ProviderDescriptorDTO,
+  provider: Schemas['ProviderDTO'],
+  descriptor?: Schemas['ProviderDescriptorDTO'],
 ): boolean {
   if (provider.category !== 'dns') {
     return false;
@@ -35,16 +35,19 @@ export function useNodeProviderBindings({
   const providersQuery = useQuery({ ...providersQueries.list(), enabled });
   const catalogQuery = useQuery({ ...providersQueries.catalog(), enabled });
 
-  const allProviders = useMemo<ProviderDTO[]>(() => providersQuery.data?.items ?? [], [providersQuery.data]);
+  const allProviders = useMemo<Schemas['ProviderDTO'][]>(
+    () => providersQuery.data?.items ?? [],
+    [providersQuery.data],
+  );
   const descriptorByKind = useMemo(() => {
-    const map = new Map<string, ProviderDescriptorDTO>();
+    const map = new Map<string, Schemas['ProviderDescriptorDTO']>();
     for (const d of catalogQuery.data?.items ?? []) {
       map.set(d.kind, d);
     }
     return map;
   }, [catalogQuery.data]);
 
-  const dnsProviders = useMemo<ProviderDTO[]>(
+  const dnsProviders = useMemo<Schemas['ProviderDTO'][]>(
     () => allProviders.filter((p) => providerHasDnsCapabilities(p, descriptorByKind.get(p.kind))),
     [allProviders, descriptorByKind],
   );

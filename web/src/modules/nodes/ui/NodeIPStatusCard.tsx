@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import type { IPCheckDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { Button, EditIcon, Probe, Refresh, StatusBadge, Switch } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface NodeIPStatusCardProps {
-  node: NodeDTO;
-  latestIpv4Check: IPCheckDTO | null;
-  latestIpv6Check: IPCheckDTO | null;
+  node: Schemas['NodeDTO'];
+  latestIpv4Check: Schemas['IPCheckDTO'] | null;
+  latestIpv6Check: Schemas['IPCheckDTO'] | null;
   runCheckPending: boolean;
   applyDetectedPending?: boolean;
   canSyncDnsAfterApply?: boolean;
@@ -68,7 +68,7 @@ export function NodeIPStatusCard({
     );
   }
 
-  const renderCheckPill = (check: IPCheckDTO | null) => {
+  const renderCheckPill = (check: Schemas['IPCheckDTO'] | null) => {
     if (!check) {
       return <StatusBadge variant="muted" label={t('nodes.ipTab.uncheckedLabel')} size="sm" />;
     }
@@ -99,7 +99,7 @@ export function NodeIPStatusCard({
     configured: string;
     detected?: string;
     drifted: boolean;
-    check: IPCheckDTO | null;
+    check: Schemas['IPCheckDTO'] | null;
   }) => {
     const { family, label, configured, detected, drifted, check } = params;
     return (

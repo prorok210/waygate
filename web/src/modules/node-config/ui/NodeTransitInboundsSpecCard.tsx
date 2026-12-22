@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -10,9 +10,9 @@ import { SpecCard } from './NodeCoreReadOnlyParts';
 
 export interface NodeTransitInboundsSpecCardProps {
   coreKind: TransitInboundCoreKind;
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   coreConfig: Record<string, unknown>;
-  chains?: readonly ChainDTO[];
+  chains?: readonly Schemas['ChainDTO'][];
 }
 
 export function NodeTransitInboundsSpecCard({

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   Copy,
@@ -17,7 +17,7 @@ import { useI18n } from '@/i18n';
 import { resolveInstalledCoreInfo, resolveSingboxTelemetrySupport } from '@/modules/nodes';
 
 export interface NodeCoreSetupViewProps {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   activatingCore?: string | null;
   onActivateCore?: (coreType: 'xray' | 'haproxy' | 'singbox') => void;
   installActive?: boolean;

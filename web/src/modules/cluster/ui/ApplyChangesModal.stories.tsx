@@ -1,8 +1,8 @@
 import preview from '../../../../.storybook/preview';
-import type { ClusterPendingChangesResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ApplyChangesModal } from './ApplyChangesModal';
 
-const mixedPending: ClusterPendingChangesResponse = {
+const mixedPending: Schemas['ClusterPendingChangesResponse'] = {
   has_pending: true,
   pending_count: 3,
   disruptive_count: 2,

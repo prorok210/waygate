@@ -1,14 +1,4 @@
-import type {
-  ChainDTO,
-  ChainEgressMode,
-  ChainHopInput,
-  ChainHopKind,
-  ChainHopTransitFamily,
-  CreateChainRequest,
-  GatewayDTO,
-  NodeDTO,
-  PatchChainRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import type { GraphValidationIssueCode } from './graphSummary';
 
@@ -18,14 +8,14 @@ export type ChainHopRole = 'entry_relay' | 'client_termination' | 'egress';
 export type CatalogQuickFilter = 'all' | 'online' | 'wg0';
 
 export type PuzzleDragPayload =
-  { source: 'palette'; kind: ChainHopKind; id: number } | { source: 'track'; index: number };
+  { source: 'palette'; kind: Schemas['ChainHopKind']; id: number } | { source: 'track'; index: number };
 
 export interface ChainHopDraft {
   clientKey: string;
-  kind: ChainHopKind;
+  kind: Schemas['ChainHopKind'];
   nodeId: number | null;
   gatewayId: number | null;
-  transitFamily: ChainHopTransitFamily;
+  transitFamily: Schemas['ChainHopTransitFamily'];
   transitInboundTag: string;
   fallbackTransitInboundTag: string;
   transitUuid: string;
@@ -36,7 +26,7 @@ export interface ChainDraft {
   label: string;
   entryPort: number;
   clientInboundTag: string;
-  egressMode: ChainEgressMode;
+  egressMode: Schemas['ChainEgressMode'];
   gatewayId: number | null;
   enabled: boolean;
   hops: ChainHopDraft[];
@@ -64,7 +54,7 @@ export interface GraphAnalysis {
   hasWarnings: boolean;
   issues: GraphValidationIssue[];
   terminatingHopIdx: number;
-  terminatingNode: NodeDTO | null;
+  terminatingNode: Schemas['NodeDTO'] | null;
   hopRoles: ChainHopRole[];
   summary: string;
   summaryDescriptor: GraphSummaryDescriptor;
@@ -82,13 +72,13 @@ export interface HAProxyCoreConfigView {
   sendProxyV2: boolean;
 }
 
-export function isNodeCoreConfiguredForChain(node: NodeDTO | null | undefined): boolean {
+export function isNodeCoreConfiguredForChain(node: Schemas['NodeDTO'] | null | undefined): boolean {
   if (!node) return false;
   if (node.core_configured === false) return false;
   return (node.core_type ?? '').trim().toLowerCase() !== 'none';
 }
 
-export function getNodeCoreType(node: NodeDTO | null | undefined): 'xray' | 'haproxy' | 'singbox' {
+export function getNodeCoreType(node: Schemas['NodeDTO'] | null | undefined): 'xray' | 'haproxy' | 'singbox' {
   const raw = (node?.core_type ?? 'xray').trim().toLowerCase();
   if (raw === 'haproxy') return 'haproxy';
   if (raw === 'singbox') return 'singbox';
@@ -105,7 +95,7 @@ export function formatNodeCoreLabel(coreType: 'xray' | 'haproxy' | 'singbox'): s
   return 'Xray';
 }
 
-export function parseHAProxyCoreConfig(node: NodeDTO | null | undefined): HAProxyCoreConfigView {
+export function parseHAProxyCoreConfig(node: Schemas['NodeDTO'] | null | undefined): HAProxyCoreConfigView {
   const cfg = node?.core_config ?? {};
   const rawPort = typeof cfg.default_listen_port === 'number' ? cfg.default_listen_port : 443;
   const defaultListenPort = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 443;
@@ -124,7 +114,7 @@ export function parseHAProxyCoreConfig(node: NodeDTO | null | undefined): HAProx
   };
 }
 
-export function getEffectiveNodeSNI(node: NodeDTO | null | undefined): string {
+export function getEffectiveNodeSNI(node: Schemas['NodeDTO'] | null | undefined): string {
   if (!node) return '';
   const direct = (node.reality_sni ?? '').trim();
   if (direct) return direct;
@@ -132,7 +122,10 @@ export function getEffectiveNodeSNI(node: NodeDTO | null | undefined): string {
   return typeof fromCore === 'string' ? fromCore.trim() : '';
 }
 
-export function getXrayAcceptProxyProtocol(node: NodeDTO | null | undefined, fallback: boolean): boolean {
+export function getXrayAcceptProxyProtocol(
+  node: Schemas['NodeDTO'] | null | undefined,
+  fallback: boolean,
+): boolean {
   if (!node) return fallback;
   const sockopt = node.core_config?.sockopt;
   if (typeof sockopt === 'object' && sockopt !== null && 'accept_proxy_protocol' in sockopt) {
@@ -142,7 +135,7 @@ export function getXrayAcceptProxyProtocol(node: NodeDTO | null | undefined, fal
   return fallback;
 }
 
-export function draftFromChain(chain: ChainDTO): ChainDraft {
+export function draftFromChain(chain: Schemas['ChainDTO']): ChainDraft {
   const sortedHops = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
   return {
     name: chain.name,
@@ -199,10 +192,10 @@ export function isDraftDirty(draft: ChainDraft, initial: ChainDraft): boolean {
   return false;
 }
 
-function buildHopInputs(hops: ChainHopDraft[]): ChainHopInput[] {
+function buildHopInputs(hops: ChainHopDraft[]): Schemas['ChainHopInput'][] {
   return hops.map((hop, idx) => {
     if (hop.kind === 'gateway') {
-      const input: ChainHopInput = {
+      const input: Schemas['ChainHopInput'] = {
         hop_order: idx,
         kind: 'gateway',
         gateway_id: hop.gatewayId,
@@ -213,7 +206,7 @@ function buildHopInputs(hops: ChainHopDraft[]): ChainHopInput[] {
       return input;
     }
 
-    const input: ChainHopInput = {
+    const input: Schemas['ChainHopInput'] = {
       hop_order: idx,
       kind: 'node',
       node_id: hop.nodeId,
@@ -234,8 +227,8 @@ function buildHopInputs(hops: ChainHopDraft[]): ChainHopInput[] {
   });
 }
 
-export function buildCreateChainPayload(draft: ChainDraft): CreateChainRequest {
-  const payload: CreateChainRequest = {
+export function buildCreateChainPayload(draft: ChainDraft): Schemas['CreateChainRequest'] {
+  const payload: Schemas['CreateChainRequest'] = {
     name: draft.name.trim(),
     label: draft.label.trim(),
     entry_port: draft.entryPort,
@@ -255,8 +248,11 @@ export function buildCreateChainPayload(draft: ChainDraft): CreateChainRequest {
   return payload;
 }
 
-export function buildPatchChainPayload(draft: ChainDraft, initialChain: ChainDTO): PatchChainRequest {
-  const payload: PatchChainRequest = {
+export function buildPatchChainPayload(
+  draft: ChainDraft,
+  initialChain: Schemas['ChainDTO'],
+): Schemas['PatchChainRequest'] {
+  const payload: Schemas['PatchChainRequest'] = {
     name: draft.name.trim(),
     label: draft.label.trim(),
     entry_port: draft.entryPort,
@@ -277,8 +273,8 @@ export function buildPatchChainPayload(draft: ChainDraft, initialChain: ChainDTO
 }
 
 export function getChainCoreBadges(
-  chain: ChainDTO,
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  chain: Schemas['ChainDTO'],
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): Array<'haproxy' | 'xray' | 'singbox' | 'gateway'> {
   const seen = new Set<'haproxy' | 'xray' | 'singbox' | 'gateway'>();
   const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
@@ -294,7 +290,10 @@ export function getChainCoreBadges(
   return Array.from(seen);
 }
 
-export function formatEgressLabel(chain: ChainDTO, gatewaysById: ReadonlyMap<number, GatewayDTO>): string {
+export function formatEgressLabel(
+  chain: Schemas['ChainDTO'],
+  gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>,
+): string {
   if (chain.egress_mode === 'blackhole') return 'Blackhole';
   if (chain.egress_mode === 'gateway') {
     const gw = chain.gateway_id !== null ? gatewaysById.get(chain.gateway_id) : undefined;
@@ -304,8 +303,8 @@ export function formatEgressLabel(chain: ChainDTO, gatewaysById: ReadonlyMap<num
 }
 
 export function formatLocalizedEgressLabel(
-  chain: ChainDTO,
-  gatewaysById: ReadonlyMap<number, GatewayDTO>,
+  chain: Schemas['ChainDTO'],
+  gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>,
   t: TranslateFn,
 ): string {
   if (chain.egress_mode === 'blackhole') return t('chains.egressBlackhole');
@@ -326,7 +325,7 @@ export function getUsedNodeIds(hops: readonly ChainHopDraft[]): Set<number> {
 
 export function getUsedGatewayIds(
   hops: readonly ChainHopDraft[],
-  egressMode: ChainEgressMode,
+  egressMode: Schemas['ChainEgressMode'],
   egressGatewayId: number | null,
 ): { hopIds: Set<number>; egressId: number | null } {
   const hopIds = new Set<number>();
@@ -340,10 +339,10 @@ export function getUsedGatewayIds(
 }
 
 export function filterCatalogNodes(
-  nodes: readonly NodeDTO[],
+  nodes: readonly Schemas['NodeDTO'][],
   filterText: string,
   quickFilter: CatalogQuickFilter,
-): NodeDTO[] {
+): Schemas['NodeDTO'][] {
   const q = filterText.trim().toLowerCase();
   return nodes.filter((node) => {
     if (
@@ -372,10 +371,10 @@ export function filterCatalogNodes(
 }
 
 export function filterCatalogGateways(
-  gateways: readonly GatewayDTO[],
+  gateways: readonly Schemas['GatewayDTO'][],
   filterText: string,
   quickFilter: CatalogQuickFilter,
-): GatewayDTO[] {
+): Schemas['GatewayDTO'][] {
   const q = filterText.trim().toLowerCase();
   return gateways.filter((gw) => {
     if (quickFilter === 'online' && gw.last_probe_ok !== true) {
@@ -402,7 +401,7 @@ export function isWg0ForbiddenAt(hops: readonly ChainHopDraft[], idx: number): b
 export function isHAProxySourceHop(
   hops: readonly ChainHopDraft[],
   idx: number,
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): boolean {
   if (idx <= 0) return false;
   const prev = hops[idx - 1];
@@ -414,7 +413,7 @@ export function isDropInvalidForIndex(
   payload: PuzzleDragPayload | null,
   targetIdx: number,
   draft: ChainDraft,
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): boolean {
   if (!payload) return false;
   if (payload.source === 'palette') {

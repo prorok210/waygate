@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AdminRole } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, Pill, StatusBadge, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -9,7 +9,7 @@ import type { AccountTabId } from '@/modules/account';
 import { useAuth } from '@/modules/auth';
 import { useDirtyGuard } from '@/modules/live';
 
-function roleI18nKey(role: AdminRole): I18nKey {
+function roleI18nKey(role: Schemas['AdminRole']): I18nKey {
   switch (role) {
     case 'owner':
       return 'common.roles.owner';

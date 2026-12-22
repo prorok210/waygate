@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { MetricPointDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { buildNodeTelemetrySeries } from '../model/nodeTelemetry';
 
-function makePoint(overrides: Partial<MetricPointDTO> = {}): MetricPointDTO {
+function makePoint(overrides: Partial<Schemas['MetricPointDTO']> = {}): Schemas['MetricPointDTO'] {
   return {
     ts: 1700000000,
     cpu_pct: 20,

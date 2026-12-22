@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import type { UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -51,7 +51,7 @@ export function UsersPage() {
     retry: false,
   });
 
-  const columns: DataTableColumn<UserDTO>[] = [
+  const columns: DataTableColumn<Schemas['UserDTO']>[] = [
     {
       key: 'user',
       header: t('users.columns.user'),

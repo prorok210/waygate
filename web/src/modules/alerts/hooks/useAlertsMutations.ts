@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { AlertRuleDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { alertsMutations } from '../api/alerts.mutations';
@@ -7,9 +7,9 @@ import { alertsKeys } from '../api/alerts.queries';
 import { extractAlertApiError } from '../model/alertMetadata';
 
 export interface UseAlertsMutationsOptions {
-  rules: readonly AlertRuleDTO[];
+  rules: readonly Schemas['AlertRuleDTO'][];
   onDeleteRuleDone: () => void;
-  onDeleteRuleConflict: (rule: AlertRuleDTO, message: string) => void;
+  onDeleteRuleConflict: (rule: Schemas['AlertRuleDTO'], message: string) => void;
   onUnmuteDone: () => void;
 }
 

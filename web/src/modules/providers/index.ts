@@ -4,7 +4,6 @@ export {
   buildEditFieldValues,
   buildInitialFieldValues,
   groupBoundNodesByProvider,
-  groupProvidersByKind,
   isSecretProviderField,
   listProviderCapabilities,
   resolveProviderConnectionState,
@@ -59,10 +58,6 @@ export { ProviderBoundNodesCell } from './ui/ProviderBoundNodesCell';
 export type { ProviderBoundNodesCellProps } from './ui/ProviderBoundNodesCell';
 export { ProviderCapabilityBadges } from './ui/ProviderCapabilityBadges';
 export type { ProviderCapabilityBadgesProps } from './ui/ProviderCapabilityBadges';
-export { ProviderCatalogCard } from './ui/ProviderCatalogCard';
-export type { ProviderCatalogCardProps } from './ui/ProviderCatalogCard';
-export { ProviderCatalogGrid } from './ui/ProviderCatalogGrid';
-export type { ProviderCatalogGridProps } from './ui/ProviderCatalogGrid';
 export { ProviderConfigDialog } from './ui/ProviderConfigDialog';
 export type {
   ProviderConfigCreateProps,

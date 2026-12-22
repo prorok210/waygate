@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ApiError, apiClient, configureApiClient, setCsrfToken } from '@/api/client';
+import { ApiError, configureApiClient, openapiClient, setCsrfToken, unwrapOpenApi } from '@/api/client';
 import { I18nProvider } from '@/i18n';
 import { nodesApi } from '@/modules/nodes';
 import { AuthProvider, useAuth } from '../hooks/AuthContext';
@@ -14,7 +14,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-describe('StepUpDialog & apiClient step-up retry', () => {
+describe('StepUpDialog & openapiClient step-up retry', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     configureApiClient({});
@@ -140,7 +140,9 @@ describe('StepUpDialog & apiClient step-up retry', () => {
     );
 
     await expect(
-      apiClient.post('/api/v1/admins', { username: 'op2', password: 'StrongPassword!123' }),
+      unwrapOpenApi(
+        openapiClient.POST('/api/v1/admins', { body: { username: 'op2', password: 'StrongPassword!123' } }),
+      ),
     ).rejects.toMatchObject({
       status: 403,
       code: 'step_up_required',

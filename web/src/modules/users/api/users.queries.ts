@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
 import { usersKeys, type UsersListParams } from '@/api/queryKeys';
-import type { CreateUserRequest, PatchUserRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export { usersKeys, type UsersListParams };
 
@@ -16,8 +16,9 @@ export const usersApi = {
     ),
   get: (id: number, options?: RequestOptions) =>
     unwrapOpenApi(openapiClient.GET('/api/v1/users/{id}', { ...options, params: { path: { id } } })),
-  create: (body: CreateUserRequest) => unwrapOpenApi(openapiClient.POST('/api/v1/users', { body })),
-  patch: (id: number, patch: PatchUserRequest) =>
+  create: (body: Schemas['CreateUserRequest']) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/users', { body })),
+  patch: (id: number, patch: Schemas['PatchUserRequest']) =>
     unwrapOpenApi(
       openapiClient.PATCH('/api/v1/users/{id}', { params: { path: { id } }, body: triStatePatch(patch) }),
     ),

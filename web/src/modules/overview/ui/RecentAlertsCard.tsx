@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router';
-import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime, formatUtcTime } from '@/common/format';
 import { Button, StatusBadge, StatusCrit, StatusOk } from '@/common/ui';
@@ -8,9 +8,9 @@ import { findMatchingMute, formatMuteUntilShort } from '@/modules/alerts';
 import { handleCardSurfaceClick } from './cardInteraction';
 
 export interface RecentAlertsCardProps {
-  firingEvents: readonly AlertEventDTO[];
-  resolvedEvents: readonly AlertEventDTO[];
-  activeMutes: readonly AlertMuteDTO[];
+  firingEvents: readonly Schemas['AlertEventDTO'][];
+  resolvedEvents: readonly Schemas['AlertEventDTO'][];
+  activeMutes: readonly Schemas['AlertMuteDTO'][];
   mutedAlertIds: ReadonlySet<number>;
   mutingAlertId: number | null;
   washedAlertIds: ReadonlySet<number>;
@@ -18,7 +18,7 @@ export interface RecentAlertsCardProps {
   totalNodesCount: number;
   needsAttentionCount: number;
   unmutedFiringCount: number;
-  onMuteAlert1h: (ev: AlertEventDTO) => void;
+  onMuteAlert1h: (ev: Schemas['AlertEventDTO']) => void;
   className?: string;
 }
 

@@ -9,27 +9,17 @@ import {
 } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
 import { coresKeys, nodesKeys } from '@/api/queryKeys';
-import type {
-  CoreSpecListResponse,
-  CreateNodeJoinTokenRequest,
-  CreateNodeRequest,
-  InstallNodeCoreRequest,
-  NodeConfigPreviewRequest,
-  NodeConfigResetRequest,
-  NodeConfigUpdateRequest,
-  NodeConfigValidateRequest,
-  PatchNodeRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { coresApi } from '@/modules/cores';
 import type { CoreReleaseCatalog, InstallableCoreType } from '../model/coreInstall';
 
 export { nodesKeys };
 
 export const nodesApi = {
-  listCores: (options?: RequestOptions): Promise<CoreSpecListResponse> => coresApi.list(options),
+  listCores: (options?: RequestOptions): Promise<Schemas['CoreSpecListResponse']> => coresApi.list(options),
   listJoinTokens: (options?: RequestOptions) =>
     unwrapOpenApi(openapiClient.GET('/api/v1/node-join-tokens', options)),
-  createJoinToken: (body?: CreateNodeJoinTokenRequest) =>
+  createJoinToken: (body?: Schemas['CreateNodeJoinTokenRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/node-join-tokens', body ? { body } : undefined)),
   revokeJoinToken: (id: number) =>
     unwrapOpenApi(openapiClient.DELETE('/api/v1/node-join-tokens/{id}', { params: { path: { id } } })),
@@ -43,7 +33,7 @@ export const nodesApi = {
         body: { core_type: coreType },
       }),
     ),
-  installCore: (id: number, body: InstallNodeCoreRequest) =>
+  installCore: (id: number, body: Schemas['InstallNodeCoreRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/nodes/{id}/core/install', { params: { path: { id } }, body })),
   getCoreInstallStatus: (id: number, options?: RequestOptions) =>
     unwrapOpenApi(
@@ -76,8 +66,9 @@ export const nodesApi = {
         params: enabled !== undefined ? { query: { enabled } } : undefined,
       }),
     ),
-  create: (body: CreateNodeRequest) => unwrapOpenApi(openapiClient.POST('/api/v1/nodes', { body })),
-  patch: (id: number, patch: PatchNodeRequest) =>
+  create: (body: Schemas['CreateNodeRequest']) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/nodes', { body })),
+  patch: (id: number, patch: Schemas['PatchNodeRequest']) =>
     unwrapOpenApi(
       openapiClient.PATCH('/api/v1/nodes/{id}', { params: { path: { id } }, body: triStatePatch(patch) }),
     ),
@@ -104,7 +95,7 @@ export const nodesApi = {
       : unwrapOpenApi(
           openapiClient.GET('/api/v1/nodes/{id}/config', { ...options, params: { path: { id } } }),
         ),
-  previewConfig: (id: number, body: NodeConfigPreviewRequest) => {
+  previewConfig: (id: number, body: Schemas['NodeConfigPreviewRequest']) => {
     if (body.core_config) {
       assertByteBudget(body.core_config, MAX_JSON_BODY_BYTES, 'Core config');
     }
@@ -115,7 +106,7 @@ export const nodesApi = {
       openapiClient.POST('/api/v1/nodes/{id}/config/preview', { params: { path: { id } }, body }),
     );
   },
-  validateConfig: (id: number, body: NodeConfigValidateRequest, dryRunAgent = false) => {
+  validateConfig: (id: number, body: Schemas['NodeConfigValidateRequest'], dryRunAgent = false) => {
     if (body.core_config) {
       assertByteBudget(body.core_config, MAX_JSON_BODY_BYTES, 'Core config');
     }
@@ -129,7 +120,7 @@ export const nodesApi = {
       }),
     );
   },
-  updateConfig: (id: number, body: NodeConfigUpdateRequest) => {
+  updateConfig: (id: number, body: Schemas['NodeConfigUpdateRequest']) => {
     if (body.core_config) {
       assertByteBudget(body.core_config, MAX_JSON_BODY_BYTES, 'Core config');
     }
@@ -138,7 +129,7 @@ export const nodesApi = {
     }
     return unwrapOpenApi(openapiClient.PUT('/api/v1/nodes/{id}/config', { params: { path: { id } }, body }));
   },
-  resetConfig: (id: number, body?: NodeConfigResetRequest) =>
+  resetConfig: (id: number, body?: Schemas['NodeConfigResetRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/nodes/{id}/config/reset', { params: { path: { id } }, body })),
   listTlsCerts: (id: number, options?: RequestOptions) =>
     unwrapOpenApi(

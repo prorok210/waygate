@@ -1,4 +1,4 @@
-import type { NodeDTO, ProviderZoneDTO, SingboxInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { isDomainHostname } from './clientInboundsModel';
 import { cloneConfigObject, isRecord } from './nodeCoreModel';
@@ -45,7 +45,7 @@ export interface SingboxResolvedGlobal {
 }
 
 export type SingboxRealityNodeDefaults = Pick<
-  NodeDTO,
+  Schemas['NodeDTO'],
   'reality_mode' | 'reality_sni' | 'reality_dest' | 'cover_tls_port'
 >;
 
@@ -130,9 +130,9 @@ export function resolveSingboxGlobalValues(
 
 export function parseSingboxClientInbounds(
   coreConfig: Record<string, unknown> | undefined,
-): SingboxInboundConfig[] {
+): Schemas['SingboxInboundConfig'][] {
   if (!coreConfig || !Array.isArray(coreConfig.client_inbounds)) return [];
-  const out: SingboxInboundConfig[] = [];
+  const out: Schemas['SingboxInboundConfig'][] = [];
   for (const item of coreConfig.client_inbounds) {
     if (!isRecord(item)) continue;
     const protocolRaw = asStr(item.protocol, 'hysteria2').trim().toLowerCase();
@@ -141,7 +141,7 @@ export function parseSingboxClientInbounds(
         ? protocolRaw
         : 'hysteria2';
     out.push({
-      ...(item as unknown as SingboxInboundConfig),
+      ...(item as unknown as Schemas['SingboxInboundConfig']),
       tag: asStr(item.tag, ''),
       protocol,
       port: asNum(item.port, 8443),
@@ -152,7 +152,7 @@ export function parseSingboxClientInbounds(
 
 export function updateSingboxClientInbounds(
   coreConfig: Record<string, unknown>,
-  inbounds: SingboxInboundConfig[],
+  inbounds: Schemas['SingboxInboundConfig'][],
 ): Record<string, unknown> {
   const next = cloneConfigObject(coreConfig);
   if (inbounds.length === 0) {
@@ -172,8 +172,8 @@ export function withStarterSingboxInbound(coreConfig: Record<string, unknown>): 
 
 export function createDefaultSingboxInbound(
   protocol: SingboxProtocol,
-  existing: readonly SingboxInboundConfig[],
-): SingboxInboundConfig {
+  existing: readonly Schemas['SingboxInboundConfig'][],
+): Schemas['SingboxInboundConfig'] {
   const usedTags = new Set(existing.map((i) => i.tag));
   const usedPorts = new Set(existing.map((i) => i.port));
 
@@ -203,7 +203,7 @@ export function createDefaultSingboxInbound(
     idx += 1;
   }
 
-  const base: SingboxInboundConfig = {
+  const base: Schemas['SingboxInboundConfig'] = {
     tag,
     enabled: true,
     protocol,
@@ -253,8 +253,8 @@ export interface SingboxInboundDisplayMeta {
 }
 
 export function resolveSingboxInboundDisplay(
-  inbound: SingboxInboundConfig,
-  node?: Pick<NodeDTO, 'public_domain' | 'reality_sni'>,
+  inbound: Schemas['SingboxInboundConfig'],
+  node?: Pick<Schemas['NodeDTO'], 'public_domain' | 'reality_sni'>,
 ): SingboxInboundDisplayMeta {
   const secRaw = inbound.protocol === 'vless' ? (inbound.security_mode || 'reality').toLowerCase() : 'tls';
   const secMode: 'reality' | 'tls' | 'none' =
@@ -282,7 +282,7 @@ export function resolveSingboxInboundDisplay(
 export function validateSingboxConfig(
   coreConfig: Record<string, unknown>,
   t: TranslateFn,
-  options?: { node?: NodeDTO; dnsZones?: readonly ProviderZoneDTO[] },
+  options?: { node?: Schemas['NodeDTO']; dnsZones?: readonly Schemas['ProviderZoneDTO'][] },
 ): string | null {
   const global = resolveSingboxGlobalValues(coreConfig, options?.node);
   if (!Number.isInteger(global.transit_port) || global.transit_port < 1 || global.transit_port > 65535) {

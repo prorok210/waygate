@@ -1,10 +1,10 @@
-import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTime } from '@/common/format';
 
 /**
  * Returns true if the given mute is currently active (not expired).
  */
-export function isMuteActive(mute: AlertMuteDTO, nowMs: number = Date.now()): boolean {
+export function isMuteActive(mute: Schemas['AlertMuteDTO'], nowMs: number = Date.now()): boolean {
   if (mute.mode === 'until_resolved') {
     return true;
   }
@@ -20,10 +20,10 @@ export function isMuteActive(mute: AlertMuteDTO, nowMs: number = Date.now()): bo
  * A mute matches when its non-null target fields (rule_id / node_id) match the event.
  */
 export function findMatchingMute(
-  event: Pick<AlertEventDTO, 'rule_id' | 'node_id'>,
-  mutes: readonly AlertMuteDTO[],
+  event: Pick<Schemas['AlertEventDTO'], 'rule_id' | 'node_id'>,
+  mutes: readonly Schemas['AlertMuteDTO'][],
   nowMs: number = Date.now(),
-): AlertMuteDTO | null {
+): Schemas['AlertMuteDTO'] | null {
   for (const mute of mutes) {
     if (!isMuteActive(mute, nowMs)) continue;
     if (mute.rule_id === null && mute.node_id === null) continue;
@@ -38,8 +38,8 @@ export function findMatchingMute(
  * Checks whether an alert event is currently muted via backend mutes or an optimistic local mute set.
  */
 export function isAlertEventMuted(
-  event: Pick<AlertEventDTO, 'id' | 'rule_id' | 'node_id'>,
-  mutes: readonly AlertMuteDTO[],
+  event: Pick<Schemas['AlertEventDTO'], 'id' | 'rule_id' | 'node_id'>,
+  mutes: readonly Schemas['AlertMuteDTO'][],
   localMutedIds?: ReadonlySet<number>,
   nowMs: number = Date.now(),
 ): boolean {
@@ -53,8 +53,8 @@ export function isAlertEventMuted(
  * Counts firing alerts that are NOT currently muted (used for Bell badge & Firing KPIs).
  */
 export function countUnmutedFiringAlerts(
-  events: readonly AlertEventDTO[],
-  mutes: readonly AlertMuteDTO[],
+  events: readonly Schemas['AlertEventDTO'][],
+  mutes: readonly Schemas['AlertMuteDTO'][],
   localMutedIds?: ReadonlySet<number>,
   nowMs: number = Date.now(),
 ): number {
@@ -70,7 +70,7 @@ export function countUnmutedFiringAlerts(
 /**
  * Formats a concise badge string for an active mute (`HH:mm UTC` or null for until_resolved).
  */
-export function formatMuteUntilShort(mute: AlertMuteDTO): string | null {
+export function formatMuteUntilShort(mute: Schemas['AlertMuteDTO']): string | null {
   if (mute.mode === 'until_resolved' || !mute.muted_until) {
     return null;
   }

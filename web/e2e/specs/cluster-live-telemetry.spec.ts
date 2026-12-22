@@ -1,10 +1,5 @@
 import type { Page } from '@playwright/test';
-import type {
-  AlertEventListResponse,
-  NodeDetailDTO,
-  NodeDTO,
-  SubscriptionListResponse,
-} from '../../src/api/types';
+import type { Schemas } from '../../src/api/types';
 import { buildHaproxyNodePayload, uniqueSuffix } from '../fixtures/test-data';
 import { type ApiTestClient, apiSeed, expect, expectToast, test } from '../fixtures/waygated-harness';
 
@@ -31,7 +26,7 @@ async function waitForNodeMetrics(api: ApiTestClient, nodeId: number): Promise<v
   await expect
     .poll(
       async () => {
-        const detail = await api.get<NodeDetailDTO>(`/api/v1/nodes/${nodeId}/detail`);
+        const detail = await api.get<Schemas['NodeDetailDTO']>(`/api/v1/nodes/${nodeId}/detail`);
         return Boolean(detail.latest_metrics);
       },
       { timeout: 20_000, intervals: [250, 500, 1_000] },
@@ -88,7 +83,7 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
     await expect
       .poll(
         async () => {
-          const list = await api.get<SubscriptionListResponse>('/api/v1/subscriptions');
+          const list = await api.get<Schemas['SubscriptionListResponse']>('/api/v1/subscriptions');
           return (list.items.find((s) => s.id === sub.id)?.traffic_used_bytes ?? 0) > 0;
         },
         { timeout: 20_000, intervals: [400, 800, 1_000] },
@@ -182,7 +177,7 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
       public_domain: 'probe-xray.example.com',
       public_ipv4: '198.51.100.61',
     });
-    const haproxyNode = await api.post<NodeDTO>(
+    const haproxyNode = await api.post<Schemas['NodeDTO']>(
       '/api/v1/nodes',
       buildHaproxyNodePayload(harness.secondaryAgentAddr, {
         name: uniqueSuffix('probe-hp'),
@@ -336,7 +331,7 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
     await expect
       .poll(
         async () => {
-          const list = await api.get<SubscriptionListResponse>('/api/v1/subscriptions');
+          const list = await api.get<Schemas['SubscriptionListResponse']>('/api/v1/subscriptions');
           const laptop = list.items.find((s) => s.id === subLaptop.id);
           const phone = list.items.find((s) => s.id === subPhone.id);
           return laptop?.connected_ip === '198.51.100.72' && phone?.connected_ip === '198.51.100.73';
@@ -404,7 +399,9 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
     await expect
       .poll(
         async () => {
-          const evs = await api.get<AlertEventListResponse>('/api/v1/alerts/events?state=firing&limit=50');
+          const evs = await api.get<Schemas['AlertEventListResponse']>(
+            '/api/v1/alerts/events?state=firing&limit=50',
+          );
           return evs.items.some((e) => e.rule_name === ruleName && e.state === 'firing');
         },
         { timeout: 20_000, intervals: [400, 800, 1_000] },
@@ -415,7 +412,9 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
     await expect
       .poll(
         async () => {
-          const evs = await api.get<AlertEventListResponse>('/api/v1/alerts/events?state=resolved&limit=50');
+          const evs = await api.get<Schemas['AlertEventListResponse']>(
+            '/api/v1/alerts/events?state=resolved&limit=50',
+          );
           return evs.items.some((e) => e.rule_name === ruleName && e.state === 'resolved');
         },
         { timeout: 20_000, intervals: [400, 800, 1_000] },

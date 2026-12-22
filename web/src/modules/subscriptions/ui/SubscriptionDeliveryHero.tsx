@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { BentoDrillButton, Button, Copy, Pill, Refresh, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -8,7 +8,7 @@ import { formatBytesGiBNumber, formatDateShortUTC, formatLimitDisplay } from '..
 import { QuotaDisplay } from './QuotaDisplay';
 
 export interface SubscriptionDeliveryHeroProps {
-  sub: SubscriptionDTO;
+  sub: Schemas['SubscriptionDTO'];
   subUrl: string;
   safeQrUri: string | null;
   linksLoading: boolean;

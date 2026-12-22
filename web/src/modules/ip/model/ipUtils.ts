@@ -1,4 +1,4 @@
-import type { IPCheckDTO, IPFamily } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export type CheckOkFilter = 'all' | 'ok' | 'failed';
 
@@ -21,20 +21,20 @@ function compareIsoDesc(a: string, b: string, aId: number, bId: number): number 
 export interface NodeFailingIPSummary {
   nodeId: number;
   nodeName: string;
-  failingFamilies: IPFamily[];
+  failingFamilies: Schemas['IPFamily'][];
   latestFailedAt: string;
 }
 
 export interface NodeIPStatusSummary {
   nodeId: number;
   nodeName: string;
-  latestChecks: IPCheckDTO[];
-  failingChecks: IPCheckDTO[];
+  latestChecks: Schemas['IPCheckDTO'][];
+  failingChecks: Schemas['IPCheckDTO'][];
   hasFailure: boolean;
 }
 
 export interface ClusterIPSummary {
-  latestChecks: IPCheckDTO[];
+  latestChecks: Schemas['IPCheckDTO'][];
   totalLatestChecks: number;
   passingLatestChecks: number;
   failingLatestChecks: number;
@@ -46,8 +46,8 @@ export interface ClusterIPSummary {
 /**
  * Computes per-node latest IP check status (deduped by node + family).
  */
-export function summarizeClusterIPStatus(checks: readonly IPCheckDTO[]): ClusterIPSummary {
-  const latestByNodeFamily = new Map<string, IPCheckDTO>();
+export function summarizeClusterIPStatus(checks: readonly Schemas['IPCheckDTO'][]): ClusterIPSummary {
+  const latestByNodeFamily = new Map<string, Schemas['IPCheckDTO']>();
   for (const check of checks) {
     const key = `${check.node_id}:${check.family}`;
     const existing = latestByNodeFamily.get(key);
@@ -96,7 +96,7 @@ export function summarizeClusterIPStatus(checks: readonly IPCheckDTO[]): Cluster
   const failingNodes: NodeFailingIPSummary[] = [];
   for (const summary of nodeSummaryById.values()) {
     if (!summary.hasFailure) continue;
-    const familiesSet = new Set<IPFamily>();
+    const familiesSet = new Set<Schemas['IPFamily']>();
     let latestFailedAt = '';
     for (const check of summary.failingChecks) {
       familiesSet.add(check.family);

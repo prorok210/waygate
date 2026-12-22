@@ -1,4 +1,4 @@
-import type { MetricPointDTO, TimeseriesRange } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatBytes, formatThroughputBitsPerSec } from '@/common/format';
 import { clampPercent, safeNonNegative } from '@/common/numbers';
 import {
@@ -20,14 +20,14 @@ export interface OverviewChartSeries {
   hasSecondary: boolean;
 }
 
-const BUCKET_SECONDS_BY_RANGE: Record<TimeseriesRange, number> = {
+const BUCKET_SECONDS_BY_RANGE: Record<Schemas['TimeseriesRange'], number> = {
   '1h': 60,
   '6h': 300,
   '24h': 900,
   '7d': 3600,
 };
 
-function resolveBucketSeconds(rangeOrBucketSec?: TimeseriesRange | number): number {
+function resolveBucketSeconds(rangeOrBucketSec?: Schemas['TimeseriesRange'] | number): number {
   if (typeof rangeOrBucketSec === 'number' && Number.isFinite(rangeOrBucketSec) && rangeOrBucketSec > 0) {
     return Math.round(rangeOrBucketSec);
   }
@@ -73,7 +73,7 @@ interface ClusterBucketAcc {
 }
 
 function bucketSingleNodeSeries(
-  series: readonly MetricPointDTO[],
+  series: readonly Schemas['MetricPointDTO'][],
   bucketSec: number,
 ): Map<number, NodeBucketAcc> {
   const nodeBuckets = new Map<number, NodeBucketAcc>();
@@ -132,9 +132,9 @@ function bucketSingleNodeSeries(
 }
 
 export function aggregateClusterTimeseries(
-  perNodeSeries: readonly (readonly MetricPointDTO[])[],
-  rangeOrBucketSec?: TimeseriesRange | number,
-): MetricPointDTO[] {
+  perNodeSeries: readonly (readonly Schemas['MetricPointDTO'][])[],
+  rangeOrBucketSec?: Schemas['TimeseriesRange'] | number,
+): Schemas['MetricPointDTO'][] {
   const bucketSec = resolveBucketSeconds(rangeOrBucketSec);
   const buckets = new Map<number, ClusterBucketAcc>();
 
@@ -208,7 +208,7 @@ interface OverviewMetricDescriptor {
   unit: string;
   fixedYAxisMax?: number;
   hasSecondary: boolean;
-  mapPoint: (pt: MetricPointDTO) => OverviewChartPoint;
+  mapPoint: (pt: Schemas['MetricPointDTO']) => OverviewChartPoint;
   formatValue: (safeValue: number, usersUnit: string) => string;
   resolveAxisScale: (series: OverviewChartSeries, usersUnit: string) => TelemetryAxisScale;
 }
@@ -265,7 +265,7 @@ const OVERVIEW_METRIC_DESCRIPTORS: Record<TelemetryMetricKey, OverviewMetricDesc
 };
 
 export function extractOverviewTelemetrySeries(
-  rawPoints: readonly MetricPointDTO[],
+  rawPoints: readonly Schemas['MetricPointDTO'][],
   metric: TelemetryMetricKey,
 ): OverviewChartSeries {
   const descriptor = OVERVIEW_METRIC_DESCRIPTORS[metric];

@@ -1,11 +1,11 @@
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainDraft, GraphValidationIssue } from './chainDraft';
 import { DEFAULT_DIRECT_PORT, DEFAULT_PUBLIC_PORT } from './chainEntryPort';
 
 export function validateSNIMuxEntryPort(
   draft: ChainDraft,
   terminatingHopIdx: number,
-  terminatingNode: NodeDTO | null,
+  terminatingNode: Schemas['NodeDTO'] | null,
   issues: GraphValidationIssue[],
 ): void {
   if (

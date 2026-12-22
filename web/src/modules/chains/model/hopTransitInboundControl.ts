@@ -1,4 +1,4 @@
-import type { ChainHopTransitFamily, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { getNodeCoreType } from './chainDraft';
 import {
   type EffectiveTransitInboundResult,
@@ -17,12 +17,12 @@ export function getHopTransitInboundControlState(params: {
   index: number;
   isTerminating: boolean;
   hopKind: 'node' | 'gateway';
-  transitFamily: ChainHopTransitFamily;
+  transitFamily: Schemas['ChainHopTransitFamily'];
   transitInboundTag: string;
   fallbackTransitInboundTag?: string;
   transitInboundsCount: number;
-  prevNode?: NodeDTO;
-  selectedNode?: NodeDTO;
+  prevNode?: Schemas['NodeDTO'];
+  selectedNode?: Schemas['NodeDTO'];
   hasCreateHandler: boolean;
 }): HopTransitInboundControlState {
   const {

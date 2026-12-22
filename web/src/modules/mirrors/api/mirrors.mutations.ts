@@ -1,5 +1,5 @@
 import { mutationOptions } from '@tanstack/react-query';
-import type { UpdateMirrorSettingsRequest } from '../model/mirrorSettings';
+import type { Schemas } from '@/api/types';
 import {
   type CreateMirrorPayload,
   type MirrorPreflightPayload,
@@ -35,6 +35,6 @@ export const mirrorsMutations = {
     }),
   updateSettings: () =>
     mutationOptions({
-      mutationFn: (body: UpdateMirrorSettingsRequest) => mirrorsApi.updateSettings(body),
+      mutationFn: (body: Schemas['UpdateMirrorSettingsRequest']) => mirrorsApi.updateSettings(body),
     }),
 };

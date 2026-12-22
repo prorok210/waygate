@@ -1,4 +1,4 @@
-import type { InstalledCoreInfoDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { CoreHaproxy, CoreSingbox, CoreXray, Pill, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -10,7 +10,7 @@ function formatCoreChipName(coreType: string): string {
   return coreType;
 }
 
-export function InstalledCoreChip({ core }: { core: InstalledCoreInfoDTO }) {
+export function InstalledCoreChip({ core }: { core: Schemas['InstalledCoreInfoDTO'] }) {
   const { t } = useI18n();
   const displayName = formatCoreChipName(core.type);
   const label = core.available

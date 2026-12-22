@@ -6,6 +6,7 @@ import { useI18n } from '@/i18n';
 import { useDirtyGuard } from '@/modules/live';
 import {
   CoreSettingsTab,
+  DnsSettingsTab,
   GeneralSettingsTab,
   SubPageSettingsTab,
   SystemTab,
@@ -29,8 +30,10 @@ export function SettingsPage() {
     setTabDirty(dirty);
   }, []);
 
+  const tabTracksDirty = activeTab !== 'system' && activeTab !== 'dns';
+
   useDirtyGuard({
-    isDirty: !isLegacyMirrorsTab && activeTab !== 'system' && tabDirty,
+    isDirty: !isLegacyMirrorsTab && tabTracksDirty && tabDirty,
     scope: 'settings',
     message: t('settings.dirtyTabDialog.guardMessage'),
   });
@@ -41,12 +44,12 @@ export function SettingsPage() {
 
   const commitTab = (nextTab: SettingsTabId) => {
     setTabDirty(false);
-    updateParams({ tab: nextTab }, { replace: false });
+    updateParams({ tab: nextTab, action: null }, { replace: false });
   };
 
   const handleTabSelect = (nextTab: SettingsTabId) => {
     if (nextTab === activeTab) return;
-    if (activeTab !== 'system' && tabDirty) {
+    if (tabTracksDirty && tabDirty) {
       setPendingTab(nextTab);
       return;
     }
@@ -81,6 +84,12 @@ export function SettingsPage() {
             value: 'sub-page',
             label: t('settings.tabs.subPage'),
             content: <SubPageSettingsTab onDirtyChange={handleDirtyChange} />,
+          },
+          {
+            id: 'settings-tab-dns',
+            value: 'dns',
+            label: t('settings.tabs.dns'),
+            content: <DnsSettingsTab />,
           },
           {
             id: 'settings-tab-telegram',

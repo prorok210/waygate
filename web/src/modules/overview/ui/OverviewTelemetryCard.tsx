@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { NodeDTO, TimeseriesRange } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Select } from '@/common/ui';
 import type { TabItem } from '@/common/ui';
 import { TelemetryChart } from '@/common/ui/TelemetryChart';
@@ -12,13 +12,13 @@ import { formatOverviewMetricValue, resolveOverviewAxisScale } from '../model/te
 import type { OverviewChartSeries, TelemetryMetricKey } from '../model/telemetrySeries';
 
 export interface OverviewTelemetryCardProps {
-  nodes: readonly NodeDTO[];
+  nodes: readonly Schemas['NodeDTO'][];
   selectedTarget: TelemetryTarget | null;
   onSelectTarget: (target: TelemetryTarget) => void;
   activeMetric: TelemetryMetricKey;
   onMetricChange: (metric: TelemetryMetricKey) => void;
-  range: TimeseriesRange;
-  onRangeChange: (range: TimeseriesRange) => void;
+  range: Schemas['TimeseriesRange'];
+  onRangeChange: (range: Schemas['TimeseriesRange']) => void;
   series: OverviewChartSeries;
   labels: { primary: string; secondary: string | null };
   tabs: readonly TabItem<string>[];

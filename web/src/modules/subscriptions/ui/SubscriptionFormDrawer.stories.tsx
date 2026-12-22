@@ -1,10 +1,10 @@
 import { expect, fn, screen } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_NODES, MOCK_SUBSCRIPTIONS, MOCK_USERS } from '@/app/mocks/fixtures';
 import { SubscriptionFormDrawer } from './SubscriptionFormDrawer';
 
-const HAPROXY_CUSTOM_DEFAULT_NODE: NodeDTO = {
+const HAPROXY_CUSTOM_DEFAULT_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[1]!,
   id: 20,
   name: 'edge-ha-8443',
@@ -15,7 +15,7 @@ const HAPROXY_CUSTOM_DEFAULT_NODE: NodeDTO = {
   },
 };
 
-const STORY_CHAINS: ChainDTO[] = [
+const STORY_CHAINS: Schemas['ChainDTO'][] = [
   MOCK_CHAINS[0]!,
   {
     ...MOCK_CHAINS[2]!,

@@ -1,12 +1,13 @@
 import createClient from 'openapi-fetch';
 import { ApiError, ByteBudgetError, parseErrorEnvelope, parseRetryAfter } from './errors';
-import type { paths } from './schema.generated';
+import type { components, paths } from './schema.generated';
 import {
   notifySyncWarningHandlers,
   registerSyncWarningHandler,
   type SyncWarningHandler,
 } from './syncWarningBus';
-import type { MeResponse } from './types';
+
+type MeResponse = components['schemas']['MeResponse'];
 
 export { ApiError, ByteBudgetError, parseErrorEnvelope, parseRetryAfter };
 export { registerSyncWarningHandler, type SyncWarningHandler };
@@ -323,45 +324,3 @@ export async function unwrapOpenApi<T>(
   updateCsrfFromPayload(path, data);
   return data as T;
 }
-
-async function executeRequest<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-  options: RequestOptions = {},
-): Promise<T> {
-  const serializedBody = body !== undefined ? JSON.stringify(body) : undefined;
-  const res = await executeTransportFetch(method, path, serializedBody, options);
-
-  if (res.status === 204) {
-    return undefined as T;
-  }
-
-  const text = await res.text();
-  if (!text) {
-    return undefined as T;
-  }
-
-  const parsed = JSON.parse(text) as T;
-  updateCsrfFromPayload(path, parsed);
-  return parsed;
-}
-
-export const apiClient = {
-  get<T>(path: string, options?: RequestOptions): Promise<T> {
-    return executeRequest<T>('GET', path, undefined, options);
-  },
-  post<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
-    return executeRequest<T>('POST', path, body, options);
-  },
-  put<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
-    return executeRequest<T>('PUT', path, body, options);
-  },
-  patch<T>(path: string, body?: unknown, options?: RequestOptions): Promise<T> {
-    return executeRequest<T>('PATCH', path, body, options);
-  },
-  delete<T>(path: string, options?: RequestOptions): Promise<T> {
-    return executeRequest<T>('DELETE', path, undefined, options);
-  },
-  registerSyncWarningHandler,
-};

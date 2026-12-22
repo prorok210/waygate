@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { SortableContext, horizontalListSortingStrategy } from '@dnd-kit/sortable';
-import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useMediaQuery } from '@/common/hooks/useMediaQuery';
 import {
@@ -38,12 +38,12 @@ import { ChainMobileHopList } from './ChainMobileHopList';
 import { ZoomableCanvasViewport } from './ZoomableCanvasViewport';
 
 export interface ChainCanvasProps {
-  chain?: ChainDTO | null;
+  chain?: Schemas['ChainDTO'] | null;
   draft: ChainDraft;
   analysis: GraphAnalysis;
-  nodes: NodeDTO[];
-  gateways: GatewayDTO[];
-  probeResult?: ChainProbeResultDTO | null;
+  nodes: Schemas['NodeDTO'][];
+  gateways: Schemas['GatewayDTO'][];
+  probeResult?: Schemas['ChainProbeResultDTO'] | null;
   probing?: boolean;
   defaultContainerWidth?: number;
   draggingHopIdx: number | null;

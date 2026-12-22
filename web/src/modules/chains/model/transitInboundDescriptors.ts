@@ -1,4 +1,4 @@
-import type { NodeDTO, TransitInboundDescriptor, XraySecurityMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { getNodeCoreType, isClientTerminatingCore, isNodeCoreConfiguredForChain } from './chainDraft';
 
 const DEFAULT_TRANSIT_PORT = 8444;
@@ -8,13 +8,15 @@ function readPosInt(val: unknown): number | undefined {
   return typeof val === 'number' && Number.isFinite(val) && val > 0 ? Math.trunc(val) : undefined;
 }
 
-function normalizeSecMode(raw: unknown): XraySecurityMode {
+function normalizeSecMode(raw: unknown): Schemas['XraySecurityMode'] {
   const s = typeof raw === 'string' ? raw.trim().toLowerCase() : 'reality';
   if (s === 'tls' || s === 'none') return s;
   return 'reality';
 }
 
-export function synthesizePrimaryTransitInbound(node: NodeDTO): TransitInboundDescriptor {
+export function synthesizePrimaryTransitInbound(
+  node: Schemas['NodeDTO'],
+): Schemas['TransitInboundDescriptor'] {
   const coreType = getNodeCoreType(node);
   const cfg = (node.core_config ?? {}) as Record<string, unknown>;
   const port = readPosInt(cfg.transit_port) ?? node.transit_port ?? DEFAULT_TRANSIT_PORT;
@@ -65,14 +67,16 @@ export function synthesizePrimaryTransitInbound(node: NodeDTO): TransitInboundDe
   };
 }
 
-export function getNodeTransitInbounds(node: NodeDTO | null | undefined): TransitInboundDescriptor[] {
+export function getNodeTransitInbounds(
+  node: Schemas['NodeDTO'] | null | undefined,
+): Schemas['TransitInboundDescriptor'][] {
   if (!node || !isNodeCoreConfiguredForChain(node)) return [];
   const coreType = getNodeCoreType(node);
   if (!isClientTerminatingCore(coreType)) return [];
   if (Array.isArray(node.transit_inbounds) && node.transit_inbounds.length > 0) {
     return node.transit_inbounds;
   }
-  const out: TransitInboundDescriptor[] = [synthesizePrimaryTransitInbound(node)];
+  const out: Schemas['TransitInboundDescriptor'][] = [synthesizePrimaryTransitInbound(node)];
   const cfg = (node.core_config ?? {}) as Record<string, unknown>;
   const rawList = Array.isArray(cfg.transit_inbounds) ? cfg.transit_inbounds : [];
   for (const item of rawList) {
@@ -114,9 +118,9 @@ export function getNodeTransitInbounds(node: NodeDTO | null | undefined): Transi
 }
 
 export function resolveNodeTransitInbound(
-  node: NodeDTO | null | undefined,
+  node: Schemas['NodeDTO'] | null | undefined,
   tag?: string | null,
-): TransitInboundDescriptor | null {
+): Schemas['TransitInboundDescriptor'] | null {
   const list = getNodeTransitInbounds(node);
   if (list.length === 0) return null;
   const trimmed = (tag ?? '').trim();

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ProviderDTO, ProviderDescriptorDTO, ProviderFieldDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Chevron } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -10,8 +10,8 @@ import { KeyValueMetaEditor } from './KeyValueMetaEditor';
 export interface ProviderMetaFieldsEditorProps {
   idPrefix: string;
   label: string;
-  provider?: ProviderDTO;
-  descriptor?: ProviderDescriptorDTO;
+  provider?: Schemas['ProviderDTO'];
+  descriptor?: Schemas['ProviderDescriptorDTO'];
   entries: Record<string, string>;
   embedded?: boolean;
   onChange: (next: Record<string, string>) => void;
@@ -19,7 +19,7 @@ export interface ProviderMetaFieldsEditorProps {
 
 function splitEntriesBySchema(
   entries: Record<string, string>,
-  nodeFields: readonly ProviderFieldDTO[],
+  nodeFields: readonly Schemas['ProviderFieldDTO'][],
 ): { schemaEntries: Record<string, string>; customEntries: Record<string, string> } {
   const schemaKeys = new Set(nodeFields.map((f) => f.key));
   const schemaEntries: Record<string, string> = {};

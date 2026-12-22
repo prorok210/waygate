@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import type { NodeListResponse, SubscriptionPreviewDTO, UserDetailDTO } from '../../src/api/types';
+import type { Schemas } from '../../src/api/types';
 import { buildGatewayRawConfig, RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
 import {
   type ApiTestClient,
@@ -262,11 +262,13 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
 
     const usersList = await api.get<{ items: Array<{ id: number; username: string }> }>('/api/v1/users');
     const createdUser = usersList.items.find((u) => u.username === username)!;
-    const userDetail = await api.get<UserDetailDTO>(`/api/v1/users/${createdUser.id}`);
+    const userDetail = await api.get<Schemas['UserDetailDTO']>(`/api/v1/users/${createdUser.id}`);
     const sub = userDetail.subscriptions[0]!;
     const originalUuid = sub.vless_uuid;
 
-    const oldLinks = await api.get<SubscriptionPreviewDTO>(`/api/v1/subscriptions/${sub.id}/subscription`);
+    const oldLinks = await api.get<Schemas['SubscriptionPreviewDTO']>(
+      `/api/v1/subscriptions/${sub.id}/subscription`,
+    );
     const oldPath = extractSubPath(oldLinks.sub_url);
     expect((await page.request.get(`${harness.subUrl}${oldPath}?format=vless`)).status()).toBe(200);
 
@@ -275,7 +277,9 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
     await expectToast(page, 'Subscription token rotated');
 
-    const newLinks = await api.get<SubscriptionPreviewDTO>(`/api/v1/subscriptions/${sub.id}/subscription`);
+    const newLinks = await api.get<Schemas['SubscriptionPreviewDTO']>(
+      `/api/v1/subscriptions/${sub.id}/subscription`,
+    );
     const newPath = extractSubPath(newLinks.sub_url);
     expect(newPath).not.toBe(oldPath);
     expect((await page.request.get(`${harness.subUrl}${oldPath}?format=vless`)).status()).toBe(404);
@@ -289,7 +293,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.getByRole('button', { name: 'Clear Expiry' }).click();
     await page.getByRole('button', { name: 'Save Changes' }).click();
     await expectToast(page, 'Subscription updated');
-    const afterClear = await api.get<UserDetailDTO>(`/api/v1/users/${createdUser.id}`);
+    const afterClear = await api.get<Schemas['UserDetailDTO']>(`/api/v1/users/${createdUser.id}`);
     expect(afterClear.subscriptions[0]?.expire_at).toBeNull();
 
     // Reload User Detail (S09) -> Disable User -> verify sub_listen blocked -> Re-enable -> Reset Traffic
@@ -532,7 +536,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     expect(outlineStyle).not.toBe('none');
 
     // Check cluster nodes count remained untouched
-    const list = await api.get<NodeListResponse>('/api/v1/nodes');
+    const list = await api.get<Schemas['NodeListResponse']>('/api/v1/nodes');
     expect(list.items.some((n) => n.name === 'kb-dirty-node')).toBe(false);
   });
 });

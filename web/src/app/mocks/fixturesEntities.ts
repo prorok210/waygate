@@ -1,10 +1,10 @@
-import type { ChainDTO, GatewayDTO, SubscriptionDTO, UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
-export type MockSubscriptionDTO = SubscriptionDTO & {
+export type MockSubscriptionDTO = Schemas['SubscriptionDTO'] & {
   online_ips?: string[];
 };
 
-export const MOCK_GATEWAYS: GatewayDTO[] = [
+export const MOCK_GATEWAYS: Schemas['GatewayDTO'][] = [
   {
     id: 1,
     name: 'gw-egress-01',
@@ -46,7 +46,7 @@ export const MOCK_GATEWAYS: GatewayDTO[] = [
   },
 ];
 
-export const MOCK_CHAINS: ChainDTO[] = [
+export const MOCK_CHAINS: Schemas['ChainDTO'][] = [
   {
     id: 1,
     name: 'eu-xhttp-relay',
@@ -170,7 +170,7 @@ export const MOCK_CHAINS: ChainDTO[] = [
   },
 ];
 
-export const MOCK_USERS: UserDTO[] = [
+export const MOCK_USERS: Schemas['UserDTO'][] = [
   {
     id: 1,
     username: 'alice',

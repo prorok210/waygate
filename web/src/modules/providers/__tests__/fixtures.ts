@@ -1,6 +1,6 @@
-import type { NodeDTO, ProviderDescriptorDTO, ProviderDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
-export function makeNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
+export function makeNode(overrides: Partial<Schemas['NodeDTO']> = {}): Schemas['NodeDTO'] {
   return {
     id: 1,
     name: 'edge-eu-01',
@@ -41,7 +41,7 @@ export function makeNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
   };
 }
 
-export const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
+export const SAMPLE_CATALOG: Schemas['ProviderDescriptorDTO'][] = [
   {
     kind: 'cloudflare',
     display_name: 'Cloudflare DNS',
@@ -112,7 +112,7 @@ export const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
   },
 ];
 
-export const SAMPLE_PROVIDERS: ProviderDTO[] = [
+export const SAMPLE_PROVIDERS: Schemas['ProviderDTO'][] = [
   {
     id: 1,
     name: 'cf-dns-primary',

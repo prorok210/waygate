@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
-import type { SubscriptionDTO, UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { chainsApi } from '@/modules/chains';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
@@ -11,7 +11,7 @@ import { UsersPage } from '@/pages/UsersPage';
 import { renderWithRoutes } from '@/test/testUtils';
 import { usersApi } from '../api/users.queries';
 
-const sampleUsers: UserDTO[] = [
+const sampleUsers: Schemas['UserDTO'][] = [
   {
     id: 1,
     username: 'alice.ops',
@@ -44,7 +44,7 @@ const sampleUsers: UserDTO[] = [
   },
 ];
 
-const aliceSubs: SubscriptionDTO[] = [
+const aliceSubs: Schemas['SubscriptionDTO'][] = [
   {
     id: 101,
     user_id: 1,
@@ -71,7 +71,7 @@ const aliceSubs: SubscriptionDTO[] = [
   },
 ];
 
-const aliceMultiSubs: SubscriptionDTO[] = [
+const aliceMultiSubs: Schemas['SubscriptionDTO'][] = [
   ...aliceSubs,
   {
     ...aliceSubs[0]!,
@@ -121,7 +121,7 @@ describe('UsersPage', () => {
   });
 
   it('omits placeholder dashes for empty display_name, shows Unlimited pill, keeps single New User CTA, and renders Add Subscription without leading plus', async () => {
-    const sparseUsers: UserDTO[] = [
+    const sparseUsers: Schemas['UserDTO'][] = [
       {
         ...sampleUsers[0]!,
         id: 10,
@@ -132,7 +132,7 @@ describe('UsersPage', () => {
         total_traffic_used_bytes: 1.5 * 1024 ** 3,
       },
     ];
-    const unlimitedSub: SubscriptionDTO = {
+    const unlimitedSub: Schemas['SubscriptionDTO'] = {
       ...aliceSubs[0]!,
       id: 201,
       user_id: 10,

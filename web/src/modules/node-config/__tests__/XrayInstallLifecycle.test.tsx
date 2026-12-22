@@ -3,7 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
-import type { CoreInstallStatusDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { chainsApi } from '@/modules/chains';
@@ -246,7 +246,7 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
   });
 
   it('renders CoreInstallProgressBanner for active stepper, rolled_back, failed, and succeeded states', () => {
-    const activeStatus: CoreInstallStatusDTO = {
+    const activeStatus: Schemas['CoreInstallStatusDTO'] = {
       job_id: 'inst-1',
       core_type: 'xray',
       state: 'testing',
@@ -281,7 +281,7 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
       'upcoming',
     );
 
-    const rolledBack: CoreInstallStatusDTO = {
+    const rolledBack: Schemas['CoreInstallStatusDTO'] = {
       job_id: 'inst-1',
       core_type: 'xray',
       state: 'rolled_back',
@@ -299,7 +299,7 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
     expect(screen.getByText(/restored previous version v25\.4\.0/i)).toBeInTheDocument();
     expect(screen.getByText('xray -test exited with status 23')).toBeInTheDocument();
 
-    const failed: CoreInstallStatusDTO = {
+    const failed: Schemas['CoreInstallStatusDTO'] = {
       job_id: 'inst-2',
       core_type: 'xray',
       state: 'failed',
@@ -315,7 +315,7 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
     expect(screen.getByText('Xray installation failed')).toBeInTheDocument();
     expect(screen.getByText(/sha256 mismatch on archive/i)).toBeInTheDocument();
 
-    const singboxFailed: CoreInstallStatusDTO = {
+    const singboxFailed: Schemas['CoreInstallStatusDTO'] = {
       job_id: 'inst-3',
       core_type: 'singbox',
       state: 'failed',

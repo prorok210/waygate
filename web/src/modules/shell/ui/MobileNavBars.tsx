@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
-import type { AdminRole } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
 import { Drawer, MoreVertical } from '@/common/ui';
@@ -14,12 +14,13 @@ import {
   NAV_ITEMS,
   isNavItemActive,
   isNavItemVisible,
+  shouldShowNavGroupHeader,
 } from '../model/navConfig';
 import { NavIcon } from './navIcons';
 import { ShellLiveStatus } from './ShellLiveStatus';
 
 export interface MobileNavBarsProps {
-  adminRole?: AdminRole | null;
+  adminRole?: Schemas['AdminRole'] | null;
   pathname: string;
   mobileDrawerOpen: boolean;
   onMobileDrawerOpenChange: (open: boolean) => void;
@@ -88,11 +89,16 @@ export function MobileNavBars({
           {[
             ...MAIN_NAV_GROUPS,
             { id: 'system' as const, label: 'System', labelKey: 'nav.system' as const },
-          ].map((group) => {
+          ].map((group, groupIdx) => {
             const items = NAV_ITEMS.filter((i) => i.group === group.id && isNavItemVisible(i, adminRole));
+            const showHeader = shouldShowNavGroupHeader(group, items);
             return (
               <div key={group.id} className="flex flex-col gap-1">
-                <span className="type-header px-2.5 text-fg-muted">{t(group.labelKey)}</span>
+                {showHeader ? (
+                  <span className="type-header px-2.5 text-fg-muted">{t(group.labelKey)}</span>
+                ) : groupIdx > 0 ? (
+                  <div aria-hidden="true" className="mx-2.5 mb-1 h-px bg-line-hairline" />
+                ) : null}
                 {items.map((item) => {
                   const active = isNavItemActive(item, pathname);
                   const label = t(item.labelKey);

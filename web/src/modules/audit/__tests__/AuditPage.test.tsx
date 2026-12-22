@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AuditDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { auditApi } from '@/modules/audit';
@@ -11,7 +11,7 @@ import { AuditPage } from '@/pages/AuditPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { getRadixSelectOptions, selectRadixOption } from '@/test/testUtils';
 
-function makeAuditEntries(count: number, startId = 1): AuditDTO[] {
+function makeAuditEntries(count: number, startId = 1): Schemas['AuditDTO'][] {
   return Array.from({ length: count }, (_, idx) => ({
     id: startId + idx,
     actor: idx % 2 === 0 ? 'ops-admin' : 'sec-admin',
@@ -117,14 +117,15 @@ describe('AuditPage (S14)', () => {
     expect(applyBtn).toHaveAttribute('data-variant', 'secondary');
 
     await user.type(screen.getByLabelText('Actor'), 'ops-admin');
-    await user.type(screen.getByLabelText('Target Kind'), 'alert_mute');
+    await selectRadixOption(user, screen.getByLabelText('Action'), 'node.update');
+    await selectRadixOption(user, screen.getByLabelText('Target Kind'), 'alert_mute');
     await user.click(applyBtn);
 
     await waitFor(() => {
       expect(listSpy).toHaveBeenLastCalledWith(
         {
           actor: 'ops-admin',
-          action: undefined,
+          action: 'node.update',
           target_kind: 'alert_mute',
           target_id: undefined,
           limit: 51,
@@ -255,7 +256,7 @@ describe('AuditPage (S14)', () => {
     expect(listSpy).toHaveBeenCalledTimes(callsBeforeResize + 1);
   });
 
-  it('renders compact always-visible AuditFiltersBar with custom Select, zero raw selects, and conditional ghost Clear', async () => {
+  it('renders compact always-visible AuditFiltersBar with structured Action & Target Kind Selects, zero raw selects, and conditional ghost Clear', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(3, 1) });
 
@@ -265,14 +266,48 @@ describe('AuditPage (S14)', () => {
     expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
     expect(document.querySelector('select:not([aria-hidden="true"])')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('All actions');
+    expect(screen.getByRole('combobox', { name: 'Target Kind' })).toHaveTextContent('All target kinds');
     expect(screen.getByRole('combobox', { name: 'Page Size' })).toBeInTheDocument();
 
+    const targetKindOptions = await getRadixSelectOptions(user, screen.getByLabelText('Target Kind'));
+    expect(targetKindOptions[0]).toMatchObject({ value: '', text: 'All target kinds' });
+    expect(targetKindOptions.map((o) => o.value)).toContain('node');
+    expect(targetKindOptions.map((o) => o.value)).toContain('provider');
+
     await user.type(screen.getByLabelText('Actor'), 'sec-admin');
+    await selectRadixOption(user, screen.getByLabelText('Action'), 'node.create');
     const clearBtn = screen.getByRole('button', { name: 'Clear' });
     expect(clearBtn).toHaveAttribute('data-variant', 'ghost');
 
     await user.click(clearBtn);
     expect(screen.getByLabelText('Actor')).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveAttribute('data-value', '');
+    expect(screen.getByRole('combobox', { name: 'Target Kind' })).toHaveAttribute('data-value', '');
     expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+  });
+
+  it('preserves unknown and whitespace-padded deep-linked action and target_kind values inside dropdown controls', async () => {
+    vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(1, 1) });
+
+    const { unmount } = renderAuditPage('/audit?action=%20custom.legacy%20&target_kind=%20legacy_entity%20');
+    await screen.findByText(/Showing entries 1–1 \(Page 1\)/);
+
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveAttribute('data-value', 'custom.legacy');
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('custom.legacy');
+    expect(screen.getByRole('combobox', { name: 'Target Kind' })).toHaveAttribute(
+      'data-value',
+      'legacy_entity',
+    );
+    expect(screen.getByRole('combobox', { name: 'Target Kind' })).toHaveTextContent('legacy_entity');
+
+    unmount();
+    renderAuditPage('/audit?action=%20&target_kind=%20');
+    await screen.findByText(/Showing entries 1–1 \(Page 1\)/);
+
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveAttribute('data-value', '');
+    expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('All actions');
+    expect(screen.getByRole('combobox', { name: 'Target Kind' })).toHaveAttribute('data-value', '');
+    expect(screen.getByRole('combobox', { name: 'Target Kind' })).toHaveTextContent('All target kinds');
   });
 });

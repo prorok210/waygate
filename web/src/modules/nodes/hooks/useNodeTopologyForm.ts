@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { NodeDTO, PatchNodeRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
@@ -31,7 +31,7 @@ function cleanMeta(raw: Record<string, string>): Record<string, string> {
   return out;
 }
 
-export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormOptions = {}) {
+export function useNodeTopologyForm(node: Schemas['NodeDTO'], options: UseNodeTopologyFormOptions = {}) {
   const { onSaved } = options;
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -105,7 +105,7 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
         }
       }
 
-      const patch: PatchNodeRequest = {
+      const patch: Schemas['PatchNodeRequest'] = {
         name: name.trim(),
         host_label_base: hostLabelBase.trim(),
         enabled,

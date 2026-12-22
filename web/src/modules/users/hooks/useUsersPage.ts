@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { SubscriptionDTO, UserDTO, UserStatus } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -9,7 +9,7 @@ import { extractSubscriptionOnlineIps, subscriptionsApi, subscriptionsKeys } fro
 import { usersApi, usersKeys } from '../api/users.queries';
 import { groupSubscriptionsByUserId } from '../model/ipActivity';
 
-export type UserStatusFilter = '' | UserStatus;
+export type UserStatusFilter = '' | Schemas['UserStatus'];
 
 export function useUsersPage() {
   const { t } = useI18n();
@@ -28,17 +28,17 @@ export function useUsersPage() {
   const [userFormState, setUserFormState] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
-    user: UserDTO | null;
+    user: Schemas['UserDTO'] | null;
   }>({ open: false, mode: 'create', user: null });
 
   const [subFormState, setSubFormState] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
     defaultUserId?: number;
-    subscription: SubscriptionDTO | null;
+    subscription: Schemas['SubscriptionDTO'] | null;
   }>({ open: false, mode: 'create', subscription: null });
 
-  const [deleteTarget, setDeleteTarget] = useState<UserDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Schemas['UserDTO'] | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const usersQuery = useQuery({
@@ -75,7 +75,7 @@ export function useUsersPage() {
   }, []);
 
   const deleteUserMutation = useMutation({
-    mutationFn: (target: UserDTO) => usersApi.remove(target.id),
+    mutationFn: (target: Schemas['UserDTO']) => usersApi.remove(target.id),
     onSuccess: async (_res, target) => {
       const deletedSubIds = new Set((subsByUserId.get(target.id) ?? []).map((s) => s.id));
       if (activeSubId !== null && deletedSubIds.has(activeSubId)) {
@@ -115,7 +115,7 @@ export function useUsersPage() {
     setUserFormState({ open: true, mode: 'create', user: null });
   }, []);
 
-  const openEditUser = useCallback((user: UserDTO) => {
+  const openEditUser = useCallback((user: Schemas['UserDTO']) => {
     setUserFormState({ open: true, mode: 'edit', user });
   }, []);
 
@@ -127,7 +127,7 @@ export function useUsersPage() {
     setSubFormState({ open: true, mode: 'create', defaultUserId: userId, subscription: null });
   }, []);
 
-  const openEditSubscription = useCallback((subscription: SubscriptionDTO) => {
+  const openEditSubscription = useCallback((subscription: Schemas['SubscriptionDTO']) => {
     setSubFormState({ open: true, mode: 'edit', defaultUserId: subscription.user_id, subscription });
   }, []);
 
@@ -135,7 +135,7 @@ export function useUsersPage() {
     setSubFormState((prev) => ({ ...prev, open }));
   }, []);
 
-  const requestDeleteUser = useCallback((user: UserDTO) => {
+  const requestDeleteUser = useCallback((user: Schemas['UserDTO']) => {
     setDeleteError(null);
     setDeleteTarget(user);
   }, []);

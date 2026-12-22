@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import type { CoreInstallDelivery, InstallNodeCoreRequest } from '@/api/types';
+import type { Schemas, CoreInstallDelivery } from '@/api/types';
 import { Button, Chevron, Dialog, Download, FormField, Pill, StatusBadge, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -27,7 +27,7 @@ export interface XrayInstallDialogProps {
   submitting?: boolean;
   submitError?: unknown;
   releaseCatalog?: CoreReleaseCatalogState;
-  onSubmit: (request: InstallNodeCoreRequest) => void | Promise<void>;
+  onSubmit: (request: Schemas['InstallNodeCoreRequest']) => void | Promise<void>;
   onClearError?: () => void;
 }
 
@@ -38,7 +38,7 @@ interface XrayInstallFormBodyProps {
   submitting: boolean;
   submitError?: unknown;
   releaseCatalog?: CoreReleaseCatalogState;
-  onSubmit: (request: InstallNodeCoreRequest) => void | Promise<void>;
+  onSubmit: (request: Schemas['InstallNodeCoreRequest']) => void | Promise<void>;
   onCancel: () => void;
   onClearError?: () => void;
   onDirtyChange: (dirty: boolean) => void;

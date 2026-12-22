@@ -1,11 +1,11 @@
-import type { ProviderCapabilitiesDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { HoverPopover, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { listProviderCapabilities } from '../model/providerHelpers';
 
 export interface ProviderCapabilityBadgesProps {
-  capabilities: ProviderCapabilitiesDTO;
+  capabilities: Schemas['ProviderCapabilitiesDTO'];
   ariaLabel?: string;
   className?: string;
 }

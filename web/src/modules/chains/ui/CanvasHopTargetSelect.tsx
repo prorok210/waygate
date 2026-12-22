@@ -1,4 +1,4 @@
-import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { CoreHaproxy, CoreSingbox, CoreXray, EgressBlackhole, GatewayHex, Select } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -11,9 +11,9 @@ export interface CanvasHopTargetSelectProps {
   isBlackhole: boolean;
   coreType: 'xray' | 'haproxy' | 'singbox';
   hasError: boolean;
-  nodeOptions: HopTargetOption<NodeDTO>[];
-  gatewayOptions: HopTargetOption<GatewayDTO>[];
-  onKindChange: (nextKind: ChainHopKind) => void;
+  nodeOptions: HopTargetOption<Schemas['NodeDTO']>[];
+  gatewayOptions: HopTargetOption<Schemas['GatewayDTO']>[];
+  onKindChange: (nextKind: Schemas['ChainHopKind']) => void;
   onSelectNode: (nodeId: number | null) => void;
   onSelectGateway: (gatewayId: number | null) => void;
 }

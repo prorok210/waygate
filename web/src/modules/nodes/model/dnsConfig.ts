@@ -1,4 +1,4 @@
-import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export const DNS_TTL_PRESETS = ['', '1', '60', '120', '300', '600', '1800', '3600', '86400'] as const;
 
@@ -9,8 +9,8 @@ export function normalizeDnsName(raw?: string | null): string {
 }
 
 export function providerSupportsZoneListing(
-  provider?: Pick<ProviderDTO, 'kind'> | null,
-  descriptor?: ProviderDescriptorDTO | null,
+  provider?: Pick<Schemas['ProviderDTO'], 'kind'> | null,
+  descriptor?: Schemas['ProviderDescriptorDTO'] | null,
 ): boolean {
   if (!provider) return false;
   if (descriptor) {
@@ -20,8 +20,8 @@ export function providerSupportsZoneListing(
 }
 
 export function providerSupportsDnsProxy(
-  provider?: ProviderDTO | null,
-  descriptor?: ProviderDescriptorDTO | null,
+  provider?: Schemas['ProviderDTO'] | null,
+  descriptor?: Schemas['ProviderDescriptorDTO'] | null,
 ): boolean {
   if (descriptor?.node_fields?.some((f) => f.key === 'proxied')) {
     return true;
@@ -80,12 +80,12 @@ export function composeFqdnForZone(rawSubdomain: string, zoneName: string): stri
 
 export function findMatchingZoneForDomain(
   domain: string,
-  zones: readonly ProviderZoneDTO[],
-): ProviderZoneDTO | null {
+  zones: readonly Schemas['ProviderZoneDTO'][],
+): Schemas['ProviderZoneDTO'] | null {
   const normDomain = normalizeDnsName(domain);
   if (!normDomain) return null;
 
-  let best: ProviderZoneDTO | null = null;
+  let best: Schemas['ProviderZoneDTO'] | null = null;
   let bestLen = -1;
   for (const zone of zones) {
     const normZone = normalizeDnsName(zone.name);
@@ -104,7 +104,7 @@ export function resolveEffectiveDnsZoneId(options: {
   metaZoneId?: string;
   providerDefaultZoneId?: string;
   publicDomain?: string;
-  zones: readonly ProviderZoneDTO[];
+  zones: readonly Schemas['ProviderZoneDTO'][];
 }): string {
   const explicit = (options.metaZoneId ?? '').trim();
   if (explicit) return explicit;
@@ -145,7 +145,7 @@ export function setOrDeleteMetaKey(
 export function applyDnsZoneSelection(params: {
   entries: Record<string, string>;
   nextZoneId: string;
-  zones: readonly ProviderZoneDTO[];
+  zones: readonly Schemas['ProviderZoneDTO'][];
   currentSubdomain: string;
   effectiveRecordName?: string;
 }): { entries: Record<string, string>; fqdn?: string } {
@@ -170,7 +170,7 @@ export function applyDnsSubdomainInput(params: {
   entries: Record<string, string>;
   rawSubdomain: string;
   effectiveZoneId: string;
-  selectedZone: ProviderZoneDTO | null;
+  selectedZone: Schemas['ProviderZoneDTO'] | null;
 }): { entries: Record<string, string>; fqdn: string } {
   const { entries, rawSubdomain, effectiveZoneId, selectedZone } = params;
   const nextEntries: Record<string, string> = effectiveZoneId
@@ -193,7 +193,7 @@ export interface DnsSelectOption {
 }
 
 export function buildDnsZoneSelectOptions(params: {
-  zones: readonly ProviderZoneDTO[];
+  zones: readonly Schemas['ProviderZoneDTO'][];
   defaultZoneId: string;
   effectiveZoneId: string;
   defaultTag: string;

@@ -1,4 +1,4 @@
-import type { TransitInboundDescriptor } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Plus, Select } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
@@ -6,8 +6,8 @@ export interface CanvasHopTransitInboundSelectProps {
   index: number;
   value: string;
   fallbackValue?: string;
-  transitInbounds: readonly TransitInboundDescriptor[];
-  resolvedInbound?: TransitInboundDescriptor | null;
+  transitInbounds: readonly Schemas['TransitInboundDescriptor'][];
+  resolvedInbound?: Schemas['TransitInboundDescriptor'] | null;
   isAutoFallback?: boolean;
   prevCoreType?: string;
   showFallbackSelect?: boolean;

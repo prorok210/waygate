@@ -1,9 +1,4 @@
-import type {
-  ChainEgressMode,
-  ChainHopProbeResultDTO,
-  ChainHopTransitFamily,
-  ChainProbeResultDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainHopRole } from './chainDraft';
 import {
   findInterHopProbe,
@@ -20,7 +15,7 @@ export interface PatchbayHopSpec {
   kind: 'node' | 'gateway';
   nodeId: number | null;
   gatewayId: number | null;
-  transitFamily: ChainHopTransitFamily;
+  transitFamily: Schemas['ChainHopTransitFamily'];
   transitInboundTag?: string;
   role: ChainHopRole;
   fallbackName?: string;
@@ -48,8 +43,8 @@ export interface EdgePillLabels {
 export function getEdgePillView(
   edgeIndex: number,
   hops: PatchbayHopSpec[],
-  egressMode: ChainEgressMode,
-  probeResult: ChainProbeResultDTO | null | undefined,
+  egressMode: Schemas['ChainEgressMode'],
+  probeResult: Schemas['ChainProbeResultDTO'] | null | undefined,
   probing: boolean,
   labels: EdgePillLabels,
 ): EdgePillView {
@@ -145,7 +140,7 @@ export function getEdgePillView(
   const targetHop = hops[edgeIndex];
   const rawFamily = targetHop?.transitFamily ?? 'ipv4';
   const family = formatTransitFamilyLabel(rawFamily, labels.privateOverlay);
-  const hopProbe: ChainHopProbeResultDTO | undefined = findInterHopProbe(probeResult, edgeIndex);
+  const hopProbe: Schemas['ChainHopProbeResultDTO'] | undefined = findInterHopProbe(probeResult, edgeIndex);
   const hopState = resolveHopProbeState(probing, hopProbe);
 
   if (hopState === 'probing') {

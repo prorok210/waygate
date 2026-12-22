@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChainDTO, NodeDTO, XrayClientInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { translate, type TranslateFn } from '@/i18n';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import {
@@ -19,7 +19,7 @@ import {
 
 const t: TranslateFn = (key, vars) => translate('en', key, vars);
 
-const BASE_NODE: NodeDTO = {
+const BASE_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 10,
   name: 'xray-eu-10',
@@ -155,7 +155,7 @@ describe('clientInboundsModel & validation', () => {
   });
 
   it('rejects more than 16 additional client inbounds', () => {
-    const seventeen: XrayClientInboundConfig[] = Array.from(
+    const seventeen: Schemas['XrayClientInboundConfig'][] = Array.from(
       { length: MAX_XRAY_CLIENT_INBOUNDS + 1 },
       (_, i) => ({
         tag: `inb-${i + 1}`,
@@ -186,7 +186,7 @@ describe('clientInboundsModel & validation', () => {
     expect(cfg.accept_proxy_protocol).toBe(true);
     expect(draftFromInboundConfig(cfg).accept_proxy_mode).toBe('on');
 
-    const chains: ChainDTO[] = [
+    const chains: Schemas['ChainDTO'][] = [
       {
         id: 1,
         name: 'disabled-vision',

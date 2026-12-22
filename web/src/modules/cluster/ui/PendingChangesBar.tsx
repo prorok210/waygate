@@ -1,10 +1,10 @@
-import type { ClusterPendingChangesResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, Pill, StatusWarn } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
 
 export interface PendingChangesBarProps {
-  pending: ClusterPendingChangesResponse | null | undefined;
+  pending: Schemas['ClusterPendingChangesResponse'] | null | undefined;
   applying?: boolean;
   onOpenModal: () => void;
   className?: string;

@@ -1,10 +1,5 @@
 import type { Page } from '@playwright/test';
-import type {
-  AlertEventListResponse,
-  AuditListResponse,
-  NodeDTO,
-  SubscriptionPreviewDTO,
-} from '../../src/api/types';
+import type { Schemas } from '../../src/api/types';
 import {
   buildCreateNodePayload,
   buildGatewayRawConfig,
@@ -167,7 +162,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       const probeTable = page.locator('[data-testid="chain-probe-table"]');
       await expect(probeTable.locator('[data-testid^="probe-row-rtt-"]').first()).toBeVisible();
 
-      const audit = await api.get<AuditListResponse>('/api/v1/audit?action=chain.create&limit=10');
+      const audit = await api.get<Schemas['AuditListResponse']>('/api/v1/audit?action=chain.create&limit=10');
       expect(audit.items.some((e) => e.target_kind === 'chain')).toBe(true);
     });
 
@@ -200,7 +195,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         await expect(page.locator(`#sub-format-panel-${fmt}`)).toBeVisible();
       }
 
-      const links = await api.get<SubscriptionPreviewDTO>(
+      const links = await api.get<Schemas['SubscriptionPreviewDTO']>(
         `/api/v1/subscriptions/${seed.subscription.id}/subscription`,
       );
       const subPath = extractSubPath(links.sub_url);
@@ -227,7 +222,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       page,
     }) => {
       const seed = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
-      const oldLinks = await api.get<SubscriptionPreviewDTO>(
+      const oldLinks = await api.get<Schemas['SubscriptionPreviewDTO']>(
         `/api/v1/subscriptions/${seed.subscription.id}/subscription`,
       );
       const oldPath = extractSubPath(oldLinks.sub_url);
@@ -241,7 +236,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       await expectToast(page, 'Subscription token rotated');
 
-      const newLinks = await api.get<SubscriptionPreviewDTO>(
+      const newLinks = await api.get<Schemas['SubscriptionPreviewDTO']>(
         `/api/v1/subscriptions/${seed.subscription.id}/subscription`,
       );
       const newPath = extractSubPath(newLinks.sub_url);
@@ -257,7 +252,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       expect(decodedNewBody).toContain(seed.subscription.vless_uuid);
 
       await page.goto('/audit');
-      await page.locator('#audit-filter-action').fill('subscription.rotate_token');
+      await selectRadixOption(page, page.locator('#audit-filter-action'), 'subscription.rotate_token');
       await page.getByRole('button', { name: 'Apply Filters' }).click();
       await expect(page.locator('table').getByText('subscription.rotate_token').first()).toBeVisible();
     });
@@ -337,7 +332,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       const updatedProvName = uniqueSuffix('cf-v2');
 
       await injectSessionCookies(page, api);
-      await page.goto('/providers');
+      await page.goto('/settings?tab=dns');
 
       const provRow = page.locator('tr', { hasText: provider.name });
       await expect(provRow.getByTestId('provider-bound-nodes-trigger')).toHaveText('1');
@@ -426,7 +421,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect
         .poll(
           async () => {
-            const detail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
+            const detail = await api.get<{ node: Schemas['NodeDTO'] }>(`/api/v1/nodes/${node.id}/detail`);
             return detail.node.public_ipv4 === '198.51.100.44' && !detail.node.ipv4_drift;
           },
           { timeout: 15_000 },
@@ -438,7 +433,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect
         .poll(
           async () => {
-            const detail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
+            const detail = await api.get<{ node: Schemas['NodeDTO'] }>(`/api/v1/nodes/${node.id}/detail`);
             return detail.node.ipv4_drift && detail.node.detected_ipv4 === '203.0.113.44';
           },
           { timeout: 15_000 },
@@ -475,7 +470,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       });
 
       await injectSessionCookies(page, api);
-      await page.goto('/providers');
+      await page.goto('/settings?tab=dns');
 
       const row = page.locator('tr', { hasText: provider.name });
       const nonZeroTrigger = row.getByTestId('provider-bound-nodes-trigger');
@@ -497,7 +492,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         'No DNS provider bound to this node yet.',
       );
 
-      await page.goto('/providers');
+      await page.goto('/settings?tab=dns');
       const unboundRow = page.locator('tr', { hasText: provider.name });
       const zeroPill = unboundRow.getByTestId('provider-bound-nodes-zero');
       await expect(zeroPill).toHaveText('0');
@@ -625,7 +620,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect
         .poll(
           async () => {
-            const evs = await api.get<AlertEventListResponse>(
+            const evs = await api.get<Schemas['AlertEventListResponse']>(
               '/api/v1/alerts/events?state=resolved&limit=50',
             );
             return evs.items.some((e) => e.rule_name === ruleName && e.state === 'resolved');
@@ -940,7 +935,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         await page2.getByRole('button', { name: 'Create Node' }).click();
         await expectToast(page2, `Node ${extraNodeName} created`);
 
-        const links = await api.get<SubscriptionPreviewDTO>(
+        const links = await api.get<Schemas['SubscriptionPreviewDTO']>(
           `/api/v1/subscriptions/${seed.subscription.id}/subscription`,
         );
         const subPath = extractSubPath(links.sub_url);

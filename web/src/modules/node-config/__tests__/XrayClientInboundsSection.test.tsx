@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { resolveXrayFormValues } from '../model/nodeCoreModel';
 import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
@@ -18,8 +18,8 @@ function StatefulHarness({
 }: {
   initialConfig: Record<string, unknown>;
   savedConfig?: Record<string, unknown>;
-  node?: NodeDTO;
-  chains?: ChainDTO[];
+  node?: Schemas['NodeDTO'];
+  chains?: Schemas['ChainDTO'][];
 }) {
   const [cfg, setCfg] = useState<Record<string, unknown>>(initialConfig);
   return (

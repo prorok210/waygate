@@ -1,4 +1,4 @@
-import type { ErrorEnvelope, ReconcileStage } from './types';
+import type { Schemas } from './types';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -8,7 +8,7 @@ export class ApiError extends Error {
   readonly syncWarning?: string;
   readonly nodeId?: number;
   readonly nodeName?: string;
-  readonly stage?: ReconcileStage;
+  readonly stage?: Schemas['ReconcileStage'];
   readonly reason?: string;
 
   constructor(options: {
@@ -19,7 +19,7 @@ export class ApiError extends Error {
     syncWarning?: string;
     nodeId?: number;
     nodeName?: string;
-    stage?: ReconcileStage;
+    stage?: Schemas['ReconcileStage'];
     reason?: string;
   }) {
     super(options.error);
@@ -90,15 +90,15 @@ function statusToFallbackCode(status: number): string {
   }
 }
 
-const RECONCILE_STAGES = new Set<ReconcileStage>(['validate', 'apply', 'restart', 'rollback']);
+const RECONCILE_STAGES = new Set<Schemas['ReconcileStage']>(['validate', 'apply', 'restart', 'rollback']);
 
-function parseReconcileStage(value: unknown): ReconcileStage | undefined {
-  return typeof value === 'string' && RECONCILE_STAGES.has(value as ReconcileStage)
-    ? (value as ReconcileStage)
+function parseReconcileStage(value: unknown): Schemas['ReconcileStage'] | undefined {
+  return typeof value === 'string' && RECONCILE_STAGES.has(value as Schemas['ReconcileStage'])
+    ? (value as Schemas['ReconcileStage'])
     : undefined;
 }
 
-function isErrorEnvelope(value: unknown): value is ErrorEnvelope {
+function isErrorEnvelope(value: unknown): value is Schemas['ErrorEnvelope'] {
   return (
     typeof value === 'object' &&
     value !== null &&

@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Globe, Pill, Plus, SegmentedControl, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { type MirrorRecordDTO, mirrorsQueries } from '../api/mirrors.queries';
@@ -14,7 +14,7 @@ import { MirrorsTable } from './MirrorsTable';
 export type MirrorsSectionView = 'managed' | 'manual' | 'defaults';
 
 export interface MirrorsSettingsTabProps {
-  nodes: readonly NodeDTO[];
+  nodes: readonly Schemas['NodeDTO'][];
   externalSection?: ReactNode;
   manualUrlsCount?: number;
   section?: MirrorsSectionView;

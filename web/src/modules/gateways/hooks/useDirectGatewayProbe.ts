@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { GatewayDTO, GatewayListResponse, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { buildProbeRequestBody } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { gatewaysApi, gatewaysKeys } from '../api/gateways.queries';
 import { formatGatewayApiError } from './useGatewayMutations';
 
-export function useDirectGatewayProbe(enabledNodes?: readonly NodeDTO[], nodesReady = true) {
+export function useDirectGatewayProbe(enabledNodes?: readonly Schemas['NodeDTO'][], nodesReady = true) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -26,7 +26,7 @@ export function useDirectGatewayProbe(enabledNodes?: readonly NodeDTO[], nodesRe
   }, []);
 
   const runProbe = useCallback(
-    async (gw: GatewayDTO) => {
+    async (gw: Schemas['GatewayDTO']) => {
       if (inFlightRef.current.has(gw.id)) return;
       inFlightRef.current.add(gw.id);
 
@@ -43,7 +43,7 @@ export function useDirectGatewayProbe(enabledNodes?: readonly NodeDTO[], nodesRe
         const probedAt = res.probed_at ?? new Date().toISOString();
         const errMsg = res.ok ? '' : res.error || t('gateways.probeErrorFallback');
 
-        queryClient.setQueryData<GatewayListResponse>(gatewaysKeys.all(), (old) => {
+        queryClient.setQueryData<Schemas['GatewayListResponse']>(gatewaysKeys.all(), (old) => {
           if (!old) return old;
           return {
             ...old,

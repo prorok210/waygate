@@ -1,11 +1,11 @@
 import { expect, fn, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_SUBSCRIPTIONS, MOCK_USERS } from '@/app/mocks/fixtures';
 import { UserExpandedSubscriptions } from './UserExpandedSubscriptions';
 
 const ALICE = MOCK_USERS[0]!;
-const MULTI_SUBS: SubscriptionDTO[] = [
+const MULTI_SUBS: Schemas['SubscriptionDTO'][] = [
   MOCK_SUBSCRIPTIONS[0]!,
   {
     ...MOCK_SUBSCRIPTIONS[2]!,
@@ -46,7 +46,7 @@ export const MultipleSubscriptions = meta.story({
 
 const THREE_CHAINS = MOCK_SUBSCRIPTIONS[0]!.chains;
 
-const MIXED_ALIGNMENT_SUBS: SubscriptionDTO[] = [
+const MIXED_ALIGNMENT_SUBS: Schemas['SubscriptionDTO'][] = [
   {
     ...MOCK_SUBSCRIPTIONS[0]!,
     id: 301,

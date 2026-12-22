@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   buildCreateUserPayload,
   buildPatchUserPayload,
@@ -7,7 +7,7 @@ import {
   createUserFormSchema,
 } from './user.schema';
 
-const SAMPLE_USER: UserDTO = {
+const SAMPLE_USER: Schemas['UserDTO'] = {
   id: 1,
   username: 'alice.ops',
   display_name: 'Alice Vance',

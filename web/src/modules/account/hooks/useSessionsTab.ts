@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { SessionInfoDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/modules/auth';
@@ -14,7 +14,7 @@ export function useSessionsTab() {
   const { t } = useI18n();
   const queryClient = useQueryClient();
 
-  const [sessionToRevoke, setSessionToRevoke] = useState<SessionInfoDTO | null>(null);
+  const [sessionToRevoke, setSessionToRevoke] = useState<Schemas['SessionInfoDTO'] | null>(null);
   const [revokeOthersOpen, setRevokeOthersOpen] = useState(false);
 
   const sessionsQuery = useQuery(accountQueries.sessions());

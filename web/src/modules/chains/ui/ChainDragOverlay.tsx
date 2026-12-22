@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { DragOverlay, type DropAnimation } from '@dnd-kit/core';
-import type { GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { CoreHaproxy, CoreSingbox, CoreXray, EgressBlackhole, GatewayHex, Pill } from '@/common/ui';
@@ -31,8 +31,8 @@ export interface ChainDragOverlayProps {
   activeDrag: ChainDragItemData | null;
   draft: ChainDraft;
   analysis: GraphAnalysis;
-  nodes: NodeDTO[];
-  gateways: GatewayDTO[];
+  nodes: Schemas['NodeDTO'][];
+  gateways: Schemas['GatewayDTO'][];
   canvasScale: number;
 }
 

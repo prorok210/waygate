@@ -34,7 +34,7 @@ export const mirrorsRu = {
     bindZoneButton: 'Привязать зону',
     closeZonePicker: 'Скрыть',
     noDnsProvidersHint:
-      'DNS-провайдеры ещё не подключены. Сначала добавьте Cloudflare в разделе «Провайдеры».',
+      'DNS-провайдеры ещё не подключены. Сначала добавьте Cloudflare в разделе «Настройки → DNS».',
     refreshZones: 'Обновить зоны',
     loadingZones: 'Загружаем список зон у провайдера…',
     noProviderZones: 'У этого провайдера не найдено доступных зон.',
@@ -217,8 +217,8 @@ export const mirrorsRu = {
     dnsProviderTxtTag: 'TXT поддерживается',
     dnsProviderNoTxtTag: 'Нет TXT',
     noDnsProvidersHint:
-      'DNS-провайдеры ещё не добавлены. Сначала добавьте Cloudflare в разделе «Провайдеры».',
-    manageProvidersLink: 'Открыть провайдеры',
+      'DNS-провайдеры ещё не добавлены. Сначала добавьте Cloudflare в разделе «Настройки → DNS».',
+    manageProvidersLink: 'Открыть настройки DNS',
     autoDnsLabel: 'Автоматически управлять DNS A/AAAA',
     autoDnsHelper: 'Автоматически создаёт и обновляет A/AAAA-записи при изменении IP узла.',
     dnsProxiedLabel: 'Включить проксирование Cloudflare (orange cloud)',
