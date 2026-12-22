@@ -22,6 +22,7 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/store/storetest"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -531,8 +532,8 @@ func TestColdSyncerUsesHealthTLSCertsDirBeforeRendering(t *testing.T) {
 		CoverTLSPort:         18443,
 		DirectPort:           8443,
 		TransitPort:          8444,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.ClientTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.ClientTransportXHTTP,
 		Enabled:              true,
 	}
 	require.NoError(t, s.CreateNode(ctx, node))
@@ -541,9 +542,9 @@ func TestColdSyncerUsesHealthTLSCertsDirBeforeRendering(t *testing.T) {
 		Name:       "cold-tls-chain",
 		Label:      "Cold TLS",
 		EntryPort:  8443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}))
 
 	fakeAgent := &tlsSyncFakeAgent{
@@ -636,8 +637,8 @@ func TestTLSALPN01RejectedWhenProxyCoreOwnsPort443(t *testing.T) {
 			CoverTLSPort:         18443,
 			DirectPort:           8443,
 			TransitPort:          8444,
-			ClientTransport:      xray.ClientTransportXHTTP,
-			TransitTransport:     xray.ClientTransportXHTTP,
+			ClientTransport:      topology.ClientTransportXHTTP,
+			TransitTransport:     topology.ClientTransportXHTTP,
 			Enabled:              true,
 		}
 	}
@@ -758,8 +759,8 @@ func TestACMEIssuanceRunsOutsideSyncMuAndSurvivesShortAgentTimeout(t *testing.T)
 		CoverTLSPort:         18443,
 		DirectPort:           8443,
 		TransitPort:          8444,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.ClientTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.ClientTransportXHTTP,
 		Enabled:              true,
 	}
 	require.NoError(t, s.CreateNode(ctx, node))
@@ -866,8 +867,8 @@ func TestUpdateNodeConfigDisableDuringACMEAbortsFailClosed(t *testing.T) {
 		CoverTLSPort:         18443,
 		DirectPort:           8443,
 		TransitPort:          8444,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.ClientTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.ClientTransportXHTTP,
 		Enabled:              true,
 	}
 	require.NoError(t, s.CreateNode(ctx, node))

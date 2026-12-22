@@ -6,19 +6,18 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestXrayDriverFlexibleTransitProjectionAndValidation(t *testing.T) {
 	t.Parallel()
 
 	drv := driverxray.NewXrayDriver()
-	n := xray.NodeConfig{
+	n := topology.NodeConfig{
 		ID: 1, Name: "node-1", Enabled: true, CoreType: core.CoreTypeXray,
 		PublicIPv4: "198.51.100.10", PublicDomain: "node1.example.com",
 		CoreConfigJSON: `{
@@ -37,12 +36,12 @@ func TestXrayDriverFlexibleTransitProjectionAndValidation(t *testing.T) {
 
 	cfg, err := driverxray.CoreConfigFromNode(n)
 	require.NoError(t, err)
-	assert.Equal(t, xray.TransitTransportGRPC, cfg.TransitTransport)
-	assert.Equal(t, xray.SecurityModeTLS, cfg.TransitSecurityMode)
+	assert.Equal(t, topology.TransitTransportGRPC, cfg.TransitTransport)
+	assert.Equal(t, topology.SecurityModeTLS, cfg.TransitSecurityMode)
 
 	target := n
 	require.NoError(t, driverxray.ApplyXrayCoreConfigToNode(cfg, &target))
-	assert.Equal(t, xray.TransitTransportXHTTP, target.TransitTransport, "DB transit_transport must project to DB-compatible value")
+	assert.Equal(t, topology.TransitTransportXHTTP, target.TransitTransport, "DB transit_transport must project to DB-compatible value")
 
 	// Reject port collision between transit_port and primary inbound port 443.
 	badPort := n
@@ -55,7 +54,7 @@ func TestSingboxXrayFlexibleTransitRenderInterop(t *testing.T) {
 	t.Parallel()
 
 	reg := core.DefaultRegistry()
-	sbEntry := xray.NodeConfig{
+	sbEntry := topology.NodeConfig{
 		ID: 1, Name: "sb-entry", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.1", PublicDomain: "sb.example.com",
 		RealitySNI: "sni.example.com", RealityDest: "cover.example.com:443",
@@ -63,7 +62,7 @@ func TestSingboxXrayFlexibleTransitRenderInterop(t *testing.T) {
 		CoverTLSPort:   9443,
 		CoreConfigJSON: `{"client_inbounds":[{"tag":"vl-in","protocol":"vless","port":443,"transport":"vision","security_mode":"reality","reality_sni":"sni.example.com","reality_dest":"cover.example.com:443"}]}`,
 	}
-	xrayExit := xray.NodeConfig{
+	xrayExit := topology.NodeConfig{
 		ID: 2, Name: "xray-exit", Enabled: true, CoreType: core.CoreTypeXray,
 		PublicDomain: "exit.example.com",
 		CoreConfigJSON: `{
@@ -77,17 +76,17 @@ func TestSingboxXrayFlexibleTransitRenderInterop(t *testing.T) {
 			"transit_alpn":["http/1.1"]
 		}`,
 	}
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{sbEntry, xrayExit},
-		Chains: []xray.ChainConfig{{
-			ID: 77, Name: "sb-ws-cdn", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "vl-in",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "77777777-7777-4777-8777-777777777777"},
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbEntry, xrayExit},
+		Chains: []topology.ChainConfig{{
+			ID: 77, Name: "sb-ws-cdn", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "vl-in",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "77777777-7777-4777-8777-777777777777"},
 			},
 		}},
 	}
-	_, err := core.ResolveChainGraph(reg, state)
+	_, err := core.CompileCluster(reg, state, false)
 	require.NoError(t, err)
 
 	sbRendered, err := driversingbox.NewSingboxDriver().Render(core.RenderContext{State: state, NodeName: "sb-entry"})

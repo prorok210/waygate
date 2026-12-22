@@ -8,12 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/proto"
-	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
+	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
 )
 
 func TestSingboxDriverConfigValidationAndNormalization(t *testing.T) {
@@ -137,13 +138,13 @@ func TestSingboxDriverRenderAllProtocolsAndRedaction(t *testing.T) {
 		]
 	}`
 
-	sbNode := xray.NodeConfig{
+	sbNode := topology.NodeConfig{
 		ID:                1,
 		Name:              "sb-1",
 		Enabled:           true,
 		CoreType:          core.CoreTypeSingbox,
 		PublicIPv4:        "198.51.100.10",
-		RealityMode:       xray.RealityModeExternal,
+		RealityMode:       topology.RealityModeExternal,
 		RealitySNI:        "cdn.example.com",
 		RealityDest:       "cdn.example.com:443",
 		RealityPrivateKey: priv,
@@ -153,31 +154,31 @@ func TestSingboxDriverRenderAllProtocolsAndRedaction(t *testing.T) {
 	}
 
 	userUUID := "11111111-2222-4333-8444-555555555555"
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{sbNode},
-		Chains: []xray.ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbNode},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 1, Name: "c-hy2", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-main",
-				Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+				ID: 1, Name: "c-hy2", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "hy2-main",
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 			},
 			{
-				ID: 2, Name: "c-tuic", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "tuic-main",
-				Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+				ID: 2, Name: "c-tuic", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "tuic-main",
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 			},
 			{
-				ID: 3, Name: "c-anytls", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "anytls-main",
-				Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+				ID: 3, Name: "c-anytls", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "anytls-main",
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 			},
 			{
-				ID: 4, Name: "c-vless", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "vless-ws",
-				Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+				ID: 4, Name: "c-vless", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "vless-ws",
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 			},
 		},
-		Bindings: []xray.SubscriptionBinding{
-			{ChainID: 1, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
-			{ChainID: 2, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
-			{ChainID: 3, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
-			{ChainID: 4, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{ChainID: 1, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
+			{ChainID: 2, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
+			{ChainID: 3, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
+			{ChainID: 4, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
@@ -223,24 +224,24 @@ func TestSingboxMultiHopCrossCoreChainsAndFailClosed(t *testing.T) {
 	priv2, pub2 := testSingboxKeys(t)
 	priv3, pub3 := testSingboxKeys(t)
 
-	sbEntry := xray.NodeConfig{
+	sbEntry := topology.NodeConfig{
 		ID: 1, Name: "sb-entry", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.1", WGIP: "10.250.0.1",
-		RealityMode: xray.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
 		RealityPrivateKey: priv1, RealityPublicKey: pub1, RealityShortID: "1122aabb",
 		CoreConfigJSON: `{"client_inbounds":[{"tag":"anytls-in","protocol":"anytls","port":443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"entry.example.com"}]}`,
 	}
-	xrayExit := xray.NodeConfig{
+	xrayExit := topology.NodeConfig{
 		ID: 2, Name: "xray-exit", Enabled: true, CoreType: core.CoreTypeXray,
 		PublicIPv4: "198.51.100.2", WGIP: "10.250.0.2",
-		TransitTransport: xray.TransitTransportVision,
-		RealityMode:      xray.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
+		TransitTransport: topology.TransitTransportVision,
+		RealityMode:      topology.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
 		RealityPrivateKey: priv2, RealityPublicKey: pub2, RealityShortID: "3344ccdd",
 	}
-	xrayEntry := xray.NodeConfig{
+	xrayEntry := topology.NodeConfig{
 		ID: 3, Name: "xray-entry", Enabled: true, CoreType: core.CoreTypeXray,
 		PublicIPv4: "198.51.100.3", WGIP: "10.250.0.3",
-		RealityMode: xray.RealityModeExternal, RealitySNI: "xentry.example.com", RealityDest: "xentry.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "xentry.example.com", RealityDest: "xentry.example.com:443",
 		RealityPrivateKey: priv3, RealityPublicKey: pub3, RealityShortID: "5566eeff",
 	}
 
@@ -253,41 +254,41 @@ func TestSingboxMultiHopCrossCoreChainsAndFailClosed(t *testing.T) {
 	// Chain 1: sb-entry -> xray-exit via vision
 	// Chain 2: sb-entry -> xray-exit via wg0
 	// Chain 3: xray-entry -> xray-exit via wg0 (mixed wg0 on xray-exit!)
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{sbEntry, xrayExit, xrayEntry},
-		Chains: []xray.ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbEntry, xrayExit, xrayEntry},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 1, Name: "sb-to-xray-vision", Enabled: true, EgressMode: xray.ChainModeDirect,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: transit1},
+				ID: 1, Name: "sb-to-xray-vision", Enabled: true, EgressMode: topology.ChainModeDirect,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: transit1},
 				},
 			},
 			{
-				ID: 2, Name: "sb-to-xray-wg0", Enabled: true, EgressMode: xray.ChainModeDirect,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyWG0, TransitUUID: transit2},
+				ID: 2, Name: "sb-to-xray-wg0", Enabled: true, EgressMode: topology.ChainModeDirect,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: transit2},
 				},
 			},
 			{
-				ID: 3, Name: "xray-to-xray-wg0", Enabled: true, EgressMode: xray.ChainModeDirect,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 3},
-					{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyWG0, TransitUUID: transit3},
+				ID: 3, Name: "xray-to-xray-wg0", Enabled: true, EgressMode: topology.ChainModeDirect,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 3},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: transit3},
 				},
 			},
 		},
-		Bindings: []xray.SubscriptionBinding{
-			{ChainID: 1, ClientUUID: userUUID, XrayEmail: "u1@example.com", Status: xray.UserStatusActive, Enabled: true},
-			{ChainID: 2, ClientUUID: userUUID2, XrayEmail: "u2@example.com", Status: xray.UserStatusActive, Enabled: true},
-			{ChainID: 3, ClientUUID: userUUID, XrayEmail: "u1@example.com", Status: xray.UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{ChainID: 1, ClientUUID: userUUID, XrayEmail: "u1@example.com", Status: topology.UserStatusActive, Enabled: true},
+			{ChainID: 2, ClientUUID: userUUID2, XrayEmail: "u2@example.com", Status: topology.UserStatusActive, Enabled: true},
+			{ChainID: 3, ClientUUID: userUUID, XrayEmail: "u1@example.com", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
-	graph, err := core.ResolveChainGraph(reg, state)
+	compiled, err := core.CompileCluster(reg, state, false)
 	require.NoError(t, err)
-	require.Len(t, graph.Chains, 3)
+	require.Len(t, compiled.Chains, 3)
 
 	sbDrv := driversingbox.NewSingboxDriver()
 	sbRendered, err := sbDrv.Render(core.RenderContext{State: state, NodeName: "sb-entry"})
@@ -304,50 +305,50 @@ func TestSingboxMultiHopCrossCoreChainsAndFailClosed(t *testing.T) {
 
 	// Fail closed: singbox -> xray over public IP when xray transit_transport is xhttp.
 	xrayXHTTP := xrayExit
-	xrayXHTTP.TransitTransport = xray.TransitTransportXHTTP
-	badState := xray.ClusterState{
-		Nodes: []xray.NodeConfig{sbEntry, xrayXHTTP},
-		Chains: []xray.ChainConfig{{
-			ID: 10, Name: "bad-xhttp", Enabled: true, EgressMode: xray.ChainModeDirect,
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: transit1},
+	xrayXHTTP.TransitTransport = topology.TransitTransportXHTTP
+	badState := topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbEntry, xrayXHTTP},
+		Chains: []topology.ChainConfig{{
+			ID: 10, Name: "bad-xhttp", Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: transit1},
 			},
 		}},
 	}
-	_, err = core.ResolveChainGraph(reg, badState)
+	_, err = core.CompileCluster(reg, badState, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "vision")
 
 	// Fail closed: HAProxy -> Singbox Hysteria2 UDP rejected, AnyTLS TCP allowed.
-	haNode := xray.NodeConfig{ID: 4, Name: "ha-1", Enabled: true, CoreType: core.CoreTypeHAProxy, PublicIPv4: "198.51.100.4"}
+	haNode := topology.NodeConfig{ID: 4, Name: "ha-1", Enabled: true, CoreType: core.CoreTypeHAProxy, PublicIPv4: "198.51.100.4"}
 	sbHybrid := sbEntry
 	sbHybrid.CoreConfigJSON = `{"client_inbounds":[
 		{"tag":"hy2-in","protocol":"hysteria2","port":443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"hy2.example.com"},
 		{"tag":"anytls-in","protocol":"anytls","port":8443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"any.example.com"}
 	]}`
-	_, err = core.ResolveChainGraph(reg, xray.ClusterState{
-		Nodes: []xray.NodeConfig{haNode, sbHybrid},
-		Chains: []xray.ChainConfig{{
-			ID: 20, Name: "ha-to-hy2", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-in",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 4},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 1, TransitFamily: xray.TransitFamilyIPv4},
+	_, err = core.CompileCluster(reg, topology.ClusterState{
+		Nodes: []topology.NodeConfig{haNode, sbHybrid},
+		Chains: []topology.ChainConfig{{
+			ID: 20, Name: "ha-to-hy2", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "hy2-in",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 4},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 1, TransitFamily: topology.TransitFamilyIPv4},
 			},
 		}},
-	})
+	}, false)
 	require.Error(t, err)
 
-	goodHA, err := core.ResolveChainGraph(reg, xray.ClusterState{
-		Nodes: []xray.NodeConfig{haNode, sbHybrid},
-		Chains: []xray.ChainConfig{{
-			ID: 21, Name: "ha-to-anytls", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "anytls-in",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 4},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 1, TransitFamily: xray.TransitFamilyIPv4},
+	goodHA, err := core.CompileCluster(reg, topology.ClusterState{
+		Nodes: []topology.NodeConfig{haNode, sbHybrid},
+		Chains: []topology.ChainConfig{{
+			ID: 21, Name: "ha-to-anytls", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "anytls-in",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 4},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 1, TransitFamily: topology.TransitFamilyIPv4},
 			},
 		}},
-	})
+	}, false)
 	require.NoError(t, err)
 	require.Len(t, goodHA.HAProxyEdgesByNodeID[4], 1)
 	assert.Equal(t, 8443, goodHA.HAProxyEdgesByNodeID[4][0].TargetPort)
@@ -357,20 +358,20 @@ func TestSingboxMultiHopCrossCoreChainsAndFailClosed(t *testing.T) {
 func TestSingboxTemplateAndRawModes(t *testing.T) {
 	drv := driversingbox.NewSingboxDriver()
 	priv, pub := testSingboxKeys(t)
-	sbNode := xray.NodeConfig{
+	sbNode := topology.NodeConfig{
 		ID: 1, Name: "sb-tpl", Enabled: true, CoreType: core.CoreTypeSingbox,
 		ConfigMode:     core.ConfigModeTemplate,
 		ConfigTemplate: `{"experimental":{"clash_api":{"external_controller":"127.0.0.1:9090"}}}`,
 		PublicIPv4:     "198.51.100.1",
-		RealityMode:    xray.RealityModeExternal, RealitySNI: "tpl.example.com", RealityDest: "tpl.example.com:443",
+		RealityMode:    topology.RealityModeExternal, RealitySNI: "tpl.example.com", RealityDest: "tpl.example.com:443",
 		RealityPrivateKey: priv, RealityPublicKey: pub, RealityShortID: "abcd1234",
 	}
 	res, err := drv.Render(core.RenderContext{
-		State: xray.ClusterState{
-			Nodes: []xray.NodeConfig{sbNode},
-			Chains: []xray.ChainConfig{{
-				ID: 1, Name: "c1", Enabled: true, EgressMode: xray.ChainModeDirect,
-				Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+		State: topology.ClusterState{
+			Nodes: []topology.NodeConfig{sbNode},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "c1", Enabled: true, EgressMode: topology.ChainModeDirect,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 			}},
 		},
 		NodeName: "sb-tpl",
@@ -394,16 +395,16 @@ func TestSingboxToSingboxAndGatewayChains(t *testing.T) {
 	priv1, pub1 := testSingboxKeys(t)
 	priv2, pub2 := testSingboxKeys(t)
 
-	sbEntry := xray.NodeConfig{
+	sbEntry := topology.NodeConfig{
 		ID: 1, Name: "sb-1", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.11", WGIP: "10.250.0.11",
-		RealityMode: xray.RealityModeExternal, RealitySNI: "n1.example.com", RealityDest: "n1.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "n1.example.com", RealityDest: "n1.example.com:443",
 		RealityPrivateKey: priv1, RealityPublicKey: pub1, RealityShortID: "11223344",
 	}
-	sbExitWS := xray.NodeConfig{
+	sbExitWS := topology.NodeConfig{
 		ID: 2, Name: "sb-2", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.12", WGIP: "10.250.0.12",
-		RealityMode: xray.RealityModeExternal, RealitySNI: "n2.example.com", RealityDest: "n2.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "n2.example.com", RealityDest: "n2.example.com:443",
 		RealityPrivateKey: priv2, RealityPublicKey: pub2, RealityShortID: "55667788",
 		CoreConfigJSON: `{"transit_transport":"grpc","transit_grpc_service_name":"tr-grpc"}`,
 	}
@@ -411,28 +412,34 @@ func TestSingboxToSingboxAndGatewayChains(t *testing.T) {
 	userUUID := "11111111-1111-4111-8111-111111111111"
 	userUUID2 := "22222222-2222-4222-8222-222222222222"
 	transitUUID := "33333333-3333-4333-8333-333333333333"
-	gwOutbound := json.RawMessage(`{"tag":"egress-c2","protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
+	gwCfg := &upstream.NormalizedConfig{
+		Version:  1,
+		Protocol: upstream.ProtocolSOCKS,
+		Host:     "203.0.113.50",
+		Port:     1080,
+		SOCKS:    &upstream.SOCKSSpec{},
+	}
 
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{sbEntry, sbExitWS},
-		Chains: []xray.ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbEntry, sbExitWS},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 1, Name: "sb-to-sb-grpc", Enabled: true, EgressMode: xray.ChainModeDirect,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: transitUUID},
+				ID: 1, Name: "sb-to-sb-grpc", Enabled: true, EgressMode: topology.ChainModeDirect,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: transitUUID},
 				},
 			},
 			{
-				ID: 2, Name: "sb-to-gw", Enabled: true, EgressMode: xray.ChainModeGateway, GatewayID: 9, GatewayOutbound: gwOutbound,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
+				ID: 2, Name: "sb-to-gw", Enabled: true, EgressMode: topology.ChainModeGateway, GatewayID: 9, GatewayConfig: gwCfg,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
 				},
 			},
 		},
-		Bindings: []xray.SubscriptionBinding{
-			{ChainID: 1, ClientUUID: userUUID, XrayEmail: "u1@example.com", Status: xray.UserStatusActive, Enabled: true},
-			{ChainID: 2, ClientUUID: userUUID2, XrayEmail: "u2@example.com", Status: xray.UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{ChainID: 1, ClientUUID: userUUID, XrayEmail: "u1@example.com", Status: topology.UserStatusActive, Enabled: true},
+			{ChainID: 2, ClientUUID: userUUID2, XrayEmail: "u2@example.com", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
@@ -447,7 +454,22 @@ func TestSingboxToSingboxAndGatewayChains(t *testing.T) {
 
 	// Reject xhttp gateway attached to singbox.
 	badGW := state
-	badGW.Chains[1].GatewayOutbound = json.RawMessage(`{"tag":"egress-c2","protocol":"vless","settings":{"vnext":[{"address":"203.0.113.50","port":443,"users":[{"id":"33333333-3333-4333-8333-333333333333","encryption":"none"}]}]},"streamSettings":{"network":"xhttp","security":"tls"}}`)
+	badGW.Chains = append([]topology.ChainConfig(nil), state.Chains...)
+	badGW.Chains[1].GatewayConfig = &upstream.NormalizedConfig{
+		Version:  1,
+		Protocol: upstream.ProtocolVLESS,
+		Host:     "203.0.113.50",
+		Port:     443,
+		VLESS: &upstream.VLESSSpec{
+			UUID: "33333333-3333-4333-8333-333333333333",
+			Stream: upstream.StreamSpec{
+				Network:  "xhttp",
+				Security: "tls",
+				SNI:      "gw.example.com",
+				Path:     "/xhttp",
+			},
+		},
+	}
 	_, err = drv.Render(core.RenderContext{State: badGW, NodeName: "sb-1"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "xhttp")
@@ -467,40 +489,54 @@ func TestSingboxDriverRedactOutboundUUIDs(t *testing.T) {
 		gatewayUUID = "33333333-3333-4333-8333-333333333333"
 	)
 
-	sbEntry := xray.NodeConfig{
+	sbEntry := topology.NodeConfig{
 		ID: 1, Name: "sb-entry", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.1", WGIP: "10.250.0.1",
-		RealityMode: xray.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
 		RealityPrivateKey: priv1, RealityPublicKey: pub1, RealityShortID: "1122aabb",
 		CoreConfigJSON: `{"client_inbounds":[{"tag":"anytls-in","protocol":"anytls","port":443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"entry.example.com"}]}`,
 	}
-	sbExit := xray.NodeConfig{
+	sbExit := topology.NodeConfig{
 		ID: 2, Name: "sb-exit", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.2", WGIP: "10.250.0.2",
-		RealityMode: xray.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
 		RealityPrivateKey: priv2, RealityPublicKey: pub2, RealityShortID: "3344ccdd",
 		CoreConfigJSON: `{"transit_transport":"ws","client_inbounds":[{"tag":"hy2-in","protocol":"hysteria2","port":8443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key"}]}`,
 	}
-	vlessGW := json.RawMessage(`{"tag":"egress-vless","protocol":"vless","settings":{"vnext":[{"address":"203.0.113.50","port":443,"users":[{"id":"` + gatewayUUID + `","encryption":"none"}]}]},"streamSettings":{"network":"ws","security":"tls","tlsSettings":{"serverName":"gw.example.com"}}}`)
+	vlessGW := &upstream.NormalizedConfig{
+		Version:  1,
+		Protocol: upstream.ProtocolVLESS,
+		Host:     "203.0.113.50",
+		Port:     443,
+		VLESS: &upstream.VLESSSpec{
+			UUID: gatewayUUID,
+			Stream: upstream.StreamSpec{
+				Network:  "ws",
+				Security: "tls",
+				SNI:      "gw.example.com",
+				Path:     "/ws",
+			},
+		},
+	}
 
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{sbEntry, sbExit},
-		Chains: []xray.ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbEntry, sbExit},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 1, Name: "sb-transit", Enabled: true, EgressMode: xray.ChainModeDirect,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: transitUUID},
+				ID: 1, Name: "sb-transit", Enabled: true, EgressMode: topology.ChainModeDirect,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: transitUUID},
 				},
 			},
 			{
-				ID: 2, Name: "sb-vless-gw", Enabled: true, EgressMode: xray.ChainModeGateway, GatewayID: 9, GatewayOutbound: vlessGW,
-				Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+				ID: 2, Name: "sb-vless-gw", Enabled: true, EgressMode: topology.ChainModeGateway, GatewayID: 9, GatewayConfig: vlessGW,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 			},
 		},
-		Bindings: []xray.SubscriptionBinding{
-			{ChainID: 1, ClientUUID: userUUID, XrayEmail: "u1@example.com", Status: xray.UserStatusActive, Enabled: true},
-			{ChainID: 2, ClientUUID: userUUID2, XrayEmail: "u2@example.com", Status: xray.UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{ChainID: 1, ClientUUID: userUUID, XrayEmail: "u1@example.com", Status: topology.UserStatusActive, Enabled: true},
+			{ChainID: 2, ClientUUID: userUUID2, XrayEmail: "u2@example.com", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
@@ -521,31 +557,31 @@ func TestSingboxDriverLoopbackAPIsMultiHopUsersAndFailClosed(t *testing.T) {
 	priv1, pub1 := testSingboxKeys(t)
 	priv2, pub2 := testSingboxKeys(t)
 
-	sbEntry := xray.NodeConfig{
+	sbEntry := topology.NodeConfig{
 		ID: 1, Name: "sb-entry", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.1", WGIP: "10.250.0.1",
-		RealityMode: xray.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
 		RealityPrivateKey: priv1, RealityPublicKey: pub1, RealityShortID: "1122aabb",
 		CoreConfigJSON: `{"client_inbounds":[{"tag":"hy2-in","protocol":"hysteria2","port":443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"entry.example.com"}]}`,
 	}
-	sbExit := xray.NodeConfig{
+	sbExit := topology.NodeConfig{
 		ID: 2, Name: "sb-exit", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.2", WGIP: "10.250.0.2",
-		RealityMode: xray.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
 		RealityPrivateKey: priv2, RealityPublicKey: pub2, RealityShortID: "3344ccdd",
 	}
 
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{sbEntry, sbExit},
-		Chains: []xray.ChainConfig{{
-			ID: 7, Name: "sb-multihop", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-in",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbEntry, sbExit},
+		Chains: []topology.ChainConfig{{
+			ID: 7, Name: "sb-multihop", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "hy2-in",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "22222222-2222-4222-8222-222222222222"},
 			},
 		}},
-		Bindings: []xray.SubscriptionBinding{
-			{ChainID: 7, ClientUUID: "11111111-1111-4111-8111-111111111111", XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{ChainID: 7, ClientUUID: "11111111-1111-4111-8111-111111111111", XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
@@ -623,7 +659,7 @@ func TestSingboxDriverLoopbackAPIsMultiHopUsersAndFailClosed(t *testing.T) {
 	tplGoodCtx.BuildTags = bothTags
 	require.NoError(t, drv.ValidateNode(tplGoodCtx))
 	tplRes, err := drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{tplGood, sbExit}, Chains: state.Chains, Bindings: state.Bindings},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{tplGood, sbExit}, Chains: state.Chains, Bindings: state.Bindings},
 		NodeName: "sb-entry",
 		Nodes:    map[int64]core.NodeContext{tplGood.ID: tplGoodCtx, sbExit.ID: exitCtx},
 	})
@@ -637,30 +673,30 @@ func TestSingboxDriverLoopbackAPIsMultiHopUsersAndFailClosed(t *testing.T) {
 func TestSingboxDriverBuildTagsOptionalAPIs(t *testing.T) {
 	drv := driversingbox.NewSingboxDriver()
 	priv, pub := testSingboxKeys(t)
-	sb := xray.NodeConfig{
+	sb := topology.NodeConfig{
 		ID: 1, Name: "sb-1", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.1", WGIP: "10.250.0.1",
-		RealityMode: xray.RealityModeExternal, RealitySNI: "sb.example.com", RealityDest: "sb.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "sb.example.com", RealityDest: "sb.example.com:443",
 		RealityPrivateKey: priv, RealityPublicKey: pub, RealityShortID: "1122aabb",
 		CoreConfigJSON: `{"client_inbounds":[{"tag":"hy2-in","protocol":"hysteria2","port":443,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"sb.example.com"}]}`,
 	}
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{sb},
-		Chains: []xray.ChainConfig{{
-			ID: 1, Name: "direct", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-in",
-			Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{sb},
+		Chains: []topology.ChainConfig{{
+			ID: 1, Name: "direct", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "hy2-in",
+			Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 		}},
-		Bindings: []xray.SubscriptionBinding{
-			{ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
-	renderWithTags := func(node xray.NodeConfig, tags *proto.CoreBuildTags) map[string]any {
+	renderWithTags := func(node topology.NodeConfig, tags *proto.CoreBuildTags) map[string]any {
 		t.Helper()
 		nc := core.NodeContextFromNode(node)
 		nc.BuildTags = tags
 		res, err := drv.Render(core.RenderContext{
-			State:    xray.ClusterState{Nodes: []xray.NodeConfig{node}, Chains: state.Chains, Bindings: state.Bindings},
+			State:    topology.ClusterState{Nodes: []topology.NodeConfig{node}, Chains: state.Chains, Bindings: state.Bindings},
 			NodeName: node.Name,
 			Nodes:    map[int64]core.NodeContext{node.ID: nc},
 		})

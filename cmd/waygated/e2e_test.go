@@ -48,6 +48,7 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
 )
@@ -1149,8 +1150,8 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 
 	// Verify live user sync pushed alice/default ONCE to BOTH agents automatically (via server -> nodeControllerAdapter.SyncUsersLive)
 	// without ever calling /nodes/{id}/sync or touching transit-* inbounds.
-	aliceDirectEmail := xray.FormatChainUserEmail("alice/default", directChain.ID)
-	aliceTransitEmail := xray.FormatChainUserEmail("alice/default", transitChain.ID)
+	aliceDirectEmail := topology.FormatChainUserEmail("alice/default", directChain.ID)
+	aliceTransitEmail := topology.FormatChainUserEmail("alice/default", transitChain.ID)
 	assertAgentGRPCAdded(t, exitAgent.grpc, aliceDirectEmail, "client-v4")
 	assertAgentGRPCAdded(t, exitAgent.grpc, aliceDirectEmail, "client-v6")
 	assertAgentGRPCAdded(t, relayAgent.grpc, aliceTransitEmail, "client")
@@ -1985,10 +1986,10 @@ func TestWaygatedCloudDNSSyncAndZeroDeltaQuotasE2E(t *testing.T) {
 	carolSub := carol.Subscriptions[0]
 
 	// Both subscriptions automatically live-synced to agents without calling /nodes/{id}/sync.
-	bobDirectEmail := xray.FormatChainUserEmail("bob/default", directChainB.ID)
-	bobTransitEmail := xray.FormatChainUserEmail("bob/default", transitChainB.ID)
-	carolDirectEmail := xray.FormatChainUserEmail("carol/default", directChainB.ID)
-	carolTransitEmail := xray.FormatChainUserEmail("carol/default", transitChainB.ID)
+	bobDirectEmail := topology.FormatChainUserEmail("bob/default", directChainB.ID)
+	bobTransitEmail := topology.FormatChainUserEmail("bob/default", transitChainB.ID)
+	carolDirectEmail := topology.FormatChainUserEmail("carol/default", directChainB.ID)
+	carolTransitEmail := topology.FormatChainUserEmail("carol/default", transitChainB.ID)
 	assertAgentGRPCAdded(t, exitAgent.grpc, bobDirectEmail, "client-v4")
 	assertAgentGRPCAdded(t, relayAgent.grpc, bobTransitEmail, "client")
 	assertAgentGRPCAdded(t, exitAgent.grpc, carolDirectEmail, "client-v4")
@@ -2005,7 +2006,7 @@ func TestWaygatedCloudDNSSyncAndZeroDeltaQuotasE2E(t *testing.T) {
 	require.NoError(t, err, "CollectOnce(limit bob)")
 	bobStored, err := app.Store().GetSubscriptionByID(appCtx, bobSub.ID)
 	require.NoError(t, err)
-	assert.Equal(t, xray.UserStatusLimited, bobStored.Status)
+	assert.Equal(t, topology.UserStatusLimited, bobStored.Status)
 	assert.Equal(t, int64(12_000), bobStored.TrafficUsedBytes)
 	assertAgentGRPCRemoved(t, exitAgent.grpc, bobDirectEmail)
 	assertAgentGRPCRemoved(t, relayAgent.grpc, bobTransitEmail)
@@ -2022,7 +2023,7 @@ func TestWaygatedCloudDNSSyncAndZeroDeltaQuotasE2E(t *testing.T) {
 	require.NoError(t, err, "CollectOnce(idle expire carol)")
 	carolStored, err := app.Store().GetSubscriptionByID(appCtx, carolSub.ID)
 	require.NoError(t, err)
-	assert.Equal(t, xray.UserStatusExpired, carolStored.Status)
+	assert.Equal(t, topology.UserStatusExpired, carolStored.Status)
 	assertAgentGRPCRemoved(t, exitAgent.grpc, carolDirectEmail)
 	assertAgentGRPCRemoved(t, relayAgent.grpc, carolTransitEmail)
 
@@ -2035,7 +2036,7 @@ func TestWaygatedCloudDNSSyncAndZeroDeltaQuotasE2E(t *testing.T) {
 	// Bob must remain limited on the same UTC day.
 	bobSameDay, err := app.Store().GetSubscriptionByID(appCtx, bobSub.ID)
 	require.NoError(t, err)
-	assert.Equal(t, xray.UserStatusLimited, bobSameDay.Status)
+	assert.Equal(t, topology.UserStatusLimited, bobSameDay.Status)
 
 	// Advance clock into the next UTC day -> CollectOnce resets bob's daily quota with 0 deltas
 	// and automatically re-activates bob on both mTLS agents!
@@ -2047,7 +2048,7 @@ func TestWaygatedCloudDNSSyncAndZeroDeltaQuotasE2E(t *testing.T) {
 	require.NoError(t, err, "CollectOnce(daily reset bob)")
 	bobReset, err := app.Store().GetSubscriptionByID(appCtx, bobSub.ID)
 	require.NoError(t, err)
-	assert.Equal(t, xray.UserStatusActive, bobReset.Status)
+	assert.Equal(t, topology.UserStatusActive, bobReset.Status)
 	assert.Zero(t, bobReset.TrafficUsedBytes)
 	require.NotNil(t, bobReset.LastResetAt)
 	assert.True(t, bobReset.LastResetAt.Equal(nextDay))
@@ -2477,14 +2478,14 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	assert.True(t, relayRestart.OK)
 
 	// Both agents must immediately re-add live-only and remove disabled/deleted users from disk baseline!
-	liveDirectEmail := xray.FormatChainUserEmail("live-only/default", directChainW.ID)
-	liveTransitEmail := xray.FormatChainUserEmail("live-only/default", transitChainW.ID)
-	disDirectEmail := xray.FormatChainUserEmail("will-disable/default", directChainW.ID)
-	disTransitEmail := xray.FormatChainUserEmail("will-disable/default", transitChainW.ID)
-	delDirectEmail := xray.FormatChainUserEmail("will-delete/default", directChainW.ID)
-	delTransitEmail := xray.FormatChainUserEmail("will-delete/default", transitChainW.ID)
-	stayDirectEmail := xray.FormatChainUserEmail("stay-active/default", directChainW.ID)
-	stayTransitEmail := xray.FormatChainUserEmail("stay-active/default", transitChainW.ID)
+	liveDirectEmail := topology.FormatChainUserEmail("live-only/default", directChainW.ID)
+	liveTransitEmail := topology.FormatChainUserEmail("live-only/default", transitChainW.ID)
+	disDirectEmail := topology.FormatChainUserEmail("will-disable/default", directChainW.ID)
+	disTransitEmail := topology.FormatChainUserEmail("will-disable/default", transitChainW.ID)
+	delDirectEmail := topology.FormatChainUserEmail("will-delete/default", directChainW.ID)
+	delTransitEmail := topology.FormatChainUserEmail("will-delete/default", transitChainW.ID)
+	stayDirectEmail := topology.FormatChainUserEmail("stay-active/default", directChainW.ID)
+	stayTransitEmail := topology.FormatChainUserEmail("stay-active/default", transitChainW.ID)
 
 	assertAgentGRPCAdded(t, exitAgent.grpc, liveDirectEmail, "client-v4")
 	assertAgentGRPCAdded(t, relayAgent.grpc, liveTransitEmail, "client")
@@ -2536,8 +2537,8 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		{"exit-restarted", string(exitAgent2.runner.LastConfig()), directChainW.ID},
 		{"relay-crashed", string(relayAgent.runner.LastConfig()), transitChainW.ID},
 	} {
-		assert.Contains(t, tc.raw, `"`+xray.FormatChainUserEmail("stay-active/default", tc.chainID)+`"`, "%s missing stay-active", tc.name)
-		assert.Contains(t, tc.raw, `"`+xray.FormatChainUserEmail("live-only/default", tc.chainID)+`"`, "%s missing live-only", tc.name)
+		assert.Contains(t, tc.raw, `"`+topology.FormatChainUserEmail("stay-active/default", tc.chainID)+`"`, "%s missing stay-active", tc.name)
+		assert.Contains(t, tc.raw, `"`+topology.FormatChainUserEmail("live-only/default", tc.chainID)+`"`, "%s missing live-only", tc.name)
 		assert.NotContains(t, tc.raw, `will-disable/default`, "%s resurrected will-disable", tc.name)
 		assert.NotContains(t, tc.raw, `will-delete/default`, "%s resurrected will-delete", tc.name)
 	}
@@ -2572,8 +2573,8 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 		{"exit2-norestart", string(exitAgent2.runner.LastConfig()), directChainW.ID},
 		{"relay-norestart", string(relayAgent.runner.LastConfig()), transitChainW.ID},
 	} {
-		assert.Contains(t, tc.raw, `"`+xray.FormatChainUserEmail("zero-restart-user/default", tc.chainID)+`"`, "%s missing zero-restart-user", tc.name)
-		assert.Contains(t, tc.raw, `"`+xray.FormatChainUserEmail("stay-active/default", tc.chainID)+`"`, "%s missing stay-active", tc.name)
+		assert.Contains(t, tc.raw, `"`+topology.FormatChainUserEmail("zero-restart-user/default", tc.chainID)+`"`, "%s missing zero-restart-user", tc.name)
+		assert.Contains(t, tc.raw, `"`+topology.FormatChainUserEmail("stay-active/default", tc.chainID)+`"`, "%s missing stay-active", tc.name)
 		assert.NotContains(t, tc.raw, `live-only/default`, "%s still contains disabled user", tc.name)
 	}
 
@@ -3339,13 +3340,13 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"cover_tls_port":      9443,
 			"direct_port":         8443,
 			"transit_port":        8444,
-			"client_transport":    xray.ClientTransportVision,
+			"client_transport":    topology.ClientTransportVision,
 			"reality_private_key": priv,
 			"reality_public_key":  pub,
 			"reality_short_id":    sid,
 			"enabled":             true,
 		}, http.StatusCreated, &exitNode)
-		assert.Equal(t, xray.ClientTransportVision, exitNode.ClientTransport)
+		assert.Equal(t, topology.ClientTransportVision, exitNode.ClientTransport)
 		env.api.mustJSON(http.MethodPost, "/api/v1/nodes", map[string]any{
 			"name":                "entry-vision",
 			"agent_addr":          entryAgent.addr,
@@ -3353,7 +3354,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 			"reality_mode":        "self_steal",
 			"reality_sni":         "entry.example.com",
 			"cover_tls_port":      9443,
-			"client_transport":    xray.ClientTransportVision,
+			"client_transport":    topology.ClientTransportVision,
 			"reality_private_key": ePriv,
 			"reality_public_key":  ePub,
 			"reality_short_id":    eSID,
@@ -3465,9 +3466,9 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 		// explicit POST /api/v1/cluster/apply reconciles both exit and upstream entry.
 		var patchedExit server.NodeDTO
 		env.api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", exitNode.ID), map[string]any{
-			"transit_transport": xray.TransitTransportVision,
+			"transit_transport": topology.TransitTransportVision,
 		}, http.StatusOK, &patchedExit)
-		assert.Equal(t, xray.TransitTransportVision, patchedExit.TransitTransport)
+		assert.Equal(t, topology.TransitTransportVision, patchedExit.TransitTransport)
 
 		var pendingVision clustersync.ClusterPendingChanges
 		env.api.mustJSON(http.MethodGet, "/api/v1/cluster/pending", nil, http.StatusOK, &pendingVision)

@@ -187,7 +187,7 @@ func buildClientGroupKey(vn CompiledNode, c CompiledChain, nodesByID map[int64]C
 	if IsPreferTransitFamily(edgeFamily) {
 		edgeFamily = l4FamilyDual
 	}
-	targetPort := ResolveXrayTargetPort(vn.Cfg, c.Cfg.EntryPort)
+	targetPort := EffectiveNodeXrayTargetPort(vn, c.Cfg.EntryPort)
 	if inb.Tag != "" {
 		targetPort = inb.Port
 	}
@@ -248,15 +248,16 @@ func resolveDirectGroupSpecs(vn CompiledNode, grp ClientListenerGroup, wg0Ports 
 	if err != nil {
 		return nil, 0, err
 	}
+	usesSNIMuxPort := EffectiveNodeSNIMux(vn) && (portKey == 0 || portKey == DefaultPublicPort)
 	if vn.SecurityMode != SecurityModeNone {
-		if wgAddr, hasWG0 := wg0Ports[wg0PortKey{inboundTag: "", port: listenPort}]; hasWG0 && !IsSNIMuxClientPort(vn.Cfg, portKey) {
+		if wgAddr, hasWG0 := wg0Ports[wg0PortKey{inboundTag: "", port: listenPort}]; hasWG0 && !usesSNIMuxPort {
 			specs, err = narrowDirectSpecsForWG0(vn, listenPort, portKey, "", wgAddr)
 			if err != nil {
 				return nil, 0, err
 			}
 		}
 	}
-	if vn.SecurityMode == SecurityModeNone || !IsSNIMuxClientPort(vn.Cfg, portKey) {
+	if vn.SecurityMode == SecurityModeNone || !usesSNIMuxPort {
 		for i := range specs {
 			specs[i].Sockopt = MergeClientSockopt(specs[i].Sockopt, vn.Hints, vn.Hints.AcceptProxyProtocol)
 		}

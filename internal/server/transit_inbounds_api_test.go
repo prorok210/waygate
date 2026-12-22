@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -125,11 +126,11 @@ func TestNodeTransitInboundsDTOAndChainHopTransitInboundAPI(t *testing.T) {
 	// PATCH /api/v1/nodes/{id} rejects removing a named transit inbound referenced even by a disabled chain (409 conflict).
 	require.NoError(t, env.st.CreateChain(t.Context(), &store.Chain{
 		Name:       "disabled-sb-vision",
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    false,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitInboundTag: "sb-vision", TransitUUID: "55555555-5555-4555-8555-555555555555"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitInboundTag: "sb-vision", TransitUUID: "55555555-5555-4555-8555-555555555555"},
 		},
 	}))
 	patchRemove := env.doReq(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", exitNode.ID), map[string]any{

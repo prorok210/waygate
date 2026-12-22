@@ -211,6 +211,7 @@ func TestCollectorCollectOnceConcurrencyTimeoutAndPipeline(t *testing.T) {
 	notifier := &recordingNotifier{}
 	alerts, err := NewAlertEngine(alertStore, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = alerts.Close(context.Background()) })
 
 	col, err := NewCollector(
 		CollectorConfig{
@@ -247,6 +248,7 @@ func TestCollectorCollectOnceConcurrencyTimeoutAndPipeline(t *testing.T) {
 	assert.Equal(t, TrafficDelta{Username: "alice", UploadBytes: 200, DownloadBytes: 1000}, call.deltas[0])
 
 	// Node Down alert fired specifically for node 3.
+	require.NoError(t, alerts.Flush(context.Background()))
 	notified := notifier.Events()
 	require.Len(t, notified, 1)
 	require.NotNil(t, notified[0].NodeID)
@@ -578,6 +580,7 @@ func TestCollectorCollectOnceSanitizesNaNInfAndSecretErrors(t *testing.T) {
 	notifier := &recordingNotifier{}
 	engine, err := NewAlertEngine(alertStore, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 	var secretMode atomic.Int32
 	fetcher := &fakeFetcher{
@@ -891,4 +894,64 @@ func TestCollectorBatchSampleStoreAndPartialFallback(t *testing.T) {
 		gotIDs := []int64{saved[0].NodeID, saved[1].NodeID}
 		assert.ElementsMatch(t, []int64{1, 3}, gotIDs)
 	})
+}
+
+type cyclePrepContextKey struct{}
+
+type cyclePreparingFetcher struct {
+	nodes         []NodeTarget
+	prepareCalls  atomic.Int32
+	listSawMarker atomic.Int32
+	fetchMarkers  atomic.Int32
+}
+
+func (f *cyclePreparingFetcher) PrepareCycle(ctx context.Context) (context.Context, error) {
+	n := f.prepareCalls.Add(1)
+	return context.WithValue(ctx, cyclePrepContextKey{}, n), nil
+}
+
+func (f *cyclePreparingFetcher) ListNodes(ctx context.Context) ([]NodeTarget, error) {
+	if v, ok := ctx.Value(cyclePrepContextKey{}).(int32); ok && v > 0 {
+		f.listSawMarker.Add(1)
+	}
+	return f.nodes, nil
+}
+
+func (f *cyclePreparingFetcher) FetchSnapshot(ctx context.Context, node NodeTarget) (NodeSnapshot, error) {
+	if v, ok := ctx.Value(cyclePrepContextKey{}).(int32); ok && v > 0 {
+		f.fetchMarkers.Add(1)
+	}
+	return NodeSnapshot{
+		NodeID:    node.ID,
+		NodeName:  node.Name,
+		Reachable: true,
+		XrayUp:    true,
+		TransitOK: true,
+		IPHealthy: true,
+	}, nil
+}
+
+func TestCollectorCollectOnceCallsCyclePreparerOncePerCycle(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	fetcher := &cyclePreparingFetcher{
+		nodes: []NodeTarget{
+			{ID: 1, Name: "n1", Enabled: true},
+			{ID: 2, Name: "n2", Enabled: true},
+			{ID: 3, Name: "n3", Enabled: true},
+			{ID: 4, Name: "n4", Enabled: false},
+		},
+	}
+	samples := &memSampleStore{}
+	col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, samples, nil, nil)
+	require.NoError(t, err)
+
+	snaps, err := col.CollectOnce(context.Background())
+	require.NoError(t, err)
+	require.Len(t, snaps, 3)
+
+	assert.Equal(t, int32(1), fetcher.prepareCalls.Load(), "PrepareCycle must execute once per CollectOnce cycle")
+	assert.Equal(t, int32(1), fetcher.listSawMarker.Load(), "ListNodes must receive the prepared cycle context")
+	assert.Equal(t, int32(3), fetcher.fetchMarkers.Load(), "all enabled FetchSnapshot calls must receive the same prepared cycle context")
 }

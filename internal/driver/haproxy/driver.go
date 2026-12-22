@@ -196,15 +196,15 @@ func (d *Driver) Render(ctx core.RenderContext) (core.RenderedConfig, error) {
 		}
 	}
 
-	graph := ctx.Graph
-	if graph == nil {
-		graph, err = core.ResolveChainGraph(reg, ctx.State)
+	compiled := ctx.Compiled
+	if compiled == nil {
+		compiled, err = core.CompileCluster(reg, ctx.State, false)
 		if err != nil {
 			return core.RenderedConfig{}, err
 		}
 	}
 
-	edges := graph.HAProxyEdgesByNodeID[nc.Node.ID]
+	edges := compiled.HAProxyEdgesByNodeID[nc.Node.ID]
 	mirrorCfg := normalizeHAProxyMirrorConfig(ctx.HAProxyMirrorsByNodeID[nc.Node.ID])
 	cfgText, err := renderHAProxyConfigText(nc, haCfg, tmpl, edges, mirrorCfg)
 	if err != nil {

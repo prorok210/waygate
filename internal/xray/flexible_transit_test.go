@@ -11,24 +11,24 @@ import (
 	"github.com/prorok210/waygate/internal/topology"
 )
 
-func flexibleTransitTestClusterNodes() (entry, mid, exit NodeConfig) {
-	entry = NodeConfig{
-		ID: 1, Name: "entry", Enabled: true, CoreType: CoreTypeXray,
+func flexibleTransitTestClusterNodes() (entry, mid, exit topology.NodeConfig) {
+	entry = topology.NodeConfig{
+		ID: 1, Name: "entry", Enabled: true, CoreType: topology.CoreTypeXray,
 		PublicIPv4: "198.51.100.1", PublicIPv6: "2001:db8::1", PublicDomain: "entry.example.com",
 		RealitySNI: "sni.example.com", RealityDest: "cover.example.com:443",
 		RealityPrivateKey: "entry-priv-key", RealityPublicKey: "entry-pub-key", RealityShortID: "01ab",
 		DirectPort: 8443, TransitPort: 8444, CoverTLSPort: 9443,
 	}
-	mid = NodeConfig{
-		ID: 2, Name: "mid", Enabled: true, CoreType: CoreTypeXray,
+	mid = topology.NodeConfig{
+		ID: 2, Name: "mid", Enabled: true, CoreType: topology.CoreTypeXray,
 		PublicIPv4: "198.51.100.2", PublicIPv6: "2001:db8::2", PublicDomain: "mid.example.com",
 		WGIP:       "10.250.0.2",
 		RealitySNI: "sni.example.com", RealityDest: "cover.example.com:443",
 		RealityPrivateKey: "mid-priv-key", RealityPublicKey: "mid-pub-key", RealityShortID: "02cd",
 		DirectPort: 8443, TransitPort: 8444, CoverTLSPort: 9443,
 	}
-	exit = NodeConfig{
-		ID: 3, Name: "exit", Enabled: true, CoreType: CoreTypeXray,
+	exit = topology.NodeConfig{
+		ID: 3, Name: "exit", Enabled: true, CoreType: topology.CoreTypeXray,
 		PublicIPv4: "198.51.100.3", PublicIPv6: "2001:db8::3", PublicDomain: "exit.example.com",
 		WGIP:       "10.250.0.3",
 		RealitySNI: "sni.example.com", RealityDest: "cover.example.com:443",
@@ -66,8 +66,8 @@ func TestFlexibleTransitTransportsAndSecurityModes(t *testing.T) {
 				"transit_tls_key_file":"/etc/ssl/tr.key"
 			}`,
 			wantNetwork:     "ws",
-			wantSecurity:    SecurityModeTLS,
-			wantOutboundSec: SecurityModeTLS,
+			wantSecurity:    topology.SecurityModeTLS,
+			wantOutboundSec: topology.SecurityModeTLS,
 			wantAddr:        "198.51.100.3",
 			wantPort:        8444,
 			wantListen:      "0.0.0.0",
@@ -84,8 +84,8 @@ func TestFlexibleTransitTransportsAndSecurityModes(t *testing.T) {
 				"transit_tls_key_file":"/etc/ssl/tr.key"
 			}`,
 			wantNetwork:     "grpc",
-			wantSecurity:    SecurityModeTLS,
-			wantOutboundSec: SecurityModeTLS,
+			wantSecurity:    topology.SecurityModeTLS,
+			wantOutboundSec: topology.SecurityModeTLS,
 			wantAddr:        "198.51.100.3",
 			wantPort:        8444,
 			wantListen:      "0.0.0.0",
@@ -104,8 +104,8 @@ func TestFlexibleTransitTransportsAndSecurityModes(t *testing.T) {
 				"transit_port":8450
 			}`,
 			wantNetwork:     "httpupgrade",
-			wantSecurity:    SecurityModeNone,
-			wantOutboundSec: SecurityModeTLS,
+			wantSecurity:    topology.SecurityModeNone,
+			wantOutboundSec: topology.SecurityModeTLS,
 			wantAddr:        "cdn-tr.example.com",
 			wantPort:        2053,
 			wantListen:      "::1",
@@ -120,8 +120,8 @@ func TestFlexibleTransitTransportsAndSecurityModes(t *testing.T) {
 				"transit_security_mode":"reality"
 			}`,
 			wantNetwork:     "xhttp",
-			wantSecurity:    SecurityModeReality,
-			wantOutboundSec: SecurityModeReality,
+			wantSecurity:    topology.SecurityModeReality,
+			wantOutboundSec: topology.SecurityModeReality,
 			wantAddr:        "198.51.100.3",
 			wantPort:        8444,
 			wantListen:      "0.0.0.0",
@@ -136,11 +136,11 @@ func TestFlexibleTransitTransportsAndSecurityModes(t *testing.T) {
 				"transit_tls_key_file":"/etc/ssl/tr.key"
 			}`,
 			wantNetwork:     "tcp",
-			wantSecurity:    SecurityModeTLS,
-			wantOutboundSec: SecurityModeTLS,
+			wantSecurity:    topology.SecurityModeTLS,
+			wantOutboundSec: topology.SecurityModeTLS,
 			wantAddr:        "198.51.100.3",
 			wantPort:        8444,
-			wantFlow:        VLESSFlowVision,
+			wantFlow:        topology.VLESSFlowVision,
 			wantListen:      "0.0.0.0",
 		},
 	}
@@ -151,19 +151,19 @@ func TestFlexibleTransitTransportsAndSecurityModes(t *testing.T) {
 			t.Parallel()
 			entry, _, exit := flexibleTransitTestClusterNodes()
 			exit.CoreConfigJSON = tc.coreConfigJSON
-			state := ClusterState{
-				Nodes: []NodeConfig{entry, exit},
-				Chains: []ChainConfig{
+			state := topology.ClusterState{
+				Nodes: []topology.NodeConfig{entry, exit},
+				Chains: []topology.ChainConfig{
 					{
-						ID: 12, Name: "flex-chain", Enabled: true, EgressMode: ChainModeDirect,
-						Hops: []ChainHopConfig{
-							{HopOrder: 0, Kind: ChainHopKindNode, NodeID: entry.ID},
-							{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+						ID: 12, Name: "flex-chain", Enabled: true, EgressMode: topology.ChainModeDirect,
+						Hops: []topology.ChainHopConfig{
+							{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: entry.ID},
+							{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 						},
 					},
 				},
-				Bindings: []SubscriptionBinding{
-					{ChainID: 12, ClientUUID: "22222222-2222-4222-8222-222222222222", XrayEmail: "u1-c12@example.com", Status: UserStatusActive, Enabled: true},
+				Bindings: []topology.SubscriptionBinding{
+					{ChainID: 12, ClientUUID: "22222222-2222-4222-8222-222222222222", XrayEmail: "u1-c12@example.com", Status: topology.UserStatusActive, Enabled: true},
 				},
 			}
 
@@ -201,7 +201,7 @@ func TestFlexibleTransitTransportsAndSecurityModes(t *testing.T) {
 			// Verify exit transit inbound mirrors transport/security/listen.
 			exitInbs := inboundMap(exitCfg)
 			inbKey := "transit-v4"
-			if tc.wantSecurity == SecurityModeNone {
+			if tc.wantSecurity == topology.SecurityModeNone {
 				inbKey = "transit"
 			}
 			trInb, ok := exitInbs[inbKey]
@@ -213,10 +213,10 @@ func TestFlexibleTransitTransportsAndSecurityModes(t *testing.T) {
 			assert.Equal(t, tc.wantFlow, trClients[0].Flow)
 
 			// Verify client inbound & subscriptions remain completely decoupled from transit settings.
-			subEps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+			subEps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 			require.NotEmpty(t, subEps)
-			assert.Equal(t, ClientTransportXHTTP, subEps[0].Transport)
-			assert.Equal(t, SecurityModeReality, subEps[0].Security)
+			assert.Equal(t, topology.ClientTransportXHTTP, subEps[0].Transport)
+			assert.Equal(t, topology.SecurityModeReality, subEps[0].Security)
 			assert.Equal(t, "u1-c12@example.com#c12", requireVLESSClients(t, inboundMap(entryCfg)["client"])[0].Email)
 		})
 	}
@@ -241,27 +241,27 @@ func TestFlexibleTransitNoneCoexistsWithWG0AndPreferCDN(t *testing.T) {
 		"transit_cdn_port":443
 	}`
 
-	state := ClusterState{
-		Nodes: []NodeConfig{entry, mid, exit},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{entry, mid, exit},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 21, Name: "prefer-cdn", Enabled: true, EgressMode: ChainModeDirect,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: entry.ID},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exit.ID, TransitFamily: TransitFamilyIPv6Prefer, TransitUUID: "aaaaaaaa-1111-4111-8111-111111111111"},
+				ID: 21, Name: "prefer-cdn", Enabled: true, EgressMode: topology.ChainModeDirect,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: entry.ID},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: exit.ID, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: "aaaaaaaa-1111-4111-8111-111111111111"},
 				},
 			},
 			{
-				ID: 22, Name: "wg0-alongside-none", Enabled: true, EgressMode: ChainModeDirect,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: mid.ID},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exit.ID, TransitFamily: TransitFamilyWG0, TransitUUID: "bbbbbbbb-2222-4222-8222-222222222222"},
+				ID: 22, Name: "wg0-alongside-none", Enabled: true, EgressMode: topology.ChainModeDirect,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: mid.ID},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: exit.ID, TransitFamily: topology.TransitFamilyWG0, TransitUUID: "bbbbbbbb-2222-4222-8222-222222222222"},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{ChainID: 21, ClientUUID: "33333333-3333-4333-8333-333333333333", XrayEmail: "u1@example.com", Status: UserStatusActive, Enabled: true},
-			{ChainID: 22, ClientUUID: "44444444-4444-4444-8444-444444444444", XrayEmail: "u2@example.com", Status: UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{ChainID: 21, ClientUUID: "33333333-3333-4333-8333-333333333333", XrayEmail: "u1@example.com", Status: topology.UserStatusActive, Enabled: true},
+			{ChainID: 22, ClientUUID: "44444444-4444-4444-8444-444444444444", XrayEmail: "u2@example.com", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
@@ -271,10 +271,10 @@ func TestFlexibleTransitNoneCoexistsWithWG0AndPreferCDN(t *testing.T) {
 	require.Contains(t, inbs, "transit")
 	require.Contains(t, inbs, "transit-wg")
 	assert.Equal(t, "127.0.0.1", inbs["transit"].Listen)
-	assert.Equal(t, SecurityModeNone, inbs["transit"].StreamSettings.Security)
+	assert.Equal(t, topology.SecurityModeNone, inbs["transit"].StreamSettings.Security)
 	assert.Equal(t, "ws", inbs["transit"].StreamSettings.Network)
 	assert.Equal(t, "10.250.0.3", inbs["transit-wg"].Listen)
-	assert.Equal(t, SecurityModeNone, inbs["transit-wg"].StreamSettings.Security)
+	assert.Equal(t, topology.SecurityModeNone, inbs["transit-wg"].StreamSettings.Security)
 
 	entryCfg, err := BuildNodeConfig(state, entry.Name)
 	require.NoError(t, err)
@@ -300,8 +300,8 @@ func TestFlexibleTransitNoneCoexistsWithWG0AndPreferCDN(t *testing.T) {
 func TestFlexibleTransitManagedACMESpecs(t *testing.T) {
 	t.Parallel()
 
-	n := NodeConfig{
-		ID: 1, Name: "acme-tr", Enabled: true, CoreType: CoreTypeXray,
+	n := topology.NodeConfig{
+		ID: 1, Name: "acme-tr", Enabled: true, CoreType: topology.CoreTypeXray,
 		PublicIPv4: "198.51.100.10", PublicDomain: "node.example.com",
 		TLSCertsDir: "/var/lib/waygate/certs",
 		CoreConfigJSON: `{
@@ -313,11 +313,11 @@ func TestFlexibleTransitManagedACMESpecs(t *testing.T) {
 			"transit_cdn_port":8443
 		}`,
 	}
-	specs, err := ExtractNodeManagedTLSSpecs(n)
+	specs, err := topology.ExtractNodeManagedTLSSpecs(n)
 	require.NoError(t, err)
 	require.Len(t, specs, 1)
 	assert.Equal(t, "tr-acme.example.com", specs[0].Domain)
-	assert.Equal(t, TLSACMEChallengeDNS01, specs[0].ChallengeType)
+	assert.Equal(t, topology.TLSACMEChallengeDNS01, specs[0].ChallengeType)
 	assert.Equal(t, 8443, specs[0].CDNPort)
 
 	hints, err := topology.ParseNodeCoreHints(n)
@@ -347,13 +347,13 @@ func TestFlexibleTransitFailClosedValidation(t *testing.T) {
 			t.Parallel()
 			entry, _, exit := flexibleTransitTestClusterNodes()
 			exit.CoreConfigJSON = tc.json
-			_, _, err := GenerateNodeConfig(ClusterState{
-				Nodes: []NodeConfig{entry, exit},
-				Chains: []ChainConfig{{
-					ID: 1, Name: "bad", Enabled: true, EgressMode: ChainModeDirect,
-					Hops: []ChainHopConfig{
-						{HopOrder: 0, Kind: ChainHopKindNode, NodeID: entry.ID},
-						{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			_, _, err := GenerateNodeConfig(topology.ClusterState{
+				Nodes: []topology.NodeConfig{entry, exit},
+				Chains: []topology.ChainConfig{{
+					ID: 1, Name: "bad", Enabled: true, EgressMode: topology.ChainModeDirect,
+					Hops: []topology.ChainHopConfig{
+						{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: entry.ID},
+						{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 					},
 				}},
 			}, exit.Name)
@@ -365,8 +365,8 @@ func TestFlexibleTransitFailClosedValidation(t *testing.T) {
 func TestSingboxToXrayWSAndGRPCTransitInterop(t *testing.T) {
 	t.Parallel()
 
-	sbEntry := NodeConfig{
-		ID: 1, Name: "sb-entry", Enabled: true, CoreType: CoreTypeSingbox,
+	sbEntry := topology.NodeConfig{
+		ID: 1, Name: "sb-entry", Enabled: true, CoreType: topology.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.1", PublicDomain: "sb.example.com",
 		RealitySNI: "sni.example.com", RealityDest: "cover.example.com:443",
 		RealityPrivateKey: "sb-priv", RealityPublicKey: "sb-pub", RealityShortID: "01ab",
@@ -415,13 +415,13 @@ func TestSingboxToXrayWSAndGRPCTransitInterop(t *testing.T) {
 			_, _, exit := flexibleTransitTestClusterNodes()
 			exit.ID = 2
 			exit.CoreConfigJSON = tc.exitJSON
-			state := ClusterState{
-				Nodes: []NodeConfig{sbEntry, exit},
-				Chains: []ChainConfig{{
-					ID: 55, Name: "sb-xray-flex", Enabled: true, EgressMode: ChainModeDirect, ClientInboundTag: "vl-in",
-					Hops: []ChainHopConfig{
-						{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbEntry.ID},
-						{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: "55555555-5555-4555-8555-555555555555"},
+			state := topology.ClusterState{
+				Nodes: []topology.NodeConfig{sbEntry, exit},
+				Chains: []topology.ChainConfig{{
+					ID: 55, Name: "sb-xray-flex", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "vl-in",
+					Hops: []topology.ChainHopConfig{
+						{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: sbEntry.ID},
+						{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "55555555-5555-4555-8555-555555555555"},
 					},
 				}},
 			}

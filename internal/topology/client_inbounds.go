@@ -6,6 +6,16 @@ import (
 	"strings"
 )
 
+// ClientInboundNetwork returns the L4 transport network ("tcp" or "udp") for a client inbound protocol.
+func ClientInboundNetwork(protocol string) string {
+	switch strings.ToLower(strings.TrimSpace(protocol)) {
+	case ClientProtocolHysteria2, ClientProtocolTUIC:
+		return InboundNetworkUDP
+	default:
+		return InboundNetworkTCP
+	}
+}
+
 // NamedInboundWireTagPrefix returns the collision-free Xray inbound tag prefix for a named inbound slug.
 func NamedInboundWireTagPrefix(tag string) string {
 	return "client-in-" + tag
@@ -535,7 +545,7 @@ func ResolveNodeClientInbound(vn CompiledNode, tag string, td TransportDefaults)
 
 func ResolvePrimaryClientInbound(vn CompiledNode, td TransportDefaults) (ResolvedClientInbound, error) {
 	if vn.CoreType == CoreTypeXray && !vn.Hints.PrimaryInboundEnabled {
-		return ResolvedClientInbound{}, fmt.Errorf("node %q primary client inbound is disabled", vn.Cfg.Name)
+		return ResolvedClientInbound{}, fmt.Errorf("node %q primary client inbound is disabled (explicit client_inbound_tag required)", vn.Cfg.Name)
 	}
 	if vn.CoreType == CoreTypeSingbox && vn.Hints.SingboxExplicitInb {
 		for _, item := range vn.Hints.ClientInbounds {
@@ -575,10 +585,10 @@ func ResolvePrimaryClientInbound(vn CompiledNode, td TransportDefaults) (Resolve
 		Protocol:            proto,
 		Transport:           vn.ClientTransport,
 		SecurityMode:        vn.SecurityMode,
-		BehindSNIMux:        vn.Cfg.ExitSNIMux,
+		BehindSNIMux:        EffectiveNodeSNIMux(vn),
 		AcceptProxyProtocol: vn.Hints.AcceptProxyProtocol,
 		RealityMode:         vn.Cfg.RealityMode,
-		RealitySNI:          vn.Cfg.RealitySNI,
+		RealitySNI:          FirstNonEmpty(vn.Hints.RealitySNI, vn.Cfg.RealitySNI),
 		RealityDest:         vn.Cfg.RealityDest,
 		CoverTLSPort:        vn.Cfg.CoverTLSPort,
 		ShortIDs:            shortIDs,
@@ -649,7 +659,7 @@ func resolveNamedClientInbound(vn CompiledNode, item ParsedClientInbound, td Tra
 		BehindSNIMux:             item.BehindSNIMux,
 		AcceptProxyProtocol:      item.AcceptProxyProtocol,
 		RealityMode:              realityMode,
-		RealitySNI:               FirstNonEmpty(item.RealitySNI, vn.Cfg.RealitySNI),
+		RealitySNI:               FirstNonEmpty(item.RealitySNI, vn.Hints.RealitySNI, vn.Cfg.RealitySNI),
 		RealityDest:              realityDest,
 		CoverTLSPort:             coverPort,
 		ShortIDs:                 shortIDs,

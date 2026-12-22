@@ -227,12 +227,13 @@ func (s *Server) buildNodeXrayAndMetrics(ctx context.Context, node *store.Node, 
 		}
 	}
 	return NodeXrayStatusDTO{
-		XrayUp:          xrayUp,
-		LastSeenAt:      node.LastSeenAt,
-		LastXrayVersion: node.LastXrayVersion,
-		LastConfigHash:  node.LastConfigHash,
-		LastError:       node.LastError,
-		ActiveUsers:     activeUsers,
+		XrayUp:             xrayUp,
+		LastSeenAt:         node.LastSeenAt,
+		LastXrayVersion:    node.LastXrayVersion,
+		LastConfigHash:     node.LastConfigHash,
+		ObservedConfigHash: node.ObservedConfigHash,
+		LastError:          node.LastError,
+		ActiveUsers:        activeUsers,
 	}, latestMetrics
 }
 

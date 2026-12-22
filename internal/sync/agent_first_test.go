@@ -17,6 +17,7 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/store/storetest"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -177,7 +178,7 @@ func TestAgentFirstReconcileSyncRestartAndNodeConfig(t *testing.T) {
 		AgentAddr:            "10.250.0.11:9223",
 		CoreType:             core.CoreTypeXray,
 		PublicIPv4:           "198.51.100.11",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "exit.example.com",
 		CoverTLSPort:         9443,
 		RealityPrivateKeyEnc: encPriv,
@@ -494,10 +495,10 @@ func TestSwitchNodeCoreFailClosedAndPersistence(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "direct-1",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}))
 	callsBefore := len(client.activateCalls)
@@ -619,8 +620,10 @@ func TestFetchNodeSnapshotNoneAndTrafficErrorAndSelectProbeNode(t *testing.T) {
 	require.ErrorIs(t, err, ErrNoEnabledNode)
 
 	// 6. Mark a-none as having installed xray available -> fallback selection picks a-none!
-	noneNode.InstalledCoresJSON = `[{"type":"xray","available":true,"version":"25.5.1"}]`
-	require.NoError(t, st.UpdateNode(ctx, noneNode))
+	require.NoError(t, st.UpdateNodeAgentRuntimeStatus(ctx, noneNode.ID, store.NodeRuntimeStatus{
+		InstalledCoresJSON: `[{"type":"xray","available":true,"version":"25.5.1"}]`,
+		HasInstalledCores:  true,
+	}))
 	probeResp2, err := syncer.ProbeUpstreamOnNode(ctx, 0, outbound, "https://example.com", 3*time.Second)
 	require.NoError(t, err)
 	assert.True(t, probeResp2.OK)

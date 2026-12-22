@@ -17,7 +17,7 @@ import (
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 var _ server.ChainService = (*Service)(nil)
@@ -66,32 +66,149 @@ func (c *Service) notifyChainsChanged(ctx context.Context) {
 	c.OnChainsChanged(notifyCtx)
 }
 
+func (c *Service) prevalidateSnapshotDNS(ctx context.Context, snap *store.ClusterSnapshot) error {
+	if c == nil || c.Syncer == nil || snap == nil {
+		return nil
+	}
+	valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
+	defer cancelVal()
+	if valErr := c.Syncer.PrevalidateClusterSnapshotDNS(valCtx, snap); valErr != nil {
+		return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+	}
+	return nil
+}
+
+func (c *Service) validateSnapshotInTx(ctx context.Context, snap *store.ClusterSnapshot) error {
+	if c == nil || c.Syncer == nil || snap == nil {
+		return nil
+	}
+	valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
+	defer cancelVal()
+	if valErr := c.Syncer.ValidateClusterSnapshotInTx(valCtx, snap); valErr != nil {
+		return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+	}
+	return nil
+}
+
+func cloneChainForPrevalidation(src store.Chain) store.Chain {
+	cp := src
+	if src.GatewayID != nil {
+		gwID := *src.GatewayID
+		cp.GatewayID = &gwID
+	}
+	if len(src.Hops) > 0 {
+		cp.Hops = make([]store.ChainHop, len(src.Hops))
+		for i, h := range src.Hops {
+			if h.NodeID != nil {
+				nid := *h.NodeID
+				h.NodeID = &nid
+			}
+			if h.GatewayID != nil {
+				gid := *h.GatewayID
+				h.GatewayID = &gid
+			}
+			cp.Hops[i] = h
+		}
+	}
+	return cp
+}
+
+func canPrevalidateChainCandidate(snap *store.ClusterSnapshot, cand *store.Chain, prev *store.Chain) bool {
+	return prepareAndValidateChainWithSnapshot(snap, cand, prev) == nil
+}
+
+func (c *Service) prevalidateCreateChainDNS(ctx context.Context, chain *store.Chain) error {
+	if chain == nil || !chain.Enabled || c.Syncer == nil {
+		return nil
+	}
+	preSnap, err := c.Store.LoadClusterSnapshot(ctx)
+	if err != nil {
+		return err
+	}
+	cand := cloneChainForPrevalidation(*chain)
+	if !canPrevalidateChainCandidate(preSnap, &cand, nil) {
+		// Let the authoritative serialized WithTopologyTx return validation errors against locked state.
+		return nil
+	}
+	return c.prevalidateSnapshotDNS(ctx, cloneSnapshotWithCreatedChain(preSnap, cand))
+}
+
+func (c *Service) prevalidateUpdateChainDNS(ctx context.Context, chain *store.Chain) error {
+	if chain == nil || c.Syncer == nil {
+		return nil
+	}
+	preSnap, err := c.Store.LoadClusterSnapshot(ctx)
+	if err != nil {
+		return err
+	}
+	prevPre, ok := findChainInSnapshot(preSnap.Chains, chain.ID)
+	if !ok || (!prevPre.Enabled && !chain.Enabled) {
+		return nil
+	}
+	cand := cloneChainForPrevalidation(*chain)
+	if !canPrevalidateChainCandidate(preSnap, &cand, &prevPre) {
+		return nil
+	}
+	return c.prevalidateSnapshotDNS(ctx, cloneSnapshotWithUpdatedChain(preSnap, cand, nil))
+}
+
+func (c *Service) prevalidateDeleteChainDNS(ctx context.Context, id int64) error {
+	if c.Syncer == nil {
+		return nil
+	}
+	preSnap, err := c.Store.LoadClusterSnapshot(ctx)
+	if err != nil {
+		return err
+	}
+	prevPre, ok := findChainInSnapshot(preSnap.Chains, id)
+	if !ok || !prevPre.Enabled {
+		return nil
+	}
+	return c.prevalidateSnapshotDNS(ctx, cloneSnapshotWithoutChain(preSnap, id))
+}
+
+func runWithDNSCacheRetry(prevalidate func() error, runTx func() error) error {
+	for attempt := range 2 {
+		if err := prevalidate(); err != nil {
+			return err
+		}
+		err := runTx()
+		if err == nil || !errors.Is(err, clustersync.ErrDNSCacheMiss) || attempt == 1 {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *Service) CreateChain(ctx context.Context, actor string, chain *store.Chain) (*store.Chain, error) {
 	if chain == nil {
 		return nil, fmt.Errorf("%w: chain is required", store.ErrInvalidInput)
 	}
-	unlock := c.lockReconcile()
-	defer unlock()
-
-	if err := c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
-		snap, err := ttx.LoadSnapshot(txCtx)
-		if err != nil {
-			return err
-		}
-		if err := prepareAndValidateChainWithSnapshot(snap, chain, nil); err != nil {
-			return err
-		}
-		if chain.Enabled && c.Syncer != nil {
-			candSnap := cloneSnapshotWithCreatedChain(snap, *chain)
-			valCtx, cancelVal := detachedTimeoutContext(txCtx, postCommitSyncTimeout)
-			valErr := c.Syncer.ValidateClusterSnapshot(valCtx, candSnap)
-			cancelVal()
-			if valErr != nil {
-				return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
-			}
-		}
-		return ttx.CreateChain(txCtx, chain)
-	}); err != nil {
+	orig := cloneChainForPrevalidation(*chain)
+	err := runWithDNSCacheRetry(
+		func() error { return c.prevalidateCreateChainDNS(ctx, &orig) },
+		func() error {
+			*chain = cloneChainForPrevalidation(orig)
+			unlock := c.lockReconcile()
+			defer unlock()
+			return c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
+				snap, err := ttx.LoadSnapshot(txCtx)
+				if err != nil {
+					return err
+				}
+				if err := prepareAndValidateChainWithSnapshot(snap, chain, nil); err != nil {
+					return err
+				}
+				if chain.Enabled && c.Syncer != nil {
+					if err := c.validateSnapshotInTx(txCtx, cloneSnapshotWithCreatedChain(snap, *chain)); err != nil {
+						return err
+					}
+				}
+				return ttx.CreateChain(txCtx, chain)
+			})
+		},
+	)
+	if err != nil {
 		return nil, err
 	}
 
@@ -115,37 +232,39 @@ func (c *Service) UpdateChain(ctx context.Context, actor string, chain *store.Ch
 	if chain == nil {
 		return nil, fmt.Errorf("%w: chain is required", store.ErrInvalidInput)
 	}
-
-	unlock := c.lockReconcile()
-	defer unlock()
-
-	if err := c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
-		snap, err := ttx.LoadSnapshot(txCtx)
-		if err != nil {
-			return err
-		}
-		prev, ok := findChainInSnapshot(snap.Chains, chain.ID)
-		if !ok {
-			return store.ErrNotFound
-		}
-		if err := prepareAndValidateChainWithSnapshot(snap, chain, &prev); err != nil {
-			return err
-		}
-		uuidPlan, err := planChainUUIDReallocationsFromSnapshot(snap, chain)
-		if err != nil {
-			return err
-		}
-		if (prev.Enabled || chain.Enabled) && c.Syncer != nil {
-			candSnap := cloneSnapshotWithUpdatedChain(snap, *chain, uuidPlan)
-			valCtx, cancelVal := detachedTimeoutContext(txCtx, postCommitSyncTimeout)
-			valErr := c.Syncer.ValidateClusterSnapshot(valCtx, candSnap)
-			cancelVal()
-			if valErr != nil {
-				return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
-			}
-		}
-		return ttx.UpdateChainWithBindings(txCtx, chain, toStoreBindingUpdates(uuidPlan))
-	}); err != nil {
+	orig := cloneChainForPrevalidation(*chain)
+	err := runWithDNSCacheRetry(
+		func() error { return c.prevalidateUpdateChainDNS(ctx, &orig) },
+		func() error {
+			*chain = cloneChainForPrevalidation(orig)
+			unlock := c.lockReconcile()
+			defer unlock()
+			return c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
+				snap, err := ttx.LoadSnapshot(txCtx)
+				if err != nil {
+					return err
+				}
+				prev, ok := findChainInSnapshot(snap.Chains, chain.ID)
+				if !ok {
+					return store.ErrNotFound
+				}
+				if err := prepareAndValidateChainWithSnapshot(snap, chain, &prev); err != nil {
+					return err
+				}
+				uuidPlan, err := planChainUUIDReallocationsFromSnapshot(snap, chain)
+				if err != nil {
+					return err
+				}
+				if (prev.Enabled || chain.Enabled) && c.Syncer != nil {
+					if err := c.validateSnapshotInTx(txCtx, cloneSnapshotWithUpdatedChain(snap, *chain, uuidPlan)); err != nil {
+						return err
+					}
+				}
+				return ttx.UpdateChainWithBindings(txCtx, chain, toStoreBindingUpdates(uuidPlan))
+			})
+		},
+	)
+	if err != nil {
 		return nil, err
 	}
 
@@ -285,7 +404,7 @@ func adapterChainEntryPortKey(c *store.Chain, nodeByID map[int64]store.Node) (ch
 	}
 	port := c.EntryPort
 	if port == 0 {
-		port = xray.DefaultPublicPort
+		port = topology.DefaultPublicPort
 	}
 	return chainEntryPortKey{nodeID: termNodeID, bucket: "port:" + strconv.Itoa(port)}, true
 }
@@ -402,34 +521,35 @@ func cloneSubscriptionBindings(in []store.SubscriptionChain) []store.Subscriptio
 }
 
 func (c *Service) DeleteChain(ctx context.Context, actor string, id int64) error {
-	unlock := c.lockReconcile()
-	defer unlock()
-
 	var deletedPrev *store.Chain
-	if err := c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
-		snap, err := ttx.LoadSnapshot(txCtx)
-		if err != nil {
-			return err
-		}
-		prev, ok := findChainInSnapshot(snap.Chains, id)
-		if !ok {
-			return store.ErrNotFound
-		}
-		if prev.Enabled && c.Syncer != nil {
-			candSnap := cloneSnapshotWithoutChain(snap, id)
-			valCtx, cancelVal := detachedTimeoutContext(txCtx, postCommitSyncTimeout)
-			valErr := c.Syncer.ValidateClusterSnapshot(valCtx, candSnap)
-			cancelVal()
-			if valErr != nil {
-				return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
-			}
-		}
-		if err := ttx.DeleteChain(txCtx, id); err != nil {
-			return err
-		}
-		deletedPrev = &prev
-		return nil
-	}); err != nil {
+	err := runWithDNSCacheRetry(
+		func() error { return c.prevalidateDeleteChainDNS(ctx, id) },
+		func() error {
+			unlock := c.lockReconcile()
+			defer unlock()
+			return c.Store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
+				snap, err := ttx.LoadSnapshot(txCtx)
+				if err != nil {
+					return err
+				}
+				prev, ok := findChainInSnapshot(snap.Chains, id)
+				if !ok {
+					return store.ErrNotFound
+				}
+				if prev.Enabled && c.Syncer != nil {
+					if err := c.validateSnapshotInTx(txCtx, cloneSnapshotWithoutChain(snap, id)); err != nil {
+						return err
+					}
+				}
+				if err := ttx.DeleteChain(txCtx, id); err != nil {
+					return err
+				}
+				deletedPrev = &prev
+				return nil
+			})
+		},
+	)
+	if err != nil {
 		return err
 	}
 

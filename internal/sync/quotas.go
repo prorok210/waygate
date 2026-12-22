@@ -10,7 +10,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 // ApplyTrafficDeltas implements metrics.TrafficHandler by delegating to ApplyTrafficAndQuotas.
@@ -102,7 +102,7 @@ func resolveSubscriptionTrafficEmail(raw string) (string, bool) {
 	if email == "" || isProtectedTransitUser(email) {
 		return "", false
 	}
-	if baseEmail, _, ok := xray.ParseChainUserEmail(email); ok {
+	if baseEmail, _, ok := topology.ParseChainUserEmail(email); ok {
 		email = baseEmail
 	}
 	if email == "" || isProtectedTransitUser(email) {
@@ -258,7 +258,7 @@ func (s *ClusterSyncer) reconcileSubscriptionStatusLocked(ctx context.Context, s
 		return false, fmt.Errorf("sync: reload subscription %q for status update: %w", sub.XrayEmail, err)
 	}
 	// Never overwrite a concurrent administrative "disabled" status transition.
-	if fresh.Status == xray.UserStatusDisabled {
+	if fresh.Status == topology.UserStatusDisabled {
 		return false, nil
 	}
 	// Re-evaluate against the freshly reloaded record in case limits/expiry/status changed concurrently.
@@ -274,8 +274,8 @@ func (s *ClusterSyncer) reconcileSubscriptionStatusLocked(ctx context.Context, s
 		}
 		return false, fmt.Errorf("sync: update status for subscription %q: %w", sub.XrayEmail, err)
 	}
-	prevEffectiveActive := fresh.UserStatus == xray.UserStatusActive && prevFreshStatus == xray.UserStatusActive
-	newEffectiveActive := fresh.UserStatus == xray.UserStatusActive && freshTarget == xray.UserStatusActive
+	prevEffectiveActive := fresh.UserStatus == topology.UserStatusActive && prevFreshStatus == topology.UserStatusActive
+	newEffectiveActive := fresh.UserStatus == topology.UserStatusActive && freshTarget == topology.UserStatusActive
 	return prevEffectiveActive != newEffectiveActive, nil
 }
 

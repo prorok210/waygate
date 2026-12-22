@@ -5,32 +5,34 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestBuildNodeConfigSecurityModeTLSStandaloneAndVision(t *testing.T) {
 	// Standalone TLS node without REALITY keys or cover_tls_port.
-	tlsNode := NodeConfig{
+	tlsNode := topology.NodeConfig{
 		ID:             1,
 		Name:           "tls-edge",
 		PublicIPv4:     "198.51.100.10",
 		PublicDomain:   "tls.example.com",
-		CoreType:       CoreTypeXray,
+		CoreType:       topology.CoreTypeXray,
 		CoreConfigJSON: `{"security_mode":"tls","tls_cert_file":"/etc/ssl/certs/waygate.pem","tls_key_file":"/etc/ssl/private/waygate.key","tls_sni":"tls.example.com","tls_alpn":["h2","http/1.1"],"tls_reject_unknown_sni":true,"xhttp_host":"cdn.example.com","xhttp_path":"/api-stream","xhttp_mode":"packet-up"}`,
 		Enabled:        true,
 	}
-	state := ClusterState{
-		Nodes: []NodeConfig{tlsNode},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{tlsNode},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         10,
 				Name:       "tls-direct",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops:       []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}},
+				Hops:       []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice@example.com", ChainID: 10, ClientUUID: "11111111-2222-4333-8444-555555555555", Status: UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice@example.com", ChainID: 10, ClientUUID: "11111111-2222-4333-8444-555555555555", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
@@ -39,7 +41,7 @@ func TestBuildNodeConfigSecurityModeTLSStandaloneAndVision(t *testing.T) {
 
 	clientInb := findInboundByTag(t, cfg.Inbounds, "client-v4")
 	require.NotNil(t, clientInb.StreamSettings)
-	assert.Equal(t, SecurityModeTLS, clientInb.StreamSettings.Security)
+	assert.Equal(t, topology.SecurityModeTLS, clientInb.StreamSettings.Security)
 	assert.Nil(t, clientInb.StreamSettings.RealitySettings)
 	require.NotNil(t, clientInb.StreamSettings.TLSSettings)
 	assert.Equal(t, "1.3", clientInb.StreamSettings.TLSSettings.MinVersion)
@@ -63,20 +65,20 @@ func TestBuildNodeConfigSecurityModeTLSStandaloneAndVision(t *testing.T) {
 
 	// VLESS Vision + TLS 1.3 is permitted and preserves xtls-rprx-vision flow.
 	tlsNode.CoreConfigJSON = `{"security_mode":"tls","client_transport":"vision","tls_cert_file":"/etc/ssl/certs/waygate.pem","tls_key_file":"/etc/ssl/private/waygate.key","tls_sni":"tls.example.com"}`
-	state.Nodes = []NodeConfig{tlsNode}
+	state.Nodes = []topology.NodeConfig{tlsNode}
 	visionCfg, err := BuildNodeConfig(state, "tls-edge")
 	require.NoError(t, err)
 	visionInb := findInboundByTag(t, visionCfg.Inbounds, "client-v4")
 	assert.Equal(t, "tcp", visionInb.StreamSettings.Network)
-	assert.Equal(t, SecurityModeTLS, visionInb.StreamSettings.Security)
+	assert.Equal(t, topology.SecurityModeTLS, visionInb.StreamSettings.Security)
 	vlessSettings, ok := visionInb.Settings.(VLESSInboundSettings)
 	require.True(t, ok)
 	require.Len(t, vlessSettings.Clients, 1)
-	assert.Equal(t, VLESSFlowVision, vlessSettings.Clients[0].Flow)
+	assert.Equal(t, topology.VLESSFlowVision, vlessSettings.Clients[0].Flow)
 }
 
 func TestBuildNodeConfigSecurityModeNoneLoopbackOnly(t *testing.T) {
-	noneNode := NodeConfig{
+	noneNode := topology.NodeConfig{
 		ID:             1,
 		Name:           "behind-nginx",
 		PublicIPv4:     "198.51.100.11",
@@ -84,23 +86,23 @@ func TestBuildNodeConfigSecurityModeNoneLoopbackOnly(t *testing.T) {
 		PublicDomain:   "edge.example.com",
 		WGIP:           "10.250.0.11",
 		DirectPort:     8445,
-		CoreType:       CoreTypeXray,
+		CoreType:       topology.CoreTypeXray,
 		CoreConfigJSON: `{"security_mode":"none","client_transport":"ws","ws_path":"/tunnel","ws_host":"edge.example.com","sockopt":{"accept_proxy_protocol":true}}`,
 		Enabled:        true,
 	}
-	state := ClusterState{
-		Nodes: []NodeConfig{noneNode},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{noneNode},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         1,
 				Name:       "cdn-ws",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops:       []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}},
+				Hops:       []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "bob@example.com", ChainID: 1, ClientUUID: "22222222-2222-4333-8444-555555555555", Status: UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "bob@example.com", ChainID: 1, ClientUUID: "22222222-2222-4333-8444-555555555555", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
@@ -109,7 +111,7 @@ func TestBuildNodeConfigSecurityModeNoneLoopbackOnly(t *testing.T) {
 	inb := findInboundByTag(t, cfg.Inbounds, "client")
 	assert.Equal(t, "127.0.0.1", inb.Listen)
 	assert.Equal(t, 8445, inb.Port)
-	assert.Equal(t, SecurityModeNone, inb.StreamSettings.Security)
+	assert.Equal(t, topology.SecurityModeNone, inb.StreamSettings.Security)
 	assert.Nil(t, inb.StreamSettings.TLSSettings)
 	assert.Nil(t, inb.StreamSettings.RealitySettings)
 	require.NotNil(t, inb.StreamSettings.Sockopt)
@@ -117,7 +119,7 @@ func TestBuildNodeConfigSecurityModeNoneLoopbackOnly(t *testing.T) {
 
 	// IPv6 loopback "::1" with custom entry_port sets v6only.
 	noneNode.CoreConfigJSON = `{"security_mode":"none","none_listen_addr":"::1","client_transport":"xhttp","xhttp_path":"/x"}`
-	state.Nodes = []NodeConfig{noneNode}
+	state.Nodes = []topology.NodeConfig{noneNode}
 	state.Chains[0].EntryPort = 18443
 	cfgV6, err := BuildNodeConfig(state, "behind-nginx")
 	require.NoError(t, err)
@@ -134,63 +136,63 @@ func TestSecurityModeHybridTLSClientWithRealityTransitAndHAProxy(t *testing.T) {
 	kpExit, err := GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	haNode := NodeConfig{
+	haNode := topology.NodeConfig{
 		ID:         1,
 		Name:       "ha-entry",
 		PublicIPv4: "198.51.100.1",
-		CoreType:   CoreTypeHAProxy,
+		CoreType:   topology.CoreTypeHAProxy,
 		Enabled:    true,
 	}
-	relayNode := NodeConfig{
+	relayNode := topology.NodeConfig{
 		ID:                2,
 		Name:              "relay-xray",
 		PublicIPv4:        "198.51.100.2",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "relay.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: kpRelay.PrivateKey,
 		RealityPublicKey:  kpRelay.PublicKey,
 		RealityShortID:    kpRelay.ShortID,
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		Enabled:           true,
 	}
-	exitTLS := NodeConfig{
+	exitTLS := topology.NodeConfig{
 		ID:                3,
 		Name:              "exit-tls",
 		PublicIPv4:        "198.51.100.3",
 		PublicDomain:      "exit.example.com",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "transit.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: kpExit.PrivateKey,
 		RealityPublicKey:  kpExit.PublicKey,
 		RealityShortID:    kpExit.ShortID,
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		CoreConfigJSON:    `{"security_mode":"tls","tls_cert_file":"/etc/ssl/exit.crt","tls_key_file":"/etc/ssl/exit.key","tls_sni":"exit.example.com"}`,
 		Enabled:           true,
 	}
 
-	state := ClusterState{
-		Nodes: []NodeConfig{haNode, relayNode, exitTLS},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{haNode, relayNode, exitTLS},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         1,
 				Name:       "ha-to-tls",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 3, TransitFamily: TransitFamilyIPv4},
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyIPv4},
 				},
 			},
 			{
 				ID:         2,
 				Name:       "relay-to-exit",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 2},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 3, TransitFamily: TransitFamilyIPv4, TransitUUID: "33333333-2222-4333-8444-555555555555"},
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 2},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "33333333-2222-4333-8444-555555555555"},
 				},
 			},
 		},
@@ -200,9 +202,9 @@ func TestSecurityModeHybridTLSClientWithRealityTransitAndHAProxy(t *testing.T) {
 	cfg, err := BuildNodeConfig(state, "exit-tls")
 	require.NoError(t, err)
 	clientInb := findInboundByTag(t, cfg.Inbounds, "client-l4-v4")
-	assert.Equal(t, SecurityModeTLS, clientInb.StreamSettings.Security)
+	assert.Equal(t, topology.SecurityModeTLS, clientInb.StreamSettings.Security)
 	transitInb := findInboundByTag(t, cfg.Inbounds, "transit-v4")
-	assert.Equal(t, SecurityModeReality, transitInb.StreamSettings.Security)
+	assert.Equal(t, topology.SecurityModeReality, transitInb.StreamSettings.Security)
 
 	// HAProxy -> security_mode: "none" is rejected fail-closed.
 	exitNone := exitTLS
@@ -214,11 +216,11 @@ func TestSecurityModeHybridTLSClientWithRealityTransitAndHAProxy(t *testing.T) {
 }
 
 func TestSecurityAndXHTTPDownloadValidationFailures(t *testing.T) {
-	baseNode := NodeConfig{
+	baseNode := topology.NodeConfig{
 		ID:         1,
 		Name:       "node-1",
 		PublicIPv4: "198.51.100.10",
-		CoreType:   CoreTypeXray,
+		CoreType:   topology.CoreTypeXray,
 		Enabled:    true,
 	}
 
@@ -259,7 +261,7 @@ func TestSecurityAndXHTTPDownloadValidationFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			n := baseNode
 			n.CoreConfigJSON = tc.cfg
-			_, err := BuildNodeConfig(ClusterState{Nodes: []NodeConfig{n}}, n.Name)
+			_, err := BuildNodeConfig(topology.ClusterState{Nodes: []topology.NodeConfig{n}}, n.Name)
 			require.Error(t, err)
 		})
 	}
@@ -270,70 +272,70 @@ func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
 	require.NoError(t, err)
 
 	// 1. TLS + CDN + Explicit XHTTP Split downloadSettings.
-	cdnNode := NodeConfig{
+	cdnNode := topology.NodeConfig{
 		ID:             1,
 		Name:           "cdn-node",
 		PublicIPv4:     "198.51.100.10",
 		PublicDomain:   "origin.example.com",
-		CoreType:       CoreTypeXray,
+		CoreType:       topology.CoreTypeXray,
 		CoreConfigJSON: `{"security_mode":"tls","tls_cert_file":"/etc/ssl/a.crt","tls_key_file":"/etc/ssl/a.key","tls_sni":"origin.example.com","tls_alpn":["h2","http/1.1"],"cdn_host":"203.0.113.50","cdn_port":8443,"xhttp_host":"origin.example.com","xhttp_path":"/up","xhttp_mode":"packet-up","xhttp_download":{"enabled":true,"target_mode":"explicit","address":"dl-cdn.example.com","port":443,"security":"tls","sni":"dl.example.com","alpn":["h2"],"xhttp_host":"dl.example.com","xhttp_path":"/dl","xhttp_mode":"auto"}}`,
 		Enabled:        true,
 	}
 	// 2. security_mode: "none" behind CDN without public IPv4/IPv6 (publishes external TLS).
-	noneCDNNode := NodeConfig{
+	noneCDNNode := topology.NodeConfig{
 		ID:             2,
 		Name:           "none-cdn",
-		CoreType:       CoreTypeXray,
+		CoreType:       topology.CoreTypeXray,
 		CoreConfigJSON: `{"security_mode":"none","cdn_host":"edge.example.com","tls_sni":"app.example.com","tls_alpn":["h2"],"xhttp_path":"/x"}`,
 		Enabled:        true,
 	}
 	// 3. security_mode: "none" WITHOUT cdn_host or public_domain -> fail-closed (not published).
-	noneNoHost := NodeConfig{
+	noneNoHost := topology.NodeConfig{
 		ID:             3,
 		Name:           "none-unpub",
 		PublicIPv4:     "198.51.100.30",
-		CoreType:       CoreTypeXray,
+		CoreType:       topology.CoreTypeXray,
 		CoreConfigJSON: `{"security_mode":"none"}`,
 		Enabled:        true,
 	}
 	// 4. Managed node target for XHTTP Split ("node" mode) + IP rotation check.
-	dlTarget := NodeConfig{
+	dlTarget := topology.NodeConfig{
 		ID:                4,
 		Name:              "dl-direct",
 		PublicIPv4:        "203.0.113.40",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "dl-direct.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: kp.PrivateKey,
 		RealityPublicKey:  kp.PublicKey,
 		RealityShortID:    kp.ShortID,
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		Enabled:           true,
 	}
-	splitToNode := NodeConfig{
+	splitToNode := topology.NodeConfig{
 		ID:             5,
 		Name:           "up-cdn-dl-node",
 		PublicDomain:   "up.example.com",
-		CoreType:       CoreTypeXray,
+		CoreType:       topology.CoreTypeXray,
 		CoreConfigJSON: `{"security_mode":"none","cdn_host":"up.example.com","tls_sni":"up.example.com","xhttp_mode":"packet-up","xhttp_download":{"enabled":true,"target_mode":"node","node_id":4,"xhttp_path":"/xhttp"}}`,
 		Enabled:        true,
 	}
 
-	nodes := []NodeConfig{cdnNode, noneCDNNode, noneNoHost, dlTarget, splitToNode}
-	chains := []ChainConfig{
-		{ID: 1, Name: "c-cdn", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}}},
-		{ID: 2, Name: "c-none-cdn", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 2}}},
-		{ID: 3, Name: "c-none-unpub", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 3}}},
-		{ID: 5, Name: "c-split-node", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 5}}},
+	nodes := []topology.NodeConfig{cdnNode, noneCDNNode, noneNoHost, dlTarget, splitToNode}
+	chains := []topology.ChainConfig{
+		{ID: 1, Name: "c-cdn", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}}},
+		{ID: 2, Name: "c-none-cdn", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 2}}},
+		{ID: 3, Name: "c-none-unpub", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 3}}},
+		{ID: 5, Name: "c-split-node", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 5}}},
 	}
-	bindings := []SubscriptionBinding{
-		{XrayEmail: "u@example.com", ChainID: 1, ClientUUID: "11111111-2222-4333-8444-555555555555", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "u@example.com", ChainID: 2, ClientUUID: "22222222-2222-4333-8444-555555555555", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "u@example.com", ChainID: 3, ClientUUID: "33333333-2222-4333-8444-555555555555", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "u@example.com", ChainID: 5, ClientUUID: "55555555-2222-4333-8444-555555555555", Status: UserStatusActive, Enabled: true},
+	bindings := []topology.SubscriptionBinding{
+		{XrayEmail: "u@example.com", ChainID: 1, ClientUUID: "11111111-2222-4333-8444-555555555555", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "u@example.com", ChainID: 2, ClientUUID: "22222222-2222-4333-8444-555555555555", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "u@example.com", ChainID: 3, ClientUUID: "33333333-2222-4333-8444-555555555555", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "u@example.com", ChainID: 5, ClientUUID: "55555555-2222-4333-8444-555555555555", Status: topology.UserStatusActive, Enabled: true},
 	}
 
-	eps := BuildSubscriptionEndpointsFromChains(nodes, chains, bindings, SubscriptionOptions{})
+	eps := topology.BuildSubscriptionEndpointsFromChains(nodes, chains, bindings, topology.SubscriptionOptions{})
 	require.Len(t, eps, 3, "none-unpub must be skipped fail-closed")
 
 	// Chain 1: TLS + CDN IP + explicit downloadSettings.
@@ -341,7 +343,7 @@ func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
 	assert.Equal(t, "203.0.113.50", ep1.Host)
 	assert.Equal(t, "ipv4", ep1.Family)
 	assert.Equal(t, 8443, ep1.Port)
-	assert.Equal(t, SecurityModeTLS, ep1.Security)
+	assert.Equal(t, topology.SecurityModeTLS, ep1.Security)
 	assert.Equal(t, "origin.example.com", ep1.SNI)
 	assert.Equal(t, "origin.example.com", ep1.HTTPHost)
 	assert.Equal(t, []string{"h2", "http/1.1"}, ep1.ALPN)
@@ -360,7 +362,7 @@ func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
 	ep2 := eps[1]
 	assert.Equal(t, "edge.example.com", ep2.Host)
 	assert.Equal(t, 443, ep2.Port)
-	assert.Equal(t, SecurityModeTLS, ep2.Security)
+	assert.Equal(t, topology.SecurityModeTLS, ep2.Security)
 	assert.Equal(t, "app.example.com", ep2.SNI)
 	assert.Equal(t, "app.example.com", ep2.HTTPHost)
 	assert.Equal(t, []string{"h2"}, ep2.ALPN)
@@ -370,7 +372,7 @@ func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
 	require.NotNil(t, ep5.XHTTPExtra)
 	ds5 := ep5.XHTTPExtra.DownloadSettings
 	assert.Equal(t, "203.0.113.40", ds5["address"])
-	assert.Equal(t, SecurityModeReality, ds5["security"])
+	assert.Equal(t, topology.SecurityModeReality, ds5["security"])
 	real5, ok := ds5["realitySettings"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, kp.PublicKey, real5["publicKey"])
@@ -379,12 +381,12 @@ func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
 
 	// Simulate IP rotation on target node 4 -> downloadSettings updates automatically.
 	nodes[3].PublicIPv4 = "203.0.113.99"
-	epsRotated := BuildSubscriptionEndpointsFromChains(nodes, chains, bindings, SubscriptionOptions{})
+	epsRotated := topology.BuildSubscriptionEndpointsFromChains(nodes, chains, bindings, topology.SubscriptionOptions{})
 	require.Len(t, epsRotated, 3)
 	assert.Equal(t, "203.0.113.99", epsRotated[2].XHTTPExtra.DownloadSettings["address"])
 
 	// Non-REALITY terminating node with explicit reality xhttp_download must NOT inherit stale RealityPublicKey/SNI.
-	tlsNodeWithStaleReality := NodeConfig{
+	tlsNodeWithStaleReality := topology.NodeConfig{
 		ID:               10,
 		Name:             "tls-stale-real",
 		PublicIPv4:       "198.51.100.88",
@@ -392,36 +394,36 @@ func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
 		RealitySNI:       "stale.example.com",
 		RealityPublicKey: kp.PublicKey,
 		RealityShortID:   kp.ShortID,
-		CoreType:         CoreTypeXray,
+		CoreType:         topology.CoreTypeXray,
 		CoreConfigJSON:   `{"security_mode":"tls","tls_cert_file":"/etc/ssl/a.crt","tls_key_file":"/etc/ssl/a.key","xhttp_download":{"enabled":true,"target_mode":"explicit","address":"dl-real.example.com","port":443,"security":"reality"}}`,
 		Enabled:          true,
 	}
-	_, staleErr := BuildNodeConfig(ClusterState{Nodes: []NodeConfig{tlsNodeWithStaleReality}}, tlsNodeWithStaleReality.Name)
+	_, staleErr := BuildNodeConfig(topology.ClusterState{Nodes: []topology.NodeConfig{tlsNodeWithStaleReality}}, tlsNodeWithStaleReality.Name)
 	require.Error(t, staleErr)
 
 	// Managed Xray target node missing its own REALITY keys must NOT silently inherit terminating node's REALITY keys.
-	targetNoKeys := NodeConfig{
+	targetNoKeys := topology.NodeConfig{
 		ID:         11,
 		Name:       "dl-xray-nokeys",
 		PublicIPv4: "203.0.113.77",
-		CoreType:   CoreTypeXray,
+		CoreType:   topology.CoreTypeXray,
 		Enabled:    true,
 	}
-	termWithTarget := NodeConfig{
+	termWithTarget := topology.NodeConfig{
 		ID:                12,
 		Name:              "term-real",
 		PublicIPv4:        "198.51.100.77",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "term.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: kp.PrivateKey,
 		RealityPublicKey:  kp.PublicKey,
 		RealityShortID:    kp.ShortID,
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		CoreConfigJSON:    `{"xhttp_download":{"enabled":true,"target_mode":"node","node_id":11,"security":"reality"}}`,
 		Enabled:           true,
 	}
-	_, inheritErr := BuildNodeConfig(ClusterState{Nodes: []NodeConfig{termWithTarget, targetNoKeys}}, termWithTarget.Name)
+	_, inheritErr := BuildNodeConfig(topology.ClusterState{Nodes: []topology.NodeConfig{termWithTarget, targetNoKeys}}, termWithTarget.Name)
 	require.Error(t, inheritErr)
 }
 

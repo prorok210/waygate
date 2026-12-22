@@ -136,6 +136,7 @@ func (s *Server) handleCreateGatewayFallback(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "gateway.create", "gateway", strconv.FormatInt(gw.ID, 10), gatewaySummaryAuditMeta(gw.Name, parsed.Summary))
+	s.notifyTopologyChanged()
 	writeJSON(w, http.StatusCreated, gatewayToDTO(*gw))
 }
 

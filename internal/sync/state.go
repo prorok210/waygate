@@ -10,14 +10,12 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
-	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
@@ -28,10 +26,9 @@ import (
 const maxPersistedErrorRunes = 256
 
 type loadedCluster struct {
-	state          xray.ClusterState
+	state          topology.ClusterState
 	storeNodes     []store.Node
 	nodeContexts   map[int64]core.NodeContext
-	graph          *core.ChainGraph
 	compiled       *topology.CompiledCluster
 	haproxyMirrors map[int64]core.HAProxyMirrorConfig
 }
@@ -46,18 +43,26 @@ func (lc *loadedCluster) nodeChainRoutingSig(nodeName string) string {
 	return topology.ComputeNodeChainRoutingSig(lc.state, nodeName)
 }
 
-func (lc *loadedCluster) buildInboundUsers(nodeName string) ([]xray.InboundUserList, error) {
+func (lc *loadedCluster) buildInboundUsers(nodeName string) ([]topology.InboundUserList, error) {
 	if lc != nil && lc.compiled != nil {
 		return lc.compiled.BuildNodeInboundUsers(nodeName)
 	}
 	return xray.BuildInboundUsers(lc.state, nodeName)
 }
 
+type dnsValidationMode uint8
+
+const (
+	dnsValidationBlocking dnsValidationMode = iota
+	dnsValidationNonBlockingBestEffort
+	dnsValidationRequireCached
+)
+
 type loadClusterOpts struct {
 	decryptSecrets    bool
 	onlyNodeID        int64
 	allowUnconfigured bool
-	nonBlockingDNS    bool
+	dnsMode           dnsValidationMode
 }
 
 // loadClusterState loads cluster nodes, subscriptions, and chains, and (when decryptSecrets is true)
@@ -97,20 +102,20 @@ func (s *ClusterSyncer) buildLoadedClusterFromSnapshot(ctx context.Context, snap
 		return nil, err
 	}
 
-	clusterIPs := xray.CollectClusterIPs(nodeConfigs)
+	clusterIPs := topology.CollectClusterIPs(nodeConfigs)
 	if opts.decryptSecrets && s.resolveIPs != nil {
-		if err := s.validateExternalRealityDests(ctx, nodeConfigs, clusterIPs, opts.onlyNodeID, opts.nonBlockingDNS); err != nil {
+		if err := s.validateExternalRealityDests(ctx, nodeConfigs, clusterIPs, opts.onlyNodeID, opts.dnsMode); err != nil {
 			return nil, err
 		}
 	}
 
 	now := s.now().UTC()
 	var (
-		chainConfigs []xray.ChainConfig
-		bindings     []xray.SubscriptionBinding
+		chainConfigs []topology.ChainConfig
+		bindings     []topology.SubscriptionBinding
 	)
 	if len(snap.Chains) > 0 {
-		chainConfigs, err = s.buildClusterChainConfigs(ctx, snap.Chains, snap.Gateways, clusterIPs, opts.decryptSecrets, opts.nonBlockingDNS)
+		chainConfigs, err = s.buildClusterChainConfigs(ctx, snap.Chains, snap.Gateways, clusterIPs, opts.decryptSecrets, opts.dnsMode)
 		if err != nil {
 			return nil, err
 		}
@@ -118,7 +123,7 @@ func (s *ClusterSyncer) buildLoadedClusterFromSnapshot(ctx context.Context, snap
 	}
 
 	defaults := s.effectiveCoreDefaults()
-	state := xray.ClusterState{
+	state := topology.ClusterState{
 		Nodes:         nodeConfigs,
 		Chains:        chainConfigs,
 		Bindings:      bindings,
@@ -128,28 +133,40 @@ func (s *ClusterSyncer) buildLoadedClusterFromSnapshot(ctx context.Context, snap
 		XPaddingBytes: defaults.XPaddingBytes,
 		Fingerprint:   defaults.Fingerprint,
 	}
-	graph, err := s.resolveLoadedGraph(state, snap.Nodes, opts.decryptSecrets, opts.onlyNodeID)
+	rawModeNodeIDs := collectRawModeNodeIDs(snap.Nodes)
+	compiled, err := s.compileLoadedClusterOnce(&state, nodeContexts, opts, rawModeNodeIDs)
 	if err != nil {
 		return nil, err
 	}
-
-	compiled := s.compileLoadedClusterOnce(&state, nodeContexts, opts)
 
 	return &loadedCluster{
 		state:          state,
 		storeNodes:     snap.Nodes,
 		nodeContexts:   nodeContexts,
-		graph:          graph,
 		compiled:       compiled,
 		haproxyMirrors: buildHAProxyMirrorsMap(snap.Mirrors, s.effectiveHAProxyMirrorPort()),
 	}, nil
 }
 
+func collectRawModeNodeIDs(nodes []store.Node) map[int64]bool {
+	var rawIDs map[int64]bool
+	for _, n := range nodes {
+		if normalizeNodeConfigMode(n.ConfigMode) == core.ConfigModeRaw {
+			if rawIDs == nil {
+				rawIDs = make(map[int64]bool)
+			}
+			rawIDs[n.ID] = true
+		}
+	}
+	return rawIDs
+}
+
 func (s *ClusterSyncer) compileLoadedClusterOnce(
-	state *xray.ClusterState,
+	state *topology.ClusterState,
 	nodeContexts map[int64]core.NodeContext,
 	opts loadClusterOpts,
-) *topology.CompiledCluster {
+	rawModeNodeIDs map[int64]bool,
+) (*topology.CompiledCluster, error) {
 	reg := s.registry
 	if reg == nil {
 		reg = core.DefaultRegistry()
@@ -163,15 +180,18 @@ func (s *ClusterSyncer) compileLoadedClusterOnce(
 			continue
 		}
 		if err := core.SyncNodeConfig(reg, &syncedNodes[i]); err != nil {
-			return nil
+			return nil, err
 		}
 	}
 	syncedState := *state
 	syncedState.Nodes = syncedNodes
 	requireGateways := opts.decryptSecrets && opts.onlyNodeID == 0
-	cc, err := topology.CompileCluster(syncedState, requireGateways)
+	cc, err := core.CompileClusterWithOptions(reg, syncedState, core.CompileOptions{
+		RequireGateways: requireGateways,
+		RawModeNodeIDs:  rawModeNodeIDs,
+	})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	state.Nodes = syncedNodes
 	for _, n := range syncedNodes {
@@ -185,22 +205,7 @@ func (s *ClusterSyncer) compileLoadedClusterOnce(
 		}
 	}
 	s.compileCount.Add(1)
-	return &cc
-}
-
-func (s *ClusterSyncer) resolveLoadedGraph(
-	state xray.ClusterState,
-	allNodes []store.Node,
-	decryptSecrets bool,
-	onlyNodeID int64,
-) (*core.ChainGraph, error) {
-	if s.registry == nil || !decryptSecrets {
-		return nil, nil
-	}
-	if onlyNodeID <= 0 && !slices.ContainsFunc(allNodes, func(n store.Node) bool { return n.Enabled }) {
-		return nil, nil
-	}
-	return core.ResolveChainGraph(s.registry, state)
+	return cc, nil
 }
 
 func (s *ClusterSyncer) loadGraphChainState(
@@ -210,7 +215,7 @@ func (s *ClusterSyncer) loadGraphChainState(
 	clusterIPs []netip.Addr,
 	decryptSecrets bool,
 	now time.Time,
-) ([]xray.ChainConfig, []xray.SubscriptionBinding, error) {
+) ([]topology.ChainConfig, []topology.SubscriptionBinding, error) {
 	gateways, err := s.store.ListExternalGateways(ctx)
 	if err != nil {
 		return nil, nil, &ReconcileError{
@@ -227,7 +232,7 @@ func (s *ClusterSyncer) loadGraphChainState(
 			Err:    fmt.Errorf("sync: list subscription chains: %w", err),
 		}
 	}
-	chainConfigs, err := s.buildClusterChainConfigs(ctx, chains, gateways, clusterIPs, decryptSecrets, false)
+	chainConfigs, err := s.buildClusterChainConfigs(ctx, chains, gateways, clusterIPs, decryptSecrets, dnsValidationBlocking)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -240,17 +245,17 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 	gateways []store.ExternalGateway,
 	clusterIPs []netip.Addr,
 	decryptSecrets bool,
-	nonBlockingDNS bool,
-) ([]xray.ChainConfig, error) {
+	dnsMode dnsValidationMode,
+) ([]topology.ChainConfig, error) {
 	gwByID := make(map[int64]store.ExternalGateway, len(gateways))
 	for _, gw := range gateways {
 		gwByID[gw.ID] = gw
 	}
 	parsedByGW := make(map[int64]*upstream.ParsedUpstream)
 
-	out := make([]xray.ChainConfig, 0, len(chains))
+	out := make([]topology.ChainConfig, 0, len(chains))
 	for _, c := range chains {
-		cc := xray.ChainConfig{
+		cc := topology.ChainConfig{
 			ID:               c.ID,
 			Name:             c.Name,
 			Label:            c.Label,
@@ -259,38 +264,38 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 			EgressMode:       c.EgressMode,
 			GatewayID:        derefInt64(c.GatewayID),
 			Enabled:          c.Enabled,
-			Hops:             make([]xray.ChainHopConfig, len(c.Hops)),
+			Hops:             make([]topology.ChainHopConfig, len(c.Hops)),
 		}
 		for i, h := range c.Hops {
 			kind := h.Kind
 			if h.IsGateway() {
-				kind = xray.ChainHopKindGateway
+				kind = topology.ChainHopKindGateway
 			} else if h.IsNode() {
-				kind = xray.ChainHopKindNode
+				kind = topology.ChainHopKindNode
 			}
-			var gwOutbound json.RawMessage
-			if decryptSecrets && c.Enabled && c.EgressMode != xray.ChainModeBlackhole && h.IsGateway() {
+			var gwConfig *upstream.NormalizedConfig
+			if decryptSecrets && c.Enabled && c.EgressMode != topology.ChainModeBlackhole && h.IsGateway() {
 				tag := fmt.Sprintf("gw-c%d-h%d", c.ID, h.HopOrder)
-				resolved, err := s.resolveGatewayOutboundByID(ctx, c.ID, h.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs, nonBlockingDNS)
+				resolved, err := s.resolveGatewaySpecByID(ctx, c.ID, h.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs, dnsMode)
 				if err != nil {
 					return nil, err
 				}
-				gwOutbound = resolved
+				gwConfig = resolved
 			}
-			cc.Hops[i] = xray.ChainHopConfig{
+			cc.Hops[i] = topology.ChainHopConfig{
 				HopOrder:                  h.HopOrder,
 				Kind:                      kind,
 				NodeID:                    h.NodeIDValue(),
 				GatewayID:                 h.GatewayIDValue(),
-				GatewayOutbound:           gwOutbound,
+				GatewayConfig:             gwConfig,
 				TransitFamily:             h.TransitFamily,
 				TransitInboundTag:         h.TransitInboundTag,
 				FallbackTransitInboundTag: h.FallbackTransitInboundTag,
 				TransitUUID:               h.TransitUUID,
 			}
 		}
-		if decryptSecrets && c.Enabled && c.EgressMode == xray.ChainModeGateway {
-			outboundJSON, err := s.resolveGatewayOutboundByID(
+		if decryptSecrets && c.Enabled && c.EgressMode == topology.ChainModeGateway {
+			gwConfig, err := s.resolveGatewaySpecByID(
 				ctx,
 				c.ID,
 				derefInt64(c.GatewayID),
@@ -298,19 +303,19 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 				gwByID,
 				parsedByGW,
 				clusterIPs,
-				nonBlockingDNS,
+				dnsMode,
 			)
 			if err != nil {
 				return nil, err
 			}
-			cc.GatewayOutbound = outboundJSON
+			cc.GatewayConfig = gwConfig
 		}
 		out = append(out, cc)
 	}
 	return out, nil
 }
 
-func (s *ClusterSyncer) resolveGatewayOutboundByID(
+func (s *ClusterSyncer) resolveGatewaySpecByID(
 	ctx context.Context,
 	chainID int64,
 	gwID int64,
@@ -318,8 +323,8 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 	gwByID map[int64]store.ExternalGateway,
 	parsedByGW map[int64]*upstream.ParsedUpstream,
 	clusterIPs []netip.Addr,
-	nonBlockingDNS bool,
-) (json.RawMessage, error) {
+	dnsMode dnsValidationMode,
+) (*upstream.NormalizedConfig, error) {
 	if gwID <= 0 {
 		return nil, fmt.Errorf("sync: chain %d gateway %q has no gateway_id", chainID, tag)
 	}
@@ -344,7 +349,7 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 				Err:    fmt.Errorf("sync: decrypt gateway %d config for chain %d failed", gw.ID, chainID),
 			}
 		}
-		parsed, err = s.parseGatewayConfigForSync(ctx, plainCfg, clusterIPs, nonBlockingDNS)
+		parsed, err = s.parseGatewayConfigForSync(ctx, plainCfg, clusterIPs, dnsMode)
 		if err != nil {
 			return nil, fmt.Errorf("sync: validate gateway %d for chain %d: %w", gw.ID, chainID, err)
 		}
@@ -353,7 +358,28 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 		}
 		parsedByGW[gw.ID] = parsed
 	}
-	outboundJSON, err := parsed.BuildXrayOutbound(tag)
+	spec, err := parsed.Spec()
+	if err != nil {
+		return nil, fmt.Errorf("sync: extract gateway spec %q for chain %d: %w", tag, chainID, err)
+	}
+	return spec, nil
+}
+
+func (s *ClusterSyncer) resolveGatewayOutboundByID(
+	ctx context.Context,
+	chainID int64,
+	gwID int64,
+	tag string,
+	gwByID map[int64]store.ExternalGateway,
+	parsedByGW map[int64]*upstream.ParsedUpstream,
+	clusterIPs []netip.Addr,
+	dnsMode dnsValidationMode,
+) (json.RawMessage, error) {
+	spec, err := s.resolveGatewaySpecByID(ctx, chainID, gwID, tag, gwByID, parsedByGW, clusterIPs, dnsMode)
+	if err != nil {
+		return nil, err
+	}
+	outboundJSON, err := spec.BuildXrayOutbound(tag)
 	if err != nil {
 		return nil, fmt.Errorf("sync: build gateway outbound %q for chain %d: %w", tag, chainID, err)
 	}
@@ -364,10 +390,10 @@ func (s *ClusterSyncer) parseGatewayConfigForSync(
 	ctx context.Context,
 	plainCfg string,
 	clusterIPs []netip.Addr,
-	nonBlockingDNS bool,
+	dnsMode dnsValidationMode,
 ) (*upstream.ParsedUpstream, error) {
 	valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
-	if !nonBlockingDNS && s.resolveIPs != nil {
+	if dnsMode == dnsValidationBlocking && s.resolveIPs != nil {
 		valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
 			return s.resolveExternalIPs(ctx, host)
 		}
@@ -377,13 +403,18 @@ func (s *ClusterSyncer) parseGatewayConfigForSync(
 	if err != nil {
 		return nil, err
 	}
-	if nonBlockingDNS && s.dnsCache != nil {
-		if resolver := s.cachedNonBlockingResolver(parsed.Summary.Host); resolver != nil {
-			valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
-				return resolver(ctx, host)
-			}
-			return upstream.ParseNormalized(plainCfg, valOpts)
+	if s.resolveIPs == nil {
+		return parsed, nil
+	}
+	resolver, err := s.cachedHostResolver(parsed.Summary.Host, dnsMode)
+	if err != nil {
+		return nil, err
+	}
+	if resolver != nil {
+		valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
+			return resolver(ctx, host)
 		}
+		return upstream.ParseNormalized(plainCfg, valOpts)
 	}
 	return parsed, nil
 }
@@ -398,29 +429,48 @@ func (s *ClusterSyncer) resolveExternalIPs(ctx context.Context, host string) ([]
 	return nil, nil
 }
 
-func (s *ClusterSyncer) cachedNonBlockingResolver(host string) xray.IPResolver {
+func (s *ClusterSyncer) cachedHostResolver(host string, dnsMode dnsValidationMode) (topology.IPResolver, error) {
 	trimmed := strings.TrimSpace(host)
-	if trimmed == "" || s.dnsCache == nil {
-		return nil
+	if trimmed == "" {
+		return nil, nil
 	}
 	if _, err := netip.ParseAddr(trimmed); err == nil {
-		return nil
+		return nil, nil
 	}
-	ips, hit, err := s.dnsCache.LookupNonBlocking(trimmed)
-	if !hit {
-		return nil
-	}
-	return func(context.Context, string) ([]netip.Addr, error) {
-		return ips, err
+	switch dnsMode {
+	case dnsValidationNonBlockingBestEffort:
+		if s.dnsCache == nil {
+			return nil, nil
+		}
+		ips, hit, err := s.dnsCache.LookupNonBlocking(trimmed)
+		if !hit {
+			return nil, nil
+		}
+		return func(context.Context, string) ([]netip.Addr, error) {
+			return ips, err
+		}, nil
+	case dnsValidationRequireCached:
+		if s.dnsCache == nil {
+			return nil, fmt.Errorf("%w: %s", ErrDNSCacheMiss, trimmed)
+		}
+		ips, hit, err := s.dnsCache.LookupFreshCached(trimmed)
+		if !hit {
+			return nil, fmt.Errorf("%w: %s", ErrDNSCacheMiss, trimmed)
+		}
+		return func(context.Context, string) ([]netip.Addr, error) {
+			return ips, err
+		}, nil
+	default:
+		return nil, nil
 	}
 }
 
-func buildSubscriptionBindings(subs []store.Subscription, subChains []store.SubscriptionChain, now time.Time) []xray.SubscriptionBinding {
+func buildSubscriptionBindings(subs []store.Subscription, subChains []store.SubscriptionChain, now time.Time) []topology.SubscriptionBinding {
 	subByID := make(map[int64]store.Subscription, len(subs))
 	for _, sub := range subs {
 		subByID[sub.ID] = sub
 	}
-	out := make([]xray.SubscriptionBinding, 0, len(subChains))
+	out := make([]topology.SubscriptionBinding, 0, len(subChains))
 	for _, sc := range subChains {
 		sub, ok := subByID[sc.SubscriptionID]
 		if !ok {
@@ -431,19 +481,19 @@ func buildSubscriptionBindings(subs []store.Subscription, subChains []store.Subs
 			continue
 		}
 		status := effectiveSubscriptionStatus(sub, now)
-		out = append(out, xray.SubscriptionBinding{
+		out = append(out, topology.SubscriptionBinding{
 			XrayEmail:  email,
 			SubToken:   sub.SubToken,
 			ChainID:    sc.ChainID,
 			ClientUUID: sc.ClientUUID,
 			Status:     status,
-			Enabled:    status == xray.UserStatusActive,
+			Enabled:    status == topology.UserStatusActive,
 		})
 	}
 	return out
 }
 
-func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSecrets bool, onlyNodeID int64) ([]xray.NodeConfig, map[int64]core.NodeContext, error) {
+func (s *ClusterSyncer) buildClusterNodeConfigs(allNodes []store.Node, decryptSecrets bool, onlyNodeID int64) ([]topology.NodeConfig, map[int64]core.NodeContext, error) {
 	return s.buildClusterNodeConfigsWithOpts(allNodes, decryptSecrets, onlyNodeID, false)
 }
 
@@ -452,8 +502,8 @@ func (s *ClusterSyncer) buildClusterNodeConfigsWithOpts(
 	decryptSecrets bool,
 	onlyNodeID int64,
 	allowUnconfigured bool,
-) ([]xray.NodeConfig, map[int64]core.NodeContext, error) {
-	nodeConfigs := make([]xray.NodeConfig, 0, len(allNodes))
+) ([]topology.NodeConfig, map[int64]core.NodeContext, error) {
+	nodeConfigs := make([]topology.NodeConfig, 0, len(allNodes))
 	nodeContexts := make(map[int64]core.NodeContext, len(allNodes))
 	for _, n := range allNodes {
 		privKey, err := s.maybeDecryptNodeKey(n, decryptSecrets, onlyNodeID, allowUnconfigured)
@@ -487,7 +537,7 @@ func (s *ClusterSyncer) buildClusterNodeConfigsWithOpts(
 			effectiveMode = core.ConfigModeManaged
 		}
 
-		nc := xray.NodeConfig{
+		nc := topology.NodeConfig{
 			ID:                n.ID,
 			Name:              n.Name,
 			CoreType:          coreType,
@@ -573,7 +623,7 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(
 }
 
 func nodeRequiresRealityPrivateKeyForCore(coreType, coreConfigJSON string) bool {
-	return xray.NodeHasEnabledRealityInbound(xray.NodeConfig{
+	return topology.NodeHasEnabledRealityInbound(topology.NodeConfig{
 		CoreType:       coreType,
 		CoreConfigJSON: coreConfigJSON,
 	})
@@ -596,10 +646,10 @@ func (s *ClusterSyncer) maybeDecryptNodeTemplate(n store.Node, decryptSecrets bo
 
 func (s *ClusterSyncer) validateExternalRealityDests(
 	ctx context.Context,
-	nodeConfigs []xray.NodeConfig,
+	nodeConfigs []topology.NodeConfig,
 	clusterIPs []netip.Addr,
 	onlyNodeID int64,
-	nonBlockingDNS bool,
+	dnsMode dnsValidationMode,
 ) error {
 	for _, nc := range nodeConfigs {
 		ct := normalizeNodeCoreType(nc.CoreType)
@@ -610,9 +660,12 @@ func (s *ClusterSyncer) validateExternalRealityDests(
 		if !needValidate {
 			continue
 		}
-		for _, dest := range xray.CollectNodeExternalRealityDests(nc) {
-			resolver := s.externalDestResolver(dest, nonBlockingDNS)
-			if err := xray.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, resolver); err != nil {
+		for _, dest := range topology.CollectNodeExternalRealityDests(nc) {
+			resolver, err := s.externalDestResolver(dest, dnsMode)
+			if err == nil {
+				err = topology.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, resolver)
+			}
+			if err != nil {
 				wrapped := fmt.Errorf("sync: validate external reality_dest %q for node %q: %w", dest, nc.Name, err)
 				return &ReconcileError{
 					NodeID:   nc.ID,
@@ -627,40 +680,48 @@ func (s *ClusterSyncer) validateExternalRealityDests(
 	return nil
 }
 
-func (s *ClusterSyncer) externalDestResolver(dest string, nonBlockingDNS bool) xray.IPResolver {
-	if !nonBlockingDNS {
-		return s.resolveExternalIPs
-	}
+func splitExternalDestHost(dest string) (string, bool) {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(dest))
 	if err != nil {
-		return nil
+		return "", false
 	}
-	return s.cachedNonBlockingResolver(host)
+	return host, true
+}
+
+func (s *ClusterSyncer) externalDestResolver(dest string, dnsMode dnsValidationMode) (topology.IPResolver, error) {
+	if dnsMode == dnsValidationBlocking {
+		return s.resolveExternalIPs, nil
+	}
+	host, ok := splitExternalDestHost(dest)
+	if !ok {
+		return nil, nil
+	}
+	return s.cachedHostResolver(host, dnsMode)
 }
 
 func effectiveSubscriptionStatus(sub store.Subscription, now time.Time) string {
 	// Fail-closed: if the parent User is disabled (or not active), drop all subscriptions immediately.
-	if sub.UserStatus != xray.UserStatusActive {
-		return xray.UserStatusDisabled
+	if sub.UserStatus != topology.UserStatusActive {
+		return topology.UserStatusDisabled
 	}
 	switch sub.Status {
-	case xray.UserStatusDisabled:
-		return xray.UserStatusDisabled
-	case xray.UserStatusExpired:
-		return xray.UserStatusExpired
-	case xray.UserStatusLimited:
-		return xray.UserStatusLimited
-	case xray.UserStatusActive:
+	case topology.UserStatusDisabled:
+		return topology.UserStatusDisabled
+	case topology.UserStatusExpired:
+		return topology.UserStatusExpired
+	case topology.UserStatusLimited:
+		return topology.UserStatusLimited
+	case topology.UserStatusActive:
 	default:
-		return xray.UserStatusDisabled
+		return topology.UserStatusDisabled
 	}
 	if sub.ExpireAt != nil && !sub.ExpireAt.IsZero() && !now.Before(sub.ExpireAt.UTC()) {
-		return xray.UserStatusExpired
+		return topology.UserStatusExpired
 	}
 	if sub.TrafficLimitBytes > 0 && sub.TrafficUsedBytes >= sub.TrafficLimitBytes {
-		return xray.UserStatusLimited
+		return topology.UserStatusLimited
 	}
-	return xray.UserStatusActive
+	return topology.UserStatusActive
 }
 
 // FormatSubscriptionXrayEmail returns a deterministic, sanitized "<username>/<sub-name>"
@@ -791,7 +852,7 @@ func derefInt64(p *int64) int64 {
 // so RestartNode and SyncUsersLive can reliably detect structural drift without decrypting secrets.
 func computeNodeStructuralSigWithMirrors(
 	node store.Node,
-	state xray.ClusterState,
+	state topology.ClusterState,
 	chainRoutingSig string,
 	haMirrors core.HAProxyMirrorConfig,
 ) string {
@@ -805,15 +866,15 @@ func computeNodeStructuralSigWithMirrors(
 
 	transport := strings.ToLower(strings.TrimSpace(node.ClientTransport))
 	if transport == "" {
-		transport = xray.ClientTransportXHTTP
+		transport = topology.ClientTransportXHTTP
 	}
 	transitTransport := strings.ToLower(strings.TrimSpace(node.TransitTransport))
 	if transitTransport == "" {
-		transitTransport = xray.TransitTransportXHTTP
+		transitTransport = topology.TransitTransportXHTTP
 	}
 	realityMode := strings.ToLower(strings.TrimSpace(node.RealityMode))
 	if realityMode == "" {
-		realityMode = xray.RealityModeSelfSteal
+		realityMode = topology.RealityModeSelfSteal
 	}
 	privKeyDigest := sha256.Sum256([]byte(node.RealityPrivateKeyEnc))
 	tmplDigest := sha256.Sum256([]byte(node.ConfigTemplateEnc))
@@ -860,10 +921,10 @@ func writeOptionalNodeSigExtras(writeField func(string, string), node store.Node
 		}
 		writeField("haproxy_mirrors", fmt.Sprintf("%s:%d:%s", haMirrors.BackendAddr, port, strings.Join(domains, ",")))
 	}
-	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeSingbox {
-		includeV2Ray, includeClash := driversingbox.ResolveSingboxAPIFeatures(singboxBuildTagsFromNode(node))
-		writeField("singbox_v2ray_api", strconv.FormatBool(includeV2Ray))
-		writeField("singbox_clash_api", strconv.FormatBool(includeClash))
+	nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
+	nc.BuildTags = singboxBuildTagsFromNode(node)
+	for _, field := range core.ResolveStructuralSigExtras(nil, nc) {
+		writeField(field.Key, field.Value)
 	}
 }
 
@@ -885,13 +946,13 @@ func singboxBuildTagsFromNode(n store.Node) *proto.CoreBuildTags {
 	return nil
 }
 
-func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64, state xray.ClusterState) {
-	nodeByID := make(map[int64]xray.NodeConfig, len(state.Nodes))
+func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64, state topology.ClusterState) {
+	nodeByID := make(map[int64]topology.NodeConfig, len(state.Nodes))
 	for _, nc := range state.Nodes {
 		nodeByID[nc.ID] = nc
 	}
 
-	relevantChains := make([]xray.ChainConfig, 0, len(state.Chains))
+	relevantChains := make([]topology.ChainConfig, 0, len(state.Chains))
 	for _, c := range state.Chains {
 		if c.Enabled && chainTouchesNode(c, nodeID) {
 			relevantChains = append(relevantChains, c)
@@ -910,7 +971,7 @@ func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64
 				if peer, ok := nodeByID[hop.NodeID]; ok {
 					peerTransitTransport := strings.ToLower(strings.TrimSpace(peer.TransitTransport))
 					if peerTransitTransport == "" {
-						peerTransitTransport = xray.TransitTransportXHTTP
+						peerTransitTransport = topology.TransitTransportXHTTP
 					}
 					writeField("peer", fmt.Sprintf("%d:%t:%s:%d:%s:%s:%s:%s:%d:%s:%s:%s:%s:%s",
 						peer.ID,
@@ -934,9 +995,9 @@ func writeRelevantChainTopologySig(writeField func(string, string), nodeID int64
 	}
 }
 
-func chainTouchesNode(c xray.ChainConfig, nodeID int64) bool {
+func chainTouchesNode(c topology.ChainConfig, nodeID int64) bool {
 	for _, hop := range c.Hops {
-		if hop.Kind != xray.ChainHopKindGateway && hop.NodeID == nodeID {
+		if hop.Kind != topology.ChainHopKindGateway && hop.NodeID == nodeID {
 			return true
 		}
 	}

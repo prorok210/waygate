@@ -84,23 +84,25 @@ type ParsedUpstream struct {
 	spec *normalizedSpec
 }
 
-// normalizedSpec is the canonical internal representation serialized into
-// NormalizedConfig (for encrypted storage in external_gateways.config_enc).
-type normalizedSpec struct {
-	Version   int            `json:"v"`
-	Protocol  string         `json:"protocol"`
-	Host      string         `json:"host"`
-	Port      int            `json:"port"`
-	VLESS     *vlessSpec     `json:"vless,omitempty"`
-	VMess     *vmessSpec     `json:"vmess,omitempty"`
-	Trojan    *trojanSpec    `json:"trojan,omitempty"`
-	SS        *ssSpec        `json:"shadowsocks,omitempty"`
-	SOCKS     *socksSpec     `json:"socks,omitempty"`
-	HTTP      *httpSpec      `json:"http,omitempty"`
-	WireGuard *wireGuardSpec `json:"wireguard,omitempty"`
+// NormalizedConfig is the canonical core-agnostic representation of a validated
+// external gateway, serialized into NormalizedConfig JSON for encrypted storage
+// in external_gateways.config_enc and consumed directly by proxy core drivers.
+type NormalizedConfig struct {
+	Version   int              `json:"v"`
+	Protocol  string           `json:"protocol"`
+	Host      string           `json:"host"`
+	Port      int              `json:"port"`
+	VLESS     *VLESSSpec       `json:"vless,omitempty"`
+	VMess     *VMessSpec       `json:"vmess,omitempty"`
+	Trojan    *TrojanSpec      `json:"trojan,omitempty"`
+	SS        *ShadowsocksSpec `json:"shadowsocks,omitempty"`
+	SOCKS     *SOCKSSpec       `json:"socks,omitempty"`
+	HTTP      *HTTPSpec        `json:"http,omitempty"`
+	WireGuard *WireGuardSpec   `json:"wireguard,omitempty"`
 }
 
-type streamSpec struct {
+// StreamSpec holds core-agnostic transport and TLS/REALITY parameters for a gateway.
+type StreamSpec struct {
 	Network     string          `json:"network"`
 	Security    string          `json:"security"`
 	SNI         string          `json:"sni,omitempty"`
@@ -114,20 +116,22 @@ type streamSpec struct {
 	Mode        string          `json:"mode,omitempty"`
 	ServiceName string          `json:"service_name,omitempty"`
 	Authority   string          `json:"authority,omitempty"`
-	XHTTPExtra  *xhttpExtraSpec `json:"xhttp_extra,omitempty"`
+	XHTTPExtra  *XHTTPExtraSpec `json:"xhttp_extra,omitempty"`
 }
 
-type xhttpExtraSpec struct {
+// XHTTPExtraSpec holds optional XHTTP stream tuning parameters for Xray gateways.
+type XHTTPExtraSpec struct {
 	XPaddingBytes        string         `json:"x_padding_bytes,omitempty"`
 	ScMaxEachPostBytes   string         `json:"sc_max_each_post_bytes,omitempty"`
 	ScMinPostsIntervalMs string         `json:"sc_min_posts_interval_ms,omitempty"`
 	ScMaxBufferedPosts   int64          `json:"sc_max_buffered_posts,omitempty"`
 	NoGRPCHeader         bool           `json:"no_grpc_header,omitempty"`
 	NoSSEHeader          bool           `json:"no_sse_header,omitempty"`
-	XMux                 *xhttpXMuxSpec `json:"xmux,omitempty"`
+	XMux                 *XHTTPXMuxSpec `json:"xmux,omitempty"`
 }
 
-type xhttpXMuxSpec struct {
+// XHTTPXMuxSpec holds optional XHTTP xmux connection reuse parameters.
+type XHTTPXMuxSpec struct {
 	MaxConcurrency   string `json:"max_concurrency,omitempty"`
 	MaxConnections   string `json:"max_connections,omitempty"`
 	CMaxReuseTimes   string `json:"c_max_reuse_times,omitempty"`
@@ -136,42 +140,49 @@ type xhttpXMuxSpec struct {
 	HKeepAlivePeriod int64  `json:"h_keep_alive_period,omitempty"`
 }
 
-type vlessSpec struct {
+// VLESSSpec holds VLESS gateway credentials and stream settings.
+type VLESSSpec struct {
 	UUID   string     `json:"uuid"`
 	Flow   string     `json:"flow,omitempty"`
-	Stream streamSpec `json:"stream"`
+	Stream StreamSpec `json:"stream"`
 }
 
-type vmessSpec struct {
+// VMessSpec holds VMess gateway credentials and stream settings.
+type VMessSpec struct {
 	UUID     string     `json:"uuid"`
 	AlterID  int        `json:"alter_id"`
 	Security string     `json:"security"`
-	Stream   streamSpec `json:"stream"`
+	Stream   StreamSpec `json:"stream"`
 }
 
-type trojanSpec struct {
+// TrojanSpec holds Trojan gateway credentials and stream settings.
+type TrojanSpec struct {
 	Password string     `json:"password"`
-	Stream   streamSpec `json:"stream"`
+	Stream   StreamSpec `json:"stream"`
 }
 
-type ssSpec struct {
+// ShadowsocksSpec holds Shadowsocks gateway cipher and password.
+type ShadowsocksSpec struct {
 	Method   string `json:"method"`
 	Password string `json:"password"`
 }
 
-type socksSpec struct {
+// SOCKSSpec holds optional SOCKS5 gateway authentication credentials.
+type SOCKSSpec struct {
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
 }
 
-type httpSpec struct {
+// HTTPSpec holds optional HTTP(S) proxy gateway credentials and TLS settings.
+type HTTPSpec struct {
 	Username string      `json:"username,omitempty"`
 	Password string      `json:"password,omitempty"`
 	TLS      bool        `json:"tls,omitempty"`
-	Stream   *streamSpec `json:"stream,omitempty"`
+	Stream   *StreamSpec `json:"stream,omitempty"`
 }
 
-type wireGuardSpec struct {
+// WireGuardSpec holds WireGuard gateway peer and interface parameters.
+type WireGuardSpec struct {
 	PrivateKey   string   `json:"private_key"`
 	PublicKey    string   `json:"public_key"`
 	PresharedKey string   `json:"preshared_key,omitempty"`
@@ -181,6 +192,20 @@ type wireGuardSpec struct {
 	Reserved     []int    `json:"reserved,omitempty"`
 	KeepAlive    int      `json:"keep_alive,omitempty"`
 }
+
+type (
+	normalizedSpec = NormalizedConfig
+	streamSpec     = StreamSpec
+	xhttpExtraSpec = XHTTPExtraSpec
+	xhttpXMuxSpec  = XHTTPXMuxSpec
+	vlessSpec      = VLESSSpec
+	vmessSpec      = VMessSpec
+	trojanSpec     = TrojanSpec
+	ssSpec         = ShadowsocksSpec
+	socksSpec      = SOCKSSpec
+	httpSpec       = HTTPSpec
+	wireGuardSpec  = WireGuardSpec
+)
 
 // ProbeResult captures the outcome of an isolated gateway probe.
 type ProbeResult struct {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -28,7 +29,7 @@ func TestSingboxNodeRealityFieldsSnapshotPreviewValidateAndPersist(t *testing.T)
 		CoreType:         core.CoreTypeSingbox,
 		CoreConfigJSON:   `{"log_level":"warn","transit_port":8444}`,
 		ConfigMode:       core.ConfigModeManaged,
-		RealityMode:      xray.RealityModeSelfSteal,
+		RealityMode:      topology.RealityModeSelfSteal,
 		RealitySNI:       "init.example.com",
 		CoverTLSPort:     9443,
 		RealityPublicKey: kp.PublicKey,
@@ -52,7 +53,7 @@ func TestSingboxNodeRealityFieldsSnapshotPreviewValidateAndPersist(t *testing.T)
 	require.NoError(t, err)
 	var snapCfg map[string]any
 	require.NoError(t, json.Unmarshal(snap.CoreConfig, &snapCfg))
-	assert.Equal(t, xray.RealityModeSelfSteal, snapCfg["reality_mode"])
+	assert.Equal(t, topology.RealityModeSelfSteal, snapCfg["reality_mode"])
 	assert.Equal(t, "init.example.com", snapCfg["reality_sni"])
 	assert.EqualValues(t, 9443, snapCfg["cover_tls_port"])
 
@@ -70,7 +71,7 @@ func TestSingboxNodeRealityFieldsSnapshotPreviewValidateAndPersist(t *testing.T)
 	require.NoError(t, err)
 	res, err := syncer.UpdateNodeConfig(ctx, node.ID, NodeConfigCandidate{CoreConfig: &selfRaw})
 	require.NoError(t, err)
-	assert.Equal(t, xray.RealityModeSelfSteal, res.Node.RealityMode)
+	assert.Equal(t, topology.RealityModeSelfSteal, res.Node.RealityMode)
 	assert.Equal(t, "edge.example.com", res.Node.RealitySNI)
 	assert.Equal(t, 9555, res.Node.CoverTLSPort)
 
@@ -78,7 +79,7 @@ func TestSingboxNodeRealityFieldsSnapshotPreviewValidateAndPersist(t *testing.T)
 	extRaw := json.RawMessage(`{"transit_port":8444,"reality_mode":"external","reality_sni":"cdn.example.com","reality_dest":"cdn.example.com:443"}`)
 	res, err = syncer.UpdateNodeConfig(ctx, node.ID, NodeConfigCandidate{CoreConfig: &extRaw})
 	require.NoError(t, err)
-	assert.Equal(t, xray.RealityModeExternal, res.Node.RealityMode)
+	assert.Equal(t, topology.RealityModeExternal, res.Node.RealityMode)
 	assert.Equal(t, "cdn.example.com", res.Node.RealitySNI)
 	assert.Equal(t, "cdn.example.com:443", res.Node.RealityDest)
 	assert.Equal(t, 0, res.Node.CoverTLSPort)
@@ -89,7 +90,7 @@ func TestSingboxNodeRealityFieldsSnapshotPreviewValidateAndPersist(t *testing.T)
 	require.NoError(t, err)
 	reloaded, err := s.GetNodeByID(ctx, node.ID)
 	require.NoError(t, err)
-	assert.Equal(t, xray.RealityModeSelfSteal, reloaded.RealityMode)
+	assert.Equal(t, topology.RealityModeSelfSteal, reloaded.RealityMode)
 	assert.Empty(t, reloaded.RealitySNI)
 	assert.Empty(t, reloaded.RealityDest)
 	assert.Equal(t, 0, reloaded.CoverTLSPort)

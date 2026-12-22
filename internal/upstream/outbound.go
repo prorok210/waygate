@@ -159,6 +159,94 @@ type xrayWireGuardPeer struct {
 	KeepAlive    int      `json:"keepAlive,omitempty"`
 }
 
+// Spec returns a defensive copy of the validated core-agnostic NormalizedConfig.
+func (p *ParsedUpstream) Spec() (*NormalizedConfig, error) {
+	if p == nil {
+		return nil, fmt.Errorf("%w: nil parsed upstream", ErrInvalidConfig)
+	}
+	spec, err := p.resolveSpec()
+	if err != nil {
+		return nil, err
+	}
+	return cloneNormalizedConfig(spec)
+}
+
+// ParseNormalizedSpec parses and validates a canonical NormalizedConfig JSON string
+// and returns the typed core-agnostic NormalizedConfig.
+func ParseNormalizedSpec(normalized string, opts ValidateOptions) (*NormalizedConfig, error) {
+	parsed, err := ParseNormalized(normalized, opts)
+	if err != nil {
+		return nil, err
+	}
+	return parsed.Spec()
+}
+
+// Validate validates and canonicalizes c fail-closed without mutating the receiver,
+// returning a fresh normalized copy.
+func (c *NormalizedConfig) Validate(opts ValidateOptions) (*NormalizedConfig, error) {
+	if c == nil {
+		return nil, fmt.Errorf("%w: nil normalized gateway config", ErrInvalidConfig)
+	}
+	cp, err := cloneNormalizedConfig(c)
+	if err != nil {
+		return nil, err
+	}
+	if cp.Version == 0 {
+		cp.Version = normalizedSpecVersion
+	} else if cp.Version != normalizedSpecVersion {
+		return nil, fmt.Errorf("%w: unsupported normalized config version", ErrInvalidConfig)
+	}
+	parsed, err := finalizeSpec(cp, "", opts)
+	if err != nil {
+		return nil, err
+	}
+	return parsed.spec, nil
+}
+
+// CanonicalJSON validates c fail-closed and returns its deterministic canonical JSON encoding.
+func (c *NormalizedConfig) CanonicalJSON() ([]byte, error) {
+	norm, err := c.Validate(ValidateOptions{})
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(norm)
+	if err != nil {
+		return nil, fmt.Errorf("%w: failed to serialize normalized config", ErrInvalidConfig)
+	}
+	return raw, nil
+}
+
+// BuildXrayOutbound validates c and generates deterministic Xray-core outbound JSON
+// with the exact specified tag.
+func (c *NormalizedConfig) BuildXrayOutbound(tag string) (json.RawMessage, error) {
+	if c == nil {
+		return nil, fmt.Errorf("%w: nil normalized gateway config", ErrInvalidConfig)
+	}
+	if err := validateTag(tag); err != nil {
+		return nil, err
+	}
+	spec, err := c.Validate(ValidateOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return marshalXrayOutbound(tag, spec)
+}
+
+func cloneNormalizedConfig(c *NormalizedConfig) (*NormalizedConfig, error) {
+	if c == nil {
+		return nil, fmt.Errorf("%w: nil normalized gateway config", ErrInvalidConfig)
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return nil, fmt.Errorf("%w: failed to clone normalized config", ErrInvalidConfig)
+	}
+	var cp NormalizedConfig
+	if err := json.Unmarshal(raw, &cp); err != nil {
+		return nil, fmt.Errorf("%w: failed to decode cloned normalized config", ErrInvalidConfig)
+	}
+	return &cp, nil
+}
+
 // BuildXrayOutbound generates deterministic Xray-core outbound JSON with the
 // exact specified tag (for example, "egress-1").
 func (p *ParsedUpstream) BuildXrayOutbound(tag string) (json.RawMessage, error) {
@@ -173,7 +261,10 @@ func (p *ParsedUpstream) BuildXrayOutbound(tag string) (json.RawMessage, error) 
 	if err != nil {
 		return nil, err
 	}
+	return marshalXrayOutbound(tag, spec)
+}
 
+func marshalXrayOutbound(tag string, spec *normalizedSpec) (json.RawMessage, error) {
 	out := xrayOutbound{
 		Tag:      tag,
 		Protocol: spec.Protocol,

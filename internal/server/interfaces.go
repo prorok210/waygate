@@ -377,6 +377,10 @@ type Config struct {
 	// reconciles using the shared lock order: reconcileMu -> syncMu -> nodeStateMu.
 	ReconcileMu *sync.Mutex
 
+	// OnTopologyChanged is an optional callback invoked after node, chain, gateway,
+	// or mirror mutations so read caches such as SubProvider invalidate immediately.
+	OnTopologyChanged func()
+
 	// Logger optionally receives structured server error/warning logs; defaults to slog.Default().
 	Logger *slog.Logger
 
