@@ -64,7 +64,8 @@ func (d *Driver) ValidateNode(nc core.NodeContext) error {
 		return err
 	}
 	n := nc.NormalizedNode()
-	if _, err := CoreConfigFromNode(n); err != nil {
+	nodeCfg, err := CoreConfigFromNode(n)
+	if err != nil {
 		return err
 	}
 	if _, err := topology.ExtractNodeManagedTLSSpecs(n); err != nil {
@@ -75,7 +76,8 @@ func (d *Driver) ValidateNode(nc core.NodeContext) error {
 		if err != nil {
 			return err
 		}
-		if err := validateXrayTemplateSafety(tmplObj, nil); err != nil {
+		enforcePrivateCIDR := !isExplicitlyDisabledBlockPrivateIPs(nodeCfg.BlockPrivateIPs)
+		if err := validateXrayTemplateSafety(tmplObj, nil, enforcePrivateCIDR); err != nil {
 			return err
 		}
 	}
@@ -748,7 +750,7 @@ func renderXrayTemplateMode(managed *xraywire.Config, templateText string) ([]by
 		return nil, "", err
 	}
 
-	if err := validateXrayTemplateSafety(tmplObj, managed); err != nil {
+	if err := validateXrayTemplateSafety(tmplObj, managed, managedBlocksPrivateCIDRs(managed)); err != nil {
 		return nil, "", err
 	}
 
@@ -799,7 +801,7 @@ var allowedXrayTemplateTopLevelKeys = map[string]struct{}{
 	"burstObservatory": {},
 }
 
-func validateXrayTemplateSafety(tmplObj map[string]any, managed *xraywire.Config) error {
+func validateXrayTemplateSafety(tmplObj map[string]any, managed *xraywire.Config, enforcePrivateCIDRStrategy bool) error {
 	if err := validateXrayTemplateTopLevelKeys(tmplObj); err != nil {
 		return err
 	}
@@ -830,7 +832,7 @@ func validateXrayTemplateSafety(tmplObj map[string]any, managed *xraywire.Config
 	if err := validateTemplateObservatorySection(tmplObj, managed); err != nil {
 		return err
 	}
-	return validateTemplateRoutingSection(tmplObj)
+	return validateTemplateRoutingSection(tmplObj, enforcePrivateCIDRStrategy)
 }
 
 func validateTemplateObservatorySection(tmplObj map[string]any, managed *xraywire.Config) error {
@@ -908,34 +910,79 @@ func validateTemplateAPISection(tmplObj map[string]any) error {
 	return validateAPIServices(apiMap["services"], core.ErrInvalidTemplate)
 }
 
-func validateTemplateRoutingSection(tmplObj map[string]any) error {
-	routingVal, hasRouting := tmplObj["routing"]
-	if !hasRouting {
-		return nil
+func isExplicitlyDisabledBlockPrivateIPs(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case topology.BlockPrivateIPsOff, topology.BlockPrivateIPsFalse:
+		return true
+	default:
+		return false
 	}
-	routingMap, ok := routingVal.(map[string]any)
-	if !ok || routingMap == nil {
-		return fmt.Errorf("%w: routing must be a JSON object", core.ErrInvalidTemplate)
+}
+
+func managedBlocksPrivateCIDRs(managed *xraywire.Config) bool {
+	if managed == nil {
+		return false
+	}
+	for _, r := range managed.Routing.Rules {
+		if r.OutboundTag == "block" && len(r.IP) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func routingMapBlocksPrivateCIDRs(routing map[string]any) bool {
+	for _, r := range core.SliceOfMaps(routing["rules"]) {
+		ob, _ := r["outboundTag"].(string)
+		if ob == "block" && len(anySlice(r["ip"])) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func isIPResolvingDomainStrategy(ds string) bool {
+	return ds == topology.DomainStrategyIPOnDemand || ds == topology.DomainStrategyIPIfNonMatch
+}
+
+func validateTemplateRoutingSection(tmplObj map[string]any, enforcePrivateCIDRStrategy bool) error {
+	routingMap, err := lookupXrayMap(tmplObj, "routing", "routing", core.ErrInvalidTemplate)
+	if err != nil || routingMap == nil {
+		return err
+	}
+	ds, hasDS, err := lookupXrayString(routingMap, "domainStrategy", "routing.domainStrategy", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	if hasDS && strings.TrimSpace(ds) != "" && enforcePrivateCIDRStrategy && !isIPResolvingDomainStrategy(strings.TrimSpace(ds)) {
+		return fmt.Errorf("%w: routing.domainStrategy %q is not allowed when private-CIDR blocking is enabled (allowed: %q, %q)",
+			core.ErrInvalidTemplate, ds, topology.DomainStrategyIPOnDemand, topology.DomainStrategyIPIfNonMatch)
 	}
 	if balancersVal, hasBalancers := routingMap["balancers"]; hasBalancers {
 		if err := validateTemplateBalancers(balancersVal); err != nil {
 			return err
 		}
 	}
-	if rulesVal, hasRules := routingMap["rules"]; hasRules {
-		rulesList, ok := rulesVal.([]any)
-		if !ok {
-			return fmt.Errorf("%w: routing.rules must be an array", core.ErrInvalidTemplate)
+	return validateTemplateRoutingRules(routingMap)
+}
+
+func validateTemplateRoutingRules(routingMap map[string]any) error {
+	rulesVal, hasRules := routingMap["rules"]
+	if !hasRules {
+		return nil
+	}
+	rulesList, ok := rulesVal.([]any)
+	if !ok {
+		return fmt.Errorf("%w: routing.rules must be an array", core.ErrInvalidTemplate)
+	}
+	for _, item := range rulesList {
+		m, ok := item.(map[string]any)
+		if !ok || m == nil {
+			return fmt.Errorf("%w: routing.rules entries must be JSON objects", core.ErrInvalidTemplate)
 		}
-		for _, item := range rulesList {
-			m, ok := item.(map[string]any)
-			if !ok || m == nil {
-				return fmt.Errorf("%w: routing.rules entries must be JSON objects", core.ErrInvalidTemplate)
-			}
-		}
-		if hasBrokenAPIRoutingRule(rulesList) {
-			return fmt.Errorf("%w: template breaks required api routing rule", core.ErrInvalidTemplate)
-		}
+	}
+	if hasBrokenAPIRoutingRule(rulesList) {
+		return fmt.Errorf("%w: template breaks required api routing rule", core.ErrInvalidTemplate)
 	}
 	return nil
 }
@@ -1072,17 +1119,48 @@ func mergeXrayTemplateObjects(tmplObj, managedObj map[string]any, _ *xraywire.Co
 	}
 	out = core.CloneJSONMap(out)
 	// Always ensure core telemetry/api/policy are present if omitted, and merge managed inbounds/outbounds/routing/observatory.
-	for _, key := range []string{"log", "api", "stats", "policy"} {
+	for _, key := range []string{"log", "api", "stats"} {
 		if _, exists := out[key]; !exists {
 			out[key] = managedObj[key]
 		}
 	}
+	out["policy"] = mergePolicySection(core.MapVal(out["policy"]), core.MapVal(managedObj["policy"]))
 	if managedObs := core.MapVal(managedObj["observatory"]); len(managedObs) > 0 {
 		out["observatory"] = mergeObservatorySection(core.MapVal(out["observatory"]), managedObs)
 	}
 	out["inbounds"] = mergeByTag(core.SliceOfMaps(out["inbounds"]), core.SliceOfMaps(managedObj["inbounds"]))
 	out["outbounds"] = mergeOutboundsPreserveBlockLast(core.SliceOfMaps(out["outbounds"]), core.SliceOfMaps(managedObj["outbounds"]))
 	out["routing"] = mergeRoutingSection(core.MapVal(out["routing"]), core.MapVal(managedObj["routing"]))
+	return out
+}
+
+func mergePolicySection(tmplPolicy, managedPolicy map[string]any) map[string]any {
+	if len(tmplPolicy) == 0 {
+		return core.CloneJSONMap(managedPolicy)
+	}
+	out := core.CloneJSONMap(tmplPolicy)
+	sys := core.CloneJSONMap(core.MapVal(out["system"]))
+	if sys == nil {
+		sys = make(map[string]any, len(requiredPolicySystemStatsFlags))
+	}
+	for _, flag := range requiredPolicySystemStatsFlags {
+		sys[flag] = true
+	}
+	out["system"] = sys
+
+	levels := core.CloneJSONMap(core.MapVal(out["levels"]))
+	if levels == nil {
+		levels = make(map[string]any)
+	}
+	lvl0 := core.CloneJSONMap(core.MapVal(levels["0"]))
+	if lvl0 == nil {
+		lvl0 = make(map[string]any, len(requiredPolicyLevelStatsFlags))
+	}
+	for _, flag := range requiredPolicyLevelStatsFlags {
+		lvl0[flag] = true
+	}
+	levels["0"] = lvl0
+	out["levels"] = levels
 	return out
 }
 
@@ -1182,20 +1260,36 @@ func mergeRoutingSection(tmplRouting, managedRouting map[string]any) map[string]
 	if tmplRouting == nil {
 		return out
 	}
-	if ds, ok := tmplRouting["domainStrategy"].(string); ok && ds != "" {
-		out["domainStrategy"] = ds
-	}
+	applyTemplateDomainStrategy(out, tmplRouting, managedRouting)
 	managedBalancers := core.SliceOfMaps(managedRouting["balancers"])
 	tmplBalancers := core.SliceOfMaps(tmplRouting["balancers"])
 	if len(managedBalancers) > 0 || len(tmplBalancers) > 0 {
 		out["balancers"] = mergeByTag(tmplBalancers, managedBalancers)
 	}
 	tmplRules := core.SliceOfMaps(tmplRouting["rules"])
-	managedRules := core.SliceOfMaps(managedRouting["rules"])
 	if len(tmplRules) == 0 {
 		return out
 	}
+	out["rules"] = mergeRoutingRules(tmplRules, core.SliceOfMaps(managedRouting["rules"]))
+	return out
+}
 
+func applyTemplateDomainStrategy(out, tmplRouting, managedRouting map[string]any) {
+	dsVal, hasDS, err := topology.LookupCaseInsensitiveField(tmplRouting, "domainStrategy")
+	if err != nil || !hasDS {
+		return
+	}
+	ds, ok := dsVal.(string)
+	if !ok {
+		return
+	}
+	trimmed := strings.TrimSpace(ds)
+	if trimmed != "" && (!routingMapBlocksPrivateCIDRs(managedRouting) || isIPResolvingDomainStrategy(trimmed)) {
+		out["domainStrategy"] = trimmed
+	}
+}
+
+func mergeRoutingRules(tmplRules, managedRules []map[string]any) []any {
 	var guardRules []any
 	var otherManagedRules []any
 	var catchAll any
@@ -1226,8 +1320,7 @@ func mergeRoutingSection(tmplRouting, managedRouting map[string]any) map[string]
 	if catchAll != nil {
 		prefix = append(prefix, catchAll)
 	}
-	out["rules"] = prefix
-	return out
+	return prefix
 }
 
 func isCatchAllBlockRule(r map[string]any) bool {

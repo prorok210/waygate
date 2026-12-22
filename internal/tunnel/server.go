@@ -647,9 +647,14 @@ func (s *Server) trackUnauthHTTPConn(conn net.Conn, state http.ConnState) {
 	}
 	switch state {
 	case http.StateNew:
-		key := handshakeIPBucketKey(remoteIPString(conn.RemoteAddr()))
+		remoteIP := remoteIPString(conn.RemoteAddr())
+		// Behind an explicitly trusted reverse proxy, all peers share the proxy socket
+		// address, so exempt the proxy from the per-IP socket cap while retaining the
+		// global cap and the post-header enrollLimiter keyed on the real client IP.
+		exemptPerIP := s.trustProxyClient && ratelimit.IsTrustedProxyRemote(remoteIP, s.trustedProxies)
+		key := handshakeIPBucketKey(remoteIP)
 		s.unauthHTTPMu.Lock()
-		if len(s.unauthHTTPConns) >= s.maxUnauthHTTPConns || s.unauthHTTPByIP[key] >= s.maxUnauthHTTPPerIP {
+		if len(s.unauthHTTPConns) >= s.maxUnauthHTTPConns || (!exemptPerIP && s.unauthHTTPByIP[key] >= s.maxUnauthHTTPPerIP) {
 			s.unauthHTTPMu.Unlock()
 			_ = conn.Close()
 			return

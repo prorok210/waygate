@@ -134,8 +134,6 @@ func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, a
 	t.Helper()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
-	enc, err := box.EncryptString(kp.PrivateKey)
-	require.NoError(t, err)
 
 	n := &store.Node{
 		Name:                 name,
@@ -147,7 +145,7 @@ func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, a
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
 		TransitPort:          8444,
-		RealityPrivateKeyEnc: enc,
+		RealityPrivateKeyEnc: "",
 		RealityPublicKey:     kp.PublicKey,
 		RealityShortID:       kp.ShortID,
 		Enabled:              true,

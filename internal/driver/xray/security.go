@@ -2,6 +2,10 @@ package xray
 
 import (
 	"fmt"
+	"net"
+	"net/netip"
+	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
@@ -542,27 +546,83 @@ func validateNonLoopbackDangerousXrayInbound(inb map[string]any, sentinel error)
 	return nil
 }
 
+func lookupXrayMap(m map[string]any, key, fieldDesc string, sentinel error) (map[string]any, error) {
+	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", sentinel, fieldDesc, err)
+	}
+	if !exists || val == nil {
+		return nil, nil
+	}
+	obj, ok := val.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s must be a JSON object", sentinel, fieldDesc)
+	}
+	return obj, nil
+}
+
+func lookupXraySlice(m map[string]any, key, fieldDesc string, sentinel error) ([]any, error) {
+	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", sentinel, fieldDesc, err)
+	}
+	if !exists || val == nil {
+		return nil, nil
+	}
+	list, ok := val.([]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s must be an array", sentinel, fieldDesc)
+	}
+	return list, nil
+}
+
+func lookupXrayString(m map[string]any, key, fieldDesc string, sentinel error) (string, bool, error) {
+	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
+	if err != nil {
+		return "", false, fmt.Errorf("%w: %s: %w", sentinel, fieldDesc, err)
+	}
+	if !exists || val == nil {
+		return "", false, nil
+	}
+	s, ok := val.(string)
+	if !ok {
+		return "", false, fmt.Errorf("%w: %s must be a string", sentinel, fieldDesc)
+	}
+	return s, true, nil
+}
+
 func validateXrayInboundTLSCertPaths(inb map[string]any, sentinel error) error {
-	ss := core.MapVal(inb["streamSettings"])
-	if ss == nil {
-		return nil
+	ss, err := lookupXrayMap(inb, "streamSettings", "inbound.streamSettings", sentinel)
+	if err != nil || ss == nil {
+		return err
 	}
-	tlsSettings := core.MapVal(ss["tlsSettings"])
-	if tlsSettings == nil {
-		return nil
+	tlsSettings, err := lookupXrayMap(ss, "tlsSettings", "inbound.streamSettings.tlsSettings", sentinel)
+	if err != nil || tlsSettings == nil {
+		return err
 	}
-	certs, _ := tlsSettings["certificates"].([]any)
+	certs, err := lookupXraySlice(tlsSettings, "certificates", "tlsSettings.certificates", sentinel)
+	if err != nil {
+		return err
+	}
 	for _, rawCert := range certs {
 		cm, ok := rawCert.(map[string]any)
 		if !ok || cm == nil {
 			continue
 		}
-		if certFile := core.StrVal(cm["certificateFile"]); certFile != "" {
+		certFile, _, err := lookupXrayString(cm, "certificateFile", "certificateFile", sentinel)
+		if err != nil {
+			return err
+		}
+		if certFile != "" {
 			if err := topology.ValidateLocalFilePath(certFile, "certificateFile"); err != nil {
 				return fmt.Errorf("%w: %w", sentinel, err)
 			}
 		}
-		if keyFile := core.StrVal(cm["keyFile"]); keyFile != "" {
+		keyFile, _, err := lookupXrayString(cm, "keyFile", "keyFile", sentinel)
+		if err != nil {
+			return err
+		}
+		if keyFile != "" {
 			if err := topology.ValidateLocalFilePath(keyFile, "keyFile"); err != nil {
 				return fmt.Errorf("%w: %w", sentinel, err)
 			}
@@ -648,37 +708,180 @@ func validateXrayTemplateTopLevelKeys(tmplObj map[string]any) error {
 }
 
 func validateXrayTemplateObjectSections(tmplObj map[string]any) error {
-	for _, key := range []string{"stats", "policy"} {
-		val, exists := tmplObj[key]
-		if !exists || val == nil {
+	if _, err := lookupXrayMap(tmplObj, "stats", "stats", core.ErrInvalidTemplate); err != nil {
+		return err
+	}
+	policyMap, err := lookupXrayMap(tmplObj, "policy", "policy", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	if policyMap != nil {
+		return validateXrayTemplatePolicySection(policyMap)
+	}
+	return nil
+}
+
+var (
+	requiredPolicySystemStatsFlags = []string{
+		"statsInboundUplink",
+		"statsInboundDownlink",
+		"statsOutboundUplink",
+		"statsOutboundDownlink",
+	}
+	requiredPolicyLevelStatsFlags = []string{
+		"statsUserUplink",
+		"statsUserDownlink",
+		"statsUserOnline",
+	}
+)
+
+func validateXrayTemplatePolicySection(policyMap map[string]any) error {
+	sysMap, err := lookupXrayMap(policyMap, "system", "policy.system", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	if sysMap != nil {
+		if err := requireTruePolicyStatsFlags(sysMap, requiredPolicySystemStatsFlags, "policy.system"); err != nil {
+			return err
+		}
+	}
+	levelsMap, err := lookupXrayMap(policyMap, "levels", "policy.levels", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	for lvl, raw := range levelsMap {
+		if raw == nil {
 			continue
 		}
-		if _, ok := val.(map[string]any); !ok {
-			return fmt.Errorf("%w: %s must be a JSON object", core.ErrInvalidTemplate, key)
+		lvlMap, ok := raw.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%w: policy.levels[%q] must be a JSON object", core.ErrInvalidTemplate, lvl)
+		}
+		if err := requireTruePolicyStatsFlags(lvlMap, requiredPolicyLevelStatsFlags, "policy.levels["+lvl+"]"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func requireTruePolicyStatsFlags(obj map[string]any, flags []string, prefix string) error {
+	for _, flag := range flags {
+		val, exists, err := topology.LookupCaseInsensitiveField(obj, flag)
+		if err != nil {
+			return fmt.Errorf("%w: %s: %w", core.ErrInvalidTemplate, prefix, err)
+		}
+		if !exists {
+			continue
+		}
+		b, ok := val.(bool)
+		if !ok || !b {
+			return fmt.Errorf("%w: %s.%s cannot be disabled in template mode", core.ErrInvalidTemplate, prefix, flag)
 		}
 	}
 	return nil
 }
 
 func validateXrayTemplateDNSSection(tmplObj map[string]any) error {
-	dnsVal, hasDNS := tmplObj["dns"]
-	if !hasDNS || dnsVal == nil {
-		return nil
+	dnsMap, err := lookupXrayMap(tmplObj, "dns", "dns", core.ErrInvalidTemplate)
+	if err != nil || dnsMap == nil {
+		return err
 	}
-	dnsMap, ok := dnsVal.(map[string]any)
-	if !ok {
-		return fmt.Errorf("%w: dns must be a JSON object", core.ErrInvalidTemplate)
+	hostsMap, err := lookupXrayMap(dnsMap, "hosts", "dns.hosts", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
 	}
-	if hostsVal, hasHosts := dnsMap["hosts"]; hasHosts && hostsVal != nil {
-		hostsMap, ok := hostsVal.(map[string]any)
-		if !ok {
-			return fmt.Errorf("%w: dns.hosts must be a JSON object", core.ErrInvalidTemplate)
+	for host, target := range hostsMap {
+		if err := validateTemplateDNSHostTarget(host, target); err != nil {
+			return err
 		}
-		for host, target := range hostsMap {
-			if err := validateTemplateDNSHostTarget(host, target); err != nil {
-				return err
-			}
+	}
+	serversList, err := lookupXraySlice(dnsMap, "servers", "dns.servers", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	for _, item := range serversList {
+		if err := validateTemplateDNSServerEntry(item); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func validateTemplateDNSServerEntry(item any) error {
+	switch v := item.(type) {
+	case string:
+		return validateTemplateDNSServerAddress(v)
+	case map[string]any:
+		addr, exists, err := lookupXrayString(v, "address", "dns.servers.address", core.ErrInvalidTemplate)
+		if err != nil {
+			return err
+		}
+		if !exists || strings.TrimSpace(addr) == "" {
+			return fmt.Errorf("%w: dns.servers object entries must specify a non-empty string address", core.ErrInvalidTemplate)
+		}
+		return validateTemplateDNSServerAddress(addr)
+	default:
+		return fmt.Errorf("%w: dns.servers entries must be strings or JSON objects", core.ErrInvalidTemplate)
+	}
+}
+
+func validateTemplateDNSServerAddress(raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || topology.ContainsAnyControl(trimmed) {
+		return fmt.Errorf("%w: dns.servers entry must be a non-empty valid address", core.ErrInvalidTemplate)
+	}
+	lower := strings.ToLower(trimmed)
+	if lower == "localhost" || lower == "fakedns" || lower == "fakedns+others" {
+		return fmt.Errorf("%w: dns.servers entry %q is not allowed in template mode", core.ErrInvalidTemplate, raw)
+	}
+	host, err := extractDNSServerHost(trimmed, raw)
+	if err != nil {
+		return err
+	}
+	if _, _, err := topology.ValidatePublicEndpointAddress(host, "dns.servers"); err != nil {
+		return fmt.Errorf("%w: %w", core.ErrInvalidTemplate, err)
+	}
+	return nil
+}
+
+func extractDNSServerHost(trimmed, raw string) (string, error) {
+	if strings.Contains(trimmed, "://") {
+		return validateDNSServerURL(trimmed, raw)
+	}
+	if _, err := netip.ParseAddr(trimmed); err == nil {
+		return trimmed, nil
+	}
+	if h, portStr, splitErr := net.SplitHostPort(trimmed); splitErr == nil {
+		if err := validateDNSServerPort(portStr, raw); err != nil {
+			return "", err
+		}
+		return h, nil
+	}
+	return trimmed, nil
+}
+
+func validateDNSServerURL(trimmed, raw string) (string, error) {
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" {
+		return "", fmt.Errorf("%w: invalid dns.servers URL %q", core.ErrInvalidTemplate, raw)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https", "https+local", "tcp", "tcp+local", "quic", "quic+local", "tls", "udp":
+	default:
+		return "", fmt.Errorf("%w: unsupported dns.servers scheme %q", core.ErrInvalidTemplate, u.Scheme)
+	}
+	if portStr := u.Port(); portStr != "" {
+		if err := validateDNSServerPort(portStr, raw); err != nil {
+			return "", err
+		}
+	}
+	return u.Hostname(), nil
+}
+
+func validateDNSServerPort(portStr, raw string) error {
+	port, perr := strconv.Atoi(portStr)
+	if perr != nil || port < 1 || port > 65535 {
+		return fmt.Errorf("%w: invalid dns.servers port in %q", core.ErrInvalidTemplate, raw)
 	}
 	return nil
 }
@@ -742,26 +945,28 @@ func validateTemplateOutbounds(tmplObj map[string]any) error {
 }
 
 func validateSingleTemplateOutbound(m map[string]any) error {
-	tag := strings.TrimSpace(core.StrVal(m["tag"]))
+	rawTag, _, err := lookupXrayString(m, "tag", "outbounds.tag", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	tag := strings.TrimSpace(rawTag)
 	if tag == "" {
 		return fmt.Errorf("%w: outbound entries must have a non-empty tag", core.ErrInvalidTemplate)
 	}
-	proto := strings.ToLower(strings.TrimSpace(core.StrVal(m["protocol"])))
+	rawProto, _, err := lookupXrayString(m, "protocol", "outbounds.protocol", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	proto := strings.ToLower(strings.TrimSpace(rawProto))
 	switch proto {
 	case "freedom":
-		if st := core.MapVal(m["settings"]); st != nil {
-			if redir := strings.TrimSpace(core.StrVal(st["redirect"])); redir != "" {
-				return fmt.Errorf("%w: template freedom outbound %q must not set settings.redirect", core.ErrInvalidTemplate, tag)
-			}
+		if err := validateFreedomOutboundSettings(m, tag); err != nil {
+			return err
 		}
 	case "blackhole":
 	case "dns":
-		if st := core.MapVal(m["settings"]); st != nil {
-			if addr := strings.TrimSpace(core.StrVal(st["address"])); addr != "" {
-				if _, _, err := topology.ValidatePublicEndpointAddress(addr, "outbounds.settings.address"); err != nil {
-					return fmt.Errorf("%w: outbound %q: %w", core.ErrInvalidTemplate, tag, err)
-				}
-			}
+		if err := validateDNSOutboundSettings(m, tag); err != nil {
+			return err
 		}
 	default:
 		return fmt.Errorf("%w: template outbound %q protocol %q is not allowed (allowed: freedom, blackhole, dns)", core.ErrInvalidTemplate, tag, proto)
@@ -769,22 +974,65 @@ func validateSingleTemplateOutbound(m map[string]any) error {
 	return forbidTemplateOutboundTLSFiles(m, tag)
 }
 
+func validateFreedomOutboundSettings(m map[string]any, tag string) error {
+	st, err := lookupXrayMap(m, "settings", "outbounds.settings", core.ErrInvalidTemplate)
+	if err != nil || st == nil {
+		return err
+	}
+	redir, _, err := lookupXrayString(st, "redirect", "outbounds.settings.redirect", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(redir) != "" {
+		return fmt.Errorf("%w: template freedom outbound %q must not set settings.redirect", core.ErrInvalidTemplate, tag)
+	}
+	return nil
+}
+
+func validateDNSOutboundSettings(m map[string]any, tag string) error {
+	st, err := lookupXrayMap(m, "settings", "outbounds.settings", core.ErrInvalidTemplate)
+	if err != nil || st == nil {
+		return err
+	}
+	addr, _, err := lookupXrayString(st, "address", "outbounds.settings.address", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
+	if trimmed := strings.TrimSpace(addr); trimmed != "" {
+		if _, _, err := topology.ValidatePublicEndpointAddress(trimmed, "outbounds.settings.address"); err != nil {
+			return fmt.Errorf("%w: outbound %q: %w", core.ErrInvalidTemplate, tag, err)
+		}
+	}
+	return nil
+}
+
 func forbidTemplateOutboundTLSFiles(ob map[string]any, tag string) error {
-	ss := core.MapVal(ob["streamSettings"])
-	if ss == nil {
-		return nil
+	ss, err := lookupXrayMap(ob, "streamSettings", "outbounds.streamSettings", core.ErrInvalidTemplate)
+	if err != nil || ss == nil {
+		return err
 	}
-	tlsSettings := core.MapVal(ss["tlsSettings"])
-	if tlsSettings == nil {
-		return nil
+	tlsSettings, err := lookupXrayMap(ss, "tlsSettings", "outbounds.streamSettings.tlsSettings", core.ErrInvalidTemplate)
+	if err != nil || tlsSettings == nil {
+		return err
 	}
-	certs, _ := tlsSettings["certificates"].([]any)
+	certs, err := lookupXraySlice(tlsSettings, "certificates", "outbounds.streamSettings.tlsSettings.certificates", core.ErrInvalidTemplate)
+	if err != nil {
+		return err
+	}
 	for _, rawCert := range certs {
 		cm, ok := rawCert.(map[string]any)
 		if !ok || cm == nil {
 			continue
 		}
-		if core.StrVal(cm["certificateFile"]) != "" || core.StrVal(cm["keyFile"]) != "" {
+		certFile, _, err := lookupXrayString(cm, "certificateFile", "certificateFile", core.ErrInvalidTemplate)
+		if err != nil {
+			return err
+		}
+		keyFile, _, err := lookupXrayString(cm, "keyFile", "keyFile", core.ErrInvalidTemplate)
+		if err != nil {
+			return err
+		}
+		if certFile != "" || keyFile != "" {
 			return fmt.Errorf("%w: template outbound %q must not specify TLS certificateFile or keyFile", core.ErrInvalidTemplate, tag)
 		}
 	}

@@ -38,6 +38,22 @@ func TestSingboxRawModeSecurityValidationP0(t *testing.T) {
 		{"raw endpoint xhttp transport", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"endpoints":[{"type":"wireguard","tag":"wg","transport":{"type":"xhttp"}}]}`},
 		{"raw endpoint tls forbidden path", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"endpoints":[{"type":"wireguard","tag":"wg","tls":{"key_path":"/etc/shadow"}}]}`},
 		{"raw endpoints not array", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"endpoints":{}}`},
+		{"raw inbound masquerade case bypass", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true},"Masquerade":{"Type":"file","Directory":"/etc"}}]}`},
+		{"raw inbound masquerade duplicate collision", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true},"masquerade":{"type":"file","directory":"/var/lib/waygate-agent/masquerade/site"},"MASQUERADE":{"type":"file","directory":"/etc"}}]}`},
+		{"raw inbound masquerade inner key collision", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true},"masquerade":{"type":"file","directory":"/var/lib/waygate-agent/masquerade/site","Directory":"/etc"}}]}`},
+		{"raw inbound transport case bypass", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true},"Transport":{"Type":"xhttp"}}]}`},
+		{"raw inbound tls case bypass", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"TLS":{"enabled":true,"KEY_PATH":"/etc/shadow"}}]}`},
+		{"raw inbound tls client cert forbidden", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true,"client_certificate_path":"/etc/waygate-agent/pki/ca.crt"}}]}`},
+		{"raw inbound tls client key forbidden case bypass", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true,"CLIENT_KEY_PATH":"/etc/waygate-agent/pki/node.key"}}]}`},
+		{"raw inbound tls path non-string", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true,"certificate_path":["/etc/ssl/c.pem"]}}]}`},
+		{"raw inbound acme case bypass", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true,"ACME":{"DATA_DIRECTORY":"/var/lib/waygate-agent/tls-certs"}}}]}`},
+		{"raw outbound case bypass", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"OUTBOUNDS":[{"tag":"d","tls":{"KEY_PATH":"/etc/shadow"}}]}`},
+		{"raw endpoint case bypass", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"ENDPOINTS":[{"type":"tailscale","tag":"ts","STATE_DIRECTORY":"/etc/waygate-agent"}]}`},
+		{"raw route rule_set case bypass", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"ROUTE":{"RULE_SET":[{"tag":"rs","TYPE":"local","PATH":"/etc/waygate-agent/pki/node.key"}]}}`},
+		{"raw route rule_set url case bypass", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"route":{"rule_set":[{"tag":"rs","type":"remote","URL":"http://127.0.0.1:9090/rules.srs"}]}}`},
+		{"raw route rule_set path non-string", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"route":{"rule_set":[{"tag":"rs","type":"local","path":123}]}}`},
+		{"raw route rule_set url non-string", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"route":{"rule_set":[{"tag":"rs","type":"remote","url":["https://example.com/a.srs"]}]}}`},
+		{"raw inbound transport type non-string", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true},"transport":{"type":42}}]}`},
 	}
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {

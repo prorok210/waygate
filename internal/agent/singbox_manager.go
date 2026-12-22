@@ -379,6 +379,12 @@ func (m *SingboxManager) buildGenericHooks(readinessCheck func(context.Context) 
 			}
 			return hash, nil
 		},
+		PreStartVerify: func(raw []byte) error {
+			if err := verifySingboxMasqueradeConfig(raw); err != nil {
+				return fmt.Errorf("%w: %w", ErrInvalidSingboxConfig, err)
+			}
+			return nil
+		},
 		ParseInbounds:  parseSingboxConfigMetadata,
 		FormatTestErr:  m.enrichConfigCheckError,
 		ReadinessCheck: readinessCheck,
@@ -423,6 +429,9 @@ func (m *SingboxManager) loadPreexistingConfig() error {
 			return nil
 		}
 		return err
+	}
+	if err := verifySingboxMasqueradeConfig(data); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidSingboxConfig, err)
 	}
 	inbounds, apiCfg, err := parseSingboxConfigMetadataAndAPIs(data)
 	if err != nil {

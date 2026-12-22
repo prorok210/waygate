@@ -231,3 +231,118 @@ func TestRuntimeSettingsUpdatesRedactSubPrefix(t *testing.T) {
 	assert.Equal(t, "rotated-feed", redact.CurrentSubPrefix())
 	assert.NotContains(t, redact.MaskDiagnostic("GET /rotated-feed/AbCdEfGhIjKlMnOpQrStUvWx 200", 200), "AbCdEfGhIjKlMnOpQrStUvWx")
 }
+
+func TestLoginGlobalIPsTTLAndEvictionProtection(t *testing.T) {
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 10000, Window: time.Minute, Now: cfg.Now})
+		cfg.LoginGlobalBackoff = auth.NewAccountBackoff(auth.AccountBackoffConfig{
+			Threshold:  3,
+			BaseDelay:  5 * time.Second,
+			Multiplier: 2,
+			MaxDelay:   30 * time.Second,
+			IdleReset:  15 * time.Minute,
+			Now:        cfg.Now,
+		})
+	})
+
+	// Same IP within the backoff window is only counted once.
+	assert.True(t, env.srv.markLoginGlobalFailureIP("admin", "198.51.100.1"))
+	assert.False(t, env.srv.markLoginGlobalFailureIP("admin", "198.51.100.1"))
+	// Second distinct IP increments admin's count and protects admin over single-IP floods.
+	assert.True(t, env.srv.markLoginGlobalFailureIP("admin", "198.51.100.2"))
+
+	// Flood maxLoginGlobalTrackedUsers random usernames from a single IP each.
+	for i := range maxLoginGlobalTrackedUsers {
+		assert.True(t, env.srv.markLoginGlobalFailureIP("rand-user-"+strconv.Itoa(i), "203.0.113.9"))
+	}
+
+	// Admin must NOT have been evicted by the 4096 single-IP random usernames.
+	env.srv.loginGlobalIPsMu.Lock()
+	adminIPs := len(env.srv.loginGlobalIPs["admin"])
+	env.srv.loginGlobalIPsMu.Unlock()
+	assert.Equal(t, 2, adminIPs, "single-IP username flood must not evict multi-IP tracked admin")
+
+	// Already-seen IP within the window still deduplicates; advancing past IdleReset expires it.
+	assert.False(t, env.srv.markLoginGlobalFailureIP("admin", "198.51.100.1"))
+	env.advance(16 * time.Minute)
+	assert.True(t, env.srv.markLoginGlobalFailureIP("admin", "198.51.100.1"), "expired IP entry must be pruned after backoff window")
+}
+
+func TestHandlePutAndDeleteNodeRawConfigPolicy(t *testing.T) {
+	mockNodes := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.AllowUnsafeRawConfig = true
+		cfg.Nodes = mockNodes
+	})
+	ctx := context.Background()
+
+	rawNode := &store.Node{
+		Name:             "raw-n2",
+		AgentAddr:        "198.51.100.12:9223",
+		CoreType:         core.CoreTypeXray,
+		CoreConfigJSON:   "{}",
+		ConfigMode:       core.ConfigModeRaw,
+		PublicIPv4:       "198.51.100.12",
+		RealityMode:      "self_steal",
+		RealitySNI:       "raw2.example.com",
+		CoverTLSPort:     9443,
+		DirectPort:       443,
+		TransitPort:      8444,
+		ClientTransport:  "xhttp",
+		TransitTransport: "xhttp",
+		Enabled:          true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, rawNode))
+	nodeIDStr := strconv.FormatInt(rawNode.ID, 10)
+
+	_, opHash := getCachedTestAdminCreds(t)
+	opAdmin := &store.Admin{
+		Username:           "op-raw-test",
+		Role:               auth.RoleOperator,
+		PasswordHash:       opHash,
+		RecoveryHashesJSON: "[]",
+		CreatedAt:          env.currentTime(),
+		UpdatedAt:          env.currentTime(),
+	}
+	require.NoError(t, env.st.CreateAdmin(ctx, opAdmin))
+	opSess := &clientSession{csrf: "csrf-op-raw-1234567890"}
+	opTok := "sess-op-raw-1234567890"
+	require.NoError(t, env.st.CreateSession(ctx, &store.Session{
+		AdminID:    opAdmin.ID,
+		TokenHash:  auth.HashToken(opTok),
+		CSRFToken:  opSess.csrf,
+		ExpiresAt:  env.currentTime().Add(time.Hour),
+		LastSeenAt: env.currentTime(),
+		CreatedAt:  env.currentTime(),
+	}))
+	opSess.cookies = []*http.Cookie{
+		{Name: auth.SessionCookieName, Value: opTok, Path: "/"},
+		{Name: auth.CSRFCookieName, Value: opSess.csrf, Path: "/"},
+	}
+
+	// Operator cannot downgrade a raw node to managed via PUT /config or delete a raw node.
+	downgradeBody := map[string]any{"config_mode": core.ConfigModeManaged, "apply": false}
+	assert.Equal(t, http.StatusForbidden, env.doReq(http.MethodPut, "/api/v1/nodes/"+nodeIDStr+"/config", downgradeBody, opSess).Code)
+	assert.Equal(t, http.StatusForbidden, env.doReq(http.MethodDelete, "/api/v1/nodes/"+nodeIDStr, nil, opSess).Code)
+
+	// Owner without step-up also receives step_up_required for both operations.
+	ownerSess := env.fastLogin(t)
+	putNoStepUp := env.doReq(http.MethodPut, "/api/v1/nodes/"+nodeIDStr+"/config", downgradeBody, ownerSess)
+	assert.Equal(t, http.StatusForbidden, putNoStepUp.Code)
+	assert.Contains(t, putNoStepUp.Body.String(), "step_up_required")
+
+	delNoStepUp := env.doReq(http.MethodDelete, "/api/v1/nodes/"+nodeIDStr, nil, ownerSess)
+	assert.Equal(t, http.StatusForbidden, delNoStepUp.Code)
+	assert.Contains(t, delNoStepUp.Body.String(), "step_up_required")
+
+	// Owner with active step-up succeeds on both PUT /config downgrade and DELETE.
+	env.stepUp(t, ownerSess)
+	mockNodes.EXPECT().UpdateNodeConfig(mock.Anything, rawNode.ID, mock.Anything).Return(&clustersync.NodeConfigApplyResult{
+		CoreType:   core.CoreTypeXray,
+		ConfigMode: core.ConfigModeManaged,
+		CoreConfig: json.RawMessage(`{}`),
+		Node:       rawNode,
+	}, nil).Once()
+	assert.Equal(t, http.StatusOK, env.doReq(http.MethodPut, "/api/v1/nodes/"+nodeIDStr+"/config", downgradeBody, ownerSess).Code)
+	assert.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/nodes/"+nodeIDStr, nil, ownerSess).Code)
+}

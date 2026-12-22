@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/store/storetest"
@@ -78,4 +79,31 @@ func TestAutoMigrateLegacyV1AndEnforceStrictV2(t *testing.T) {
 		}
 		return "", false
 	}))
+
+	// Explicit config.json {"crypto":{"strict_v2":false}} disables auto-enforcement even without env override.
+	noEnv := func(string) (string, bool) { return "", false }
+	assert.True(t, shouldAutoEnforceStrictV2(config.CryptoConfig{}, noEnv))
+	assert.False(t, shouldAutoEnforceStrictV2(config.CryptoConfig{StrictV2: false, StrictV2Explicit: true}, noEnv))
+	assert.False(t, shouldAutoEnforceStrictV2(config.CryptoConfig{StrictV2: true, StrictV2Explicit: true}, noEnv))
+	assert.False(t, shouldAutoEnforceStrictV2(config.CryptoConfig{}, func(k string) (string, bool) {
+		if k == "WAYGATE_CRYPTO_STRICT_V2" {
+			return "false", true
+		}
+		return "", false
+	}))
+
+	// Zero-v1 database automatically enforces strict_v2=true at startup.
+	cleanStore := storetest.Open(t)
+	cleanKey, err := crypto.GenerateKey()
+	require.NoError(t, err)
+	cleanBox, err := crypto.NewBox(cleanKey)
+	require.NoError(t, err)
+	require.False(t, cleanBox.StrictV2())
+	autoMigrateLegacyV1AndEnforceStrictV2(ctx, cleanStore, cleanBox, nil)
+	assert.True(t, cleanBox.StrictV2())
+
+	// Legacy raw BYTEA helper distinguishes unprefixed legacy bytes from WGV2 envelopes.
+	assert.True(t, crypto.IsLegacyRawBytes([]byte("legacy-raw")))
+	assert.False(t, crypto.IsLegacyRawBytes([]byte(crypto.BytesV2Prefix+"01234567:payload")))
+	assert.False(t, crypto.IsLegacyRawBytes(nil))
 }

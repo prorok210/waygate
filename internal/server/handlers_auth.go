@@ -15,6 +15,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/metrics"
+	"github.com/prorok210/waygate/internal/ratelimit"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/version"
 )
@@ -608,6 +609,67 @@ const (
 	maxLoginGlobalIPsPerUser   = 64
 )
 
+func (s *Server) loginGlobalIPWindow() time.Duration {
+	if s.loginGlobalBackoff != nil {
+		return s.loginGlobalBackoff.IdleReset()
+	}
+	return ratelimit.DefaultBackoffIdleReset
+}
+
+func (s *Server) loginGlobalNow() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now().UTC()
+}
+
+func pruneExpiredIPTimestamps(ips map[string]time.Time, now time.Time, window time.Duration) {
+	for ip, ts := range ips {
+		if now.Sub(ts) >= window {
+			delete(ips, ip)
+		}
+	}
+}
+
+func (s *Server) evictLoginGlobalUserLocked(now time.Time, window time.Duration) {
+	for user, ips := range s.loginGlobalIPs {
+		pruneExpiredIPTimestamps(ips, now, window)
+		if len(ips) == 0 {
+			delete(s.loginGlobalIPs, user)
+		}
+	}
+	if len(s.loginGlobalIPs) < maxLoginGlobalTrackedUsers {
+		return
+	}
+	var (
+		victimUser  string
+		victimCount int
+		victimLast  time.Time
+		hasVictim   bool
+	)
+	for user, ips := range s.loginGlobalIPs {
+		var latest time.Time
+		for _, ts := range ips {
+			if ts.After(latest) {
+				latest = ts
+			}
+		}
+		cnt := len(ips)
+		if !hasVictim ||
+			cnt < victimCount ||
+			(cnt == victimCount && latest.Before(victimLast)) ||
+			(cnt == victimCount && latest.Equal(victimLast) && user < victimUser) {
+			victimUser = user
+			victimCount = cnt
+			victimLast = latest
+			hasVictim = true
+		}
+	}
+	if hasVictim {
+		delete(s.loginGlobalIPs, victimUser)
+	}
+}
+
 func (s *Server) markLoginGlobalFailureIP(normUser, ipBucket string) bool {
 	if normUser == "" {
 		return false
@@ -616,29 +678,32 @@ func (s *Server) markLoginGlobalFailureIP(normUser, ipBucket string) bool {
 	if bucket == "" {
 		bucket = "unknown"
 	}
+	now := s.loginGlobalNow()
+	window := s.loginGlobalIPWindow()
+
 	s.loginGlobalIPsMu.Lock()
 	defer s.loginGlobalIPsMu.Unlock()
 	if s.loginGlobalIPs == nil {
-		s.loginGlobalIPs = make(map[string]map[string]struct{})
+		s.loginGlobalIPs = make(map[string]map[string]time.Time)
 	}
 	ips, ok := s.loginGlobalIPs[normUser]
-	if !ok {
+	if ok {
+		pruneExpiredIPTimestamps(ips, now, window)
+	} else {
 		if len(s.loginGlobalIPs) >= maxLoginGlobalTrackedUsers {
-			for k := range s.loginGlobalIPs {
-				delete(s.loginGlobalIPs, k)
-				break
-			}
+			s.evictLoginGlobalUserLocked(now, window)
 		}
-		ips = make(map[string]struct{})
+		ips = make(map[string]time.Time)
 		s.loginGlobalIPs[normUser] = ips
 	}
 	if _, seen := ips[bucket]; seen {
+		ips[bucket] = now
 		return false
 	}
 	if len(ips) >= maxLoginGlobalIPsPerUser {
 		return false
 	}
-	ips[bucket] = struct{}{}
+	ips[bucket] = now
 	return true
 }
 

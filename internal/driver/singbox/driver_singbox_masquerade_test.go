@@ -155,13 +155,13 @@ func TestSingboxCheckMasqueradeVariants(t *testing.T) {
 	}
 
 	tmpDir := t.TempDir()
-	coverDir := filepath.Join(topology.MasqueradeRootDir, "test-cover-site")
+	coverDir, mkErr := os.MkdirTemp(topology.MasqueradeRootDir, "test-cover-site-*")
 	hasCoverDir := false
-	if mkErr := os.MkdirAll(coverDir, 0o700); mkErr == nil {
+	if mkErr == nil {
 		if wErr := os.WriteFile(filepath.Join(coverDir, "index.html"), []byte("<h1>ok</h1>"), 0o600); wErr == nil {
 			hasCoverDir = true
-			t.Cleanup(func() { _ = os.RemoveAll(coverDir) })
 		}
+		t.Cleanup(func() { _ = os.RemoveAll(coverDir) })
 	}
 
 	certPath, keyPath := writeTestSelfSignedCert(t, tmpDir)

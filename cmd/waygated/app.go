@@ -520,7 +520,7 @@ func (a *App) initCoreStorage() error {
 		return fmt.Errorf("waygated: open store: %w", err)
 	}
 
-	if !a.cfg.Crypto.StrictV2 && !strictV2ExplicitlyDisabled(os.LookupEnv) {
+	if shouldAutoEnforceStrictV2(a.cfg.Crypto, os.LookupEnv) {
 		migCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		autoMigrateLegacyV1AndEnforceStrictV2(migCtx, st, box, a.logger)
 		cancel()
@@ -591,6 +591,13 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 	}
 	a.syncer = syncer
 	return nil
+}
+
+func shouldAutoEnforceStrictV2(c config.CryptoConfig, lookupEnv func(string) (string, bool)) bool {
+	if c.StrictV2 || c.StrictV2Explicit {
+		return false
+	}
+	return !strictV2ExplicitlyDisabled(lookupEnv)
 }
 
 func strictV2ExplicitlyDisabled(lookupEnv func(string) (string, bool)) bool {

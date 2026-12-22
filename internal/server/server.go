@@ -35,7 +35,7 @@ type Server struct {
 	loginBackoff              *auth.AccountBackoff
 	loginGlobalBackoff        *auth.AccountBackoff
 	loginGlobalIPsMu          sync.Mutex
-	loginGlobalIPs            map[string]map[string]struct{}
+	loginGlobalIPs            map[string]map[string]time.Time
 	stepUpLimiter             *auth.RateLimiter
 	notifyTestLimiter         *auth.RateLimiter
 	probeAgentLimiter         *auth.RateLimiter
@@ -176,7 +176,7 @@ func (s *Server) initLimiters(cfg Config, nowFn func() time.Time) {
 	s.rateLimiter = resolveServerRateLimiter(cfg.RateLimiter, nowFn)
 	s.loginBackoff = resolveServerLoginBackoff(cfg.LoginBackoff, nowFn)
 	s.loginGlobalBackoff = resolveServerLoginGlobalBackoff(cfg.LoginGlobalBackoff, nowFn)
-	s.loginGlobalIPs = make(map[string]map[string]struct{})
+	s.loginGlobalIPs = make(map[string]map[string]time.Time)
 	s.stepUpLimiter = resolveServerStepUpLimiter(cfg.StepUpLimiter, nowFn)
 	s.notifyTestLimiter = resolveServerNotifyTestLimiter(cfg.NotifyTestLimiter, nowFn)
 	s.probeAgentLimiter = resolveServerProbeAgentLimiter(cfg.ProbeAgentLimiter, nowFn)

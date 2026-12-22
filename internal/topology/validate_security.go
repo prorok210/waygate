@@ -85,7 +85,7 @@ func ValidateLocalFilePath(raw, fieldName string) error {
 }
 
 // ValidateMasqueradeDir validates an absolute local directory path for static Hysteria 2 masquerade
-// serving. Only MasqueradeRootDir (/var/lib/waygate-agent/masquerade) and paths strictly beneath it
+// serving. Only MasqueradeRootDir (/var/lib/waygate-agent/masquerade) itself and paths beneath it
 // are allowed; tls-certs and all other host directories are rejected fail-closed.
 func ValidateMasqueradeDir(raw, fieldName string) error {
 	clean, err := validateCleanAbsoluteLocalPath(raw, fieldName)

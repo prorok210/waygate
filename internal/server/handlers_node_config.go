@@ -193,8 +193,15 @@ func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, ac 
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	effectiveMode := s.resolveTargetConfigMode(r.Context(), id, req.ConfigMode)
-	if !s.enforceRawConfigPolicy(w, ac, effectiveMode, true) {
+	var existingMode string
+	if node, err := s.store.GetNodeByID(r.Context(), id); err == nil && node != nil {
+		existingMode = strings.ToLower(strings.TrimSpace(node.ConfigMode))
+	}
+	targetMode := existingMode
+	if req.ConfigMode != nil {
+		targetMode = strings.ToLower(strings.TrimSpace(*req.ConfigMode))
+	}
+	if !s.enforceRawConfigPolicy(w, ac, existingMode, true) || !s.enforceRawConfigPolicy(w, ac, targetMode, true) {
 		return
 	}
 	res, err := s.nodes.UpdateNodeConfig(r.Context(), id, clustersync.NodeConfigCandidate{

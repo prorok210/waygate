@@ -1555,6 +1555,9 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *au
 		writeStoreError(w, err, "node not found", "")
 		return
 	}
+	if !s.enforceRawConfigPolicy(w, ac, existing.ConfigMode, true) {
+		return
+	}
 	if chains, cErr := s.store.ListChainsUsingNode(r.Context(), id, false); cErr != nil {
 		writeStoreError(w, cErr, "", "")
 		return

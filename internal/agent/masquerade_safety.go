@@ -148,8 +148,8 @@ func verifySingboxMasqueradeDirWithRoot(rawDir, allowedRoot string) error {
 		return err
 	}
 
-	//nolint:gosec // G304: path is lexically contained, symlink-checked, and opened with O_NOFOLLOW
-	f, err := os.OpenFile(cleanDir, os.O_RDONLY|openNoFollow, 0)
+	//nolint:gosec // G304: path is lexically contained, symlink-checked, and opened with O_NOFOLLOW|O_NONBLOCK
+	f, err := os.OpenFile(cleanDir, os.O_RDONLY|openNoFollow|openNonBlock, 0)
 	if err != nil {
 		if isSymlinkOpenErr(err) {
 			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(cleanDir))
@@ -247,6 +247,9 @@ func verifyMasqueradeTreeNoSymlink(dir, canonRoot string, depth int, seen *int) 
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%w: masquerade entry %q is not a regular file", ErrInvalidPath, entry.Name())
 		}
+		if err := checkNoHardLinks(info, entry.Name()); err != nil {
+			return err
+		}
 		if err := verifyOpenedEntryNoSymlink(fullPath, false); err != nil {
 			return err
 		}
@@ -269,8 +272,8 @@ func verifyMasqueradeSubdir(fullPath, canonRoot string, nextDepth int, seen *int
 }
 
 func verifyOpenedEntryNoSymlink(fullPath string, expectDir bool) error {
-	//nolint:gosec // G304: path is inside validated masquerade root and opened with O_NOFOLLOW
-	f, err := os.OpenFile(fullPath, os.O_RDONLY|openNoFollow, 0)
+	//nolint:gosec // G304: path is inside validated masquerade root and opened with O_NOFOLLOW|O_NONBLOCK
+	f, err := os.OpenFile(fullPath, os.O_RDONLY|openNoFollow|openNonBlock, 0)
 	if err != nil {
 		if isSymlinkOpenErr(err) {
 			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(fullPath))
@@ -288,8 +291,13 @@ func verifyOpenedEntryNoSymlink(fullPath string, expectDir bool) error {
 	if expectDir && !fi.IsDir() {
 		return fmt.Errorf("%w: expected directory %q", ErrInvalidPath, filepath.Base(fullPath))
 	}
-	if !expectDir && !fi.Mode().IsRegular() {
-		return fmt.Errorf("%w: expected regular file %q", ErrInvalidPath, filepath.Base(fullPath))
+	if !expectDir {
+		if !fi.Mode().IsRegular() {
+			return fmt.Errorf("%w: expected regular file %q", ErrInvalidPath, filepath.Base(fullPath))
+		}
+		if err := checkNoHardLinks(fi, filepath.Base(fullPath)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
