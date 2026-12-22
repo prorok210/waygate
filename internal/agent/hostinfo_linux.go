@@ -12,6 +12,8 @@ type linuxHostInfoCollector struct {
 	proc *procHostInfoCollector
 }
 
+var _ publicIPDetector = (*linuxHostInfoCollector)(nil)
+
 // NewHostInfoCollector constructs the Linux /proc and /sys HostInfoCollector.
 func NewHostInfoCollector(cfg HostInfoConfig) HostInfoCollector {
 	return &linuxHostInfoCollector{
@@ -21,4 +23,11 @@ func NewHostInfoCollector(cfg HostInfoConfig) HostInfoCollector {
 
 func (c *linuxHostInfoCollector) Collect(ctx context.Context) (proto.HostInfoResponse, error) {
 	return c.proc.collectFromRoots(ctx)
+}
+
+func (c *linuxHostInfoCollector) DetectPublicIPs() HostPublicIPs {
+	if c == nil || c.proc == nil {
+		return HostPublicIPs{}
+	}
+	return c.proc.DetectPublicIPs()
 }

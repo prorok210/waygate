@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/prorok210/waygate/internal/sub"
+	"github.com/prorok210/waygate/internal/subutil"
 )
 
 const (
@@ -450,7 +450,7 @@ func (c *mirrorStaleCache) removeElementLocked(elem *list.Element) {
 }
 
 func buildMirrorCacheLookup(r *http.Request, cm *compiledMirror) mirrorCacheLookup {
-	if r == nil || r.URL == nil || cm == nil || sub.HasUnsafePath(r.URL) {
+	if r == nil || r.URL == nil || cm == nil || subutil.HasUnsafePath(r.URL) {
 		return mirrorCacheLookup{}
 	}
 	token, ok := extractMirrorSubToken(r.URL.Path, cm.item.SubPrefix)
@@ -494,17 +494,17 @@ func normalizeMirrorCacheFormat(r *http.Request) (string, bool) {
 	if r == nil || r.URL == nil {
 		return "", false
 	}
-	format, explicit, err := sub.ResolveFormatWithExplicit(r)
+	format, explicit, err := subutil.ResolveFormatWithExplicit(r)
 	if err != nil {
 		return "", false
 	}
-	if !explicit && format == sub.FormatSingBox {
+	if !explicit && format == subutil.FormatSingBox {
 		// Auto-detected sing-box can fall back to VLESS on waygated when a profile
 		// contains XHTTP endpoints, whereas explicit ?format=singbox forces sing-box JSON.
 		return string(format) + ":auto", true
 	}
-	if format == sub.FormatHTML {
-		if lang := sub.NegotiatePageLang(r.Header.Get("Accept-Language")); lang != "" {
+	if format == subutil.FormatHTML {
+		if lang := subutil.NegotiatePageLang(r.Header.Get("Accept-Language")); lang != "" {
 			return string(format) + ":" + lang, true
 		}
 	}

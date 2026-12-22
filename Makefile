@@ -1,4 +1,4 @@
-.PHONY: help docs-check web-install web-build web-check web-e2e test-db-up test-db-down test lint generate generate-check coverage build build-linux gitleaks check hooks clean
+.PHONY: help docs-check web-install web-build web-check web-e2e test-db-up test-db-down test lint generate generate-check coverage build-go build build-linux gitleaks check hooks clean
 
 GO ?= go
 NPM ?= npm
@@ -98,10 +98,14 @@ coverage: ## Run Go atomic race coverage and Web UI Vitest coverage
 	@if [ ! -d web/node_modules ]; then $(NPM) --prefix web ci; fi
 	$(NPM) --prefix web run test:coverage
 
-build: web-build ## Build local waygated (with embedded SPA) and waygate-agent binaries
+build-go: ## Build local waygated (using existing web/dist) and waygate-agent binaries
+	@test -f web/dist/index.html || { echo "web/dist/index.html is missing; run 'make web-build' first" >&2; exit 1; }
 	@mkdir -p bin
-	$(GO) build -trimpath -tags embedweb -ldflags "$(LDFLAGS)" -o bin/waygated ./cmd/waygated
-	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/waygate-agent ./cmd/waygate-agent
+	CGO_ENABLED=0 $(GO) build -trimpath -tags embedweb -ldflags "$(LDFLAGS)" -o bin/waygated ./cmd/waygated
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o bin/waygate-agent ./cmd/waygate-agent
+
+build: web-build ## Build local waygated (with embedded SPA) and waygate-agent binaries
+	@$(MAKE) build-go
 
 build-linux: web-build ## Cross-compile static Linux binaries (GOARCH=amd64|arm64) and dist/SHA256SUMS
 	@mkdir -p dist

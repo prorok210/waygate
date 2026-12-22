@@ -19,7 +19,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/ratelimit"
-	"github.com/prorok210/waygate/internal/sub"
+	"github.com/prorok210/waygate/internal/subutil"
 )
 
 const (
@@ -865,7 +865,7 @@ func (m *MirrorServer) servePortHTTP(port int, w http.ResponseWriter, r *http.Re
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if sub.HasUnsafePath(r.URL) || !isAllowedMirrorPath(r.URL.Path, cm.item.SubPrefix) {
+	if subutil.HasUnsafePath(r.URL) || !isAllowedMirrorPath(r.URL.Path, cm.item.SubPrefix) {
 		http.NotFound(w, r)
 		return
 	}
