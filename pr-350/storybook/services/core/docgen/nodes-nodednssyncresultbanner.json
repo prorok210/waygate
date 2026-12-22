@@ -1,0 +1,188 @@
+{
+  "components": {
+    "nodes-nodednssyncresultbanner": {
+      "id": "nodes-nodednssyncresultbanner",
+      "path": "./src/modules/nodes/ui/NodeDnsSyncResultBanner.stories.tsx",
+      "name": "NodeDnsSyncResultBanner",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeDnsSyncResultBanner",
+        "exportName": "NodeDnsSyncResultBanner",
+        "filePath": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx",
+        "props": {
+          "result": {
+            "name": "result",
+            "required": true,
+            "type": {
+              "name": "{ changes: { action: \"created\" | \"updated\" | \"unchanged\"; content: string; name: string; previous_content?: string | undefined; proxied: boolean; record_id: string; ttl: number; type: \"A\" | \"AAAA\"; zone_id: string; }[]; ... 6 more ...; zone_id?: string | undefined; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsSyncResultBannerProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsSyncResultBannerProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx"
+              }
+            ]
+          },
+          "error": {
+            "name": "error",
+            "required": true,
+            "type": {
+              "name": "string | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsSyncResultBannerProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsSyncResultBannerProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx"
+              }
+            ]
+          },
+          "retrying": {
+            "name": "retrying",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeDnsSyncResultBannerProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsSyncResultBannerProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx"
+              }
+            ]
+          },
+          "onRetry": {
+            "name": "onRetry",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsSyncResultBannerProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsSyncResultBannerProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx"
+              }
+            ]
+          },
+          "onDismiss": {
+            "name": "onDismiss",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeDnsSyncResultBannerProps",
+              "fileName": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeDnsSyncResultBannerProps",
+                "fileName": "src/modules/nodes/ui/NodeDnsSyncResultBanner.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "result": {
+          "name": "result",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ changes: { action: \"created\" | \"updated\" | \"unchanged\"; content: string; name: string; previous_content?: string | undefined; proxied: boolean; record_id: string; ttl: number; type: \"A\" | \"AAAA\"; zone_id: string; }[]; ... 6 more ...; zone_id?: string | undefined; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ changes: { action: \"created\" | \"updated\" | \"unchanged\"; content: string; name: string; previous_content?: string | undefined; proxied: boolean; record_id: string; ttl: number; type: \"A\" | \"AAAA\"; zone_id: string; }[]; ... 6 more ...; zone_id?: string | undefined; } | null"
+            }
+          }
+        },
+        "error": {
+          "name": "error",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "string | null"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null"
+            }
+          }
+        },
+        "retrying": {
+          "name": "retrying",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "onRetry": {
+          "name": "onRetry",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onDismiss": {
+          "name": "onDismiss",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}
