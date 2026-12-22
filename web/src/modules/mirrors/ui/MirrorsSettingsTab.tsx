@@ -1,5 +1,4 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { NodeDTO } from '@/api/types';
 import { Button, Globe, Plus, SegmentedControl, StatusBadge } from '@/common/ui';
@@ -7,16 +6,20 @@ import { useI18n } from '@/i18n';
 import { type MirrorRecordDTO, mirrorsQueries } from '../api/mirrors.queries';
 import { useMirrorActions } from '../hooks/useMirrorActions';
 import { DEFAULT_MIRROR_SETTINGS, getDefaultBoundZone } from '../model/mirrorSettings';
+import { MirrorDefaultsSettingsTab } from './MirrorDefaultsSettingsTab';
 import { MirrorDeleteDialog } from './MirrorDeleteDialog';
 import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsTable } from './MirrorsTable';
 
-type MirrorsSectionView = 'managed' | 'manual';
+export type MirrorsSectionView = 'managed' | 'manual' | 'defaults';
 
 export interface MirrorsSettingsTabProps {
   nodes: readonly NodeDTO[];
   externalSection?: ReactNode;
   manualUrlsCount?: number;
+  section?: MirrorsSectionView;
+  onSectionChange?: (next: MirrorsSectionView) => void;
+  onDefaultsDirtyChange?: (dirty: boolean) => void;
   createOpen?: boolean;
   onCreateOpenChange?: (open: boolean) => void;
 }
@@ -25,6 +28,9 @@ export function MirrorsSettingsTab({
   nodes,
   externalSection,
   manualUrlsCount = 0,
+  section,
+  onSectionChange,
+  onDefaultsDirtyChange,
   createOpen,
   onCreateOpenChange,
 }: MirrorsSettingsTabProps) {
@@ -33,11 +39,21 @@ export function MirrorsSettingsTab({
   const settingsQuery = useQuery({ ...mirrorsQueries.settings(), retry: false });
   const actions = useMirrorActions();
 
-  const [sectionView, setSectionView] = useState<MirrorsSectionView>('managed');
+  const [localSection, setLocalSection] = useState<MirrorsSectionView>('managed');
   const [search, setSearch] = useState('');
   const [localDrawerOpen, setLocalDrawerOpen] = useState(false);
   const [editingMirror, setEditingMirror] = useState<MirrorRecordDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MirrorRecordDTO | null>(null);
+
+  const activeSection: MirrorsSectionView = section ?? localSection;
+  const setActiveSection = (next: MirrorsSectionView) => {
+    if (next === activeSection) return;
+    if (onSectionChange) {
+      onSectionChange(next);
+    } else {
+      setLocalSection(next);
+    }
+  };
 
   const isCreateControlled = onCreateOpenChange !== undefined;
   const drawerOpen = Boolean(editingMirror) || (isCreateControlled ? Boolean(createOpen) : localDrawerOpen);
@@ -91,7 +107,28 @@ export function MirrorsSettingsTab({
     }
   };
 
-  const showManualView = Boolean(externalSection) && sectionView === 'manual';
+  const showManualView = Boolean(externalSection) && activeSection === 'manual';
+  const showDefaultsView = activeSection === 'defaults';
+  const showManagedView = !showManualView && !showDefaultsView;
+
+  const sectionOptions: Array<{ value: MirrorsSectionView; label: string }> = [
+    {
+      value: 'managed',
+      label: t('mirrors.sectionSwitch.managed', { count: allMirrors.length }),
+    },
+    ...(externalSection
+      ? [
+          {
+            value: 'manual' as const,
+            label: t('mirrors.sectionSwitch.manual', { count: manualUrlsCount }),
+          },
+        ]
+      : []),
+    {
+      value: 'defaults',
+      label: t('mirrors.sectionSwitch.defaults'),
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-mirrors-tab">
@@ -100,26 +137,16 @@ export function MirrorsSettingsTab({
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line-hairline bg-surface px-4 py-3"
       >
         <div className="flex min-w-0 flex-wrap items-center gap-3">
-          {externalSection ? (
-            <SegmentedControl<MirrorsSectionView>
-              value={sectionView}
-              onValueChange={setSectionView}
-              aria-label={t('mirrors.sectionSwitch.aria')}
-              size="sm"
-              options={[
-                {
-                  value: 'managed',
-                  label: t('mirrors.sectionSwitch.managed', { count: allMirrors.length }),
-                },
-                {
-                  value: 'manual',
-                  label: t('mirrors.sectionSwitch.manual', { count: manualUrlsCount }),
-                },
-              ]}
-            />
-          ) : null}
+          <SegmentedControl<MirrorsSectionView>
+            value={showManualView ? 'manual' : showDefaultsView ? 'defaults' : 'managed'}
+            onValueChange={setActiveSection}
+            aria-label={t('mirrors.sectionSwitch.aria')}
+            size="sm"
+            className="max-w-full flex-wrap"
+            options={sectionOptions}
+          />
 
-          {!showManualView ? (
+          {showManagedView ? (
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Globe size={15} className="shrink-0 text-fg-secondary" />
               {defaultZone ? (
@@ -160,14 +187,16 @@ export function MirrorsSettingsTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            to="/settings"
-            search={{ tab: 'mirrors' }}
-            className="type-meta font-medium text-accent-signal hover:underline"
-            data-testid="mirrors-open-settings-link"
-          >
-            {defaultZone ? t('mirrors.defaultsBar.configureLink') : t('mirrors.defaultsBar.bindZoneLink')} →
-          </Link>
+          {showManagedView ? (
+            <button
+              type="button"
+              onClick={() => setActiveSection('defaults')}
+              className="waygate-touch-target type-meta inline-flex min-h-6 items-center font-medium text-accent-signal hover:underline"
+              data-testid="mirrors-open-settings-link"
+            >
+              {defaultZone ? t('mirrors.defaultsBar.configureLink') : t('mirrors.defaultsBar.bindZoneLink')} →
+            </button>
+          ) : null}
           {!isCreateControlled ? (
             <Button
               type="button"
@@ -185,6 +214,8 @@ export function MirrorsSettingsTab({
 
       {showManualView ? (
         externalSection
+      ) : showDefaultsView ? (
+        <MirrorDefaultsSettingsTab onDirtyChange={onDefaultsDirtyChange} />
       ) : (
         <MirrorsTable
           mirrors={filteredMirrors}

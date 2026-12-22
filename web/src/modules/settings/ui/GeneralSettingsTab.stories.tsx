@@ -27,16 +27,17 @@ const meta = preview.meta({
 
 export const WithMirrors = meta.story({
   play: async ({ canvas }) => {
-    const mirrorsField = await canvas.findByLabelText(/Subscription Mirror URLs/i);
-    await expect(mirrorsField).toHaveValue('https://sub-ru.example.com\nhttps://sub-backup.example.com');
+    const manageLink = await canvas.findByRole('link', { name: /Manage mirrors/i });
+    await expect(manageLink).toHaveAttribute('href', '/subscriptions?tab=mirrors');
+    await expect(canvas.queryByLabelText(/Subscription Mirror URLs/i)).toBeNull();
   },
 });
 
 export const DuplicateMirrorValidationError = meta.story({
   play: async ({ canvas, userEvent }) => {
-    const mirrorsField = await canvas.findByLabelText(/Subscription Mirror URLs/i);
-    await userEvent.clear(mirrorsField);
-    await userEvent.type(mirrorsField, 'https://sub.example.com:443');
+    const baseField = await canvas.findByLabelText(/Subscription Base URL/i);
+    await userEvent.clear(baseField);
+    await userEvent.type(baseField, 'https://sub-ru.example.com:443');
     await userEvent.click(canvas.getByRole('button', { name: 'Save General Settings' }));
     await expect(
       await canvas.findByText(/must be unique and must not duplicate the primary base URL/i),
@@ -49,7 +50,7 @@ export const RussianLocale = meta.story({
     locale: 'ru',
   },
   play: async ({ canvas }) => {
-    const mirrorsField = await canvas.findByLabelText(/Зеркальные URL подписок/i);
-    await expect(mirrorsField).toHaveValue('https://sub-ru.example.com\nhttps://sub-backup.example.com');
+    const manageLink = await canvas.findByRole('link', { name: /Управление зеркалами/i });
+    await expect(manageLink).toHaveAttribute('href', '/subscriptions?tab=mirrors');
   },
 });

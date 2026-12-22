@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
@@ -27,13 +27,13 @@ import (
 
 type tlsCertTestACMEIssuer struct {
 	mu       sync.Mutex
-	calls    []acme.IssueRequest
+	calls    []certs.IssueRequest
 	err      error
 	notAfter time.Time
 	seq      int
 }
 
-func (f *tlsCertTestACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error) {
+func (f *tlsCertTestACMEIssuer) Issue(ctx context.Context, req certs.IssueRequest) (*certs.IssuedCert, error) {
 	f.mu.Lock()
 	f.seq++
 	seq := f.seq
@@ -62,9 +62,9 @@ func (f *tlsCertTestACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest
 	if gerr != nil {
 		return nil, gerr
 	}
-	return &acme.IssuedCert{
+	return &certs.IssuedCert{
 		CertPEM:     string(leaf.CertPEM),
-		KeyPEM:      string(leaf.KeyPEM),
+		KeyPEM:      append([]byte(nil), leaf.KeyPEM...),
 		NotAfter:    notAfter,
 		Issuer:      "Test ACME Authority",
 		Fingerprint: string(bytes.Repeat([]byte{'a' + byte(seq%10)}, 64)),
@@ -705,7 +705,7 @@ type blockingTLSCertACMEIssuer struct {
 	once    sync.Once
 }
 
-func (b *blockingTLSCertACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error) {
+func (b *blockingTLSCertACMEIssuer) Issue(ctx context.Context, req certs.IssueRequest) (*certs.IssuedCert, error) {
 	b.once.Do(func() { close(b.entered) })
 	select {
 	case <-b.release:
@@ -720,9 +720,9 @@ func (b *blockingTLSCertACMEIssuer) Issue(ctx context.Context, req acme.IssueReq
 	if err != nil {
 		return nil, err
 	}
-	return &acme.IssuedCert{
+	return &certs.IssuedCert{
 		CertPEM:     string(leaf.CertPEM),
-		KeyPEM:      string(leaf.KeyPEM),
+		KeyPEM:      append([]byte(nil), leaf.KeyPEM...),
 		NotAfter:    time.Now().UTC().Add(90 * 24 * time.Hour),
 		Issuer:      "Test ACME",
 		Fingerprint: string(bytes.Repeat([]byte{'b'}, 64)),

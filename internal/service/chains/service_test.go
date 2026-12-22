@@ -16,8 +16,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/acme"
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
@@ -1911,7 +1911,7 @@ type applyChangesTestACMEIssuer struct {
 	onIssueFn func(callNum int32)
 }
 
-func (a *applyChangesTestACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error) {
+func (a *applyChangesTestACMEIssuer) Issue(ctx context.Context, req certs.IssueRequest) (*certs.IssuedCert, error) {
 	n := a.calls.Add(1)
 	if a.onIssueFn != nil {
 		a.onIssueFn(n)
@@ -1930,9 +1930,9 @@ func (a *applyChangesTestACMEIssuer) Issue(ctx context.Context, req acme.IssueRe
 	if err != nil {
 		return nil, err
 	}
-	return &acme.IssuedCert{
+	return &certs.IssuedCert{
 		CertPEM:     string(leaf.CertPEM),
-		KeyPEM:      string(leaf.KeyPEM),
+		KeyPEM:      append([]byte(nil), leaf.KeyPEM...),
 		NotAfter:    time.Now().UTC().Add(90 * 24 * time.Hour),
 		Issuer:      "Test ACME",
 		Fingerprint: strings.Repeat("c", 64),

@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/proto"
@@ -37,7 +37,7 @@ type asyncMirrorTestFixture struct {
 func newAsyncMirrorTestFixture(
 	t *testing.T,
 	domains []string,
-	onIssue func(ctx context.Context, req acme.IssueRequest) error,
+	onIssue func(ctx context.Context, req certs.IssueRequest) error,
 ) *asyncMirrorTestFixture {
 	t.Helper()
 	ctx := context.Background()
@@ -127,7 +127,7 @@ func TestMirrorManager_AsyncCreateAndPatchReturnImmediatelyAndNotifyTransitions(
 	patchEntered := make(chan struct{}, 1)
 	patchRelease := make(chan struct{})
 
-	fix := newAsyncMirrorTestFixture(t, []string{"v1.example.com", "v2.example.com"}, func(issueCtx context.Context, req acme.IssueRequest) error {
+	fix := newAsyncMirrorTestFixture(t, []string{"v1.example.com", "v2.example.com"}, func(issueCtx context.Context, req certs.IssueRequest) error {
 		switch req.Domain {
 		case "v1.example.com":
 			select {
@@ -162,7 +162,7 @@ func TestMirrorManager_AsyncCreateAndPatchReturnImmediatelyAndNotifyTransitions(
 		Domain:        "v1.example.com",
 		ListenPort:    2096,
 		TLSMode:       store.MirrorTLSModeACMEDNS01,
-		ACMEProvider:  acme.ProviderLetsEncrypt,
+		ACMEProvider:  certs.ProviderLetsEncrypt,
 		ACMEEmail:     "ops@example.com",
 		DNSProviderID: &fix.cfProv.ID,
 		AutoDNS:       true,
@@ -244,7 +244,7 @@ func TestMirrorManager_ConcurrentPatchCancelsSupersededProvisioning(t *testing.T
 	var concurrent atomic.Int32
 	var maxConcurrent atomic.Int32
 
-	fix := newAsyncMirrorTestFixture(t, []string{"old.example.com", "new.example.com"}, func(issueCtx context.Context, req acme.IssueRequest) error {
+	fix := newAsyncMirrorTestFixture(t, []string{"old.example.com", "new.example.com"}, func(issueCtx context.Context, req certs.IssueRequest) error {
 		cur := concurrent.Add(1)
 		defer concurrent.Add(-1)
 		for {
@@ -313,7 +313,7 @@ func TestMirrorManager_ConcurrentDeleteCancelsProvisioningAndPreventsStaleWrite(
 	entered := make(chan struct{}, 1)
 	canceled := make(chan struct{}, 1)
 
-	fix := newAsyncMirrorTestFixture(t, []string{"del.example.com"}, func(issueCtx context.Context, _ acme.IssueRequest) error {
+	fix := newAsyncMirrorTestFixture(t, []string{"del.example.com"}, func(issueCtx context.Context, _ certs.IssueRequest) error {
 		select {
 		case entered <- struct{}{}:
 		default:
@@ -367,7 +367,7 @@ func TestMirrorManager_ConcurrentRenewCancelsProvisioningAndSerializes(t *testin
 	var concurrent atomic.Int32
 	var maxConcurrent atomic.Int32
 
-	fix := newAsyncMirrorTestFixture(t, []string{"ren.example.com"}, func(issueCtx context.Context, _ acme.IssueRequest) error {
+	fix := newAsyncMirrorTestFixture(t, []string{"ren.example.com"}, func(issueCtx context.Context, _ certs.IssueRequest) error {
 		cur := concurrent.Add(1)
 		defer concurrent.Add(-1)
 		for {
@@ -426,7 +426,7 @@ func TestMirrorManager_PatchDisableCancelsProvisioningAndKeepsDisabled(t *testin
 	entered := make(chan struct{}, 1)
 	canceled := make(chan struct{}, 1)
 
-	fix := newAsyncMirrorTestFixture(t, []string{"dis.example.com"}, func(issueCtx context.Context, _ acme.IssueRequest) error {
+	fix := newAsyncMirrorTestFixture(t, []string{"dis.example.com"}, func(issueCtx context.Context, _ certs.IssueRequest) error {
 		select {
 		case entered <- struct{}{}:
 		default:
@@ -483,7 +483,7 @@ func TestMirrorManager_CloseCancelsInFlightProvisioningCleanly(t *testing.T) {
 	entered := make(chan struct{}, 1)
 	canceled := make(chan struct{}, 1)
 
-	fix := newAsyncMirrorTestFixture(t, []string{"close.example.com"}, func(issueCtx context.Context, _ acme.IssueRequest) error {
+	fix := newAsyncMirrorTestFixture(t, []string{"close.example.com"}, func(issueCtx context.Context, _ certs.IssueRequest) error {
 		select {
 		case entered <- struct{}{}:
 		default:
@@ -607,7 +607,7 @@ func TestMirrorManager_HealthHelpersSkipInFlightAndDisabledMirrors(t *testing.T)
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
 
-	fix := newAsyncMirrorTestFixture(t, []string{"guard-inflight.example.com"}, func(issueCtx context.Context, _ acme.IssueRequest) error {
+	fix := newAsyncMirrorTestFixture(t, []string{"guard-inflight.example.com"}, func(issueCtx context.Context, _ certs.IssueRequest) error {
 		select {
 		case entered <- struct{}{}:
 		default:
@@ -761,8 +761,5 @@ func TestDeleteMirrorOrderErrorPropagationAndMapCleanup(t *testing.T) {
 	assert.False(t, hasSlot, "provSlots must not leak deleted mirror entries")
 	assert.False(t, hasJob, "provJobs must not leak deleted mirror entries")
 
-	fix.mgr.nodeLocksMu.Lock()
-	_, hasNodeLock := fix.mgr.nodeLocks[fix.revNode.ID]
-	fix.mgr.nodeLocksMu.Unlock()
-	assert.False(t, hasNodeLock, "ref-counted nodeLocks must clean up idle entries after release")
+	assert.Equal(t, 0, fix.mgr.nodeLocks.Len(), "ref-counted nodeLocks must clean up idle entries after release")
 }

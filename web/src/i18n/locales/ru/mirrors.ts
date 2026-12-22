@@ -15,16 +15,16 @@ export const mirrorsRu = {
   searchPlaceholder: 'Фильтр по домену или узлу…',
   tableAria: 'Таблица зеркал подписок',
   sectionSwitch: {
-    aria: 'Тип зеркал',
+    aria: 'Раздел зеркал',
     managed: 'Управляемые ({{count}})',
     manual: 'Внешние URL ({{count}})',
+    defaults: 'Зоны и TLS',
   },
   defaultsBar: {
     defaultZonePrefix: 'Зона по умолчанию:',
     moreZonesCount: 'и ещё {{count}}',
-    noZoneBound:
-      'Привяжите DNS-зону в Настройках, чтобы поддомены, DNS-записи и сертификаты создавались автоматически.',
-    configureLink: 'Настройки зеркал',
+    noZoneBound: 'Привяжите DNS-зону, чтобы поддомены, DNS-записи и сертификаты создавались автоматически.',
+    configureLink: 'Зоны и дефолты',
     bindZoneLink: 'Привязать DNS-зону',
   },
   settings: {
@@ -52,7 +52,6 @@ export const mirrorsRu = {
     defaultsHeading: 'Автогенерация поддоменов и параметры по умолчанию',
     defaultsDescription:
       'Подставляются автоматически при создании нового зеркала. Любой параметр можно переопределить в расширенных настройках зеркала.',
-    openMirrorsLink: 'Перейти к зеркалам',
     strategyLabel: 'Стиль имени поддомена',
     strategyHelper:
       'Генерирует нейтральные английские слова; при создании поддомен всегда можно ввести руками.',
@@ -188,7 +187,7 @@ export const mirrorsRu = {
     urlPreviewPrefix: 'Адрес зеркала:',
     switchToManualDomain: 'Ввести домен вручную',
     switchToBoundZone: 'Выбрать привязанную зону',
-    bindZonesHintLink: 'Привязать DNS-зону в Настройках',
+    bindZonesHintLink: 'Привязать DNS-зону',
     boundZoneProviderLabel: 'Привязанная зона и DNS-провайдер',
     advancedHeading: 'Расширенные настройки',
     listenModeLabel: 'Режим прослушивания',
@@ -307,5 +306,5 @@ export const mirrorsRu = {
   tabsAria: 'Разделы подписок',
   manageMirrorsLink: 'Управление зеркалами',
   generalHint:
-    'Управляемые HTTPS-зеркала настраиваются в «Подписки → Зеркала» (зоны и дефолты — в «Настройки → Зеркала»).',
+    'Управляемые HTTPS-зеркала, внешние URL и DNS/TLS-дефолты настраиваются в «Подписки → Зеркала».',
 } as const satisfies DeepStringify<typeof mirrorsEn>;

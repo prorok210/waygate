@@ -1516,6 +1516,11 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *au
 	if s.mirrors != nil {
 		s.mirrors.OnNodeChanged(postCtx, id)
 	}
+	if evictor, ok := s.tlsCerts.(interface {
+		EvictNode(ctx context.Context, nodeID int64)
+	}); ok {
+		evictor.EvictNode(postCtx, id)
+	}
 	deletedNode := *existing
 	deletedNode.Enabled = false
 	s.publishNodeStatusFromModel("deleted", deletedNode, false, "")
