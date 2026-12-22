@@ -1,0 +1,88 @@
+{
+  "components": {
+    "settings-telegramsettingstab": {
+      "id": "settings-telegramsettingstab",
+      "name": "TelegramSettingsTab",
+      "path": "./src/modules/settings/ui/TelegramSettingsTab.stories.tsx",
+      "import": "import { TelegramSettingsTab } from './TelegramSettingsTab';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "settings-telegramsettingstab--default-official-origin": {
+          "id": "settings-telegramsettingstab--default-official-origin",
+          "name": "Default Official Origin",
+          "snippet": "const DefaultOfficialOrigin = () => (\n  <TelegramSettingsTab onDirtyChange={fn()} />\n);",
+          "template": [
+            "const DefaultOfficialOrigin = () => (\n  <TelegramSettingsTab",
+            {
+              "kind": "attr",
+              "arg": "onDirtyChange",
+              "text": " onDirtyChange={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onDirtyChange"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        },
+        "settings-telegramsettingstab--with-allowed-custom-origins": {
+          "id": "settings-telegramsettingstab--with-allowed-custom-origins",
+          "name": "With Allowed Custom Origins",
+          "snippet": "const WithAllowedCustomOrigins = () => (\n  <TelegramSettingsTab onDirtyChange={fn()} />\n);",
+          "template": [
+            "const WithAllowedCustomOrigins = () => (\n  <TelegramSettingsTab",
+            {
+              "kind": "attr",
+              "arg": "onDirtyChange",
+              "text": " onDirtyChange={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onDirtyChange"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        },
+        "settings-telegramsettingstab--russian-locale": {
+          "id": "settings-telegramsettingstab--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <TelegramSettingsTab onDirtyChange={fn()} />;",
+          "template": [
+            "const RussianLocale = () => <TelegramSettingsTab",
+            {
+              "kind": "attr",
+              "arg": "onDirtyChange",
+              "text": " onDirtyChange={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onDirtyChange"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

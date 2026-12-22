@@ -1,0 +1,215 @@
+{
+  "components": {
+    "auth-stepupdialog": {
+      "id": "auth-stepupdialog",
+      "path": "./src/modules/auth/ui/StepUpDialog.stories.tsx",
+      "name": "StepUpDialog",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "StepUpDialog",
+        "exportName": "StepUpDialog",
+        "filePath": "src/modules/auth/ui/StepUpDialog.tsx",
+        "props": {
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StepUpDialogProps",
+              "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StepUpDialogProps",
+                "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+              }
+            ]
+          },
+          "requiresTotp": {
+            "name": "requiresTotp",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StepUpDialogProps",
+              "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StepUpDialogProps",
+                "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+              }
+            ]
+          },
+          "username": {
+            "name": "username",
+            "required": false,
+            "type": {
+              "name": "string | null | undefined"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StepUpDialogProps",
+              "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StepUpDialogProps",
+                "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+              }
+            ]
+          },
+          "onVerify": {
+            "name": "onVerify",
+            "required": false,
+            "type": {
+              "name": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { ok: boolean; step_up_expires_at: string; }>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StepUpDialogProps",
+              "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StepUpDialogProps",
+                "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+              }
+            ]
+          },
+          "onSuccess": {
+            "name": "onSuccess",
+            "required": true,
+            "type": {
+              "name": "(expiresAt?: string | undefined) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StepUpDialogProps",
+              "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StepUpDialogProps",
+                "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+              }
+            ]
+          },
+          "onCancel": {
+            "name": "onCancel",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StepUpDialogProps",
+              "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StepUpDialogProps",
+                "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "requiresTotp": {
+          "name": "requiresTotp",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "username": {
+          "name": "username",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "string | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null | undefined"
+            }
+          }
+        },
+        "onVerify": {
+          "name": "onVerify",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { ok: boolean; step_up_expires_at: string; }>"
+          },
+          "table": {
+            "type": {
+              "summary": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { ok: boolean; step_up_expires_at: string; }>"
+            }
+          }
+        },
+        "onSuccess": {
+          "name": "onSuccess",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(expiresAt?: string | undefined) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(expiresAt?: string | undefined) => void"
+            }
+          }
+        },
+        "onCancel": {
+          "name": "onCancel",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}
