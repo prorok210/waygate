@@ -1,0 +1,21 @@
+{
+  "components": {
+    "ui-inlinealertbanner": {
+      "id": "ui-inlinealertbanner",
+      "name": "InlineAlertBanner",
+      "path": "./src/common/ui/InlineAlertBanner.stories.tsx",
+      "import": "import { InlineAlertBanner } from './index';",
+      "stories": {
+        "ui-inlinealertbanner--all-severities": {
+          "id": "ui-inlinealertbanner--all-severities",
+          "name": "All Severities",
+          "snippet": "const AllSeverities = () => (\n  <div className=\"flex max-w-2xl flex-col gap-3\">\n    <InlineAlertBanner\n      severity=\"success\"\n      code=\"SYNCED\"\n      message=\"Cluster configuration applied to all 3 nodes.\"\n    />\n    <InlineAlertBanner\n      severity=\"info\"\n      code=\"DRY_RUN\"\n      message=\"Template validated locally without restarting xray.\"\n    />\n    <InlineAlertBanner\n      severity=\"warning\"\n      code=\"RATE_LIMITED\"\n      message=\"Cloudflare DNS API rate limit encountered during rotation.\"\n      retryAfterSec={30}\n      action={{ label: 'Retry', onClick: fn() }}\n    />\n    <InlineAlertBanner\n      severity=\"error\"\n      code=\"APPLY_FAILED\"\n      message=\"Agent rejected configuration: invalid reality_short_id length.\"\n      action={{ label: 'Inspect Config', onClick: fn() }}\n    />\n  </div>\n);",
+          "template": [
+            "const AllSeverities = () => (\n  <div className=\"flex max-w-2xl flex-col gap-3\">\n    <InlineAlertBanner\n      severity=\"success\"\n      code=\"SYNCED\"\n      message=\"Cluster configuration applied to all 3 nodes.\"\n    />\n    <InlineAlertBanner\n      severity=\"info\"\n      code=\"DRY_RUN\"\n      message=\"Template validated locally without restarting xray.\"\n    />\n    <InlineAlertBanner\n      severity=\"warning\"\n      code=\"RATE_LIMITED\"\n      message=\"Cloudflare DNS API rate limit encountered during rotation.\"\n      retryAfterSec={30}\n      action={{ label: 'Retry', onClick: fn() }}\n    />\n    <InlineAlertBanner\n      severity=\"error\"\n      code=\"APPLY_FAILED\"\n      message=\"Agent rejected configuration: invalid reality_short_id length.\"\n      action={{ label: 'Inspect Config', onClick: fn() }}\n    />\n  </div>\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
