@@ -48,9 +48,15 @@ func (s *Store) LoadClusterSnapshot(ctx context.Context) (*ClusterSnapshot, erro
 	if err != nil {
 		return nil, mapDBError("store: begin cluster snapshot", err)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { rollbackTxDetached(ctx, tx) }()
 
 	return loadClusterSnapshotQuery(ctx, tx)
+}
+
+func rollbackTxDetached(ctx context.Context, tx pgx.Tx) {
+	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), topologyAdvisoryUnlockTimeout)
+	defer cancel()
+	_ = tx.Rollback(rbCtx)
 }
 
 // WithTopologyTx acquires a schema-scoped PostgreSQL advisory lock, starts a fresh
@@ -85,7 +91,7 @@ func (s *Store) WithTopologyTx(ctx context.Context, fn func(txCtx context.Contex
 	committed := false
 	defer func() {
 		if !committed {
-			_ = tx.Rollback(ctx)
+			rollbackTxDetached(ctx, tx)
 		}
 	}()
 

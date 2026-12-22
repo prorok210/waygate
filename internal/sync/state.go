@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"slices"
 	"sort"
@@ -277,18 +278,9 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 				Err:    fmt.Errorf("sync: decrypt gateway %d config for chain %d failed", gw.ID, chainID),
 			}
 		}
-		valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
-		if s.resolveIPs != nil && !nonBlockingDNS {
-			valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
-				return s.resolveExternalIPs(ctx, host)
-			}
-		}
-		parsed, err = upstream.ParseNormalized(plainCfg, valOpts)
+		parsed, err = s.parseGatewayConfigForSync(ctx, plainCfg, clusterIPs, nonBlockingDNS)
 		if err != nil {
 			return nil, fmt.Errorf("sync: validate gateway %d for chain %d: %w", gw.ID, chainID, err)
-		}
-		if nonBlockingDNS && s.dnsCache != nil {
-			s.warmCachedGatewayHost(parsed.Summary.Host)
 		}
 		if gw.Protocol != "" && parsed.Protocol != gw.Protocol {
 			return nil, fmt.Errorf("sync: gateway %d protocol mismatch", gw.ID)
@@ -302,6 +294,34 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 	return outboundJSON, nil
 }
 
+func (s *ClusterSyncer) parseGatewayConfigForSync(
+	ctx context.Context,
+	plainCfg string,
+	clusterIPs []netip.Addr,
+	nonBlockingDNS bool,
+) (*upstream.ParsedUpstream, error) {
+	valOpts := upstream.ValidateOptions{ClusterIPs: clusterIPs}
+	if !nonBlockingDNS && s.resolveIPs != nil {
+		valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
+			return s.resolveExternalIPs(ctx, host)
+		}
+		return upstream.ParseNormalized(plainCfg, valOpts)
+	}
+	parsed, err := upstream.ParseNormalized(plainCfg, valOpts)
+	if err != nil {
+		return nil, err
+	}
+	if nonBlockingDNS && s.dnsCache != nil {
+		if resolver := s.cachedNonBlockingResolver(parsed.Summary.Host); resolver != nil {
+			valOpts.ResolveIPs = func(host string) ([]netip.Addr, error) {
+				return resolver(ctx, host)
+			}
+			return upstream.ParseNormalized(plainCfg, valOpts)
+		}
+	}
+	return parsed, nil
+}
+
 func (s *ClusterSyncer) resolveExternalIPs(ctx context.Context, host string) ([]netip.Addr, error) {
 	if s.dnsCache != nil {
 		return s.dnsCache.ResolveFresh(ctx, host)
@@ -312,15 +332,21 @@ func (s *ClusterSyncer) resolveExternalIPs(ctx context.Context, host string) ([]
 	return nil, nil
 }
 
-func (s *ClusterSyncer) warmCachedGatewayHost(host string) {
+func (s *ClusterSyncer) cachedNonBlockingResolver(host string) xray.IPResolver {
 	trimmed := strings.TrimSpace(host)
 	if trimmed == "" || s.dnsCache == nil {
-		return
+		return nil
 	}
 	if _, err := netip.ParseAddr(trimmed); err == nil {
-		return
+		return nil
 	}
-	_, _, _ = s.dnsCache.LookupNonBlocking(trimmed)
+	ips, hit, err := s.dnsCache.LookupNonBlocking(trimmed)
+	if !hit {
+		return nil
+	}
+	return func(context.Context, string) ([]netip.Addr, error) {
+		return ips, err
+	}
 }
 
 func buildSubscriptionBindings(subs []store.Subscription, subChains []store.SubscriptionChain, now time.Time) []xray.SubscriptionBinding {
@@ -509,10 +535,6 @@ func (s *ClusterSyncer) validateExternalRealityDests(
 	onlyNodeID int64,
 	nonBlockingDNS bool,
 ) error {
-	resolver := s.resolveExternalIPs
-	if nonBlockingDNS {
-		resolver = nil
-	}
 	for _, nc := range nodeConfigs {
 		ct := normalizeNodeCoreType(nc.CoreType)
 		if ct != core.CoreTypeXray && ct != core.CoreTypeSingbox {
@@ -523,11 +545,7 @@ func (s *ClusterSyncer) validateExternalRealityDests(
 			continue
 		}
 		for _, dest := range xray.CollectNodeExternalRealityDests(nc) {
-			if nonBlockingDNS && s.dnsCache != nil {
-				if host, _, ok := strings.Cut(dest, ":"); ok {
-					s.warmCachedGatewayHost(strings.Trim(host, "[]"))
-				}
-			}
+			resolver := s.externalDestResolver(dest, nonBlockingDNS)
 			if err := xray.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, resolver); err != nil {
 				wrapped := fmt.Errorf("sync: validate external reality_dest %q for node %q: %w", dest, nc.Name, err)
 				return &ReconcileError{
@@ -541,6 +559,17 @@ func (s *ClusterSyncer) validateExternalRealityDests(
 		}
 	}
 	return nil
+}
+
+func (s *ClusterSyncer) externalDestResolver(dest string, nonBlockingDNS bool) xray.IPResolver {
+	if !nonBlockingDNS {
+		return s.resolveExternalIPs
+	}
+	host, _, err := net.SplitHostPort(strings.TrimSpace(dest))
+	if err != nil {
+		return nil
+	}
+	return s.cachedNonBlockingResolver(host)
 }
 
 func effectiveSubscriptionStatus(sub store.Subscription, now time.Time) string {

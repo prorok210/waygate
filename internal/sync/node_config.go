@@ -445,10 +445,7 @@ func (s *ClusterSyncer) ResetNodeConfig(ctx context.Context, nodeID int64, apply
 }
 
 func (s *ClusterSyncer) applyUpdatedNodeConfigDetachedLocked(ctx context.Context, saved *store.Node, result *NodeConfigApplyResult, syncEmptyCerts bool) {
-	if saved == nil || !saved.Enabled {
-		if saved != nil && !saved.Enabled {
-			result.ApplyError = ErrNodeDisabled.Error()
-		}
+	if saved == nil || saved.ID <= 0 {
 		return
 	}
 
@@ -456,7 +453,22 @@ func (s *ClusterSyncer) applyUpdatedNodeConfigDetachedLocked(ctx context.Context
 	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 
-	primedNode, _, err := s.primeNodeRuntimeInfo(applyCtx, *saved)
+	// Re-read the node under syncMu so concurrent disable/delete/edit during ACME issuance
+	// cannot push config to a disabled/deleted node or render mismatched state.
+	fresh, err := s.store.GetNodeByID(applyCtx, saved.ID)
+	if err != nil {
+		result.ApplyError = sanitizeSyncError(err)
+		return
+	}
+	result.Node = fresh
+	result.CoreType = normalizeNodeCoreType(fresh.CoreType)
+	result.ConfigMode = normalizeNodeConfigMode(fresh.ConfigMode)
+	if !fresh.Enabled {
+		result.ApplyError = ErrNodeDisabled.Error()
+		return
+	}
+
+	primedNode, _, err := s.primeNodeRuntimeInfo(applyCtx, *fresh)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
 		return

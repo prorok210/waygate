@@ -835,3 +835,104 @@ func TestACMEIssuanceRunsOutsideSyncMuAndSurvivesShortAgentTimeout(t *testing.T)
 	assert.True(t, out.res.Applied)
 	assert.Equal(t, node.ID, updatedNodeID.Load(), "OnCertsUpdated must fire with node ID")
 }
+
+func TestUpdateNodeConfigDisableDuringACMEAbortsFailClosed(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.Open(t)
+	box, err := crypto.NewBox(bytes.Repeat([]byte{0x66}, crypto.KeySize))
+	require.NoError(t, err)
+	kp, err := xray.GenerateRealityKeypair()
+	require.NoError(t, err)
+	encKey, err := box.EncryptString(kp.PrivateKey)
+	require.NoError(t, err)
+
+	prov := &store.Provider{Name: "cf-disable-race", Kind: ipmgmt.ProviderKindCloudflare, Category: "dns", ConfigEnc: "v1:dummy"}
+	require.NoError(t, s.CreateProvider(ctx, prov))
+
+	node := &store.Node{
+		Name:                 "acme-disable-race",
+		AgentAddr:            "127.0.0.1:19842",
+		PublicIPv4:           "192.0.2.89",
+		PublicDomain:         "disable-race.example.com",
+		DNSProviderID:        &prov.ID,
+		DNSProviderMetaJSON:  `{"zone_id":"z1","zone_name":"example.com"}`,
+		CoreType:             core.CoreTypeXray,
+		CoreConfigJSON:       `{}`,
+		ConfigMode:           core.ConfigModeManaged,
+		RealityPrivateKeyEnc: encKey,
+		RealityPublicKey:     kp.PublicKey,
+		RealityShortID:       "01020304",
+		CoverTLSPort:         18443,
+		DirectPort:           8443,
+		TransitPort:          8444,
+		ClientTransport:      xray.ClientTransportXHTTP,
+		TransitTransport:     xray.ClientTransportXHTTP,
+		Enabled:              true,
+	}
+	require.NoError(t, s.CreateNode(ctx, node))
+
+	fakeAgent := &tlsSyncFakeAgent{tlsCertsDir: "/var/lib/waygate-agent/tls-certs"}
+	dnsProv := &fakeZoneListerDNSProvider{zones: []ipmgmt.DNSZone{{ID: "z1", Name: "example.com"}}}
+	blockingIssuer := &blockingTLSCertACMEIssuer{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+
+	certMgr, err := NewNodeTLSCertManager(NodeTLSCertManagerConfig{
+		Store:     s,
+		Box:       box,
+		Clients:   singleFakeFactory{agent: fakeAgent},
+		Providers: &fakeMirrorProviderResolver{byID: map[int64]ipmgmt.DNSProvider{prov.ID: dnsProv}},
+		ACME:      blockingIssuer,
+	})
+	require.NoError(t, err)
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         s,
+		Box:           box,
+		ClientFactory: singleFakeFactory{agent: fakeAgent},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+	syncer.SetTLSCertManager(certMgr)
+
+	rawCfg := json.RawMessage(`{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"dns01","tls_sni":"disable-race.example.com"}`)
+	type updateOut struct {
+		res *NodeConfigApplyResult
+		err error
+	}
+	done := make(chan updateOut, 1)
+	go func() {
+		res, uerr := syncer.UpdateNodeConfig(ctx, node.ID, NodeConfigCandidate{
+			CoreConfig: &rawCfg,
+			Apply:      true,
+		})
+		done <- updateOut{res: res, err: uerr}
+	}()
+
+	select {
+	case <-blockingIssuer.entered:
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "timed out waiting for ACME issuance")
+	}
+
+	// Simulate another admin disabling the node while ACME issuance is in flight.
+	cur, err := s.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	cur.Enabled = false
+	require.NoError(t, s.UpdateNode(ctx, cur))
+
+	close(blockingIssuer.release)
+
+	out := <-done
+	require.NoError(t, out.err)
+	require.NotNil(t, out.res)
+	assert.False(t, out.res.Applied)
+	assert.Equal(t, ErrNodeDisabled.Error(), out.res.ApplyError)
+	require.NotNil(t, out.res.Node)
+	assert.False(t, out.res.Node.Enabled, "result.Node must reflect fresh reloaded disabled state")
+
+	fakeAgent.mu.Lock()
+	assert.Empty(t, fakeAgent.coreApplies, "must never push config to a node disabled during ACME issuance")
+	fakeAgent.mu.Unlock()
+}

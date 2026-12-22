@@ -111,6 +111,17 @@ func (s *ClusterSyncer) PendingChanges(ctx context.Context) (*ClusterPendingChan
 // nodes in reverse topological order (exit -> relay -> entry), returning applied node IDs
 // and the remaining pending state. On failure, changes remain pending for retry.
 func (s *ClusterSyncer) ApplyPendingChanges(ctx context.Context) (*ClusterApplyResult, error) {
+	return s.applyPendingChanges(ctx, true)
+}
+
+// ApplyPendingChangesAfterTLSPreIssue applies pending structural changes without re-running
+// EnsureClusterTLSCerts; callers MUST have already pre-issued managed TLS certs outside
+// reconcileMu and syncMu so slow ACME issuance never stalls cluster locks.
+func (s *ClusterSyncer) ApplyPendingChangesAfterTLSPreIssue(ctx context.Context) (*ClusterApplyResult, error) {
+	return s.applyPendingChanges(ctx, false)
+}
+
+func (s *ClusterSyncer) applyPendingChanges(ctx context.Context, preIssueTLS bool) (*ClusterApplyResult, error) {
 	if s == nil || s.store == nil || s.clientFactory == nil {
 		return nil, fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
 	}
@@ -120,8 +131,10 @@ func (s *ClusterSyncer) ApplyPendingChanges(ctx context.Context) (*ClusterApplyR
 
 	// Pre-issue any missing/expired ACME certificates BEFORE acquiring syncMu so slow
 	// external ACME/DNS-01 validation never blocks cluster sync or UI reads.
-	if err := s.EnsureClusterTLSCerts(ctx); err != nil {
-		return nil, s.failReconcile(ctx, err)
+	if preIssueTLS {
+		if err := s.EnsureClusterTLSCerts(ctx); err != nil {
+			return nil, s.failReconcile(ctx, err)
+		}
 	}
 
 	s.syncMu.Lock()

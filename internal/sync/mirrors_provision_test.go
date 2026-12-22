@@ -727,6 +727,7 @@ func TestDeleteMirrorOrderErrorPropagationAndMapCleanup(t *testing.T) {
 
 	delErr := fix.mgr.DeleteMirror(ctx, created.ID, true)
 	require.Error(t, delErr, "DeleteMirror must propagate ReconcileNode and DNS cleanup errors")
+	require.ErrorIs(t, delErr, ErrMirrorPostDeleteCleanup)
 	assert.Contains(t, delErr.Error(), "simulated mirror reconcile failure")
 	assert.Contains(t, delErr.Error(), "simulated dns delete failure")
 	assert.True(t, dnsSawDeletedInDB.Load(), "DB delete must occur BEFORE DNS cleanup")
@@ -748,6 +749,7 @@ func TestDeleteMirrorOrderErrorPropagationAndMapCleanup(t *testing.T) {
 	require.NoError(t, err)
 	sniDelErr := fix.mgr.DeleteMirror(ctx, sniMirror.ID, false)
 	require.Error(t, sniDelErr)
+	require.ErrorIs(t, sniDelErr, ErrMirrorPostDeleteCleanup)
 	assert.Contains(t, sniDelErr.Error(), "simulated core resync failure")
 	assert.Contains(t, sniDelErr.Error(), "simulated mirror reconcile failure")
 

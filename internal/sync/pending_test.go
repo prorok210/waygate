@@ -676,3 +676,97 @@ func TestPendingChangesDoesNotBlockOnSyncMuOrSlowDNS(t *testing.T) {
 	require.Len(t, pending.Nodes, 1)
 	assert.Equal(t, node.ID, pending.Nodes[0].NodeID)
 }
+
+func TestPendingChangesConsumesCachedDNSAndHandlesIPv6ExternalDest(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	priv, pub, sid := testRealityKeyPair(t)
+	privEnc, err := box.EncryptString(priv)
+	require.NoError(t, err)
+
+	// 1. IPv6 literal external reality_dest ([2001:db8::1]:443) must be parsed with net.SplitHostPort
+	//    and NEVER trigger a bogus DNS lookup for "2001".
+	ipv6Node := &store.Node{
+		Name:                 "ipv6-dest-node",
+		AgentAddr:            "127.0.0.1:19612",
+		PublicIPv4:           "198.51.100.67",
+		CoreType:             core.CoreTypeXray,
+		ConfigMode:           core.ConfigModeManaged,
+		RealityMode:          xray.RealityModeExternal,
+		RealitySNI:           "ipv6-decoy.example.com",
+		RealityDest:          "[2001:db8::1]:443",
+		RealityPrivateKeyEnc: privEnc,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, ipv6Node))
+
+	var dnsMu sync.Mutex
+	var queriedHosts []string
+	var failLiveResolve atomic.Bool
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: NewMockAgentClientFactory(t),
+		ResolveIPs: func(_ context.Context, host string) ([]netip.Addr, error) {
+			dnsMu.Lock()
+			queriedHosts = append(queriedHosts, host)
+			dnsMu.Unlock()
+			if failLiveResolve.Load() {
+				return nil, errors.New("live DNS must not be called on cache hit")
+			}
+			if host == "rebound-gw.example.com" {
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			}
+			return []netip.Addr{netip.MustParseAddr("203.0.113.88")}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	pendingIPv6, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	assert.True(t, pendingIPv6.HasPending)
+	dnsMu.Lock()
+	assert.Empty(t, queriedHosts, "IPv6 literal reality_dest must never trigger DNS queries")
+	dnsMu.Unlock()
+
+	// 2. Prime dnsResolveCache with a forbidden private IP for rebound-gw.example.com,
+	//    then disable live resolution and confirm PendingChanges consumes the cached SSRF error
+	//    without calling the live resolver.
+	_, err = syncer.dnsCache.ResolveFresh(ctx, "rebound-gw.example.com")
+	require.NoError(t, err)
+
+	parsedUp, err := upstream.ParseAndValidate("socks5://user1:pass1@rebound-gw.example.com:1080#ReboundGW", upstream.ValidateOptions{})
+	require.NoError(t, err)
+	upEnc, err := box.EncryptString(parsedUp.NormalizedConfig)
+	require.NoError(t, err)
+	gw := &store.ExternalGateway{Name: "ReboundGW", Protocol: parsedUp.Protocol, ConfigEnc: upEnc}
+	require.NoError(t, st.CreateExternalGateway(ctx, gw))
+
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "cached-ssrf-chain",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &ipv6Node.ID}},
+	}))
+
+	dnsMu.Lock()
+	queriedHosts = nil
+	dnsMu.Unlock()
+	failLiveResolve.Store(true)
+
+	_, err = syncer.PendingChanges(ctx)
+	require.Error(t, err, "PendingChanges must consume cached private IP from dnsResolveCache")
+	assert.Contains(t, err.Error(), "forbidden")
+
+	dnsMu.Lock()
+	assert.Empty(t, queriedHosts, "PendingChanges cache hit must not invoke live DNS resolver")
+	dnsMu.Unlock()
+}

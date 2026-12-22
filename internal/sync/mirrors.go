@@ -28,6 +28,33 @@ const (
 	defaultSubPrefix          = "sub"
 )
 
+// ErrMirrorPostDeleteCleanup indicates the mirror row was permanently deleted from
+// PostgreSQL, while one or more post-delete cleanup steps (node core resync, agent
+// reconcile, or Auto-DNS deletion) failed.
+var ErrMirrorPostDeleteCleanup = errors.New("sync: mirror deleted with post-delete cleanup warnings")
+
+// MirrorPostDeleteError wraps post-delete cleanup failures that occurred after the
+// mirror row was already removed from PostgreSQL.
+type MirrorPostDeleteError struct {
+	Err error
+}
+
+// Error returns the joined post-delete cleanup error text.
+func (e *MirrorPostDeleteError) Error() string {
+	if e == nil || e.Err == nil {
+		return ErrMirrorPostDeleteCleanup.Error()
+	}
+	return e.Err.Error()
+}
+
+// Unwrap exposes both ErrMirrorPostDeleteCleanup and the underlying joined errors.
+func (e *MirrorPostDeleteError) Unwrap() []error {
+	if e == nil || e.Err == nil {
+		return []error{ErrMirrorPostDeleteCleanup}
+	}
+	return []error{ErrMirrorPostDeleteCleanup, e.Err}
+}
+
 // MirrorManagerConfig configures MirrorManager.
 type MirrorManagerConfig struct {
 	Store                     *store.Store
@@ -941,7 +968,10 @@ func (m *MirrorManager) DeleteMirror(ctx context.Context, id int64, cleanupDNS b
 			postErrs = append(postErrs, fmt.Errorf("cleanup mirror auto_dns records: %w", dnsErr))
 		}
 	}
-	return errors.Join(postErrs...)
+	if len(postErrs) > 0 {
+		return &MirrorPostDeleteError{Err: errors.Join(postErrs...)}
+	}
+	return nil
 }
 
 // CheckMirror runs an immediate reconcile and HTTPS health probe for mirror id.

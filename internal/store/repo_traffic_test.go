@@ -715,3 +715,30 @@ func TestInsertMetricSamplesBatchCopy(t *testing.T) {
 	})
 	require.Error(t, err)
 }
+
+func TestWithTopologyTxCanceledContextUnlocksCleanly(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	// Cancel ctx inside WithTopologyTx to trigger rollback on a canceled context;
+	// rollbackTxDetached must abort the PG tx before pg_advisory_unlock runs.
+	txCtx, cancel := context.WithCancel(ctx)
+	err := st.WithTopologyTx(txCtx, func(cbCtx context.Context, ttx *TopologyTx) error {
+		_, lerr := ttx.LoadSnapshot(cbCtx)
+		require.NoError(t, lerr)
+		cancel()
+		return cbCtx.Err()
+	})
+	require.ErrorIs(t, err, context.Canceled)
+
+	// Subsequent WithTopologyTx must immediately acquire the advisory lock and commit cleanly.
+	nextCtx, nextCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer nextCancel()
+	err = st.WithTopologyTx(nextCtx, func(cbCtx context.Context, ttx *TopologyTx) error {
+		snap, lerr := ttx.LoadSnapshot(cbCtx)
+		require.NoError(t, lerr)
+		require.NotNil(t, snap)
+		return nil
+	})
+	require.NoError(t, err)
+}

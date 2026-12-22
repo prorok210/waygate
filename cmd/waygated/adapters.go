@@ -162,14 +162,14 @@ func (a *nodeControllerAdapter) GetClusterPendingChanges(ctx context.Context) (*
 }
 
 func (a *nodeControllerAdapter) ApplyClusterChanges(ctx context.Context) (*clustersync.ClusterApplyResult, error) {
-	// Pre-issue missing/expired ACME certificates BEFORE acquiring reconcileMu so slow
-	// external ACME/DNS-01 challenges never stall unrelated cluster mutations.
+	// Pre-issue missing/expired ACME certificates ONCE before acquiring reconcileMu
+	// so slow external ACME/DNS-01 challenges never stall unrelated cluster mutations.
 	if err := a.syncer.EnsureClusterTLSCerts(ctx); err != nil {
 		return nil, err
 	}
 	unlock := a.lockReconcile()
 	defer unlock()
-	return a.syncer.ApplyPendingChanges(ctx)
+	return a.syncer.ApplyPendingChangesAfterTLSPreIssue(ctx)
 }
 
 func (a *nodeControllerAdapter) SyncUsersLive(ctx context.Context) error {
