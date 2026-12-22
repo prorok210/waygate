@@ -4,7 +4,7 @@ Frontend supplement to the root [`AGENTS.md`](../AGENTS.md) for all React/TypeSc
 
 ## Project Overview
 
-`web/` is the Waygate administrative SPA console (EN / RU) covering cluster overview and telemetry, nodes, multi-hop chains, external gateways, users and subscriptions, managed subscription mirrors, alerts, providers/DNS, settings, administrators, and audit logs.
+`web/` is the Waygate administrative SPA console (EN / RU) covering cluster overview and telemetry, nodes (with host-native IP detection & drift remediation), multi-hop chains, external gateways, users and subscriptions, managed subscription mirrors, alerts, DNS providers, settings, administrators, and audit logs.
 
 **Tech Stack:** React 19, TypeScript 5.9, Vite, Tailwind CSS v4, `@ui-sdk/react`, TanStack Router / Query / Table / Form, Zod, Recharts, Lucide, `@dnd-kit`, Storybook 11, Vitest (jsdom + Browser Playwright), Playwright E2E, MSW v3.
 
@@ -69,7 +69,7 @@ Keep each layer focused on its own contract — never duplicate checks across la
 2. **Storybook (mandatory):** `npm --prefix web run test:stories` and `npm --prefix web run build-storybook`. Cover realistic data and edge cases (empty, loading, API/validation errors, long strings/overflow, mobile viewport, EN/RU). Place `...handlers` _after_ custom `http.*` overrides in `parameters.msw.handlers`; never use blind `setTimeout` sleeps. See [`web/docs/VERIFY.md`](docs/VERIFY.md).
 3. **Visual & geometric UI verification (`verify:ui`):** `npm --prefix web run verify:ui -- --base origin/main` (and `--audit-only` for quick audits). Fix unintended diffs in code; accept intentional diffs individually by ID. See [`web/docs/VERIFY.md`](docs/VERIFY.md).
 4. **Playwright E2E tests (mandatory):** `make web-e2e` against live `bin/waygated` (`-tags embedweb`) and PostgreSQL.
-   - Default to the shared worker `harness` + `resetState()` (and `resetRuntimeSettings(api)` when mutating runtime settings). Reserve `startIsolated()` / `startIsolatedHarness()` for unreachable-API boot, custom plugins, reverse-tunnel, intentional `429` lockout, or primary-admin password/2FA mutations.
+   - Default to the shared worker `harness` + `resetState()` (and `resetRuntimeSettings(api)` when mutating runtime settings). Reserve `startIsolated()` / `startIsolatedHarness()` for unreachable-API boot, reverse-tunnel, intentional `429` lockout, or primary-admin password/2FA mutations.
    - Assert toasts via `expectToast(page, ...)` (clear stacked toasts with `dismissAllToasts(page)`). Guard TOTP flows with `waitForSafeTotpWindow()` and `generateInvalidTotpCode()`.
    - Never bypass the UI under test with direct `api.post`/`api.patch` calls for the entity being verified (use `apiSeed` only for prerequisite setup). Exercise non-ideal operator orderings (swapping hops, editing earlier fields after later ones, selecting secondary inbounds).
    - Note: `MockAgentServer` simulates mTLS quickly in E2E and does not execute host-level `sing-box check`, port-bind checks, or firewall rules — cover host runtime invariants in Go agent tests.

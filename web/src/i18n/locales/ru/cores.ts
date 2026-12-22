@@ -156,7 +156,7 @@ export const coresRu = {
     splitTargetExplicit: 'Явный эндпоинт',
     splitTargetExplicitDesc: 'Внешний CDN-домен или публичный IP напрямую',
     splitTargetNode: 'Управляемый узел кластера',
-    splitTargetNodeDesc: 'Узел кластера с автообновлением при ротации IP',
+    splitTargetNodeDesc: 'Узел кластера с автообновлением при смене публичного IP',
     splitNodeLabel: 'Целевой узел download',
     splitNodePlaceholder: 'Выберите узел кластера…',
     splitAddress: 'Адрес download',

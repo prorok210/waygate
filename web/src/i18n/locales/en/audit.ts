@@ -11,7 +11,7 @@ export const auditEn = {
   filterTargetId: 'Target ID',
   filterPageSize: 'Page Size',
   placeholderActor: 'Actor (e.g. ops-admin)…',
-  placeholderAction: 'Action (e.g. ip_rotation.cutover)…',
+  placeholderAction: 'Action (e.g. node.update)…',
   placeholderTargetKind: 'Target kind (e.g. node)…',
   placeholderTargetId: 'Target ID…',
   perPageOption: '{{size}} per page',

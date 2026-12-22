@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { NodeDTO } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import { Button, ConfirmDialog, Plus, StatusBadge, SubHeaderStrip } from '@/common/ui';
-import { useI18n, usePlural, useStatusLabel } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { clusterQueries } from '@/modules/cluster';
 import { ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
@@ -19,13 +19,11 @@ import { AddNodeDrawer, NodesTable, useNodesInventory } from '@/modules/nodes';
 export function NodesPage() {
   const { t } = useI18n();
   const plural = usePlural();
-  const statusLabel = useStatusLabel();
   const [mirrorTargetNode, setMirrorTargetNode] = useState<NodeDTO | null>(null);
   const chainsQuery = useQuery(chainsQueries.list());
   const pendingQuery = useQuery(clusterQueries.pending());
   const mirrorsQuery = useQuery(mirrorsQueries.list());
   const ipChecksQuery = useQuery(ipQueries.checks({ limit: 200 }));
-  const ipRotationsQuery = useQuery(ipQueries.rotations({ limit: 50 }));
   const inv = useNodesInventory(chainsQuery.data?.items ?? []);
   const pendingNodes = pendingQuery.data?.nodes;
   const pendingNodeIds = useMemo(
@@ -37,8 +35,8 @@ export function NodesPage() {
     [mirrorsQuery.data?.items],
   );
   const ipSummary = useMemo(
-    () => summarizeClusterIPStatus(ipChecksQuery.data?.items ?? [], ipRotationsQuery.data?.items ?? []),
-    [ipChecksQuery.data?.items, ipRotationsQuery.data?.items],
+    () => summarizeClusterIPStatus(ipChecksQuery.data?.items ?? []),
+    [ipChecksQuery.data?.items],
   );
 
   const attentionSummary = plural(inv.counts.attention, {
@@ -119,23 +117,16 @@ export function NodesPage() {
           );
         }}
         renderIpBadges={(node) => {
-          const summary = ipSummary.nodeSummaryById.get(node.id);
-          if (!summary || !summary.activeRotation) return null;
+          if (!node.ipv4_drift && !node.ipv6_drift) return null;
           return (
             <Link
               to={`/nodes/${node.id}`}
-              search={{ tab: 'ip', rotation: String(summary.activeRotation.id) }}
+              search={{ tab: 'ip' }}
               onClick={(event) => event.stopPropagation()}
+              data-testid={`node-ip-drift-badge-${node.id}`}
               className="inline-flex rounded-sm hover:opacity-85"
             >
-              <StatusBadge
-                variant={summary.activeRotation.state}
-                label={t('nodes.ipBadges.rotationChip', {
-                  id: summary.activeRotation.id,
-                  state: statusLabel(summary.activeRotation.state),
-                })}
-                size="sm"
-              />
+              <StatusBadge variant="drifted" label={t('nodes.ipBadges.ipDriftChip')} size="sm" />
             </Link>
           );
         }}

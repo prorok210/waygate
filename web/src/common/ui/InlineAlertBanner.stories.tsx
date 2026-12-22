@@ -28,7 +28,7 @@ export const AllSeverities = meta.story({
       <InlineAlertBanner
         severity="warning"
         code="RATE_LIMITED"
-        message="Cloudflare DNS API rate limit encountered during rotation."
+        message="Cloudflare DNS API rate limit encountered during DNS sync."
         retryAfterSec={30}
         action={{ label: 'Retry', onClick: fn() }}
       />

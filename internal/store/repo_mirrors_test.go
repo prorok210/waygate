@@ -227,21 +227,15 @@ func TestMirrorsACMEAccountsCRUDAndAutoDNSFields(t *testing.T) {
 		ConfigEnc: "v1:cipher",
 	}
 	require.NoError(t, s.CreateProvider(ctx, dnsProv))
-	vmProv := &Provider{
-		Name:      "hetzner-vm",
-		Kind:      "hetzner",
-		Category:  "vm",
-		ConfigEnc: "v1:cipher",
-	}
-	require.NoError(t, s.CreateProvider(ctx, vmProv))
 
-	// Wrong category provider rejected.
+	// Unknown provider ID rejected.
+	missingProvID := int64(999999)
 	_, err := s.CreateMirror(ctx, &SubscriptionMirror{
 		NodeID:        node.ID,
 		Domain:        "badcat.example.com",
 		ListenPort:    443,
 		TLSMode:       MirrorTLSModeACMEDNS01,
-		DNSProviderID: &vmProv.ID,
+		DNSProviderID: &missingProvID,
 		AutoDNS:       true,
 		Enabled:       true,
 	})

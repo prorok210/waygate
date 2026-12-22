@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfToken } from '@/api/client';
-import type { AlertEventDTO, IPRotationDTO } from '@/api/types';
+import type { AlertEventDTO } from '@/api/types';
 import { I18nProvider } from '@/i18n';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { AppShell } from '../index';
@@ -40,40 +40,6 @@ const FIRING_WEBHOOK_ALERT: AlertEventDTO = {
   resolved_at: null,
 };
 
-const TERMINAL_ROTATION: IPRotationDTO = {
-  id: 11,
-  node_id: 8,
-  node_name: 'edge-eu-01',
-  provider_id: null,
-  old_ipv4: '192.0.2.10',
-  new_ipv4: '192.0.2.15',
-  old_ipv6: '',
-  new_ipv6: '',
-  state: 'completed',
-  plan: null,
-  rollback: null,
-  error: '',
-  created_at: new Date(Date.now() - 3600_000).toISOString(),
-  updated_at: new Date(Date.now() - 3500_000).toISOString(),
-};
-
-const ACTIVE_ROTATION: IPRotationDTO = {
-  id: 14,
-  node_id: 9,
-  node_name: 'exit-us-03',
-  provider_id: null,
-  old_ipv4: '203.0.113.77',
-  new_ipv4: '203.0.113.105',
-  old_ipv6: '',
-  new_ipv6: '',
-  state: 'verifying',
-  plan: null,
-  rollback: null,
-  error: '',
-  created_at: new Date().toISOString(),
-  updated_at: new Date().toISOString(),
-};
-
 function makeQueryClient() {
   return new QueryClient({
     defaultOptions: {
@@ -98,7 +64,7 @@ describe('AppShell live wiring', () => {
     vi.restoreAllMocks();
   });
 
-  it('loads firing alerts and rotations, sets ActiveRotationChip href, sorts rotations, and handles Mute 1h', async () => {
+  it('loads firing alerts and handles Mute 1h inside NotificationsDrawer', async () => {
     setCsrfToken('csrf-shell-test');
     const user = userEvent.setup({ delay: null });
     const onToast = vi.fn();
@@ -117,9 +83,6 @@ describe('AppShell live wiring', () => {
           active_subscriptions_count: 1,
           collected_at: new Date().toISOString(),
         });
-      }
-      if (url === '/api/v1/ip/rotations?limit=20') {
-        return jsonResponse({ items: [TERMINAL_ROTATION, ACTIVE_ROTATION] });
       }
       if (url === '/api/v1/alerts/mutes' && init?.method === 'POST') {
         muteBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
@@ -165,8 +128,6 @@ describe('AppShell live wiring', () => {
 
     const bellBtn = await screen.findByRole('button', { name: 'Notifications: 2 active' });
     expect(bellBtn).toBeInTheDocument();
-    const rotLink = await screen.findByRole('link', { name: /IP Rotation #14 · Verifying/ });
-    expect(rotLink).toHaveAttribute('href', '/nodes/9?tab=ip&rotation=14');
 
     expect(fetchSpy.mock.calls.some(([u]) => String(u) === '/api/v1/nodes')).toBe(false);
 
@@ -176,11 +137,6 @@ describe('AppShell live wiring', () => {
 
     const tabpanel = within(dialog).getByRole('tabpanel');
     expect(tabpanel).toHaveAttribute('aria-labelledby', 'notif-tab-all');
-
-    const rotHeadings = within(dialog)
-      .getAllByText(/ip_rotations · #/)
-      .map((el) => el.textContent);
-    expect(rotHeadings).toEqual(['ip_rotations · #14', 'ip_rotations · #11']);
 
     const muteButtons = within(dialog).getAllByRole('button', { name: 'Mute 1h' });
     expect(muteButtons).toHaveLength(2);
@@ -257,9 +213,7 @@ describe('AppShell live wiring', () => {
       xray_up: true,
       last_seen_at: null,
       last_sync_error: '',
-      ip_provider_id: null,
       dns_provider_id: null,
-      ip_provider_meta: {},
       dns_provider_meta: {},
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -277,9 +231,6 @@ describe('AppShell live wiring', () => {
           active_subscriptions_count: 1,
           collected_at: new Date().toISOString(),
         });
-      }
-      if (url === '/api/v1/ip/rotations?limit=20') {
-        return jsonResponse({ items: [] });
       }
       if (url === '/api/v1/nodes') {
         return new Promise<Response>((resolve) => {
@@ -438,9 +389,6 @@ describe('AppShell live wiring', () => {
           collected_at: new Date().toISOString(),
         });
       }
-      if (url === '/api/v1/ip/rotations?limit=20') {
-        return jsonResponse({ items: [] });
-      }
       return jsonResponse({ items: [] });
     });
 
@@ -494,9 +442,6 @@ describe('AppShell live wiring', () => {
           active_subscriptions_count: 1,
           collected_at: new Date().toISOString(),
         });
-      }
-      if (url === '/api/v1/ip/rotations?limit=20') {
-        return jsonResponse({ items: [] });
       }
       if (url === '/api/v1/alerts/mutes' && init?.method === 'POST') {
         return jsonResponse({

@@ -16,7 +16,8 @@ for forbidden_path in \
   "docs/superpowers" \
   "docs/ROADMAP.md" \
   "docs/CHAINS_ARCHITECTURE.md" \
-  "docs/API_CONTRACT.md"; do
+  "docs/API_CONTRACT.md" \
+  "docs/PROVIDER_PLUGINS.md"; do
   if [ -e "$forbidden_path" ]; then
     fail "forbidden obsolete documentation path exists: ${forbidden_path}"
   fi
@@ -61,7 +62,7 @@ check_forbidden_pattern() {
   fi
 }
 
-check_forbidden_pattern "stale reference to removed documentation in Markdown docs" 'docs/superpowers|API_CONTRACT\.md|CHAINS_ARCHITECTURE\.md|ROADMAP\.md' "${md_files[@]}"
+check_forbidden_pattern "stale reference to removed documentation in Markdown docs" 'docs/superpowers|API_CONTRACT\.md|CHAINS_ARCHITECTURE\.md|ROADMAP\.md|PROVIDER_PLUGINS\.md|waygate-provider-example' "${md_files[@]}"
 check_forbidden_pattern "stale 'radix-ui' reference in Markdown docs" 'radix-ui' "${md_files[@]}"
 check_forbidden_pattern "stale 'agent_sni_mux' reference in Markdown docs" 'agent_sni_mux' "${md_files[@]}"
 check_forbidden_pattern "stale SQLite integer-boolean 'publish_ipv6 = 0|1' syntax in Markdown docs" 'publish_ipv6[[:space:]]*=[[:space:]]*[01]([^[:alnum:]_]|$)' "${md_files[@]}"

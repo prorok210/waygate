@@ -7,23 +7,9 @@ import type {
   ProviderTestResponse,
 } from '@/api/types';
 
-export type ProviderCapabilityBadgeKey =
-  | 'providers.capAllocateIp'
-  | 'providers.capRotateIp'
-  | 'providers.capRebootVm'
-  | 'providers.capDiscoverServers'
-  | 'providers.capManageDns'
-  | 'providers.capManageTxt'
-  | 'providers.capManualIp';
+export type ProviderCapabilityBadgeKey = 'providers.capManageDns' | 'providers.capManageTxt';
 
-export type ProviderCapabilityHelpKey =
-  | 'providers.capAllocateIpHelp'
-  | 'providers.capRotateIpHelp'
-  | 'providers.capRebootVmHelp'
-  | 'providers.capDiscoverServersHelp'
-  | 'providers.capManageDnsHelp'
-  | 'providers.capManageTxtHelp'
-  | 'providers.capManualIpHelp';
+export type ProviderCapabilityHelpKey = 'providers.capManageDnsHelp' | 'providers.capManageTxtHelp';
 
 export type ProviderCapabilityTone = 'teal' | 'violet' | 'ok' | 'info' | 'muted';
 
@@ -36,38 +22,6 @@ export interface ProviderCapabilityItem {
 
 export function listProviderCapabilities(capabilities: ProviderCapabilitiesDTO): ProviderCapabilityItem[] {
   const items: ProviderCapabilityItem[] = [];
-  if (capabilities.can_allocate_ip) {
-    items.push({
-      id: 'allocate_ip',
-      labelKey: 'providers.capAllocateIp',
-      helpKey: 'providers.capAllocateIpHelp',
-      tone: 'teal',
-    });
-  }
-  if (capabilities.can_rotate_ip) {
-    items.push({
-      id: 'rotate_ip',
-      labelKey: 'providers.capRotateIp',
-      helpKey: 'providers.capRotateIpHelp',
-      tone: 'teal',
-    });
-  }
-  if (capabilities.can_reboot_server) {
-    items.push({
-      id: 'reboot_vm',
-      labelKey: 'providers.capRebootVm',
-      helpKey: 'providers.capRebootVmHelp',
-      tone: 'violet',
-    });
-  }
-  if (capabilities.can_discover_servers) {
-    items.push({
-      id: 'discover_servers',
-      labelKey: 'providers.capDiscoverServers',
-      helpKey: 'providers.capDiscoverServersHelp',
-      tone: 'teal',
-    });
-  }
   if (capabilities.can_manage_dns) {
     items.push({
       id: 'manage_dns',
@@ -82,14 +36,6 @@ export function listProviderCapabilities(capabilities: ProviderCapabilitiesDTO):
       labelKey: 'providers.capManageTxt',
       helpKey: 'providers.capManageTxtHelp',
       tone: 'info',
-    });
-  }
-  if (capabilities.requires_manual_ip) {
-    items.push({
-      id: 'manual_ip',
-      labelKey: 'providers.capManualIp',
-      helpKey: 'providers.capManualIpHelp',
-      tone: 'muted',
     });
   }
   return items;
@@ -208,12 +154,7 @@ export function resolveProviderConnectionState(
 export function groupBoundNodesByProvider(nodes: readonly NodeDTO[]): Map<number, NodeDTO[]> {
   const map = new Map<number, NodeDTO[]>();
   for (const node of nodes) {
-    if (node.ip_provider_id !== null) {
-      const list = map.get(node.ip_provider_id) ?? [];
-      list.push(node);
-      map.set(node.ip_provider_id, list);
-    }
-    if (node.dns_provider_id !== null && node.dns_provider_id !== node.ip_provider_id) {
+    if (node.dns_provider_id !== null) {
       const list = map.get(node.dns_provider_id) ?? [];
       list.push(node);
       map.set(node.dns_provider_id, list);

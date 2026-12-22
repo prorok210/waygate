@@ -29,7 +29,7 @@
 - **Universal nodes & 1..16-hop routing chains:** any node can act as an entry, transit, or egress hop across multiple chains simultaneously, with IPv4, IPv6, dual-stack failover, Private/Overlay (`wg_ip`) transit, external gateways (`vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http`, `wireguard`), staged cluster apply, and stepwise + payload route probing.
 - **Multi-format subscriptions & managed mirrors:** an isolated read-only subscription listener serves VLESS, sing-box, Clash/Mihomo, Xray JSON, JSON, and a self-contained HTML portal with QR codes. **Managed Subscription Mirrors** run HTTPS subscription mirrors on reverse-tunnel nodes with ACME TLS and a bounded stale-if-error cache for resilient anti-censorship delivery.
 - **Security by default:** Admin/UI (`127.0.0.1:8090`) and Subscription (`127.0.0.1:8091`) listeners are physically separated and default to loopback; admin auth uses Argon2id, `HttpOnly; SameSite=Strict` cookies, CSRF checks, and TOTP 2FA; mTLS supports `SIGHUP` certificate hot-reload; proxy configs validate before apply with automatic rollback; secret and key files enforce `0700`/`0600` permissions and refuse symlinks.
-- **Operations & monitoring:** live host metrics over SSE, threshold alerts with mutes, inbound security webhooks, Telegram alerts and interactive bot commands, Cloudflare DNS record sync, and an immutable audit log. *(Legacy cloud VM providers, automated IP rotation, and external stdio plugins are deprecated and scheduled for removal in favor of host-native IP auto-detection.)*
+- **Operations & monitoring:** live host metrics over SSE, threshold alerts with mutes, inbound security webhooks, read-only Telegram alert notifications & commands (`/start`, `/help`, `/status`, `/nodes`, `/alerts` + `From.ID`-verified alert mute), host-native IPv4/IPv6 auto-detection with drift reporting, IP reachability checks, Cloudflare DNS A/AAAA & ACME DNS-01 TXT sync, and an immutable audit log.
 
 ## Quickstart
 
@@ -73,7 +73,6 @@ make web-e2e      # Playwright Chromium E2E tests against live bin/waygated
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system topology, proxy cores, multi-hop chains, managed mirrors, security model, and database schema overview.
 - [`docs/API.md`](docs/API.md) — cross-endpoint Admin API invariants, security webhook example, and Node Agent `/agent/v1/*` mTLS contract.
 - [`docs/openapi.yaml`](docs/openapi.yaml) — machine-readable OpenAPI 3.0.3 SSOT for `/api/v1/*`.
-- [`docs/PROVIDER_PLUGINS.md`](docs/PROVIDER_PLUGINS.md) — JSON-over-stdio v1 specification for external provider plugins *(deprecated)*.
 - [`SECURITY.md`](SECURITY.md) — vulnerability reporting and core security guarantees.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contributor setup and PR workflow.
 - [`AGENTS.md`](AGENTS.md) — engineering rules and verification gates ([`internal/AGENTS.md`](internal/AGENTS.md), [`web/AGENTS.md`](web/AGENTS.md), [`web/docs/VERIFY.md`](web/docs/VERIFY.md)).

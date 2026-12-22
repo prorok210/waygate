@@ -525,3 +525,98 @@ func TestHostInfoParserEdgeCases(t *testing.T) {
 		assert.Zero(t, info.Memory.RAMUsedBytes)
 	})
 }
+
+func mustTestCIDR(t *testing.T, cidr string) *net.IPNet {
+	t.Helper()
+	ip, ipNet, err := net.ParseCIDR(cidr)
+	require.NoError(t, err)
+	return &net.IPNet{IP: ip, Mask: ipNet.Mask}
+}
+
+func TestDetectPublicIPsFromInterfaces(t *testing.T) {
+	t.Parallel()
+
+	t.Run("prefers_physical_nic_and_filters_private_virtual_and_down", func(t *testing.T) {
+		ifaces := []NetInterfaceRaw{
+			{
+				Name:  "lo",
+				Flags: net.FlagUp | net.FlagLoopback,
+				Addrs: []net.Addr{mustTestCIDR(t, "127.0.0.1/8"), mustTestCIDR(t, "::1/128")},
+			},
+			{
+				Name:  "docker0",
+				Flags: net.FlagUp,
+				Addrs: []net.Addr{mustTestCIDR(t, "198.51.100.99/24")},
+			},
+			{
+				Name:  "wg0",
+				Flags: net.FlagUp,
+				Addrs: []net.Addr{mustTestCIDR(t, "203.0.113.99/32"), mustTestCIDR(t, "fd00:db8::1/64")},
+			},
+			{
+				Name:  "eth1",
+				Flags: 0, // down
+				Addrs: []net.Addr{mustTestCIDR(t, "192.0.2.88/24")},
+			},
+			{
+				Name:  "custom0",
+				Flags: net.FlagUp,
+				Addrs: []net.Addr{mustTestCIDR(t, "192.0.2.50/24"), mustTestCIDR(t, "2001:db8::50/64")},
+			},
+			{
+				Name:  "ens3",
+				Flags: net.FlagUp,
+				Addrs: []net.Addr{
+					mustTestCIDR(t, "10.250.0.10/24"),
+					mustTestCIDR(t, "100.64.0.10/10"),
+					mustTestCIDR(t, "169.254.1.10/16"),
+					mustTestCIDR(t, "192.168.1.10/24"),
+					mustTestCIDR(t, "fe80::1/64"),
+					mustTestCIDR(t, "fd00:db8::10/64"),
+					mustTestCIDR(t, "::ffff:198.51.100.77/128"),
+					mustTestCIDR(t, "198.51.100.10/24"),
+					mustTestCIDR(t, "2001:db8::10/64"),
+				},
+			},
+		}
+
+		got := detectPublicIPsFromInterfaces(func() ([]NetInterfaceRaw, error) { return ifaces, nil })
+		assert.Equal(t, "198.51.100.10", got.IPv4)
+		assert.Equal(t, "2001:db8::10", got.IPv6)
+	})
+
+	t.Run("nat_host_with_only_private_ips_returns_empty", func(t *testing.T) {
+		ifaces := []NetInterfaceRaw{
+			{
+				Name:  "eth0",
+				Flags: net.FlagUp,
+				Addrs: []net.Addr{
+					mustTestCIDR(t, "10.250.0.5/24"),
+					mustTestCIDR(t, "172.28.240.5/28"),
+					mustTestCIDR(t, "100.64.1.2/10"),
+					mustTestCIDR(t, "fd00:db8::5/64"),
+					mustTestCIDR(t, "fe80::5/64"),
+				},
+			},
+		}
+		got := detectPublicIPsFromInterfaces(func() ([]NetInterfaceRaw, error) { return ifaces, nil })
+		assert.Empty(t, got.IPv4)
+		assert.Empty(t, got.IPv6)
+	})
+
+	t.Run("ipv4_mapped_and_zoned_addrs_rejected", func(t *testing.T) {
+		ifaces := []NetInterfaceRaw{
+			{
+				Name:  "eth0",
+				Flags: net.FlagUp,
+				Addrs: []net.Addr{
+					mustTestCIDR(t, "::ffff:203.0.113.5/128"),
+					&net.IPAddr{IP: net.ParseIP("2001:db8::1"), Zone: "eth0"},
+				},
+			},
+		}
+		got := detectPublicIPsFromInterfaces(func() ([]NetInterfaceRaw, error) { return ifaces, nil })
+		assert.Empty(t, got.IPv4)
+		assert.Empty(t, got.IPv6)
+	})
+}

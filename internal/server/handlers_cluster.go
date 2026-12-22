@@ -66,8 +66,6 @@ type createNodeRequest struct {
 	HostLabelBase     string            `json:"host_label_base"`
 	ClientTransport   string            `json:"client_transport"`
 	TransitTransport  string            `json:"transit_transport"`
-	IPProviderID      *int64            `json:"ip_provider_id"`
-	IPProviderMeta    OptionalStringMap `json:"ip_provider_meta"`
 	DNSProviderID     *int64            `json:"dns_provider_id"`
 	DNSProviderMeta   OptionalStringMap `json:"dns_provider_meta"`
 	Enabled           *bool             `json:"enabled"`
@@ -99,8 +97,6 @@ type patchNodeRequest struct {
 	HostLabelBase     *string           `json:"host_label_base"`
 	ClientTransport   *string           `json:"client_transport"`
 	TransitTransport  *string           `json:"transit_transport"`
-	IPProviderID      OptionalInt64     `json:"ip_provider_id"`
-	IPProviderMeta    OptionalStringMap `json:"ip_provider_meta"`
 	DNSProviderID     OptionalInt64     `json:"dns_provider_id"`
 	DNSProviderMeta   OptionalStringMap `json:"dns_provider_meta"`
 	Enabled           *bool             `json:"enabled"`
@@ -227,10 +223,6 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	ipMetaJSON, err := validateAndMarshalProviderMeta(req.IPProviderMeta.Value, "ip_provider_meta")
-	if err != nil {
-		return nil, err
-	}
 	dnsMetaJSON, err := validateAndMarshalProviderMeta(req.DNSProviderMeta.Value, "dns_provider_meta")
 	if err != nil {
 		return nil, err
@@ -266,8 +258,6 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 		RealityPublicKey:    strings.TrimSpace(req.RealityPublicKey),
 		RealityShortID:      strings.TrimSpace(req.RealityShortID),
 		HostLabelBase:       strings.TrimSpace(req.HostLabelBase),
-		IPProviderID:        cloneInt64Ptr(req.IPProviderID),
-		IPProviderMetaJSON:  ipMetaJSON,
 		DNSProviderID:       cloneInt64Ptr(req.DNSProviderID),
 		DNSProviderMetaJSON: dnsMetaJSON,
 		Enabled:             defaultBoolPtr(req.Enabled, true),
@@ -318,9 +308,6 @@ func nodeAuditMeta(node *store.Node) map[string]any {
 	if node.PublicDomain != "" {
 		meta["public_domain"] = node.PublicDomain
 	}
-	if node.IPProviderID != nil {
-		meta["ip_provider_id"] = *node.IPProviderID
-	}
 	if node.DNSProviderID != nil {
 		meta["dns_provider_id"] = *node.DNSProviderID
 	}
@@ -344,57 +331,7 @@ func (s *Server) encryptRealityPrivateKey(w http.ResponseWriter, privKey string)
 }
 
 func writeNodeMutationStoreError(w http.ResponseWriter, err error, notFoundMsg, conflictMsg string) {
-	var boundErr *store.ProviderServerBoundError
-	if errors.As(err, &boundErr) {
-		writeError(w, http.StatusConflict, "server_already_bound",
-			fmt.Sprintf("cloud server %s is already bound to node %q", boundErr.ServerID, boundErr.NodeName))
-		return
-	}
 	writeStoreError(w, err, notFoundMsg, conflictMsg)
-}
-
-func (s *Server) boundServersByProvider(ctx context.Context, providerID int64, excludeNodeID int64) (map[string]store.Node, error) {
-	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
-	if err != nil {
-		return nil, err
-	}
-	bound := make(map[string]store.Node)
-	for _, n := range nodes {
-		if n.ID == excludeNodeID || n.IPProviderID == nil || *n.IPProviderID != providerID {
-			continue
-		}
-		sid := store.ExtractProviderServerID(n.IPProviderMetaJSON)
-		if sid == "" {
-			continue
-		}
-		if _, exists := bound[sid]; !exists {
-			bound[sid] = n
-		}
-	}
-	return bound, nil
-}
-
-func (s *Server) findBoundServerConflict(ctx context.Context, ipProviderID *int64, ipProviderMetaJSON string, excludeNodeID int64) (*store.ProviderServerBoundError, error) {
-	if ipProviderID == nil || *ipProviderID <= 0 {
-		return nil, nil
-	}
-	serverID := store.ExtractProviderServerID(ipProviderMetaJSON)
-	if serverID == "" {
-		return nil, nil
-	}
-	bound, err := s.boundServersByProvider(ctx, *ipProviderID, excludeNodeID)
-	if err != nil {
-		return nil, err
-	}
-	if other, exists := bound[serverID]; exists {
-		return &store.ProviderServerBoundError{
-			ProviderID: *ipProviderID,
-			ServerID:   serverID,
-			NodeID:     other.ID,
-			NodeName:   other.Name,
-		}, nil
-	}
-	return nil, nil
 }
 
 func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
@@ -599,16 +536,6 @@ func applyPatchNodeTransportAndProviders(node *store.Node, req patchNodeRequest)
 		}
 		node.TransitTransport = tt
 	}
-	if req.IPProviderID.Set {
-		node.IPProviderID = cloneInt64Ptr(req.IPProviderID.Value)
-	}
-	if req.IPProviderMeta.Set {
-		ipMetaJSON, err := validateAndMarshalProviderMeta(req.IPProviderMeta.Value, "ip_provider_meta")
-		if err != nil {
-			return err
-		}
-		node.IPProviderMetaJSON = ipMetaJSON
-	}
 	if req.DNSProviderID.Set {
 		node.DNSProviderID = cloneInt64Ptr(req.DNSProviderID.Value)
 	}
@@ -810,13 +737,6 @@ func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusConflict, "conflict", "node with this name already exists")
 			return false
 		}
-	}
-	if boundConflict, err := s.findBoundServerConflict(r.Context(), node.IPProviderID, node.IPProviderMetaJSON, node.ID); err != nil {
-		writeStoreError(w, err, "", "")
-		return false
-	} else if boundConflict != nil {
-		writeNodeMutationStoreError(w, boundConflict, "", "")
-		return false
 	}
 	node.ConfigTemplateEnc = ""
 	if !explicitConfigMode {

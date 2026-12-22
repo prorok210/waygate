@@ -15,7 +15,7 @@ function makeAuditEntries(count: number, startId = 1): AuditDTO[] {
   return Array.from({ length: count }, (_, idx) => ({
     id: startId + idx,
     actor: idx % 2 === 0 ? 'ops-admin' : 'sec-admin',
-    action: idx % 2 === 0 ? 'ip_rotation.cutover' : 'alert_mute.create',
+    action: idx % 2 === 0 ? 'node.update' : 'alert_mute.create',
     target_kind: idx % 2 === 0 ? 'node' : 'alert_mute',
     target_id: String(10 + idx),
     meta: {

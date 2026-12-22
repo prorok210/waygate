@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"image/png"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -21,12 +19,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/config"
-	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/notify"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 type tgInteractiveAPIRecord struct {
@@ -34,9 +30,7 @@ type tgInteractiveAPIRecord struct {
 	chatID         int64
 	messageID      int64
 	text           string
-	caption        string
 	callbackID     string
-	photoBytes     []byte
 	replyMarkup    *notify.InlineKeyboardMarkup
 	allowedUpdates []string
 }
@@ -70,8 +64,6 @@ func newTGInteractiveMockServer(t *testing.T, expectedToken string) *tgInteracti
 		switch method {
 		case "getUpdates":
 			m.handleGetUpdates(w, r)
-		case "sendPhoto":
-			m.handleSendPhoto(t, w, r)
 		case "answerCallbackQuery":
 			var req struct {
 				CallbackQueryID string `json:"callback_query_id"`
@@ -82,12 +74,11 @@ func newTGInteractiveMockServer(t *testing.T, expectedToken string) *tgInteracti
 			m.calls = append(m.calls, tgInteractiveAPIRecord{method: method, callbackID: req.CallbackQueryID, text: req.Text})
 			m.mu.Unlock()
 			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
-		case "sendMessage", "editMessageText", "editMessageCaption":
+		case "sendMessage", "editMessageText", "editMessageReplyMarkup":
 			var req struct {
 				ChatID      int64                        `json:"chat_id"`
 				MessageID   int64                        `json:"message_id"`
 				Text        string                       `json:"text"`
-				Caption     string                       `json:"caption"`
 				ReplyMarkup *notify.InlineKeyboardMarkup `json:"reply_markup"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -102,7 +93,6 @@ func newTGInteractiveMockServer(t *testing.T, expectedToken string) *tgInteracti
 				chatID:      req.ChatID,
 				messageID:   req.MessageID,
 				text:        req.Text,
-				caption:     req.Caption,
 				replyMarkup: req.ReplyMarkup,
 			})
 			m.mu.Unlock()
@@ -136,10 +126,6 @@ func (m *tgInteractiveMockServer) handleGetUpdates(w http.ResponseWriter, r *htt
 	m.calls = append(m.calls, tgInteractiveAPIRecord{method: "getUpdates", allowedUpdates: append([]string(nil), req.AllowedUpdates...)})
 	m.mu.Unlock()
 
-	// Mirror real Telegram Bot API getUpdates semantics: drop updates confirmed by
-	// offset (< confirmedOffset) and return unconfirmed updates without deleting them
-	// prematurely so a canceled in-flight poll during reload can never consume an
-	// update before the new bot receives and acknowledges it.
 	peekPending := func() []map[string]any {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -188,50 +174,6 @@ func (m *tgInteractiveMockServer) handleGetUpdates(w http.ResponseWriter, r *htt
 	}
 }
 
-func (m *tgInteractiveMockServer) handleSendPhoto(t *testing.T, w http.ResponseWriter, r *http.Request) {
-	t.Helper()
-	if err := r.ParseMultipartForm(12 << 20); err != nil {
-		http.Error(w, "bad multipart", http.StatusBadRequest)
-		return
-	}
-	chatID, _ := strconv.ParseInt(r.FormValue("chat_id"), 10, 64)
-	caption := r.FormValue("caption")
-	var markup *notify.InlineKeyboardMarkup
-	if raw := r.FormValue("reply_markup"); raw != "" {
-		var mk notify.InlineKeyboardMarkup
-		if err := json.Unmarshal([]byte(raw), &mk); err == nil {
-			markup = &mk
-		}
-	}
-	f, _, err := r.FormFile("photo")
-	if err != nil {
-		http.Error(w, "missing photo", http.StatusBadRequest)
-		return
-	}
-	rawPhoto, _ := io.ReadAll(f)
-	_ = f.Close()
-
-	m.mu.Lock()
-	m.nextMsgID++
-	msgID := m.nextMsgID
-	m.calls = append(m.calls, tgInteractiveAPIRecord{
-		method:      "sendPhoto",
-		chatID:      chatID,
-		caption:     caption,
-		photoBytes:  rawPhoto,
-		replyMarkup: markup,
-	})
-	m.mu.Unlock()
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"ok": true,
-		"result": map[string]any{
-			"message_id": msgID,
-			"date":       time.Now().UTC().Unix(),
-			"chat":       map[string]any{"id": chatID},
-		},
-	})
-}
-
 func (m *tgInteractiveMockServer) EnqueueCommand(updateID, chatID, userID int64, text string) {
 	m.mu.Lock()
 	m.pendingUpd = append(m.pendingUpd, map[string]any{
@@ -239,7 +181,7 @@ func (m *tgInteractiveMockServer) EnqueueCommand(updateID, chatID, userID int64,
 		"message": map[string]any{
 			"message_id": updateID,
 			"date":       time.Now().UTC().Unix(),
-			"chat":       map[string]any{"id": chatID, "type": "private"},
+			"chat":       map[string]any{"id": chatID, "type": "supergroup"},
 			"from":       map[string]any{"id": userID, "is_bot": false, "username": "operator"},
 			"text":       text,
 		},
@@ -261,7 +203,7 @@ func (m *tgInteractiveMockServer) EnqueueCallback(updateID, chatID, messageID, u
 			"message": map[string]any{
 				"message_id": messageID,
 				"date":       time.Now().UTC().Unix(),
-				"chat":       map[string]any{"id": chatID, "type": "private"},
+				"chat":       map[string]any{"id": chatID, "type": "supergroup"},
 			},
 			"data": data,
 		},
@@ -314,13 +256,12 @@ func (m *tgInteractiveMockServer) Calls() []tgInteractiveAPIRecord {
 	return out
 }
 
-func TestTelegramInteractiveBotFullE2E(t *testing.T) {
+func TestTelegramBotReadOnlyAndAlertMuteE2E(t *testing.T) {
 	baseDir := t.TempDir()
 	dataDir := filepath.Join(baseDir, "data")
-	pkiDir := filepath.Join(dataDir, "pki")
 	subPrefix := "sub-tg-e2e"
 
-	tgToken := "test-tg-interactive-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	tgToken := "test-tg-readonly-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	tgTokenFile := filepath.Join(baseDir, "telegram.token")
 	require.NoError(t, os.WriteFile(tgTokenFile, []byte(tgToken+"\n"), 0o600))
 
@@ -342,7 +283,6 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 			"bot_token_file":   tgTokenFile,
 			"allowed_chat_ids": []int64{allowedChatID},
 			"allowed_user_ids": []int64{tgUserID},
-			"allow_mutations":  true,
 		},
 	})
 
@@ -354,7 +294,6 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 	require.Equal(t, 0, run([]string{
 		"admin", "init", "--config", cfgPath, "--username", "admin", "--password-stdin",
 	}, strings.NewReader(pwd+"\n"), &out, &errBuf, noEnv))
-	_ = pkiDir
 
 	cfg, err := config.LoadWithEnv(cfgPath, noEnv)
 	require.NoError(t, err)
@@ -386,7 +325,6 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 	ctx := context.Background()
 	st := app.Store()
 
-	// Seed node, metric samples, user, subscription, chain, alert rule without any legacy fields.
 	node := &store.Node{
 		Name:             "node-eu",
 		AgentAddr:        "127.0.0.1:1",
@@ -408,51 +346,19 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 	}
 	require.NoError(t, st.CreateNode(ctx, node))
 
-	for i := 0; i < 3; i++ {
-		require.NoError(t, st.InsertMetricSample(ctx, &store.MetricSample{
-			NodeID:        node.ID,
-			TS:            clockFn().Add(-time.Duration(2-i) * time.Minute).Unix(),
-			CPUPct:        20 + float64(i*15),
-			MemUsedBytes:  400 << 20,
-			MemTotalBytes: 1024 << 20,
-			NetRxBps:      int64(100000 * (i + 1)),
-			NetTxBps:      int64(50000 * (i + 1)),
-			DiskUsedPct:   35,
-			Load1:         0.5,
-			XrayUp:        true,
-			ActiveUsers:   2,
-		}))
-	}
-
-	user := &store.User{Username: "alice", DisplayName: "Alice", Status: xray.UserStatusActive}
-	require.NoError(t, st.CreateUser(ctx, user))
-
-	vlessUUID := "11111111-2222-4333-8444-555555555555"
-	initialSubToken, err := crypto.RandomToken(16)
-	require.NoError(t, err)
-	subRec := &store.Subscription{
-		UserID:            user.ID,
-		Name:              "alice-main",
-		XrayEmail:         "alice-main@example.com",
-		VLESSUUID:         vlessUUID,
-		SubToken:          initialSubToken,
-		Status:            xray.UserStatusActive,
-		TrafficLimitBytes: 10 << 30,
-		TrafficUsedBytes:  2 << 30,
-	}
-	require.NoError(t, st.CreateSubscription(ctx, subRec))
-
-	chain := &store.Chain{
-		Name:       "chain-eu",
-		Label:      "EU Direct",
-		EntryPort:  20443,
-		EgressMode: "direct",
-		Enabled:    false,
-		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &node.ID, TransitFamily: "ipv4"},
-		},
-	}
-	require.NoError(t, st.CreateChain(ctx, chain))
+	require.NoError(t, st.InsertMetricSample(ctx, &store.MetricSample{
+		NodeID:        node.ID,
+		TS:            clockFn().Unix(),
+		CPUPct:        45,
+		MemUsedBytes:  400 << 20,
+		MemTotalBytes: 1024 << 20,
+		NetRxBps:      100000,
+		NetTxBps:      50000,
+		DiskUsedPct:   35,
+		Load1:         0.5,
+		XrayUp:        true,
+		ActiveUsers:   2,
+	}))
 
 	rule := &store.AlertRule{
 		Name:        "High CPU",
@@ -480,112 +386,40 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 	})
 	assert.Equal(t, []string{"message", "callback_query"}, pollCall.allowedUpdates)
 
-	// 2. Unauthorized chat, bot, and unlisted group user CallbackQuery must be ignored with 0 API calls and 0 audit rows.
-	mockTG.EnqueueCallback(9, allowedChatID, 1, 9003, false, "cb-unlisted-user", "s:t:1")
-	mockTG.EnqueueCallback(10, deniedChatID, 1, 9001, false, "cb-denied", "a:m:1:1h")
-	mockTG.EnqueueCallback(11, allowedChatID, 1, 9002, true, "cb-bot", "s:t:1")
+	// 2. Unauthorized chat, bot, and unlisted group user CallbackQuery must be rejected without mutating state.
+	mockTG.EnqueueCallback(9, allowedChatID, 1, 9003, false, "cb-unlisted-user", "a:m:"+strconv.FormatInt(rule.ID, 10)+":1h")
+	mockTG.EnqueueCallback(10, deniedChatID, 1, 9001, false, "cb-denied", "a:m:"+strconv.FormatInt(rule.ID, 10)+":1h")
+	mockTG.EnqueueCallback(11, allowedChatID, 1, 9002, true, "cb-bot", "a:m:"+strconv.FormatInt(rule.ID, 10)+":1h")
 
-	// 3. /menu opens Cluster Overview with InlineKeyboard.
-	mockTG.EnqueueCommand(12, allowedChatID, tgUserID, "/menu")
-	menuMsg := mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "sendMessage" && c.chatID == allowedChatID && strings.Contains(c.text, "Cluster Overview")
+	// 3. Read-only commands: /status, /nodes, /help work cleanly.
+	mockTG.EnqueueCommand(12, allowedChatID, tgUserID, "/status")
+	mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
+		return c.method == "sendMessage" && c.chatID == allowedChatID && strings.Contains(c.text, "Cluster Status")
 	})
-	require.NotNil(t, menuMsg.replyMarkup)
+
+	mockTG.EnqueueCommand(13, allowedChatID, tgUserID, "/nodes")
+	mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
+		return c.method == "sendMessage" && c.chatID == allowedChatID && strings.Contains(c.text, "node-eu")
+	})
+
+	// Unlisted group user was denied; rule must still be unmuted.
+	unmutedRule, err := st.GetAlertRuleByID(ctx, rule.ID)
+	require.NoError(t, err)
+	assert.Nil(t, unmutedRule.MutedUntil)
 	for _, c := range mockTG.Calls() {
 		assert.NotEqual(t, deniedChatID, c.chatID)
 		assert.NotEqual(t, "cb-denied", c.callbackID)
 		assert.NotEqual(t, "cb-bot", c.callbackID)
-		assert.NotEqual(t, "cb-unlisted-user", c.callbackID)
 	}
 
-	// 4. Node detail + CPU/RAM/Net/Traffic PNG charts.
-	mockTG.EnqueueCallback(20, allowedChatID, 101, tgUserID, false, "cb-node-v", "n:v:"+strconv.FormatInt(node.ID, 10))
-	mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "editMessageText" && strings.Contains(c.text, "node-eu")
+	// 4. Removed mutating callbacks (s:t:, s:k:, c:t:) are rejected with Unsupported action.
+	mockTG.EnqueueCallback(20, allowedChatID, 101, tgUserID, false, "cb-legacy-sub", "s:t:1")
+	legacyAns := mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
+		return c.method == "answerCallbackQuery" && c.callbackID == "cb-legacy-sub"
 	})
+	assert.Contains(t, legacyAns.text, "Unsupported")
 
-	for idx, cbData := range []string{
-		"n:c:" + strconv.FormatInt(node.ID, 10) + ":cpu:1h",
-		"n:c:" + strconv.FormatInt(node.ID, 10) + ":ram:1h",
-		"n:c:" + strconv.FormatInt(node.ID, 10) + ":net:1h",
-		"m:tc",
-	} {
-		cbID := "cb-chart-" + strconv.Itoa(idx)
-		mockTG.EnqueueCallback(int64(21+idx), allowedChatID, 101, tgUserID, false, cbID, cbData)
-		mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-			return c.method == "answerCallbackQuery" && c.callbackID == cbID
-		})
-	}
-	photoCount := 0
-	for _, c := range mockTG.Calls() {
-		if c.method == "sendPhoto" && strings.Contains(c.caption, "Traffic") || (c.method == "sendPhoto" && strings.Contains(c.caption, "node-eu")) {
-			cfgImg, err := png.DecodeConfig(bytes.NewReader(c.photoBytes))
-			require.NoError(t, err)
-			assert.Equal(t, 800, cfgImg.Width)
-			assert.Equal(t, 420, cfgImg.Height)
-			photoCount++
-		}
-	}
-	assert.Equal(t, 4, photoCount)
-
-	// 5. Subscription QR PNG + Toggle + Reset Traffic + Rotate Token + audit_log verification.
-	subIDStr := strconv.FormatInt(subRec.ID, 10)
-	mockTG.EnqueueCallback(30, allowedChatID, 101, tgUserID, false, "cb-sub-qr", "s:q:"+subIDStr)
-	qrCall := mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "sendPhoto" && strings.Contains(c.caption, "Subscription QR")
-	})
-	qrCfg, err := png.DecodeConfig(bytes.NewReader(qrCall.photoBytes))
-	require.NoError(t, err)
-	assert.Equal(t, qrCfg.Width, qrCfg.Height)
-
-	mockTG.EnqueueCallback(31, allowedChatID, 101, tgUserID, false, "cb-sub-toggle", "s:t:"+subIDStr)
-	mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "answerCallbackQuery" && c.callbackID == "cb-sub-toggle"
-	})
-	updatedSub, err := st.GetSubscriptionByID(ctx, subRec.ID)
-	require.NoError(t, err)
-	assert.Equal(t, xray.UserStatusDisabled, updatedSub.Status)
-
-	mockTG.EnqueueCallback(32, allowedChatID, 101, tgUserID, false, "cb-sub-reset", "s:r:"+subIDStr)
-	mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "answerCallbackQuery" && c.callbackID == "cb-sub-reset"
-	})
-	updatedSub, err = st.GetSubscriptionByID(ctx, subRec.ID)
-	require.NoError(t, err)
-	assert.Equal(t, int64(0), updatedSub.TrafficUsedBytes)
-
-	mockTG.EnqueueCallback(33, allowedChatID, 101, tgUserID, false, "cb-sub-rotate", "s:k:"+subIDStr)
-	mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "answerCallbackQuery" && c.callbackID == "cb-sub-rotate"
-	})
-	updatedSub, err = st.GetSubscriptionByID(ctx, subRec.ID)
-	require.NoError(t, err)
-	assert.NotEqual(t, initialSubToken, updatedSub.SubToken)
-
-	// 6. Chain toggle fail-closed rollback when node is enabled & unreachable, then success when node disabled.
-	chainIDStr := strconv.FormatInt(chain.ID, 10)
-	mockTG.EnqueueCallback(40, allowedChatID, 101, tgUserID, false, "cb-chain-fail", "c:t:"+chainIDStr)
-	mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "answerCallbackQuery" && c.callbackID == "cb-chain-fail"
-	})
-	chAfterFail, err := st.GetChainByID(ctx, chain.ID)
-	require.NoError(t, err)
-	assert.False(t, chAfterFail.Enabled, "failed ReconcileCluster must roll back chain.Enabled fail-closed")
-
-	// Disable node so ReconcileCluster has zero enabled nodes and succeeds, then toggle chain.
-	node.Enabled = false
-	require.NoError(t, st.UpdateNode(ctx, node))
-	mockTG.EnqueueCallback(41, allowedChatID, 101, tgUserID, false, "cb-chain-ok", "c:t:"+chainIDStr)
-	mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "answerCallbackQuery" && c.callbackID == "cb-chain-ok"
-	})
-	chAfterOK, err := st.GetChainByID(ctx, chain.ID)
-	require.NoError(t, err)
-	assert.True(t, chAfterOK.Enabled)
-
-	// 7. Alert firing -> Mute 1h callback -> muted_until persisted -> AlertEngine suppresses notifications.
-	node.Enabled = true
-	require.NoError(t, st.UpdateNode(ctx, node))
+	// 5. Alert firing -> Mute 1h callback (From.ID verified) -> muted_until persisted + audit_log -> AlertEngine suppresses notifications.
 	_, err = app.AlertEngine().Evaluate(ctx, []metrics.NodeSnapshot{{
 		NodeID: node.ID, NodeName: node.Name, Timestamp: clockFn().Unix(),
 		Reachable: true, XrayUp: true, TransitOK: true, IPHealthy: true, CPUPct: 95,
@@ -596,31 +430,24 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 	})
 	require.NotNil(t, firingAlertMsg.replyMarkup)
 
-	// Interactive Alerts menu (a:l:0) and Mute 1h (a:m:...) must both render the live firing alert.
-	mockTG.EnqueueCallback(49, allowedChatID, 101, tgUserID, false, "cb-alert-list", "a:l:0")
-	alertListEdit := mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "editMessageText" && strings.Contains(c.text, "Alert Rules") && strings.Contains(c.text, "Active Alerts (1)")
+	// /alerts command shows the live firing alert.
+	mockTG.EnqueueCommand(30, allowedChatID, tgUserID, "/alerts")
+	alertsMsg := mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
+		return c.method == "sendMessage" && strings.Contains(c.text, "Active Alerts") && strings.Contains(c.text, "High CPU")
 	})
-	assert.Contains(t, alertListEdit.text, "High CPU")
-	assert.Contains(t, alertListEdit.text, "node-eu")
-	assert.NotContains(t, alertListEdit.text, "No active firing alerts.")
+	assert.Contains(t, alertsMsg.text, "node-eu")
 
-	mockTG.EnqueueCallback(50, allowedChatID, 101, tgUserID, false, "cb-alert-mute", "a:m:"+strconv.FormatInt(rule.ID, 10)+":1h")
-	alertMuteEdit := mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "editMessageText" && strings.Contains(c.text, "muted until")
-	})
-	assert.Contains(t, alertMuteEdit.text, "Active Alerts (1)")
-	assert.Contains(t, alertMuteEdit.text, "High CPU")
-	assert.NotContains(t, alertMuteEdit.text, "No active firing alerts.")
+	// Mute 1h via alert inline button.
+	mockTG.EnqueueCallback(40, allowedChatID, 101, tgUserID, false, "cb-alert-mute", "a:m:"+strconv.FormatInt(rule.ID, 10)+":1h")
 	mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "answerCallbackQuery" && c.callbackID == "cb-alert-mute"
+		return c.method == "answerCallbackQuery" && c.callbackID == "cb-alert-mute" && strings.Contains(c.text, "muted for 1h")
 	})
 	mutedRule, err := st.GetAlertRuleByID(ctx, rule.ID)
 	require.NoError(t, err)
 	require.NotNil(t, mutedRule.MutedUntil)
 	assert.True(t, mutedRule.MutedUntil.After(clockFn()))
 
-	// Resolve via disabling rule while muted -> AlertEngine must NOT send notification while muted.
+	// Resolve while muted -> AlertEngine must NOT send [RESOLVED] notification while muted.
 	beforeNotifyCount := countSendMessagesContaining(mockTG.Calls(), "[RESOLVED]")
 	mutedRule.Enabled = false
 	require.NoError(t, st.UpdateAlertRule(ctx, mutedRule))
@@ -631,42 +458,32 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, beforeNotifyCount, countSendMessagesContaining(mockTG.Calls(), "[RESOLVED]"))
 
-	// 8. Verify audit_log entries for all 5 mutations with Telegram actor and zero secret tokens.
-	logs, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Actor: "telegram:" + strconv.FormatInt(tgUserID, 10), Limit: 50})
+	// Verify audit_log entry for alert_rule.mute with Telegram actor and zero bot token leakage.
+	logs, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Actor: "telegram:" + strconv.FormatInt(tgUserID, 10), Limit: 20})
 	require.NoError(t, err)
-	actions := make(map[string]store.AuditLog)
-	for _, l := range logs {
-		actions[l.Action] = l
-		assert.NotContains(t, l.MetaJSON, updatedSub.SubToken)
-		assert.NotContains(t, l.MetaJSON, tgToken)
-		assert.Contains(t, l.MetaJSON, `"source":"telegram"`)
-	}
-	for _, wantAction := range []string{
-		"subscription.update",
-		"subscription.reset_traffic",
-		"subscription.rotate_token",
-		"chain.update",
-		"alert_rule.mute",
-	} {
-		_, ok := actions[wantAction]
-		assert.True(t, ok, "expected audit_log entry for %s", wantAction)
-	}
+	require.NotEmpty(t, logs)
+	assert.Equal(t, "alert_rule.mute", logs[0].Action)
+	assert.Contains(t, logs[0].MetaJSON, `"source":"telegram"`)
+	assert.NotContains(t, logs[0].MetaJSON, tgToken)
 
-	// 9. Hot-reload Telegram settings and verify ControlProvider remains wired.
-	// Wait for the previous bot to acknowledge update 50 before reloading so the
-	// fresh bot instance (starting at offset 0) does not replay already-handled updates.
-	mockTG.WaitForOffset(t, 5*time.Second, 51)
+	// 6. Hot-reload Telegram settings and verify AlertMuter remains wired across reloads.
+	mockTG.WaitForOffset(t, 5*time.Second, 41)
+	allowedUsers := []int64{tgUserID}
 	_, err = app.settingsMgr.UpdateTelegramSettings(ctx, server.UpdateTelegramSettingsRequest{
 		Enabled:        true,
 		AllowedChatIDs: []int64{allowedChatID, secondChatID},
+		AllowedUserIDs: &allowedUsers,
 		APIBaseURL:     mockTG.srv.URL,
 	})
 	require.NoError(t, err)
 
-	mockTG.EnqueueCallback(60, secondChatID, 200, tgUserID, false, "cb-after-reload", "m:home")
+	mockTG.EnqueueCallback(50, secondChatID, 200, tgUserID, false, "cb-unmute-reload", "a:u:"+strconv.FormatInt(rule.ID, 10))
 	mockTG.WaitForCall(t, 5*time.Second, func(c tgInteractiveAPIRecord) bool {
-		return c.method == "editMessageText" && c.chatID == secondChatID && strings.Contains(c.text, "Cluster Overview")
+		return c.method == "answerCallbackQuery" && c.callbackID == "cb-unmute-reload" && strings.Contains(c.text, "unmuted")
 	})
+	reloadedRule, err := st.GetAlertRuleByID(ctx, rule.ID)
+	require.NoError(t, err)
+	assert.Nil(t, reloadedRule.MutedUntil)
 }
 
 func ptrTime(t time.Time) *time.Time {

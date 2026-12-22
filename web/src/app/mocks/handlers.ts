@@ -29,7 +29,6 @@ import {
   STORY_NOW,
 } from './fixtures';
 import { MOCK_QR_SVG } from './fixturesNodeDetail';
-import { MOCK_CLOUD_SERVERS, MOCK_CLOUD_SERVERS_BY_KIND } from './fixturesProviders';
 import { resetMockGatewayStore } from './gatewayStore';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 import { clusterHandlers } from './handlersCluster';
@@ -43,7 +42,7 @@ import {
 } from './handlersOps';
 import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
 import { resetMockIpStore } from './ipStore';
-import { listMockNodes, resetMockNodeStore } from './nodeStore';
+import { resetMockNodeStore } from './nodeStore';
 import { markAllEnabledMockNodesPending, resetMockPendingStore } from './pendingStore';
 import {
   createMockProvider,
@@ -215,33 +214,6 @@ const coreHandlers = [
   http.post('/api/v1/providers/:id/test', ({ params }) => {
     const res = testMockSavedProvider(parseId(params.id));
     return HttpResponse.json(res.data, { status: res.status });
-  }),
-  http.get('/api/v1/providers/:id/servers', ({ params }) => {
-    const id = parseId(params.id);
-    const prov = listMockProviders().find((p) => p.id === id);
-    if (!prov) return notFound('provider');
-    const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === prov.kind);
-    if (!desc?.capabilities.can_discover_servers) {
-      return HttpResponse.json(
-        { code: 'discovery_unsupported', error: 'provider does not support server discovery' },
-        { status: 400 },
-      );
-    }
-    const rawServers = MOCK_CLOUD_SERVERS[id] ?? MOCK_CLOUD_SERVERS_BY_KIND[prov.kind] ?? [];
-    const boundByServerId = new Map<string, { id: number; name: string }>();
-    for (const node of listMockNodes()) {
-      if (node.ip_provider_id !== id) continue;
-      const sid = (node.ip_provider_meta?.server_id ?? '').trim();
-      if (sid && !boundByServerId.has(sid)) {
-        boundByServerId.set(sid, { id: node.id, name: node.name });
-      }
-    }
-    return HttpResponse.json({
-      items: rawServers.map((srv) => {
-        const bound = boundByServerId.get(srv.id);
-        return bound ? { ...srv, bound_node_id: bound.id, bound_node_name: bound.name } : { ...srv };
-      }),
-    });
   }),
   http.delete('/api/v1/providers/:id', ({ params }) =>
     deleteMockProvider(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('provider'),

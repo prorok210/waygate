@@ -8,12 +8,11 @@ import {
 } from './addNode.schema';
 
 describe('addNode.schema (agent-first)', () => {
-  it('validates node name, agent_addr, and secret-free provider metadata', () => {
+  it('validates node name, agent_addr, and secret-free DNS provider metadata', () => {
     const bad = addNodeFormSchema.safeParse({
       ...ADD_NODE_DEFAULT_VALUES,
       name: 'bad node!',
       agentAddr: '0.0.0.0:9223',
-      ipProviderMeta: { api_token: 'secret-value' },
       dnsProviderMeta: { zone: 'Bearer secret-token' },
     });
 
@@ -22,8 +21,19 @@ describe('addNode.schema (agent-first)', () => {
       const byField = Object.fromEntries(bad.error.issues.map((i) => [i.path[0], i.message]));
       expect(byField.name).toMatch(/only contain letters/i);
       expect(byField.agentAddr).toMatch(/cannot be wildcard/i);
-      expect(byField.ipProviderMeta).toMatch(/appears secret-bearing/i);
       expect(byField.dnsProviderMeta).toMatch(/credential or URI secret/i);
+    }
+
+    const secretKey = addNodeFormSchema.safeParse({
+      ...ADD_NODE_DEFAULT_VALUES,
+      name: 'edge-eu-01',
+      agentAddr: '10.250.0.11:9223',
+      dnsProviderMeta: { api_token: 'secret-value' },
+    });
+    expect(secretKey.success).toBe(false);
+    if (!secretKey.success) {
+      const byField = Object.fromEntries(secretKey.error.issues.map((i) => [i.path[0], i.message]));
+      expect(byField.dnsProviderMeta).toMatch(/appears secret-bearing/i);
     }
   });
 
@@ -49,7 +59,7 @@ describe('addNode.schema (agent-first)', () => {
     }
   });
 
-  it('attaches optional network endpoints and provider IDs/metadata cleanly', () => {
+  it('attaches optional network endpoints and DNS provider ID/metadata cleanly', () => {
     const values = {
       ...ADD_NODE_DEFAULT_VALUES,
       name: 'edge-eu-01',
@@ -60,9 +70,7 @@ describe('addNode.schema (agent-first)', () => {
       publicIpv4: '198.51.100.11',
       publicIpv6: '2001:db8::11',
       enabled: false,
-      ipProviderId: '5',
       dnsProviderId: '9',
-      ipProviderMeta: { server_id: '101' },
       dnsProviderMeta: { zone_id: 'z-1' },
     };
     const parsed = addNodeFormSchema.safeParse(values);
@@ -78,9 +86,7 @@ describe('addNode.schema (agent-first)', () => {
         public_ipv4: '198.51.100.11',
         public_ipv6: '2001:db8::11',
         enabled: false,
-        ip_provider_id: 5,
         dns_provider_id: 9,
-        ip_provider_meta: { server_id: '101' },
         dns_provider_meta: { zone_id: 'z-1' },
       });
     }
@@ -95,10 +101,8 @@ describe('addNode.schema (agent-first)', () => {
       publicIpv4: '198.51.100.51',
       publicIpv6: '2001:db8::51',
       enabled: false,
-      ipProviderId: '1',
-      ipProviderMeta: { server_id: '100401', empty: '   ' },
       dnsProviderId: '3',
-      dnsProviderMeta: { zone_id: 'z-1', record_name: 'fi1.example.com', proxied: 'true' },
+      dnsProviderMeta: { zone_id: 'z-1', record_name: 'fi1.example.com', proxied: 'true', empty: '   ' },
     };
 
     expect(buildCreateJoinTokenPayload(values)).toEqual({
@@ -108,20 +112,17 @@ describe('addNode.schema (agent-first)', () => {
       public_ipv4: '198.51.100.51',
       public_ipv6: '2001:db8::51',
       enabled: false,
-      ip_provider_id: 1,
-      ip_provider_meta: { server_id: '100401' },
       dns_provider_id: 3,
       dns_provider_meta: { zone_id: 'z-1', record_name: 'fi1.example.com', proxied: 'true' },
     });
 
     const summary = buildNodePresetSummaryEntries(values, {
-      ipProviderName: 'hetzner-prod',
-      matchedServerName: 'edge-fi-05-vm',
       dnsProviderName: 'cf-dns',
     });
     expect(summary).toEqual([
       { kind: 'label', value: 'Finland' },
-      { kind: 'vmServer', value: 'hetzner-prod', secondary: 'edge-fi-05-vm' },
+      { kind: 'ipv4', value: '198.51.100.51' },
+      { kind: 'ipv6', value: '2001:db8::51' },
       { kind: 'dnsRecord', value: 'fi1.example.com' },
       { kind: 'disabled' },
     ]);

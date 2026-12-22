@@ -35,11 +35,8 @@ export function NodeOverviewTab({
   onRefreshHostInfo,
 }: NodeOverviewTabProps) {
   const { t } = useI18n();
-  const { node, latest_metrics, xray_status, chains, ip_provider, dns_provider } = detail;
-  const boundProviders = [ip_provider, dns_provider].filter(
-    (p, idx, arr): p is NonNullable<typeof p> =>
-      Boolean(p) && arr.findIndex((other) => other?.id === p?.id) === idx,
-  );
+  const { node, latest_metrics, xray_status, chains, dns_provider } = detail;
+  const boundProviders = dns_provider ? [dns_provider] : [];
 
   const coreConfigured = isNodeCoreConfigured(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);

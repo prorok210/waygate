@@ -9,7 +9,7 @@ Shared guidelines for working on Waygate. Before modifying domain-specific code,
 
 Waygate is a self-hosted management system for multi-hop VPN and proxy infrastructure:
 
-- **Control Plane (`waygated`)** — manages nodes, multi-hop routing chains (`1..16` hops), users, multi-format subscriptions (VLESS, sing-box, Clash/Mihomo, Xray JSON, HTML portal with QR), Managed Subscription Mirrors, external gateways, telemetry, alerts, Telegram notifications/bot, and DNS sync. *(Legacy VM providers, automated IP rotation, and external stdio plugins are deprecated and scheduled for removal in favor of host-native IP auto-detection.)*
+- **Control Plane (`waygated`)** — manages nodes (with host-native IPv4/IPv6 auto-detection & drift reporting), multi-hop routing chains (`1..16` hops), users, multi-format subscriptions (VLESS, sing-box, Clash/Mihomo, Xray JSON, HTML portal with QR), Managed Subscription Mirrors, external gateways, telemetry, alerts, read-only Telegram notifications/bot, IP health checks, and Cloudflare DNS sync (A/AAAA + ACME DNS-01 TXT).
 - **Node Agent (`waygate-agent`)** — lightweight per-node daemon communicating over HTTP/JSON TLS 1.3 mTLS (outbound reverse tunnel or direct mode), validating and supervising modular proxy cores (**Xray**, **sing-box**, **HAProxy**, or agent-first `none`), serving managed subscription mirrors, running route probes, and collecting host metrics.
 - **Web UI (`web/`)** — administrative SPA console (EN / RU) for cluster operations, nodes, chains, gateways, users, subscriptions, mirrors, alerts, settings, and audit logging.
 
@@ -17,10 +17,10 @@ Waygate is a self-hosted management system for multi-hop VPN and proxy infrastru
 
 ## Repository Layout
 
-- `cmd/` — binary entrypoints (`waygated`, `waygate-agent`, and deprecated `waygate-provider-example`) and composition root.
+- `cmd/` — binary entrypoints (`waygated`, `waygate-agent`) and composition root.
 - `internal/` — Go backend domain logic and services. See [`internal/AGENTS.md`](internal/AGENTS.md).
 - `web/` — React + TypeScript SPA, design tokens, Storybook, MSW mocks, visual UI verifier, and Playwright E2E suite. See [`web/AGENTS.md`](web/AGENTS.md).
-- `docs/` — [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`API.md`](docs/API.md), [`openapi.yaml`](docs/openapi.yaml), and [`PROVIDER_PLUGINS.md`](docs/PROVIDER_PLUGINS.md).
+- `docs/` — [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`API.md`](docs/API.md), and [`openapi.yaml`](docs/openapi.yaml).
 - `configs/` — reference configuration examples (SSOT, validated by AST tests).
 - `deploy/` — hardened systemd units (`systemd/`), cloud-init node template (`cloud-init/`), packaging scripts (`packaging/`), and multi-arch Dockerfiles (`docker/`).
 - `scripts/` — helper and gate scripts (`install-agent.sh`, `pre-commit.sh`, `docs-check.sh`).

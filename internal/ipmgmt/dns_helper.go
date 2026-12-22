@@ -250,3 +250,21 @@ func rollbackPartialDNSChanges(ctx context.Context, dnsProv DNSProvider, default
 	}
 	return allOK
 }
+
+func buildDNSRestoreRecord(ch DNSRecordChange) DNSRecord {
+	if ch.Created {
+		return DNSRecord{
+			Type:   ch.Type,
+			Name:   ch.Name,
+			Delete: true,
+		}
+	}
+	prevProxied := ch.PreviousProxied
+	return DNSRecord{
+		Type:    ch.Type,
+		Name:    ch.Name,
+		Content: ch.PreviousContent,
+		TTL:     ch.PreviousTTL,
+		Proxied: &prevProxied,
+	}
+}

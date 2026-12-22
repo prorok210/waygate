@@ -56,8 +56,6 @@ export const nodesAddDrawerReverseEn = {
   reversePresetAppliedNote: 'Applied automatically when the node enrolls:',
   reversePresetHostLabel: 'Label: {{label}}',
   reversePresetDomain: 'Domain: {{domain}}',
-  reversePresetVm: 'VM: {{provider}}',
-  reversePresetVmWithServer: 'VM: {{provider}} ({{server}})',
   reversePresetDns: 'DNS: {{provider}}',
   reversePresetDnsWithRecord: 'DNS: {{record}}',
   reversePresetDisabled: 'Disabled on creation',

@@ -1,32 +1,72 @@
-import type { IPCheckDTO, IPRotationDTO, NodeBoundProviderDTO, NodeDTO } from '@/api/types';
-import { Button, InlineAlertBanner, Probe, Refresh, StatusBadge } from '@/common/ui';
+import { useState } from 'react';
+import type { IPCheckDTO, NodeDTO } from '@/api/types';
+import { formatUtcTimestamp } from '@/common/format';
+import { Button, EditIcon, Probe, Refresh, StatusBadge, Switch } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface NodeIPStatusCardProps {
   node: NodeDTO;
-  ipProvider: NodeBoundProviderDTO | null;
-  dnsProvider?: NodeBoundProviderDTO | null;
   latestIpv4Check: IPCheckDTO | null;
   latestIpv6Check: IPCheckDTO | null;
-  activeRotation: IPRotationDTO | null;
   runCheckPending: boolean;
+  applyDetectedPending?: boolean;
+  canSyncDnsAfterApply?: boolean;
+  syncDnsReadyAfterApply?: boolean;
+  syncDnsDisabledReason?: string;
   embedded?: boolean;
   onRunCheck: () => void;
-  onOpenChangeIp: () => void;
+  onEditIp?: () => void;
+  onApplyDetectedIp?: (syncDnsAfter: boolean) => void;
 }
 
 export function NodeIPStatusCard({
   node,
-  ipProvider,
   latestIpv4Check,
   latestIpv6Check,
-  activeRotation,
   runCheckPending,
+  applyDetectedPending = false,
+  canSyncDnsAfterApply = false,
+  syncDnsReadyAfterApply = false,
+  syncDnsDisabledReason,
   embedded = false,
   onRunCheck,
-  onOpenChangeIp,
+  onEditIp,
+  onApplyDetectedIp,
 }: NodeIPStatusCardProps) {
   const { t } = useI18n();
+  const [syncDnsAfterApply, setSyncDnsAfterApply] = useState(true);
+
+  const hasIpv4Drift = Boolean(node.ipv4_drift && node.detected_ipv4);
+  const hasIpv6Drift = Boolean(node.ipv6_drift && node.detected_ipv6);
+  const hasDrift = hasIpv4Drift || hasIpv6Drift;
+  const hasAnyDetected = Boolean(node.detected_ipv4 || node.detected_ipv6);
+
+  const sourceLabel =
+    node.detected_ip_source === 'host_interface'
+      ? t('nodes.ipTab.detectedSourceHostInterface')
+      : node.detected_ip_source === 'tunnel_peer'
+        ? t('nodes.ipTab.detectedSourceTunnelPeer')
+        : null;
+
+  const driftDiffs: string[] = [];
+  if (hasIpv4Drift) {
+    driftDiffs.push(
+      t('nodes.ipTab.driftDeltaLine', {
+        family: 'IPv4',
+        configured: node.public_ipv4 || '—',
+        detected: node.detected_ipv4 ?? '',
+      }),
+    );
+  }
+  if (hasIpv6Drift) {
+    driftDiffs.push(
+      t('nodes.ipTab.driftDeltaLine', {
+        family: 'IPv6',
+        configured: node.public_ipv6 || '—',
+        detected: node.detected_ipv6 ?? '',
+      }),
+    );
+  }
 
   const renderCheckPill = (check: IPCheckDTO | null) => {
     if (!check) {
@@ -43,13 +83,57 @@ export function NodeIPStatusCard({
     );
   };
 
-  const automationBadge = ipProvider?.capabilities.can_rotate_ip ? (
-    <StatusBadge variant="in_sync" label={t('nodes.ipTab.capAutoRotate')} size="sm" />
-  ) : ipProvider?.capabilities.can_allocate_ip ? (
-    <StatusBadge variant="in_sync" label={t('nodes.ipTab.capAutoAllocate')} size="sm" />
+  const detectionStatusBadge = hasDrift ? (
+    <StatusBadge variant="drifted" label={t('nodes.ipTab.hostIpDriftBadge')} size="sm" />
+  ) : hasAnyDetected ? (
+    <StatusBadge variant="in_sync" label={t('nodes.ipTab.hostIpInSyncBadge')} size="sm" />
   ) : (
-    <StatusBadge variant="muted" label={t('nodes.ipTab.capManualStaged')} size="sm" />
+    <StatusBadge variant="muted" label={t('nodes.ipTab.hostIpNotDetectedBadge')} size="sm" />
   );
+
+  const renderFamilyCard = (params: {
+    family: 'ipv4' | 'ipv6';
+    label: string;
+    configured: string;
+    detected?: string;
+    drifted: boolean;
+    check: IPCheckDTO | null;
+  }) => {
+    const { family, label, configured, detected, drifted, check } = params;
+    return (
+      <div
+        data-testid={`node-ip-card-${family}`}
+        className="flex flex-col gap-2 rounded-md border border-line-hairline bg-input/60 px-3.5 py-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="type-header text-fg-muted">{label}</span>
+          {renderCheckPill(check)}
+        </div>
+
+        <span translate="no" className="type-mono-sm truncate font-medium text-fg">
+          {configured || '—'}
+        </span>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider/70 pt-2">
+          <span className="type-meta text-fg-muted">
+            {t('nodes.ipTab.detectedLabel')}:{' '}
+            <span translate="no" className="type-mono-sm text-fg-secondary">
+              {detected || '—'}
+            </span>
+          </span>
+          {detected ? (
+            <StatusBadge
+              variant={drifted ? 'drifted' : 'in_sync'}
+              label={drifted ? t('nodes.ipTab.ipFamilyDrifted') : t('nodes.ipTab.ipFamilyMatches')}
+              size="sm"
+            />
+          ) : null}
+        </div>
+      </div>
+    );
+  };
+
+  const effectiveSyncDns = canSyncDnsAfterApply && syncDnsReadyAfterApply && syncDnsAfterApply;
 
   return (
     <section
@@ -63,7 +147,7 @@ export function NodeIPStatusCard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <h3 className="type-heading text-fg">{t('nodes.ipTab.ipEndpointsTitle')}</h3>
-          {automationBadge}
+          {detectionStatusBadge}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -76,48 +160,106 @@ export function NodeIPStatusCard({
           >
             {t('nodes.ipTab.runIpCheck')}
           </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<Refresh size={14} />}
-            disabled={Boolean(activeRotation)}
-            title={
-              activeRotation ? t('nodes.ipTab.changeIpLockedHint', { id: activeRotation.id }) : undefined
-            }
-            onClick={onOpenChangeIp}
-          >
-            {t('nodes.ipTab.changeIp')}
-          </Button>
+          {onEditIp ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<EditIcon size={14} />}
+              data-testid="node-edit-ip-btn"
+              onClick={onEditIp}
+            >
+              {t('nodes.ipTab.editIp')}
+            </Button>
+          ) : null}
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="flex items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/60 px-3.5 py-2.5">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="type-header text-fg-muted">{t('nodes.header.ipv4Label')}</span>
-            <span translate="no" className="type-mono-sm truncate text-fg">
-              {node.public_ipv4 || '—'}
-            </span>
-          </div>
-          {renderCheckPill(latestIpv4Check)}
-        </div>
-
-        <div className="flex items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/60 px-3.5 py-2.5">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="type-header text-fg-muted">{t('nodes.header.ipv6Label')}</span>
-            <span translate="no" className="type-mono-sm truncate text-fg">
-              {node.public_ipv6 || '—'}
-            </span>
-          </div>
-          {renderCheckPill(latestIpv6Check)}
-        </div>
+        {renderFamilyCard({
+          family: 'ipv4',
+          label: t('nodes.header.ipv4Label'),
+          configured: node.public_ipv4,
+          detected: node.detected_ipv4,
+          drifted: hasIpv4Drift,
+          check: latestIpv4Check,
+        })}
+        {renderFamilyCard({
+          family: 'ipv6',
+          label: t('nodes.header.ipv6Label'),
+          configured: node.public_ipv6,
+          detected: node.detected_ipv6,
+          drifted: hasIpv6Drift,
+          check: latestIpv6Check,
+        })}
       </div>
 
-      {activeRotation ? (
-        <InlineAlertBanner
-          severity="warning"
-          message={t('nodes.ipTab.activeRotationBanner', { id: activeRotation.id })}
-        />
+      {sourceLabel || node.detected_ip_at ? (
+        <div
+          data-testid="host-ip-detection-meta"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.75rem] text-fg-muted"
+        >
+          {sourceLabel ? <span>{t('nodes.ipTab.detectedViaSource', { source: sourceLabel })}</span> : null}
+          {sourceLabel && node.detected_ip_at ? <span aria-hidden="true">·</span> : null}
+          {node.detected_ip_at ? (
+            <span className="type-mono-sm text-fg-secondary">{formatUtcTimestamp(node.detected_ip_at)}</span>
+          ) : null}
+        </div>
+      ) : null}
+
+      {hasDrift && onApplyDetectedIp ? (
+        <div
+          data-testid="host-ip-drift-banner"
+          role="status"
+          className="flex flex-col gap-3 rounded-md border border-warn/40 bg-warn-tint/30 p-3.5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="type-table font-semibold text-fg">{t('nodes.ipTab.driftBannerTitle')}</span>
+              <p className="type-meta text-fg-secondary">{t('nodes.ipTab.driftBannerDescription')}</p>
+              <div className="mt-1 flex flex-col gap-0.5">
+                {driftDiffs.map((line) => (
+                  <span key={line} translate="no" className="type-mono-sm text-warn">
+                    {line}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              leftIcon={<Refresh size={14} />}
+              loading={applyDetectedPending}
+              data-testid="apply-detected-ip-btn"
+              onClick={() => onApplyDetectedIp(effectiveSyncDns)}
+            >
+              {t('nodes.ipTab.applyDetectedIp')}
+            </Button>
+          </div>
+
+          {canSyncDnsAfterApply ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-warn/25 pt-2.5">
+              <label
+                htmlFor="apply-detected-ip-sync-dns"
+                className="flex cursor-pointer items-center gap-2 text-[0.8125rem] text-fg select-none"
+                title={!syncDnsReadyAfterApply ? syncDnsDisabledReason : undefined}
+              >
+                <Switch
+                  id="apply-detected-ip-sync-dns"
+                  aria-label={t('nodes.ipTab.syncDnsAfterApply')}
+                  checked={effectiveSyncDns}
+                  disabled={!syncDnsReadyAfterApply || applyDetectedPending}
+                  onCheckedChange={setSyncDnsAfterApply}
+                />
+                <span>{t('nodes.ipTab.syncDnsAfterApply')}</span>
+              </label>
+              {!syncDnsReadyAfterApply && syncDnsDisabledReason ? (
+                <span className="type-meta text-fg-muted">{syncDnsDisabledReason}</span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );

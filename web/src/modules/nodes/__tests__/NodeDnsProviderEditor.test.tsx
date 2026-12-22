@@ -29,12 +29,8 @@ const CF_DESCRIPTOR: ProviderDescriptorDTO = {
   source: 'builtin',
   description: 'Cloudflare DNS',
   capabilities: {
-    can_allocate_ip: false,
     can_manage_dns: true,
-    can_reboot_server: false,
-    can_rotate_ip: false,
-    can_discover_servers: false,
-    requires_manual_ip: false,
+    can_manage_txt: true,
   },
   fields: [],
   node_fields: [
@@ -121,7 +117,7 @@ describe('NodeDnsProviderEditor', () => {
       ...CF_DESCRIPTOR,
       kind: 'powerdns',
       display_name: 'PowerDNS',
-      source: 'plugin',
+      source: 'builtin',
       node_fields: [],
     };
     const { wrapper } = renderWithProviders(<Harness provider={customProv} descriptor={customDesc} />);

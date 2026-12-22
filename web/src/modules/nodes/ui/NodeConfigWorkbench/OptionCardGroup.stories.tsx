@@ -18,7 +18,7 @@ const SPLIT_OPTIONS = [
   {
     value: 'node',
     label: 'Managed cluster node',
-    description: 'Cluster node that follows IP rotations automatically',
+    description: 'Cluster node that follows public IP updates automatically',
   },
 ] as const;
 

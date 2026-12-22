@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import type {
   AlertEventListResponse,
   AuditListResponse,
-  IPRotationListResponse,
+  NodeDTO,
   SubscriptionPreviewDTO,
 } from '../../src/api/types';
 import {
@@ -11,7 +11,6 @@ import {
   buildHaproxyNodePayload,
   RFC_NODES,
   RFC_PROBE_URL,
-  RFC_ROTATION_TARGETS,
   uniqueSuffix,
 } from '../fixtures/test-data';
 import {
@@ -314,28 +313,28 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
     });
   });
 
-  test.describe('Cluster B: Provider + Node -> Edit -> IP Check / Rotation -> ActiveRotationChip', () => {
+  test.describe('Cluster B: DNS Provider + Node -> Edit -> IP Check & Host IP Auto-Detection / Drift', () => {
     test.beforeEach(async ({ resetState }) => {
       await resetState();
     });
 
-    test('T3-06: Provider + Node binding -> S13 EditProviderDrawer Secret Rotation -> S05 IP tab', async ({
+    test('T3-06: DNS Provider + Node binding -> S13 EditProviderDrawer Secret Rotation -> S05 IP & DNS tab', async ({
       api,
       harness,
       page,
     }) => {
-      const legacySecret = 'synthetic-hetzner-v1-secret';
-      const rotatedSecret = 'synthetic-hetzner-v2-secret';
+      const legacySecret = 'example-cf-token-v1';
+      const rotatedSecret = 'example-cf-token-v2';
       const provider = await apiSeed.createProvider(api, {
-        name: uniqueSuffix('hetzner-v1'),
-        kind: 'hetzner',
-        config: { api_token: legacySecret, ip_type: 'primary' },
+        name: uniqueSuffix('cf-v1'),
+        kind: 'cloudflare',
+        config: { api_token: legacySecret },
       });
       const node = await apiSeed.createNode(api, harness.agentAddr, {
         name: uniqueSuffix('node-prov'),
-        ip_provider_id: provider.id,
+        dns_provider_id: provider.id,
       });
-      const updatedProvName = uniqueSuffix('hetzner-v2');
+      const updatedProvName = uniqueSuffix('cf-v2');
 
       await injectSessionCookies(page, api);
       await page.goto('/providers');
@@ -410,71 +409,69 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page).toHaveURL(/\/nodes/);
     });
 
-    test('T3-08: Staged IP Rotation -> ActiveRotationChip -> offline 409 NetProber gate & rollback guard', async ({
+    test('T3-08: Host-native IP auto-fill when unspecified -> drift detection on IP change -> one-click Apply & Edit IP drawer', async ({
       api,
       harness,
+      mockAgent,
       page,
     }) => {
-      const ipProvider = await apiSeed.createProvider(api, {
-        name: uniqueSuffix('ip-prov'),
-        kind: 'sprintbox',
-      });
-      const dnsProvider = await apiSeed.createProvider(api, {
-        name: uniqueSuffix('dns-prov'),
-        kind: 'cloudflare',
-        config: {
-          api_token: 'synthetic-cf-token-e2e',
-          zone_id: '0123456789abcdef0123456789abcdef',
-        },
-      });
+      await mockAgent.setOptions({ detectedIpv4: '198.51.100.44' });
       const node = await apiSeed.createNode(api, harness.agentAddr, {
-        name: uniqueSuffix('node-rot'),
-        public_ipv4: '198.51.100.10',
-        ip_provider_id: ipProvider.id,
-        dns_provider_id: dnsProvider.id,
+        name: uniqueSuffix('node-autofill'),
+        public_ipv4: '',
+        public_ipv6: '',
       });
+
+      // Control plane auto-fills empty public_ipv4 from agent /health without flagging drift.
+      await expect
+        .poll(
+          async () => {
+            const detail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
+            return detail.node.public_ipv4 === '198.51.100.44' && !detail.node.ipv4_drift;
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+
+      // Simulate host IP change -> waygated preserves configured IP and flags drift.
+      await mockAgent.setOptions({ detectedIpv4: '203.0.113.44' });
+      await expect
+        .poll(
+          async () => {
+            const detail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
+            return detail.node.ipv4_drift && detail.node.detected_ipv4 === '203.0.113.44';
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(true);
 
       await injectSessionCookies(page, api);
       await page.goto(`/nodes/${node.id}?tab=ip`);
 
-      await page.getByRole('button', { name: 'Change IP', exact: true }).click();
-      // Sprintbox uses manual IP input (can_allocate_ip=false), so Change IP opens directly in manual mode.
-      await expect(page.locator('#change-ip-new-ipv4')).toBeVisible();
-      await page.locator('#change-ip-domain').fill('edge.example.com');
-      await page.locator('#change-ip-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
-      await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
+      await expect(page.getByTestId('host-ip-drift-banner')).toContainText('198.51.100.44 → 203.0.113.44');
+      await page.getByTestId('apply-detected-ip-btn').click();
+      await expectToast(page, 'Detected IP applied');
+      await expect(page.getByText('Host IP in sync')).toBeVisible();
 
-      const headerChip = page.locator(`header a[href^="/nodes/${node.id}?tab=ip"]`);
-      await expect(headerChip).toBeVisible();
-      await expect(headerChip).toHaveAttribute('href', /rotation=\d+/);
-      await expect(headerChip).toContainText('Planned');
-
-      // Offline NetProber gate fails with 409 ErrGateFailed; state stays planned; rollback unavailable
-      await page.getByRole('button', { name: 'Run Pre-Cutover Gate' }).click();
-      await expect(page.getByText('Pre-cutover gate failed').first()).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Rollback Rotation' })).toHaveCount(0);
-
-      await page.getByRole('button', { name: 'Inspect Plan & Rollback JSON' }).click();
-      await expect(page.getByText('Plan Snapshot')).toBeVisible();
-      await expect(page.getByText('Rollback Snapshot')).toBeVisible();
-
-      const rotations = await api.get<IPRotationListResponse>(`/api/v1/ip/rotations?node_id=${node.id}`);
-      expect(rotations.items[0]?.state).toBe('planned');
-      expect(rotations.items[0]?.error).toBeTruthy();
+      // Edit IP button opens EditNodeDrawer for manual IP editing.
+      await page.getByTestId('node-edit-ip-btn').click();
+      const editDialog = page.getByRole('dialog');
+      await expect(editDialog.getByLabel(/Public IPv4/i)).toHaveValue('203.0.113.44');
+      await editDialog.getByRole('button', { name: 'Cancel' }).click();
     });
 
-    test('T3-09: Provider delete bound-node warning -> Node unbind (S05) -> Provider cleanup (S13)', async ({
+    test('T3-09: DNS provider delete bound-node warning -> Node unbind (S05) -> Provider cleanup (S13)', async ({
       api,
       harness,
       page,
     }) => {
       const provider = await apiSeed.createProvider(api, {
         name: uniqueSuffix('prov-unbind'),
-        kind: 'sprintbox',
+        kind: 'cloudflare',
       });
       const node = await apiSeed.createNode(api, harness.agentAddr, {
         name: uniqueSuffix('node-unbind'),
-        ip_provider_id: provider.id,
+        dns_provider_id: provider.id,
       });
 
       await injectSessionCookies(page, api);
@@ -491,13 +488,13 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       await page.goto(`/nodes/${node.id}?tab=ip`);
       await page.getByTestId('node-providers-edit-btn').click();
-      await page.getByTestId('node-detail-providers-unbind-vm-provider').click();
+      await page.getByTestId('node-detail-providers-unbind-dns-provider').click();
       await page.getByTestId('node-providers-save-btn').click();
-      await expectToast(page, 'Provider bindings updated');
+      await expectToast(page, 'DNS provider binding updated');
 
       await page.reload();
       await expect(page.getByTestId('node-providers-card')).toContainText(
-        'No providers bound to this node yet.',
+        'No DNS provider bound to this node yet.',
       );
 
       await page.goto('/providers');

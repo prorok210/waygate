@@ -9,12 +9,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"mime/multipart"
 	"net"
 	"net/http"
 	"net/netip"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,9 +28,8 @@ const (
 	DefaultErrorBackoff = 2 * time.Second
 	MaxPollTimeout      = 60 * time.Second
 
-	maxSendResponseBytes   = 1 << 20  // 1 MiB
-	maxPollResponseBytes   = 4 << 20  // 4 MiB
-	maxTelegramPhotoBytes  = 10 << 20 // 10 MiB
+	maxSendResponseBytes   = 1 << 20 // 1 MiB
+	maxPollResponseBytes   = 4 << 20 // 4 MiB
 	maxCallbackAnswerRunes = 200
 )
 
@@ -41,7 +38,8 @@ var ErrNoAllowedChats = errors.New("telegram: no allowed chat IDs configured")
 
 var _ metrics.Notifier = (*TelegramBot)(nil)
 
-// TelegramBot is a pure-Go Telegram Bot API alert notifier and interactive control handler.
+// TelegramBot is a pure-Go Telegram Bot API alert notifier and read-only status bot
+// with From.ID-verified alert muting.
 type TelegramBot struct {
 	token           string
 	baseURL         string
@@ -49,10 +47,9 @@ type TelegramBot struct {
 	allowedChats    map[int64]struct{}
 	allowedChatList []int64
 	allowedUsers    map[int64]struct{}
-	allowMutations  bool
 	status          StatusProvider
-	controlMu       sync.RWMutex
-	control         ControlProvider
+	muterMu         sync.RWMutex
+	alertMuter      AlertMuter
 	pollTimeoutSec  int
 	errorBackoff    time.Duration
 	onError         func(error)
@@ -127,9 +124,8 @@ func NewTelegramBot(cfg TelegramConfig, status StatusProvider) (*TelegramBot, er
 		allowedChats:    allowedSet,
 		allowedChatList: allowedList,
 		allowedUsers:    allowedUsers,
-		allowMutations:  cfg.AllowMutations,
 		status:          status,
-		control:         cfg.Control,
+		alertMuter:      cfg.AlertMuter,
 		pollTimeoutSec:  pollSec,
 		errorBackoff:    cfg.ErrorBackoff,
 		onError:         cfg.OnError,
@@ -146,30 +142,23 @@ func NewTelegramBot(cfg TelegramConfig, status StatusProvider) (*TelegramBot, er
 	}, nil
 }
 
-// SetControlProvider attaches or replaces the interactive control-plane provider thread-safely.
-func (b *TelegramBot) SetControlProvider(p ControlProvider) {
+// SetAlertMuter attaches or replaces the alert mute handler thread-safely.
+func (b *TelegramBot) SetAlertMuter(m AlertMuter) {
 	if b == nil {
 		return
 	}
-	b.controlMu.Lock()
-	b.control = p
-	b.controlMu.Unlock()
+	b.muterMu.Lock()
+	b.alertMuter = m
+	b.muterMu.Unlock()
 }
 
-func (b *TelegramBot) getControlProvider() ControlProvider {
+func (b *TelegramBot) getAlertMuter() AlertMuter {
 	if b == nil {
 		return nil
 	}
-	b.controlMu.RLock()
-	defer b.controlMu.RUnlock()
-	return b.control
-}
-
-func (b *TelegramBot) getStatusProvider() StatusProvider {
-	if b == nil {
-		return nil
-	}
-	return b.status
+	b.muterMu.RLock()
+	defer b.muterMu.RUnlock()
+	return b.alertMuter
 }
 
 // String redacts the bot token so formatting TelegramBot never leaks secrets.
@@ -206,7 +195,8 @@ func (b *TelegramBot) IsAllowedChat(chatID int64) bool {
 }
 
 // IsAllowedUser reports whether sender is authorized when allowed_user_ids is configured.
-// When no user allowlist is configured, all non-bot senders in an allowed chat are permitted.
+// When no user allowlist is configured, all non-bot senders in an allowed chat are permitted
+// for read-only commands.
 func (b *TelegramBot) IsAllowedUser(from *User) bool {
 	if len(b.allowedUsers) == 0 {
 		return true
@@ -235,21 +225,23 @@ func buildAllowedUsersSet(ids []int64) (map[int64]struct{}, error) {
 const testNotificationHTML = "<b>Waygate</b>\nTest notification: Telegram alerts are configured and reachable."
 
 // SendAlert formats event as escaped HTML and delivers it to every allowed chat.
-// Firing alerts with a valid RuleID include inline Mute buttons only when AllowMutations is enabled.
+// Firing rule alerts include inline Mute buttons when AlertMuter is configured and the chat
+// is eligible for From.ID-verified alert muting.
 func (b *TelegramBot) SendAlert(ctx context.Context, event metrics.AlertEvent) error {
 	if len(b.allowedChatList) == 0 {
 		return ErrNoAllowedChats
 	}
 	text := FormatAlert(event)
-	var markup *InlineKeyboardMarkup
-	if event.State == metrics.AlertStateFiring && event.RuleID > 0 {
-		markup = alertFiringKeyboard(event.RuleID, b.allowMutations)
-	}
+	hasMuter := b.getAlertMuter() != nil
 	var errs []error
 	for _, chatID := range b.allowedChatList {
 		if err := ctx.Err(); err != nil {
 			errs = append(errs, sanitizeError("sendMessage", err, b.token))
 			break
+		}
+		var markup *InlineKeyboardMarkup
+		if hasMuter && event.State == metrics.AlertStateFiring && event.RuleID > 0 && b.canChatMuteAlerts(chatID) {
+			markup = alertFiringKeyboard(event.RuleID)
 		}
 		if err := b.SendMessageWithKeyboard(ctx, chatID, text, markup); err != nil {
 			errs = append(errs, err)
@@ -306,47 +298,21 @@ func (b *TelegramBot) SendMessageWithKeyboard(ctx context.Context, chatID int64,
 	return b.callJSONCheckOK(ctx, b.apiClient, "sendMessage", payload)
 }
 
-// EditMessageText updates an existing message's HTML text and inline keyboard if chatID is allowed.
+// EditMessageReplyMarkup updates an existing message's inline keyboard if chatID is allowed.
 // Telegram's benign "message is not modified" 400 response is treated as nil.
-func (b *TelegramBot) EditMessageText(ctx context.Context, chatID, messageID int64, htmlText string, markup *InlineKeyboardMarkup) error {
+func (b *TelegramBot) EditMessageReplyMarkup(ctx context.Context, chatID, messageID int64, markup *InlineKeyboardMarkup) error {
 	if !b.IsAllowedChat(chatID) {
-		return fmt.Errorf("telegram editMessageText: chat %d is not in allowed chat list", chatID)
+		return fmt.Errorf("telegram editMessageReplyMarkup: chat %d is not in allowed chat list", chatID)
 	}
 	if messageID <= 0 {
-		return errors.New("telegram editMessageText: message_id must be positive")
+		return errors.New("telegram editMessageReplyMarkup: message_id must be positive")
 	}
-	payload := editMessageTextRequest{
-		ChatID:                chatID,
-		MessageID:             messageID,
-		Text:                  fitMessageHTML(htmlText, maxTelegramMessageRunes),
-		ParseMode:             "HTML",
-		DisableWebPagePreview: true,
-		ReplyMarkup:           markup,
-	}
-	err := b.callJSONCheckOK(ctx, b.apiClient, "editMessageText", payload)
-	if isMessageNotModifiedError(err) {
-		return nil
-	}
-	return err
-}
-
-// EditMessageCaption updates an existing photo message's HTML caption and inline keyboard if chatID is allowed.
-// Telegram's benign "message is not modified" 400 response is treated as nil.
-func (b *TelegramBot) EditMessageCaption(ctx context.Context, chatID, messageID int64, captionHTML string, markup *InlineKeyboardMarkup) error {
-	if !b.IsAllowedChat(chatID) {
-		return fmt.Errorf("telegram editMessageCaption: chat %d is not in allowed chat list", chatID)
-	}
-	if messageID <= 0 {
-		return errors.New("telegram editMessageCaption: message_id must be positive")
-	}
-	payload := editMessageCaptionRequest{
+	payload := editMessageReplyMarkupRequest{
 		ChatID:      chatID,
 		MessageID:   messageID,
-		Caption:     fitCaptionHTML(captionHTML),
-		ParseMode:   "HTML",
 		ReplyMarkup: markup,
 	}
-	err := b.callJSONCheckOK(ctx, b.apiClient, "editMessageCaption", payload)
+	err := b.callJSONCheckOK(ctx, b.apiClient, "editMessageReplyMarkup", payload)
 	if isMessageNotModifiedError(err) {
 		return nil
 	}
@@ -364,109 +330,6 @@ func (b *TelegramBot) AnswerCallbackQuery(ctx context.Context, callbackQueryID, 
 		ShowAlert:       showAlert,
 	}
 	return b.callJSONCheckOK(ctx, b.apiClient, "answerCallbackQuery", payload)
-}
-
-// SendPhoto uploads a PNG image via multipart/form-data to chatID if and only if chatID is allowed.
-func (b *TelegramBot) SendPhoto(
-	ctx context.Context,
-	chatID int64,
-	filename string,
-	pngBytes []byte,
-	captionHTML string,
-	markup *InlineKeyboardMarkup,
-) error {
-	if !b.IsAllowedChat(chatID) {
-		return fmt.Errorf("telegram sendPhoto: chat %d is not in allowed chat list", chatID)
-	}
-	if len(pngBytes) == 0 {
-		return errors.New("telegram sendPhoto: image payload is empty")
-	}
-	if len(pngBytes) > maxTelegramPhotoBytes {
-		return fmt.Errorf("telegram sendPhoto: image payload %d exceeds %d bytes", len(pngBytes), maxTelegramPhotoBytes)
-	}
-	contentType, body, err := buildPhotoMultipartBody(chatID, filename, pngBytes, captionHTML, markup)
-	if err != nil {
-		return sanitizeError("sendPhoto", err, b.token)
-	}
-	var resp apiResponse[Message]
-	if err := b.doPost(ctx, b.apiClient, "sendPhoto", contentType, body, maxSendResponseBytes, &resp); err != nil {
-		return err
-	}
-	if !resp.OK {
-		return b.formatAPIFalseError("sendPhoto", resp.ErrorCode, resp.Description)
-	}
-	return nil
-}
-
-func buildPhotoMultipartBody(
-	chatID int64,
-	filename string,
-	pngBytes []byte,
-	captionHTML string,
-	markup *InlineKeyboardMarkup,
-) (string, []byte, error) {
-	safeName := sanitizePhotoFilename(filename)
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	if err := mw.WriteField("chat_id", strconv.FormatInt(chatID, 10)); err != nil {
-		return "", nil, err
-	}
-	if caption := strings.TrimSpace(fitCaptionHTML(captionHTML)); caption != "" {
-		if err := mw.WriteField("caption", caption); err != nil {
-			return "", nil, err
-		}
-		if err := mw.WriteField("parse_mode", "HTML"); err != nil {
-			return "", nil, err
-		}
-	}
-	if markup != nil {
-		rawMarkup, err := json.Marshal(markup)
-		if err != nil {
-			return "", nil, err
-		}
-		if err := mw.WriteField("reply_markup", string(rawMarkup)); err != nil {
-			return "", nil, err
-		}
-	}
-	fw, err := mw.CreateFormFile("photo", safeName)
-	if err != nil {
-		return "", nil, err
-	}
-	if _, err := fw.Write(pngBytes); err != nil {
-		return "", nil, err
-	}
-	if err := mw.Close(); err != nil {
-		return "", nil, err
-	}
-	return mw.FormDataContentType(), buf.Bytes(), nil
-}
-
-func sanitizePhotoFilename(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if idx := strings.LastIndexAny(trimmed, "/\\"); idx >= 0 {
-		trimmed = trimmed[idx+1:]
-	}
-	var b strings.Builder
-	for i := 0; i < len(trimmed); i++ {
-		if isSafeFilenameByte(trimmed[i]) {
-			b.WriteByte(trimmed[i])
-		}
-	}
-	out := b.String()
-	if out == "" || out == "." || out == ".." {
-		return "image.png"
-	}
-	if !strings.HasSuffix(strings.ToLower(out), ".png") {
-		out += ".png"
-	}
-	return out
-}
-
-func isSafeFilenameByte(ch byte) bool {
-	return (ch >= 'a' && ch <= 'z') ||
-		(ch >= 'A' && ch <= 'Z') ||
-		(ch >= '0' && ch <= '9') ||
-		ch == '.' || ch == '-' || ch == '_'
 }
 
 // GetUpdates performs a single getUpdates long-poll request with the given update offset.
@@ -487,7 +350,7 @@ func (b *TelegramBot) GetUpdates(ctx context.Context, offset int64) ([]Update, e
 }
 
 // HandleUpdate processes a single incoming Telegram update using fail-closed authorization
-// for both messages and inline callback queries. Unauthorized chats are silently ignored.
+// for both read-only commands and alert-mute callback queries. Unauthorized chats are silently ignored.
 func (b *TelegramBot) HandleUpdate(ctx context.Context, update Update) error {
 	if update.CallbackQuery != nil {
 		return b.handleCallbackQuery(ctx, update.CallbackQuery)
@@ -517,7 +380,7 @@ func (b *TelegramBot) handleMessage(ctx context.Context, msg *Message) error {
 		return nil
 	}
 
-	reply, markup, loadErr := b.dispatchCommandWithMarkup(ctx, cmd)
+	reply, markup, loadErr := b.dispatchCommand(ctx, msg.Chat.ID, cmd)
 	sendErr := b.SendMessageWithKeyboard(ctx, msg.Chat.ID, reply, markup)
 	return errors.Join(loadErr, sendErr)
 }
@@ -533,15 +396,15 @@ func (b *TelegramBot) handleStatusCommand(ctx context.Context) (string, error) {
 	return formatStatus(st), nil
 }
 
-func (b *TelegramBot) handleNodesCommand(ctx context.Context) (string, []NodeSummary, error) {
+func (b *TelegramBot) handleNodesCommand(ctx context.Context) (string, error) {
 	if b.status == nil {
-		return "Node status is currently unavailable.", nil, nil
+		return "Node status is currently unavailable.", nil
 	}
 	nodes, err := b.status.NodesSummary(ctx)
 	if err != nil {
-		return "Failed to load nodes summary.", nil, sanitizeError("nodes", err, b.token)
+		return "Failed to load nodes summary.", sanitizeError("nodes", err, b.token)
 	}
-	return formatNodes(nodes), nodes, nil
+	return formatNodes(nodes), nil
 }
 
 func (b *TelegramBot) handleAlertsCommand(ctx context.Context) (string, []metrics.AlertEvent, error) {
@@ -870,20 +733,9 @@ type sendMessageRequest struct {
 	ReplyMarkup           *InlineKeyboardMarkup `json:"reply_markup,omitempty"`
 }
 
-type editMessageTextRequest struct {
-	ChatID                int64                 `json:"chat_id"`
-	MessageID             int64                 `json:"message_id"`
-	Text                  string                `json:"text"`
-	ParseMode             string                `json:"parse_mode"`
-	DisableWebPagePreview bool                  `json:"disable_web_page_preview"`
-	ReplyMarkup           *InlineKeyboardMarkup `json:"reply_markup,omitempty"`
-}
-
-type editMessageCaptionRequest struct {
+type editMessageReplyMarkupRequest struct {
 	ChatID      int64                 `json:"chat_id"`
 	MessageID   int64                 `json:"message_id"`
-	Caption     string                `json:"caption"`
-	ParseMode   string                `json:"parse_mode"`
 	ReplyMarkup *InlineKeyboardMarkup `json:"reply_markup,omitempty"`
 }
 

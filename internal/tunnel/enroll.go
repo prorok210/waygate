@@ -25,6 +25,8 @@ type EnrollRequest struct {
 	CSRPEM       string `json:"csr_pem"`
 	NodeName     string `json:"node_name,omitempty"`
 	AgentVersion string `json:"agent_version,omitempty"`
+	DetectedIPv4 string `json:"detected_ipv4,omitempty"`
+	DetectedIPv6 string `json:"detected_ipv6,omitempty"`
 }
 
 // EnrollResponse is returned (201 Created) by POST /agent/enroll after atomically
@@ -44,6 +46,8 @@ type EnrollClientConfig struct {
 	CASHA256     string
 	NodeName     string
 	AgentVersion string
+	DetectedIPv4 string
+	DetectedIPv6 string
 	OuterRootCAs *x509.CertPool
 	Timeout      time.Duration
 }
@@ -85,6 +89,8 @@ func Enroll(ctx context.Context, cfg EnrollClientConfig) (*EnrollResult, error) 
 		CSRPEM:       string(csrPEM),
 		NodeName:     strings.TrimSpace(cfg.NodeName),
 		AgentVersion: strings.TrimSpace(cfg.AgentVersion),
+		DetectedIPv4: strings.TrimSpace(cfg.DetectedIPv4),
+		DetectedIPv6: strings.TrimSpace(cfg.DetectedIPv6),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("tunnel: encode enroll request: %w", err)

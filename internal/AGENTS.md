@@ -6,9 +6,8 @@ Backend supplement to the root [`AGENTS.md`](../AGENTS.md) for all Go work under
 
 The Waygate backend implements:
 
-- **`waygated`** — control plane with isolated Admin/UI, Subscription, and Agent Reverse-Tunnel listeners, PostgreSQL persistence (`pgxpool`), HTTP/JSON mTLS agent client, **Xray / sing-box / HAProxy** configuration compiler, Managed Subscription Mirrors & ACME cert orchestration, metrics collector, alert engine, Telegram notifier/bot, and DNS sync *(legacy VM providers / IP rotation / stdio plugin loader are deprecated and scheduled for removal)*.
-- **`waygate-agent`** — node daemon communicating over HTTP/JSON TLS 1.3 mTLS (`reverse` outbound tunnel via `tls://`/`wss://` + `yamux`, or legacy `listen` mode), dynamic core lifecycle management (`none`, `xray`, `singbox`, `haproxy`), embedded `ProcessSupervisor` and `CoreInstaller`, HTTPS subscription mirrors, `/proc`/`/sys` host metrics, and isolated route probing.
-- **`waygate-provider-example`** — deprecated reference external provider plugin over JSON-over-stdio.
+- **`waygated`** — control plane with isolated Admin/UI, Subscription, and Agent Reverse-Tunnel listeners, PostgreSQL persistence (`pgxpool`), HTTP/JSON mTLS agent client, **Xray / sing-box / HAProxy** configuration compiler, Managed Subscription Mirrors & ACME cert orchestration, host-native IP auto-detection & drift tracking, metrics collector, alert engine, read-only Telegram notifier/bot, IP health monitor, and Cloudflare DNS sync.
+- **`waygate-agent`** — node daemon communicating over HTTP/JSON TLS 1.3 mTLS (`reverse` outbound tunnel via `tls://`/`wss://` + `yamux`, or legacy `listen` mode), dynamic core lifecycle management (`none`, `xray`, `singbox`, `haproxy`), embedded `ProcessSupervisor` and `CoreInstaller`, HTTPS subscription mirrors, host public IPv4/IPv6 detection, `/proc`/`/sys` host metrics, and isolated route probing.
 
 **Tech Stack:** Go 1.27 (`CGO_ENABLED=0`), PostgreSQL 16+ (`github.com/jackc/pgx/v5`), local loopback gRPC/Protobuf (agent <-> Xray `127.0.0.1:10085` only), `golang.org/x/crypto` (Argon2id), OpenAPI 3.0.3 (`kin-openapi` in tests only), `testify` + `mockery` (tests only), `golangci-lint`.
 
@@ -16,16 +15,15 @@ The Waygate backend implements:
 
 - `cmd/waygated/` — CLI (`serve`, `migrate`, `pki`, `reality`, `admin`, `version`), composition root (`app.go`), service adapters (`adapters*.go`), tunnel wiring, SSE, and Telegram integration.
 - `cmd/waygate-agent/` — node agent CLI and daemon (`serve`, `join`, `version`).
-- `cmd/waygate-provider-example/` — deprecated reference external provider plugin.
 - `internal/acme/` — ACME account management and DNS-01 / TLS-ALPN-01 certificate issuance.
 - `internal/agent/` — mTLS HTTP/JSON agent server (`/agent/v1/*`), `CoreController` (`none`, `xray`, `singbox`, `haproxy`), `ProcessSupervisor`, `CoreInstaller`, mirror server, local Xray gRPC / sing-box `clash_api` clients, SSRF guards, host metrics, and probers.
 - `internal/auth/` — Argon2id hashing, session lifecycle, CSRF protection, TOTP 2FA, auth rate limiting, and audit logger.
 - `internal/config/` — configuration loading and validation (JSON + `WAYGATE_*` env vars; CLI flag precedence is applied in `cmd/`).
 - `internal/core/` — control-plane `CoreDriver` registry (`xray`, `singbox`, `haproxy`) and graph compilation for `waygated`.
 - `internal/crypto/` — AES-256-GCM encryption (`*_enc` columns, with AAD on newer `BYTEA` columns) using `master.key`.
-- `internal/ipmgmt/` — IP health monitoring, Cloudflare DNS sync, and deprecated VM providers / IP rotation / external stdio plugin loader.
+- `internal/ipmgmt/` — IP reachability health monitoring (`ip_checks`), DNS provider registry, and Cloudflare DNS A/AAAA + ACME DNS-01 TXT sync.
 - `internal/metrics/` — metrics polling scheduler, retention cleanup, and alert rule engine.
-- `internal/notify/` — Telegram alert notifications, bot commands (`/start`, `/help`, `/menu`, `/status`, `/nodes`, `/alerts`), and interactive menu callbacks with SSRF protection.
+- `internal/notify/` — Telegram alert notifications, read-only bot commands (`/start`, `/help`, `/status`, `/nodes`, `/alerts`), and `From.ID`-verified alert mute callbacks with SSRF protection.
 - `internal/pki/` — internal ECDSA P-256 CA and mTLS certificate issuance, rotation, and status inspection.
 - `internal/proto/` — shared HTTP/JSON DTO contracts between `waygated` and `waygate-agent`.
 - `internal/ratelimit/` — stdlib-only sliding-window IP rate limiter shared by auth and tunnel enrollment.
@@ -52,9 +50,8 @@ The Waygate backend implements:
 - **Production binary dependency hygiene:** dev/test packages (`testify`, `objx`, `kin-openapi`, `gorilla/mux`, `jsonschema`, `mockery`, `golangci`) and banned embedded-DB drivers enforced by [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) must never enter the dependency graph of `cmd/waygated` or `cmd/waygate-agent`; `cmd/waygate-agent` must never import `internal/store`, `internal/auth`, or `jackc/pgx`.
 - **PostgreSQL & migrations:** use parameterized `$1..$N` queries through `*pgxpool.Pool` with `TimeZone=UTC`, explicit row-level locking (`FOR UPDATE`) or atomic conditional SQL for concurrent mutations, and express schema changes as new versioned SQL migrations without modifying already-applied migrations.
 - **Encryption & secrets:** store sensitive DB fields in `*_enc` columns (AES-256-GCM), hash admin passwords with Argon2id, and store session tokens as SHA-256 hashes only.
-- **mTLS & outbound safety:** control-plane <-> agent HTTP/JSON transport enforces TLS 1.3, `RequireAndVerifyClientCert`, CN/SAN verification, and `SIGHUP` hot-reload; outbound HTTP calls (DNS/cloud providers, Telegram, probes, ACME) must pass SSRF and DNS-rebinding guards.
+- **mTLS & outbound safety:** control-plane <-> agent HTTP/JSON transport enforces TLS 1.3, `RequireAndVerifyClientCert`, CN/SAN verification, and `SIGHUP` hot-reload; outbound HTTP calls (DNS providers, Telegram, probes, ACME) must pass SSRF and DNS-rebinding guards.
 - **Safe core config apply:** write candidates to a `0600` temp file (refusing symlinks), run dry-run validation (`xray run -test` / `sing-box check` / `haproxy -c -f`), swap atomically, verify readiness, and immediately roll back to `last-good` on failure.
-- **External provider plugins (deprecated):** pass secrets only via `stdin` (never CLI args or env vars) and refuse symlinks or world-writable directories/executables.
 
 ## Testing & Pre-PR Checklist
 

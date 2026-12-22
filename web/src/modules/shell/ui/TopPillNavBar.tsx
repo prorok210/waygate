@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
-import type { AdminIdentity, IPRotationDTO } from '@/api/types';
+import type { AdminIdentity } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   BrandLockupHorizontal,
@@ -10,13 +10,10 @@ import {
   NavAccount,
   NavAdmins,
   NavAlerts,
-  PillLabel,
-  Refresh,
   Search,
 } from '@/common/ui';
 import type { DropdownMenuItemConfig } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
-import type { I18nKey } from '@/i18n';
 import { ShellLiveStatus, ShellLiveStatusCompactButton } from './ShellLiveStatus';
 
 export interface TopPillNavBarProps {
@@ -33,7 +30,6 @@ export interface TopPillNavBarProps {
   onOpenMobileDrawer: () => void;
   mobileDrawerOpen?: boolean;
   mobileMenuButtonRef?: React.RefObject<HTMLButtonElement | null>;
-  activeRotation?: IPRotationDTO | null;
   onSignOut: () => void;
 }
 
@@ -46,14 +42,6 @@ function getInitials(username: string): string {
   }
   return clean.slice(0, 2).toUpperCase();
 }
-
-const ROTATION_LABEL_KEYS: Record<string, I18nKey> = {
-  planned: 'nav.rotationStatePlanned',
-  gated: 'nav.rotationStateGated',
-  cutting_over: 'nav.rotationStateCuttingOver',
-  verifying: 'nav.rotationStateVerifying',
-  rolling_back: 'nav.rotationStateRollingBack',
-};
 
 export function TopPillNavBar({
   admin,
@@ -69,7 +57,6 @@ export function TopPillNavBar({
   onOpenMobileDrawer,
   mobileDrawerOpen = false,
   mobileMenuButtonRef,
-  activeRotation,
   onSignOut,
 }: TopPillNavBarProps) {
   const navigate = useNavigate();
@@ -78,13 +65,6 @@ export function TopPillNavBar({
   const username = admin?.username ?? 'admin';
   const initials = getInitials(username);
   const hasTotp = Boolean(admin?.totp_enabled);
-
-  const rotationStateKey = activeRotation ? ROTATION_LABEL_KEYS[activeRotation.state] : undefined;
-  const rotationStateLabel = activeRotation
-    ? rotationStateKey
-      ? t(rotationStateKey)
-      : activeRotation.state
-    : '';
 
   const adminMenuItems: DropdownMenuItemConfig[] = [
     {
@@ -153,20 +133,6 @@ export function TopPillNavBar({
 
       {/* Right utility cluster */}
       <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-        {/* Conditional ActiveRotationChip — soft teal tint, no heavy outline */}
-        {activeRotation ? (
-          <Link
-            to={`/nodes/${activeRotation.node_id}`}
-            search={{ tab: 'ip', rotation: String(activeRotation.id) }}
-            className="waygate-pill hidden h-8 items-center gap-1.5 rounded-sm bg-accent-tint px-2.5 text-[0.75rem] leading-none font-medium text-accent-signal transition-[background-color,color] duration-150 ease-out hover:bg-teal-tint @[56rem]:inline-flex"
-          >
-            <Refresh size={13} className="shrink-0" />
-            <PillLabel className="num">
-              {t('nav.rotationChip', { id: activeRotation.id, state: rotationStateLabel })}
-            </PillLabel>
-          </Link>
-        ) : null}
-
         {/* Compact inline Live connection indicator (Desktop/Tablet) */}
         <ShellLiveStatus
           state={sseState}

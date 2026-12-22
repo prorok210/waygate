@@ -40,16 +40,14 @@ func TestMirrorSettingsEndpointsValidationHydrationAndAudit(t *testing.T) {
 	assert.True(t, initial.DefaultAutoDNS)
 	assert.False(t, initial.DefaultDNSProxied)
 
-	// Create a Cloudflare DNS provider and a non-DNS VM provider.
+	// Create a Cloudflare DNS provider.
 	cfProv := &store.Provider{Name: "cf-main", Kind: "cloudflare", Category: "dns", ConfigEnc: "enc"}
 	require.NoError(t, env.st.CreateProvider(ctx, cfProv))
-	vmProv := &store.Provider{Name: "hetzner-vm", Kind: "hetzner", Category: "vm", ConfigEnc: "enc"}
-	require.NoError(t, env.st.CreateProvider(ctx, vmProv))
 
-	// PUT referencing a VM (non-DNS) provider fails closed with 400.
+	// PUT referencing an unknown DNS provider fails closed with 400.
 	recBadProv := env.doReq(http.MethodPut, "/api/v1/settings/mirrors", UpdateMirrorSettingsRequest{
 		Zones: []BoundMirrorZoneInput{
-			{DNSProviderID: vmProv.ID, ZoneID: "z1", ZoneName: "example.com", IsDefault: true},
+			{DNSProviderID: 999999, ZoneID: "z1", ZoneName: "example.com", IsDefault: true},
 		},
 		SubdomainStrategy:   mirrorStrategyWordPair,
 		DefaultTLSMode:      mirrorDefaultTLSAuto,

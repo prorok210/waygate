@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { CloudServerDTO, NodeDTO, PatchNodeRequest } from '@/api/types';
+import type { NodeDTO, PatchNodeRequest } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
-import { providersKeys } from '@/modules/providers';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import { stableJson } from '../model/configSyntax';
 import { resolveEffectiveDnsZoneId } from '../model/dnsConfig';
@@ -15,7 +14,6 @@ import {
   validateProviderMetaEntry,
   validateSafeName,
 } from '../model/nodeValidation';
-import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
 import { resolveDnsSyncPreviewForForm, runPostSaveDnsSync } from './dnsSyncMessages';
 import { useNodeProviderBindings } from './useNodeProviderBindings';
 
@@ -40,9 +38,7 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
   const { t } = useI18n();
   const isReverse = isReverseTunnelNode(node);
 
-  const initialIpProviderId = node.ip_provider_id !== null ? String(node.ip_provider_id) : '';
   const initialDnsProviderId = node.dns_provider_id !== null ? String(node.dns_provider_id) : '';
-  const initialIpMeta = node.ip_provider_meta ?? {};
   const initialDnsMeta = node.dns_provider_meta ?? {};
 
   const [name, setName] = useState(node.name);
@@ -54,25 +50,18 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
   const [publicIpv6, setPublicIpv6] = useState(node.public_ipv6);
   const [publishIpv6, setPublishIpv6] = useState(node.publish_ipv6);
   const [publicDomain, setPublicDomain] = useState(node.public_domain);
-  const [ipProviderId, setIpProviderId] = useState(initialIpProviderId);
   const [dnsProviderId, setDnsProviderId] = useState(initialDnsProviderId);
-  const [ipProviderMeta, setIpProviderMeta] = useState<Record<string, string>>(initialIpMeta);
   const [dnsProviderMeta, setDnsProviderMeta] = useState<Record<string, string>>(initialDnsMeta);
   const [syncDnsOnSave, setSyncDnsOnSave] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const bindings = useNodeProviderBindings({
     enabled: true,
-    ipProviderId,
     dnsProviderId,
-    excludeNodeId: node.id,
-    autoLoadServers: true,
     autoLoadZones: true,
   });
 
-  const isIpLockedByProvider = Boolean(bindings.canDiscoverServers);
   const isDnsLockedByProvider = Boolean(bindings.canManageDns);
-  const hasSelectedVmServer = Boolean((ipProviderMeta.server_id ?? '').trim());
   const syncDnsPreview = resolveDnsSyncPreviewForForm({
     canManageDns: isDnsLockedByProvider,
     publicDomain: publicDomain.trim(),
@@ -84,9 +73,7 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
   });
 
   const providersDirty =
-    ipProviderId !== initialIpProviderId ||
     dnsProviderId !== initialDnsProviderId ||
-    stableJson(cleanMeta(ipProviderMeta)) !== stableJson(cleanMeta(initialIpMeta)) ||
     stableJson(cleanMeta(dnsProviderMeta)) !== stableJson(cleanMeta(initialDnsMeta));
 
   const isDirty =
@@ -104,7 +91,6 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
   const patchMutation = useMutation({
     mutationFn: async () => {
       const trimmedAgentAddr = agentAddr.trim();
-      const cleanedIpMeta = ipProviderId ? cleanMeta(ipProviderMeta) : {};
       const cleanedDnsMeta = dnsProviderId ? cleanMeta(dnsProviderMeta) : {};
 
       if (dnsProviderId && bindings.dnsZones.supported && !cleanedDnsMeta.zone_id) {
@@ -131,9 +117,7 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
         public_domain: publicDomain.trim(),
         ...(providersDirty
           ? {
-              ip_provider_id: ipProviderId ? Number.parseInt(ipProviderId, 10) : null,
               dns_provider_id: dnsProviderId ? Number.parseInt(dnsProviderId, 10) : null,
-              ip_provider_meta: cleanedIpMeta,
               dns_provider_meta: cleanedDnsMeta,
             }
           : {}),
@@ -151,12 +135,8 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
     onSuccess: ({ updated, dnsSyncDesc, dnsSyncErr }) => {
       setFormError(null);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(node.id) });
-      void queryClient.invalidateQueries({ queryKey: nodesKeys.providerInfo(node.id) });
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
-      if (providersDirty) {
-        void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
-      }
       if (dnsSyncErr) {
         toast({
           severity: 'warning',
@@ -196,15 +176,9 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
     const vAgent = isReverse && agentAddr.trim() === '' ? null : validateAgentAddr(agentAddr);
     let metaError: string | null = null;
     if (providersDirty) {
-      for (const [k, v] of Object.entries(ipProviderId ? cleanMeta(ipProviderMeta) : {})) {
+      for (const [k, v] of Object.entries(dnsProviderId ? cleanMeta(dnsProviderMeta) : {})) {
         metaError = validateProviderMetaEntry(k, v);
         if (metaError) break;
-      }
-      if (!metaError) {
-        for (const [k, v] of Object.entries(dnsProviderId ? cleanMeta(dnsProviderMeta) : {})) {
-          metaError = validateProviderMetaEntry(k, v);
-          if (metaError) break;
-        }
       }
     }
     const firstError = vName || vAgent || metaError;
@@ -247,18 +221,11 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
       setPublishIpv6,
       publicDomain,
       setPublicDomain,
-      ipProviderId,
-      setIpProviderId: (nextId: string) => {
-        setIpProviderId(nextId);
-        setIpProviderMeta({});
-      },
       dnsProviderId,
       setDnsProviderId: (nextId: string) => {
         setDnsProviderId(nextId);
         setDnsProviderMeta({});
       },
-      ipProviderMeta,
-      setIpProviderMeta,
       dnsProviderMeta,
       setDnsProviderMeta: (nextMeta: Record<string, string>, opts?: { fqdn?: string }) => {
         setDnsProviderMeta(nextMeta);
@@ -272,38 +239,13 @@ export function useNodeTopologyForm(node: NodeDTO, options: UseNodeTopologyFormO
     providers: {
       allProviders: bindings.allProviders,
       descriptorByKind: bindings.descriptorByKind,
-      selectedIpProvider: bindings.selectedIpProvider,
       selectedDnsProvider: bindings.selectedDnsProvider,
-      selectedIpDescriptor: bindings.selectedIpDescriptor,
       selectedDnsDescriptor: bindings.selectedDnsDescriptor,
-      isIpLockedByProvider,
-      hasSelectedVmServer,
       isDnsLockedByProvider,
       syncDnsOnSave,
       setSyncDnsOnSave,
       syncDnsDisabledReason: syncDnsPreview.disabledReason,
       dnsZones: bindings.dnsZones,
-      serverDiscovery: {
-        supported: bindings.canDiscoverServers,
-        servers: bindings.providerServers.servers,
-        boundServers: bindings.boundServers,
-        isLoading: bindings.providerServers.isLoading,
-        isFetching: bindings.providerServers.isFetching,
-        error: bindings.providerServers.error,
-        refresh: bindings.providerServers.refresh,
-        onSelectServer: (srv: CloudServerDTO) => {
-          setIpProviderMeta((prev) => applyCloudServerToMeta(prev, srv));
-          if (srv.public_ipv4 !== undefined) setPublicIpv4(srv.public_ipv4.trim());
-          if (srv.public_ipv6 !== undefined) setPublicIpv6(srv.public_ipv6.trim());
-        },
-        onClearServer: () => {
-          setIpProviderMeta((prev) => clearCloudServerFromMeta(prev));
-        },
-        onFillNodeIps: (ips: { public_ipv4?: string; public_ipv6?: string }) => {
-          if (ips.public_ipv4 !== undefined) setPublicIpv4(ips.public_ipv4);
-          if (ips.public_ipv6 !== undefined) setPublicIpv6(ips.public_ipv6);
-        },
-      },
     },
     errors: {
       formError,

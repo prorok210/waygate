@@ -45,9 +45,9 @@ const SAMPLE_NODE = {
   xray_up: true,
   last_seen_at: new Date().toISOString(),
   last_sync_error: '',
-  ip_provider_id: null,
+  ipv4_drift: false,
+  ipv6_drift: false,
   dns_provider_id: null,
-  ip_provider_meta: {},
   dns_provider_meta: {},
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
@@ -259,9 +259,6 @@ function installApiMock(options: { authenticated?: boolean } = {}) {
     if (url.startsWith('/api/v1/ip/checks')) {
       return jsonResponse({ items: [] });
     }
-    if (url.startsWith('/api/v1/ip/rotations')) {
-      return jsonResponse({ items: [] });
-    }
     if (url.startsWith('/api/v1/audit')) {
       return jsonResponse({ items: [] });
     }
@@ -303,7 +300,6 @@ function installApiMock(options: { authenticated?: boolean } = {}) {
         bot_token_configured: false,
         allowed_chat_ids: [],
         allowed_user_ids: [],
-        allow_mutations: false,
         api_base_url: 'https://api.telegram.org',
       });
     }
@@ -499,11 +495,11 @@ describe('AppRoot & routes integration', () => {
     { path: '/nodes/2/core/edit', expectedTitle: 'waygate · Node Detail', expectedText: /Configure Xray/i },
     { path: '/cores', expectedTitle: 'waygate · System Settings', expectedText: /Core & Templates/i },
     { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
-    { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /Cloud & DNS Providers/i },
+    { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /DNS Providers/i },
     {
       path: '/providers/new',
       expectedTitle: 'waygate · Add Provider',
-      expectedText: /Add Cloud \/ DNS Provider/i,
+      expectedText: /Add DNS Provider/i,
     },
     { path: '/chains', expectedTitle: 'waygate · Chains', expectedText: /Chains/i },
     { path: '/chains/1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },
@@ -518,9 +514,9 @@ describe('AppRoot & routes integration', () => {
     { path: '/alerts', expectedTitle: 'waygate · Alerts', expectedText: /Alerts & Incident Triage/i },
     { path: '/ip-lifecycle', expectedTitle: 'waygate · Nodes', expectedText: /Cluster Nodes/i },
     {
-      path: '/ip-lifecycle?node_id=2&rotation=14',
+      path: '/ip-lifecycle?node_id=2',
       expectedTitle: 'waygate · Node Detail',
-      expectedText: /IP Health & Rotations/i,
+      expectedText: /Public IP & Host Detection/i,
     },
     { path: '/audit', expectedTitle: 'waygate · Audit Log', expectedText: /Audit Log/i },
     { path: '/account', expectedTitle: 'waygate · Account Security', expectedText: /Account Security/i },

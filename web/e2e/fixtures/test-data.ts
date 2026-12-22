@@ -10,7 +10,6 @@ import type {
   CreateProviderRequest,
   CreateSubscriptionRequest,
   CreateUserRequest,
-  PlanRotationRequest,
   UpdateCoreSettingsRequest,
   UpdateGeneralSettingsRequest,
   UpdateSubscriptionPageSettingsRequest,
@@ -50,11 +49,6 @@ export const RFC_GATEWAY_IPS = {
   secondary: '203.0.113.51',
   tertiary: '203.0.113.52',
   ipv6: '2001:db8:1::50',
-} as const;
-
-export const RFC_ROTATION_TARGETS = {
-  newIpv4: '198.51.100.20',
-  newIpv6: '2001:db8:2::20',
 } as const;
 
 export const RFC_PROBE_URL = 'https://203.0.113.250/probe';
@@ -209,18 +203,12 @@ export function buildCreateGatewayPayload(
 export function buildCreateProviderPayload(
   overrides: Partial<CreateProviderRequest> = {},
 ): CreateProviderRequest {
-  const kind = overrides.kind ?? 'sprintbox';
-  const defaultConfig: Record<string, string> | undefined =
-    kind === 'manual'
-      ? undefined
-      : kind === 'sprintbox'
-        ? { auth_login: 'a123456', auth_key: 'synthetic-sprintbox-key' }
-        : { api_token: `synthetic-${kind}-token` };
-  const config = overrides.config ?? defaultConfig;
+  const kind = overrides.kind ?? 'cloudflare';
+  const config = overrides.config ?? { api_token: `synthetic-${kind}-token` };
   return {
     name: overrides.name ?? uniqueSuffix(`provider-${kind}`),
     kind,
-    ...(config ? { config } : {}),
+    config,
   };
 }
 
@@ -292,22 +280,6 @@ export function buildCreateAlertMutePayload(overrides: CreateAlertMuteOverrides)
     ...(overrides.node_id !== undefined ? { node_id: overrides.node_id } : {}),
     ...(overrides.duration_sec !== undefined ? { duration_sec: overrides.duration_sec } : {}),
     ...(overrides.until !== undefined ? { until: overrides.until } : {}),
-  };
-}
-
-export function buildPlanRotationPayload(
-  nodeId: number,
-  overrides: Partial<PlanRotationRequest> = {},
-): PlanRotationRequest {
-  return {
-    node_id: nodeId,
-    new_ipv4: overrides.new_ipv4 ?? RFC_ROTATION_TARGETS.newIpv4,
-    ...(overrides.new_ipv6 !== undefined ? { new_ipv6: overrides.new_ipv6 } : {}),
-    ...(overrides.provider_id !== undefined ? { provider_id: overrides.provider_id } : {}),
-    ...(overrides.dns_provider_id !== undefined ? { dns_provider_id: overrides.dns_provider_id } : {}),
-    ...(overrides.allocate_ipv4 !== undefined ? { allocate_ipv4: overrides.allocate_ipv4 } : {}),
-    ...(overrides.allocate_ipv6 !== undefined ? { allocate_ipv6: overrides.allocate_ipv6 } : {}),
-    ...(overrides.domain !== undefined ? { domain: overrides.domain } : {}),
   };
 }
 

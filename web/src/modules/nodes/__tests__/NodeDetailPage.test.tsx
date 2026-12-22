@@ -92,13 +92,6 @@ describe('NodeDetailPage (S05)', () => {
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(DEFAULT_CONFIG_SNAPSHOT);
     vi.spyOn(nodesApi, 'getCoreInstallStatus').mockResolvedValue({ state: 'idle', progress_pct: 0 });
     vi.spyOn(nodesApi, 'hostinfo').mockResolvedValue(DEFAULT_HOST_INFO);
-    vi.spyOn(nodesApi, 'providerInfo').mockResolvedValue({
-      node_id: 1,
-      supported: false,
-      server: null,
-      ipv4_drift: false,
-      ipv6_drift: false,
-    });
     vi.spyOn(metricsApi, 'timeseries').mockResolvedValue({
       node_id: 1,
       range: '24h',
@@ -190,7 +183,7 @@ describe('NodeDetailPage (S05)', () => {
 
     // 4-tab IA order: Overview -> Telemetry -> Core -> Providers
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Telemetry', 'Core', 'Providers']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Telemetry', 'Core', 'IP & DNS']);
 
     const overviewTab = screen.getByRole('tab', { name: 'Overview' });
     overviewTab.focus();
@@ -342,43 +335,27 @@ describe('NodeDetailPage (S05)', () => {
     expect(hostSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('shows Reboot solely in SubHeaderStrip when provider supports it and triggers IP check + rotate-ip on Providers tab', async () => {
+  it('triggers Run IP Check, applies host-detected IP drift, and opens EditNodeDrawer from IP & DNS tab without any VM Reboot button', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
-        ip_provider: {
-          id: 5,
-          name: 'custom-rotatable-vm',
-          kind: 'example-vm',
-          category: 'vm',
-          configured_keys: ['api_token'],
-          meta: {},
-          capabilities: {
-            can_allocate_ip: true,
-            can_manage_dns: false,
-            can_reboot_server: false,
-            can_rotate_ip: true,
-            can_discover_servers: false,
-            requires_manual_ip: false,
-          },
-        },
+        node: makeNode({
+          public_ipv4: '198.51.100.11',
+          detected_ipv4: '203.0.113.21',
+          detected_ip_source: 'host_interface',
+          detected_ip_at: '2026-12-01T00:12:00Z',
+          ipv4_drift: true,
+        }),
       }),
     );
 
     vi.spyOn(ipApi, 'listChecks').mockResolvedValue({ items: [] });
-    vi.spyOn(ipApi, 'listRotations').mockResolvedValue({ items: [] });
     const runChecksSpy = vi.spyOn(ipApi, 'runChecks').mockResolvedValue({ items: [] });
-    const rotateIpSpy = vi.spyOn(nodesApi, 'rotateIp').mockResolvedValue({
-      ok: true,
-      node_id: 1,
-      family: 'ipv4',
-      old_ip: '198.51.100.11',
-      new_ip: '203.0.113.21',
-      dns_updated: false,
-      reconciled: true,
-      steps_completed: ['allocate', 'reconcile'],
-      node: makeNode({ public_ipv4: '203.0.113.21' }),
-    });
+    const patchSpy = vi
+      .spyOn(nodesApi, 'patch')
+      .mockResolvedValue(
+        makeNode({ public_ipv4: '203.0.113.21', detected_ipv4: '203.0.113.21', ipv4_drift: false }),
+      );
 
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
       initialEntries: ['/nodes/1?tab=ip'],
@@ -392,71 +369,12 @@ describe('NodeDetailPage (S05)', () => {
     await user.click(screen.getByRole('button', { name: 'Run IP Check' }));
     await waitFor(() => expect(runChecksSpy).toHaveBeenCalledWith({ node_id: 1 }));
 
-    await user.click(screen.getByRole('button', { name: 'Change IP' }));
-    const drawer = await screen.findByRole('dialog', { name: /Change IP · edge-eu-01/ });
-    await user.click(within(drawer).getByRole('button', { name: 'Rotate IP Now' }));
-    const dialog = await screen.findByRole('alertdialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Execute Rotate' }));
-    await waitFor(() => expect(rotateIpSpy).toHaveBeenCalledWith(1, { family: 'ipv4' }));
-  });
+    expect(screen.getByTestId('host-ip-drift-banner')).toHaveTextContent('198.51.100.11 → 203.0.113.21');
+    await user.click(screen.getByTestId('apply-detected-ip-btn'));
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledWith(1, { public_ipv4: '203.0.113.21' }));
 
-  it('renders a single Reboot button solely in SubHeaderStrip when can_reboot_server is true and gates reboot behind ConfirmDialog', async () => {
-    const user = userEvent.setup({ delay: null });
-    vi.spyOn(ipApi, 'listChecks').mockResolvedValue({ items: [] });
-    vi.spyOn(ipApi, 'listRotations').mockResolvedValue({ items: [] });
-    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
-      makeNodeDetail({
-        ip_provider: {
-          id: 5,
-          name: 'hetzner-eu',
-          kind: 'hetzner',
-          category: 'vm',
-          configured_keys: ['api_token'],
-          meta: {},
-          capabilities: {
-            can_allocate_ip: true,
-            can_manage_dns: false,
-            can_reboot_server: true,
-            can_rotate_ip: true,
-            can_discover_servers: true,
-            requires_manual_ip: false,
-          },
-        },
-      }),
-    );
-    const rebootSpy = vi.spyOn(nodesApi, 'reboot').mockResolvedValue({
-      ok: true,
-      node_id: 1,
-      rebooted: true,
-      server_id: 'srv-01',
-      status: 'rebooting',
-    });
-
-    const { wrapper } = renderWithProviders(<NodeDetailPage />, {
-      initialEntries: ['/nodes/1?tab=ip'],
-      routePath: '/nodes/:id',
-    });
-    render(wrapper);
-
-    expect(await screen.findByRole('button', { name: 'Run IP Check' })).toBeInTheDocument();
-
-    const rebootButtons = screen.getAllByRole('button', { name: 'Reboot' });
-    expect(rebootButtons).toHaveLength(1);
-    const ipTabPanel = screen.getByRole('tabpanel');
-    expect(within(ipTabPanel).queryByRole('button', { name: 'Reboot' })).not.toBeInTheDocument();
-
-    await user.click(rebootButtons[0]!);
-    expect(rebootSpy).not.toHaveBeenCalled();
-    const cancelDialog = await screen.findByRole('alertdialog');
-    expect(within(cancelDialog).getByText('Reboot edge-eu-01?')).toBeInTheDocument();
-    await user.click(within(cancelDialog).getByRole('button', { name: 'Cancel' }));
-    expect(rebootSpy).not.toHaveBeenCalled();
-
-    await user.click(rebootButtons[0]!);
-    const confirmDialog = await screen.findByRole('alertdialog');
-    await user.click(within(confirmDialog).getByRole('button', { name: 'Reboot' }));
-    await waitFor(() => expect(rebootSpy).toHaveBeenCalledWith(1));
-    expect(await screen.findByText('VM reboot triggered')).toBeInTheDocument();
+    await user.click(screen.getByTestId('node-edit-ip-btn'));
+    expect(await screen.findByRole('dialog', { name: 'Edit edge-eu-01' })).toBeInTheDocument();
   });
 
   it('uses /chains?chain= deep links in Associations card and 409 delete conflict dialog', async () => {
@@ -905,7 +823,7 @@ describe('NodeDetailPage (S05)', () => {
 
     expect(await screen.findByRole('heading', { name: 'standby-fi-04' })).toBeInTheDocument();
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Telemetry', 'Core', 'Providers']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Telemetry', 'Core', 'IP & DNS']);
 
     const relations = screen.getByTestId('node-header-routing');
     const addMirrorBtn = await within(relations).findByTestId('node-make-mirror-button');

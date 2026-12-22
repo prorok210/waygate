@@ -38,8 +38,6 @@ type createNodeJoinTokenRequest struct {
 	PublicIPv4      string            `json:"public_ipv4"`
 	PublicIPv6      string            `json:"public_ipv6"`
 	Enabled         *bool             `json:"enabled"`
-	IPProviderID    *int64            `json:"ip_provider_id"`
-	IPProviderMeta  OptionalStringMap `json:"ip_provider_meta"`
 	DNSProviderID   *int64            `json:"dns_provider_id"`
 	DNSProviderMeta OptionalStringMap `json:"dns_provider_meta"`
 }
@@ -177,15 +175,8 @@ func (s *Server) buildNodeJoinTokenRecord(
 	if err != nil {
 		return nil, 0, err
 	}
-	ipMetaJSON, err := validateAndMarshalProviderMeta(req.IPProviderMeta.Value, "ip_provider_meta")
-	if err != nil {
-		return nil, 0, err
-	}
 	dnsMetaJSON, err := validateAndMarshalProviderMeta(req.DNSProviderMeta.Value, "dns_provider_meta")
 	if err != nil {
-		return nil, 0, err
-	}
-	if err := s.validateSingleNodeProviderBinding(ctx, req.IPProviderID, "ip_provider_id", "vm"); err != nil {
 		return nil, 0, err
 	}
 	if err := s.validateSingleNodeProviderBinding(ctx, req.DNSProviderID, "dns_provider_id", "dns"); err != nil {
@@ -199,8 +190,6 @@ func (s *Server) buildNodeJoinTokenRecord(
 		PublicIPv4:          publicIPv4,
 		PublicIPv6:          publicIPv6,
 		Enabled:             &enabledVal,
-		IPProviderID:        cloneInt64Ptr(req.IPProviderID),
-		IPProviderMetaJSON:  ipMetaJSON,
 		DNSProviderID:       cloneInt64Ptr(req.DNSProviderID),
 		DNSProviderMetaJSON: dnsMetaJSON,
 		CreatedBy:           actor,
@@ -230,9 +219,6 @@ func joinTokenAuditMeta(rec *store.NodeJoinToken, ttlMinutes int) map[string]any
 	}
 	if rec.PublicDomain != "" {
 		meta["public_domain"] = rec.PublicDomain
-	}
-	if rec.IPProviderID != nil {
-		meta["ip_provider_id"] = *rec.IPProviderID
 	}
 	if rec.DNSProviderID != nil {
 		meta["dns_provider_id"] = *rec.DNSProviderID
@@ -349,7 +335,6 @@ func joinTokenToDTO(tok store.NodeJoinToken, now time.Time) NodeJoinTokenDTO {
 		PublicIPv4:    tok.PublicIPv4,
 		PublicIPv6:    tok.PublicIPv6,
 		Enabled:       tok.EffectiveEnabled(),
-		IPProviderID:  cloneInt64Ptr(tok.IPProviderID),
 		DNSProviderID: cloneInt64Ptr(tok.DNSProviderID),
 		CreatedBy:     tok.CreatedBy,
 		Status:        tok.Status(now),

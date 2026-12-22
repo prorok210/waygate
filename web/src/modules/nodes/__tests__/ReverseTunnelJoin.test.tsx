@@ -160,7 +160,7 @@ describe('Reverse tunnel UI & onboarding', () => {
     expect(summary).toHaveTextContent('IPv6: 2001:db8::44');
   });
 
-  it('does not auto-fill locked Public IPv4/IPv6 from Check Agent when Server Discovery provider is bound', async () => {
+  it('auto-fills empty Public IPv4, Public IPv6, and Private IP from Check Agent even when a DNS provider is bound', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'listJoinTokens').mockResolvedValue({
@@ -173,10 +173,10 @@ describe('Reverse tunnel UI & onboarding', () => {
     vi.spyOn(providersApi, 'list').mockResolvedValue({
       items: [
         {
-          id: 5,
-          name: 'hetzner-eu',
-          kind: 'hetzner',
-          category: 'vm',
+          id: 2,
+          name: 'cf-dns',
+          kind: 'cloudflare',
+          category: 'dns',
           configured_keys: ['api_token'],
           public_config: {},
           created_at: '2026-12-01T00:00:00Z',
@@ -187,25 +187,21 @@ describe('Reverse tunnel UI & onboarding', () => {
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({
       items: [
         {
-          kind: 'hetzner',
-          display_name: 'Hetzner Cloud',
-          category: 'vm',
+          kind: 'cloudflare',
+          display_name: 'Cloudflare DNS',
+          category: 'dns',
           source: 'builtin',
-          description: 'Hetzner Cloud',
+          description: 'Cloudflare DNS',
           capabilities: {
-            can_allocate_ip: true,
-            can_manage_dns: false,
-            can_reboot_server: true,
-            can_rotate_ip: true,
-            can_discover_servers: true,
-            requires_manual_ip: false,
+            can_manage_dns: true,
+            can_manage_txt: true,
           },
           fields: [],
           node_fields: [],
         },
       ],
     });
-    vi.spyOn(providersApi, 'servers').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'listZones').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'probeAgent').mockResolvedValue({
       agent_addr: '10.250.0.77:9223',
       reachable: true,
@@ -228,15 +224,15 @@ describe('Reverse tunnel UI & onboarding', () => {
 
     await waitFor(() => expect(screen.getByTestId('add-node-bind-provider-btn')).toBeEnabled());
     await user.click(screen.getByTestId('add-node-bind-provider-btn'));
-    await user.click(await screen.findByRole('menuitem', { name: /hetzner-eu/i }));
+    await user.click(await screen.findByRole('menuitem', { name: /cf-dns/i }));
 
     await user.type(screen.getByLabelText(/mTLS Agent Address/i), '10.250.0.77:9223');
     await user.click(screen.getByRole('button', { name: 'Check Agent' }));
 
     const probeBox = await screen.findByTestId('agent-probe-result');
-    expect(probeBox).toHaveTextContent('Auto-filled empty fields: Private / Overlay IP');
-    expect(probeBox).not.toHaveTextContent('Public IPv4');
-    expect(probeBox).not.toHaveTextContent('Public IPv6');
+    expect(probeBox).toHaveTextContent('Public IPv4');
+    expect(probeBox).toHaveTextContent('Public IPv6');
+    expect(probeBox).toHaveTextContent('Private / Overlay IP');
   });
 
   it('computes agent status and renders NodeConnectionBadge for reverse connected/disconnected and direct nodes', () => {

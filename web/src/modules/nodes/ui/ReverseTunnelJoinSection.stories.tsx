@@ -58,7 +58,7 @@ export const GeneratedWithAppliedPresets: Story = {
     appliedPresetTags: [
       'Label: FI Edge',
       'Domain: edge-fi-05.example.com',
-      'VM: hetzner-de (edge-fi-05-vm)',
+      'IPv4: 198.51.100.51',
       'DNS: edge-fi-05.example.com',
     ],
   },

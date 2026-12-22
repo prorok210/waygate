@@ -77,7 +77,7 @@ func (s *Store) CreateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 	if totalCount >= MaxSubscriptionMirrors {
 		return nil, ErrMirrorLimitReached
 	}
-	if err := validateNodeProviderBindingTx(ctx, tx, "dns_provider_id", m.DNSProviderID, "dns"); err != nil {
+	if err := validateDNSProviderBindingTx(ctx, tx, m.DNSProviderID); err != nil {
 		return nil, err
 	}
 
@@ -188,7 +188,7 @@ func (s *Store) UpdateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if err := validateNodeProviderBindingTx(ctx, tx, "dns_provider_id", m.DNSProviderID, "dns"); err != nil {
+	if err := validateDNSProviderBindingTx(ctx, tx, m.DNSProviderID); err != nil {
 		return nil, err
 	}
 

@@ -2,13 +2,7 @@ import { useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { SSEConnectionState } from '@/api/sseClient';
-import type {
-  AdminIdentity,
-  AlertEventDTO,
-  AlertMuteDTO,
-  ClusterPendingChangesResponse,
-  IPRotationDTO,
-} from '@/api/types';
+import type { AdminIdentity, AlertEventDTO, AlertMuteDTO, ClusterPendingChangesResponse } from '@/api/types';
 import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { countUnmutedFiringAlerts } from '@/modules/alerts';
@@ -30,8 +24,6 @@ export interface AppShellProps {
   onReconnectSSE: () => void;
   firingAlerts?: AlertEventDTO[];
   activeMutes?: AlertMuteDTO[];
-  rotations?: IPRotationDTO[];
-  activeRotation?: IPRotationDTO | null;
   onMuteAlert1h?: (alertEvent: AlertEventDTO) => void;
   onInspectAlert?: (alertEvent: AlertEventDTO) => void;
   onSignOut: () => void;
@@ -69,8 +61,6 @@ function AppShellLayout({
   onReconnectSSE,
   firingAlerts = [],
   activeMutes = [],
-  rotations = [],
-  activeRotation = null,
   onMuteAlert1h,
   onInspectAlert,
   onSignOut,
@@ -129,7 +119,6 @@ function AppShellLayout({
         onOpenMobileDrawer={() => setMobileDrawerOpen(true)}
         mobileDrawerOpen={mobileDrawerOpen}
         mobileMenuButtonRef={mobileMenuButtonRef}
-        activeRotation={activeRotation}
         onSignOut={onSignOut}
       />
 
@@ -170,7 +159,6 @@ function AppShellLayout({
         ssePaused={effectivePaused}
         firingAlerts={firingAlerts}
         activeMutes={activeMutes}
-        rotations={rotations}
         onMuteAlert1h={onMuteAlert1h}
         onInspectAlert={onInspectAlert}
         mutingAlertIds={mutingAlertIds}
@@ -237,12 +225,9 @@ function LiveAppShell(props: AppShellProps) {
   };
 
   const live = useShellLiveData({
-    notificationsOpen,
     commandOpen,
     hasFiringAlertsOverride: props.firingAlerts !== undefined,
     hasActiveMutesOverride: props.activeMutes !== undefined,
-    hasRotationsOverride: props.rotations !== undefined,
-    hasActiveRotationOverride: props.activeRotation !== undefined,
     hasCommandEntitiesOverride: props.commandEntities !== undefined,
     firingAlertsOverride: props.firingAlerts,
     activeMutesOverride: props.activeMutes,
@@ -251,9 +236,6 @@ function LiveAppShell(props: AppShellProps) {
 
   const resolvedFiringAlerts = props.firingAlerts ?? live.firingAlerts;
   const resolvedActiveMutes = props.activeMutes ?? live.activeMutes;
-  const resolvedRotations = props.rotations ?? live.rotations;
-  const resolvedActiveRotation =
-    props.activeRotation !== undefined ? props.activeRotation : live.activeRotation;
   const resolvedCommandEntities = props.commandEntities ?? live.commandEntities;
   const resolvedOnMute1h = props.onMuteAlert1h ?? live.muteAlert1h;
 
@@ -262,8 +244,6 @@ function LiveAppShell(props: AppShellProps) {
       {...props}
       firingAlerts={resolvedFiringAlerts}
       activeMutes={resolvedActiveMutes}
-      rotations={resolvedRotations}
-      activeRotation={resolvedActiveRotation}
       onMuteAlert1h={resolvedOnMute1h}
       commandEntities={resolvedCommandEntities}
       commandLoading={props.commandEntities === undefined ? live.commandPaletteLoading : false}

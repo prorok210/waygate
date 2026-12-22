@@ -5,7 +5,6 @@ import type {
   AlertRuleListResponse,
   AuditListResponse,
   HealthResponse,
-  IPRotationDTO,
   NodeDTO,
   ProviderDTO,
   TOTPSetupResponse,
@@ -23,19 +22,16 @@ import {
   RFC_GATEWAY_IPS,
   RFC_NODES,
   RFC_PROBE_URL,
-  RFC_ROTATION_TARGETS,
   SYNTHETIC_TEST_UUID,
   buildCreateAdminPayload,
   buildCreateNodePayload,
   buildHaproxyNodePayload,
-  buildPlanRotationPayload,
   uniqueSuffix,
 } from '../fixtures/test-data';
 import {
   ApiTestClient,
   type HarnessInstance,
   apiSeed,
-  ensureExampleProviderPluginDir,
   expect,
   loginViaAPI,
   loginViaUI,
@@ -759,7 +755,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('Shell.5 NotificationsCenter opens from Bell, switches All/Firing/System tabs, and links to Alerts/Settings', async ({
+    test('Shell.5 NotificationsCenter opens from Bell, switches All/Firing tabs, and links to Alerts/Settings', async ({
       page,
       api,
       harness,
@@ -774,33 +770,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await drawer.getByRole('tab', { name: 'Firing' }).click();
       await expect(drawer.getByRole('tab', { name: 'Firing' })).toHaveAttribute('aria-selected', 'true');
-      await drawer.getByRole('tab', { name: 'System' }).click();
-      await expect(drawer.getByRole('tab', { name: 'System' })).toHaveAttribute('aria-selected', 'true');
+      await expect(drawer.getByRole('tab', { name: 'System' })).toHaveCount(0);
       await drawer.getByRole('tab', { name: 'All' }).click();
 
       await drawer.getByRole('link', { name: 'View all in Alerts' }).click();
       await expect(page).toHaveURL(/\/alerts/);
-      assertNoErrors();
-    });
-
-    test('Shell.6 ActiveRotationChip appears in TopPillNavBar when active IP rotation exists', async ({
-      page,
-      api,
-      harness,
-    }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
-      const node = await apiSeed.createNode(api, harness.agentAddr);
-      const rotation = await api.post<IPRotationDTO>(
-        '/api/v1/ip/rotations/plan',
-        buildPlanRotationPayload(node.id),
-      );
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${harness.baseURL}/`);
-      const chip = page.getByRole('link', { name: new RegExp(`IP Rotation #${rotation.id}`) });
-      await expect(chip).toBeVisible();
-      await chip.click();
-      await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?.*tab=ip`));
       assertNoErrors();
     });
   });
@@ -1459,12 +1433,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     });
   });
 
-  test.describe.serial('S13 — Cloud & DNS Providers', () => {
+  test.describe.serial('S13 — DNS Providers', () => {
     test.beforeEach(async ({ resetState }) => {
       await resetState();
     });
 
-    test('S13.1 creates Sprintbox VM provider from /providers/new card with collapsed Advanced options and no manual kind in catalog', async ({
+    test('S13.1 renders DNS-only catalog (Cloudflare only), collapsed Advanced options, and creates auto-named provider without leaking secret', async ({
       page,
       api,
       harness,
@@ -1478,60 +1452,44 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await expect(page.locator('nav[aria-label="Breadcrumb"]')).toBeVisible();
       await expect(page.getByTestId('provider-catalog-card-manual')).toHaveCount(0);
-      await expect(page.getByTestId('provider-logo-hetzner')).toBeVisible();
-      await expect(page.getByTestId('provider-logo-sprintbox')).toBeVisible();
+      await expect(page.getByTestId('provider-catalog-card-hetzner')).toHaveCount(0);
+      await expect(page.getByTestId('provider-catalog-card-sprintbox')).toHaveCount(0);
+      await expect(page.getByTestId('provider-catalog-card-webdock')).toHaveCount(0);
       await expect(page.getByTestId('provider-logo-cloudflare')).toBeVisible();
 
-      await expect(page.getByRole('button', { name: /VM \/ IP/i })).toHaveCount(0);
-      const sbCard = page.getByTestId('provider-catalog-card-sprintbox');
-      await expect(sbCard).toBeVisible();
-      await expect(sbCard.getByText('Server Discovery')).toBeVisible();
-      await expect(sbCard.getByText('Reboot VM')).toBeVisible();
-      await expect(sbCard.getByText('Manual IP Input')).toBeVisible();
-      await expect(sbCard.getByText('Allocate IP')).toHaveCount(0);
-      await sbCard.getByTestId('capability-badge-discover_servers').hover();
-      await expect(page.getByTestId('capability-help-discover_servers')).toBeVisible();
-      await sbCard.getByRole('button', { name: 'Create', exact: true }).click();
+      const cfCard = page.getByTestId('provider-catalog-card-cloudflare');
+      await expect(cfCard).toBeVisible();
+      await expect(cfCard.getByText('Manage DNS')).toBeVisible();
+      await expect(cfCard.getByText('DNS TXT (ACME)')).toBeVisible();
+      await cfCard.getByRole('button', { name: 'Create', exact: true }).click();
 
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
-      await expect(dialog.locator('#add-prov-category')).toHaveCount(0);
-      await expect(dialog.locator('#add-prov-kind')).toHaveCount(0);
-      await expect(dialog.locator('#provider-field-auth_login')).toBeVisible();
-      await expect(dialog.locator('#provider-field-auth_key')).toHaveAttribute(
+      await expect(dialog.locator('#provider-field-api_token')).toHaveAttribute(
         'autocomplete',
         'new-password',
       );
-      await expect(dialog.getByTestId('sprintbox-credentials-note')).toBeVisible();
+      await expect(dialog.getByTestId('cloudflare-token-scopes-note')).toBeVisible();
 
-      // Advanced options collapsed by default on Sprintbox (only base_url; Auth Scheme & *Path hidden from UI)
-      await expect(dialog.locator('#provider-field-auth_scheme')).toHaveCount(0);
       const advancedToggle = dialog.getByRole('button', { name: /Advanced options \(1\)/i });
       await expect(advancedToggle).toHaveAttribute('aria-expanded', 'false');
       await advancedToggle.click();
       await expect(advancedToggle).toHaveAttribute('aria-expanded', 'true');
       await expect(dialog.locator('#provider-field-base_url')).toBeVisible();
-      await expect(dialog.locator('#provider-field-base_url')).toHaveAttribute(
-        'placeholder',
-        'https://api.from.sh/sprintbox',
-      );
-      await expect(dialog.locator('#provider-field-auth_scheme')).toHaveCount(0);
-      await expect(dialog.locator('#provider-field-endpoint_list_ips')).toHaveCount(0);
 
-      // Leave name empty -> backend auto-generates sprintbox-1 and UI redirects to /providers
-      await dialog.locator('#provider-field-auth_login').fill('a123456');
-      await dialog.locator('#provider-field-auth_key').fill('synthetic-sprintbox-key');
+      // Leave name empty -> backend auto-generates cloudflare-1 and UI redirects to /providers
+      await dialog.locator('#provider-field-api_token').fill('synthetic-cf-auto-secret');
       await dialog.getByRole('button', { name: 'Create Provider' }).click();
       await expect(dialog).toBeHidden();
       await expect(page).toHaveURL(/\/providers$/);
 
-      const row = page.locator('tr', { hasText: 'sprintbox-1' });
+      const row = page.locator('tr', { hasText: 'cloudflare-1' });
       await expect(row).toBeVisible();
-      await expect(row.getByTestId('provider-logo-sprintbox')).toBeVisible();
+      await expect(row.getByTestId('provider-logo-cloudflare')).toBeVisible();
       await expect(row.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
       await expect(page.getByText('Configured Keys')).toHaveCount(0);
       await expect(page.getByText('Category / Source')).toHaveCount(0);
-      await expect(page.getByText('synthetic-sprintbox-key')).toHaveCount(0);
+      await expect(page.getByText('synthetic-cf-auto-secret')).toHaveCount(0);
       assertNoErrors();
     });
 
@@ -1541,7 +1499,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const vmProv = await apiSeed.createProvider(api, { name: 'vm-prov-1', kind: 'sprintbox' });
+      const existingProv = await apiSeed.createProvider(api, { name: 'cf-existing-1', kind: 'cloudflare' });
       await attachAuthenticatedSession(page, api);
 
       await page.route('**/api/v1/providers/zones', async (route) => {
@@ -1583,10 +1541,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const searchInput = page.getByRole('textbox', { name: 'Search providers' });
       await searchInput.fill(dnsName);
       await expect(page.locator('table').getByText(dnsName)).toBeVisible();
-      await expect(page.getByText(vmProv.name)).toHaveCount(0);
+      await expect(page.getByText(existingProv.name)).toHaveCount(0);
 
-      await searchInput.fill(vmProv.name);
-      await expect(page.locator('table').getByText(vmProv.name)).toBeVisible();
+      await searchInput.fill(existingProv.name);
+      await expect(page.locator('table').getByText(existingProv.name)).toBeVisible();
       assertNoErrors();
     });
 
@@ -1704,82 +1662,6 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S13.5 Test Connection verifies live provider plugin in Add, Edit, and ProvidersTable rows', async ({
-      page,
-      startIsolated,
-    }) => {
-      test.setTimeout(60_000);
-      const assertNoErrors = attachPageErrorGuards(page);
-      const pluginDir = await ensureExampleProviderPluginDir(false);
-      const isolated = await startIsolated({ providersDir: pluginDir });
-      const api = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${isolated.baseURL}/providers`);
-      await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await expect(page).toHaveURL(/\/providers\/new$/);
-
-      const pluginCard = page.getByTestId('provider-catalog-card-example-vm');
-      await expect(pluginCard).toBeVisible();
-      await expect(pluginCard.getByText('VM / IP')).toHaveCount(0);
-      await pluginCard.getByRole('button', { name: 'Create', exact: true }).click();
-
-      const addDialog = page.getByRole('dialog');
-      const provName = uniqueSuffix('plugin-live');
-      const pluginSecret = 'synthetic-example-plugin-secret-1';
-      await addDialog.locator('#add-prov-name').fill(provName);
-
-      // Failing validation/connection status does not block Create Provider.
-      await addDialog.locator('#provider-field-api_token').fill('invalid-test-token');
-      await addDialog.getByRole('button', { name: 'Test Connection' }).click();
-      await expect(addDialog.getByTestId('provider-test-result')).toBeVisible();
-      await expect(addDialog.getByRole('button', { name: 'Create Provider' })).toBeEnabled();
-
-      // Valid plugin config passes live Test Connection before saving (no latency/server count noise).
-      await addDialog.locator('#provider-field-api_token').fill(pluginSecret);
-      await selectRadixOption(page, addDialog.locator('#provider-field-region'), 'eu-central');
-      await addDialog.getByRole('button', { name: 'Test Connection' }).click();
-      const addSuccessBanner = addDialog.getByTestId('provider-test-result');
-      await expect(addSuccessBanner.getByText('Connection verified', { exact: true })).toBeVisible();
-      await expect(addSuccessBanner.getByText(/\d+\s*ms/)).toHaveCount(0);
-
-      await addDialog.getByRole('button', { name: 'Create Provider' }).click();
-      await expect(addDialog).toBeHidden();
-      await expect(page).toHaveURL(/\/providers$/);
-
-      const row = page.locator('tr', { hasText: provName });
-      await expect(row).toBeVisible();
-
-      // Row-level Test Connection tests saved encrypted credentials and persists Connected across full page reload.
-      await row.getByRole('button', { name: 'Test Connection' }).click();
-      await expect(row.getByText('Connected', { exact: true })).toBeVisible();
-      await expect(row.getByText(/\d+\s*ms/)).toHaveCount(0);
-
-      await page.reload();
-      const reloadedRow = page.locator('tr', { hasText: provName });
-      await expect(reloadedRow.getByText('Connected', { exact: true })).toBeVisible();
-
-      // Clicking row opens Edit drawer; Test Connection keeps stored secret via provider_id and tests updated region.
-      await reloadedRow.getByText(provName).click();
-      const editDialog = page.getByRole('dialog');
-      await selectRadixOption(page, editDialog.locator('#edit-provider-field-region'), 'us-east');
-      await editDialog.getByRole('button', { name: 'Test Connection' }).click();
-      const editBanner = editDialog.getByTestId('provider-test-result');
-      await expect(editBanner.getByText('Connection verified', { exact: true })).toBeVisible();
-      await expect(editBanner.getByText(/\d+\s*ms/)).toHaveCount(0);
-
-      await editDialog.getByRole('button', { name: 'Save Changes' }).click();
-      await expect(editDialog).toBeHidden();
-
-      const updatedList = await api.get<{ items: ProviderDTO[] }>('/api/v1/providers');
-      expect(updatedList.items.find((p) => p.name === provName)?.public_config).toEqual({
-        region: 'us-east',
-      });
-      expect(await page.content()).not.toContain(pluginSecret);
-      assertNoErrors();
-    });
-
     test('S13.7 configures Cloudflare with optional sequential name, token scopes, zone picker, and updates zone from list without re-entering token', async ({
       page,
       api,
@@ -1865,48 +1747,6 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         zone_id: 'zone-updated-002',
       });
       expect(await page.content()).not.toContain(cfSecret);
-      assertNoErrors();
-    });
-
-    test('S13.6 binds Hetzner node_fields on node card and disables quick rotation on ip_type=floating', async ({
-      page,
-      api,
-      harness,
-    }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
-      const hz = await apiSeed.createProvider(api, {
-        name: uniqueSuffix('hz-acct'),
-        kind: 'hetzner',
-        config: { api_token: 'synthetic-hetzner-token' },
-      });
-      const node = await apiSeed.createNode(api, harness.agentAddr, { name: uniqueSuffix('hz-node') });
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
-      await page.getByTestId('node-providers-edit-btn').click();
-      await page.getByTestId('node-detail-providers-bind-provider-btn').click();
-      await page.getByRole('menuitem', { name: new RegExp(hz.name) }).click();
-      await page.getByRole('button', { name: /Manual server parameters/i }).click();
-      await page.locator('#node-detail-providers-ip-meta-server_id').waitFor({ state: 'visible' });
-      await page.locator('#node-detail-providers-ip-meta-server_id').fill('123456');
-      await selectRadixOption(page, page.locator('#node-detail-providers-ip-meta-ip_type'), 'floating');
-      await page.getByTestId('node-providers-save-btn').click();
-
-      await expectToast(page, 'Provider bindings updated');
-      await expect(page.getByText('Auto-allocate', { exact: true })).toBeVisible();
-      await expect(page.getByText('Auto-rotate', { exact: true })).toHaveCount(0);
-
-      await page.getByRole('button', { name: 'Change IP' }).click();
-      const dialog = page.getByRole('dialog');
-      await expect(dialog.getByRole('button', { name: 'Create Rotation Plan' })).toBeVisible();
-      await expect(dialog.getByRole('button', { name: 'Rotate IP Now' })).toHaveCount(0);
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await expect(dialog).toHaveCount(0);
-
-      const rotateRes = await api.requestRaw('POST', `/api/v1/nodes/${node.id}/rotate-ip`, {
-        family: 'ipv4',
-      });
-      expect(rotateRes.status).toBe(400);
       assertNoErrors();
     });
   });
@@ -3053,72 +2893,57 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S12.3 Change IP plans manual staged rotation with 198.51.100.20 without manual provider', async ({
+    test('S12.3 detects host-native IPv4/IPv6 drift from agent health, surfaces IP Drift badge, and applies detected IP cleanly', async ({
       page,
       api,
       harness,
+      mockAgent,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const node = await apiSeed.createNode(api, harness.agentAddr);
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
-      await page.getByRole('button', { name: 'Change IP', exact: true }).click();
-
-      await page.locator('#change-ip-new-ipv4').fill(RFC_ROTATION_TARGETS.newIpv4);
-      await page.getByRole('button', { name: 'Create Rotation Plan' }).click();
-
-      await expect(page.getByText(/planned/i).first()).toBeVisible();
-      await expect(page.getByText(RFC_ROTATION_TARGETS.newIpv4).first()).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S12.4 RotationStepper displays inline on node IP tab with 5 steps and Plan & Rollback JSON', async ({
-      page,
-      api,
-      harness,
-    }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
-      const node = await apiSeed.createNode(api, harness.agentAddr);
-      const rotation = await api.post<IPRotationDTO>(
-        '/api/v1/ip/rotations/plan',
-        buildPlanRotationPayload(node.id),
-      );
-      await attachAuthenticatedSession(page, api);
-
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip&rotation=${rotation.id}`);
-      const stepper = page.getByRole('region', { name: `IP Rotation #${rotation.id} stepper` });
-      for (const stepLabel of ['1. Plan', '2. Gate', '3. Cutover', '4. Verify', '5. Complete']) {
-        await expect(stepper.getByText(stepLabel).first()).toBeVisible();
-      }
-
-      await stepper.getByRole('button', { name: 'Inspect Plan & Rollback JSON' }).click();
-      await expect(stepper.getByText('Plan Snapshot')).toBeVisible();
-      await expect(stepper.getByText('Rollback Snapshot')).toBeVisible();
-      assertNoErrors();
-    });
-
-    test('S12.5 Change IP drawer shows provider quick rotate steps and confirmation dialog when rotatable VM provider is bound', async ({
-      page,
-      api,
-      harness,
-    }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
-      const vmProv = await apiSeed.createProvider(api, { name: 'rot-hetzner', kind: 'hetzner' });
-      const node = await apiSeed.createNode(api, harness.agentAddr, {
-        ip_provider_id: vmProv.id,
-        ip_provider_meta: { server_id: '123456', ip_type: 'primary' },
+      await mockAgent.setOptions({
+        detectedIpv4: '198.51.100.77',
+        detectedIpv6: '2001:db8::77',
       });
+      const node = await apiSeed.createNode(api, harness.agentAddr, {
+        public_ipv4: RFC_NODES.alpha.public_ipv4,
+        public_ipv6: RFC_NODES.alpha.public_ipv6,
+      });
+
+      // Wait for control-plane metrics/health poll to observe agent-reported host IPs and record drift.
+      await expect
+        .poll(
+          async () => {
+            const detail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
+            return detail.node.ipv4_drift && detail.node.detected_ipv4 === '198.51.100.77';
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+
       await attachAuthenticatedSession(page, api);
+      await page.goto(`${harness.baseURL}/nodes`);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
-      await page.getByRole('button', { name: 'Change IP', exact: true }).click();
-      await expect(page.getByText('Power off server')).toBeVisible();
-      await selectRadixOption(page, page.locator('#change-ip-family'), 'ipv4');
-      await page.getByRole('button', { name: 'Rotate IP Now' }).click();
+      const row = page.locator('tbody tr', { hasText: node.name });
+      const driftBadge = row.getByRole('link', { name: /IP Drift/i });
+      await expect(driftBadge).toBeVisible();
+      await driftBadge.click();
+      await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?.*tab=ip`));
 
-      await expect(page.getByRole('heading', { name: 'Execute Immediate IPv4 Rotation?' })).toBeVisible();
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+      const driftBanner = page.getByTestId('host-ip-drift-banner');
+      await expect(driftBanner).toBeVisible();
+      await expect(driftBanner).toContainText(`${RFC_NODES.alpha.public_ipv4} → 198.51.100.77`);
+      await expect(driftBanner).toContainText(`${RFC_NODES.alpha.public_ipv6} → 2001:db8::77`);
+
+      await page.getByTestId('apply-detected-ip-btn').click();
+      await expectToast(page, 'Detected IP applied');
+      await expect(page.getByText('Host IP in sync')).toBeVisible();
+      await expect(driftBanner).toHaveCount(0);
+
+      const persisted = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
+      expect(persisted.node.public_ipv4).toBe('198.51.100.77');
+      expect(persisted.node.public_ipv6).toBe('2001:db8::77');
+      expect(persisted.node.ipv4_drift).toBe(false);
+      expect(persisted.node.ipv6_drift).toBe(false);
       assertNoErrors();
     });
   });

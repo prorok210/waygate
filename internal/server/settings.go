@@ -40,15 +40,14 @@ type TelegramRuntimeConfig struct {
 	BotToken          string
 	AllowedChatIDs    []int64
 	AllowedUserIDs    []int64
-	AllowMutations    bool
 	APIBaseURL        string
 	AllowLoopbackHTTP bool
 }
 
 // String redacts BotToken when formatted.
 func (c TelegramRuntimeConfig) String() string {
-	return fmt.Sprintf("TelegramRuntimeConfig{Enabled:%t, AllowedChats:%d, AllowedUsers:%d, AllowMutations:%t, APIBaseURL:%q, BotToken:[REDACTED]}",
-		c.Enabled, len(c.AllowedChatIDs), len(c.AllowedUserIDs), c.AllowMutations, c.APIBaseURL)
+	return fmt.Sprintf("TelegramRuntimeConfig{Enabled:%t, AllowedChats:%d, AllowedUsers:%d, APIBaseURL:%q, BotToken:[REDACTED]}",
+		c.Enabled, len(c.AllowedChatIDs), len(c.AllowedUserIDs), c.APIBaseURL)
 }
 
 // UpdateGeneralSettingsRequest updates runtime profile and subscription URL defaults.
@@ -67,7 +66,6 @@ type UpdateTelegramSettingsRequest struct {
 	ClearToken     bool     `json:"clear_token"`
 	AllowedChatIDs []int64  `json:"allowed_chat_ids"`
 	AllowedUserIDs *[]int64 `json:"allowed_user_ids,omitempty"`
-	AllowMutations *bool    `json:"allow_mutations,omitempty"`
 	APIBaseURL     string   `json:"api_base_url"`
 }
 
@@ -107,7 +105,6 @@ type persistedTelegramSettings struct {
 	Enabled        bool    `json:"enabled"`
 	AllowedChatIDs []int64 `json:"allowed_chat_ids"`
 	AllowedUserIDs []int64 `json:"allowed_user_ids,omitempty"`
-	AllowMutations bool    `json:"allow_mutations,omitempty"`
 	APIBaseURL     string  `json:"api_base_url"`
 }
 
@@ -286,7 +283,6 @@ func (m *RuntimeSettingsManager) loadPersistedTelegram(ctx context.Context) erro
 		BotToken:          tok,
 		AllowedChatIDs:    append([]int64(nil), saved.AllowedChatIDs...),
 		AllowedUserIDs:    append([]int64(nil), saved.AllowedUserIDs...),
-		AllowMutations:    saved.AllowMutations,
 		APIBaseURL:        baseURL,
 		AllowLoopbackHTTP: m.allowLoopbackTelegramHTTP,
 	}
@@ -680,7 +676,6 @@ func (m *RuntimeSettingsManager) UpdateTelegramSettings(ctx context.Context, req
 		Enabled:        candidate.Enabled,
 		AllowedChatIDs: chats,
 		AllowedUserIDs: users,
-		AllowMutations: candidate.AllowMutations,
 		APIBaseURL:     candidate.APIBaseURL,
 	})
 	if err != nil {
@@ -720,10 +715,6 @@ func (m *RuntimeSettingsManager) prepareTelegramUpdate(cur TelegramRuntimeConfig
 	if err != nil {
 		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)
 	}
-	allowMutations := cur.AllowMutations
-	if req.AllowMutations != nil {
-		allowMutations = *req.AllowMutations
-	}
 
 	token := cur.BotToken
 	switch {
@@ -759,7 +750,6 @@ func (m *RuntimeSettingsManager) prepareTelegramUpdate(cur TelegramRuntimeConfig
 		BotToken:          token,
 		AllowedChatIDs:    chats,
 		AllowedUserIDs:    users,
-		AllowMutations:    allowMutations,
 		APIBaseURL:        baseURL,
 		AllowLoopbackHTTP: m.allowLoopbackTelegramHTTP,
 	}, encToken, nil
@@ -890,7 +880,6 @@ func telegramToDTO(tg TelegramRuntimeConfig) TelegramSettingsDTO {
 		BotTokenConfigured: tg.BotToken != "",
 		AllowedChatIDs:     chats,
 		AllowedUserIDs:     users,
-		AllowMutations:     tg.AllowMutations,
 		APIBaseURL:         tg.APIBaseURL,
 	}
 }

@@ -1,8 +1,7 @@
 import { nodesCoreEn } from './nodesCore';
 import { nodesCoreInstallEn } from './nodesCoreInstall';
 import { nodesDetailHostEn, nodesDetailIpTabEn } from './nodesDetail';
-import { nodesDnsSyncEn } from './nodesDnsSync';
-import { nodesAddDrawerProvidersEn, nodesDiscoveryEn } from './nodesDiscovery';
+import { nodesAddDrawerDnsEn, nodesDnsSyncEn } from './nodesDnsSync';
 import { nodesAddDrawerReverseEn, nodesTunnelEn } from './nodesTunnel';
 import { nodesWorkbenchEn } from './nodesWorkbench';
 
@@ -11,7 +10,7 @@ export const nodesEn = {
   breadcrumbNotFound: 'Not Found',
   addNode: 'Add Node',
   ipBadges: {
-    rotationChip: 'IP Rotation #{{id}} · {{state}}',
+    ipDriftChip: 'IP Drift',
   },
   searchAriaLabel: 'Search nodes',
   searchPlaceholder: 'Search name, IP, or mTLS addr...',
@@ -45,7 +44,6 @@ export const nodesEn = {
   restart: 'Restart',
   restartCore: 'Restart Core',
   coreNotConfiguredActionHint: 'Configure a proxy core on this node before syncing or restarting.',
-  rebootVm: 'Reboot',
   makeSubscriptionMirror: 'Make Subscription Mirror',
   mirrorRequiresReverseHint: 'Subscription mirrors require a reverse-tunnel node.',
   mirrorRequiresEnabledHint: 'Enable this node to create a subscription mirror.',
@@ -176,9 +174,6 @@ export const nodesEn = {
     restartFallbackTitle: 'Restart core',
     restartDescription:
       'This restarts the proxy core process on the node agent and briefly interrupts active connections.',
-    rebootTitle: 'Reboot {{name}}?',
-    rebootDescription:
-      'This sends a hard reboot request to the cloud provider and temporarily interrupts all active proxy traffic on this node.',
     deleteTitle: 'Delete node {{name}}?',
     deleteFallbackTitle: 'Delete node',
     deleteDescription:
@@ -206,10 +201,6 @@ export const nodesEn = {
     restartFailedTitle: 'Restart failed',
     coreRestartFailedTitle: 'Core restart failed',
     restartFailedFallback: 'Unable to restart core.',
-    rebootTriggeredTitle: 'VM reboot triggered',
-    rebootTriggeredDescription: 'Server {{serverId}} · {{status}}',
-    rebootFailedTitle: 'Reboot failed',
-    rebootFailedFallback: 'Unable to reboot VM.',
     nodeEnabled: 'Node {{name}} enabled',
     nodeDisabled: 'Node {{name}} disabled',
     stateUpdateFailed: 'Failed to update node state',
@@ -277,24 +268,22 @@ export const nodesEn = {
     realityPrivateKey: 'REALITY Private Key',
     realityPublicKey: 'REALITY Public Key',
     realityShortId: 'REALITY Short ID',
-    sectionProviders: 'Cloud & DNS Providers (Optional)',
-    vmIpProvider: 'VM / IP Provider',
+    sectionProviders: 'DNS Provider (Optional)',
     dnsProvider: 'DNS Provider',
     unbound: 'Unbound',
-    ipProviderMeta: 'IP Provider Metadata',
     dnsProviderMeta: 'DNS Provider Metadata',
-    ...nodesAddDrawerProvidersEn,
+    ...nodesAddDrawerDnsEn,
     metaSchemaEmptyHelper:
       'This provider does not define typed per-node fields; add optional custom non-secret pairs if needed.',
     metaCustomToggle: 'Custom metadata ({{count}})',
     metaCustomLabel: 'Additional Metadata Entries',
     addMetaBtn: 'Add',
     metaDefaultHelper:
-      'Non-secret provider identifiers only (e.g. server_id, location, zone_id). Secret tokens are rejected.',
+      'Non-secret DNS identifiers only (e.g. zone_id, record_name, ttl). Secret tokens are rejected.',
     metaKeyAria: '{{label}} key',
     metaValueAria: '{{label}} value',
-    metaKeyPlaceholder: 'key (e.g. server_id)',
-    metaValuePlaceholder: 'value (e.g. 12345)',
+    metaKeyPlaceholder: 'key (e.g. zone_id)',
+    metaValuePlaceholder: 'value (e.g. zone-example-1)',
     removeMetaAria: 'Remove metadata {{key}}',
     valueForMetaAria: 'Value for {{key}}',
     maxMetaError: 'Maximum of {{max}} metadata entries reached.',
@@ -307,7 +296,7 @@ export const nodesEn = {
     telemetry: 'Telemetry',
     core: 'Core',
     diagnostics: 'Host Diagnostics',
-    ipProviders: 'Providers',
+    ipProviders: 'IP & DNS',
     chains: 'Chains',
     chainsWithCount: 'Chains ({{count}})',
   },
@@ -429,7 +418,6 @@ export const nodesEn = {
   coreInstall: nodesCoreInstallEn,
   dnsSync: nodesDnsSyncEn,
   ...nodesCoreEn,
-  ...nodesDiscoveryEn,
   mirrorsCountBadge: '{{active}}/{{total}} mirrors',
   mirrorsCountBadgeAria: '{{active}} active of {{total}} subscription mirrors',
   generateRealityKeypair: 'Generate REALITY Keypair',

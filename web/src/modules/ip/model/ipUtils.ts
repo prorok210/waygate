@@ -1,81 +1,11 @@
-import type { IPCheckDTO, IPFamily, IPRotationDTO, IPRotationState } from '@/api/types';
+import type { IPCheckDTO, IPFamily } from '@/api/types';
 
 export type CheckOkFilter = 'all' | 'ok' | 'failed';
-
-export const IP_ROTATION_STATES: readonly IPRotationState[] = [
-  'planned',
-  'gated',
-  'cutting_over',
-  'verifying',
-  'completed',
-  'rolling_back',
-  'rolled_back',
-  'failed',
-] as const;
-
-export const NON_TERMINAL_ROTATION_STATES = new Set<IPRotationState>([
-  'planned',
-  'gated',
-  'cutting_over',
-  'verifying',
-  'rolling_back',
-]);
-
-export const ROLLBACK_ALLOWED_STATES = new Set<IPRotationState>([
-  'cutting_over',
-  'verifying',
-  'failed',
-  'rolling_back',
-]);
-
-export type RotationStepStatus = 'completed' | 'current' | 'upcoming' | 'failed' | 'rolled_back';
-
-export interface RotationStepState {
-  number: 1 | 2 | 3 | 4 | 5;
-  status: RotationStepStatus;
-}
-
-export function buildRotationStepStates(state: IPRotationState): RotationStepState[] {
-  const numbers: Array<1 | 2 | 3 | 4 | 5> = [1, 2, 3, 4, 5];
-  const statusFor = (num: number): RotationStepStatus => {
-    switch (state) {
-      case 'planned':
-        if (num === 1) return 'completed';
-        if (num === 2) return 'current';
-        return 'upcoming';
-      case 'gated':
-      case 'cutting_over':
-        if (num <= 2) return 'completed';
-        if (num === 3) return 'current';
-        return 'upcoming';
-      case 'verifying':
-        if (num <= 3) return 'completed';
-        if (num === 4) return 'current';
-        return 'upcoming';
-      case 'completed':
-        return 'completed';
-      case 'failed':
-        if (num <= 3) return 'completed';
-        if (num === 4) return 'failed';
-        return 'upcoming';
-      case 'rolling_back':
-      case 'rolled_back':
-        if (num <= 3) return 'completed';
-        if (num === 4) return 'rolled_back';
-        return 'upcoming';
-    }
-  };
-  return numbers.map((number) => ({ number, status: statusFor(number) }));
-}
 
 export function parseNodeIdParam(raw: string | null): number | undefined {
   if (!raw) return undefined;
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
-
-export function parseRotationIdParam(raw: string | null): number | undefined {
-  return parseNodeIdParam(raw);
 }
 
 function compareIsoDesc(a: string, b: string, aId: number, bId: number): number {
@@ -101,7 +31,6 @@ export interface NodeIPStatusSummary {
   latestChecks: IPCheckDTO[];
   failingChecks: IPCheckDTO[];
   hasFailure: boolean;
-  activeRotation: IPRotationDTO | null;
 }
 
 export interface ClusterIPSummary {
@@ -111,17 +40,13 @@ export interface ClusterIPSummary {
   failingLatestChecks: number;
   healthPct: number | null;
   failingNodes: NodeFailingIPSummary[];
-  activeRotations: IPRotationDTO[];
   nodeSummaryById: Map<number, NodeIPStatusSummary>;
 }
 
 /**
- * Computes per-node latest IP check status (deduped by node + family) and active rotations.
+ * Computes per-node latest IP check status (deduped by node + family).
  */
-export function summarizeClusterIPStatus(
-  checks: readonly IPCheckDTO[],
-  rotations: readonly IPRotationDTO[],
-): ClusterIPSummary {
+export function summarizeClusterIPStatus(checks: readonly IPCheckDTO[]): ClusterIPSummary {
   const latestByNodeFamily = new Map<string, IPCheckDTO>();
   for (const check of checks) {
     const key = `${check.node_id}:${check.family}`;
@@ -135,10 +60,6 @@ export function summarizeClusterIPStatus(
     compareIsoDesc(a.checked_at, b.checked_at, a.id, b.id),
   );
 
-  const activeRotations = rotations
-    .filter((r) => NON_TERMINAL_ROTATION_STATES.has(r.state))
-    .sort((a, b) => compareIsoDesc(a.updated_at, b.updated_at, a.id, b.id));
-
   const nodeSummaryById = new Map<number, NodeIPStatusSummary>();
   const ensureSummary = (nodeId: number, fallbackName?: string): NodeIPStatusSummary => {
     let entry = nodeSummaryById.get(nodeId);
@@ -149,7 +70,6 @@ export function summarizeClusterIPStatus(
         latestChecks: [],
         failingChecks: [],
         hasFailure: false,
-        activeRotation: null,
       };
       nodeSummaryById.set(nodeId, entry);
     } else if (fallbackName && entry.nodeName.startsWith('Node #')) {
@@ -170,13 +90,6 @@ export function summarizeClusterIPStatus(
       failingLatestChecks += 1;
       entry.failingChecks.push(check);
       entry.hasFailure = true;
-    }
-  }
-
-  for (const rot of activeRotations) {
-    const entry = ensureSummary(rot.node_id, rot.node_name);
-    if (!entry.activeRotation) {
-      entry.activeRotation = rot;
     }
   }
 
@@ -212,16 +125,8 @@ export function summarizeClusterIPStatus(
     failingLatestChecks,
     healthPct,
     failingNodes,
-    activeRotations,
     nodeSummaryById,
   };
-}
-
-export function findActiveRotation(rotations: readonly IPRotationDTO[]): IPRotationDTO | null {
-  const active = rotations
-    .filter((r) => NON_TERMINAL_ROTATION_STATES.has(r.state))
-    .sort((a, b) => compareIsoDesc(a.updated_at, b.updated_at, a.id, b.id));
-  return active[0] ?? null;
 }
 
 export interface ParsedIpApiError {

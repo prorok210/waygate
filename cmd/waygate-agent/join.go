@@ -64,12 +64,15 @@ func runJoinWithEUID(ctx context.Context, args []string, getenv func(string) str
 		}
 	}
 
+	detectedIPs := agent.DetectHostPublicIPs()
 	res, err := tunnel.Enroll(ctx, tunnel.EnrollClientConfig{
 		ServerAddr:   jf.serverURL,
 		Token:        jf.token,
 		CASHA256:     jf.caSHA256,
 		NodeName:     jf.nodeName,
 		AgentVersion: version.Version,
+		DetectedIPv4: detectedIPs.IPv4,
+		DetectedIPv6: detectedIPs.IPv6,
 	})
 	if err != nil {
 		return err

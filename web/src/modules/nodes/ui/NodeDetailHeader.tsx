@@ -34,20 +34,16 @@ import { NodeAgentStatusCell } from './NodeAgentStatusCell';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodeDetailActionsProps {
-  canRebootVm: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
   onEdit: () => void;
-  onReboot: () => void;
   onDelete: () => void;
 }
 
 export function NodeDetailActions({
-  canRebootVm,
   refreshing = false,
   onRefresh,
   onEdit,
-  onReboot,
   onDelete,
 }: NodeDetailActionsProps) {
   const { t } = useI18n();
@@ -75,11 +71,6 @@ export function NodeDetailActions({
       >
         {t('common.edit')}
       </Button>
-      {canRebootVm ? (
-        <Button variant="secondary" size="md" onClick={onReboot}>
-          {t('nodes.rebootVm')}
-        </Button>
-      ) : null}
       <Button variant="danger-outline" size="md" leftIcon={<Trash size={14} />} onClick={onDelete}>
         {t('nodes.delete')}
       </Button>

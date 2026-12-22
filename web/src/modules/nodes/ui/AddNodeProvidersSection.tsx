@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { CloudServerDTO, ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
 import {
   Button,
   DropdownMenuContent,
@@ -11,35 +11,11 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ProviderLogo } from '@/modules/providers';
-import {
-  type LoadedProviderServersResult,
-  providerHasDnsCapabilities,
-  providerHasServerCapabilities,
-} from '../hooks/useNodeProviderBindings';
-import { DERIVED_VM_META_KEY_SET, type BoundServerInfo } from '../model/serverDiscovery';
+import { providerHasDnsCapabilities } from '../hooks/useNodeProviderBindings';
 import { BoundProviderHeader, UnbindProviderButton } from './NodeBoundProviderChrome';
 import { NodeDnsProviderEditor } from './NodeDnsProviderEditor';
 import { NodeSyncDnsOnSaveField } from './NodeSyncDnsOnSaveField';
 import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
-import { ProviderServerPicker } from './ProviderServerPicker';
-
-export interface NodeServerDiscoveryState {
-  supported: boolean;
-  hasRequested?: boolean;
-  servers: CloudServerDTO[];
-  boundServers?: ReadonlyMap<string, BoundServerInfo>;
-  selectedServerFallback?: CloudServerDTO | null;
-  isLoading: boolean;
-  isFetching: boolean;
-  error: string | null;
-  fillingIps?: boolean;
-  requestLoad?: () => void;
-  loadServers?: () => Promise<LoadedProviderServersResult | null>;
-  refresh: () => void;
-  onSelectServer: (server: CloudServerDTO) => void;
-  onClearServer?: () => void;
-  onFillNodeIps?: (ips: { public_ipv4?: string; public_ipv6?: string }) => void;
-}
 
 export interface NodeDnsZonesState {
   supported: boolean;
@@ -57,27 +33,16 @@ export interface AddNodeProvidersSectionProps {
   disabled?: boolean;
   embedded?: boolean;
   headerActions?: ReactNode;
-  showIpMatchActions?: boolean;
-  showManualOverride?: boolean;
   allProviders: ProviderDTO[];
   descriptorByKind: ReadonlyMap<string, ProviderDescriptorDTO>;
-  ipProviderId: string;
   dnsProviderId: string;
-  ipProviderMeta: Record<string, string>;
   dnsProviderMeta: Record<string, string>;
-  selectedIpProvider?: ProviderDTO;
   selectedDnsProvider?: ProviderDTO;
-  selectedIpDescriptor?: ProviderDescriptorDTO;
   selectedDnsDescriptor?: ProviderDescriptorDTO;
   nodeNameHint?: string;
   nodePublicDomain?: string;
-  nodePublicIpv4?: string;
-  nodePublicIpv6?: string;
-  serverDiscovery: NodeServerDiscoveryState;
   dnsZones: NodeDnsZonesState;
-  onIpProviderChange: (id: string) => void;
   onDnsProviderChange: (id: string) => void;
-  onIpMetaChange: (meta: Record<string, string>) => void;
   onDnsMetaChange: (meta: Record<string, string>, opts?: { fqdn?: string }) => void;
   syncDnsOnSave?: boolean;
   onSyncDnsOnSaveChange?: (checked: boolean) => void;
@@ -89,27 +54,16 @@ export function AddNodeProvidersSection({
   disabled = false,
   embedded = false,
   headerActions,
-  showIpMatchActions = false,
-  showManualOverride = false,
   allProviders,
   descriptorByKind,
-  ipProviderId,
   dnsProviderId,
-  ipProviderMeta,
   dnsProviderMeta,
-  selectedIpProvider,
   selectedDnsProvider,
-  selectedIpDescriptor,
   selectedDnsDescriptor,
   nodeNameHint,
   nodePublicDomain,
-  nodePublicIpv4,
-  nodePublicIpv6,
-  serverDiscovery,
   dnsZones,
-  onIpProviderChange,
   onDnsProviderChange,
-  onIpMetaChange,
   onDnsMetaChange,
   syncDnsOnSave,
   onSyncDnsOnSaveChange,
@@ -122,47 +76,23 @@ export function AddNodeProvidersSection({
 
   const availableProviders = allProviders.filter((p) => {
     const idStr = String(p.id);
-    if (idStr === ipProviderId || idStr === dnsProviderId) return false;
+    if (idStr === dnsProviderId) return false;
     const desc = descriptorByKind.get(p.kind);
-    const canFillServerSlot = !ipProviderId && providerHasServerCapabilities(p, desc);
-    const canFillDnsSlot = !dnsProviderId && providerHasDnsCapabilities(p, desc);
-    return canFillServerSlot || canFillDnsSlot;
+    return !dnsProviderId && providerHasDnsCapabilities(p, desc);
   });
 
   const canBindMore = !disabled && availableProviders.length > 0;
   const hasAnyConfigured = allProviders.length > 0;
-  const hasAnyBound = Boolean(ipProviderId || dnsProviderId);
+  const hasAnyBound = Boolean(dnsProviderId);
 
   const handleBindProvider = (provider: ProviderDTO) => {
     const desc = descriptorByKind.get(provider.kind);
-    const idStr = String(provider.id);
-    if (!ipProviderId && providerHasServerCapabilities(provider, desc)) {
-      onIpProviderChange(idStr);
-    }
     if (!dnsProviderId && providerHasDnsCapabilities(provider, desc)) {
-      onDnsProviderChange(idStr);
+      onDnsProviderChange(String(provider.id));
     }
   };
 
-  const vmProviderName = selectedIpProvider?.name ?? `#${ipProviderId}`;
   const dnsProviderName = selectedDnsProvider?.name ?? `#${dnsProviderId}`;
-
-  const vmHeaderLeft = (
-    <BoundProviderHeader
-      provider={selectedIpProvider}
-      descriptor={selectedIpDescriptor}
-      fallbackId={ipProviderId}
-    />
-  );
-
-  const vmUnbindButton = (
-    <UnbindProviderButton
-      testId={`${idPrefix}-unbind-vm-provider`}
-      label={t('nodes.addDrawer.unbindProvider', { name: vmProviderName })}
-      disabled={disabled}
-      onClick={() => onIpProviderChange('')}
-    />
-  );
 
   const dnsHeaderLeft = (
     <BoundProviderHeader
@@ -270,138 +200,56 @@ export function AddNodeProvidersSection({
 
       {hasAnyBound ? (
         <div className="divide-y divide-line-hairline rounded-md border border-line-hairline bg-canvas/45">
-          {ipProviderId ? (
-            <div data-testid={`${idPrefix}-bound-vm-provider`}>
-              {serverDiscovery.supported ? (
-                <ProviderServerPicker
-                  key={`add-ip-picker-${ipProviderId}`}
-                  idPrefix={idPrefix}
-                  variant="embedded"
-                  showIpMatchActions={showIpMatchActions}
-                  headerLeft={vmHeaderLeft}
-                  headerTrailingAction={vmUnbindButton}
-                  servers={serverDiscovery.servers}
-                  boundServers={serverDiscovery.boundServers}
-                  selectedServerId={ipProviderMeta.server_id ?? ''}
-                  selectedServerFallback={serverDiscovery.selectedServerFallback}
-                  hasRequested={serverDiscovery.hasRequested}
-                  nodePublicIpv4={nodePublicIpv4}
-                  nodePublicIpv6={nodePublicIpv6}
-                  loading={serverDiscovery.isLoading}
-                  refreshing={serverDiscovery.isFetching}
-                  error={serverDiscovery.error}
-                  fillingIps={serverDiscovery.fillingIps}
-                  onRequestLoad={serverDiscovery.requestLoad}
-                  onLoadServers={serverDiscovery.loadServers}
-                  onRefresh={serverDiscovery.refresh}
-                  onSelectServer={serverDiscovery.onSelectServer}
-                  onClearServer={serverDiscovery.onClearServer}
-                  onFillNodeIps={serverDiscovery.onFillNodeIps}
-                  inlineOption={
-                    selectedIpDescriptor?.node_fields?.some((f) => !DERIVED_VM_META_KEY_SET.has(f.key)) ? (
-                      <ProviderMetaFieldsEditor
-                        key={`${idPrefix}-ip-primary-${ipProviderId}`}
-                        idPrefix={`${idPrefix}-ip-meta`}
-                        label={t('nodes.addDrawer.ipProviderMeta')}
-                        provider={selectedIpProvider}
-                        descriptor={selectedIpDescriptor}
-                        entries={ipProviderMeta}
-                        hideDerivedServerFields
-                        embedded
-                        section="primary"
-                        onChange={onIpMetaChange}
-                      />
-                    ) : undefined
-                  }
-                >
-                  {showManualOverride ? (
-                    <ProviderMetaFieldsEditor
-                      key={`${idPrefix}-ip-override-${ipProviderId}`}
-                      idPrefix={`${idPrefix}-ip-meta`}
-                      label={t('nodes.addDrawer.ipProviderMeta')}
-                      provider={selectedIpProvider}
-                      descriptor={selectedIpDescriptor}
-                      entries={ipProviderMeta}
-                      hideDerivedServerFields
-                      embedded
-                      section="override"
-                      onChange={onIpMetaChange}
-                    />
-                  ) : null}
-                </ProviderServerPicker>
-              ) : (
-                <div className="flex flex-col gap-3 p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    {vmHeaderLeft}
-                    {vmUnbindButton}
-                  </div>
-                  <ProviderMetaFieldsEditor
-                    key={`ip-${ipProviderId}`}
-                    idPrefix={`${idPrefix}-ip-meta`}
-                    label={t('nodes.addDrawer.ipProviderMeta')}
-                    provider={selectedIpProvider}
-                    descriptor={selectedIpDescriptor}
-                    entries={ipProviderMeta}
-                    embedded
-                    onChange={onIpMetaChange}
-                  />
+          <div data-testid={`${idPrefix}-bound-dns-provider`}>
+            {dnsZones.supported ? (
+              <NodeDnsProviderEditor
+                key={`dns-${dnsProviderId}`}
+                idPrefix={`${idPrefix}-dns`}
+                variant="embedded"
+                headerLeft={dnsHeaderLeft}
+                headerTrailingAction={dnsUnbindButton}
+                provider={selectedDnsProvider}
+                descriptor={selectedDnsDescriptor}
+                zones={dnsZones.zones}
+                hasRequestedZones={dnsZones.hasRequested}
+                loadingZones={dnsZones.isLoading}
+                refreshingZones={dnsZones.isFetching}
+                zonesError={dnsZones.error}
+                entries={dnsProviderMeta}
+                publicDomain={nodePublicDomain}
+                nodeNameHint={nodeNameHint}
+                onOpenZones={dnsZones.requestLoad}
+                onRefreshZones={dnsZones.refresh}
+                onChange={onDnsMetaChange}
+              />
+            ) : (
+              <div className="flex flex-col gap-3 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  {dnsHeaderLeft}
+                  {dnsUnbindButton}
                 </div>
-              )}
-            </div>
-          ) : null}
-
-          {dnsProviderId ? (
-            <div data-testid={`${idPrefix}-bound-dns-provider`}>
-              {dnsZones.supported ? (
-                <NodeDnsProviderEditor
+                <ProviderMetaFieldsEditor
                   key={`dns-${dnsProviderId}`}
-                  idPrefix={`${idPrefix}-dns`}
-                  variant="embedded"
-                  headerLeft={dnsHeaderLeft}
-                  headerTrailingAction={dnsUnbindButton}
+                  idPrefix={`${idPrefix}-dns-meta`}
+                  label={t('nodes.addDrawer.dnsProviderMeta')}
                   provider={selectedDnsProvider}
                   descriptor={selectedDnsDescriptor}
-                  zones={dnsZones.zones}
-                  hasRequestedZones={dnsZones.hasRequested}
-                  loadingZones={dnsZones.isLoading}
-                  refreshingZones={dnsZones.isFetching}
-                  zonesError={dnsZones.error}
                   entries={dnsProviderMeta}
-                  publicDomain={nodePublicDomain}
-                  nodeNameHint={nodeNameHint}
-                  onOpenZones={dnsZones.requestLoad}
-                  onRefreshZones={dnsZones.refresh}
-                  onChange={onDnsMetaChange}
+                  embedded
+                  onChange={(next) => onDnsMetaChange(next)}
                 />
-              ) : (
-                <div className="flex flex-col gap-3 p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    {dnsHeaderLeft}
-                    {dnsUnbindButton}
-                  </div>
-                  <ProviderMetaFieldsEditor
-                    key={`dns-${dnsProviderId}`}
-                    idPrefix={`${idPrefix}-dns-meta`}
-                    label={t('nodes.addDrawer.dnsProviderMeta')}
-                    provider={selectedDnsProvider}
-                    descriptor={selectedDnsDescriptor}
-                    entries={dnsProviderMeta}
-                    embedded
-                    onChange={(next) => onDnsMetaChange(next)}
-                  />
-                </div>
-              )}
-              {canShowSyncDnsOnSave && onSyncDnsOnSaveChange ? (
-                <NodeSyncDnsOnSaveField
-                  idPrefix={idPrefix}
-                  checked={Boolean(syncDnsOnSave)}
-                  disabled={disabled}
-                  disabledReason={syncDnsDisabledReason}
-                  onChange={onSyncDnsOnSaveChange}
-                />
-              ) : null}
-            </div>
-          ) : null}
+              </div>
+            )}
+            {canShowSyncDnsOnSave && onSyncDnsOnSaveChange ? (
+              <NodeSyncDnsOnSaveField
+                idPrefix={idPrefix}
+                checked={Boolean(syncDnsOnSave)}
+                disabled={disabled}
+                disabledReason={syncDnsDisabledReason}
+                onChange={onSyncDnsOnSaveChange}
+              />
+            ) : null}
+          </div>
         </div>
       ) : null}
     </section>

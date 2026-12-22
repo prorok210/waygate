@@ -92,7 +92,6 @@ export function useUpdateProviderMutation(options: {
         items.map((p) => (p.id === updated.id ? updated : p)),
       );
       void queryClient.invalidateQueries({ queryKey: providersKeys.lists() });
-      void queryClient.invalidateQueries({ queryKey: providersKeys.servers(updated.id) });
       options.onSuccess(updated);
     },
     onError: (err) => {
@@ -128,7 +127,6 @@ export function useDeleteProviderMutation(options: {
     onSuccess: (_, provider) => {
       updateCachedProviderLists(queryClient, (items) => items.filter((p) => p.id !== provider.id));
       void queryClient.invalidateQueries({ queryKey: providersKeys.lists() });
-      void queryClient.invalidateQueries({ queryKey: providersKeys.servers(provider.id) });
       options.onSuccess(provider);
     },
     onError: (err, provider) => {

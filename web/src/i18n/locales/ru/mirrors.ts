@@ -34,7 +34,7 @@ export const mirrorsRu = {
     bindZoneButton: 'Привязать зону',
     closeZonePicker: 'Скрыть',
     noDnsProvidersHint:
-      'DNS-провайдеры ещё не подключены. Сначала добавьте Cloudflare или DNS-плагин в разделе «Провайдеры».',
+      'DNS-провайдеры ещё не подключены. Сначала добавьте Cloudflare в разделе «Провайдеры».',
     refreshZones: 'Обновить зоны',
     loadingZones: 'Загружаем список зон у провайдера…',
     noProviderZones: 'У этого провайдера не найдено доступных зон.',
@@ -218,10 +218,10 @@ export const mirrorsRu = {
     dnsProviderTxtTag: 'TXT поддерживается',
     dnsProviderNoTxtTag: 'Нет TXT',
     noDnsProvidersHint:
-      'DNS-провайдеры ещё не добавлены. Сначала добавьте Cloudflare или DNS-плагин в разделе «Провайдеры».',
+      'DNS-провайдеры ещё не добавлены. Сначала добавьте Cloudflare в разделе «Провайдеры».',
     manageProvidersLink: 'Открыть провайдеры',
     autoDnsLabel: 'Автоматически управлять DNS A/AAAA',
-    autoDnsHelper: 'Автоматически создаёт и обновляет A/AAAA-записи на IP узла, в том числе при ротации IP.',
+    autoDnsHelper: 'Автоматически создаёт и обновляет A/AAAA-записи при изменении IP узла.',
     dnsProxiedLabel: 'Включить проксирование Cloudflare (orange cloud)',
     dnsProxiedHelper:
       'Недоступно для ACME TLS-ALPN-01, так как порт 443 должен напрямую завершать TLS на агенте.',

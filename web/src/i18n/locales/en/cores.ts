@@ -153,7 +153,7 @@ export const coresEn = {
     splitTargetExplicit: 'Explicit endpoint',
     splitTargetExplicitDesc: 'External CDN hostname or public IP address',
     splitTargetNode: 'Managed cluster node',
-    splitTargetNodeDesc: 'Cluster node that follows IP rotations automatically',
+    splitTargetNodeDesc: 'Cluster node that follows public IP updates automatically',
     splitNodeLabel: 'Download Node',
     splitNodePlaceholder: 'Select a cluster node…',
     splitAddress: 'Download Address',

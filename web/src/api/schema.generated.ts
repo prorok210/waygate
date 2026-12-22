@@ -756,115 +756,6 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ip/rotations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List IP rotation records */
-        get: operations["listIPRotations"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ip/rotations/{id}/cutover": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Execute IP rotation cutover */
-        post: operations["cutoverIPRotation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ip/rotations/{id}/gate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Run pre-cutover gate checks for an IP rotation */
-        post: operations["gateIPRotation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ip/rotations/{id}/rollback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Roll back an IP rotation to previous IPs and DNS state */
-        post: operations["rollbackIPRotation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ip/rotations/{id}/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Verify new IP reachability after cutover */
-        post: operations["verifyIPRotation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ip/rotations/plan": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create a resumable IP rotation plan
-         * @description Creates a planned IP rotation in state `planned`. Requires at least one of `new_ipv4`,
-         *     `new_ipv6`, `allocate_ipv4`, or `allocate_ipv6`. Explicit IP and allocate flag for the same
-         *     family are mutually exclusive. Allocation requires a configured built-in or plugin provider
-         *     whose catalog capabilities include `can_allocate_ip`, and `dns_provider_id` must reference a
-         *     built-in or plugin provider whose catalog capabilities include `can_manage_dns`.
-         */
-        post: operations["planIPRotation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/metrics/summary": {
         parameters: {
             query?: never;
@@ -1012,10 +903,10 @@ export type paths = {
          *     ready-to-run `join_command` (`install-agent.sh` one-liner) plus an optional `manual_join_command`
          *     (`waygate-agent join`), both including the control-plane CA SHA-256 fingerprint.
          *     Optional onboarding presets (`host_label_base`, `public_domain`, `public_ipv4`, `public_ipv6`,
-         *     `enabled`, `ip_provider_id`/`ip_provider_meta`, `dns_provider_id`/`dns_provider_meta`) are
-         *     validated and applied atomically when the agent enrolls. Returns `409 Conflict`
-         *     (`server_already_bound`) if `(ip_provider_id, ip_provider_meta.server_id)` is already bound
-         *     to an existing node. The plaintext token is returned once and cannot be retrieved again.
+         *     `enabled`, `dns_provider_id`/`dns_provider_meta`) are validated and applied atomically when
+         *     the agent enrolls. If `public_ipv4` or `public_ipv6` is omitted, `waygated` auto-fills it
+         *     from the host's detected public interface IP (or reverse-tunnel peer IP fallback). The
+         *     plaintext token is returned once and cannot be retrieved again.
          */
         post: operations["createNodeJoinToken"];
         delete?: never;
@@ -1336,40 +1227,6 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/nodes/{id}/provider-info": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Fetch live cloud VM status and IP drift for a node on demand */
-        get: operations["getNodeProviderInfo"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/nodes/{id}/reboot": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Reboot the VPS backing a node via its bound IP provider */
-        post: operations["rebootNode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/nodes/{id}/restart": {
         parameters: {
             query?: never;
@@ -1381,28 +1238,6 @@ export type paths = {
         put?: never;
         /** Restart active core service on a node */
         post: operations["restartNode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/nodes/{id}/rotate-ip": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Rotate a node's public IP via its bound IP provider
-         * @description Executes a fail-closed IP rotation on the node's bound `ip_provider_id` (`can_rotate_ip: true`),
-         *     updates `public_ipv4`/`public_ipv6`, optionally updates DNS records via `dns_provider_id`,
-         *     triggers cluster reconciliation, and records an audit log entry.
-         */
-        post: operations["rotateNodeIP"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1530,13 +1365,13 @@ export type paths = {
             cookie?: never;
         };
         /**
-         * List configured cloud/DNS providers
-         * @description Returns provider metadata exposing `category` (`vm` | `dns`), sorted `configured_keys`, and strictly non-secret `public_config`, never secret values.
+         * List configured DNS providers
+         * @description Returns DNS provider metadata exposing `category` (`dns`), sorted `configured_keys`, and strictly non-secret `public_config`, never secret values.
          */
         get: operations["listProviders"];
         put?: never;
         /**
-         * Create a cloud IP or DNS provider
+         * Create a DNS provider
          * @description Validates provider credentials fail-closed and stores `config` encrypted at rest.
          */
         post: operations["createProvider"];
@@ -1556,35 +1391,18 @@ export type paths = {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a cloud/DNS provider */
+        /** Delete a DNS provider */
         delete: operations["deleteProvider"];
         options?: never;
         head?: never;
         /**
-         * Update a cloud/DNS provider
+         * Update a DNS provider
          * @description Updates provider `name` and/or `config` (`kind` and `category` are immutable).
          *     `config` uses partial-merge semantics: omitted keys stay unchanged, blank non-secret values
          *     clear the field, blank secret values preserve the stored encrypted secret, and non-empty
          *     secret values replace it.
          */
         patch: operations["updateProvider"];
-        trace?: never;
-    };
-    "/api/v1/providers/{id}/servers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List cloud servers available under a discovery-capable VM provider */
-        get: operations["listProviderServers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/providers/{id}/test": {
@@ -1615,8 +1433,8 @@ export type paths = {
             cookie?: never;
         };
         /**
-         * List available built-in and plugin provider descriptors
-         * @description Returns schema metadata, capabilities, and field descriptors for all registered built-in and external plugin providers.
+         * List available built-in DNS provider descriptors
+         * @description Returns schema metadata, capabilities, and field descriptors for all registered built-in DNS providers.
          */
         get: operations["listProviderCatalog"];
         put?: never;
@@ -2498,39 +2316,6 @@ export type components = {
         };
         /** @enum {string} */
         ClientTransport: "xhttp" | "vision" | "ws" | "grpc" | "httpupgrade";
-        CloudServerDTO: {
-            /**
-             * Format: int64
-             * @description ID of the cluster node currently bound to this cloud server (omitted when unbound).
-             * @example 1
-             */
-            bound_node_id?: number;
-            /**
-             * @description Name of the cluster node currently bound to this cloud server (omitted when unbound).
-             * @example edge-eu-01
-             */
-            bound_node_name?: string;
-            /** @example eu-central-dc1 */
-            datacenter?: string;
-            /** @example ex-srv-1 */
-            id: string;
-            /** @example eu-central */
-            location?: string;
-            /** @example example-eu-edge-1 */
-            name: string;
-            /** @example ex-ipv4-100 */
-            primary_ipv4_id?: string;
-            /** @example ex-ipv6-100 */
-            primary_ipv6_id?: string;
-            /** @example 198.51.100.10 */
-            public_ipv4?: string;
-            /** @example 2001:db8::10 */
-            public_ipv6?: string;
-            /** @example ex-vcpu-2 */
-            server_type?: string;
-            /** @example running */
-            status: string;
-        };
         ClusterApplyResponse: {
             /** @example 2 */
             applied_count: number;
@@ -2831,15 +2616,6 @@ export type components = {
              */
             host_label_base?: string;
             /**
-             * Format: int64
-             * @description Optional VM/IP provider ID to bind on enrollment.
-             */
-            ip_provider_id?: number | null;
-            /** @description Non-secret per-node IP/VM provider metadata (e.g. `server_id`, `datacenter`). */
-            ip_provider_meta?: {
-                [key: string]: string;
-            };
-            /**
              * @description Optional fixed node name assigned during enrollment.
              * @example eu-edge-01
              */
@@ -2942,18 +2718,6 @@ export type components = {
             exit_sni_mux?: boolean;
             /** @example Exit */
             host_label_base?: string;
-            /**
-             * Format: int64
-             * @example null
-             */
-            ip_provider_id?: number | null;
-            /**
-             * @description Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
-             * @example {}
-             */
-            ip_provider_meta?: {
-                [key: string]: string;
-            };
             /** @example exit-1 */
             name: string;
             /**
@@ -3004,7 +2768,7 @@ export type components = {
              * @description Provider configuration key/value pairs encrypted at rest (never returned).
              * @example {
              *       "api_token": "example-provider-token",
-             *       "server_id": "12345"
+             *       "zone_id": "zone-example-001"
              *     }
              */
             config?: {
@@ -3013,7 +2777,7 @@ export type components = {
             kind: components["schemas"]["ProviderKind"];
             /**
              * @description Optional provider instance name. When omitted or blank, the server generates the next sequential name for the kind (e.g. cloudflare-1, cloudflare-2).
-             * @example hetzner-1
+             * @example cloudflare-1
              */
             name?: string;
         };
@@ -3060,6 +2824,11 @@ export type components = {
              */
             username: string;
         };
+        /**
+         * @description Source of the host-detected public IP observation (`host_interface` from agent NICs or `tunnel_peer` from the reverse-tunnel socket peer address).
+         * @enum {string}
+         */
+        DetectedIPSource: "host_interface" | "tunnel_peer";
         /** @description Optional empty JSON object `{}` (body may also be omitted). */
         EmptyObject: Record<string, never>;
         ErrorEnvelope: {
@@ -3347,59 +3116,6 @@ export type components = {
         };
         /** @enum {string} */
         IPFamily: "ipv4" | "ipv6";
-        IPRotationDTO: {
-            /**
-             * Format: date-time
-             * @example 2026-01-01T00:00:00Z
-             */
-            created_at: string;
-            /** @example  */
-            error: string;
-            /**
-             * Format: int64
-             * @example 1
-             */
-            id: number;
-            /** @example 203.0.113.20 */
-            new_ipv4: string;
-            /** @example 2001:db8::20 */
-            new_ipv6: string;
-            /**
-             * Format: int64
-             * @example 1
-             */
-            node_id: number;
-            /** @example exit-1 */
-            node_name: string;
-            /** @example 198.51.100.10 */
-            old_ipv4: string;
-            /** @example 2001:db8::10 */
-            old_ipv6: string;
-            /** @description Crash-resumable rotation plan and checkpoint state. */
-            plan: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Format: int64
-             * @example 1
-             */
-            provider_id: number | null;
-            /** @description Saved prior node/DNS state and rollback checkpoint state. */
-            rollback: {
-                [key: string]: unknown;
-            } | null;
-            state: components["schemas"]["IPRotationState"];
-            /**
-             * Format: date-time
-             * @example 2026-01-01T00:00:00Z
-             */
-            updated_at: string;
-        };
-        IPRotationListResponse: {
-            items: components["schemas"]["IPRotationDTO"][];
-        };
-        /** @enum {string} */
-        IPRotationState: "planned" | "gated" | "cutting_over" | "verifying" | "completed" | "rolling_back" | "rolled_back" | "failed";
         ListNodeJoinTokensResponse: {
             ca_sha256: string;
             items: components["schemas"]["NodeJoinTokenDTO"][];
@@ -3820,7 +3536,6 @@ export type components = {
         NodeDetailDTO: {
             chains: components["schemas"]["ChainDTO"][];
             dns_provider: components["schemas"]["NodeBoundProviderDTO"] | null;
-            ip_provider: components["schemas"]["NodeBoundProviderDTO"] | null;
             latest_ip_checks: components["schemas"]["IPCheckDTO"][];
             latest_metrics: components["schemas"]["NodeLatestMetricsDTO"] | null;
             mtls_cert: components["schemas"]["NodeMTLSCertDTO"];
@@ -3908,6 +3623,23 @@ export type components = {
              * @example 2026-01-01T00:00:00Z
              */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp when the host public IP was last observed.
+             * @example 2026-01-01T00:00:00Z
+             */
+            detected_ip_at?: string | null;
+            detected_ip_source?: components["schemas"]["DetectedIPSource"];
+            /**
+             * @description Public IPv4 address last observed on the node host interface or reverse-tunnel peer (omitted when none detected).
+             * @example 198.51.100.10
+             */
+            detected_ipv4?: string;
+            /**
+             * @description Public IPv6 address last observed on the node host interface or reverse-tunnel peer (omitted when none detected).
+             * @example 2001:db8::10
+             */
+            detected_ipv6?: string;
             /** @example 8443 */
             direct_port: number;
             /**
@@ -3936,17 +3668,15 @@ export type components = {
             /** @description Proxy/relay cores detected on the node host by `waygate-agent`. */
             installed_cores?: components["schemas"]["InstalledCoreInfoDTO"][];
             /**
-             * Format: int64
-             * @example null
+             * @description True when `detected_ipv4` is non-empty and differs from the canonical `public_ipv4`.
+             * @example false
              */
-            ip_provider_id: number | null;
+            ipv4_drift: boolean;
             /**
-             * @description Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
-             * @example {}
+             * @description True when `detected_ipv6` is non-empty and differs from the canonical `public_ipv6`.
+             * @example false
              */
-            ip_provider_meta: {
-                [key: string]: string;
-            };
+            ipv6_drift: boolean;
             /** @example  */
             last_config_hash: string;
             /** @example 25.1.1 */
@@ -3968,12 +3698,12 @@ export type components = {
              */
             public_domain: string;
             /**
-             * @description Public IPv4 address or empty string when unset.
+             * @description Configured public IPv4 address or empty string when unset.
              * @example 198.51.100.10
              */
             public_ipv4: string;
             /**
-             * @description Public IPv6 address or empty string when unset.
+             * @description Configured public IPv6 address or empty string when unset.
              * @example 2001:db8::10
              */
             public_ipv6: string;
@@ -4018,6 +3748,16 @@ export type components = {
             arch: string;
             connections: components["schemas"]["HostConnectionsInfoDTO"];
             cpu: components["schemas"]["HostCPUInfoDTO"];
+            /**
+             * @description Public IPv4 detected from the host network interfaces (omitted when none detected).
+             * @example 198.51.100.10
+             */
+            detected_ipv4?: string;
+            /**
+             * @description Public IPv6 detected from the host network interfaces (omitted when none detected).
+             * @example 2001:db8::10
+             */
+            detected_ipv6?: string;
             disks: components["schemas"]["HostDiskInfoDTO"][];
             distro: string;
             distro_id?: string;
@@ -4058,11 +3798,6 @@ export type components = {
             host_label_base?: string;
             /** Format: int64 */
             id: number;
-            /**
-             * Format: int64
-             * @description Optional VM/IP provider ID bound when the agent enrolls.
-             */
-            ip_provider_id?: number | null;
             /** @example eu-edge-01 */
             node_name: string;
             /**
@@ -4188,48 +3923,6 @@ export type components = {
         };
         /** @enum {string} */
         NodeMTLSCertStatus: "valid" | "expiring_soon" | "expired" | "unavailable";
-        NodeProviderInfoDTO: {
-            /** @example failed to fetch cloud server status from provider */
-            error?: string;
-            /** @example provider_error */
-            error_code?: string;
-            /** @example false */
-            ipv4_drift: boolean;
-            /** @example false */
-            ipv6_drift: boolean;
-            /**
-             * Format: int64
-             * @example 1
-             */
-            node_id: number;
-            /** @example 198.51.100.10 */
-            node_public_ipv4?: string;
-            /** @example 2001:db8::10 */
-            node_public_ipv6?: string;
-            /**
-             * Format: int64
-             * @example 10
-             */
-            provider_id?: number | null;
-            /** @example hetzner */
-            provider_kind?: string;
-            /** @example Hetzner Prod */
-            provider_name?: string;
-            server: components["schemas"]["CloudServerDTO"] | null;
-            /** @example 123456 */
-            server_id?: string;
-            /** @example true */
-            supported: boolean;
-        };
-        NodeRebootResponse: {
-            action_id?: string;
-            /** Format: int64 */
-            node_id: number;
-            ok: boolean;
-            rebooted: boolean;
-            server_id: string;
-            status?: string;
-        };
         NodeRestartResponse: {
             /**
              * Format: int64
@@ -4240,24 +3933,6 @@ export type components = {
             ok: boolean;
             /** @example 25.1.1 */
             xray_version: string;
-        };
-        NodeRotateIPRequest: {
-            family?: components["schemas"]["IPFamily"];
-        };
-        NodeRotateIPResponse: {
-            dns_domain?: string;
-            dns_error?: string;
-            dns_updated: boolean;
-            family: components["schemas"]["IPFamily"];
-            new_ip: string;
-            node: components["schemas"]["NodeDTO"];
-            /** Format: int64 */
-            node_id: number;
-            ok: boolean;
-            old_ip: string;
-            reconcile_error?: string;
-            reconciled: boolean;
-            steps_completed: string[];
         };
         NodeSubscriptionPreviewsDTO: {
             /** @description Sample Clash/Mihomo YAML client configuration. */
@@ -4435,18 +4110,6 @@ export type components = {
             /** @description Legacy alias for `behind_sni_mux`; providing both with conflicting values returns `400 bad_request`. */
             exit_sni_mux?: boolean;
             host_label_base?: string;
-            /**
-             * Format: int64
-             * @example null
-             */
-            ip_provider_id?: number | null;
-            /**
-             * @description Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
-             * @example {}
-             */
-            ip_provider_meta?: {
-                [key: string]: string;
-            };
             name?: string;
             public_domain?: string;
             public_ipv4?: string;
@@ -4475,7 +4138,7 @@ export type components = {
             config?: {
                 [key: string]: string;
             };
-            /** @example hetzner-main */
+            /** @example cloudflare-main */
             name?: string;
         };
         PatchSubscriptionRequest: {
@@ -4503,50 +4166,6 @@ export type components = {
             telegram_id?: string;
             /** @description Safe VPN user handle (`[A-Za-z0-9_.-@]`). Reserved transit names/prefixes (`egress`, `egress-*`, `transit`, `transit-*`, `chain`, `chain-*`, case-insensitive) are rejected with `400 bad_request`. */
             username?: string;
-        };
-        PlanRotationRequest: {
-            /**
-             * @description Allocate a new IPv4 via `provider_id` during cutover (mutually exclusive with `new_ipv4`).
-             * @example false
-             */
-            allocate_ipv4?: boolean;
-            /**
-             * @description Allocate a new IPv6 via `provider_id` during cutover (mutually exclusive with `new_ipv6`).
-             * @example false
-             */
-            allocate_ipv6?: boolean;
-            /**
-             * Format: int64
-             * @description Optional DNS provider ID (must reference a built-in or plugin provider whose catalog capabilities include `can_manage_dns`).
-             * @example 2
-             */
-            dns_provider_id?: number | null;
-            /**
-             * @description Optional FQDN whose A/AAAA records will be updated via `dns_provider_id`.
-             * @example exit.example.com
-             */
-            domain?: string;
-            /**
-             * @description Explicit replacement public IPv4 (mutually exclusive with `allocate_ipv4`).
-             * @example 203.0.113.20
-             */
-            new_ipv4?: string;
-            /**
-             * @description Explicit replacement public IPv6 (mutually exclusive with `allocate_ipv6`).
-             * @example 2001:db8::20
-             */
-            new_ipv6?: string;
-            /**
-             * Format: int64
-             * @example 1
-             */
-            node_id: number;
-            /**
-             * Format: int64
-             * @description Optional IP provider ID (required when `allocate_ipv4` or `allocate_ipv6` is `true`, and must reference a built-in or plugin provider whose catalog capabilities include `can_allocate_ip`).
-             * @example 1
-             */
-            provider_id?: number | null;
         };
         ProbeAgentRequest: {
             /**
@@ -4602,46 +4221,25 @@ export type components = {
         };
         ProviderCapabilitiesDTO: {
             /** @example true */
-            can_allocate_ip: boolean;
-            /** @example true */
-            can_discover_servers: boolean;
-            /** @example false */
             can_manage_dns: boolean;
-            /** @example false */
+            /** @example true */
             can_manage_txt?: boolean;
-            /** @example true */
-            can_reboot_server: boolean;
-            /** @example true */
-            can_rotate_ip: boolean;
-            /** @example false */
-            requires_manual_ip: boolean;
-            /**
-             * @example [
-             *       "poweroff",
-             *       "unassign_primary_ip",
-             *       "delete_primary_ip",
-             *       "create_primary_ip",
-             *       "assign_primary_ip",
-             *       "poweron"
-             *     ]
-             */
-            rotation_flow?: string[];
         };
         ProviderCatalogResponse: {
             items: components["schemas"]["ProviderDescriptorDTO"][];
         };
         /** @enum {string} */
-        ProviderCategory: "vm" | "dns";
+        ProviderCategory: "dns";
         ProviderDescriptorDTO: {
             capabilities: components["schemas"]["ProviderCapabilitiesDTO"];
             category: components["schemas"]["ProviderCategory"];
-            /** @example Hetzner Cloud REST API v1 Primary and Floating IP allocation. */
+            /** @example Cloudflare DNS API v4 for automated A/AAAA and ACME DNS-01 TXT records. */
             description: string;
-            /** @example Hetzner Cloud */
+            /** @example Cloudflare DNS */
             display_name: string;
             fields: components["schemas"]["ProviderFieldDTO"][];
             kind: components["schemas"]["ProviderKind"];
-            /** @description Per-node provider metadata schema fields (`ip_provider_meta` / `dns_provider_meta`). Secret/password fields are forbidden. */
+            /** @description Per-node DNS provider metadata schema fields (`dns_provider_meta`). Secret/password fields are forbidden. */
             node_fields?: components["schemas"]["ProviderFieldDTO"][];
             source: components["schemas"]["ProviderSource"];
         };
@@ -4674,7 +4272,7 @@ export type components = {
             last_test_at?: string | null;
             /**
              * @description Sanitized, secret-scrubbed detail message from the last connectivity test.
-             * @example Hetzner Cloud API reachable
+             * @example Cloudflare API token active
              */
             last_test_detail?: string;
             /**
@@ -4682,7 +4280,7 @@ export type components = {
              * @example true
              */
             last_test_ok?: boolean | null;
-            /** @example hetzner-main */
+            /** @example cloudflare-main */
             name: string;
             /**
              * @description Strictly non-secret account configuration values (`secret=false` and `type!="password"`).
@@ -4726,20 +4324,17 @@ export type components = {
         };
         /** @enum {string} */
         ProviderFieldType: "text" | "password" | "select";
-        /** @description Built-in (`hetzner`, `cloudflare`, `sprintbox`, `webdock`) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable). */
+        /** @description Built-in DNS provider kind identifier (`cloudflare`). */
         ProviderKind: string;
         ProviderListResponse: {
             items: components["schemas"]["ProviderDTO"][];
         };
-        ProviderServersResponse: {
-            items: components["schemas"]["CloudServerDTO"][];
-        };
         /** @enum {string} */
-        ProviderSource: "builtin" | "plugin";
+        ProviderSource: "builtin";
         ProviderTestResponse: {
-            /** @example 3 servers */
+            /** @example example.com (active) */
             account_hint?: string;
-            /** @example Hetzner Cloud API reachable */
+            /** @example Cloudflare API reachable */
             detail: string;
             /**
              * Format: int64
@@ -5361,13 +4956,8 @@ export type components = {
             status: "ok" | "degraded";
         };
         TelegramSettingsDTO: {
-            /**
-             * @description Whether state-changing inline callbacks (toggle subscription/chain, reset traffic, rotate token, mute/unmute alerts) are enabled (default false).
-             * @example false
-             */
-            allow_mutations: boolean;
             allowed_chat_ids: number[];
-            /** @description Optional sender user ID allowlist restricting Telegram commands and inline callbacks in shared chats. */
+            /** @description Sender user ID allowlist authorizing alert mute/unmute inline buttons (required for shared group chats). */
             allowed_user_ids: number[];
             /** @example https://telegram.example.com */
             api_base_url: string;
@@ -5592,13 +5182,8 @@ export type components = {
             title?: string;
         };
         UpdateTelegramSettingsRequest: {
-            /**
-             * @description Optional flag enabling state-changing inline callbacks; omitted preserves the current setting.
-             * @example false
-             */
-            allow_mutations?: boolean;
             allowed_chat_ids: number[];
-            /** @description Optional sender user ID allowlist; omitted preserves the current list. */
+            /** @description Optional sender user ID allowlist authorizing alert mute/unmute callbacks; omitted preserves the current list. */
             allowed_user_ids?: number[];
             /** @example https://telegram.example.com */
             api_base_url: string;
@@ -6084,10 +5669,8 @@ export type components = {
         MirrorId: number;
         /** @description Positive numeric cluster node ID. */
         NodeId: number;
-        /** @description Positive numeric cloud/DNS provider ID. */
+        /** @description Positive numeric DNS provider ID. */
         ProviderId: number;
-        /** @description Positive numeric IP rotation ID. */
-        RotationId: number;
         /** @description Positive numeric admin session ID. */
         SessionId: number;
         /** @description Positive numeric VPN subscription ID. */
@@ -7467,211 +7050,6 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
-    listIPRotations: {
-        parameters: {
-            query?: {
-                /** @description Maximum number of records to return (default 50, clamped to 200). */
-                limit?: number;
-                /** @description Optional positive node ID to filter IP rotations. */
-                node_id?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description IP rotations list. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IPRotationListResponse"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            500: components["responses"]["InternalError"];
-        };
-    };
-    cutoverIPRotation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Positive numeric IP rotation ID. */
-                id: components["parameters"]["RotationId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["EmptyObject"];
-            };
-        };
-        responses: {
-            /** @description Cutover completed; rotation transitioned to `verifying`. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IPRotationDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    gateIPRotation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Positive numeric IP rotation ID. */
-                id: components["parameters"]["RotationId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["EmptyObject"];
-            };
-        };
-        responses: {
-            /** @description Gate checks passed; rotation transitioned to `gated`. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IPRotationDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    rollbackIPRotation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Positive numeric IP rotation ID. */
-                id: components["parameters"]["RotationId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["EmptyObject"];
-            };
-        };
-        responses: {
-            /** @description Rollback completed; rotation transitioned to `rolled_back`. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IPRotationDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    verifyIPRotation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Positive numeric IP rotation ID. */
-                id: components["parameters"]["RotationId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["EmptyObject"];
-            };
-        };
-        responses: {
-            /** @description Verification succeeded; rotation transitioned to `completed`. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IPRotationDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    planIPRotation: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PlanRotationRequest"];
-            };
-        };
-        responses: {
-            /** @description IP rotation planned. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IPRotationDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
     getMetricsSummary: {
         parameters: {
             query?: never;
@@ -8606,70 +7984,6 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
-    getNodeProviderInfo: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Positive numeric cluster node ID. */
-                id: components["parameters"]["NodeId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Live provider info for the node (or supported=false when unbound or discovery-incapable). */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NodeProviderInfoDTO"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    rebootNode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Positive numeric cluster node ID. */
-                id: components["parameters"]["NodeId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["EmptyObject"];
-            };
-        };
-        responses: {
-            /** @description Node reboot triggered. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NodeRebootResponse"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
     restartNode: {
         parameters: {
             query?: never;
@@ -8693,42 +8007,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeRestartResponse"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
-            413: components["responses"]["PayloadTooLarge"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
-    rotateNodeIP: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Positive numeric cluster node ID. */
-                id: components["parameters"]["NodeId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["NodeRotateIPRequest"];
-            };
-        };
-        responses: {
-            /** @description Node IP rotated. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NodeRotateIPResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];
@@ -8931,7 +8209,7 @@ export interface operations {
     listProviders: {
         parameters: {
             query?: {
-                /** @description Filter providers by category (`vm` or `dns`). */
+                /** @description Optional category filter (`dns`). */
                 category?: components["schemas"]["ProviderCategory"];
             };
             header?: never;
@@ -8990,7 +8268,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Positive numeric cloud/DNS provider ID. */
+                /** @description Positive numeric DNS provider ID. */
                 id: components["parameters"]["ProviderId"];
             };
             cookie?: never;
@@ -9018,7 +8296,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description Positive numeric cloud/DNS provider ID. */
+                /** @description Positive numeric DNS provider ID. */
                 id: components["parameters"]["ProviderId"];
             };
             cookie?: never;
@@ -9048,44 +8326,12 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
-    listProviderServers: {
-        parameters: {
-            query?: {
-                /** @description Bypass the short in-memory discovery cache and query the upstream provider. */
-                refresh?: boolean;
-            };
-            header?: never;
-            path: {
-                /** @description Positive numeric cloud/DNS provider ID. */
-                id: components["parameters"]["ProviderId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Discovered cloud VMs. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProviderServersResponse"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-            500: components["responses"]["InternalError"];
-            502: components["responses"]["BadGateway"];
-            503: components["responses"]["ServiceUnavailable"];
-        };
-    };
     testProvider: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description Positive numeric cloud/DNS provider ID. */
+                /** @description Positive numeric DNS provider ID. */
                 id: components["parameters"]["ProviderId"];
             };
             cookie?: never;
@@ -9113,7 +8359,7 @@ export interface operations {
     listProviderCatalog: {
         parameters: {
             query?: {
-                /** @description Filter catalog descriptors by category (`vm` or `dns`). */
+                /** @description Optional category filter (`dns`). */
                 category?: components["schemas"]["ProviderCategory"];
             };
             header?: never;
