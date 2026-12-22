@@ -171,9 +171,7 @@
               "name": "string"
             },
             "description": "",
-            "defaultValue": {
-              "value": "'You have unsaved changes. Discard them?'"
-            },
+            "defaultValue": null,
             "parent": {
               "name": "DialogProps",
               "fileName": "src/common/ui/Dialog.tsx"
@@ -192,9 +190,7 @@
               "name": "string"
             },
             "description": "",
-            "defaultValue": {
-              "value": "'Keep Editing'"
-            },
+            "defaultValue": null,
             "parent": {
               "name": "DialogProps",
               "fileName": "src/common/ui/Dialog.tsx"
@@ -213,9 +209,7 @@
               "name": "string"
             },
             "description": "",
-            "defaultValue": {
-              "value": "'Discard Changes'"
-            },
+            "defaultValue": null,
             "parent": {
               "name": "DialogProps",
               "fileName": "src/common/ui/Dialog.tsx"
@@ -234,9 +228,7 @@
               "name": "string"
             },
             "description": "",
-            "defaultValue": {
-              "value": "'Close dialog'"
-            },
+            "defaultValue": null,
             "parent": {
               "name": "DialogProps",
               "fileName": "src/common/ui/Dialog.tsx"
@@ -445,9 +437,6 @@
           "table": {
             "type": {
               "summary": "string"
-            },
-            "defaultValue": {
-              "summary": "'You have unsaved changes. Discard them?'"
             }
           }
         },
@@ -461,9 +450,6 @@
           "table": {
             "type": {
               "summary": "string"
-            },
-            "defaultValue": {
-              "summary": "'Keep Editing'"
             }
           }
         },
@@ -477,9 +463,6 @@
           "table": {
             "type": {
               "summary": "string"
-            },
-            "defaultValue": {
-              "summary": "'Discard Changes'"
             }
           }
         },
@@ -493,9 +476,6 @@
           "table": {
             "type": {
               "summary": "string"
-            },
-            "defaultValue": {
-              "summary": "'Close dialog'"
             }
           }
         },

@@ -97,9 +97,7 @@
               "name": "string"
             },
             "description": "",
-            "defaultValue": {
-              "value": "'Optional'"
-            },
+            "defaultValue": null,
             "parent": {
               "name": "FormFieldProps",
               "fileName": "src/common/ui/FormField.tsx"
@@ -258,9 +256,6 @@
           "table": {
             "type": {
               "summary": "string"
-            },
-            "defaultValue": {
-              "summary": "'Optional'"
             }
           }
         },

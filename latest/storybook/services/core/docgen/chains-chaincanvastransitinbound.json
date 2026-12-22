@@ -313,6 +313,27 @@
               }
             ]
           },
+          "suppressInitialErrors": {
+            "name": "suppressInitialErrors",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
+          },
           "onAddHop": {
             "name": "onAddHop",
             "required": true,
@@ -687,6 +708,22 @@
           "table": {
             "type": {
               "summary": "number | null | undefined"
+            }
+          }
+        },
+        "suppressInitialErrors": {
+          "name": "suppressInitialErrors",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
             }
           }
         },
