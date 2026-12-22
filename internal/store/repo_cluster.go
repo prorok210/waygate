@@ -501,6 +501,88 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 	return nil
 }
 
+// PersistNodeCoreSwitch atomically persists a node's switched core specification,
+// resets applied/observed config hashes and last_error, and updates runtime telemetry
+// (last_seen_at, agent_version, last_core_version, installed_cores_json, core_running,
+// traffic_stats_mode) inside a single PostgreSQL transaction.
+func (s *Store) PersistNodeCoreSwitch(ctx context.Context, n *Node, st NodeRuntimeStatus) (*Node, error) {
+	if n == nil || n.ID <= 0 {
+		return nil, fmt.Errorf("%w: node id is required", ErrInvalidInput)
+	}
+	if err := prepareNodeMutableFields(n); err != nil {
+		return nil, err
+	}
+	p, err := prepareNodeRuntimeStatus(st)
+	if err != nil {
+		return nil, err
+	}
+	n.UpdatedAt = nowUTC()
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("store: begin persist node core switch: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
+	if err := validateNodeProviderBindingsTx(ctx, tx, n); err != nil {
+		return nil, err
+	}
+
+	row := tx.QueryRow(ctx, `
+		UPDATE nodes SET
+			name = $1, connection_mode = $2, agent_id = $3, agent_addr = $4, public_ipv4 = $5, public_ipv6 = $6, public_domain = $7,
+			publish_ipv6 = $8, wg_ip = $9,
+			core_type = $10, core_config_json = $11::jsonb, config_mode = $12, config_template_enc = $13,
+			reality_mode = $14, reality_sni = $15, reality_dest = $16, cover_tls_port = $17,
+			exit_sni_mux = $18, direct_port = $19, transit_port = $20,
+			client_transport = $21, transit_transport = $22,
+			reality_private_key_enc = $23, reality_public_key = $24, reality_short_id = $25,
+			host_label_base = $26,
+			dns_provider_id = $27, dns_provider_meta_json = $28::jsonb,
+			enabled = $29,
+			last_seen_at = $30,
+			agent_version = CASE WHEN $31 <> '' THEN $31 ELSE agent_version END,
+			last_core_version = $32,
+			last_config_hash = '',
+			observed_config_hash = $33,
+			last_structural_hash = '',
+			last_error = '',
+			installed_cores_json = COALESCE($34::jsonb, installed_cores_json),
+			core_running = $35,
+			traffic_stats_mode = COALESCE($36, traffic_stats_mode),
+			updated_at = $37
+		WHERE id = $38
+		RETURNING `+nodeSelectColumns,
+		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
+		n.PublishIPv6, n.WGIP,
+		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
+		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
+		n.ExitSNIMux, n.DirectPort, n.TransitPort,
+		n.ClientTransport, n.TransitTransport,
+		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
+		n.HostLabelBase,
+		n.DNSProviderID, n.DNSProviderMetaJSON,
+		n.Enabled,
+		p.seenAt, p.agentVer, p.coreVer, st.ObservedConfigHash, p.installedJSON, st.CoreRunning, p.statsMode,
+		n.UpdatedAt, n.ID,
+	)
+	saved, err := scanNode(row)
+	if err != nil {
+		return nil, mapDBError("store: persist node core switch", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("store: commit persist node core switch: %w", err)
+	}
+	committed = true
+	*n = *saved
+	return saved, nil
+}
+
 // UpdateNodeStatus updates runtime health and sync metadata for a node.
 func (s *Store) UpdateNodeStatus(ctx context.Context, id int64, seenAt time.Time, xrayVersion, configHash, lastErr string) error {
 	if seenAt.IsZero() {

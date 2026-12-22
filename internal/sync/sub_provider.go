@@ -9,19 +9,25 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/topology"
 )
 
-const defaultSubTopologyCacheTTL = 30 * time.Second
+const (
+	defaultSubTopologyCacheTTL = 30 * time.Second
+	subTopologyLoadTimeout     = 10 * time.Second
+)
 
 type subTopologyCacheEntry struct {
-	revision     uint64
-	loadedAt     time.Time
-	nodeConfigs  []topology.NodeConfig
-	chainConfigs []topology.ChainConfig
+	revision  uint64
+	loadedAt  time.Time
+	xrayOpts  topology.SubscriptionOptions
+	compiled  *topology.CompiledSubscriptionTopology
+	hasChains bool
 }
 
 var _ sub.Provider = (*SubProvider)(nil)
@@ -71,11 +77,13 @@ type SubProvider struct {
 	renderOptionsFunc   func() *sub.RenderOptions
 	now                 func() time.Time
 
-	topoMu    sync.RWMutex
-	topoTTL   time.Duration
-	topoRev   uint64
-	topoEntry *subTopologyCacheEntry
-	topoLoads atomic.Int64
+	topoMu       sync.RWMutex
+	topoTTL      time.Duration
+	topoRev      uint64
+	topoEntry    *subTopologyCacheEntry
+	topoFlight   singleflight.Group
+	topoLoads    atomic.Int64
+	topoCompiles atomic.Int64
 }
 
 // NewSubProvider validates cfg and constructs a read-only subscription Provider.
@@ -157,6 +165,14 @@ func (p *SubProvider) TopologyCacheLoads() int64 {
 		return 0
 	}
 	return p.topoLoads.Load()
+}
+
+// TopologyCompileCount returns the number of subscription topology compilations performed by SubProvider.
+func (p *SubProvider) TopologyCompileCount() int64 {
+	if p == nil {
+		return 0
+	}
+	return p.topoCompiles.Load()
 }
 
 // NormalizeSubBaseURL validates and normalizes an http/https origin without path,
@@ -382,7 +398,18 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 	return profile, nil
 }
 
-func (p *SubProvider) loadCachedTopology(ctx context.Context) ([]topology.NodeConfig, []topology.ChainConfig, error) {
+func subTopologyFlightKey(rev uint64, opts topology.SubscriptionOptions) string {
+	return fmt.Sprintf("%d|%s|%s|%s|%s|%s",
+		rev,
+		opts.XHTTPPath,
+		opts.XHTTPMode,
+		opts.XPaddingBytes,
+		opts.Fingerprint,
+		opts.SpiderX,
+	)
+}
+
+func (p *SubProvider) loadCachedTopology(ctx context.Context, xrayOpts topology.SubscriptionOptions) (*subTopologyCacheEntry, error) {
 	now := p.now().UTC()
 	p.topoMu.RLock()
 	rev := p.topoRev
@@ -390,47 +417,85 @@ func (p *SubProvider) loadCachedTopology(ctx context.Context) ([]topology.NodeCo
 	ttl := p.topoTTL
 	p.topoMu.RUnlock()
 
-	if ttl > 0 && entry != nil && entry.revision == rev && now.Sub(entry.loadedAt) < ttl {
-		return entry.nodeConfigs, entry.chainConfigs, nil
+	if ttl > 0 && entry != nil && entry.revision == rev && entry.xrayOpts == xrayOpts && now.Sub(entry.loadedAt) < ttl {
+		return entry, nil
+	}
+	if ttl < 0 {
+		return p.fetchAndCompileTopology(ctx, rev, xrayOpts, false)
 	}
 
+	flightKey := subTopologyFlightKey(rev, xrayOpts)
+	ch := p.topoFlight.DoChan(flightKey, func() (any, error) {
+		loadCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), subTopologyLoadTimeout)
+		defer cancel()
+		return p.fetchAndCompileTopology(loadCtx, rev, xrayOpts, true)
+	})
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		loaded, _ := res.Val.(*subTopologyCacheEntry)
+		return loaded, nil
+	}
+}
+
+func (p *SubProvider) fetchAndCompileTopology(
+	ctx context.Context,
+	rev uint64,
+	xrayOpts topology.SubscriptionOptions,
+	cacheResult bool,
+) (*subTopologyCacheEntry, error) {
 	chains, err := p.store.ListChains(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("sync: list chains for subscription: %w", err)
+		return nil, fmt.Errorf("sync: list chains for subscription: %w", err)
 	}
 	var nodeConfigs []topology.NodeConfig
 	if len(chains) > 0 {
 		nodes, err := p.store.ListNodes(ctx, store.NodeFilter{EnabledOnly: true})
 		if err != nil {
-			return nil, nil, fmt.Errorf("sync: list enabled nodes for subscription: %w", err)
+			return nil, fmt.Errorf("sync: list enabled nodes for subscription: %w", err)
 		}
 		nodeConfigs = buildSubNodeConfigs(nodes)
 	}
 	chainConfigs := buildSubChainConfigs(chains)
 	p.topoLoads.Add(1)
 
-	if ttl > 0 {
-		loadedAt := p.now().UTC()
+	var compiled *topology.CompiledSubscriptionTopology
+	if len(chainConfigs) > 0 {
+		if c, ok := topology.CompileSubscriptionTopology(nodeConfigs, chainConfigs, xrayOpts); ok {
+			compiled = c
+		}
+		p.topoCompiles.Add(1)
+	}
+
+	entry := &subTopologyCacheEntry{
+		revision:  rev,
+		loadedAt:  p.now().UTC(),
+		xrayOpts:  xrayOpts,
+		compiled:  compiled,
+		hasChains: len(chainConfigs) > 0,
+	}
+	if cacheResult {
 		p.topoMu.Lock()
 		if p.topoRev == rev {
-			p.topoEntry = &subTopologyCacheEntry{
-				revision:     rev,
-				loadedAt:     loadedAt,
-				nodeConfigs:  nodeConfigs,
-				chainConfigs: chainConfigs,
-			}
+			p.topoEntry = entry
 		}
 		p.topoMu.Unlock()
 	}
-	return nodeConfigs, chainConfigs, nil
+	return entry, nil
 }
 
 func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscription) ([]sub.Endpoint, error) {
-	nodeConfigs, chainConfigs, err := p.loadCachedTopology(ctx)
+	xrayOpts := p.resolveXrayOptions()
+	entry, err := p.loadCachedTopology(ctx, xrayOpts)
 	if err != nil {
 		return nil, err
 	}
-	if len(chainConfigs) == 0 {
+	if entry == nil || !entry.hasChains || entry.compiled == nil || !entry.compiled.HasActiveChains() {
 		return nil, nil
 	}
 	subChains, scErr := p.store.ListSubscriptionChains(ctx, s.ID)
@@ -452,26 +517,15 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscr
 			Enabled:    true,
 		})
 	}
-	xrayOpts := p.resolveXrayOptions()
-	xrayEps := topology.BuildSubscriptionEndpointsFromChains(nodeConfigs, chainConfigs, bindings, xrayOpts)
-	return buildSubEndpointsFromXray(xrayEps, chainConfigs, nodeConfigs, xrayOpts), nil
+	xrayEps := entry.compiled.BuildEndpoints(bindings)
+	return buildSubEndpointsFromCompiled(xrayEps, entry.compiled, xrayOpts), nil
 }
 
-func buildSubEndpointsFromXray(
+func buildSubEndpointsFromCompiled(
 	xrayEps []topology.SubscriptionEndpoint,
-	chainConfigs []topology.ChainConfig,
-	nodeConfigs []topology.NodeConfig,
+	compiled *topology.CompiledSubscriptionTopology,
 	xrayOpts topology.SubscriptionOptions,
 ) []sub.Endpoint {
-	chainByID := make(map[int64]topology.ChainConfig, len(chainConfigs))
-	for _, cc := range chainConfigs {
-		chainByID[cc.ID] = cc
-	}
-	nodeCfgByID := make(map[int64]topology.NodeConfig, len(nodeConfigs))
-	for _, nc := range nodeConfigs {
-		nodeCfgByID[nc.ID] = nc
-	}
-
 	eps := make([]sub.Endpoint, 0, len(xrayEps))
 	for _, ep := range xrayEps {
 		sec := ep.Security
@@ -525,7 +579,7 @@ func buildSubEndpointsFromXray(
 			SourceCoreType:           ep.SourceCoreType,
 			EntryCoreType:            ep.EntryCoreType,
 		}
-		enrichEndpointFromTerminatingCore(&subEP, chainByID[ep.ChainID], nodeCfgByID, xrayOpts)
+		enrichEndpointFromCompiledCore(&subEP, ep.ChainID, compiled, xrayOpts)
 		eps = append(eps, subEP)
 	}
 	return eps
@@ -540,33 +594,23 @@ func mapXrayXHTTPExtraToSub(src *topology.SubscriptionXHTTPExtra) *sub.XHTTPExtr
 	}
 }
 
-func enrichEndpointFromTerminatingCore(
+func enrichEndpointFromCompiledCore(
 	subEP *sub.Endpoint,
-	chain topology.ChainConfig,
-	nodeCfgByID map[int64]topology.NodeConfig,
+	chainID int64,
+	compiled *topology.CompiledSubscriptionTopology,
 	opts topology.SubscriptionOptions,
 ) {
-	if subEP == nil || subEP.Protocol != sub.ProtocolVLESS {
+	if subEP == nil || subEP.Protocol != sub.ProtocolVLESS || compiled == nil {
 		return
 	}
-	termID := findTerminatingNodeID(chain, nodeCfgByID)
-	if termID <= 0 {
-		return
-	}
-	nc, ok := nodeCfgByID[termID]
-	if !ok || normalizeNodeCoreType(nc.CoreType) != core.CoreTypeXray {
-		return
-	}
-	termNode := &nc
-
-	hints, err := topology.ParseNodeCoreHints(*termNode)
-	if err != nil {
+	termVN, ok := compiled.TerminatingNode(chainID)
+	if !ok || normalizeNodeCoreType(termVN.CoreType) != core.CoreTypeXray {
 		return
 	}
 	if subEP.Security == sub.SecurityReality && subEP.SpiderX == "" {
-		subEP.SpiderX = firstNonEmpty(hints.SpiderX, termNode.SpiderX, opts.SpiderX)
+		subEP.SpiderX = firstNonEmpty(termVN.Hints.SpiderX, termVN.Cfg.SpiderX, opts.SpiderX)
 	}
-	if sock := mapHintsSockoptToSub(hints); sock != nil {
+	if sock := mapHintsSockoptToSub(termVN.Hints); sock != nil {
 		subEP.Sockopt = sock
 	}
 }

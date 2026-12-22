@@ -32,6 +32,7 @@ type fakeLifecycleAgentClient struct {
 
 	activateCalls []proto.ActivateCoreRequest
 	activateErr   error
+	onActivate    func(coreType string)
 	stopCalls     int
 	probeUpCalls  int
 }
@@ -85,10 +86,12 @@ func (f *fakeLifecycleAgentClient) ProbeUpstream(_ context.Context, _ *proto.Pro
 
 func (f *fakeLifecycleAgentClient) ActivateCore(_ context.Context, req *proto.ActivateCoreRequest) (*proto.ActivateCoreResponse, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.activateCalls = append(f.activateCalls, *req)
+	hook := f.onActivate
 	if f.activateErr != nil {
-		return nil, f.activateErr
+		err := f.activateErr
+		f.mu.Unlock()
+		return nil, err
 	}
 	prev := f.coreType
 	stoppedPrev := prev != core.CoreTypeNone && prev != req.CoreType
@@ -102,13 +105,18 @@ func (f *fakeLifecycleAgentClient) ActivateCore(_ context.Context, req *proto.Ac
 		ver = "3.0.9"
 	}
 	f.coreVersion = ver
+	installedCopy := append([]proto.InstalledCoreInfo(nil), f.installedCores...)
+	f.mu.Unlock()
+	if hook != nil {
+		hook(req.CoreType)
+	}
 	return &proto.ActivateCoreResponse{
 		CoreType:         req.CoreType,
 		PreviousCoreType: prev,
 		StoppedPrevious:  stoppedPrev,
 		Active:           true,
 		CoreVersion:      ver,
-		InstalledCores:   append([]proto.InstalledCoreInfo(nil), f.installedCores...),
+		InstalledCores:   installedCopy,
 	}, nil
 }
 
@@ -628,4 +636,95 @@ func TestFetchNodeSnapshotNoneAndTrafficErrorAndSelectProbeNode(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, probeResp2.OK)
 	assert.Equal(t, 1, noneClient.probeUpCalls)
+}
+
+func TestSwitchNodeCoreWithPatchPrechecksAndRollsBackAgentOnDBFailure(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, box := openAgentFirstTestStoreAndBox(t)
+
+	other := &store.Node{
+		Name:      "existing-peer",
+		AgentAddr: "10.250.0.41:9223",
+		CoreType:  core.CoreTypeNone,
+		Enabled:   true,
+	}
+	require.NoError(t, st.CreateNode(ctx, other))
+
+	node := &store.Node{
+		Name:      "atomic-switch-node",
+		AgentAddr: "10.250.0.42:9223",
+		CoreType:  core.CoreTypeXray,
+		Enabled:   true,
+	}
+	require.NoError(t, st.CreateNode(ctx, node))
+	require.NoError(t, st.UpdateNodeAppliedStatus(ctx, node.ID, time.Now().UTC(), "25.5.1", "prev-hash", "prev-struct", ""))
+
+	client := &fakeLifecycleAgentClient{
+		fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true},
+		agentVersion:        "0.5.0",
+		installedCores: []proto.InstalledCoreInfo{
+			{Type: proto.CoreTypeXray, Available: true, Version: "25.5.1", ServiceActive: true},
+			{Type: proto.CoreTypeHAProxy, Available: true, Version: "3.0.9", ServiceActive: true},
+		},
+	}
+	factory := &addrAgentFactory{
+		byAddr: map[string]AgentClient{node.AgentAddr: client},
+	}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	// 1. Pre-checks reject missing dns_provider_id and existing duplicate name BEFORE calling ActivateCore.
+	badDNSID := int64(99999)
+	patchedBadDNS := *node
+	patchedBadDNS.CoreType = core.CoreTypeHAProxy
+	patchedBadDNS.DNSProviderID = &badDNSID
+	_, err = syncer.SwitchNodeCoreWithPatch(ctx, patchedBadDNS)
+	require.ErrorIs(t, err, store.ErrInvalidInput)
+	assert.Empty(t, client.activateCalls, "invalid dns_provider_id must fail before touching live agent")
+
+	patchedExistingDup := *node
+	patchedExistingDup.Name = other.Name
+	patchedExistingDup.CoreType = core.CoreTypeHAProxy
+	_, err = syncer.SwitchNodeCoreWithPatch(ctx, patchedExistingDup)
+	require.ErrorIs(t, err, store.ErrConflict)
+	assert.Empty(t, client.activateCalls, "known duplicate name must fail before touching live agent")
+
+	// 2. If DB persistence fails AFTER ActivateCore(haproxy) succeeds (e.g. concurrent unique-name
+	//    conflict inserted during the agent RPC), SwitchNodeCoreWithPatch MUST roll back the live
+	//    agent to previous core (xray) and leave DB completely untouched.
+	var raceInjected bool
+	client.onActivate = func(coreType string) {
+		if coreType == core.CoreTypeHAProxy && !raceInjected {
+			raceInjected = true
+			_ = st.CreateNode(ctx, &store.Node{
+				Name:      "raced-target-name",
+				AgentAddr: "10.250.0.49:9223",
+				CoreType:  core.CoreTypeNone,
+				Enabled:   true,
+			})
+		}
+	}
+	patchedRacedName := *node
+	patchedRacedName.Name = "raced-target-name"
+	patchedRacedName.CoreType = core.CoreTypeHAProxy
+	_, err = syncer.SwitchNodeCoreWithPatch(ctx, patchedRacedName)
+	require.ErrorIs(t, err, store.ErrConflict)
+
+	require.Len(t, client.activateCalls, 2, "agent must receive forward activate(haproxy) followed by rollback activate(xray)")
+	assert.Equal(t, core.CoreTypeHAProxy, client.activateCalls[0].CoreType)
+	assert.Equal(t, core.CoreTypeXray, client.activateCalls[1].CoreType)
+	assert.Equal(t, core.CoreTypeXray, client.coreType)
+
+	reloaded, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "atomic-switch-node", reloaded.Name)
+	assert.Equal(t, core.CoreTypeXray, reloaded.CoreType)
+	assert.Equal(t, "prev-hash", reloaded.LastConfigHash, "rolled-back core switch must preserve previous applied hashes")
+	assert.Equal(t, "prev-struct", reloaded.LastStructuralHash)
 }

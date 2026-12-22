@@ -276,3 +276,100 @@ func TestAgentInvalidateMirrorCacheRPC(t *testing.T) {
 	assert.Equal(t, http.StatusOK, respB.StatusCode)
 	assert.Equal(t, MirrorCacheStatusStale, respB.Header.Get(HeaderMirrorCache))
 }
+
+func TestMirrorServerReconnectFlushAndSyncEpochHeaders(t *testing.T) {
+	t.Parallel()
+
+	cert, key, pool := generateTestLeafCertPEM(t, "epoch.example.com", time.Now().Add(24*time.Hour))
+	port := reserveFreeTCPPort(t)
+
+	var dialFail atomic.Bool
+	pipeDial := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, "live:"+r.URL.Path)
+	}))
+
+	ms := NewMirrorServer(MirrorServerConfig{
+		ListenHost: "127.0.0.1",
+		DialSubProxy: func(ctx context.Context) (net.Conn, error) {
+			if dialFail.Load() {
+				return nil, io.EOF
+			}
+			return pipeDial(ctx)
+		},
+	})
+	defer ms.Close(context.Background())
+
+	agentSrv, err := NewServer(ServerConfig{
+		TunnelOnly:   true,
+		CoreManager:  NewNoneCoreManager(),
+		MirrorServer: ms,
+	})
+	require.NoError(t, err)
+
+	syncMirrors := func(epochHeader, flushHeader string) {
+		t.Helper()
+		payload, merr := json.Marshal(proto.SyncMirrorsRequest{
+			Mirrors: []proto.MirrorSyncItem{
+				{ID: 201, Domain: "epoch.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "s"},
+			},
+		})
+		require.NoError(t, merr)
+		req := httptest.NewRequest(http.MethodPut, proto.PathMirrorsSync, bytes.NewReader(payload))
+		if epochHeader != "" {
+			req.Header.Set(proto.HeaderMirrorCacheEpoch, epochHeader)
+		}
+		if flushHeader != "" {
+			req.Header.Set(proto.HeaderMirrorCacheFlush, flushHeader)
+		}
+		rec := httptest.NewRecorder()
+		agentSrv.handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	}
+
+	// 1. Initial sync at epoch 100 and warm cache.
+	syncMirrors("100", "")
+
+	cli := newMirrorHTTPClient(t, pool, "epoch.example.com", ms.BoundAddr(port))
+	defer cli.CloseIdleConnections()
+	subURL := "https://epoch.example.com:" + strconv.Itoa(port) + "/s/token-epoch-123456?format=vless"
+
+	warm := func() {
+		t.Helper()
+		resp, gerr := cli.Get(subURL)
+		require.NoError(t, gerr)
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+	}
+
+	warm()
+	require.Equal(t, 1, ms.CacheStats().Entries)
+
+	// 2. SyncMirrors with identical epoch and no flush header preserves freshly cached entry.
+	syncMirrors("100", "")
+	assert.Equal(t, 1, ms.CacheStats().Entries, "unchanged epoch without flush must preserve cached entry")
+
+	// 3. SyncMirrors with bumped epoch (e.g. missed invalidation or CP restart) clears cache.
+	syncMirrors("101", "")
+	assert.Equal(t, 0, ms.CacheStats().Entries, "epoch change must clear stale mirror cache")
+
+	// 4. Re-warm and send explicit FlushCache header on same epoch -> clears cache.
+	warm()
+	require.Equal(t, 1, ms.CacheStats().Entries)
+	syncMirrors("101", "1")
+	assert.Equal(t, 0, ms.CacheStats().Entries, "explicit flush header must clear mirror cache")
+
+	// 5. Re-warm and invoke FlushCache() (tunnel OnConnected hook) -> evicts stale entries so subsequent outage returns 502.
+	warm()
+	require.Equal(t, 1, ms.CacheStats().Entries)
+	ms.FlushCache()
+	assert.Equal(t, 0, ms.CacheStats().Entries)
+
+	dialFail.Store(true)
+	ms.CloseUpstreamIdleConnections()
+	outageResp, err := cli.Get(subURL)
+	require.NoError(t, err)
+	_ = outageResp.Body.Close()
+	assert.Equal(t, http.StatusBadGateway, outageResp.StatusCode)
+}

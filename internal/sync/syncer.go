@@ -142,6 +142,9 @@ type SyncerConfig struct {
 	// OnNodeStatus is an optional hook invoked when node config sync, restart,
 	// transport error, or live user sync error state changes.
 	OnNodeStatus func(ctx context.Context, update NodeStatusUpdate)
+	// OnTopologyChanged is an optional hook invoked when runtime discovery mutates
+	// subscription-visible topology fields (such as auto-filling a node's public IPv4/IPv6).
+	OnTopologyChanged func()
 	// TunnelPeerIP optionally returns the remote peer IP address observed for a
 	// reverse-tunnel node's active session as a fallback when host interfaces do
 	// not directly carry a public IP (e.g. NAT-ed cloud VMs).
@@ -183,6 +186,8 @@ type ClusterSyncer struct {
 	coreDefaultsFunc       func() CoreDefaults
 	resolveIPs             func(ctx context.Context, host string) ([]netip.Addr, error)
 	onNodeStatus           func(ctx context.Context, update NodeStatusUpdate)
+	onTopologyChangedMu    sync.RWMutex
+	onTopologyChanged      func()
 	tunnelPeerIP           func(nodeID int64) string
 	logger                 *slog.Logger
 	tlsCertMgr             *NodeTLSCertManager
@@ -263,6 +268,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		coreDefaultsFunc:       cfg.CoreDefaultsFunc,
 		resolveIPs:             cfg.ResolveIPs,
 		onNodeStatus:           cfg.OnNodeStatus,
+		onTopologyChanged:      cfg.OnTopologyChanged,
 		tunnelPeerIP:           cfg.TunnelPeerIP,
 		logger:                 cfg.Logger,
 		appliedNodes:           make(map[int64]nodeAppliedConfig),
@@ -273,6 +279,57 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		payloadProbeSem:        make(chan struct{}, maxConcurrentBackgroundPayloadProbes),
 		dnsCache:               newDNSResolveCache(cfg.ResolveIPs, clock),
 	}, nil
+}
+
+// SetOnTopologyChanged registers a callback invoked when runtime discovery updates
+// subscription-visible topology fields (such as host-native auto-filled node IPs).
+func (s *ClusterSyncer) SetOnTopologyChanged(fn func()) {
+	if s == nil {
+		return
+	}
+	s.onTopologyChangedMu.Lock()
+	s.onTopologyChanged = fn
+	s.onTopologyChangedMu.Unlock()
+}
+
+func (s *ClusterSyncer) notifyTopologyChanged() {
+	if s == nil {
+		return
+	}
+	s.onTopologyChangedMu.RLock()
+	fn := s.onTopologyChanged
+	s.onTopologyChangedMu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+func willAutoFillPublicIP(node store.Node, status store.NodeRuntimeStatus) bool {
+	if !status.HasDetectedIPs {
+		return false
+	}
+	hostAuth := node.DetectedIPSource == store.NodeDetectedIPSourceHostInterface
+	isTunnelPeer := status.DetectedIPSource == store.NodeDetectedIPSourceTunnelPeer
+	v4Fill := shouldAutoFillIPFamily(node.PublicIPv4, node.DetectedIPv4, status.DetectedIPv4, isTunnelPeer, hostAuth)
+	v6Fill := shouldAutoFillIPFamily(node.PublicIPv6, node.DetectedIPv6, status.DetectedIPv6, isTunnelPeer, hostAuth)
+	return v4Fill || v6Fill
+}
+
+func shouldAutoFillIPFamily(currentPublic, currentDetected, incomingDetected string, isTunnelPeer, hostAuth bool) bool {
+	if strings.TrimSpace(currentPublic) != "" || strings.TrimSpace(incomingDetected) == "" {
+		return false
+	}
+	return !isTunnelPeer || !hostAuth || strings.TrimSpace(currentDetected) == ""
+}
+
+func (s *ClusterSyncer) persistNodeRuntimeStatusAndNotifyAutoIP(ctx context.Context, node store.Node, status store.NodeRuntimeStatus) {
+	if s == nil || s.store == nil || node.ID <= 0 {
+		return
+	}
+	autoFill := willAutoFillPublicIP(node, status)
+	if err := s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, status); err == nil && autoFill {
+		s.notifyTopologyChanged()
+	}
 }
 
 // SetTLSCertManager attaches the control-plane managed ACME TLS cert manager so
@@ -749,7 +806,7 @@ func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatc
 	hasBaseline := hasApplied && prev.agentAddr == nodeEndpointKey(item.node)
 
 	if hasBaseline {
-		if observedDiskHashDrifted(item, prev.fullHash) {
+		if observedDiskHashDrifted(item, prev.fullHash, item.node.ObservedConfigHash) {
 			return topoMatchChanged, ""
 		}
 		if hashMatchesItem(prev.fullHash, item) {
@@ -761,7 +818,7 @@ func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatc
 		return topoMatchChanged, ""
 	}
 	persistedHash := strings.TrimSpace(item.node.LastConfigHash)
-	if observedDiskHashDrifted(item, persistedHash) {
+	if observedDiskHashDrifted(item, persistedHash, item.node.ObservedConfigHash) {
 		return topoMatchChanged, ""
 	}
 	if persistedHash != "" && hashMatchesItem(persistedHash, item) {
@@ -1003,7 +1060,7 @@ func (s *ClusterSyncer) maybePersistNodeInstalledCores(ctx context.Context, node
 	}
 	ver := firstNonEmpty(healthCoreVersion(health), node.LastCoreVersion, node.LastXrayVersion)
 	observedHash := firstNonEmpty(health.ConfigHash, node.ObservedConfigHash)
-	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+	s.persistNodeRuntimeStatusAndNotifyAutoIP(ctx, node, store.NodeRuntimeStatus{
 		LastSeenAt:         s.now().UTC(),
 		AgentVersion:       strings.TrimSpace(health.AgentVersion),
 		LastXrayVersion:    ver,
@@ -1371,11 +1428,12 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 
 	now := s.now().UTC()
 	ver := firstNonEmpty(healthCoreVersion(health), item.node.LastCoreVersion, item.node.LastXrayVersion)
-	observedHash := firstNonEmpty(health.ConfigHash, item.node.ObservedConfigHash)
+	healthHash := strings.TrimSpace(health.ConfigHash)
+	observedHash := firstNonEmpty(healthHash, item.node.ObservedConfigHash)
 	installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores)
 	detV4, detV6, detSource, hasDetected := s.resolveReportedDetectedIPs(item.node.ID, health)
 	coreRunning := healthCoreRunning(health, item.coreType)
-	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, item.node.ID, store.NodeRuntimeStatus{
+	s.persistNodeRuntimeStatusAndNotifyAutoIP(ctx, item.node, store.NodeRuntimeStatus{
 		LastSeenAt:         now,
 		AgentVersion:       strings.TrimSpace(health.AgentVersion),
 		LastXrayVersion:    ver,
@@ -1389,8 +1447,8 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 		DetectedIPSource:   detSource,
 		HasDetectedIPs:     hasDetected,
 	})
+	item.node.ObservedConfigHash = observedHash
 
-	healthHash := strings.TrimSpace(health.ConfigHash)
 	hashDrifted := !hashMatchesItem(healthHash, item)
 	coreDown := !coreRunning
 
@@ -1416,12 +1474,13 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 		return err
 	}
 
-	hasPendingStructural := s.isRenderedNodePending(item)
+	pendingState := s.evaluateRenderedNodePending(item, observedHash)
 
-	// Structural drift on a running node: never silently push or restart; wait for explicit Apply,
-	// except when no structural edits are pending and the agent has no config on disk yet (e.g. replaced agent).
+	// Structural or out-of-band disk drift on a running node: never silently push or restart;
+	// wait for explicit Apply, except when no structural edits are pending and the agent has
+	// no config on disk yet (e.g. replaced agent).
 	if !coreDown {
-		if !hasPendingStructural && healthHash == "" {
+		if !pendingState.hasUnappliedSpecEdits && healthHash == "" {
 			_, _, err = s.pushItemWithClient(ctx, client, item, false)
 			return err
 		}
@@ -1429,9 +1488,10 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 	}
 
 	// Core is stopped (crashed core or fresh agent after agent_addr switch):
-	// if no unapplied structural edits are pending, converge and start it immediately;
-	// if structural edits are pending explicit approval, restart only the existing disk config.
-	if !hasPendingStructural {
+	// if no unapplied CP structural edits are pending (including when only on-disk config drifted),
+	// push the confirmed target config and start it immediately;
+	// if unapplied CP structural edits await explicit approval, restart only the existing disk config.
+	if !pendingState.hasUnappliedSpecEdits {
 		_, _, err = s.pushItemWithClient(ctx, client, item, false)
 		return err
 	}
@@ -1988,7 +2048,7 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 	agentVersion := strings.TrimSpace(health.AgentVersion)
 	statsMode, hasStatsMode := normalizeReportedTrafficStatsMode(coreUnconfigured, health, mresp)
 	detV4, detV6, detSource, hasDetected := s.resolveReportedDetectedIPs(node.ID, health)
-	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+	s.persistNodeRuntimeStatusAndNotifyAutoIP(ctx, *node, store.NodeRuntimeStatus{
 		LastSeenAt:          now,
 		AgentVersion:        agentVersion,
 		LastXrayVersion:     ver,
@@ -2053,13 +2113,26 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 
 // PopulateMirrorSnapshotMetrics enriches snap with per-node mirror_down and
 // mirror_cert_expiry_days signals derived from enabled subscription mirrors.
+// When called within a PrepareCycle context, it reads from the preloaded mirror map
+// without issuing per-node PostgreSQL queries.
 func PopulateMirrorSnapshotMetrics(ctx context.Context, st *store.Store, now time.Time, snap *metrics.NodeSnapshot) {
-	if st == nil || snap == nil || snap.NodeID <= 0 {
+	if snap == nil || snap.NodeID <= 0 {
 		return
 	}
-	mirrors, err := st.ListMirrors(ctx, store.MirrorFilter{NodeID: &snap.NodeID})
-	if err != nil {
-		return
+	var (
+		mirrors []store.SubscriptionMirror
+		err     error
+	)
+	if cycle := collectCycleSnapshotFromContext(ctx); cycle != nil && cycle.hasMirrors {
+		mirrors = cycle.mirrorsByNodeID[snap.NodeID]
+	} else {
+		if st == nil {
+			return
+		}
+		mirrors, err = st.ListMirrors(ctx, store.MirrorFilter{NodeID: &snap.NodeID})
+		if err != nil {
+			return
+		}
 	}
 	enabledCount := 0
 	anyDown := false
@@ -2714,6 +2787,12 @@ func (s *ClusterSyncer) evaluateGraphTransitStatus(
 		parsedByGW := make(map[int64]*upstream.ParsedUpstream)
 		resolveDialer = func(chainID int64, hop store.ChainHop) (json.RawMessage, error) {
 			tag := fmt.Sprintf("gw-c%d-h%d", chainID, hop.HopOrder)
+			if cycle != nil && s.dnsCache != nil {
+				out, rerr := s.resolveGatewayOutboundByID(ctx, chainID, hop.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs, dnsValidationRequireCached)
+				if !errors.Is(rerr, ErrDNSCacheMiss) {
+					return out, rerr
+				}
+			}
 			return s.resolveGatewayOutboundByID(ctx, chainID, hop.GatewayIDValue(), tag, gwByID, parsedByGW, clusterIPs, dnsValidationBlocking)
 		}
 	}

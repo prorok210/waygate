@@ -78,6 +78,8 @@ func (f *fakeMirrorAgentClient) SyncMirrors(_ context.Context, req *proto.SyncMi
 	cp := proto.SyncMirrorsRequest{
 		Mirrors:           append([]proto.MirrorSyncItem(nil), req.Mirrors...),
 		HAProxyMirrorPort: req.HAProxyMirrorPort,
+		CacheEpoch:        req.CacheEpoch,
+		FlushCache:        req.FlushCache,
 	}
 	f.syncCalls = append(f.syncCalls, cp)
 	if f.syncErr != nil {
@@ -1234,4 +1236,36 @@ func TestMirrorManagerInvalidateTokenCacheFanout(t *testing.T) {
 	}, 3*time.Second, 15*time.Millisecond)
 	assert.Equal(t, []string{wantHash}, cliOnline.invalidatedHashes())
 	assert.Empty(t, cliOffline.invalidatedHashes(), "offline mirror node must be skipped")
+
+	// Offline node MUST be queued for reconnect cache flush; when it reconnects,
+	// OnNodeTunnelChange pushes SyncMirrors with FlushCache=true and the bumped CacheEpoch.
+	require.Eventually(t, func() bool {
+		return mgr.nodeNeedsCacheFlush(nodeOffline.ID)
+	}, 3*time.Second, 15*time.Millisecond)
+	assert.False(t, mgr.nodeNeedsCacheFlush(nodeOnline.ID), "online node that succeeded invalidation should not need full flush")
+
+	mgr.OnNodeTunnelChange(nodeOffline.ID, true)
+	require.Eventually(t, func() bool {
+		req, ok := cliOffline.lastSyncRequest()
+		return ok && req.FlushCache && req.CacheEpoch > 0
+	}, 3*time.Second, 15*time.Millisecond)
+	require.Eventually(t, func() bool {
+		return !mgr.nodeNeedsCacheFlush(nodeOffline.ID)
+	}, 3*time.Second, 15*time.Millisecond)
+
+	firstSyncReq, ok := cliOffline.lastSyncRequest()
+	require.True(t, ok)
+
+	// A clean subsequent reconnect with NO missed invalidations sends the same CacheEpoch and FlushCache=false.
+	prevCount := len(cliOffline.syncCalls)
+	mgr.OnNodeTunnelChange(nodeOffline.ID, true)
+	require.Eventually(t, func() bool {
+		cliOffline.syncMu.Lock()
+		defer cliOffline.syncMu.Unlock()
+		return len(cliOffline.syncCalls) > prevCount
+	}, 3*time.Second, 15*time.Millisecond)
+	secondSyncReq, ok := cliOffline.lastSyncRequest()
+	require.True(t, ok)
+	assert.False(t, secondSyncReq.FlushCache, "clean reconnect without missed invalidations must not force FlushCache")
+	assert.Equal(t, firstSyncReq.CacheEpoch, secondSyncReq.CacheEpoch, "clean reconnect must keep unchanged CacheEpoch")
 }

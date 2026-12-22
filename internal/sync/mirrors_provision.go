@@ -202,8 +202,10 @@ func (m *MirrorManager) cleanupDeletedMirrorState(mirrorID int64, slot *mirrorPr
 // for mirrors that no longer exist in PostgreSQL (e.g. deleted via node ON DELETE CASCADE).
 func (m *MirrorManager) pruneStaleStateForLiveMirrors(liveMirrors []store.SubscriptionMirror) {
 	liveIDs := make(map[int64]struct{}, len(liveMirrors))
+	liveNodeIDs := make(map[int64]struct{}, len(liveMirrors))
 	for _, mir := range liveMirrors {
 		liveIDs[mir.ID] = struct{}{}
+		liveNodeIDs[mir.NodeID] = struct{}{}
 	}
 	m.renewBackoff.PruneExcept(liveIDs)
 
@@ -223,6 +225,14 @@ func (m *MirrorManager) pruneStaleStateForLiveMirrors(liveMirrors []store.Subscr
 		}
 	}
 	m.provMu.Unlock()
+
+	m.cacheFlushMu.Lock()
+	for nodeID := range m.cacheFlushNodes {
+		if _, alive := liveNodeIDs[nodeID]; !alive {
+			delete(m.cacheFlushNodes, nodeID)
+		}
+	}
+	m.cacheFlushMu.Unlock()
 }
 
 func (m *MirrorManager) pruneDeletedMirrorsFromStore(ctx context.Context) {

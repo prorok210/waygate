@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prorok210/waygate/internal/certs"
@@ -189,6 +190,10 @@ type MirrorManager struct {
 	provSlots map[int64]*mirrorProvisionSlot
 	provJobs  map[int64]*mirrorJobState
 
+	cacheEpoch      atomic.Uint64
+	cacheFlushMu    sync.Mutex
+	cacheFlushNodes map[int64]uint64
+
 	bgMu   sync.Mutex
 	bgCtx  context.Context
 	cancel context.CancelFunc
@@ -204,7 +209,7 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 	applyMirrorManagerDefaults(&cfg)
 	bgCtx, cancel := context.WithCancel(context.Background())
 
-	return &MirrorManager{
+	mgr := &MirrorManager{
 		store:                   cfg.Store,
 		box:                     cfg.Box,
 		clients:                 cfg.Clients,
@@ -231,9 +236,25 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 		renewBackoff:            certs.NewBackoffTracker(cfg.RenewBackoffMin, cfg.RenewBackoffMax),
 		provSlots:               make(map[int64]*mirrorProvisionSlot),
 		provJobs:                make(map[int64]*mirrorJobState),
+		cacheFlushNodes:         make(map[int64]uint64),
 		bgCtx:                   bgCtx,
 		cancel:                  cancel,
-	}, nil
+	}
+	mgr.cacheEpoch.Store(nextInitialMirrorCacheEpoch())
+	return mgr, nil
+}
+
+var globalMirrorCacheEpochSeq atomic.Uint64
+
+func nextInitialMirrorCacheEpoch() uint64 {
+	now := uint64(max(int64(1), time.Now().UnixNano()))
+	for {
+		prev := globalMirrorCacheEpochSeq.Load()
+		next := max(now, prev+1)
+		if globalMirrorCacheEpochSeq.CompareAndSwap(prev, next) {
+			return next
+		}
+	}
 }
 
 func applyMirrorManagerDefaults(cfg *MirrorManagerConfig) {
@@ -1094,18 +1115,13 @@ func (m *MirrorManager) reconcileNodeWithStatuses(
 		return nil, nil
 	}
 
-	req, err := m.buildNodeSyncRequest(node, mirrors)
+	req, syncEpoch, needsFlush, err := m.prepareNodeSyncRequest(node, mirrors)
 	if err != nil {
 		return nil, err
 	}
-	client, err := m.clients.ClientForNode(*node)
+	mirrorCli, err := m.resolveMirrorAgentClient(ctx, *node, mirrors)
 	if err != nil {
-		m.markNodeMirrorsError(ctx, mirrors, "agent client unavailable: "+SanitizeReconcileText(err.Error()))
 		return nil, err
-	}
-	mirrorCli, ok := client.(MirrorAgentClient)
-	if !ok {
-		return nil, errors.New("agent client does not implement MirrorAgentClient")
 	}
 
 	syncCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -1118,6 +1134,9 @@ func (m *MirrorManager) reconcileNodeWithStatuses(
 		m.markNodeMirrorsOnSyncFailure(ctx, mirrors, SanitizeReconcileText(syncErr.Error()), runningHint)
 		return nil, syncErr
 	}
+	if needsFlush {
+		m.clearNodeCacheFlushIfSatisfied(nodeID, syncEpoch)
+	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -1126,7 +1145,42 @@ func (m *MirrorManager) reconcileNodeWithStatuses(
 	return statuses, nil
 }
 
+func (m *MirrorManager) prepareNodeSyncRequest(
+	node *store.Node,
+	mirrors []store.SubscriptionMirror,
+) (*proto.SyncMirrorsRequest, uint64, bool, error) {
+	req, err := m.buildNodeSyncRequest(node, mirrors)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	flushEpoch, needsFlush := m.pendingNodeCacheFlush(node.ID)
+	syncEpoch := max(m.cacheEpoch.Load(), flushEpoch)
+	req.CacheEpoch = syncEpoch
+	req.FlushCache = needsFlush
+	return req, syncEpoch, needsFlush, nil
+}
+
+func (m *MirrorManager) resolveMirrorAgentClient(
+	ctx context.Context,
+	node store.Node,
+	mirrors []store.SubscriptionMirror,
+) (MirrorAgentClient, error) {
+	client, err := m.clients.ClientForNode(node)
+	if err != nil {
+		m.markNodeMirrorsError(ctx, mirrors, "agent client unavailable: "+SanitizeReconcileText(err.Error()))
+		return nil, err
+	}
+	mirrorCli, ok := client.(MirrorAgentClient)
+	if !ok {
+		return nil, errors.New("agent client does not implement MirrorAgentClient")
+	}
+	return mirrorCli, nil
+}
+
 // OnNodeTunnelChange reacts asynchronously when a reverse node connects or disconnects.
+// On reconnect, reconciling the node pushes the current monotonic cache epoch and any
+// pending flush queued while the node was offline (so missed token revocations/rotations
+// or control-plane restarts evict stale cache entries without racing clean reconnects).
 func (m *MirrorManager) OnNodeTunnelChange(nodeID int64, connected bool) {
 	if m == nil || nodeID <= 0 {
 		return
@@ -1528,7 +1582,7 @@ func (m *MirrorManager) ensureAgentMirrorsRunning(
 	if err != nil {
 		return nil, err
 	}
-	if allMirrorsRunningOnAgent(eligible, healthStatuses) {
+	if allMirrorsRunningOnAgent(eligible, healthStatuses) && !m.nodeNeedsCacheFlush(nodeID) {
 		return healthStatuses, nil
 	}
 	if syncedStatuses, syncErr := m.reconcileNodeWithStatuses(ctx, nodeID, healthStatuses); syncErr == nil {
@@ -1887,14 +1941,56 @@ const (
 	mirrorCacheInvalidateConcurrency = 8
 )
 
-// InvalidateTokenCache hashes the raw subscription token with SHA-256 and asynchronously
-// pushes POST /agent/v1/mirrors/cache/invalidate to every active reverse-tunnel mirror node.
+func (m *MirrorManager) markNodeCacheFlush(nodeID int64, epoch uint64) {
+	if m == nil || nodeID <= 0 {
+		return
+	}
+	m.cacheFlushMu.Lock()
+	if m.cacheFlushNodes == nil {
+		m.cacheFlushNodes = make(map[int64]uint64)
+	}
+	if prev, ok := m.cacheFlushNodes[nodeID]; !ok || epoch > prev {
+		m.cacheFlushNodes[nodeID] = epoch
+	}
+	m.cacheFlushMu.Unlock()
+}
+
+func (m *MirrorManager) pendingNodeCacheFlush(nodeID int64) (uint64, bool) {
+	if m == nil || nodeID <= 0 {
+		return 0, false
+	}
+	m.cacheFlushMu.Lock()
+	epoch, ok := m.cacheFlushNodes[nodeID]
+	m.cacheFlushMu.Unlock()
+	return epoch, ok
+}
+
+func (m *MirrorManager) nodeNeedsCacheFlush(nodeID int64) bool {
+	_, ok := m.pendingNodeCacheFlush(nodeID)
+	return ok
+}
+
+func (m *MirrorManager) clearNodeCacheFlushIfSatisfied(nodeID int64, syncedEpoch uint64) {
+	if m == nil || nodeID <= 0 {
+		return
+	}
+	m.cacheFlushMu.Lock()
+	if pendingEpoch, ok := m.cacheFlushNodes[nodeID]; ok && pendingEpoch <= syncedEpoch {
+		delete(m.cacheFlushNodes, nodeID)
+	}
+	m.cacheFlushMu.Unlock()
+}
+
+// InvalidateTokenCache hashes the raw subscription token with SHA-256, bumps the monotonic
+// cache epoch, and asynchronously pushes POST /agent/v1/mirrors/cache/invalidate to every
+// active reverse-tunnel mirror node (queuing offline/failed nodes for flush upon reconnect).
 func (m *MirrorManager) InvalidateTokenCache(token string) {
 	if m == nil || token == "" {
 		return
 	}
 	sum := sha256.Sum256([]byte(token))
 	tokenHashHex := hex.EncodeToString(sum[:])
+	epoch := m.cacheEpoch.Add(1)
 
 	m.bgMu.Lock()
 	if m.closed {
@@ -1909,7 +2005,7 @@ func (m *MirrorManager) InvalidateTokenCache(token string) {
 		defer m.wg.Done()
 		ctx, cancel := context.WithTimeout(baseCtx, mirrorCacheInvalidateTimeout)
 		defer cancel()
-		m.InvalidateTokenHashNow(ctx, tokenHashHex)
+		m.invalidateTokenHashAtEpoch(ctx, tokenHashHex, epoch)
 	}()
 }
 
@@ -1919,15 +2015,23 @@ func (m *MirrorManager) InvalidateTokenHashNow(ctx context.Context, tokenHashHex
 	if m == nil || len(tokenHashHex) != sha256.Size*2 {
 		return
 	}
-	nodeIDs := m.listActiveMirrorNodeIDs(ctx)
-	if len(nodeIDs) == 0 {
+	epoch := m.cacheEpoch.Add(1)
+	m.invalidateTokenHashAtEpoch(ctx, tokenHashHex, epoch)
+}
+
+func (m *MirrorManager) invalidateTokenHashAtEpoch(ctx context.Context, tokenHashHex string, epoch uint64) {
+	onlineNodeIDs, offlineNodeIDs := m.partitionActiveMirrorNodeIDs(ctx)
+	for _, nid := range offlineNodeIDs {
+		m.markNodeCacheFlush(nid, epoch)
+	}
+	if len(onlineNodeIDs) == 0 {
 		return
 	}
 
 	sem := make(chan struct{}, mirrorCacheInvalidateConcurrency)
 	var wg sync.WaitGroup
 	req := &proto.InvalidateMirrorCacheRequest{TokenHash: tokenHashHex}
-	for _, nodeID := range nodeIDs {
+	for _, nodeID := range onlineNodeIDs {
 		wg.Add(1)
 		go func(nid int64) {
 			defer wg.Done()
@@ -1935,21 +2039,23 @@ func (m *MirrorManager) InvalidateTokenHashNow(ctx context.Context, tokenHashHex
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
 			case <-ctx.Done():
+				m.markNodeCacheFlush(nid, epoch)
 				return
 			}
-			m.invalidateMirrorCacheOnNode(ctx, nid, req)
+			if !m.invalidateMirrorCacheOnNode(ctx, nid, req) {
+				m.markNodeCacheFlush(nid, epoch)
+			}
 		}(nodeID)
 	}
 	wg.Wait()
 }
 
-func (m *MirrorManager) listActiveMirrorNodeIDs(ctx context.Context) []int64 {
+func (m *MirrorManager) partitionActiveMirrorNodeIDs(ctx context.Context) (online []int64, offline []int64) {
 	enabled := true
 	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{Enabled: &enabled})
 	if err != nil || len(mirrors) == 0 {
-		return nil
+		return nil, nil
 	}
-	nodeIDs := make([]int64, 0, len(mirrors))
 	seen := make(map[int64]struct{}, len(mirrors))
 	for _, mir := range mirrors {
 		if !mir.NodeEnabled || mir.NodeConnectionMode != store.NodeConnectionModeReverse {
@@ -1958,33 +2064,38 @@ func (m *MirrorManager) listActiveMirrorNodeIDs(ctx context.Context) []int64 {
 		if _, dup := seen[mir.NodeID]; dup {
 			continue
 		}
+		seen[mir.NodeID] = struct{}{}
 		if m.hasTunnelSession != nil && !m.hasTunnelSession(mir.NodeID) {
+			offline = append(offline, mir.NodeID)
 			continue
 		}
-		seen[mir.NodeID] = struct{}{}
-		nodeIDs = append(nodeIDs, mir.NodeID)
+		online = append(online, mir.NodeID)
 	}
-	return nodeIDs
+	return online, offline
 }
 
 func (m *MirrorManager) invalidateMirrorCacheOnNode(
 	ctx context.Context,
 	nodeID int64,
 	req *proto.InvalidateMirrorCacheRequest,
-) {
+) bool {
 	node, err := m.store.GetNodeByID(ctx, nodeID)
 	if err != nil || node == nil || !node.Enabled || node.ConnectionMode != store.NodeConnectionModeReverse {
-		return
+		return true
 	}
 	cli, err := m.clients.ClientForNode(*node)
 	if err != nil {
-		return
+		return false
 	}
 	inv, ok := cli.(MirrorCacheInvalidatorClient)
 	if !ok {
-		return
+		return false
 	}
-	if _, ierr := inv.InvalidateMirrorCache(ctx, req); ierr != nil && m.logger != nil {
-		m.logger.Debug("mirror cache invalidate RPC failed", "node_id", nodeID, "error", ierr)
+	if _, ierr := inv.InvalidateMirrorCache(ctx, req); ierr != nil {
+		if m.logger != nil {
+			m.logger.Debug("mirror cache invalidate RPC failed", "node_id", nodeID, "error", ierr)
+		}
+		return false
 	}
+	return true
 }

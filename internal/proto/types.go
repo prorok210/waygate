@@ -81,6 +81,14 @@ const HeaderIncludeBuildTags = "X-Waygate-Include-Build-Tags"
 // receive unexpected JSON fields during rolling upgrades.
 const HeaderIncludeHostIPs = "X-Waygate-Include-Host-IPs"
 
+// Optional HTTP headers sent on PUT /agent/v1/mirrors/sync to coordinate monotonic
+// mirror stale-cache epochs and reconnect flushes without breaking older agents
+// enforcing DisallowUnknownFields on JSON request bodies.
+const (
+	HeaderMirrorCacheEpoch = "X-Waygate-Mirror-Cache-Epoch"
+	HeaderMirrorCacheFlush = "X-Waygate-Mirror-Cache-Flush"
+)
+
 // Artifact format values accepted for core binary installation.
 const (
 	CoreInstallFormatBinary = "binary"
@@ -213,6 +221,10 @@ type MirrorSyncItem struct {
 type SyncMirrorsRequest struct {
 	Mirrors           []MirrorSyncItem `json:"mirrors"`
 	HAProxyMirrorPort int              `json:"haproxy_mirror_port,omitempty"`
+	// CacheEpoch and FlushCache are transmitted via HeaderMirrorCacheEpoch and
+	// HeaderMirrorCacheFlush rather than JSON fields for strict rolling-upgrade compatibility.
+	CacheEpoch uint64 `json:"-"`
+	FlushCache bool   `json:"-"`
 }
 
 // MirrorRuntimeStatus reports the runtime listener state of a single managed mirror on an agent.

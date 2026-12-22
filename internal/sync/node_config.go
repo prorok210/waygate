@@ -597,9 +597,7 @@ func (s *ClusterSyncer) buildDryRunWireConfig(prep *preparedCandidate) (string, 
 			break
 		}
 	}
-	synthCompiled, err := core.CompileClusterWithOptions(reg, synthState, core.CompileOptions{
-		RawModeNodeIDs: collectRawModeNodeIDs(prep.loaded.storeNodes),
-	})
+	synthCompiled, err := core.CompileClusterWithOptions(reg, synthState, core.CompileOptions{})
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrConfigValidation, err)
 	}
@@ -670,7 +668,7 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 	if err != nil {
 		return nil, err
 	}
-	compiled, err := compileCandidateCluster(reg, state, candidateNode.ID, validateChainGraph, collectRawModeNodeIDs(mergedNodes))
+	compiled, err := compileCandidateCluster(reg, state, candidateNode.ID, validateChainGraph)
 	if err != nil {
 		return nil, err
 	}
@@ -881,9 +879,8 @@ func compileCandidateCluster(
 	state topology.ClusterState,
 	candidateNodeID int64,
 	validateChainGraph bool,
-	rawModeNodeIDs map[int64]bool,
 ) (*topology.CompiledCluster, error) {
-	compileOpts := core.CompileOptions{RawModeNodeIDs: rawModeNodeIDs}
+	compileOpts := core.CompileOptions{}
 	if !validateChainGraph {
 		compiled, _ := core.CompileClusterWithOptions(reg, state, compileOpts)
 		return compiled, nil

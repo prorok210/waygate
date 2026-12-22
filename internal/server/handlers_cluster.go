@@ -718,14 +718,16 @@ func (s *Server) executeLockedNodePatch(
 	} else if enc != "" {
 		node.RealityPrivateKeyEnc = enc
 	}
-	if !s.coordinatePatchCoreSwitch(w, r, prevNode, node, req.ConfigMode != nil) {
+	if !s.validatePatchNodeStorePreconditions(w, r, prevNode, node) {
 		return lockedNodePatchResult{}, false
 	}
-	if err := s.store.UpdateNode(r.Context(), node); err != nil {
-		writeNodeMutationStoreError(w, err, "node not found", "node with this name already exists")
+	persistedInSwitch, coreSwitched, ok := s.coordinatePatchCoreSwitch(w, r, prevNode, node, req.ConfigMode != nil)
+	if !ok {
 		return lockedNodePatchResult{}, false
 	}
-	s.resetUnwiredCoreToNoneRuntimeStatus(r.Context(), prevNode, node)
+	if !persistedInSwitch && !s.persistPatchedNodeUpdate(w, r, prevNode, node, coreSwitched) {
+		return lockedNodePatchResult{}, false
+	}
 	s.reconcileNodeTLSCertsBestEffort(r.Context(), *node, "update")
 	s.notifyNodePostUpdate(prevNode.ConnectionMode, prevAgentAddr, prevIPv4, prevIPv6, node)
 	auditMeta := nodeAuditMeta(node)
@@ -738,36 +740,50 @@ func (s *Server) executeLockedNodePatch(
 	}, true
 }
 
-func (s *Server) resetUnwiredCoreToNoneRuntimeStatus(ctx context.Context, prevNode store.Node, node *store.Node) {
-	if s.nodes == nil && normalizeCoreTypeForDiff(prevNode.CoreType) != core.CoreTypeNone && normalizeCoreTypeForDiff(node.CoreType) == core.CoreTypeNone {
-		resetAt := time.Now().UTC()
-		if node.LastSeenAt != nil {
-			resetAt = *node.LastSeenAt
+func (s *Server) persistPatchedNodeUpdate(w http.ResponseWriter, r *http.Request, prevNode store.Node, node *store.Node, coreSwitched bool) bool {
+	if err := s.store.UpdateNode(r.Context(), node); err != nil {
+		if coreSwitched {
+			s.rollbackPatchedCoreSwitch(r.Context(), prevNode, node.CoreType)
 		}
-		_ = s.store.UpdateNodeAppliedStatus(ctx, node.ID, resetAt, "", "", "", "")
-		_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
-			LastSeenAt:         resetAt,
-			ObservedConfigHash: "",
-			CoreRunning:        false,
-		})
+		writeNodeMutationStoreError(w, err, "node not found", "node with this name already exists")
+		return false
 	}
-	if refreshed, err := s.store.GetNodeByID(ctx, node.ID); err == nil && refreshed != nil {
+	if refreshed, err := s.store.GetNodeByID(r.Context(), node.ID); err == nil && refreshed != nil {
 		*node = *refreshed
 	}
+	return true
 }
 
-func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Request, prevNode store.Node, node *store.Node, explicitConfigMode bool) bool {
-	prevCore := normalizeCoreTypeForDiff(prevNode.CoreType)
-	nextCore := normalizeCoreTypeForDiff(node.CoreType)
-	if prevCore == nextCore {
-		return true
-	}
+func (s *Server) validatePatchNodeStorePreconditions(w http.ResponseWriter, r *http.Request, prevNode store.Node, node *store.Node) bool {
 	if node.Name != prevNode.Name {
 		if conflict, err := s.store.GetNodeByName(r.Context(), node.Name); err == nil && conflict != nil && conflict.ID != node.ID {
 			writeError(w, http.StatusConflict, "conflict", "node with this name already exists")
 			return false
 		}
 	}
+	if node.DNSProviderID != nil {
+		if *node.DNSProviderID <= 0 {
+			writeError(w, http.StatusBadRequest, "bad_request", "dns_provider_id must be a positive provider id")
+			return false
+		}
+		prov, err := s.store.GetProviderByID(r.Context(), *node.DNSProviderID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("dns_provider_id references unknown provider %d", *node.DNSProviderID))
+				return false
+			}
+			writeStoreError(w, err, "", "")
+			return false
+		}
+		if prov.Category != "dns" {
+			writeError(w, http.StatusBadRequest, "bad_request", fmt.Sprintf("dns_provider_id provider %d has category %q, expected \"dns\"", *node.DNSProviderID, prov.Category))
+			return false
+		}
+	}
+	return true
+}
+
+func preparePatchNodeForCoreSwitch(node *store.Node, nextCore string, explicitConfigMode bool) {
 	node.ConfigTemplateEnc = ""
 	if !explicitConfigMode {
 		node.ConfigMode = core.ConfigModeManaged
@@ -781,42 +797,135 @@ func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Reques
 		node.LastConfigHash = ""
 		node.ObservedConfigHash = ""
 	}
+}
+
+func (s *Server) persistOfflineSwitchToNone(w http.ResponseWriter, r *http.Request, node *store.Node) bool {
+	resetAt := time.Now().UTC()
+	if node.LastSeenAt != nil {
+		resetAt = *node.LastSeenAt
+	}
+	saved, err := s.store.PersistNodeCoreSwitch(r.Context(), node, store.NodeRuntimeStatus{
+		LastSeenAt:         resetAt,
+		ObservedConfigHash: "",
+		CoreRunning:        false,
+	})
+	if err != nil {
+		writeNodeMutationStoreError(w, err, "node not found", "node with this name already exists")
+		return false
+	}
+	*node = *saved
+	return true
+}
+
+func (s *Server) coordinatePatchCoreSwitch(
+	w http.ResponseWriter,
+	r *http.Request,
+	prevNode store.Node,
+	node *store.Node,
+	explicitConfigMode bool,
+) (persistedInSwitch bool, coreSwitched bool, ok bool) {
+	prevCore := normalizeCoreTypeForDiff(prevNode.CoreType)
+	nextCore := normalizeCoreTypeForDiff(node.CoreType)
+	if prevCore == nextCore {
+		return false, false, true
+	}
+	preparePatchNodeForCoreSwitch(node, nextCore, explicitConfigMode)
 	if s.nodes == nil {
-		return true
+		if nextCore == core.CoreTypeNone {
+			if !s.persistOfflineSwitchToNone(w, r, node) {
+				return false, false, false
+			}
+			return true, true, true
+		}
+		return false, false, true
 	}
 	switchCtx, cancelSwitch := detachedTimeoutContext(r.Context(), postCommitSyncTimeout)
 	defer cancelSwitch()
-	var (
-		res *clustersync.CoreSwitchResult
-		err error
-	)
-	if unlocked, ok := s.nodes.(interface {
-		SwitchNodeCoreUnlocked(context.Context, int64, string) (*clustersync.CoreSwitchResult, error)
-	}); ok {
-		res, err = unlocked.SwitchNodeCoreUnlocked(switchCtx, node.ID, nextCore)
-	} else {
-		res, err = s.nodes.SwitchNodeCore(switchCtx, node.ID, nextCore)
+	if patchSwitcher, okPatch := s.nodes.(interface {
+		SwitchNodeCoreWithPatchUnlocked(context.Context, store.Node) (*clustersync.CoreSwitchResult, error)
+	}); okPatch {
+		res, err := patchSwitcher.SwitchNodeCoreWithPatchUnlocked(switchCtx, *node)
+		if err != nil {
+			s.writePatchCoreSwitchError(w, node.ID, nextCore, err)
+			return false, false, false
+		}
+		if res != nil && res.Node != nil {
+			*node = *res.Node
+		}
+		return true, true, true
 	}
+	res, err := s.switchNodeCoreFallback(switchCtx, node.ID, nextCore)
 	if err != nil {
-		s.effectiveLogger().Warn("node core switch failed",
-			"node_id", node.ID,
-			"target_core", nextCore,
-			"error", sanitizeReconcileDiagnosticText(err.Error(), maxReconcileLogRunes),
-		)
-		s.writeCoreSwitchError(w, err)
-		return false
+		s.writePatchCoreSwitchError(w, node.ID, nextCore, err)
+		return false, false, false
 	}
-	if res != nil && res.Node != nil {
-		node.CoreRunning = res.Node.CoreRunning
-		node.InstalledCoresJSON = res.Node.InstalledCoresJSON
-		node.LastSeenAt = res.Node.LastSeenAt
-		node.LastCoreVersion = res.Node.LastCoreVersion
-		node.LastXrayVersion = res.Node.LastXrayVersion
-		node.LastConfigHash = res.Node.LastConfigHash
-		node.ObservedConfigHash = res.Node.ObservedConfigHash
-		node.LastError = res.Node.LastError
+	copyCoreSwitchRuntimeFields(node, res)
+	return false, true, true
+}
+
+func (s *Server) switchNodeCoreFallback(ctx context.Context, nodeID int64, nextCore string) (*clustersync.CoreSwitchResult, error) {
+	if unlocked, okUnlocked := s.nodes.(interface {
+		SwitchNodeCoreUnlocked(context.Context, int64, string) (*clustersync.CoreSwitchResult, error)
+	}); okUnlocked {
+		return unlocked.SwitchNodeCoreUnlocked(ctx, nodeID, nextCore)
 	}
-	return true
+	return s.nodes.SwitchNodeCore(ctx, nodeID, nextCore)
+}
+
+func copyCoreSwitchRuntimeFields(node *store.Node, res *clustersync.CoreSwitchResult) {
+	if res == nil || res.Node == nil {
+		return
+	}
+	node.CoreRunning = res.Node.CoreRunning
+	node.InstalledCoresJSON = res.Node.InstalledCoresJSON
+	node.LastSeenAt = res.Node.LastSeenAt
+	node.LastCoreVersion = res.Node.LastCoreVersion
+	node.LastXrayVersion = res.Node.LastXrayVersion
+	node.LastConfigHash = res.Node.LastConfigHash
+	node.ObservedConfigHash = res.Node.ObservedConfigHash
+	node.LastError = res.Node.LastError
+}
+
+func (s *Server) writePatchCoreSwitchError(w http.ResponseWriter, nodeID int64, targetCore string, err error) {
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrInvalidInput) {
+		writeNodeMutationStoreError(w, err, "node not found", "node with this name already exists")
+		return
+	}
+	s.effectiveLogger().Warn("node core switch failed",
+		"node_id", nodeID,
+		"target_core", targetCore,
+		"error", sanitizeReconcileDiagnosticText(err.Error(), maxReconcileLogRunes),
+	)
+	s.writeCoreSwitchError(w, err)
+}
+
+func (s *Server) rollbackPatchedCoreSwitch(ctx context.Context, prevNode store.Node, targetCore string) {
+	prevCore := normalizeCoreTypeForDiff(prevNode.CoreType)
+	if prevCore == normalizeCoreTypeForDiff(targetCore) {
+		return
+	}
+	rbCtx, cancel := detachedTimeoutContext(ctx, postCommitSyncTimeout)
+	defer cancel()
+	if s.nodes != nil {
+		var rbErr error
+		if unlocked, okUnlocked := s.nodes.(interface {
+			SwitchNodeCoreUnlocked(context.Context, int64, string) (*clustersync.CoreSwitchResult, error)
+		}); okUnlocked {
+			_, rbErr = unlocked.SwitchNodeCoreUnlocked(rbCtx, prevNode.ID, prevCore)
+		} else {
+			_, rbErr = s.nodes.SwitchNodeCore(rbCtx, prevNode.ID, prevCore)
+		}
+		if rbErr != nil {
+			s.effectiveLogger().Warn("node patch core switch rollback failed",
+				"node_id", prevNode.ID,
+				"previous_core", prevCore,
+				"target_core", targetCore,
+				"error", sanitizeReconcileDiagnosticText(rbErr.Error(), maxReconcileLogRunes),
+			)
+		}
+	}
+	restored := prevNode
+	_ = s.store.UpdateNode(rbCtx, &restored)
 }
 
 func normalizeNodeTransportForDiff(raw string) string {
@@ -1258,7 +1367,7 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 	if reg == nil {
 		reg = core.DefaultRegistry()
 	}
-	nodeConfigs, rawModeNodeIDs := buildCandidateGraphNodes(allNodes, *candidate)
+	nodeConfigs := buildCandidateGraphNodes(allNodes, *candidate)
 
 	chainConfigs := make([]topology.ChainConfig, 0, len(allChains))
 	for _, c := range allChains {
@@ -1303,39 +1412,27 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 	if _, err := core.CompileClusterWithOptions(reg, topology.ClusterState{
 		Nodes:  nodeConfigs,
 		Chains: chainConfigs,
-	}, core.CompileOptions{
-		RawModeNodeIDs: rawModeNodeIDs,
-	}); err != nil {
+	}, core.CompileOptions{}); err != nil {
 		return fmt.Errorf("node change breaks active chain topology: %w", err)
 	}
 	return nil
 }
 
-func buildCandidateGraphNodes(allNodes []store.Node, candidate store.Node) ([]topology.NodeConfig, map[int64]bool) {
+func buildCandidateGraphNodes(allNodes []store.Node, candidate store.Node) []topology.NodeConfig {
 	nodeConfigs := make([]topology.NodeConfig, 0, len(allNodes)+1)
-	var rawModeNodeIDs map[int64]bool
-	appendNode := func(src store.Node) {
-		if normalizeConfigModeForDiff(src.ConfigMode) == core.ConfigModeRaw {
-			if rawModeNodeIDs == nil {
-				rawModeNodeIDs = make(map[int64]bool)
-			}
-			rawModeNodeIDs[src.ID] = true
-		}
-		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(src))
-	}
 	seen := false
 	for _, n := range allNodes {
 		if n.ID == candidate.ID {
-			appendNode(candidate)
+			nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(candidate))
 			seen = true
 			continue
 		}
-		appendNode(n)
+		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(n))
 	}
 	if !seen {
-		appendNode(candidate)
+		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(candidate))
 	}
-	return nodeConfigs, rawModeNodeIDs
+	return nodeConfigs
 }
 
 func storeNodeToGraphConfig(n store.Node) topology.NodeConfig {
@@ -1344,7 +1441,7 @@ func storeNodeToGraphConfig(n store.Node) topology.NodeConfig {
 		Name:             n.Name,
 		CoreType:         normalizeCoreTypeForDiff(n.CoreType),
 		CoreConfigJSON:   n.CoreConfigJSON,
-		ConfigMode:       core.ConfigModeManaged, // graph compatibility checks structure/core_config, not encrypted templates
+		ConfigMode:       normalizeConfigModeForDiff(n.ConfigMode),
 		PublicIPv4:       n.PublicIPv4,
 		PublicIPv6:       n.PublicIPv6,
 		PublicDomain:     n.PublicDomain,
@@ -2070,13 +2167,13 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 		"username": user.Username,
 		"status":   user.Status,
 	}
-	if prevStatus != user.Status && hasStatusActiveSubscription(detail.Subscriptions) {
-		s.maybeSyncUsersLive(w, r, "user.update", user.ID, auditMeta)
-	}
 	if prevStatus == topology.UserStatusActive && user.Status != topology.UserStatusActive {
 		for _, subDTO := range detail.Subscriptions {
 			s.invalidateMirrorTokenCache(subDTO.SubToken)
 		}
+	}
+	if prevStatus != user.Status && hasStatusActiveSubscription(detail.Subscriptions) {
+		s.maybeSyncUsersLive(w, r, "user.update", user.ID, auditMeta)
 	}
 	auditCtx, cancelAudit := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelAudit()
@@ -2117,11 +2214,11 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *au
 	auditMeta := map[string]any{
 		"username": existing.Username,
 	}
-	if hadActiveSubs {
-		s.maybeSyncUsersLive(w, r, "user.delete", id, auditMeta)
-	}
 	for _, subRec := range userSubs {
 		s.invalidateMirrorTokenCache(subRec.SubToken)
+	}
+	if hadActiveSubs {
+		s.maybeSyncUsersLive(w, r, "user.delete", id, auditMeta)
 	}
 	auditCtx, cancelAudit := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelAudit()

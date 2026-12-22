@@ -42,6 +42,7 @@ export const clusterRu = {
     reason: {
       not_applied: 'Требуется первичное применение',
       config_changed: 'Изменена структура конфигурации',
+      observed_drift: 'Конфигурация на диске отличается от целевой',
     },
     toastSuccessTitle: 'Изменения применены',
     toastSuccessDescriptionOne: 'Конфигурация обновлена на {{count}} узле.',

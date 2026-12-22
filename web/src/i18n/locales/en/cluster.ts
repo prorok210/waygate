@@ -38,6 +38,7 @@ export const clusterEn = {
     reason: {
       not_applied: 'Initial config apply required',
       config_changed: 'Structural config updated',
+      observed_drift: 'On-disk config drifted from target',
     },
     toastSuccessTitle: 'Changes applied',
     toastSuccessDescriptionOne: 'Updated configuration applied on {{count}} node.',
