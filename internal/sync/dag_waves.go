@@ -242,7 +242,7 @@ func (s *ClusterSyncer) pushTopoWavesDetailed(
 
 	for waveIdx, wave := range waves {
 		if err := ctx.Err(); err != nil {
-			appendSkippedWaves(&outcome.skippedNodes, waves[waveIdx:], renderedByID)
+			appendSkippedWaves(&outcome.skippedNodes, waves[waveIdx:], renderedByID, pendingByID)
 			allErrs = append(allErrs, &ReconcileError{
 				Stage:  ReconcileStageApply,
 				Reason: SanitizeReconcileText(err.Error()),
@@ -259,10 +259,14 @@ func (s *ClusterSyncer) pushTopoWavesDetailed(
 	return outcome
 }
 
-func appendSkippedWaves(skipped *[]int64, remaining [][]store.Node, renderedByID map[int64]renderedNodeConfig) {
+func isWaveTargetNode(nodeID int64, pendingByID map[int64]bool) bool {
+	return pendingByID == nil || pendingByID[nodeID]
+}
+
+func appendSkippedWaves(skipped *[]int64, remaining [][]store.Node, renderedByID map[int64]renderedNodeConfig, pendingByID map[int64]bool) {
 	for _, remWave := range remaining {
 		for _, node := range remWave {
-			if _, ok := renderedByID[node.ID]; ok {
+			if _, ok := renderedByID[node.ID]; ok && isWaveTargetNode(node.ID, pendingByID) {
 				*skipped = append(*skipped, node.ID)
 			}
 		}
@@ -283,18 +287,23 @@ func recordTopoWaveResults(
 		if _, ok := renderedByID[node.ID]; !ok {
 			continue
 		}
+		isTarget := isWaveTargetNode(node.ID, pendingByID)
 		switch waveStatus[idx] {
 		case waveNodeSkipped:
 			blockedNodes[node.ID] = true
-			outcome.skippedNodes = append(outcome.skippedNodes, node.ID)
+			if isTarget {
+				outcome.skippedNodes = append(outcome.skippedNodes, node.ID)
+			}
 		case waveNodeFailed:
 			blockedNodes[node.ID] = true
-			outcome.failedNodes = append(outcome.failedNodes, node.ID)
+			if isTarget {
+				outcome.failedNodes = append(outcome.failedNodes, node.ID)
+			}
 			if waveErrs[idx] != nil {
 				*allErrs = append(*allErrs, waveErrs[idx])
 			}
 		case waveNodeOK:
-			if pendingByID == nil || pendingByID[node.ID] {
+			if isTarget {
 				outcome.appliedNodes = append(outcome.appliedNodes, node.ID)
 			}
 		}

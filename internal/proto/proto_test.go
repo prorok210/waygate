@@ -1920,3 +1920,64 @@ func TestAgentClientInvalidateMirrorCache(t *testing.T) {
 	_, err = client.InvalidateMirrorCache(ctx, &InvalidateMirrorCacheRequest{TokenHash: strings.Repeat("zz", 32)})
 	require.ErrorIs(t, err, ErrInvalidRequest)
 }
+
+func TestAgentClientSyncMirrorsCacheEpochAndFlushHeaders(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu          sync.Mutex
+		gotEpoch    []string
+		gotFlush    []string
+		gotRawBody  []string
+		decodedReqs []SyncMirrorsRequest
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT "+PathMirrorsSync, func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "read_error", err.Error())
+			return
+		}
+		var req SyncMirrorsRequest
+		if err := DecodeStrict(bytes.NewReader(raw), &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_json", err.Error())
+			return
+		}
+		mu.Lock()
+		gotEpoch = append(gotEpoch, r.Header.Get(HeaderMirrorCacheEpoch))
+		gotFlush = append(gotFlush, r.Header.Get(HeaderMirrorCacheFlush))
+		gotRawBody = append(gotRawBody, string(raw))
+		decodedReqs = append(decodedReqs, req)
+		mu.Unlock()
+		WriteJSON(w, http.StatusOK, SyncMirrorsResponse{Mirrors: []MirrorRuntimeStatus{}})
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+
+	// 1. Default request sends no cache epoch/flush headers.
+	_, err = client.SyncMirrors(ctx, &SyncMirrorsRequest{Mirrors: []MirrorSyncItem{}})
+	require.NoError(t, err)
+
+	// 2. Request with CacheEpoch and FlushCache transmits them via optional headers without adding JSON fields.
+	_, err = client.SyncMirrors(ctx, &SyncMirrorsRequest{
+		Mirrors:    []MirrorSyncItem{},
+		CacheEpoch: 42,
+		FlushCache: true,
+	})
+	require.NoError(t, err)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, decodedReqs, 2)
+	assert.Empty(t, gotEpoch[0])
+	assert.Empty(t, gotFlush[0])
+	assert.Equal(t, "42", gotEpoch[1])
+	assert.Equal(t, "1", gotFlush[1])
+	assert.NotContains(t, gotRawBody[1], "cache_epoch")
+	assert.NotContains(t, gotRawBody[1], "flush_cache")
+}

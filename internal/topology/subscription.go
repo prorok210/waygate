@@ -15,6 +15,96 @@ type SubscriptionOptions struct {
 	SpiderX       string
 }
 
+// CompiledSubscriptionTopology holds pre-validated nodes and active chains for
+// fast per-subscription endpoint generation without re-parsing node core configs
+// or re-validating chains on every HTTP subscription fetch.
+type CompiledSubscriptionTopology struct {
+	opts             SubscriptionOptions
+	nodesByID        map[int64]CompiledNode
+	activeChainsByID map[int64]CompiledChain
+}
+
+// CompileSubscriptionTopology validates nodes and enabled non-blackhole chains once
+// for reuse across subscription fetches sharing the same topology revision and options.
+func CompileSubscriptionTopology(
+	nodes []NodeConfig,
+	chains []ChainConfig,
+	opts SubscriptionOptions,
+) (*CompiledSubscriptionTopology, bool) {
+	resolvedOpts, ok := resolveSubscriptionOptions(opts)
+	if !ok {
+		return nil, false
+	}
+	td := TransportDefaults{
+		XHTTPPath: resolvedOpts.XHTTPPath,
+		XHTTPMode: resolvedOpts.XHTTPMode,
+		XPadding:  resolvedOpts.XPaddingBytes,
+		FP:        resolvedOpts.Fingerprint,
+		SpiderX:   resolvedOpts.SpiderX,
+	}
+	nodesByID := indexValidNodesForSub(nodes)
+	activeChainsByID := indexActiveChainsForSub(chains, nodesByID, td)
+	return &CompiledSubscriptionTopology{
+		opts:             resolvedOpts,
+		nodesByID:        nodesByID,
+		activeChainsByID: activeChainsByID,
+	}, true
+}
+
+// HasActiveChains reports whether at least one valid enabled non-blackhole chain
+// is available for subscription endpoint generation.
+func (c *CompiledSubscriptionTopology) HasActiveChains() bool {
+	return c != nil && len(c.activeChainsByID) > 0
+}
+
+// TerminatingNode returns the pre-validated terminating node (including parsed core hints)
+// for chainID, if chainID is active in this compiled topology.
+func (c *CompiledSubscriptionTopology) TerminatingNode(chainID int64) (CompiledNode, bool) {
+	if c == nil {
+		return CompiledNode{}, false
+	}
+	vc, ok := c.activeChainsByID[chainID]
+	if !ok || vc.TerminatingIdx < 0 || vc.TerminatingIdx >= len(vc.Hops) {
+		return CompiledNode{}, false
+	}
+	termVN, ok := c.nodesByID[vc.Hops[vc.TerminatingIdx].NodeID]
+	return termVN, ok
+}
+
+// BuildEndpoints builds deterministic public endpoint descriptors for bindings
+// against this pre-compiled subscription topology.
+func (c *CompiledSubscriptionTopology) BuildEndpoints(bindings []SubscriptionBinding) []SubscriptionEndpoint {
+	if c == nil || len(c.activeChainsByID) == 0 || len(bindings) == 0 {
+		return nil
+	}
+	sortedBindings := make([]SubscriptionBinding, len(bindings))
+	copy(sortedBindings, bindings)
+	sort.Slice(sortedBindings, func(i, j int) bool {
+		if sortedBindings[i].ChainID != sortedBindings[j].ChainID {
+			return sortedBindings[i].ChainID < sortedBindings[j].ChainID
+		}
+		if sortedBindings[i].XrayEmail != sortedBindings[j].XrayEmail {
+			return sortedBindings[i].XrayEmail < sortedBindings[j].XrayEmail
+		}
+		return sortedBindings[i].ClientUUID < sortedBindings[j].ClientUUID
+	})
+
+	var endpoints []SubscriptionEndpoint
+	for _, b := range sortedBindings {
+		if !IsBindingActive(b) || strings.TrimSpace(b.ClientUUID) == "" {
+			continue
+		}
+		vc, ok := c.activeChainsByID[b.ChainID]
+		if !ok {
+			continue
+		}
+		entry := c.nodesByID[vc.Hops[0].NodeID]
+		term := c.nodesByID[vc.Hops[vc.TerminatingIdx].NodeID]
+		endpoints = append(endpoints, buildChainNodeEndpoints(entry, term, vc, b.ClientUUID, c.nodesByID, c.opts)...)
+	}
+	return endpoints
+}
+
 // BuildSubscriptionEndpointsFromChains generates deterministic public endpoint descriptors
 // from enabled non-blackhole chains and active subscription bindings.
 //
@@ -34,46 +124,11 @@ func BuildSubscriptionEndpointsFromChains(
 	bindings []SubscriptionBinding,
 	opts SubscriptionOptions,
 ) []SubscriptionEndpoint {
-	resolvedOpts, ok := resolveSubscriptionOptions(opts)
+	compiled, ok := CompileSubscriptionTopology(nodes, chains, opts)
 	if !ok {
 		return nil
 	}
-	td := TransportDefaults{
-		XHTTPPath: resolvedOpts.XHTTPPath,
-		XHTTPMode: resolvedOpts.XHTTPMode,
-		XPadding:  resolvedOpts.XPaddingBytes,
-		FP:        resolvedOpts.Fingerprint,
-		SpiderX:   resolvedOpts.SpiderX,
-	}
-	nodesByID := indexValidNodesForSub(nodes)
-	activeChainsByID := indexActiveChainsForSub(chains, nodesByID, td)
-
-	sortedBindings := make([]SubscriptionBinding, len(bindings))
-	copy(sortedBindings, bindings)
-	sort.Slice(sortedBindings, func(i, j int) bool {
-		if sortedBindings[i].ChainID != sortedBindings[j].ChainID {
-			return sortedBindings[i].ChainID < sortedBindings[j].ChainID
-		}
-		if sortedBindings[i].XrayEmail != sortedBindings[j].XrayEmail {
-			return sortedBindings[i].XrayEmail < sortedBindings[j].XrayEmail
-		}
-		return sortedBindings[i].ClientUUID < sortedBindings[j].ClientUUID
-	})
-
-	var endpoints []SubscriptionEndpoint
-	for _, b := range sortedBindings {
-		if !IsBindingActive(b) || strings.TrimSpace(b.ClientUUID) == "" {
-			continue
-		}
-		vc, ok := activeChainsByID[b.ChainID]
-		if !ok {
-			continue
-		}
-		entry := nodesByID[vc.Hops[0].NodeID]
-		term := nodesByID[vc.Hops[vc.TerminatingIdx].NodeID]
-		endpoints = append(endpoints, buildChainNodeEndpoints(entry, term, vc, b.ClientUUID, nodesByID, resolvedOpts)...)
-	}
-	return endpoints
+	return compiled.BuildEndpoints(bindings)
 }
 
 func indexValidNodesForSub(nodes []NodeConfig) map[int64]CompiledNode {

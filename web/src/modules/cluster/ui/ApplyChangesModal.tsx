@@ -24,9 +24,14 @@ function getRestartModeLabelKey(mode: Schemas['ClusterPendingNodeDTO']['restart_
 }
 
 function getReasonLabelKey(reason: Schemas['ClusterPendingNodeDTO']['reason']) {
-  return reason === 'not_applied'
-    ? ('cluster.applyModal.reason.not_applied' as const)
-    : ('cluster.applyModal.reason.config_changed' as const);
+  switch (reason) {
+    case 'not_applied':
+      return 'cluster.applyModal.reason.not_applied' as const;
+    case 'observed_drift':
+      return 'cluster.applyModal.reason.observed_drift' as const;
+    case 'config_changed':
+      return 'cluster.applyModal.reason.config_changed' as const;
+  }
 }
 
 export function ApplyChangesModal({
@@ -139,7 +144,11 @@ export function ApplyChangesModal({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pl-7 text-[0.75rem] text-fg-secondary">
-                      <span>{t(getReasonLabelKey(node.reason))}</span>
+                      {node.reason === 'observed_drift' ? (
+                        <StatusBadge variant="drifted" size="sm" label={t(getReasonLabelKey(node.reason))} />
+                      ) : (
+                        <span>{t(getReasonLabelKey(node.reason))}</span>
+                      )}
                     </div>
 
                     {node.last_error ? (

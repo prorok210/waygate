@@ -125,6 +125,7 @@ type MirrorServer struct {
 	haProxySrv     *mirrorPortServer
 	haProxyPort    int
 	haProxyErr     string
+	cacheEpoch     uint64
 	closed         bool
 }
 
@@ -359,7 +360,7 @@ func (m *MirrorServer) applyLocked(ctx context.Context, req proto.SyncMirrorsReq
 		}
 	}
 
-	staleServers := m.swapListenersAndConfig(compiled, byPort, plan, bound)
+	staleServers := m.swapListenersAndConfig(compiled, byPort, plan, bound, req.CacheEpoch, req.FlushCache)
 	shutdownPortServers(staleServers)
 	return m.Statuses(), nil
 }
@@ -664,6 +665,14 @@ func (m *MirrorServer) CacheStats() MirrorStaleCacheStats {
 	return m.cache.Stats()
 }
 
+// FlushCache immediately clears all cached stale mirror responses and bumps in-flight
+// token generations so pre-reconnect upstream responses cannot repopulate the cache.
+func (m *MirrorServer) FlushCache() {
+	if m != nil && m.cache != nil {
+		m.cache.Clear()
+	}
+}
+
 // CloseUpstreamIdleConnections closes cached reverse-proxy HTTP connections over yamux,
 // ensuring stale sockets are dropped immediately when the tunnel session reconnects.
 func (m *MirrorServer) CloseUpstreamIdleConnections() {
@@ -718,6 +727,8 @@ func (m *MirrorServer) swapListenersAndConfig(
 	byPort map[int]map[string]*compiledMirror,
 	plan mirrorBindPlan,
 	bound *preBoundMirrors,
+	cacheEpoch uint64,
+	flushCache bool,
 ) []*mirrorPortServer {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -741,9 +752,7 @@ func (m *MirrorServer) swapListenersAndConfig(
 
 	m.orderedMirrors = compiled
 	m.mirrorsByPort = byPort
-	for _, mirrorID := range invalidatedMirrors {
-		m.cache.DeleteMirror(mirrorID)
-	}
+	m.applyCacheInvalidationLocked(invalidatedMirrors, cacheEpoch, flushCache)
 
 	if bound != nil {
 		for port, ln := range bound.dedicated {
@@ -755,6 +764,19 @@ func (m *MirrorServer) swapListenersAndConfig(
 		}
 	}
 	return stale
+}
+
+func (m *MirrorServer) applyCacheInvalidationLocked(invalidatedMirrors []int64, cacheEpoch uint64, flushCache bool) {
+	if flushCache || (cacheEpoch > 0 && m.cacheEpoch > 0 && cacheEpoch != m.cacheEpoch) {
+		m.cache.Clear()
+	} else {
+		for _, mirrorID := range invalidatedMirrors {
+			m.cache.DeleteMirror(mirrorID)
+		}
+	}
+	if cacheEpoch > 0 {
+		m.cacheEpoch = cacheEpoch
+	}
 }
 
 func (m *MirrorServer) startPortServerLocked(port int, ln net.Listener) *mirrorPortServer {

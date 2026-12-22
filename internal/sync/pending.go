@@ -23,6 +23,8 @@ const (
 	PendingReasonNotApplied = "not_applied"
 	// PendingReasonConfigChanged indicates desired structural configuration differs from the last applied one.
 	PendingReasonConfigChanged = "config_changed"
+	// PendingReasonObservedDrift indicates the node's on-disk config hash differs from the confirmed target config.
+	PendingReasonObservedDrift = "observed_drift"
 )
 
 // PendingNodeChange describes an enabled node whose desired structural configuration
@@ -343,10 +345,11 @@ func (s *ClusterSyncer) computePendingChanges(ctx context.Context, nonBlockingDN
 				Err:      rErr,
 			}
 		}
-		if !s.isRenderedNodePending(item) {
+		state := s.evaluateRenderedNodePending(item, item.node.ObservedConfigHash)
+		if !state.isPending() {
 			continue
 		}
-		entry := buildPendingNodeChange(item)
+		entry := buildPendingNodeChange(item, state)
 		out.Nodes = append(out.Nodes, entry)
 		if entry.Disruptive {
 			out.DisruptiveCount++
@@ -371,8 +374,17 @@ func isUnconfiguredInitialCoreSwitchNode(n store.Node) bool {
 		nodeRequiresRealityPrivateKeyForCore(coreType, n.CoreConfigJSON)
 }
 
-func observedDiskHashDrifted(item renderedNodeConfig, baselineHash string) bool {
-	obs := strings.TrimSpace(item.node.ObservedConfigHash)
+type nodePendingState struct {
+	hasUnappliedSpecEdits bool
+	observedDiskDrifted   bool
+}
+
+func (p nodePendingState) isPending() bool {
+	return p.hasUnappliedSpecEdits || p.observedDiskDrifted
+}
+
+func observedDiskHashDrifted(item renderedNodeConfig, baselineHash, observedHash string) bool {
+	obs := strings.TrimSpace(observedHash)
 	if obs == "" {
 		return false
 	}
@@ -385,22 +397,35 @@ func observedDiskHashDrifted(item renderedNodeConfig, baselineHash string) bool 
 	return true
 }
 
-func (s *ClusterSyncer) isRenderedNodePending(item renderedNodeConfig) bool {
+func (s *ClusterSyncer) evaluateRenderedNodePending(item renderedNodeConfig, observedHash string) nodePendingState {
 	if prev, hasApplied := s.getAppliedConfig(item.node.ID); hasApplied && prev.agentAddr == nodeEndpointKey(item.node) {
-		return isNodePendingAgainstBaseline(item, prev.fullHash, prev.structuralHash, true)
+		return evaluateNodePendingAgainstBaseline(item, prev.fullHash, prev.structuralHash, observedHash, true)
 	}
-	return isNodePendingAgainstBaseline(
+	return evaluateNodePendingAgainstBaseline(
 		item,
 		strings.TrimSpace(item.node.LastConfigHash),
 		strings.TrimSpace(item.node.LastStructuralHash),
+		observedHash,
 		false,
 	)
 }
 
-func isNodePendingAgainstBaseline(item renderedNodeConfig, fullHash, structuralHash string, fromMemory bool) bool {
-	if observedDiskHashDrifted(item, fullHash) {
-		return true
+func evaluateNodePendingAgainstBaseline(
+	item renderedNodeConfig,
+	fullHash, structuralHash, observedHash string,
+	fromMemory bool,
+) nodePendingState {
+	return nodePendingState{
+		hasUnappliedSpecEdits: hasUnappliedSpecEditsAgainstBaseline(item, fullHash, structuralHash, fromMemory),
+		observedDiskDrifted:   observedDiskHashDrifted(item, fullHash, observedHash),
 	}
+}
+
+func hasUnappliedSpecEditsAgainstBaseline(
+	item renderedNodeConfig,
+	fullHash, structuralHash string,
+	fromMemory bool,
+) bool {
 	if fullHash != "" && hashMatchesItem(fullHash, item) {
 		return false
 	}
@@ -413,11 +438,18 @@ func isNodePendingAgainstBaseline(item renderedNodeConfig, fullHash, structuralH
 	return !strings.EqualFold(structuralHash, item.structuralHash)
 }
 
-func buildPendingNodeChange(item renderedNodeConfig) PendingNodeChange {
+func (s *ClusterSyncer) isRenderedNodePending(item renderedNodeConfig) bool {
+	return s.evaluateRenderedNodePending(item, item.node.ObservedConfigHash).isPending()
+}
+
+func buildPendingNodeChange(item renderedNodeConfig, state nodePendingState) PendingNodeChange {
 	restartMode, disruptive := classifyCoreRestartImpact(item.coreType, item.caps)
 	reason := PendingReasonConfigChanged
-	if strings.TrimSpace(item.node.LastConfigHash) == "" {
+	switch {
+	case strings.TrimSpace(item.node.LastConfigHash) == "":
 		reason = PendingReasonNotApplied
+	case !state.hasUnappliedSpecEdits && state.observedDiskDrifted:
+		reason = PendingReasonObservedDrift
 	}
 	return PendingNodeChange{
 		NodeID:      item.node.ID,

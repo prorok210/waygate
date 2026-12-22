@@ -7414,7 +7414,7 @@ components:
           example: true
         reason:
           type: string
-          enum: [not_applied, config_changed]
+          enum: [not_applied, config_changed, observed_drift]
           example: config_changed
         last_error:
           type: string
