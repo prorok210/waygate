@@ -1,0 +1,347 @@
+{
+  "components": {
+    "nodes-xrayclientinboundssection": {
+      "id": "nodes-xrayclientinboundssection",
+      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.stories.tsx",
+      "name": "InteractiveWrapper",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "XrayClientInboundsSection",
+        "exportName": "XrayClientInboundsSection",
+        "filePath": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx",
+        "props": {
+          "node": {
+            "name": "node",
+            "required": false,
+            "type": {
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "XrayClientInboundsSectionProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayClientInboundsSectionProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+              }
+            ]
+          },
+          "dnsProvider": {
+            "name": "dnsProvider",
+            "required": false,
+            "type": {
+              "name": "Pick<{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }, \"name\" | ... 1 mo..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "XrayClientInboundsSectionProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayClientInboundsSectionProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+              }
+            ]
+          },
+          "dnsZones": {
+            "name": "dnsZones",
+            "required": false,
+            "type": {
+              "name": "readonly { id: string; name: string; status?: string | undefined; }[]",
+              "element": {
+                "name": "{ id: string; name: string; status?: string | undefined; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "XrayClientInboundsSectionProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayClientInboundsSectionProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+              }
+            ]
+          },
+          "dnsZonesError": {
+            "name": "dnsZonesError",
+            "required": false,
+            "type": {
+              "name": "string | null | undefined"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "XrayClientInboundsSectionProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayClientInboundsSectionProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+              }
+            ]
+          },
+          "nodes": {
+            "name": "nodes",
+            "required": false,
+            "type": {
+              "name": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]",
+              "element": {
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "[]"
+            },
+            "parent": {
+              "name": "XrayClientInboundsSectionProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayClientInboundsSectionProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+              }
+            ]
+          },
+          "chains": {
+            "name": "chains",
+            "required": false,
+            "type": {
+              "name": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+              "element": {
+                "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "[]"
+            },
+            "parent": {
+              "name": "XrayClientInboundsSectionProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayClientInboundsSectionProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+              }
+            ]
+          },
+          "coreConfig": {
+            "name": "coreConfig",
+            "required": true,
+            "type": {
+              "name": "Record<string, unknown>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "XrayClientInboundsSectionProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayClientInboundsSectionProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+              }
+            ]
+          },
+          "savedCoreConfig": {
+            "name": "savedCoreConfig",
+            "required": false,
+            "type": {
+              "name": "Record<string, unknown>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "XrayClientInboundsSectionProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayClientInboundsSectionProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+              }
+            ]
+          },
+          "onChangeConfig": {
+            "name": "onChangeConfig",
+            "required": true,
+            "type": {
+              "name": "(next: Record<string, unknown>) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "XrayClientInboundsSectionProps",
+              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "XrayClientInboundsSectionProps",
+                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "node": {
+          "name": "node",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
+            }
+          }
+        },
+        "dnsProvider": {
+          "name": "dnsProvider",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "Pick<{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }, \"name\" | ... 1 mo..."
+          },
+          "table": {
+            "type": {
+              "summary": "Pick<{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }, \"name\" | ... 1 mo..."
+            }
+          }
+        },
+        "dnsZones": {
+          "name": "dnsZones",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { id: string; name: string; status?: string | undefined; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ id: string; name: string; status?: string | undefined; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { id: string; name: string; status?: string | undefined; }[]"
+            }
+          }
+        },
+        "dnsZonesError": {
+          "name": "dnsZonesError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "string | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null | undefined"
+            }
+          }
+        },
+        "nodes": {
+          "name": "nodes",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]"
+            },
+            "defaultValue": {
+              "summary": "[]"
+            }
+          }
+        },
+        "chains": {
+          "name": "chains",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]"
+            },
+            "defaultValue": {
+              "summary": "[]"
+            }
+          }
+        },
+        "coreConfig": {
+          "name": "coreConfig",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "Record<string, unknown>"
+          },
+          "table": {
+            "type": {
+              "summary": "Record<string, unknown>"
+            }
+          }
+        },
+        "savedCoreConfig": {
+          "name": "savedCoreConfig",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "Record<string, unknown>"
+          },
+          "table": {
+            "type": {
+              "summary": "Record<string, unknown>"
+            }
+          }
+        },
+        "onChangeConfig": {
+          "name": "onChangeConfig",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(next: Record<string, unknown>) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(next: Record<string, unknown>) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}
