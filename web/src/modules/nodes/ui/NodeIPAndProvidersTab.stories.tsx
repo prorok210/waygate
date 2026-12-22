@@ -203,7 +203,7 @@ export const UnboundManualNode = meta.story({
         ...unboundDetail.node,
         detected_ipv4: '',
         detected_ipv6: '',
-        detected_ip_source: '',
+        detected_ip_source: undefined,
         detected_ip_at: null,
         ipv4_drift: false,
         ipv6_drift: false,
