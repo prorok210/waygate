@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type { PointerEvent } from 'react';
 
 export interface UseTelemetryPointerScrubOptions {
@@ -42,6 +42,19 @@ export function useTelemetryPointerScrub({
     pendingClientXRef.current = null;
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const invalidateRect = () => {
+      cachedRectRef.current = null;
+    };
+    window.addEventListener('scroll', invalidateRect, { passive: true, capture: true });
+    window.addEventListener('resize', invalidateRect, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', invalidateRect, true);
+      window.removeEventListener('resize', invalidateRect);
+    };
+  }, []);
+
   const bindHostElement = useCallback(
     (node: HTMLDivElement | null) => {
       hostElRef.current = node;
@@ -75,6 +88,11 @@ export function useTelemetryPointerScrub({
     [maxTs, minTs, onHoverTsChange, refreshCachedRect, rightMargin, sourceCount, yAxisWidth],
   );
 
+  const emitHoverRef = useRef(emitHoverForClientX);
+  useEffect(() => {
+    emitHoverRef.current = emitHoverForClientX;
+  }, [emitHoverForClientX]);
+
   const handlePointerEnter = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
       refreshCachedRect(event.currentTarget);
@@ -97,24 +115,24 @@ export function useTelemetryPointerScrub({
       const clientX = event.clientX;
       const target = event.currentTarget;
       if (typeof requestAnimationFrame === 'undefined') {
-        emitHoverForClientX(clientX, target);
+        emitHoverRef.current(clientX, target);
         return;
       }
       if (rafIdRef.current === null) {
-        emitHoverForClientX(clientX, target);
+        emitHoverRef.current(clientX, target);
         rafIdRef.current = requestAnimationFrame(() => {
           rafIdRef.current = null;
           const latestX = pendingClientXRef.current;
           pendingClientXRef.current = null;
           if (latestX !== null) {
-            emitHoverForClientX(latestX, target);
+            emitHoverRef.current(latestX, target);
           }
         });
         return;
       }
       pendingClientXRef.current = clientX;
     },
-    [emitHoverForClientX, sourceCount],
+    [sourceCount],
   );
 
   const handlePointerLeave = useCallback(() => {

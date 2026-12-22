@@ -143,19 +143,18 @@ export function ChainDetailDialogs({
         />
       ) : null}
 
-      {localApplyModalOpen ? (
-        <ApplyChangesModal
-          open={localApplyModalOpen}
-          onOpenChange={(nextOpen) => {
-            if (!nextOpen) localPending.clearError();
-            onLocalApplyModalOpenChange(nextOpen);
-          }}
-          pending={localPending.pending}
-          applying={localPending.isApplying}
-          applyError={localPending.applyError}
-          onConfirmApply={localPending.applyChanges}
-        />
-      ) : null}
+      <ApplyChangesModal
+        open={localApplyModalOpen}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) localPending.clearError();
+          onLocalApplyModalOpenChange(nextOpen);
+        }}
+        pending={localPending.pending}
+        loading={localPending.isFetching}
+        applying={localPending.isApplying}
+        applyError={localPending.applyError}
+        onConfirmApply={localPending.applyChanges}
+      />
     </>
   );
 }

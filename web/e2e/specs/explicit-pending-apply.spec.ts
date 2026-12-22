@@ -278,6 +278,25 @@ test.describe('Explicit Pending Changes & Apply Workflow', () => {
     );
     expect(appliedReqs.length).toBeGreaterThan(0);
 
+    // 3. Starting from a clean cluster state (pending_count === 0), Save & Apply must
+    //    refetch pending changes before opening ApplyChangesModal without flashing "No pending changes".
+    await mockAgent.clearRequests();
+    await page.locator('#chain-entry-port-input').fill('2443');
+    await page.getByTestId('chain-save-apply-btn').click();
+
+    await expect(modal).toBeVisible();
+    await expect(modal.getByText('No pending changes')).toHaveCount(0);
+    await expect(modal).toContainText(node.name);
+    await expect(page.getByTestId('apply-changes-confirm-btn')).toBeEnabled();
+    await page.getByTestId('apply-changes-confirm-btn').click();
+    await expect(modal).toBeHidden();
+    await expect(page.getByTestId('pending-changes-bar')).toBeHidden();
+
+    const cleanStateAppliedReqs = (await mockAgent.getRequests()).filter(
+      (r) => r.method !== 'GET' && r.path.includes('/config'),
+    );
+    expect(cleanStateAppliedReqs.length).toBeGreaterThan(0);
+
     assertNoErrors();
   });
 });

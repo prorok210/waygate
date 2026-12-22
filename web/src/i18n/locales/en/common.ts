@@ -12,6 +12,7 @@ export const commonEn = {
   dismiss: 'Dismiss',
   ok: 'OK',
   unitMs: 'ms',
+  unitSec: 's',
   copy: 'Copy',
   copiedShort: 'Copied',
   copied: '{{label}} copied to clipboard.',

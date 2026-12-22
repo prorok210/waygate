@@ -5,7 +5,7 @@ import type { ActiveTelemetryPoint } from './TelemetryPlotParts';
 import { buildSeriesGeometry } from './svgGeometry';
 import type { BuiltPlotSeries, SeriesStats, TelemetryRange } from './telemetryMath';
 import type { TelemetryChartVariant, TelemetryPrimaryColor, TelemetrySecondaryColor } from './telemetryTypes';
-import { useTelemetryPointerScrub } from './useTelemetryPointerScrub';
+import { useTelemetryPointerScrub } from '@/common/hooks/useTelemetryPointerScrub';
 
 export const DEFAULT_CHART_WIDTH = 640;
 export type { ActiveTelemetryPoint };
@@ -197,6 +197,7 @@ export function TelemetrySvgPlot({
       tabIndex={0}
       aria-label={summaryAriaLabel}
       onKeyDown={(event) => {
+        cancelPendingRaf();
         onHoverTsChange(null);
         onKeyDown(event);
       }}

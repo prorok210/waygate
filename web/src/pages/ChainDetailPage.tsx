@@ -78,10 +78,14 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
       probes.clearProbe(saved.id);
       if (isCreate) void navigate({ to: '/chains/$id', params: { id: String(saved.id) }, replace: true });
       if (applyAfterSave) {
-        void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
-        if (!requestOpenApplyChangesModal()) {
-          setLocalApplyModalOpen(true);
-        }
+        void queryClient
+          .refetchQueries({ queryKey: clusterKeys.pending(), type: 'active' })
+          .catch(() => undefined)
+          .finally(() => {
+            if (!requestOpenApplyChangesModal()) {
+              setLocalApplyModalOpen(true);
+            }
+          });
       }
     },
     onClusterMutated: () => {

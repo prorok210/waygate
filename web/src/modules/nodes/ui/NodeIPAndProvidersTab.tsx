@@ -38,15 +38,19 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
     {
       key: 'endpoint',
       header: t('nodes.ipTab.colEndpoint'),
-      className: 'w-[232px] xl:w-[280px]',
-      renderCell: (c) => (
-        <span
-          translate="no"
-          className="type-mono-sm block break-words [overflow-wrap:anywhere] text-fg md:whitespace-nowrap"
-        >
-          {formatHostPort(c.ip, c.port) || '—'}
-        </span>
-      ),
+      className: 'w-[248px] xl:w-[296px]',
+      renderCell: (c) => {
+        const endpoint = formatHostPort(c.ip, c.port);
+        return (
+          <span
+            translate="no"
+            title={endpoint || undefined}
+            className="type-mono-sm block overflow-hidden break-words [overflow-wrap:anywhere] text-fg"
+          >
+            {endpoint || '—'}
+          </span>
+        );
+      },
     },
     {
       key: 'status',
@@ -132,7 +136,7 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
         <DataTable
           className="rounded-none border-0 shadow-none"
           tableLayout="fixed"
-          tableClassName="min-w-[980px]"
+          tableClassName="min-w-[1008px]"
           variant="dense"
           loading={state.checksLoading}
           columns={checkColumns}

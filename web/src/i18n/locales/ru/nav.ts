@@ -137,6 +137,8 @@ export const navRu = {
   notFoundBackToOverview: 'Назад к обзору',
   loadingView: 'Загрузка раздела',
   titleUnreachable: 'Сервер управления недоступен',
+  titleOverview: 'Обзор кластера',
   titleNodeDetail: 'Карточка узла',
+  titleChainDetail: 'Детали цепочки',
   titleUserDetail: 'Карточка пользователя',
 } as const satisfies DeepStringify<typeof navEn>;

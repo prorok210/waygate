@@ -182,8 +182,6 @@ export async function loadLocaleNamespaces(
   }
 
   const loaders = lang === 'ru' ? RU_NAMESPACE_LOADERS : EN_NAMESPACE_LOADERS;
-  const newlyLoaded: PartialLocaleDict = {};
-  let loadedAny = false;
 
   for (const ns of namespaces) {
     if (loadedDictionaries[lang]?.[ns]) continue;
@@ -192,8 +190,8 @@ export async function loadLocaleNamespaces(
     if (!task) {
       task = loaders[ns]()
         .then((mod) => {
-          (newlyLoaded as Record<string, unknown>)[ns] = mod;
-          loadedAny = true;
+          mergeLocalePatch(lang, { [ns]: mod } as PartialLocaleDict);
+          notifyLocaleLoaded();
         })
         .finally(() => {
           pendingNamespaceLoads.delete(key);
@@ -205,11 +203,6 @@ export async function loadLocaleNamespaces(
 
   if (tasks.length > 0) {
     await Promise.all(tasks);
-  }
-
-  if (loadedAny) {
-    mergeLocalePatch(lang, newlyLoaded);
-    notifyLocaleLoaded();
   }
 
   return loadedDictionaries[lang] ?? {};

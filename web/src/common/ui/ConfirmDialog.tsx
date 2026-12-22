@@ -169,6 +169,15 @@ function ConfirmDialogInner({
 }
 
 export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProps) {
+  const [sessionKey, setSessionKey] = useState(0);
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setSessionKey((k) => k + 1);
+    }
+  }
+
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   const previousActiveRef = useRef<HTMLElement | null>(null);
@@ -222,14 +231,13 @@ export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProp
             'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',
           )}
         >
-          {open ? (
-            <ConfirmDialogInner
-              onOpenChange={onOpenChange}
-              cancelRef={cancelRef}
-              titleRef={titleRef}
-              {...rest}
-            />
-          ) : null}
+          <ConfirmDialogInner
+            key={sessionKey}
+            onOpenChange={onOpenChange}
+            cancelRef={cancelRef}
+            titleRef={titleRef}
+            {...rest}
+          />
         </BaseAlertDialog.Popup>
       </BaseAlertDialog.Portal>
     </BaseAlertDialog.Root>

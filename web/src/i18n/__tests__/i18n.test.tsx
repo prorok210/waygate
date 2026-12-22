@@ -288,4 +288,60 @@ describe('i18n', () => {
     await user.click(screen.getByRole('button', { name: 'Показать уведомление' }));
     expect(await screen.findByRole('button', { name: 'Закрыть уведомление' })).toBeInTheDocument();
   });
+
+  it('merges each lazy namespace immediately on resolution under staggered overlapping calls and sibling rejection', async () => {
+    vi.resetModules();
+
+    let resolveAudit!: (mod: { auditEn: { title: string } }) => void;
+    let rejectIp!: (err: Error) => void;
+    const auditPromise = new Promise<{ auditEn: { title: string } }>((resolve) => {
+      resolveAudit = resolve;
+    });
+    const ipPromise = new Promise<{ ipEn: { checks: { statusFailed: string } } }>((_, reject) => {
+      rejectIp = reject;
+    });
+
+    vi.doMock('../locales/en/audit', () => auditPromise);
+    vi.doMock('../locales/en/ip', () => ipPromise);
+
+    try {
+      const freshTranslate = await import('../translate');
+      const onLoaded = vi.fn();
+      const unsubscribe = freshTranslate.subscribeLocaleLoaded(onLoaded);
+
+      // Call 1 requests both `audit` and `ip` (sibling `ip` will later reject).
+      let call1Settled = false;
+      const call1 = freshTranslate.loadLocaleNamespaces('en', ['audit', 'ip']);
+      void call1.then(
+        () => {
+          call1Settled = true;
+        },
+        () => {
+          call1Settled = true;
+        },
+      );
+      // Call 2 overlaps and only needs `audit` (shares the in-flight promise).
+      const call2 = freshTranslate.loadLocaleNamespaces('en', ['audit']);
+
+      // Resolve `audit` while `ip` is still pending -> Call 2 must receive merged `audit` immediately.
+      resolveAudit({ auditEn: { title: 'Audit Log' } });
+      const dict2 = await call2;
+      expect(call1Settled).toBe(false);
+      expect(dict2.audit).toEqual({ title: 'Audit Log' });
+      expect(freshTranslate.getLoadedLocale('en')?.audit).toEqual({ title: 'Audit Log' });
+      expect(onLoaded).toHaveBeenCalled();
+
+      // Rejecting sibling `ip` fails Call 1 without losing already-merged `audit`.
+      rejectIp(new Error('simulated chunk load failure'));
+      await expect(call1).rejects.toThrow();
+      expect(call1Settled).toBe(true);
+      expect(freshTranslate.getLoadedLocale('en')?.audit).toEqual({ title: 'Audit Log' });
+
+      unsubscribe();
+    } finally {
+      vi.doUnmock('../locales/en/audit');
+      vi.doUnmock('../locales/en/ip');
+      vi.resetModules();
+    }
+  });
 });

@@ -359,17 +359,17 @@ export function NodeHAProxySpecView({ node, snapshot, chains, nodes }: NodeHAPro
             </SpecRow>
             <SpecRow label={t('cores.haproxyForm.timeoutClientSec')}>
               <span translate="no" className="type-mono-sm num text-fg">
-                {values.timeout_client_sec.toLocaleString('en-US')} s
+                {values.timeout_client_sec.toLocaleString('en-US')} {t('common.unitSec')}
               </span>
             </SpecRow>
             <SpecRow label={t('cores.haproxyForm.timeoutServerSec')}>
               <span translate="no" className="type-mono-sm num text-fg">
-                {values.timeout_server_sec.toLocaleString('en-US')} s
+                {values.timeout_server_sec.toLocaleString('en-US')} {t('common.unitSec')}
               </span>
             </SpecRow>
             <SpecRow label={t('cores.haproxyForm.timeoutTunnelSec')}>
               <span translate="no" className="type-mono-sm num text-fg">
-                {values.timeout_tunnel_sec.toLocaleString('en-US')} s
+                {values.timeout_tunnel_sec.toLocaleString('en-US')} {t('common.unitSec')}
               </span>
             </SpecRow>
           </dl>

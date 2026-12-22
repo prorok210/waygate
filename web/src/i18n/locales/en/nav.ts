@@ -134,6 +134,8 @@ export const navEn = {
   notFoundBackToOverview: 'Back to Overview',
   loadingView: 'Loading view',
   titleUnreachable: 'Control Plane Unreachable',
+  titleOverview: 'Cluster Overview',
   titleNodeDetail: 'Node Detail',
+  titleChainDetail: 'Chain Detail',
   titleUserDetail: 'User Detail',
 } as const;

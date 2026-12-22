@@ -290,6 +290,14 @@ export function CommandPalette({
   loading,
 }: CommandPaletteProps) {
   const { t } = useI18n();
+  const [sessionKey, setSessionKey] = useState(0);
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setSessionKey((k) => k + 1);
+    }
+  }
   useCommandPaletteShortcut(open, onOpenChange);
 
   return (
@@ -303,15 +311,14 @@ export function CommandPalette({
       bodyClassName="p-0"
       className="top-[12vh] translate-y-0"
     >
-      {open ? (
-        <CommandPaletteBody
-          onOpenChange={onOpenChange}
-          adminRole={adminRole}
-          entities={entities}
-          quickActions={quickActions}
-          loading={loading}
-        />
-      ) : null}
+      <CommandPaletteBody
+        key={sessionKey}
+        onOpenChange={onOpenChange}
+        adminRole={adminRole}
+        entities={entities}
+        quickActions={quickActions}
+        loading={loading}
+      />
     </Dialog>
   );
 }

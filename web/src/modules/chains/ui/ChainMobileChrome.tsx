@@ -74,7 +74,9 @@ export function MobileEgressCard({
             ? 'border-crit bg-crit-tint text-crit'
             : egressNodeState === 'degraded'
               ? 'border-warn/50 bg-warn-tint text-warn'
-              : 'border-ok/45 bg-ok-tint text-ok',
+              : egressNodeState === 'skipped-fail'
+                ? 'border-line-hairline bg-capsule text-fg-muted opacity-75'
+                : 'border-ok/45 bg-ok-tint text-ok',
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
@@ -84,7 +86,7 @@ export function MobileEgressCard({
           <StatusCrit size={15} className="shrink-0" />
         ) : egressMode === 'gateway' ? (
           <GatewayHex size={15} className="shrink-0" />
-        ) : (
+        ) : egressNodeState === 'skipped-fail' ? null : (
           <StatusOk size={15} className="shrink-0" />
         )}
         <span translate="no" className="type-table truncate font-semibold">

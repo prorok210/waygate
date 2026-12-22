@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError } from '@/api/client';
-import type { NodeDetailDTO, ProviderDescriptorDTO, ProviderDTO } from '@/api/types';
+import type { IPCheckDTO, NodeDetailDTO, ProviderDescriptorDTO, ProviderDTO } from '@/api/types';
 import { AuthProvider } from '@/modules/auth';
 import { ipApi } from '@/modules/ip';
 import { NodeIPAndProvidersTab, NodeProvidersCard, nodesApi, useProviderZones } from '@/modules/nodes';
@@ -523,12 +523,12 @@ describe('NodeIPAndProvidersTab', () => {
     const healthyRegion = screen.getByRole('region', { name: 'Latest IP Health Checks' });
     const healthyTable = await within(healthyRegion).findByRole('table');
     expect(healthyTable.className).toContain('table-fixed');
-    expect(healthyTable.className).toContain('min-w-[980px]');
+    expect(healthyTable.className).toContain('min-w-[1008px]');
     const healthyHeaderClasses = within(healthyTable)
       .getAllByRole('columnheader')
       .map((th) => th.className);
-    expect(healthyHeaderClasses[2]).toContain('w-[232px]');
-    expect(healthyHeaderClasses[2]).toContain('xl:w-[280px]');
+    expect(healthyHeaderClasses[2]).toContain('w-[248px]');
+    expect(healthyHeaderClasses[2]).toContain('xl:w-[296px]');
     unmount();
 
     vi.spyOn(ipApi, 'listChecks').mockResolvedValueOnce({ items: longErrorChecks });
@@ -540,7 +540,7 @@ describe('NodeIPAndProvidersTab', () => {
     const errorRegion = screen.getByRole('region', { name: 'Latest IP Health Checks' });
     const errorTable = await within(errorRegion).findByRole('table');
     expect(errorTable.className).toContain('table-fixed');
-    expect(errorTable.className).toContain('min-w-[980px]');
+    expect(errorTable.className).toContain('min-w-[1008px]');
 
     const errorHeaderClasses = within(errorTable)
       .getAllByRole('columnheader')
@@ -559,6 +559,37 @@ describe('NodeIPAndProvidersTab', () => {
     );
     expect(mobileDetailText.className).toContain('break-words');
     expect(mobileDetailText.className).toContain('[overflow-wrap:anywhere]');
+  });
+
+  it('wraps full 45-char IPv6 endpoints cleanly inside the widened Endpoint cell without overflow', async () => {
+    const fullIpv6Checks: IPCheckDTO[] = [
+      {
+        id: 301,
+        node_id: 42,
+        node_name: 'edge-eu-01',
+        family: 'ipv6',
+        ip: '2001:db8:85a3:1234:5678:8a2e:0370:7334',
+        port: 443,
+        ok: true,
+        rtt_ms: 22,
+        detail: 'TLS handshake verified',
+        checked_at: '2026-12-03T10:15:00Z',
+      },
+    ];
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValueOnce({ items: fullIpv6Checks });
+    const { wrapper } = renderWithProviders(
+      <NodeIPAndProvidersTab detail={makeNodeDetail({ latest_ip_checks: fullIpv6Checks })} />,
+    );
+    render(wrapper);
+
+    const region = screen.getByRole('region', { name: 'Latest IP Health Checks' });
+    const table = await within(region).findByRole('table');
+    const endpointSpan = within(table).getByText('[2001:db8:85a3:1234:5678:8a2e:0370:7334]:443');
+    expect(endpointSpan).toHaveAttribute('title', '[2001:db8:85a3:1234:5678:8a2e:0370:7334]:443');
+    expect(endpointSpan.className).not.toContain('md:whitespace-nowrap');
+    expect(endpointSpan.className).toContain('overflow-hidden');
+    expect(endpointSpan.className).toContain('break-words');
+    expect(endpointSpan.className).toContain('[overflow-wrap:anywhere]');
   });
 
   it('syncs DNS via confirmation dialog, shows created/updated/unchanged result banner, and handles errors with retry', async () => {
@@ -792,9 +823,10 @@ describe('NodeIPAndProvidersTab', () => {
 
     const checksTable = await within(latestChecksCard).findByRole('table');
     const endpointHeader = within(checksTable).getByRole('columnheader', { name: 'Endpoint' });
-    expect(endpointHeader.className).toContain('w-[232px]');
-    expect(endpointHeader.className).toContain('xl:w-[280px]');
+    expect(endpointHeader.className).toContain('w-[248px]');
+    expect(endpointHeader.className).toContain('xl:w-[296px]');
     const endpointText = within(checksTable).getByText('[2001:db8:abcd:ef01::1]:443');
-    expect(endpointText.className).toContain('md:whitespace-nowrap');
+    expect(endpointText.className).not.toContain('md:whitespace-nowrap');
+    expect(endpointText.className).toContain('overflow-hidden');
   });
 });

@@ -62,7 +62,7 @@ export const nodesWorkbenchEn = {
   advancedSubtitle: 'Keepalive, Xmux, sockopt, domain strategy, and traffic sniffing',
   validateDryRun: 'Validate',
   validateDryRunTooltip:
-    'Check schema on the control plane and run xray -test / haproxy -c on the live agent without applying',
+    'Check schema on the control plane and run xray -test / sing-box check / haproxy -c on the live agent without applying',
   saveOnly: 'Save to plan',
   saveOnlyTooltip:
     'Save configuration to Pending Changes without restarting the proxy core. Active sessions stay untouched until applied.',

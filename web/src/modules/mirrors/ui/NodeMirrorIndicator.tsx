@@ -30,7 +30,7 @@ export function NodeMirrorIndicator({ summary }: NodeMirrorIndicatorProps) {
       icon={<Mirror size={12} />}
       className={cn(toneClass, 'whitespace-nowrap')}
       aria-label={plural(
-        summary.active,
+        summary.total,
         {
           one: t('nodes.mirrorsCountBadgeAriaOne'),
           few: t('nodes.mirrorsCountBadgeAriaFew'),

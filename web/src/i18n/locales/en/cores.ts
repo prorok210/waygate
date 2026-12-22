@@ -17,7 +17,7 @@ export const coresEn = {
   allOperationalWithRoutes: 'All bound {{name}} nodes operational ({{routes}} active SNI routes).',
   attentionSummary: '{{count}} node(s) need attention ({{names}})',
   xrayRoleNote: 'Supported transports: xhttp, vision, ws, grpc, httpupgrade · REALITY X25519',
-  haproxyRoleNote: 'Role: upstream L4 SNI relay feeding downstream Xray client-termination hops',
+  haproxyRoleNote: 'Role: upstream L4 SNI relay feeding downstream Xray / sing-box client-termination hops',
   capClientTermination: 'Client Termination',
   capL4Passthrough: 'L4 Passthrough',
   capLiveUserSync: 'Live User Sync',

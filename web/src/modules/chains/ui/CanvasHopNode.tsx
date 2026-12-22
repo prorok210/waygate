@@ -12,6 +12,7 @@ import type { ChainDraft, ChainHopDraft, ChainHopRole, GraphValidationIssue } fr
 import { getNodeCoreType, isHAProxySourceHop, isWg0ForbiddenAt } from '../model/chainDraft';
 import { formatHopMetadataLine } from '../model/chainEntryPort';
 import { type ChainDragItemData, scaleSortableTransform } from '../model/dragHelpers';
+import { formatLocalizedChainIssue } from '../model/graphSummary';
 import { getHopGatewayOptions, getHopNodeOptions } from '../model/graphValidation';
 import { buildHopAfterKindChange } from '../model/hopOptions';
 import { type InlineProbeState, stateToDataAttr } from '../model/probeStates';
@@ -427,7 +428,7 @@ export function CanvasHopNode({
         <div className="flex flex-col gap-0.5" role="alert">
           {hopIssues.map((issue, idx) => (
             <p key={idx} className="type-meta text-[0.6875rem] leading-snug text-crit">
-              {issue.message}
+              {formatLocalizedChainIssue(issue, t) ?? issue.message}
             </p>
           ))}
         </div>

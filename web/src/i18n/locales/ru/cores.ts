@@ -20,7 +20,7 @@ export const coresRu = {
   allOperationalWithRoutes: 'Все узлы {{name}} работают штатно (активных SNI-маршрутов: {{routes}}).',
   attentionSummary: 'Требуют внимания ({{count}}): {{names}}',
   xrayRoleNote: 'Транспорты: xhttp, vision, ws, grpc, httpupgrade · REALITY X25519',
-  haproxyRoleNote: 'Роль: входной L4 SNI-релей перед узлами терминации Xray',
+  haproxyRoleNote: 'Роль: входной L4 SNI-релей перед узлами терминации Xray / sing-box',
   capClientTermination: 'Терминация клиентов',
   capL4Passthrough: 'L4 Passthrough',
   capLiveUserSync: 'Живая синхронизация',

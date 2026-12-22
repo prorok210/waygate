@@ -144,7 +144,7 @@ function resolveDocumentTitleKey(authStatus: AuthStatus, pathname: string): I18n
   }
 
   if (norm === '/' || norm === '/login' || norm === '/login/totp' || norm === '/totp') {
-    return 'overview.title';
+    return 'nav.titleOverview';
   }
   if (norm === '/nodes') return 'nav.nodes';
   if (norm.startsWith('/nodes/')) return 'nav.titleNodeDetail';
@@ -153,7 +153,7 @@ function resolveDocumentTitleKey(authStatus: AuthStatus, pathname: string): I18n
   if (norm === '/providers/new') return 'nav.addProvider';
   if (norm === '/chains') return 'nav.chains';
   if (norm === '/chains/new') return 'nav.createChain';
-  if (norm.startsWith('/chains/')) return 'chains.titleDetail';
+  if (norm.startsWith('/chains/')) return 'nav.titleChainDetail';
   if (norm === '/users') return 'nav.users';
   if (norm.startsWith('/users/')) return 'nav.titleUserDetail';
   if (norm === '/subscriptions') return 'nav.subscriptions';

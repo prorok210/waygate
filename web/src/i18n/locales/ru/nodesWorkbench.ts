@@ -30,7 +30,7 @@ export const nodesWorkbenchRu = {
   invalidCoreFieldJson: 'Исправьте некорректный JSON в полях ядра ({{fields}}).',
   invalidCoreFieldInt: 'Исправьте некорректные целые числа в полях ядра ({{fields}}).',
   secretsRedactedSnapshot:
-    'Секреты в шаблоне/raw скрыты ([REDACTED]). Раскройте секреты перед проверкой или сохранением.',
+    'Секреты в шаблоне или ручном конфиге скрыты ([REDACTED]). Раскройте секреты перед проверкой или сохранением.',
   secretsRedactedBuffer: 'Буфер содержит [REDACTED]. Раскройте секреты или замените все маркеры [REDACTED].',
   emptyTemplateError:
     'Содержимое ({{kind}}) обязательно в режиме «{{mode}}». Введите конфигурацию перед продолжением.',
@@ -63,7 +63,7 @@ export const nodesWorkbenchRu = {
   advancedSubtitle: 'Keepalive, Xmux, sockopt, стратегия доменов и сниффинг трафика',
   validateDryRun: 'Проверить',
   validateDryRunTooltip:
-    'Проверить конфиг на сервере и выполнить dry-run (xray -test / haproxy -c) на живом агенте без применения',
+    'Проверить конфиг на сервере и выполнить dry-run (xray -test / sing-box check / haproxy -c) на живом агенте без применения',
   saveOnly: 'Сохранить в план',
   saveOnlyTooltip:
     'Сохранить конфигурацию в план применения без перезапуска ядра. Активные сессии не затронуты до применения.',
@@ -71,7 +71,7 @@ export const nodesWorkbenchRu = {
   saveAndApplyTooltip: 'Сохранить, отправить конфиг на агент узла и перезагрузить ядро прокси',
   resetDialogTitle: 'Сбросить конфигурацию в Конструктор?',
   resetDialogDescription:
-    'Очищает пользовательский шаблон/raw, возвращает автогенерацию и применяет конфиг на агенте.',
+    'Очищает пользовательский шаблон или ручной конфиг, возвращает автогенерацию и применяет конфиг на агенте.',
   resetConfirm: 'Сбросить и применить',
   previewRenderedToast: 'Предпросмотр сформирован',
   previewHashDesc: 'Хеш {{hash}}',

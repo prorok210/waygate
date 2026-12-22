@@ -49,6 +49,7 @@ interface AppShellInternalProps extends AppShellProps {
   onCommandOpenChange: React.Dispatch<React.SetStateAction<boolean>>;
   applyModalOpen: boolean;
   onApplyModalOpenChange: (open: boolean) => void;
+  loadingPending?: boolean;
   applyingPending?: boolean;
   applyPendingError?: string | null;
   onConfirmApplyPending?: () => void;
@@ -80,6 +81,7 @@ function AppShellLayout({
   onCommandOpenChange,
   applyModalOpen,
   onApplyModalOpenChange,
+  loadingPending = false,
   applyingPending = false,
   applyPendingError = null,
   onConfirmApplyPending,
@@ -202,6 +204,7 @@ function AppShellLayout({
         open={applyModalOpen}
         onOpenChange={onApplyModalOpenChange}
         pending={pendingChanges}
+        loading={loadingPending}
         applying={applyingPending}
         applyError={applyPendingError}
         onConfirmApply={() => onConfirmApplyPending?.()}
@@ -286,6 +289,7 @@ function LiveAppShell(props: AppShellProps) {
       pendingChanges={props.pendingChanges !== undefined ? props.pendingChanges : pendingState.pending}
       applyModalOpen={applyModalOpen}
       onApplyModalOpenChange={handleApplyModalOpenChange}
+      loadingPending={props.pendingChanges === undefined && pendingState.isFetching}
       applyingPending={pendingState.isApplying}
       applyPendingError={pendingState.applyError}
       onConfirmApplyPending={pendingState.applyChanges}

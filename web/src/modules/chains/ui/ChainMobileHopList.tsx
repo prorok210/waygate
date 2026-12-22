@@ -19,6 +19,7 @@ import {
   isWg0ForbiddenAt,
 } from '../model/chainDraft';
 import { formatHopMetadataLine } from '../model/chainEntryPort';
+import { formatLocalizedChainIssue } from '../model/graphSummary';
 import { getHopGatewayOptions, getHopNodeOptions } from '../model/graphValidation';
 import { buildHopAfterKindChange } from '../model/hopOptions';
 import { getHopTransitInboundControlState } from '../model/hopTransitInboundControl';
@@ -364,7 +365,7 @@ export function ChainMobileHopList({
                 <div className="flex flex-col gap-0.5" role="alert">
                   {hopIssues.map((issue, issueIdx) => (
                     <p key={issueIdx} className="type-meta leading-snug text-crit">
-                      {issue.message}
+                      {formatLocalizedChainIssue(issue, t) ?? issue.message}
                     </p>
                   ))}
                 </div>

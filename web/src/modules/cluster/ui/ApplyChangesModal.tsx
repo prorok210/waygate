@@ -1,11 +1,12 @@
 import type { ClusterPendingChangesResponse, ClusterPendingNodeDTO } from '@/api/types';
-import { Button, Dialog, InlineAlertBanner, Pill, StatusBadge } from '@/common/ui';
+import { Button, Dialog, InlineAlertBanner, Pill, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface ApplyChangesModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   pending: ClusterPendingChangesResponse | null | undefined;
+  loading?: boolean;
   applying: boolean;
   applyError: string | null;
   onConfirmApply: () => void;
@@ -32,6 +33,7 @@ export function ApplyChangesModal({
   open,
   onOpenChange,
   pending,
+  loading = false,
   applying,
   applyError,
   onConfirmApply,
@@ -39,6 +41,7 @@ export function ApplyChangesModal({
   const { t } = useI18n();
   const nodes = Array.isArray(pending?.nodes) ? pending.nodes : [];
   const hasNodes = nodes.length > 0;
+  const showLoading = loading && !hasNodes;
   const hasDisruptive = (pending?.disruptive_count ?? 0) > 0;
 
   return (
@@ -66,7 +69,7 @@ export function ApplyChangesModal({
             variant="primary"
             size="md"
             loading={applying}
-            disabled={!hasNodes || applying}
+            disabled={!hasNodes || applying || showLoading}
             data-testid="apply-changes-confirm-btn"
             onClick={onConfirmApply}
           >
@@ -88,7 +91,12 @@ export function ApplyChangesModal({
           />
         ) : null}
 
-        {hasNodes ? (
+        {showLoading ? (
+          <div data-testid="apply-changes-loading" aria-busy="true" className="flex flex-col gap-2.5">
+            <Skeleton variant="text" className="h-4 w-48" />
+            <Skeleton variant="card" className="h-16 w-full" />
+          </div>
+        ) : hasNodes ? (
           <InlineAlertBanner
             severity={hasDisruptive ? 'warning' : 'info'}
             message={
@@ -97,7 +105,12 @@ export function ApplyChangesModal({
           />
         ) : null}
 
-        {hasNodes ? (
+        {showLoading ? (
+          <div data-testid="apply-changes-loading" aria-busy="true" className="flex flex-col gap-2.5">
+            <Skeleton variant="text" className="h-4 w-48" />
+            <Skeleton variant="card" className="h-16 w-full" />
+          </div>
+        ) : hasNodes ? (
           <div className="flex flex-col gap-2">
             <div className="text-[0.75rem] font-semibold tracking-[0.04em] text-fg-muted uppercase">
               {t('cluster.applyModal.orderCaption', { count: nodes.length })}

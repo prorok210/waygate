@@ -69,4 +69,35 @@ describe('sanitizeSvg (LOW-05)', () => {
     expect(decodedAttr).not.toContain('evil.example.com');
     expect(decodedAttr).not.toContain('alert(1)');
   });
+
+  it('rejects CSS backslash-escape bypasses, non-allowlisted paint/reference attributes, and foreign-namespace elements', () => {
+    const cssEscapeAndNonAllowlisted =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29" width="200" height="200">' +
+      '<rect width="29" height="29" fill="#ffffff"/>' +
+      '<path d="M0 0h7v7H0z" filter="\\75 rl(https://evil.example.com/a#f)" fill="\\75 rl(data:image/svg+xml,%3Csvg/%3E)" mask="url(#m)" clip-path="url(#c)" cursor="url(https://evil.example.com/c)" marker-end="url(#e)" stroke="red https://evil.example.com/s"/>' +
+      '<g><path xmlns="http://www.w3.org/1999/xhtml" d="M1 1h2v2H1z"/><rect xmlns="http://evil.example.com/ns" width="4" height="4"/></g>' +
+      '</svg>';
+    const decoded = decodeSvgUri(sanitizeSvgToDataUri(cssEscapeAndNonAllowlisted));
+
+    expect(decoded).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(decoded).toContain('viewBox="0 0 29 29"');
+    expect(decoded).toContain('fill="#ffffff"');
+    expect(decoded).toContain('d="M0 0h7v7H0z"');
+    expect(decoded).not.toMatch(/\bfilter=/i);
+    expect(decoded).not.toMatch(/\bmask=/i);
+    expect(decoded).not.toMatch(/\bclip-path=/i);
+    expect(decoded).not.toMatch(/\bcursor=/i);
+    expect(decoded).not.toMatch(/\bmarker-end=/i);
+    expect(decoded).not.toMatch(/\bstroke=/i);
+    expect(decoded).not.toContain('\\75');
+    expect(decoded).not.toContain('evil.example.com');
+    expect(decoded).not.toContain('data:image/svg+xml');
+    expect(decoded).not.toContain('http://www.w3.org/1999/xhtml');
+    expect(decoded).not.toContain('M1 1h2v2H1z');
+
+    // Foreign-namespace root SVG is rejected altogether
+    expect(
+      sanitizeSvgToDataUri('<svg xmlns="http://www.w3.org/1999/xhtml"><path d="M0 0"/></svg>'),
+    ).toBeNull();
+  });
 });
