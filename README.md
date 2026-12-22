@@ -28,8 +28,8 @@ flowchart LR
   Clients["VPN Clients"] --> Entry
   Entry -->|1..16 hops| Exit
   Exit --> Internet["Destination / External Gateway"]
-  Clients -.->|HTTPS subscriptions| SubListen["sub_listen (direct proxy)"]
-  SubListen -.->|local / HTTPS proxy| CP
+  Clients -.->|HTTPS subscriptions| SubProxy["HTTPS Reverse Proxy"]
+  SubProxy -.->|HTTP to sub_listen| CP
   Clients -.->|HTTPS subscriptions| Mirror["Managed Mirror"]
   Mirror -.->|mTLS tunnel| CP
 ```

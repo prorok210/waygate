@@ -42,7 +42,7 @@ flowchart TB
 
 ## 2. Proxy Cores & Agent Supervision
 
-`waygate-agent` supervises at most one active proxy core under `/var/lib/waygate-agent` (`0700`/`0600`, refusing symlinks) and communicates with local Xray and sing-box APIs over loopback (`127.0.0.1:10085` and `127.0.0.1:9090`; HAProxy does not expose a stats API):
+`waygate-agent` supervises at most one active proxy core under `/var/lib/waygate-agent` (`0700`/`0600`, refusing symlinks) and communicates with local Xray and sing-box APIs over loopback (`127.0.0.1:10085` and `127.0.0.1:9090`; Waygate does not expose an HAProxy stats API):
 
 | Core | Protocols & Role | Validation & Rollback | Reload & Telemetry |
 | --- | --- | --- | --- |

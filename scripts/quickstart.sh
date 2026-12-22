@@ -101,7 +101,7 @@ url_encode() {
   local LC_ALL=C
   local input="$1"
   local len="${#input}"
-  local i ch
+  local i ch code
   for ((i = 0; i < len; i++)); do
     ch="${input:i:1}"
     case "$ch" in
@@ -109,7 +109,7 @@ url_encode() {
         printf '%s' "$ch"
         ;;
       *)
-        printf '%%%02X' "'$ch"
+        code="$(printf '%d' "'$ch")" && printf '%%%02X' "$((code & 255))"
         ;;
     esac
   done
@@ -436,8 +436,8 @@ if [ "$KEY_MISMATCH" -eq 1 ]; then
   KEY_STEP="$(cat <<KEYEOF
   4. WARNING: Do NOT back up ${MASTER_KEY_FILE} — it does not match the active
      /var/lib/waygate/master.key inside volume ${STATE_VOL}. Export the active key instead:
-       (umask 077 && docker run --rm -v ${STATE_VOL}:/state:ro ${PG_IMAGE} cat /state/master.key > master.key.active)
-     Back up master.key.active offline and reconcile ${MASTER_KEY_FILE}.
+       (umask 077 && rm -f deploy/docker/data/active-master.key && docker run --rm -v ${STATE_VOL}:/state:ro ${PG_IMAGE} cat /state/master.key > deploy/docker/data/active-master.key)
+     Back up deploy/docker/data/active-master.key offline and reconcile ${MASTER_KEY_FILE}.
 KEYEOF
 )"
 else

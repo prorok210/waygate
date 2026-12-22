@@ -27,7 +27,7 @@ Threat boundaries, authentication controls, mTLS lifecycle, encryption at rest, 
 
 ## 2. Administrator Authentication, RBAC & Sessions
 
-Every Admin API route enforces role checks, hardened password hashing, and CSRF-protected sessions:
+Protected Admin API routes enforce role checks, hardened password hashing on login, and CSRF-protected sessions:
 
 - **RBAC & viewer masking:** Three roles (`owner`, `operator`, `viewer`) with atomic last-owner protection and case-insensitive unique usernames. Viewers see masked tokens and UUIDs on subscription/user reads and cannot open subscription previews or `/api/v1/admins*`. Full route permissions live in [`docs/API.md`](API.md#roles-owner--operator--viewer).
 - **Passwords:** Hashed with Argon2id inside a bounded worker pool that returns `503 service_busy` under saturation instead of exhausting memory.
