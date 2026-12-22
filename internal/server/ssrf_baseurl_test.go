@@ -39,8 +39,13 @@ func TestHigh01ProviderBaseURLChangeRequiresFreshToken(t *testing.T) {
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.ProviderCatalog = reg
 		cfg.ProviderResolver = resolver
+		cfg.AllowedCustomAPIOrigins = []string{
+			"https://proxy-a.example.com",
+			"https://proxy-b.example.com",
+		}
 	})
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	// 1. Provider created with default base_url.
 	createDefault := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
@@ -116,11 +121,27 @@ func TestHigh01ProviderBaseURLChangeRequiresFreshToken(t *testing.T) {
 		},
 	}, sess)
 	require.Equal(t, http.StatusOK, recAtoBWithTok.Code, recAtoBWithTok.Body.String())
+
+	// Unlisted custom origin MUST fail closed 400 even when supplying a fresh api_token.
+	recUnlisted := env.doReq(http.MethodPatch, defPath, map[string]any{
+		"config": map[string]string{
+			"api_token": "tok-unlisted",
+			"base_url":  "https://attacker.example.com/client/v4",
+		},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, recUnlisted.Code)
+	assert.Contains(t, recUnlisted.Body.String(), "allowed_custom_api_origins")
 }
 
 func TestHigh01TelegramAPIBaseURLChangeRequiresFreshToken(t *testing.T) {
-	env := newTestEnv(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.AllowedCustomAPIOrigins = []string{
+			"https://tg-proxy-a.example.com",
+			"https://tg-proxy-b.example.com",
+		}
+	})
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	// Configure initial Telegram with default api_base_url and stored bot_token.
 	recInit := env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
@@ -131,14 +152,24 @@ func TestHigh01TelegramAPIBaseURLChangeRequiresFreshToken(t *testing.T) {
 	}, sess)
 	require.Equal(t, http.StatusOK, recInit.Code, recInit.Body.String())
 
-	// Default -> Custom without bot_token MUST fail closed 400.
+	// Default -> Allowed custom without bot_token MUST fail closed 400.
 	recDefToCustom := env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
 		"enabled":          true,
 		"allowed_chat_ids": []int64{42},
-		"api_base_url":     "https://attacker-tg.example.com",
+		"api_base_url":     "https://tg-proxy-a.example.com",
 	}, sess)
 	require.Equal(t, http.StatusBadRequest, recDefToCustom.Code)
 	assert.Contains(t, recDefToCustom.Body.String(), "bot_token")
+
+	// Unlisted custom origin MUST fail closed 400 even WITH a fresh bot_token.
+	recUnlistedTG := env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
+		"enabled":          true,
+		"bot_token":        "123456:FreshTokenForAttacker",
+		"allowed_chat_ids": []int64{42},
+		"api_base_url":     "https://attacker-tg.example.com",
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, recUnlistedTG.Code)
+	assert.Contains(t, recUnlistedTG.Body.String(), "allowed_custom_api_origins")
 
 	// Keeping api_base_url unchanged while updating chat IDs succeeds without resupplying bot_token.
 	recSameBase := env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{

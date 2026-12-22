@@ -18,11 +18,11 @@ test.describe('Managed ACME TLS Certificates (#273)', () => {
   }) => {
     await resetState();
 
-    const dnsProv = (await api.post('/api/v1/providers', {
+    const dnsProv = await apiSeed.createProvider(api, {
       name: uniqueSuffix('cf-acme'),
       kind: 'cloudflare',
       config: { api_token: 'cf-e2e-token', zone_id: 'zone-e2e-1' },
-    })) as { id: number };
+    });
 
     const node = await apiSeed.createNode(api, harness.agentAddr, {
       name: uniqueSuffix('acme-tls-node'),
@@ -116,11 +116,11 @@ test.describe('Managed ACME TLS Certificates (#273)', () => {
   }) => {
     await resetState();
 
-    const dnsProv = (await api.post('/api/v1/providers', {
+    const dnsProv = await apiSeed.createProvider(api, {
       name: uniqueSuffix('cf-sb-acme'),
       kind: 'cloudflare',
       config: { api_token: 'cf-e2e-token', zone_id: 'zone-e2e-sb' },
-    })) as { id: number };
+    });
 
     const node = await apiSeed.createNode(api, harness.agentAddr, {
       name: uniqueSuffix('sb-acme-node'),

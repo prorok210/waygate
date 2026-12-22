@@ -28,18 +28,21 @@ import (
 // Server implements the Admin/UI HTTP API (/api/v1/*) and embedded SPA handler.
 // It is strictly isolated from the public Subscription listener.
 type Server struct {
-	store                *store.Store
-	auth                 *auth.Manager
-	cipher               auth.Cipher
-	rateLimiter          *auth.RateLimiter
-	loginBackoff         *auth.AccountBackoff
-	loginGlobalBackoff   *auth.AccountBackoff
-	stepUpLimiter        *auth.RateLimiter
-	notifyTestLimiter    *auth.RateLimiter
-	trustProxyClient     bool
-	trustedProxies       []netip.Prefix
-	secureCookies        string
-	allowUnsafeRawConfig bool
+	store                     *store.Store
+	auth                      *auth.Manager
+	cipher                    auth.Cipher
+	rateLimiter               *auth.RateLimiter
+	loginBackoff              *auth.AccountBackoff
+	loginGlobalBackoff        *auth.AccountBackoff
+	stepUpLimiter             *auth.RateLimiter
+	notifyTestLimiter         *auth.RateLimiter
+	probeAgentLimiter         *auth.RateLimiter
+	trustProxyClient          bool
+	trustedProxies            []netip.Prefix
+	secureCookies             string
+	allowUnsafeRawConfig      bool
+	allowedCustomAPIOrigins   []string
+	allowedCustomAPIOriginSet map[string]struct{}
 
 	nodes                NodeController
 	gateways             GatewayService
@@ -75,6 +78,8 @@ type Server struct {
 	latestNodeSnapshot   func(nodeID int64) (metrics.NodeSnapshot, bool)
 	onTopologyChanged    func()
 	latestMetricOverride any
+	totpAlertMu          sync.Mutex
+	totpAlertLastAt      map[int64]time.Time
 
 	apiMux        *http.ServeMux
 	routePolicies map[string]routePolicy
@@ -94,13 +99,17 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	allowedOrigins, allowedOriginSet, err := normalizeServerAllowedCustomAPIOrigins(cfg.AllowedCustomAPIOrigins)
+	if err != nil {
+		return nil, err
+	}
 
 	nowFn := resolveServerNowFn(cfg.Now)
 	authMgr, err := resolveAuthManager(cfg, nowFn)
 	if err != nil {
 		return nil, err
 	}
-	settingsSvc, subPrev, err := resolveServerSettingsAndPreviewer(cfg)
+	settingsSvc, subPrev, err := resolveServerSettingsAndPreviewer(cfg, allowedOrigins)
 	if err != nil {
 		return nil, err
 	}
@@ -109,56 +118,63 @@ func New(cfg Config) (*Server, error) {
 	catalog := resolveServerCatalog(cfg.ProviderCatalog)
 
 	s := &Server{
-		store:                cfg.Store,
-		auth:                 authMgr,
-		cipher:               cfg.Cipher,
-		rateLimiter:          resolveServerRateLimiter(cfg.RateLimiter, nowFn),
-		loginBackoff:         resolveServerLoginBackoff(cfg.LoginBackoff, nowFn),
-		loginGlobalBackoff:   resolveServerLoginGlobalBackoff(cfg.LoginGlobalBackoff, nowFn),
-		stepUpLimiter:        resolveServerStepUpLimiter(cfg.StepUpLimiter, nowFn),
-		notifyTestLimiter:    resolveServerNotifyTestLimiter(cfg.NotifyTestLimiter, nowFn),
-		trustProxyClient:     cfg.TrustProxyClient,
-		trustedProxies:       trustedProxies,
-		secureCookies:        secureCookies,
-		allowUnsafeRawConfig: cfg.AllowUnsafeRawConfig,
-		nodes:                cfg.Nodes,
-		gateways:             cfg.Gateways,
-		chains:               cfg.Chains,
-		mirrors:              cfg.Mirrors,
-		tlsCerts:             cfg.TLSCerts,
-		ip:                   cfg.IP,
-		notify:               cfg.Notify,
-		alertNotifier:        cfg.AlertNotifier,
-		securityWebhook:      cfg.SecurityWebhook,
-		webhookLimiter:       newSecurityWebhookLimiter(cfg.SecurityWebhook, nowFn),
-		subPreviewer:         subPrev,
-		settings:             settingsSvc,
-		catalog:              catalog,
-		providerResolver:     resolveServerProviderResolver(cfg, catalog),
-		coreRegistry:         resolveCoreRegistry(cfg.CoreRegistry),
-		pkiDir:               strings.TrimSpace(cfg.PKIDir),
-		tunnelStatus:         cfg.TunnelStatus,
-		evictNodeMTLSClient:  cfg.EvictNodeMTLSClient,
-		agentTunnelEnabled:   cfg.AgentTunnelEnabled,
-		agentTunnelListen:    strings.TrimSpace(cfg.AgentTunnelListen),
-		agentTunnelPublicURL: strings.TrimSpace(cfg.AgentTunnelPublicURL),
-		resolveIPs:           cfg.ResolveIPs,
-		resetMonitorTarget:   cfg.ResetMonitorTarget,
-		webEmbedded:          embedded,
-		now:                  nowFn,
-		logger:               cfg.Logger,
-		reconcileMu:          cfg.ReconcileMu,
-		sseHub:               resolveServerSSEHub(cfg.SSEHub, nowFn),
-		connectedIPs:         cfg.ConnectedIPs,
-		latestNodeSnapshot:   cfg.LatestNodeSnapshot,
-		onTopologyChanged:    cfg.OnTopologyChanged,
-		apiMux:               http.NewServeMux(),
-		spa:                  newSPAHandler(fsys),
+		store:                     cfg.Store,
+		auth:                      authMgr,
+		cipher:                    cfg.Cipher,
+		trustProxyClient:          cfg.TrustProxyClient,
+		trustedProxies:            trustedProxies,
+		secureCookies:             secureCookies,
+		allowUnsafeRawConfig:      cfg.AllowUnsafeRawConfig,
+		allowedCustomAPIOrigins:   allowedOrigins,
+		allowedCustomAPIOriginSet: allowedOriginSet,
+		nodes:                     cfg.Nodes,
+		gateways:                  cfg.Gateways,
+		chains:                    cfg.Chains,
+		mirrors:                   cfg.Mirrors,
+		tlsCerts:                  cfg.TLSCerts,
+		ip:                        cfg.IP,
+		notify:                    cfg.Notify,
+		alertNotifier:             cfg.AlertNotifier,
+		securityWebhook:           cfg.SecurityWebhook,
+		subPreviewer:              subPrev,
+		settings:                  settingsSvc,
+		catalog:                   catalog,
+		providerResolver:          resolveServerProviderResolver(cfg, catalog),
+		coreRegistry:              resolveCoreRegistry(cfg.CoreRegistry),
+		pkiDir:                    strings.TrimSpace(cfg.PKIDir),
+		tunnelStatus:              cfg.TunnelStatus,
+		evictNodeMTLSClient:       cfg.EvictNodeMTLSClient,
+		agentTunnelEnabled:        cfg.AgentTunnelEnabled,
+		agentTunnelListen:         strings.TrimSpace(cfg.AgentTunnelListen),
+		agentTunnelPublicURL:      strings.TrimSpace(cfg.AgentTunnelPublicURL),
+		resolveIPs:                cfg.ResolveIPs,
+		resetMonitorTarget:        cfg.ResetMonitorTarget,
+		webEmbedded:               embedded,
+		now:                       nowFn,
+		logger:                    cfg.Logger,
+		reconcileMu:               cfg.ReconcileMu,
+		sseHub:                    resolveServerSSEHub(cfg.SSEHub, nowFn),
+		connectedIPs:              cfg.ConnectedIPs,
+		latestNodeSnapshot:        cfg.LatestNodeSnapshot,
+		onTopologyChanged:         cfg.OnTopologyChanged,
+		apiMux:                    http.NewServeMux(),
+		spa:                       newSPAHandler(fsys),
 	}
 
+	s.initLimiters(cfg, nowFn)
 	s.auth.SetOnTOTPBackoff(s.handleTOTPBackoffAlert)
 	s.registerRoutes()
 	return s, nil
+}
+
+func (s *Server) initLimiters(cfg Config, nowFn func() time.Time) {
+	s.rateLimiter = resolveServerRateLimiter(cfg.RateLimiter, nowFn)
+	s.loginBackoff = resolveServerLoginBackoff(cfg.LoginBackoff, nowFn)
+	s.loginGlobalBackoff = resolveServerLoginGlobalBackoff(cfg.LoginGlobalBackoff, nowFn)
+	s.stepUpLimiter = resolveServerStepUpLimiter(cfg.StepUpLimiter, nowFn)
+	s.notifyTestLimiter = resolveServerNotifyTestLimiter(cfg.NotifyTestLimiter, nowFn)
+	s.probeAgentLimiter = resolveServerProbeAgentLimiter(cfg.ProbeAgentLimiter, nowFn)
+	s.webhookLimiter = newSecurityWebhookLimiter(cfg.SecurityWebhook, nowFn)
 }
 
 func resolveServerNowFn(fn func() time.Time) func() time.Time {
@@ -219,6 +235,32 @@ func resolveServerNotifyTestLimiter(rl *auth.RateLimiter, nowFn func() time.Time
 		Window: time.Minute,
 		Now:    nowFn,
 	})
+}
+
+func resolveServerProbeAgentLimiter(rl *auth.RateLimiter, nowFn func() time.Time) *auth.RateLimiter {
+	if rl != nil {
+		return rl
+	}
+	return auth.NewRateLimiter(auth.RateLimiterConfig{
+		Limit:  10,
+		Window: time.Minute,
+		Now:    nowFn,
+	})
+}
+
+func normalizeServerAllowedCustomAPIOrigins(raw []string) ([]string, map[string]struct{}, error) {
+	if len(raw) == 0 {
+		return nil, nil, nil
+	}
+	norm, err := config.ValidateAllowedCustomAPIOrigins(raw)
+	if err != nil {
+		return nil, nil, fmt.Errorf("server: %w", err)
+	}
+	set := make(map[string]struct{}, len(norm))
+	for _, o := range norm {
+		set[o] = struct{}{}
+	}
+	return norm, set, nil
 }
 
 func resolveServerCatalog(cat ProviderCatalog) ProviderCatalog {
@@ -318,15 +360,16 @@ func resolveServerProviderResolver(cfg Config, catalog ProviderCatalog) Provider
 	}
 }
 
-func resolveServerSettingsAndPreviewer(cfg Config) (SettingsService, SubPreviewer, error) {
+func resolveServerSettingsAndPreviewer(cfg Config, allowedOrigins []string) (SettingsService, SubPreviewer, error) {
 	settingsSvc := cfg.Settings
 	var defaultMgr *RuntimeSettingsManager
 	if settingsSvc == nil {
 		var err error
 		defaultMgr, err = NewRuntimeSettingsManager(RuntimeSettingsConfig{
-			Store:           cfg.Store,
-			Cipher:          cfg.Cipher,
-			ProviderCatalog: resolveServerCatalog(cfg.ProviderCatalog),
+			Store:                   cfg.Store,
+			Cipher:                  cfg.Cipher,
+			ProviderCatalog:         resolveServerCatalog(cfg.ProviderCatalog),
+			AllowedCustomAPIOrigins: append([]string(nil), allowedOrigins...),
 			General: clustersync.GeneralSettings{
 				SubBaseURL:         cfg.SubBaseURL,
 				SubMirrorURLs:      append([]string(nil), cfg.SubMirrorURLs...),

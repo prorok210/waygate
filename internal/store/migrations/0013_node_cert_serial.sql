@@ -1,0 +1,3 @@
+ALTER TABLE nodes
+    ADD COLUMN IF NOT EXISTS last_cert_serial_hex TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS last_cert_expires_at TIMESTAMPTZ;

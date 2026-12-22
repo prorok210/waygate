@@ -1831,7 +1831,7 @@ func TestWaygatedCloudDNSSyncAndZeroDeltaQuotasE2E(t *testing.T) {
 		WithResolveIPs(offlineTestResolver),
 	)
 	require.NoError(t, err, "NewApp")
-	admin, _ := seedCachedTestAdmin(t, app.Store(), clockFn())
+	admin, adminPwd := seedCachedTestAdmin(t, app.Store(), clockFn())
 
 	appCtx, appCancel := context.WithCancel(context.Background())
 	if err := app.Start(appCtx); err != nil {
@@ -1852,6 +1852,7 @@ func TestWaygatedCloudDNSSyncAndZeroDeltaQuotasE2E(t *testing.T) {
 	t.Cleanup(closeApp)
 
 	api := seedFastAPISession(t, app, admin.ID, clockFn())
+	api.mustJSON(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": adminPwd}, http.StatusOK, nil)
 
 	// Register dual-stack exit-1 & relay-1 nodes and sync initial Xray configs.
 	exitPriv, exitPub, exitSID := generateTestRealityKeyPair(t)
@@ -3715,6 +3716,7 @@ func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
 	require.Nil(t, env.app.TelegramBot())
 
 	// 2. Enable Telegram live via PUT /api/v1/settings/telegram -> starts polling & swaps NotifyTester/Notifier.
+	env.api.mustJSON(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": env.adminPwd}, http.StatusOK, nil)
 	var tgDTO server.TelegramSettingsDTO
 	env.api.mustJSON(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
 		"enabled":          true,

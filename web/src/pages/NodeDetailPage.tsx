@@ -14,6 +14,7 @@ import {
 } from '@/common/ui';
 import type { TabItem } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { isOwnerRole, useOptionalAuth } from '@/modules/auth';
 import { chainsQueries } from '@/modules/chains';
 import { clusterQueries } from '@/modules/cluster';
 import { MirrorFormDrawer, NodeMirrorsCompactList } from '@/modules/mirrors';
@@ -34,19 +35,24 @@ import {
   resolveInstalledCoreInfo,
   useNodeDetail,
   useNodeHostDiagnostics,
+  useNodePkiRevoke,
 } from '@/modules/nodes';
 import type { NodeDetailTab } from '@/modules/nodes';
 import { metricsQueries } from '@/modules/overview';
+import { NodeDetailPkiDialogs } from './NodeDetailPkiDialogs';
 
 export function NodeDetailPage() {
   const { id } = useParams({ strict: false });
   const { t } = useI18n();
+  const auth = useOptionalAuth();
+  const isOwner = isOwnerRole(auth?.admin?.role);
   const state = useNodeDetail(id);
   const [editOpen, setEditOpen] = useState(false);
   const [installCoreTarget, setInstallCoreTarget] = useState<'xray' | 'singbox' | null>(null);
   const [mirrorDrawerOpen, setMirrorDrawerOpen] = useState(false);
   const [editingMirror, setEditingMirror] = useState<Schemas['MirrorDTO'] | null>(null);
 
+  const pkiRevoke = useNodePkiRevoke(state.validNodeId, state.detailQuery.data?.node.name ?? '');
   const coreInstall = useNodeCoreInstall(state.validNodeId, Boolean(state.detailQuery.data));
   const hostInfo = useNodeHostDiagnostics(state.validNodeId ?? 0, Boolean(state.detailQuery.data));
   const coreReleases = useNodeCoreReleases(state.validNodeId, installCoreTarget, hostInfo.info?.arch);
@@ -190,6 +196,8 @@ export function NodeDetailPage() {
           hostInfoFetching={hostInfo.isFetching}
           hostInfoError={hostInfo.errorInfo}
           onRefreshHostInfo={hostInfo.refetch}
+          canRevokeCert={isOwner}
+          onRevokeCert={pkiRevoke.openDialog}
         />
       ),
     },
@@ -409,6 +417,10 @@ export function NodeDetailPage() {
           defaultNodeId={node.id}
           nodes={[node]}
         />
+      ) : null}
+
+      {isOwner ? (
+        <NodeDetailPkiDialogs node={node} mtlsCert={detail.mtls_cert} pkiRevoke={pkiRevoke} />
       ) : null}
     </div>
   );

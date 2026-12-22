@@ -108,14 +108,15 @@ var ErrPeerCertRevoked = errors.New("sync: peer mTLS certificate is revoked")
 type MTLSClientFactory struct {
 	timeout time.Duration
 
-	mu            sync.Mutex
-	caPool        *x509.CertPool
-	caCerts       []*x509.Certificate
-	clientCert    tls.Certificate
-	reloader      *pki.ClientTLSReloader
-	loadedGen     uint64
-	isCertRevoked func(ctx context.Context, serialHex string) (bool, error)
-	clients       map[string]*proto.AgentClient
+	mu                 sync.Mutex
+	caPool             *x509.CertPool
+	caCerts            []*x509.Certificate
+	clientCert         tls.Certificate
+	reloader           *pki.ClientTLSReloader
+	loadedGen          uint64
+	isCertRevoked      func(ctx context.Context, serialHex string) (bool, error)
+	onPeerCertObserved func(nodeID int64, serialHex string, expiresAt time.Time)
+	clients            map[string]*proto.AgentClient
 }
 
 // SetRevocationChecker configures a live peer certificate revocation check enforced inside
@@ -130,8 +131,27 @@ func (f *MTLSClientFactory) SetRevocationChecker(fn func(ctx context.Context, se
 	f.resetClientsLocked()
 }
 
-func attachRevocationVerifyConnection(tlsCfg *tls.Config, checker func(ctx context.Context, serialHex string) (bool, error), timeout time.Duration) {
-	if tlsCfg == nil || checker == nil {
+// SetOnPeerCertObserved configures an optional callback invoked after a direct-mode mTLS
+// handshake succeeds (and passes revocation checks) with the observed peer certificate's
+// normalized lowercase hex serial and UTC expiry timestamp.
+func (f *MTLSClientFactory) SetOnPeerCertObserved(fn func(nodeID int64, serialHex string, expiresAt time.Time)) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onPeerCertObserved = fn
+	f.resetClientsLocked()
+}
+
+func attachPeerCertVerifyConnection(
+	tlsCfg *tls.Config,
+	nodeID int64,
+	checker func(ctx context.Context, serialHex string) (bool, error),
+	onObserved func(nodeID int64, serialHex string, expiresAt time.Time),
+	timeout time.Duration,
+) {
+	if tlsCfg == nil || (checker == nil && (onObserved == nil || nodeID <= 0)) {
 		return
 	}
 	checkTimeout := timeout
@@ -139,31 +159,65 @@ func attachRevocationVerifyConnection(tlsCfg *tls.Config, checker func(ctx conte
 		checkTimeout = 5 * time.Second
 	}
 	prevVerify := tlsCfg.VerifyConnection
-	tlsCfg.SessionTicketsDisabled = true
+	if checker != nil {
+		tlsCfg.SessionTicketsDisabled = true
+	}
 	tlsCfg.VerifyConnection = func(cs tls.ConnectionState) error {
 		if prevVerify != nil {
 			if err := prevVerify(cs); err != nil {
 				return err
 			}
 		}
-		if len(cs.PeerCertificates) == 0 || cs.PeerCertificates[0].SerialNumber == nil {
-			return fmt.Errorf("%w: missing peer certificate serial", ErrPeerCertRevoked)
+		leaf, serialHex, err := extractPeerLeafSerial(cs, checker != nil)
+		if err != nil || leaf == nil {
+			return err
 		}
-		serialHex := strings.TrimLeft(strings.ToLower(cs.PeerCertificates[0].SerialNumber.Text(16)), "0")
-		if serialHex == "" {
-			return fmt.Errorf("%w: empty peer certificate serial", ErrPeerCertRevoked)
+		if err := checkPeerCertRevocation(checker, serialHex, checkTimeout); err != nil {
+			return err
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
-		defer cancel()
-		revoked, err := checker(ctx, serialHex)
-		if err != nil {
-			return fmt.Errorf("sync: certificate revocation check failed: %w", err)
-		}
-		if revoked {
-			return fmt.Errorf("%w: serial %s", ErrPeerCertRevoked, serialHex)
+		if onObserved != nil && nodeID > 0 {
+			onObserved(nodeID, serialHex, leaf.NotAfter.UTC())
 		}
 		return nil
 	}
+}
+
+func extractPeerLeafSerial(cs tls.ConnectionState, required bool) (*x509.Certificate, string, error) {
+	if len(cs.PeerCertificates) == 0 || cs.PeerCertificates[0].SerialNumber == nil {
+		if required {
+			return nil, "", fmt.Errorf("%w: missing peer certificate serial", ErrPeerCertRevoked)
+		}
+		return nil, "", nil
+	}
+	leaf := cs.PeerCertificates[0]
+	serialHex := strings.TrimLeft(strings.ToLower(leaf.SerialNumber.Text(16)), "0")
+	if serialHex == "" {
+		if required {
+			return nil, "", fmt.Errorf("%w: empty peer certificate serial", ErrPeerCertRevoked)
+		}
+		return nil, "", nil
+	}
+	return leaf, serialHex, nil
+}
+
+func checkPeerCertRevocation(
+	checker func(ctx context.Context, serialHex string) (bool, error),
+	serialHex string,
+	timeout time.Duration,
+) error {
+	if checker == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	revoked, err := checker(ctx, serialHex)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("sync: certificate revocation check failed: %w", err)
+	}
+	if revoked {
+		return fmt.Errorf("%w: serial %s", ErrPeerCertRevoked, serialHex)
+	}
+	return nil
 }
 
 // NewMTLSClientFactory validates and parses PEM material via pki.ParseClientCertificate
@@ -258,7 +312,7 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 			f.resetClientsLocked()
 			f.loadedGen = cfgGen
 		}
-		attachRevocationVerifyConnection(tlsCfg, f.isCertRevoked, f.timeout)
+		attachPeerCertVerifyConnection(tlsCfg, node.ID, f.isCertRevoked, f.onPeerCertObserved, f.timeout)
 		client, err := proto.NewAgentClient(baseURL, tlsCfg, f.timeout)
 		if err != nil {
 			return nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)
@@ -275,7 +329,7 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 	}
 
 	tlsCfg := pki.ClientTLSConfigFromParsed(f.caPool, f.clientCert, serverName)
-	attachRevocationVerifyConnection(tlsCfg, f.isCertRevoked, f.timeout)
+	attachPeerCertVerifyConnection(tlsCfg, node.ID, f.isCertRevoked, f.onPeerCertObserved, f.timeout)
 	client, err := proto.NewAgentClient(baseURL, tlsCfg, f.timeout)
 	if err != nil {
 		return nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)

@@ -56,6 +56,7 @@ const (
 	MaxSecurityWebhookSecretBytes     = 512
 	MaxSubMirrorURLs                  = 64
 	MaxTrustedProxies                 = 64
+	MaxAllowedCustomAPIOrigins        = 32
 
 	redactedValue = "[REDACTED]"
 )
@@ -248,11 +249,12 @@ type Config struct {
 	TransitPayloadProbeBytes       int    `json:"transit_payload_probe_bytes,omitempty"`
 	TransitPayloadProbeURL         string `json:"transit_payload_probe_url,omitempty"`
 
-	SessionTTLHours      int      `json:"session_ttl_hours"`
-	SecureCookies        string   `json:"secure_cookies"`
-	TrustProxyClient     bool     `json:"trust_proxy_client"`
-	TrustedProxies       []string `json:"trusted_proxies"`
-	AllowUnsafeRawConfig bool     `json:"allow_unsafe_raw_config"`
+	SessionTTLHours         int      `json:"session_ttl_hours"`
+	SecureCookies           string   `json:"secure_cookies"`
+	TrustProxyClient        bool     `json:"trust_proxy_client"`
+	TrustedProxies          []string `json:"trusted_proxies"`
+	AllowUnsafeRawConfig    bool     `json:"allow_unsafe_raw_config"`
+	AllowedCustomAPIOrigins []string `json:"allowed_custom_api_origins"`
 
 	Telegram        TelegramConfig        `json:"telegram"`
 	SecurityWebhook SecurityWebhookConfig `json:"security_webhook"`
@@ -349,6 +351,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.validateAuth(); err != nil {
+		return err
+	}
+	if err := c.validateAllowedCustomAPIOrigins(); err != nil {
 		return err
 	}
 	if err := c.validateTelegram(); err != nil {
@@ -543,6 +548,18 @@ func (c *Config) ParsedTrustedProxies() ([]netip.Prefix, error) {
 	return ParseTrustedProxies(c.TrustedProxies)
 }
 
+func (c *Config) validateAllowedCustomAPIOrigins() error {
+	if len(c.AllowedCustomAPIOrigins) == 0 {
+		return nil
+	}
+	origins, err := ValidateAllowedCustomAPIOrigins(c.AllowedCustomAPIOrigins)
+	if err != nil {
+		return err
+	}
+	c.AllowedCustomAPIOrigins = origins
+	return nil
+}
+
 func (c *Config) validateTelegram() error {
 	if c.Telegram.APIBaseURL == "" {
 		c.Telegram.APIBaseURL = DefaultTelegramAPIBaseURL
@@ -634,7 +651,7 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, TransitPayloadProbeIntervalSec:%d, TransitPayloadProbeBytes:%d, TransitPayloadProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, AllowUnsafeRawConfig:%t, Crypto:%s, Telegram:%s, SecurityWebhook:%s}",
+		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, TransitPayloadProbeIntervalSec:%d, TransitPayloadProbeBytes:%d, TransitPayloadProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, AllowUnsafeRawConfig:%t, AllowedCustomAPIOrigins:%q, Crypto:%s, Telegram:%s, SecurityWebhook:%s}",
 		c.DataDir, c.Database.String(), c.MasterKeyPath, c.PKIDir,
 		c.AdminListen, c.SubListen, c.AgentTunnelListen, c.AgentTunnelPublicURL,
 		c.SubBaseURL, c.SubMirrorURLs, subPrefixDisplay,
@@ -643,7 +660,7 @@ func (c Config) String() string {
 		c.AgentTimeoutSec, c.ProbeURL,
 		c.TransitPayloadProbeIntervalSec, c.TransitPayloadProbeBytes, c.TransitPayloadProbeURL,
 		c.SessionTTLHours, c.SecureCookies, c.TrustProxyClient, c.TrustedProxies,
-		c.AllowUnsafeRawConfig,
+		c.AllowUnsafeRawConfig, c.AllowedCustomAPIOrigins,
 		c.Crypto.String(),
 		c.Telegram.String(), c.SecurityWebhook.String(),
 	)
@@ -684,6 +701,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Bool("trust_proxy_client", c.TrustProxyClient),
 		slog.Any("trusted_proxies", c.TrustedProxies),
 		slog.Bool("allow_unsafe_raw_config", c.AllowUnsafeRawConfig),
+		slog.Any("allowed_custom_api_origins", c.AllowedCustomAPIOrigins),
 		slog.Any("crypto", c.Crypto),
 		slog.Any("telegram", c.Telegram),
 		slog.Any("security_webhook", c.SecurityWebhook),
@@ -772,6 +790,7 @@ type rawConfig struct {
 	TrustProxyClient               *bool                     `json:"trust_proxy_client"`
 	TrustedProxies                 *[]string                 `json:"trusted_proxies"`
 	AllowUnsafeRawConfig           *bool                     `json:"allow_unsafe_raw_config"`
+	AllowedCustomAPIOrigins        *[]string                 `json:"allowed_custom_api_origins"`
 	Telegram                       *rawTelegramConfig        `json:"telegram"`
 	SecurityWebhook                *rawSecurityWebhookConfig `json:"security_webhook"`
 
@@ -824,6 +843,13 @@ func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error
 			return fmt.Errorf("%w: invalid WAYGATE_TRUSTED_PROXIES: %w", ErrInvalidConfig, err)
 		}
 		raw.TrustedProxies = &cidrs
+	}
+	if v, ok := lookup("WAYGATE_ALLOWED_CUSTOM_API_ORIGINS"); ok {
+		origins, err := parseStringCSVList(v, "allowed_custom_api_origins")
+		if err != nil {
+			return fmt.Errorf("%w: invalid WAYGATE_ALLOWED_CUSTOM_API_ORIGINS: %w", ErrInvalidConfig, err)
+		}
+		raw.AllowedCustomAPIOrigins = &origins
 	}
 	if err := applyDatabaseEnvOverrides(raw, lookup); err != nil {
 		return err
@@ -1085,6 +1111,9 @@ func materializeConfig(raw rawConfig) Config {
 		cfg.TrustedProxies = append([]string{}, (*raw.TrustedProxies)...)
 	}
 	applyOpt(&cfg.AllowUnsafeRawConfig, raw.AllowUnsafeRawConfig)
+	if raw.AllowedCustomAPIOrigins != nil {
+		cfg.AllowedCustomAPIOrigins = append([]string{}, (*raw.AllowedCustomAPIOrigins)...)
+	}
 
 	if raw.Crypto != nil {
 		applyCryptoRaw(&cfg.Crypto, raw.Crypto)

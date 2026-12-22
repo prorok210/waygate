@@ -33,6 +33,9 @@ func (s *Server) routeNodeCoreInstall(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
+	if !s.requireStepUp(w, ac) {
+		return
+	}
 	id, err := parsePositiveID(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")

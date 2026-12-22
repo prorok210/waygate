@@ -208,6 +208,16 @@ func prepareNewNode(n *Node) error {
 	}
 	n.LastSeenAt = utcPtrTime(n.LastSeenAt)
 	n.DetectedIPAt = utcPtrTime(n.DetectedIPAt)
+	if trimmedSerial := strings.TrimSpace(n.LastCertSerialHex); trimmedSerial != "" {
+		normSerial, err := NormalizeCertSerialHex(trimmedSerial)
+		if err != nil {
+			return err
+		}
+		n.LastCertSerialHex = normSerial
+	} else {
+		n.LastCertSerialHex = ""
+	}
+	n.LastCertExpiresAt = utcPtrTime(n.LastCertExpiresAt)
 	if n.RealityMode == "" {
 		n.RealityMode = "self_steal"
 	}
@@ -236,7 +246,9 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 			host_label_base,
 			dns_provider_id, dns_provider_meta_json,
 			enabled, last_seen_at, last_core_version,
-			last_config_hash, observed_config_hash, last_structural_hash, last_error, created_at, updated_at
+			last_config_hash, observed_config_hash, last_structural_hash, last_error,
+			last_cert_serial_hex, last_cert_expires_at,
+			created_at, updated_at
 		) VALUES(
 			$1, $2, $3, $4,
 			$5, $6, $7, $8, $9, $10,
@@ -250,7 +262,9 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 			$34,
 			$35, $36::jsonb,
 			$37, $38, $39,
-			$40, $41, $42, $43, $44, $45
+			$40, $41, $42, $43,
+			$44, $45,
+			$46, $47
 		) RETURNING id`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr,
 		n.PublicIPv4, n.PublicIPv6, n.DetectedIPv4, n.DetectedIPv6, n.DetectedIPSource, n.DetectedIPAt,
@@ -264,7 +278,9 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 		n.HostLabelBase,
 		n.DNSProviderID, n.DNSProviderMetaJSON,
 		n.Enabled, n.LastSeenAt, n.LastCoreVersion,
-		n.LastConfigHash, n.ObservedConfigHash, n.LastStructuralHash, n.LastError, n.CreatedAt, n.UpdatedAt,
+		n.LastConfigHash, n.ObservedConfigHash, n.LastStructuralHash, n.LastError,
+		n.LastCertSerialHex, n.LastCertExpiresAt,
+		n.CreatedAt, n.UpdatedAt,
 	).Scan(&id)
 	if err != nil {
 		return 0, mapDBError("store: create node", err)
@@ -334,7 +350,9 @@ const nodeSelectColumns = `
 	host_label_base,
 	dns_provider_id, dns_provider_meta_json::text,
 	enabled, last_seen_at, last_core_version,
-	last_config_hash, observed_config_hash, last_structural_hash, last_error, created_at, updated_at`
+	last_config_hash, observed_config_hash, last_structural_hash, last_error,
+	last_cert_serial_hex, last_cert_expires_at,
+	created_at, updated_at`
 
 func scanNode(scanner pgx.Row) (*Node, error) {
 	var n Node
@@ -351,7 +369,9 @@ func scanNode(scanner pgx.Row) (*Node, error) {
 		&n.HostLabelBase,
 		&n.DNSProviderID, &n.DNSProviderMetaJSON,
 		&n.Enabled, &n.LastSeenAt, &n.LastCoreVersion,
-		&n.LastConfigHash, &n.ObservedConfigHash, &n.LastStructuralHash, &n.LastError, &n.CreatedAt, &n.UpdatedAt,
+		&n.LastConfigHash, &n.ObservedConfigHash, &n.LastStructuralHash, &n.LastError,
+		&n.LastCertSerialHex, &n.LastCertExpiresAt,
+		&n.CreatedAt, &n.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -369,6 +389,7 @@ func scanNode(scanner pgx.Row) (*Node, error) {
 	syncNodeCoreVersionFields(&n)
 	n.DetectedIPAt = utcPtrTime(n.DetectedIPAt)
 	n.LastSeenAt = utcPtrTime(n.LastSeenAt)
+	n.LastCertExpiresAt = utcPtrTime(n.LastCertExpiresAt)
 	n.CreatedAt = utcTime(n.CreatedAt)
 	n.UpdatedAt = utcTime(n.UpdatedAt)
 	return &n, nil
@@ -808,6 +829,53 @@ func (s *Store) UpdateNodeIPs(ctx context.Context, id int64, ipv4, ipv6 string) 
 		ipv4, ipv6, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node ips", err)
+	}
+	return requireAffected(tag)
+}
+
+// UpdateNodeCertMetadata records the normalized lowercase hex serial and expiry timestamp
+// of the latest mTLS certificate issued for or observed from node id.
+func (s *Store) UpdateNodeCertMetadata(ctx context.Context, id int64, serialHex string, expiresAt *time.Time) error {
+	if id <= 0 {
+		return fmt.Errorf("%w: node id is required", ErrInvalidInput)
+	}
+	normSerial, err := NormalizeCertSerialHex(serialHex)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE nodes
+		SET last_cert_serial_hex = $1,
+		    last_cert_expires_at = COALESCE($2, last_cert_expires_at),
+		    updated_at = $3
+		WHERE id = $4`,
+		normSerial, utcPtrTime(expiresAt), nowUTC(), id)
+	if err != nil {
+		return mapDBError("store: update node cert metadata", err)
+	}
+	return requireAffected(tag)
+}
+
+// UpdateNodeCertMetadataByName records the normalized lowercase hex serial and expiry timestamp
+// of the latest mTLS certificate for the node with the given name.
+func (s *Store) UpdateNodeCertMetadataByName(ctx context.Context, name, serialHex string, expiresAt *time.Time) error {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return fmt.Errorf("%w: node name is required", ErrInvalidInput)
+	}
+	normSerial, err := NormalizeCertSerialHex(serialHex)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE nodes
+		SET last_cert_serial_hex = $1,
+		    last_cert_expires_at = COALESCE($2, last_cert_expires_at),
+		    updated_at = $3
+		WHERE name = $4`,
+		normSerial, utcPtrTime(expiresAt), nowUTC(), trimmed)
+	if err != nil {
+		return mapDBError("store: update node cert metadata by name", err)
 	}
 	return requireAffected(tag)
 }

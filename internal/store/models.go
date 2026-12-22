@@ -119,6 +119,8 @@ type Node struct {
 	ObservedConfigHash   string
 	LastStructuralHash   string
 	LastError            string
+	LastCertSerialHex    string
+	LastCertExpiresAt    *time.Time
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
 }

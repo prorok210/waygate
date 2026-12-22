@@ -300,5 +300,66 @@ describe('provider.schema', () => {
         provider_id: 2,
       });
     });
+
+    it('requires resupplying secret credentials when base_url changes in edit schema', () => {
+      const cfWithSelectableBase: Schemas['ProviderDescriptorDTO'] = {
+        ...CLOUDFLARE_DESCRIPTOR,
+        fields: [
+          ...CLOUDFLARE_DESCRIPTOR.fields,
+          {
+            key: 'base_url',
+            label: 'API Base URL',
+            type: 'select',
+            required: false,
+            secret: false,
+            advanced: true,
+            placeholder: 'https://api.cloudflare.com',
+            options: ['https://api.cloudflare.com', 'https://cf-proxy.example.com'],
+          },
+        ],
+      };
+
+      const unchanged = createEditProviderFormSchema(cfWithSelectableBase, ['api_token'], {}).safeParse({
+        name: 'cf-primary',
+        configValues: { api_token: '', zone_id: 'zone-example-001', base_url: '' },
+      });
+      expect(unchanged.success).toBe(true);
+
+      const changedWithoutSecret = createEditProviderFormSchema(
+        cfWithSelectableBase,
+        ['api_token'],
+        {},
+      ).safeParse({
+        name: 'cf-primary',
+        configValues: {
+          api_token: '',
+          zone_id: 'zone-example-001',
+          base_url: 'https://cf-proxy.example.com',
+        },
+      });
+      expect(changedWithoutSecret.success).toBe(false);
+      if (!changedWithoutSecret.success) {
+        expect(changedWithoutSecret.error.issues).toEqual([
+          expect.objectContaining({
+            path: ['configValues', 'api_token'],
+            message: 'errTokenRequiredForEndpointChange:API Token',
+          }),
+        ]);
+      }
+
+      const changedWithSecret = createEditProviderFormSchema(
+        cfWithSelectableBase,
+        ['api_token'],
+        {},
+      ).safeParse({
+        name: 'cf-primary',
+        configValues: {
+          api_token: 'fresh-cf-token',
+          zone_id: 'zone-example-001',
+          base_url: 'https://cf-proxy.example.com',
+        },
+      });
+      expect(changedWithSecret.success).toBe(true);
+    });
   });
 });

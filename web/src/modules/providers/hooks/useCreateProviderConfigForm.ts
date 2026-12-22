@@ -19,6 +19,11 @@ import { useCreateProviderMutation, useTestProviderConfigMutation } from './useP
 export function translateProviderFormError(code: string, t: ReturnType<typeof useI18n>['t']): string {
   if (code === 'errNameRequired') return t('providers.errNameRequired');
   if (code === 'errKindRequired') return t('providers.errKindRequired');
+  if (code.startsWith('errTokenRequiredForEndpointChange:')) {
+    return t('providers.errTokenRequiredForEndpointChange', {
+      label: code.slice('errTokenRequiredForEndpointChange:'.length),
+    });
+  }
   if (code.startsWith('errFieldRequired:')) {
     return t('providers.errFieldRequired', { label: code.slice('errFieldRequired:'.length) });
   }
@@ -76,7 +81,11 @@ export function useCreateProviderConfigForm(options: {
         const parsed = createProviderConfigFormSchema(descriptor).safeParse(value);
         if (parsed.success) {
           setConfigErrors({});
-          return undefined;
+          const clearedFields: Record<string, undefined> = {};
+          for (const f of descriptor.fields) {
+            clearedFields[`configValues.${f.key}`] = undefined;
+          }
+          return { form: undefined, fields: clearedFields };
         }
 
         const fields: Record<string, string> = {};
@@ -156,6 +165,13 @@ export function useCreateProviderConfigForm(options: {
 
   const setConfigFieldValue = (key: string, val: string) => {
     form.setFieldValue('configValues', (prev) => ({ ...prev, [key]: val }));
+    const metaKey = `configValues.${key}` as never;
+    if (form.getFieldMeta(metaKey)) {
+      form.setFieldMeta(metaKey, (prev) => ({
+        ...prev,
+        errorMap: { ...prev.errorMap, onSubmit: undefined },
+      }));
+    }
     setApiError(null);
     setTestState(null);
     setConfigErrors((prev) => {

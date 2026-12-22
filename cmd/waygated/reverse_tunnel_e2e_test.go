@@ -437,6 +437,12 @@ func TestReverseTunnelEnrollmentAppliesPresetsAndHostIPDetectionE2E(t *testing.T
 	app, _, hc, csrf := setupE2EAppWithTunnel(t)
 	baseURL := "http://" + app.AdminAddr()
 
+	stepUpResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/auth/step-up", map[string]string{
+		"password": "SuperSecret123!",
+	})
+	defer func() { _ = stepUpResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, stepUpResp.StatusCode)
+
 	// 1. Create Cloudflare DNS provider.
 	dnsResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/providers", map[string]any{
 		"name":   "e2e-cloudflare",
@@ -683,4 +689,82 @@ func TestOnTunnelChangePreservesHostInterfaceDetectedIPs(t *testing.T) {
 	assert.Equal(t, "2001:db8::99", got.DetectedIPv6)
 	assert.Equal(t, "2001:db8::99", got.PublicIPv6)
 	assert.Equal(t, store.NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+}
+
+func TestReverseTunnelOfflineNodePKIRevokeUsesPersistedSerialE2E(t *testing.T) {
+	app, _, hc, csrf := setupE2EAppWithTunnel(t)
+	baseURL := "http://" + app.AdminAddr()
+
+	// Step-up is required for PKI revocation.
+	stepUpResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/auth/step-up", map[string]string{
+		"password": "SuperSecret123!",
+	})
+	defer func() { _ = stepUpResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, stepUpResp.StatusCode)
+
+	// 1. Enroll a reverse node without connecting its reverse tunnel (simulates offline node).
+	tok := createJoinTokenHelper(t, hc, csrf, baseURL, "rev-offline-revoke-01")
+	enrolled, err := tunnel.Enroll(context.Background(), tunnel.EnrollClientConfig{
+		ServerAddr:   "tls://" + app.TunnelAddr(),
+		Token:        tok.Token,
+		CASHA256:     tok.CASHA256,
+		AgentVersion: "1.2.0-e2e",
+	})
+	require.NoError(t, err)
+	require.Positive(t, enrolled.NodeID)
+
+	// 2. Detail API must surface the persisted certificate serial & expiry while offline.
+	detailResp := doAdminJSON(t, hc, csrf, http.MethodGet, baseURL+"/api/v1/nodes/"+strconv.FormatInt(enrolled.NodeID, 10)+"/detail", nil)
+	defer func() { _ = detailResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, detailResp.StatusCode)
+	var detail server.NodeDetailDTO
+	require.NoError(t, json.NewDecoder(detailResp.Body).Decode(&detail))
+	require.NotEmpty(t, detail.Node.LastCertSerialHex)
+	require.NotNil(t, detail.Node.LastCertExpiresAt)
+	require.NotNil(t, detail.MTLSCert)
+	assert.Equal(t, detail.Node.LastCertSerialHex, detail.MTLSCert.Serial)
+
+	// 3. Revoke with empty body while reverse node is offline — must resolve persisted serial cleanly.
+	revokeResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/nodes/"+strconv.FormatInt(enrolled.NodeID, 10)+"/pki/revoke", map[string]any{
+		"reason": "compromised_offline_test",
+	})
+	defer func() { _ = revokeResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, revokeResp.StatusCode)
+	var revoked server.RevokeNodePKIResponse
+	require.NoError(t, json.NewDecoder(revokeResp.Body).Decode(&revoked))
+	assert.Equal(t, detail.Node.LastCertSerialHex, revoked.SerialHex)
+	assert.Equal(t, 0, revoked.SessionsClosed)
+
+	// 4. Attempting to connect the reverse tunnel later with the revoked certificate must be rejected.
+	agentSrv, err := agent.NewServer(agent.ServerConfig{
+		TunnelOnly:   true,
+		Role:         "node",
+		AgentVersion: "1.2.0-e2e",
+		CoreManager:  agent.NewNoneCoreManager(),
+	})
+	require.NoError(t, err)
+	tClient, err := tunnel.NewClient(tunnel.ClientConfig{
+		ServerAddr: "tls://" + app.TunnelAddr(),
+		TLSProvider: func(serverName string) (*tls.Config, error) {
+			return pki.ClientTLSConfig(enrolled.CACertPEM, enrolled.NodeCertPEM, enrolled.NodeKeyPEM, serverName)
+		},
+		KeepAliveInterval: 5 * time.Second,
+		InitialBackoff:    50 * time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	clientCtx, clientCancel := context.WithCancel(context.Background())
+	clientDone := make(chan struct{})
+	go func() {
+		defer close(clientDone)
+		_ = tClient.Run(clientCtx, agentSrv.ServeTunnel)
+	}()
+	t.Cleanup(func() {
+		clientCancel()
+		<-clientDone
+	})
+
+	time.Sleep(300 * time.Millisecond)
+	info, ok := app.TunnelRegistry().GetSessionInfo(enrolled.NodeID)
+	assert.False(t, ok && info.Connected, "revoked offline node cert must be rejected when attempting to connect later")
 }

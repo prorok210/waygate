@@ -463,6 +463,9 @@ func (s *Server) routeNodesProbeAgent(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
+	if !s.checkProbeAgentRateLimit(w, ac.Admin.ID) {
+		return
+	}
 	var req probeAgentRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
 		handleDecodeError(w, err)

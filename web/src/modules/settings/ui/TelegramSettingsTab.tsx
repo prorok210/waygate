@@ -7,6 +7,7 @@ import {
   PillLabel,
   Plus,
   SecretInput,
+  Select,
   Skeleton,
   StatusBadge,
   TextInput,
@@ -92,19 +93,24 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
 
         <div
           className={
-            state.hasCustomApiBaseUrl ? 'grid grid-cols-1 gap-4 md:grid-cols-2' : 'grid grid-cols-1 gap-4'
+            state.hasSelectableApiBaseUrl || state.hasCustomApiBaseUrl
+              ? 'grid grid-cols-1 gap-4 md:grid-cols-2'
+              : 'grid grid-cols-1 gap-4'
           }
         >
           <div className="flex flex-col gap-2">
             <FormField
               id="telegram-bot-token"
               label={t('settings.telegram.botTokenLabel')}
-              optional={state.tokenConfigured && !state.clearToken}
+              required={state.requiresTokenForBaseUrlChange}
+              optional={state.tokenConfigured && !state.clearToken && !state.requiresTokenForBaseUrlChange}
               optionalLabel={t('common.optional')}
               helperText={
-                state.tokenConfigured
-                  ? t('settings.telegram.botTokenHelperConfigured')
-                  : t('settings.telegram.botTokenHelperMissing')
+                state.requiresTokenForBaseUrlChange
+                  ? t('settings.telegram.botTokenHelperUrlChanged')
+                  : state.tokenConfigured
+                    ? t('settings.telegram.botTokenHelperConfigured')
+                    : t('settings.telegram.botTokenHelperMissing')
               }
             >
               <SecretInput
@@ -117,9 +123,11 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
                 placeholder={
                   state.clearToken
                     ? t('settings.telegram.botTokenPlaceholderClearing')
-                    : state.tokenConfigured
-                      ? t('settings.telegram.botTokenPlaceholderConfigured')
-                      : t('settings.telegram.botTokenPlaceholderMissing')
+                    : state.requiresTokenForBaseUrlChange
+                      ? t('settings.telegram.botTokenPlaceholderMissing')
+                      : state.tokenConfigured
+                        ? t('settings.telegram.botTokenPlaceholderConfigured')
+                        : t('settings.telegram.botTokenPlaceholderMissing')
                 }
               />
             </FormField>
@@ -136,7 +144,28 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
             </label>
           </div>
 
-          {state.hasCustomApiBaseUrl ? (
+          {state.hasSelectableApiBaseUrl ? (
+            <FormField
+              id="telegram-api-base-url"
+              label={t('settings.telegram.apiBaseUrlLabel')}
+              helperText={t('settings.telegram.apiBaseUrlSelectHelper')}
+              error={state.apiBaseUrlError}
+            >
+              <Select
+                id="telegram-api-base-url"
+                name="api_base_url"
+                value={state.activeForm.api_base_url || 'https://api.telegram.org'}
+                hasError={Boolean(state.apiBaseUrlError)}
+                onChange={(event) => state.handleApiBaseUrlChange(event.target.value)}
+              >
+                {state.apiBaseUrlOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ) : state.hasCustomApiBaseUrl ? (
             <FormField
               id="telegram-api-base-url"
               label={t('settings.telegram.apiBaseUrlLabel')}

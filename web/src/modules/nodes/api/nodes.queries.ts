@@ -141,6 +141,13 @@ export const nodesApi = {
         params: { path: { id, certId } },
       }),
     ),
+  revokePkiCert: (id: number, body?: Schemas['RevokeNodePKIRequest']) =>
+    unwrapOpenApi(
+      openapiClient.POST('/api/v1/nodes/{id}/pki/revoke', {
+        params: { path: { id } },
+        body: body ?? {},
+      }),
+    ),
 };
 
 export const nodesQueries = {

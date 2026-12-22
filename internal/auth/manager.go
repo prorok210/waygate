@@ -483,20 +483,42 @@ func (m *Manager) HasActiveStepUp(sess store.Session) bool {
 // On success, when sessionID > 0 and the store supports step-up persistence, it records
 // a bounded grace window (default 10m) on the session and returns its UTC expiry timestamp.
 func (m *Manager) VerifyStepUp(ctx context.Context, sessionID, adminID int64, password, totpCode, action string) (time.Time, error) {
+	return m.VerifyStepUpWithIP(ctx, sessionID, adminID, password, totpCode, action, "")
+}
+
+// VerifyStepUpWithIP behaves like VerifyStepUp while attributing TOTP throttling and
+// backoff alert telemetry to clientIP.
+func (m *Manager) VerifyStepUpWithIP(ctx context.Context, sessionID, adminID int64, password, totpCode, action, clientIP string) (time.Time, error) {
 	if strings.TrimSpace(action) == "" {
 		action = "session.step_up"
 	}
-	verifiedAdmin, err := m.verifyStepUpPreLock(ctx, sessionID, adminID, password, totpCode, action)
+	verifiedAdmin, alertAdmin, alertDelay, err := m.verifyStepUpPreLock(ctx, sessionID, adminID, password, totpCode, action, clientIP)
+	if alertAdmin != nil && alertDelay > 0 {
+		m.notifyTOTPBackoff(ctx, alertAdmin, clientIP, alertDelay)
+	}
 	if err != nil {
 		return time.Time{}, err
 	}
 
+	expiresAt, alertAdmin, alertDelay, err := m.completeStepUpLocked(ctx, sessionID, verifiedAdmin, totpCode, action, clientIP)
+	if alertAdmin != nil && alertDelay > 0 {
+		m.notifyTOTPBackoff(ctx, alertAdmin, clientIP, alertDelay)
+	}
+	return expiresAt, err
+}
+
+func (m *Manager) completeStepUpLocked(
+	ctx context.Context,
+	sessionID int64,
+	verifiedAdmin *store.Admin,
+	totpCode, action, clientIP string,
+) (time.Time, *store.Admin, time.Duration, error) {
 	m.totpMu.Lock()
 	defer m.totpMu.Unlock()
 
-	currentAdmin, method, err := m.verifyStepUpLocked(ctx, sessionID, verifiedAdmin, totpCode, action)
+	currentAdmin, method, alertAdmin, alertDelay, err := m.verifyStepUpLocked(ctx, sessionID, verifiedAdmin, totpCode, action, clientIP)
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, alertAdmin, alertDelay, err
 	}
 
 	expiresAt := m.Now().Add(m.stepUpTTL)
@@ -504,9 +526,9 @@ func (m *Manager) VerifyStepUp(ctx context.Context, sessionID, adminID int64, pa
 		if suStore, ok := m.store.(sessionStepUpStore); ok {
 			if err := suStore.SetSessionStepUpExpiresAt(ctx, sessionID, currentAdmin.ID, expiresAt); err != nil {
 				if errors.Is(err, store.ErrNotFound) {
-					return time.Time{}, ErrUnauthenticated
+					return time.Time{}, nil, 0, ErrUnauthenticated
 				}
-				return time.Time{}, fmt.Errorf("auth: persist step-up window: %w", err)
+				return time.Time{}, nil, 0, fmt.Errorf("auth: persist step-up window: %w", err)
 			}
 		}
 		m.resetStepUpFailures(sessionID)
@@ -516,7 +538,36 @@ func (m *Manager) VerifyStepUp(ctx context.Context, sessionID, adminID int64, pa
 		"method": method,
 		"action": action,
 	})
-	return expiresAt, nil
+	return expiresAt, nil, 0, nil
+}
+
+func (m *Manager) checkTOTPBackoff(ctx context.Context, admin *store.Admin, clientIP string) error {
+	backoffKey := strconv.FormatInt(admin.ID, 10)
+	if allowed, retryAfter := m.totpBackoff.Check(backoffKey); !allowed {
+		_ = m.audit.Record(ctx, admin.Username, "auth.totp.throttled", "admin", backoffKey, map[string]any{
+			"client_ip":       clientIP,
+			"retry_after_sec": int(retryAfter.Seconds()),
+		})
+		return &TOTPBackoffError{RetryAfter: retryAfter}
+	}
+	return nil
+}
+
+func (m *Manager) recordTOTPBackoffFailure(ctx context.Context, admin *store.Admin, clientIP string) (*store.Admin, time.Duration) {
+	backoffKey := strconv.FormatInt(admin.ID, 10)
+	delay := m.totpBackoff.RecordFailure(backoffKey)
+	if delay <= 0 {
+		return nil, 0
+	}
+	_ = m.audit.Record(ctx, admin.Username, "auth.totp.backoff_triggered", "admin", backoffKey, map[string]any{
+		"client_ip":       clientIP,
+		"retry_after_sec": int(delay.Seconds()),
+	})
+	return admin, delay
+}
+
+func (m *Manager) resetTOTPBackoff(adminID int64) {
+	m.totpBackoff.Reset(strconv.FormatInt(adminID, 10))
 }
 
 func (m *Manager) recordStepUpFailure(ctx context.Context, sessionID int64, admin *store.Admin, reason, action string) error {
@@ -578,56 +629,63 @@ func (m *Manager) resetStepUpFailures(sessionID int64) {
 	m.stepUpFailMu.Unlock()
 }
 
-func (m *Manager) verifyStepUpPreLock(ctx context.Context, sessionID, adminID int64, password, totpCode, action string) (*store.Admin, error) {
+func (m *Manager) verifyStepUpPreLock(ctx context.Context, sessionID, adminID int64, password, totpCode, action, clientIP string) (*store.Admin, *store.Admin, time.Duration, error) {
 	admin, err := m.store.GetAdminByID(ctx, adminID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return nil, ErrUnauthenticated
+			return nil, nil, 0, ErrUnauthenticated
 		}
-		return nil, err
+		return nil, nil, 0, err
 	}
 	if admin.TOTPEnabled && m.cipher == nil {
-		return nil, ErrEncryptionRequired
+		return nil, nil, 0, ErrEncryptionRequired
 	}
 
 	pwdOK, err := verifyPasswordWithSem(ctx, password, admin.PasswordHash, m.hashSem, m.hashAcquireTimeout)
 	if err != nil && errors.Is(err, ErrAuthBusy) {
-		return nil, err
+		return nil, nil, 0, err
 	}
 	if err != nil || !pwdOK {
 		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_password", action); revErr != nil {
-			return nil, revErr
+			return nil, nil, 0, revErr
 		}
-		return nil, ErrInvalidCredentials
+		return nil, nil, 0, ErrInvalidCredentials
 	}
 	if admin.TOTPEnabled && strings.TrimSpace(totpCode) == "" {
-		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_code", action); revErr != nil {
-			return nil, revErr
+		if backoffErr := m.checkTOTPBackoff(ctx, admin, clientIP); backoffErr != nil {
+			return nil, nil, 0, backoffErr
 		}
-		return nil, ErrInvalidTOTPCode
+		alertAdmin, alertDelay := m.recordTOTPBackoffFailure(ctx, admin, clientIP)
+		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_code", action); revErr != nil {
+			return nil, alertAdmin, alertDelay, revErr
+		}
+		return nil, alertAdmin, alertDelay, ErrInvalidTOTPCode
 	}
-	return admin, nil
+	return admin, nil, 0, nil
 }
 
-func (m *Manager) verifyStepUpLocked(ctx context.Context, sessionID int64, verifiedAdmin *store.Admin, totpCode, action string) (*store.Admin, string, error) {
+func (m *Manager) verifyStepUpLocked(ctx context.Context, sessionID int64, verifiedAdmin *store.Admin, totpCode, action, clientIP string) (*store.Admin, string, *store.Admin, time.Duration, error) {
 	currentAdmin, err := m.store.GetAdminByID(ctx, verifiedAdmin.ID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return nil, "", ErrUnauthenticated
+			return nil, "", nil, 0, ErrUnauthenticated
 		}
-		return nil, "", err
+		return nil, "", nil, 0, err
 	}
 	if subtle.ConstantTimeCompare([]byte(currentAdmin.PasswordHash), []byte(verifiedAdmin.PasswordHash)) != 1 {
 		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, "invalid_password", action); revErr != nil {
-			return nil, "", revErr
+			return nil, "", nil, 0, revErr
 		}
-		return nil, "", ErrInvalidCredentials
+		return nil, "", nil, 0, ErrInvalidCredentials
 	}
 	if !currentAdmin.TOTPEnabled {
-		return currentAdmin, "password", nil
+		return currentAdmin, "password", nil, 0, nil
 	}
 	if m.cipher == nil {
-		return nil, "", ErrEncryptionRequired
+		return nil, "", nil, 0, ErrEncryptionRequired
+	}
+	if backoffErr := m.checkTOTPBackoff(ctx, currentAdmin, clientIP); backoffErr != nil {
+		return nil, "", nil, 0, backoffErr
 	}
 	secondFactor, verifyErr := m.verifySecondFactorLocked(ctx, currentAdmin, totpCode, m.Now())
 	if verifyErr != nil {
@@ -635,12 +693,14 @@ func (m *Manager) verifyStepUpLocked(ctx context.Context, sessionID int64, verif
 		if errors.Is(verifyErr, ErrTOTPReplay) {
 			reason = "totp_replayed"
 		}
+		alertAdmin, alertDelay := m.recordTOTPBackoffFailure(ctx, currentAdmin, clientIP)
 		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, reason, action); revErr != nil {
-			return nil, "", revErr
+			return nil, "", alertAdmin, alertDelay, revErr
 		}
-		return nil, "", verifyErr
+		return nil, "", alertAdmin, alertDelay, verifyErr
 	}
-	return currentAdmin, "password+" + secondFactor, nil
+	m.resetTOTPBackoff(currentAdmin.ID)
+	return currentAdmin, "password+" + secondFactor, nil, 0, nil
 }
 
 // Login validates credentials. If TOTP is disabled, it issues a full PostgreSQL session.
@@ -964,11 +1024,20 @@ func (m *Manager) RevokeOtherSessions(ctx context.Context, adminID, currentSessi
 // challenges and existing sessions, issues a fresh session + CSRF pair with sanitized userAgent,
 // and records a secret-free audit entry.
 func (m *Manager) ChangePassword(ctx context.Context, adminID int64, currentPassword, newPassword, totpCode, userAgent string) (*LoginResult, error) {
+	return m.ChangePasswordForSession(ctx, 0, adminID, currentPassword, newPassword, totpCode, userAgent, "")
+}
+
+// ChangePasswordForSession behaves like ChangePassword while enforcing per-session step-up
+// failure revocation and per-account TOTP backoff attributed to clientIP.
+func (m *Manager) ChangePasswordForSession(ctx context.Context, sessionID, adminID int64, currentPassword, newPassword, totpCode, userAgent, clientIP string) (*LoginResult, error) {
 	if err := ValidatePasswordStrength(newPassword); err != nil {
 		return nil, err
 	}
 
-	admin, err := m.verifyChangePasswordPreLock(ctx, adminID, currentPassword, totpCode)
+	admin, alertAdmin, alertDelay, err := m.verifyChangePasswordPreLock(ctx, sessionID, adminID, currentPassword, totpCode, clientIP)
+	if alertAdmin != nil && alertDelay > 0 {
+		m.notifyTOTPBackoff(ctx, alertAdmin, clientIP, alertDelay)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -980,26 +1049,40 @@ func (m *Manager) ChangePassword(ctx context.Context, adminID int64, currentPass
 		return nil, err
 	}
 
+	freshSession, alertAdmin, alertDelay, err := m.completeChangePasswordLocked(ctx, sessionID, admin, newHash, totpCode, userAgent, clientIP)
+	if alertAdmin != nil && alertDelay > 0 {
+		m.notifyTOTPBackoff(ctx, alertAdmin, clientIP, alertDelay)
+	}
+	return freshSession, err
+}
+
+func (m *Manager) completeChangePasswordLocked(
+	ctx context.Context,
+	sessionID int64,
+	admin *store.Admin,
+	newHash, totpCode, userAgent, clientIP string,
+) (*LoginResult, *store.Admin, time.Duration, error) {
 	m.totpMu.Lock()
 	defer m.totpMu.Unlock()
 
-	currentAdmin, method, err := m.verifyChangePasswordLocked(ctx, admin, totpCode)
+	currentAdmin, method, alertAdmin, alertDelay, err := m.verifyChangePasswordLocked(ctx, sessionID, admin, totpCode, clientIP)
 	if err != nil {
-		return nil, err
+		return nil, alertAdmin, alertDelay, err
 	}
 
 	newSess, freshSession, err := m.prepareSession(currentAdmin, userAgent)
 	if err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
 	if err := m.persistPasswordRotationLocked(ctx, currentAdmin.ID, newHash, newSess); err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
+	m.resetStepUpFailures(sessionID)
 
 	_ = m.audit.Record(ctx, currentAdmin.Username, "auth.password.change", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
 		"method": method,
 	})
-	return freshSession, nil
+	return freshSession, nil, 0, nil
 }
 
 func (m *Manager) recordPasswordChangeFailure(ctx context.Context, admin *store.Admin, reason string) {
@@ -1008,52 +1091,77 @@ func (m *Manager) recordPasswordChangeFailure(ctx context.Context, admin *store.
 	})
 }
 
-func (m *Manager) verifyChangePasswordPreLock(ctx context.Context, adminID int64, currentPassword, totpCode string) (*store.Admin, error) {
+func (m *Manager) verifyChangePasswordPreLock(ctx context.Context, sessionID, adminID int64, currentPassword, totpCode, clientIP string) (*store.Admin, *store.Admin, time.Duration, error) {
 	admin, err := m.store.GetAdminByID(ctx, adminID)
 	if err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
 	if admin.TOTPEnabled && m.cipher == nil {
-		return nil, ErrEncryptionRequired
+		return nil, nil, 0, ErrEncryptionRequired
 	}
 
 	pwdOK, err := verifyPasswordWithSem(ctx, currentPassword, admin.PasswordHash, m.hashSem, m.hashAcquireTimeout)
 	if err != nil && errors.Is(err, ErrAuthBusy) {
-		return nil, err
+		return nil, nil, 0, err
 	}
 	if err != nil || !pwdOK {
 		m.recordPasswordChangeFailure(ctx, admin, "invalid_password")
-		return nil, ErrInvalidCredentials
+		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_password", "auth.password.change"); revErr != nil {
+			return nil, nil, 0, revErr
+		}
+		return nil, nil, 0, ErrInvalidCredentials
 	}
 	if admin.TOTPEnabled && strings.TrimSpace(totpCode) == "" {
+		if backoffErr := m.checkTOTPBackoff(ctx, admin, clientIP); backoffErr != nil {
+			return nil, nil, 0, backoffErr
+		}
 		m.recordPasswordChangeFailure(ctx, admin, "invalid_code")
-		return nil, ErrInvalidTOTPCode
+		alertAdmin, alertDelay := m.recordTOTPBackoffFailure(ctx, admin, clientIP)
+		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_code", "auth.password.change"); revErr != nil {
+			return nil, alertAdmin, alertDelay, revErr
+		}
+		return nil, alertAdmin, alertDelay, ErrInvalidTOTPCode
 	}
-	return admin, nil
+	return admin, nil, 0, nil
 }
 
-func (m *Manager) verifyChangePasswordLocked(ctx context.Context, verifiedAdmin *store.Admin, totpCode string) (*store.Admin, string, error) {
+func (m *Manager) verifyChangePasswordLocked(ctx context.Context, sessionID int64, verifiedAdmin *store.Admin, totpCode, clientIP string) (*store.Admin, string, *store.Admin, time.Duration, error) {
 	currentAdmin, err := m.store.GetAdminByID(ctx, verifiedAdmin.ID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, 0, err
 	}
 	if subtle.ConstantTimeCompare([]byte(currentAdmin.PasswordHash), []byte(verifiedAdmin.PasswordHash)) != 1 {
 		m.recordPasswordChangeFailure(ctx, currentAdmin, "invalid_password")
-		return nil, "", ErrInvalidCredentials
+		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, "invalid_password", "auth.password.change"); revErr != nil {
+			return nil, "", nil, 0, revErr
+		}
+		return nil, "", nil, 0, ErrInvalidCredentials
 	}
 
 	if !currentAdmin.TOTPEnabled {
-		return currentAdmin, "password", nil
+		return currentAdmin, "password", nil, 0, nil
 	}
 	if m.cipher == nil {
-		return nil, "", ErrEncryptionRequired
+		return nil, "", nil, 0, ErrEncryptionRequired
+	}
+	if backoffErr := m.checkTOTPBackoff(ctx, currentAdmin, clientIP); backoffErr != nil {
+		return nil, "", nil, 0, backoffErr
 	}
 	secondFactor, verifyErr := m.verifySecondFactorLocked(ctx, currentAdmin, totpCode, m.Now())
 	if verifyErr != nil {
-		m.recordPasswordChangeFailure(ctx, currentAdmin, "invalid_code")
-		return nil, "", verifyErr
+		reason := "invalid_code"
+		if errors.Is(verifyErr, ErrTOTPReplay) {
+			reason = "totp_replayed"
+		}
+		m.recordPasswordChangeFailure(ctx, currentAdmin, reason)
+		alertAdmin, alertDelay := m.recordTOTPBackoffFailure(ctx, currentAdmin, clientIP)
+		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, reason, "auth.password.change"); revErr != nil {
+			return nil, "", alertAdmin, alertDelay, revErr
+		}
+		return nil, "", alertAdmin, alertDelay, verifyErr
 	}
-	return currentAdmin, "password+" + secondFactor, nil
+	m.resetTOTPBackoff(currentAdmin.ID)
+	return currentAdmin, "password+" + secondFactor, nil, 0, nil
 }
 
 func (m *Manager) persistPasswordRotationLocked(ctx context.Context, adminID int64, newHash string, newSess *store.Session) error {
@@ -1231,7 +1339,7 @@ func (m *Manager) persistEnableTOTPLocked(
 // DisableTOTP verifies the admin's current password AND a valid live TOTP or recovery code,
 // clears the TOTP secret and recovery hashes, and revokes all existing sessions for that admin.
 func (m *Manager) DisableTOTP(ctx context.Context, adminID int64, currentPassword, code string) error {
-	_, err := m.disableTOTP(ctx, adminID, currentPassword, code, false, "")
+	_, err := m.disableTOTP(ctx, 0, adminID, currentPassword, code, false, "", "")
 	return err
 }
 
@@ -1244,21 +1352,42 @@ func (m *Manager) DisableTOTPAndRotateSession(ctx context.Context, adminID int64
 // DisableTOTPAndRotateSessionWithUserAgent behaves like DisableTOTPAndRotateSession while
 // persisting a sanitized User-Agent on the freshly issued session.
 func (m *Manager) DisableTOTPAndRotateSessionWithUserAgent(ctx context.Context, adminID int64, currentPassword, code, userAgent string) (*LoginResult, error) {
-	return m.disableTOTP(ctx, adminID, currentPassword, code, true, userAgent)
+	return m.disableTOTP(ctx, 0, adminID, currentPassword, code, true, userAgent, "")
 }
 
-func (m *Manager) disableTOTP(ctx context.Context, adminID int64, currentPassword, code string, rotateSession bool, userAgent string) (*LoginResult, error) {
-	admin, err := m.verifyDisableTOTPPreLock(ctx, adminID, currentPassword)
+// DisableTOTPAndRotateSessionForSession behaves like DisableTOTPAndRotateSessionWithUserAgent
+// while enforcing per-session step-up failure revocation and per-account TOTP backoff.
+func (m *Manager) DisableTOTPAndRotateSessionForSession(ctx context.Context, sessionID, adminID int64, currentPassword, code, userAgent, clientIP string) (*LoginResult, error) {
+	return m.disableTOTP(ctx, sessionID, adminID, currentPassword, code, true, userAgent, clientIP)
+}
+
+func (m *Manager) disableTOTP(ctx context.Context, sessionID, adminID int64, currentPassword, code string, rotateSession bool, userAgent, clientIP string) (*LoginResult, error) {
+	admin, err := m.verifyDisableTOTPPreLock(ctx, sessionID, adminID, currentPassword)
 	if err != nil {
 		return nil, err
 	}
 
+	freshSession, alertAdmin, alertDelay, err := m.completeDisableTOTPLocked(ctx, sessionID, admin, code, rotateSession, userAgent, clientIP)
+	if alertAdmin != nil && alertDelay > 0 {
+		m.notifyTOTPBackoff(ctx, alertAdmin, clientIP, alertDelay)
+	}
+	return freshSession, err
+}
+
+func (m *Manager) completeDisableTOTPLocked(
+	ctx context.Context,
+	sessionID int64,
+	admin *store.Admin,
+	code string,
+	rotateSession bool,
+	userAgent, clientIP string,
+) (*LoginResult, *store.Admin, time.Duration, error) {
 	m.totpMu.Lock()
 	defer m.totpMu.Unlock()
 
-	currentAdmin, method, err := m.verifyDisableTOTPLocked(ctx, admin, code)
+	currentAdmin, method, alertAdmin, alertDelay, err := m.verifyDisableTOTPLocked(ctx, sessionID, admin, code, clientIP)
 	if err != nil {
-		return nil, err
+		return nil, alertAdmin, alertDelay, err
 	}
 
 	currentAdmin.TOTPEnabled = false
@@ -1269,20 +1398,21 @@ func (m *Manager) disableTOTP(ctx context.Context, adminID int64, currentPasswor
 	if rotateSession {
 		newSess, freshSession, err = m.prepareSession(currentAdmin, userAgent)
 		if err != nil {
-			return nil, err
+			return nil, nil, 0, err
 		}
 	}
 
 	revoked, err := m.persistDisableTOTPLocked(ctx, currentAdmin.ID, newSess)
 	if err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
+	m.resetStepUpFailures(sessionID)
 
 	_ = m.audit.Record(ctx, currentAdmin.Username, "auth.totp.disable", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
 		"method":           method,
 		"sessions_revoked": revoked,
 	})
-	return freshSession, nil
+	return freshSession, nil, 0, nil
 }
 
 func (m *Manager) persistDisableTOTPLocked(ctx context.Context, adminID int64, newSess *store.Session) (int64, error) {
@@ -1313,7 +1443,7 @@ func (m *Manager) persistDisableTOTPLocked(ctx context.Context, adminID int64, n
 	return revoked, nil
 }
 
-func (m *Manager) verifyDisableTOTPPreLock(ctx context.Context, adminID int64, currentPassword string) (*store.Admin, error) {
+func (m *Manager) verifyDisableTOTPPreLock(ctx context.Context, sessionID, adminID int64, currentPassword string) (*store.Admin, error) {
 	if m.cipher == nil {
 		return nil, ErrEncryptionRequired
 	}
@@ -1335,33 +1465,51 @@ func (m *Manager) verifyDisableTOTPPreLock(ctx context.Context, adminID int64, c
 		_ = m.audit.Record(ctx, admin.Username, "auth.totp.disable.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
 			"reason": "invalid_password",
 		})
+		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_password", "auth.totp.disable"); revErr != nil {
+			return nil, revErr
+		}
 		return nil, ErrInvalidCredentials
 	}
 	return admin, nil
 }
 
-func (m *Manager) verifyDisableTOTPLocked(ctx context.Context, verifiedAdmin *store.Admin, code string) (*store.Admin, string, error) {
+func (m *Manager) verifyDisableTOTPLocked(ctx context.Context, sessionID int64, verifiedAdmin *store.Admin, code, clientIP string) (*store.Admin, string, *store.Admin, time.Duration, error) {
 	currentAdmin, err := m.store.GetAdminByID(ctx, verifiedAdmin.ID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, 0, err
 	}
 	if !currentAdmin.TOTPEnabled {
-		return nil, "", ErrTOTPNotEnabled
+		return nil, "", nil, 0, ErrTOTPNotEnabled
 	}
 	if subtle.ConstantTimeCompare([]byte(currentAdmin.PasswordHash), []byte(verifiedAdmin.PasswordHash)) != 1 {
 		_ = m.audit.Record(ctx, currentAdmin.Username, "auth.totp.disable.failed", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
 			"reason": "invalid_password",
 		})
-		return nil, "", ErrInvalidCredentials
+		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, "invalid_password", "auth.totp.disable"); revErr != nil {
+			return nil, "", nil, 0, revErr
+		}
+		return nil, "", nil, 0, ErrInvalidCredentials
+	}
+	if backoffErr := m.checkTOTPBackoff(ctx, currentAdmin, clientIP); backoffErr != nil {
+		return nil, "", nil, 0, backoffErr
 	}
 	method, err := m.verifySecondFactorLocked(ctx, currentAdmin, code, m.Now())
 	if err != nil {
+		reason := "invalid_code"
+		if errors.Is(err, ErrTOTPReplay) {
+			reason = "totp_replayed"
+		}
 		_ = m.audit.Record(ctx, currentAdmin.Username, "auth.totp.disable.failed", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
-			"reason": "invalid_code",
+			"reason": reason,
 		})
-		return nil, "", err
+		alertAdmin, alertDelay := m.recordTOTPBackoffFailure(ctx, currentAdmin, clientIP)
+		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, reason, "auth.totp.disable"); revErr != nil {
+			return nil, "", alertAdmin, alertDelay, revErr
+		}
+		return nil, "", alertAdmin, alertDelay, err
 	}
-	return currentAdmin, method, nil
+	m.resetTOTPBackoff(currentAdmin.ID)
+	return currentAdmin, method, nil, 0, nil
 }
 
 // verifySecondFactorLocked checks a live TOTP code (with persistent replay guard)

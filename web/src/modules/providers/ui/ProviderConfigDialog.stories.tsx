@@ -122,3 +122,37 @@ export const EditCatalogLoadError = meta.story({
     await expect(within(dialog).getByRole('button', { name: 'Retry' })).toBeVisible();
   },
 });
+
+export const EditCloudflareAllowedCustomOrigins = meta.story({
+  args: {
+    mode: 'edit',
+    open: true,
+    provider: CF_PROVIDER,
+    descriptor: {
+      ...CF_DESC,
+      fields: CF_DESC.fields.map((field) =>
+        field.key === 'base_url'
+          ? {
+              ...field,
+              type: 'select' as const,
+              placeholder: 'https://api.cloudflare.com',
+              options: ['https://api.cloudflare.com', 'https://cf-proxy.example.com'],
+            }
+          : field,
+      ),
+    },
+    boundNodes: MOCK_NODES.slice(0, 1),
+    onOpenChange: fn(),
+    onUpdated: fn(),
+  },
+  play: async ({ userEvent }) => {
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Advanced/i }));
+    const baseUrlSelect = await within(dialog).findByLabelText(/API Base URL/i);
+    await userEvent.click(baseUrlSelect);
+    await userEvent.click(await screen.findByRole('option', { name: /https:\/\/cf-proxy\.example\.com/i }));
+    await expect(
+      await within(dialog).findByText(/Changing the API base URL requires re-entering this credential/i),
+    ).toBeVisible();
+  },
+});

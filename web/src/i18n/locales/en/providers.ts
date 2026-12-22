@@ -62,6 +62,9 @@ export const providersEn = {
   keepSecretHint: 'Leave empty to keep the current secret',
   customEndpointReadOnlyHint:
     'Custom API endpoint is read-only in the UI to prevent redirecting stored credentials. Reconfigure via the Admin API with a fresh credential if needed.',
+  customEndpointSelectHint:
+    'Choose the official endpoint or an operator-approved proxy from allowed_custom_api_origins. Changing the endpoint requires re-entering credentials and step-up verification.',
+  secretRequiredForEndpointChange: 'Changing the API base URL requires re-entering this credential.',
   secretConfiguredBadge: 'Configured',
   capManageDns: 'Manage DNS',
   capManageDnsHelp: 'Automatically updates A/AAAA DNS records when a node’s public IP address changes.',
@@ -73,6 +76,7 @@ export const providersEn = {
   errNameRequired: 'Provider name is required.',
   errKindRequired: 'Provider kind is required.',
   errFieldRequired: '{{label}} is required.',
+  errTokenRequiredForEndpointChange: 'Re-enter {{label}} when changing the API base URL.',
   toastCreated: 'Provider {{name}} created',
   toastCreatedDesc: '{{kind}} · {{count}} keys stored encrypted at rest.',
   toastUpdated: 'Provider {{name}} updated',

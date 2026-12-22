@@ -931,6 +931,7 @@ func TestMetricsAlertsGatewaysAndIPManagementAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/gateways/"+gwIDStr, nil, sess).Code)
 
 	// 4. Providers: fail-closed ipmgmt validation rejects SSRF base_url, CR/LF token, traversal, and unknown keys.
+	env.stepUp(t, sess)
 	badTokenSecret := "tok-secret\r\nX-Injected: 1"
 	for _, badProv := range []map[string]any{
 		{"name": "cf-ssrf-meta", "kind": "cloudflare", "config": map[string]string{"api_token": "validtok123", "zone_id": "zone001", "base_url": "https://169.254.169.254"}},
@@ -3377,6 +3378,7 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPatch, "/api/v1/gateways/99999", map[string]any{"name": "Missing"}, sess).Code)
 
 	// 3. ProviderDTO.category, public_config, removed VM kinds rejection, and GET /api/v1/providers?category=dns.
+	env.stepUp(t, sess)
 	for _, removedKind := range []string{"manual", "hetzner", "sprintbox", "webdock"} {
 		require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 			"name": "vm-" + removedKind,
@@ -3407,6 +3409,7 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	require.Len(t, admList.Items, 1)
 	primaryAdminID := strconv.FormatInt(admList.Items[0].ID, 10)
 	// Step-up required before admin mutations; once verified, 10m grace window covers consecutive calls.
+	sess = env.fastLogin(t)
 	require.Equal(t, http.StatusForbidden, env.doReq(http.MethodDelete, "/api/v1/admins/"+primaryAdminID, nil, sess).Code)
 	env.stepUp(t, sess)
 	// Self-delete returns 409 conflict.
@@ -3684,6 +3687,7 @@ func TestProvidersCatalogFlow(t *testing.T) {
 	assert.Equal(t, "cloudflare", dnsCat.Items[0].Kind)
 
 	// Unknown or removed kinds fail closed with 400.
+	env.stepUp(t, sess)
 	for _, kind := range []string{"hetzner", "sprintbox", "webdock", "manual", "no-such-plugin"} {
 		unknownRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 			"name": "unknown-prov-" + kind,
@@ -5047,6 +5051,7 @@ func TestProviderPatchAndConnectionTest(t *testing.T) {
 func testProviderPatchValidationAndErrors(t *testing.T) {
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	// Seed a Cloudflare provider and a second Cloudflare provider for conflict tests.
 	cfRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
@@ -5121,6 +5126,7 @@ func testProviderPatchSecretPreservationAndAudit(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	secretOne := "cf-secret-alpha-001"
 	secretTwo := "cf-secret-beta-002"
@@ -5235,6 +5241,7 @@ func testProviderTestEndpointsAndScrubbing(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	// Candidate tests for Cloudflare DNS.
 	assertCandidateTest := func(body map[string]any, wantOK bool, hintSubstr string, secrets ...string) {
@@ -5342,6 +5349,7 @@ func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
 	reg := ipmgmt.NewRegistry()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.ProviderCatalog = reg
+		cfg.AllowedCustomAPIOrigins = []string{"https://cf.example.com"}
 		cfg.ProviderResolver = testHTTPProviderResolver{
 			cipher:  cfg.Cipher,
 			catalog: reg,
@@ -5350,6 +5358,7 @@ func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	// 1. Create trims values and omits empty optional keys from configured_keys, while rejecting unknown empty keys.
 	cfToken := "cf-test-tok"
@@ -5596,6 +5605,7 @@ func TestProviderTestLegacyTrimmedSecretAndPathScrubbing(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	rawCfg, err := json.Marshal(map[string]string{
 		"api_token": paddedTok,
@@ -5705,6 +5715,7 @@ func TestProviderAutoNameSequence(t *testing.T) {
 	const cfTok = "cf-zones-tok"
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	firstRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"kind":   "cloudflare",
@@ -5761,6 +5772,7 @@ func TestProviderListZones(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	savedRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"kind":   "cloudflare",
@@ -5824,6 +5836,7 @@ func TestProviderConnectionStatusPersistenceAndReset(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	createRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name":   "cf-persist",

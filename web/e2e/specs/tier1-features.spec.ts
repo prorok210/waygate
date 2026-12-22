@@ -2,6 +2,7 @@ import type { ConsoleMessage, Page } from '@playwright/test';
 import type { Schemas } from '../../src/api/types';
 import {
   confirmStepUpDialog,
+  confirmStepUpDialogIfPrompted,
   expectToast,
   generateTotpCode,
   resetRuntimeSettings,
@@ -75,8 +76,13 @@ function attachPageErrorGuards(page: Page, options: ErrorGuardOptions = {}): () 
       text === 'Failed to load resource: the server responded with a status of 403 (Forbidden)' &&
       (msg.location().url.endsWith('/api/v1/auth/totp/setup') ||
         msg.location().url.endsWith('/api/v1/admins') ||
+        msg.location().url.endsWith('/api/v1/providers') ||
+        /\/api\/v1\/providers\/\d+$/.test(msg.location().url) ||
+        msg.location().url.endsWith('/api/v1/providers/test') ||
+        msg.location().url.endsWith('/api/v1/settings/telegram') ||
+        msg.location().url.endsWith('/api/v1/settings/subscription-page') ||
         msg.location().url.endsWith('/config/reveal-secrets') ||
-        /\/api\/v1\/nodes\/\d+\/config$/.test(msg.location().url))
+        /\/api\/v1\/nodes\/\d+\/(?:config|core\/install|pki\/revoke)$/.test(msg.location().url))
     ) {
       return;
     }
@@ -1437,7 +1443,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       api,
       harness,
     }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
+      const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/providers`);
@@ -1460,6 +1466,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       // Leave name empty -> backend auto-generates cloudflare-1 and stays on /settings?tab=dns
       await dialog.locator('#provider-field-api_token').fill('synthetic-cf-auto-secret');
       await dialog.getByRole('button', { name: 'Create Provider' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
       await expect(dialog).toBeHidden();
       await expect(page).toHaveURL(/\/settings\?tab=dns$/);
 
@@ -1478,7 +1485,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       api,
       harness,
     }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
+      const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
       const existingProv = await apiSeed.createProvider(api, { name: 'cf-existing-1', kind: 'cloudflare' });
       await attachAuthenticatedSession(page, api);
 
@@ -1507,6 +1514,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         '00000000000000000000000000000001',
       );
       await dialog.getByRole('button', { name: 'Create Provider' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
       await expect(dialog).toBeHidden();
       await expect(page).toHaveURL(/\/settings\?tab=dns$/);
 
@@ -1526,7 +1534,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       api,
       harness,
     }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
+      const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
       const secretVal = 'synthetic-secret-value-not-leaked';
       const prov = await apiSeed.createProvider(api, {
         name: uniqueSuffix('cf-keys'),
@@ -1549,6 +1557,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await row.getByRole('button', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Provider' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
       await expect(table.getByText(prov.name)).toHaveCount(0);
       assertNoErrors();
     });
@@ -1558,7 +1567,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       api,
       harness,
     }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
+      const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
       const originalSecret = 'synthetic-cf-preserve-secret-e2e';
       const prov = await apiSeed.createProvider(api, {
         name: uniqueSuffix('cf-edit'),
@@ -1609,6 +1618,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       );
       await expect(editDialog.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
       await editDialog.getByRole('button', { name: 'Save Changes' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
 
       const editedRow = page.locator('tr', { hasText: editedName });
       await expect(editedRow).toBeVisible();
@@ -1635,12 +1645,15 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S13.7 redirects legacy /providers/new to Settings -> DNS, configures Cloudflare with optional sequential name and zone picker, and updates zone without re-entering token', async ({
+    test('S13.7 redirects legacy /providers/new to Settings -> DNS, configures Cloudflare with optional sequential name and zone picker, rejects un-allowlisted custom base_url by default, and updates zone without re-entering token', async ({
       page,
       api,
       harness,
     }) => {
-      const assertNoErrors = attachPageErrorGuards(page, { allowProviderTest400: true });
+      const assertNoErrors = attachPageErrorGuards(page, {
+        allowProviderTest400: true,
+        allowStepUp403: true,
+      });
       await attachAuthenticatedSession(page, api);
 
       await page.route('**/api/v1/providers/zones', async (route) => {
@@ -1677,11 +1690,15 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       // Leave name empty -> backend generates cloudflare-1 and stays on /settings?tab=dns
       await createDialog.getByRole('button', { name: 'Create Provider' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
       await expect(createDialog).toBeHidden();
       await expect(page).toHaveURL(/\/settings\?tab=dns$/);
 
-      // Also seed a provider with custom base_url via Admin API so we verify EditProviderDrawer shows it read-only.
-      const customProv = await api.post<Schemas['ProviderDTO']>('/api/v1/providers', {
+      // Default allowlist rejects arbitrary custom base_url fail-closed with 400.
+      const steppedApi = new ApiTestClient(harness.baseURL);
+      await loginViaAPI(steppedApi, harness.adminUsername, harness.adminPassword);
+      await stepUpViaAPI(steppedApi, harness.adminPassword);
+      const blockedCustom = await steppedApi.requestRaw('POST', '/api/v1/providers', {
         name: 'cloudflare-custom-url',
         kind: 'cloudflare',
         config: {
@@ -1690,19 +1707,16 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
           base_url: 'https://cf.example.com/client/v4',
         },
       });
-      await page.reload();
+      expect(blockedCustom.status).toBe(400);
 
-      const cfRow = page.locator('tr', { hasText: customProv.name });
+      const cfRow = page.locator('tr', { hasText: 'cloudflare-1' });
       await expect(cfRow).toBeVisible();
-      await cfRow.getByText(customProv.name).click();
+      await cfRow.getByText('cloudflare-1').click();
 
       const editDialog = page.getByRole('dialog');
       await expect(editDialog.getByTestId('saved-secret-api_token')).toBeVisible();
       await expect(editDialog.locator('input[type="password"]')).toHaveCount(0);
-      await expect(editDialog.locator('#edit-provider-field-base_url')).toHaveValue(
-        'https://cf.example.com/client/v4',
-      );
-      await expect(editDialog.locator('#edit-provider-field-base_url')).toHaveAttribute('readonly', '');
+      await expect(editDialog.locator('#edit-provider-field-base_url')).toHaveCount(0);
       await expect(editDialog.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
 
       // Explicit Replace button mounts input with autocomplete="new-password" and visible secondary Cancel removes it cleanly.
@@ -1716,19 +1730,19 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await cancelBtn.click();
       await expect(editDialog.locator('input[type="password"]')).toHaveCount(0);
 
-      // Update ONLY zone_id from dropdown without entering api_token -> preserves both api_token and read-only base_url.
+      // Update ONLY zone_id from dropdown without entering api_token -> preserves stored api_token cleanly.
       await expect(editDialog.locator('#edit-provider-field-zone_id')).toBeEnabled();
       await selectRadixOption(page, editDialog.locator('#edit-provider-field-zone_id'), 'zone-updated-002');
       await expect(editDialog.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
       await editDialog.getByRole('button', { name: 'Save Changes' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
       await expect(editDialog).toBeHidden();
 
       const listResp = await api.get<{ items: Schemas['ProviderDTO'][] }>('/api/v1/providers');
-      const saved = listResp.items.find((p) => p.name === customProv.name);
+      const saved = listResp.items.find((p) => p.name === 'cloudflare-1');
       expect(saved).toBeDefined();
-      expect(saved?.configured_keys).toEqual(['api_token', 'base_url', 'zone_id']);
+      expect(saved?.configured_keys).toEqual(['api_token', 'zone_id']);
       expect(saved?.public_config).toEqual({
-        base_url: 'https://cf.example.com/client/v4',
         zone_id: 'zone-updated-002',
       });
       expect(await page.content()).not.toContain(cfSecret);
@@ -3603,12 +3617,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S17.4 Telegram Bot tab hides editable API base URL by default, saves chat IDs, and shows pre-configured custom API base URL read-only', async ({
+    test('S17.4 Telegram Bot tab hides editable API base URL by default, saves chat IDs with step-up, and rejects un-allowlisted custom API base URL fail-closed', async ({
       page,
       api,
       harness,
     }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
+      const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/settings?tab=telegram`);
@@ -3618,18 +3632,20 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByLabel('Configured chat IDs').getByText('-1001234567890')).toBeVisible();
 
       await page.getByRole('button', { name: 'Save Telegram Settings' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
       await expectToast(page, 'Telegram settings saved');
 
-      // Seed custom api_base_url with a fresh bot_token via Admin API -> UI renders it read-only.
-      await api.put('/api/v1/settings/telegram', {
+      // Default allowlist rejects arbitrary custom api_base_url fail-closed with 400.
+      const steppedApi = new ApiTestClient(harness.baseURL);
+      await loginViaAPI(steppedApi, harness.adminUsername, harness.adminPassword);
+      await stepUpViaAPI(steppedApi, harness.adminPassword);
+      const blockedCustom = await steppedApi.requestRaw('PUT', '/api/v1/settings/telegram', {
         enabled: false,
         bot_token: '123456:SYNTHETIC_CUSTOM_ENDPOINT_TOKEN',
         allowed_chat_ids: [-1001234567890],
         api_base_url: 'https://telegram.example.com',
       });
-      await page.reload();
-      await expect(page.locator('#telegram-api-base-url')).toHaveValue('https://telegram.example.com');
-      await expect(page.locator('#telegram-api-base-url')).toHaveAttribute('readonly', '');
+      expect(blockedCustom.status).toBe(400);
       assertNoErrors();
     });
 

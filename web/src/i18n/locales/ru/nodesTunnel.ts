@@ -1,3 +1,41 @@
+export const nodesMtlsRu = {
+  valid: 'mTLS валиден',
+  validDays: 'mTLS валиден · {{days}}д',
+  expiringSoon: 'mTLS скоро истекает',
+  expiringDays: 'mTLS истекает · {{days}}д',
+  expired: 'mTLS истёк',
+  unavailable: 'mTLS недоступен',
+  revokeButton: 'Отозвать сертификат',
+  revokeDialogTitle: 'Отозвать mTLS-сертификат узла {{name}}?',
+  revokeDialogSubtitle:
+    'Немедленно отзывает сертификат узла, разрывает активный обратный туннель и блокирует переподключение до повторной привязки.',
+  revokeWarning:
+    'После отзыва узел потеряет связь с панелью управления до выпуска нового сертификата или повторного подключения агента.',
+  revokeNodeLabel: 'Узел',
+  revokeSerialLabel: 'Серийный номер (hex)',
+  revokeSerialUnknown: 'Не записан — введите вручную ниже',
+  revokeExpiresLabel: 'Действует до',
+  revokeManualSerialLabel: 'Серийный номер сертификата (hex)',
+  revokeManualSerialPlaceholder: 'например, 04a1b201',
+  revokeManualSerialHint:
+    'Активный туннель или сохранённый серийный номер не найден. Укажите hex-серийник сертификата вручную.',
+  revokeManualSerialRequired: 'Введите корректный шестнадцатеричный серийный номер сертификата.',
+  revokeReasonLabel: 'Причина',
+  revokeReasonPlaceholder: 'например, компрометация хоста, ротация ключей',
+  revokeReasonHint: 'Записывается в журнал аудита и список отозванных сертификатов.',
+  revokeConfirmButton: 'Отозвать сертификат',
+  revokeErrorFallback: 'Не удалось отозвать сертификат узла.',
+  revokeSuccessTitle: 'Сертификат отозван',
+  revokeSuccessDescription: 'Серийный номер {{serial}} отозван. Закрыто активных сессий: {{closed}}.',
+  revokeReenrollHintReverse:
+    'Создайте новый одноразовый join-токен, чтобы переподключить узел с новым mTLS-сертификатом.',
+  revokeReenrollHintDirect:
+    'Выпустите новый сертификат узла на панели управления (`waygated pki rotate-node --name {{name}}`) или создайте join-токен для подключения по обратному туннелю.',
+  revokeReenrollButton: 'Создать Join-токен / Переподключить',
+  revokeToastTitle: 'Сертификат отозван · {{name}}',
+  revokeToastDescription: 'Серийник {{serial}} отозван (закрыто сессий: {{closed}}).',
+} as const;
+
 export const nodesTunnelRu = {
   modeReverse: 'Reverse',
   modeDirect: 'Direct',

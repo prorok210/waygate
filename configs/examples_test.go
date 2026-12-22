@@ -102,6 +102,7 @@ func TestWaygatedExampleConfig(t *testing.T) {
 	assert.False(t, cfg.TrustProxyClient, "TrustProxyClient safe default must be false")
 	assert.Equal(t, config.DefaultTrustedProxies(), cfg.TrustedProxies, "TrustedProxies safe default must be loopback CIDRs")
 	assert.False(t, cfg.AllowUnsafeRawConfig, "AllowUnsafeRawConfig safe default must be false")
+	assert.Empty(t, cfg.AllowedCustomAPIOrigins, "AllowedCustomAPIOrigins safe default must be empty")
 	assert.False(t, cfg.Crypto.StrictV2, "Crypto.StrictV2 safe default must be false")
 	assert.False(t, cfg.Telegram.Enabled)
 	assert.Equal(t, "/etc/waygate/telegram.token", cfg.Telegram.BotTokenFile)

@@ -142,7 +142,7 @@ func TestAppNodeDNSSyncEndToEnd(t *testing.T) {
 		WithResolveIPs(offlineTestResolver),
 	)
 	require.NoError(t, err)
-	admin, _ := seedCachedTestAdmin(t, app.Store(), now)
+	admin, adminPwd := seedCachedTestAdmin(t, app.Store(), now)
 	appCtx, appCancel := context.WithCancel(context.Background())
 	require.NoError(t, app.Start(appCtx))
 	t.Cleanup(func() {
@@ -153,6 +153,7 @@ func TestAppNodeDNSSyncEndToEnd(t *testing.T) {
 	})
 
 	api := seedFastAPISession(t, app, admin.ID, now)
+	api.mustJSON(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": adminPwd}, http.StatusOK, nil)
 
 	var cfProv server.ProviderDTO
 	api.mustJSON(http.MethodPost, "/api/v1/providers", map[string]any{

@@ -12,7 +12,7 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
   }) => {
     await resetState();
 
-    const dnsProv = await api.post<{ id: number; name: string }>('/api/v1/providers', {
+    const dnsProv = await apiSeed.createProvider(api, {
       name: uniqueSuffix('cf-sync'),
       kind: 'cloudflare',
       config: { api_token: 'example-cloudflare-sync-token', zone_id: 'zone-example-001' },

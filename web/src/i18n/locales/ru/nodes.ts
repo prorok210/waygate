@@ -4,7 +4,7 @@ import { nodesCoreRu } from './nodesCore';
 import { nodesCoreInstallRu } from './nodesCoreInstall';
 import { nodesDetailHostRu, nodesDetailIpTabRu } from './nodesDetail';
 import { nodesAddDrawerDnsRu, nodesDnsSyncRu } from './nodesDnsSync';
-import { nodesAddDrawerReverseRu, nodesTunnelRu } from './nodesTunnel';
+import { nodesAddDrawerReverseRu, nodesMtlsRu, nodesTunnelRu } from './nodesTunnel';
 import { nodesWorkbenchRu } from './nodesWorkbench';
 
 export const nodesRu = {
@@ -121,6 +121,8 @@ export const nodesRu = {
     certExpiringDays: 'Сертификат истекает · {{days}}д',
     certExpired: 'Сертификат истёк',
     certUnavailable: 'Сертификат недоступен',
+    certSerialLabel: 'Серийный номер',
+    certExpiresLabel: 'Истекает',
     realitySelfStealShort: 'REALITY self-steal',
     realityExternalShort: 'REALITY external',
     modeRawConfig: 'JSON / Код',
@@ -162,14 +164,7 @@ export const nodesRu = {
     managedTag: 'waygate',
     statusUnknown: 'Статус установки неизвестен',
   },
-  mtls: {
-    valid: 'mTLS валиден',
-    validDays: 'mTLS валиден · {{days}}д',
-    expiringSoon: 'mTLS скоро истекает',
-    expiringDays: 'mTLS истекает · {{days}}д',
-    expired: 'mTLS истёк',
-    unavailable: 'mTLS недоступен',
-  },
+  mtls: nodesMtlsRu,
   tunnel: nodesTunnelRu,
   dialogs: {
     restartTitle: 'Перезапустить ядро на {{name}}?',

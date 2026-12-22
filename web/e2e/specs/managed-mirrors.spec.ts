@@ -525,11 +525,15 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.keyboard.press('Escape');
 
       // Provision a real Cloudflare DNS provider via API and bind a DNS zone in Subscriptions -> Mirrors -> Defaults & Zones
-      await api.post('/api/v1/providers', {
-        name: 'cf-dns-e2e',
-        kind: 'cloudflare',
-        config: { api_token: 'example-cloudflare-e2e-token', zone_id: 'example-zone-001' },
-      });
+      await apiSeed.createProvider(
+        api,
+        {
+          name: 'cf-dns-e2e',
+          kind: 'cloudflare',
+          config: { api_token: 'example-cloudflare-e2e-token', zone_id: 'example-zone-001' },
+        },
+        isolated.adminCredentials.password,
+      );
       await page.goto(`${isolated.baseURL}/providers`);
       await expect(page).toHaveURL(/\/settings\?tab=dns$/);
       await expect(page.getByRole('table').getByText('cf-dns-e2e')).toBeVisible({ timeout: 10_000 });

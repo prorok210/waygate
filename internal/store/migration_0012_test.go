@@ -27,7 +27,7 @@ func TestMigration0012AdminUsernameCaseInsensitiveUniqueAndAtomicTOTPRotate(t *t
 	require.NoError(t, st.Migrate(ctx))
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 12, ver)
+	assert.GreaterOrEqual(t, ver, 12)
 
 	// Index uq_admins_username_lower exists and prevents case-only duplicates at DB layer.
 	var idxExists bool

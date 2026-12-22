@@ -268,6 +268,29 @@ export const nodeHandlers = [
     clearMockNodePending(nodeId);
     return HttpResponse.json({ ok: true, node_id: nodeId, xray_version: '25.1.1' });
   }),
+  http.post('/api/v1/nodes/:id/pki/revoke', async ({ params, request }) => {
+    const nodeId = parseId(params.id);
+    const node = getMockNode(nodeId);
+    if (!node) return notFound('node');
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['RevokeNodePKIRequest']>;
+    const resolvedSerial =
+      (body.serial_hex ?? '').trim().toLowerCase() ||
+      (node.last_cert_serial_hex ?? '').trim().toLowerCase() ||
+      `04a1b2${String(nodeId).padStart(2, '0')}`;
+    const wasConnected = Boolean(node.tunnel?.connected);
+    if (node.connection_mode === 'reverse' && wasConnected) {
+      patchMockNode(nodeId, {
+        tunnel: { ...node.tunnel, connected: false, uptime_sec: 0 },
+      });
+    }
+    return HttpResponse.json({
+      ok: true,
+      node_id: nodeId,
+      serial_hex: resolvedSerial,
+      revoked_at: new Date().toISOString(),
+      sessions_closed: wasConnected ? 1 : 0,
+    });
+  }),
   http.get('/api/v1/nodes/:id/tls-certs', ({ params }) => {
     const items = listMockNodeTlsCerts(parseId(params.id));
     if (items === null) return notFound('node');

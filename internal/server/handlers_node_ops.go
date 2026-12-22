@@ -196,11 +196,55 @@ func (s *Server) assembleNodeDetail(ctx context.Context, node *store.Node) (Node
 		Node:           s.enrichNodeDTO(*node),
 		DNSProvider:    dnsProvider,
 		XrayStatus:     xrayStatus,
-		MTLSCert:       certStatusToDTO(pki.InspectNodeCertFile(s.pkiDir, node.Name, now)),
+		MTLSCert:       s.inspectNodeMTLSCert(node, now),
 		Chains:         chainDTOs,
 		LatestMetrics:  latestMetrics,
 		LatestIPChecks: checkDTOs,
 	}, nil
+}
+
+func (s *Server) inspectNodeMTLSCert(node *store.Node, now time.Time) NodeMTLSCertDTO {
+	st := pki.InspectNodeCertFile(s.pkiDir, node.Name, now)
+	if st.Status != "" && st.Status != pki.CertStatusUnavailable {
+		return certStatusToDTO(st)
+	}
+	serial := strings.TrimSpace(node.LastCertSerialHex)
+	var expiresAt *time.Time
+	if node.LastCertExpiresAt != nil {
+		ts := node.LastCertExpiresAt.UTC()
+		expiresAt = &ts
+	}
+	if s.tunnelStatus != nil {
+		if snap, ok := s.tunnelStatus.GetTunnelSession(node.ID); ok && snap.Connected {
+			if norm := pki.NormalizeCertSerialHex(snap.PeerCertSerial); norm != "" {
+				serial = norm
+			}
+			if !snap.PeerCertExpiresAt.IsZero() {
+				ts := snap.PeerCertExpiresAt.UTC()
+				expiresAt = &ts
+			}
+		}
+	}
+	if serial == "" && expiresAt == nil {
+		return certStatusToDTO(st)
+	}
+	subjectCN := strings.TrimSpace(node.AgentID)
+	if subjectCN == "" {
+		subjectCN = node.Name
+	}
+	if expiresAt == nil {
+		return NodeMTLSCertDTO{
+			Status:    pki.CertStatusValid,
+			SubjectCN: subjectCN,
+			Serial:    serial,
+		}
+	}
+	info := &pki.CertInfo{
+		SubjectCN: subjectCN,
+		SerialHex: serial,
+		NotAfter:  *expiresAt,
+	}
+	return certStatusToDTO(pki.ClassifyCertInfo(info, now, pki.DefaultCertExpiringSoonDays))
 }
 
 func (s *Server) buildNodeXrayAndMetrics(ctx context.Context, node *store.Node, now time.Time) (NodeXrayStatusDTO, *NodeLatestMetricsDTO) {

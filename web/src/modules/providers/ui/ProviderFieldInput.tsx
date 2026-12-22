@@ -13,6 +13,7 @@ export interface ProviderFieldInputProps {
   helperText?: string;
   readOnly?: boolean;
   preserveConfiguredSecret?: boolean;
+  forceReplaceSecret?: boolean;
   onChange: (next: string) => void;
 }
 
@@ -34,6 +35,7 @@ export function ProviderFieldInput({
   helperText,
   readOnly = false,
   preserveConfiguredSecret = false,
+  forceReplaceSecret = false,
   onChange,
 }: ProviderFieldInputProps) {
   const { t } = useI18n();
@@ -47,9 +49,26 @@ export function ProviderFieldInput({
   const credentialNote = noteEntry ? { testId: noteEntry.testId, text: t(noteEntry.i18nKey) } : null;
 
   if (field.type === 'select' && field.options) {
+    const normalizedDefault = (field.placeholder ?? '').trim().replace(/\/+$/, '').toLowerCase();
+    const dedupedOptions =
+      !field.required && normalizedDefault
+        ? field.options.filter((opt) => opt.trim().replace(/\/+$/, '').toLowerCase() !== normalizedDefault)
+        : field.options;
+    const trimmedVal = value.trim();
+    const normalizedVal = trimmedVal.replace(/\/+$/, '').toLowerCase();
+    const effectiveValue =
+      !field.required && normalizedDefault && normalizedVal === normalizedDefault ? '' : trimmedVal;
+    const hasLegacyValue =
+      effectiveValue.length > 0 &&
+      !dedupedOptions.some((opt) => opt.trim().replace(/\/+$/, '').toLowerCase() === normalizedVal);
     return (
-      <FormField id={id} label={field.label} required={field.required} error={error}>
-        <Select id={id} value={value} hasError={Boolean(error)} onChange={(e) => onChange(e.target.value)}>
+      <FormField id={id} label={field.label} required={field.required} helperText={helperText} error={error}>
+        <Select
+          id={id}
+          value={effectiveValue}
+          hasError={Boolean(error)}
+          onChange={(e) => onChange(e.target.value)}
+        >
           {!field.required ? (
             <option value="">
               {field.placeholder
@@ -57,18 +76,23 @@ export function ProviderFieldInput({
                 : t('providers.noSelectedValue')}
             </option>
           ) : null}
-          {field.options.map((opt) => (
+          {dedupedOptions.map((opt) => (
             <option key={opt} value={opt}>
               {opt}
             </option>
           ))}
+          {hasLegacyValue ? (
+            <option key={effectiveValue} value={effectiveValue}>
+              {effectiveValue}
+            </option>
+          ) : null}
         </Select>
       </FormField>
     );
   }
 
   if (isSecretProviderField(field)) {
-    const keepCurrent = preserveConfiguredSecret;
+    const keepCurrent = preserveConfiguredSecret && !forceReplaceSecret;
     const isEditingSecret = !keepCurrent || replacingSecret || value.length > 0;
 
     if (!isEditingSecret) {
@@ -114,10 +138,16 @@ export function ProviderFieldInput({
         <FormField
           id={id}
           label={field.label}
-          required={field.required && !keepCurrent}
+          required={(field.required || forceReplaceSecret) && !keepCurrent}
           optional={keepCurrent}
           optionalLabel={keepCurrent ? t('providers.secretConfiguredBadge') : undefined}
-          helperText={keepCurrent ? t('providers.keepSecretHint') : undefined}
+          helperText={
+            forceReplaceSecret
+              ? t('providers.secretRequiredForEndpointChange')
+              : keepCurrent
+                ? t('providers.keepSecretHint')
+                : undefined
+          }
           error={error}
         >
           <SecretInput

@@ -38,12 +38,13 @@ func (t tunnelStatusAdapter) GetTunnelSession(nodeID int64) (server.TunnelSessio
 		return server.TunnelSessionSnapshot{}, false
 	}
 	return server.TunnelSessionSnapshot{
-		Connected:      info.Connected,
-		Transport:      info.Transport,
-		RemoteAddr:     info.RemoteAddr,
-		PeerCertSerial: info.PeerCertSerial,
-		ConnectedAt:    info.ConnectedAt,
-		UptimeSec:      info.UptimeSec,
+		Connected:         info.Connected,
+		Transport:         info.Transport,
+		RemoteAddr:        info.RemoteAddr,
+		PeerCertSerial:    info.PeerCertSerial,
+		PeerCertExpiresAt: info.PeerCertExpiresAt,
+		ConnectedAt:       info.ConnectedAt,
+		UptimeSec:         info.UptimeSec,
 	}, true
 }
 
@@ -130,7 +131,22 @@ func (a *App) initReverseTunnel(o *appOptions) error {
 	return nil
 }
 
-const defaultPKIRevocationQueryTimeout = 5 * time.Second
+func (a *App) initPKIRevocationWatcher() {
+	if a.store == nil {
+		return
+	}
+	a.revocationWatcher = pki.NewRevocationWatcher(pki.RevocationWatcherConfig{
+		ListRevoked:  a.listRevokedCertSerials,
+		Watch:        a.store.WatchRevokedCertSerials,
+		SyncInterval: a.revocationSyncInterval,
+		QueryTimeout: pki.DefaultRevocationQueryTimeout,
+		OnSyncSet:    a.closeRevokedSessionsFromSet,
+		OnRevoked: func(norm string) {
+			a.closeTunnelByCertSerial(norm)
+			a.handleLiveCertRevoked(norm)
+		},
+	})
+}
 
 func (a *App) listRevokedCertSerials(ctx context.Context) ([]string, error) {
 	rows, err := a.store.ListRevokedCertSerials(ctx)
@@ -146,112 +162,18 @@ func (a *App) listRevokedCertSerials(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-func (a *App) seedPKIRevocationWatermark(ctx context.Context) {
-	if a.store == nil {
+func (a *App) closeRevokedSessionsFromSet(revokedSet map[string]struct{}) {
+	if a.tunnelRegistry == nil || len(revokedSet) == 0 {
 		return
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, defaultPKIRevocationQueryTimeout)
-	serials, err := a.listRevokedCertSerials(checkCtx)
-	cancel()
-	if err != nil {
-		return
-	}
-	a.seenRevokedMu.Lock()
-	if a.seenRevokedSerials == nil {
-		a.seenRevokedSerials = make(map[string]struct{}, len(serials))
-	}
-	for _, raw := range serials {
-		if norm, normErr := store.NormalizeCertSerialHex(raw); normErr == nil {
-			a.seenRevokedSerials[norm] = struct{}{}
-		}
-	}
-	a.seenRevokedMu.Unlock()
-}
-
-func (a *App) runPKIRevocationWatcher(ctx context.Context) {
-	if a.store == nil {
-		return
-	}
-	_ = a.store.WatchRevokedCertSerials(ctx, a.applyLiveCertRevocation)
-}
-
-func (a *App) runPeriodicPKIRevocationSync(ctx context.Context) {
-	if a.store == nil {
-		return
-	}
-	interval := a.revocationSyncInterval
-	if interval <= 0 {
-		interval = tunnel.DefaultRevocationSyncInterval
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			a.syncPKIRevocationsOnce(ctx)
-		}
-	}
-}
-
-func (a *App) syncPKIRevocationsOnce(ctx context.Context) {
-	checkCtx, cancel := context.WithTimeout(ctx, defaultPKIRevocationQueryTimeout)
-	serials, err := a.listRevokedCertSerials(checkCtx)
-	cancel()
-	if err != nil || len(serials) == 0 {
-		return
-	}
-
-	revokedSet := make(map[string]struct{}, len(serials))
-	var newlyRevoked []string
-	a.seenRevokedMu.Lock()
-	if a.seenRevokedSerials == nil {
-		a.seenRevokedSerials = make(map[string]struct{}, len(serials))
-	}
-	for _, raw := range serials {
-		norm, normErr := store.NormalizeCertSerialHex(raw)
-		if normErr != nil {
+	for _, info := range a.tunnelRegistry.ListSessions() {
+		if info.PeerCertSerial == "" {
 			continue
 		}
-		revokedSet[norm] = struct{}{}
-		if _, seen := a.seenRevokedSerials[norm]; !seen {
-			a.seenRevokedSerials[norm] = struct{}{}
-			newlyRevoked = append(newlyRevoked, norm)
+		if _, revoked := revokedSet[info.PeerCertSerial]; revoked {
+			a.closeTunnelByCertSerial(info.PeerCertSerial)
 		}
 	}
-	a.seenRevokedMu.Unlock()
-
-	if a.tunnelRegistry != nil {
-		for _, info := range a.tunnelRegistry.ListSessions() {
-			if info.PeerCertSerial == "" {
-				continue
-			}
-			if _, revoked := revokedSet[info.PeerCertSerial]; revoked {
-				a.closeTunnelByCertSerial(info.PeerCertSerial)
-			}
-		}
-	}
-	for _, norm := range newlyRevoked {
-		a.closeTunnelByCertSerial(norm)
-		a.handleLiveCertRevoked(norm)
-	}
-}
-
-func (a *App) applyLiveCertRevocation(serialHex string) {
-	norm, err := store.NormalizeCertSerialHex(serialHex)
-	if err != nil {
-		return
-	}
-	a.seenRevokedMu.Lock()
-	if a.seenRevokedSerials == nil {
-		a.seenRevokedSerials = make(map[string]struct{})
-	}
-	a.seenRevokedSerials[norm] = struct{}{}
-	a.seenRevokedMu.Unlock()
-
-	a.closeTunnelByCertSerial(norm)
-	a.handleLiveCertRevoked(norm)
 }
 
 func (a *App) closeTunnelByCertSerial(norm string) {
@@ -269,6 +191,41 @@ func (a *App) closeTunnelByCertSerial(norm string) {
 func (a *App) handleLiveCertRevoked(_ string) {
 	if a.pkiFactory != nil {
 		a.pkiFactory.Reset()
+	}
+}
+
+func (a *App) handleDirectPeerCertObserved(nodeID int64, serialHex string, expiresAt time.Time) {
+	if a == nil || a.store == nil || nodeID <= 0 || strings.TrimSpace(serialHex) == "" {
+		return
+	}
+	norm := pki.NormalizeCertSerialHex(serialHex)
+	if norm == "" {
+		return
+	}
+	a.observedCertMu.Lock()
+	if a.observedCertSerials == nil {
+		a.observedCertSerials = make(map[int64]string)
+	}
+	if a.observedCertSerials[nodeID] == norm {
+		a.observedCertMu.Unlock()
+		return
+	}
+	a.observedCertSerials[nodeID] = norm
+	a.observedCertMu.Unlock()
+
+	var expPtr *time.Time
+	if !expiresAt.IsZero() {
+		ts := expiresAt.UTC()
+		expPtr = &ts
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := a.store.UpdateNodeCertMetadata(ctx, nodeID, norm, expPtr); err != nil {
+		a.observedCertMu.Lock()
+		if a.observedCertSerials[nodeID] == norm {
+			delete(a.observedCertSerials, nodeID)
+		}
+		a.observedCertMu.Unlock()
 	}
 }
 
@@ -383,6 +340,7 @@ func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, info tunne
 		}
 		applyTunnelPeerDetectedIP(&status, node, info.RemoteAddr)
 		_ = a.store.UpdateNodeAgentRuntimeStatus(ctx, nodeID, status)
+		a.persistTunnelPeerCertIfNeeded(ctx, node, info)
 	} else {
 		lastSeen = node.LastSeenAt
 	}
@@ -400,6 +358,34 @@ func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, info tunne
 		LastXrayVersion: node.LastXrayVersion,
 		LastError:       server.SanitizeSSEText(node.LastError, 256),
 	})
+}
+
+func (a *App) persistTunnelPeerCertIfNeeded(ctx context.Context, node *store.Node, info tunnel.SessionInfo) {
+	if a == nil || a.store == nil || node == nil {
+		return
+	}
+	norm := pki.NormalizeCertSerialHex(info.PeerCertSerial)
+	if norm == "" {
+		return
+	}
+	var expPtr *time.Time
+	if !info.PeerCertExpiresAt.IsZero() {
+		ts := info.PeerCertExpiresAt.UTC()
+		expPtr = &ts
+	}
+	sameSerial := strings.EqualFold(node.LastCertSerialHex, norm)
+	sameExpiry := (node.LastCertExpiresAt == nil && expPtr == nil) ||
+		(node.LastCertExpiresAt != nil && expPtr != nil && node.LastCertExpiresAt.UTC().Equal(*expPtr))
+	if sameSerial && sameExpiry {
+		return
+	}
+	if err := a.store.UpdateNodeCertMetadata(ctx, node.ID, norm, expPtr); err != nil && a.logger != nil {
+		a.logger.Warn("failed to persist reverse tunnel peer certificate metadata",
+			"node_id", node.ID,
+			"cert_serial", norm,
+			"error", err.Error(),
+		)
+	}
 }
 
 func applyTunnelPeerDetectedIP(status *store.NodeRuntimeStatus, node *store.Node, remoteAddr string) {
@@ -470,15 +456,34 @@ func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, r
 		}
 		defer crypto.SecureZero(ca.KeyPEM)
 
-		signedPEM, _, signErr := pki.SignNodeClientCSR(ca, csrPEM, agentID)
+		signedPEM, signedCert, signErr := pki.SignNodeClientCSR(ca, csrPEM, agentID)
 		if signErr != nil {
 			return nil, signErr
 		}
 		caCertPEM = append([]byte(nil), ca.CertPEM...)
 		nodeCertPEM = signedPEM
 
+		var (
+			certSerial    string
+			certExpiresAt *time.Time
+		)
+		if signedCert != nil {
+			if signedCert.SerialNumber != nil {
+				if norm, normErr := store.NormalizeCertSerialHex(signedCert.SerialNumber.Text(16)); normErr == nil {
+					certSerial = norm
+				}
+			}
+			if !signedCert.NotAfter.IsZero() {
+				exp := signedCert.NotAfter.UTC()
+				certExpiresAt = &exp
+			}
+		}
+
 		nodeName := resolveEnrolledNodeName(tok.NodeName, reqName, agentID)
-		return buildEnrolledNodeFromToken(tok, nodeName, agentID, agentVer, detected, now), nil
+		enrolled := buildEnrolledNodeFromToken(tok, nodeName, agentID, agentVer, detected, now)
+		enrolled.LastCertSerialHex = certSerial
+		enrolled.LastCertExpiresAt = certExpiresAt
+		return enrolled, nil
 	})
 	if err != nil {
 		return mapEnrollError(err)

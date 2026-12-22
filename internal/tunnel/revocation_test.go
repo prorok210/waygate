@@ -70,10 +70,14 @@ func TestServerLiveRevocationDropsActiveTunnelViaWatchAndPeriodicSync(t *testing
 				return 0, errors.New("unknown agent")
 			}
 		},
-		IsCertRevoked:          isRevoked,
-		ListRevokedSerials:     listRevoked,
-		RevocationSyncInterval: 50 * time.Millisecond,
-		WatchRevocations: func(ctx context.Context, onSerial func(string)) error {
+		IsCertRevoked: isRevoked,
+	})
+	require.NoError(t, err)
+
+	watcher := pki.NewRevocationWatcher(pki.RevocationWatcherConfig{
+		ListRevoked:  listRevoked,
+		SyncInterval: 50 * time.Millisecond,
+		Watch: func(ctx context.Context, onSerial func(string)) error {
 			for {
 				select {
 				case <-ctx.Done():
@@ -83,20 +87,37 @@ func TestServerLiveRevocationDropsActiveTunnelViaWatchAndPeriodicSync(t *testing
 				}
 			}
 		},
+		OnSyncSet: func(revokedSet map[string]struct{}) {
+			for _, info := range reg.ListSessions() {
+				if _, hit := revokedSet[info.PeerCertSerial]; hit {
+					reg.CloseByCertSerial(info.PeerCertSerial)
+				}
+			}
+		},
+		OnRevoked: func(serialHex string) {
+			reg.CloseByCertSerial(serialHex)
+		},
 	})
-	require.NoError(t, err)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
+	watcher.Seed(ctx)
+
 	srvDone := make(chan struct{})
 	go func() {
 		defer close(srvDone)
 		_ = srv.Serve(ctx, ln)
 	}()
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		watcher.Run(ctx)
+	}()
 	defer func() {
 		cancel()
 		<-srvDone
+		<-watchDone
 	}()
 
 	holdSession := func(sessCtx context.Context, _ net.Listener) error {
@@ -121,11 +142,11 @@ func TestServerLiveRevocationDropsActiveTunnelViaWatchAndPeriodicSync(t *testing
 		_ = cli1.Run(cliCtx, holdSession)
 	}()
 
-	// 1. Wait for active session and verify PeerCertSerial is stored in Registry.
+	// 1. Wait for active session and verify PeerCertSerial + PeerCertExpiresAt are stored in Registry.
 	require.Eventually(t, func() bool {
 		info, ok := reg.GetSessionInfo(42)
-		return ok && info.Connected && info.PeerCertSerial == agentSerial1
-	}, 5*time.Second, 20*time.Millisecond, "expected active tunnel session with PeerCertSerial")
+		return ok && info.Connected && info.PeerCertSerial == agentSerial1 && info.PeerCertExpiresAt.Equal(agentCert1.Cert.NotAfter.UTC())
+	}, 5*time.Second, 20*time.Millisecond, "expected active tunnel session with PeerCertSerial and PeerCertExpiresAt")
 
 	// 2. Mark cert revoked and emit watch notification -> active session drops immediately and cannot reconnect.
 	mu.Lock()
@@ -213,17 +234,16 @@ func TestServerRevocationBetweenHandshakeAndRegisterDropsSynchronously(t *testin
 
 	reg := NewRegistry(nil, nil)
 	srv, err := NewServer(ServerConfig{
-		CACertPEM:              ca.CertPEM,
-		ServerCertPEM:          srvCert.CertPEM,
-		ServerKeyPEM:           srvCert.KeyPEM,
-		Registry:               reg,
-		IsCertRevoked:          isRevoked,
-		RevocationSyncInterval: time.Hour, // disable periodic interference
+		CACertPEM:     ca.CertPEM,
+		ServerCertPEM: srvCert.CertPEM,
+		ServerKeyPEM:  srvCert.KeyPEM,
+		Registry:      reg,
+		IsCertRevoked: isRevoked,
 		ResolveNode: func(_ context.Context, agentID string) (int64, error) {
 			if agentID != "agent-toctou-rev" {
 				return 0, errors.New("unknown agent")
 			}
-			// Simulate revocation committed AFTER the initial handshake check and BEFORE RegisterWithSerial.
+			// Simulate revocation committed AFTER the initial handshake check and BEFORE RegisterWithCertInfo.
 			mu.Lock()
 			revoked[agentSerial] = true
 			mu.Unlock()
@@ -286,49 +306,34 @@ func TestServerRevocationBetweenHandshakeAndRegisterDropsSynchronously(t *testin
 func TestServerPeriodicRevocationTriggersCallbackWithZeroSessions(t *testing.T) {
 	t.Parallel()
 
-	ca, err := pki.InitCA()
-	require.NoError(t, err)
-	srvCert, err := pki.IssueTunnelServerCert(ca, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, []string{"localhost"})
-	require.NoError(t, err)
-
 	var (
 		mu      sync.RWMutex
 		revoked = []string{"aabb00"} // pre-existing before startup
 	)
 	revokedCh := make(chan string, 4)
 
-	reg := NewRegistry(nil, nil)
-	srv, err := NewServer(ServerConfig{
-		CACertPEM:     ca.CertPEM,
-		ServerCertPEM: srvCert.CertPEM,
-		ServerKeyPEM:  srvCert.KeyPEM,
-		Registry:      reg,
-		ResolveNode: func(_ context.Context, _ string) (int64, error) {
-			return 0, errors.New("unused")
-		},
-		ListRevokedSerials: func(_ context.Context) ([]string, error) {
+	watcher := pki.NewRevocationWatcher(pki.RevocationWatcherConfig{
+		ListRevoked: func(_ context.Context) ([]string, error) {
 			mu.RLock()
 			defer mu.RUnlock()
 			return append([]string(nil), revoked...), nil
 		},
-		OnCertRevoked: func(serialHex string) {
+		OnRevoked: func(serialHex string) {
 			revokedCh <- serialHex
 		},
-		RevocationSyncInterval: 40 * time.Millisecond,
+		SyncInterval: 40 * time.Millisecond,
 	})
-	require.NoError(t, err)
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
-	srvDone := make(chan struct{})
+	watcher.Seed(ctx)
+	watchDone := make(chan struct{})
 	go func() {
-		defer close(srvDone)
-		_ = srv.Serve(ctx, ln)
+		defer close(watchDone)
+		watcher.Run(ctx)
 	}()
 	defer func() {
 		cancel()
-		<-srvDone
+		<-watchDone
 	}()
 
 	// Wait one tick to ensure pre-existing serial did not trigger callback, then add a new serial.
@@ -347,6 +352,6 @@ func TestServerPeriodicRevocationTriggersCallbackWithZeroSessions(t *testing.T) 
 	case got := <-revokedCh:
 		assert.Equal(t, "ccddeeff", got)
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for OnCertRevoked callback with zero active sessions")
+		t.Fatal("timed out waiting for OnRevoked callback with zero active sessions")
 	}
 }

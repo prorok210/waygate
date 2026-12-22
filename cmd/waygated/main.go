@@ -479,11 +479,60 @@ func runPKIIssueNode(args []string, stdout, stderr io.Writer, lookupEnv func(str
 	crypto.SecureZero(nodeCK.KeyPEM)
 	crypto.SecureZero(ca.KeyPEM)
 
+	serialHex := ""
+	if nodeCK.Cert.SerialNumber != nil {
+		serialHex = pki.NormalizeCertSerialHex(nodeCK.Cert.SerialNumber.Text(16))
+	}
+	persistIssuedNodeCertMetadata(v.configPath, v.setFlags["config"], lookupEnv, v.cleanName, serialHex, nodeCK.Cert.NotAfter)
+
 	writef(stdout, "issued node mTLS certificate for %s\n", v.cleanName)
 	writef(stdout, "  cert:    %s\n", certPath)
 	writef(stdout, "  key:     %s\n", keyPath)
+	writef(stdout, "  serial:  %s\n", serialHex)
 	writef(stdout, "  expires: %s\n", nodeCK.Cert.NotAfter.UTC().Format(time.RFC3339))
 	return nil
+}
+
+func persistIssuedNodeCertMetadata(
+	cfgFlag string,
+	cfgFlagSet bool,
+	lookupEnv func(string) (string, bool),
+	nodeName string,
+	serialHex string,
+	expiresAt time.Time,
+) {
+	if serialHex == "" || strings.TrimSpace(nodeName) == "" {
+		return
+	}
+	cfgPath := resolveConfigPath(cfgFlag, cfgFlagSet, lookupEnv)
+	hasDBEnv := false
+	if lookupEnv != nil {
+		if v, ok := lookupEnv("WAYGATE_DATABASE_URL"); ok && strings.TrimSpace(v) != "" {
+			hasDBEnv = true
+		} else if v, ok := lookupEnv("WAYGATE_DATABASE_URL_FILE"); ok && strings.TrimSpace(v) != "" {
+			hasDBEnv = true
+		}
+	}
+	if cfgPath == "" && !hasDBEnv {
+		return
+	}
+	cfg, err := config.LoadWithEnv(cfgPath, lookupEnv)
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	st, err := openStoreFromConfig(ctx, cfg, false)
+	if err != nil {
+		return
+	}
+	defer func() { _ = st.Close() }()
+	var expPtr *time.Time
+	if !expiresAt.IsZero() {
+		ts := expiresAt.UTC()
+		expPtr = &ts
+	}
+	_ = st.UpdateNodeCertMetadataByName(ctx, nodeName, serialHex, expPtr)
 }
 
 const maxNodeCertValidityDays = 3650
@@ -647,8 +696,9 @@ func runPKIRotateNode(args []string, stdout, stderr io.Writer, lookupEnv func(st
 
 	serialHex := ""
 	if nodeCK.Cert.SerialNumber != nil {
-		serialHex = fmt.Sprintf("%x", nodeCK.Cert.SerialNumber)
+		serialHex = pki.NormalizeCertSerialHex(nodeCK.Cert.SerialNumber.Text(16))
 	}
+	persistIssuedNodeCertMetadata(v.configPath, v.setFlags["config"], lookupEnv, v.cleanName, serialHex, nodeCK.Cert.NotAfter)
 	writef(stdout, "rotated node mTLS certificate for %s\n", v.cleanName)
 	writef(stdout, "  cert:    %s\n", certPath)
 	writef(stdout, "  key:     %s\n", keyPath)

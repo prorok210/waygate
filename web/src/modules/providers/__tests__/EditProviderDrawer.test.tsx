@@ -393,4 +393,60 @@ describe('EditProviderDrawer', () => {
     expect(await within(dialog).findByLabelText(/Account ID/i)).toBeInTheDocument();
     expect(within(dialog).getAllByText('Account ID is required.').length).toBeGreaterThan(0);
   });
+
+  it('renders selectable allowed custom API origins for base_url and forces fresh API token when endpoint changes', async () => {
+    const user = userEvent.setup({ delay: null });
+    const selectableDesc = {
+      ...CF_DESCRIPTOR,
+      fields: CF_DESCRIPTOR.fields.map((field) =>
+        field.key === 'base_url'
+          ? {
+              ...field,
+              type: 'select' as const,
+              placeholder: 'https://api.cloudflare.com',
+              options: ['https://api.cloudflare.com', 'https://cf-proxy.example.com'],
+            }
+          : field,
+      ),
+    };
+    const patchSpy = vi.spyOn(providersApi, 'patch').mockResolvedValue({
+      ...CF_PROVIDER,
+      public_config: { ...CF_PROVIDER.public_config, base_url: 'https://cf-proxy.example.com' },
+    });
+
+    renderWithProviders(
+      <EditProviderDrawer provider={CF_PROVIDER} descriptor={selectableDesc} onClose={vi.fn()} />,
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('saved-secret-api_token')).toBeInTheDocument();
+
+    // Expand Advanced section and pick allowed custom origin.
+    await user.click(within(dialog).getByRole('button', { name: /Advanced/i }));
+    const baseUrlSelect = within(dialog).getByLabelText(/API Base URL/i);
+    await selectRadixOption(user, baseUrlSelect, /https:\/\/cf-proxy\.example\.com/);
+
+    // Secret field expands immediately as required without Cancel Replacement button.
+    expect(within(dialog).queryByTestId('saved-secret-api_token')).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Cancel replacement' })).not.toBeInTheDocument();
+
+    // Submitting without fresh token shows validation error and does NOT patch.
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
+    expect(
+      await within(dialog).findByText(/Re-enter API Token when changing the API base URL/i),
+    ).toBeInTheDocument();
+    expect(patchSpy).not.toHaveBeenCalled();
+
+    // Entering fresh token allows PATCH with both base_url and api_token.
+    await user.type(within(dialog).getByLabelText(/API Token/i), 'fresh-proxy-cf-token');
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(CF_PROVIDER.id, {
+        name: CF_PROVIDER.name,
+        config: {
+          api_token: 'fresh-proxy-cf-token',
+          base_url: 'https://cf-proxy.example.com',
+        },
+      }),
+    );
+  });
 });

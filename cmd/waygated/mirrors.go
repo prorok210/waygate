@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -135,6 +134,13 @@ func (a *App) buildMirrorSubProxyFactory(o *appOptions) (tunnel.SubProxyHandlerF
 	}, nil
 }
 
+func newHardenedACMEHTTPClient(timeout time.Duration) *http.Client {
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	return ipmgmt.NewHTTPClient(timeout)
+}
+
 func (a *App) initMirrorACME(o *appOptions) (*certs.Manager, *http.Client, error) {
 	var acmeDirURL string
 	var acmeHTTPClient *http.Client
@@ -146,12 +152,7 @@ func (a *App) initMirrorACME(o *appOptions) (*certs.Manager, *http.Client, error
 		acmeDNSWait = o.acmeDNSWait
 	}
 	if acmeHTTPClient == nil {
-		ownACMEClient = &http.Client{
-			Timeout: 30 * time.Second,
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-			},
-		}
+		ownACMEClient = newHardenedACMEHTTPClient(30 * time.Second)
 		acmeHTTPClient = ownACMEClient
 	}
 	acmeMgr, err := certs.NewManager(certs.Config{

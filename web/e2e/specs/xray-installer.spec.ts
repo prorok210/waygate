@@ -1,5 +1,5 @@
 import { RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
-import { apiSeed, expect, test } from '../fixtures/waygated-harness';
+import { apiSeed, confirmStepUpDialogIfPrompted, expect, test } from '../fixtures/waygated-harness';
 
 const VALID_SHA = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
@@ -28,6 +28,12 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
         if (
           msg.text() === 'Failed to load resource: the server responded with a status of 502 (Bad Gateway)' &&
           msg.location().url.includes('/core/releases')
+        ) {
+          return;
+        }
+        if (
+          msg.text() === 'Failed to load resource: the server responded with a status of 403 (Forbidden)' &&
+          msg.location().url.includes('/core/install')
         ) {
           return;
         }
@@ -149,6 +155,7 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
     await expect(dialog.locator('#xray-install-sha256')).toHaveCount(0);
 
     await dialog.getByTestId('xray-install-submit-btn').click();
+    await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
     await expect(dialog).toBeHidden();
 
     const banner = page.getByTestId('core-install-progress-banner');

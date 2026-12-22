@@ -21,6 +21,8 @@ export interface NodeOverviewTabProps {
   hostInfoFetching?: boolean;
   hostInfoError?: { code: string; message: string } | null;
   onRefreshHostInfo?: () => void;
+  canRevokeCert?: boolean;
+  onRevokeCert?: () => void;
 }
 
 export function NodeOverviewTab({
@@ -33,6 +35,8 @@ export function NodeOverviewTab({
   hostInfoFetching = false,
   hostInfoError = null,
   onRefreshHostInfo,
+  canRevokeCert = false,
+  onRevokeCert,
 }: NodeOverviewTabProps) {
   const { t } = useI18n();
   const { node, latest_metrics, xray_status, chains, dns_provider } = detail;
@@ -120,6 +124,8 @@ export function NodeOverviewTab({
         hostInfoError={Boolean(hostInfoError)}
         onRetryHostInfo={onRefreshHostInfo}
         onOpenCoreTab={onOpenCoreTab}
+        canRevokeCert={canRevokeCert}
+        onRevokeCert={onRevokeCert}
       />
 
       {/* 2. Symmetric Endpoints + Linked Resources Row */}

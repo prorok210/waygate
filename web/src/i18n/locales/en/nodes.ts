@@ -2,7 +2,7 @@ import { nodesCoreEn } from './nodesCore';
 import { nodesCoreInstallEn } from './nodesCoreInstall';
 import { nodesDetailHostEn, nodesDetailIpTabEn } from './nodesDetail';
 import { nodesAddDrawerDnsEn, nodesDnsSyncEn } from './nodesDnsSync';
-import { nodesAddDrawerReverseEn, nodesTunnelEn } from './nodesTunnel';
+import { nodesAddDrawerReverseEn, nodesMtlsEn, nodesTunnelEn } from './nodesTunnel';
 import { nodesWorkbenchEn } from './nodesWorkbench';
 
 export const nodesEn = {
@@ -119,6 +119,8 @@ export const nodesEn = {
     certExpiringDays: 'Cert expiring · {{days}}d',
     certExpired: 'Cert expired',
     certUnavailable: 'Cert unavailable',
+    certSerialLabel: 'Serial',
+    certExpiresLabel: 'Expires',
     realitySelfStealShort: 'REALITY self-steal',
     realityExternalShort: 'REALITY external',
     modeRawConfig: 'Raw config',
@@ -160,14 +162,7 @@ export const nodesEn = {
     managedTag: 'waygate',
     statusUnknown: 'Install status unknown',
   },
-  mtls: {
-    valid: 'mTLS Valid',
-    validDays: 'mTLS Valid · {{days}}d',
-    expiringSoon: 'mTLS Expiring Soon',
-    expiringDays: 'mTLS Expiring · {{days}}d',
-    expired: 'mTLS Expired',
-    unavailable: 'mTLS Unavailable',
-  },
+  mtls: nodesMtlsEn,
   tunnel: nodesTunnelEn,
   dialogs: {
     restartTitle: 'Restart core on {{name}}?',

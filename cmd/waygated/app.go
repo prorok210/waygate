@@ -242,8 +242,9 @@ type App struct {
 	revocationSyncInterval  time.Duration
 	disableMetricsCollector bool
 
-	seenRevokedMu      sync.Mutex
-	seenRevokedSerials map[string]struct{}
+	revocationWatcher   *pki.RevocationWatcher
+	observedCertMu      sync.Mutex
+	observedCertSerials map[int64]string
 
 	mu              sync.Mutex
 	reconcileMu     *sync.Mutex
@@ -294,6 +295,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		return nil, err
 	}
 	cleanups = append(cleanups, func() { _ = a.store.Close() })
+	a.initPKIRevocationWatcher()
 
 	if err := a.initSettingsAndTelegram(&o); err != nil {
 		return nil, err
@@ -353,7 +355,7 @@ func newBaseApp(cfgCopy config.Config, o *appOptions, defaults appDefaults) *App
 		driftReconcileInterval:  defaults.driftReconcileInterval,
 		revocationSyncInterval:  defaults.revocationSyncInterval,
 		disableMetricsCollector: o.disableMetricsCollector,
-		seenRevokedSerials:      make(map[string]struct{}),
+		observedCertSerials:     make(map[int64]string),
 		errCh:                   make(chan error, 3),
 	}
 }
@@ -379,6 +381,9 @@ func normalizeAppConfig(cfg *config.Config, o *appOptions) (config.Config, error
 	cfgCopy := *cfg
 	if cfg.TrustedProxies != nil {
 		cfgCopy.TrustedProxies = append([]string{}, cfg.TrustedProxies...)
+	}
+	if cfg.AllowedCustomAPIOrigins != nil {
+		cfgCopy.AllowedCustomAPIOrigins = append([]string{}, cfg.AllowedCustomAPIOrigins...)
 	}
 	if cfg.Telegram.AllowedChatIDs != nil {
 		cfgCopy.Telegram.AllowedChatIDs = append([]int64(nil), cfg.Telegram.AllowedChatIDs...)
@@ -436,7 +441,7 @@ func resolveAppDefaults(cfgCopy config.Config, o *appOptions) appDefaults {
 	}
 	revocationSyncInterval := o.revocationSyncInterval
 	if revocationSyncInterval <= 0 {
-		revocationSyncInterval = tunnel.DefaultRevocationSyncInterval
+		revocationSyncInterval = pki.DefaultRevocationSyncInterval
 	}
 	resolveIPs := o.resolveIPs
 	if resolveIPs == nil {
@@ -539,6 +544,7 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 		}
 		if a.store != nil {
 			f.SetRevocationChecker(a.store.IsCertSerialRevoked)
+			f.SetOnPeerCertObserved(a.handleDirectPeerCertObserved)
 		}
 		a.pkiFactory = f
 		if a.tunnelRegistry != nil {
@@ -627,6 +633,7 @@ func (a *App) initSettingsAndTelegram(o *appOptions) error {
 		},
 		SubPageTemplateHTML:       templateHTML,
 		AllowLoopbackTelegramHTTP: o.telegramBaseURL != "",
+		AllowedCustomAPIOrigins:   append([]string(nil), a.cfg.AllowedCustomAPIOrigins...),
 		ValidateTelegram:          tgMgr.ValidateConfig,
 		OnTelegramReload:          tgMgr.Reload,
 	})
@@ -809,15 +816,16 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 	}
 	reconcileMu := a.sharedReconcileMu()
 	return server.Config{
-		Store:                a.store,
-		Auth:                 a.authMgr,
-		Cipher:               a.box,
-		TrustProxyClient:     a.cfg.TrustProxyClient,
-		TrustedProxies:       trustedProxies,
-		SecureCookies:        a.cfg.SecureCookies,
-		AllowUnsafeRawConfig: a.cfg.AllowUnsafeRawConfig,
-		ReconcileMu:          reconcileMu,
-		Nodes:                cluster.NewNodeController(a.syncer, reconcileMu),
+		Store:                   a.store,
+		Auth:                    a.authMgr,
+		Cipher:                  a.box,
+		TrustProxyClient:        a.cfg.TrustProxyClient,
+		TrustedProxies:          trustedProxies,
+		SecureCookies:           a.cfg.SecureCookies,
+		AllowUnsafeRawConfig:    a.cfg.AllowUnsafeRawConfig,
+		AllowedCustomAPIOrigins: append([]string(nil), a.cfg.AllowedCustomAPIOrigins...),
+		ReconcileMu:             reconcileMu,
+		Nodes:                   cluster.NewNodeController(a.syncer, reconcileMu),
 		Gateways: &chains.GatewayService{
 			Store:             a.store,
 			Cipher:            a.box,
@@ -987,8 +995,8 @@ func (a *App) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	a.cancel = cancel
 	a.started = true
-	if a.store != nil {
-		a.seedPKIRevocationWatermark(runCtx)
+	if a.revocationWatcher != nil {
+		a.revocationWatcher.Seed(runCtx)
 	}
 	a.launchBackgroundLoops(runCtx, adminLn, subLn, tunnelLn)
 
@@ -1092,9 +1100,8 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 			}
 		})
 	}
-	if a.store != nil {
-		a.spawnLoop(func() { a.runPKIRevocationWatcher(runCtx) })
-		a.spawnLoop(func() { a.runPeriodicPKIRevocationSync(runCtx) })
+	if a.revocationWatcher != nil {
+		a.spawnLoop(func() { a.revocationWatcher.Run(runCtx) })
 	}
 	if !a.disableMetricsCollector {
 		a.spawnLoop(func() { _ = a.collector.Run(runCtx) })
