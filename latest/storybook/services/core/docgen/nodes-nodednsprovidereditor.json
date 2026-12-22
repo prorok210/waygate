@@ -101,7 +101,7 @@
             "name": "provider",
             "required": false,
             "type": {
-              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+              "name": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }"
             },
             "description": "",
             "defaultValue": null,
@@ -120,7 +120,7 @@
             "name": "descriptor",
             "required": false,
             "type": {
-              "name": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+              "name": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; key: string; ... 5 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undefined; s..."
             },
             "description": "",
             "defaultValue": null,
@@ -420,11 +420,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+            "value": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }"
           },
           "table": {
             "type": {
-              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+              "summary": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }"
             }
           }
         },
@@ -434,11 +434,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+            "value": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; key: string; ... 5 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undefined; s..."
           },
           "table": {
             "type": {
-              "summary": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+              "summary": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; key: string; ... 5 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undefined; s..."
             }
           }
         },

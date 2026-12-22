@@ -9,7 +9,7 @@
         "modules-nodes-nodejoincommanddialog--with-presets": {
           "id": "modules-nodes-nodejoincommanddialog--with-presets",
           "name": "With Presets",
-          "snippet": "const WithPresets = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "snippet": "const WithPresets = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
           "template": [
             "const WithPresets = () => (\n  <NodeJoinCommandDialog",
             {
@@ -33,7 +33,7 @@
             {
               "kind": "attr",
               "arg": "appliedPresetTags",
-              "text": "\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}",
+              "text": "\n    appliedPresetTags={['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com']}",
               "space": "\n    "
             },
             {
@@ -201,7 +201,7 @@
         "modules-nodes-nodejoincommanddialog--expired-token": {
           "id": "modules-nodes-nodejoincommanddialog--expired-token",
           "name": "Expired Token",
-          "snippet": "const ExpiredToken = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}\n    remainingSec={0}\n    isExpired\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "snippet": "const ExpiredToken = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com']}\n    remainingSec={0}\n    isExpired\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
           "template": [
             "const ExpiredToken = () => (\n  <NodeJoinCommandDialog",
             {
@@ -225,7 +225,7 @@
             {
               "kind": "attr",
               "arg": "appliedPresetTags",
-              "text": "\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}",
+              "text": "\n    appliedPresetTags={['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com']}",
               "space": "\n    "
             },
             {
@@ -297,7 +297,7 @@
         "modules-nodes-nodejoincommanddialog--revoke-error": {
           "id": "modules-nodes-nodejoincommanddialog--revoke-error",
           "name": "Revoke Error",
-          "snippet": "const RevokeError = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error=\"Failed to revoke join token: conflict\"\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "snippet": "const RevokeError = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error=\"Failed to revoke join token: conflict\"\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
           "template": [
             "const RevokeError = () => (\n  <NodeJoinCommandDialog",
             {
@@ -321,7 +321,7 @@
             {
               "kind": "attr",
               "arg": "appliedPresetTags",
-              "text": "\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}",
+              "text": "\n    appliedPresetTags={['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com']}",
               "space": "\n    "
             },
             {
@@ -393,7 +393,7 @@
         "modules-nodes-nodejoincommanddialog--mobile-viewport": {
           "id": "modules-nodes-nodejoincommanddialog--mobile-viewport",
           "name": "Mobile Viewport",
-          "snippet": "const MobileViewport = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "snippet": "const MobileViewport = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
           "template": [
             "const MobileViewport = () => (\n  <NodeJoinCommandDialog",
             {
@@ -417,7 +417,7 @@
             {
               "kind": "attr",
               "arg": "appliedPresetTags",
-              "text": "\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}",
+              "text": "\n    appliedPresetTags={['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com']}",
               "space": "\n    "
             },
             {
@@ -489,7 +489,7 @@
         "modules-nodes-nodejoincommanddialog--russian-locale": {
           "id": "modules-nodes-nodejoincommanddialog--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
+          "snippet": "const RussianLocale = () => (\n  <NodeJoinCommandDialog\n    open\n    onOpenChange={() => {}}\n    generated={{\n      id: 42,\n      token: 'wgj_example_token_placeholder',\n      node_name: 'edge-eu-01',\n      server_url: 'tls://tunnel.example.com:9443',\n      ca_sha256: SAMPLE_CA,\n      join_command: SAMPLE_CMD,\n      manual_join_command: SAMPLE_MANUAL_CMD,\n      tunnel_enabled: true,\n      expires_at: '2026-12-05T13:00:00Z',\n      created_at: '2026-12-05T12:45:00Z',\n    }}\n    appliedPresetTags={['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com']}\n    remainingSec={874}\n    isExpired={false}\n    copied={false}\n    error={null}\n    isRevoking={false}\n    onCopy={() => {}}\n    onRevoke={() => {}}\n  />\n);",
           "template": [
             "const RussianLocale = () => (\n  <NodeJoinCommandDialog",
             {
@@ -513,7 +513,7 @@
             {
               "kind": "attr",
               "arg": "appliedPresetTags",
-              "text": "\n    appliedPresetTags={['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com']}",
+              "text": "\n    appliedPresetTags={['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com']}",
               "space": "\n    "
             },
             {

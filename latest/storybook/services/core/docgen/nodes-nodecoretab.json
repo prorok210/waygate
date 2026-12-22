@@ -14,7 +14,7 @@
             "name": "detail",
             "required": true,
             "type": {
-              "name": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
+              "name": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }"
             },
             "description": "",
             "defaultValue": null,
@@ -55,9 +55,9 @@
             "name": "nodes",
             "required": true,
             "type": {
-              "name": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]",
+              "name": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 44 more ...; wg_ip: string; }[]",
               "element": {
-                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 44 more ...; wg_ip: string; }"
               }
             },
             "description": "",
@@ -388,11 +388,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
+            "value": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }"
           },
           "table": {
             "type": {
-              "summary": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
+              "summary": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }"
             }
           }
         },
@@ -419,16 +419,16 @@
           "description": "",
           "type": {
             "required": true,
-            "raw": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]",
+            "raw": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 44 more ...; wg_ip: string; }[]",
             "name": "array",
             "value": {
               "name": "other",
-              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 44 more ...; wg_ip: string; }"
             }
           },
           "table": {
             "type": {
-              "summary": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]"
+              "summary": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 44 more ...; wg_ip: string; }[]"
             }
           }
         },

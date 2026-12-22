@@ -14,7 +14,7 @@
             "name": "detail",
             "required": true,
             "type": {
-              "name": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
+              "name": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }"
             },
             "description": "",
             "defaultValue": null,
@@ -90,7 +90,7 @@
             "name": "hostInfo",
             "required": false,
             "type": {
-              "name": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; disks: { avail_bytes: number; device: string; fs_type: string; mountpoint: string; total_bytes: number; used_bytes: number; used_pct: number; }[]; ... 10 more ...; up..."
+              "name": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; detected_ipv4?: string | undefined; detected_ipv6?: string | undefined; ... 11 more ...; uptime_sec: number; }"
             },
             "description": "",
             "defaultValue": null,
@@ -196,11 +196,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
+            "value": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }"
           },
           "table": {
             "type": {
-              "summary": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 6 more ...; xray_status: { ...; }; }"
+              "summary": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }"
             }
           }
         },
@@ -252,11 +252,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; disks: { avail_bytes: number; device: string; fs_type: string; mountpoint: string; total_bytes: number; used_bytes: number; used_pct: number; }[]; ... 10 more ...; up..."
+            "value": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; detected_ipv4?: string | undefined; detected_ipv6?: string | undefined; ... 11 more ...; uptime_sec: number; }"
           },
           "table": {
             "type": {
-              "summary": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; disks: { avail_bytes: number; device: string; fs_type: string; mountpoint: string; total_bytes: number; used_bytes: number; used_pct: number; }[]; ... 10 more ...; up..."
+              "summary": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; detected_ipv4?: string | undefined; detected_ipv6?: string | undefined; ... 11 more ...; uptime_sec: number; }"
             }
           }
         },

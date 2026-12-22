@@ -167,47 +167,6 @@
               }
             ]
           },
-          "rotations": {
-            "name": "rotations",
-            "required": false,
-            "type": {
-              "name": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s...",
-              "element": {
-                "name": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
-              }
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "AppShellProps",
-              "fileName": "src/modules/shell/ui/AppShell.tsx"
-            },
-            "declarations": [
-              {
-                "name": "AppShellProps",
-                "fileName": "src/modules/shell/ui/AppShell.tsx"
-              }
-            ]
-          },
-          "activeRotation": {
-            "name": "activeRotation",
-            "required": false,
-            "type": {
-              "name": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "AppShellProps",
-              "fileName": "src/modules/shell/ui/AppShell.tsx"
-            },
-            "declarations": [
-              {
-                "name": "AppShellProps",
-                "fileName": "src/modules/shell/ui/AppShell.tsx"
-              }
-            ]
-          },
           "onMuteAlert1h": {
             "name": "onMuteAlert1h",
             "required": false,
@@ -516,38 +475,6 @@
           "table": {
             "type": {
               "summary": "{ created_at: string; created_by: string; id: number; mode: \"duration\" | \"until_resolved\"; muted_until: string | null; node_id: number | null; node_name: string; reason: string; rule_id: number | null; rule_name: string; }[]"
-            }
-          }
-        },
-        "rotations": {
-          "name": "rotations",
-          "description": "",
-          "type": {
-            "required": false,
-            "raw": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s...",
-            "name": "array",
-            "value": {
-              "name": "other",
-              "value": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
-            }
-          },
-          "table": {
-            "type": {
-              "summary": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
-            }
-          }
-        },
-        "activeRotation": {
-          "name": "activeRotation",
-          "description": "",
-          "type": {
-            "required": false,
-            "name": "other",
-            "value": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
-          },
-          "table": {
-            "type": {
-              "summary": "{ created_at: string; error: string; id: number; new_ipv4: string; new_ipv6: string; node_id: number; node_name: string; old_ipv4: string; old_ipv6: string; plan: { [key: string]: unknown; } | null; provider_id: number | null; rollback: { ...; } | null; state: \"failed\" | ... 6 more ... | \"rolled_back\"; updated_at: s..."
             }
           }
         },

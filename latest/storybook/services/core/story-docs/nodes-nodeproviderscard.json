@@ -4,36 +4,24 @@
       "id": "nodes-nodeproviderscard",
       "name": "NodeProvidersCard",
       "path": "./src/modules/nodes/ui/NodeProvidersCard.stories.tsx",
-      "import": "import { NodeProvidersCard } from './NodeProvidersCard';\nimport { MOCK_NODES, MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS } from '@/app/mocks/fixtures';\nimport { MOCK_CLOUD_SERVERS, MOCK_CLOUDFLARE_ZONES } from '@/app/mocks/fixturesProviders';\nimport { fn } from 'storybook/test';",
+      "import": "import { NodeProvidersCard } from './NodeProvidersCard';\nimport { MOCK_NODES, MOCK_PROVIDERS, MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';\nimport { MOCK_CLOUDFLARE_ZONES } from '@/app/mocks/fixturesProviders';\nimport { fn } from 'storybook/test';",
       "stories": {
-        "nodes-nodeproviderscard--mixed-vm-and-dns-with-zone-names": {
-          "id": "nodes-nodeproviderscard--mixed-vm-and-dns-with-zone-names",
-          "name": "Mixed Vm And Dns With Zone Names",
-          "snippet": "const MixedVmAndDnsWithZoneNames = () => (\n  <NodeProvidersCard\n    node={{\n      ...MOCK_NODES[0]!,\n      ip_provider_id: 1,\n      dns_provider_id: 2,\n      ip_provider_meta: BOUND_VM_PROVIDER.meta,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}\n    boundIpProvider={{\n      id: 1,\n      name: 'hetzner-de',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,\n      meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: MOCK_PROVIDER_CATALOG[1]!.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}\n    cloudInfo={{\n      enabled: true,\n      serverId: '42001001',\n      providerName: 'hetzner-de',\n      data: {\n        node_id: 1,\n        supported: true,\n        provider_id: 1,\n        provider_name: 'hetzner-de',\n        provider_kind: 'hetzner',\n        server_id: '42001001',\n        server: MOCK_CLOUD_SERVERS[1]![0]!,\n        ipv4_drift: false,\n        ipv6_drift: false,\n      },\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      isSyncingIp: false,\n      refresh: fn(),\n      syncIpFromProvider: fn(),\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    ipProviderId=\"1\"\n    dnsProviderId=\"2\"\n    ipMeta={BOUND_VM_PROVIDER.meta}\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedIpProvider={MOCK_PROVIDERS[0]}\n    selectedDnsProvider={MOCK_PROVIDERS[1]}\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onIpProviderChange={fn()}\n    onDnsProviderChange={fn()}\n    onIpMetaChange={fn()}\n    onDnsMetaChange={fn()}\n  />\n);",
+        "nodes-nodeproviderscard--bound-cloudflare-dns-with-zone-names": {
+          "id": "nodes-nodeproviderscard--bound-cloudflare-dns-with-zone-names",
+          "name": "Bound Cloudflare Dns With Zone Names",
+          "snippet": "const BoundCloudflareDnsWithZoneNames = () => (\n  <NodeProvidersCard\n    node={{\n      ...MOCK_NODES[0]!,\n      dns_provider_id: 2,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    dnsProviderId=\"2\"\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedDnsProvider={MOCK_PROVIDERS[0]}\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onDnsProviderChange={fn()}\n    onDnsMetaChange={fn()}\n  />\n);",
           "template": [
-            "const MixedVmAndDnsWithZoneNames = () => (\n  <NodeProvidersCard",
+            "const BoundCloudflareDnsWithZoneNames = () => (\n  <NodeProvidersCard",
             {
               "kind": "attr",
               "arg": "node",
-              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      ip_provider_id: 1,\n      dns_provider_id: 2,\n      ip_provider_meta: BOUND_VM_PROVIDER.meta,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "boundIpProvider",
-              "text": "\n    boundIpProvider={{\n      id: 1,\n      name: 'hetzner-de',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,\n      meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },\n    }}",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      dns_provider_id: 2,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "boundDnsProvider",
-              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: MOCK_PROVIDER_CATALOG[1]!.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "cloudInfo",
-              "text": "\n    cloudInfo={{\n      enabled: true,\n      serverId: '42001001',\n      providerName: 'hetzner-de',\n      data: {\n        node_id: 1,\n        supported: true,\n        provider_id: 1,\n        provider_name: 'hetzner-de',\n        provider_kind: 'hetzner',\n        server_id: '42001001',\n        server: MOCK_CLOUD_SERVERS[1]![0]!,\n        ipv4_drift: false,\n        ipv6_drift: false,\n      },\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      isSyncingIp: false,\n      refresh: fn(),\n      syncIpFromProvider: fn(),\n    }}",
+              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}",
               "space": "\n    "
             },
             {
@@ -62,20 +50,8 @@
             },
             {
               "kind": "attr",
-              "arg": "ipProviderId",
-              "text": "\n    ipProviderId=\"1\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "dnsProviderId",
               "text": "\n    dnsProviderId=\"2\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "ipMeta",
-              "text": "\n    ipMeta={BOUND_VM_PROVIDER.meta}",
               "space": "\n    "
             },
             {
@@ -86,32 +62,14 @@
             },
             {
               "kind": "attr",
-              "arg": "selectedIpProvider",
-              "text": "\n    selectedIpProvider={MOCK_PROVIDERS[0]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "selectedDnsProvider",
-              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "selectedIpDescriptor",
-              "text": "\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}",
+              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[0]}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "selectedDnsDescriptor",
-              "text": "\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "serverDiscovery",
-              "text": "\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}",
+              "text": "\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}",
               "space": "\n    "
             },
             {
@@ -140,20 +98,8 @@
             },
             {
               "kind": "attr",
-              "arg": "onIpProviderChange",
-              "text": "\n    onIpProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onDnsProviderChange",
               "text": "\n    onDnsProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onIpMetaChange",
-              "text": "\n    onIpMetaChange={fn()}",
               "space": "\n    "
             },
             {
@@ -167,29 +113,20 @@
               "spread": true,
               "except": [
                 "node",
-                "boundIpProvider",
                 "boundDnsProvider",
-                "cloudInfo",
                 "editing",
                 "saving",
                 "allProviders",
                 "descriptorByKind",
-                "ipProviderId",
                 "dnsProviderId",
-                "ipMeta",
                 "dnsMeta",
-                "selectedIpProvider",
                 "selectedDnsProvider",
-                "selectedIpDescriptor",
                 "selectedDnsDescriptor",
-                "serverDiscovery",
                 "dnsZones",
                 "onStartEdit",
                 "onCancelEdit",
                 "onSave",
-                "onIpProviderChange",
                 "onDnsProviderChange",
-                "onIpMetaChange",
                 "onDnsMetaChange"
               ],
               "separator": "\n    ",
@@ -198,36 +135,24 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_VM_PROVIDER`, `BOUND_DNS_PROVIDER`, `ProviderDescriptorDTO` could not be resolved statically."
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_DNS_PROVIDER`, `CLOUDFLARE_DESC`, `ProviderDescriptorDTO`, `DESCRIPTOR_BY_KIND` could not be resolved statically."
         },
         "nodes-nodeproviderscard--dns-without-zones-and-empty-meta": {
           "id": "nodes-nodeproviderscard--dns-without-zones-and-empty-meta",
           "name": "Dns Without Zones And Empty Meta",
-          "snippet": "const DnsWithoutZonesAndEmptyMeta = () => (\n  <NodeProvidersCard\n    node={{\n      ...BASE_NODE,\n      ip_provider_id: null,\n      ip_provider_meta: {},\n      dns_provider_meta: {},\n    }}\n    boundIpProvider={null}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: MOCK_PROVIDER_CATALOG[1]!.capabilities,\n      meta: {},\n    }}\n    cloudInfo={undefined}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    ipProviderId=\"1\"\n    dnsProviderId=\"2\"\n    ipMeta={BOUND_VM_PROVIDER.meta}\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedIpProvider={MOCK_PROVIDERS[0]}\n    selectedDnsProvider={MOCK_PROVIDERS[1]}\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}\n    dnsZones={{\n      supported: true,\n      zones: [],\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onIpProviderChange={fn()}\n    onDnsProviderChange={fn()}\n    onIpMetaChange={fn()}\n    onDnsMetaChange={fn()}\n  />\n);",
+          "snippet": "const DnsWithoutZonesAndEmptyMeta = () => (\n  <NodeProvidersCard\n    node={{\n      ...BASE_NODE,\n      dns_provider_meta: {},\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {},\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    dnsProviderId=\"2\"\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedDnsProvider={MOCK_PROVIDERS[0]}\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}\n    dnsZones={{\n      supported: true,\n      zones: [],\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onDnsProviderChange={fn()}\n    onDnsMetaChange={fn()}\n  />\n);",
           "template": [
             "const DnsWithoutZonesAndEmptyMeta = () => (\n  <NodeProvidersCard",
             {
               "kind": "attr",
               "arg": "node",
-              "text": "\n    node={{\n      ...BASE_NODE,\n      ip_provider_id: null,\n      ip_provider_meta: {},\n      dns_provider_meta: {},\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "boundIpProvider",
-              "text": "\n    boundIpProvider={null}",
+              "text": "\n    node={{\n      ...BASE_NODE,\n      dns_provider_meta: {},\n    }}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "boundDnsProvider",
-              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: MOCK_PROVIDER_CATALOG[1]!.capabilities,\n      meta: {},\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "cloudInfo",
-              "text": "\n    cloudInfo={undefined}",
+              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {},\n    }}",
               "space": "\n    "
             },
             {
@@ -256,20 +181,8 @@
             },
             {
               "kind": "attr",
-              "arg": "ipProviderId",
-              "text": "\n    ipProviderId=\"1\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "dnsProviderId",
               "text": "\n    dnsProviderId=\"2\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "ipMeta",
-              "text": "\n    ipMeta={BOUND_VM_PROVIDER.meta}",
               "space": "\n    "
             },
             {
@@ -280,32 +193,14 @@
             },
             {
               "kind": "attr",
-              "arg": "selectedIpProvider",
-              "text": "\n    selectedIpProvider={MOCK_PROVIDERS[0]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "selectedDnsProvider",
-              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "selectedIpDescriptor",
-              "text": "\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}",
+              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[0]}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "selectedDnsDescriptor",
-              "text": "\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "serverDiscovery",
-              "text": "\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}",
+              "text": "\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}",
               "space": "\n    "
             },
             {
@@ -334,20 +229,8 @@
             },
             {
               "kind": "attr",
-              "arg": "onIpProviderChange",
-              "text": "\n    onIpProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onDnsProviderChange",
               "text": "\n    onDnsProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onIpMetaChange",
-              "text": "\n    onIpMetaChange={fn()}",
               "space": "\n    "
             },
             {
@@ -361,29 +244,20 @@
               "spread": true,
               "except": [
                 "node",
-                "boundIpProvider",
                 "boundDnsProvider",
-                "cloudInfo",
                 "editing",
                 "saving",
                 "allProviders",
                 "descriptorByKind",
-                "ipProviderId",
                 "dnsProviderId",
-                "ipMeta",
                 "dnsMeta",
-                "selectedIpProvider",
                 "selectedDnsProvider",
-                "selectedIpDescriptor",
                 "selectedDnsDescriptor",
-                "serverDiscovery",
                 "dnsZones",
                 "onStartEdit",
                 "onCancelEdit",
                 "onSave",
-                "onIpProviderChange",
                 "onDnsProviderChange",
-                "onIpMetaChange",
                 "onDnsMetaChange"
               ],
               "separator": "\n    ",
@@ -392,36 +266,24 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `...BASE_NODE`, `BASE_NODE`, `ProviderDescriptorDTO`, `BOUND_VM_PROVIDER`, `BOUND_DNS_PROVIDER` could not be resolved statically."
+          "warning": "Incomplete snippet: `...BASE_NODE`, `BASE_NODE`, `CLOUDFLARE_DESC`, `ProviderDescriptorDTO`, `BOUND_DNS_PROVIDER`, `DESCRIPTOR_BY_KIND` could not be resolved statically."
         },
-        "nodes-nodeproviderscard--combined-single-provider": {
-          "id": "nodes-nodeproviderscard--combined-single-provider",
-          "name": "Combined Single Provider",
-          "snippet": "const CombinedSingleProvider = () => (\n  <NodeProvidersCard\n    node={{\n      ...BASE_NODE,\n      ip_provider_id: 12,\n      dns_provider_id: 12,\n      ip_provider_meta: { server_id: 'srv-combined-01' },\n      dns_provider_meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-combined.example.com',\n      },\n    }}\n    boundIpProvider={{\n      id: 12,\n      name: 'cloud-all-in-one',\n      kind: 'combined_cloud_dns',\n      category: 'vm',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: COMBINED_DESCRIPTOR.capabilities,\n      meta: {\n        server_id: 'srv-combined-01',\n        zone_id: 'zone-example-001',\n        record_name: 'edge-combined.example.com',\n      },\n    }}\n    boundDnsProvider={{\n      id: 12,\n      name: 'cloud-all-in-one',\n      kind: 'combined_cloud_dns',\n      category: 'vm',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: COMBINED_DESCRIPTOR.capabilities,\n      meta: {\n        server_id: 'srv-combined-01',\n        zone_id: 'zone-example-001',\n        record_name: 'edge-combined.example.com',\n      },\n    }}\n    cloudInfo={undefined}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    ipProviderId=\"1\"\n    dnsProviderId=\"2\"\n    ipMeta={BOUND_VM_PROVIDER.meta}\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedIpProvider={MOCK_PROVIDERS[0]}\n    selectedDnsProvider={MOCK_PROVIDERS[1]}\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onIpProviderChange={fn()}\n    onDnsProviderChange={fn()}\n    onIpMetaChange={fn()}\n    onDnsMetaChange={fn()}\n  />\n);",
+        "nodes-nodeproviderscard--unbound-dns-provider": {
+          "id": "nodes-nodeproviderscard--unbound-dns-provider",
+          "name": "Unbound Dns Provider",
+          "snippet": "const UnboundDnsProvider = () => (\n  <NodeProvidersCard\n    node={{\n      ...BASE_NODE,\n      dns_provider_id: null,\n      dns_provider_meta: {},\n    }}\n    boundDnsProvider={null}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    dnsProviderId=\"\"\n    dnsMeta={{}}\n    selectedDnsProvider={undefined}\n    selectedDnsDescriptor={undefined}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onDnsProviderChange={fn()}\n    onDnsMetaChange={fn()}\n  />\n);",
           "template": [
-            "const CombinedSingleProvider = () => (\n  <NodeProvidersCard",
+            "const UnboundDnsProvider = () => (\n  <NodeProvidersCard",
             {
               "kind": "attr",
               "arg": "node",
-              "text": "\n    node={{\n      ...BASE_NODE,\n      ip_provider_id: 12,\n      dns_provider_id: 12,\n      ip_provider_meta: { server_id: 'srv-combined-01' },\n      dns_provider_meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-combined.example.com',\n      },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "boundIpProvider",
-              "text": "\n    boundIpProvider={{\n      id: 12,\n      name: 'cloud-all-in-one',\n      kind: 'combined_cloud_dns',\n      category: 'vm',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: COMBINED_DESCRIPTOR.capabilities,\n      meta: {\n        server_id: 'srv-combined-01',\n        zone_id: 'zone-example-001',\n        record_name: 'edge-combined.example.com',\n      },\n    }}",
+              "text": "\n    node={{\n      ...BASE_NODE,\n      dns_provider_id: null,\n      dns_provider_meta: {},\n    }}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "boundDnsProvider",
-              "text": "\n    boundDnsProvider={{\n      id: 12,\n      name: 'cloud-all-in-one',\n      kind: 'combined_cloud_dns',\n      category: 'vm',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: COMBINED_DESCRIPTOR.capabilities,\n      meta: {\n        server_id: 'srv-combined-01',\n        zone_id: 'zone-example-001',\n        record_name: 'edge-combined.example.com',\n      },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "cloudInfo",
-              "text": "\n    cloudInfo={undefined}",
+              "text": "\n    boundDnsProvider={null}",
               "space": "\n    "
             },
             {
@@ -450,56 +312,26 @@
             },
             {
               "kind": "attr",
-              "arg": "ipProviderId",
-              "text": "\n    ipProviderId=\"1\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "dnsProviderId",
-              "text": "\n    dnsProviderId=\"2\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "ipMeta",
-              "text": "\n    ipMeta={BOUND_VM_PROVIDER.meta}",
+              "text": "\n    dnsProviderId=\"\"",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "dnsMeta",
-              "text": "\n    dnsMeta={BOUND_DNS_PROVIDER.meta}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "selectedIpProvider",
-              "text": "\n    selectedIpProvider={MOCK_PROVIDERS[0]}",
+              "text": "\n    dnsMeta={{}}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "selectedDnsProvider",
-              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "selectedIpDescriptor",
-              "text": "\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}",
+              "text": "\n    selectedDnsProvider={undefined}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "selectedDnsDescriptor",
-              "text": "\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "serverDiscovery",
-              "text": "\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}",
+              "text": "\n    selectedDnsDescriptor={undefined}",
               "space": "\n    "
             },
             {
@@ -528,20 +360,8 @@
             },
             {
               "kind": "attr",
-              "arg": "onIpProviderChange",
-              "text": "\n    onIpProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onDnsProviderChange",
               "text": "\n    onDnsProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onIpMetaChange",
-              "text": "\n    onIpMetaChange={fn()}",
               "space": "\n    "
             },
             {
@@ -555,29 +375,20 @@
               "spread": true,
               "except": [
                 "node",
-                "boundIpProvider",
                 "boundDnsProvider",
-                "cloudInfo",
                 "editing",
                 "saving",
                 "allProviders",
                 "descriptorByKind",
-                "ipProviderId",
                 "dnsProviderId",
-                "ipMeta",
                 "dnsMeta",
-                "selectedIpProvider",
                 "selectedDnsProvider",
-                "selectedIpDescriptor",
                 "selectedDnsDescriptor",
-                "serverDiscovery",
                 "dnsZones",
                 "onStartEdit",
                 "onCancelEdit",
                 "onSave",
-                "onIpProviderChange",
                 "onDnsProviderChange",
-                "onIpMetaChange",
                 "onDnsMetaChange"
               ],
               "separator": "\n    ",
@@ -586,12 +397,12 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `...BASE_NODE`, `BASE_NODE`, `COMBINED_DESCRIPTOR`, `ProviderDescriptorDTO`, `BOUND_VM_PROVIDER`, `BOUND_DNS_PROVIDER` could not be resolved statically."
+          "warning": "Incomplete snippet: `...BASE_NODE`, `BASE_NODE`, `ProviderDescriptorDTO` could not be resolved statically."
         },
         "nodes-nodeproviderscard--long-meta-mobile-viewport": {
           "id": "nodes-nodeproviderscard--long-meta-mobile-viewport",
           "name": "Long Meta Mobile Viewport",
-          "snippet": "const LongMetaMobileViewport = () => (\n  <NodeProvidersCard\n    node={{\n      ...BASE_NODE,\n      dns_provider_meta: {\n        zone_id: 'zone-example-verylongidentifier-0123456789abcdef',\n        zone_name: 'very-long-delegated-subdomain.region-eu-central.example.com',\n        record_name:\n          'ingress-relay-node-primary-01.very-long-delegated-subdomain.region-eu-central.example.com',\n        proxied: 'false',\n        ttl: '300',\n        failover_pool_id: 'pool-eu-central-primary-redundant-set-01',\n      },\n    }}\n    boundIpProvider={{\n      id: 1,\n      name: 'hetzner-de',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,\n      meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: MOCK_PROVIDER_CATALOG[1]!.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}\n    cloudInfo={{\n      enabled: true,\n      serverId: '42001001',\n      providerName: 'hetzner-de',\n      data: {\n        node_id: 1,\n        supported: true,\n        provider_id: 1,\n        provider_name: 'hetzner-de',\n        provider_kind: 'hetzner',\n        server_id: '42001001',\n        server: MOCK_CLOUD_SERVERS[1]![0]!,\n        ipv4_drift: false,\n        ipv6_drift: false,\n      },\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      isSyncingIp: false,\n      refresh: fn(),\n      syncIpFromProvider: fn(),\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    ipProviderId=\"1\"\n    dnsProviderId=\"2\"\n    ipMeta={BOUND_VM_PROVIDER.meta}\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedIpProvider={MOCK_PROVIDERS[0]}\n    selectedDnsProvider={MOCK_PROVIDERS[1]}\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onIpProviderChange={fn()}\n    onDnsProviderChange={fn()}\n    onIpMetaChange={fn()}\n    onDnsMetaChange={fn()}\n  />\n);",
+          "snippet": "const LongMetaMobileViewport = () => (\n  <NodeProvidersCard\n    node={{\n      ...BASE_NODE,\n      dns_provider_meta: {\n        zone_id: 'zone-example-verylongidentifier-0123456789abcdef',\n        zone_name: 'very-long-delegated-subdomain.region-eu-central.example.com',\n        record_name:\n          'ingress-relay-node-primary-01.very-long-delegated-subdomain.region-eu-central.example.com',\n        proxied: 'false',\n        ttl: '300',\n        failover_pool_id: 'pool-eu-central-primary-redundant-set-01',\n      },\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    dnsProviderId=\"2\"\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedDnsProvider={MOCK_PROVIDERS[0]}\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onDnsProviderChange={fn()}\n    onDnsMetaChange={fn()}\n  />\n);",
           "template": [
             "const LongMetaMobileViewport = () => (\n  <NodeProvidersCard",
             {
@@ -602,20 +413,8 @@
             },
             {
               "kind": "attr",
-              "arg": "boundIpProvider",
-              "text": "\n    boundIpProvider={{\n      id: 1,\n      name: 'hetzner-de',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,\n      meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "boundDnsProvider",
-              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: MOCK_PROVIDER_CATALOG[1]!.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "cloudInfo",
-              "text": "\n    cloudInfo={{\n      enabled: true,\n      serverId: '42001001',\n      providerName: 'hetzner-de',\n      data: {\n        node_id: 1,\n        supported: true,\n        provider_id: 1,\n        provider_name: 'hetzner-de',\n        provider_kind: 'hetzner',\n        server_id: '42001001',\n        server: MOCK_CLOUD_SERVERS[1]![0]!,\n        ipv4_drift: false,\n        ipv6_drift: false,\n      },\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      isSyncingIp: false,\n      refresh: fn(),\n      syncIpFromProvider: fn(),\n    }}",
+              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}",
               "space": "\n    "
             },
             {
@@ -644,20 +443,8 @@
             },
             {
               "kind": "attr",
-              "arg": "ipProviderId",
-              "text": "\n    ipProviderId=\"1\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "dnsProviderId",
               "text": "\n    dnsProviderId=\"2\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "ipMeta",
-              "text": "\n    ipMeta={BOUND_VM_PROVIDER.meta}",
               "space": "\n    "
             },
             {
@@ -668,32 +455,14 @@
             },
             {
               "kind": "attr",
-              "arg": "selectedIpProvider",
-              "text": "\n    selectedIpProvider={MOCK_PROVIDERS[0]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "selectedDnsProvider",
-              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "selectedIpDescriptor",
-              "text": "\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}",
+              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[0]}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "selectedDnsDescriptor",
-              "text": "\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "serverDiscovery",
-              "text": "\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}",
+              "text": "\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}",
               "space": "\n    "
             },
             {
@@ -722,20 +491,8 @@
             },
             {
               "kind": "attr",
-              "arg": "onIpProviderChange",
-              "text": "\n    onIpProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onDnsProviderChange",
               "text": "\n    onDnsProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onIpMetaChange",
-              "text": "\n    onIpMetaChange={fn()}",
               "space": "\n    "
             },
             {
@@ -749,29 +506,20 @@
               "spread": true,
               "except": [
                 "node",
-                "boundIpProvider",
                 "boundDnsProvider",
-                "cloudInfo",
                 "editing",
                 "saving",
                 "allProviders",
                 "descriptorByKind",
-                "ipProviderId",
                 "dnsProviderId",
-                "ipMeta",
                 "dnsMeta",
-                "selectedIpProvider",
                 "selectedDnsProvider",
-                "selectedIpDescriptor",
                 "selectedDnsDescriptor",
-                "serverDiscovery",
                 "dnsZones",
                 "onStartEdit",
                 "onCancelEdit",
                 "onSave",
-                "onIpProviderChange",
                 "onDnsProviderChange",
-                "onIpMetaChange",
                 "onDnsMetaChange"
               ],
               "separator": "\n    ",
@@ -780,36 +528,24 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `...BASE_NODE`, `BASE_NODE`, `ProviderDescriptorDTO`, `BOUND_VM_PROVIDER`, `BOUND_DNS_PROVIDER` could not be resolved statically."
+          "warning": "Incomplete snippet: `...BASE_NODE`, `BASE_NODE`, `CLOUDFLARE_DESC`, `ProviderDescriptorDTO`, `BOUND_DNS_PROVIDER`, `DESCRIPTOR_BY_KIND` could not be resolved statically."
         },
         "nodes-nodeproviderscard--russian-locale": {
           "id": "nodes-nodeproviderscard--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <NodeProvidersCard\n    node={{\n      ...MOCK_NODES[0]!,\n      ip_provider_id: 1,\n      dns_provider_id: 2,\n      ip_provider_meta: BOUND_VM_PROVIDER.meta,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}\n    boundIpProvider={{\n      id: 1,\n      name: 'hetzner-de',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,\n      meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: MOCK_PROVIDER_CATALOG[1]!.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}\n    cloudInfo={{\n      enabled: true,\n      serverId: '42001001',\n      providerName: 'hetzner-de',\n      data: {\n        node_id: 1,\n        supported: true,\n        provider_id: 1,\n        provider_name: 'hetzner-de',\n        provider_kind: 'hetzner',\n        server_id: '42001001',\n        server: MOCK_CLOUD_SERVERS[1]![0]!,\n        ipv4_drift: false,\n        ipv6_drift: false,\n      },\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      isSyncingIp: false,\n      refresh: fn(),\n      syncIpFromProvider: fn(),\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    ipProviderId=\"1\"\n    dnsProviderId=\"2\"\n    ipMeta={BOUND_VM_PROVIDER.meta}\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedIpProvider={MOCK_PROVIDERS[0]}\n    selectedDnsProvider={MOCK_PROVIDERS[1]}\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onIpProviderChange={fn()}\n    onDnsProviderChange={fn()}\n    onIpMetaChange={fn()}\n    onDnsMetaChange={fn()}\n  />\n);",
+          "snippet": "const RussianLocale = () => (\n  <NodeProvidersCard\n    node={{\n      ...MOCK_NODES[0]!,\n      dns_provider_id: 2,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    dnsProviderId=\"2\"\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedDnsProvider={MOCK_PROVIDERS[0]}\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onDnsProviderChange={fn()}\n    onDnsMetaChange={fn()}\n  />\n);",
           "template": [
             "const RussianLocale = () => (\n  <NodeProvidersCard",
             {
               "kind": "attr",
               "arg": "node",
-              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      ip_provider_id: 1,\n      dns_provider_id: 2,\n      ip_provider_meta: BOUND_VM_PROVIDER.meta,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "boundIpProvider",
-              "text": "\n    boundIpProvider={{\n      id: 1,\n      name: 'hetzner-de',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,\n      meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },\n    }}",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      dns_provider_id: 2,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "boundDnsProvider",
-              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: MOCK_PROVIDER_CATALOG[1]!.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "cloudInfo",
-              "text": "\n    cloudInfo={{\n      enabled: true,\n      serverId: '42001001',\n      providerName: 'hetzner-de',\n      data: {\n        node_id: 1,\n        supported: true,\n        provider_id: 1,\n        provider_name: 'hetzner-de',\n        provider_kind: 'hetzner',\n        server_id: '42001001',\n        server: MOCK_CLOUD_SERVERS[1]![0]!,\n        ipv4_drift: false,\n        ipv6_drift: false,\n      },\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      isSyncingIp: false,\n      refresh: fn(),\n      syncIpFromProvider: fn(),\n    }}",
+              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}",
               "space": "\n    "
             },
             {
@@ -838,20 +574,8 @@
             },
             {
               "kind": "attr",
-              "arg": "ipProviderId",
-              "text": "\n    ipProviderId=\"1\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "dnsProviderId",
               "text": "\n    dnsProviderId=\"2\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "ipMeta",
-              "text": "\n    ipMeta={BOUND_VM_PROVIDER.meta}",
               "space": "\n    "
             },
             {
@@ -862,32 +586,14 @@
             },
             {
               "kind": "attr",
-              "arg": "selectedIpProvider",
-              "text": "\n    selectedIpProvider={MOCK_PROVIDERS[0]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "selectedDnsProvider",
-              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "selectedIpDescriptor",
-              "text": "\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}",
+              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[0]}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "selectedDnsDescriptor",
-              "text": "\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "serverDiscovery",
-              "text": "\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}",
+              "text": "\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}",
               "space": "\n    "
             },
             {
@@ -916,20 +622,8 @@
             },
             {
               "kind": "attr",
-              "arg": "onIpProviderChange",
-              "text": "\n    onIpProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onDnsProviderChange",
               "text": "\n    onDnsProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onIpMetaChange",
-              "text": "\n    onIpMetaChange={fn()}",
               "space": "\n    "
             },
             {
@@ -943,29 +637,20 @@
               "spread": true,
               "except": [
                 "node",
-                "boundIpProvider",
                 "boundDnsProvider",
-                "cloudInfo",
                 "editing",
                 "saving",
                 "allProviders",
                 "descriptorByKind",
-                "ipProviderId",
                 "dnsProviderId",
-                "ipMeta",
                 "dnsMeta",
-                "selectedIpProvider",
                 "selectedDnsProvider",
-                "selectedIpDescriptor",
                 "selectedDnsDescriptor",
-                "serverDiscovery",
                 "dnsZones",
                 "onStartEdit",
                 "onCancelEdit",
                 "onSave",
-                "onIpProviderChange",
                 "onDnsProviderChange",
-                "onIpMetaChange",
                 "onDnsMetaChange"
               ],
               "separator": "\n    ",
@@ -974,36 +659,24 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_VM_PROVIDER`, `BOUND_DNS_PROVIDER`, `ProviderDescriptorDTO` could not be resolved statically."
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_DNS_PROVIDER`, `CLOUDFLARE_DESC`, `ProviderDescriptorDTO`, `DESCRIPTOR_BY_KIND` could not be resolved statically."
         },
         "nodes-nodeproviderscard--dns-sync-result-banner": {
           "id": "nodes-nodeproviderscard--dns-sync-result-banner",
           "name": "Dns Sync Result Banner",
-          "snippet": "const DnsSyncResultBanner = () => (\n  <NodeProvidersCard\n    node={{\n      ...MOCK_NODES[0]!,\n      ip_provider_id: 1,\n      dns_provider_id: 2,\n      ip_provider_meta: BOUND_VM_PROVIDER.meta,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}\n    boundIpProvider={{\n      id: 1,\n      name: 'hetzner-de',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,\n      meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: DESCRIPTOR_BY_KIND.get('cloudflare')!.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}\n    cloudInfo={{\n      enabled: true,\n      serverId: '42001001',\n      providerName: 'hetzner-de',\n      data: {\n        node_id: 1,\n        supported: true,\n        provider_id: 1,\n        provider_name: 'hetzner-de',\n        provider_kind: 'hetzner',\n        server_id: '42001001',\n        server: MOCK_CLOUD_SERVERS[1]![0]!,\n        ipv4_drift: false,\n        ipv6_drift: false,\n      },\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      isSyncingIp: false,\n      refresh: fn(),\n      syncIpFromProvider: fn(),\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    ipProviderId=\"1\"\n    dnsProviderId=\"2\"\n    ipMeta={BOUND_VM_PROVIDER.meta}\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedIpProvider={MOCK_PROVIDERS[0]}\n    selectedDnsProvider={MOCK_PROVIDERS[1]}\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onIpProviderChange={fn()}\n    onDnsProviderChange={fn()}\n    onIpMetaChange={fn()}\n    onDnsMetaChange={fn()}\n    dnsSync={{\n      preview: SAMPLE_DNS_PREVIEW,\n      dialogOpen: false,\n      isPending: false,\n      lastResult: {\n        ok: true,\n        node_id: 1,\n        provider_id: 2,\n        provider_name: 'cf-example-dns',\n        provider_kind: 'cloudflare',\n        domain: 'edge-de-01.example.com',\n        zone_id: 'zone-example-001',\n        changes: [\n          {\n            type: 'A',\n            name: 'edge-de-01.example.com',\n            action: 'updated',\n            zone_id: 'zone-example-001',\n            record_id: 'rec-a-1',\n            previous_content: '192.0.2.99',\n            content: '198.51.100.10',\n            ttl: 60,\n            proxied: false,\n          },\n          {\n            type: 'AAAA',\n            name: 'edge-de-01.example.com',\n            action: 'unchanged',\n            zone_id: 'zone-example-001',\n            record_id: 'rec-aaaa-1',\n            content: '2001:db8::10',\n            ttl: 60,\n            proxied: false,\n          },\n        ],\n      },\n      lastError: null,\n      syncOnSave: false,\n      onSyncOnSaveChange: fn(),\n      onOpenDialog: fn(),\n      onDialogOpenChange: fn(),\n      onConfirmSync: fn(),\n      onDismissResult: fn(),\n    }}\n  />\n);",
+          "snippet": "const DnsSyncResultBanner = () => (\n  <NodeProvidersCard\n    node={{\n      ...MOCK_NODES[0]!,\n      dns_provider_id: 2,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    dnsProviderId=\"2\"\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedDnsProvider={MOCK_PROVIDERS[0]}\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onDnsProviderChange={fn()}\n    onDnsMetaChange={fn()}\n    dnsSync={{\n      preview: SAMPLE_DNS_PREVIEW,\n      dialogOpen: false,\n      isPending: false,\n      lastResult: {\n        ok: true,\n        node_id: 1,\n        provider_id: 2,\n        provider_name: 'cf-example-dns',\n        provider_kind: 'cloudflare',\n        domain: 'edge-de-01.example.com',\n        zone_id: 'zone-example-001',\n        changes: [\n          {\n            type: 'A',\n            name: 'edge-de-01.example.com',\n            action: 'updated',\n            zone_id: 'zone-example-001',\n            record_id: 'rec-a-1',\n            previous_content: '192.0.2.99',\n            content: '198.51.100.10',\n            ttl: 60,\n            proxied: false,\n          },\n          {\n            type: 'AAAA',\n            name: 'edge-de-01.example.com',\n            action: 'unchanged',\n            zone_id: 'zone-example-001',\n            record_id: 'rec-aaaa-1',\n            content: '2001:db8::10',\n            ttl: 60,\n            proxied: false,\n          },\n        ],\n      },\n      lastError: null,\n      syncOnSave: false,\n      onSyncOnSaveChange: fn(),\n      onOpenDialog: fn(),\n      onDialogOpenChange: fn(),\n      onConfirmSync: fn(),\n      onDismissResult: fn(),\n    }}\n  />\n);",
           "template": [
             "const DnsSyncResultBanner = () => (\n  <NodeProvidersCard",
             {
               "kind": "attr",
               "arg": "node",
-              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      ip_provider_id: 1,\n      dns_provider_id: 2,\n      ip_provider_meta: BOUND_VM_PROVIDER.meta,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "boundIpProvider",
-              "text": "\n    boundIpProvider={{\n      id: 1,\n      name: 'hetzner-de',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,\n      meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },\n    }}",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      dns_provider_id: 2,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "boundDnsProvider",
-              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: DESCRIPTOR_BY_KIND.get('cloudflare')!.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "cloudInfo",
-              "text": "\n    cloudInfo={{\n      enabled: true,\n      serverId: '42001001',\n      providerName: 'hetzner-de',\n      data: {\n        node_id: 1,\n        supported: true,\n        provider_id: 1,\n        provider_name: 'hetzner-de',\n        provider_kind: 'hetzner',\n        server_id: '42001001',\n        server: MOCK_CLOUD_SERVERS[1]![0]!,\n        ipv4_drift: false,\n        ipv6_drift: false,\n      },\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      isSyncingIp: false,\n      refresh: fn(),\n      syncIpFromProvider: fn(),\n    }}",
+              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}",
               "space": "\n    "
             },
             {
@@ -1032,20 +705,8 @@
             },
             {
               "kind": "attr",
-              "arg": "ipProviderId",
-              "text": "\n    ipProviderId=\"1\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "dnsProviderId",
               "text": "\n    dnsProviderId=\"2\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "ipMeta",
-              "text": "\n    ipMeta={BOUND_VM_PROVIDER.meta}",
               "space": "\n    "
             },
             {
@@ -1056,32 +717,14 @@
             },
             {
               "kind": "attr",
-              "arg": "selectedIpProvider",
-              "text": "\n    selectedIpProvider={MOCK_PROVIDERS[0]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "selectedDnsProvider",
-              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "selectedIpDescriptor",
-              "text": "\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}",
+              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[0]}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "selectedDnsDescriptor",
-              "text": "\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "serverDiscovery",
-              "text": "\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}",
+              "text": "\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}",
               "space": "\n    "
             },
             {
@@ -1110,20 +753,8 @@
             },
             {
               "kind": "attr",
-              "arg": "onIpProviderChange",
-              "text": "\n    onIpProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onDnsProviderChange",
               "text": "\n    onDnsProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onIpMetaChange",
-              "text": "\n    onIpMetaChange={fn()}",
               "space": "\n    "
             },
             {
@@ -1143,29 +774,20 @@
               "spread": true,
               "except": [
                 "node",
-                "boundIpProvider",
                 "boundDnsProvider",
-                "cloudInfo",
                 "editing",
                 "saving",
                 "allProviders",
                 "descriptorByKind",
-                "ipProviderId",
                 "dnsProviderId",
-                "ipMeta",
                 "dnsMeta",
-                "selectedIpProvider",
                 "selectedDnsProvider",
-                "selectedIpDescriptor",
                 "selectedDnsDescriptor",
-                "serverDiscovery",
                 "dnsZones",
                 "onStartEdit",
                 "onCancelEdit",
                 "onSave",
-                "onIpProviderChange",
                 "onDnsProviderChange",
-                "onIpMetaChange",
                 "onDnsMetaChange",
                 "dnsSync"
               ],
@@ -1175,36 +797,24 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_VM_PROVIDER`, `BOUND_DNS_PROVIDER`, `DESCRIPTOR_BY_KIND`, `ProviderDescriptorDTO`, `SAMPLE_DNS_PREVIEW` could not be resolved statically."
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_DNS_PROVIDER`, `CLOUDFLARE_DESC`, `ProviderDescriptorDTO`, `DESCRIPTOR_BY_KIND`, `SAMPLE_DNS_PREVIEW` could not be resolved statically."
         },
         "nodes-nodeproviderscard--dns-sync-error-and-disabled": {
           "id": "nodes-nodeproviderscard--dns-sync-error-and-disabled",
           "name": "Dns Sync Error And Disabled",
-          "snippet": "const DnsSyncErrorAndDisabled = () => (\n  <NodeProvidersCard\n    node={{\n      ...MOCK_NODES[0]!,\n      ip_provider_id: 1,\n      dns_provider_id: 2,\n      ip_provider_meta: BOUND_VM_PROVIDER.meta,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}\n    boundIpProvider={{\n      id: 1,\n      name: 'hetzner-de',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,\n      meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: DESCRIPTOR_BY_KIND.get('cloudflare')!.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}\n    cloudInfo={{\n      enabled: true,\n      serverId: '42001001',\n      providerName: 'hetzner-de',\n      data: {\n        node_id: 1,\n        supported: true,\n        provider_id: 1,\n        provider_name: 'hetzner-de',\n        provider_kind: 'hetzner',\n        server_id: '42001001',\n        server: MOCK_CLOUD_SERVERS[1]![0]!,\n        ipv4_drift: false,\n        ipv6_drift: false,\n      },\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      isSyncingIp: false,\n      refresh: fn(),\n      syncIpFromProvider: fn(),\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    ipProviderId=\"1\"\n    dnsProviderId=\"2\"\n    ipMeta={BOUND_VM_PROVIDER.meta}\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedIpProvider={MOCK_PROVIDERS[0]}\n    selectedDnsProvider={MOCK_PROVIDERS[1]}\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onIpProviderChange={fn()}\n    onDnsProviderChange={fn()}\n    onIpMetaChange={fn()}\n    onDnsMetaChange={fn()}\n    dnsSync={{\n      preview: {\n        domain: 'edge-de-01.example.com',\n        zoneId: 'zone-example-001',\n        ipv4: '198.51.100.10',\n        ipv6: '2001:db8::10',\n        ipv6Skipped: false,\n        ttl: '60',\n        proxied: false,\n        records: [\n          { type: 'A' as const, name: 'edge-de-01.example.com', content: '198.51.100.10' },\n          { type: 'AAAA' as const, name: 'edge-de-01.example.com', content: '2001:db8::10' },\n        ],\n        ready: false,\n        disabledReasonKey: 'missingIp',\n      },\n      disabledReason: 'Set a public IPv4 (or published IPv6) address to sync DNS.',\n      dialogOpen: false,\n      isPending: false,\n      lastResult: null,\n      lastError: 'cloudflare API error HTTP 502: upstream timeout',\n      syncOnSave: false,\n      onSyncOnSaveChange: fn(),\n      onOpenDialog: fn(),\n      onDialogOpenChange: fn(),\n      onConfirmSync: fn(),\n      onDismissResult: fn(),\n    }}\n  />\n);",
+          "snippet": "const DnsSyncErrorAndDisabled = () => (\n  <NodeProvidersCard\n    node={{\n      ...MOCK_NODES[0]!,\n      dns_provider_id: 2,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}\n    editing={false}\n    saving={false}\n    allProviders={MOCK_PROVIDERS}\n    descriptorByKind={new Map<string, ProviderDescriptorDTO>(\n      MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),\n    )}\n    dnsProviderId=\"2\"\n    dnsMeta={BOUND_DNS_PROVIDER.meta}\n    selectedDnsProvider={MOCK_PROVIDERS[0]}\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}\n    dnsZones={{\n      supported: true,\n      zones: MOCK_CLOUDFLARE_ZONES,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n    }}\n    onStartEdit={fn()}\n    onCancelEdit={fn()}\n    onSave={fn()}\n    onDnsProviderChange={fn()}\n    onDnsMetaChange={fn()}\n    dnsSync={{\n      preview: {\n        domain: 'edge-de-01.example.com',\n        zoneId: 'zone-example-001',\n        ipv4: '198.51.100.10',\n        ipv6: '2001:db8::10',\n        ipv6Skipped: false,\n        ttl: '60',\n        proxied: false,\n        records: [\n          { type: 'A' as const, name: 'edge-de-01.example.com', content: '198.51.100.10' },\n          { type: 'AAAA' as const, name: 'edge-de-01.example.com', content: '2001:db8::10' },\n        ],\n        ready: false,\n        disabledReasonKey: 'missingIp',\n      },\n      disabledReason: 'Set a public IPv4 (or published IPv6) address to sync DNS.',\n      dialogOpen: false,\n      isPending: false,\n      lastResult: null,\n      lastError: 'cloudflare API error HTTP 502: upstream timeout',\n      syncOnSave: false,\n      onSyncOnSaveChange: fn(),\n      onOpenDialog: fn(),\n      onDialogOpenChange: fn(),\n      onConfirmSync: fn(),\n      onDismissResult: fn(),\n    }}\n  />\n);",
           "template": [
             "const DnsSyncErrorAndDisabled = () => (\n  <NodeProvidersCard",
             {
               "kind": "attr",
               "arg": "node",
-              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      ip_provider_id: 1,\n      dns_provider_id: 2,\n      ip_provider_meta: BOUND_VM_PROVIDER.meta,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "boundIpProvider",
-              "text": "\n    boundIpProvider={{\n      id: 1,\n      name: 'hetzner-de',\n      kind: 'hetzner',\n      category: 'vm',\n      configured_keys: ['api_token'],\n      capabilities: MOCK_PROVIDER_CATALOG[0]!.capabilities,\n      meta: { server_id: '42001001', ip_type: 'primary', datacenter: 'fsn1-dc14' },\n    }}",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      dns_provider_id: 2,\n      dns_provider_meta: BOUND_DNS_PROVIDER.meta,\n    }}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "boundDnsProvider",
-              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: DESCRIPTOR_BY_KIND.get('cloudflare')!.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "cloudInfo",
-              "text": "\n    cloudInfo={{\n      enabled: true,\n      serverId: '42001001',\n      providerName: 'hetzner-de',\n      data: {\n        node_id: 1,\n        supported: true,\n        provider_id: 1,\n        provider_name: 'hetzner-de',\n        provider_kind: 'hetzner',\n        server_id: '42001001',\n        server: MOCK_CLOUD_SERVERS[1]![0]!,\n        ipv4_drift: false,\n        ipv6_drift: false,\n      },\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      isSyncingIp: false,\n      refresh: fn(),\n      syncIpFromProvider: fn(),\n    }}",
+              "text": "\n    boundDnsProvider={{\n      id: 2,\n      name: 'cf-example-dns',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'zone_id'],\n      capabilities: CLOUDFLARE_DESC.capabilities,\n      meta: {\n        zone_id: 'zone-example-001',\n        record_name: 'edge-de-01.example.com',\n        proxied: 'false',\n        ttl: '60',\n      },\n    }}",
               "space": "\n    "
             },
             {
@@ -1233,20 +843,8 @@
             },
             {
               "kind": "attr",
-              "arg": "ipProviderId",
-              "text": "\n    ipProviderId=\"1\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "dnsProviderId",
               "text": "\n    dnsProviderId=\"2\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "ipMeta",
-              "text": "\n    ipMeta={BOUND_VM_PROVIDER.meta}",
               "space": "\n    "
             },
             {
@@ -1257,32 +855,14 @@
             },
             {
               "kind": "attr",
-              "arg": "selectedIpProvider",
-              "text": "\n    selectedIpProvider={MOCK_PROVIDERS[0]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "selectedDnsProvider",
-              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "selectedIpDescriptor",
-              "text": "\n    selectedIpDescriptor={MOCK_PROVIDER_CATALOG[0]}",
+              "text": "\n    selectedDnsProvider={MOCK_PROVIDERS[0]}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "selectedDnsDescriptor",
-              "text": "\n    selectedDnsDescriptor={MOCK_PROVIDER_CATALOG[1]}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "serverDiscovery",
-              "text": "\n    serverDiscovery={{\n      supported: true,\n      servers: MOCK_CLOUD_SERVERS[1]!,\n      isLoading: false,\n      isFetching: false,\n      error: null,\n      refresh: fn(),\n      onSelectServer: fn(),\n    }}",
+              "text": "\n    selectedDnsDescriptor={DESCRIPTOR_BY_KIND.get('cloudflare')}",
               "space": "\n    "
             },
             {
@@ -1311,20 +891,8 @@
             },
             {
               "kind": "attr",
-              "arg": "onIpProviderChange",
-              "text": "\n    onIpProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onDnsProviderChange",
               "text": "\n    onDnsProviderChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "onIpMetaChange",
-              "text": "\n    onIpMetaChange={fn()}",
               "space": "\n    "
             },
             {
@@ -1344,29 +912,20 @@
               "spread": true,
               "except": [
                 "node",
-                "boundIpProvider",
                 "boundDnsProvider",
-                "cloudInfo",
                 "editing",
                 "saving",
                 "allProviders",
                 "descriptorByKind",
-                "ipProviderId",
                 "dnsProviderId",
-                "ipMeta",
                 "dnsMeta",
-                "selectedIpProvider",
                 "selectedDnsProvider",
-                "selectedIpDescriptor",
                 "selectedDnsDescriptor",
-                "serverDiscovery",
                 "dnsZones",
                 "onStartEdit",
                 "onCancelEdit",
                 "onSave",
-                "onIpProviderChange",
                 "onDnsProviderChange",
-                "onIpMetaChange",
                 "onDnsMetaChange",
                 "dnsSync"
               ],
@@ -1376,7 +935,7 @@
             },
             "\n  />\n);"
           ],
-          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_VM_PROVIDER`, `BOUND_DNS_PROVIDER`, `DESCRIPTOR_BY_KIND`, `ProviderDescriptorDTO` could not be resolved statically."
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!`, `BOUND_DNS_PROVIDER`, `CLOUDFLARE_DESC`, `ProviderDescriptorDTO`, `DESCRIPTOR_BY_KIND` could not be resolved statically."
         }
       }
     }

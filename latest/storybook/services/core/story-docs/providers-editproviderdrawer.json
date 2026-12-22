@@ -9,13 +9,13 @@
         "providers-editproviderdrawer--cloudflare-with-stored-secret": {
           "id": "providers-editproviderdrawer--cloudflare-with-stored-secret",
           "name": "Cloudflare With Stored Secret",
-          "snippet": "const CloudflareWithStoredSecret = () => (\n  <EditProviderDrawer\n    provider={MOCK_PROVIDERS[1]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n    onClose={fn()}\n  />\n);",
+          "snippet": "const CloudflareWithStoredSecret = () => (\n  <EditProviderDrawer\n    provider={MOCK_PROVIDERS.find((p) => p.kind === 'cloudflare')}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n    onClose={fn()}\n  />\n);",
           "template": [
             "const CloudflareWithStoredSecret = () => (\n  <EditProviderDrawer",
             {
               "kind": "attr",
               "arg": "provider",
-              "text": "\n    provider={MOCK_PROVIDERS[1]}",
+              "text": "\n    provider={MOCK_PROVIDERS.find((p) => p.kind === 'cloudflare')}",
               "space": "\n    "
             },
             {
@@ -62,13 +62,13 @@
         "providers-editproviderdrawer--connection-verified-in-edit": {
           "id": "providers-editproviderdrawer--connection-verified-in-edit",
           "name": "Connection Verified In Edit",
-          "snippet": "const ConnectionVerifiedInEdit = () => (\n  <EditProviderDrawer\n    provider={MOCK_PROVIDERS[1]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n    onClose={fn()}\n  />\n);",
+          "snippet": "const ConnectionVerifiedInEdit = () => (\n  <EditProviderDrawer\n    provider={MOCK_PROVIDERS.find((p) => p.kind === 'cloudflare')}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n    onClose={fn()}\n  />\n);",
           "template": [
             "const ConnectionVerifiedInEdit = () => (\n  <EditProviderDrawer",
             {
               "kind": "attr",
               "arg": "provider",
-              "text": "\n    provider={MOCK_PROVIDERS[1]}",
+              "text": "\n    provider={MOCK_PROVIDERS.find((p) => p.kind === 'cloudflare')}",
               "space": "\n    "
             },
             {
@@ -115,13 +115,13 @@
         "providers-editproviderdrawer--connection-failed-in-edit": {
           "id": "providers-editproviderdrawer--connection-failed-in-edit",
           "name": "Connection Failed In Edit",
-          "snippet": "const ConnectionFailedInEdit = () => (\n  <EditProviderDrawer\n    provider={MOCK_PROVIDERS[1]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n    onClose={fn()}\n  />\n);",
+          "snippet": "const ConnectionFailedInEdit = () => (\n  <EditProviderDrawer\n    provider={MOCK_PROVIDERS.find((p) => p.kind === 'cloudflare')}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n    onClose={fn()}\n  />\n);",
           "template": [
             "const ConnectionFailedInEdit = () => (\n  <EditProviderDrawer",
             {
               "kind": "attr",
               "arg": "provider",
-              "text": "\n    provider={MOCK_PROVIDERS[1]}",
+              "text": "\n    provider={MOCK_PROVIDERS.find((p) => p.kind === 'cloudflare')}",
               "space": "\n    "
             },
             {
@@ -165,22 +165,22 @@
             "\n  />\n);"
           ]
         },
-        "providers-editproviderdrawer--sprintbox-advanced-expanded": {
-          "id": "providers-editproviderdrawer--sprintbox-advanced-expanded",
-          "name": "Sprintbox Advanced Expanded",
-          "snippet": "const SprintboxAdvancedExpanded = () => (\n  <EditProviderDrawer\n    provider={{\n      id: 7,\n      name: 'sb-custom-eu',\n      kind: 'sprintbox',\n      category: 'vm',\n      configured_keys: ['auth_key', 'auth_login', 'base_url'],\n      public_config: {\n        auth_login: 'a123456',\n        base_url: 'https://proxy.example.com/sprintbox',\n      },\n      created_at: '2026-11-12T08:00:00Z',\n      updated_at: '2026-12-01T12:00:00Z',\n    }}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n    onClose={fn()}\n  />\n);",
+        "providers-editproviderdrawer--cloudflare-advanced-expanded": {
+          "id": "providers-editproviderdrawer--cloudflare-advanced-expanded",
+          "name": "Cloudflare Advanced Expanded",
+          "snippet": "const CloudflareAdvancedExpanded = () => (\n  <EditProviderDrawer\n    provider={{\n      id: 7,\n      name: 'cf-custom-proxy',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'base_url'],\n      public_config: {\n        base_url: 'https://proxy.example.com/client/v4',\n      },\n      created_at: '2026-11-12T08:00:00Z',\n      updated_at: '2026-12-01T12:00:00Z',\n    }}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n    onClose={fn()}\n  />\n);",
           "template": [
-            "const SprintboxAdvancedExpanded = () => (\n  <EditProviderDrawer",
+            "const CloudflareAdvancedExpanded = () => (\n  <EditProviderDrawer",
             {
               "kind": "attr",
               "arg": "provider",
-              "text": "\n    provider={{\n      id: 7,\n      name: 'sb-custom-eu',\n      kind: 'sprintbox',\n      category: 'vm',\n      configured_keys: ['auth_key', 'auth_login', 'base_url'],\n      public_config: {\n        auth_login: 'a123456',\n        base_url: 'https://proxy.example.com/sprintbox',\n      },\n      created_at: '2026-11-12T08:00:00Z',\n      updated_at: '2026-12-01T12:00:00Z',\n    }}",
+              "text": "\n    provider={{\n      id: 7,\n      name: 'cf-custom-proxy',\n      kind: 'cloudflare',\n      category: 'dns',\n      configured_keys: ['api_token', 'base_url'],\n      public_config: {\n        base_url: 'https://proxy.example.com/client/v4',\n      },\n      created_at: '2026-11-12T08:00:00Z',\n      updated_at: '2026-12-01T12:00:00Z',\n    }}",
               "space": "\n    "
             },
             {
               "kind": "attr",
               "arg": "descriptor",
-              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'sprintbox')}",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
               "space": "\n    "
             },
             {

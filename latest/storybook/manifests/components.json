@@ -343,26 +343,6 @@
         "$ref": "../services/core/story-docs/gateways-ingressprotocolbadge.json#/components/gateways-ingressprotocolbadge"
       }
     },
-    "ip-changenodeipdrawer": {
-      "id": "ip-changenodeipdrawer",
-      "name": "ChangeNodeIPDrawer",
-      "docgen": {
-        "$ref": "../services/core/docgen/ip-changenodeipdrawer.json#/components/ip-changenodeipdrawer"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/ip-changenodeipdrawer.json#/components/ip-changenodeipdrawer"
-      }
-    },
-    "ip-rotationstepper": {
-      "id": "ip-rotationstepper",
-      "name": "RotationStepper",
-      "docgen": {
-        "$ref": "../services/core/docgen/ip-rotationstepper.json#/components/ip-rotationstepper"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/ip-rotationstepper.json#/components/ip-rotationstepper"
-      }
-    },
     "live-livestatuspill": {
       "id": "live-livestatuspill",
       "name": "LiveStatusPill",
@@ -661,16 +641,6 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/nodes-providermetafieldseditor.json#/components/nodes-providermetafieldseditor"
-      }
-    },
-    "nodes-providerserverpicker": {
-      "id": "nodes-providerserverpicker",
-      "name": "ProviderServerPicker",
-      "docgen": {
-        "$ref": "../services/core/docgen/nodes-providerserverpicker.json#/components/nodes-providerserverpicker"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/nodes-providerserverpicker.json#/components/nodes-providerserverpicker"
       }
     },
     "modules-nodes-reversetunneljoinsection": {

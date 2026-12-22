@@ -14,26 +14,7 @@
             "name": "node",
             "required": true,
             "type": {
-              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeProvidersCardProps",
-              "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeProvidersCardProps",
-                "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-              }
-            ]
-          },
-          "boundIpProvider": {
-            "name": "boundIpProvider",
-            "required": true,
-            "type": {
-              "name": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null"
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 44 more ...; wg_ip: string; }"
             },
             "description": "",
             "defaultValue": null,
@@ -52,26 +33,7 @@
             "name": "boundDnsProvider",
             "required": true,
             "type": {
-              "name": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeProvidersCardProps",
-              "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeProvidersCardProps",
-                "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-              }
-            ]
-          },
-          "cloudInfo": {
-            "name": "cloudInfo",
-            "required": false,
-            "type": {
-              "name": "UseNodeCloudProviderInfoResult"
+              "name": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; configured_keys: string[]; id: number; kind: string; meta: { [key: string]: string; }; name: string; } | null"
             },
             "description": "",
             "defaultValue": null,
@@ -128,9 +90,9 @@
             "name": "allProviders",
             "required": true,
             "type": {
-              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]",
+              "name": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }[]",
               "element": {
-                "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+                "name": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }"
               }
             },
             "description": "",
@@ -150,26 +112,7 @@
             "name": "descriptorByKind",
             "required": true,
             "type": {
-              "name": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"..."
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeProvidersCardProps",
-              "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeProvidersCardProps",
-                "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-              }
-            ]
-          },
-          "ipProviderId": {
-            "name": "ipProviderId",
-            "required": true,
-            "type": {
-              "name": "string"
+              "name": "ReadonlyMap<string, { capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; ... 6 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undef..."
             },
             "description": "",
             "defaultValue": null,
@@ -203,25 +146,6 @@
               }
             ]
           },
-          "ipMeta": {
-            "name": "ipMeta",
-            "required": true,
-            "type": {
-              "name": "Record<string, string>"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeProvidersCardProps",
-              "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeProvidersCardProps",
-                "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-              }
-            ]
-          },
           "dnsMeta": {
             "name": "dnsMeta",
             "required": true,
@@ -241,49 +165,11 @@
               }
             ]
           },
-          "selectedIpProvider": {
-            "name": "selectedIpProvider",
-            "required": false,
-            "type": {
-              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeProvidersCardProps",
-              "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeProvidersCardProps",
-                "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-              }
-            ]
-          },
           "selectedDnsProvider": {
             "name": "selectedDnsProvider",
             "required": false,
             "type": {
-              "name": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeProvidersCardProps",
-              "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeProvidersCardProps",
-                "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-              }
-            ]
-          },
-          "selectedIpDescriptor": {
-            "name": "selectedIpDescriptor",
-            "required": false,
-            "type": {
-              "name": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+              "name": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }"
             },
             "description": "",
             "defaultValue": null,
@@ -302,26 +188,7 @@
             "name": "selectedDnsDescriptor",
             "required": false,
             "type": {
-              "name": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeProvidersCardProps",
-              "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeProvidersCardProps",
-                "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-              }
-            ]
-          },
-          "serverDiscovery": {
-            "name": "serverDiscovery",
-            "required": true,
-            "type": {
-              "name": "NodeServerDiscoveryState"
+              "name": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; key: string; ... 5 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undefined; s..."
             },
             "description": "",
             "defaultValue": null,
@@ -412,49 +279,11 @@
               }
             ]
           },
-          "onIpProviderChange": {
-            "name": "onIpProviderChange",
-            "required": true,
-            "type": {
-              "name": "(id: string) => void"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeProvidersCardProps",
-              "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeProvidersCardProps",
-                "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-              }
-            ]
-          },
           "onDnsProviderChange": {
             "name": "onDnsProviderChange",
             "required": true,
             "type": {
               "name": "(id: string) => void"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeProvidersCardProps",
-              "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeProvidersCardProps",
-                "fileName": "src/modules/nodes/ui/NodeProvidersCard.tsx"
-              }
-            ]
-          },
-          "onIpMetaChange": {
-            "name": "onIpMetaChange",
-            "required": true,
-            "type": {
-              "name": "(meta: Record<string, string>) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -516,25 +345,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
+            "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 44 more ...; wg_ip: string; }"
           },
           "table": {
             "type": {
-              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }"
-            }
-          }
-        },
-        "boundIpProvider": {
-          "name": "boundIpProvider",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "other",
-            "value": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null"
-          },
-          "table": {
-            "type": {
-              "summary": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null"
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 44 more ...; wg_ip: string; }"
             }
           }
         },
@@ -544,25 +359,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null"
+            "value": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; configured_keys: string[]; id: number; kind: string; meta: { [key: string]: string; }; name: string; } | null"
           },
           "table": {
             "type": {
-              "summary": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 5 more ...; name: string; } | null"
-            }
-          }
-        },
-        "cloudInfo": {
-          "name": "cloudInfo",
-          "description": "",
-          "type": {
-            "required": false,
-            "name": "other",
-            "value": "UseNodeCloudProviderInfoResult"
-          },
-          "table": {
-            "type": {
-              "summary": "UseNodeCloudProviderInfoResult"
+              "summary": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; configured_keys: string[]; id: number; kind: string; meta: { [key: string]: string; }; name: string; } | null"
             }
           }
         },
@@ -597,16 +398,16 @@
           "description": "",
           "type": {
             "required": true,
-            "raw": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]",
+            "raw": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }[]",
             "name": "array",
             "value": {
               "name": "other",
-              "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+              "value": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }"
             }
           },
           "table": {
             "type": {
-              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }[]"
+              "summary": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }[]"
             }
           }
         },
@@ -616,24 +417,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"..."
+            "value": "ReadonlyMap<string, { capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; ... 6 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undef..."
           },
           "table": {
             "type": {
-              "summary": "ReadonlyMap<string, { capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"..."
-            }
-          }
-        },
-        "ipProviderId": {
-          "name": "ipProviderId",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "string"
-          },
-          "table": {
-            "type": {
-              "summary": "string"
+              "summary": "ReadonlyMap<string, { capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; ... 6 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undef..."
             }
           }
         },
@@ -647,20 +435,6 @@
           "table": {
             "type": {
               "summary": "string"
-            }
-          }
-        },
-        "ipMeta": {
-          "name": "ipMeta",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "other",
-            "value": "Record<string, string>"
-          },
-          "table": {
-            "type": {
-              "summary": "Record<string, string>"
             }
           }
         },
@@ -678,45 +452,17 @@
             }
           }
         },
-        "selectedIpProvider": {
-          "name": "selectedIpProvider",
-          "description": "",
-          "type": {
-            "required": false,
-            "name": "other",
-            "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
-          },
-          "table": {
-            "type": {
-              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
-            }
-          }
-        },
         "selectedDnsProvider": {
           "name": "selectedDnsProvider",
           "description": "",
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
+            "value": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }"
           },
           "table": {
             "type": {
-              "summary": "{ category: \"vm\" | \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }"
-            }
-          }
-        },
-        "selectedIpDescriptor": {
-          "name": "selectedIpDescriptor",
-          "description": "",
-          "type": {
-            "required": false,
-            "name": "other",
-            "value": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
-          },
-          "table": {
-            "type": {
-              "summary": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+              "summary": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }"
             }
           }
         },
@@ -726,25 +472,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
+            "value": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; key: string; ... 5 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undefined; s..."
           },
           "table": {
             "type": {
-              "summary": "{ capabilities: { can_allocate_ip: boolean; can_discover_servers: boolean; can_manage_dns: boolean; can_manage_txt?: boolean | undefined; can_reboot_server: boolean; can_rotate_ip: boolean; requires_manual_ip: boolean; rotation_flow?: string[] | undefined; }; ... 6 more ...; source: \"builtin\" | \"plugin\"; }"
-            }
-          }
-        },
-        "serverDiscovery": {
-          "name": "serverDiscovery",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "other",
-            "value": "NodeServerDiscoveryState"
-          },
-          "table": {
-            "type": {
-              "summary": "NodeServerDiscoveryState"
+              "summary": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; key: string; ... 5 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undefined; s..."
             }
           }
         },
@@ -804,20 +536,6 @@
             }
           }
         },
-        "onIpProviderChange": {
-          "name": "onIpProviderChange",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "function",
-            "value": "(id: string) => void"
-          },
-          "table": {
-            "type": {
-              "summary": "(id: string) => void"
-            }
-          }
-        },
         "onDnsProviderChange": {
           "name": "onDnsProviderChange",
           "description": "",
@@ -829,20 +547,6 @@
           "table": {
             "type": {
               "summary": "(id: string) => void"
-            }
-          }
-        },
-        "onIpMetaChange": {
-          "name": "onIpMetaChange",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "function",
-            "value": "(meta: Record<string, string>) => void"
-          },
-          "table": {
-            "type": {
-              "summary": "(meta: Record<string, string>) => void"
             }
           }
         },

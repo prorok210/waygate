@@ -34,13 +34,10 @@
             "required": false,
             "type": {
               "name": "enum",
-              "raw": "\"dns\" | \"vm\"",
+              "raw": "\"dns\"",
               "value": [
                 {
                   "value": "\"dns\""
-                },
-                {
-                  "value": "\"vm\""
                 }
               ]
             },
@@ -62,13 +59,10 @@
             "required": false,
             "type": {
               "name": "enum",
-              "raw": "\"builtin\" | \"plugin\"",
+              "raw": "\"builtin\"",
               "value": [
                 {
                   "value": "\"builtin\""
-                },
-                {
-                  "value": "\"plugin\""
                 }
               ]
             },
@@ -191,16 +185,15 @@
           "description": "",
           "type": {
             "required": false,
-            "raw": "\"dns\" | \"vm\"",
+            "raw": "\"dns\"",
             "name": "enum",
             "value": [
-              "dns",
-              "vm"
+              "dns"
             ]
           },
           "table": {
             "type": {
-              "summary": "\"dns\" | \"vm\""
+              "summary": "\"dns\""
             }
           }
         },
@@ -209,16 +202,15 @@
           "description": "",
           "type": {
             "required": false,
-            "raw": "\"builtin\" | \"plugin\"",
+            "raw": "\"builtin\"",
             "name": "enum",
             "value": [
-              "builtin",
-              "plugin"
+              "builtin"
             ]
           },
           "table": {
             "type": {
-              "summary": "\"builtin\" | \"plugin\""
+              "summary": "\"builtin\""
             }
           }
         },
