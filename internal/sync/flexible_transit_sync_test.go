@@ -11,7 +11,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestBuildHopProbeTargetRespectsFlexibleTransitAndCDN(t *testing.T) {
@@ -31,7 +31,7 @@ func TestBuildHopProbeTargetRespectsFlexibleTransitAndCDN(t *testing.T) {
 			"transit_alpn":["h2"]
 		}`,
 	}
-	targetTLS, needProbe, ok := buildHopProbeTarget(tlsNode, xray.TransitFamilyIPv4)
+	targetTLS, needProbe, ok := buildHopProbeTarget(tlsNode, topology.TransitFamilyIPv4)
 	require.True(t, ok)
 	require.True(t, needProbe)
 	assert.Equal(t, "198.51.100.40", targetTLS.IP)
@@ -54,12 +54,12 @@ func TestBuildHopProbeTargetRespectsFlexibleTransitAndCDN(t *testing.T) {
 			"transit_alpn":["http/1.1"]
 		}`,
 	}
-	targetCDN, needProbe, ok := buildHopProbeTarget(noneCDNNode, xray.TransitFamilyIPv6)
+	targetCDN, needProbe, ok := buildHopProbeTarget(noneCDNNode, topology.TransitFamilyIPv6)
 	require.True(t, ok)
 	require.True(t, needProbe)
 	assert.Empty(t, targetCDN.IP)
 	assert.Equal(t, "cdn.example.com", targetCDN.Host)
-	assert.Equal(t, xray.TransitFamilyIPv6, targetCDN.TargetFamily)
+	assert.Equal(t, topology.TransitFamilyIPv6, targetCDN.TargetFamily)
 	assert.Equal(t, 443, targetCDN.Port)
 	assert.Equal(t, "origin.example.com", targetCDN.SNI)
 
@@ -68,7 +68,7 @@ func TestBuildHopProbeTargetRespectsFlexibleTransitAndCDN(t *testing.T) {
 	assert.Equal(t, "ipv6", req.TargetFamily)
 	assert.Equal(t, []string{"http/1.1"}, req.ALPN)
 
-	wgTarget, needProbe, ok := buildHopProbeTarget(noneCDNNode, xray.TransitFamilyWG0)
+	wgTarget, needProbe, ok := buildHopProbeTarget(noneCDNNode, topology.TransitFamilyWG0)
 	require.True(t, ok)
 	require.True(t, needProbe)
 	assert.Equal(t, "10.250.0.41", wgTarget.IP)
@@ -92,11 +92,11 @@ func TestUpdateNodeConfigPropagatesFlexibleTransitToUpstreamPeers(t *testing.T) 
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.10",
 		PublicDomain:         "sb.example.com",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "sni.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportVision,
-		TransitTransport:     xray.TransitTransportVision,
+		ClientTransport:      topology.ClientTransportVision,
+		TransitTransport:     topology.TransitTransportVision,
 		RealityPrivateKeyEnc: encPriv,
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
@@ -112,11 +112,11 @@ func TestUpdateNodeConfigPropagatesFlexibleTransitToUpstreamPeers(t *testing.T) 
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.11",
 		PublicDomain:         "xentry.example.com",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "sni.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: encPriv,
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
@@ -132,11 +132,11 @@ func TestUpdateNodeConfigPropagatesFlexibleTransitToUpstreamPeers(t *testing.T) 
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.12",
 		PublicDomain:         "exit.example.com",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "sni.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportVision,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportVision,
 		RealityPrivateKeyEnc: encPriv,
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
@@ -147,11 +147,11 @@ func TestUpdateNodeConfigPropagatesFlexibleTransitToUpstreamPeers(t *testing.T) 
 	chainSB := &store.Chain{
 		Name:             "sb-to-exit",
 		Enabled:          true,
-		EgressMode:       xray.ChainModeDirect,
+		EgressMode:       topology.ChainModeDirect,
 		ClientInboundTag: "vl-in",
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &sbEntry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			{HopOrder: 0, NodeID: &sbEntry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainSB))
@@ -159,10 +159,10 @@ func TestUpdateNodeConfigPropagatesFlexibleTransitToUpstreamPeers(t *testing.T) 
 	chainXray := &store.Chain{
 		Name:       "xray-to-exit",
 		Enabled:    true,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &xrayEntry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+			{HopOrder: 0, NodeID: &xrayEntry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "22222222-2222-4222-8222-222222222222"},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainXray))

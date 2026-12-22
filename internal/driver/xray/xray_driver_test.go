@@ -13,6 +13,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func mustMap(t *testing.T, v any) map[string]any {
@@ -40,11 +41,11 @@ func TestXrayDriverSyncAndExtendedTransports(t *testing.T) {
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	node := xray.NodeConfig{
+	node := topology.NodeConfig{
 		ID:                1,
 		Name:              "xr-sync",
 		PublicIPv4:        "192.0.2.10",
-		RealityMode:       xray.RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "sync.example.com",
 		CoverTLSPort:      9443,
 		DirectPort:        8443,
@@ -52,18 +53,18 @@ func TestXrayDriverSyncAndExtendedTransports(t *testing.T) {
 		RealityPrivateKey: kp.PrivateKey,
 		RealityPublicKey:  kp.PublicKey,
 		RealityShortID:    kp.ShortID,
-		ClientTransport:   xray.ClientTransportXHTTP,
+		ClientTransport:   topology.ClientTransportXHTTP,
 		Enabled:           true,
 	}
 
 	// 1. Legacy -> CoreConfig sync defaults fingerprint to "firefox" and spiderX to "/".
 	cfg, err := driverxray.CoreConfigFromNode(node)
 	require.NoError(t, err)
-	assert.Equal(t, xray.DefaultFingerprint, cfg.ClientFingerprint)
-	assert.Equal(t, xray.DefaultSpiderX, cfg.SpiderX)
-	assert.Equal(t, xray.DefaultXHTTPPath, cfg.XHTTPPath)
-	assert.Equal(t, xray.DefaultXHTTPMode, cfg.XHTTPMode)
-	assert.Equal(t, xray.DefaultXPaddingBytes, cfg.XPaddingBytes)
+	assert.Equal(t, topology.DefaultFingerprint, cfg.ClientFingerprint)
+	assert.Equal(t, topology.DefaultSpiderX, cfg.SpiderX)
+	assert.Equal(t, topology.DefaultXHTTPPath, cfg.XHTTPPath)
+	assert.Equal(t, topology.DefaultXHTTPMode, cfg.XHTTPMode)
+	assert.Equal(t, topology.DefaultXPaddingBytes, cfg.XPaddingBytes)
 	assert.Equal(t, []string{kp.ShortID}, cfg.ShortIDs)
 
 	// 2. Apply extended CoreConfig (ws + sockopt + multiple short_ids) back onto NodeConfig.
@@ -71,7 +72,7 @@ func TestXrayDriverSyncAndExtendedTransports(t *testing.T) {
 	ka := 45
 	idle := 60
 	acceptProxy := true
-	cfg.ClientTransport = xray.ClientTransportWS
+	cfg.ClientTransport = topology.ClientTransportWS
 	cfg.WSPath = "/edge-ws"
 	cfg.WSHost = "ws.example.com"
 	cfg.ShortIDs = []string{kp.ShortID, "deadbeef"}
@@ -82,12 +83,12 @@ func TestXrayDriverSyncAndExtendedTransports(t *testing.T) {
 		AcceptProxyProtocol:  &acceptProxy,
 	}
 	require.NoError(t, driverxray.ApplyXrayCoreConfigToNode(cfg, &node))
-	assert.Equal(t, xray.ClientTransportXHTTP, node.ClientTransport) // legacy field remains valid
+	assert.Equal(t, topology.ClientTransportXHTTP, node.ClientTransport) // legacy field remains valid
 	assert.NotEmpty(t, node.CoreConfigJSON)
 
 	roundTrip, err := driverxray.SyncXrayNodeConfig(&node)
 	require.NoError(t, err)
-	assert.Equal(t, xray.ClientTransportWS, roundTrip.ClientTransport)
+	assert.Equal(t, topology.ClientTransportWS, roundTrip.ClientTransport)
 	assert.Equal(t, "/edge-ws", roundTrip.WSPath)
 	assert.Equal(t, []string{kp.ShortID, "deadbeef"}, roundTrip.ShortIDs)
 
@@ -139,14 +140,14 @@ func TestXrayDriverSyncAndExtendedTransports(t *testing.T) {
 			nCopy := node
 			nCopy.CoreConfigJSON = tc.coreJSON
 			res, renderErr := drv.Render(core.RenderContext{
-				State: xray.ClusterState{
-					Nodes: []xray.NodeConfig{nCopy},
-					Chains: []xray.ChainConfig{{
-						ID: 1, Name: "c1", EgressMode: xray.ChainModeDirect, Enabled: true,
-						Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: nCopy.ID}},
+				State: topology.ClusterState{
+					Nodes: []topology.NodeConfig{nCopy},
+					Chains: []topology.ChainConfig{{
+						ID: 1, Name: "c1", EgressMode: topology.ChainModeDirect, Enabled: true,
+						Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: nCopy.ID}},
 					}},
-					Bindings: []xray.SubscriptionBinding{{
-						XrayEmail: "alice", ChainID: 1, ClientUUID: clientUUID, Status: xray.UserStatusActive,
+					Bindings: []topology.SubscriptionBinding{{
+						XrayEmail: "alice", ChainID: 1, ClientUUID: clientUUID, Status: topology.UserStatusActive,
 					}},
 				},
 				NodeName: nCopy.Name,
@@ -191,14 +192,14 @@ func TestXrayDriverManagedStructuralHashVsFullHash(t *testing.T) {
 
 	renderWithUUID := func(uuid string) core.RenderedConfig {
 		res, err := drv.Render(core.RenderContext{
-			State: xray.ClusterState{
-				Nodes: []xray.NodeConfig{node},
-				Chains: []xray.ChainConfig{{
-					ID: 1, Name: "c1", EgressMode: xray.ChainModeDirect, Enabled: true,
-					Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: node.ID}},
+			State: topology.ClusterState{
+				Nodes: []topology.NodeConfig{node},
+				Chains: []topology.ChainConfig{{
+					ID: 1, Name: "c1", EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: node.ID}},
 				}},
-				Bindings: []xray.SubscriptionBinding{{
-					XrayEmail: "alice", ChainID: 1, ClientUUID: uuid, Status: xray.UserStatusActive,
+				Bindings: []topology.SubscriptionBinding{{
+					XrayEmail: "alice", ChainID: 1, ClientUUID: uuid, Status: topology.UserStatusActive,
 				}},
 			},
 			NodeName: node.Name,
@@ -217,14 +218,14 @@ func TestXrayDriverTemplateAndRawModes(t *testing.T) {
 	drv := driverxray.NewXrayDriver()
 	node := testXrayNode(t, 1, "xr-tmpl", "192.0.2.10", "", "")
 	clientUUID := "11111111-1111-4111-8111-111111111111"
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{node},
-		Chains: []xray.ChainConfig{{
-			ID: 1, Name: "c1", EgressMode: xray.ChainModeDirect, Enabled: true,
-			Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: node.ID}},
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{node},
+		Chains: []topology.ChainConfig{{
+			ID: 1, Name: "c1", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: node.ID}},
 		}},
-		Bindings: []xray.SubscriptionBinding{{
-			XrayEmail: "alice", ChainID: 1, ClientUUID: clientUUID, Status: xray.UserStatusActive,
+		Bindings: []topology.SubscriptionBinding{{
+			XrayEmail: "alice", ChainID: 1, ClientUUID: clientUUID, Status: topology.UserStatusActive,
 		}},
 	}
 
@@ -270,7 +271,7 @@ func TestXrayDriverTemplateAndRawModes(t *testing.T) {
 			n := node
 			n.ConfigTemplate = tc.tmpl
 			s := state
-			s.Nodes = []xray.NodeConfig{n}
+			s.Nodes = []topology.NodeConfig{n}
 			_, badErr := drv.Render(core.RenderContext{State: s, NodeName: n.Name})
 			require.Error(t, badErr)
 		})
@@ -287,7 +288,7 @@ func TestXrayDriverTemplateAndRawModes(t *testing.T) {
 		"outbounds": [{"tag": "direct", "protocol": "freedom"}]
 	}`
 	rawState := state
-	rawState.Nodes = []xray.NodeConfig{rawNode}
+	rawState.Nodes = []topology.NodeConfig{rawNode}
 	rawRes, err := drv.Render(core.RenderContext{State: rawState, NodeName: rawNode.Name})
 	require.NoError(t, err)
 	assert.NotContains(t, string(rawRes.RedactedWireConfig), "secret-priv-key")

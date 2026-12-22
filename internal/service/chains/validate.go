@@ -15,8 +15,8 @@ import (
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 func isUntouchedPersistedHop0(hops []store.ChainHop, prev *store.Chain) bool {
@@ -53,7 +53,7 @@ func prepareAndValidateChainWithSnapshot(snap *store.ClusterSnapshot, chain, pre
 		return fmt.Errorf("%w: hops must contain between 1 and %d entries", store.ErrInvalidInput, store.MaxChainHops)
 	}
 	if tag := strings.TrimSpace(chain.ClientInboundTag); tag != "" {
-		normTag, err := xray.ValidateClientInboundTag(tag)
+		normTag, err := topology.ValidateClientInboundTag(tag)
 		if err != nil {
 			return fmt.Errorf("%w: %w", store.ErrInvalidInput, err)
 		}
@@ -167,7 +167,7 @@ func validateAndNormalizeGatewayHopFromSnapshot(
 	if seenGateways[gwID] {
 		return fmt.Errorf("%w: duplicate gateway_id %d in chain hops", store.ErrInvalidInput, gwID)
 	}
-	if chain.EgressMode == xray.ChainModeGateway && chain.GatewayID != nil && *chain.GatewayID == gwID {
+	if chain.EgressMode == topology.ChainModeGateway && chain.GatewayID != nil && *chain.GatewayID == gwID {
 		return fmt.Errorf("%w: hop %d gateway_id %d duplicates chain egress gateway_id", store.ErrInvalidInput, h.HopOrder, gwID)
 	}
 	seenGateways[gwID] = true
@@ -176,7 +176,7 @@ func validateAndNormalizeGatewayHopFromSnapshot(
 		return fmt.Errorf("%w: hop %d references unknown gateway %d", store.ErrInvalidInput, h.HopOrder, gwID)
 	}
 	tf := strings.ToLower(strings.TrimSpace(h.TransitFamily))
-	if tf != "" && tf != xray.TransitFamilyAuto {
+	if tf != "" && tf != topology.TransitFamilyAuto {
 		return fmt.Errorf("%w: gateway hop %d transit_family must be 'auto'", store.ErrInvalidInput, h.HopOrder)
 	}
 	if strings.TrimSpace(h.TransitInboundTag) != "" {
@@ -185,7 +185,7 @@ func validateAndNormalizeGatewayHopFromSnapshot(
 	if strings.TrimSpace(h.FallbackTransitInboundTag) != "" {
 		return fmt.Errorf("%w: gateway hop %d must not set fallback_transit_inbound_tag", store.ErrInvalidInput, h.HopOrder)
 	}
-	h.TransitFamily = xray.TransitFamilyAuto
+	h.TransitFamily = topology.TransitFamilyAuto
 	h.TransitInboundTag = ""
 	h.FallbackTransitInboundTag = ""
 	h.TransitUUID = ""
@@ -251,7 +251,7 @@ func validateAndNormalizeNodeHopFromSnapshot(
 }
 
 func validateCandidateChainGraphInSnapshot(allNodes []store.Node, allChains []store.Chain, chain *store.Chain) error {
-	if chain == nil || chain.EgressMode == xray.ChainModeBlackhole {
+	if chain == nil || chain.EgressMode == topology.ChainModeBlackhole {
 		return nil
 	}
 
@@ -259,39 +259,39 @@ func validateCandidateChainGraphInSnapshot(allNodes []store.Node, allChains []st
 	nodeConfigs := buildValidationNodeConfigs(allNodes, chain.Enabled)
 	candID := nextCandidateChainID(chain.ID, allChains)
 
-	var chainConfigs []xray.ChainConfig
+	var chainConfigs []topology.ChainConfig
 	if !chain.Enabled {
 		candCopy := *chain
 		candCopy.ID = candID
 		candCopy.Enabled = true
-		chainConfigs = []xray.ChainConfig{storeChainToXrayChain(candCopy)}
+		chainConfigs = []topology.ChainConfig{storeChainToXrayChain(candCopy)}
 	} else {
 		// For enabled chains, validate full enabled cluster graph so cross-chain HAProxy SNI/port
 		// conflicts and core capabilities are checked fail-closed before persistence.
 		chainConfigs = buildValidationChainConfigs(allChains, *chain, candID)
 	}
 
-	if _, err := core.ResolveChainGraph(reg, xray.ClusterState{
+	if _, err := core.CompileCluster(reg, topology.ClusterState{
 		Nodes:  nodeConfigs,
 		Chains: chainConfigs,
-	}); err != nil {
+	}, false); err != nil {
 		return fmt.Errorf("%w: %w", store.ErrInvalidInput, err)
 	}
 	return nil
 }
 
 // BuildValidationNodeConfigs converts store nodes to graph-validation NodeConfigs.
-func BuildValidationNodeConfigs(allNodes []store.Node, chainEnabled bool) []xray.NodeConfig {
+func BuildValidationNodeConfigs(allNodes []store.Node, chainEnabled bool) []topology.NodeConfig {
 	return buildValidationNodeConfigs(allNodes, chainEnabled)
 }
 
 // BuildValidationChainConfigs merges a candidate chain into existing store chains for graph validation.
-func BuildValidationChainConfigs(allChains []store.Chain, cand store.Chain, candID int64) []xray.ChainConfig {
+func BuildValidationChainConfigs(allChains []store.Chain, cand store.Chain, candID int64) []topology.ChainConfig {
 	return buildValidationChainConfigs(allChains, cand, candID)
 }
 
-func buildValidationNodeConfigs(allNodes []store.Node, chainEnabled bool) []xray.NodeConfig {
-	nodeConfigs := make([]xray.NodeConfig, 0, len(allNodes))
+func buildValidationNodeConfigs(allNodes []store.Node, chainEnabled bool) []topology.NodeConfig {
+	nodeConfigs := make([]topology.NodeConfig, 0, len(allNodes))
 	for _, n := range allNodes {
 		nc := storeNodeToGraphNodeConfig(n)
 		if !chainEnabled {
@@ -330,8 +330,8 @@ func nextCandidateChainID(id int64, allChains []store.Chain) int64 {
 	return maxID + 1
 }
 
-func buildValidationChainConfigs(allChains []store.Chain, cand store.Chain, candID int64) []xray.ChainConfig {
-	chainConfigs := make([]xray.ChainConfig, 0, len(allChains)+1)
+func buildValidationChainConfigs(allChains []store.Chain, cand store.Chain, candID int64) []topology.ChainConfig {
+	chainConfigs := make([]topology.ChainConfig, 0, len(allChains)+1)
 	replaced := false
 	cand.ID = candID
 	for _, ch := range allChains {
@@ -348,12 +348,12 @@ func buildValidationChainConfigs(allChains []store.Chain, cand store.Chain, cand
 	return chainConfigs
 }
 
-func storeNodeToGraphNodeConfig(n store.Node) xray.NodeConfig {
+func storeNodeToGraphNodeConfig(n store.Node) topology.NodeConfig {
 	coreType := strings.ToLower(strings.TrimSpace(n.CoreType))
 	if coreType == "" {
 		coreType = core.CoreTypeXray
 	}
-	return xray.NodeConfig{
+	return topology.NodeConfig{
 		ID:               n.ID,
 		Name:             n.Name,
 		CoreType:         coreType,
@@ -380,12 +380,12 @@ func storeNodeToGraphNodeConfig(n store.Node) xray.NodeConfig {
 	}
 }
 
-func storeChainToXrayChain(c store.Chain) xray.ChainConfig {
+func storeChainToXrayChain(c store.Chain) topology.ChainConfig {
 	var gwID int64
 	if c.GatewayID != nil {
 		gwID = *c.GatewayID
 	}
-	cc := xray.ChainConfig{
+	cc := topology.ChainConfig{
 		ID:               c.ID,
 		Name:             c.Name,
 		Label:            c.Label,
@@ -394,18 +394,18 @@ func storeChainToXrayChain(c store.Chain) xray.ChainConfig {
 		EgressMode:       c.EgressMode,
 		GatewayID:        gwID,
 		Enabled:          c.Enabled,
-		Hops:             make([]xray.ChainHopConfig, len(c.Hops)),
+		Hops:             make([]topology.ChainHopConfig, len(c.Hops)),
 	}
 	for i, h := range c.Hops {
 		kind := h.Kind
 		if kind == "" {
 			if h.IsGateway() {
-				kind = xray.ChainHopKindGateway
+				kind = topology.ChainHopKindGateway
 			} else {
-				kind = xray.ChainHopKindNode
+				kind = topology.ChainHopKindNode
 			}
 		}
-		cc.Hops[i] = xray.ChainHopConfig{
+		cc.Hops[i] = topology.ChainHopConfig{
 			HopOrder:                  h.HopOrder,
 			Kind:                      kind,
 			NodeID:                    h.NodeIDValue(),
@@ -423,7 +423,7 @@ func effectiveL4TargetPortForInbound(entryPort int, clientInboundTag string, to 
 	if strings.EqualFold(strings.TrimSpace(to.CoreType), core.CoreTypeHAProxy) {
 		return effectiveL4TargetPort(entryPort, to)
 	}
-	if port, err := xray.EffectiveChainL4TargetPort(storeNodeToGraphNodeConfig(to), xray.ChainConfig{
+	if port, err := topology.EffectiveChainL4TargetPort(storeNodeToGraphNodeConfig(to), topology.ChainConfig{
 		EntryPort:        entryPort,
 		ClientInboundTag: clientInboundTag,
 	}); err == nil && port > 0 {
@@ -445,15 +445,15 @@ func effectiveL4TargetPort(entryPort int, to store.Node) int {
 				return parsed.DefaultListenPort
 			}
 		}
-		return xray.DefaultPublicPort
+		return topology.DefaultPublicPort
 	}
 	if to.ExitSNIMux {
 		if to.DirectPort > 0 {
 			return to.DirectPort
 		}
-		return xray.DefaultDirectPort
+		return topology.DefaultDirectPort
 	}
-	return xray.DefaultPublicPort
+	return topology.DefaultPublicPort
 }
 
 func normalizeAdapterTransitInboundTag(raw string) (string, error) {
@@ -461,7 +461,7 @@ func normalizeAdapterTransitInboundTag(raw string) (string, error) {
 	if trimmed == "" {
 		return "", nil
 	}
-	normTag, tagErr := xray.ValidateTransitInboundTag(trimmed)
+	normTag, tagErr := topology.ValidateTransitInboundTag(trimmed)
 	if tagErr != nil {
 		return "", fmt.Errorf("%w: %w", store.ErrInvalidInput, tagErr)
 	}
@@ -484,8 +484,8 @@ func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily,
 	}
 	if fallbackTransitInboundTag != "" {
 		fbFam := tf
-		if xray.IsPreferTransitFamily(fbFam) {
-			fbFam = xray.TransitFamilyIPv4
+		if topology.IsPreferTransitFamily(fbFam) {
+			fbFam = topology.TransitFamilyIPv4
 		}
 		if err := validateTransitFamilyNodes(from, to, fbFam, fallbackTransitInboundTag); err != nil {
 			return "", err
@@ -504,29 +504,29 @@ func validateNodeHop0Transit(rawFamily, transitInboundTag, fallbackTransitInboun
 	if fallbackTransitInboundTag != "" {
 		return "", fmt.Errorf("%w: hop 0 must not set fallback_transit_inbound_tag", store.ErrInvalidInput)
 	}
-	return xray.TransitFamilyIPv4, nil
+	return topology.TransitFamilyIPv4, nil
 }
 
 func validateNodeHopTransitPair(idx int, tf, transitInboundTag, fallbackTransitInboundTag string, prevIsGateway bool) error {
 	switch tf {
-	case xray.TransitFamilyIPv4,
-		xray.TransitFamilyIPv6,
-		xray.TransitFamilyIPv6Prefer,
-		xray.TransitFamilyIPv4Prefer,
-		xray.TransitFamilyWG0:
+	case topology.TransitFamilyIPv4,
+		topology.TransitFamilyIPv6,
+		topology.TransitFamilyIPv6Prefer,
+		topology.TransitFamilyIPv4Prefer,
+		topology.TransitFamilyWG0:
 	default:
 		return fmt.Errorf("%w: unsupported transit_family %q", store.ErrInvalidInput, tf)
 	}
-	if tf == xray.TransitFamilyWG0 && transitInboundTag != "" {
+	if tf == topology.TransitFamilyWG0 && transitInboundTag != "" {
 		return fmt.Errorf("%w: hop %d transit_inbound_tag must be empty when transit_family is 'wg0'", store.ErrInvalidInput, idx)
 	}
-	if tf == xray.TransitFamilyWG0 && fallbackTransitInboundTag != "" {
+	if tf == topology.TransitFamilyWG0 && fallbackTransitInboundTag != "" {
 		return fmt.Errorf("%w: hop %d fallback_transit_inbound_tag must be empty when transit_family is 'wg0'", store.ErrInvalidInput, idx)
 	}
 	if fallbackTransitInboundTag != "" && fallbackTransitInboundTag == transitInboundTag {
 		return fmt.Errorf("%w: hop %d fallback_transit_inbound_tag must differ from transit_inbound_tag", store.ErrInvalidInput, idx)
 	}
-	if prevIsGateway && tf == xray.TransitFamilyWG0 {
+	if prevIsGateway && tf == topology.TransitFamilyWG0 {
 		return fmt.Errorf("%w: hop %d wg0 transit cannot immediately follow a gateway hop", store.ErrInvalidInput, idx)
 	}
 	return nil
@@ -534,7 +534,7 @@ func validateNodeHopTransitPair(idx int, tf, transitInboundTag, fallbackTransitI
 
 func validateChainGatewayInSnapshot(gwByID map[int64]store.ExternalGateway, chain *store.Chain) error {
 	switch chain.EgressMode {
-	case xray.ChainModeGateway:
+	case topology.ChainModeGateway:
 		if chain.GatewayID == nil || *chain.GatewayID <= 0 {
 			return fmt.Errorf("%w: gateway_id > 0 is required when egress_mode is 'gateway'", store.ErrInvalidInput)
 		}
@@ -542,7 +542,7 @@ func validateChainGatewayInSnapshot(gwByID map[int64]store.ExternalGateway, chai
 			return fmt.Errorf("%w: external gateway %d not found", store.ErrInvalidInput, *chain.GatewayID)
 		}
 		return nil
-	case xray.ChainModeDirect, xray.ChainModeBlackhole:
+	case topology.ChainModeDirect, topology.ChainModeBlackhole:
 		if chain.GatewayID != nil {
 			return fmt.Errorf("%w: gateway_id is only allowed when egress_mode is 'gateway'", store.ErrInvalidInput)
 		}
@@ -553,28 +553,28 @@ func validateChainGatewayInSnapshot(gwByID map[int64]store.ExternalGateway, chai
 }
 
 func validateTransitFamilyNodes(from *store.Node, to store.Node, tf, transitInboundTag string) error {
-	if tf != xray.TransitFamilyWG0 {
+	if tf != topology.TransitFamilyWG0 {
 		if tin, ok := resolveEffectiveTransitInboundDescriptor(from, to, tf, transitInboundTag); ok {
-			if tin.SecurityMode == xray.SecurityModeNone || tin.CDNHost != "" {
+			if tin.SecurityMode == topology.SecurityModeNone || tin.CDNHost != "" {
 				return nil
 			}
 		}
 	}
 	switch tf {
-	case xray.TransitFamilyIPv4:
+	case topology.TransitFamilyIPv4:
 		if strings.TrimSpace(to.PublicIPv4) == "" {
 			return fmt.Errorf("%w: hop node %q requires public_ipv4 for ipv4 transit", store.ErrInvalidInput, to.Name)
 		}
-	case xray.TransitFamilyIPv6:
+	case topology.TransitFamilyIPv6:
 		if strings.TrimSpace(to.PublicIPv6) == "" {
 			return fmt.Errorf("%w: hop node %q requires public_ipv6 for ipv6 transit", store.ErrInvalidInput, to.Name)
 		}
 		if from != nil && strings.TrimSpace(from.PublicIPv6) == "" {
 			return fmt.Errorf("%w: preceding node %q requires public_ipv6 for ipv6 transit to %q", store.ErrInvalidInput, from.Name, to.Name)
 		}
-	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
+	case topology.TransitFamilyIPv6Prefer, topology.TransitFamilyIPv4Prefer:
 		return validatePreferTransitNodes(from, to, tf)
-	case xray.TransitFamilyWG0:
+	case topology.TransitFamilyWG0:
 		if strings.TrimSpace(to.WGIP) == "" {
 			return fmt.Errorf("%w: hop node %q requires wg_ip for wg0 transit", store.ErrInvalidInput, to.Name)
 		}

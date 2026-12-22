@@ -19,7 +19,7 @@ import (
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 type inspectableXrayRunner struct {
@@ -253,7 +253,7 @@ func TestCumulativeTrafficZeroDowntimeAgentRestartsActiveUsersAndXrayEpochs(t *t
 		XrayEmail:            "alice/main",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
-		Status:               xray.UserStatusActive,
+		Status:               topology.UserStatusActive,
 		TrafficLimitBytes:    10000,
 		TrafficResetStrategy: "none",
 		CreatedAt:            now,
@@ -355,7 +355,7 @@ func TestCumulativeTrafficZeroDowntimeAgentRestartsActiveUsersAndXrayEpochs(t *t
 	gotSub, err = st.GetSubscriptionByID(ctx, sub.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(10400), gotSub.TrafficUsedBytes)
-	assert.Equal(t, xray.UserStatusLimited, gotSub.Status)
+	assert.Equal(t, topology.UserStatusLimited, gotSub.Status)
 }
 
 func TestRollingUpgradeLegacyToCumulativeAndMixedClusterWithShutdownFlush(t *testing.T) {
@@ -491,7 +491,7 @@ func TestRollingUpgradeLegacyToCumulativeAndMixedClusterWithShutdownFlush(t *tes
 		XrayEmail:            "alice/main",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
-		Status:               xray.UserStatusActive,
+		Status:               topology.UserStatusActive,
 		TrafficUsedBytes:     50000, // already billed historically
 		TrafficResetStrategy: "none",
 		CreatedAt:            now,
@@ -692,7 +692,7 @@ func TestCumulativeTrafficNetworkFailureRetryAndFreshNodeStopRace(t *testing.T) 
 		XrayEmail:            "alice/main",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
-		Status:               xray.UserStatusActive,
+		Status:               topology.UserStatusActive,
 		TrafficResetStrategy: "none",
 		CreatedAt:            now,
 	})

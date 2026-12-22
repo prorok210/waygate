@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
@@ -711,22 +712,39 @@ func isSingboxSecretField(lower string) bool {
 func New() *Driver { return NewSingboxDriver() }
 
 var (
-	_ core.CoreDriver                  = (*Driver)(nil)
-	_ core.ConfigRedactor              = (*Driver)(nil)
-	_ core.ExpectedInboundTagsProvider = (*Driver)(nil)
-	_ core.NodeConfigSynchronizer      = (*Driver)(nil)
+	_ core.CoreDriver                      = (*Driver)(nil)
+	_ core.ConfigRedactor                  = (*Driver)(nil)
+	_ core.ExpectedInboundTagsProvider     = (*Driver)(nil)
+	_ core.NodeConfigSynchronizer          = (*Driver)(nil)
+	_ core.SubmittedNodeConfigSynchronizer = (*Driver)(nil)
+	_ core.StructuralSigExtrasProvider     = (*Driver)(nil)
 )
 
 // SyncNodeConfig synchronizes structured sing-box core_config_json fields onto legacy NodeConfig fields.
 func (d *Driver) SyncNodeConfig(n *topology.NodeConfig) error {
+	return d.SyncNodeConfigWithSubmitted(n, "")
+}
+
+// SyncNodeConfigWithSubmitted synchronizes structured sing-box core_config_json fields onto legacy
+// NodeConfig fields while honoring intentional field clearing from rawSubmittedJSON.
+func (d *Driver) SyncNodeConfigWithSubmitted(n *topology.NodeConfig, rawSubmittedJSON string) error {
 	if n == nil {
 		return nil
 	}
-	cfg, err := CoreConfigFromNode(*n)
+	cfg, err := MergeSingboxCoreConfigFromNode(*n, rawSubmittedJSON)
 	if err != nil {
 		return err
 	}
 	return ApplySingboxCoreConfigToNode(cfg, n)
+}
+
+// StructuralSigExtras returns sing-box build-tag API feature flags for structural restart detection.
+func (d *Driver) StructuralSigExtras(nc core.NodeContext) []core.StructuralSigField {
+	includeV2Ray, includeClash := ResolveSingboxAPIFeatures(nc.BuildTags)
+	return []core.StructuralSigField{
+		{Key: "singbox_v2ray_api", Value: strconv.FormatBool(includeV2Ray)},
+		{Key: "singbox_clash_api", Value: strconv.FormatBool(includeClash)},
+	}
 }
 
 // RedactConfig redacts secret fields in sing-box wire/template JSON.

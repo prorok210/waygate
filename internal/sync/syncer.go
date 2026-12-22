@@ -13,7 +13,6 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,11 +21,11 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	_ "github.com/prorok210/waygate/internal/driver" // register default core drivers
-	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -72,7 +71,7 @@ const (
 
 // NewBoundedDNSResolver returns an xray.IPResolver backed by net.DefaultResolver.LookupNetIP
 // with a bounded per-lookup timeout so SSRF/loop DNS validation cannot hang indefinitely.
-func NewBoundedDNSResolver(timeout time.Duration) xray.IPResolver {
+func NewBoundedDNSResolver(timeout time.Duration) topology.IPResolver {
 	if timeout <= 0 {
 		timeout = defaultDNSResolveTimeout
 	}
@@ -547,7 +546,6 @@ func (s *ClusterSyncer) renderClusterNodeConfig(loaded *loadedCluster, node stor
 		State:                  loaded.state,
 		NodeName:               node.Name,
 		Nodes:                  loaded.nodeContexts,
-		Graph:                  loaded.graph,
 		Compiled:               loaded.compiled,
 		HAProxyMirrorsByNodeID: loaded.haproxyMirrors,
 		Registry:               reg,
@@ -633,7 +631,7 @@ func isLegacyEndpointNotFoundError(err error) bool {
 // via live gRPC HandlerService trigger a real Xray restart.
 //
 //nolint:unparam // 4-tuple return preserved for existing test assertions
-func renderNodeConfig(state xray.ClusterState, nodeName string) (wireRaw []byte, wireHash string, structuralHash string, err error) {
+func renderNodeConfig(state topology.ClusterState, nodeName string) (wireRaw []byte, wireHash string, structuralHash string, err error) {
 	cfg, err := xray.BuildNodeConfig(state, nodeName)
 	if err != nil {
 		return nil, "", "", err
@@ -653,12 +651,12 @@ func renderNodeConfig(state xray.ClusterState, nodeName string) (wireRaw []byte,
 		if isLiveClientInboundTag(inb.Tag) {
 			switch st := inb.Settings.(type) {
 			case xray.VLESSInboundSettings:
-				st.Clients = []xray.VLESSClient{}
+				st.Clients = []topology.VLESSClient{}
 				inb.Settings = st
 			case *xray.VLESSInboundSettings:
 				if st != nil {
 					copied := *st
-					copied.Clients = []xray.VLESSClient{}
+					copied.Clients = []topology.VLESSClient{}
 					inb.Settings = &copied
 				}
 			}
@@ -685,12 +683,12 @@ func isLiveClientInboundTag(tag string) bool {
 	return lower == "client" || strings.HasPrefix(lower, "client-")
 }
 
-func collectEnabledTopoNodes(storeNodes []store.Node, stateNodes []xray.NodeConfig, chains []xray.ChainConfig) []store.Node {
+func collectEnabledTopoNodes(storeNodes []store.Node, stateNodes []topology.NodeConfig, chains []topology.ChainConfig) []store.Node {
 	byID := make(map[int64]store.Node, len(storeNodes))
 	for _, n := range storeNodes {
 		byID[n.ID] = n
 	}
-	ordered := xray.TopologicalNodeOrder(stateNodes, chains)
+	ordered := topology.TopologicalNodeOrder(stateNodes, chains)
 	out := make([]store.Node, 0, len(ordered))
 	for _, nc := range ordered {
 		sn, ok := byID[nc.ID]
@@ -721,8 +719,8 @@ func (s *ClusterSyncer) renderGraphNodes(loaded *loadedCluster, nodes []store.No
 	return rendered, nil
 }
 
-func sortedChainHops(raw []xray.ChainHopConfig) []xray.ChainHopConfig {
-	hops := make([]xray.ChainHopConfig, len(raw))
+func sortedChainHops(raw []topology.ChainHopConfig) []topology.ChainHopConfig {
+	hops := make([]topology.ChainHopConfig, len(raw))
 	copy(hops, raw)
 	sort.Slice(hops, func(i, j int) bool {
 		return hops[i].HopOrder < hops[j].HopOrder
@@ -744,6 +742,9 @@ func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatc
 	hasBaseline := hasApplied && prev.agentAddr == nodeEndpointKey(item.node)
 
 	if hasBaseline {
+		if observedDiskHashDrifted(item, prev.fullHash) {
+			return topoMatchChanged, ""
+		}
 		if hashMatchesItem(prev.fullHash, item) {
 			return topoMatchWireBaseline, prev.fullHash
 		}
@@ -753,6 +754,9 @@ func (s *ClusterSyncer) classifyTopoNodeMatch(item renderedNodeConfig) (topoMatc
 		return topoMatchChanged, ""
 	}
 	persistedHash := strings.TrimSpace(item.node.LastConfigHash)
+	if observedDiskHashDrifted(item, persistedHash) {
+		return topoMatchChanged, ""
+	}
 	if persistedHash != "" && hashMatchesItem(persistedHash, item) {
 		return topoMatchWirePersisted, persistedHash
 	}
@@ -807,7 +811,7 @@ func (s *ClusterSyncer) cloneLoadedClusterWithUpdatedNode(loaded *loadedCluster,
 			break
 		}
 	}
-	cloned.state.Nodes = append([]xray.NodeConfig(nil), loaded.state.Nodes...)
+	cloned.state.Nodes = append([]topology.NodeConfig(nil), loaded.state.Nodes...)
 	tlsDirChanged := false
 	for i := range cloned.state.Nodes {
 		if cloned.state.Nodes[i].ID == updatedNode.ID {
@@ -1360,12 +1364,28 @@ func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *lo
 
 	now := s.now().UTC()
 	ver := firstNonEmpty(healthCoreVersion(health), item.node.LastCoreVersion, item.node.LastXrayVersion)
-	reportedHash := firstNonEmpty(health.ConfigHash, item.node.LastConfigHash)
-	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, ver, reportedHash)
+	observedHash := firstNonEmpty(health.ConfigHash, item.node.ObservedConfigHash)
+	installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores)
+	detV4, detV6, detSource, hasDetected := s.resolveReportedDetectedIPs(item.node.ID, health)
+	coreRunning := healthCoreRunning(health, item.coreType)
+	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, item.node.ID, store.NodeRuntimeStatus{
+		LastSeenAt:         now,
+		AgentVersion:       strings.TrimSpace(health.AgentVersion),
+		LastXrayVersion:    ver,
+		LastCoreVersion:    ver,
+		ObservedConfigHash: observedHash,
+		InstalledCoresJSON: installedJSON,
+		HasInstalledCores:  hasInstalled,
+		CoreRunning:        coreRunning,
+		DetectedIPv4:       detV4,
+		DetectedIPv6:       detV6,
+		DetectedIPSource:   detSource,
+		HasDetectedIPs:     hasDetected,
+	})
 
 	healthHash := strings.TrimSpace(health.ConfigHash)
 	hashDrifted := !hashMatchesItem(healthHash, item)
-	coreDown := !healthCoreRunning(health, item.coreType)
+	coreDown := !coreRunning
 
 	if !coreDown && !hashDrifted {
 		// Disk config matches desired config and core is running: seed/refresh tracked
@@ -1445,8 +1465,17 @@ func (s *ClusterSyncer) recoverStoppedCoreLocked(
 		s.emitNodeStatusFromModel(ctx, item.node, false, &now, recVer, msg)
 		return fmt.Errorf("%w: node %q: %s", ErrRestartFailed, item.node.Name, msg)
 	}
-	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, recVer, healthHash)
+	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, item.node.ID, store.NodeRuntimeStatus{
+		LastSeenAt:         now,
+		LastXrayVersion:    recVer,
+		LastCoreVersion:    recVer,
+		ObservedConfigHash: firstNonEmpty(healthHash, item.node.ObservedConfigHash),
+		CoreRunning:        true,
+	})
 	_ = s.store.UpdateNodeLastError(ctx, item.node.ID, "")
+	if !hashDrifted {
+		s.markNodeConverged(ctx, item, &proto.HealthResponse{CoreVersion: recVer, ConfigHash: healthHash}, firstNonEmpty(healthHash, item.hash))
+	}
 	s.emitNodeStatusFromModel(ctx, item.node, true, &now, recVer, "")
 	if item.caps.SupportsLiveUserSync && (!hashDrifted || s.isUserOnlyDrift(item.node, healthHash, item.structuralHash)) {
 		return s.pushNodeUsersLiveLocked(ctx, loaded, item.node, true)
@@ -1511,13 +1540,25 @@ func (s *ClusterSyncer) persistAndResyncAfterRestartLocked(
 		if msg == "" {
 			msg = fmt.Sprintf("%s restart reported failure", spec.Type)
 		}
-		_ = s.store.UpdateNodeRuntimeStatus(ctx, node.ID, now, ver, node.LastConfigHash)
+		_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+			LastSeenAt:         now,
+			LastXrayVersion:    ver,
+			LastCoreVersion:    ver,
+			ObservedConfigHash: node.ObservedConfigHash,
+			CoreRunning:        false,
+		})
 		_ = s.store.UpdateNodeLastError(ctx, node.ID, msg)
 		s.emitNodeStatusFromModel(ctx, node, false, &now, ver, msg)
 		return ver, fmt.Errorf("%w: node %q: %s", ErrRestartFailed, node.Name, msg)
 	}
 
-	if err := s.store.UpdateNodeRuntimeStatus(ctx, node.ID, now, ver, node.LastConfigHash); err != nil {
+	if err := s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+		LastSeenAt:         now,
+		LastXrayVersion:    ver,
+		LastCoreVersion:    ver,
+		ObservedConfigHash: node.ObservedConfigHash,
+		CoreRunning:        true,
+	}); err != nil {
 		return ver, fmt.Errorf("sync: update node %q runtime status after restart: %w", node.Name, err)
 	}
 	if err := s.store.UpdateNodeLastError(ctx, node.ID, ""); err != nil {
@@ -1839,9 +1880,17 @@ func (s *ClusterSyncer) ProbeTransitEdgeWithRequest(
 
 // ListNodes returns cluster nodes as metrics.NodeTarget entries (satisfies metrics.SnapshotFetcher).
 func (s *ClusterSyncer) ListNodes(ctx context.Context) ([]metrics.NodeTarget, error) {
-	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
-	if err != nil {
-		return nil, fmt.Errorf("sync: list nodes: %w", err)
+	var (
+		nodes []store.Node
+		err   error
+	)
+	if cycle := collectCycleSnapshotFromContext(ctx); cycle != nil {
+		nodes = cycle.nodes
+	} else {
+		nodes, err = s.store.ListNodes(ctx, store.NodeFilter{})
+		if err != nil {
+			return nil, fmt.Errorf("sync: list nodes: %w", err)
+		}
 	}
 	out := make([]metrics.NodeTarget, 0, len(nodes))
 	for _, n := range nodes {
@@ -2036,6 +2085,11 @@ func PopulateMirrorSnapshotMetrics(ctx context.Context, st *store.Store, now tim
 }
 
 func (s *ClusterSyncer) loadSnapshotNode(ctx context.Context, target metrics.NodeTarget) (*store.Node, error) {
+	if cycle := collectCycleSnapshotFromContext(ctx); cycle != nil {
+		if node, ok := cycle.findNode(target); ok {
+			return node, nil
+		}
+	}
 	var (
 		node *store.Node
 		err  error
@@ -2270,7 +2324,7 @@ func normalizeUserOnlineIP(item proto.UserOnlineIP, fallbackTS int64) (metrics.U
 	if email == "" || isProtectedTransitUser(email) {
 		return metrics.UserOnlineIP{}, false
 	}
-	if baseEmail, _, ok := xray.ParseChainUserEmail(email); ok {
+	if baseEmail, _, ok := topology.ParseChainUserEmail(email); ok {
 		email = baseEmail
 	}
 	if email == "" || isProtectedTransitUser(email) {
@@ -2598,9 +2652,17 @@ type transitEvalResult struct {
 }
 
 func (s *ClusterSyncer) evaluateSnapshotTransitStatus(ctx context.Context, node *store.Node, health *proto.HealthResponse, client AgentClient) (transitEvalResult, error) {
-	chains, err := s.store.ListChains(ctx)
-	if err != nil {
-		return transitEvalResult{}, fmt.Errorf("sync: list chains for snapshot: %w", err)
+	var (
+		chains []store.Chain
+		err    error
+	)
+	if cycle := collectCycleSnapshotFromContext(ctx); cycle != nil {
+		chains = cycle.chains
+	} else {
+		chains, err = s.store.ListChains(ctx)
+		if err != nil {
+			return transitEvalResult{}, fmt.Errorf("sync: list chains for snapshot: %w", err)
+		}
 	}
 	return s.evaluateGraphTransitStatus(ctx, node, health, chains, client)
 }
@@ -2615,9 +2677,10 @@ func (s *ClusterSyncer) evaluateGraphTransitStatus(
 	if health == nil || !healthCoreRunning(health, node.CoreType) {
 		return transitEvalResult{}, nil
 	}
-	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
+	cycle := collectCycleSnapshotFromContext(ctx)
+	allNodes, err := s.resolveCycleTransitNodes(ctx, cycle)
 	if err != nil {
-		return transitEvalResult{}, fmt.Errorf("sync: list nodes for transit check: %w", err)
+		return transitEvalResult{}, err
 	}
 	reg := s.effectiveRegistry()
 	if !checkGraphNodeInboundsForCoreWithRegistry(reg, node, chains, allNodes, health.ActiveInbounds) {
@@ -2626,18 +2689,9 @@ func (s *ClusterSyncer) evaluateGraphTransitStatus(
 
 	var resolveDialer dialerOutboundResolver
 	if nodeHasGatewayHopBetweenNodes(node.ID, chains) {
-		gateways, err := s.store.ListExternalGateways(ctx)
-		if err != nil {
-			return transitEvalResult{}, fmt.Errorf("sync: list external gateways for transit check: %w", err)
-		}
-		nodeConfigs, _, err := s.buildClusterNodeConfigs(allNodes, false, 0)
-		if err != nil {
-			return transitEvalResult{}, err
-		}
-		clusterIPs := xray.CollectClusterIPs(nodeConfigs)
-		gwByID := make(map[int64]store.ExternalGateway, len(gateways))
-		for _, gw := range gateways {
-			gwByID[gw.ID] = gw
+		gwByID, clusterIPs, gErr := s.resolveCycleGatewayLookup(ctx, cycle, allNodes)
+		if gErr != nil {
+			return transitEvalResult{}, gErr
 		}
 		parsedByGW := make(map[int64]*upstream.ParsedUpstream)
 		resolveDialer = func(chainID int64, hop store.ChainHop) (json.RawMessage, error) {
@@ -2660,274 +2714,110 @@ func (s *ClusterSyncer) evaluateGraphTransitStatus(
 	return s.runTransitTargetProbesDetailed(ctx, prober, targets), nil
 }
 
-func checkGraphNodeInboundsForCore(node *store.Node, chains []store.Chain, allNodes []store.Node, activeInbounds []string) bool {
-	return checkGraphNodeInboundsForCoreWithRegistry(core.DefaultRegistry(), node, chains, allNodes, activeInbounds)
+func storeNodesToTopology(nodes []store.Node) []topology.NodeConfig {
+	out := make([]topology.NodeConfig, len(nodes))
+	for i, n := range nodes {
+		out[i] = storeNodeToXrayNodeConfig(n)
+	}
+	return out
 }
 
-func checkGraphNodeInboundsForCoreWithRegistry(reg *core.Registry, node *store.Node, chains []store.Chain, allNodes []store.Node, activeInbounds []string) bool {
+func storeChainsToTopology(chains []store.Chain) []topology.ChainConfig {
+	out := make([]topology.ChainConfig, len(chains))
+	for i, c := range chains {
+		hops := make([]topology.ChainHopConfig, len(c.Hops))
+		for j, h := range c.Hops {
+			kind := h.Kind
+			if kind == "" {
+				if h.IsGateway() {
+					kind = topology.ChainHopKindGateway
+				} else {
+					kind = topology.ChainHopKindNode
+				}
+			}
+			hops[j] = topology.ChainHopConfig{
+				HopOrder:                  h.HopOrder,
+				Kind:                      kind,
+				NodeID:                    h.NodeIDValue(),
+				GatewayID:                 h.GatewayIDValue(),
+				TransitFamily:             h.TransitFamily,
+				TransitInboundTag:         h.TransitInboundTag,
+				FallbackTransitInboundTag: h.FallbackTransitInboundTag,
+				TransitUUID:               h.TransitUUID,
+			}
+		}
+		var gwID int64
+		if c.GatewayID != nil {
+			gwID = *c.GatewayID
+		}
+		out[i] = topology.ChainConfig{
+			ID:               c.ID,
+			Name:             c.Name,
+			Label:            c.Label,
+			EntryPort:        c.EntryPort,
+			ClientInboundTag: c.ClientInboundTag,
+			EgressMode:       c.EgressMode,
+			GatewayID:        gwID,
+			Enabled:          c.Enabled,
+			Hops:             hops,
+		}
+	}
+	return out
+}
+
+func checkGraphNodeInboundsForCore(node *store.Node, chains []store.Chain, allNodes []store.Node, activeInbounds []string) bool {
+	return checkGraphNodeInboundsForCoreWithRegistry(nil, node, chains, allNodes, activeInbounds)
+}
+
+func checkGraphNodeInboundsForCoreWithRegistry(_ *core.Registry, node *store.Node, chains []store.Chain, allNodes []store.Node, activeInbounds []string) bool {
 	if node == nil {
 		return false
 	}
-	coreType := normalizeNodeCoreType(node.CoreType)
-	if (coreType == core.CoreTypeHAProxy || coreType == core.CoreTypeXray || coreType == core.CoreTypeSingbox) && normalizeNodeConfigMode(node.ConfigMode) == core.ConfigModeRaw {
-		return len(activeInbounds) > 0
-	}
-
-	nodeByID := make(map[int64]store.Node, len(allNodes)+1)
-	for _, n := range allNodes {
-		nodeByID[n.ID] = n
-	}
-	nodeByID[node.ID] = *node
-
-	for _, c := range chains {
-		if !checkNodeInboundsForSingleChain(reg, node, coreType, c, nodeByID, activeInbounds) {
-			return false
-		}
-	}
-	return true
-}
-
-func checkNodeInboundsForSingleChain(
-	reg *core.Registry,
-	node *store.Node,
-	coreType string,
-	c store.Chain,
-	nodeByID map[int64]store.Node,
-	activeInbounds []string,
-) bool {
-	if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole {
-		return true
-	}
-	hops := sortedStoreChainHops(c.Hops)
-	termIdx := resolveStoreChainTerminatingIdx(hops, nodeByID)
-	for i, h := range hops {
-		if !h.IsNode() || h.NodeIDValue() != node.ID {
-			continue
-		}
-		if coreType == core.CoreTypeHAProxy {
-			port := effectiveHAProxyEntryPort(c.EntryPort, *node)
-			if !slices.Contains(activeInbounds, fmt.Sprintf("ft_port_%d", port)) {
-				return false
-			}
-			continue
-		}
-		if i == termIdx && termIdx > 0 {
-			if !hasL4ClientInboundForChainHop(activeInbounds, *node, c.EntryPort, c.ClientInboundTag, h.TransitFamily) {
-				return false
-			}
-			continue
-		}
-		if i <= termIdx && !hasEntryInboundForChain(coreType, activeInbounds, c.EntryPort, c.ClientInboundTag) {
-			return false
-		}
-		if i > termIdx && !hasNodeHopTransitInbounds(reg, activeInbounds, *node, hops, i, nodeByID) {
-			return false
-		}
-	}
-	return true
-}
-
-func hasNodeHopTransitInbounds(
-	reg *core.Registry,
-	activeInbounds []string,
-	node store.Node,
-	hops []store.ChainHop,
-	idx int,
-	nodeByID map[int64]store.Node,
-) bool {
-	h := hops[idx]
-	effTag := resolveEffectiveTransitTagForSyncWithRegistry(reg, prevHopCoreType(hops, idx, nodeByID), node, h.TransitFamily, h.TransitInboundTag)
-	if !hasTransitInboundForFamilyAndTag(activeInbounds, h.TransitFamily, effTag) {
-		return false
-	}
-	fbTag := strings.TrimSpace(h.FallbackTransitInboundTag)
-	if fbTag == "" {
-		return true
-	}
-	fbFam := h.TransitFamily
-	if xray.IsPreferTransitFamily(fbFam) {
-		fbFam = xray.TransitFamilyIPv4
-	}
-	return hasTransitInboundForFamilyAndTag(activeInbounds, fbFam, fbTag)
+	return topology.CheckNodeActiveInbounds(
+		storeNodeToXrayNodeConfig(*node),
+		storeChainsToTopology(chains),
+		storeNodesToTopology(allNodes),
+		activeInbounds,
+	)
 }
 
 func resolveStoreChainTerminatingIdx(hops []store.ChainHop, nodeByID map[int64]store.Node) int {
-	for i, h := range hops {
-		if !h.IsNode() {
-			continue
-		}
-		n, ok := nodeByID[h.NodeIDValue()]
-		if !ok || normalizeNodeCoreType(n.CoreType) != core.CoreTypeHAProxy {
-			return i
-		}
+	topoNodes := make(map[int64]topology.NodeConfig, len(nodeByID))
+	for id, n := range nodeByID {
+		topoNodes[id] = storeNodeToXrayNodeConfig(n)
 	}
-	return 0
+	topoHops := make([]topology.ChainHopConfig, len(hops))
+	for i, h := range hops {
+		kind := topology.ChainHopKindNode
+		if h.IsGateway() {
+			kind = topology.ChainHopKindGateway
+		}
+		topoHops[i] = topology.ChainHopConfig{HopOrder: h.HopOrder, Kind: kind, NodeID: h.NodeIDValue(), GatewayID: h.GatewayIDValue()}
+	}
+	return topology.ResolveChainTerminatingIdx(topoHops, topoNodes)
 }
 
 func effectiveHAProxyEntryPort(entryPort int, n store.Node) int {
-	if entryPort > 0 {
-		return entryPort
-	}
-	if strings.TrimSpace(n.CoreConfigJSON) != "" {
-		var parsed struct {
-			DefaultListenPort int `json:"default_listen_port"`
-		}
-		if err := json.Unmarshal([]byte(n.CoreConfigJSON), &parsed); err == nil && parsed.DefaultListenPort > 0 {
-			return parsed.DefaultListenPort
-		}
-	}
-	return xray.DefaultPublicPort
-}
-
-func hasL4ClientInboundForChainHop(activeInbounds []string, node store.Node, entryPort int, clientInboundTag, family string) bool {
-	tag := strings.TrimSpace(clientInboundTag)
-	if tag != "" {
-		prefix := xray.NamedInboundWireTagPrefix(tag)
-		dualTag := prefix + "--l4"
-		v4Tag := prefix + "--l4-v4"
-		v6Tag := prefix + "--l4-v6"
-		switch family {
-		case xray.TransitFamilyWG0:
-			return slices.Contains(activeInbounds, prefix+"--l4-wg")
-		case xray.TransitFamilyIPv6:
-			return slices.Contains(activeInbounds, v6Tag) || slices.Contains(activeInbounds, dualTag)
-		case "", xray.TransitFamilyIPv4:
-			return slices.Contains(activeInbounds, v4Tag) || slices.Contains(activeInbounds, dualTag)
-		case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
-			return slices.Contains(activeInbounds, dualTag) ||
-				(slices.Contains(activeInbounds, v4Tag) && slices.Contains(activeInbounds, v6Tag))
-		default:
-			return false
-		}
-	}
-	return hasL4ClientInboundForHop(activeInbounds, node, entryPort, family)
+	return topology.EffectiveHAProxyEntryPort(entryPort, storeNodeToXrayNodeConfig(n))
 }
 
 func hasL4ClientInboundForHop(activeInbounds []string, node store.Node, entryPort int, family string) bool {
-	targetPort := entryPort
-	if targetPort <= 0 {
-		if node.ExitSNIMux {
-			if node.DirectPort > 0 {
-				targetPort = node.DirectPort
-			} else {
-				targetPort = xray.DefaultDirectPort
-			}
-		} else {
-			targetPort = xray.DefaultPublicPort
-		}
-	}
-	dualTag := l4ClientTagForPort("client-l4", targetPort)
-	v4Tag := l4ClientTagForPort("client-l4-v4", targetPort)
-	v6Tag := l4ClientTagForPort("client-l4-v6", targetPort)
-	switch family {
-	case xray.TransitFamilyWG0:
-		return slices.Contains(activeInbounds, l4ClientTagForPort("client-l4-wg", targetPort))
-	case xray.TransitFamilyIPv6:
-		return slices.Contains(activeInbounds, v6Tag) || slices.Contains(activeInbounds, dualTag)
-	case "", xray.TransitFamilyIPv4:
-		return slices.Contains(activeInbounds, v4Tag) || slices.Contains(activeInbounds, dualTag)
-	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
-		return slices.Contains(activeInbounds, dualTag) ||
-			(slices.Contains(activeInbounds, v4Tag) && slices.Contains(activeInbounds, v6Tag))
-	default:
-		return false
-	}
-}
-
-func l4ClientTagForPort(prefix string, targetPort int) string {
-	if targetPort == xray.DefaultPublicPort {
-		return prefix
-	}
-	return fmt.Sprintf("%s-p%d", prefix, targetPort)
-}
-
-func hasEntryInboundForChain(coreType string, activeInbounds []string, entryPort int, clientInboundTag string) bool {
-	if coreType == core.CoreTypeSingbox {
-		return hasSingboxEntryInbound(activeInbounds, entryPort, clientInboundTag)
-	}
-	if tag := strings.TrimSpace(clientInboundTag); tag != "" {
-		prefix := xray.NamedInboundWireTagPrefix(tag)
-		return slices.Contains(activeInbounds, prefix) ||
-			slices.Contains(activeInbounds, prefix+"--v4") ||
-			slices.Contains(activeInbounds, prefix+"--v6")
-	}
-	return hasEntryInboundForPort(activeInbounds, entryPort)
-}
-
-func hasSingboxEntryInbound(activeInbounds []string, entryPort int, clientInboundTag string) bool {
-	if tag := strings.TrimSpace(clientInboundTag); tag != "" {
-		prefix := xray.NamedInboundWireTagPrefix(tag)
-		return slices.Contains(activeInbounds, prefix) ||
-			slices.Contains(activeInbounds, fmt.Sprintf("%s-p%d", prefix, entryPort)) ||
-			hasSingboxTagWithPrefix(activeInbounds, prefix+"-p")
-	}
-	return slices.Contains(activeInbounds, "client-in") ||
-		hasSingboxTagWithPrefix(activeInbounds, "client-in-")
-}
-
-func hasSingboxTagWithPrefix(activeInbounds []string, prefix string) bool {
-	for _, inb := range activeInbounds {
-		if strings.HasPrefix(inb, prefix) {
-			return true
-		}
-	}
-	return false
+	return topology.HasL4ClientInboundForChainHop(activeInbounds, storeNodeToXrayNodeConfig(node), entryPort, "", family)
 }
 
 func hasEntryInboundForPort(activeInbounds []string, entryPort int) bool {
-	if entryPort == 0 || entryPort == xray.DefaultPublicPort {
-		return slices.Contains(activeInbounds, "client") ||
-			slices.Contains(activeInbounds, "client-v4") ||
-			slices.Contains(activeInbounds, "client-v6")
-	}
-	dual := fmt.Sprintf("client-p%d", entryPort)
-	v4 := fmt.Sprintf("client-p%d-v4", entryPort)
-	v6 := fmt.Sprintf("client-p%d-v6", entryPort)
-	return slices.Contains(activeInbounds, dual) ||
-		slices.Contains(activeInbounds, v4) ||
-		slices.Contains(activeInbounds, v6)
+	return topology.HasEntryInboundForPort(activeInbounds, entryPort)
 }
 
 func hasTransitInboundForFamily(activeInbounds []string, family string) bool {
-	return hasTransitInboundForFamilyAndTag(activeInbounds, family, "")
-}
-
-func hasTransitInboundForFamilyAndTag(activeInbounds []string, family, transitInboundTag string) bool {
-	prefix := "transit"
-	if trimmed := strings.TrimSpace(transitInboundTag); trimmed != "" {
-		prefix = xray.NamedTransitInboundWireTagPrefix(trimmed)
-	}
-	v4 := prefix + "-v4"
-	v6 := prefix + "-v6"
-	switch family {
-	case "", xray.TransitFamilyIPv4:
-		return slices.Contains(activeInbounds, prefix) || slices.Contains(activeInbounds, v4)
-	case xray.TransitFamilyIPv6:
-		return slices.Contains(activeInbounds, prefix) || slices.Contains(activeInbounds, v6)
-	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
-		return slices.Contains(activeInbounds, prefix) ||
-			(slices.Contains(activeInbounds, v4) && slices.Contains(activeInbounds, v6))
-	case xray.TransitFamilyWG0:
-		return slices.Contains(activeInbounds, "transit-wg") || slices.Contains(activeInbounds, "transit-wg-tcp")
-	default:
-		return false
-	}
+	return topology.HasTransitInboundForFamilyAndTag(activeInbounds, family, "")
 }
 
 type dialerOutboundResolver func(chainID int64, hop store.ChainHop) (json.RawMessage, error)
 
-type transitEdgeKey struct {
-	nextNodeID                int64
-	family                    string
-	port                      int
-	transitInboundTag         string
-	fallbackTransitInboundTag string
-	gatewayPath               string
-}
-
 func nodeHasGatewayHopBetweenNodes(nodeID int64, chains []store.Chain) bool {
 	for _, c := range chains {
-		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole || len(c.Hops) < 2 {
+		if !c.Enabled || c.EgressMode == topology.ChainModeBlackhole || len(c.Hops) < 2 {
 			continue
 		}
 		hops := sortedStoreChainHops(c.Hops)
@@ -2958,22 +2848,8 @@ func sortedStoreChainHops(raw []store.ChainHop) []store.ChainHop {
 	return hops
 }
 
-func formatGatewayPathKey(gwIDs []int64) string {
-	if len(gwIDs) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for i, id := range gwIDs {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(strconv.FormatInt(id, 10))
-	}
-	return b.String()
-}
-
 func collectGraphOutgoingProbeTargets(nodeID int64, chains []store.Chain, allNodes []store.Node) ([]transitProbeTarget, bool) {
-	return collectGraphOutgoingProbeTargetsWithRegistry(core.DefaultRegistry(), nodeID, chains, allNodes, nil)
+	return collectGraphOutgoingProbeTargetsWithRegistry(nil, nodeID, chains, allNodes, nil)
 }
 
 func collectGraphOutgoingProbeTargetsWithDialers(
@@ -2982,362 +2858,89 @@ func collectGraphOutgoingProbeTargetsWithDialers(
 	allNodes []store.Node,
 	resolveDialer dialerOutboundResolver,
 ) ([]transitProbeTarget, bool) {
-	return collectGraphOutgoingProbeTargetsWithRegistry(core.DefaultRegistry(), nodeID, chains, allNodes, resolveDialer)
+	return collectGraphOutgoingProbeTargetsWithRegistry(nil, nodeID, chains, allNodes, resolveDialer)
 }
 
 func collectGraphOutgoingProbeTargetsWithRegistry(
-	reg *core.Registry,
+	_ *core.Registry,
 	nodeID int64,
 	chains []store.Chain,
 	allNodes []store.Node,
 	resolveDialer dialerOutboundResolver,
 ) ([]transitProbeTarget, bool) {
-	if reg == nil {
-		reg = core.DefaultRegistry()
+	rawTargets, ok := topology.CollectOutgoingProbeTargets(nodeID, storeChainsToTopology(chains), storeNodesToTopology(allNodes))
+	if !ok {
+		return nil, false
 	}
-	nodeByID := make(map[int64]store.Node, len(allNodes))
-	for _, n := range allNodes {
-		nodeByID[n.ID] = n
-	}
-
-	seenEdges := make(map[transitEdgeKey]struct{})
-	var targets []transitProbeTarget
-
-	for _, c := range chains {
-		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole || len(c.Hops) < 2 {
-			continue
-		}
-		if !collectChainOutgoingProbeTargetsWithRegistry(reg, nodeID, c, nodeByID, seenEdges, &targets, resolveDialer) {
+	out := make([]transitProbeTarget, 0, len(rawTargets))
+	for _, ep := range rawTargets {
+		t, convOK := convertTopologyProbeEndpoint(ep, resolveDialer)
+		if !convOK {
 			return nil, false
 		}
+		out = append(out, t)
 	}
-	return targets, true
+	return out, true
 }
 
-func collectChainOutgoingProbeTargets(
-	nodeID int64,
-	c store.Chain,
-	nodeByID map[int64]store.Node,
-	seenEdges map[transitEdgeKey]struct{},
-	targets *[]transitProbeTarget,
-	resolveDialer dialerOutboundResolver,
-) bool {
-	return collectChainOutgoingProbeTargetsWithRegistry(core.DefaultRegistry(), nodeID, c, nodeByID, seenEdges, targets, resolveDialer)
-}
-
-func collectChainOutgoingProbeTargetsWithRegistry(
-	reg *core.Registry,
-	nodeID int64,
-	c store.Chain,
-	nodeByID map[int64]store.Node,
-	seenEdges map[transitEdgeKey]struct{},
-	targets *[]transitProbeTarget,
-	resolveDialer dialerOutboundResolver,
-) bool {
-	hops := sortedStoreChainHops(c.Hops)
-	for i := 0; i < len(hops)-1; i++ {
-		if !hops[i].IsNode() || hops[i].NodeIDValue() != nodeID {
-			continue
-		}
-		if !collectSingleOutgoingEdge(reg, c.ID, c.EntryPort, c.ClientInboundTag, hops, i, nodeByID, seenEdges, targets, resolveDialer) {
-			return false
-		}
-	}
-	return true
-}
-
-func resolveEdgeTransitMeta(
-	reg *core.Registry,
-	srcNode, nextNode store.Node,
-	fam string,
-	nextHop store.ChainHop,
-	entryPort int,
-	clientInboundTag string,
-) (string, string, int) {
-	srcCore := normalizeNodeCoreType(srcNode.CoreType)
-	transitInboundTag := resolveEffectiveTransitTagForSyncWithRegistry(reg, srcCore, nextNode, fam, nextHop.TransitInboundTag)
-	if srcCore == core.CoreTypeHAProxy {
-		return transitInboundTag, "", resolveL4ProbePort(entryPort, clientInboundTag, nextNode)
-	}
-	fbInboundTag := ""
-	if fam != xray.TransitFamilyWG0 {
-		fbInboundTag = strings.TrimSpace(nextHop.FallbackTransitInboundTag)
-	}
-	return transitInboundTag, fbInboundTag, resolveHopProbePortForKeyWithRegistry(reg, nextNode, transitInboundTag, fam)
-}
-
-func stampProbeTargetMeta(target *transitProbeTarget, fromNodeID int64, gatewayPath string) {
-	target.FromNodeID = fromNodeID
-	target.GatewayPath = gatewayPath
-	if target.Fallback != nil {
-		target.Fallback.FromNodeID = fromNodeID
-		target.Fallback.GatewayPath = gatewayPath
-	}
-	for i := range target.ExtraFallbacks {
-		target.ExtraFallbacks[i].FromNodeID = fromNodeID
-		target.ExtraFallbacks[i].GatewayPath = gatewayPath
-	}
-}
-
-func collectSingleOutgoingEdge(
-	reg *core.Registry,
-	chainID int64,
-	entryPort int,
-	clientInboundTag string,
-	hops []store.ChainHop,
-	startIdx int,
-	nodeByID map[int64]store.Node,
-	seenEdges map[transitEdgeKey]struct{},
-	targets *[]transitProbeTarget,
-	resolveDialer dialerOutboundResolver,
-) bool {
-	gwIDs, gwHops, nextIdx, ok := scanFollowingGatewayHops(hops, startIdx)
-	if !ok {
-		return false
-	}
-	if nextIdx >= len(hops) {
-		// Trailing gateway hops have no downstream managed node to probe via transit.
-		return true
-	}
-	nextHop := hops[nextIdx]
-	if !nextHop.IsNode() || nextHop.NodeIDValue() <= 0 {
-		return false
-	}
-	fam := effectiveTransitFamily(nextHop.TransitFamily)
-	if len(gwIDs) > 0 && fam == xray.TransitFamilyWG0 {
-		return false
-	}
-	nextNodeID := nextHop.NodeIDValue()
-	nextNode, exists := nodeByID[nextNodeID]
-	if !exists || !nextNode.Enabled {
-		return false
-	}
-	srcNode := nodeByID[hops[startIdx].NodeIDValue()]
-	transitInboundTag, fbInboundTag, edgePort := resolveEdgeTransitMeta(reg, srcNode, nextNode, fam, nextHop, entryPort, clientInboundTag)
-	key := transitEdgeKey{
-		nextNodeID:                nextNodeID,
-		family:                    fam,
-		port:                      edgePort,
-		transitInboundTag:         transitInboundTag,
-		fallbackTransitInboundTag: fbInboundTag,
-		gatewayPath:               formatGatewayPathKey(gwIDs),
-	}
-	if _, dup := seenEdges[key]; dup {
-		return true
-	}
-	seenEdges[key] = struct{}{}
-
-	target, appendTarget, ok := resolveOutgoingEdgeTarget(reg, chainID, entryPort, clientInboundTag, srcNode, nextNode, fam, transitInboundTag, fbInboundTag, gwHops, resolveDialer)
-	if !ok {
-		return false
-	}
-	if appendTarget {
-		stampProbeTargetMeta(&target, srcNode.ID, key.gatewayPath)
-		if target.TargetNodeName == "" {
-			target.TargetNodeName = nextNode.Name
-		}
-		*targets = append(*targets, target)
-	}
-	return true
-}
-
-func effectiveTransitFamily(fam string) string {
-	if fam == "" {
-		return xray.TransitFamilyIPv4
-	}
-	return fam
-}
-
-func resolveOutgoingEdgeTarget(
-	reg *core.Registry,
-	chainID int64,
-	entryPort int,
-	clientInboundTag string,
-	srcNode store.Node,
-	nextNode store.Node,
-	fam string,
-	transitInboundTag string,
-	fbInboundTag string,
-	gwHops []store.ChainHop,
-	resolveDialer dialerOutboundResolver,
-) (transitProbeTarget, bool, bool) {
-	if normalizeNodeCoreType(srcNode.CoreType) == core.CoreTypeHAProxy {
-		if len(gwHops) > 0 {
-			return transitProbeTarget{}, false, false
-		}
-		if xray.IsPreferTransitFamily(fam) {
-			return buildPreferL4PassthroughProbeTarget(entryPort, clientInboundTag, nextNode, fam)
-		}
-		target, ok := buildL4PassthroughProbeTarget(entryPort, clientInboundTag, nextNode, fam)
-		return target, ok, ok
-	}
-	if fbInboundTag != "" {
-		return buildFallbackInboundProbeTarget(reg, chainID, nextNode, transitInboundTag, fbInboundTag, fam, gwHops, resolveDialer)
-	}
-	if xray.IsPreferTransitFamily(fam) {
-		return buildPreferHopProbeTargetForInbound(reg, chainID, nextNode, transitInboundTag, fam, gwHops, resolveDialer)
-	}
-	target, needProbe, ok := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, transitInboundTag, fam)
-	if !ok || !needProbe {
-		return transitProbeTarget{}, false, ok
-	}
-	if len(gwHops) > 0 {
-		dialers, err := resolveHopDialerChain(chainID, gwHops, resolveDialer)
+func convertTopologyProbeEndpoint(ep topology.TransitProbeEndpoint, resolveDialer dialerOutboundResolver) (transitProbeTarget, bool) {
+	var dialers []json.RawMessage
+	if len(ep.GatewayHops) > 0 {
+		var err error
+		dialers, err = resolveTopologyHopDialerChain(ep.ChainID, ep.GatewayHops, resolveDialer)
 		if err != nil {
-			return transitProbeTarget{}, false, false
-		}
-		target.DialerChain = dialers
-	}
-	return target, true, true
-}
-
-func buildFallbackInboundProbeTarget(
-	reg *core.Registry,
-	chainID int64,
-	nextNode store.Node,
-	primaryTag, fallbackTag, fam string,
-	gwHops []store.ChainHop,
-	resolveDialer dialerOutboundResolver,
-) (transitProbeTarget, bool, bool) {
-	var (
-		dialers []json.RawMessage
-		err     error
-	)
-	if len(gwHops) > 0 {
-		dialers, err = resolveHopDialerChain(chainID, gwHops, resolveDialer)
-		if err != nil {
-			return transitProbeTarget{}, false, false
+			return transitProbeTarget{}, false
 		}
 	}
-	if xray.IsPreferTransitFamily(fam) {
-		primary, need, ok := buildPreferHopProbeTargetForInbound(reg, chainID, nextNode, primaryTag, fam, gwHops, resolveDialer)
-		if !ok || !need || primary.Fallback == nil {
-			return transitProbeTarget{}, false, false
+	return mapTopologyProbeEndpointWithDialers(ep, dialers), true
+}
+
+func mapTopologyProbeEndpointWithDialers(ep topology.TransitProbeEndpoint, dialers []json.RawMessage) transitProbeTarget {
+	mode := ""
+	if ep.TCPOnly {
+		mode = proto.TransitProbeModeTCP
+	}
+	out := transitProbeTarget{
+		IP:             ep.IP,
+		Host:           ep.Host,
+		TargetFamily:   ep.TargetFamily,
+		Port:           ep.Port,
+		SNI:            ep.SNI,
+		ALPN:           append([]string(nil), ep.ALPN...),
+		Mode:           mode,
+		DialerChain:    dialers,
+		FromNodeID:     ep.FromNodeID,
+		TargetNodeName: ep.TargetNodeName,
+		GatewayPath:    ep.GatewayPath,
+		PrimaryFamily:  ep.PrimaryFamily,
+		FallbackFamily: ep.FallbackFamily,
+		Label:          ep.Label,
+	}
+	if ep.Fallback != nil {
+		fb := mapTopologyProbeEndpointWithDialers(*ep.Fallback, dialers)
+		out.Fallback = &fb
+	}
+	if len(ep.ExtraFallbacks) > 0 {
+		out.ExtraFallbacks = make([]transitProbeTarget, len(ep.ExtraFallbacks))
+		for i, extra := range ep.ExtraFallbacks {
+			out.ExtraFallbacks[i] = mapTopologyProbeEndpointWithDialers(extra, dialers)
 		}
-		backup, needFB, okFB := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, fallbackTag, xray.TransitFamilyIPv4)
-		if !okFB || !needFB {
-			return transitProbeTarget{}, false, false
-		}
-		backup.Label = fallbackTag
-		backup.DialerChain = dialers
-		primary.Label = primary.PrimaryFamily
-		primary.Fallback.Label = primary.FallbackFamily
-		primary.ExtraFallbacks = []transitProbeTarget{backup}
-		return primary, true, true
 	}
-	primary, need1, ok1 := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, primaryTag, fam)
-	backup, need2, ok2 := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, fallbackTag, fam)
-	if !ok1 || !ok2 || !need1 || !need2 {
-		return transitProbeTarget{}, false, false
-	}
-	primary.DialerChain = dialers
-	backup.DialerChain = dialers
-	primary.Label = firstNonEmpty(primaryTag, "primary")
-	backup.Label = fallbackTag
-	primary.Fallback = &backup
-	primary.PrimaryFamily = primary.Label
-	primary.FallbackFamily = backup.Label
-	primary.TargetNodeName = nextNode.Name
-	return primary, true, true
+	return out
 }
 
-func buildPreferL4PassthroughProbeTarget(entryPort int, clientInboundTag string, nextNode store.Node, fam string) (transitProbeTarget, bool, bool) {
-	primaryFam := xray.PrimaryTransitFamily(fam)
-	fallbackFam := xray.FallbackTransitFamily(fam)
-	primary, ok1 := buildL4PassthroughProbeTarget(entryPort, clientInboundTag, nextNode, primaryFam)
-	fallback, ok2 := buildL4PassthroughProbeTarget(entryPort, clientInboundTag, nextNode, fallbackFam)
-	if !ok1 || !ok2 {
-		return transitProbeTarget{}, false, false
-	}
-	primary.Fallback = &fallback
-	primary.PrimaryFamily = primaryFam
-	primary.FallbackFamily = fallbackFam
-	primary.TargetNodeName = nextNode.Name
-	return primary, true, true
-}
-
-func buildPreferHopProbeTargetForInbound(
-	reg *core.Registry,
-	chainID int64,
-	nextNode store.Node,
-	transitInboundTag string,
-	fam string,
-	gwHops []store.ChainHop,
-	resolveDialer dialerOutboundResolver,
-) (transitProbeTarget, bool, bool) {
-	primaryFam := xray.PrimaryTransitFamily(fam)
-	fallbackFam := xray.FallbackTransitFamily(fam)
-	primary, need1, ok1 := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, transitInboundTag, primaryFam)
-	fallback, need2, ok2 := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, transitInboundTag, fallbackFam)
-	if !ok1 || !ok2 || !need1 || !need2 {
-		return transitProbeTarget{}, false, false
-	}
-	if len(gwHops) > 0 {
-		dialers, err := resolveHopDialerChain(chainID, gwHops, resolveDialer)
-		if err != nil {
-			return transitProbeTarget{}, false, false
-		}
-		primary.DialerChain = dialers
-		fallback.DialerChain = dialers
-	}
-	primary.Fallback = &fallback
-	primary.PrimaryFamily = primaryFam
-	primary.FallbackFamily = fallbackFam
-	primary.TargetNodeName = nextNode.Name
-	return primary, true, true
-}
-
-func resolveL4ProbePort(entryPort int, clientInboundTag string, nextNode store.Node) int {
-	if normalizeNodeCoreType(nextNode.CoreType) == core.CoreTypeHAProxy {
-		return effectiveHAProxyEntryPort(entryPort, nextNode)
-	}
-	return resolveXrayL4TargetPortBestEffort(nextNode, entryPort, clientInboundTag)
-}
-
-func buildL4PassthroughProbeTarget(entryPort int, clientInboundTag string, nextNode store.Node, family string) (transitProbeTarget, bool) {
-	var ip string
-	switch family {
-	case xray.TransitFamilyIPv6:
-		ip = strings.TrimSpace(nextNode.PublicIPv6)
-	case xray.TransitFamilyWG0:
-		ip = strings.TrimSpace(nextNode.WGIP)
-	default:
-		ip = strings.TrimSpace(nextNode.PublicIPv4)
-	}
-	if ip == "" {
-		return transitProbeTarget{}, false
-	}
-	port := resolveL4ProbePort(entryPort, clientInboundTag, nextNode)
-	return transitProbeTarget{
-		IP:   ip,
-		Port: port,
-		Mode: proto.TransitProbeModeTCP,
-	}, true
-}
-
-func scanFollowingGatewayHops(hops []store.ChainHop, startIdx int) ([]int64, []store.ChainHop, int, bool) {
-	var gwIDs []int64
-	var gwHops []store.ChainHop
-	j := startIdx + 1
-	for j < len(hops) && hops[j].IsGateway() {
-		gwID := hops[j].GatewayIDValue()
-		if gwID <= 0 {
-			return nil, nil, 0, false
-		}
-		gwIDs = append(gwIDs, gwID)
-		gwHops = append(gwHops, hops[j])
-		j++
-	}
-	return gwIDs, gwHops, j, true
-}
-
-func resolveHopDialerChain(chainID int64, gwHops []store.ChainHop, resolveDialer dialerOutboundResolver) ([]json.RawMessage, error) {
+func resolveTopologyHopDialerChain(chainID int64, gwHops []topology.ChainHopConfig, resolveDialer dialerOutboundResolver) ([]json.RawMessage, error) {
 	if resolveDialer == nil {
 		return nil, errors.New("dialer resolver unavailable")
 	}
 	dialers := make([]json.RawMessage, 0, len(gwHops))
 	for _, gh := range gwHops {
-		outbound, err := resolveDialer(chainID, gh)
+		gwID := gh.GatewayID
+		outbound, err := resolveDialer(chainID, store.ChainHop{
+			HopOrder:  gh.HopOrder,
+			Kind:      gh.Kind,
+			GatewayID: &gwID,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -3346,52 +2949,12 @@ func resolveHopDialerChain(chainID int64, gwHops []store.ChainHop, resolveDialer
 	return dialers, nil
 }
 
-func prevHopCoreType(hops []store.ChainHop, idx int, nodeByID map[int64]store.Node) string {
-	if idx <= 0 || !hops[idx-1].IsNode() {
-		return ""
-	}
-	prevNode, ok := nodeByID[hops[idx-1].NodeIDValue()]
-	if !ok {
-		return ""
-	}
-	return normalizeNodeCoreType(prevNode.CoreType)
-}
-
 func resolveEffectiveTransitTagForSync(prevCoreType string, nextNode store.Node, family, rawTag string) string {
-	return resolveEffectiveTransitTagForSyncWithRegistry(core.DefaultRegistry(), prevCoreType, nextNode, family, rawTag)
-}
-
-func resolveEffectiveTransitTagForSyncWithRegistry(reg *core.Registry, prevCoreType string, nextNode store.Node, family, rawTag string) string {
-	trimmed := strings.TrimSpace(rawTag)
-	if trimmed != "" || prevCoreType != core.CoreTypeSingbox || normalizeNodeCoreType(nextNode.CoreType) != core.CoreTypeXray || family == xray.TransitFamilyWG0 {
-		return trimmed
-	}
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
-	inbounds, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(storeNodeToXrayNodeConfig(nextNode)))
-	if err != nil {
-		return trimmed
-	}
-	desc, ok := core.ResolveEffectiveTransitInbound(inbounds, prevCoreType, core.CoreTypeXray, family, trimmed)
-	if !ok {
-		return trimmed
-	}
-	return desc.Tag
+	return topology.ResolveEffectiveTransitTag(prevCoreType, storeNodeToXrayNodeConfig(nextNode), family, rawTag)
 }
 
 func resolveHopProbePortForKey(nextNode store.Node, transitInboundTag, family string) int {
-	return resolveHopProbePortForKeyWithRegistry(core.DefaultRegistry(), nextNode, transitInboundTag, family)
-}
-
-func resolveHopProbePortForKeyWithRegistry(reg *core.Registry, nextNode store.Node, transitInboundTag, family string) int {
-	if target, need, ok := buildHopProbeTargetForInboundWithRegistry(reg, nextNode, transitInboundTag, xray.PrimaryTransitFamily(family)); ok && need {
-		return target.Port
-	}
-	if nextNode.TransitPort > 0 {
-		return nextNode.TransitPort
-	}
-	return xray.DefaultTransitPort
+	return topology.ResolveHopProbePort(storeNodeToXrayNodeConfig(nextNode), transitInboundTag, family)
 }
 
 func buildHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget, bool, bool) {
@@ -3399,200 +2962,11 @@ func buildHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget
 }
 
 func buildHopProbeTargetForInbound(nextNode store.Node, transitInboundTag, family string) (transitProbeTarget, bool, bool) {
-	return buildHopProbeTargetForInboundWithRegistry(core.DefaultRegistry(), nextNode, transitInboundTag, family)
-}
-
-func buildHopProbeTargetForInboundWithRegistry(reg *core.Registry, nextNode store.Node, transitInboundTag, family string) (transitProbeTarget, bool, bool) {
-	tag := strings.TrimSpace(transitInboundTag)
-	if tag != "" {
-		return buildNamedHopProbeTargetWithRegistry(reg, nextNode, tag, family)
+	ep, need, ok := topology.ResolveHopProbeEndpoint(storeNodeToXrayNodeConfig(nextNode), transitInboundTag, family)
+	if !ok || !need {
+		return transitProbeTarget{}, need, ok
 	}
-	ct := normalizeNodeCoreType(nextNode.CoreType)
-	if ct == core.CoreTypeSingbox {
-		return buildSingboxPrimaryHopProbeTarget(nextNode, family)
-	}
-	var xCfg core.XrayCoreConfig
-	if ct == core.CoreTypeXray {
-		raw := strings.TrimSpace(nextNode.CoreConfigJSON)
-		if raw != "" && raw != "{}" {
-			_ = json.Unmarshal([]byte(raw), &xCfg)
-		}
-	}
-	transitPort := nextNode.TransitPort
-	if xCfg.TransitPort > 0 {
-		transitPort = xCfg.TransitPort
-	}
-	if transitPort == 0 {
-		transitPort = xray.DefaultTransitPort
-	}
-	if transitPort < 1 || transitPort > 65535 {
-		return transitProbeTarget{}, false, false
-	}
-	if family == xray.TransitFamilyWG0 {
-		ip := strings.TrimSpace(nextNode.WGIP)
-		if ip == "" {
-			return transitProbeTarget{}, false, false
-		}
-		return transitProbeTarget{IP: ip, Port: transitPort, Mode: proto.TransitProbeModeTCP}, true, true
-	}
-	return buildPublicHopProbeTarget(nextNode, xCfg, transitPort, family)
-}
-
-func buildSingboxPrimaryHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget, bool, bool) {
-	cfg, err := driversingbox.ParseSingboxCoreConfig(nextNode.CoreConfigJSON)
-	if err != nil {
-		return transitProbeTarget{}, false, false
-	}
-	port := cfg.EffectiveTransitPort()
-	if family == xray.TransitFamilyWG0 {
-		ip := strings.TrimSpace(nextNode.WGIP)
-		if ip == "" {
-			return transitProbeTarget{}, false, false
-		}
-		return transitProbeTarget{IP: ip, Port: port, Mode: proto.TransitProbeModeTCP}, true, true
-	}
-	sni := strings.TrimSpace(nextNode.RealitySNI)
-	if sni == "" {
-		return transitProbeTarget{}, false, false
-	}
-	target := transitProbeTarget{Port: port, SNI: sni}
-	if !populateHopProbeEndpoint(&target, nextNode, core.XrayCoreConfig{}, xray.SecurityModeReality, family) {
-		return transitProbeTarget{}, false, false
-	}
-	return target, true, true
-}
-
-func buildNamedHopProbeTargetWithRegistry(reg *core.Registry, nextNode store.Node, tag, family string) (transitProbeTarget, bool, bool) {
-	if family == xray.TransitFamilyWG0 {
-		return transitProbeTarget{}, false, false
-	}
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
-	inbounds, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(storeNodeToXrayNodeConfig(nextNode)))
-	if err != nil {
-		return transitProbeTarget{}, false, false
-	}
-	desc, found := core.FindTransitInbound(inbounds, tag)
-	if !found || !desc.Enabled {
-		return transitProbeTarget{}, false, false
-	}
-	port := desc.PublishedPort
-	if port < 1 || port > 65535 {
-		return transitProbeTarget{}, false, false
-	}
-	sni := desc.SNI
-	if sni == "" && (desc.SecurityMode == xray.SecurityModeTLS || desc.SecurityMode == xray.SecurityModeNone) {
-		cdnDomain := ""
-		if desc.CDNHost != "" && !xray.IsPublicEndpointIP(desc.CDNHost) {
-			cdnDomain = strings.ToLower(desc.CDNHost)
-		}
-		sni = firstNonEmpty(strings.ToLower(strings.TrimSpace(nextNode.PublicDomain)), cdnDomain)
-	}
-	if sni == "" {
-		return transitProbeTarget{}, false, false
-	}
-	pseudo := core.XrayCoreConfig{
-		TransitSecurityMode: desc.SecurityMode,
-		TransitCDNHost:      desc.CDNHost,
-		TransitCDNPort:      desc.CDNPort,
-		TransitSNI:          desc.SNI,
-		TransitALPN:         desc.ALPN,
-	}
-	target := transitProbeTarget{
-		Port: port,
-		SNI:  sni,
-		ALPN: append([]string(nil), desc.ALPN...),
-	}
-	if !populateHopProbeEndpoint(&target, nextNode, pseudo, desc.SecurityMode, family) {
-		return transitProbeTarget{}, false, false
-	}
-	return target, true, true
-}
-
-func buildPublicHopProbeTarget(nextNode store.Node, xCfg core.XrayCoreConfig, transitPort int, family string) (transitProbeTarget, bool, bool) {
-	secMode := strings.ToLower(strings.TrimSpace(xCfg.TransitSecurityMode))
-	if secMode == "" {
-		secMode = xray.SecurityModeReality
-	}
-	port := transitPort
-	if xCfg.TransitCDNPort > 0 {
-		port = xCfg.TransitCDNPort
-	} else if secMode == xray.SecurityModeNone {
-		port = xray.DefaultPublicPort
-	}
-	if port < 1 || port > 65535 {
-		return transitProbeTarget{}, false, false
-	}
-
-	sni := resolveHopProbeSNI(nextNode, xCfg, secMode)
-	if sni == "" {
-		return transitProbeTarget{}, false, false
-	}
-
-	target := transitProbeTarget{
-		Port: port,
-		SNI:  sni,
-		ALPN: append([]string(nil), xCfg.TransitALPN...),
-	}
-	if !populateHopProbeEndpoint(&target, nextNode, xCfg, secMode, family) {
-		return transitProbeTarget{}, false, false
-	}
-	return target, true, true
-}
-
-func resolveHopProbeSNI(nextNode store.Node, xCfg core.XrayCoreConfig, secMode string) string {
-	if secMode == xray.SecurityModeTLS || secMode == xray.SecurityModeNone {
-		cdnHost := strings.TrimSpace(xCfg.TransitCDNHost)
-		cdnDomain := ""
-		if cdnHost != "" && !xray.IsPublicEndpointIP(cdnHost) {
-			cdnDomain = strings.ToLower(cdnHost)
-		}
-		return firstNonEmpty(
-			strings.ToLower(strings.TrimSpace(xCfg.TransitSNI)),
-			strings.ToLower(strings.TrimSpace(nextNode.PublicDomain)),
-			cdnDomain,
-		)
-	}
-	return firstNonEmpty(strings.TrimSpace(nextNode.RealitySNI), strings.TrimSpace(xCfg.RealitySNI))
-}
-
-func populateHopProbeEndpoint(target *transitProbeTarget, nextNode store.Node, xCfg core.XrayCoreConfig, secMode, family string) bool {
-	if family != xray.TransitFamilyIPv4 && family != xray.TransitFamilyIPv6 {
-		return false
-	}
-	cdnHost := strings.TrimSpace(xCfg.TransitCDNHost)
-	if cdnHost != "" {
-		if addr, err := netip.ParseAddr(cdnHost); err == nil {
-			addr = addr.Unmap()
-			if (family == xray.TransitFamilyIPv4 && !addr.Is4()) || (family == xray.TransitFamilyIPv6 && !addr.Is6()) {
-				return false
-			}
-			target.IP = addr.String()
-			return true
-		}
-		target.Host = cdnHost
-		target.TargetFamily = family
-		return true
-	}
-	if secMode == xray.SecurityModeNone {
-		domain := strings.TrimSpace(nextNode.PublicDomain)
-		if domain == "" {
-			return false
-		}
-		target.Host = domain
-		target.TargetFamily = family
-		return true
-	}
-	ip := strings.TrimSpace(nextNode.PublicIPv4)
-	if family == xray.TransitFamilyIPv6 {
-		ip = strings.TrimSpace(nextNode.PublicIPv6)
-	}
-	if ip == "" {
-		return false
-	}
-	target.IP = ip
-	return true
+	return mapTopologyProbeEndpointWithDialers(ep, nil), true, true
 }
 
 func buildTransitProbeRequest(t transitProbeTarget, timeoutSec int) proto.ProbeTransitRequest {
@@ -3921,7 +3295,7 @@ func buildProbeNodeIndex(node store.Node, allNodes []store.Node) map[int64]store
 }
 
 func isActiveProbeEntryChain(c store.Chain, nodeID int64) bool {
-	if !c.Enabled || strings.EqualFold(strings.TrimSpace(c.EgressMode), xray.ChainModeBlackhole) {
+	if !c.Enabled || strings.EqualFold(strings.TrimSpace(c.EgressMode), topology.ChainModeBlackhole) {
 		return false
 	}
 	hops := sortedStoreChainHops(c.Hops)
@@ -3962,7 +3336,7 @@ func resolveChainNodeProbeTarget(
 	if len(ownInbounds) > 0 {
 		desc, found := core.FindClientInbound(ownInbounds, c.ClientInboundTag)
 		if found {
-			if desc.SecurityMode == xray.SecurityModeNone || desc.Network == core.InboundNetworkUDP {
+			if desc.SecurityMode == topology.SecurityModeNone || desc.Network == core.InboundNetworkUDP {
 				return 0, "", false
 			}
 			port := c.EntryPort
@@ -4017,7 +3391,7 @@ func ResolveNodeProbePorts(nodeID int64, chains []store.Chain) []int {
 }
 
 func resolveChainEntryProbePort(c store.Chain, nodeID int64) (int, bool) {
-	if !c.Enabled || strings.EqualFold(strings.TrimSpace(c.EgressMode), xray.ChainModeBlackhole) {
+	if !c.Enabled || strings.EqualFold(strings.TrimSpace(c.EgressMode), topology.ChainModeBlackhole) {
 		return 0, false
 	}
 	isEntry := false
@@ -4072,7 +3446,16 @@ func evaluateIPHealthyWithStoreAndRegistry(ctx context.Context, st ipHealthStore
 	}
 
 	var activePorts map[int]struct{}
-	if chains, err := st.ListChainsUsingNode(ctx, node.ID, true); err == nil {
+	var (
+		chains    []store.Chain
+		chainsErr error
+	)
+	if cycle := collectCycleSnapshotFromContext(ctx); cycle != nil {
+		chains = filterEnabledChainsUsingNode(cycle.chains, node.ID)
+	} else {
+		chains, chainsErr = st.ListChainsUsingNode(ctx, node.ID, true)
+	}
+	if chainsErr == nil {
 		targets := ResolveNodeProbeTargetsWithRegistry(reg, *node, chains, nil)
 		if len(targets) == 0 {
 			return true

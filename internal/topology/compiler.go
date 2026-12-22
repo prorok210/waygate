@@ -1,14 +1,14 @@
 package topology
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/netip"
 	"sort"
 	"strings"
+
+	"github.com/prorok210/waygate/internal/upstream"
 )
 
 // ComputeNodeChainRoutingSig computes a deterministic signature covering the secondary-chain
@@ -65,14 +65,14 @@ func (cc *CompiledCluster) NodeChainRoutingSig(nodeName string) string {
 func appendChainRoutingSig(b *strings.Builder, key ClientGroupKey, c CompiledChain, users []VLESSClient) {
 	target := ClientChainTarget(c).SigValue()
 	fmt.Fprintf(b, "%s:%t:%d:%s:%t:%d:%s:%s:%d:", key.InboundTag, key.IsL4, key.Port, key.Family, key.AcceptProxy, c.Cfg.ID, target, c.Cfg.EgressMode, c.Cfg.GatewayID)
-	if c.Cfg.EgressMode == ChainModeGateway && c.Cfg.GatewayID <= 0 && len(bytes.TrimSpace(c.Cfg.GatewayOutbound)) > 0 {
-		b.WriteString(gatewayOutboundSigHash("egress-sig", c.Cfg.GatewayOutbound))
+	if c.Cfg.EgressMode == ChainModeGateway && c.Cfg.GatewayID <= 0 && c.Cfg.GatewayConfig != nil {
+		b.WriteString(gatewayConfigSigHash(c.Cfg.GatewayConfig))
 		b.WriteByte(':')
 	}
 	for _, h := range c.Hops {
 		fmt.Fprintf(b, "%d:%s:%d:%d:%s:%s:%s:", h.HopOrder, h.Kind, h.NodeID, h.GatewayID, h.TransitFamily, h.TransitInboundTag, h.FallbackTransitInboundTag)
-		if h.Kind == ChainHopKindGateway && h.GatewayID <= 0 && len(bytes.TrimSpace(h.GatewayOutbound)) > 0 {
-			b.WriteString(gatewayOutboundSigHash("gw-sig", h.GatewayOutbound))
+		if h.Kind == ChainHopKindGateway && h.GatewayID <= 0 && h.GatewayConfig != nil {
+			b.WriteString(gatewayConfigSigHash(h.GatewayConfig))
 			b.WriteByte(':')
 		}
 	}
@@ -81,10 +81,10 @@ func appendChainRoutingSig(b *strings.Builder, key ClientGroupKey, c CompiledCha
 	}
 }
 
-func gatewayOutboundSigHash(tag string, raw json.RawMessage) string {
-	canonical, err := CanonicalizeUpstreamOutbound(tag, raw)
+func gatewayConfigSigHash(cfg *upstream.NormalizedConfig) string {
+	canonical, err := cfg.CanonicalJSON()
 	if err != nil {
-		canonical = bytes.TrimSpace(raw)
+		return ""
 	}
 	sum := sha256.Sum256(canonical)
 	return hex.EncodeToString(sum[:])
@@ -110,22 +110,85 @@ type CompiledNode struct {
 	TransitKeepAlive     *int
 }
 
+// CoreCapabilities describes the topology-relevant routing capabilities of a core type.
+type CoreCapabilities struct {
+	SupportsClientTermination bool
+	SupportsL4Passthrough     bool
+}
+
+// CoreCapabilityResolver looks up capabilities for a core type (used by core.Registry).
+type CoreCapabilityResolver func(coreType string) (CoreCapabilities, bool)
+
+// CompileOptions configures optional extensions for CompileClusterWithOptions.
+type CompileOptions struct {
+	RequireGatewayConfig bool
+	ResolveCapabilities  CoreCapabilityResolver
+}
+
+func coreSupportsClientTerminationWithOpts(coreType string, opts CompileOptions) bool {
+	if opts.ResolveCapabilities != nil {
+		if caps, ok := opts.ResolveCapabilities(coreType); ok {
+			return caps.SupportsClientTermination
+		}
+	}
+	return CoreSupportsClientTermination(coreType)
+}
+
+func coreSupportsL4PassthroughWithOpts(coreType string, opts CompileOptions) bool {
+	if opts.ResolveCapabilities != nil {
+		if caps, ok := opts.ResolveCapabilities(coreType); ok {
+			return caps.SupportsL4Passthrough
+		}
+	}
+	return CoreSupportsL4Passthrough(coreType)
+}
+
+func isBuiltInOrParsedCore(coreType string) bool {
+	switch coreType {
+	case "", CoreTypeNone, CoreTypeXray, CoreTypeHAProxy, CoreTypeSingbox:
+		return true
+	}
+	_, hasParser := getCoreNodeParser(coreType)
+	return hasParser
+}
+
 type CompiledChain struct {
-	Cfg            ChainConfig
-	Hops           []ChainHopConfig // sorted by HopOrder 0..len-1
-	TerminatingIdx int              // index of first hop with client termination capability
-	Inbound        ResolvedClientInbound
+	Cfg                     ChainConfig
+	Hops                    []ChainHopConfig // sorted by HopOrder 0..len-1
+	TerminatingIdx          int              // index of first hop with client termination capability
+	Inbound                 ResolvedClientInbound
+	resolvedTransit         map[int]ResolvedTransitInbound
+	resolvedFallbackTransit map[int]ResolvedTransitInbound
+}
+
+// ResolvedTransitInbound returns the effective primary transit inbound resolved for hopOrder.
+func (c CompiledChain) ResolvedTransitInbound(hopOrder int) (ResolvedTransitInbound, bool) {
+	if c.resolvedTransit == nil {
+		return ResolvedTransitInbound{}, false
+	}
+	tin, ok := c.resolvedTransit[hopOrder]
+	return tin, ok
+}
+
+// ResolvedFallbackTransitInbound returns the fallback transit inbound resolved for hopOrder.
+func (c CompiledChain) ResolvedFallbackTransitInbound(hopOrder int) (ResolvedTransitInbound, bool) {
+	if c.resolvedFallbackTransit == nil {
+		return ResolvedTransitInbound{}, false
+	}
+	tin, ok := c.resolvedFallbackTransit[hopOrder]
+	return tin, ok
 }
 
 type CompiledCluster struct {
-	NodesByID          map[int64]CompiledNode
-	NodesByName        map[string]int64
-	Chains             []CompiledChain // enabled, non-blackhole chains sorted by ID ASC
-	UsersByChain       map[int64][]VLESSClient
-	Defaults           TransportDefaults
-	ClientChainsByNode map[int64][]CompiledChain
-	TransitEdgesByNode map[int64][]TransitEdge
-	FreedomEgressNodes map[int64]bool
+	NodesByID            map[int64]CompiledNode
+	NodesByName          map[string]int64
+	Chains               []CompiledChain // enabled, non-blackhole chains sorted by ID ASC
+	UsersByChain         map[int64][]VLESSClient
+	Defaults             TransportDefaults
+	ClientChainsByNode   map[int64][]CompiledChain
+	TransitEdgesByNode   map[int64][]TransitEdge
+	FreedomEgressNodes   map[int64]bool
+	HAProxyEdgesByNodeID map[int64][]HAProxyEdge
 }
 
 // NodeByName looks up a compiled node by exact node name in O(1).
@@ -175,17 +238,20 @@ func (cc *CompiledCluster) NodeHasFreedomEgress(nodeID int64) bool {
 	return cc.FreedomEgressNodes[nodeID]
 }
 
-func validateNodeRecord(n NodeConfig) (CompiledNode, error) {
+func validateNodeRecordWithOptions(n NodeConfig, opts CompileOptions) (CompiledNode, error) {
 	coreType, err := NormalizeCoreType(n.CoreType)
 	if err != nil {
-		return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+		customType := strings.ToLower(strings.TrimSpace(n.CoreType))
+		if opts.ResolveCapabilities == nil || customType == "" {
+			return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+		}
+		if _, ok := opts.ResolveCapabilities(customType); !ok {
+			return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+		}
+		coreType = customType
 	}
 	if !n.Enabled || coreType == CoreTypeNone {
 		return CompiledNode{Cfg: n, CoreType: coreType}, nil
-	}
-	hints, err := ParseNodeCoreHints(n)
-	if err != nil {
-		return CompiledNode{}, err
 	}
 	hasV4, hasV6, err := ValidateOptionalNodeIPs(n)
 	if err != nil {
@@ -193,6 +259,25 @@ func validateNodeRecord(n NodeConfig) (CompiledNode, error) {
 	}
 	if err := ValidateWGIP(n.WGIP); err != nil {
 		return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+	}
+	if !isBuiltInOrParsedCore(coreType) {
+		return CompiledNode{
+			Cfg:      n,
+			CoreType: coreType,
+			Hints: NodeHints{
+				CoreType:              coreType,
+				SecurityMode:          SecurityModeReality,
+				TransitSecurityMode:   SecurityModeReality,
+				PrimaryInboundEnabled: true,
+			},
+			HasV4:        hasV4,
+			HasV6:        hasV6,
+			SecurityMode: SecurityModeReality,
+		}, nil
+	}
+	hints, err := ParseNodeCoreHints(n)
+	if err != nil {
+		return CompiledNode{}, err
 	}
 	vn := CompiledNode{
 		Cfg:      n,
@@ -335,6 +420,12 @@ func validateXrayNodePolicyFields(vn CompiledNode) (CompiledNode, error) {
 }
 
 func CompileCluster(state ClusterState, requireGatewayOutbound bool) (CompiledCluster, error) {
+	return CompileClusterWithOptions(state, CompileOptions{
+		RequireGatewayConfig: requireGatewayOutbound,
+	})
+}
+
+func CompileClusterWithOptions(state ClusterState, opts CompileOptions) (CompiledCluster, error) {
 	td, err := ResolveTransportDefaults(state)
 	if err != nil {
 		return CompiledCluster{}, err
@@ -349,7 +440,7 @@ func CompileCluster(state ClusterState, requireGatewayOutbound bool) (CompiledCl
 		if _, dup := nodesByID[n.ID]; dup {
 			return CompiledCluster{}, fmt.Errorf("xray: duplicate node id %d", n.ID)
 		}
-		vn, err := validateNodeRecord(n)
+		vn, err := validateNodeRecordWithOptions(n, opts)
 		if err != nil {
 			return CompiledCluster{}, err
 		}
@@ -357,8 +448,16 @@ func CompileCluster(state ClusterState, requireGatewayOutbound bool) (CompiledCl
 		nodesByName[n.Name] = n.ID
 	}
 
-	activeChains, activeChainIDs, err := validateEnabledChains(state.Chains, nodesByID, td, requireGatewayOutbound)
+	activeChains, activeChainIDs, err := validateEnabledChains(state.Chains, nodesByID, td, opts)
 	if err != nil {
+		return CompiledCluster{}, err
+	}
+
+	haProxyEdgesByNode := buildHAProxyEdges(activeChains, nodesByID)
+	if err := validateHAProxyEdges(nodesByID, haProxyEdgesByNode); err != nil {
+		return CompiledCluster{}, err
+	}
+	if err := validateSharedNamedInboundCoexistence(activeChains, haProxyEdgesByNode); err != nil {
 		return CompiledCluster{}, err
 	}
 
@@ -370,14 +469,15 @@ func CompileCluster(state ClusterState, requireGatewayOutbound bool) (CompiledCl
 	clientChainsByNode, transitEdgesByNode, freedomEgressNodes := indexCompiledChains(activeChains)
 
 	return CompiledCluster{
-		NodesByID:          nodesByID,
-		NodesByName:        nodesByName,
-		Chains:             activeChains,
-		UsersByChain:       usersByChain,
-		Defaults:           td,
-		ClientChainsByNode: clientChainsByNode,
-		TransitEdgesByNode: transitEdgesByNode,
-		FreedomEgressNodes: freedomEgressNodes,
+		NodesByID:            nodesByID,
+		NodesByName:          nodesByName,
+		Chains:               activeChains,
+		UsersByChain:         usersByChain,
+		Defaults:             td,
+		ClientChainsByNode:   clientChainsByNode,
+		TransitEdgesByNode:   transitEdgesByNode,
+		FreedomEgressNodes:   freedomEgressNodes,
+		HAProxyEdgesByNodeID: haProxyEdgesByNode,
 	}, nil
 }
 
@@ -412,7 +512,7 @@ func indexCompiledChains(activeChains []CompiledChain) (
 	return clientChainsByNode, transitEdgesByNode, freedomEgressNodes
 }
 
-func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]CompiledNode, td TransportDefaults, requireGatewayOutbound bool) ([]CompiledChain, map[int64]struct{}, error) {
+func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]CompiledNode, td TransportDefaults, opts CompileOptions) ([]CompiledChain, map[int64]struct{}, error) {
 	seenChainIDs := make(map[int64]struct{}, len(rawChains))
 	activeChainIDs := make(map[int64]struct{}, len(rawChains))
 	var activeChains []CompiledChain
@@ -437,7 +537,7 @@ func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]Compiled
 			return nil, nil, fmt.Errorf("xray: chain %d (%q) has invalid egress_mode %q", c.ID, c.Name, c.EgressMode)
 		}
 
-		vc, err := validateActiveChain(c, nodesByID, td, requireGatewayOutbound)
+		vc, err := validateActiveChain(c, nodesByID, td, opts)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -451,7 +551,7 @@ func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]Compiled
 	return activeChains, activeChainIDs, nil
 }
 
-func validateActiveChain(c ChainConfig, nodesByID map[int64]CompiledNode, td TransportDefaults, requireGatewayOutbound bool) (CompiledChain, error) {
+func validateActiveChain(c ChainConfig, nodesByID map[int64]CompiledNode, td TransportDefaults, opts CompileOptions) (CompiledChain, error) {
 	if c.EntryPort < 0 || c.EntryPort > 65535 {
 		return CompiledChain{}, fmt.Errorf("xray: chain %d has invalid entry_port %d", c.ID, c.EntryPort)
 	}
@@ -467,59 +567,73 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]CompiledNode, td Tra
 
 	seenNodes := make(map[int64]struct{}, len(hops))
 	seenGateways := make(map[int64]int, len(hops))
-	var prevHop *ChainHopConfig
 	for i := range hops {
-		if i > 0 {
-			prevHop = &hops[i-1]
-		}
-		if err := validateChainHopEntry(c.ID, i, len(hops), prevHop, &hops[i], seenNodes, seenGateways, nodesByID, td, requireGatewayOutbound); err != nil {
+		if err := validateChainHopEntry(c.ID, i, len(hops), &hops[i], seenNodes, seenGateways, nodesByID, opts.RequireGatewayConfig); err != nil {
 			return CompiledChain{}, err
 		}
 	}
 
-	terminatingIdx, inb, err := resolveAndValidateL4Topology(c, hops, nodesByID, td)
+	terminatingIdx, inb, resolvedTransit, resolvedFallback, err := resolveAndValidateChainTopology(c, hops, nodesByID, td, opts)
 	if err != nil {
 		return CompiledChain{}, err
 	}
 	if err := validateChainEntryReachabilityAndPort(c, hops, terminatingIdx, nodesByID, inb); err != nil {
 		return CompiledChain{}, err
 	}
-	if err := validateChainEgressConfig(c, seenGateways, requireGatewayOutbound); err != nil {
+	if err := validateChainEgressConfig(c, seenGateways, opts.RequireGatewayConfig); err != nil {
 		return CompiledChain{}, err
 	}
 
-	return CompiledChain{Cfg: c, Hops: hops, TerminatingIdx: terminatingIdx, Inbound: inb}, nil
+	return CompiledChain{
+		Cfg:                     c,
+		Hops:                    hops,
+		TerminatingIdx:          terminatingIdx,
+		Inbound:                 inb,
+		resolvedTransit:         resolvedTransit,
+		resolvedFallbackTransit: resolvedFallback,
+	}, nil
 }
 
-func resolveAndValidateL4Topology(c ChainConfig, hops []ChainHopConfig, nodesByID map[int64]CompiledNode, td TransportDefaults) (int, ResolvedClientInbound, error) {
+func resolveAndValidateChainTopology(
+	c ChainConfig,
+	hops []ChainHopConfig,
+	nodesByID map[int64]CompiledNode,
+	td TransportDefaults,
+	opts CompileOptions,
+) (int, ResolvedClientInbound, map[int]ResolvedTransitInbound, map[int]ResolvedTransitInbound, error) {
 	terminatingIdx := -1
 	for i, h := range hops {
-		if h.Kind == ChainHopKindNode && CoreSupportsClientTermination(nodesByID[h.NodeID].CoreType) {
+		if h.Kind == ChainHopKindNode && coreSupportsClientTerminationWithOpts(nodesByID[h.NodeID].CoreType, opts) {
 			terminatingIdx = i
 			break
 		}
 	}
 	if terminatingIdx == -1 {
-		return -1, ResolvedClientInbound{}, fmt.Errorf("xray: chain %d has no client-terminating hop", c.ID)
+		return -1, ResolvedClientInbound{}, nil, nil, fmt.Errorf("xray: chain %d has no client-terminating hop", c.ID)
 	}
 	termVN := nodesByID[hops[terminatingIdx].NodeID]
+	if !isBuiltInOrParsedCore(termVN.CoreType) && strings.TrimSpace(c.ClientInboundTag) != "" {
+		return -1, ResolvedClientInbound{}, nil, nil, fmt.Errorf("xray: chain %d cannot select client_inbound_tag %q on core_type %q", c.ID, c.ClientInboundTag, termVN.CoreType)
+	}
 	inb, err := ResolveNodeClientInbound(termVN, c.ClientInboundTag, td)
 	if err != nil {
-		return -1, ResolvedClientInbound{}, fmt.Errorf("xray: chain %d: %w", c.ID, err)
+		return -1, ResolvedClientInbound{}, nil, nil, fmt.Errorf("xray: chain %d: %w", c.ID, err)
 	}
 	if !inb.Enabled {
-		return -1, ResolvedClientInbound{}, fmt.Errorf("xray: chain %d references disabled client_inbound %q on node %q", c.ID, inb.Tag, termVN.Cfg.Name)
+		return -1, ResolvedClientInbound{}, nil, nil, fmt.Errorf("xray: chain %d references disabled client_inbound_tag %q on node %q", c.ID, inb.Tag, termVN.Cfg.Name)
 	}
 
-	for i, h := range hops {
-		if h.Kind != ChainHopKindNode {
+	resolvedTransit := make(map[int]ResolvedTransitInbound)
+	resolvedFallback := make(map[int]ResolvedTransitInbound)
+	for i := range hops {
+		if hops[i].Kind != ChainHopKindNode {
 			continue
 		}
-		if err := validateL4ChainHop(c.ID, i, terminatingIdx, h, hops, nodesByID, inb, td); err != nil {
-			return -1, ResolvedClientInbound{}, err
+		if err := validateResolvedChainHop(c.ID, i, terminatingIdx, hops, nodesByID, inb, td, opts, resolvedTransit, resolvedFallback); err != nil {
+			return -1, ResolvedClientInbound{}, nil, nil, err
 		}
 	}
-	return terminatingIdx, inb, nil
+	return terminatingIdx, inb, resolvedTransit, resolvedFallback, nil
 }
 
 func validateChainEntryReachabilityAndPort(
@@ -548,16 +662,16 @@ func validateChainEntryReachabilityAndPort(
 		}
 		return nil
 	}
-	if err := ValidateSNIMuxEntryPort(c.ID, c.EntryPort, entryVN.Cfg); err != nil {
+	if err := ValidateNodeSNIMuxEntryPort(c.ID, c.EntryPort, entryVN); err != nil {
 		return err
 	}
-	return validateDirectPrimaryPortCollision(c, entryVN)
+	return validateDirectPrimaryPortCollision(c, entryVN, inb)
 }
 
 func validateL4PrimaryTargetPortCollision(c ChainConfig, termVN CompiledNode) error {
-	targetPort := ResolveXrayTargetPort(termVN.Cfg, c.EntryPort)
+	targetPort := EffectiveNodeXrayTargetPort(termVN, c.EntryPort)
 	for _, extra := range termVN.Hints.ClientInbounds {
-		if extra.Enabled && extra.Port == targetPort {
+		if extra.Enabled && ClientInboundNetwork(extra.Protocol) != InboundNetworkUDP && extra.Port == targetPort {
 			return fmt.Errorf("xray: chain %d L4 target port %d collides with named client_inbound %q on node %q", c.ID, targetPort, extra.Tag, termVN.Cfg.Name)
 		}
 	}
@@ -569,95 +683,215 @@ func validateL4PrimaryTargetPortCollision(c ChainConfig, termVN CompiledNode) er
 	return nil
 }
 
-func validateDirectPrimaryPortCollision(c ChainConfig, entryVN CompiledNode) error {
+func validateDirectPrimaryPortCollision(c ChainConfig, entryVN CompiledNode, inb ResolvedClientInbound) error {
 	if c.EntryPort <= 0 {
 		return nil
 	}
+	entryNet := ClientInboundNetwork(inb.Protocol)
 	for _, extra := range entryVN.Hints.ClientInbounds {
-		if extra.Enabled && extra.Port == c.EntryPort {
+		if extra.Enabled && ClientInboundNetwork(extra.Protocol) == entryNet && extra.Port == c.EntryPort {
 			return fmt.Errorf("xray: chain %d entry_port %d collides with named client_inbound %q on node %q", c.ID, c.EntryPort, extra.Tag, entryVN.Cfg.Name)
 		}
 	}
-	for _, tin := range entryVN.Hints.TransitInbounds {
-		if tin.Enabled && tin.Port == c.EntryPort {
-			return fmt.Errorf("xray: chain %d entry_port %d collides with named transit_inbound %q on node %q", c.ID, c.EntryPort, tin.Tag, entryVN.Cfg.Name)
+	if entryNet == InboundNetworkTCP {
+		for _, tin := range entryVN.Hints.TransitInbounds {
+			if tin.Enabled && tin.Port == c.EntryPort {
+				return fmt.Errorf("xray: chain %d entry_port %d collides with named transit_inbound %q on node %q", c.ID, c.EntryPort, tin.Tag, entryVN.Cfg.Name)
+			}
 		}
 	}
 	return nil
 }
 
-func validateL4ChainHop(
+func validateResolvedChainHop(
 	chainID int64,
 	idx, terminatingIdx int,
-	h ChainHopConfig,
 	hops []ChainHopConfig,
 	nodesByID map[int64]CompiledNode,
 	inb ResolvedClientInbound,
 	td TransportDefaults,
+	opts CompileOptions,
+	resolvedTransit map[int]ResolvedTransitInbound,
+	resolvedFallback map[int]ResolvedTransitInbound,
 ) error {
+	h := &hops[idx]
 	vn := nodesByID[h.NodeID]
-	if CoreSupportsL4Passthrough(vn.CoreType) {
-		return validateHAProxyHopPlacement(chainID, idx, terminatingIdx, hops, vn)
-	}
-	if idx > terminatingIdx {
-		trimmed := strings.TrimSpace(h.TransitUUID)
-		if trimmed == "" || trimmed != h.TransitUUID || ContainsAnyControl(h.TransitUUID) {
-			return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, h.HopOrder)
-		}
-		if err := validateCrossCoreTransitHop(chainID, idx, h, hops, nodesByID, vn, td); err != nil {
+	if coreSupportsL4PassthroughWithOpts(vn.CoreType, opts) && !coreSupportsClientTerminationWithOpts(vn.CoreType, opts) {
+		if err := validateHAProxyHopPlacement(chainID, idx, terminatingIdx, hops, vn); err != nil {
 			return err
+		}
+		if idx > 0 {
+			return validatePreTerminationL4Edge(chainID, idx, *h, hops, nodesByID)
 		}
 		return nil
 	}
+	if idx > terminatingIdx {
+		return validatePostTerminationTransitHop(chainID, idx, h, hops, nodesByID, vn, td, resolvedTransit, resolvedFallback, opts)
+	}
 	if idx == terminatingIdx && idx > 0 {
-		if vn.CoreType == CoreTypeSingbox && (inb.Protocol == ClientProtocolHysteria2 || inb.Protocol == ClientProtocolTUIC) {
-			return fmt.Errorf("xray: chain %d cannot route L4 passthrough to UDP/QUIC protocol %q on singbox node %q", chainID, inb.Protocol, vn.Cfg.Name)
-		}
-		if inb.SecurityMode == SecurityModeNone {
-			return fmt.Errorf("xray: chain %d cannot route L4 passthrough to terminating node %q inbound %q with security_mode %q", chainID, vn.Cfg.Name, FormatInboundScope(inb.Tag), SecurityModeNone)
-		}
-		if inb.Tag != "" && inb.BehindSNIMux {
-			return fmt.Errorf("xray: chain %d cannot route L4 passthrough to terminating node %q inbound %q with behind_sni_mux enabled", chainID, vn.Cfg.Name, inb.Tag)
-		}
-		prevVN := nodesByID[hops[idx-1].NodeID]
-		return validateL4ToXrayProxyProtocol(chainID, prevVN, vn, inb)
+		return validateL4TerminatingHop(chainID, idx, *h, hops, nodesByID, vn, inb)
 	}
 	return nil
 }
 
-func validateCrossCoreTransitHop(
+func validatePreTerminationL4Edge(chainID int64, idx int, h ChainHopConfig, hops []ChainHopConfig, nodesByID map[int64]CompiledNode) error {
+	if h.TransitInboundTag != "" {
+		return fmt.Errorf("xray: chain %d hop %d cannot specify transit_inbound_tag before client termination", chainID, h.HopOrder)
+	}
+	if h.FallbackTransitInboundTag != "" {
+		return fmt.Errorf("xray: chain %d hop %d cannot specify fallback_transit_inbound_tag before client termination", chainID, h.HopOrder)
+	}
+	var prevNode *NodeConfig
+	if idx > 0 && hops[idx-1].Kind == ChainHopKindNode {
+		cfg := nodesByID[hops[idx-1].NodeID].Cfg
+		prevNode = &cfg
+	}
+	return validateStandardIPTransitFamily(chainID, h, prevNode, nodesByID[h.NodeID].Cfg)
+}
+
+func validateL4TerminatingHop(
 	chainID int64,
 	idx int,
 	h ChainHopConfig,
 	hops []ChainHopConfig,
 	nodesByID map[int64]CompiledNode,
 	vn CompiledNode,
-	td TransportDefaults,
+	inb ResolvedClientInbound,
 ) error {
-	prevCoreType := ""
-	if idx > 0 && hops[idx-1].Kind == ChainHopKindNode {
-		prevCoreType = nodesByID[hops[idx-1].NodeID].CoreType
-	}
-	tin, err := resolveEffectiveNodeTransitInbound(prevCoreType, vn, h.TransitFamily, h.TransitInboundTag, td)
-	if err != nil {
-		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
-	}
-	if err := validateCrossCoreSingleTransitInbound(chainID, idx, h, hops, nodesByID, vn, tin); err != nil {
+	if err := validatePreTerminationL4Edge(chainID, idx, h, hops, nodesByID); err != nil {
 		return err
 	}
-	if fbTag := strings.TrimSpace(h.FallbackTransitInboundTag); fbTag != "" {
-		fbTin, err := ResolveNodeTransitInbound(vn, fbTag, td)
-		if err != nil {
-			return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
+	if vn.CoreType == CoreTypeSingbox && (inb.Protocol == ClientProtocolHysteria2 || inb.Protocol == ClientProtocolTUIC) {
+		return fmt.Errorf("xray: chain %d cannot route L4 passthrough to UDP/QUIC protocol %q on singbox node %q", chainID, inb.Protocol, vn.Cfg.Name)
+	}
+	if inb.SecurityMode == SecurityModeNone {
+		return fmt.Errorf("xray: chain %d cannot route L4 passthrough to terminating node %q inbound %q with security_mode %q", chainID, vn.Cfg.Name, FormatInboundScope(inb.Tag), SecurityModeNone)
+	}
+	if inb.Tag != "" && inb.BehindSNIMux {
+		return fmt.Errorf("xray: chain %d cannot route L4 passthrough to terminating node %q inbound %q with behind_sni_mux enabled", chainID, vn.Cfg.Name, inb.Tag)
+	}
+	prevVN := nodesByID[hops[idx-1].NodeID]
+	return validateL4ToXrayProxyProtocol(chainID, prevVN, vn, inb)
+}
+
+func validatePostTerminationTransitTags(chainID int64, h ChainHopConfig, vn CompiledNode) error {
+	if h.TransitFamily == TransitFamilyWG0 {
+		if h.TransitInboundTag != "" {
+			return fmt.Errorf("xray: chain %d hop %d cannot specify transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
 		}
-		if fbTin.Tag == tin.Tag {
-			return fmt.Errorf("xray: chain %d hop %d fallback_transit_inbound_tag %q matches primary transit inbound", chainID, h.HopOrder, fbTag)
+		if h.FallbackTransitInboundTag != "" {
+			return fmt.Errorf("xray: chain %d hop %d cannot specify fallback_transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
 		}
-		if err := validateCrossCoreSingleTransitInbound(chainID, idx, h, hops, nodesByID, vn, fbTin); err != nil {
-			return err
+	}
+	if !isBuiltInOrParsedCore(vn.CoreType) {
+		if h.TransitInboundTag != "" {
+			return fmt.Errorf("xray: chain %d hop %d cannot select transit_inbound_tag %q on core_type %q", chainID, h.HopOrder, h.TransitInboundTag, vn.CoreType)
+		}
+		if h.FallbackTransitInboundTag != "" {
+			return fmt.Errorf("xray: chain %d hop %d cannot select fallback_transit_inbound_tag %q on core_type %q", chainID, h.HopOrder, h.FallbackTransitInboundTag, vn.CoreType)
 		}
 	}
 	return nil
+}
+
+func validateTransitUUID(chainID int64, hopOrder int, raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed != raw || ContainsAnyControl(raw) {
+		return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, hopOrder)
+	}
+	return nil
+}
+
+func validatePostTerminationTransitHop(
+	chainID int64,
+	idx int,
+	h *ChainHopConfig,
+	hops []ChainHopConfig,
+	nodesByID map[int64]CompiledNode,
+	vn CompiledNode,
+	td TransportDefaults,
+	resolvedTransit map[int]ResolvedTransitInbound,
+	resolvedFallback map[int]ResolvedTransitInbound,
+	opts CompileOptions,
+) error {
+	if err := validateTransitUUID(chainID, h.HopOrder, h.TransitUUID); err != nil {
+		return err
+	}
+	var prevHop *ChainHopConfig
+	if idx > 0 {
+		prevHop = &hops[idx-1]
+	}
+	prevNode, prevCoreType, err := resolvePrevTransitHopNode(chainID, prevHop, h, nodesByID)
+	if err != nil {
+		return err
+	}
+	if err := validatePostTerminationTransitTags(chainID, *h, vn); err != nil {
+		return err
+	}
+	if !isBuiltInOrParsedCore(vn.CoreType) {
+		return validateStandardIPTransitFamily(chainID, *h, prevNode, vn.Cfg)
+	}
+	tin, err := resolveEffectiveNodeTransitInbound(prevCoreType, vn, h.TransitFamily, h.TransitInboundTag, td)
+	if err != nil {
+		return fmt.Errorf("xray: chain %d hop %d references unknown transit_inbound_tag %q on node %q: %w", chainID, h.HopOrder, h.TransitInboundTag, vn.Cfg.Name, err)
+	}
+	if !tin.Enabled {
+		return fmt.Errorf("xray: chain %d hop %d references disabled transit_inbound %q on node %q", chainID, h.HopOrder, tin.Tag, vn.Cfg.Name)
+	}
+	resolvedTransit[h.HopOrder] = tin
+	if h.TransitInboundTag == "" && tin.Tag != "" {
+		h.TransitInboundTag = tin.Tag
+	}
+	if err := validateCrossCoreSingleTransitInbound(chainID, idx, *h, hops, nodesByID, vn, tin, opts.RequireGatewayConfig); err != nil {
+		return err
+	}
+	if err := validateChainTransitFamily(chainID, *h, prevNode, vn, tin); err != nil {
+		return err
+	}
+	if h.FallbackTransitInboundTag == "" {
+		return nil
+	}
+	fbTin, err := validateFallbackTransitHop(chainID, idx, h, hops, prevNode, nodesByID, vn, tin, td, opts.RequireGatewayConfig)
+	if err != nil {
+		return err
+	}
+	resolvedFallback[h.HopOrder] = fbTin
+	return nil
+}
+
+func validateFallbackTransitHop(
+	chainID int64,
+	idx int,
+	h *ChainHopConfig,
+	hops []ChainHopConfig,
+	prevNode *NodeConfig,
+	nodesByID map[int64]CompiledNode,
+	vn CompiledNode,
+	primaryTin ResolvedTransitInbound,
+	td TransportDefaults,
+	requireSecrets bool,
+) (ResolvedTransitInbound, error) {
+	fbTin, err := ResolveNodeTransitInbound(vn, h.FallbackTransitInboundTag, td)
+	if err != nil {
+		return ResolvedTransitInbound{}, fmt.Errorf("xray: chain %d hop %d references unknown fallback_transit_inbound_tag %q on node %q: %w", chainID, h.HopOrder, h.FallbackTransitInboundTag, vn.Cfg.Name, err)
+	}
+	if !fbTin.Enabled {
+		return ResolvedTransitInbound{}, fmt.Errorf("xray: chain %d hop %d references disabled fallback_transit_inbound_tag %q on node %q", chainID, h.HopOrder, fbTin.Tag, vn.Cfg.Name)
+	}
+	if fbTin.Tag == primaryTin.Tag {
+		return ResolvedTransitInbound{}, fmt.Errorf("xray: chain %d hop %d fallback_transit_inbound_tag %q must differ from primary transit inbound", chainID, h.HopOrder, fbTin.Tag)
+	}
+	if err := validateCrossCoreSingleTransitInbound(chainID, idx, *h, hops, nodesByID, vn, fbTin, requireSecrets); err != nil {
+		return ResolvedTransitInbound{}, err
+	}
+	fbHop := *h
+	if IsPreferTransitFamily(fbHop.TransitFamily) {
+		fbHop.TransitFamily = TransitFamilyIPv4
+	}
+	if err := validateChainTransitFamily(chainID, fbHop, prevNode, vn, fbTin); err != nil {
+		return ResolvedTransitInbound{}, err
+	}
+	return fbTin, nil
 }
 
 func validateCrossCoreSingleTransitInbound(
@@ -668,8 +902,9 @@ func validateCrossCoreSingleTransitInbound(
 	nodesByID map[int64]CompiledNode,
 	vn CompiledNode,
 	tin ResolvedTransitInbound,
+	requireSecrets bool,
 ) error {
-	if err := validateSingboxTransitReality(chainID, h, vn, tin); err != nil {
+	if err := validateSingboxTransitReality(chainID, h, vn, tin, requireSecrets); err != nil {
 		return err
 	}
 	if idx <= 0 || hops[idx-1].Kind != ChainHopKindNode {
@@ -702,7 +937,7 @@ func validateCrossCoreSingleTransitInbound(
 	return nil
 }
 
-func validateSingboxTransitReality(chainID int64, h ChainHopConfig, vn CompiledNode, tin ResolvedTransitInbound) error {
+func validateSingboxTransitReality(chainID int64, h ChainHopConfig, vn CompiledNode, tin ResolvedTransitInbound, requireSecrets bool) error {
 	if vn.CoreType != CoreTypeSingbox || h.TransitFamily == TransitFamilyWG0 {
 		return nil
 	}
@@ -716,7 +951,16 @@ func validateSingboxTransitReality(chainID int64, h ChainHopConfig, vn CompiledN
 		pseudo.RealityDest = tin.RealityDest
 		pseudo.CoverTLSPort = tin.CoverTLSPort
 	}
-	if err := ValidateServerRealityParams(pseudo); err != nil {
+	if requireSecrets {
+		if err := ValidateServerRealityParams(pseudo); err != nil {
+			return fmt.Errorf("xray: chain %d hop %d singbox transit node %q: %w", chainID, h.HopOrder, vn.Cfg.Name, err)
+		}
+		return nil
+	}
+	if err := ValidateSNI(pseudo.RealitySNI); err != nil {
+		return fmt.Errorf("xray: chain %d hop %d singbox transit node %q: %w", chainID, h.HopOrder, vn.Cfg.Name, err)
+	}
+	if err := ValidateShortID(pseudo.RealityShortID); err != nil {
 		return fmt.Errorf("xray: chain %d hop %d singbox transit node %q: %w", chainID, h.HopOrder, vn.Cfg.Name, err)
 	}
 	return nil
@@ -742,14 +986,14 @@ func validateL4ToXrayProxyProtocol(chainID int64, upstreamHA, termXray CompiledN
 	if upstreamHA.Hints.HASendProxyV2 && !*inb.AcceptProxyProtocol {
 		return fmt.Errorf("xray: chain %d upstream haproxy %q has send_proxy_v2 enabled but terminating node %q inbound %q disables accept_proxy_protocol", chainID, upstreamHA.Cfg.Name, termXray.Cfg.Name, FormatInboundScope(inb.Tag))
 	}
-	ignoreLegacyMux := inb.Tag == "" && termXray.Cfg.ExitSNIMux
+	ignoreLegacyMux := inb.Tag == "" && EffectiveNodeSNIMux(termXray)
 	if !upstreamHA.Hints.HASendProxyV2 && *inb.AcceptProxyProtocol && !ignoreLegacyMux {
 		return fmt.Errorf("xray: chain %d terminating node %q inbound %q requires accept_proxy_protocol but upstream haproxy %q has send_proxy_v2 disabled", chainID, termXray.Cfg.Name, FormatInboundScope(inb.Tag), upstreamHA.Cfg.Name)
 	}
 	return nil
 }
 
-func validateChainEgressConfig(c ChainConfig, seenGateways map[int64]int, requireGatewayOutbound bool) error {
+func validateChainEgressConfig(c ChainConfig, seenGateways map[int64]int, requireGatewayConfig bool) error {
 	if c.EgressMode != ChainModeGateway {
 		return nil
 	}
@@ -758,10 +1002,12 @@ func validateChainEgressConfig(c ChainConfig, seenGateways map[int64]int, requir
 			return fmt.Errorf("xray: chain %d egress gateway_id %d duplicates hop %d", c.ID, c.GatewayID, dupHop)
 		}
 	}
-	if requireGatewayOutbound || len(bytes.TrimSpace(c.GatewayOutbound)) > 0 {
-		tag := fmt.Sprintf("egress-c%d", c.ID)
-		if _, err := CanonicalizeUpstreamOutbound(tag, c.GatewayOutbound); err != nil {
-			return fmt.Errorf("xray: chain %d gateway outbound: %w", c.ID, err)
+	if requireGatewayConfig || c.GatewayConfig != nil {
+		if c.GatewayConfig == nil {
+			return fmt.Errorf("xray: chain %d gateway config is required", c.ID)
+		}
+		if _, err := c.GatewayConfig.Validate(upstream.ValidateOptions{}); err != nil {
+			return fmt.Errorf("xray: chain %d gateway config: %w", c.ID, err)
 		}
 		return nil
 	}
@@ -785,12 +1031,10 @@ func normalizeChainHopKind(kind string) (string, error) {
 func validateChainHopEntry(
 	chainID int64,
 	idx, totalHops int,
-	prevHop *ChainHopConfig,
 	h *ChainHopConfig,
 	seenNodes map[int64]struct{},
 	seenGateways map[int64]int,
 	nodesByID map[int64]CompiledNode,
-	td TransportDefaults,
 	requireGatewayOutbound bool,
 ) error {
 	if h.HopOrder != idx {
@@ -808,7 +1052,7 @@ func validateChainHopEntry(
 	if h.Kind == ChainHopKindGateway {
 		return validateChainGatewayHop(chainID, h, seenGateways, requireGatewayOutbound)
 	}
-	return validateChainNodeHop(chainID, prevHop, h, seenNodes, nodesByID, td)
+	return validateChainNodeHop(chainID, h, seenNodes, nodesByID)
 }
 
 func validateChainGatewayHop(
@@ -842,10 +1086,12 @@ func validateChainGatewayHop(
 	}
 	h.TransitFamily = TransitFamilyAuto
 
-	if requireGatewayOutbound || len(bytes.TrimSpace(h.GatewayOutbound)) > 0 {
-		tag := fmt.Sprintf("gw-c%d-h%d", chainID, h.HopOrder)
-		if _, err := CanonicalizeUpstreamOutbound(tag, h.GatewayOutbound); err != nil {
-			return fmt.Errorf("xray: chain %d hop %d gateway outbound: %w", chainID, h.HopOrder, err)
+	if requireGatewayOutbound || h.GatewayConfig != nil {
+		if h.GatewayConfig == nil {
+			return fmt.Errorf("xray: chain %d hop %d gateway config is required", chainID, h.HopOrder)
+		}
+		if _, err := h.GatewayConfig.Validate(upstream.ValidateOptions{}); err != nil {
+			return fmt.Errorf("xray: chain %d hop %d gateway config: %w", chainID, h.HopOrder, err)
 		}
 	}
 	return nil
@@ -853,11 +1099,9 @@ func validateChainGatewayHop(
 
 func validateChainNodeHop(
 	chainID int64,
-	prevHop *ChainHopConfig,
 	h *ChainHopConfig,
 	seenNodes map[int64]struct{},
 	nodesByID map[int64]CompiledNode,
-	td TransportDefaults,
 ) error {
 	if h.NodeID <= 0 {
 		return fmt.Errorf("xray: chain %d hop %d requires positive node_id", chainID, h.HopOrder)
@@ -865,8 +1109,8 @@ func validateChainNodeHop(
 	if h.GatewayID != 0 {
 		return fmt.Errorf("xray: chain %d hop %d node hop must not specify gateway_id", chainID, h.HopOrder)
 	}
-	if len(bytes.TrimSpace(h.GatewayOutbound)) > 0 {
-		return fmt.Errorf("xray: chain %d hop %d node hop must not specify gateway_outbound", chainID, h.HopOrder)
+	if h.GatewayConfig != nil {
+		return fmt.Errorf("xray: chain %d hop %d node hop must not specify gateway_config", chainID, h.HopOrder)
 	}
 	if _, dup := seenNodes[h.NodeID]; dup {
 		return fmt.Errorf("xray: chain %d contains duplicate node_id %d", chainID, h.NodeID)
@@ -905,7 +1149,10 @@ func validateChainNodeHop(
 	if h.HopOrder == 0 {
 		return validateEntryNodeHop(chainID, h, vn)
 	}
-	return validateChainNodeHopTransit(chainID, prevHop, h, nodesByID, td)
+	if h.TransitUUID != "" && (strings.TrimSpace(h.TransitUUID) != h.TransitUUID || ContainsAnyControl(h.TransitUUID)) {
+		return fmt.Errorf("xray: chain %d hop %d has invalid transit_uuid", chainID, h.HopOrder)
+	}
+	return nil
 }
 
 func normalizeOptionalHopTransitInboundTag(raw string) (string, error) {
@@ -929,43 +1176,6 @@ func validateEntryNodeHop(chainID int64, h *ChainHopConfig, _ CompiledNode) erro
 	return nil
 }
 
-func validateChainNodeHopTransit(
-	chainID int64,
-	prevHop *ChainHopConfig,
-	h *ChainHopConfig,
-	nodesByID map[int64]CompiledNode,
-	td TransportDefaults,
-) error {
-	prevNode, prevCoreType, err := resolvePrevTransitHopNode(chainID, prevHop, h, nodesByID)
-	if err != nil {
-		return err
-	}
-	if h.TransitFamily == TransitFamilyWG0 && h.TransitInboundTag != "" {
-		return fmt.Errorf("xray: chain %d hop %d cannot specify transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
-	}
-	if h.TransitFamily == TransitFamilyWG0 && h.FallbackTransitInboundTag != "" {
-		return fmt.Errorf("xray: chain %d hop %d cannot specify fallback_transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
-	}
-	hopVN := nodesByID[h.NodeID]
-	tin, err := resolveEffectiveNodeTransitInbound(prevCoreType, hopVN, h.TransitFamily, h.TransitInboundTag, td)
-	if err != nil {
-		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
-	}
-	if !tin.Enabled {
-		return fmt.Errorf("xray: chain %d hop %d references disabled transit_inbound %q on node %q", chainID, h.HopOrder, tin.Tag, hopVN.Cfg.Name)
-	}
-	if h.TransitInboundTag == "" && tin.Tag != "" {
-		h.TransitInboundTag = tin.Tag
-	}
-	if err := validateChainTransitHop(*h, prevNode, hopVN, tin, chainID); err != nil {
-		return err
-	}
-	if h.FallbackTransitInboundTag == "" {
-		return nil
-	}
-	return validateFallbackChainNodeHopTransit(chainID, h, prevNode, hopVN, tin, td)
-}
-
 func resolvePrevTransitHopNode(chainID int64, prevHop, h *ChainHopConfig, nodesByID map[int64]CompiledNode) (*NodeConfig, string, error) {
 	if prevHop == nil {
 		return nil, "", nil
@@ -979,31 +1189,6 @@ func resolvePrevTransitHopNode(chainID int64, prevHop, h *ChainHopConfig, nodesB
 		return &prevCfg, prevVN.CoreType, nil
 	}
 	return nil, "", nil
-}
-
-func validateFallbackChainNodeHopTransit(
-	chainID int64,
-	h *ChainHopConfig,
-	prevNode *NodeConfig,
-	hopVN CompiledNode,
-	primaryTin ResolvedTransitInbound,
-	td TransportDefaults,
-) error {
-	fbTin, err := ResolveNodeTransitInbound(hopVN, h.FallbackTransitInboundTag, td)
-	if err != nil {
-		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
-	}
-	if !fbTin.Enabled {
-		return fmt.Errorf("xray: chain %d hop %d references disabled fallback_transit_inbound_tag %q on node %q", chainID, h.HopOrder, fbTin.Tag, hopVN.Cfg.Name)
-	}
-	if fbTin.Tag == primaryTin.Tag {
-		return fmt.Errorf("xray: chain %d hop %d fallback_transit_inbound_tag %q must differ from primary transit inbound", chainID, h.HopOrder, fbTin.Tag)
-	}
-	fbHop := *h
-	if IsPreferTransitFamily(fbHop.TransitFamily) {
-		fbHop.TransitFamily = TransitFamilyIPv4
-	}
-	return validateChainTransitHop(fbHop, prevNode, hopVN, fbTin, chainID)
 }
 
 func normalizeChainTransitFamily(family string) (string, error) {
@@ -1023,41 +1208,18 @@ func normalizeChainTransitFamily(family string) (string, error) {
 	}
 }
 
-func validateChainTransitHop(h ChainHopConfig, prevNode *NodeConfig, hopVN CompiledNode, tin ResolvedTransitInbound, chainID int64) error {
-	if h.TransitUUID != "" && (strings.TrimSpace(h.TransitUUID) != h.TransitUUID || ContainsAnyControl(h.TransitUUID)) {
-		return fmt.Errorf("xray: chain %d hop %d has invalid transit_uuid", chainID, h.HopOrder)
-	}
-	if prevNode != nil && CoreSupportsClientTermination(prevNode.CoreType) {
-		if strings.TrimSpace(h.TransitUUID) == "" {
-			return fmt.Errorf("xray: chain %d hop %d missing valid transit_uuid", chainID, h.HopOrder)
-		}
-	}
-	return validateChainTransitFamily(chainID, h, prevNode, hopVN, tin)
-}
-
-func validateChainTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeConfig, hopVN CompiledNode, tin ResolvedTransitInbound) error {
-	hopNode := hopVN.Cfg
-	if h.TransitFamily == TransitFamilyWG0 {
-		if hopNode.WGIP == "" {
+func validateStandardIPTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeConfig, hopNode NodeConfig) error {
+	switch h.TransitFamily {
+	case TransitFamilyWG0:
+		if strings.TrimSpace(hopNode.WGIP) == "" {
 			return fmt.Errorf("xray: chain %d hop %d requires wg_ip on node %q for wg0 transit", chainID, h.HopOrder, hopNode.Name)
 		}
-		return nil
-	}
-	if prevNode != nil {
-		if err := validateChainPublicTransitSNI(chainID, h.HopOrder, hopVN, tin); err != nil {
-			return err
-		}
-	}
-	if tin.SecurityMode == SecurityModeNone || tin.CDNHost != "" {
-		return validateChainCDNOrNoneTransitFamily(chainID, h, prevNode, hopVN, tin)
-	}
-	switch h.TransitFamily {
 	case TransitFamilyIPv4:
-		if hopNode.PublicIPv4 == "" {
+		if strings.TrimSpace(hopNode.PublicIPv4) == "" {
 			return fmt.Errorf("xray: chain %d hop %d requires public_ipv4 on node %q for ipv4 transit", chainID, h.HopOrder, hopNode.Name)
 		}
 	case TransitFamilyIPv6:
-		if hopNode.PublicIPv6 == "" {
+		if strings.TrimSpace(hopNode.PublicIPv6) == "" {
 			return fmt.Errorf("xray: chain %d hop %d requires public_ipv6 on node %q for ipv6 transit", chainID, h.HopOrder, hopNode.Name)
 		}
 		if prevNode != nil && strings.TrimSpace(prevNode.PublicIPv6) == "" {
@@ -1067,6 +1229,22 @@ func validateChainTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeC
 		return validatePreferTransitAddresses(chainID, h, prevNode, hopNode)
 	}
 	return nil
+}
+
+func validateChainTransitFamily(chainID int64, h ChainHopConfig, prevNode *NodeConfig, hopVN CompiledNode, tin ResolvedTransitInbound) error {
+	hopNode := hopVN.Cfg
+	if h.TransitFamily == TransitFamilyWG0 {
+		return validateStandardIPTransitFamily(chainID, h, prevNode, hopNode)
+	}
+	if prevNode != nil {
+		if err := validateChainPublicTransitSNI(chainID, h.HopOrder, hopVN, tin); err != nil {
+			return err
+		}
+	}
+	if tin.SecurityMode == SecurityModeNone || tin.CDNHost != "" {
+		return validateChainCDNOrNoneTransitFamily(chainID, h, prevNode, hopVN, tin)
+	}
+	return validateStandardIPTransitFamily(chainID, h, prevNode, hopNode)
 }
 
 func validateChainPublicTransitSNI(chainID int64, hopOrder int, hopVN CompiledNode, tin ResolvedTransitInbound) error {
@@ -1352,8 +1530,8 @@ func resolveClientPortListeners(vn CompiledNode, portKey int) ([]InboundListener
 	if vn.SecurityMode == SecurityModeNone {
 		return resolveLoopbackNoneClientListeners(vn, portKey)
 	}
-	if IsSNIMuxClientPort(vn.Cfg, portKey) {
-		p, err := EffectiveDirectPort(vn.Cfg)
+	if EffectiveNodeSNIMux(vn) && (portKey == 0 || portKey == DefaultPublicPort) {
+		p, err := EffectiveNodeDirectPort(vn)
 		if err != nil {
 			return nil, 0, err
 		}

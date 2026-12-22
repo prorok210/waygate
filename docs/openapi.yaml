@@ -5261,6 +5261,9 @@ components:
         last_config_hash:
           type: string
           example: ""
+        observed_config_hash:
+          type: string
+          example: ""
         last_error:
           type: string
           example: ""
@@ -6191,6 +6194,8 @@ components:
         last_xray_version:
           type: string
         last_config_hash:
+          type: string
+        observed_config_hash:
           type: string
         last_error:
           type: string
@@ -7361,6 +7366,18 @@ components:
           type: integer
           minimum: 0
           example: 2
+        failed_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          example: []
+        skipped_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          example: []
         pending:
           $ref: "#/components/schemas/ClusterPendingChangesResponse"
 

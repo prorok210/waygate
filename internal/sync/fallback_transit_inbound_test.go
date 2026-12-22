@@ -11,7 +11,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestFallbackTransitInboundProbeDegradedAndRefsGuard(t *testing.T) {
@@ -32,7 +32,7 @@ func TestFallbackTransitInboundProbeDegradedAndRefsGuard(t *testing.T) {
 	exit := &store.Node{
 		Name: "fb-sync-exit", AgentAddr: "10.250.2.52:9223", CoreType: core.CoreTypeXray,
 		ConfigMode: core.ConfigModeManaged, PublicIPv4: "198.51.100.52", PublicDomain: "exit.example.com",
-		RealitySNI: "exit.example.com", TransitPort: 8444, TransitTransport: xray.TransitTransportXHTTP,
+		RealitySNI: "exit.example.com", TransitPort: 8444, TransitTransport: topology.TransitTransportXHTTP,
 		CoreConfigJSON:       `{"transit_transport":"xhttp","transit_port":8444,"transit_inbounds":[{"tag":"ws-cdn","port":8445,"transport":"ws","security_mode":"none","cdn_host":"cdn.example.com","cdn_port":443}]}`,
 		RealityPrivateKeyEnc: encPriv, RealityPublicKey: pub, RealityShortID: sid, Enabled: true,
 	}
@@ -40,12 +40,12 @@ func TestFallbackTransitInboundProbeDegradedAndRefsGuard(t *testing.T) {
 	require.NoError(t, st.CreateNode(ctx, exit))
 
 	ch := &store.Chain{
-		Name: "fb-sync-chain", EgressMode: xray.ChainModeDirect, Enabled: true,
+		Name: "fb-sync-chain", EgressMode: topology.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
 			{
 				HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID,
-				TransitFamily: xray.TransitFamilyIPv4, FallbackTransitInboundTag: "ws-cdn",
+				TransitFamily: topology.TransitFamilyIPv4, FallbackTransitInboundTag: "ws-cdn",
 				TransitUUID: "33333333-3333-4333-8333-333333333333",
 			},
 		},

@@ -87,6 +87,7 @@ func (a *App) buildSubHandler(o *appOptions, subPrefix string, trustedProxies []
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init subscription provider: %w", err)
 	}
+	a.registerSubProvider(subProvider)
 
 	subOpts := []sub.Option{
 		sub.WithClock(a.clock),
@@ -208,8 +209,10 @@ func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(co
 		},
 		OnEffectiveMirrorsChanged: func(urls []string) {
 			a.settingsMgr.SetManagedMirrorURLs(urls)
+			a.invalidateSubTopologyCache()
 		},
 		OnMirrorsUpdated: func() {
+			a.invalidateSubTopologyCache()
 			if a.sseHub != nil {
 				a.sseHub.PublishMirrorsUpdated(a.clock().Unix())
 			}

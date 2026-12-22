@@ -14,6 +14,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -92,7 +93,7 @@ func TestNodeClientInboundsDTOAndChainInboundTagAPI(t *testing.T) {
 		ID:               77,
 		Name:             "direct-vision",
 		ClientInboundTag: "vision-2443",
-		EgressMode:       xray.ChainModeDirect,
+		EgressMode:       topology.ChainModeDirect,
 		Enabled:          true,
 		Hops:             []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node1.ID}},
 	}, nil).Once()
@@ -112,7 +113,7 @@ func TestNodeClientInboundsDTOAndChainInboundTagAPI(t *testing.T) {
 		ID:               77,
 		Name:             "direct-vision",
 		ClientInboundTag: "vision-2443",
-		EgressMode:       xray.ChainModeDirect,
+		EgressMode:       topology.ChainModeDirect,
 		Enabled:          true,
 		Hops:             []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node1.ID}},
 	}, nil).Times(2)
@@ -130,7 +131,7 @@ func TestNodeClientInboundsDTOAndChainInboundTagAPI(t *testing.T) {
 		ID:               77,
 		Name:             "direct-vision",
 		ClientInboundTag: "",
-		EgressMode:       xray.ChainModeDirect,
+		EgressMode:       topology.ChainModeDirect,
 		Enabled:          true,
 		Hops:             []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node2.ID}},
 	}, nil).Once()
@@ -223,11 +224,11 @@ func TestPatchNodeBlocksCoreSwitchOnDisabledMultiHopNamedInboundAndMirrorPortCol
 	ch := &store.Chain{
 		Name:             "disabled-multihop",
 		ClientInboundTag: "vision-2443",
-		EgressMode:       xray.ChainModeDirect,
+		EgressMode:       topology.ChainModeDirect,
 		Enabled:          false,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "22222222-2222-4222-8222-222222222222"},
 		},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, ch))
@@ -287,7 +288,7 @@ func TestDisableXrayPrimaryInboundGuardsAndDTO(t *testing.T) {
 
 	ch := &store.Chain{
 		Name:       "primary-bound",
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
 	}

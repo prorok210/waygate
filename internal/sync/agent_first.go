@@ -15,7 +15,7 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 // AgentProbeResult holds pre-add agent health, installed cores, host metadata,
@@ -267,10 +267,10 @@ func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrConfigConflict, err)
 	}
-	if _, err := core.ResolveChainGraph(reg, xray.ClusterState{
+	if _, err := core.CompileCluster(reg, topology.ClusterState{
 		Nodes:  nodeConfigs,
 		Chains: chainConfigs,
-	}); err != nil {
+	}, false); err != nil {
 		return fmt.Errorf("%w: switching node %q to %q breaks active chains: %w", ErrConfigConflict, node.Name, targetCore, err)
 	}
 	return nil
@@ -404,20 +404,29 @@ func (s *ClusterSyncer) persistCoreSwitchLocked(
 	updated.LastSeenAt = &now
 
 	coreVer := strings.TrimSpace(actResp.CoreVersion)
+	coreRunning := serviceActiveForCore(actResp.InstalledCores, targetCore)
 	if targetCore == core.CoreTypeNone {
-		updated.LastCoreVersion = ""
-		updated.LastXrayVersion = ""
-		updated.CoreRunning = false
-	} else {
-		updated.LastCoreVersion = coreVer
-		updated.LastXrayVersion = coreVer
+		coreVer = ""
+		coreRunning = false
 	}
-	if installedJSON, hasInstalled := encodeInstalledCoresJSON(actResp.InstalledCores); hasInstalled {
-		updated.InstalledCoresJSON = installedJSON
-	}
+	installedJSON, hasInstalled := encodeInstalledCoresJSON(actResp.InstalledCores)
 
 	if err := s.store.UpdateNode(ctx, &updated); err != nil {
 		return nil, fmt.Errorf("sync: persist switched core for node %q: %w", node.Name, err)
+	}
+	if err := s.store.UpdateNodeAppliedStatus(ctx, node.ID, now, coreVer, "", "", ""); err != nil {
+		return nil, fmt.Errorf("sync: reset applied status for switched core on node %q: %w", node.Name, err)
+	}
+	if err := s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+		LastSeenAt:         now,
+		LastXrayVersion:    coreVer,
+		LastCoreVersion:    coreVer,
+		ObservedConfigHash: "",
+		InstalledCoresJSON: installedJSON,
+		HasInstalledCores:  hasInstalled,
+		CoreRunning:        coreRunning,
+	}); err != nil {
+		return nil, fmt.Errorf("sync: persist runtime status for switched core on node %q: %w", node.Name, err)
 	}
 	s.clearAppliedConfig(node.ID)
 
@@ -575,12 +584,12 @@ func sortPublicInterfaces(ifaces []proto.HostInterfaceInfo) {
 func firstValidWGIP(ifaces []proto.HostInterfaceInfo) string {
 	for _, iface := range ifaces {
 		for _, raw := range iface.IPv4 {
-			if addr, ok := parseInterfaceAddr(raw); ok && addr.Is4() && xray.ValidateWGIP(addr.String()) == nil {
+			if addr, ok := parseInterfaceAddr(raw); ok && addr.Is4() && topology.ValidateWGIP(addr.String()) == nil {
 				return addr.String()
 			}
 		}
 		for _, raw := range iface.IPv6 {
-			if addr, ok := parseInterfaceAddr(raw); ok && addr.Is6() && xray.ValidateWGIP(addr.String()) == nil {
+			if addr, ok := parseInterfaceAddr(raw); ok && addr.Is6() && topology.ValidateWGIP(addr.String()) == nil {
 				return addr.String()
 			}
 		}

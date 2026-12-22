@@ -28,6 +28,7 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -249,15 +250,15 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 		PublicDomain:        req.PublicDomain,
 		PublishIPv6:         defaultBoolPtr(req.PublishIPv6, false),
 		WGIP:                strings.TrimSpace(req.WGIP),
-		RealityMode:         defaultTrimmedString(req.RealityMode, xray.RealityModeSelfSteal),
+		RealityMode:         defaultTrimmedString(req.RealityMode, topology.RealityModeSelfSteal),
 		RealitySNI:          strings.TrimSpace(req.RealitySNI),
 		RealityDest:         strings.TrimSpace(req.RealityDest),
 		CoverTLSPort:        defaultIntPtr(req.CoverTLSPort, 9443),
 		ExitSNIMux:          sniMux,
-		DirectPort:          defaultIntPtr(req.DirectPort, xray.DefaultDirectPort),
-		TransitPort:         defaultIntPtr(req.TransitPort, xray.DefaultTransitPort),
-		ClientTransport:     defaultTrimmedString(req.ClientTransport, xray.ClientTransportXHTTP),
-		TransitTransport:    defaultTrimmedString(req.TransitTransport, xray.TransitTransportXHTTP),
+		DirectPort:          defaultIntPtr(req.DirectPort, topology.DefaultDirectPort),
+		TransitPort:         defaultIntPtr(req.TransitPort, topology.DefaultTransitPort),
+		ClientTransport:     defaultTrimmedString(req.ClientTransport, topology.ClientTransportXHTTP),
+		TransitTransport:    defaultTrimmedString(req.TransitTransport, topology.TransitTransportXHTTP),
 		RealityPublicKey:    strings.TrimSpace(req.RealityPublicKey),
 		RealityShortID:      strings.TrimSpace(req.RealityShortID),
 		HostLabelBase:       strings.TrimSpace(req.HostLabelBase),
@@ -722,6 +723,7 @@ func (s *Server) executeLockedNodePatch(
 		writeNodeMutationStoreError(w, err, "node not found", "node with this name already exists")
 		return lockedNodePatchResult{}, false
 	}
+	s.resetUnwiredCoreToNoneRuntimeStatus(r.Context(), prevNode, node)
 	s.reconcileNodeTLSCertsBestEffort(r.Context(), *node, "update")
 	s.notifyNodePostUpdate(prevNode.ConnectionMode, prevAgentAddr, prevIPv4, prevIPv6, node)
 	auditMeta := nodeAuditMeta(node)
@@ -732,6 +734,24 @@ func (s *Server) executeLockedNodePatch(
 		auditMeta:      auditMeta,
 		pendingChanged: pendingChanged,
 	}, true
+}
+
+func (s *Server) resetUnwiredCoreToNoneRuntimeStatus(ctx context.Context, prevNode store.Node, node *store.Node) {
+	if s.nodes == nil && normalizeCoreTypeForDiff(prevNode.CoreType) != core.CoreTypeNone && normalizeCoreTypeForDiff(node.CoreType) == core.CoreTypeNone {
+		resetAt := time.Now().UTC()
+		if node.LastSeenAt != nil {
+			resetAt = *node.LastSeenAt
+		}
+		_ = s.store.UpdateNodeAppliedStatus(ctx, node.ID, resetAt, "", "", "", "")
+		_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+			LastSeenAt:         resetAt,
+			ObservedConfigHash: "",
+			CoreRunning:        false,
+		})
+	}
+	if refreshed, err := s.store.GetNodeByID(ctx, node.ID); err == nil && refreshed != nil {
+		*node = *refreshed
+	}
 }
 
 func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Request, prevNode store.Node, node *store.Node, explicitConfigMode bool) bool {
@@ -800,7 +820,7 @@ func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Reques
 func normalizeNodeTransportForDiff(raw string) string {
 	t := strings.ToLower(strings.TrimSpace(raw))
 	if t == "" {
-		return xray.ClientTransportXHTTP
+		return topology.ClientTransportXHTTP
 	}
 	return t
 }
@@ -808,7 +828,7 @@ func normalizeNodeTransportForDiff(raw string) string {
 func normalizeRealityModeForDiff(raw string) string {
 	m := strings.ToLower(strings.TrimSpace(raw))
 	if m == "" {
-		return xray.RealityModeSelfSteal
+		return topology.RealityModeSelfSteal
 	}
 	return m
 }
@@ -881,14 +901,14 @@ func projectXrayTransitConfigForDiff(cfg core.XrayCoreConfig) []byte {
 	normSec := func(s string) string {
 		s = strings.ToLower(strings.TrimSpace(s))
 		if s == "" {
-			return xray.SecurityModeReality
+			return topology.SecurityModeReality
 		}
 		return s
 	}
 	normTransitTransport := func(s string) string {
 		s = strings.TrimSpace(s)
 		if s == "" {
-			return xray.TransitTransportXHTTP
+			return topology.TransitTransportXHTTP
 		}
 		return s
 	}
@@ -1159,7 +1179,7 @@ func resolveCandidateTransitPort(candidate *store.Node) int {
 		transitPort = xc.TransitPort
 	}
 	if transitPort <= 0 {
-		return xray.DefaultTransitPort
+		return topology.DefaultTransitPort
 	}
 	return transitPort
 }
@@ -1216,7 +1236,7 @@ func (s *Server) checkNodeClientInboundRefs(ctx context.Context, candidate *stor
 		if !found {
 			return fmt.Sprintf("cannot remove or rename client_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
 		}
-		if !desc.Enabled && c.Enabled && c.EgressMode != xray.ChainModeBlackhole {
+		if !desc.Enabled && c.Enabled && c.EgressMode != topology.ChainModeBlackhole {
 			return fmt.Sprintf("cannot disable client_inbound %q on node %q while enabled chain %q references it", tag, candidate.Name, c.Name), nil
 		}
 	}
@@ -1236,7 +1256,7 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 	if reg == nil {
 		reg = core.DefaultRegistry()
 	}
-	nodeConfigs := make([]xray.NodeConfig, 0, len(allNodes)+1)
+	nodeConfigs := make([]topology.NodeConfig, 0, len(allNodes)+1)
 	seen := false
 	for _, n := range allNodes {
 		src := n
@@ -1250,13 +1270,13 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(*candidate))
 	}
 
-	chainConfigs := make([]xray.ChainConfig, 0, len(allChains))
+	chainConfigs := make([]topology.ChainConfig, 0, len(allChains))
 	for _, c := range allChains {
 		var gwID int64
 		if c.GatewayID != nil {
 			gwID = *c.GatewayID
 		}
-		cc := xray.ChainConfig{
+		cc := topology.ChainConfig{
 			ID:               c.ID,
 			Name:             c.Name,
 			Label:            c.Label,
@@ -1265,18 +1285,18 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 			EgressMode:       c.EgressMode,
 			GatewayID:        gwID,
 			Enabled:          c.Enabled,
-			Hops:             make([]xray.ChainHopConfig, len(c.Hops)),
+			Hops:             make([]topology.ChainHopConfig, len(c.Hops)),
 		}
 		for i, h := range c.Hops {
 			kind := h.Kind
 			if kind == "" {
 				if h.IsGateway() {
-					kind = xray.ChainHopKindGateway
+					kind = topology.ChainHopKindGateway
 				} else {
-					kind = xray.ChainHopKindNode
+					kind = topology.ChainHopKindNode
 				}
 			}
-			cc.Hops[i] = xray.ChainHopConfig{
+			cc.Hops[i] = topology.ChainHopConfig{
 				HopOrder:                  h.HopOrder,
 				Kind:                      kind,
 				NodeID:                    h.NodeIDValue(),
@@ -1290,17 +1310,17 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 		chainConfigs = append(chainConfigs, cc)
 	}
 
-	if _, err := core.ResolveChainGraph(reg, xray.ClusterState{
+	if _, err := core.CompileCluster(reg, topology.ClusterState{
 		Nodes:  nodeConfigs,
 		Chains: chainConfigs,
-	}); err != nil {
+	}, false); err != nil {
 		return fmt.Errorf("node change breaks active chain topology: %w", err)
 	}
 	return nil
 }
 
-func storeNodeToGraphConfig(n store.Node) xray.NodeConfig {
-	return xray.NodeConfig{
+func storeNodeToGraphConfig(n store.Node) topology.NodeConfig {
+	return topology.NodeConfig{
 		ID:               n.ID,
 		Name:             n.Name,
 		CoreType:         normalizeCoreTypeForDiff(n.CoreType),
@@ -1336,11 +1356,11 @@ func checkNodeOutgoingHopAddressConflict(node *store.Node, chainName string, hop
 		return ""
 	}
 	switch next.TransitFamily {
-	case xray.TransitFamilyIPv6:
+	case topology.TransitFamilyIPv6:
 		if strings.TrimSpace(node.PublicIPv6) == "" {
 			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses ipv6 transit from this node", chainName)
 		}
-	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
+	case topology.TransitFamilyIPv6Prefer, topology.TransitFamilyIPv4Prefer:
 		if strings.TrimSpace(node.PublicIPv4) == "" {
 			return fmt.Sprintf("cannot remove public_ipv4 while enabled chain %q uses %s transit from this node", chainName, next.TransitFamily)
 		}
@@ -1362,7 +1382,7 @@ func nodeAllowsLoopbackOnlyHop0(node *store.Node, clientInboundTag string) bool 
 	inbounds, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphConfig(*node)))
 	if err == nil {
 		if desc, found := core.FindClientInbound(inbounds, clientInboundTag); found {
-			if !strings.EqualFold(strings.TrimSpace(desc.SecurityMode), xray.SecurityModeNone) {
+			if !strings.EqualFold(strings.TrimSpace(desc.SecurityMode), topology.SecurityModeNone) {
 				return false
 			}
 			return strings.TrimSpace(desc.CDNHost) != "" || strings.TrimSpace(node.PublicDomain) != ""
@@ -1375,7 +1395,7 @@ func nodeAllowsLoopbackOnlyHop0(node *store.Node, clientInboundTag string) bool 
 	if strings.TrimSpace(node.CoreConfigJSON) != "" {
 		_ = json.Unmarshal([]byte(node.CoreConfigJSON), &cfg)
 	}
-	if !strings.EqualFold(strings.TrimSpace(cfg.SecurityMode), xray.SecurityModeNone) {
+	if !strings.EqualFold(strings.TrimSpace(cfg.SecurityMode), topology.SecurityModeNone) {
 		return false
 	}
 	return strings.TrimSpace(cfg.CDNHost) != "" || strings.TrimSpace(node.PublicDomain) != ""
@@ -1390,22 +1410,22 @@ func checkNodeHopAddressConflict(node *store.Node, c store.Chain, h store.ChainH
 		return ""
 	}
 	switch h.TransitFamily {
-	case "", xray.TransitFamilyIPv4:
+	case "", topology.TransitFamilyIPv4:
 		if node.PublicIPv4 == "" {
 			return fmt.Sprintf("cannot remove public_ipv4 while enabled chain %q uses ipv4 transit", chainName)
 		}
-	case xray.TransitFamilyIPv6:
+	case topology.TransitFamilyIPv6:
 		if node.PublicIPv6 == "" {
 			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses ipv6 transit", chainName)
 		}
-	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
+	case topology.TransitFamilyIPv6Prefer, topology.TransitFamilyIPv4Prefer:
 		if node.PublicIPv4 == "" {
 			return fmt.Sprintf("cannot remove public_ipv4 while enabled chain %q uses %s transit", chainName, h.TransitFamily)
 		}
 		if node.PublicIPv6 == "" {
 			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses %s transit", chainName, h.TransitFamily)
 		}
-	case xray.TransitFamilyWG0:
+	case topology.TransitFamilyWG0:
 		if node.WGIP == "" {
 			return fmt.Sprintf("cannot remove wg_ip while enabled chain %q uses wg0 transit", chainName)
 		}
@@ -1664,7 +1684,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		dto := userSummaryToDTO(u)
-		if u.Status == xray.UserStatusActive && len(userConnectedIPs) > 0 {
+		if u.Status == topology.UserStatusActive && len(userConnectedIPs) > 0 {
 			dto.ConnectedIP = userConnectedIPs[u.ID]
 		}
 		items = append(items, dto)
@@ -1684,13 +1704,13 @@ func (s *Server) resolveUserConnectedIPs(ctx context.Context) map[int64]string {
 	if len(onlineByEmail) == 0 {
 		return nil
 	}
-	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{Status: xray.UserStatusActive})
+	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{Status: topology.UserStatusActive})
 	if err != nil {
 		return nil
 	}
 	byUser := make(map[int64]string)
 	for _, sub := range subs {
-		if sub.UserStatus != xray.UserStatusActive {
+		if sub.UserStatus != topology.UserStatusActive {
 			continue
 		}
 		if _, already := byUser[sub.UserID]; already {
@@ -1734,7 +1754,7 @@ func buildUserFromCreateRequest(req createUserRequest) (*store.User, error) {
 	if err != nil {
 		return nil, err
 	}
-	status := defaultTrimmedString(req.Status, xray.UserStatusActive)
+	status := defaultTrimmedString(req.Status, topology.UserStatusActive)
 	if !isValidAccountStatus(status) {
 		return nil, errors.New("invalid user status")
 	}
@@ -1756,7 +1776,7 @@ func buildSubscriptionFromSpec(spec subscriptionSpec) (*store.Subscription, erro
 	if err != nil {
 		return nil, err
 	}
-	status := defaultTrimmedString(spec.Status, xray.UserStatusActive)
+	status := defaultTrimmedString(spec.Status, topology.UserStatusActive)
 	if !isValidSubscriptionStatus(status) {
 		return nil, errors.New("invalid subscription status")
 	}
@@ -1823,7 +1843,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 		"status":                   user.Status,
 		"has_initial_subscription": subSpec != nil,
 	}
-	if subSpec != nil && user.Status == xray.UserStatusActive && subSpec.Status == xray.UserStatusActive {
+	if subSpec != nil && user.Status == topology.UserStatusActive && subSpec.Status == topology.UserStatusActive {
 		s.maybeSyncUsersLive(w, r, "user.create", user.ID, auditMeta)
 	}
 	auditCtx, cancelAudit := detachedTimeoutContext(ctx, postCommitAuditTimeout)
@@ -1931,7 +1951,7 @@ func (s *Server) buildUserDetailDTO(ctx context.Context, userID int64) (UserDeta
 	var totalUsed, totalLimit int64
 	var connectedIP string
 	for i, subRec := range subs {
-		if u.Status == xray.UserStatusActive && subRec.Status == xray.UserStatusActive {
+		if u.Status == topology.UserStatusActive && subRec.Status == topology.UserStatusActive {
 			activeCount++
 			if connectedIP == "" && i < len(subDTOs) && subDTOs[i].ConnectedIP != "" {
 				connectedIP = subDTOs[i].ConnectedIP
@@ -2042,7 +2062,7 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 
 func hasStatusActiveSubscription(subs []SubscriptionDTO) bool {
 	for _, subRec := range subs {
-		if subRec.Status == xray.UserStatusActive {
+		if subRec.Status == topology.UserStatusActive {
 			return true
 		}
 	}
@@ -2057,8 +2077,8 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 	hadActiveSubs := false
-	if existing.Status == xray.UserStatusActive {
-		if activeSubs, listErr := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{UserID: &id, Status: xray.UserStatusActive}); listErr == nil && len(activeSubs) > 0 {
+	if existing.Status == topology.UserStatusActive {
+		if activeSubs, listErr := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{UserID: &id, Status: topology.UserStatusActive}); listErr == nil && len(activeSubs) > 0 {
 			hadActiveSubs = true
 		}
 	}
@@ -2310,12 +2330,12 @@ func ensureEmptyCoreConfigForNone(raw string) error {
 }
 
 func validateNodeXrayTransports(n *store.Node) error {
-	clientTransport, err := xray.NormalizeClientTransport(n.ClientTransport)
+	clientTransport, err := topology.NormalizeClientTransport(n.ClientTransport)
 	if err != nil {
 		return errors.New("client_transport must be 'xhttp' or 'vision'")
 	}
 	n.ClientTransport = clientTransport
-	transitTransport, err := xray.NormalizeTransitTransport(n.TransitTransport)
+	transitTransport, err := topology.NormalizeTransitTransport(n.TransitTransport)
 	if err != nil {
 		return errors.New("transit_transport must be 'xhttp' or 'vision'")
 	}
@@ -2339,7 +2359,7 @@ func validateOptionalPublicEndpoints(rawIPv4, rawIPv6, rawDomain string) (ipv4, 
 		ipv6 = ip.String()
 	}
 	if rawDomain != "" {
-		normDomain, domErr := xray.ValidatePublicDomain(rawDomain)
+		normDomain, domErr := topology.ValidatePublicDomain(rawDomain)
 		if domErr != nil {
 			return "", "", "", errors.New("invalid public_domain")
 		}
@@ -2356,28 +2376,28 @@ func validateNodePublicIPs(n *store.Node) error {
 	n.PublicIPv4 = ipv4
 	n.PublicIPv6 = ipv6
 	n.PublicDomain = domain
-	if err := xray.ValidateWGIP(n.WGIP); err != nil {
+	if err := topology.ValidateWGIP(n.WGIP); err != nil {
 		return errors.New("invalid wg_ip")
 	}
 	return nil
 }
 
 func (s *Server) validateNodeReality(ctx context.Context, n *store.Node) error {
-	if n.RealityMode != xray.RealityModeSelfSteal && n.RealityMode != xray.RealityModeExternal {
+	if n.RealityMode != topology.RealityModeSelfSteal && n.RealityMode != topology.RealityModeExternal {
 		return errors.New("reality_mode must be 'self_steal' or 'external'")
 	}
 	if n.RealitySNI != "" {
-		if err := xray.ValidateSNI(n.RealitySNI); err != nil {
+		if err := topology.ValidateSNI(n.RealitySNI); err != nil {
 			return errors.New("invalid reality_sni")
 		}
 	}
 	if err := validateShortID(n.RealityShortID); err != nil {
 		return err
 	}
-	if n.RealityMode == xray.RealityModeExternal && n.RealityDest == "" {
+	if n.RealityMode == topology.RealityModeExternal && n.RealityDest == "" {
 		return errors.New("reality_dest is required when reality_mode is 'external'")
 	}
-	dests := xray.CollectNodeExternalRealityDests(storeNodeToGraphConfig(*n))
+	dests := topology.CollectNodeExternalRealityDests(storeNodeToGraphConfig(*n))
 	if len(dests) == 0 {
 		return nil
 	}
@@ -2386,7 +2406,7 @@ func (s *Server) validateNodeReality(ctx context.Context, n *store.Node) error {
 		return errors.New("failed to verify cluster IPs for external reality_dest")
 	}
 	for _, dest := range dests {
-		if err := xray.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, s.resolveIPs); err != nil {
+		if err := topology.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, s.resolveIPs); err != nil {
 			return errors.New("invalid external reality_dest")
 		}
 	}
@@ -2415,20 +2435,20 @@ func (s *Server) collectClusterIPs(ctx context.Context, extra *store.Node) ([]ne
 	if err != nil {
 		return nil, err
 	}
-	cfgs := make([]xray.NodeConfig, 0, len(nodes)+1)
+	cfgs := make([]topology.NodeConfig, 0, len(nodes)+1)
 	for _, n := range nodes {
-		cfgs = append(cfgs, xray.NodeConfig{
+		cfgs = append(cfgs, topology.NodeConfig{
 			PublicIPv4: n.PublicIPv4,
 			PublicIPv6: n.PublicIPv6,
 		})
 	}
 	if extra != nil {
-		cfgs = append(cfgs, xray.NodeConfig{
+		cfgs = append(cfgs, topology.NodeConfig{
 			PublicIPv4: extra.PublicIPv4,
 			PublicIPv6: extra.PublicIPv6,
 		})
 	}
-	return xray.CollectClusterIPs(cfgs), nil
+	return topology.CollectClusterIPs(cfgs), nil
 }
 
 func validateVPNUsername(raw string) (string, error) {
@@ -2654,12 +2674,12 @@ func hasControlChars(s string) bool {
 }
 
 func isValidAccountStatus(status string) bool {
-	return status == xray.UserStatusActive || status == xray.UserStatusDisabled
+	return status == topology.UserStatusActive || status == topology.UserStatusDisabled
 }
 
 func isValidSubscriptionStatus(status string) bool {
 	switch status {
-	case xray.UserStatusActive, xray.UserStatusDisabled, xray.UserStatusExpired, xray.UserStatusLimited:
+	case topology.UserStatusActive, topology.UserStatusDisabled, topology.UserStatusExpired, topology.UserStatusLimited:
 		return true
 	default:
 		return false
@@ -2830,12 +2850,12 @@ func applySingboxLegacyMask(node *store.Node, cfg *driversingbox.CoreConfig, mas
 	}
 	if mask.RealityDest {
 		cfg.RealityDest = node.RealityDest
-	} else if mask.RealityMode && cfg.RealityMode == xray.RealityModeSelfSteal {
+	} else if mask.RealityMode && cfg.RealityMode == topology.RealityModeSelfSteal {
 		cfg.RealityDest = ""
 	}
 	if mask.CoverTLSPort {
 		cfg.CoverTLSPort = node.CoverTLSPort
-	} else if mask.RealityMode && cfg.RealityMode == xray.RealityModeExternal {
+	} else if mask.RealityMode && cfg.RealityMode == topology.RealityModeExternal {
 		cfg.CoverTLSPort = 0
 	}
 }
@@ -2846,14 +2866,14 @@ func applyCoreConfigToNodeFields(node *store.Node, parsedCfg core.XrayCoreConfig
 }
 
 func applyCoreConfigTransportAndPorts(node *store.Node, parsedCfg core.XrayCoreConfig, mask legacyNodeFieldMask) {
-	if !mask.ClientTransport && (parsedCfg.ClientTransport == xray.ClientTransportXHTTP || parsedCfg.ClientTransport == xray.ClientTransportVision) {
+	if !mask.ClientTransport && (parsedCfg.ClientTransport == topology.ClientTransportXHTTP || parsedCfg.ClientTransport == topology.ClientTransportVision) {
 		node.ClientTransport = parsedCfg.ClientTransport
 	}
 	if !mask.TransitTransport && parsedCfg.TransitTransport != "" {
-		if parsedCfg.TransitTransport == xray.TransitTransportVision {
-			node.TransitTransport = xray.TransitTransportVision
+		if parsedCfg.TransitTransport == topology.TransitTransportVision {
+			node.TransitTransport = topology.TransitTransportVision
 		} else {
-			node.TransitTransport = xray.TransitTransportXHTTP
+			node.TransitTransport = topology.TransitTransportXHTTP
 		}
 	}
 	if !mask.DirectPort && parsedCfg.DirectPort > 0 {
@@ -2887,7 +2907,7 @@ func applyCoreConfigRealityFields(node *store.Node, parsedCfg core.XrayCoreConfi
 
 func applyLegacyMaskToCoreConfig(node *store.Node, parsedCfg *core.XrayCoreConfig, mask legacyNodeFieldMask) error {
 	if mask.ClientTransport {
-		ct, err := xray.NormalizeClientTransport(node.ClientTransport)
+		ct, err := topology.NormalizeClientTransport(node.ClientTransport)
 		if err != nil {
 			return errors.New("client_transport must be 'xhttp' or 'vision'")
 		}
@@ -2895,7 +2915,7 @@ func applyLegacyMaskToCoreConfig(node *store.Node, parsedCfg *core.XrayCoreConfi
 		parsedCfg.ClientTransport = ct
 	}
 	if mask.TransitTransport {
-		tt, err := xray.NormalizeTransitTransport(node.TransitTransport)
+		tt, err := topology.NormalizeTransitTransport(node.TransitTransport)
 		if err != nil {
 			return errors.New("transit_transport must be 'xhttp' or 'vision'")
 		}
@@ -2934,12 +2954,12 @@ func applyLegacyMaskToCoreConfig(node *store.Node, parsedCfg *core.XrayCoreConfi
 	return nil
 }
 
-func copySyncedXrayFieldsToStoreNode(node *store.Node, tempNC xray.NodeConfig) {
+func copySyncedXrayFieldsToStoreNode(node *store.Node, tempNC topology.NodeConfig) {
 	node.CoreConfigJSON = tempNC.CoreConfigJSON
-	if tempNC.ClientTransport == xray.ClientTransportXHTTP || tempNC.ClientTransport == xray.ClientTransportVision {
+	if tempNC.ClientTransport == topology.ClientTransportXHTTP || tempNC.ClientTransport == topology.ClientTransportVision {
 		node.ClientTransport = tempNC.ClientTransport
 	} else if node.ClientTransport == "" {
-		node.ClientTransport = xray.ClientTransportXHTTP
+		node.ClientTransport = topology.ClientTransportXHTTP
 	}
 	node.TransitTransport = tempNC.TransitTransport
 	node.RealityMode = tempNC.RealityMode

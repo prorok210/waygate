@@ -15,7 +15,7 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestTransitPayloadProbeBackgroundRateLimitDegradedAndAlert(t *testing.T) {
@@ -30,11 +30,11 @@ func TestTransitPayloadProbeBackgroundRateLimitDegradedAndAlert(t *testing.T) {
 		Name:       "pl-v4",
 		Label:      "Payload V4",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "44444444-4444-4444-8444-444444444444"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "44444444-4444-4444-8444-444444444444"},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch))
@@ -195,11 +195,11 @@ func TestTransitPayloadProbePreferFailoverAndCacheEviction(t *testing.T) {
 		Name:       "pl-pref-v6",
 		Label:      "Payload Prefer V6",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: "55555555-5555-4555-8555-555555555555"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: "55555555-5555-4555-8555-555555555555"},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch))
@@ -294,11 +294,11 @@ func TestTransitPayloadProbeNoFalseDegradedAndCachesHandshakeFailure(t *testing.
 		Name:       "pl-fp-v4",
 		Label:      "Payload FP V4",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "77777777-7777-4777-8777-777777777777"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "77777777-7777-4777-8777-777777777777"},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch))

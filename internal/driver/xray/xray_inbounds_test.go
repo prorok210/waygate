@@ -14,6 +14,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestXrayClientInboundsNormalizationAndValidation(t *testing.T) {
@@ -74,7 +75,7 @@ func TestXrayClientInboundsNormalizationAndValidation(t *testing.T) {
 	assert.Equal(t, "vision.example.com", cfg.ClientInbounds[0].RealitySNI)
 	assert.Equal(t, "ws.example.com", cfg.ClientInbounds[1].TLSSNI)
 	assert.Equal(t, "cdn.example.com", cfg.ClientInbounds[1].CDNHost)
-	assert.Equal(t, xray.DefaultNoneListenAddr, cfg.ClientInbounds[2].NoneListenAddr)
+	assert.Equal(t, topology.DefaultNoneListenAddr, cfg.ClientInbounds[2].NoneListenAddr)
 
 	// Invalid cases fail closed.
 	invalidCases := []struct {
@@ -106,7 +107,7 @@ func TestXrayClientInboundsNormalizationAndValidation(t *testing.T) {
 
 	// Exceeding MaxClientInboundsPerNode (16) fails closed.
 	var items []string
-	for i := 0; i < xray.MaxClientInboundsPerNode+1; i++ {
+	for i := 0; i < topology.MaxClientInboundsPerNode+1; i++ {
 		items = append(items, fmt.Sprintf(`{"tag":"inb-%d","port":%d,"transport":"xhttp"}`, i, 3000+i))
 	}
 	_, err = drv.NormalizeCoreConfig(`{"client_inbounds":[` + strings.Join(items, ",") + `]}`)
@@ -115,9 +116,9 @@ func TestXrayClientInboundsNormalizationAndValidation(t *testing.T) {
 
 func TestXrayClientInboundDescriptorsAndGraphResolution(t *testing.T) {
 	reg := core.DefaultRegistry()
-	ha1 := xray.NodeConfig{ID: 1, Name: "ha-1", CoreType: core.CoreTypeHAProxy, PublicIPv4: "198.51.100.1", WGIP: "10.250.0.1", Enabled: true}
-	ha2 := xray.NodeConfig{ID: 2, Name: "ha-2", CoreType: core.CoreTypeHAProxy, PublicIPv4: "198.51.100.2", WGIP: "10.250.0.2", Enabled: true}
-	xr := xray.NodeConfig{
+	ha1 := topology.NodeConfig{ID: 1, Name: "ha-1", CoreType: core.CoreTypeHAProxy, PublicIPv4: "198.51.100.1", WGIP: "10.250.0.1", Enabled: true}
+	ha2 := topology.NodeConfig{ID: 2, Name: "ha-2", CoreType: core.CoreTypeHAProxy, PublicIPv4: "198.51.100.2", WGIP: "10.250.0.2", Enabled: true}
+	xr := topology.NodeConfig{
 		ID:         3,
 		Name:       "xray-multi",
 		CoreType:   core.CoreTypeXray,
@@ -149,25 +150,25 @@ func TestXrayClientInboundDescriptorsAndGraphResolution(t *testing.T) {
 	assert.False(t, inbounds[3].Enabled)
 
 	// HAProxy -> HAProxy -> Xray(vision-2443) sets ha1->ha2 TargetPort=8443 and ha2->xray TargetPort=2443.
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{ha1, ha2, xr},
-		Chains: []xray.ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{ha1, ha2, xr},
+		Chains: []topology.ChainConfig{
 			{
 				ID:               100,
 				Name:             "double-ha-vision",
 				EntryPort:        8443,
 				ClientInboundTag: "vision-2443",
-				EgressMode:       xray.ChainModeDirect,
+				EgressMode:       topology.ChainModeDirect,
 				Enabled:          true,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyWG0},
-					{HopOrder: 2, Kind: xray.ChainHopKindNode, NodeID: 3, TransitFamily: xray.TransitFamilyWG0},
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyWG0},
+					{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyWG0},
 				},
 			},
 		},
 	}
-	g, err := core.ResolveChainGraph(reg, state)
+	g, err := core.CompileCluster(reg, state, false)
 	require.NoError(t, err)
 	require.Len(t, g.HAProxyEdgesByNodeID[1], 1)
 	assert.Equal(t, 8443, g.HAProxyEdgesByNodeID[1][0].TargetPort)
@@ -178,27 +179,27 @@ func TestXrayClientInboundDescriptorsAndGraphResolution(t *testing.T) {
 
 	// HAProxy -> muxed named inbound rejected.
 	stateBadMux := state
-	stateBadMux.Chains = []xray.ChainConfig{
+	stateBadMux.Chains = []topology.ChainConfig{
 		{
-			ID: 101, Name: "ha-mux", ClientInboundTag: "muxed-8445", EgressMode: xray.ChainModeDirect, Enabled: true,
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 3, TransitFamily: xray.TransitFamilyWG0},
+			ID: 101, Name: "ha-mux", ClientInboundTag: "muxed-8445", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyWG0},
 			},
 		},
 	}
-	_, err = core.ResolveChainGraph(reg, stateBadMux)
+	_, err = core.CompileCluster(reg, stateBadMux, false)
 	require.Error(t, err)
 
 	// Disabled named inbound rejected.
 	stateDisabled := state
-	stateDisabled.Chains = []xray.ChainConfig{
+	stateDisabled.Chains = []topology.ChainConfig{
 		{
-			ID: 102, Name: "disabled-target", ClientInboundTag: "disabled-inb", EgressMode: xray.ChainModeDirect, Enabled: true,
-			Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 3}},
+			ID: 102, Name: "disabled-target", ClientInboundTag: "disabled-inb", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 3}},
 		},
 	}
-	_, err = core.ResolveChainGraph(reg, stateDisabled)
+	_, err = core.CompileCluster(reg, stateDisabled, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "disabled client_inbound_tag")
 }
@@ -208,11 +209,11 @@ func TestXrayTemplateMergeBlocksReservedTagAndPortCollision(t *testing.T) {
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	baseNode := xray.NodeConfig{
+	baseNode := topology.NodeConfig{
 		ID:                1,
 		Name:              "tmpl-multi",
 		PublicIPv4:        "198.51.100.55",
-		RealityMode:       xray.RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "tmpl.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: kp.PrivateKey,
@@ -227,11 +228,11 @@ func TestXrayTemplateMergeBlocksReservedTagAndPortCollision(t *testing.T) {
 		}`,
 		Enabled: true,
 	}
-	bindings := []xray.SubscriptionBinding{
-		{XrayEmail: "alice@example.com", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: xray.UserStatusActive, Enabled: true},
+	bindings := []topology.SubscriptionBinding{
+		{XrayEmail: "alice@example.com", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
 	}
-	chains := []xray.ChainConfig{
-		{ID: 1, Name: "c1", ClientInboundTag: "vision-2443", EgressMode: xray.ChainModeDirect, Enabled: true, Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}}},
+	chains := []topology.ChainConfig{
+		{ID: 1, Name: "c1", ClientInboundTag: "vision-2443", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}}},
 	}
 
 	// 1. Reserved client-in-* tag in template fails closed.
@@ -243,7 +244,7 @@ func TestXrayTemplateMergeBlocksReservedTagAndPortCollision(t *testing.T) {
 		]
 	}`
 	_, err = drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{n1}, Chains: chains, Bindings: bindings},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{n1}, Chains: chains, Bindings: bindings},
 		NodeName: n1.Name,
 	})
 	require.ErrorIs(t, err, core.ErrInvalidTemplate)
@@ -257,7 +258,7 @@ func TestXrayTemplateMergeBlocksReservedTagAndPortCollision(t *testing.T) {
 		]
 	}`
 	_, err = drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{n2}, Chains: chains, Bindings: bindings},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{n2}, Chains: chains, Bindings: bindings},
 		NodeName: n2.Name,
 	})
 	require.ErrorIs(t, err, core.ErrInvalidTemplate)
@@ -272,7 +273,7 @@ func TestXrayTemplateMergeBlocksReservedTagAndPortCollision(t *testing.T) {
 		]
 	}`
 	_, err = drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{n3}, Chains: chains, Bindings: bindings},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{n3}, Chains: chains, Bindings: bindings},
 		NodeName: n3.Name,
 	})
 	require.ErrorIs(t, err, core.ErrInvalidTemplate)
@@ -309,12 +310,12 @@ func TestNormalizeCoreConfigRejectsInvalidXPaddingAndUnboundExternalReality(t *t
 	assert.Contains(t, err.Error(), "reality_mode=external")
 }
 
-func TestResolveChainGraphRejectsHAProxyL4PrimaryPortCollisionWithNamedInbound(t *testing.T) {
+func TestCompileClusterRejectsHAProxyL4PrimaryPortCollisionWithNamedInbound(t *testing.T) {
 	reg := core.DefaultRegistry()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	haNode := xray.NodeConfig{
+	haNode := topology.NodeConfig{
 		ID:         1,
 		Name:       "ha-edge",
 		CoreType:   core.CoreTypeHAProxy,
@@ -322,7 +323,7 @@ func TestResolveChainGraphRejectsHAProxyL4PrimaryPortCollisionWithNamedInbound(t
 		WGIP:       "10.250.0.1",
 		Enabled:    true,
 	}
-	xrNode := xray.NodeConfig{
+	xrNode := topology.NodeConfig{
 		ID:                2,
 		Name:              "xr-term",
 		CoreType:          core.CoreTypeXray,
@@ -344,20 +345,20 @@ func TestResolveChainGraphRejectsHAProxyL4PrimaryPortCollisionWithNamedInbound(t
 		}`,
 	}
 
-	_, err = core.ResolveChainGraph(reg, xray.ClusterState{
-		Nodes: []xray.NodeConfig{haNode, xrNode},
-		Chains: []xray.ChainConfig{{
+	_, err = core.CompileCluster(reg, topology.ClusterState{
+		Nodes: []topology.NodeConfig{haNode, xrNode},
+		Chains: []topology.ChainConfig{{
 			ID:         10,
 			Name:       "ha-to-xr-collision",
 			EntryPort:  2443,
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111112"},
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111112"},
 			},
 		}},
-	})
+	}, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "collides with named client_inbound")
 }
@@ -368,7 +369,7 @@ func TestXrayDriverOptionalPrimaryInbound(t *testing.T) {
 	require.NoError(t, err)
 
 	// 1. Transit/exit-only node with primary_inbound_enabled: false and 0 named inbounds.
-	exitOnly := xray.NodeConfig{
+	exitOnly := topology.NodeConfig{
 		ID:                2,
 		Name:              "xray-exit-only",
 		CoreType:          core.CoreTypeXray,
@@ -417,21 +418,21 @@ func TestXrayDriverOptionalPrimaryInbound(t *testing.T) {
 	assert.Equal(t, 443, inbsNamed[0].ListenPort)
 
 	reg := core.DefaultRegistry()
-	_, err = core.ResolveChainGraph(reg, xray.ClusterState{
-		Nodes: []xray.NodeConfig{named443},
-		Chains: []xray.ChainConfig{{
+	_, err = core.CompileCluster(reg, topology.ClusterState{
+		Nodes: []topology.NodeConfig{named443},
+		Chains: []topology.ChainConfig{{
 			ID:         1,
 			Name:       "missing-primary",
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops:       []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 2}},
+			Hops:       []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 2}},
 		}},
-	})
+	}, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "client_inbound_tag")
 
 	// 3. Multi-hop chain using xray-exit-only as hop 1 succeeds cleanly with 0 client inbounds.
-	entryNode := xray.NodeConfig{
+	entryNode := topology.NodeConfig{
 		ID:                1,
 		Name:              "xray-entry",
 		CoreType:          core.CoreTypeXray,
@@ -443,22 +444,22 @@ func TestXrayDriverOptionalPrimaryInbound(t *testing.T) {
 		RealityShortID:    kp.ShortID,
 		Enabled:           true,
 	}
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{entryNode, exitOnly},
-		Chains: []xray.ChainConfig{{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{entryNode, exitOnly},
+		Chains: []topology.ChainConfig{{
 			ID:         2,
 			Name:       "entry-to-exit-only",
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111112"},
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111112"},
 			},
 		}},
 	}
-	graph, err := core.ResolveChainGraph(reg, state)
+	compiled, err := core.CompileCluster(reg, state, false)
 	require.NoError(t, err)
-	rendered, err := drv.Render(core.RenderContext{State: state, NodeName: exitOnly.Name, Graph: graph, Registry: reg})
+	rendered, err := drv.Render(core.RenderContext{State: state, NodeName: exitOnly.Name, Compiled: compiled, Registry: reg})
 	require.NoError(t, err)
 	assert.Contains(t, string(rendered.WireConfig), "transit-wg")
 	assert.NotContains(t, string(rendered.WireConfig), `"client-in"`)

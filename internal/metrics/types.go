@@ -302,6 +302,13 @@ type SnapshotFetcher interface {
 	FetchSnapshot(ctx context.Context, node NodeTarget) (NodeSnapshot, error)
 }
 
+// CyclePreparer is an optional SnapshotFetcher extension that preloads
+// cycle-scoped cluster state (such as nodes, chains, and gateways) once per
+// CollectOnce pass instead of re-querying it inside each per-node FetchSnapshot.
+type CyclePreparer interface {
+	PrepareCycle(ctx context.Context) (context.Context, error)
+}
+
 // SampleStore persists and queries time-series metric samples.
 type SampleStore interface {
 	InsertSample(ctx context.Context, sample Sample) error

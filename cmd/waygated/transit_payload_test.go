@@ -13,9 +13,9 @@ import (
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/prorok210/waygate/internal/service/chains"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestProbeChainWithOptionsDetectsPayloadStallAndFailover(t *testing.T) {
@@ -77,11 +77,11 @@ func TestProbeChainWithOptionsDetectsPayloadStallAndFailover(t *testing.T) {
 		Name:       "pl-v6-only",
 		Label:      "Payload V6 Only",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: "77777777-7777-4777-8777-777777777777"},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv6, TransitUUID: "77777777-7777-4777-8777-777777777777"},
 		},
 	})
 	require.NoError(t, err)
@@ -113,11 +113,11 @@ func TestProbeChainWithOptionsDetectsPayloadStallAndFailover(t *testing.T) {
 		Name:       "pl-v6-prefer",
 		Label:      "Payload V6 Prefer",
 		EntryPort:  8443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: "88888888-8888-4888-8888-888888888888"},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: "88888888-8888-4888-8888-888888888888"},
 		},
 	})
 	require.NoError(t, err)
@@ -140,11 +140,11 @@ func TestProbeChainWithOptionsDetectsPayloadStallAndFailover(t *testing.T) {
 		Name:       "pl-wg0",
 		Label:      "Payload WG0",
 		EntryPort:  10443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "99999999-9999-4999-8999-999999999999"},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyWG0, TransitUUID: "99999999-9999-4999-8999-999999999999"},
 		},
 	})
 	require.NoError(t, err)

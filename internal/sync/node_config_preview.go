@@ -7,7 +7,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/sub"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 const samplePreviewClientUUID = "00000000-0000-4000-8000-000000000001"
@@ -35,14 +35,14 @@ func buildNodeSubscriptionPreviews(prep *preparedCandidate) *NodeSubscriptionPre
 	synthetic := len(syntheticInbounds) > 0
 	bindings := buildPreviewBindings(matchingChains)
 	state := prep.loaded.state
-	xrayOpts := xray.SubscriptionOptions{
+	xrayOpts := topology.SubscriptionOptions{
 		XHTTPPath:     state.XHTTPPath,
 		XHTTPMode:     state.XHTTPMode,
 		XPaddingBytes: state.XPaddingBytes,
 		Fingerprint:   state.Fingerprint,
 		SpiderX:       state.SpiderX,
 	}
-	xrayEps := xray.BuildSubscriptionEndpointsFromChains(previewNodes, matchingChains, bindings, xrayOpts)
+	xrayEps := topology.BuildSubscriptionEndpointsFromChains(previewNodes, matchingChains, bindings, xrayOpts)
 	subEps := buildSubEndpointsFromXray(xrayEps, matchingChains, previewNodes, xrayOpts)
 	if len(subEps) == 0 {
 		return &NodeSubscriptionPreviews{
@@ -54,10 +54,10 @@ func buildNodeSubscriptionPreviews(prep *preparedCandidate) *NodeSubscriptionPre
 	return renderSubscriptionPreviews(subEps, synthetic, syntheticInbounds)
 }
 
-func buildPreviewNodesAndChains(prep *preparedCandidate) ([]xray.NodeConfig, []xray.ChainConfig, []string) {
+func buildPreviewNodesAndChains(prep *preparedCandidate) ([]topology.NodeConfig, []topology.ChainConfig, []string) {
 	state := prep.loaded.state
 	nodeID := prep.node.ID
-	previewNodes := make([]xray.NodeConfig, len(state.Nodes))
+	previewNodes := make([]topology.NodeConfig, len(state.Nodes))
 	copy(previewNodes, state.Nodes)
 
 	matchingChains := selectChainsTerminatingOnNode(state.Chains, previewNodes, nodeID)
@@ -81,7 +81,7 @@ func buildPreviewNodesAndChains(prep *preparedCandidate) ([]xray.NodeConfig, []x
 	return previewNodes, matchingChains, syntheticInbounds
 }
 
-func collectCoveredInboundTags(chains []xray.ChainConfig) map[string]struct{} {
+func collectCoveredInboundTags(chains []topology.ChainConfig) map[string]struct{} {
 	covered := make(map[string]struct{}, len(chains))
 	for _, c := range chains {
 		covered[strings.TrimSpace(c.ClientInboundTag)] = struct{}{}
@@ -89,7 +89,7 @@ func collectCoveredInboundTags(chains []xray.ChainConfig) map[string]struct{} {
 	return covered
 }
 
-func maxChainIDInSlice(chains []xray.ChainConfig) int64 {
+func maxChainIDInSlice(chains []topology.ChainConfig) int64 {
 	var maxID int64
 	for _, c := range chains {
 		if c.ID > maxID {
@@ -114,7 +114,7 @@ func resolveEnabledPreviewInbounds(prep *preparedCandidate, nodeID int64) []core
 	return []core.ClientInboundDescriptor{{Tag: "", IsDefault: true, Enabled: true}}
 }
 
-func buildSyntheticPreviewChain(chainID int64, nodeName string, nodeID int64, inb core.ClientInboundDescriptor) xray.ChainConfig {
+func buildSyntheticPreviewChain(chainID int64, nodeName string, nodeID int64, inb core.ClientInboundDescriptor) topology.ChainConfig {
 	label := nodeName
 	if inb.Tag != "" {
 		suffix := strings.TrimSpace(inb.Label)
@@ -123,20 +123,20 @@ func buildSyntheticPreviewChain(chainID int64, nodeName string, nodeID int64, in
 		}
 		label = nodeName + " (" + suffix + ")"
 	}
-	return xray.ChainConfig{
+	return topology.ChainConfig{
 		ID:               chainID,
 		Name:             label,
 		Label:            label,
 		ClientInboundTag: inb.Tag,
-		EgressMode:       xray.ChainModeDirect,
+		EgressMode:       topology.ChainModeDirect,
 		Enabled:          true,
-		Hops: []xray.ChainHopConfig{
-			{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: nodeID},
+		Hops: []topology.ChainHopConfig{
+			{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: nodeID},
 		},
 	}
 }
 
-func enablePreviewNodeByID(nodes []xray.NodeConfig, nodeID int64) {
+func enablePreviewNodeByID(nodes []topology.NodeConfig, nodeID int64) {
 	for i := range nodes {
 		if nodes[i].ID == nodeID {
 			nodes[i].Enabled = true
@@ -145,15 +145,15 @@ func enablePreviewNodeByID(nodes []xray.NodeConfig, nodeID int64) {
 	}
 }
 
-func buildPreviewBindings(chains []xray.ChainConfig) []xray.SubscriptionBinding {
-	bindings := make([]xray.SubscriptionBinding, 0, len(chains))
+func buildPreviewBindings(chains []topology.ChainConfig) []topology.SubscriptionBinding {
+	bindings := make([]topology.SubscriptionBinding, 0, len(chains))
 	for _, c := range chains {
-		bindings = append(bindings, xray.SubscriptionBinding{
+		bindings = append(bindings, topology.SubscriptionBinding{
 			XrayEmail:  "preview@waygate.local",
 			SubToken:   "preview-token",
 			ChainID:    c.ID,
 			ClientUUID: samplePreviewClientUUID,
-			Status:     xray.UserStatusActive,
+			Status:     topology.UserStatusActive,
 			Enabled:    true,
 		})
 	}
@@ -198,15 +198,15 @@ func renderSubscriptionPreviews(subEps []sub.Endpoint, synthetic bool, synthetic
 	}
 }
 
-func selectChainsTerminatingOnNode(chains []xray.ChainConfig, nodes []xray.NodeConfig, targetNodeID int64) []xray.ChainConfig {
-	nodeByID := make(map[int64]xray.NodeConfig, len(nodes))
+func selectChainsTerminatingOnNode(chains []topology.ChainConfig, nodes []topology.NodeConfig, targetNodeID int64) []topology.ChainConfig {
+	nodeByID := make(map[int64]topology.NodeConfig, len(nodes))
 	for _, n := range nodes {
 		nodeByID[n.ID] = n
 	}
 
-	var matched []xray.ChainConfig
+	var matched []topology.ChainConfig
 	for _, c := range chains {
-		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole {
+		if !c.Enabled || c.EgressMode == topology.ChainModeBlackhole {
 			continue
 		}
 		if findTerminatingNodeID(c, nodeByID) == targetNodeID {
@@ -216,17 +216,17 @@ func selectChainsTerminatingOnNode(chains []xray.ChainConfig, nodes []xray.NodeC
 	return matched
 }
 
-func findTerminatingNodeID(c xray.ChainConfig, nodeByID map[int64]xray.NodeConfig) int64 {
+func findTerminatingNodeID(c topology.ChainConfig, nodeByID map[int64]topology.NodeConfig) int64 {
 	if len(c.Hops) == 0 {
 		return 0
 	}
-	hops := make([]xray.ChainHopConfig, len(c.Hops))
+	hops := make([]topology.ChainHopConfig, len(c.Hops))
 	copy(hops, c.Hops)
 	sort.Slice(hops, func(i, j int) bool {
 		return hops[i].HopOrder < hops[j].HopOrder
 	})
 	for _, h := range hops {
-		if h.Kind == xray.ChainHopKindGateway || h.NodeID <= 0 {
+		if h.Kind == topology.ChainHopKindGateway || h.NodeID <= 0 {
 			continue
 		}
 		n, ok := nodeByID[h.NodeID]

@@ -28,6 +28,7 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/store/storetest"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -152,7 +153,7 @@ func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, a
 		AgentAddr:            addr,
 		PublicIPv4:           ipv4,
 		WGIP:                 wgIP,
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           name + ".example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
@@ -219,11 +220,11 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 		_, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "two-hop",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
 				{HopOrder: 0, NodeID: &n1.ID},
-				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 			},
 		})
 		require.NoError(t, err)
@@ -273,11 +274,11 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 		_, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "bad-validate",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
 				{HopOrder: 0, NodeID: &n1.ID},
-				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 			},
 		})
 		require.ErrorIs(t, err, server.ErrChainReconcileFailed)
@@ -300,7 +301,7 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 		_, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "base-chain",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
 			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID}},
 		})
@@ -315,11 +316,11 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 		_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "second-chain",
 			EntryPort:  8443,
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
 				{HopOrder: 0, NodeID: &n1.ID},
-				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 			},
 		})
 		require.NoError(t, err)
@@ -356,11 +357,11 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 		_, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "cancel-safe",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
 				{HopOrder: 0, NodeID: &n1.ID},
-				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 			},
 		})
 		require.NoError(t, err)
@@ -405,12 +406,12 @@ func TestConcurrentReconcilesSerializedAcrossAdapters(t *testing.T) {
 	ch1, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "route-race-1",
 		EntryPort:  8445,
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gw.ID,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, NodeID: &nRelay.ID},
-			{HopOrder: 1, NodeID: &nExit.ID, TransitFamily: xray.TransitFamilyWG0},
+			{HopOrder: 1, NodeID: &nExit.ID, TransitFamily: topology.TransitFamilyWG0},
 		},
 	})
 	require.NoError(t, err)
@@ -462,7 +463,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "gw-chain",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeGateway,
+			EgressMode: topology.ChainModeGateway,
 			GatewayID:  &gw.ID,
 			Enabled:    true,
 			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID}},
@@ -595,7 +596,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "late-chain",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeGateway,
+			EgressMode: topology.ChainModeGateway,
 			GatewayID:  &gw.ID,
 			Enabled:    true,
 			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID}},
@@ -627,7 +628,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 			Name:       "chain-toctou",
 			Label:      "Initial Label",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
 			Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n1.ID}},
 		})
@@ -682,12 +683,12 @@ func TestUpdateGatewayReconcilesAndRollsBackChainHops(t *testing.T) {
 	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "hop-gw-chain",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: xray.TransitFamilyAuto},
-			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: topology.TransitFamilyAuto},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	})
 	require.NoError(t, err)
@@ -744,23 +745,23 @@ func TestPrepareAndValidateChainPolymorphicAndImmutability(t *testing.T) {
 	hops16 := make([]store.ChainHop, 0, store.MaxChainHops)
 	hops16 = append(hops16, store.ChainHop{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID})
 	for i := 0; i < 14; i++ {
-		hops16 = append(hops16, store.ChainHop{HopOrder: i + 1, Kind: store.ChainHopKindGateway, GatewayID: &gws[i].ID, TransitFamily: xray.TransitFamilyAuto})
+		hops16 = append(hops16, store.ChainHop{HopOrder: i + 1, Kind: store.ChainHopKindGateway, GatewayID: &gws[i].ID, TransitFamily: topology.TransitFamilyAuto})
 	}
-	hops16 = append(hops16, store.ChainHop{HopOrder: 15, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4})
-	ch16 := &store.Chain{Name: "len-16", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true, Hops: hops16}
+	hops16 = append(hops16, store.ChainHop{HopOrder: 15, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4})
+	ch16 := &store.Chain{Name: "len-16", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: hops16}
 	require.NoError(t, chSvc.prepareAndValidateChain(ctx, ch16))
 	assert.NotEmpty(t, ch16.Hops[15].TransitUUID)
 
 	// 17 hops rejected.
 	hops17 := append(append([]store.ChainHop(nil), hops16...), store.ChainHop{
-		HopOrder: 16, Kind: store.ChainHopKindGateway, GatewayID: &gws[14].ID, TransitFamily: xray.TransitFamilyAuto,
+		HopOrder: 16, Kind: store.ChainHopKindGateway, GatewayID: &gws[14].ID, TransitFamily: topology.TransitFamilyAuto,
 	})
-	err := chSvc.prepareAndValidateChain(ctx, &store.Chain{Name: "len-17", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true, Hops: hops17})
+	err := chSvc.prepareAndValidateChain(ctx, &store.Chain{Name: "len-17", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: hops17})
 	require.ErrorIs(t, err, store.ErrInvalidInput)
 
 	// Gateway at hop 0 rejected.
 	err = chSvc.prepareAndValidateChain(ctx, &store.Chain{
-		Name: "gw-hop0", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
+		Name: "gw-hop0", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindGateway, GatewayID: &gws[0].ID}},
 	})
 	require.ErrorIs(t, err, store.ErrInvalidInput)
@@ -769,12 +770,12 @@ func TestPrepareAndValidateChainPolymorphicAndImmutability(t *testing.T) {
 	badChain := &store.Chain{
 		Name:       "wg0-after-gw",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: "", TransitUUID: "keep-unchanged"},
 			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gws[0].ID, TransitFamily: ""},
-			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyWG0},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyWG0},
 		},
 	}
 	err = chSvc.prepareAndValidateChain(ctx, badChain)
@@ -787,12 +788,12 @@ func TestPrepareAndValidateChainPolymorphicAndImmutability(t *testing.T) {
 	err = chSvc.prepareAndValidateChain(ctx, &store.Chain{
 		Name:       "dup-gw-egress",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gws[0].ID,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gws[0].ID, TransitFamily: xray.TransitFamilyAuto},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gws[0].ID, TransitFamily: topology.TransitFamilyAuto},
 		},
 	})
 	require.ErrorIs(t, err, store.ErrInvalidInput)
@@ -845,14 +846,14 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 		ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "stepwise-full",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeGateway,
+			EgressMode: topology.ChainModeGateway,
 			GatewayID:  &gw3.ID,
 			Enabled:    true,
 			Hops: []store.ChainHop{
 				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID},
-				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: xray.TransitFamilyAuto},
-				{HopOrder: 2, Kind: store.ChainHopKindGateway, GatewayID: &gw2.ID, TransitFamily: xray.TransitFamilyAuto},
-				{HopOrder: 3, Kind: store.ChainHopKindNode, NodeID: &nB.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: topology.TransitFamilyAuto},
+				{HopOrder: 2, Kind: store.ChainHopKindGateway, GatewayID: &gw2.ID, TransitFamily: topology.TransitFamilyAuto},
+				{HopOrder: 3, Kind: store.ChainHopKindNode, NodeID: &nB.ID, TransitFamily: topology.TransitFamilyIPv4},
 			},
 		})
 		require.NoError(t, err)
@@ -939,14 +940,14 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 		ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "isolation-chain",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
 				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID},
-				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: xray.TransitFamilyAuto},
-				{HopOrder: 2, Kind: store.ChainHopKindGateway, GatewayID: &gw2.ID, TransitFamily: xray.TransitFamilyAuto},
-				{HopOrder: 3, Kind: store.ChainHopKindNode, NodeID: &nB.ID, TransitFamily: xray.TransitFamilyIPv4},
-				{HopOrder: 4, Kind: store.ChainHopKindNode, NodeID: &nC.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: topology.TransitFamilyAuto},
+				{HopOrder: 2, Kind: store.ChainHopKindGateway, GatewayID: &gw2.ID, TransitFamily: topology.TransitFamilyAuto},
+				{HopOrder: 3, Kind: store.ChainHopKindNode, NodeID: &nB.ID, TransitFamily: topology.TransitFamilyIPv4},
+				{HopOrder: 4, Kind: store.ChainHopKindNode, NodeID: &nC.ID, TransitFamily: topology.TransitFamilyIPv4},
 			},
 		})
 		require.NoError(t, err)
@@ -996,12 +997,12 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 		ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 			Name:       "trailing-gw-egress",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeGateway,
+			EgressMode: topology.ChainModeGateway,
 			GatewayID:  &gw2.ID,
 			Enabled:    true,
 			Hops: []store.ChainHop{
 				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nA.ID},
-				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: xray.TransitFamilyAuto},
+				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw1.ID, TransitFamily: topology.TransitFamilyAuto},
 			},
 		})
 		require.NoError(t, err)
@@ -1061,11 +1062,11 @@ func TestProbeChainWG0TCPModeAndCompatibility(t *testing.T) {
 	ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "wg0-tcp-probe",
 		EntryPort:  8445,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyWG0},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyWG0},
 		},
 	})
 	require.NoError(t, err)
@@ -1129,11 +1130,11 @@ func TestProbeChainWG0TCPModeAndCompatibility(t *testing.T) {
 	chNoWG, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "wg0-missing-ip",
 		EntryPort:  8446,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    false,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &nNoWG.ID, TransitFamily: xray.TransitFamilyWG0},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &nNoWG.ID, TransitFamily: topology.TransitFamilyWG0},
 		},
 	})
 	require.NoError(t, err)
@@ -1175,11 +1176,11 @@ func TestIPv6TransitSenderValidation(t *testing.T) {
 	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "bad-sender-v6",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: topology.TransitFamilyIPv6},
 		},
 	})
 	require.ErrorIs(t, err, store.ErrInvalidInput)
@@ -1190,11 +1191,11 @@ func TestIPv6TransitSenderValidation(t *testing.T) {
 	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "bad-target-v6",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayDual.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitV4Only.ID, TransitFamily: xray.TransitFamilyIPv6},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitV4Only.ID, TransitFamily: topology.TransitFamilyIPv6},
 		},
 	})
 	require.ErrorIs(t, err, store.ErrInvalidInput)
@@ -1205,26 +1206,26 @@ func TestIPv6TransitSenderValidation(t *testing.T) {
 	chOK, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "dual-v6-chain",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayDual.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: topology.TransitFamilyIPv6},
 		},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, xray.TransitFamilyIPv6, chOK.Hops[1].TransitFamily)
+	assert.Equal(t, topology.TransitFamilyIPv6, chOK.Hops[1].TransitFamily)
 
 	// 4. Preceding external gateway does NOT require public_ipv6 on entry node.
 	chViaGW, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "v4-gw-v6-chain",
 		EntryPort:  4443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: xray.TransitFamilyAuto},
-			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID, TransitFamily: topology.TransitFamilyAuto},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: topology.TransitFamilyIPv6},
 		},
 	})
 	require.NoError(t, err)
@@ -1234,11 +1235,11 @@ func TestIPv6TransitSenderValidation(t *testing.T) {
 	draft, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "draft-v6",
 		EntryPort:  4444,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    false,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &relayV4Only.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: xray.TransitFamilyIPv6},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitDual.ID, TransitFamily: topology.TransitFamilyIPv6},
 		},
 	})
 	require.NoError(t, err)
@@ -1259,7 +1260,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 	ch1, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "chain-1",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID}},
 	})
@@ -1268,7 +1269,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 	ch2, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "chain-2",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n2.ID}},
 	})
@@ -1277,7 +1278,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 	ch3, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "chain-3",
 		EntryPort:  4443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID}},
 	})
@@ -1288,7 +1289,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 	aliceUUID := "11111111-1111-4111-8111-111111111111"
 	bobUUID := "22222222-2222-4222-8222-222222222222"
 
-	uAlice := &store.User{Username: "alice", Status: xray.UserStatusActive}
+	uAlice := &store.User{Username: "alice", Status: topology.UserStatusActive}
 	require.NoError(t, st.CreateUser(ctx, uAlice))
 	subAlice := &store.Subscription{
 		UserID:    uAlice.ID,
@@ -1296,7 +1297,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 		XrayEmail: "alice/phone",
 		VLESSUUID: aliceUUID,
 		SubToken:  "alice_collide_tok_01",
-		Status:    xray.UserStatusActive,
+		Status:    topology.UserStatusActive,
 	}
 	require.NoError(t, st.CreateSubscription(ctx, subAlice))
 	require.NoError(t, st.SetSubscriptionChains(ctx, subAlice.ID, []store.SubscriptionChain{
@@ -1305,7 +1306,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 		{ChainID: ch3.ID, ClientUUID: aliceUUID},
 	}))
 
-	uBob := &store.User{Username: "bob", Status: xray.UserStatusActive}
+	uBob := &store.User{Username: "bob", Status: topology.UserStatusActive}
 	require.NoError(t, st.CreateUser(ctx, uBob))
 	subBob := &store.Subscription{
 		UserID:    uBob.ID,
@@ -1313,7 +1314,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 		XrayEmail: "bob/laptop",
 		VLESSUUID: bobUUID,
 		SubToken:  "bob_collide_tok_0001",
-		Status:    xray.UserStatusActive,
+		Status:    topology.UserStatusActive,
 	}
 	require.NoError(t, st.CreateSubscription(ctx, subBob))
 	require.NoError(t, st.SetSubscriptionChains(ctx, subBob.ID, []store.SubscriptionChain{
@@ -1325,7 +1326,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 	// on chain-2 before ReconcileCluster so Xray config generation succeeds without duplicate client_uuid!
 	ch2.Hops = []store.ChainHop{
 		{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-		{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+		{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 	}
 	_, err = chSvc.UpdateChain(ctx, "admin", ch2)
 	require.NoError(t, err)
@@ -1417,11 +1418,11 @@ func TestChainAdapterDetachedSyncAndAuditOnCanceledCallerContext(t *testing.T) {
 	created, err := chSvc.CreateChain(createCtx, "admin", &store.Chain{
 		Name:       "detached-create",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, NodeID: &n1.ID},
-			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	})
 	require.NoError(t, err)
@@ -1483,7 +1484,7 @@ func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testi
 	c443, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "mux-443",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID}},
 	})
@@ -1501,7 +1502,7 @@ func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testi
 	c0, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "mux-0",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID}},
 	})
@@ -1516,7 +1517,7 @@ func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testi
 	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "mux-collide-8443",
 		EntryPort:  8443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nMux.ID}},
 	})
@@ -1642,12 +1643,12 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	reqDom, addrDom, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "cdn-dom"},
 		node: exitNode,
-	}, "cdn-dom", xray.TransitFamilyIPv6, nil)
+	}, "cdn-dom", topology.TransitFamilyIPv6, nil)
 	require.Empty(t, errMsg)
 	assert.Equal(t, "edge-cdn.example.com:443", addrDom)
 	assert.Empty(t, reqDom.TargetIP)
 	assert.Equal(t, "edge-cdn.example.com", reqDom.TargetHost)
-	assert.Equal(t, xray.TransitFamilyIPv6, reqDom.TargetFamily)
+	assert.Equal(t, topology.TransitFamilyIPv6, reqDom.TargetFamily)
 	assert.Equal(t, 443, reqDom.Port)
 	assert.Equal(t, "cdn-tr.example.com", reqDom.SNI)
 	assert.Equal(t, []string{"h2", "http/1.1"}, reqDom.ALPN)
@@ -1656,7 +1657,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	reqIP, addrIP, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "cdn-ip"},
 		node: exitNode,
-	}, "cdn-ip", xray.TransitFamilyIPv4, nil)
+	}, "cdn-ip", topology.TransitFamilyIPv4, nil)
 	require.Empty(t, errMsg)
 	assert.Equal(t, "203.0.113.44:8446", addrIP)
 	assert.Equal(t, "203.0.113.44", reqIP.TargetIP)
@@ -1667,7 +1668,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	reqVis, addrVis, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "sb-vis"},
 		node: exitNode,
-	}, "sb-vis", xray.TransitFamilyIPv4, nil)
+	}, "sb-vis", topology.TransitFamilyIPv4, nil)
 	require.Empty(t, errMsg)
 	assert.Equal(t, "198.51.100.20:8447", addrVis)
 	assert.Equal(t, "198.51.100.20", reqVis.TargetIP)
@@ -1704,7 +1705,7 @@ func TestResolveTransitProbeTargetAnyTLSSingbox(t *testing.T) {
 	req, addr, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "anytls-8445"},
 		node: *exitNode,
-	}, "anytls-8445", xray.TransitFamilyIPv4, nil)
+	}, "anytls-8445", topology.TransitFamilyIPv4, nil)
 	require.Empty(t, errMsg)
 	assert.Equal(t, "198.51.100.30:8445", addr)
 	assert.Equal(t, "198.51.100.30", req.TargetIP)
@@ -1750,7 +1751,7 @@ func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing
 	baseChain, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "vbc-base",
 		EntryPort:  8443,
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gw.ID,
 		Enabled:    true,
 		Hops: []store.ChainHop{
@@ -1780,7 +1781,7 @@ func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing
 	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "vbc-should-not-commit",
 		EntryPort:  8445,
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gw.ID,
 		Enabled:    true,
 		Hops: []store.ChainHop{
@@ -1798,12 +1799,12 @@ func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing
 		ID:         baseChain.ID,
 		Name:       "vbc-base-bad-update",
 		EntryPort:  8443,
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gw.ID,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	})
 	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
@@ -1837,7 +1838,7 @@ func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing
 	secondChain, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "vbc-second",
 		EntryPort:  8445,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
@@ -1849,12 +1850,12 @@ func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing
 		ID:         baseChain.ID,
 		Name:       "vbc-base-twohop",
 		EntryPort:  8443,
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gw.ID,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	})
 	require.NoError(t, err)
@@ -2105,4 +2106,110 @@ func TestApplyClusterChangesPreIssuesTLSOnceOutsideReconcileMu(t *testing.T) {
 	_ = out
 	assert.Equal(t, int32(1), issuer.calls.Load(), "EnsureClusterTLSCerts must run once outside reconcileMu, never a second time inside ApplyPendingChanges")
 	assert.False(t, heldDuringIssue.Load(), "reconcileMu must never be held during ACME issuance")
+}
+
+func TestChainAndGatewayMutationsResolveDNSOutsideWithTopologyTx(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	reconcileMu := &sync.Mutex{}
+	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, reconcileMu)
+
+	var (
+		resolveCalls      atomic.Int32
+		topologyLockHeld  atomic.Bool
+		reconcileLockHeld atomic.Bool
+	)
+	checkLocksFree := func(rctx context.Context, _ string) ([]netip.Addr, error) {
+		resolveCalls.Add(1)
+		if reconcileMu.TryLock() {
+			reconcileMu.Unlock()
+		} else {
+			reconcileLockHeld.Store(true)
+		}
+		probeCtx, cancel := context.WithTimeout(rctx, time.Second)
+		defer cancel()
+		if err := st.WithTopologyTx(probeCtx, func(context.Context, *store.TopologyTx) error { return nil }); err != nil {
+			topologyLockHeld.Store(true)
+		}
+		return []netip.Addr{netip.MustParseAddr("203.0.113.55")}, nil
+	}
+
+	syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
+		Store:           st,
+		Box:             box,
+		ClientFactory:   factory,
+		DefaultProbeURL: "http://198.51.100.99/ip",
+		ResolveIPs:      checkLocksFree,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	gwSvc.Syncer = syncer
+	chSvc.Syncer = syncer
+	gwSvc.ResolveIPs = checkLocksFree
+
+	n1 := seedTestAdapterNode(t, st, box, "dns-lock-node-1", "127.0.0.1:19401", "198.51.100.61", "10.250.0.61")
+	n1.RealityMode = topology.RealityModeExternal
+	n1.RealitySNI = "ext-dest.example.com"
+	n1.RealityDest = "ext-dest.example.com:443"
+	require.NoError(t, st.UpdateNode(ctx, n1))
+
+	n2 := seedTestAdapterNode(t, st, box, "dns-lock-node-2", "127.0.0.1:19402", "198.51.100.62", "10.250.0.62")
+
+	gw, err := gwSvc.CreateGateway(ctx, "admin", "dns-lock-gw", "socks5://u1:p1@gw-lockfree.example.com:1080")
+	require.NoError(t, err)
+
+	// 1. CreateChain must resolve external REALITY dest & gateway DNS outside WithTopologyTx.
+	resolveCalls.Store(0)
+	ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "dns-lock-chain",
+		EntryPort:  8443,
+		EgressMode: topology.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+		},
+	})
+	require.NoError(t, err)
+	assert.Positive(t, resolveCalls.Load(), "CreateChain must invoke DNS/SSRF resolution")
+	assert.False(t, topologyLockHeld.Load(), "CreateChain must not hold WithTopologyTx advisory lock during DNS resolution")
+	assert.False(t, reconcileLockHeld.Load(), "CreateChain must not hold reconcileMu during DNS resolution")
+
+	// 2. UpdateChain must resolve DNS outside WithTopologyTx.
+	resolveCalls.Store(0)
+	_, err = chSvc.UpdateChain(ctx, "admin", &store.Chain{
+		ID:         ch.ID,
+		Name:       "dns-lock-chain-v2",
+		EntryPort:  8443,
+		EgressMode: topology.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
+		},
+	})
+	require.NoError(t, err)
+	assert.Positive(t, resolveCalls.Load(), "UpdateChain must invoke DNS/SSRF resolution")
+	assert.False(t, topologyLockHeld.Load(), "UpdateChain must not hold WithTopologyTx advisory lock during DNS resolution")
+	assert.False(t, reconcileLockHeld.Load(), "UpdateChain must not hold reconcileMu during DNS resolution")
+
+	// 3. UpdateGateway must resolve DNS outside WithTopologyTx.
+	resolveCalls.Store(0)
+	updatedRaw := "socks5://u2:p2@gw-lockfree-v2.example.com:1080"
+	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{
+		RawConfig: &updatedRaw,
+	})
+	require.NoError(t, err)
+	assert.Positive(t, resolveCalls.Load(), "UpdateGateway must invoke DNS/SSRF resolution")
+	assert.False(t, topologyLockHeld.Load(), "UpdateGateway must not hold WithTopologyTx advisory lock during DNS resolution")
+	assert.False(t, reconcileLockHeld.Load(), "UpdateGateway must not hold reconcileMu during DNS resolution")
+
+	// 4. DeleteChain must resolve DNS outside WithTopologyTx.
+	resolveCalls.Store(0)
+	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch.ID))
+	assert.Positive(t, resolveCalls.Load(), "DeleteChain must invoke DNS/SSRF resolution")
+	assert.False(t, topologyLockHeld.Load(), "DeleteChain must not hold WithTopologyTx advisory lock during DNS resolution")
+	assert.False(t, reconcileLockHeld.Load(), "DeleteChain must not hold reconcileMu during DNS resolution")
 }

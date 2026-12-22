@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestSingboxCoreConfigRealityValidationAndNormalization(t *testing.T) {
@@ -43,7 +43,7 @@ func TestSingboxCoreConfigRealityValidationAndNormalization(t *testing.T) {
 			]
 		}`)
 		require.NoError(t, err)
-		assert.Equal(t, xray.RealityModeSelfSteal, cfg.RealityMode)
+		assert.Equal(t, topology.RealityModeSelfSteal, cfg.RealityMode)
 		assert.Equal(t, "cdn.example.com", cfg.RealitySNI)
 		assert.Equal(t, 9443, cfg.CoverTLSPort)
 	})
@@ -57,7 +57,7 @@ func TestSingboxCoreConfigRealityValidationAndNormalization(t *testing.T) {
 			"transit_port": 8444
 		}`)
 		require.NoError(t, err)
-		assert.Equal(t, xray.RealityModeExternal, cfg.RealityMode)
+		assert.Equal(t, topology.RealityModeExternal, cfg.RealityMode)
 		assert.Equal(t, "cdn.example.com", cfg.RealitySNI)
 		assert.Equal(t, "cdn.example.com:443", cfg.RealityDest)
 		assert.Equal(t, 8444, cfg.CoverTLSPort)

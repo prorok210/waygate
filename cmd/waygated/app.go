@@ -221,6 +221,8 @@ type App struct {
 	sseHub             *server.SSEHub
 	connectedIPs       *server.ConnectedIPTracker
 	adminSrv           *server.Server
+	subProvidersMu     sync.Mutex
+	subProviders       []*clustersync.SubProvider
 
 	adminServer *http.Server
 	subServer   *http.Server
@@ -617,7 +619,14 @@ func (a *App) initSettingsAndTelegram(o *appOptions) error {
 
 func (a *App) initMetricsAndAlerts(notifier metrics.Notifier) error {
 	metricsAdapter := cluster.NewMetricsStore(a.store)
-	alertEngine, err := metrics.NewAlertEngine(metricsAdapter, notifier, metrics.WithClock(a.clock))
+	alertEngine, err := metrics.NewAlertEngine(
+		metricsAdapter,
+		notifier,
+		metrics.WithClock(a.clock),
+		metrics.WithOnNotifyError(func(notifyErr error) {
+			a.logger.Warn("alert notification error", "error", notifyErr.Error())
+		}),
+	)
 	if err != nil {
 		return fmt.Errorf("waygated: init alert engine: %w", err)
 	}
@@ -785,16 +794,17 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		ReconcileMu:          reconcileMu,
 		Nodes:                cluster.NewNodeController(a.syncer, reconcileMu),
 		Gateways: &chains.GatewayService{
-			Store:            a.store,
-			Cipher:           a.box,
-			Syncer:           a.syncer,
-			Audit:            a.authMgr.Audit(),
-			ResolveIPs:       resolveIPs,
-			DefaultProbeURL:  a.cfg.ProbeURL,
-			ProbeTimeout:     upstream.DefaultProbeTimeout,
-			Now:              a.clock,
-			ReconcileMu:      reconcileMu,
-			OnPendingChanged: a.publishClusterPending,
+			Store:             a.store,
+			Cipher:            a.box,
+			Syncer:            a.syncer,
+			Audit:             a.authMgr.Audit(),
+			ResolveIPs:        resolveIPs,
+			DefaultProbeURL:   a.cfg.ProbeURL,
+			ProbeTimeout:      upstream.DefaultProbeTimeout,
+			Now:               a.clock,
+			ReconcileMu:       reconcileMu,
+			OnPendingChanged:  a.publishClusterPending,
+			OnTopologyChanged: a.invalidateSubTopologyCache,
 		},
 		Chains:   a.newChainServiceAdapter(reconcileMu, resolveIPs),
 		Mirrors:  a.mirrorMgr,
@@ -831,6 +841,7 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		SSEHub:               a.sseHub,
 		ConnectedIPs:         a.connectedIPs,
 		LatestNodeSnapshot:   a.latestNodeSnapshot,
+		OnTopologyChanged:    a.invalidateSubTopologyCache,
 		Now:                  a.clock,
 	}
 }
@@ -842,7 +853,29 @@ func (a *App) latestNodeSnapshot(nodeID int64) (metrics.NodeSnapshot, bool) {
 	return a.collector.LatestSnapshot(nodeID)
 }
 
+func (a *App) registerSubProvider(sp *clustersync.SubProvider) {
+	if a == nil || sp == nil {
+		return
+	}
+	a.subProvidersMu.Lock()
+	a.subProviders = append(a.subProviders, sp)
+	a.subProvidersMu.Unlock()
+}
+
+func (a *App) invalidateSubTopologyCache() {
+	if a == nil {
+		return
+	}
+	a.subProvidersMu.Lock()
+	providers := append([]*clustersync.SubProvider(nil), a.subProviders...)
+	a.subProvidersMu.Unlock()
+	for _, sp := range providers {
+		sp.Invalidate()
+	}
+}
+
 func (a *App) publishClusterPending() {
+	a.invalidateSubTopologyCache()
 	if a == nil || a.sseHub == nil {
 		return
 	}
@@ -1083,7 +1116,7 @@ func (a *App) Close(ctx context.Context) error {
 		errs = append(errs, a.shutdownHTTPServers(ctx)...)
 		a.wg.Wait()
 	}
-	if err := a.closeResources(); err != nil {
+	if err := a.closeResources(ctx); err != nil {
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
@@ -1135,7 +1168,18 @@ func (a *App) shutdownHTTPServers(ctx context.Context) []error {
 	return errs
 }
 
-func (a *App) closeResources() error {
+func (a *App) closeResources(ctx context.Context) error {
+	if a.alertEngine != nil {
+		drainCtx := ctx
+		var drainCancel context.CancelFunc
+		if drainCtx == nil || drainCtx.Err() != nil {
+			drainCtx, drainCancel = context.WithTimeout(context.Background(), defaultShutdownTimeout)
+			defer drainCancel()
+		}
+		if err := a.alertEngine.Close(drainCtx); err != nil && a.logger != nil {
+			a.logger.Warn("alert engine notification drain interrupted", "error", err.Error())
+		}
+	}
 	if a.mirrorMgr != nil {
 		a.mirrorMgr.Close()
 	}
@@ -1275,6 +1319,7 @@ func (a *App) listMonitoredNodes(ctx context.Context) ([]ipmgmt.MonitoredNode, e
 }
 
 func (a *App) reconcileIPMonitorTargets(ctx context.Context) {
+	a.invalidateSubTopologyCache()
 	if a == nil || a.ipMonitor == nil {
 		return
 	}

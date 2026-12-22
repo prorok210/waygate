@@ -18,6 +18,7 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -137,7 +138,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 		CoreConfigJSON: `{"send_proxy_v2":true,"default_listen_port":443}`,
 		ConfigMode:     core.ConfigModeManaged,
 		PublicIPv4:     "198.51.100.50",
-		RealityMode:    xray.RealityModeSelfSteal,
+		RealityMode:    topology.RealityModeSelfSteal,
 		Enabled:        true,
 	}
 	require.NoError(t, st.CreateNode(ctx, haNode))
@@ -155,11 +156,11 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 	created, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "l4-chain",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID)},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(exitNode.ID), TransitFamily: xray.TransitFamilyWG0},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(exitNode.ID), TransitFamily: topology.TransitFamilyWG0},
 		},
 	})
 	require.NoError(t, err)
@@ -178,7 +179,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "ha-only-bad",
 		EntryPort:  8443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    false,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID)},
@@ -190,11 +191,11 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "xray-then-ha-bad",
 		EntryPort:  8444,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    false,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(exitNode.ID)},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID), TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID), TransitFamily: topology.TransitFamilyIPv4},
 		},
 	})
 	require.ErrorIs(t, err, store.ErrInvalidInput)
@@ -206,11 +207,11 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "proxy-mismatch-bad",
 		EntryPort:  9443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(haNode.ID)},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(mismatchExit.ID), TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(mismatchExit.ID), TransitFamily: topology.TransitFamilyIPv4},
 		},
 	})
 	require.ErrorIs(t, err, store.ErrInvalidInput)
@@ -272,11 +273,11 @@ func TestSettingsWiringToSubProviderAndClusterSyncer(t *testing.T) {
 		CoreConfigJSON:       "{}",
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.60",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "subnode.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: encPriv,
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
@@ -286,7 +287,7 @@ func TestSettingsWiringToSubProviderAndClusterSyncer(t *testing.T) {
 	ch := &store.Chain{
 		Name:       "sub-direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64PtrVal(n.ID)},
@@ -299,11 +300,11 @@ func TestSettingsWiringToSubProviderAndClusterSyncer(t *testing.T) {
 		SubToken:  "11111111-1111-4111-8111-111111111111",
 		VLESSUUID: "22222222-2222-4222-8222-222222222222",
 		XrayEmail: "bob/default",
-		Status:    xray.UserStatusActive,
+		Status:    topology.UserStatusActive,
 	}
 	require.NoError(t, st.CreateUserWithSubscription(ctx, &store.User{
 		Username: "bob",
-		Status:   xray.UserStatusActive,
+		Status:   topology.UserStatusActive,
 	}, subRec))
 	require.NoError(t, st.SetSubscriptionChains(ctx, subRec.ID, []store.SubscriptionChain{
 		{SubscriptionID: subRec.ID, ChainID: ch.ID, ClientUUID: subRec.VLESSUUID},

@@ -2365,7 +2365,11 @@ export type components = {
              *     ]
              */
             applied_nodes: number[];
+            /** @example [] */
+            failed_nodes?: number[];
             pending: components["schemas"]["ClusterPendingChangesResponse"];
+            /** @example [] */
+            skipped_nodes?: number[];
         };
         ClusterPendingChangesResponse: {
             /** @example 1 */
@@ -3732,6 +3736,8 @@ export type components = {
             last_xray_version: string;
             /** @example exit-1 */
             name: string;
+            /** @example  */
+            observed_config_hash?: string;
             /**
              * @description Optional public DNS hostname used as the subscription endpoint host instead of raw IP addresses when set.
              * @example exit.example.com
@@ -4072,6 +4078,7 @@ export type components = {
             /** Format: date-time */
             last_seen_at: string | null;
             last_xray_version: string;
+            observed_config_hash?: string;
             xray_up: boolean;
         };
         NotifyTestResponse: {

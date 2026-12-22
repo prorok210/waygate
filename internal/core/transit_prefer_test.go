@@ -7,12 +7,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
 	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestHAProxyDriverPreferBackupFailoverRendering(t *testing.T) {
@@ -23,21 +22,21 @@ func TestHAProxyDriverPreferBackupFailoverRendering(t *testing.T) {
 	xr2 := testXrayNode(t, 3, "xr-de", "203.0.113.30", "2001:db8::30", "10.250.0.3")
 	xr2.CoreConfigJSON = `{"sockopt":{"accept_proxy_protocol":true}}`
 
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{ha, xr1, xr2},
-		Chains: []xray.ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{ha, xr1, xr2},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 1, Name: "c-v6-pref", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
-				Hops: []xray.ChainHopConfig{
+				ID: 1, Name: "c-v6-pref", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: ha.ID},
-					{HopOrder: 1, NodeID: xr1.ID, TransitFamily: xray.TransitFamilyIPv6Prefer},
+					{HopOrder: 1, NodeID: xr1.ID, TransitFamily: topology.TransitFamilyIPv6Prefer},
 				},
 			},
 			{
-				ID: 2, Name: "c-v4-pref", EntryPort: 8443, EgressMode: xray.ChainModeDirect, Enabled: true,
-				Hops: []xray.ChainHopConfig{
+				ID: 2, Name: "c-v4-pref", EntryPort: 8443, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: ha.ID},
-					{HopOrder: 1, NodeID: xr2.ID, TransitFamily: xray.TransitFamilyIPv4Prefer},
+					{HopOrder: 1, NodeID: xr2.ID, TransitFamily: topology.TransitFamilyIPv4Prefer},
 				},
 			},
 		},
@@ -55,7 +54,7 @@ func TestHAProxyDriverPreferBackupFailoverRendering(t *testing.T) {
 	haTmpl.ConfigMode = core.ConfigModeTemplate
 	haTmpl.ConfigTemplate = `{"retries":4,"option_redispatch":true}`
 	resTmpl, err := drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{haTmpl, xr1}, Chains: state.Chains[:1]},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{haTmpl, xr1}, Chains: state.Chains[:1]},
 		NodeName: haTmpl.Name,
 	})
 	require.NoError(t, err)
@@ -72,13 +71,13 @@ func TestXrayDriverTemplatePreservesPreferBalancersAndObservatory(t *testing.T) 
 	exit := testXrayNode(t, 2, "xr-exit", "198.51.100.20", "2001:db8::20", "")
 
 	res, err := drv.Render(core.RenderContext{
-		State: xray.ClusterState{
-			Nodes: []xray.NodeConfig{entry, exit},
-			Chains: []xray.ChainConfig{{
-				ID: 7, Name: "pref-tmpl", EgressMode: xray.ChainModeDirect, Enabled: true,
-				Hops: []xray.ChainHopConfig{
+		State: topology.ClusterState{
+			Nodes: []topology.NodeConfig{entry, exit},
+			Chains: []topology.ChainConfig{{
+				ID: 7, Name: "pref-tmpl", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: entry.ID},
-					{HopOrder: 1, NodeID: exit.ID, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+					{HopOrder: 1, NodeID: exit.ID, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 				},
 			}},
 		},
@@ -122,13 +121,13 @@ func TestXrayDriverTemplatePreservesPreferBalancersAndObservatory(t *testing.T) 
 			badEntry := entry
 			badEntry.ConfigTemplate = tc.tmpl
 			_, renderErr := drv.Render(core.RenderContext{
-				State: xray.ClusterState{
-					Nodes: []xray.NodeConfig{badEntry, exit},
-					Chains: []xray.ChainConfig{{
-						ID: 7, Name: "pref-tmpl", EgressMode: xray.ChainModeDirect, Enabled: true,
-						Hops: []xray.ChainHopConfig{
+				State: topology.ClusterState{
+					Nodes: []topology.NodeConfig{badEntry, exit},
+					Chains: []topology.ChainConfig{{
+						ID: 7, Name: "pref-tmpl", EgressMode: topology.ChainModeDirect, Enabled: true,
+						Hops: []topology.ChainHopConfig{
 							{HopOrder: 0, NodeID: badEntry.ID},
-							{HopOrder: 1, NodeID: exit.ID, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+							{HopOrder: 1, NodeID: exit.ID, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 						},
 					}},
 				},
@@ -139,20 +138,20 @@ func TestXrayDriverTemplatePreservesPreferBalancersAndObservatory(t *testing.T) 
 	}
 }
 
-func TestResolveChainGraphRejectsPreferWithoutDualStack(t *testing.T) {
+func TestCompileClusterRejectsPreferWithoutDualStack(t *testing.T) {
 	ha := testHAProxyNode(1, "ha-ru", "192.0.2.10", "", "", "")
 	xr := testXrayNode(t, 2, "xr-nl", "198.51.100.20", "2001:db8::20", "")
 
-	_, err := core.ResolveChainGraph(core.DefaultRegistry(), xray.ClusterState{
-		Nodes: []xray.NodeConfig{ha, xr},
-		Chains: []xray.ChainConfig{{
-			ID: 1, Name: "bad-pref", EgressMode: xray.ChainModeDirect, Enabled: true,
-			Hops: []xray.ChainHopConfig{
+	_, err := core.CompileCluster(core.DefaultRegistry(), topology.ClusterState{
+		Nodes: []topology.NodeConfig{ha, xr},
+		Chains: []topology.ChainConfig{{
+			ID: 1, Name: "bad-pref", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
 				{HopOrder: 0, NodeID: ha.ID},
-				{HopOrder: 1, NodeID: xr.ID, TransitFamily: xray.TransitFamilyIPv6Prefer},
+				{HopOrder: 1, NodeID: xr.ID, TransitFamily: topology.TransitFamilyIPv6Prefer},
 			},
 		}},
-	})
+	}, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "public_ipv6")
 }

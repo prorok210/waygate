@@ -436,7 +436,10 @@ func (s *Store) ListNodes(ctx context.Context, filter NodeFilter) ([]Node, error
 	return out, nil
 }
 
-// UpdateNode updates mutable configuration fields of an existing node.
+// UpdateNode updates mutable administrative specification fields of an existing node
+// without touching concurrent agent runtime telemetry columns (last_seen_at, core_running,
+// installed_cores_json, observed_config_hash, last_config_hash, last_structural_hash,
+// last_core_version, last_error, traffic_stats_mode, agent_version).
 func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 	if n == nil || n.ID <= 0 {
 		return fmt.Errorf("%w: node id is required", ErrInvalidInput)
@@ -445,7 +448,6 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		return err
 	}
 	n.UpdatedAt = nowUTC()
-	n.LastSeenAt = utcPtrTime(n.LastSeenAt)
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -467,28 +469,24 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			name = $1, connection_mode = $2, agent_id = $3, agent_addr = $4, public_ipv4 = $5, public_ipv6 = $6, public_domain = $7,
 			publish_ipv6 = $8, wg_ip = $9,
 			core_type = $10, core_config_json = $11::jsonb, config_mode = $12, config_template_enc = $13,
-			agent_version = $14, installed_cores_json = $15::jsonb, core_running = $16, traffic_stats_mode = $17,
-			reality_mode = $18, reality_sni = $19, reality_dest = $20, cover_tls_port = $21,
-			exit_sni_mux = $22, direct_port = $23, transit_port = $24,
-			client_transport = $25, transit_transport = $26,
-			reality_private_key_enc = $27, reality_public_key = $28, reality_short_id = $29,
-			host_label_base = $30,
-			dns_provider_id = $31, dns_provider_meta_json = $32::jsonb,
-			enabled = $33, last_seen_at = $34, last_core_version = $35,
-			last_config_hash = $36, observed_config_hash = $37, last_structural_hash = $38, last_error = $39, updated_at = $40
-		WHERE id = $41`,
+			reality_mode = $14, reality_sni = $15, reality_dest = $16, cover_tls_port = $17,
+			exit_sni_mux = $18, direct_port = $19, transit_port = $20,
+			client_transport = $21, transit_transport = $22,
+			reality_private_key_enc = $23, reality_public_key = $24, reality_short_id = $25,
+			host_label_base = $26,
+			dns_provider_id = $27, dns_provider_meta_json = $28::jsonb,
+			enabled = $29, updated_at = $30
+		WHERE id = $31`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.PublishIPv6, n.WGIP,
 		n.CoreType, n.CoreConfigJSON, n.ConfigMode, n.ConfigTemplateEnc,
-		n.AgentVersion, n.InstalledCoresJSON, n.CoreRunning, n.TrafficStatsMode,
 		n.RealityMode, n.RealitySNI, n.RealityDest, n.CoverTLSPort,
 		n.ExitSNIMux, n.DirectPort, n.TransitPort,
 		n.ClientTransport, n.TransitTransport,
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase,
 		n.DNSProviderID, n.DNSProviderMetaJSON,
-		n.Enabled, n.LastSeenAt, n.LastCoreVersion,
-		n.LastConfigHash, n.ObservedConfigHash, n.LastStructuralHash, n.LastError, n.UpdatedAt, n.ID,
+		n.Enabled, n.UpdatedAt, n.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update node", err)

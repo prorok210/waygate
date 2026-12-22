@@ -124,8 +124,9 @@ type rawSockoptHints struct {
 }
 
 type rawHAProxyHints struct {
-	DefaultListenPort int   `json:"default_listen_port"`
-	SendProxyV2       *bool `json:"send_proxy_v2"`
+	DefaultListenPort int    `json:"default_listen_port"`
+	SendProxyV2       *bool  `json:"send_proxy_v2"`
+	SNIRoutingMode    string `json:"sni_routing_mode"`
 }
 
 type ParsedXHTTPDownload struct {
@@ -185,6 +186,10 @@ type NodeHints struct {
 	TransitInbounds         []ParsedTransitInbound
 	HADefaultPort           int
 	HASendProxyV2           bool
+	HASNIRoutingMode        string
+	ExitSNIMux              *bool
+	DirectPort              int
+	RealitySNI              string
 	TransitPort             int
 	TransitTransport        string
 	TransitSecurityMode     string
@@ -223,6 +228,7 @@ func ParseNodeCoreHints(n NodeConfig) (NodeHints, error) {
 		SecurityMode:          SecurityModeReality,
 		TransitSecurityMode:   SecurityModeReality,
 		HADefaultPort:         DefaultPublicPort,
+		HASNIRoutingMode:      SNIRoutingAuto,
 		PrimaryInboundEnabled: true,
 	}
 	if ct == CoreTypeNone {
@@ -268,12 +274,50 @@ func parseHAProxyCoreHints(raw, nodeName string, hints NodeHints) (NodeHints, er
 	if ha.SendProxyV2 != nil {
 		hints.HASendProxyV2 = *ha.SendProxyV2
 	}
+	switch strings.ToLower(strings.TrimSpace(ha.SNIRoutingMode)) {
+	case "", SNIRoutingAuto:
+		hints.HASNIRoutingMode = SNIRoutingAuto
+	case SNIRoutingAlways:
+		hints.HASNIRoutingMode = SNIRoutingAlways
+	case SNIRoutingOff:
+		hints.HASNIRoutingMode = SNIRoutingOff
+	default:
+		return NodeHints{}, fmt.Errorf("xray: node %q unsupported sni_routing_mode %q", nodeName, ha.SNIRoutingMode)
+	}
 	return hints, nil
 }
 
-func applyXrayCoreHints(hints *NodeHints, xh rawXrayCoreHints, nodeName string) error {
+func applyXrayCoreEntryAndShortIDHints(hints *NodeHints, xh rawXrayCoreHints, nodeName string) error {
 	if xh.PrimaryInboundEnabled != nil {
 		hints.PrimaryInboundEnabled = *xh.PrimaryInboundEnabled
+	}
+	if xh.ExitSNIMux != nil {
+		v := *xh.ExitSNIMux
+		hints.ExitSNIMux = &v
+	}
+	if xh.DirectPort != 0 {
+		if err := ValidateExplicitPort(xh.DirectPort, "direct_port"); err != nil {
+			return fmt.Errorf("xray: node %q: %w", nodeName, err)
+		}
+		hints.DirectPort = xh.DirectPort
+	}
+	if sni := strings.TrimSpace(xh.RealitySNI); sni != "" {
+		hints.RealitySNI = sni
+	}
+	for _, sid := range xh.ShortIDs {
+		if err := ValidateShortID(sid); err != nil {
+			return fmt.Errorf("xray: node %q: %w", nodeName, err)
+		}
+	}
+	if len(xh.ShortIDs) > 0 {
+		hints.ShortIDs = append([]string(nil), xh.ShortIDs...)
+	}
+	return nil
+}
+
+func applyXrayCoreHints(hints *NodeHints, xh rawXrayCoreHints, nodeName string) error {
+	if err := applyXrayCoreEntryAndShortIDHints(hints, xh, nodeName); err != nil {
+		return err
 	}
 	if xh.ClientTransport != "" {
 		ct, err := NormalizeCoreClientTransport(xh.ClientTransport)
@@ -284,14 +328,6 @@ func applyXrayCoreHints(hints *NodeHints, xh rawXrayCoreHints, nodeName string) 
 	}
 	if err := applyXrayCoreTransitHints(hints, xh, nodeName); err != nil {
 		return err
-	}
-	for _, sid := range xh.ShortIDs {
-		if err := ValidateShortID(sid); err != nil {
-			return fmt.Errorf("xray: node %q: %w", nodeName, err)
-		}
-	}
-	if len(xh.ShortIDs) > 0 {
-		hints.ShortIDs = append([]string(nil), xh.ShortIDs...)
 	}
 	if err := applyXrayCoreSecurityHints(hints, xh, nodeName); err != nil {
 		return err

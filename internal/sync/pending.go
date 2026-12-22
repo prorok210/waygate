@@ -2,11 +2,13 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 const (
@@ -47,6 +49,8 @@ type ClusterPendingChanges struct {
 type ClusterApplyResult struct {
 	AppliedNodes []int64                `json:"applied_nodes"`
 	AppliedCount int                    `json:"applied_count"`
+	FailedNodes  []int64                `json:"failed_nodes"`
+	SkippedNodes []int64                `json:"skipped_nodes"`
 	Pending      *ClusterPendingChanges `json:"pending"`
 }
 
@@ -75,13 +79,60 @@ func (s *ClusterSyncer) ValidateCluster(ctx context.Context) error {
 // a pre-loaded (optionally candidate-mutated) ClusterSnapshot without writing to PostgreSQL,
 // pushing to agents, or holding syncMu.
 func (s *ClusterSyncer) ValidateClusterSnapshot(ctx context.Context, snap *store.ClusterSnapshot) error {
+	return s.validateClusterSnapshot(ctx, snap, false)
+}
+
+// ValidateClusterSnapshotInTx runs pure in-memory dry-run compilation and validation against
+// a candidate ClusterSnapshot inside a database transaction without blocking on external DNS
+// lookups. Callers should run PrevalidateClusterSnapshotDNS before opening WithTopologyTx so
+// external REALITY destinations and gateway hostnames are freshly resolved and cached.
+func (s *ClusterSyncer) ValidateClusterSnapshotInTx(ctx context.Context, snap *store.ClusterSnapshot) error {
+	return s.validateClusterSnapshot(ctx, snap, true)
+}
+
+// PrevalidateClusterSnapshotDNS resolves and SSRF-validates external REALITY destinations
+// and enabled-chain external gateway hostnames outside any database transaction or advisory
+// lock, warming the syncer DNS cache for a subsequent ValidateClusterSnapshotInTx call.
+func (s *ClusterSyncer) PrevalidateClusterSnapshotDNS(ctx context.Context, snap *store.ClusterSnapshot) error {
 	if s == nil || s.box == nil {
 		return fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	loaded, err := s.buildLoadedClusterFromSnapshot(ctx, snap, loadClusterOpts{decryptSecrets: true})
+	if snap == nil {
+		return fmt.Errorf("%w: cluster snapshot is required", ErrInvalidConfig)
+	}
+	if s.resolveIPs == nil {
+		return nil
+	}
+	nodeConfigs, _, err := s.buildClusterNodeConfigsWithOpts(snap.Nodes, true, 0, false)
+	if err != nil {
+		return err
+	}
+	clusterIPs := topology.CollectClusterIPs(nodeConfigs)
+	if err := s.validateExternalRealityDests(ctx, nodeConfigs, clusterIPs, 0, false); err != nil {
+		return err
+	}
+	if len(snap.Chains) > 0 {
+		if _, err := s.buildClusterChainConfigs(ctx, snap.Chains, snap.Gateways, clusterIPs, true, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *ClusterSyncer) validateClusterSnapshot(ctx context.Context, snap *store.ClusterSnapshot, nonBlockingDNS bool) error {
+	if s == nil || s.box == nil {
+		return fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	loaded, err := s.buildLoadedClusterFromSnapshot(ctx, snap, loadClusterOpts{
+		decryptSecrets: true,
+		nonBlockingDNS: nonBlockingDNS,
+	})
 	if err != nil {
 		return err
 	}
@@ -146,20 +197,26 @@ func (s *ClusterSyncer) applyPendingChanges(ctx context.Context, preIssueTLS boo
 		return nil, s.failReconcile(ctx, err)
 	}
 
-	appliedIDs, err := s.applyPendingTopoNodesLocked(ctx, loaded)
-	if err != nil {
-		return nil, s.failReconcile(ctx, err)
+	report, pushErr := s.applyPendingTopoNodesLocked(ctx, loaded)
+	if report == nil {
+		report = &ClusterApplyResult{
+			AppliedNodes: []int64{},
+			FailedNodes:  []int64{},
+			SkippedNodes: []int64{},
+		}
 	}
 
 	pending, perr := s.computePendingChanges(ctx, true)
-	if perr != nil {
-		return nil, s.failReconcile(ctx, perr)
+	if perr == nil {
+		report.Pending = pending
 	}
-	return &ClusterApplyResult{
-		AppliedNodes: appliedIDs,
-		AppliedCount: len(appliedIDs),
-		Pending:      pending,
-	}, nil
+	if pushErr != nil {
+		return report, s.failApplyReconcile(ctx, pushErr)
+	}
+	if perr != nil {
+		return report, s.failReconcile(ctx, perr)
+	}
+	return report, nil
 }
 
 func (s *ClusterSyncer) checkApplyContext(ctx context.Context) error {
@@ -181,28 +238,47 @@ func (s *ClusterSyncer) failReconcile(ctx context.Context, err error) error {
 	return recErr
 }
 
-func (s *ClusterSyncer) applyPendingTopoNodesLocked(ctx context.Context, loaded *loadedCluster) ([]int64, error) {
+func (s *ClusterSyncer) failApplyReconcile(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	var recErr *ReconcileError
+	if errors.As(err, &recErr) && recErr != nil {
+		s.logReconcileError(ctx, recErr)
+		return err
+	}
+	return s.failReconcile(ctx, err)
+}
+
+func (s *ClusterSyncer) applyPendingTopoNodesLocked(ctx context.Context, loaded *loadedCluster) (*ClusterApplyResult, error) {
 	waves := filterTopoWaves(
 		collectEnabledTopoWaves(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains),
 		func(n store.Node) bool { return !isUnconfiguredInitialCoreSwitchNode(n) },
 	)
-	appliedIDs := []int64{}
+	result := &ClusterApplyResult{
+		AppliedNodes: []int64{},
+		FailedNodes:  []int64{},
+		SkippedNodes: []int64{},
+	}
 	if len(waves) == 0 {
-		return appliedIDs, nil
+		return result, nil
 	}
 	rendered, rerr := s.renderGraphNodes(loaded, flattenTopoWaves(waves))
 	if rerr != nil {
-		return nil, rerr
+		return result, rerr
 	}
+	pendingByID := make(map[int64]bool, len(rendered))
 	for _, item := range rendered {
 		if s.isRenderedNodePending(item) {
-			appliedIDs = append(appliedIDs, item.node.ID)
+			pendingByID[item.node.ID] = true
 		}
 	}
-	if perr := s.pushTopoWaves(ctx, loaded, indexRenderedByNodeID(rendered), waves); perr != nil {
-		return nil, perr
-	}
-	return appliedIDs, nil
+	outcome := s.pushTopoWavesDetailed(ctx, loaded, indexRenderedByNodeID(rendered), waves, pendingByID)
+	result.AppliedNodes = outcome.appliedNodes
+	result.AppliedCount = len(outcome.appliedNodes)
+	result.FailedNodes = outcome.failedNodes
+	result.SkippedNodes = outcome.skippedNodes
+	return result, outcome.err
 }
 
 func (s *ClusterSyncer) computePendingChanges(ctx context.Context, nonBlockingDNS bool) (*ClusterPendingChanges, error) {
@@ -268,29 +344,46 @@ func isUnconfiguredInitialCoreSwitchNode(n store.Node) bool {
 		nodeRequiresRealityPrivateKeyForCore(coreType, n.CoreConfigJSON)
 }
 
-func (s *ClusterSyncer) isRenderedNodePending(item renderedNodeConfig) bool {
-	prev, hasApplied := s.getAppliedConfig(item.node.ID)
-	hasBaseline := hasApplied && prev.agentAddr == nodeEndpointKey(item.node)
-	if hasBaseline {
-		if hashMatchesItem(prev.fullHash, item) {
-			return false
-		}
-		if item.caps.SupportsLiveUserSync && item.structuralHash != "" && strings.EqualFold(prev.structuralHash, item.structuralHash) {
-			return false
-		}
-		return true
-	}
-
-	persistedHash := strings.TrimSpace(item.node.LastConfigHash)
-	if persistedHash != "" && hashMatchesItem(persistedHash, item) {
+func observedDiskHashDrifted(item renderedNodeConfig, baselineHash string) bool {
+	obs := strings.TrimSpace(item.node.ObservedConfigHash)
+	if obs == "" {
 		return false
 	}
-	persistedStruct := strings.TrimSpace(item.node.LastStructuralHash)
-	if persistedHash != "" && persistedStruct != "" && item.caps.SupportsLiveUserSync &&
-		item.structuralHash != "" && strings.EqualFold(persistedStruct, item.structuralHash) {
+	if hashMatchesItem(obs, item) {
+		return false
+	}
+	if baselineHash != "" && strings.EqualFold(obs, strings.TrimSpace(baselineHash)) {
 		return false
 	}
 	return true
+}
+
+func (s *ClusterSyncer) isRenderedNodePending(item renderedNodeConfig) bool {
+	if prev, hasApplied := s.getAppliedConfig(item.node.ID); hasApplied && prev.agentAddr == nodeEndpointKey(item.node) {
+		return isNodePendingAgainstBaseline(item, prev.fullHash, prev.structuralHash, true)
+	}
+	return isNodePendingAgainstBaseline(
+		item,
+		strings.TrimSpace(item.node.LastConfigHash),
+		strings.TrimSpace(item.node.LastStructuralHash),
+		false,
+	)
+}
+
+func isNodePendingAgainstBaseline(item renderedNodeConfig, fullHash, structuralHash string, fromMemory bool) bool {
+	if observedDiskHashDrifted(item, fullHash) {
+		return true
+	}
+	if fullHash != "" && hashMatchesItem(fullHash, item) {
+		return false
+	}
+	if !item.caps.SupportsLiveUserSync || item.structuralHash == "" {
+		return true
+	}
+	if !fromMemory && (fullHash == "" || structuralHash == "") {
+		return true
+	}
+	return !strings.EqualFold(structuralHash, item.structuralHash)
 }
 
 func buildPendingNodeChange(item renderedNodeConfig) PendingNodeChange {

@@ -9,16 +9,16 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestSingboxManagedACMETLSValidationAndSpecs(t *testing.T) {
-	node := xray.NodeConfig{
+	node := topology.NodeConfig{
 		ID:           1,
 		Name:         "sb-acme-01",
 		PublicIPv4:   "192.0.2.10",
 		PublicDomain: "Edge.Example.COM",
-		CoreType:     xray.CoreTypeSingbox,
+		CoreType:     topology.CoreTypeSingbox,
 		CoreConfigJSON: `{
 			"client_inbounds": [
 				{
@@ -73,26 +73,26 @@ func TestSingboxManagedACMETLSValidationAndSpecs(t *testing.T) {
 		Enabled: true,
 	}
 
-	specs, err := xray.ExtractNodeManagedTLSSpecs(node)
+	specs, err := topology.ExtractNodeManagedTLSSpecs(node)
 	require.NoError(t, err)
 	require.Len(t, specs, 3)
-	assert.Equal(t, xray.ManagedTLSSpec{Domain: "edge.example.com", ChallengeType: xray.TLSACMEChallengeDNS01}, specs[0])
-	assert.Equal(t, xray.ManagedTLSSpec{Domain: "any.example.com", ChallengeType: xray.TLSACMEChallengeTLSALPN01}, specs[1])
-	assert.Equal(t, xray.ManagedTLSSpec{Domain: "ws.example.com", ChallengeType: xray.TLSACMEChallengeDNS01}, specs[2])
+	assert.Equal(t, topology.ManagedTLSSpec{Domain: "edge.example.com", ChallengeType: topology.TLSACMEChallengeDNS01}, specs[0])
+	assert.Equal(t, topology.ManagedTLSSpec{Domain: "any.example.com", ChallengeType: topology.TLSACMEChallengeTLSALPN01}, specs[1])
+	assert.Equal(t, topology.ManagedTLSSpec{Domain: "ws.example.com", ChallengeType: topology.TLSACMEChallengeDNS01}, specs[2])
 
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{node},
-		Chains: []xray.ChainConfig{
-			{ID: 1, Name: "c1", ClientInboundTag: "hy2-main", EgressMode: xray.ChainModeDirect, Enabled: true, Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-			{ID: 2, Name: "c2", ClientInboundTag: "anytls-tcp", EgressMode: xray.ChainModeDirect, Enabled: true, Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-			{ID: 3, Name: "c3", ClientInboundTag: "vless-tls", EgressMode: xray.ChainModeDirect, Enabled: true, Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-			{ID: 4, Name: "c4", ClientInboundTag: "custom-hy2", EgressMode: xray.ChainModeDirect, Enabled: true, Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{node},
+		Chains: []topology.ChainConfig{
+			{ID: 1, Name: "c1", ClientInboundTag: "hy2-main", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+			{ID: 2, Name: "c2", ClientInboundTag: "anytls-tcp", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+			{ID: 3, Name: "c3", ClientInboundTag: "vless-tls", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+			{ID: 4, Name: "c4", ClientInboundTag: "custom-hy2", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 		},
-		Bindings: []xray.SubscriptionBinding{
-			{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 1, ClientUUID: "11111111-1111-1111-1111-111111111111", Status: xray.UserStatusActive, Enabled: true},
-			{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 2, ClientUUID: "22222222-2222-2222-2222-222222222222", Status: xray.UserStatusActive, Enabled: true},
-			{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 3, ClientUUID: "33333333-3333-3333-3333-333333333333", Status: xray.UserStatusActive, Enabled: true},
-			{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 4, ClientUUID: "44444444-4444-4444-4444-444444444444", Status: xray.UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 1, ClientUUID: "11111111-1111-1111-1111-111111111111", Status: topology.UserStatusActive, Enabled: true},
+			{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 2, ClientUUID: "22222222-2222-2222-2222-222222222222", Status: topology.UserStatusActive, Enabled: true},
+			{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 3, ClientUUID: "33333333-3333-3333-3333-333333333333", Status: topology.UserStatusActive, Enabled: true},
+			{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 4, ClientUUID: "44444444-4444-4444-4444-444444444444", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
@@ -102,14 +102,14 @@ func TestSingboxManagedACMETLSValidationAndSpecs(t *testing.T) {
 	for _, grp := range plan.ClientGroups {
 		byTag[grp.Inbound.Tag] = grp.Inbound
 	}
-	assert.Equal(t, xray.TLSCertSourceManagedACME, byTag["hy2-main"].TLSCertSource)
-	assert.Equal(t, xray.TLSACMEChallengeDNS01, byTag["hy2-main"].TLSACMEChallenge)
+	assert.Equal(t, topology.TLSCertSourceManagedACME, byTag["hy2-main"].TLSCertSource)
+	assert.Equal(t, topology.TLSACMEChallengeDNS01, byTag["hy2-main"].TLSACMEChallenge)
 	assert.Equal(t, proto.DefaultTLSCertsDir+"/edge.example.com.crt", byTag["hy2-main"].TLSCertFile)
 	assert.Equal(t, proto.DefaultTLSCertsDir+"/edge.example.com.key", byTag["hy2-main"].TLSKeyFile)
 	assert.Equal(t, "edge.example.com", byTag["hy2-main"].TLSSNI)
 
 	assert.Equal(t, proto.DefaultTLSCertsDir+"/any.example.com.crt", byTag["anytls-tcp"].TLSCertFile)
-	assert.Equal(t, xray.TLSACMEChallengeTLSALPN01, byTag["anytls-tcp"].TLSACMEChallenge)
+	assert.Equal(t, topology.TLSACMEChallengeTLSALPN01, byTag["anytls-tcp"].TLSACMEChallenge)
 	assert.Equal(t, proto.DefaultTLSCertsDir+"/ws.example.com.crt", byTag["vless-tls"].TLSCertFile)
 	assert.Equal(t, "/etc/sing-box/custom.crt", byTag["custom-hy2"].TLSCertFile)
 	assert.Empty(t, byTag["custom-hy2"].TLSCertSource)
@@ -159,21 +159,21 @@ func TestSingboxManagedACMETLSFailClosedAndLegacyCompat(t *testing.T) {
 	}
 
 	// Missing both tls_sni and public_domain fails ExtractNodeManagedTLSSpecs.
-	_, err = xray.ExtractNodeManagedTLSSpecs(xray.NodeConfig{
+	_, err = topology.ExtractNodeManagedTLSSpecs(topology.NodeConfig{
 		ID:             1,
 		Name:           "sb-nodomain",
-		CoreType:       xray.CoreTypeSingbox,
+		CoreType:       topology.CoreTypeSingbox,
 		CoreConfigJSON: `{"client_inbounds":[{"tag":"hy2","protocol":"hysteria2","port":443,"tls_cert_source":"managed_acme"}]}`,
 		Enabled:        true,
 	})
 	require.Error(t, err)
 
 	// IP literal public_domain with empty tls_sni fails ExtractNodeManagedTLSSpecs.
-	_, err = xray.ExtractNodeManagedTLSSpecs(xray.NodeConfig{
+	_, err = topology.ExtractNodeManagedTLSSpecs(topology.NodeConfig{
 		ID:             2,
 		Name:           "sb-ipdomain",
 		PublicDomain:   "192.0.2.10",
-		CoreType:       xray.CoreTypeSingbox,
+		CoreType:       topology.CoreTypeSingbox,
 		CoreConfigJSON: `{"client_inbounds":[{"tag":"tuic","protocol":"tuic","port":8443,"tls_cert_source":"managed_acme"}]}`,
 		Enabled:        true,
 	})

@@ -12,6 +12,7 @@ import (
 	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestHAProxyRawAllowlistBlocksExploitsAndAllowsValidTCP(t *testing.T) {
@@ -161,9 +162,9 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 	require.NoError(t, drv.ValidateWireConfig([]byte(validBurstRaw)))
 
 	// Template mode rejects burstObservatory SSRF, PKI certFile, log path clobber, and spoofed transit-wg on 0.0.0.0.
-	baseNode := xray.NodeConfig{
+	baseNode := topology.NodeConfig{
 		ID: 1, Name: "xr-hard", PublicIPv4: "198.51.100.5", WGIP: "10.250.0.5",
-		RealityMode: xray.RealityModeSelfSteal, RealitySNI: "hard.example.com", CoverTLSPort: 9443,
+		RealityMode: topology.RealityModeSelfSteal, RealitySNI: "hard.example.com", CoverTLSPort: 9443,
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 		CoreType: core.CoreTypeXray, ConfigMode: core.ConfigModeTemplate, Enabled: true,
 	}
@@ -178,7 +179,7 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 		n := baseNode
 		n.ConfigTemplate = tmpl
 		_, rerr := drv.Render(core.RenderContext{
-			State:    xray.ClusterState{Nodes: []xray.NodeConfig{n}},
+			State:    topology.ClusterState{Nodes: []topology.NodeConfig{n}},
 			NodeName: n.Name,
 		})
 		require.ErrorIs(t, rerr, core.ErrInvalidTemplate, "template %s should fail", tmpl)
@@ -186,27 +187,27 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 
 	// RFC 6598 CGNAT (100.64.0.0/10) wg_ip transit-wg inbound MUST stay valid in Xray template mode
 	// while raw mode continues rejecting plaintext transit-wg.
-	cgnatEntry := xray.NodeConfig{
+	cgnatEntry := topology.NodeConfig{
 		ID: 10, Name: "xr-cgnat-entry", PublicIPv4: "198.51.100.10", WGIP: "100.64.0.10",
-		RealityMode: xray.RealityModeSelfSteal, RealitySNI: "entry.example.com", CoverTLSPort: 9443,
+		RealityMode: topology.RealityModeSelfSteal, RealitySNI: "entry.example.com", CoverTLSPort: 9443,
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 		CoreType: core.CoreTypeXray, ConfigMode: core.ConfigModeManaged, Enabled: true,
 	}
-	cgnatExit := xray.NodeConfig{
+	cgnatExit := topology.NodeConfig{
 		ID: 11, Name: "xr-cgnat-exit", PublicIPv4: "198.51.100.11", WGIP: "100.64.0.11",
-		RealityMode: xray.RealityModeSelfSteal, RealitySNI: "exit.example.com", CoverTLSPort: 9443,
+		RealityMode: topology.RealityModeSelfSteal, RealitySNI: "exit.example.com", CoverTLSPort: 9443,
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 		CoreType: core.CoreTypeXray, ConfigMode: core.ConfigModeManaged, Enabled: true,
 	}
-	cgnatChain := xray.ChainConfig{
+	cgnatChain := topology.ChainConfig{
 		ID: 1, Name: "cgnat-wg-chain", Enabled: true, EgressMode: "direct",
-		Hops: []xray.ChainHopConfig{
+		Hops: []topology.ChainHopConfig{
 			{HopOrder: 0, Kind: "node", NodeID: cgnatEntry.ID},
 			{HopOrder: 1, Kind: "node", NodeID: cgnatExit.ID, TransitFamily: "wg0", TransitUUID: "11111111-1111-4111-8111-111111111111"},
 		},
 	}
 	managedRes, err := drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{cgnatEntry, cgnatExit}, Chains: []xray.ChainConfig{cgnatChain}},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{cgnatEntry, cgnatExit}, Chains: []topology.ChainConfig{cgnatChain}},
 		NodeName: cgnatExit.Name,
 	})
 	require.NoError(t, err)
@@ -214,7 +215,7 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 	cgnatExitTmpl.ConfigMode = core.ConfigModeTemplate
 	cgnatExitTmpl.ConfigTemplate = string(managedRes.WireConfig)
 	_, err = drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{cgnatEntry, cgnatExitTmpl}, Chains: []xray.ChainConfig{cgnatChain}},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{cgnatEntry, cgnatExitTmpl}, Chains: []topology.ChainConfig{cgnatChain}},
 		NodeName: cgnatExitTmpl.Name,
 	})
 	require.NoError(t, err, "CGNAT 100.64.0.11 managed transit-wg must remain valid in Xray template mode")
@@ -302,7 +303,7 @@ func TestValidateLocalFilePathBlocksWaygatePKIAndAllowsManagedACME(t *testing.T)
 		"/etc/shadow",
 		"/root/.ssh/id_rsa",
 	} {
-		require.Error(t, xray.ValidateLocalFilePath(blocked, "tls_key_file"), "path %q must be blocked", blocked)
+		require.Error(t, topology.ValidateLocalFilePath(blocked, "tls_key_file"), "path %q must be blocked", blocked)
 	}
 
 	for _, allowed := range []string{
@@ -311,6 +312,6 @@ func TestValidateLocalFilePathBlocksWaygatePKIAndAllowsManagedACME(t *testing.T)
 		"/etc/letsencrypt/live/example.com/fullchain.pem",
 		"/etc/ssl/certs/node.pem",
 	} {
-		require.NoError(t, xray.ValidateLocalFilePath(allowed, "tls_cert_file"), "path %q must be allowed", allowed)
+		require.NoError(t, topology.ValidateLocalFilePath(allowed, "tls_cert_file"), "path %q must be allowed", allowed)
 	}
 }

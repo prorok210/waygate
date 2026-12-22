@@ -5,12 +5,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestValidateClientInboundTag(t *testing.T) {
 	valid := []string{"a", "vision-2443", "cdn_ws", "x1-b2_c3", "a-v4"}
 	for _, tag := range valid {
-		got, err := ValidateClientInboundTag(tag)
+		got, err := topology.ValidateClientInboundTag(tag)
 		require.NoError(t, err, "expected valid tag %q", tag)
 		assert.Equal(t, tag, got)
 	}
@@ -40,7 +42,7 @@ func TestValidateClientInboundTag(t *testing.T) {
 		"a12345678901234567890123456789012", // 33 chars
 	}
 	for _, tag := range invalid {
-		_, err := ValidateClientInboundTag(tag)
+		_, err := topology.ValidateClientInboundTag(tag)
 		require.Error(t, err, "expected invalid tag %q", tag)
 	}
 }
@@ -49,13 +51,13 @@ func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
 	kp, err := GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	node := NodeConfig{
+	node := topology.NodeConfig{
 		ID:                1,
 		Name:              "de-multi",
 		PublicIPv4:        "198.51.100.10",
 		PublicDomain:      "de-multi.example.com",
-		ClientTransport:   ClientTransportXHTTP,
-		RealityMode:       RealityModeSelfSteal,
+		ClientTransport:   topology.ClientTransportXHTTP,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "primary.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: kp.PrivateKey,
@@ -105,53 +107,53 @@ func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
 		Enabled: true,
 	}
 
-	chains := []ChainConfig{
+	chains := []topology.ChainConfig{
 		{
 			ID:         10,
 			Name:       "direct-primary",
 			Label:      "direct-primary",
-			EgressMode: ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops:       []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}},
+			Hops:       []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 		},
 		{
 			ID:               11,
 			Name:             "direct-vision",
 			Label:            "direct-vision",
-			EgressMode:       ChainModeDirect,
+			EgressMode:       topology.ChainModeDirect,
 			ClientInboundTag: "vision-2443",
 			Enabled:          true,
-			Hops:             []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}},
+			Hops:             []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 		},
 		{
 			ID:               12,
 			Name:             "direct-cdn-ws",
 			Label:            "direct-cdn-ws",
-			EgressMode:       ChainModeDirect,
+			EgressMode:       topology.ChainModeDirect,
 			ClientInboundTag: "cdn-ws",
 			Enabled:          true,
-			Hops:             []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}},
+			Hops:             []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 		},
 		{
 			ID:               13,
 			Name:             "direct-loop",
 			Label:            "direct-loop",
-			EgressMode:       ChainModeDirect,
+			EgressMode:       topology.ChainModeDirect,
 			ClientInboundTag: "loop-none",
 			Enabled:          true,
-			Hops:             []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}},
+			Hops:             []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 		},
 	}
 
-	bindings := []SubscriptionBinding{
-		{XrayEmail: "alice@example.com", ChainID: 10, ClientUUID: "11111111-1111-4111-8111-111111111110", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "alice@example.com", ChainID: 11, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "alice@example.com", ChainID: 12, ClientUUID: "11111111-1111-4111-8111-111111111112", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "alice@example.com", ChainID: 13, ClientUUID: "11111111-1111-4111-8111-111111111113", Status: UserStatusActive, Enabled: true},
+	bindings := []topology.SubscriptionBinding{
+		{XrayEmail: "alice@example.com", ChainID: 10, ClientUUID: "11111111-1111-4111-8111-111111111110", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "alice@example.com", ChainID: 11, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "alice@example.com", ChainID: 12, ClientUUID: "11111111-1111-4111-8111-111111111112", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "alice@example.com", ChainID: 13, ClientUUID: "11111111-1111-4111-8111-111111111113", Status: topology.UserStatusActive, Enabled: true},
 	}
 
-	state := ClusterState{
-		Nodes:    []NodeConfig{node},
+	state := topology.ClusterState{
+		Nodes:    []topology.NodeConfig{node},
 		Chains:   chains,
 		Bindings: bindings,
 	}
@@ -189,7 +191,7 @@ func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
 	visionSettings, ok := visionInb.Settings.(VLESSInboundSettings)
 	require.True(t, ok)
 	require.Len(t, visionSettings.Clients, 1)
-	assert.Equal(t, VLESSFlowVision, visionSettings.Clients[0].Flow)
+	assert.Equal(t, topology.VLESSFlowVision, visionSettings.Clients[0].Flow)
 
 	// Named WS+TLS inbound uses TLS certs and WS path/host.
 	wsInb, ok := inbByTag["client-in-cdn-ws--v4"]
@@ -216,46 +218,46 @@ func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
 	// BuildInboundUsers also computes per-group flow cleanly.
 	liveInbs, err := BuildInboundUsers(state, node.Name)
 	require.NoError(t, err)
-	liveByTag := make(map[string]InboundUserList, len(liveInbs))
+	liveByTag := make(map[string]topology.InboundUserList, len(liveInbs))
 	for _, li := range liveInbs {
 		liveByTag[li.Tag] = li
 	}
 	require.Len(t, liveByTag["client-v4"].Users, 1)
 	assert.Empty(t, liveByTag["client-v4"].Users[0].Flow)
 	require.Len(t, liveByTag["client-in-vision-2443--v4"].Users, 1)
-	assert.Equal(t, VLESSFlowVision, liveByTag["client-in-vision-2443--v4"].Users[0].Flow)
+	assert.Equal(t, topology.VLESSFlowVision, liveByTag["client-in-vision-2443--v4"].Users[0].Flow)
 	require.Len(t, liveByTag["client-in-cdn-ws--v4"].Users, 1)
 	assert.Empty(t, liveByTag["client-in-cdn-ws--v4"].Users[0].Flow)
 
 	// Subscriptions reflect each inbound's transport, flow, SNI, port, and CDN.
-	eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, bindings, SubscriptionOptions{})
+	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, bindings, topology.SubscriptionOptions{})
 	require.Len(t, eps, 4)
 
-	epByID := make(map[int64]SubscriptionEndpoint, len(eps))
+	epByID := make(map[int64]topology.SubscriptionEndpoint, len(eps))
 	for _, ep := range eps {
 		epByID[ep.ChainID] = ep
 	}
 
 	assert.Equal(t, 443, epByID[10].Port)
-	assert.Equal(t, ClientTransportXHTTP, epByID[10].Transport)
+	assert.Equal(t, topology.ClientTransportXHTTP, epByID[10].Transport)
 	assert.Empty(t, epByID[10].Flow)
 	assert.Equal(t, "primary.example.com", epByID[10].SNI)
 
 	assert.Equal(t, 2443, epByID[11].Port)
 	assert.Equal(t, "tcp", epByID[11].Transport)
-	assert.Equal(t, VLESSFlowVision, epByID[11].Flow)
+	assert.Equal(t, topology.VLESSFlowVision, epByID[11].Flow)
 	assert.Equal(t, "vision.example.com", epByID[11].SNI)
 
 	assert.Equal(t, 443, epByID[12].Port)
 	assert.Equal(t, "cdn.example.com", epByID[12].Host)
-	assert.Equal(t, ClientTransportWS, epByID[12].Transport)
-	assert.Equal(t, SecurityModeTLS, epByID[12].Security)
+	assert.Equal(t, topology.ClientTransportWS, epByID[12].Transport)
+	assert.Equal(t, topology.SecurityModeTLS, epByID[12].Security)
 	assert.Equal(t, "/ws-custom", epByID[12].XHTTPPath)
 	assert.Equal(t, "cdn.example.com", epByID[12].HTTPHost)
 
 	assert.Equal(t, 443, epByID[13].Port)
 	assert.Equal(t, "edge.example.com", epByID[13].Host)
-	assert.Equal(t, SecurityModeTLS, epByID[13].Security)
+	assert.Equal(t, topology.SecurityModeTLS, epByID[13].Security)
 	assert.Equal(t, "/loop", epByID[13].XHTTPPath)
 }
 
@@ -263,12 +265,12 @@ func TestNamedInboundWireTagDoubleDashCollisionImmunity(t *testing.T) {
 	kp, err := GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	node := NodeConfig{
+	node := topology.NodeConfig{
 		ID:                1,
 		Name:              "dual-stack",
 		PublicIPv4:        "198.51.100.20",
 		PublicIPv6:        "2001:db8::20",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "ds.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: kp.PrivateKey,
@@ -283,15 +285,15 @@ func TestNamedInboundWireTagDoubleDashCollisionImmunity(t *testing.T) {
 		Enabled: true,
 	}
 
-	bindings := []SubscriptionBinding{
-		{XrayEmail: "alice@example.com", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "alice@example.com", ChainID: 2, ClientUUID: "11111111-1111-4111-8111-111111111112", Status: UserStatusActive, Enabled: true},
+	bindings := []topology.SubscriptionBinding{
+		{XrayEmail: "alice@example.com", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "alice@example.com", ChainID: 2, ClientUUID: "11111111-1111-4111-8111-111111111112", Status: topology.UserStatusActive, Enabled: true},
 	}
-	state := ClusterState{
-		Nodes: []NodeConfig{node},
-		Chains: []ChainConfig{
-			{ID: 1, Name: "c-a", ClientInboundTag: "a", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}}},
-			{ID: 2, Name: "c-av4", ClientInboundTag: "a-v4", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}}},
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{node},
+		Chains: []topology.ChainConfig{
+			{ID: 1, Name: "c-a", ClientInboundTag: "a", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}}},
+			{ID: 2, Name: "c-av4", ClientInboundTag: "a-v4", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}}},
 		},
 		Bindings: bindings,
 	}
@@ -314,7 +316,7 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 	kp, err := GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	haNode := NodeConfig{
+	haNode := topology.NodeConfig{
 		ID:             1,
 		Name:           "ha-edge",
 		CoreType:       "haproxy",
@@ -323,7 +325,7 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 		CoreConfigJSON: `{"send_proxy_v2": true}`,
 		Enabled:        true,
 	}
-	haNodeNoProxy := NodeConfig{
+	haNodeNoProxy := topology.NodeConfig{
 		ID:             2,
 		Name:           "ha-edge-2",
 		CoreType:       "haproxy",
@@ -332,13 +334,13 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 		CoreConfigJSON: `{"send_proxy_v2": false}`,
 		Enabled:        true,
 	}
-	xrayNode := NodeConfig{
+	xrayNode := topology.NodeConfig{
 		ID:                3,
 		Name:              "xray-term",
 		CoreType:          "xray",
 		PublicIPv4:        "198.51.100.3",
 		WGIP:              "10.250.0.3",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "primary.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: kp.PrivateKey,
@@ -359,24 +361,24 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 		}`,
 		Enabled: true,
 	}
-	bindings := []SubscriptionBinding{
-		{XrayEmail: "alice@example.com", ChainID: 10, ClientUUID: "11111111-1111-4111-8111-111111111110", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "alice@example.com", ChainID: 11, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: UserStatusActive, Enabled: true},
+	bindings := []topology.SubscriptionBinding{
+		{XrayEmail: "alice@example.com", ChainID: 10, ClientUUID: "11111111-1111-4111-8111-111111111110", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "alice@example.com", ChainID: 11, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
 	}
 
 	// 1. Direct + WG0 HAProxy on the same named inbound succeeds (narrowed direct bind + l4-wg).
-	stateOK := ClusterState{
-		Nodes: []NodeConfig{haNode, xrayNode},
-		Chains: []ChainConfig{
+	stateOK := topology.ClusterState{
+		Nodes: []topology.NodeConfig{haNode, xrayNode},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 10, Name: "direct-vision", ClientInboundTag: "vision-2443", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 3}},
+				ID: 10, Name: "direct-vision", ClientInboundTag: "vision-2443", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 3}},
 			},
 			{
-				ID: 11, Name: "ha-vision", ClientInboundTag: "vision-2443", EntryPort: 8443, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 3, TransitFamily: TransitFamilyWG0},
+				ID: 11, Name: "ha-vision", ClientInboundTag: "vision-2443", EntryPort: 8443, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyWG0},
 				},
 			},
 		},
@@ -395,8 +397,8 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 	assert.True(t, tags["client-in-vision-2443--l4-wg"].StreamSettings.Sockopt.AcceptProxyProtocol)
 
 	// Subscription for HAProxy chain publishes HAProxy's entry_port (8443), NOT Xray's 2443.
-	eps := BuildSubscriptionEndpointsFromChains(stateOK.Nodes, stateOK.Chains, bindings, SubscriptionOptions{})
-	var haEp, directEp SubscriptionEndpoint
+	eps := topology.BuildSubscriptionEndpointsFromChains(stateOK.Nodes, stateOK.Chains, bindings, topology.SubscriptionOptions{})
+	var haEp, directEp topology.SubscriptionEndpoint
 	for _, ep := range eps {
 		if ep.ChainID == 11 {
 			haEp = ep
@@ -407,18 +409,18 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 	}
 	assert.Equal(t, 8443, haEp.Port)
 	assert.Equal(t, "198.51.100.1", haEp.Host)
-	assert.Equal(t, VLESSFlowVision, haEp.Flow)
+	assert.Equal(t, topology.VLESSFlowVision, haEp.Flow)
 	assert.Equal(t, 2443, directEp.Port)
 
 	// 2. Direct + non-wg0 (IPv4) HAProxy on same named inbound fails closed.
 	stateDirectPlusIPv4L4 := stateOK
-	stateDirectPlusIPv4L4.Chains = []ChainConfig{
+	stateDirectPlusIPv4L4.Chains = []topology.ChainConfig{
 		stateOK.Chains[0],
 		{
-			ID: 12, Name: "ha-vision-v4", ClientInboundTag: "vision-2443", EgressMode: ChainModeDirect, Enabled: true,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 3, TransitFamily: TransitFamilyIPv4},
+			ID: 12, Name: "ha-vision-v4", ClientInboundTag: "vision-2443", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyIPv4},
 			},
 		},
 	}
@@ -427,27 +429,27 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 	assert.Contains(t, err.Error(), "cannot serve both direct chains and non-wg0 HAProxy L4 chains")
 
 	// 3. Mixed HAProxy send_proxy_v2 on the same named inbound fails closed.
-	stateMixedProxy := ClusterState{
-		Nodes: []NodeConfig{haNode, haNodeNoProxy, xrayNode},
-		Chains: []ChainConfig{
+	stateMixedProxy := topology.ClusterState{
+		Nodes: []topology.NodeConfig{haNode, haNodeNoProxy, xrayNode},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 13, Name: "ha-pp-on", ClientInboundTag: "vision-2443", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 3, TransitFamily: TransitFamilyWG0},
+				ID: 13, Name: "ha-pp-on", ClientInboundTag: "vision-2443", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyWG0},
 				},
 			},
 			{
-				ID: 14, Name: "ha-pp-off", ClientInboundTag: "vision-2443", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 2},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 3, TransitFamily: TransitFamilyWG0},
+				ID: 14, Name: "ha-pp-off", ClientInboundTag: "vision-2443", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 2},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyWG0},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice@example.com", ChainID: 13, ClientUUID: "11111111-1111-4111-8111-111111111113", Status: UserStatusActive, Enabled: true},
-			{XrayEmail: "alice@example.com", ChainID: 14, ClientUUID: "11111111-1111-4111-8111-111111111114", Status: UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice@example.com", ChainID: 13, ClientUUID: "11111111-1111-4111-8111-111111111113", Status: topology.UserStatusActive, Enabled: true},
+			{XrayEmail: "alice@example.com", ChainID: 14, ClientUUID: "11111111-1111-4111-8111-111111111114", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 	_, err = BuildNodeConfig(stateMixedProxy, xrayNode.Name)
@@ -455,30 +457,30 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 	assert.Contains(t, err.Error(), "send_proxy_v2")
 
 	// 4. Strict entry_port == 0 on direct named inbound.
-	stateBadPort := ClusterState{
-		Nodes: []NodeConfig{xrayNode},
-		Chains: []ChainConfig{
+	stateBadPort := topology.ClusterState{
+		Nodes: []topology.NodeConfig{xrayNode},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 15, Name: "bad-port", ClientInboundTag: "vision-2443", EntryPort: 2443, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 3}},
+				ID: 15, Name: "bad-port", ClientInboundTag: "vision-2443", EntryPort: 2443, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 3}},
 			},
 		},
-		Bindings: []SubscriptionBinding{{XrayEmail: "alice@example.com", ChainID: 15, ClientUUID: "11111111-1111-4111-8111-111111111115", Status: UserStatusActive, Enabled: true}},
+		Bindings: []topology.SubscriptionBinding{{XrayEmail: "alice@example.com", ChainID: 15, ClientUUID: "11111111-1111-4111-8111-111111111115", Status: topology.UserStatusActive, Enabled: true}},
 	}
 	_, err = BuildNodeConfig(stateBadPort, xrayNode.Name)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "entry_port must be 0")
 
 	// 5. Primary custom entry_port colliding with named inbound port fails closed.
-	stateCollide := ClusterState{
-		Nodes: []NodeConfig{xrayNode},
-		Chains: []ChainConfig{
+	stateCollide := topology.ClusterState{
+		Nodes: []topology.NodeConfig{xrayNode},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 16, Name: "primary-collide", EntryPort: 2443, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 3}},
+				ID: 16, Name: "primary-collide", EntryPort: 2443, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 3}},
 			},
 		},
-		Bindings: []SubscriptionBinding{{XrayEmail: "alice@example.com", ChainID: 16, ClientUUID: "11111111-1111-4111-8111-111111111116", Status: UserStatusActive, Enabled: true}},
+		Bindings: []topology.SubscriptionBinding{{XrayEmail: "alice@example.com", ChainID: 16, ClientUUID: "11111111-1111-4111-8111-111111111116", Status: topology.UserStatusActive, Enabled: true}},
 	}
 	_, err = BuildNodeConfig(stateCollide, xrayNode.Name)
 	require.Error(t, err)
@@ -486,7 +488,7 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 }
 
 func TestRealityHelpersAndRoutingSigWithClientInbounds(t *testing.T) {
-	node := NodeConfig{
+	node := topology.NodeConfig{
 		ID:       1,
 		Name:     "tls-primary-reality-named",
 		CoreType: "xray",
@@ -500,8 +502,8 @@ func TestRealityHelpersAndRoutingSigWithClientInbounds(t *testing.T) {
 			]
 		}`,
 	}
-	assert.True(t, NodeHasEnabledRealityInbound(node))
-	dests := CollectNodeExternalRealityDests(node)
+	assert.True(t, topology.NodeHasEnabledRealityInbound(node))
+	dests := topology.CollectNodeExternalRealityDests(node)
 	assert.Contains(t, dests, "r.example.com:443")
 	assert.Contains(t, dests, "off.example.com:443")
 
@@ -513,16 +515,16 @@ func TestRealityHelpersAndRoutingSigWithClientInbounds(t *testing.T) {
 	node.RealityPublicKey = kp.PublicKey
 	node.RealityShortID = kp.ShortID
 
-	c1 := ChainConfig{ID: 1, Name: "c1", ClientInboundTag: "ext-rel", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}}}
-	c2 := ChainConfig{ID: 2, Name: "c2", ClientInboundTag: "ext-rel", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1}}}
+	c1 := topology.ChainConfig{ID: 1, Name: "c1", ClientInboundTag: "ext-rel", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}}}
+	c2 := topology.ChainConfig{ID: 2, Name: "c2", ClientInboundTag: "ext-rel", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}}}
 	c2Primary := c2
 	c2Primary.ClientInboundTag = ""
-	binds := []SubscriptionBinding{
-		{XrayEmail: "a@example.com", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "b@example.com", ChainID: 2, ClientUUID: "11111111-1111-4111-8111-111111111112", Status: UserStatusActive, Enabled: true},
+	binds := []topology.SubscriptionBinding{
+		{XrayEmail: "a@example.com", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "b@example.com", ChainID: 2, ClientUUID: "11111111-1111-4111-8111-111111111112", Status: topology.UserStatusActive, Enabled: true},
 	}
-	sigNamed := ComputeNodeChainRoutingSig(ClusterState{Nodes: []NodeConfig{node}, Chains: []ChainConfig{c1, c2}, Bindings: binds}, node.Name)
-	sigSplit := ComputeNodeChainRoutingSig(ClusterState{Nodes: []NodeConfig{node}, Chains: []ChainConfig{c1, c2Primary}, Bindings: binds}, node.Name)
+	sigNamed := topology.ComputeNodeChainRoutingSig(topology.ClusterState{Nodes: []topology.NodeConfig{node}, Chains: []topology.ChainConfig{c1, c2}, Bindings: binds}, node.Name)
+	sigSplit := topology.ComputeNodeChainRoutingSig(topology.ClusterState{Nodes: []topology.NodeConfig{node}, Chains: []topology.ChainConfig{c1, c2Primary}, Bindings: binds}, node.Name)
 	assert.NotEmpty(t, sigNamed)
 	assert.NotEqual(t, sigNamed, sigSplit)
 }
@@ -531,10 +533,10 @@ func TestXrayPrimaryInboundDisabledZeroInbounds(t *testing.T) {
 	kp, err := GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	exitNode := NodeConfig{
+	exitNode := topology.NodeConfig{
 		ID:                2,
 		Name:              "exit-no-primary",
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		PublicIPv4:        "198.51.100.32",
 		WGIP:              "10.250.0.32",
 		RealitySNI:        "exit.example.com",
@@ -549,15 +551,15 @@ func TestXrayPrimaryInboundDisabledZeroInbounds(t *testing.T) {
 			"tls_sni": "unused-primary.example.com"
 		}`,
 	}
-	assert.False(t, NodeHasEnabledRealityInbound(exitNode))
-	specs, err := ExtractNodeManagedTLSSpecs(exitNode)
+	assert.False(t, topology.NodeHasEnabledRealityInbound(exitNode))
+	specs, err := topology.ExtractNodeManagedTLSSpecs(exitNode)
 	require.NoError(t, err)
 	assert.Empty(t, specs)
 
-	entryNode := NodeConfig{
+	entryNode := topology.NodeConfig{
 		ID:                1,
 		Name:              "entry",
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		PublicIPv4:        "198.51.100.31",
 		WGIP:              "10.250.0.31",
 		RealitySNI:        "entry.example.com",
@@ -567,30 +569,30 @@ func TestXrayPrimaryInboundDisabledZeroInbounds(t *testing.T) {
 		Enabled:           true,
 	}
 	// Chain targeting primary "" on exitNode must fail closed.
-	_, err = BuildNodeConfig(ClusterState{
-		Nodes: []NodeConfig{exitNode},
-		Chains: []ChainConfig{{
+	_, err = BuildNodeConfig(topology.ClusterState{
+		Nodes: []topology.NodeConfig{exitNode},
+		Chains: []topology.ChainConfig{{
 			ID:         1,
 			Name:       "bad-primary",
-			EgressMode: ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops:       []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 2}},
+			Hops:       []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 2}},
 		}},
 	}, exitNode.Name)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "primary client inbound is disabled")
 
 	// Multi-hop chain using exitNode only as hop 1 compiles cleanly with zero client inbounds.
-	cfg, err := BuildNodeConfig(ClusterState{
-		Nodes: []NodeConfig{entryNode, exitNode},
-		Chains: []ChainConfig{{
+	cfg, err := BuildNodeConfig(topology.ClusterState{
+		Nodes: []topology.NodeConfig{entryNode, exitNode},
+		Chains: []topology.ChainConfig{{
 			ID:         2,
 			Name:       "ok-hop1",
-			EgressMode: ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111112"},
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111112"},
 			},
 		}},
 	}, exitNode.Name)

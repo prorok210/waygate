@@ -34,6 +34,7 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/store/storetest"
 	"github.com/prorok210/waygate/internal/sub"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
@@ -1543,9 +1544,9 @@ func TestUserMutationsTriggerLiveUserSync(t *testing.T) {
 		Name:       "live-chain-a",
 		Label:      "Route A",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &node.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, chA))
 
@@ -4510,11 +4511,11 @@ func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
 	require.NoError(t, env.st.CreateChain(context.Background(), &store.Chain{
 		Name:       "entry-to-exit",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555555"},
+			{HopOrder: 0, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555555"},
 		},
 	}))
 
@@ -4572,11 +4573,11 @@ func TestHandlePatchNodeRejectsClearingIPv6UsedAsSenderHop(t *testing.T) {
 	directV6Chain := &store.Chain{
 		Name:       "entry-v6-exit",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555561"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555561"},
 		},
 	}
 	require.NoError(t, env.st.CreateChain(context.Background(), directV6Chain))
@@ -4595,12 +4596,12 @@ func TestHandlePatchNodeRejectsClearingIPv6UsedAsSenderHop(t *testing.T) {
 	midV6Chain := &store.Chain{
 		Name:       "entry-mid-v6-exit",
 		EntryPort:  8443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &mid.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555562"},
-			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555563"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &mid.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555562"},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555563"},
 		},
 	}
 	require.NoError(t, env.st.CreateChain(context.Background(), midV6Chain))
@@ -4627,12 +4628,12 @@ func TestHandlePatchNodeRejectsClearingIPv6UsedAsSenderHop(t *testing.T) {
 	gwBridgeChain := &store.Chain{
 		Name:       "node-gw-v6-exit",
 		EntryPort:  8445,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &gwEntry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &createdGW.ID, TransitFamily: xray.TransitFamilyAuto},
-			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555564"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &gwEntry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &createdGW.ID, TransitFamily: topology.TransitFamilyAuto},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv6, TransitUUID: "11111111-2222-4333-8444-555555555564"},
 		},
 	}
 	require.NoError(t, env.st.CreateChain(context.Background(), gwBridgeChain))

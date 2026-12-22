@@ -18,7 +18,14 @@ func normalizeClusterPending(pending *clustersync.ClusterPendingChanges) *cluste
 	return pending
 }
 
+func (s *Server) notifyTopologyChanged() {
+	if s != nil && s.onTopologyChanged != nil {
+		s.onTopologyChanged()
+	}
+}
+
 func (s *Server) publishClusterPendingUpdated() {
+	s.notifyTopologyChanged()
 	if s == nil || s.sseHub == nil {
 		return
 	}
@@ -75,10 +82,18 @@ func (s *Server) routeClusterApply(w http.ResponseWriter, r *http.Request) {
 	if res == nil {
 		res = &clustersync.ClusterApplyResult{
 			AppliedNodes: []int64{},
+			FailedNodes:  []int64{},
+			SkippedNodes: []int64{},
 		}
 	}
 	if res.AppliedNodes == nil {
 		res.AppliedNodes = []int64{}
+	}
+	if res.FailedNodes == nil {
+		res.FailedNodes = []int64{}
+	}
+	if res.SkippedNodes == nil {
+		res.SkippedNodes = []int64{}
 	}
 	res.Pending = normalizeClusterPending(res.Pending)
 
