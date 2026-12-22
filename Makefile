@@ -1,4 +1,4 @@
-.PHONY: help docs-check web-install web-build web-check web-e2e test-db-up test-db-down test lint generate generate-check coverage build-go build build-linux gitleaks check hooks clean
+.PHONY: help docs-check web-install web-build web-check web-e2e test-db-up test-db-down test test-embedweb lint lint-embedweb generate generate-check coverage build-go build build-linux gitleaks check hooks clean
 
 GO ?= go
 NPM ?= npm
@@ -59,28 +59,36 @@ test: ## Run gofmt check, go vet, and go test -race (plus embedweb on affected p
 	$(GO) vet ./...
 	$(GO) test -race $(if $(strip $(GO_COVERPROFILE)),-coverprofile=$(GO_COVERPROFILE) -covermode=atomic) ./...
 	@if [ -f web/dist/index.html ]; then \
-		set -e; \
-		run_embed_test() { \
-			pkg="$$1"; pattern="$$2"; \
-			out="$$($(GO) test -tags embedweb -race -count=1 -run "$$pattern" "$$pkg" 2>&1)" || { printf '%s\n' "$$out"; exit 1; }; \
-			printf '%s\n' "$$out"; \
-			if printf '%s\n' "$$out" | grep -q 'no tests to run'; then \
-				echo "embedweb filter $$pattern matched 0 tests in $$pkg" >&2; \
-				exit 1; \
-			fi; \
-		}; \
-		$(GO) vet -tags embedweb $(EMBEDWEB_PKGS); \
-		$(GO) test -tags embedweb -race ./web; \
-		run_embed_test ./internal/server '^TestSPAFallbackVsAPI404$$'; \
-		run_embed_test ./cmd/waygated '^TestVersionSubcommand$$'; \
-		run_embed_test ./cmd/waygated '^TestWaygatedEndToEndJourney$$'; \
+		$(MAKE) test-embedweb; \
 	fi
+
+test-embedweb: ## Run go vet and targeted race tests with -tags embedweb (requires web/dist)
+	@test -f web/dist/index.html || { echo "web/dist/index.html is missing; run 'make web-build' first" >&2; exit 1; }
+	@set -e; \
+	run_embed_test() { \
+		pkg="$$1"; pattern="$$2"; \
+		out="$$($(GO) test -tags embedweb -race -count=1 -run "$$pattern" "$$pkg" 2>&1)" || { printf '%s\n' "$$out"; exit 1; }; \
+		printf '%s\n' "$$out"; \
+		if printf '%s\n' "$$out" | grep -q 'no tests to run'; then \
+			echo "embedweb filter $$pattern matched 0 tests in $$pkg" >&2; \
+			exit 1; \
+		fi; \
+	}; \
+	$(GO) vet -tags embedweb $(EMBEDWEB_PKGS); \
+	$(GO) test -tags embedweb -race ./web; \
+	run_embed_test ./internal/server '^TestSPAFallbackVsAPI404$$'; \
+	run_embed_test ./cmd/waygated '^TestVersionSubcommand$$'; \
+	run_embed_test ./cmd/waygated '^TestWaygatedEndToEndJourney$$'
 
 lint: ## Run golangci-lint across Go packages (plus embedweb when web/dist exists)
 	$(GO) tool -modfile=tools/go.mod golangci-lint run ./...
 	@if [ -f web/dist/index.html ]; then \
-		$(GO) tool -modfile=tools/go.mod golangci-lint run --build-tags embedweb $(EMBEDWEB_PKGS); \
+		$(MAKE) lint-embedweb; \
 	fi
+
+lint-embedweb: ## Run golangci-lint with -tags embedweb on affected packages (requires web/dist)
+	@test -f web/dist/index.html || { echo "web/dist/index.html is missing; run 'make web-build' first" >&2; exit 1; }
+	$(GO) tool -modfile=tools/go.mod golangci-lint run --build-tags embedweb $(EMBEDWEB_PKGS)
 
 generate: ## Generate test mocks with mockery
 	$(GO) tool -modfile=tools/go.mod mockery

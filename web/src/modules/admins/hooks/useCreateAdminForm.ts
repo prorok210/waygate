@@ -163,6 +163,7 @@ export function useCreateAdminForm(
 
   return {
     form,
+    isDirty,
     passwordLength: passwordValue.length,
     passwordBytes: passwordValue.length > 0 ? getUtf8ByteLength(passwordValue) : 0,
     apiError,

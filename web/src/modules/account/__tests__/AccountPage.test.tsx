@@ -191,11 +191,14 @@ describe('AccountPage (S15)', () => {
     expect(screen.queryByLabelText(/Current TOTP or Recovery Code/i)).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/^Current Password/i), 'old-password-12345');
-    await user.type(screen.getByLabelText(/^New Password/i), 'short');
+    await user.type(screen.getByLabelText(/^New Password/i), 'пароль');
     await user.type(screen.getByLabelText(/^Confirm New Password/i), 'mismatch');
     await user.click(screen.getByRole('button', { name: /Update Password/i }));
 
-    expect(screen.getByText(/at least 12 bytes/i)).toBeInTheDocument();
+    // 'пароль' is 12 UTF-8 bytes but only 6 Unicode code points — must fail min-12-characters rule matching backend
+    expect(
+      screen.getByText(/Password must be at least 12 characters \(currently 6\)\./i),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Passwords do not match/i)).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
 

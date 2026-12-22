@@ -393,4 +393,17 @@ describe('EditProviderDrawer', () => {
     expect(await within(dialog).findByLabelText(/Account ID/i)).toBeInTheDocument();
     expect(within(dialog).getAllByText('Account ID is required.').length).toBeGreaterThan(0);
   });
+
+  it('translates catalog description in RU via providers.catalogDescriptions.<kind>', async () => {
+    renderWithProviders(
+      <ProviderConfigDialog mode="create" open descriptor={CF_DESCRIPTOR} onOpenChange={vi.fn()} />,
+      { lang: 'ru' },
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText(
+        /Cloudflare API v4 для автоматического обновления A\/AAAA DNS-записей и выпуска ACME DNS-01\./i,
+      ),
+    ).toBeInTheDocument();
+  });
 });

@@ -767,12 +767,13 @@ describe('common/ui Overlays & Controls', () => {
     expect(screen.getByRole('dialog', { name: 'Mirror Drawer' })).toBeInTheDocument();
   });
 
-  it('portals toasts at z-[80] outside modal Drawer aria-hidden siblings, remains dismissible, and never collides with form getByLabel', async () => {
+  it('portals toasts at z-[45] below modal Dialog z-50 overlays, outside aria-hidden siblings, and never collides with form getByLabel', async () => {
     const user = userEvent.setup({ delay: null });
 
     function ToastWithModalDrawerHarness() {
       const { toast } = useToast();
       const [drawerOpen, setDrawerOpen] = useState(true);
+      const [dialogOpen, setDialogOpen] = useState(false);
       return (
         <div data-testid="app-root-shell">
           <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} title="Edit Node">
@@ -786,11 +787,15 @@ describe('common/ui Overlays & Controls', () => {
             >
               Trigger Drawer Error
             </Button>
+            <Button onClick={() => setDialogOpen(true)}>Open Apply Modal</Button>
             <label>
               <input type="checkbox" />
               alpha-chain
             </label>
           </Drawer>
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen} title="Apply Pending Changes">
+            <p>Review diff before applying</p>
+          </Dialog>
         </div>
       );
     }
@@ -810,7 +815,8 @@ describe('common/ui Overlays & Controls', () => {
     const appShell = document.querySelector('[data-testid="app-root-shell"]');
     expect(appShell?.contains(alertToast)).toBe(false);
     expect(alertToast.closest('[aria-hidden="true"]')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Notifications' }).className).toContain('z-[80]');
+    // Viewport z-[45] sits above navigation (z-40) but strictly below modal Dialog backdrop/popup (z-50)
+    expect(screen.getByRole('region', { name: 'Notifications' }).className).toContain('z-[45]');
 
     // Must match strictly the checkbox, never the toast alert/status div
     const checkbox = screen.getByLabelText('alpha-chain');
@@ -820,5 +826,43 @@ describe('common/ui Overlays & Controls', () => {
     await user.click(within(alertToast).getByRole('button', { name: 'Dismiss notification' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Edit Node' })).toBeInTheDocument();
+
+    // Opening a modal Dialog renders its popup at z-50 (strictly above ToastProvider z-[45])
+    await user.click(within(dialog).getByRole('button', { name: 'Open Apply Modal' }));
+    const applyDialog = await screen.findByRole('dialog', { name: 'Apply Pending Changes' });
+    expect(applyDialog.className).toContain('z-50');
+  });
+
+  it('focuses the first form input inside Drawer before the header close button', async () => {
+    render(
+      <Drawer open onOpenChange={() => undefined} title="Create User">
+        <label htmlFor="drawer-first-input">Username</label>
+        <TextInput id="drawer-first-input" />
+      </Drawer>,
+    );
+
+    const input = await screen.findByLabelText('Username');
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+  });
+
+  it('keeps underline TabsList on a single horizontally scrollable row on narrow viewports', () => {
+    render(
+      <Tabs
+        aria-label="Settings sections"
+        variant="underline"
+        value="general"
+        onValueChange={() => undefined}
+        items={[
+          { value: 'general', label: 'General', content: <div>General</div> },
+          { value: 'dns', label: 'DNS', content: <div>DNS</div> },
+        ]}
+      />,
+    );
+    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
+    expect(tablist.className).toContain('flex-nowrap');
+    expect(tablist.className).toContain('overflow-x-auto');
+    expect(tablist.className).toContain('scrollbar-none');
   });
 });

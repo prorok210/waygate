@@ -28,6 +28,7 @@ export function CreateAdminDialog({ open, onOpenChange }: CreateAdminDialogProps
 
   const {
     form,
+    isDirty,
     passwordLength,
     passwordBytes,
     apiError,
@@ -73,20 +74,20 @@ export function CreateAdminDialog({ open, onOpenChange }: CreateAdminDialogProps
       open={open}
       onOpenChange={handleOpenChange}
       size="sm"
-      dirty={false}
+      dirty={isDirty && !isPending}
       title={t('admins.createDialog.title')}
       description={t('admins.createDialog.description')}
       closeLabel={t('admins.createDialog.closeAria')}
-      footer={
+      footer={({ requestClose }) => (
         <>
-          <Button variant="secondary" size="md" disabled={isPending} onClick={() => handleOpenChange(false)}>
+          <Button variant="secondary" size="md" disabled={isPending} onClick={requestClose}>
             {t('admins.cancel')}
           </Button>
           <Button type="submit" form={FORM_ID} variant="primary" size="md" loading={isPending}>
             {t('admins.createDialog.submitLabel')}
           </Button>
         </>
-      }
+      )}
     >
       {apiError ? (
         <div className="mb-4">

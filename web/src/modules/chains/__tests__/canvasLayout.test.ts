@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Schemas } from '@/api/types';
 import {
+  CANVAS_COMPACT_AUTO_FIT_MIN_SCALE,
   CANVAS_EDGE_WIDTH,
   CANVAS_EGRESS_WIDTH,
   CANVAS_ENTRY_WIDTH,
@@ -108,6 +109,17 @@ describe('canvasLayout zoom & auto-fit math', () => {
     expect(computeAutoFitScale(800, w16)).toBe(CANVAS_MIN_SCALE);
     expect(computeAutoFitScale(0, w3)).toBe(1);
     expect(computeAutoFitScale(Number.NaN, w3)).toBe(1);
+
+    // Compact desktop floor keeps 2-4 hop chains readable at 85-100%
+    for (const hops of [2, 3, 4]) {
+      const scale = computeAutoFitScale(
+        1040,
+        computeNaturalCanvasWidth(hops),
+        CANVAS_COMPACT_AUTO_FIT_MIN_SCALE,
+      );
+      expect(scale).toBeGreaterThanOrEqual(0.85);
+      expect(scale).toBeLessThanOrEqual(1);
+    }
   });
 
   it('steps manual zoom cleanly within [0.45, 1.50] and formats rounded percentage', () => {

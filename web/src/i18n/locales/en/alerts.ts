@@ -48,7 +48,7 @@ export const alertsEn = {
     mutedUntil: 'Muted until {{time}}',
     mutedUntilResolved: 'Muted until resolved',
     searchLabel: 'Search alert events',
-    searchPlaceholder: 'Search rule, node, message…',
+    searchPlaceholder: 'Rule, node, message…',
     filterStateLabel: 'Event state',
     filterStateAll: 'All states',
     filterSeverityLabel: 'Event severity',

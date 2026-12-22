@@ -117,10 +117,9 @@ export function ChainDragOverlay({
 
           <div className="flex items-center justify-between gap-2">
             <span
-              translate="no"
               className={cn('type-mono-sm font-semibold', isTerminating ? 'text-accent-signal' : 'text-fg')}
             >
-              Hop {idx}
+              {t('chains.hopBadge', { index: idx })}
             </span>
             <Pill
               size="xs"

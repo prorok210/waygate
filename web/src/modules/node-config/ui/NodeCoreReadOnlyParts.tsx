@@ -79,7 +79,7 @@ export function CopyableSpecValue({
       onClick={() => void copy(value, value)}
       title={`${copyLabel}: ${value}`}
       aria-label={`${copyLabel} ${shown}`}
-      className="group type-mono-sm inline-flex max-w-full min-w-0 cursor-pointer items-center justify-end gap-1.5 rounded-sm py-0.5 pr-0 pl-1.5 text-right text-fg transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+      className="waygate-touch-target group type-mono-sm inline-flex max-w-full min-w-0 cursor-pointer items-center justify-end gap-1.5 rounded-sm py-0.5 pr-0 pl-1.5 text-right text-fg transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
     >
       <span
         aria-hidden="true"

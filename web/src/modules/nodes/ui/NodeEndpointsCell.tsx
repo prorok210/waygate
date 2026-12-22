@@ -31,7 +31,7 @@ function CopyableEndpoint({ value, testId, className, copied, copyLabel, onCopy 
         onCopy();
       }}
       className={cn(
-        'group type-mono-sm inline-flex items-center gap-1 rounded-sm px-1 -mx-1 py-0.5 text-left whitespace-nowrap transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal',
+        'waygate-touch-target group type-mono-sm inline-flex items-center gap-1 rounded-sm px-1 -mx-1 py-0.5 text-left whitespace-nowrap transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal',
         className,
       )}
     >

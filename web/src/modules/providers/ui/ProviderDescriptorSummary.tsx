@@ -1,5 +1,5 @@
 import type { Schemas } from '@/api/types';
-import { useI18n } from '@/i18n';
+import { type I18nKey, useI18n } from '@/i18n';
 import { ProviderBoundNodesCell } from './ProviderBoundNodesCell';
 import { ProviderCapabilityBadges } from './ProviderCapabilityBadges';
 import { ProviderLogo } from './ProviderLogo';
@@ -18,6 +18,9 @@ export function ProviderDescriptorSummary({
   onSelectNode,
 }: ProviderDescriptorSummaryProps) {
   const { t } = useI18n();
+  const catalogDescKey = `providers.catalogDescriptions.${descriptor.kind.toLowerCase()}` as I18nKey;
+  const translatedDesc = t(catalogDescKey);
+  const description = translatedDesc !== catalogDescKey ? translatedDesc : descriptor.description;
 
   return (
     <div className="flex flex-col gap-2.5 rounded-md border border-line-hairline bg-elevated/60 p-3">
@@ -33,7 +36,7 @@ export function ProviderDescriptorSummary({
           ) : null}
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="type-table font-semibold text-fg">{descriptor.display_name}</span>
-            <p className="type-meta text-fg-secondary">{descriptor.description}</p>
+            <p className="type-meta text-fg-secondary">{description}</p>
           </div>
         </div>
         {boundNodes !== undefined ? (

@@ -240,13 +240,12 @@ export function CanvasHopNode({
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-1.5">
           <span
-            translate="no"
             className={cn(
               'type-mono-sm shrink-0 font-semibold',
               isTerminating ? 'text-accent-signal' : 'text-fg',
             )}
           >
-            Hop {index}
+            {t('chains.hopBadge', { index })}
           </span>
 
           <div className="flex shrink-0 items-center gap-1" onClick={stopControlPropagation}>
@@ -255,7 +254,7 @@ export function CanvasHopNode({
               disabled={index === 0}
               aria-label={t('chains.moveHopLeftAria', { index })}
               onClick={() => onMoveLeft(index)}
-              className="waygate-touch-target grid size-10 place-items-center rounded-sm border border-line-control bg-elevated text-fg transition-colors hover:border-line-rim hover:bg-elevated/80 disabled:cursor-not-allowed disabled:border-line-hairline disabled:text-fg-secondary disabled:opacity-40"
+              className="waygate-touch-target grid size-8 place-items-center rounded-sm border border-line-control bg-elevated text-fg transition-colors hover:border-line-rim hover:bg-elevated/80 disabled:cursor-not-allowed disabled:border-line-hairline disabled:text-fg-secondary disabled:opacity-40"
             >
               <Chevron direction="left" size={14} />
             </button>
@@ -264,7 +263,7 @@ export function CanvasHopNode({
               disabled={index === totalHops - 1}
               aria-label={t('chains.moveHopRightAria', { index })}
               onClick={() => onMoveRight(index)}
-              className="waygate-touch-target grid size-10 place-items-center rounded-sm border border-line-control bg-elevated text-fg transition-colors hover:border-line-rim hover:bg-elevated/80 disabled:cursor-not-allowed disabled:border-line-hairline disabled:text-fg-secondary disabled:opacity-40"
+              className="waygate-touch-target grid size-8 place-items-center rounded-sm border border-line-control bg-elevated text-fg transition-colors hover:border-line-rim hover:bg-elevated/80 disabled:cursor-not-allowed disabled:border-line-hairline disabled:text-fg-secondary disabled:opacity-40"
             >
               <Chevron direction="right" size={14} />
             </button>
@@ -273,7 +272,7 @@ export function CanvasHopNode({
               disabled={totalHops <= 1}
               aria-label={t('chains.removeHopAria', { index })}
               onClick={() => onRemove(index)}
-              className="waygate-touch-target grid size-10 place-items-center rounded-sm border border-line-control bg-elevated text-fg transition-colors hover:border-crit/60 hover:bg-crit-tint hover:text-crit disabled:cursor-not-allowed disabled:border-line-hairline disabled:text-fg-secondary disabled:opacity-40"
+              className="waygate-touch-target grid size-8 place-items-center rounded-sm border border-line-control bg-elevated text-fg transition-colors hover:border-crit/60 hover:bg-crit-tint hover:text-crit disabled:cursor-not-allowed disabled:border-line-hairline disabled:text-fg-secondary disabled:opacity-40"
             >
               <CloseIcon size={13} />
             </button>
@@ -353,7 +352,7 @@ export function CanvasHopNode({
             <Select
               id={`hop-transit-${index}`}
               size="sm"
-              ariaLabel={`${t('chains.transitLabel')} Hop ${index}`}
+              ariaLabel={`${t('chains.transitLabel')} ${t('chains.hopBadge', { index })}`}
               value={hop.transitFamily}
               onValueChange={(nextVal) =>
                 onChange(index, {

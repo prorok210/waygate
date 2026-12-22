@@ -96,6 +96,8 @@ export interface DataTableProps<T> {
   onRowClick?: (row: T) => void;
   selectedRowKey?: string | number | null;
   renderMobileCard?: (row: T, context: { isSelected: boolean; isExpanded: boolean }) => ReactNode;
+  mobileSkeletonHeight?: number;
+  mobileSkeletonCount?: number;
   labels?: DataTableLabels;
   className?: string;
 }

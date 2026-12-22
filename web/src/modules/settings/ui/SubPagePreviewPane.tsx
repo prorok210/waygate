@@ -61,9 +61,9 @@ export function SubPagePreviewPane({
         />
       ) : null}
 
-      <div className="flex min-h-[560px] flex-1 flex-col items-center overflow-x-auto rounded-md border border-line-hairline bg-input p-3">
+      <div className="flex h-[540px] flex-col items-center overflow-x-auto rounded-md border border-line-hairline bg-input p-3">
         {loading ? (
-          <Skeleton variant="chart" className="min-h-[560px] w-full flex-1" />
+          <Skeleton variant="chart" className="h-full w-full" />
         ) : (
           <iframe
             sandbox=""
@@ -71,7 +71,7 @@ export function SubPagePreviewPane({
             srcDoc={sanitizedPreviewHtml}
             data-viewport={viewport}
             className={cn(
-              'min-h-[560px] flex-1 rounded-md border border-line-hairline bg-canvas',
+              'h-full rounded-md border border-line-hairline bg-canvas',
               viewport === 'mobile' ? 'mx-auto w-[390px] max-w-full' : 'w-full',
             )}
           />

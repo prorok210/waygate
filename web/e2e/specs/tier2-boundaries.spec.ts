@@ -341,14 +341,14 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page).toHaveURL(/\/nodes/);
     });
 
-    test('S03.B3 Configure Providers CTA from empty overview navigates to /settings?tab=dns', async ({
+    test('S03.B3 Configure DNS CTA from empty overview navigates to /settings?tab=dns', async ({
       page,
       api,
       harness,
     }) => {
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/`);
-      await page.getByRole('button', { name: 'Configure Providers' }).click();
+      await page.getByRole('button', { name: 'Configure DNS' }).click();
       await expect(page).toHaveURL(/\/settings\?tab=dns$/);
     });
 

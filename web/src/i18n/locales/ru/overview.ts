@@ -6,7 +6,7 @@ export const overviewRu = {
   title: 'Обзор кластера',
   subtitle: 'Состояние узлов, телеметрия, переходы алертов и недавний аудит',
   addNodeCta: 'Добавить узел',
-  configureProviders: 'Настроить провайдеров',
+  configureProviders: 'Настроить DNS',
   updatedAt: 'Обновлено {{time}} · {{sse}}',
   sseLive: 'Онлайн',
   ssePaused: 'На паузе',

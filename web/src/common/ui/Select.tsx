@@ -332,21 +332,21 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
             />
           )}
           className={cn(
-            'group inline-flex w-full items-center justify-between gap-2 rounded-md border bg-input text-left text-fg',
+            'waygate-touch-target group inline-flex w-full items-center justify-between gap-2 rounded-md border bg-input text-left text-fg',
             'transition-[border-color,background-color,box-shadow] duration-150 ease-out',
             'focus:outline-none focus-visible:outline-none',
             'disabled:cursor-not-allowed disabled:opacity-50',
             'data-[placeholder]:text-fg-muted',
-            size === 'sm' ? 'h-8 px-2.5 text-[0.75rem]' : 'h-11 px-3 text-[1rem] md:h-9 md:text-[0.875rem]',
+            size === 'sm'
+              ? 'h-10 px-2.5 text-[0.875rem] md:h-8 md:text-[0.75rem]'
+              : 'h-11 px-3 text-[1rem] md:h-9 md:text-[0.875rem]',
             isInvalid
               ? 'border-crit hover:border-crit focus:border-crit focus:ring-1 focus:ring-crit/35 data-[popup-open]:border-crit data-[popup-open]:ring-1 data-[popup-open]:ring-crit/35'
               : 'border-line-control hover:border-line-control-hover focus:border-focus-ring focus:ring-1 focus:ring-focus-ring/35 data-[popup-open]:border-focus-ring data-[popup-open]:ring-1 data-[popup-open]:ring-focus-ring/35',
             className,
           )}
         >
-          <span className="min-w-0 flex-1 truncate">
-            <BaseSelect.Value placeholder={placeholder} />
-          </span>
+          <BaseSelect.Value placeholder={placeholder} className="block min-w-0 flex-1 truncate" />
           <Chevron
             size={14}
             className="shrink-0 text-fg-secondary transition-transform duration-150 ease-out group-data-[popup-open]:rotate-180"

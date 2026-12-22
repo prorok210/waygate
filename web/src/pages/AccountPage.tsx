@@ -85,11 +85,11 @@ export function AccountPage() {
             value: 'security',
             label: t('account.tabs.security'),
             content: (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                <div className="lg:col-span-6">
+              <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
+                <div className="flex flex-col lg:col-span-6">
                   <TotpSecurityCard />
                 </div>
-                <div className="lg:col-span-6">
+                <div className="flex flex-col lg:col-span-6">
                   <ChangePasswordCard onDirtyChange={setPasswordDirty} />
                 </div>
               </div>

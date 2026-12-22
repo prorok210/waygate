@@ -19,7 +19,7 @@ export const gatewaysRu = {
   filterProtocolAria: 'Фильтр по протоколу',
   allProtocols: 'Все протоколы ({{count}})',
   searchAria: 'Поиск шлюзов',
-  searchPlaceholder: 'Поиск по имени, хосту, SNI…',
+  searchPlaceholder: 'Имя, хост, SNI…',
   colGateway: 'Шлюз',
   colProtocol: 'Протокол',
   colTransportSecurity: 'Транспорт / Защита',

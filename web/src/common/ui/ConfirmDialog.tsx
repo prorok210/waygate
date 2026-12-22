@@ -126,7 +126,7 @@ function ConfirmDialogInner({
       {children ? <div className="mt-4">{children}</div> : null}
 
       {requireAckCheckbox ? (
-        <label className="mt-4 flex cursor-pointer items-center gap-2.5 rounded-md border border-line-hairline bg-input px-3 py-2.5">
+        <label className="waygate-touch-target mt-4 flex min-h-10 cursor-pointer items-center gap-2.5 rounded-md border border-line-hairline bg-input px-3 py-2.5 md:min-h-0">
           <input
             type="checkbox"
             checked={acked}

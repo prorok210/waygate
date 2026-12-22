@@ -44,7 +44,7 @@ function CopyableEndpoint({
       title={`${copyLabel}: ${value}`}
       aria-label={`${copyLabel} ${value}`}
       className={cn(
-        'group type-mono-sm inline-flex max-w-full min-w-0 cursor-pointer items-center justify-end gap-1.5 rounded-sm px-1.5 py-0.5 text-right transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+        'waygate-touch-target group type-mono-sm inline-flex max-w-full min-w-0 cursor-pointer items-center justify-end gap-1.5 rounded-sm px-1.5 py-0.5 text-right transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
         className,
       )}
     >

@@ -300,6 +300,8 @@ export function NodesTable({
       columns={columns}
       rows={nodes}
       tableClassName="min-w-[860px]"
+      mobileSkeletonHeight={200}
+      mobileSkeletonCount={4}
       getRowKey={(n) => n.id}
       labels={tableLabels}
       loading={loading}

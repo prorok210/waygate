@@ -480,7 +480,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         page.getByRole('region', { name: 'Live Fleet Health' }).getByText('No nodes registered yet'),
       ).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add Node', exact: true }).first()).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Configure Providers' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Configure DNS' })).toBeVisible();
       assertNoErrors();
     });
 

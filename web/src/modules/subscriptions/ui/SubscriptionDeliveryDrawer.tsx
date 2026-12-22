@@ -163,8 +163,9 @@ export function SubscriptionDeliveryDrawer({
                           ) : null}
                         </div>
                         {chain.client_uuid ? (
-                          <span translate="no" className="type-mono-sm truncate text-fg-secondary">
-                            client_uuid: {chain.client_uuid}
+                          <span className="type-mono-sm truncate text-fg-secondary">
+                            {t('subscriptions.deliveryDrawer.clientUuidPrefix')}{' '}
+                            <span translate="no">{chain.client_uuid}</span>
                           </span>
                         ) : null}
                       </div>

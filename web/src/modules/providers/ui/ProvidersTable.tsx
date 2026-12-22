@@ -48,7 +48,7 @@ function ProviderConnectionCell({
   const { t } = useI18n();
   const state = resolveProviderConnectionState(provider, liveState);
   if (!state) {
-    return <StatusBadge tone="muted" label={t('providers.connectionNotTested')} size="sm" />;
+    return <StatusBadge variant="neutral" label={t('providers.connectionNotTested')} size="sm" />;
   }
 
   if (state.ok) {
@@ -197,7 +197,7 @@ export function ProvidersTable({
                     size="sm"
                   />
                 ) : (
-                  <StatusBadge tone="muted" label={t('providers.connectionNotTested')} size="sm" />
+                  <StatusBadge variant="neutral" label={t('providers.connectionNotTested')} size="sm" />
                 )}
               </div>
             </div>
@@ -244,6 +244,8 @@ export function ProvidersTable({
       error={error}
       onRetry={onRetry}
       isFiltered={isFiltered}
+      mobileSkeletonHeight={136}
+      mobileSkeletonCount={2}
       renderMobileCard={renderMobileCard}
       toolbar={
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">

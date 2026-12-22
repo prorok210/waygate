@@ -76,7 +76,7 @@ export const chainsRu = {
   hopCountPlural: '{{count}} хопов',
   entryPortDefaultTag: 'по умолч.',
   entryPortDefaultTooltip: 'Используется порт входного узла по умолчанию ({{port}})',
-  entryPortCustomTooltip: 'Явный входной порт {{port}} на первом хопе (hop 0)',
+  entryPortCustomTooltip: 'Явный входной порт {{port}} на первом хопе (хоп 0)',
   notProbed: 'Не проверялась',
   probingStatus: 'Проверка…',
   probeFailedShort: 'Ошибка ✗',
@@ -103,6 +103,9 @@ export const chainsRu = {
   canvasTitle: 'Интерактивная схема цепочки',
   canvasSubtitle:
     'Перетаскивайте карточки хопов для изменения порядка · Кликайте или перетаскивайте ресурсы из каталога',
+  canvasSubtitleMobile:
+    'Используйте кнопки ↑ / ↓ для изменения порядка хопов · Нажимайте на ресурсы в каталоге ниже',
+  hopBadge: 'Хоп {{index}}',
   previewTitle: 'Предпросмотр топологии',
   topologyLegend: 'Роли: Входной релей → Терминация клиентов (учёт трафика) → Выход',
   inspectTopologyAria: 'Редактировать топологию {{name}}',
@@ -139,7 +142,7 @@ export const chainsRu = {
   probeTableTitle: 'Пошаговые результаты проверки · {{name}}',
   probeTableAria: 'Пошаговые результаты проверки для {{name}}',
   probeUrlAria: 'URL проверки (необязательно)',
-  probeUrlPlaceholder: 'https://probe.example.com/trace (необязательно)',
+  probeUrlPlaceholder: 'https://probe.example.com/trace',
   probePayloadToggle: 'Проверка нагрузки (64 КиБ)',
   probePayloadToggleAria: 'Включить проверку передачи 64 КиБ данных',
   probePayloadSummaryTag: 'Нагрузка {{kib}} КиБ',
@@ -240,7 +243,7 @@ export const chainsRu = {
   selectEgressGatewayPlaceholder: 'Выберите выходной шлюз…',
   pipelineTitle: 'Последовательность хопов ({{count}} / {{max}})',
   pipelineHint:
-    'Перетаскивайте хопы или используйте кнопки Влево / Вправо · Первый Xray-узел терминирует клиентские сессии',
+    'Перетаскивайте хопы или используйте кнопки Влево / Вправо · Первый узел Xray или sing-box терминирует клиентские сессии',
   addHop: 'Добавить хоп',
   kindLabel: 'Тип',
   kindNode: 'Узел',

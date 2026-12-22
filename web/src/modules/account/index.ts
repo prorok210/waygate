@@ -2,6 +2,7 @@ export { accountMutations } from './api/account.mutations';
 export { accountApi, accountKeys, accountQueries } from './api/account.queries';
 export {
   buildRecoveryCodesFileContent,
+  getCodePointLength,
   getUtf8ByteLength,
   isValidSixDigitCode,
   resolveAccountTab,

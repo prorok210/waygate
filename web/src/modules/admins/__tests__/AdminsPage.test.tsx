@@ -632,4 +632,36 @@ describe('AdminsPage (S16)', () => {
       );
     });
   });
+
+  it('guards CreateAdminDialog against accidental dismissal once form fields are modified', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        items: [
+          {
+            id: 1,
+            username: 'primary-admin',
+            role: 'owner',
+            totp_enabled: true,
+            created_at: '2026-12-01T00:00:00Z',
+            updated_at: '2026-12-01T00:00:00Z',
+          },
+        ],
+      }),
+    );
+
+    renderAdminsPage();
+    await waitFor(() => {
+      expect(screen.getAllByText('primary-admin').length).toBeGreaterThan(0);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Add Admin' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Username/i), 'draft-ops');
+
+    // Pressing Escape when dirty triggers Dialog's inline discard confirmation instead of silently closing
+    await user.keyboard('{Escape}');
+    const confirm = await within(dialog).findByRole('alert');
+    expect(within(confirm).getByRole('button', { name: /Discard/i })).toBeInTheDocument();
+  });
 });

@@ -70,7 +70,7 @@ export function NodeIPStatusCard({
 
   const renderCheckPill = (check: Schemas['IPCheckDTO'] | null) => {
     if (!check) {
-      return <StatusBadge variant="muted" label={t('nodes.ipTab.uncheckedLabel')} size="sm" />;
+      return <StatusBadge variant="neutral" label={t('nodes.ipTab.uncheckedLabel')} size="sm" />;
     }
     return (
       <StatusBadge
@@ -90,7 +90,7 @@ export function NodeIPStatusCard({
   ) : hasAnyDetected ? (
     <StatusBadge variant="in_sync" label={t('nodes.ipTab.hostIpInSyncBadge')} size="sm" />
   ) : (
-    <StatusBadge variant="muted" label={t('nodes.ipTab.hostIpNotDetectedBadge')} size="sm" />
+    <StatusBadge variant="neutral" label={t('nodes.ipTab.hostIpNotDetectedBadge')} size="sm" />
   );
 
   const renderFamilyCard = (params: {

@@ -48,8 +48,9 @@ export function hasAsciiControlChars(value: string): boolean {
   return false;
 }
 
-export function formatKiB(bytes: number): string {
-  return `${(bytes / 1024).toFixed(1)} KiB`;
+export function formatKiB(bytes: number, lang: 'en' | 'ru' = 'en'): string {
+  const unit = lang === 'ru' ? 'КиБ' : 'KiB';
+  return `${(bytes / 1024).toFixed(1)} ${unit}`;
 }
 
 export function getBudgetTone(bytes: number, maxBytes = MAX_TEMPLATE_BYTES): 'normal' | 'warn' | 'over' {

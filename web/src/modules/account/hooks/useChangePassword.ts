@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n';
 import { authKeys, useAuth } from '@/modules/auth';
 import { accountMutations } from '../api/account.mutations';
 import { accountKeys } from '../api/account.queries';
-import { getUtf8ByteLength, validateNewPassword } from '../model/accountUtils';
+import { getCodePointLength, getUtf8ByteLength, validateNewPassword } from '../model/accountUtils';
 import type { AccountPasswordValidationError } from '../model/accountUtils';
 
 export interface ChangePasswordFieldErrors {
@@ -32,7 +32,10 @@ function formatPasswordError(
     case 'nul':
       return t('account.password.validation.passwordNul');
     case 'too_short':
-      return t('account.password.validation.passwordTooShort', { bytes: error.bytes });
+      return t('account.password.validation.passwordTooShort', {
+        chars: error.chars,
+        bytes: error.bytes,
+      });
     case 'too_long':
       return t('account.password.validation.passwordTooLong', { bytes: error.bytes });
   }
@@ -153,6 +156,7 @@ export function useChangePassword(onDirtyChange: (dirty: boolean) => void) {
     requiresTotp: Boolean(admin?.totp_enabled),
     currentPassword,
     newPassword,
+    newPasswordChars: getCodePointLength(newPassword),
     newPasswordBytes: getUtf8ByteLength(newPassword),
     confirmPassword,
     totpCode,

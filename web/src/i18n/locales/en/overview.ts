@@ -3,7 +3,7 @@ export const overviewEn = {
   title: 'Cluster Overview',
   subtitle: 'Live fleet health, node telemetry, alert transitions, and recent audit activity',
   addNodeCta: 'Add Node',
-  configureProviders: 'Configure Providers',
+  configureProviders: 'Configure DNS',
   updatedAt: 'Updated {{time}} · {{sse}}',
   sseLive: 'SSE Live',
   ssePaused: 'SSE Paused',

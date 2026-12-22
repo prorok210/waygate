@@ -1,10 +1,12 @@
 import { Link, useLocation } from '@tanstack/react-router';
+import { getCommandShortcutLabel } from '@/common/platform';
 import { StatusBadge, SubHeaderStrip } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export function NotFoundPage() {
   const { pathname } = useLocation();
   const { t } = useI18n();
+  const shortcutLabel = getCommandShortcutLabel();
 
   return (
     <div className="flex flex-col gap-6">
@@ -28,7 +30,11 @@ export function NotFoundPage() {
           <code translate="no" className="mono text-fg">
             {pathname}
           </code>
-          {t('nav.notFoundBodySuffix')} <kbd className="type-mono-sm">⌘K</kbd> {t('nav.notFoundBodyTail')}
+          <span className="waygate-kbd-shortcut hidden md:inline">
+            {t('nav.notFoundBodySuffix')} <kbd className="type-mono-sm">{shortcutLabel}</kbd>{' '}
+            {t('nav.notFoundBodyTail')}
+          </span>
+          <span className="waygate-touch-only-inline">{t('nav.notFoundBodyMobileSuffix')}</span>
         </p>
         <div>
           <Link

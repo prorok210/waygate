@@ -13,6 +13,7 @@ export interface UseCanvasZoomParams {
   viewportRef: RefObject<HTMLElement | null>;
   contentRef: RefObject<HTMLElement | null>;
   naturalWidth: number;
+  minAutoFitScale?: number;
   defaultContainerWidth?: number;
   defaultContentHeight?: number;
   onScaleChange?: (scale: number) => void;
@@ -35,6 +36,7 @@ export function useCanvasZoom({
   viewportRef,
   contentRef,
   naturalWidth,
+  minAutoFitScale = CANVAS_MIN_SCALE,
   defaultContainerWidth = 1040,
   defaultContentHeight = CANVAS_DEFAULT_HEIGHT,
   onScaleChange,
@@ -96,7 +98,7 @@ export function useCanvasZoom({
     return undefined;
   }, [contentRef, naturalWidth]);
 
-  const autoScale = computeAutoFitScale(containerWidth, naturalWidth);
+  const autoScale = computeAutoFitScale(containerWidth, naturalWidth, minAutoFitScale);
   const scale = autoFit ? autoScale : manualScale;
 
   useEffect(() => {
