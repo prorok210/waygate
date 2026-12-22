@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -654,7 +655,8 @@ func TestMTLSClientFactoryEvictCancelsActiveRPCAndSupportsLargeGzip(t *testing.T
 	factory.Evict(addr)
 	select {
 	case herr := <-rpcErrCh:
-		require.ErrorIs(t, herr, ErrPeerCertRevoked)
+		require.ErrorIs(t, herr, context.Canceled)
+		require.NotErrorIs(t, herr, ErrPeerCertRevoked)
 	case <-time.After(2 * time.Second):
 		require.FailNow(t, "Evict did not cancel in-flight RPC context promptly")
 	}
@@ -694,3 +696,435 @@ func (r *syncFakeSingboxRunner) Reload(context.Context) error             { retu
 func (r *syncFakeSingboxRunner) Restart(context.Context) error            { return nil }
 func (r *syncFakeSingboxRunner) IsRunning(context.Context) (bool, error)  { return r.running, nil }
 func (r *syncFakeSingboxRunner) Version(context.Context) (string, error)  { return r.version, nil }
+
+type staticTunnelDialer struct {
+	addr string
+}
+
+func (d staticTunnelDialer) DialContext(ctx context.Context, _ int64) (net.Conn, error) {
+	var nd net.Dialer
+	return nd.DialContext(ctx, "tcp", d.addr)
+}
+
+func TestHybridClientFactoryTunnelScaleCloseUsersHashAndEvict(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sb-tunnel")
+	require.NoError(t, os.Mkdir(dir, 0o700))
+	sbMgr, err := agent.NewSingboxManager(agent.SingboxManagerConfig{
+		ConfigPath:          filepath.Join(dir, "config.json"),
+		LastGoodPath:        filepath.Join(dir, "last-good.json"),
+		TempBaseDir:         dir,
+		Runner:              &syncFakeSingboxRunner{running: true, version: "1.11.4"},
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = sbMgr.Close() }()
+
+	agentSrv, err := agent.NewServer(agent.ServerConfig{TunnelOnly: true, CoreManager: sbMgr})
+	require.NoError(t, err)
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var (
+		sawUsersHash atomic.Bool
+		sawGzipReq   atomic.Bool
+	)
+	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == proto.PathHealth {
+			if r.Header.Get(proto.HeaderIncludeUsersHash) == "1" {
+				sawUsersHash.Store(true)
+			}
+			select {
+			case <-started:
+			default:
+				close(started)
+			}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		if r.URL.Path == proto.PathCoreConfig && r.Method == http.MethodPut && r.Header.Get("Content-Encoding") == "gzip" {
+			sawGzipReq.Store(true)
+		}
+		agentSrv.Handler().ServeHTTP(w, r)
+	}))
+	defer httpSrv.Close()
+	defer close(release)
+
+	hybrid := NewHybridClientFactory(nil, staticTunnelDialer{addr: httpSrv.Listener.Addr().String()}, 10*time.Second)
+	defer hybrid.Close()
+
+	node := store.Node{ID: 42, Name: "rev-node", ConnectionMode: store.NodeConnectionModeReverse}
+	cli, err := hybrid.ClientForNode(node)
+	require.NoError(t, err)
+
+	// 1. EvictNode cancels in-flight RPC promptly with context.Canceled (never ErrPeerCertRevoked).
+	errCh := make(chan error, 1)
+	go func() {
+		_, herr := cli.Health(context.Background())
+		errCh <- herr
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "tunnel Health RPC never reached server")
+	}
+	hybrid.EvictNode(node.ID)
+	select {
+	case herr := <-errCh:
+		require.ErrorIs(t, herr, context.Canceled)
+		require.NotErrorIs(t, herr, ErrPeerCertRevoked)
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "EvictNode did not cancel active tunnel RPC")
+	}
+	assert.True(t, sawUsersHash.Load(), "reverse-tunnel Health must send X-Waygate-Include-Users-Hash: 1")
+
+	// 2. Fresh reverse-tunnel client supports ConnectionCloserClient and >4 MiB gzip Apply/GetCoreConfig.
+	cli2, err := hybrid.ClientForNode(node)
+	require.NoError(t, err)
+	_, ok := cli2.(ConnectionCloserClient)
+	assert.True(t, ok, "reverse-tunnel client must satisfy ConnectionCloserClient")
+	coreCli, ok := cli2.(CoreAgentClient)
+	require.True(t, ok)
+
+	largeCfg := `{"pad":"` + strings.Repeat("t", 5<<20) + `"}`
+	sum := sha256.Sum256([]byte(largeCfg))
+	hash := hex.EncodeToString(sum[:])
+	applyResp, err := coreCli.ApplyCoreConfig(context.Background(), &proto.ApplyCoreConfigRequest{
+		CoreType:     proto.CoreTypeSingbox,
+		Config:       largeCfg,
+		ExpectedHash: hash,
+	})
+	require.NoError(t, err)
+	assert.True(t, applyResp.Applied)
+	assert.True(t, sawGzipReq.Load())
+
+	getResp, err := coreCli.GetCoreConfig(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, hash, getResp.ConfigHash)
+	assert.Len(t, getResp.Config, len(largeCfg))
+}
+
+func TestSingboxAutoReloadDisableCancelsTimersAndCloseRaceSafe(t *testing.T) {
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: &scaleStaticFactory{clients: map[int64]AgentClient{}},
+	})
+	require.NoError(t, err)
+
+	syncer.SetSingboxAutoReloadPolicy(true, 40*time.Millisecond)
+	syncer.scheduleSingboxQuotaReload(99)
+	// Disabling must immediately cancel armed timer.
+	syncer.SetSingboxAutoReloadPolicy(false, 40*time.Millisecond)
+	syncer.singboxReloadMu.Lock()
+	assert.Empty(t, syncer.singboxReloadTimers)
+	syncer.singboxReloadMu.Unlock()
+
+	// Concurrent schedule + Close must never panic on WaitGroup reuse/add race.
+	syncer.SetSingboxAutoReloadPolicy(true, 1*time.Millisecond)
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			syncer.scheduleSingboxQuotaReload(1)
+		}()
+	}
+	time.Sleep(time.Millisecond)
+	syncer.Close()
+	wg.Wait()
+}
+
+func TestNonLiveRevocationSkipsHAProxyScopesSingboxAndMultiChainReload(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC)
+
+	mkNode := func(name, ip, coreType string) *store.Node {
+		n := &store.Node{
+			Name:             name,
+			AgentAddr:        ip + ":9223",
+			PublicIPv4:       ip,
+			CoreType:         coreType,
+			RealityMode:      topology.RealityModeSelfSteal,
+			RealitySNI:       "example.com",
+			CoverTLSPort:     9443,
+			RealityPublicKey: "pub",
+			RealityShortID:   "01020304",
+			DirectPort:       8443,
+			TransitPort:      8444,
+			Enabled:          true,
+			CreatedAt:        now,
+			UpdatedAt:        now,
+		}
+		require.NoError(t, st.CreateNode(ctx, n))
+		encPriv, err := box.EncryptStringV2("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", store.AADNodeRealityPrivateKey(n.ID))
+		require.NoError(t, err)
+		n.RealityPrivateKeyEnc = encPriv
+		require.NoError(t, st.UpdateNode(ctx, n))
+		return n
+	}
+
+	haproxyNode := mkNode("hp-skip", "198.51.100.81", "haproxy")
+	sbMulti := mkNode("sb-multi", "198.51.100.82", "singbox")
+	sbUnrelated := mkNode("sb-other", "198.51.100.83", "singbox")
+	exit1 := mkNode("sb-exit-1", "198.51.100.84", "xray")
+	exit2 := mkNode("sb-exit-2", "198.51.100.85", "xray")
+	exit1.TransitTransport = topology.TransitTransportVision
+	exit2.TransitTransport = topology.TransitTransportVision
+	require.NoError(t, st.UpdateNode(ctx, exit1))
+	require.NoError(t, st.UpdateNode(ctx, exit2))
+
+	c1 := &store.Chain{
+		Name:       "sbm-c1",
+		EntryPort:  8446,
+		EgressMode: topology.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: &sbMulti.ID, TransitFamily: "ipv4"},
+			{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: &exit1.ID, TransitFamily: "ipv4", TransitUUID: testUUID(t)},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	c2 := &store.Chain{
+		Name:       "sbm-c2",
+		EntryPort:  8446,
+		EgressMode: topology.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: &sbMulti.ID, TransitFamily: "ipv4"},
+			{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: &exit2.ID, TransitFamily: "ipv4", TransitUUID: testUUID(t)},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	cOther := &store.Chain{
+		Name:       "sb-other-c",
+		EntryPort:  443,
+		EgressMode: topology.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: &sbUnrelated.ID, TransitFamily: "ipv4"}},
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	require.NoError(t, st.CreateChain(ctx, c1))
+	require.NoError(t, st.CreateChain(ctx, c2))
+	require.NoError(t, st.CreateChain(ctx, cOther))
+
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:         "alice/sbm",
+		VLESSUUID:         testUUID(t),
+		SubToken:          testSubToken(t),
+		Status:            "active",
+		TrafficLimitBytes: 100,
+		CreatedAt:         now,
+	})
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "bob/other",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
+	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: c1.ID, ClientUUID: alice.VLESSUUID},
+		{ChainID: c2.ID, ClientUUID: testUUID(t)},
+	}))
+	require.NoError(t, st.SetSubscriptionChains(ctx, bob.ID, []store.SubscriptionChain{
+		{ChainID: cOther.ID, ClientUUID: bob.VLESSUUID},
+	}))
+
+	hpFake := &scaleFakeAgent{health: proto.HealthResponse{CoreType: "haproxy", CoreRunning: true}}
+	sbMultiFake := &scaleFakeAgent{health: proto.HealthResponse{CoreType: "singbox", CoreRunning: true}}
+	sbOtherFake := &scaleFakeAgent{health: proto.HealthResponse{CoreType: "singbox", CoreRunning: true}}
+	exit1Fake := &scaleFakeAgent{health: proto.HealthResponse{CoreType: "xray", CoreRunning: true, XrayRunning: true}}
+	exit2Fake := &scaleFakeAgent{health: proto.HealthResponse{CoreType: "xray", CoreRunning: true, XrayRunning: true}}
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store: st,
+		Box:   box,
+		ClientFactory: &scaleStaticFactory{clients: map[int64]AgentClient{
+			haproxyNode.ID: hpFake,
+			sbMulti.ID:     sbMultiFake,
+			sbUnrelated.ID: sbOtherFake,
+			exit1.ID:       exit1Fake,
+			exit2.ID:       exit2Fake,
+		}},
+		Clock: func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	defer syncer.Close()
+
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+	sbMultiFake.mu.Lock()
+	appliesBefore := sbMultiFake.applyCount
+	sbMultiFake.mu.Unlock()
+
+	// Revoke alice on multi-chain sing-box with auto-reload enabled:
+	// - haproxyNode is skipped (no CloseConnections)
+	// - sbUnrelated is NOT kicked (alice is not bound to sbUnrelated)
+	// - sbMulti kicks alice AND reloads despite chainRoutingSig changing!
+	syncer.SetSingboxAutoReloadPolicy(true, 25*time.Millisecond)
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, now.Unix(), []metrics.NodeTrafficSnapshot{{
+		NodeID:         sbMulti.ID,
+		Mode:           metrics.TrafficAccountingModeCumulative,
+		CoreInstanceID: "sbm-1",
+		Counters:       []metrics.TrafficDelta{{Username: alice.XrayEmail, UploadBytes: 200}},
+	}}))
+
+	hpFake.mu.Lock()
+	assert.Empty(t, hpFake.closedEmails, "haproxy nodes must be skipped on non-live user revocation")
+	hpFake.mu.Unlock()
+	sbOtherFake.mu.Lock()
+	assert.Empty(t, sbOtherFake.closedEmails, "unrelated sing-box nodes must not receive CloseConnections")
+	sbOtherFake.mu.Unlock()
+	sbMultiFake.mu.Lock()
+	assert.Equal(t, [][]string{{alice.XrayEmail}}, sbMultiFake.closedEmails)
+	sbMultiFake.mu.Unlock()
+
+	require.Eventually(t, func() bool {
+		sbMultiFake.mu.Lock()
+		defer sbMultiFake.mu.Unlock()
+		return sbMultiFake.applyCount > appliesBefore
+	}, 2*time.Second, 10*time.Millisecond, "multi-chain sing-box must still auto-reload on chainRoutingSig-only change")
+}
+
+func TestMultiChainXrayConcurrentTransportChangePreservesPendingError(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC)
+
+	mkNode := func(name, ip string) *store.Node {
+		n := &store.Node{
+			Name:             name,
+			AgentAddr:        ip + ":9223",
+			PublicIPv4:       ip,
+			CoreType:         "xray",
+			RealityMode:      topology.RealityModeSelfSteal,
+			RealitySNI:       "example.com",
+			CoverTLSPort:     9443,
+			RealityPublicKey: "pub",
+			RealityShortID:   "01020304",
+			DirectPort:       8443,
+			TransitPort:      8444,
+			Enabled:          true,
+			CreatedAt:        now,
+			UpdatedAt:        now,
+		}
+		require.NoError(t, st.CreateNode(ctx, n))
+		encPriv, err := box.EncryptStringV2("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", store.AADNodeRealityPrivateKey(n.ID))
+		require.NoError(t, err)
+		n.RealityPrivateKeyEnc = encPriv
+		require.NoError(t, st.UpdateNode(ctx, n))
+		return n
+	}
+
+	relay := mkNode("mc2-relay", "198.51.100.91")
+	exit1 := mkNode("mc2-exit-1", "198.51.100.92")
+	exit2 := mkNode("mc2-exit-2", "198.51.100.93")
+
+	c1 := &store.Chain{
+		Name:       "mc2-c1",
+		EntryPort:  8446,
+		EgressMode: topology.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: &relay.ID, TransitFamily: "ipv4"},
+			{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: &exit1.ID, TransitFamily: "ipv4", TransitUUID: testUUID(t)},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	c2 := &store.Chain{
+		Name:       "mc2-c2",
+		EntryPort:  8446,
+		EgressMode: topology.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: &relay.ID, TransitFamily: "ipv4"},
+			{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: &exit2.ID, TransitFamily: "ipv4", TransitUUID: testUUID(t)},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	require.NoError(t, st.CreateChain(ctx, c1))
+	require.NoError(t, st.CreateChain(ctx, c2))
+
+	alice := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:         "alice/mc2",
+		VLESSUUID:         testUUID(t),
+		SubToken:          testSubToken(t),
+		Status:            "active",
+		TrafficLimitBytes: 100,
+		CreatedAt:         now,
+	})
+	bob := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail:         "bob/mc2",
+		VLESSUUID:         testUUID(t),
+		SubToken:          testSubToken(t),
+		Status:            "active",
+		TrafficLimitBytes: 100,
+		CreatedAt:         now,
+	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, alice.ID, []store.SubscriptionChain{
+		{ChainID: c1.ID, ClientUUID: alice.VLESSUUID},
+		{ChainID: c2.ID, ClientUUID: testUUID(t)},
+	}))
+	require.NoError(t, st.SetSubscriptionChains(ctx, bob.ID, []store.SubscriptionChain{
+		{ChainID: c1.ID, ClientUUID: bob.VLESSUUID},
+	}))
+
+	relayFake := &scaleFakeAgent{health: proto.HealthResponse{CoreType: "xray", CoreRunning: true, XrayRunning: true}}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store: st,
+		Box:   box,
+		ClientFactory: &scaleStaticFactory{clients: map[int64]AgentClient{
+			relay.ID: relayFake,
+			exit1.ID: &scaleFakeAgent{health: proto.HealthResponse{CoreType: "xray", CoreRunning: true, XrayRunning: true}},
+			exit2.ID: &scaleFakeAgent{health: proto.HealthResponse{CoreType: "xray", CoreRunning: true, XrayRunning: true}},
+		}},
+		Clock: func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	defer syncer.Close()
+
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+
+	// 1. Revoke alice with no transport change -> clears appliedNodes while stashing pendingAppliedNodes.
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, now.Unix(), []metrics.NodeTrafficSnapshot{{
+		NodeID:         relay.ID,
+		Mode:           metrics.TrafficAccountingModeCumulative,
+		CoreInstanceID: "mc2-1",
+		Counters:       []metrics.TrafficDelta{{Username: alice.XrayEmail, UploadBytes: 200}},
+	}}))
+	_, hasApplied := syncer.getAppliedConfig(relay.ID)
+	assert.False(t, hasApplied)
+
+	// 2. Edit relay transport BEFORE full Apply, then trigger SyncUsersLive (len(revokedEmails)==0).
+	relay.ClientTransport = topology.ClientTransportVision
+	require.NoError(t, st.UpdateNode(ctx, relay))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+
+	gotRelay, err := st.GetNodeByID(ctx, relay.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "pending apply required after transport and routing change", gotRelay.LastError)
+
+	// 3. Subsequent revocation with explicit revokedEmails also preserves explicit pending error.
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, now.Unix(), []metrics.NodeTrafficSnapshot{{
+		NodeID:         relay.ID,
+		Mode:           metrics.TrafficAccountingModeCumulative,
+		CoreInstanceID: "mc2-1",
+		Counters:       []metrics.TrafficDelta{{Username: bob.XrayEmail, UploadBytes: 200}},
+	}}))
+	gotRelay, err = st.GetNodeByID(ctx, relay.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "pending apply required to remove revoked users after transport change", gotRelay.LastError)
+}

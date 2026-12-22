@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -531,6 +530,17 @@ func (s *Server) handleCloseCoreConnections(w http.ResponseWriter, r *http.Reque
 		writeDecodeError(w, err)
 		return
 	}
+	hasNonEmpty := false
+	for _, raw := range req.Emails {
+		if strings.TrimSpace(raw) != "" {
+			hasNonEmpty = true
+			break
+		}
+	}
+	if !hasNonEmpty {
+		proto.WriteError(w, http.StatusBadRequest, "invalid_request", "emails must contain at least one non-empty email")
+		return
+	}
 	resp, err := s.closeCoreConnections(r.Context(), req.Emails)
 	if err != nil {
 		if errors.Is(err, ErrUnsupportedCoreOperation) {
@@ -941,7 +951,7 @@ func (s *Server) handleValidateCoreConfig(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleRestartCore(w http.ResponseWriter, r *http.Request) {
-	req, err := decodeOptionalRestartCoreRequest(r.Body, s.maxBodyBytes)
+	req, err := decodeOptionalRestartCoreRequest(r, s.maxBodyBytes)
 	if err != nil {
 		writeDecodeError(w, err)
 		return
@@ -1169,23 +1179,15 @@ func writeCoreActivateError(w http.ResponseWriter, err error) {
 	}
 }
 
-func decodeOptionalRestartCoreRequest(body io.Reader, maxBytes int64) (proto.RestartCoreRequest, error) {
-	if body == nil {
-		return proto.RestartCoreRequest{}, nil
-	}
-	lr := &io.LimitedReader{R: body, N: maxBytes + 1}
-	raw, err := io.ReadAll(lr)
-	if err != nil {
-		return proto.RestartCoreRequest{}, fmt.Errorf("proto: read body failed: %w", err)
-	}
-	if int64(len(raw)) > maxBytes {
-		return proto.RestartCoreRequest{}, proto.ErrBodyTooLarge
-	}
-	if len(bytes.TrimSpace(raw)) == 0 {
+func decodeOptionalRestartCoreRequest(r *http.Request, maxBytes int64) (proto.RestartCoreRequest, error) {
+	if r == nil || r.Body == nil || r.Body == http.NoBody {
 		return proto.RestartCoreRequest{}, nil
 	}
 	var req proto.RestartCoreRequest
-	if err := proto.DecodeStrict(bytes.NewReader(raw), &req, maxBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, maxBytes); err != nil {
+		if errors.Is(err, proto.ErrEmptyBody) {
+			return proto.RestartCoreRequest{}, nil
+		}
 		return proto.RestartCoreRequest{}, err
 	}
 	return req, nil
@@ -1212,7 +1214,7 @@ func (s *Server) handleApplyXrayConfig(w http.ResponseWriter, r *http.Request) {
 		writeCoreConfigError(w, err, "apply_error", "failed to apply xray configuration")
 		return
 	}
-	proto.WriteJSON(w, http.StatusOK, proto.ApplyConfigResponse{
+	proto.WriteJSONForRequest(w, r, http.StatusOK, proto.ApplyConfigResponse{
 		Applied:     resp.Applied,
 		ConfigHash:  resp.ConfigHash,
 		XrayVersion: resp.CoreVersion,
@@ -1254,7 +1256,7 @@ func (s *Server) handleSyncUsers(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	proto.WriteJSON(w, http.StatusOK, resp)
+	proto.WriteJSONForRequest(w, r, http.StatusOK, resp)
 }
 
 func (s *Server) handleProbeUpstream(w http.ResponseWriter, r *http.Request) {

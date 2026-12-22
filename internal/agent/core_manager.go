@@ -226,7 +226,7 @@ func validateCoreApplyBytesAndHash(rawConfig []byte, expectedHashRaw string, inv
 	if len(bytes.TrimSpace(rawConfig)) == 0 {
 		return "", fmt.Errorf("%w: config is required", invalidSentinel)
 	}
-	if int64(len(rawConfig)) > proto.DefaultMaxBodyBytes {
+	if int64(len(rawConfig)) > proto.MaxCoreConfigBodyBytes {
 		return "", fmt.Errorf("%w: config exceeds size limit", invalidSentinel)
 	}
 	expectedHash, err := normalizeSHA256Hex(expectedHashRaw)
@@ -238,16 +238,6 @@ func validateCoreApplyBytesAndHash(rawConfig []byte, expectedHashRaw string, inv
 		return "", fmt.Errorf("%w: expected_hash does not match SHA-256 of config", invalidSentinel)
 	}
 	return actualHash, nil
-}
-
-func validateCoreValidateBytes(rawConfig []byte, invalidSentinel error) (string, error) {
-	if len(bytes.TrimSpace(rawConfig)) == 0 {
-		return "", fmt.Errorf("%w: config is required", invalidSentinel)
-	}
-	if int64(len(rawConfig)) > proto.DefaultMaxBodyBytes {
-		return "", fmt.Errorf("%w: config exceeds size limit", invalidSentinel)
-	}
-	return sha256Hex(rawConfig), nil
 }
 
 func writeCandidateTempFile0600(tempBaseDir, prefix, base string, data []byte) (string, string, error) {
@@ -264,7 +254,7 @@ func writeCandidateTempFile0600(tempBaseDir, prefix, base string, data []byte) (
 }
 
 func readHashNoSymlinkIfExists(path string, maxPerm os.FileMode) string {
-	data, err := readFileNoSymlinkWithMaxPerm(path, proto.DefaultMaxBodyBytes, maxPerm)
+	data, err := readFileNoSymlinkWithMaxPerm(path, proto.MaxCoreConfigBodyBytes, maxPerm)
 	if err != nil {
 		return ""
 	}

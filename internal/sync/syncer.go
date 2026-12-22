@@ -202,6 +202,7 @@ type ClusterSyncer struct {
 	onTokenDeactivated     func(token string)
 
 	singboxReloadMu       sync.Mutex
+	singboxReloadClosed   bool
 	singboxAutoReload     bool
 	singboxReloadDebounce time.Duration
 	singboxReloadTimers   map[int64]*time.Timer
@@ -222,6 +223,7 @@ type ClusterSyncer struct {
 
 	nodeStateMu          sync.Mutex
 	appliedNodes         map[int64]nodeAppliedConfig
+	pendingAppliedNodes  map[int64]nodeAppliedConfig
 	completedInstallJobs map[int64]string
 	agentTLSCertsDirs    map[int64]string
 
@@ -292,6 +294,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		tunnelPeerIP:           cfg.TunnelPeerIP,
 		logger:                 cfg.Logger,
 		appliedNodes:           make(map[int64]nodeAppliedConfig),
+		pendingAppliedNodes:    make(map[int64]nodeAppliedConfig),
 		completedInstallJobs:   make(map[int64]string),
 		agentTLSCertsDirs:      make(map[int64]string),
 		releaseCache:           make(map[string]cachedCoreReleases),
@@ -353,6 +356,7 @@ func (s *ClusterSyncer) notifyPendingChanged() {
 
 // SetSingboxAutoReloadPolicy enables or disables policy-driven debounced reloads on
 // sing-box nodes after quota/expiry user revocations when no structural drift is present.
+// Disabling cancels any already-armed reload timers immediately.
 func (s *ClusterSyncer) SetSingboxAutoReloadPolicy(enabled bool, debounce time.Duration) {
 	if s == nil {
 		return
@@ -363,6 +367,12 @@ func (s *ClusterSyncer) SetSingboxAutoReloadPolicy(enabled bool, debounce time.D
 	s.singboxReloadMu.Lock()
 	s.singboxAutoReload = enabled
 	s.singboxReloadDebounce = debounce
+	if !enabled {
+		for id, timer := range s.singboxReloadTimers {
+			timer.Stop()
+			delete(s.singboxReloadTimers, id)
+		}
+	}
 	s.singboxReloadMu.Unlock()
 }
 
@@ -371,29 +381,45 @@ func (s *ClusterSyncer) scheduleSingboxQuotaReload(nodeID int64) {
 		return
 	}
 	s.singboxReloadMu.Lock()
-	if !s.singboxAutoReload || s.singboxReloadCtx == nil || s.singboxReloadCtx.Err() != nil {
+	if s.singboxReloadClosed || !s.singboxAutoReload || s.singboxReloadCtx == nil || s.singboxReloadCtx.Err() != nil {
 		s.singboxReloadMu.Unlock()
 		return
 	}
 	if prev, exists := s.singboxReloadTimers[nodeID]; exists {
 		prev.Stop()
+		delete(s.singboxReloadTimers, nodeID)
 	}
 	debounce := s.singboxReloadDebounce
 	if debounce <= 0 {
 		debounce = 5 * time.Second
 	}
 	ctx := s.singboxReloadCtx
-	s.singboxReloadTimers[nodeID] = time.AfterFunc(debounce, func() {
-		s.singboxReloadWG.Add(1)
-		defer s.singboxReloadWG.Done()
-		if ctx.Err() != nil {
+	var self *time.Timer
+	self = time.AfterFunc(debounce, func() {
+		s.singboxReloadMu.Lock()
+		if s.singboxReloadTimers[nodeID] != self {
+			s.singboxReloadMu.Unlock()
 			return
 		}
-		s.singboxReloadMu.Lock()
 		delete(s.singboxReloadTimers, nodeID)
+		if s.singboxReloadClosed || !s.singboxAutoReload || ctx.Err() != nil {
+			s.singboxReloadMu.Unlock()
+			return
+		}
+		// Register active work while holding singboxReloadMu so Close() cannot invoke Wait()
+		// concurrently with Add(1) from a counter of zero.
+		s.singboxReloadWG.Add(1)
 		s.singboxReloadMu.Unlock()
-		_, _ = s.SyncNode(ctx, nodeID)
+		defer s.singboxReloadWG.Done()
+
+		if _, err := s.SyncNode(ctx, nodeID); err != nil && ctx.Err() == nil {
+			s.effectiveLogger().WarnContext(ctx, "sing-box debounced quota reload failed",
+				slog.Int64("node_id", nodeID),
+				slog.String("err", sanitizeSyncError(err)),
+			)
+		}
 	})
+	s.singboxReloadTimers[nodeID] = self
 	s.singboxReloadMu.Unlock()
 }
 
@@ -519,6 +545,7 @@ func (s *ClusterSyncer) Close() {
 		return
 	}
 	s.singboxReloadMu.Lock()
+	s.singboxReloadClosed = true
 	if s.singboxReloadCancel != nil {
 		s.singboxReloadCancel()
 	}
@@ -564,6 +591,7 @@ func (s *ClusterSyncer) EvictNode(nodeID int64, addr string) {
 	if nodeID > 0 {
 		s.nodeStateMu.Lock()
 		delete(s.appliedNodes, nodeID)
+		delete(s.pendingAppliedNodes, nodeID)
 		delete(s.agentTLSCertsDirs, nodeID)
 		s.nodeStateMu.Unlock()
 		s.transitCacheMu.Lock()
@@ -601,7 +629,30 @@ func (s *ClusterSyncer) recordAppliedConfigWithChains(nodeID int64, agentAddr, f
 		chainRoutingSig: chainRoutingSig,
 		nodeStructSig:   nodeStructSig,
 	}
+	delete(s.pendingAppliedNodes, nodeID)
 	s.nodeStateMu.Unlock()
+}
+
+func (s *ClusterSyncer) stashPendingAppliedConfig(nodeID int64, cfg nodeAppliedConfig) {
+	if s == nil || nodeID <= 0 || cfg.agentAddr == "" {
+		return
+	}
+	s.nodeStateMu.Lock()
+	if s.pendingAppliedNodes == nil {
+		s.pendingAppliedNodes = make(map[int64]nodeAppliedConfig)
+	}
+	s.pendingAppliedNodes[nodeID] = cfg
+	s.nodeStateMu.Unlock()
+}
+
+func (s *ClusterSyncer) getPendingAppliedConfig(nodeID int64) (nodeAppliedConfig, bool) {
+	if s == nil || nodeID <= 0 {
+		return nodeAppliedConfig{}, false
+	}
+	s.nodeStateMu.Lock()
+	defer s.nodeStateMu.Unlock()
+	st, ok := s.pendingAppliedNodes[nodeID]
+	return st, ok
 }
 
 func (s *ClusterSyncer) hasAppliedBaseline(nodeID int64, agentAddr string) bool {
@@ -637,7 +688,13 @@ func (s *ClusterSyncer) evictAppliedConfigByAddr(addr string) {
 	for id, st := range s.appliedNodes {
 		if st.agentAddr == trimmed {
 			delete(s.appliedNodes, id)
+			delete(s.pendingAppliedNodes, id)
 			delete(s.agentTLSCertsDirs, id)
+		}
+	}
+	for id, st := range s.pendingAppliedNodes {
+		if st.agentAddr == trimmed {
+			delete(s.pendingAppliedNodes, id)
 		}
 	}
 	s.nodeStateMu.Unlock()
@@ -1349,6 +1406,9 @@ func (s *ClusterSyncer) nodeNeedsFullConfigForRouting(
 	desiredChainRoutingSig, desiredNodeStructSig string,
 ) bool {
 	prev, ok := s.getAppliedConfig(node.ID)
+	if !ok {
+		prev, ok = s.getPendingAppliedConfig(node.ID)
+	}
 	hasBaseline := ok && prev.agentAddr == nodeEndpointKey(node)
 
 	if hasBaseline {
@@ -1434,7 +1494,7 @@ func (s *ClusterSyncer) syncSingleNodeUsersOrDriftLocked(
 		return derr
 	}
 	if !spec.Capabilities.SupportsLiveUserSync {
-		return s.handleNonLiveNodeUserRevocationLocked(ctx, snap, loaded, node, revokedEmails)
+		return s.handleNonLiveNodeUserRevocationLocked(ctx, snap, loaded, node, spec, revokedEmails)
 	}
 	nodeChainSig := loaded.nodeChainRoutingSig(node.Name)
 	nodeStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
@@ -1444,28 +1504,63 @@ func (s *ClusterSyncer) syncSingleNodeUsersOrDriftLocked(
 	return s.pushNodeUsersLiveLocked(ctx, loaded, node, true)
 }
 
+const maxScopedInactiveKickEmails = 512
+
+func (s *ClusterSyncer) nodeStructSigChanged(
+	node store.Node,
+	loaded *loadedCluster,
+	nodeStructSig string,
+) (prev nodeAppliedConfig, hasPrev bool, structChanged bool, baselineChanged bool) {
+	prev, hasPrev = s.getAppliedConfig(node.ID)
+	if !hasPrev {
+		prev, hasPrev = s.getPendingAppliedConfig(node.ID)
+	}
+	if !hasPrev || prev.agentAddr != nodeEndpointKey(node) {
+		return nodeAppliedConfig{}, false, false, false
+	}
+	nodeChainSig := loaded.nodeChainRoutingSig(node.Name)
+	baselineChanged = prev.chainRoutingSig != nodeChainSig || (prev.nodeStructSig != "" && prev.nodeStructSig != nodeStructSig)
+	if prev.nodeStructSig != "" && prev.nodeStructSig != nodeStructSig {
+		// Compare using prev.chainRoutingSig so user-only routing churn on multi-chain
+		// nodes does not masquerade as a transport/port change.
+		sigWithPrevChain := computeNodeStructuralSigWithMirrors(node, loaded.state, prev.chainRoutingSig, loaded.haproxyMirrors[node.ID])
+		structChanged = sigWithPrevChain != prev.nodeStructSig
+	}
+	return prev, true, structChanged, baselineChanged
+}
+
 func (s *ClusterSyncer) handleNonLiveNodeUserRevocationLocked(
 	ctx context.Context,
 	snap *store.ClusterSnapshot,
 	loaded *loadedCluster,
 	node store.Node,
+	spec core.CoreSpec,
 	revokedEmails []string,
 ) error {
-	s.notifyPendingChanged()
-	kickEmails := revokedEmails
-	if len(kickEmails) == 0 && snap != nil {
-		kickEmails = collectInactiveSubscriptionEmails(snap.Subscriptions, s.now().UTC())
+	// Skip cores that do not terminate user sessions (e.g. haproxy, none).
+	if !spec.Capabilities.SupportsClientTermination || normalizeNodeCoreType(node.CoreType) != core.CoreTypeSingbox {
+		return nil
 	}
+	nodeEmails := collectNodeScopedEmails(snap, node.ID)
+	var kickEmails []string
+	if len(revokedEmails) > 0 {
+		kickEmails = filterEmailsForNode(revokedEmails, nodeEmails)
+	} else {
+		kickEmails = collectScopedInactiveEmails(snap, nodeEmails, s.now().UTC(), maxScopedInactiveKickEmails)
+	}
+	nodeChainSig := loaded.nodeChainRoutingSig(node.Name)
+	nodeStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
+	_, _, nodeStructChanged, baselineChanged := s.nodeStructSigChanged(node, loaded, nodeStructSig)
+	changedForNode := len(kickEmails) > 0 || baselineChanged || nodeStructChanged
+	if !changedForNode {
+		return nil
+	}
+	s.notifyPendingChanged()
 	if len(kickEmails) > 0 {
 		s.kickNodeActiveConnectionsBestEffort(ctx, node, kickEmails)
 	}
-	if node.CoreType == core.CoreTypeSingbox {
-		nodeChainSig := loaded.nodeChainRoutingSig(node.Name)
-		nodeStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
-		prev, hasPrev := s.getAppliedConfig(node.ID)
-		if !hasPrev || prev.nodeStructSig == "" || prev.nodeStructSig == nodeStructSig {
-			s.scheduleSingboxQuotaReload(node.ID)
-		}
+	if !nodeStructChanged {
+		s.scheduleSingboxQuotaReload(node.ID)
 	}
 	return nil
 }
@@ -1501,47 +1596,134 @@ func (s *ClusterSyncer) handleMultiChainXrayUserSyncLocked(
 	nodeStructSig string,
 	revokedEmails []string,
 ) error {
-	s.notifyPendingChanged()
-	prev, hasPrev := s.getAppliedConfig(node.ID)
-	nodeStructChanged := false
-	if hasPrev && prev.agentAddr == nodeEndpointKey(node) && prev.nodeStructSig != "" && prev.nodeStructSig != nodeStructSig {
-		// Compare using prev.chainRoutingSig so user-only routing churn on multi-chain
-		// nodes does not masquerade as a transport/port change and skip live removal.
-		sigWithPrevChain := computeNodeStructuralSigWithMirrors(node, loaded.state, prev.chainRoutingSig, loaded.haproxyMirrors[node.ID])
-		nodeStructChanged = sigWithPrevChain != prev.nodeStructSig
+	prev, hasPrev, nodeStructChanged, baselineChanged := s.nodeStructSigChanged(node, loaded, nodeStructSig)
+	if len(revokedEmails) > 0 || baselineChanged || nodeStructChanged {
+		s.notifyPendingChanged()
 	}
 	if !nodeStructChanged {
 		// Node transports/ports are unchanged; sync active users live so revoked/expired
 		// accounts are immediately removed from inbounds while routing cleanup stays pending.
 		err := s.pushNodeUsersLiveLocked(ctx, loaded, node, false)
 		if len(revokedEmails) > 0 {
+			if hasPrev {
+				s.stashPendingAppliedConfig(node.ID, prev)
+			}
 			s.clearAppliedConfig(node.ID)
 		}
 		return err
 	}
-	if len(revokedEmails) > 0 {
-		// Transport changed concurrently with revocation: clear stale baseline and surface
-		// explicit pending status so operators know apply is required to evict revoked sessions.
-		s.clearAppliedConfig(node.ID)
-		msg := "pending apply required to remove revoked users after transport change"
-		_ = s.store.UpdateNodeLastError(ctx, node.ID, msg)
-		s.emitNodeStatusFromModel(ctx, node, true, node.LastSeenAt, node.LastXrayVersion, msg)
+	// Transport changed concurrently with routing/user change: stash the prior structural
+	// baseline so subsequent revocations before full Apply still detect transport drift,
+	// clear appliedNodes so PendingChanges stays dirty, and surface an explicit error.
+	if hasPrev {
+		s.stashPendingAppliedConfig(node.ID, prev)
 	}
+	s.clearAppliedConfig(node.ID)
+	msg := "pending apply required after transport and routing change"
+	if len(revokedEmails) > 0 {
+		msg = "pending apply required to remove revoked users after transport change"
+	}
+	_ = s.store.UpdateNodeLastError(ctx, node.ID, msg)
+	s.emitNodeStatusFromModel(ctx, node, true, node.LastSeenAt, firstNonEmpty(node.LastCoreVersion, node.LastXrayVersion), msg)
 	return nil
 }
 
-func collectInactiveSubscriptionEmails(subs []store.Subscription, now time.Time) []string {
+func collectNodeChainIDs(chains []store.Chain, nodeID int64) map[int64]struct{} {
+	chainIDs := make(map[int64]struct{})
+	for _, ch := range chains {
+		if !ch.Enabled {
+			continue
+		}
+		for _, hop := range ch.Hops {
+			if hop.IsNode() && hop.NodeIDValue() == nodeID {
+				chainIDs[ch.ID] = struct{}{}
+				break
+			}
+		}
+	}
+	return chainIDs
+}
+
+func collectNodeScopedEmails(snap *store.ClusterSnapshot, nodeID int64) map[string]struct{} {
+	if snap == nil || nodeID <= 0 {
+		return nil
+	}
+	chainIDs := collectNodeChainIDs(snap.Chains, nodeID)
+	if len(chainIDs) == 0 {
+		return nil
+	}
+	subIDs := make(map[int64]struct{})
+	for _, sc := range snap.SubscriptionChains {
+		if _, ok := chainIDs[sc.ChainID]; ok {
+			subIDs[sc.SubscriptionID] = struct{}{}
+		}
+	}
+	if len(subIDs) == 0 {
+		return nil
+	}
+	emails := make(map[string]struct{}, len(subIDs))
+	for _, sub := range snap.Subscriptions {
+		if _, ok := subIDs[sub.ID]; !ok {
+			continue
+		}
+		email := strings.TrimSpace(sub.XrayEmail)
+		if email != "" && !isProtectedTransitUser(email) {
+			emails[email] = struct{}{}
+		}
+	}
+	return emails
+}
+
+func filterEmailsForNode(emails []string, nodeEmails map[string]struct{}) []string {
+	if len(emails) == 0 || len(nodeEmails) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(emails))
 	var out []string
-	for _, sub := range subs {
+	for _, raw := range emails {
+		email := strings.TrimSpace(raw)
+		if email == "" || isProtectedTransitUser(email) {
+			continue
+		}
+		if _, ok := nodeEmails[email]; !ok {
+			continue
+		}
+		if _, dup := seen[email]; dup {
+			continue
+		}
+		seen[email] = struct{}{}
+		out = append(out, email)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func collectScopedInactiveEmails(snap *store.ClusterSnapshot, nodeEmails map[string]struct{}, now time.Time, maxCount int) []string {
+	if snap == nil || len(nodeEmails) == 0 || maxCount <= 0 {
+		return nil
+	}
+	seen := make(map[string]struct{})
+	var out []string
+	for _, sub := range snap.Subscriptions {
 		email := strings.TrimSpace(sub.XrayEmail)
 		if email == "" || isProtectedTransitUser(email) {
 			continue
 		}
+		if _, onNode := nodeEmails[email]; !onNode {
+			continue
+		}
+		if _, dup := seen[email]; dup {
+			continue
+		}
 		if effectiveSubscriptionStatus(sub, now) != topology.UserStatusActive {
+			seen[email] = struct{}{}
 			out = append(out, email)
 		}
 	}
 	sort.Strings(out)
+	if len(out) > maxCount {
+		return out[:maxCount]
+	}
 	return out
 }
 

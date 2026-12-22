@@ -687,20 +687,10 @@ func (g *GenericCoreManager) validateApply(raw []byte, expectedHash string) (str
 }
 
 func readCoreConfigHashNoSymlinkIfExists(path string, maxPerm os.FileMode) string {
-	if h := readHashNoSymlinkIfExists(path, maxPerm); h != "" {
-		return h
-	}
-	data, err := readFileNoSymlinkWithMaxPerm(path, proto.MaxCoreConfigBodyBytes, maxPerm)
-	if err != nil {
-		return ""
-	}
-	return sha256Hex(data)
+	return readHashNoSymlinkIfExists(path, maxPerm)
 }
 
 func validateCoreValidateBytesWithLimit(rawConfig []byte, maxBytes int64, invalidSentinel error) (string, error) {
-	if int64(len(rawConfig)) <= proto.DefaultMaxBodyBytes {
-		return validateCoreValidateBytes(rawConfig, invalidSentinel)
-	}
 	if len(trimASCIIWhitespace(rawConfig)) == 0 {
 		return "", fmt.Errorf("%w: config is required", invalidSentinel)
 	}

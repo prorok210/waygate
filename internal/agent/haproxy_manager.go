@@ -273,7 +273,7 @@ func NewHAProxyManager(cfg HAProxyManagerConfig) (*HAProxyManager, error) {
 }
 
 func (m *HAProxyManager) loadPreexistingConfig() error {
-	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.DefaultMaxBodyBytes, m.engine.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.MaxCoreConfigBodyBytes, m.engine.filePerm)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil

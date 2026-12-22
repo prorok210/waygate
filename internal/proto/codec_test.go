@@ -2,11 +2,16 @@ package proto
 
 import (
 	"bytes"
+	"compress/gzip"
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,6 +52,17 @@ func TestGzipEncodeDecodeStrictLargePayloadAndZipBombDefense(t *testing.T) {
 	var identDst ApplyCoreConfigRequest
 	require.NoError(t, DecodeStrictWithEncoding(bytes.NewReader(raw), "identity", &identDst, MaxCoreConfigBodyBytes))
 	assert.Equal(t, bigPayload.ExpectedHash, identDst.ExpectedHash)
+
+	// Streaming gzip input exceeding maxCompressed returns ErrBodyTooLarge even when decompressed JSON is small.
+	var paddedGzip bytes.Buffer
+	gw := gzip.NewWriter(&paddedGzip)
+	gw.Extra = bytes.Repeat([]byte{1}, int(gzipMaxOverheadSlack)+4096)
+	_, err = gw.Write([]byte(`{}`))
+	require.NoError(t, err)
+	require.NoError(t, gw.Close())
+	var smallDst struct{}
+	err = DecodeStrictWithEncoding(bytes.NewReader(paddedGzip.Bytes()), "gzip", &smallDst, 1024)
+	require.ErrorIs(t, err, ErrBodyTooLarge)
 }
 
 func TestAcceptsGzipAndWriteJSONForRequest(t *testing.T) {
@@ -61,6 +77,10 @@ func TestAcceptsGzipAndWriteJSONForRequest(t *testing.T) {
 		{"deflate, gzip;q=0.5", true},
 		{"gzip;q=0", false},
 		{"gzip;q=0.0", false},
+		{"gzip;q=0.5;ext=1", true},
+		{"gzip;ext=1;q=0.5", true},
+		{"gzip;ext=1;q=0", false},
+		{"gzip;ext=1", true},
 		{"br, identity", false},
 		{"GZIP", true},
 	}
@@ -138,4 +158,117 @@ func TestComputeUsersHashCanonical(t *testing.T) {
 	// Changing Flow or UUID must alter the hash.
 	b[1].Users[1].Flow = ""
 	assert.NotEqual(t, hashA, ComputeUsersHash(b))
+
+	// Duplicate emails within a tag are deduplicated canonically.
+	withDup := []InboundUsers{
+		{
+			Tag: "client-a",
+			Users: []XrayUser{
+				{UUID: "33333333-3333-4333-8333-333333333333", Email: "carol/main"},
+				{UUID: "33333333-3333-4333-8333-333333333333", Email: "carol/main"},
+			},
+		},
+	}
+	withoutDup := []InboundUsers{
+		{
+			Tag: "client-a",
+			Users: []XrayUser{
+				{UUID: "33333333-3333-4333-8333-333333333333", Email: "carol/main"},
+			},
+		},
+	}
+	assert.Equal(t, ComputeUsersHash(withoutDup), ComputeUsersHash(withDup))
+}
+
+func TestTunnelAgentClientGzipFallbackUsersHashCloseAndScale(t *testing.T) {
+	t.Parallel()
+
+	var (
+		sawUsersHash atomic.Bool
+		gzipReqs     atomic.Int32
+		plainReqs    atomic.Int32
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case PathHealth:
+			sawUsersHash.Store(r.Header.Get(HeaderIncludeUsersHash) == "1")
+			WriteJSON(w, http.StatusOK, HealthResponse{AgentVersion: "tunnel-test"})
+		case PathCoreConfig:
+			if r.Method == http.MethodPut {
+				if r.Header.Get("Content-Encoding") == "gzip" {
+					gzipReqs.Add(1)
+					WriteError(w, http.StatusBadRequest, "bad_request", "invalid JSON: legacy agent")
+					return
+				}
+				plainReqs.Add(1)
+				var req ApplyCoreConfigRequest
+				if err := DecodeStrictHTTP(r, &req, MaxCoreConfigBodyBytes); err != nil {
+					WriteError(w, http.StatusBadRequest, "bad_request", err.Error())
+					return
+				}
+				WriteJSONForRequest(w, r, http.StatusOK, ApplyCoreConfigResponse{
+					Applied:    true,
+					CoreType:   req.CoreType,
+					ConfigHash: req.ExpectedHash,
+				})
+				return
+			}
+			WriteJSONForRequest(w, r, http.StatusOK, GetCoreConfigResponse{
+				CoreType: CoreTypeSingbox,
+				Config:   strings.Repeat("x", (5<<20)+16),
+			})
+		case PathCoreConnectionsClose:
+			var req CloseConnectionsRequest
+			if err := DecodeStrictHTTP(r, &req, DefaultMaxBodyBytes); err != nil {
+				WriteError(w, http.StatusBadRequest, "bad_request", err.Error())
+				return
+			}
+			WriteJSON(w, http.StatusOK, CloseConnectionsResponse{Closed: len(req.Emails)})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	client, err := NewTunnelAgentClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", srv.Listener.Addr().String())
+	}, 10*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+	_, err = client.Health(ctx)
+	require.NoError(t, err)
+	assert.True(t, sawUsersHash.Load(), "tunnel client Health must send X-Waygate-Include-Users-Hash: 1")
+
+	largeCfg := `{"pad":"` + strings.Repeat("m", 5<<20) + `"}`
+	req := &ApplyCoreConfigRequest{
+		CoreType:     CoreTypeSingbox,
+		Config:       largeCfg,
+		ExpectedHash: strings.Repeat("a", 64),
+	}
+	// First apply hits legacy 400 on gzip, retries uncompressed, and caches gzipReqDisabled.
+	resp1, err := client.ApplyCoreConfig(ctx, req)
+	require.NoError(t, err)
+	assert.True(t, resp1.Applied)
+	assert.Equal(t, int32(1), gzipReqs.Load())
+	assert.Equal(t, int32(1), plainReqs.Load())
+
+	// Second apply skips gzip immediately because fallback capability was remembered.
+	resp2, err := client.ApplyCoreConfig(ctx, req)
+	require.NoError(t, err)
+	assert.True(t, resp2.Applied)
+	assert.Equal(t, int32(1), gzipReqs.Load())
+	assert.Equal(t, int32(2), plainReqs.Load())
+
+	// >4 MiB response decodes cleanly under MaxCoreConfigBodyBytes with gzip.
+	getResp, err := client.GetCoreConfig(ctx)
+	require.NoError(t, err)
+	assert.Len(t, getResp.Config, (5<<20)+16)
+
+	// CloseConnections works over reverse-tunnel client.
+	closeResp, err := client.CloseConnections(ctx, &CloseConnectionsRequest{Emails: []string{"alice/main"}})
+	require.NoError(t, err)
+	assert.Equal(t, 1, closeResp.Closed)
 }

@@ -18,11 +18,13 @@ import (
 )
 
 const (
-	defaultGRPCTimeout       = 5 * time.Second
-	defaultGRPCRetryAttempts = 3
-	defaultGRPCRetryBackoff  = 150 * time.Millisecond
-	userStatsPattern         = "user>>>"
-	onlineIPQueryConcurrency = 16
+	defaultGRPCTimeout         = 5 * time.Second
+	defaultGRPCRetryAttempts   = 3
+	defaultGRPCRetryBackoff    = 150 * time.Millisecond
+	userStatsPattern           = "user>>>"
+	onlineIPQueryConcurrency   = 16
+	defaultOnlineIPWaveBudget  = 250 * time.Millisecond
+	maxOnlineIPQueryTotalLimit = 60 * time.Second
 )
 
 // OnlineIPQuerier is an optional capability interface implemented by XrayGRPCClient
@@ -191,10 +193,9 @@ func (c *XrayGRPCClient) QueryUserOnlineIPs(ctx context.Context, fallbackEmails 
 	if c == nil || c.conn == nil {
 		return nil, errors.New("agent: gRPC client is not initialized")
 	}
-	rpcCtx, cancel := c.withDefaultTimeout(ctx)
-	defer cancel()
-
-	emails, ok := c.queryOnlineUserEmails(rpcCtx)
+	listCtx, cancelList := c.withDefaultTimeout(ctx)
+	emails, ok := c.queryOnlineUserEmails(listCtx)
+	cancelList()
 	if !ok {
 		emails = normalizeCandidateEmails(fallbackEmails)
 	}
@@ -202,7 +203,10 @@ func (c *XrayGRPCClient) QueryUserOnlineIPs(ctx context.Context, fallbackEmails 
 		return nil, nil
 	}
 
-	queryCtx, cancelQueries := context.WithCancel(rpcCtx)
+	batchCtx, cancelBatch := c.withOnlineIPBatchTimeout(ctx, len(emails))
+	defer cancelBatch()
+
+	queryCtx, cancelQueries := context.WithCancel(batchCtx)
 	defer cancelQueries()
 
 	type queryResult struct {
@@ -272,11 +276,13 @@ func (c *XrayGRPCClient) queryOnlineUserEmails(ctx context.Context) ([]string, b
 }
 
 func (c *XrayGRPCClient) queryOneUserOnlineIP(ctx context.Context, email string) (proto.UserOnlineIP, bool, bool) {
+	callCtx, cancel := withBoundedTimeout(ctx, c.timeout)
+	defer cancel()
 	req := encodeGetStatsRequest(xrayGetStatsRequest{
 		Name:  "user>>>" + email + ">>>online",
 		Reset: false,
 	})
-	respData, err := c.conn.Invoke(ctx, grpcMethodGetStatsOnlineIPList, req)
+	respData, err := c.conn.Invoke(callCtx, grpcMethodGetStatsOnlineIPList, req)
 	if err != nil {
 		if code, ok := grpcStatusCode(err); ok && code == h2cgrpc.CodeUnimplemented {
 			return proto.UserOnlineIP{}, false, false
@@ -399,6 +405,15 @@ func (c *XrayGRPCClient) withDefaultTimeout(ctx context.Context) (context.Contex
 		return ctx, func() {}
 	}
 	return context.WithTimeout(ctx, c.timeout)
+}
+
+func (c *XrayGRPCClient) withOnlineIPBatchTimeout(ctx context.Context, count int) (context.Context, context.CancelFunc) {
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		return ctx, func() {}
+	}
+	waves := max((count+onlineIPQueryConcurrency-1)/onlineIPQueryConcurrency, 1)
+	budget := min(max(c.timeout, time.Duration(waves)*defaultOnlineIPWaveBudget), maxOnlineIPQueryTotalLimit)
+	return context.WithTimeout(ctx, budget)
 }
 
 func parseUserTrafficStats(stats []xrayStat) []proto.UserTrafficDelta {

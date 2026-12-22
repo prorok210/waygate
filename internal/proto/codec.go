@@ -129,7 +129,13 @@ func DecodeStrictWithEncoding(r io.Reader, contentEncoding string, dst any, maxB
 			return fmt.Errorf("%w: invalid gzip body", ErrInvalidJSON)
 		}
 		defer func() { _ = gzr.Close() }()
-		return DecodeStrict(gzr, dst, maxBytes)
+		if err := DecodeStrict(gzr, dst, maxBytes); err != nil {
+			if limitedRaw.N == 0 {
+				return ErrBodyTooLarge
+			}
+			return err
+		}
+		return nil
 	default:
 		return fmt.Errorf("%w: %s", ErrUnsupportedEncoding, sanitizeText(enc, 32))
 	}
@@ -157,19 +163,19 @@ func AcceptsGzip(r *http.Request) bool {
 		return false
 	}
 	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
-		name, qRaw, hasQ := strings.Cut(strings.TrimSpace(part), ";")
-		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+		segments := strings.Split(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(segments[0]), "gzip") {
 			continue
 		}
-		if !hasQ {
-			return true
+		for _, param := range segments[1:] {
+			qKey, qVal, ok := strings.Cut(strings.TrimSpace(param), "=")
+			if !ok || !strings.EqualFold(strings.TrimSpace(qKey), "q") {
+				continue
+			}
+			q, err := strconv.ParseFloat(strings.TrimSpace(qVal), 64)
+			return err == nil && q > 0
 		}
-		qKey, qVal, ok := strings.Cut(strings.TrimSpace(qRaw), "=")
-		if !ok || !strings.EqualFold(strings.TrimSpace(qKey), "q") {
-			return true
-		}
-		q, err := strconv.ParseFloat(strings.TrimSpace(qVal), 64)
-		return err == nil && q > 0
+		return true
 	}
 	return false
 }

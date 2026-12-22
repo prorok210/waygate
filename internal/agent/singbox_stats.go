@@ -25,12 +25,15 @@ const (
 	grpcMethodV2RayQueryStats             = "/v2ray.core.app.stats.command.StatsService/QueryStats"
 	grpcMethodExperimentalV2RayQueryStats = "/experimental.v2rayapi.StatsService/QueryStats"
 
-	defaultSingboxClashAPITimeout = 3 * time.Second
-	defaultClashWSInitialBackoff  = 250 * time.Millisecond
-	defaultClashWSMaxBackoff      = 30 * time.Second
-	defaultClashWSDialTimeout     = 3 * time.Second
-	maxClashTrackedConns          = 16384
-	maxClashTrackedUsers          = 4096
+	defaultSingboxClashAPITimeout  = 3 * time.Second
+	defaultClashCloseAllTimeout    = 10 * time.Second
+	defaultClashWSInitialBackoff   = 250 * time.Millisecond
+	defaultClashWSMaxBackoff       = 30 * time.Second
+	defaultClashWSDialTimeout      = 3 * time.Second
+	defaultClashWSStalenessTimeout = 10 * time.Second
+	maxClashDeleteConcurrency      = 8
+	maxClashTrackedConns           = 16384
+	maxClashTrackedUsers           = 4096
 )
 
 // SingboxClashStreamClient is an optional SingboxStatsClient extension backed by a
@@ -286,8 +289,7 @@ func (c *defaultSingboxStatsClient) deleteMatchingClashConnections(
 	matchSet map[string]struct{},
 ) (int, error) {
 	seenIDs := make(map[string]struct{})
-	closed := 0
-	var errs []error
+	var targetIDs []string
 	for _, s := range samples {
 		if !emailMatchesRevokedSet(s.Email, matchSet) {
 			continue
@@ -299,42 +301,84 @@ func (c *defaultSingboxStatsClient) deleteMatchingClashConnections(
 			continue
 		}
 		seenIDs[s.ID] = struct{}{}
-		if err := c.deleteSingleClashConnection(ctx, clashAddr, clashSecret, s.ID); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if c.clashStream != nil {
-			c.clashStream.RemoveActiveSample(s.ID)
-		}
-		closed++
+		targetIDs = append(targetIDs, s.ID)
 	}
+	if len(targetIDs) == 0 {
+		return 0, nil
+	}
+
+	closeCtx, cancel := withBoundedTimeout(ctx, defaultClashCloseAllTimeout)
+	defer cancel()
+
+	var (
+		mu     sync.Mutex
+		closed int
+		errs   []error
+		wg     sync.WaitGroup
+		sem    = make(chan struct{}, min(len(targetIDs), maxClashDeleteConcurrency))
+	)
+deleteLoop:
+	for _, id := range targetIDs {
+		select {
+		case sem <- struct{}{}:
+		case <-closeCtx.Done():
+			mu.Lock()
+			errs = append(errs, closeCtx.Err())
+			mu.Unlock()
+			break deleteLoop
+		}
+		wg.Add(1)
+		go func(connID string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			deleted, err := c.deleteSingleClashConnection(closeCtx, clashAddr, clashSecret, connID)
+			if err != nil {
+				mu.Lock()
+				errs = append(errs, err)
+				mu.Unlock()
+				return
+			}
+			if c.clashStream != nil {
+				c.clashStream.RemoveActiveSample(connID)
+			}
+			if deleted {
+				mu.Lock()
+				closed++
+				mu.Unlock()
+			}
+		}(id)
+	}
+	wg.Wait()
 	return closed, errors.Join(errs...)
 }
 
-func (c *defaultSingboxStatsClient) deleteSingleClashConnection(ctx context.Context, clashAddr, clashSecret, connID string) error {
+func (c *defaultSingboxStatsClient) deleteSingleClashConnection(ctx context.Context, clashAddr, clashSecret, connID string) (bool, error) {
 	reqCtx, cancel := withBoundedTimeout(ctx, defaultSingboxClashAPITimeout)
 	defer cancel()
 
 	endpoint := fmt.Sprintf("http://%s/connections/%s", clashAddr, url.PathEscape(connID))
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodDelete, endpoint, nil)
 	if err != nil {
-		return fmt.Errorf("agent: build clash_api delete request: %w", err)
+		return false, fmt.Errorf("agent: build clash_api delete request: %w", err)
 	}
 	if clashSecret != "" {
 		req.Header.Set("Authorization", "Bearer "+clashSecret)
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("agent: delete clash_api connection: %w", err)
+		return false, fmt.Errorf("agent: delete clash_api connection: %w", err)
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		_ = resp.Body.Close()
 	}()
-	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
-		return nil
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
+		return true, nil
 	}
-	return fmt.Errorf("agent: clash_api DELETE /connections returned status %d", resp.StatusCode)
+	if resp.StatusCode == http.StatusNotFound {
+		return false, nil
+	}
+	return false, fmt.Errorf("agent: clash_api DELETE /connections returned status %d", resp.StatusCode)
 }
 
 func buildRevokedEmailSet(emails []string) map[string]struct{} {
@@ -361,13 +405,22 @@ func emailMatchesRevokedSet(connEmail string, revoked map[string]struct{}) bool 
 }
 
 func isSafeClashConnectionID(id string) bool {
-	if id == "" || len(id) > 128 || containsControl(id) {
+	if id == "" || id == "." || id == ".." || len(id) > 128 || strings.Contains(id, "..") {
 		return false
 	}
-	if strings.ContainsAny(id, `/\?#% `) || strings.Contains(id, "..") {
-		return false
+	for i := range len(id) {
+		if !isSafeClashConnectionIDByte(id[i]) {
+			return false
+		}
 	}
 	return true
+}
+
+func isSafeClashConnectionIDByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') ||
+		(c >= 'A' && c <= 'Z') ||
+		(c >= '0' && c <= '9') ||
+		c == '_' || c == '.' || c == ':' || c == '-'
 }
 
 func (c *defaultSingboxStatsClient) ensureGRPCConn(addr string) (*h2cgrpc.Client, error) {
@@ -638,6 +691,7 @@ type clashConnectionTrafficTracker struct {
 	observeSeq   uint64
 	maxConns     int
 	maxUsers     int
+	overflowed   bool
 }
 
 func newClashConnectionTrafficTracker() *clashConnectionTrafficTracker {
@@ -654,6 +708,7 @@ func (t *clashConnectionTrafficTracker) Reset() {
 	defer t.mu.Unlock()
 	t.epoch++
 	t.observeSeq = 0
+	t.overflowed = false
 	t.conns = make(map[string]clashConnBaseline)
 	t.userTotals = make(map[string]clashUserEpochTotal)
 	t.lastInstance = ""
@@ -669,13 +724,14 @@ func (t *clashConnectionTrafficTracker) SyncInstance(instanceID string) {
 	if t.lastInstance != "" && id != t.lastInstance {
 		t.epoch++
 		t.observeSeq = 0
+		t.overflowed = false
 		t.conns = make(map[string]clashConnBaseline)
 		t.userTotals = make(map[string]clashUserEpochTotal)
 	}
 	t.lastInstance = id
 }
 
-func (t *clashConnectionTrafficTracker) computeStep(samples []ClashConnectionSample) (map[string]clashConnBaseline, map[string]clashUserEpochTotal) {
+func (t *clashConnectionTrafficTracker) computeStep(samples []ClashConnectionSample) (map[string]clashConnBaseline, map[string]clashUserEpochTotal, bool) {
 	currentConns := make(map[string]clashConnBaseline, len(samples))
 	for _, s := range samples {
 		if s.ID == "" || s.Email == "" || isProtectedUserEmail(s.Email) || validateEmail(s.Email) != nil {
@@ -697,6 +753,7 @@ func (t *clashConnectionTrafficTracker) computeStep(samples []ClashConnectionSam
 		}
 	}
 
+	overflowed := t.maxConns > 0 && len(currentConns) > t.maxConns
 	nextConns := capTrackedClashConns(currentConns, t.conns, t.maxConns)
 	deltas := make(map[string]clashUserEpochTotal)
 	for id, cur := range nextConns {
@@ -709,7 +766,7 @@ func (t *clashConnectionTrafficTracker) computeStep(samples []ClashConnectionSam
 			deltas[cur.email] = entry
 		}
 	}
-	return nextConns, deltas
+	return nextConns, deltas, overflowed
 }
 
 func clashConnDelta(prev, cur clashConnBaseline) (int64, int64) {
@@ -735,12 +792,14 @@ func (t *clashConnectionTrafficTracker) ObserveCumulative(instanceID string, sam
 		if t.lastInstance != "" && id != t.lastInstance {
 			t.epoch++
 			t.observeSeq = 0
+			t.overflowed = false
 			t.conns = make(map[string]clashConnBaseline)
 			t.userTotals = make(map[string]clashUserEpochTotal)
 		}
 		t.lastInstance = id
 	}
-	nextConns, deltas := t.computeStep(samples)
+	nextConns, deltas, overflowed := t.computeStep(samples)
+	t.overflowed = overflowed
 	t.conns = nextConns
 	t.observeSeq++
 	for _, cur := range nextConns {
@@ -764,7 +823,7 @@ func (t *clashConnectionTrafficTracker) ObserveCumulative(instanceID string, sam
 func (t *clashConnectionTrafficTracker) PrepareDeltas(samples []ClashConnectionSample) clashTrafficDeltaSnapshot {
 	t.mu.Lock()
 	epoch := t.epoch
-	nextConns, deltas := t.computeStep(samples)
+	nextConns, deltas, _ := t.computeStep(samples)
 	t.mu.Unlock()
 	return clashTrafficDeltaSnapshot{
 		deltas:    sortedClashUserTotals(deltas),
@@ -910,6 +969,9 @@ type clashConnectionsStream struct {
 	clock          func() time.Time
 	initialBackoff time.Duration
 	maxBackoff     time.Duration
+	maxStale       time.Duration
+	transport      *http.Transport
+	httpClient     *http.Client
 
 	lifecycleMu sync.Mutex
 	activeAddr  string
@@ -930,10 +992,19 @@ func newClashConnectionsStream(clock func() time.Time) *clashConnectionsStream {
 	if clock == nil {
 		clock = time.Now
 	}
+	tr := &http.Transport{Proxy: nil}
 	return &clashConnectionsStream{
-		clock:           clock,
-		initialBackoff:  defaultClashWSInitialBackoff,
-		maxBackoff:      defaultClashWSMaxBackoff,
+		clock:          clock,
+		initialBackoff: defaultClashWSInitialBackoff,
+		maxBackoff:     defaultClashWSMaxBackoff,
+		maxStale:       defaultClashWSStalenessTimeout,
+		transport:      tr,
+		httpClient: &http.Client{
+			Transport: tr,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		tracker:         newClashConnectionTrafficTracker(),
 		latestSamples:   make(map[string]ClashConnectionSample),
 		lastDeltaCommit: make(map[string]trafficCounter),
@@ -991,17 +1062,19 @@ func (s *clashConnectionsStream) Reset() {
 }
 
 func (s *clashConnectionsStream) stopLocked() {
-	if s.cancel == nil {
-		return
+	if s.cancel != nil {
+		cancel := s.cancel
+		done := s.done
+		s.cancel = nil
+		s.done = nil
+		s.activeAddr = ""
+		s.activeSec = ""
+		cancel()
+		<-done
 	}
-	cancel := s.cancel
-	done := s.done
-	s.cancel = nil
-	s.done = nil
-	s.activeAddr = ""
-	s.activeSec = ""
-	cancel()
-	<-done
+	if s.transport != nil {
+		s.transport.CloseIdleConnections()
+	}
 
 	s.mu.Lock()
 	s.connected = false
@@ -1052,11 +1125,22 @@ func (s *clashConnectionsStream) applySamplesLocked(instanceID string, samples [
 	return totals, s.onlineIPsLocked(), s.tracker.epoch
 }
 
+func (s *clashConnectionsStream) isFreshLocked() bool {
+	if !s.connected || s.lastFrameAt.IsZero() || s.tracker.overflowed {
+		return false
+	}
+	maxStale := s.maxStale
+	if maxStale <= 0 {
+		maxStale = defaultClashWSStalenessTimeout
+	}
+	return s.clock().UTC().Sub(s.lastFrameAt) <= maxStale
+}
+
 func (s *clashConnectionsStream) Snapshot(instanceID string) ([]proto.UserTrafficDelta, []proto.UserOnlineIP, uint64, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.syncInstanceLocked(instanceID)
-	if !s.connected || s.lastFrameAt.IsZero() {
+	if !s.isFreshLocked() {
 		return nil, nil, s.tracker.epoch, false
 	}
 	return sortedClashUserTotals(s.tracker.userTotals), s.onlineIPsLocked(), s.tracker.epoch, true
@@ -1071,7 +1155,7 @@ func (s *clashConnectionsStream) ActiveSamplesIfFresh(clashAddr, clashSecret str
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.connected || s.lastFrameAt.IsZero() {
+	if !s.isFreshLocked() {
 		return nil, false
 	}
 	out := make([]ClashConnectionSample, 0, len(s.latestSamples))
@@ -1192,14 +1276,8 @@ func (s *clashConnectionsStream) consumeOnce(ctx context.Context, clashAddr, cla
 	dialCtx, cancelDial := context.WithTimeout(ctx, defaultClashWSDialTimeout)
 	defer cancelDial()
 
-	httpClient := &http.Client{
-		Transport: &http.Transport{Proxy: nil},
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
 	opts := &websocket.DialOptions{
-		HTTPClient:      httpClient,
+		HTTPClient:      s.httpClient,
 		CompressionMode: websocket.CompressionDisabled,
 	}
 	if clashSecret != "" {
@@ -1212,10 +1290,18 @@ func (s *clashConnectionsStream) consumeOnce(ctx context.Context, clashAddr, cla
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+	epochChanged := false
+	defer func() {
+		if ctx.Err() != nil || epochChanged {
+			_ = conn.CloseNow()
+			return
+		}
+		_ = conn.Close(websocket.StatusNormalClosure, "")
+	}()
 	conn.SetReadLimit(proto.MaxCoreConfigBodyBytes)
 
 	s.mu.Lock()
+	connEpoch := s.tracker.epoch
 	s.connected = true
 	s.lastErr = nil
 	s.mu.Unlock()
@@ -1233,6 +1319,11 @@ func (s *clashConnectionsStream) consumeOnce(ctx context.Context, clashAddr, cla
 		now := s.clock().UTC()
 		samples := parseClashConnectionSamples(payload.Connections, now.Unix())
 		s.mu.Lock()
+		if s.tracker.epoch != connEpoch {
+			s.mu.Unlock()
+			epochChanged = true
+			return gotFrame, errors.New("agent: clash_api tracker epoch changed during stream")
+		}
 		s.applySamplesLocked("", samples)
 		s.lastFrameAt = now
 		s.mu.Unlock()

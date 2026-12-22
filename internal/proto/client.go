@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/prorok210/waygate/internal/redact"
@@ -61,12 +62,14 @@ func (e *APIError) Error() string {
 
 // AgentClient communicates with a waygate-agent instance strictly over mTLS HTTPS.
 type AgentClient struct {
-	baseURL           string
-	httpClient        *http.Client
-	transport         *http.Transport
-	transferClient    *http.Client
-	transferTransport *http.Transport
-	maxResponseBytes  int64
+	baseURL                string
+	httpClient             *http.Client
+	transport              *http.Transport
+	transferClient         *http.Client
+	transferTransport      *http.Transport
+	maxResponseBytes       int64
+	maxConfigResponseBytes int64
+	gzipReqDisabled        atomic.Bool
 }
 
 // NewAgentClient constructs a fail-closed mTLS client for a single waygate-agent.
@@ -117,12 +120,13 @@ func NewAgentClient(baseURL string, tlsCfg *tls.Config, timeout time.Duration) (
 
 	normalizedBase := strings.TrimRight(parsed.String(), "/")
 	return &AgentClient{
-		baseURL:           normalizedBase,
-		httpClient:        httpClient,
-		transport:         transport,
-		transferClient:    transferClient,
-		transferTransport: transferTransport,
-		maxResponseBytes:  DefaultMaxBodyBytes,
+		baseURL:                normalizedBase,
+		httpClient:             httpClient,
+		transport:              transport,
+		transferClient:         transferClient,
+		transferTransport:      transferTransport,
+		maxResponseBytes:       DefaultMaxBodyBytes,
+		maxConfigResponseBytes: MaxCoreConfigBodyBytes,
 	}, nil
 }
 
@@ -148,12 +152,13 @@ func NewTunnelAgentClient(
 	transferClient := newAgentHTTPClient(transferTransport, transferTimeout)
 
 	return &AgentClient{
-		baseURL:           "http://waygate-tunnel.internal",
-		httpClient:        httpClient,
-		transport:         transport,
-		transferClient:    transferClient,
-		transferTransport: transferTransport,
-		maxResponseBytes:  DefaultMaxBodyBytes,
+		baseURL:                "http://waygate-tunnel.internal",
+		httpClient:             httpClient,
+		transport:              transport,
+		transferClient:         transferClient,
+		transferTransport:      transferTransport,
+		maxResponseBytes:       DefaultMaxBodyBytes,
+		maxConfigResponseBytes: MaxCoreConfigBodyBytes,
 	}, nil
 }
 
@@ -169,6 +174,7 @@ func newTunnelAgentTransport(
 		MaxIdleConns:          16,
 		MaxIdleConnsPerHost:   8,
 		ForceAttemptHTTP2:     false,
+		DisableCompression:    true,
 	}
 }
 
@@ -186,6 +192,7 @@ func newAgentTransport(tlsCfg *tls.Config, dialTimeout, responseHeaderTimeout ti
 		MaxIdleConns:          16,
 		MaxIdleConnsPerHost:   4,
 		ForceAttemptHTTP2:     true,
+		DisableCompression:    true,
 	}
 }
 
@@ -219,6 +226,7 @@ func (c *AgentClient) Health(ctx context.Context) (*HealthResponse, error) {
 	headers := map[string]string{
 		HeaderIncludeBuildTags: "1",
 		HeaderIncludeHostIPs:   "1",
+		HeaderIncludeUsersHash: "1",
 	}
 	if err := c.doJSONWithHeaders(ctx, http.MethodGet, PathHealth, nil, headers, &resp); err != nil {
 		return nil, err
@@ -235,7 +243,7 @@ func (c *AgentClient) Metrics(ctx context.Context) (*MetricsResponse, error) {
 		HeaderTrafficMode:      TrafficAccountingModeCumulative,
 		HeaderIncludeBuildTags: "1",
 	}
-	if err := c.doJSONWithHeaders(ctx, http.MethodGet, PathMetrics, nil, headers, &resp); err != nil {
+	if err := c.doJSONWithHeadersAndOptions(ctx, http.MethodGet, PathMetrics, nil, headers, c.coreMaxResponseBytes(), false, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -259,7 +267,7 @@ func (c *AgentClient) ApplyConfig(ctx context.Context, req *ApplyConfigRequest) 
 		return nil, fmt.Errorf("%w: valid config_json is required", ErrInvalidRequest)
 	}
 	var resp ApplyConfigResponse
-	if err := c.doJSON(ctx, http.MethodPut, PathXrayConfig, req, &resp); err != nil {
+	if err := c.doJSONWithHeadersAndOptions(ctx, http.MethodPut, PathXrayConfig, req, nil, c.coreMaxResponseBytes(), true, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -271,7 +279,19 @@ func (c *AgentClient) SyncUsers(ctx context.Context, req *SyncUsersRequest) (*Sy
 		return nil, fmt.Errorf("%w: sync users request is required", ErrInvalidRequest)
 	}
 	var resp SyncUsersResponse
-	if err := c.doJSON(ctx, http.MethodPost, PathXrayUsersSync, req, &resp); err != nil {
+	if err := c.doJSONWithHeadersAndOptions(ctx, http.MethodPost, PathXrayUsersSync, req, nil, c.coreMaxResponseBytes(), true, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+// CloseConnections calls POST /agent/v1/core/connections/close.
+func (c *AgentClient) CloseConnections(ctx context.Context, req *CloseConnectionsRequest) (*CloseConnectionsResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: close connections request is required", ErrInvalidRequest)
+	}
+	var resp CloseConnectionsResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathCoreConnectionsClose, req, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -411,7 +431,7 @@ func (c *AgentClient) RestartXray(ctx context.Context) (*RestartResponse, error)
 // GetCoreConfig calls GET /agent/v1/core/config.
 func (c *AgentClient) GetCoreConfig(ctx context.Context) (*GetCoreConfigResponse, error) {
 	var resp GetCoreConfigResponse
-	if err := c.doJSON(ctx, http.MethodGet, PathCoreConfig, nil, &resp); err != nil {
+	if err := c.doJSONWithHeadersAndOptions(ctx, http.MethodGet, PathCoreConfig, nil, nil, c.coreMaxResponseBytes(), false, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -426,7 +446,7 @@ func (c *AgentClient) ApplyCoreConfig(ctx context.Context, req *ApplyCoreConfigR
 		return nil, fmt.Errorf("%w: expected_hash is required", ErrInvalidRequest)
 	}
 	var resp ApplyCoreConfigResponse
-	if err := c.doJSON(ctx, http.MethodPut, PathCoreConfig, req, &resp); err != nil {
+	if err := c.doJSONWithHeadersAndOptions(ctx, http.MethodPut, PathCoreConfig, req, nil, c.coreMaxResponseBytes(), true, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -438,7 +458,7 @@ func (c *AgentClient) ValidateCoreConfig(ctx context.Context, req *ValidateCoreC
 		return nil, fmt.Errorf("%w: non-empty config is required", ErrInvalidRequest)
 	}
 	var resp ValidateCoreConfigResponse
-	if err := c.doJSON(ctx, http.MethodPost, PathCoreValidate, req, &resp); err != nil {
+	if err := c.doJSONWithHeadersAndOptions(ctx, http.MethodPost, PathCoreValidate, req, nil, c.coreMaxResponseBytes(), true, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil
@@ -871,6 +891,20 @@ func validateInstallCoreFormat(coreType, format string, allowEmpty bool) error {
 	return nil
 }
 
+func (c *AgentClient) coreMaxResponseBytes() int64 {
+	if c == nil {
+		return MaxCoreConfigBodyBytes
+	}
+	// Preserve explicit custom caps set directly by callers/tests while lifting the default 4 MiB ceiling.
+	if c.maxResponseBytes > 0 && c.maxResponseBytes != DefaultMaxBodyBytes {
+		return c.maxResponseBytes
+	}
+	if c.maxConfigResponseBytes > 0 {
+		return c.maxConfigResponseBytes
+	}
+	return MaxCoreConfigBodyBytes
+}
+
 func (c *AgentClient) doJSON(ctx context.Context, method, path string, reqBody, dst any) error {
 	return c.doJSONWithHeaders(ctx, method, path, reqBody, nil, dst)
 }
@@ -882,6 +916,22 @@ func (c *AgentClient) doJSONWithHeaders(
 	headers map[string]string,
 	dst any,
 ) error {
+	maxResp := DefaultMaxBodyBytes
+	if c != nil && c.maxResponseBytes > 0 {
+		maxResp = c.maxResponseBytes
+	}
+	return c.doJSONWithHeadersAndOptions(ctx, method, path, reqBody, headers, maxResp, false, dst)
+}
+
+func (c *AgentClient) doJSONWithHeadersAndOptions(
+	ctx context.Context,
+	method, path string,
+	reqBody any,
+	headers map[string]string,
+	maxRespBytes int64,
+	allowGzipReq bool,
+	dst any,
+) error {
 	if c == nil || c.httpClient == nil {
 		return ErrInvalidClientConfig
 	}
@@ -889,34 +939,105 @@ func (c *AgentClient) doJSONWithHeaders(
 		return fmt.Errorf("%w: context is required", ErrInvalidRequest)
 	}
 
-	var bodyReader io.Reader
-	if reqBody != nil {
-		encoded, err := json.Marshal(reqBody)
-		if err != nil {
-			return fmt.Errorf("%w: failed to encode request", ErrInvalidRequest)
-		}
-		bodyReader = bytes.NewReader(encoded)
+	encoded, payload, gzippedReq, err := c.prepareJSONPayload(reqBody, allowGzipReq)
+	if err != nil {
+		return err
 	}
+	hasBody := reqBody != nil
 
+	httpReq, err := c.buildAgentJSONRequest(ctx, method, path, payload, hasBody, gzippedReq, headers)
+	if err != nil {
+		return err
+	}
+	statusCode, err := c.executeRequestWithLimit(c.httpClient, httpReq, path, maxRespBytes, dst)
+	if !shouldRetryUncompressed(err, gzippedReq, statusCode) {
+		return err
+	}
+	if ctx.Err() != nil {
+		return sanitizeTransportError(method, path, ctx.Err())
+	}
+	return c.retryUncompressedJSON(ctx, method, path, encoded, hasBody, headers, maxRespBytes, dst)
+}
+
+func (c *AgentClient) prepareJSONPayload(reqBody any, allowGzipReq bool) (encoded, payload []byte, gzipped bool, err error) {
+	if reqBody == nil {
+		return nil, nil, false, nil
+	}
+	encoded, err = json.Marshal(reqBody)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("%w: failed to encode request", ErrInvalidRequest)
+	}
+	if allowGzipReq && len(encoded) >= DefaultGzipThresholdBytes && !c.gzipReqDisabled.Load() {
+		if compressed, cerr := EncodeGzip(encoded); cerr == nil && len(compressed) < len(encoded) {
+			return encoded, compressed, true, nil
+		}
+	}
+	return encoded, encoded, false, nil
+}
+
+func shouldRetryUncompressed(err error, gzippedReq bool, statusCode int) bool {
+	return err != nil && gzippedReq && (statusCode == http.StatusBadRequest || statusCode == http.StatusUnsupportedMediaType)
+}
+
+func (c *AgentClient) retryUncompressedJSON(
+	ctx context.Context,
+	method, path string,
+	encoded []byte,
+	hasBody bool,
+	headers map[string]string,
+	maxRespBytes int64,
+	dst any,
+) error {
+	// Retry once uncompressed for older pre-gzip agents returning 400 bad_request / 415 unsupported_encoding.
+	retryReq, err := c.buildAgentJSONRequest(ctx, method, path, encoded, hasBody, false, headers)
+	if err != nil {
+		return err
+	}
+	retryStatus, retryErr := c.executeRequestWithLimit(c.httpClient, retryReq, path, maxRespBytes, dst)
+	if retryErr == nil || (retryStatus != 0 && retryStatus != http.StatusBadRequest && retryStatus != http.StatusUnsupportedMediaType) {
+		c.gzipReqDisabled.Store(true)
+	}
+	return retryErr
+}
+
+func (c *AgentClient) buildAgentJSONRequest(
+	ctx context.Context,
+	method, path string,
+	payload []byte,
+	hasBody, gzipped bool,
+	headers map[string]string,
+) (*http.Request, error) {
+	var bodyReader io.Reader
+	if hasBody {
+		bodyReader = bytes.NewReader(payload)
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
 	if err != nil {
-		return fmt.Errorf("proto: build request %s %s failed", method, path)
+		return nil, fmt.Errorf("proto: build request %s %s failed", method, path)
 	}
 	httpReq.Header.Set("Accept", "application/json")
-	if reqBody != nil {
+	httpReq.Header.Set("Accept-Encoding", "gzip")
+	if hasBody {
 		httpReq.Header.Set("Content-Type", "application/json; charset=utf-8")
+		if gzipped {
+			httpReq.Header.Set("Content-Encoding", "gzip")
+		}
 	}
 	for k, v := range headers {
 		httpReq.Header.Set(k, v)
 	}
-
-	return c.executeRequest(c.httpClient, httpReq, path, dst)
+	return httpReq, nil
 }
 
 func (c *AgentClient) executeRequest(client *http.Client, httpReq *http.Request, path string, dst any) error {
+	_, err := c.executeRequestWithLimit(client, httpReq, path, c.maxResponseBytes, dst)
+	return err
+}
+
+func (c *AgentClient) executeRequestWithLimit(client *http.Client, httpReq *http.Request, path string, maxRespBytes int64, dst any) (int, error) {
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return sanitizeTransportError(httpReq.Method, path, err)
+		return 0, sanitizeTransportError(httpReq.Method, path, err)
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrorBodyBytes))
@@ -924,29 +1045,29 @@ func (c *AgentClient) executeRequest(client *http.Client, httpReq *http.Request,
 	}()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return parseSanitizedAPIError(resp.StatusCode, resp.Body)
+		return resp.StatusCode, parseSanitizedAPIError(resp)
 	}
 
-	if err := DecodeStrict(resp.Body, dst, c.maxResponseBytes); err != nil {
-		return fmt.Errorf("proto: decode %s %s response: %w", httpReq.Method, path, err)
+	if err := DecodeStrictResponse(resp, dst, maxRespBytes); err != nil {
+		return resp.StatusCode, fmt.Errorf("proto: decode %s %s response: %w", httpReq.Method, path, err)
 	}
-	return nil
+	return resp.StatusCode, nil
 }
 
-func parseSanitizedAPIError(statusCode int, body io.Reader) error {
+func parseSanitizedAPIError(resp *http.Response) error {
 	var env ErrorResponse
-	if err := DecodeStrict(body, &env, maxErrorBodyBytes); err == nil && (env.Code != "" || env.Error != "") {
+	if err := DecodeStrictResponse(resp, &env, maxErrorBodyBytes); err == nil && (env.Code != "" || env.Error != "") {
 		return &APIError{
-			StatusCode: statusCode,
+			StatusCode: resp.StatusCode,
 			Code:       sanitizeText(env.Code, 64),
 			Message:    sanitizeText(env.Error, 256),
 		}
 	}
 	// Never echo raw non-JSON or unrecognized response bodies into errors.
 	return &APIError{
-		StatusCode: statusCode,
+		StatusCode: resp.StatusCode,
 		Code:       "http_error",
-		Message:    http.StatusText(statusCode),
+		Message:    http.StatusText(resp.StatusCode),
 	}
 }
 

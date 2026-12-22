@@ -576,6 +576,7 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 		TunnelPeerIP:      a.tunnelPeerIPForNode,
 		OnNodeStatus:      a.handleSyncerNodeStatus,
 		OnTopologyChanged: a.invalidateSubTopologyCache,
+		OnPendingChanged:  a.publishClusterPending,
 		Logger:            a.logger,
 	})
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -1507,8 +1508,49 @@ func TestServerGzipLimitsUsersHashAndCloseConnections(t *testing.T) {
 	require.NoError(t, json.Unmarshal(hRec.Body.Bytes(), &hResp))
 	assert.Equal(t, proto.ComputeUsersHash([]proto.InboundUsers{{Tag: "client", Users: testUsers["client"]}}), hResp.UsersHash)
 
-	// 6. POST /agent/v1/core/connections/close rejects non-singbox cores cleanly with 409.
+	// 6. POST /agent/v1/core/connections/close rejects empty/whitespace emails with 400 and non-singbox cores with 409.
+	emptyCloseRec := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(emptyCloseRec, httptest.NewRequest(http.MethodPost, proto.PathCoreConnectionsClose, strings.NewReader(`{"emails":["  "]}`)))
+	assert.Equal(t, http.StatusBadRequest, emptyCloseRec.Code)
+
 	closeRec := httptest.NewRecorder()
 	xraySrv.Handler().ServeHTTP(closeRec, httptest.NewRequest(http.MethodPost, proto.PathCoreConnectionsClose, strings.NewReader(`{"emails":["alice/main"]}`)))
 	assert.Equal(t, http.StatusConflict, closeRec.Code)
+
+	// 7. POST /agent/v1/core/restart accepts empty body and gzip-encoded body via DecodeStrictHTTP.
+	emptyRestartRec := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(emptyRestartRec, httptest.NewRequest(http.MethodPost, proto.PathCoreRestart, nil))
+	assert.Equal(t, http.StatusOK, emptyRestartRec.Code)
+
+	gzRestartBody, err := proto.EncodeGzip([]byte(`{"graceful_reload":false}`))
+	require.NoError(t, err)
+	gzRestartReq := httptest.NewRequest(http.MethodPost, proto.PathCoreRestart, bytes.NewReader(gzRestartBody))
+	gzRestartReq.Header.Set("Content-Encoding", "gzip")
+	gzRestartRec := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(gzRestartRec, gzRestartReq)
+	assert.Equal(t, http.StatusOK, gzRestartRec.Code)
+
+	// 8. POST /agent/v1/xray/users/sync accepts >4 MiB gzipped payload and honors Accept-Encoding: gzip.
+	const bigUserCount = 45000
+	users := make([]proto.XrayUser, bigUserCount)
+	for i := range bigUserCount {
+		users[i] = proto.XrayUser{
+			UUID:  "11111111-1111-4111-8111-111111111111",
+			Email: fmt.Sprintf("user-%s-%05d@example.com", strings.Repeat("a", 80), i),
+		}
+	}
+	syncRaw, err := json.Marshal(proto.SyncUsersRequest{
+		Inbounds: []proto.InboundUsers{{Tag: "client", Users: users}},
+	})
+	require.NoError(t, err)
+	require.Greater(t, int64(len(syncRaw)), proto.DefaultMaxBodyBytes)
+	syncGz, err := proto.EncodeGzip(syncRaw)
+	require.NoError(t, err)
+	syncReq := httptest.NewRequest(http.MethodPost, proto.PathXrayUsersSync, bytes.NewReader(syncGz))
+	syncReq.Header.Set("Content-Encoding", "gzip")
+	syncReq.Header.Set("Accept-Encoding", "gzip")
+	syncRec := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(syncRec, syncReq)
+	require.Equal(t, http.StatusOK, syncRec.Code, syncRec.Body.String())
+	assert.Equal(t, "Accept-Encoding", syncRec.Header().Get("Vary"))
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -531,36 +532,24 @@ func ComputeUsersHash(inbounds []InboundUsers) string {
 		if tag == "" || len(inb.Users) == 0 {
 			continue
 		}
-		users := make([]XrayUser, 0, len(inb.Users))
 		for _, u := range inb.Users {
 			email := strings.TrimSpace(u.Email)
 			if email == "" {
 				continue
 			}
-			users = append(users, XrayUser{
+			byTag[tag] = append(byTag[tag], XrayUser{
 				UUID:  strings.TrimSpace(u.UUID),
 				Email: email,
 				Flow:  strings.TrimSpace(u.Flow),
 			})
 		}
-		if len(users) == 0 {
-			continue
-		}
-		sort.Slice(users, func(i, j int) bool {
-			if users[i].Email != users[j].Email {
-				return users[i].Email < users[j].Email
-			}
-			if users[i].UUID != users[j].UUID {
-				return users[i].UUID < users[j].UUID
-			}
-			return users[i].Flow < users[j].Flow
-		})
-		byTag[tag] = append(byTag[tag], users...)
 	}
 
 	tags := make([]string, 0, len(byTag))
-	for tag := range byTag {
-		tags = append(tags, tag)
+	for tag, users := range byTag {
+		if len(users) > 0 {
+			tags = append(tags, tag)
+		}
 	}
 	sort.Strings(tags)
 
@@ -575,6 +564,9 @@ func ComputeUsersHash(inbounds []InboundUsers) string {
 				return users[i].UUID < users[j].UUID
 			}
 			return users[i].Flow < users[j].Flow
+		})
+		users = slices.CompactFunc(users, func(a, b XrayUser) bool {
+			return a.Email == b.Email
 		})
 		canonical = append(canonical, InboundUsers{Tag: tag, Users: users})
 	}
