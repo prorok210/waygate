@@ -1,0 +1,149 @@
+{
+  "components": {
+    "pages-userspage": {
+      "id": "pages-userspage",
+      "name": "UsersPage",
+      "path": "./src/pages/UsersPage.stories.tsx",
+      "import": "import { UsersPage } from './UsersPage';",
+      "stories": {
+        "pages-userspage--default": {
+          "id": "pages-userspage--default",
+          "name": "Default",
+          "snippet": "const Default = () => <UsersPage />;",
+          "template": [
+            "const Default = () => <UsersPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "pages-userspage--loading": {
+          "id": "pages-userspage--loading",
+          "name": "Loading",
+          "snippet": "const Loading = () => <UsersPage />;",
+          "template": [
+            "const Loading = () => <UsersPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "pages-userspage--empty-users": {
+          "id": "pages-userspage--empty-users",
+          "name": "Empty Users",
+          "snippet": "const EmptyUsers = () => <UsersPage />;",
+          "template": [
+            "const EmptyUsers = () => <UsersPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "pages-userspage--load-error": {
+          "id": "pages-userspage--load-error",
+          "name": "Load Error",
+          "snippet": "const LoadError = () => <UsersPage />;",
+          "template": [
+            "const LoadError = () => <UsersPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "pages-userspage--delete-user-error": {
+          "id": "pages-userspage--delete-user-error",
+          "name": "Delete User Error",
+          "snippet": "const DeleteUserError = () => <UsersPage />;",
+          "template": [
+            "const DeleteUserError = () => <UsersPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "pages-userspage--long-strings-and-many-ips": {
+          "id": "pages-userspage--long-strings-and-many-ips",
+          "name": "Long Strings And Many Ips",
+          "snippet": "const LongStringsAndManyIps = () => <UsersPage />;",
+          "template": [
+            "const LongStringsAndManyIps = () => <UsersPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "pages-userspage--mobile-viewport": {
+          "id": "pages-userspage--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => <UsersPage />;",
+          "template": [
+            "const MobileViewport = () => <UsersPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "pages-userspage--russian-locale": {
+          "id": "pages-userspage--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <UsersPage />;",
+          "template": [
+            "const RussianLocale = () => <UsersPage",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
