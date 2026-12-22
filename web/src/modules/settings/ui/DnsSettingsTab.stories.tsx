@@ -36,11 +36,18 @@ export const RussianLocale = meta.story({
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole('heading', { name: 'DNS-провайдеры' })).toBeVisible();
+    const addBtn = await canvas.findByRole('button', { name: /Добавить провайдера/i });
+    await waitFor(() => expect(addBtn).toBeEnabled());
   },
 });
 
 export const MobileViewport = meta.story({
   globals: {
     viewport: { value: 'mobile2', isRotated: false },
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('heading', { name: 'DNS Providers' })).toBeVisible();
+    const addBtn = await canvas.findByRole('button', { name: /Add Provider/i });
+    await waitFor(() => expect(addBtn).toBeEnabled());
   },
 });
