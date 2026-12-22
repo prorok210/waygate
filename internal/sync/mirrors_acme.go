@@ -7,35 +7,25 @@ import (
 	"strings"
 	"time"
 
-	"github.com/prorok210/waygate/internal/acme"
-	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/ipmgmt"
-	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 )
 
 const (
 	defaultMirrorRenewBefore      = 30 * 24 * time.Hour
+	defaultMirrorRenewCheckEvery  = 15 * time.Minute
 	defaultMirrorRenewMinBackoff  = 5 * time.Minute
 	defaultMirrorRenewMaxBackoff  = 6 * time.Hour
 	defaultMirrorACMEIssueTimeout = 150 * time.Second
 	defaultMirrorFailureWriteWait = 5 * time.Second
 )
 
-type renewBackoffState struct {
-	failures    int
-	nextAttempt time.Time
-}
-
 // MirrorProviderResolver resolves configured DNS providers by database ID.
-type MirrorProviderResolver interface {
-	ResolveDNSProvider(ctx context.Context, providerID int64) (ipmgmt.DNSProvider, error)
-}
+type MirrorProviderResolver = certs.DNSProviderResolver
 
-// ACMEIssuer issues and renews X.509 certificates for ACME-enabled subscription mirrors.
-type ACMEIssuer interface {
-	Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error)
-}
+// ACMEIssuer issues and renews X.509 certificates for ACME-enabled subscription mirrors and nodes.
+type ACMEIssuer = certs.Issuer
 
 func (m *MirrorManager) validateRenewPreconditions(ctx context.Context, id int64) (*store.SubscriptionMirror, *store.Node, error) {
 	mir, err := m.store.GetMirror(ctx, id)
@@ -59,14 +49,16 @@ func (m *MirrorManager) validateRenewPreconditions(ctx context.Context, id int64
 }
 
 // RenewMirror cancels any superseded in-flight provisioning for mirror id, manually triggers
-// ACME certificate issuance/renewal, persists the rotated TLS bundle, pushes it to the node agent,
-// and re-probes health.
+// ACME certificate issuance/renewal via internal/certs, persists the rotated TLS bundle,
+// pushes it to the node agent, and re-probes health.
 func (m *MirrorManager) RenewMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error) {
 	if _, _, err := m.validateRenewPreconditions(ctx, id); err != nil {
 		return nil, err
 	}
 
-	slot := m.mirrorSlot(id)
+	slot, releaseSlot := m.acquireMirrorSlot(id)
+	defer releaseSlot()
+
 	slot.writeMu.Lock()
 	gen, prevDone := m.supersedeMirrorJob(id)
 	slot.writeMu.Unlock()
@@ -124,23 +116,39 @@ func (m *MirrorManager) notifyDetached(ctx context.Context) {
 	m.notifyAll(notifyCtx)
 }
 
+// RunRenewalLoop runs the dedicated ACME certificate renewal worker independently from
+// RunHealthLoop so slow ACME renewals never block or blind mirror health monitoring.
+func (m *MirrorManager) RunRenewalLoop(ctx context.Context) {
+	ticker := time.NewTicker(m.renewCheckInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.runRenewalPass(ctx)
+		}
+	}
+}
+
 func (m *MirrorManager) runRenewalPass(ctx context.Context) {
 	if m == nil || m.acme == nil {
 		return
 	}
-	enabled := true
-	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{Enabled: &enabled})
+	allMirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{})
 	if err != nil {
 		return
 	}
+	m.pruneStaleStateForLiveMirrors(allMirrors)
 
 	now := m.clock()
 	renewedAny := false
-	for _, mir := range mirrors {
+	for _, mir := range allMirrors {
 		if ctx.Err() != nil {
 			return
 		}
-		if m.isProvisioningInFlight(mir.ID) || !m.shouldAttemptScheduledRenew(mir, now) {
+		if !mir.Enabled || m.isProvisioningInFlight(mir.ID) || !m.shouldAttemptScheduledRenew(mir, now) {
 			continue
 		}
 		if m.attemptScheduledRenewOne(ctx, mir.ID, now) {
@@ -153,7 +161,9 @@ func (m *MirrorManager) runRenewalPass(ctx context.Context) {
 }
 
 func (m *MirrorManager) attemptScheduledRenewOne(ctx context.Context, mirrorID int64, now time.Time) bool {
-	slot := m.mirrorSlot(mirrorID)
+	slot, releaseSlot := m.acquireMirrorSlot(mirrorID)
+	defer releaseSlot()
+
 	if !slot.execMu.TryLock() {
 		return false
 	}
@@ -173,12 +183,12 @@ func (m *MirrorManager) attemptScheduledRenewOne(ctx context.Context, mirrorID i
 	}
 	if err := m.issueAndPersistCertLocked(ctx, *node, *mir, gen, false); err != nil {
 		if ctx.Err() == nil && m.isCurrentGeneration(mirrorID, gen) {
-			m.recordRenewFailureBackoff(mir.ID, now)
+			m.renewBackoff.RecordFailure(mir.ID, now)
 			m.logger.Warn("scheduled ACME mirror renewal failed", "mirror_id", mir.ID, "domain", mir.Domain, "err", SanitizeReconcileText(err.Error()))
 		}
 		return false
 	}
-	m.resetRenewBackoff(mir.ID)
+	m.renewBackoff.Reset(mir.ID)
 	if updated, gerr := m.store.GetMirror(ctx, mir.ID); gerr == nil && m.isCurrentGeneration(mirrorID, gen) {
 		_ = m.reconcileAndProbeForGen(ctx, updated, gen, true)
 	}
@@ -197,40 +207,7 @@ func (m *MirrorManager) shouldAttemptScheduledRenew(mir store.SubscriptionMirror
 	if !due {
 		return false
 	}
-
-	m.renewMu.Lock()
-	defer m.renewMu.Unlock()
-	if st, ok := m.renewBackoff[mir.ID]; ok && now.Before(st.nextAttempt) {
-		return false
-	}
-	return true
-}
-
-func (m *MirrorManager) recordRenewFailureBackoff(mirrorID int64, now time.Time) {
-	m.renewMu.Lock()
-	defer m.renewMu.Unlock()
-
-	st := m.renewBackoff[mirrorID]
-	st.failures++
-	delay := m.renewBackoffMin
-	for i := 1; i < st.failures; i++ {
-		if delay >= m.renewBackoffMax/2 {
-			delay = m.renewBackoffMax
-			break
-		}
-		delay *= 2
-	}
-	if delay > m.renewBackoffMax {
-		delay = m.renewBackoffMax
-	}
-	st.nextAttempt = now.Add(delay)
-	m.renewBackoff[mirrorID] = st
-}
-
-func (m *MirrorManager) resetRenewBackoff(mirrorID int64) {
-	m.renewMu.Lock()
-	delete(m.renewBackoff, mirrorID)
-	m.renewMu.Unlock()
+	return m.renewBackoff.Allow(mir.ID, now)
 }
 
 func (m *MirrorManager) issueAndPersistCertLocked(
@@ -240,7 +217,7 @@ func (m *MirrorManager) issueAndPersistCertLocked(
 	gen uint64,
 	persistFailureOnCtxDone bool,
 ) error {
-	req, err := m.buildACMEIssueRequest(ctx, node, mir)
+	issueIn, err := m.prepareMirrorACMEIssueInput(ctx, node, mir)
 	if err != nil {
 		if persistFailureOnCtxDone || ctx.Err() == nil {
 			m.recordACMEFailureForGen(ctx, mir.ID, gen, SanitizeReconcileText(err.Error()))
@@ -248,27 +225,16 @@ func (m *MirrorManager) issueAndPersistCertLocked(
 		return err
 	}
 
-	issueCtx, cancelIssue := context.WithTimeout(ctx, m.acmeIssueTimeout)
-	defer cancelIssue()
-
-	issued, err := m.acme.Issue(issueCtx, req)
+	sealed, err := certs.IssueAndSealMirrorCert(ctx, m.acme, m.box, issueIn)
 	if err != nil {
 		if persistFailureOnCtxDone || ctx.Err() == nil {
-			errText := SanitizeReconcileText(err.Error())
-			m.recordACMEFailureForGen(ctx, mir.ID, gen, errText)
+			m.recordACMEFailureForGen(ctx, mir.ID, gen, SanitizeReconcileText(err.Error()))
 		}
 		return err
 	}
 
-	encKey, err := m.box.EncryptWithAAD([]byte(issued.KeyPEM), []byte(mirrorKeyAAD))
-	if err != nil {
-		return fmt.Errorf("encrypt renewed mirror key: %w", err)
-	}
-	// Clear plaintext key material once sealed into AES-256-GCM.
-	issuedKeyBytes := []byte(issued.KeyPEM)
-	crypto.SecureZero(issuedKeyBytes)
-
-	slot := m.mirrorSlot(mir.ID)
+	slot, releaseSlot := m.acquireMirrorSlot(mir.ID)
+	defer releaseSlot()
 	slot.writeMu.Lock()
 	defer slot.writeMu.Unlock()
 	if !m.isCurrentGeneration(mir.ID, gen) {
@@ -279,11 +245,11 @@ func (m *MirrorManager) issueAndPersistCertLocked(
 		return err
 	}
 	now := m.clock()
-	fresh.CertPEM = issued.CertPEM
-	fresh.KeyPEMEnc = encKey
-	fresh.CertNotAfter = &issued.NotAfter
-	fresh.CertIssuer = issued.Issuer
-	fresh.CertFingerprint = issued.Fingerprint
+	fresh.CertPEM = sealed.CertPEM
+	fresh.KeyPEMEnc = sealed.KeyPEMEnc
+	fresh.CertNotAfter = &sealed.NotAfter
+	fresh.CertIssuer = sealed.Issuer
+	fresh.CertFingerprint = sealed.Fingerprint
 	fresh.ACMELastRenewAt = &now
 	fresh.ACMELastError = ""
 	if fresh.Enabled && fresh.Status != store.MirrorStatusActive {
@@ -292,67 +258,46 @@ func (m *MirrorManager) issueAndPersistCertLocked(
 	if _, err := m.store.UpdateMirror(ctx, fresh); err != nil {
 		return err
 	}
-	m.resetRenewBackoff(mir.ID)
+	m.renewBackoff.Reset(mir.ID)
 	return nil
 }
 
-func (m *MirrorManager) buildACMEIssueRequest(ctx context.Context, node store.Node, mir store.SubscriptionMirror) (acme.IssueRequest, error) {
-	req := acme.IssueRequest{
-		Domain:   mir.Domain,
-		Provider: mir.ACMEProvider,
-		Email:    mir.ACMEEmail,
+func (m *MirrorManager) prepareMirrorACMEIssueInput(
+	ctx context.Context,
+	node store.Node,
+	mir store.SubscriptionMirror,
+) (certs.MirrorIssueInput, error) {
+	in := certs.MirrorIssueInput{
+		Mirror:            mir,
+		HAProxyMirrorPort: m.effectiveHAProxyMirrorPort(),
+		IssueTimeout:      m.acmeIssueTimeout,
 	}
 	switch mir.TLSMode {
 	case store.MirrorTLSModeACMEDNS01:
 		txtProv, _, err := m.resolveTXTProvider(ctx, mir.DNSProviderID)
 		if err != nil {
-			return acme.IssueRequest{}, err
+			return certs.MirrorIssueInput{}, err
 		}
-		req.Mode = acme.ModeDNS01
-		req.DNSProvider = txtProv
-		req.DNSZoneID = strings.TrimSpace(mir.DNSZoneID)
-		return req, nil
+		in.TXTProvider = txtProv
+		return in, nil
 	case store.MirrorTLSModeACMEALPN01:
 		if mir.ListenPort != 443 {
-			return acme.IssueRequest{}, fmt.Errorf("%w: tls_mode %q requires listen_port 443", ErrMirrorInvalid, mir.TLSMode)
+			return certs.MirrorIssueInput{}, fmt.Errorf("%w: tls_mode %q requires listen_port 443", ErrMirrorInvalid, mir.TLSMode)
 		}
 		mirrorCli, err := m.resolveMirrorClient(node)
 		if err != nil {
-			return acme.IssueRequest{}, err
+			return certs.MirrorIssueInput{}, err
 		}
-		haPort := m.effectiveHAProxyMirrorPort()
-		req.Mode = acme.ModeTLSALPN01
-		req.InstallALPNChallenge = func(callCtx context.Context, domain, certPEM, keyPEM string, ttlSec int) error {
-			_, cerr := mirrorCli.SetMirrorACMEChallenge(callCtx, &proto.MirrorACMEChallengeRequest{
-				Domain:            domain,
-				Action:            proto.ACMEChallengeActionSet,
-				ListenMode:        mir.ListenMode,
-				ListenPort:        mir.ListenPort,
-				CertPEM:           certPEM,
-				KeyPEM:            keyPEM,
-				TTLSec:            ttlSec,
-				HAProxyMirrorPort: haPort,
-			})
-			return cerr
-		}
-		req.ClearALPNChallenge = func(callCtx context.Context, domain string) error {
-			_, cerr := mirrorCli.SetMirrorACMEChallenge(callCtx, &proto.MirrorACMEChallengeRequest{
-				Domain:            domain,
-				Action:            proto.ACMEChallengeActionClear,
-				ListenMode:        mir.ListenMode,
-				ListenPort:        mir.ListenPort,
-				HAProxyMirrorPort: haPort,
-			})
-			return cerr
-		}
-		return req, nil
+		in.ALPNClient = mirrorCli
+		return in, nil
 	default:
-		return acme.IssueRequest{}, fmt.Errorf("%w: mirror %d does not use ACME TLS", ErrMirrorInvalid, mir.ID)
+		return certs.MirrorIssueInput{}, fmt.Errorf("%w: mirror %d does not use ACME TLS", ErrMirrorInvalid, mir.ID)
 	}
 }
 
 func (m *MirrorManager) recordACMEFailureForGen(ctx context.Context, mirrorID int64, gen uint64, reason string) {
-	slot := m.mirrorSlot(mirrorID)
+	slot, releaseSlot := m.acquireMirrorSlot(mirrorID)
+	defer releaseSlot()
 	slot.writeMu.Lock()
 	defer slot.writeMu.Unlock()
 	if !m.isCurrentGeneration(mirrorID, gen) {

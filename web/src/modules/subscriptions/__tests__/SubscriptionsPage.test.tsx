@@ -383,6 +383,26 @@ describe('SubscriptionsPage', () => {
         },
       ],
     });
+    vi.spyOn(mirrorsApi, 'getSettings').mockResolvedValue({
+      zones: [
+        {
+          dns_provider_id: 2,
+          zone_id: 'zone-example-001',
+          zone_name: 'example.com',
+          is_default: true,
+          provider_name: 'cf-dns',
+          provider_kind: 'cloudflare',
+          can_manage_txt: true,
+        },
+      ],
+      subdomain_strategy: 'word_pair',
+      subdomain_prefix: '',
+      default_tls_mode: 'auto',
+      default_acme_provider: 'letsencrypt',
+      default_acme_email: 'ops@example.com',
+      default_auto_dns: true,
+      default_dns_proxied: false,
+    });
     vi.spyOn(settingsApi, 'getGeneral').mockResolvedValue({
       profile_title: 'Waygate VPN',
       profile_update_hours: 12,
@@ -408,6 +428,11 @@ describe('SubscriptionsPage', () => {
     expect(within(table).getByText('https://fi-sub.example.com:2096')).toBeInTheDocument();
     // Strictly one Add Mirror primary button on the mirrors tab
     expect(screen.getAllByTestId('add-mirror-button')).toHaveLength(1);
+
+    // Inline configure link switches directly to Defaults & Zones inside Subscriptions -> Mirrors
+    await user.click(screen.getByTestId('mirrors-open-settings-link'));
+    expect(await screen.findByTestId('settings-mirror-defaults-tab')).toBeInTheDocument();
+    expect(await screen.findByTestId('bound-zone-row-example.com')).toBeInTheDocument();
 
     // Switch to Manual URLs segment at the top -> instant add & remove without duplicate Save button
     await user.click(screen.getByRole('radio', { name: /Manual URLs \(1\)/i }));

@@ -3702,20 +3702,27 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const assertNoErrors = attachPageErrorGuards(page);
       await attachAuthenticatedSession(page, api);
 
-      // 1. Configure primary + mirror URLs in General settings and verify reload persistence.
+      // 1. Configure primary URL in General settings and manual mirror URLs in Subscriptions -> Mirrors.
       await page.goto(`${harness.baseURL}/settings?tab=general`);
       await page.locator('#general-sub-base-url').fill('https://sub.example.com');
-      await page
-        .locator('#general-sub-mirror-urls')
-        .fill('https://sub-ru.example.com\nhttps://sub-backup.example.com');
       await page.locator('#general-sub-prefix').fill('/sub');
       await page.getByRole('button', { name: 'Save General Settings' }).click();
       await expectToast(page, 'General settings saved');
 
+      await page.getByRole('link', { name: /Manage mirrors/i }).click();
+      await expect(page).toHaveURL(/\/subscriptions\?tab=mirrors/);
+      await page.getByRole('radio', { name: /Manual URLs \(\d+\)/i }).click();
+      await page.locator('#mirrors-external-sub-mirror-urls').fill('https://sub-ru.example.com');
+      await page.getByTestId('add-external-mirror-url-button').click();
+      await expectToast(page, 'General settings saved');
+      await page.locator('#mirrors-external-sub-mirror-urls').fill('https://sub-backup.example.com');
+      await page.getByTestId('add-external-mirror-url-button').click();
+      await expectToast(page, 'General settings saved');
+
       await page.reload();
-      await expect(page.locator('#general-sub-mirror-urls')).toHaveValue(
-        'https://sub-ru.example.com\nhttps://sub-backup.example.com',
-      );
+      const manualList = page.getByTestId('external-mirror-url-list');
+      await expect(manualList).toContainText('https://sub-ru.example.com');
+      await expect(manualList).toContainText('https://sub-backup.example.com');
 
       // 2. Seed an active user + subscription via API.
       const createdUser = await api.post<{

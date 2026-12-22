@@ -432,8 +432,10 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       expect(jsonRes.status).toBe(200);
       expect(jsonRes.body).toContain(extUrl);
 
+      // General settings no longer duplicates manual mirror URLs textarea; link leads back to Subscriptions -> Mirrors
       await page.goto(`${isolated.baseURL}/settings?tab=general`);
-      await expect(page.locator('#general-sub-mirror-urls')).toHaveValue(extUrl);
+      await expect(page.locator('#general-sub-mirror-urls')).toHaveCount(0);
+      await expect(page.getByRole('tab', { name: 'Mirrors' })).toHaveCount(0);
       await page.getByRole('link', { name: /Manage mirrors/i }).click();
       await expect(page).toHaveURL(/\/subscriptions\?tab=mirrors/);
       await expect(mirrorsTable).toContainText(expectedOrigin);
@@ -531,8 +533,9 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.goto(`${isolated.baseURL}/providers`);
       await expect(page.getByRole('table').getByText('cf-dns-e2e')).toBeVisible({ timeout: 10_000 });
 
-      // Configure Settings -> Mirrors: bind zone via manual fallback (offline E2E token), save, and verify persistence
+      // Legacy /settings?tab=mirrors bookmark redirects cleanly to Subscriptions -> Mirrors -> Defaults & Zones
       await page.goto(`${isolated.baseURL}/settings?tab=mirrors`);
+      await expect(page).toHaveURL(/\/subscriptions\?tab=mirrors&section=defaults/);
       await expect(page.getByTestId('settings-mirror-defaults-tab')).toBeVisible();
       await page.getByTestId('toggle-zone-picker-button').click();
       await expect(page.locator('#mirror-manual-zone-name')).toBeVisible({ timeout: 10_000 });
@@ -546,8 +549,8 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.reload();
       await expect(page.getByTestId('bound-zone-row-example.com')).toBeVisible();
 
-      // Subscriptions -> Mirrors bar reflects the bound default zone and Create Drawer pre-fills auto-generated subdomain + ACME DNS-01
-      await page.goto(`${isolated.baseURL}/subscriptions?tab=mirrors`);
+      // Switch back to Managed segment in-place: defaults bar reflects the bound zone and Create Drawer pre-fills subdomain + ACME DNS-01
+      await page.getByRole('radio', { name: /Managed \(\d+\)/i }).click();
       await expect(page.getByTestId('mirrors-defaults-bar')).toContainText('*.example.com');
       await expect(page.getByTestId('mirrors-defaults-bar')).toContainText('cf-dns-e2e');
       await expect(page.locator('body')).not.toContainText(/yamux/i);

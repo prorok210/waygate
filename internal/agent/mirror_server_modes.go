@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 
 	"github.com/prorok210/waygate/internal/proto"
 )
@@ -108,7 +109,7 @@ func (m *MirrorServer) preBindPlan(ctx context.Context, plan mirrorBindPlan, exi
 		ln, err := m.listenFn(ctx, "tcp", m.bindAddress(port))
 		if err != nil {
 			out.closeAll()
-			return nil, fmt.Errorf("%w: port %d: %s", ErrMirrorBind, port, SanitizeError(err))
+			return nil, formatMirrorBindError(port, fmt.Sprintf("port %d", port), err)
 		}
 		out.dedicated[port] = ln
 	}
@@ -118,11 +119,24 @@ func (m *MirrorServer) preBindPlan(ctx context.Context, plan mirrorBindPlan, exi
 		ln, err := m.loopbackListenFn(ctx, "tcp", addr)
 		if err != nil {
 			out.closeAll()
-			return nil, fmt.Errorf("%w: haproxy loopback %s: %s", ErrMirrorBind, addr, SanitizeError(err))
+			return nil, formatMirrorBindError(plan.haProxyPort, "haproxy loopback "+addr, err)
 		}
 		out.haProxyLoopbackLn = ln
 	}
 	return out, nil
+}
+
+func formatMirrorBindError(port int, target string, err error) error {
+	msg := SanitizeError(err)
+	lower := strings.ToLower(msg)
+	switch {
+	case strings.Contains(lower, "address already in use"):
+		return fmt.Errorf("%w: %s: %s (port is already bound by another service or proxy core)", ErrMirrorBind, target, msg)
+	case strings.Contains(lower, "permission denied") && port > 0 && port < 1024:
+		return fmt.Errorf("%w: %s: %s (grant CAP_NET_BIND_SERVICE or choose a port >= 1024 / haproxy_sni)", ErrMirrorBind, target, msg)
+	default:
+		return fmt.Errorf("%w: %s: %s", ErrMirrorBind, target, msg)
+	}
 }
 
 func (m *MirrorServer) startHAProxyLoopbackLocked(port int, rawLn net.Listener) {

@@ -12,6 +12,7 @@ import (
 type mirrorProvisionSlot struct {
 	writeMu sync.Mutex
 	execMu  sync.Mutex
+	refs    int
 }
 
 type mirrorNodeCleanupTarget struct {
@@ -63,15 +64,27 @@ func (m *MirrorManager) spawnBackground(fn func(bgCtx context.Context)) bool {
 	return true
 }
 
-func (m *MirrorManager) mirrorSlot(mirrorID int64) *mirrorProvisionSlot {
+func (m *MirrorManager) acquireMirrorSlot(mirrorID int64) (*mirrorProvisionSlot, func()) {
 	m.provMu.Lock()
-	defer m.provMu.Unlock()
 	slot, ok := m.provSlots[mirrorID]
 	if !ok {
 		slot = &mirrorProvisionSlot{}
 		m.provSlots[mirrorID] = slot
 	}
-	return slot
+	slot.refs++
+	m.provMu.Unlock()
+
+	var once sync.Once
+	return slot, func() {
+		once.Do(func() {
+			m.provMu.Lock()
+			slot.refs--
+			if slot.refs <= 0 && m.provSlots[mirrorID] == slot {
+				delete(m.provSlots, mirrorID)
+			}
+			m.provMu.Unlock()
+		})
+	}
 }
 
 func (m *MirrorManager) mirrorJobStateLocked(mirrorID int64) *mirrorJobState {
@@ -178,10 +191,63 @@ func (m *MirrorManager) scheduleMirrorProvision(mirrorID int64, spec mirrorProvi
 func (m *MirrorManager) cleanupDeletedMirrorState(mirrorID int64, slot *mirrorProvisionSlot) {
 	m.provMu.Lock()
 	delete(m.provJobs, mirrorID)
-	if cur, ok := m.provSlots[mirrorID]; ok && (slot == nil || cur == slot) {
+	if cur, ok := m.provSlots[mirrorID]; ok && (slot == nil || cur == slot) && cur.refs <= 0 {
 		delete(m.provSlots, mirrorID)
 	}
 	m.provMu.Unlock()
+	m.renewBackoff.Reset(mirrorID)
+}
+
+// pruneStaleStateForLiveMirrors evicts in-memory job, slot, and renewal backoff entries
+// for mirrors that no longer exist in PostgreSQL (e.g. deleted via node ON DELETE CASCADE).
+func (m *MirrorManager) pruneStaleStateForLiveMirrors(liveMirrors []store.SubscriptionMirror) {
+	liveIDs := make(map[int64]struct{}, len(liveMirrors))
+	for _, mir := range liveMirrors {
+		liveIDs[mir.ID] = struct{}{}
+	}
+	m.renewBackoff.PruneExcept(liveIDs)
+
+	m.provMu.Lock()
+	for id, st := range m.provJobs {
+		if _, alive := liveIDs[id]; alive {
+			continue
+		}
+		if st.cancel != nil {
+			st.cancel()
+		}
+		delete(m.provJobs, id)
+	}
+	for id, slot := range m.provSlots {
+		if _, alive := liveIDs[id]; !alive && slot.refs <= 0 {
+			delete(m.provSlots, id)
+		}
+	}
+	m.provMu.Unlock()
+}
+
+func (m *MirrorManager) pruneDeletedMirrorsFromStore(ctx context.Context) {
+	if m == nil || m.store == nil {
+		return
+	}
+	liveMirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{})
+	if err != nil {
+		return
+	}
+	m.pruneStaleStateForLiveMirrors(liveMirrors)
+}
+
+// TrackedStateCounts returns the number of currently tracked mirror slots, job entries,
+// and renewal backoff entries for observability and leak-prevention testing.
+func (m *MirrorManager) TrackedStateCounts() (slots, jobs, backoffs int) {
+	if m == nil {
+		return 0, 0, 0
+	}
+	m.provMu.Lock()
+	slots = len(m.provSlots)
+	jobs = len(m.provJobs)
+	m.provMu.Unlock()
+	backoffs = m.renewBackoff.Len()
+	return slots, jobs, backoffs
 }
 
 func (m *MirrorManager) finishMirrorJob(mirrorID int64, gen uint64) {
@@ -365,7 +431,8 @@ func planEnabledMirrorUpdate(
 }
 
 func (m *MirrorManager) runMirrorProvisionJob(ctx context.Context, spec mirrorProvisionSpec) {
-	slot := m.mirrorSlot(spec.mirrorID)
+	slot, releaseSlot := m.acquireMirrorSlot(spec.mirrorID)
+	defer releaseSlot()
 	slot.execMu.Lock()
 	defer slot.execMu.Unlock()
 
@@ -570,7 +637,8 @@ func (m *MirrorManager) reconcileAndProbeForGen(
 }
 
 func (m *MirrorManager) markMirrorErrorForGen(ctx context.Context, mirrorID int64, gen uint64, reason string) {
-	slot := m.mirrorSlot(mirrorID)
+	slot, releaseSlot := m.acquireMirrorSlot(mirrorID)
+	defer releaseSlot()
 	slot.writeMu.Lock()
 	defer slot.writeMu.Unlock()
 	if !m.isCurrentGeneration(mirrorID, gen) {
@@ -639,7 +707,8 @@ func (m *MirrorManager) writeMirrorRuntimeForGen(
 	gen uint64,
 	update store.MirrorRuntimeUpdate,
 ) {
-	slot := m.mirrorSlot(mirrorID)
+	slot, releaseSlot := m.acquireMirrorSlot(mirrorID)
+	defer releaseSlot()
 	slot.writeMu.Lock()
 	defer slot.writeMu.Unlock()
 	if !m.isCurrentGeneration(mirrorID, gen) {

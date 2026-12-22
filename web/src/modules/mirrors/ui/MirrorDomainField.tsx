@@ -154,8 +154,8 @@ export function MirrorDomainField({
           </button>
         ) : (
           <Link
-            to="/settings"
-            search={{ tab: 'mirrors' }}
+            to="/subscriptions"
+            search={{ tab: 'mirrors', section: 'defaults' }}
             className="type-meta font-medium text-accent-signal hover:underline"
           >
             {t('mirrors.form.bindZonesHintLink')} →

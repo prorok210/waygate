@@ -25,11 +25,14 @@ const (
 	// MaxMirrorsPerNode caps simultaneously managed mirrors per node agent.
 	MaxMirrorsPerNode = 16
 
-	defaultMirrorRateRPS   = 60.0
-	defaultMirrorRateBurst = 120.0
-	defaultProxyTimeout    = 30 * time.Second
-	mirrorRateTTL          = 5 * time.Minute
-	maxMirrorRateEntries   = 4096
+	defaultMirrorRateRPS        = 60.0
+	defaultMirrorRateBurst      = 120.0
+	defaultProxyTimeout         = 30 * time.Second
+	defaultMaxUpstreamInFlight  = 24
+	defaultMaxSubProxyIdleConns = 4
+	defaultSubProxyIdleTimeout  = 10 * time.Second
+	mirrorRateTTL               = 5 * time.Minute
+	maxMirrorRateEntries        = 4096
 )
 
 var (
@@ -58,6 +61,7 @@ type MirrorServerConfig struct {
 	RateLimitRPS      float64
 	RateLimitBurst    float64
 	ProxyTimeout      time.Duration
+	MaxUpstreamConns  int
 	StaleCache        *MirrorStaleCacheConfig
 }
 
@@ -97,10 +101,11 @@ type MirrorServer struct {
 	errorLog           *log.Logger
 	proxyTimeout       time.Duration
 
-	transport  *http.Transport
-	httpClient *http.Client
-	limiter    *mirrorIPRateLimiter
-	cache      *mirrorStaleCache
+	transport   *http.Transport
+	httpClient  *http.Client
+	upstreamSem chan struct{}
+	limiter     *mirrorIPRateLimiter
+	cache       *mirrorStaleCache
 
 	applyMu sync.Mutex
 
@@ -157,6 +162,10 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 	if proxyTimeout <= 0 {
 		proxyTimeout = defaultProxyTimeout
 	}
+	maxUpstream := cfg.MaxUpstreamConns
+	if maxUpstream <= 0 {
+		maxUpstream = defaultMaxUpstreamInFlight
+	}
 
 	dialFn := cfg.DialSubProxy
 	tr := &http.Transport{
@@ -166,9 +175,9 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 			}
 			return dialFn(ctx)
 		},
-		MaxIdleConns:          16,
-		MaxIdleConnsPerHost:   16,
-		IdleConnTimeout:       30 * time.Second,
+		MaxIdleConns:          defaultMaxSubProxyIdleConns * 2,
+		MaxIdleConnsPerHost:   defaultMaxSubProxyIdleConns,
+		IdleConnTimeout:       defaultSubProxyIdleTimeout,
 		ResponseHeaderTimeout: proxyTimeout,
 		DisableCompression:    true,
 	}
@@ -185,6 +194,7 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 		proxyTimeout:       proxyTimeout,
 		transport:          tr,
 		httpClient:         &http.Client{Transport: tr},
+		upstreamSem:        make(chan struct{}, maxUpstream),
 		limiter:            newMirrorIPRateLimiter(rps, burst),
 		cache:              newMirrorStaleCache(cfg.StaleCache),
 		mirrorsByPort:      make(map[int]map[string]*compiledMirror),
@@ -896,6 +906,14 @@ func (m *MirrorServer) forwardOverTunnel(w http.ResponseWriter, r *http.Request,
 
 	op := m.beginCacheOp(r, cm)
 	defer op.release()
+
+	select {
+	case m.upstreamSem <- struct{}{}:
+		defer func() { <-m.upstreamSem }()
+	default:
+		m.handleUpstreamError(w, r, op)
+		return
+	}
 
 	resp, err := m.httpClient.Do(upReq) // #nosec G704 -- httpClient.Transport uses dialSubProxy over yamux rather than arbitrary outbound hosts
 	if err != nil {

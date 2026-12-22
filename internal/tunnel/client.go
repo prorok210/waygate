@@ -64,6 +64,7 @@ type Client struct {
 	handshakeTimeout    time.Duration
 	maxStreams          int
 	maxReverseStreams   int
+	subProxyBudget      *StreamBudget
 	subProxyDialTimeout time.Duration
 	initialBackoff      time.Duration
 	maxBackoff          time.Duration
@@ -130,6 +131,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		handshakeTimeout:    hsTimeout,
 		maxStreams:          maxStreams,
 		maxReverseStreams:   maxReverseStreams,
+		subProxyBudget:      NewStreamBudget(maxReverseStreams),
 		subProxyDialTimeout: subProxyDialTimeout,
 		initialBackoff:      initBackoff,
 		maxBackoff:          maxBackoff,
@@ -141,8 +143,18 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	}, nil
 }
 
+// SubProxyBudgetStats returns live occupancy and cumulative rejections for the agent-side
+// reverse subscription proxy stream budget (isolated from inbound control-plane RPC streams).
+func (c *Client) SubProxyBudgetStats() StreamBudgetStats {
+	if c == nil {
+		return StreamBudgetStats{}
+	}
+	return c.subProxyBudget.Stats()
+}
+
 // DialSubProxy opens an outbound reverse proxy stream from waygate-agent to waygated
-// over the currently active mTLS+yamux session, enforcing stream limits and dial timeouts.
+// over the currently active mTLS+yamux session, enforcing an isolated fail-fast stream budget
+// so mirror data-plane spikes return ErrStreamLimitReached immediately without starving RPCs.
 func (c *Client) DialSubProxy(ctx context.Context) (net.Conn, error) {
 	if c == nil {
 		return nil, ErrNodeTunnelOffline
@@ -164,7 +176,7 @@ func (c *Client) DialSubProxy(ctx context.Context) (net.Conn, error) {
 	if cancel != nil {
 		defer cancel()
 	}
-	return sess.DialContext(dialCtx)
+	return sess.TryDialContext(dialCtx)
 }
 
 func (c *Client) setActiveSession(sess *Session) {
@@ -267,7 +279,7 @@ func (c *Client) runOnce(ctx context.Context, serveFn func(ctx context.Context, 
 	defer cleanup()
 	defer func() { _ = yamuxSess.Close() }()
 
-	revSess := NewSession(yamuxSess, c.maxReverseStreams)
+	revSess := NewSessionWithBudget(yamuxSess, c.subProxyBudget)
 	c.setActiveSession(revSess)
 	defer c.clearActiveSession(revSess)
 

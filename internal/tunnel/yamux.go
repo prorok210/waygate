@@ -24,6 +24,9 @@ const (
 	DefaultMaxConcurrentStreams = 64
 	// DefaultMaxReverseStreams caps simultaneous reverse subscription proxy streams from agent to CP.
 	DefaultMaxReverseStreams = 32
+	// DefaultMaxGlobalSubProxyStreams caps aggregate reverse subscription proxy streams across all nodes
+	// on the control plane so a multi-node mirror traffic spike cannot starve control-plane RPCs or FDs.
+	DefaultMaxGlobalSubProxyStreams = 128
 	// DefaultAcceptBacklog bounds queued incoming yamux streams awaiting Accept.
 	DefaultAcceptBacklog = 64
 	// DefaultHandshakeTimeout bounds outer and inner TLS handshakes on tunnel connections.
@@ -65,22 +68,38 @@ func NewYamuxConfig(keepAlive time.Duration) *yamux.Config {
 	return cfg
 }
 
-// Session wraps a control-plane *yamux.Session with a concurrency semaphore so a
-// single node cannot exhaust file descriptors or memory via unbounded streams.
+// Session wraps a *yamux.Session with an isolated StreamBudget so one traffic class
+// cannot exhaust file descriptors or starve another over the same multiplexed link.
 type Session struct {
-	inner *yamux.Session
-	sem   chan struct{}
+	inner  *yamux.Session
+	budget *StreamBudget
 }
 
-// NewSession wraps a yamux client session with a bounded concurrent stream limit.
+// NewSession wraps a yamux session with a dedicated bounded concurrent stream budget.
 func NewSession(inner *yamux.Session, maxStreams int) *Session {
 	if maxStreams <= 0 {
 		maxStreams = DefaultMaxConcurrentStreams
 	}
-	return &Session{
-		inner: inner,
-		sem:   make(chan struct{}, maxStreams),
+	return NewSessionWithBudget(inner, NewStreamBudget(maxStreams))
+}
+
+// NewSessionWithBudget wraps a yamux session using a caller-owned StreamBudget.
+func NewSessionWithBudget(inner *yamux.Session, budget *StreamBudget) *Session {
+	if budget == nil {
+		budget = NewStreamBudget(DefaultMaxConcurrentStreams)
 	}
+	return &Session{
+		inner:  inner,
+		budget: budget,
+	}
+}
+
+// BudgetStats returns live occupancy and rejection statistics for this session's stream budget.
+func (s *Session) BudgetStats() StreamBudgetStats {
+	if s == nil {
+		return StreamBudgetStats{}
+	}
+	return s.budget.Stats()
 }
 
 // DialContext opens a multiplexed stream over the yamux session while enforcing
@@ -92,23 +111,40 @@ func (s *Session) DialContext(ctx context.Context) (net.Conn, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	select {
-	case s.sem <- struct{}{}:
-	case <-s.inner.CloseChan():
-		return nil, ErrNodeTunnelOffline
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	release, err := s.budget.Acquire(ctx, s.inner.CloseChan())
+	if err != nil {
+		return nil, err
 	}
+	return s.openBoundedStream(ctx, release)
+}
 
+// TryDialContext opens a multiplexed stream only if a stream budget slot is immediately available.
+// When the budget is saturated it fails fast with ErrStreamLimitReached so data-plane spikes
+// shed promptly instead of queuing behind slow upstream streams.
+func (s *Session) TryDialContext(ctx context.Context) (net.Conn, error) {
+	if s == nil || s.inner == nil || s.inner.IsClosed() {
+		return nil, ErrNodeTunnelOffline
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	release, ok := s.budget.TryAcquire()
+	if !ok {
+		return nil, ErrStreamLimitReached
+	}
+	return s.openBoundedStream(ctx, release)
+}
+
+func (s *Session) openBoundedStream(ctx context.Context, release func()) (net.Conn, error) {
 	conn, err := s.openStreamWithContext(ctx)
 	if err != nil {
-		<-s.sem
+		release()
 		if s.inner.IsClosed() {
 			return nil, ErrNodeTunnelOffline
 		}
 		return nil, err
 	}
-	return &boundedConn{Conn: conn, sem: s.sem}, nil
+	return &boundedConn{Conn: conn, release: release}, nil
 }
 
 func (s *Session) openStreamWithContext(ctx context.Context) (net.Conn, error) {
@@ -161,38 +197,54 @@ func (s *Session) Close() error {
 
 type boundedConn struct {
 	net.Conn
-	sem  chan struct{}
-	once sync.Once
+	release func()
+	once    sync.Once
 }
 
 func (c *boundedConn) Close() error {
 	err := c.Conn.Close()
 	c.once.Do(func() {
-		<-c.sem
+		if c.release != nil {
+			c.release()
+		}
 	})
 	return err
 }
 
-// BoundedListener wraps an agent-side yamux.Session net.Listener to cap simultaneous
-// accepted streams handled by agent.Server.
+// BoundedListener wraps a yamux.Session net.Listener to cap simultaneous accepted streams
+// across one or more isolated StreamBudgets (for example per-node and server-wide caps).
 type BoundedListener struct {
 	net.Listener
-	sem chan struct{}
+	budgets []*StreamBudget
 }
 
-// NewBoundedListener wraps ln with a concurrent active-connection semaphore.
+// NewBoundedListener wraps ln with a single concurrent active-connection StreamBudget.
 func NewBoundedListener(ln net.Listener, maxStreams int) *BoundedListener {
 	if maxStreams <= 0 {
 		maxStreams = DefaultMaxConcurrentStreams
 	}
+	return NewBoundedListenerWithBudgets(ln, NewStreamBudget(maxStreams))
+}
+
+// NewBoundedListenerWithBudgets wraps ln enforcing every supplied non-nil StreamBudget.
+func NewBoundedListenerWithBudgets(ln net.Listener, budgets ...*StreamBudget) *BoundedListener {
+	filtered := make([]*StreamBudget, 0, len(budgets))
+	for _, b := range budgets {
+		if b != nil {
+			filtered = append(filtered, b)
+		}
+	}
+	if len(filtered) == 0 {
+		filtered = append(filtered, NewStreamBudget(DefaultMaxConcurrentStreams))
+	}
 	return &BoundedListener{
 		Listener: ln,
-		sem:      make(chan struct{}, maxStreams),
+		budgets:  filtered,
 	}
 }
 
 // Accept waits for the next stream and bounds concurrent active streams.
-// Excess streams beyond the concurrency cap are immediately closed without returning
+// Excess streams beyond any concurrency cap are immediately closed without returning
 // a fatal listener error to http.Server.Serve, keeping the reverse-tunnel session alive.
 func (l *BoundedListener) Accept() (net.Conn, error) {
 	for {
@@ -200,11 +252,10 @@ func (l *BoundedListener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		select {
-		case l.sem <- struct{}{}:
-			return &boundedConn{Conn: conn, sem: l.sem}, nil
-		default:
-			_ = conn.Close()
+		release, ok := TryAcquireAll(l.budgets...)
+		if ok {
+			return &boundedConn{Conn: conn, release: release}, nil
 		}
+		_ = conn.Close()
 	}
 }

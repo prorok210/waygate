@@ -17,7 +17,7 @@ The Waygate backend implements:
 - `cmd/waygated/` — CLI (`serve`, `migrate`, `pki`, `reality`, `admin`, `version`), composition root (`app.go`), service adapters (`adapters*.go`), tunnel wiring, SSE, and Telegram integration.
 - `cmd/waygate-agent/` — node agent CLI and daemon (`serve`, `join`, `version`).
 - `cmd/waygate-provider-example/` — deprecated reference external provider plugin.
-- `internal/acme/` — ACME account management and DNS-01 / TLS-ALPN-01 certificate issuance.
+- `internal/certs/` — unified ACME account management, authoritative NS DNS-01 TXT propagation verification, TLS-ALPN-01 challenges, shared X.509/key-sealing helpers, managed node TLS cert orchestration, and leak-free ref-counted locks/backoff.
 - `internal/agent/` — mTLS HTTP/JSON agent server (`/agent/v1/*`), `CoreController` (`none`, `xray`, `singbox`, `haproxy`), `ProcessSupervisor`, `CoreInstaller`, mirror server, local Xray gRPC / sing-box `clash_api` clients, SSRF guards, host metrics, and probers.
 - `internal/auth/` — Argon2id hashing, session lifecycle, CSRF protection, TOTP 2FA, auth rate limiting, and audit logger.
 - `internal/config/` — configuration loading and validation (JSON + `WAYGATE_*` env vars; CLI flag precedence is applied in `cmd/`).
@@ -32,8 +32,8 @@ The Waygate backend implements:
 - `internal/server/` — Admin/UI HTTP API (`/api/v1/*`), middleware, SSE hub, mirror proxy, SPA handler, and service interfaces (`interfaces.go`).
 - `internal/store/` — PostgreSQL (`pgxpool`), advisory-locked versioned SQL migrations (`migrations/`), CRUD repositories, and isolated PG test helper (`storetest/`).
 - `internal/sub/` — isolated read-only Subscription HTTP listener, format renderers (VLESS, sing-box, Clash, Xray JSON, HTML portal, JSON), and per-IP rate limiting.
-- `internal/sync/` — control-plane mTLS agent client (direct + reverse tunnel), cluster reconciliation, staged apply, mirrors, and managed TLS certs.
-- `internal/tunnel/` — reverse-tunnel TLS 1.3 / `wss://` + inner mTLS + `yamux` registry and one-time node enrollment (`POST /agent/enroll`).
+- `internal/sync/` — control-plane mTLS agent client (direct + reverse tunnel), cluster reconciliation, staged apply, managed mirror orchestration (decoupled health vs renewal loops), and thin node TLS cert adapters over `internal/certs`.
+- `internal/tunnel/` — reverse-tunnel TLS 1.3 / `wss://` + inner mTLS + `yamux` registry with isolated control-plane RPC vs per-node/global `SubProxy` stream budgets, and one-time node enrollment (`POST /agent/enroll`).
 - `internal/upstream/` — URI/WireGuard parser and outbound builder for `external_gateways`.
 - `internal/version/` — build metadata (`Version`, `Commit`, `BuildDate`).
 - `internal/xray/` — Xray/sing-box config generation and validation, multi-hop chain compiler, REALITY keygen, and subscription endpoint extraction.

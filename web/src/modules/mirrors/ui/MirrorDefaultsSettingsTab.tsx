@@ -17,9 +17,13 @@ import { BoundZonesSection } from './BoundZonesSection';
 
 export interface MirrorDefaultsSettingsTabProps {
   onDirtyChange?: (dirty: boolean) => void;
+  embedded?: boolean;
 }
 
-export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSettingsTabProps) {
+export function MirrorDefaultsSettingsTab({
+  onDirtyChange,
+  embedded = false,
+}: MirrorDefaultsSettingsTabProps) {
   const { t } = useI18n();
   const state = useMirrorSettings(onDirtyChange);
 
@@ -137,13 +141,15 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
             <h2 className="type-heading-display text-fg">{t('mirrors.settings.defaultsHeading')}</h2>
             <p className="type-body text-fg-secondary">{t('mirrors.settings.defaultsDescription')}</p>
           </div>
-          <Link
-            to="/subscriptions"
-            search={{ tab: 'mirrors' }}
-            className="type-meta font-medium text-accent-signal hover:underline"
-          >
-            {t('mirrors.settings.openMirrorsLink')} →
-          </Link>
+          {!embedded ? (
+            <Link
+              to="/subscriptions"
+              search={{ tab: 'mirrors' }}
+              className="type-meta font-medium text-accent-signal hover:underline"
+            >
+              {t('mirrors.settings.openMirrorsLink')} →
+            </Link>
+          ) : null}
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

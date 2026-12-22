@@ -1,4 +1,4 @@
-package acme
+package certs
 
 import (
 	"bytes"
@@ -106,14 +106,6 @@ func (m *Manager) solveDNS01(
 	return nil
 }
 
-func defaultLookupTXT(ctx context.Context, fqdn string) ([]string, error) {
-	query := fqdn
-	if !strings.HasSuffix(query, ".") {
-		query += "."
-	}
-	return net.DefaultResolver.LookupTXT(ctx, query)
-}
-
 func (m *Manager) waitDNS01Propagation(ctx context.Context, fqdn, digest string) error {
 	if m.dnsWaitHook != nil {
 		if err := m.dnsWaitHook(ctx, fqdn, digest); err != nil {
@@ -121,7 +113,7 @@ func (m *Manager) waitDNS01Propagation(ctx context.Context, fqdn, digest string)
 		}
 		return nil
 	}
-	if m.dnsLookupTXT != nil {
+	if m.dnsChecker != nil || m.dnsLookupTXT != nil {
 		return m.pollDNS01Propagation(ctx, fqdn, digest)
 	}
 	if m.dnsPropWait > 0 {
@@ -151,11 +143,10 @@ func (m *Manager) pollDNS01Propagation(ctx context.Context, fqdn, digest string)
 		return err
 	}
 	timeout, interval, fallbackWait := m.effectiveDNSPropParams()
-	started := time.Now()
+	started := m.clock()
 	deadline := started.Add(timeout)
 
-	// Brief initial delay before the first DNS query so fast DNS providers can publish
-	// the TXT record before local stub resolvers cache a negative (NXDOMAIN) response.
+	// Brief initial pause so fast DNS providers can publish before the first authoritative poll.
 	if err := sleepWithContext(ctx, min(interval, timeout/2)); err != nil {
 		return err
 	}
@@ -172,14 +163,14 @@ func (m *Manager) pollDNS01Propagation(ctx context.Context, fqdn, digest string)
 		resolverReachable = resolverReachable || reachable
 
 		waitFor, fallback, timedOut := nextDNSPropWait(
-			time.Now(), started, deadline, interval, fallbackWait, resolverReachable,
+			m.clock(), started, deadline, interval, fallbackWait, resolverReachable,
 		)
 		if fallback {
 			return nil
 		}
 		if timedOut {
 			return fmt.Errorf(
-				"%w for %s after %s: expected TXT record not observed in DNS",
+				"%w for %s after %s: expected TXT record not observed on authoritative DNS",
 				ErrDNSPropagationTimeout,
 				fqdn,
 				timeout.Round(time.Millisecond),
@@ -199,22 +190,36 @@ func (m *Manager) probeDNSTXT(
 	if err := ctx.Err(); err != nil {
 		return false, false, err
 	}
-	remaining := time.Until(deadline)
+	remaining := deadline.Sub(m.clock())
 	if remaining <= 0 {
 		return false, false, nil
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, min(defaultDNSLookupTimeout, remaining))
 	defer cancel()
 
-	txts, lookupErr := m.dnsLookupTXT(lookupCtx, fqdn)
-	if ctx.Err() != nil {
-		return false, false, ctx.Err()
+	if m.dnsLookupTXT != nil {
+		txts, lookupErr := m.dnsLookupTXT(lookupCtx, fqdn)
+		if ctx.Err() != nil {
+			return false, false, ctx.Err()
+		}
+		if lookupErr == nil {
+			return containsTXTDigest(txts, digest), true, nil
+		}
+		if isDNSNotFound(lookupErr) {
+			return false, true, nil
+		}
+		return false, false, nil
 	}
-	if lookupErr == nil {
-		return containsTXTDigest(txts, digest), true, nil
-	}
-	if isDNSNotFound(lookupErr) {
-		return false, true, nil
+
+	if m.dnsChecker != nil {
+		propagated, nsReachable, checkErr := m.dnsChecker.CheckTXTPropagation(lookupCtx, fqdn, digest)
+		if ctx.Err() != nil {
+			return false, false, ctx.Err()
+		}
+		if checkErr != nil {
+			return false, nsReachable, checkErr
+		}
+		return propagated, nsReachable, nil
 	}
 	return false, false, nil
 }

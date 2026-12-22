@@ -9,7 +9,6 @@ export const settingsEn = {
     general: 'General & Routing',
     core: 'Core & Templates',
     subPage: 'Subscription Page',
-    mirrors: 'Mirrors',
     telegram: 'Telegram Bot',
     system: 'System',
   },

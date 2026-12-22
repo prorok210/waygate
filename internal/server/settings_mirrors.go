@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 )
@@ -91,7 +91,7 @@ func defaultPersistedMirrorSettings() persistedMirrorSettings {
 		SubdomainStrategy:   mirrorStrategyWordPair,
 		SubdomainPrefix:     "",
 		DefaultTLSMode:      mirrorDefaultTLSAuto,
-		DefaultACMEProvider: acme.ProviderLetsEncrypt,
+		DefaultACMEProvider: certs.ProviderLetsEncrypt,
 		DefaultACMEEmail:    "",
 		DefaultAutoDNS:      true,
 		DefaultDNSProxied:   false,
@@ -381,9 +381,9 @@ func validateMirrorTLSDefaults(rawTLS, rawACMEProv, rawEmail string) (string, st
 
 	acmeProv := strings.ToLower(strings.TrimSpace(rawACMEProv))
 	if acmeProv == "" {
-		acmeProv = acme.ProviderLetsEncrypt
+		acmeProv = certs.ProviderLetsEncrypt
 	}
-	if _, err := acme.DirectoryURLForProvider(acmeProv); err != nil {
+	if _, err := certs.DirectoryURLForProvider(acmeProv); err != nil {
 		return "", "", "", err
 	}
 

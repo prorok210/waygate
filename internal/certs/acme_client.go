@@ -1,6 +1,4 @@
-// Package acme implements centralized ACME certificate issuance and renewal
-// over golang.org/x/crypto/acme using DNS-01 and TLS-ALPN-01 challenges.
-package acme
+package certs
 
 import (
 	"bytes"
@@ -62,15 +60,20 @@ const (
 
 var (
 	// ErrInvalidConfig indicates invalid ACME issuance inputs or manager configuration.
-	ErrInvalidConfig = errors.New("acme: invalid configuration")
+	ErrInvalidConfig = errors.New("certs: invalid configuration")
 	// ErrDNSPropagationTimeout indicates a DNS-01 TXT challenge record did not appear in DNS before timeout.
-	ErrDNSPropagationTimeout = errors.New("acme: dns-01 TXT propagation timed out")
+	ErrDNSPropagationTimeout = errors.New("certs: dns-01 TXT propagation timed out")
 )
 
 // AccountStore persists ACME account URLs and encrypted account private keys.
 type AccountStore interface {
 	GetACMEAccount(ctx context.Context, provider, email string) (*store.ACMEAccount, error)
 	UpsertACMEAccount(ctx context.Context, acct *store.ACMEAccount) (*store.ACMEAccount, error)
+}
+
+// Issuer issues and renews X.509 certificates over ACME.
+type Issuer interface {
+	Issue(ctx context.Context, req IssueRequest) (*IssuedCert, error)
 }
 
 // ALPNChallengeInstaller pushes an ephemeral TLS-ALPN-01 cert/key pair to a node agent.
@@ -85,16 +88,22 @@ type DNSWaitFunc func(ctx context.Context, fqdn, digest string) error
 // DNSLookupTXTFunc resolves DNS TXT records for fqdn during DNS-01 propagation checks.
 type DNSLookupTXTFunc func(ctx context.Context, fqdn string) ([]string, error)
 
+// DNSPropagationChecker checks directly whether fqdn serves expectedDigest on authoritative DNS.
+type DNSPropagationChecker interface {
+	CheckTXTPropagation(ctx context.Context, fqdn, expectedDigest string) (propagated bool, reachable bool, err error)
+}
+
 // Config configures the centralized ACME Manager.
 type Config struct {
 	Store                  AccountStore
 	Box                    *crypto.Box
 	DirectoryURL           string // optional explicit directory override (e.g. local test ACME server)
 	HTTPClient             *http.Client
-	DNSPropagationWait     time.Duration    // post-appearance settle pause (or fixed wait when TXT polling is disabled in local tests)
-	DNSPropagationTimeout  time.Duration    // max time to poll DNS for TXT record propagation before failing
-	DNSPropagationInterval time.Duration    // polling interval between DNS TXT lookups
-	DNSLookupTXT           DNSLookupTXTFunc // optional injectable TXT lookup function for propagation checks
+	DNSPropagationWait     time.Duration         // post-appearance settle pause (or fixed wait when TXT polling is disabled in local tests)
+	DNSPropagationTimeout  time.Duration         // max time to poll DNS for TXT record propagation before failing
+	DNSPropagationInterval time.Duration         // polling interval between DNS TXT lookups
+	DNSChecker             DNSPropagationChecker // optional authoritative NS propagation checker (defaults to AuthoritativeDNS01Resolver in production)
+	DNSLookupTXT           DNSLookupTXTFunc      // optional injectable TXT lookup function for tests
 	DNSWaitHook            DNSWaitFunc
 	ChallengeTTLSec        int
 	UserAgent              string
@@ -113,14 +122,29 @@ type IssueRequest struct {
 	ClearALPNChallenge   ALPNChallengeRemover
 }
 
-// IssuedCert contains the issued TLS certificate chain, private key PEM, and metadata.
+// IssuedCert contains the issued TLS certificate chain, private key PEM bytes, and metadata.
+// Callers should invoke ZeroKey() once KeyPEM has been encrypted or copied.
 type IssuedCert struct {
 	CertPEM     string
-	KeyPEM      string
+	KeyPEM      []byte
 	NotAfter    time.Time
 	Issuer      string
 	Fingerprint string
 	AccountURL  string
+}
+
+// ZeroKey overwrites the in-memory plaintext private key PEM bytes with zeros.
+func (c *IssuedCert) ZeroKey() {
+	if c == nil || len(c.KeyPEM) == 0 {
+		return
+	}
+	crypto.SecureZero(c.KeyPEM)
+	c.KeyPEM = nil
+}
+
+type accountLockEntry struct {
+	mu   sync.Mutex
+	refs int
 }
 
 // Manager coordinates ACME account persistence and DNS-01 / TLS-ALPN-01 issuance.
@@ -133,13 +157,15 @@ type Manager struct {
 	dnsPropTimeout      time.Duration
 	dnsPropInterval     time.Duration
 	dnsPropFallbackWait time.Duration
+	dnsChecker          DNSPropagationChecker
 	dnsLookupTXT        DNSLookupTXTFunc
 	dnsWaitHook         DNSWaitFunc
 	challengeTTLSec     int
 	userAgent           string
 	clock               func() time.Time
 
-	acctMu sync.Mutex
+	acctLocksMu sync.Mutex
+	acctLocks   map[string]*accountLockEntry
 }
 
 type dnsPropConfig struct {
@@ -147,14 +173,16 @@ type dnsPropConfig struct {
 	timeout      time.Duration
 	interval     time.Duration
 	fallbackWait time.Duration
+	checker      DNSPropagationChecker
 	lookupTXT    DNSLookupTXTFunc
 }
 
 func normalizeDNSPropagationConfig(cfg Config) dnsPropConfig {
 	dirURL := strings.TrimSpace(cfg.DirectoryURL)
+	checker := cfg.DNSChecker
 	lookup := cfg.DNSLookupTXT
-	if lookup == nil && cfg.DNSWaitHook == nil && dirURL == "" {
-		lookup = defaultLookupTXT
+	if checker == nil && lookup == nil && cfg.DNSWaitHook == nil && dirURL == "" {
+		checker = NewAuthoritativeDNS01Resolver()
 	}
 
 	settle := cfg.DNSPropagationWait
@@ -179,6 +207,7 @@ func normalizeDNSPropagationConfig(cfg Config) dnsPropConfig {
 		timeout:      timeout,
 		interval:     interval,
 		fallbackWait: min(defaultDNSPropFallbackWait, timeout),
+		checker:      checker,
 		lookupTXT:    lookup,
 	}
 }
@@ -192,10 +221,7 @@ func NewManager(cfg Config) (*Manager, error) {
 		return nil, fmt.Errorf("%w: crypto box is required", ErrInvalidConfig)
 	}
 	ttl := cfg.ChallengeTTLSec
-	if ttl <= 0 {
-		ttl = DefaultChallengeTTLSec
-	}
-	if ttl > DefaultChallengeTTLSec {
+	if ttl <= 0 || ttl > DefaultChallengeTTLSec {
 		ttl = DefaultChallengeTTLSec
 	}
 	dnsCfg := normalizeDNSPropagationConfig(cfg)
@@ -220,11 +246,13 @@ func NewManager(cfg Config) (*Manager, error) {
 		dnsPropTimeout:      dnsCfg.timeout,
 		dnsPropInterval:     dnsCfg.interval,
 		dnsPropFallbackWait: dnsCfg.fallbackWait,
+		dnsChecker:          dnsCfg.checker,
 		dnsLookupTXT:        dnsCfg.lookupTXT,
 		dnsWaitHook:         cfg.DNSWaitHook,
 		challengeTTLSec:     ttl,
 		userAgent:           ua,
 		clock:               clock,
+		acctLocks:           make(map[string]*accountLockEntry),
 	}, nil
 }
 
@@ -315,44 +343,69 @@ func (m *Manager) normalizeIssueRequest(req IssueRequest) (IssueRequest, string,
 	return req, dirURL, nil
 }
 
+func (m *Manager) lockAccount(key string) func() {
+	m.acctLocksMu.Lock()
+	entry, ok := m.acctLocks[key]
+	if !ok {
+		entry = &accountLockEntry{}
+		m.acctLocks[key] = entry
+	}
+	entry.refs++
+	m.acctLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		m.acctLocksMu.Lock()
+		entry.refs--
+		if entry.refs <= 0 && m.acctLocks[key] == entry {
+			delete(m.acctLocks, key)
+		}
+		m.acctLocksMu.Unlock()
+	}
+}
+
+func (m *Manager) buildClientForAccount(acct *store.ACMEAccount, dirURL string) (*xacme.Client, string, error) {
+	key, err := m.decryptAccountKey(acct.AccountKeyEnc)
+	if err != nil {
+		return nil, "", err
+	}
+	acctURL := strings.TrimSpace(acct.AccountURL)
+	client := &xacme.Client{
+		Key:          key,
+		DirectoryURL: dirURL,
+		HTTPClient:   m.httpClient,
+		UserAgent:    m.userAgent,
+		KID:          xacme.KeyID(acctURL),
+	}
+	return client, acctURL, nil
+}
+
 func (m *Manager) ensureAccountClient(
 	ctx context.Context,
 	provider, email, dirURL string,
 ) (*xacme.Client, string, error) {
-	m.acctMu.Lock()
-	defer m.acctMu.Unlock()
+	// Fast path: already-registered account requires no registration lock.
+	if acct, err := m.store.GetACMEAccount(ctx, provider, email); err == nil && strings.TrimSpace(acct.AccountURL) != "" {
+		return m.buildClientForAccount(acct, dirURL)
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, "", fmt.Errorf("acme: load account: %w", err)
+	}
+
+	// Slow path: serialize registration per (provider, email) so distinct accounts never block each other.
+	unlock := m.lockAccount(provider + "|" + email)
+	defer unlock()
 
 	acct, err := m.store.GetACMEAccount(ctx, provider, email)
 	if err == nil {
-		key, parseErr := m.decryptAccountKey(acct.AccountKeyEnc)
-		if parseErr != nil {
-			return nil, "", parseErr
+		client, acctURL, buildErr := m.buildClientForAccount(acct, dirURL)
+		if buildErr != nil {
+			return nil, "", buildErr
 		}
-		client := &xacme.Client{
-			Key:          key,
-			DirectoryURL: dirURL,
-			HTTPClient:   m.httpClient,
-			UserAgent:    m.userAgent,
-			KID:          xacme.KeyID(strings.TrimSpace(acct.AccountURL)),
+		if acctURL != "" {
+			return client, acctURL, nil
 		}
-		if strings.TrimSpace(acct.AccountURL) != "" {
-			return client, acct.AccountURL, nil
-		}
-		regURL, regErr := m.registerAccount(ctx, client, email)
-		if regErr != nil {
-			return nil, "", regErr
-		}
-		saved, saveErr := m.store.UpsertACMEAccount(ctx, &store.ACMEAccount{
-			Provider:      provider,
-			Email:         email,
-			AccountURL:    regURL,
-			AccountKeyEnc: acct.AccountKeyEnc,
-		})
-		if saveErr != nil {
-			return nil, "", fmt.Errorf("acme: persist registered account: %w", saveErr)
-		}
-		client.KID = xacme.KeyID(saved.AccountURL)
-		return client, saved.AccountURL, nil
+		return m.registerAndPersistAccount(ctx, client, provider, email, acct.AccountKeyEnc)
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return nil, "", fmt.Errorf("acme: load account: %w", err)
@@ -366,13 +419,21 @@ func (m *Manager) ensureAccountClient(
 	if err != nil {
 		return nil, "", err
 	}
-
 	client := &xacme.Client{
 		Key:          key,
 		DirectoryURL: dirURL,
 		HTTPClient:   m.httpClient,
 		UserAgent:    m.userAgent,
 	}
+	return m.registerAndPersistAccount(ctx, client, provider, email, encKey)
+}
+
+func (m *Manager) registerAndPersistAccount(
+	ctx context.Context,
+	client *xacme.Client,
+	provider, email string,
+	encKey []byte,
+) (*xacme.Client, string, error) {
 	regURL, err := m.registerAccount(ctx, client, email)
 	if err != nil {
 		return nil, "", err
@@ -499,18 +560,18 @@ func (m *Manager) finalizeOrder(
 	}, nil
 }
 
-func marshalECKeyPEM(key *ecdsa.PrivateKey) (string, error) {
+func marshalECKeyPEM(key *ecdsa.PrivateKey) ([]byte, error) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	if err != nil {
-		return "", fmt.Errorf("acme: marshal private key: %w", err)
+		return nil, fmt.Errorf("acme: marshal private key: %w", err)
 	}
 	defer crypto.SecureZero(der)
 
 	var buf bytes.Buffer
 	if err := pem.Encode(&buf, &pem.Block{Type: "PRIVATE KEY", Bytes: der}); err != nil {
-		return "", fmt.Errorf("acme: encode private key PEM: %w", err)
+		return nil, fmt.Errorf("acme: encode private key PEM: %w", err)
 	}
-	return buf.String(), nil
+	return buf.Bytes(), nil
 }
 
 func formatACMEError(step string, err error) error {
@@ -519,25 +580,11 @@ func formatACMEError(step string, err error) error {
 	}
 	var acmeErr *xacme.Error
 	if errors.As(err, &acmeErr) {
-		detail := sanitizeACMEText(acmeErr.Detail)
+		detail := SanitizeText(acmeErr.Detail, 300)
 		if detail == "" {
-			detail = sanitizeACMEText(acmeErr.Error())
+			detail = SanitizeText(acmeErr.Error(), 300)
 		}
 		return fmt.Errorf("acme %s: status %d: %s", step, acmeErr.StatusCode, detail)
 	}
-	return fmt.Errorf("acme %s: %s", step, sanitizeACMEText(err.Error()))
-}
-
-func sanitizeACMEText(raw string) string {
-	trimmed := strings.Map(func(r rune) rune {
-		if r == '\r' || r == '\n' || r < 0x20 {
-			return ' '
-		}
-		return r
-	}, raw)
-	trimmed = strings.TrimSpace(trimmed)
-	if len(trimmed) > 300 {
-		return trimmed[:300]
-	}
-	return trimmed
+	return fmt.Errorf("acme %s: %s", step, SanitizeText(err.Error(), 300))
 }
