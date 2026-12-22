@@ -613,6 +613,16 @@
         "$ref": "../services/core/story-docs/nodes-nodeoverviewtab.json#/components/nodes-nodeoverviewtab"
       }
     },
+    "nodes-nodepkirevokedialog": {
+      "id": "nodes-nodepkirevokedialog",
+      "name": "NodePkiRevokeDialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodepkirevokedialog.json#/components/nodes-nodepkirevokedialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodepkirevokedialog.json#/components/nodes-nodepkirevokedialog"
+      }
+    },
     "nodes-nodeproviderscard": {
       "id": "nodes-nodeproviderscard",
       "name": "NodeProvidersCard",
@@ -791,6 +801,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/settings-systemtab.json#/components/settings-systemtab"
+      }
+    },
+    "settings-telegramsettingstab": {
+      "id": "settings-telegramsettingstab",
+      "name": "TelegramSettingsTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/settings-telegramsettingstab.json#/components/settings-telegramsettingstab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/settings-telegramsettingstab.json#/components/settings-telegramsettingstab"
       }
     },
     "shell-appshell": {

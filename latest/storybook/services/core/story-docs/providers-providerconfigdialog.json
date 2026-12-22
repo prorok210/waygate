@@ -252,6 +252,74 @@
             },
             "\n  />\n);"
           ]
+        },
+        "providers-providerconfigdialog--edit-cloudflare-allowed-custom-origins": {
+          "id": "providers-providerconfigdialog--edit-cloudflare-allowed-custom-origins",
+          "name": "Edit Cloudflare Allowed Custom Origins",
+          "snippet": "const EditCloudflareAllowedCustomOrigins = () => (\n  <ProviderConfigDialog\n    mode=\"edit\"\n    open\n    descriptor={{\n      ...CF_DESC,\n      fields: CF_DESC.fields.map((field) =>\n        field.key === 'base_url'\n          ? {\n              ...field,\n              type: 'select' as const,\n              placeholder: 'https://api.cloudflare.com',\n              options: ['https://api.cloudflare.com', 'https://cf-proxy.example.com'],\n            }\n          : field,\n      ),\n    }}\n    onOpenChange={fn()}\n    provider={MOCK_PROVIDERS.find((p) => p.kind === 'cloudflare')}\n    boundNodes={MOCK_NODES.slice(0, 1)}\n    onUpdated={fn()}\n  />\n);",
+          "template": [
+            "const EditCloudflareAllowedCustomOrigins = () => (\n  <ProviderConfigDialog",
+            {
+              "kind": "attr",
+              "arg": "mode",
+              "text": "\n    mode=\"edit\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={{\n      ...CF_DESC,\n      fields: CF_DESC.fields.map((field) =>\n        field.key === 'base_url'\n          ? {\n              ...field,\n              type: 'select' as const,\n              placeholder: 'https://api.cloudflare.com',\n              options: ['https://api.cloudflare.com', 'https://cf-proxy.example.com'],\n            }\n          : field,\n      ),\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={MOCK_PROVIDERS.find((p) => p.kind === 'cloudflare')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "boundNodes",
+              "text": "\n    boundNodes={MOCK_NODES.slice(0, 1)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUpdated",
+              "text": "\n    onUpdated={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mode",
+                "open",
+                "descriptor",
+                "onOpenChange",
+                "provider",
+                "boundNodes",
+                "onUpdated"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...CF_DESC`, `CF_DESC` could not be resolved statically."
         }
       }
     }
