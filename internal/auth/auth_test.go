@@ -687,12 +687,12 @@ func TestClientIPMultiHeaderXFF(t *testing.T) {
 			want:       "198.51.100.77",
 		},
 		{
-			name:       "x-real-ip-takes-precedence-over-spoofed-xff",
+			name:       "rightmost-untrusted-xff-takes-precedence-over-x-real-ip",
 			remoteAddr: "127.0.0.1:54321",
 			xffHeaders: []string{"203.0.113.1, 203.0.113.2"},
 			xriHeaders: []string{"198.51.100.44"},
 			trustProxy: true,
-			want:       "198.51.100.44",
+			want:       "203.0.113.2",
 		},
 		{
 			name:       "invalid-x-real-ip-falls-back-to-rightmost-xff",

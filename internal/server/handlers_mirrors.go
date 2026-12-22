@@ -37,11 +37,15 @@ func (s *Server) routeMirrors(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) routeMirrorPreflight(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAuth(w, r); !ok {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
 		return
 	}
 	if r.Method != http.MethodPost {
 		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if !s.checkMirrorOpRateLimit(w, ac.Admin.ID) {
 		return
 	}
 	if s.mirrors == nil {
@@ -105,6 +109,9 @@ func (s *Server) routeMirrorCheck(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
+	if !s.checkMirrorOpRateLimit(w, ac.Admin.ID) {
+		return
+	}
 	if s.mirrors == nil {
 		writeServiceUnavailable(w, "mirror service is not configured")
 		return
@@ -135,6 +142,9 @@ func (s *Server) routeMirrorRenew(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if !s.checkMirrorOpRateLimit(w, ac.Admin.ID) {
 		return
 	}
 	if s.mirrors == nil {

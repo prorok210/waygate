@@ -47,15 +47,15 @@ func TestSingboxDriverRenderMasqueradeVariants(t *testing.T) {
 		},
 		{
 			name:       "local file URL string",
-			masquerade: `"file:///var/lib/cover-site"`,
-			want:       "file:///var/lib/cover-site",
+			masquerade: `"file:///var/lib/waygate-agent/masquerade/cover-site"`,
+			want:       "file:///var/lib/waygate-agent/masquerade/cover-site",
 		},
 		{
 			name:       "structured file object",
-			masquerade: `{"type":"file","directory":"/var/lib/cover-site"}`,
+			masquerade: `{"type":"file","directory":"/var/lib/waygate-agent/masquerade/cover-site"}`,
 			want: map[string]any{
 				"type":      "file",
-				"directory": "/var/lib/cover-site",
+				"directory": "/var/lib/waygate-agent/masquerade/cover-site",
 			},
 		},
 		{
@@ -155,9 +155,14 @@ func TestSingboxCheckMasqueradeVariants(t *testing.T) {
 	}
 
 	tmpDir := t.TempDir()
-	coverDir := filepath.Join(tmpDir, "cover-site")
-	require.NoError(t, os.MkdirAll(coverDir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(coverDir, "index.html"), []byte("<h1>ok</h1>"), 0o600))
+	coverDir := filepath.Join(topology.MasqueradeRootDir, "test-cover-site")
+	hasCoverDir := false
+	if mkErr := os.MkdirAll(coverDir, 0o700); mkErr == nil {
+		if wErr := os.WriteFile(filepath.Join(coverDir, "index.html"), []byte("<h1>ok</h1>"), 0o600); wErr == nil {
+			hasCoverDir = true
+			t.Cleanup(func() { _ = os.RemoveAll(coverDir) })
+		}
+	}
 
 	certPath, keyPath := writeTestSelfSignedCert(t, tmpDir)
 	drv := driversingbox.NewSingboxDriver()
@@ -166,15 +171,19 @@ func TestSingboxCheckMasqueradeVariants(t *testing.T) {
 	variants := []struct {
 		name       string
 		masquerade string
+		needsDir   bool
 	}{
-		{name: "file_url", masquerade: `"file://` + filepath.ToSlash(coverDir) + `"`},
-		{name: "file_obj", masquerade: `{"type":"file","directory":"` + filepath.ToSlash(coverDir) + `"}`},
+		{name: "file_url", masquerade: `"file://` + filepath.ToSlash(coverDir) + `"`, needsDir: true},
+		{name: "file_obj", masquerade: `{"type":"file","directory":"` + filepath.ToSlash(coverDir) + `"}`, needsDir: true},
 		{name: "proxy_obj", masquerade: `{"type":"proxy","url":"https://example.com","rewrite_host":true}`},
 		{name: "string_obj", masquerade: `{"type":"string","status_code":200,"headers":{"Content-Type":"text/plain"},"content":"ok"}`},
 	}
 
 	for _, tc := range variants {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.needsDir && !hasCoverDir {
+				t.Skip("masquerade root directory is not writable in this environment")
+			}
 			cfgJSON := `{
 				"client_inbounds": [{
 					"tag": "hy2-443",

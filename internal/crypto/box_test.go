@@ -579,3 +579,25 @@ func TestBoxStrictV2RejectsLegacyCiphertexts(t *testing.T) {
 	require.ErrorIs(t, err, ErrLegacyV1Rejected)
 	require.ErrorIs(t, err, ErrInvalidCiphertext)
 }
+
+func TestNewBoxStrictAndLegacyHelpers(t *testing.T) {
+	t.Parallel()
+
+	key, err := GenerateKey()
+	require.NoError(t, err)
+	strictBox, err := NewBoxStrict(key)
+	require.NoError(t, err)
+	assert.True(t, strictBox.StrictV2())
+
+	v1Str, err := strictBox.EncryptString("legacy")
+	require.NoError(t, err)
+	assert.True(t, IsLegacyV1String(v1Str))
+	assert.False(t, IsLegacyV1String("v2:01234567:payload"))
+
+	assert.True(t, IsLegacyRawBytes([]byte("raw-bytes")))
+	assert.False(t, IsLegacyRawBytes([]byte(BytesV2Prefix+"01234567:raw")))
+	assert.False(t, IsLegacyRawBytes(nil))
+
+	_, err = strictBox.DecryptStringV2(v1Str, "admins:totp_secret_enc:1")
+	require.ErrorIs(t, err, ErrLegacyV1Rejected)
+}

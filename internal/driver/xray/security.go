@@ -637,3 +637,156 @@ func validateBurstProbeURLField(pingMap map[string]any, field string, allowEmpty
 	}
 	return nil
 }
+
+func validateXrayTemplateTopLevelKeys(tmplObj map[string]any) error {
+	for key := range tmplObj {
+		if _, allowed := allowedXrayTemplateTopLevelKeys[key]; !allowed {
+			return fmt.Errorf("%w: top-level key %q is not allowed in template mode", core.ErrInvalidTemplate, key)
+		}
+	}
+	return nil
+}
+
+func validateXrayTemplateObjectSections(tmplObj map[string]any) error {
+	for _, key := range []string{"stats", "policy"} {
+		val, exists := tmplObj[key]
+		if !exists || val == nil {
+			continue
+		}
+		if _, ok := val.(map[string]any); !ok {
+			return fmt.Errorf("%w: %s must be a JSON object", core.ErrInvalidTemplate, key)
+		}
+	}
+	return nil
+}
+
+func validateXrayTemplateDNSSection(tmplObj map[string]any) error {
+	dnsVal, hasDNS := tmplObj["dns"]
+	if !hasDNS || dnsVal == nil {
+		return nil
+	}
+	dnsMap, ok := dnsVal.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: dns must be a JSON object", core.ErrInvalidTemplate)
+	}
+	if hostsVal, hasHosts := dnsMap["hosts"]; hasHosts && hostsVal != nil {
+		hostsMap, ok := hostsVal.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%w: dns.hosts must be a JSON object", core.ErrInvalidTemplate)
+		}
+		for host, target := range hostsMap {
+			if err := validateTemplateDNSHostTarget(host, target); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateTemplateDNSHostTarget(host string, target any) error {
+	switch v := target.(type) {
+	case string:
+		if _, _, err := topology.ValidatePublicEndpointAddress(v, "dns.hosts["+host+"]"); err != nil {
+			return fmt.Errorf("%w: %w", core.ErrInvalidTemplate, err)
+		}
+	case []any:
+		for _, elem := range v {
+			s, ok := elem.(string)
+			if !ok {
+				return fmt.Errorf("%w: dns.hosts[%q] entries must be strings", core.ErrInvalidTemplate, host)
+			}
+			if _, _, err := topology.ValidatePublicEndpointAddress(s, "dns.hosts["+host+"]"); err != nil {
+				return fmt.Errorf("%w: %w", core.ErrInvalidTemplate, err)
+			}
+		}
+	default:
+		return fmt.Errorf("%w: dns.hosts[%q] must be a string or string array", core.ErrInvalidTemplate, host)
+	}
+	return nil
+}
+
+func validateTemplateInboundProtocol(m map[string]any, managedInb xraywire.InboundConfig, isManaged bool) error {
+	proto := strings.ToLower(strings.TrimSpace(core.StrVal(m["protocol"])))
+	if isManaged {
+		expected := strings.ToLower(strings.TrimSpace(managedInb.Protocol))
+		if proto != "" && expected != "" && proto != expected {
+			return fmt.Errorf("%w: template cannot change protocol of managed inbound %q from %q to %q", core.ErrInvalidTemplate, managedInb.Tag, expected, proto)
+		}
+		return nil
+	}
+	if proto != topology.ClientProtocolVLESS {
+		return fmt.Errorf("%w: template inbound %q protocol %q is not allowed (only %q permitted in template mode)", core.ErrInvalidTemplate, core.StrVal(m["tag"]), proto, topology.ClientProtocolVLESS)
+	}
+	return nil
+}
+
+func validateTemplateOutbounds(tmplObj map[string]any) error {
+	obsVal, hasObs := tmplObj["outbounds"]
+	if !hasObs || obsVal == nil {
+		return nil
+	}
+	obsList, ok := obsVal.([]any)
+	if !ok {
+		return fmt.Errorf("%w: outbounds must be an array", core.ErrInvalidTemplate)
+	}
+	for _, raw := range obsList {
+		m, ok := raw.(map[string]any)
+		if !ok || m == nil {
+			return fmt.Errorf("%w: outbounds entries must be JSON objects", core.ErrInvalidTemplate)
+		}
+		if err := validateSingleTemplateOutbound(m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateSingleTemplateOutbound(m map[string]any) error {
+	tag := strings.TrimSpace(core.StrVal(m["tag"]))
+	if tag == "" {
+		return fmt.Errorf("%w: outbound entries must have a non-empty tag", core.ErrInvalidTemplate)
+	}
+	proto := strings.ToLower(strings.TrimSpace(core.StrVal(m["protocol"])))
+	switch proto {
+	case "freedom":
+		if st := core.MapVal(m["settings"]); st != nil {
+			if redir := strings.TrimSpace(core.StrVal(st["redirect"])); redir != "" {
+				return fmt.Errorf("%w: template freedom outbound %q must not set settings.redirect", core.ErrInvalidTemplate, tag)
+			}
+		}
+	case "blackhole":
+	case "dns":
+		if st := core.MapVal(m["settings"]); st != nil {
+			if addr := strings.TrimSpace(core.StrVal(st["address"])); addr != "" {
+				if _, _, err := topology.ValidatePublicEndpointAddress(addr, "outbounds.settings.address"); err != nil {
+					return fmt.Errorf("%w: outbound %q: %w", core.ErrInvalidTemplate, tag, err)
+				}
+			}
+		}
+	default:
+		return fmt.Errorf("%w: template outbound %q protocol %q is not allowed (allowed: freedom, blackhole, dns)", core.ErrInvalidTemplate, tag, proto)
+	}
+	return forbidTemplateOutboundTLSFiles(m, tag)
+}
+
+func forbidTemplateOutboundTLSFiles(ob map[string]any, tag string) error {
+	ss := core.MapVal(ob["streamSettings"])
+	if ss == nil {
+		return nil
+	}
+	tlsSettings := core.MapVal(ss["tlsSettings"])
+	if tlsSettings == nil {
+		return nil
+	}
+	certs, _ := tlsSettings["certificates"].([]any)
+	for _, rawCert := range certs {
+		cm, ok := rawCert.(map[string]any)
+		if !ok || cm == nil {
+			continue
+		}
+		if core.StrVal(cm["certificateFile"]) != "" || core.StrVal(cm["keyFile"]) != "" {
+			return fmt.Errorf("%w: template outbound %q must not specify TLS certificateFile or keyFile", core.ErrInvalidTemplate, tag)
+		}
+	}
+	return nil
+}

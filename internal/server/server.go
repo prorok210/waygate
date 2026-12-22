@@ -34,9 +34,14 @@ type Server struct {
 	rateLimiter               *auth.RateLimiter
 	loginBackoff              *auth.AccountBackoff
 	loginGlobalBackoff        *auth.AccountBackoff
+	loginGlobalIPsMu          sync.Mutex
+	loginGlobalIPs            map[string]map[string]struct{}
 	stepUpLimiter             *auth.RateLimiter
 	notifyTestLimiter         *auth.RateLimiter
 	probeAgentLimiter         *auth.RateLimiter
+	mirrorOpLimiter           *auth.RateLimiter
+	gatewayProbeLimiter       *auth.RateLimiter
+	providerZonesLimiter      *auth.RateLimiter
 	trustProxyClient          bool
 	trustedProxies            []netip.Prefix
 	secureCookies             string
@@ -171,9 +176,13 @@ func (s *Server) initLimiters(cfg Config, nowFn func() time.Time) {
 	s.rateLimiter = resolveServerRateLimiter(cfg.RateLimiter, nowFn)
 	s.loginBackoff = resolveServerLoginBackoff(cfg.LoginBackoff, nowFn)
 	s.loginGlobalBackoff = resolveServerLoginGlobalBackoff(cfg.LoginGlobalBackoff, nowFn)
+	s.loginGlobalIPs = make(map[string]map[string]struct{})
 	s.stepUpLimiter = resolveServerStepUpLimiter(cfg.StepUpLimiter, nowFn)
 	s.notifyTestLimiter = resolveServerNotifyTestLimiter(cfg.NotifyTestLimiter, nowFn)
 	s.probeAgentLimiter = resolveServerProbeAgentLimiter(cfg.ProbeAgentLimiter, nowFn)
+	s.mirrorOpLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 20, Window: time.Minute, Now: nowFn})
+	s.gatewayProbeLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 15, Window: time.Minute, Now: nowFn})
+	s.providerZonesLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 15, Window: time.Minute, Now: nowFn})
 	s.webhookLimiter = newSecurityWebhookLimiter(cfg.SecurityWebhook, nowFn)
 }
 
@@ -208,9 +217,9 @@ func resolveServerLoginGlobalBackoff(b *auth.AccountBackoff, nowFn func() time.T
 	}
 	return auth.NewAccountBackoff(auth.AccountBackoffConfig{
 		Threshold:  15,
-		BaseDelay:  5 * time.Second,
+		BaseDelay:  2 * time.Second,
 		Multiplier: 2,
-		MaxDelay:   2 * time.Minute,
+		MaxDelay:   30 * time.Second,
 		Now:        nowFn,
 	})
 }
@@ -501,7 +510,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/node-join-tokens/{id}", opDelete, s.routeNodeJoinTokenByID)
 	s.handleRoute(m, "/api/v1/nodes/probe-agent", opPost, s.routeNodesProbeAgent)
 	s.handleRoute(m, "/api/v1/nodes/reality-keygen", opPost, s.routeNodesRealityKeygen)
-	s.handleRoute(m, "/api/v1/nodes/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeNodeByID)
+	s.handleRoute(m, "/api/v1/nodes/{id}", routePolicy{http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeNodeByID)
 	s.handleRoute(m, "/api/v1/nodes/{id}/core/switch", opPost, s.routeNodeCoreSwitch)
 	s.handleRoute(m, "/api/v1/nodes/{id}/core/install", opPost, s.routeNodeCoreInstall)
 	s.handleRoute(m, "/api/v1/nodes/{id}/core/install/status", readOnly, s.routeNodeCoreInstallStatus)

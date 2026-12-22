@@ -31,9 +31,12 @@ import (
 const (
 	maxEnrollBodyBytes         = 64 << 10 // 64 KiB
 	wsHandshakeReadLimit       = 64 << 10 // 64 KiB cap until inner mTLS handshake succeeds
+	wsAuthenticatedReadLimit   = 4 << 20  // 4 MiB cap after inner mTLS handshake succeeds
 	defaultEnrollRatePerMin    = 10
 	defaultMaxPendingHandshk   = 64
 	defaultMaxPendingPerIP     = 4
+	defaultMaxUnauthHTTPConns  = 128
+	defaultMaxUnauthHTTPPerIP  = 16
 	defaultHTTPReadHeader      = 5 * time.Second
 	defaultHTTPIdleTimeout     = 60 * time.Second
 	defaultSubProxyIdleTimeout = 15 * time.Second
@@ -108,6 +111,11 @@ type Server struct {
 	maxPendingPerIP           int
 	pendingPerIPMu            sync.Mutex
 	pendingPerIP              map[string]int
+	maxUnauthHTTPConns        int
+	maxUnauthHTTPPerIP        int
+	unauthHTTPMu              sync.Mutex
+	unauthHTTPConns           map[net.Conn]string
+	unauthHTTPByIP            map[string]int
 
 	tlsSnap atomic.Pointer[serverTLSSnapshot]
 
@@ -158,6 +166,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		wssHandshakeSem:    make(chan struct{}, cfg.MaxPendingHandshakes),
 		maxPendingPerIP:    cfg.MaxPendingPerIP,
 		pendingPerIP:       make(map[string]int),
+		maxUnauthHTTPConns: defaultMaxUnauthHTTPConns,
+		maxUnauthHTTPPerIP: defaultMaxUnauthHTTPPerIP,
+		unauthHTTPConns:    make(map[net.Conn]string),
+		unauthHTTPByIP:     make(map[string]int),
 	}
 	s.tlsSnap.Store(snap)
 	return s, nil
@@ -256,7 +268,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		IdleTimeout:       defaultHTTPIdleTimeout,
 		MaxHeaderBytes:    16 << 10,
 		ErrorLog:          log.New(io.Discard, "", 0),
+		ConnState:         s.trackUnauthHTTPConn,
 	}
+	httpSrv.SetKeepAlivesEnabled(false)
 
 	s.mu.Lock()
 	s.listener = ln
@@ -623,12 +637,61 @@ func (s *Server) handleWebSocketTunnel(runCtx context.Context, w http.ResponseWr
 		s.logger.Warn("wss inner mTLS handshake failed", "remote_ip", remoteIP, "error", err.Error())
 		return
 	}
-	wsConn.SetReadLimit(-1)
+	wsConn.SetReadLimit(wsAuthenticatedReadLimit)
 	s.serveVerifiedTunnelConn(sessCtx, innerTLS, innerTLS.ConnectionState(), TransportWSS, remoteIP)
+}
+
+func (s *Server) trackUnauthHTTPConn(conn net.Conn, state http.ConnState) {
+	if conn == nil {
+		return
+	}
+	switch state {
+	case http.StateNew:
+		key := handshakeIPBucketKey(remoteIPString(conn.RemoteAddr()))
+		s.unauthHTTPMu.Lock()
+		if len(s.unauthHTTPConns) >= s.maxUnauthHTTPConns || s.unauthHTTPByIP[key] >= s.maxUnauthHTTPPerIP {
+			s.unauthHTTPMu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		s.unauthHTTPConns[conn] = key
+		s.unauthHTTPByIP[key]++
+		s.unauthHTTPMu.Unlock()
+	case http.StateHijacked, http.StateClosed:
+		s.unauthHTTPMu.Lock()
+		if key, ok := s.unauthHTTPConns[conn]; ok {
+			delete(s.unauthHTTPConns, conn)
+			if cur := s.unauthHTTPByIP[key]; cur <= 1 {
+				delete(s.unauthHTTPByIP, key)
+			} else {
+				s.unauthHTTPByIP[key] = cur - 1
+			}
+		}
+		s.unauthHTTPMu.Unlock()
+	}
 }
 
 func (s *Server) handleEnrollHTTP(w http.ResponseWriter, r *http.Request) {
 	setTunnelSecurityHeaders(w)
+	w.Header().Set("Connection", "close")
+	rc := http.NewResponseController(w)
+	deadline := time.Now().Add(defaultEnrollDeadline)
+	_ = rc.SetReadDeadline(deadline)
+	_ = rc.SetWriteDeadline(deadline)
+
+	remoteIP := s.clientIPFromRequest(r)
+	if allowed, retryAfter := s.enrollLimiter.Allow(remoteIP); !allowed {
+		secs := int(retryAfter.Seconds())
+		if retryAfter > 0 && time.Duration(secs)*time.Second < retryAfter {
+			secs++
+		}
+		if secs < 1 {
+			secs = 1
+		}
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", secs))
+		writeTunnelJSONError(w, http.StatusTooManyRequests, "rate_limited", "too many enrollment attempts")
+		return
+	}
 	if s.enrollHandler == nil {
 		writeTunnelJSONError(w, http.StatusServiceUnavailable, "enrollment_unavailable", "agent enrollment is not enabled")
 		return
@@ -650,16 +713,6 @@ func (s *Server) handleEnrollHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
 		writeTunnelJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
-		return
-	}
-	rc := http.NewResponseController(w)
-	deadline := time.Now().Add(defaultEnrollDeadline)
-	_ = rc.SetReadDeadline(deadline)
-	_ = rc.SetWriteDeadline(deadline)
-
-	remoteIP := s.clientIPFromRequest(r)
-	if allowed, _ := s.enrollLimiter.Allow(remoteIP); !allowed {
-		writeTunnelJSONError(w, http.StatusTooManyRequests, "rate_limited", "too many enrollment attempts")
 		return
 	}
 

@@ -153,6 +153,10 @@ func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, a
 		Enabled:              true,
 	}
 	require.NoError(t, st.CreateNode(context.Background(), n))
+	encV2, err := box.EncryptStringV2(kp.PrivateKey, store.AADNodeRealityPrivateKey(n.ID))
+	require.NoError(t, err)
+	n.RealityPrivateKeyEnc = encV2
+	require.NoError(t, st.UpdateNode(context.Background(), n))
 	return n
 }
 

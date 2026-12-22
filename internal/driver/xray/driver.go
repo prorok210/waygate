@@ -71,7 +71,11 @@ func (d *Driver) ValidateNode(nc core.NodeContext) error {
 		return err
 	}
 	if mode == core.ConfigModeTemplate {
-		if _, err := core.ParseJSONObjectStrict(nc.EffectiveConfigTemplate(), core.MaxTemplateBytes, core.ErrInvalidTemplate); err != nil {
+		tmplObj, err := core.ParseJSONObjectStrict(nc.EffectiveConfigTemplate(), core.MaxTemplateBytes, core.ErrInvalidTemplate)
+		if err != nil {
+			return err
+		}
+		if err := validateXrayTemplateSafety(tmplObj, nil); err != nil {
 			return err
 		}
 	}
@@ -782,8 +786,30 @@ func renderXrayTemplateMode(managed *xraywire.Config, templateText string) ([]by
 	return wire, core.SHA256Hex(structRaw), nil
 }
 
+var allowedXrayTemplateTopLevelKeys = map[string]struct{}{
+	"log":              {},
+	"api":              {},
+	"stats":            {},
+	"policy":           {},
+	"dns":              {},
+	"inbounds":         {},
+	"outbounds":        {},
+	"routing":          {},
+	"observatory":      {},
+	"burstObservatory": {},
+}
+
 func validateXrayTemplateSafety(tmplObj map[string]any, managed *xraywire.Config) error {
+	if err := validateXrayTemplateTopLevelKeys(tmplObj); err != nil {
+		return err
+	}
 	if err := validateXrayLogSection(tmplObj, core.ErrInvalidTemplate); err != nil {
+		return err
+	}
+	if err := validateXrayTemplateObjectSections(tmplObj); err != nil {
+		return err
+	}
+	if err := validateXrayTemplateDNSSection(tmplObj); err != nil {
 		return err
 	}
 	if err := validateTemplateAPISection(tmplObj); err != nil {
@@ -797,6 +823,9 @@ func validateXrayTemplateSafety(tmplObj map[string]any, managed *xraywire.Config
 		if err := validateTemplateInbounds(inbList, managed); err != nil {
 			return err
 		}
+	}
+	if err := validateTemplateOutbounds(tmplObj); err != nil {
+		return err
 	}
 	if err := validateTemplateObservatorySection(tmplObj, managed); err != nil {
 		return err
@@ -893,16 +922,20 @@ func validateTemplateRoutingSection(tmplObj map[string]any) error {
 			return err
 		}
 	}
-	rulesVal, hasRules := routingMap["rules"]
-	if !hasRules {
-		return nil
-	}
-	rulesList, ok := rulesVal.([]any)
-	if !ok {
-		return fmt.Errorf("%w: routing.rules must be an array", core.ErrInvalidTemplate)
-	}
-	if hasBrokenAPIRoutingRule(rulesList) {
-		return fmt.Errorf("%w: template breaks required api routing rule", core.ErrInvalidTemplate)
+	if rulesVal, hasRules := routingMap["rules"]; hasRules {
+		rulesList, ok := rulesVal.([]any)
+		if !ok {
+			return fmt.Errorf("%w: routing.rules must be an array", core.ErrInvalidTemplate)
+		}
+		for _, item := range rulesList {
+			m, ok := item.(map[string]any)
+			if !ok || m == nil {
+				return fmt.Errorf("%w: routing.rules entries must be JSON objects", core.ErrInvalidTemplate)
+			}
+		}
+		if hasBrokenAPIRoutingRule(rulesList) {
+			return fmt.Errorf("%w: template breaks required api routing rule", core.ErrInvalidTemplate)
+		}
 	}
 	return nil
 }
@@ -926,47 +959,66 @@ func validateTemplateBalancers(val any) error {
 }
 
 func validateTemplateInbounds(inbList []any, managed *xraywire.Config) error {
-	managedByTag := make(map[string]xraywire.InboundConfig, len(managed.Inbounds))
-	for _, inb := range managed.Inbounds {
-		managedByTag[inb.Tag] = inb
+	var managedByTag map[string]xraywire.InboundConfig
+	var allowedWGListen map[string]string
+	if managed != nil {
+		managedByTag = make(map[string]xraywire.InboundConfig, len(managed.Inbounds))
+		for _, inb := range managed.Inbounds {
+			managedByTag[inb.Tag] = inb
+		}
+		allowedWGListen = collectManagedWGTransitListens(managed)
 	}
 
 	foundAPI := false
 	for _, raw := range inbList {
-		m, ok := raw.(map[string]any)
-		if !ok || m == nil {
-			return fmt.Errorf("%w: inbound entry must be a JSON object", core.ErrInvalidTemplate)
+		isAPI, err := validateSingleTemplateInbound(raw, managedByTag, allowedWGListen)
+		if err != nil {
+			return err
 		}
-		tag, _ := m["tag"].(string)
-		if tag == "api" {
-			if err := validateAPIInboundMap(m, core.ErrInvalidTemplate); err != nil {
-				return err
-			}
+		if isAPI {
 			foundAPI = true
-			continue
-		}
-		if err := validateNonLoopbackDangerousXrayInbound(m, core.ErrInvalidTemplate); err != nil {
-			return err
-		}
-		if err := validatePlaintextVLESSInboundLoopback(m, false, collectManagedWGTransitListens(managed), core.ErrInvalidTemplate); err != nil {
-			return err
-		}
-		if err := validateXrayInboundTLSCertPaths(m, core.ErrInvalidTemplate); err != nil {
-			return err
-		}
-		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tag)), "client-in-") {
-			return fmt.Errorf("%w: template must not define reserved managed inbound tag %q", core.ErrInvalidTemplate, tag)
-		}
-		if managedInb, isManaged := managedByTag[tag]; isManaged {
-			if err := validateManagedInboundAccountsPreserved(m, managedInb); err != nil {
-				return err
-			}
 		}
 	}
 	if !foundAPI {
 		return fmt.Errorf("%w: template removes required \"api\" inbound", core.ErrInvalidTemplate)
 	}
 	return nil
+}
+
+func validateSingleTemplateInbound(raw any, managedByTag map[string]xraywire.InboundConfig, allowedWGListen map[string]string) (bool, error) {
+	m, ok := raw.(map[string]any)
+	if !ok || m == nil {
+		return false, fmt.Errorf("%w: inbound entry must be a JSON object", core.ErrInvalidTemplate)
+	}
+	tag, _ := m["tag"].(string)
+	if tag == "api" {
+		if err := validateAPIInboundMap(m, core.ErrInvalidTemplate); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	managedInb, isManaged := managedByTag[tag]
+	if err := validateNonLoopbackDangerousXrayInbound(m, core.ErrInvalidTemplate); err != nil {
+		return false, err
+	}
+	if err := validateTemplateInboundProtocol(m, managedInb, isManaged); err != nil {
+		return false, err
+	}
+	if err := validatePlaintextVLESSInboundLoopback(m, true, allowedWGListen, core.ErrInvalidTemplate); err != nil {
+		return false, err
+	}
+	if err := validateXrayInboundTLSCertPaths(m, core.ErrInvalidTemplate); err != nil {
+		return false, err
+	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tag)), "client-in-") {
+		return false, fmt.Errorf("%w: template must not define reserved managed inbound tag %q", core.ErrInvalidTemplate, tag)
+	}
+	if isManaged {
+		if err := validateManagedInboundAccountsPreserved(m, managedInb); err != nil {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 func validateManagedInboundAccountsPreserved(tmplInb map[string]any, managedInb xraywire.InboundConfig) error {
@@ -1012,7 +1064,13 @@ func validateManagedInboundAccountsPreserved(tmplInb map[string]any, managedInb 
 }
 
 func mergeXrayTemplateObjects(tmplObj, managedObj map[string]any, _ *xraywire.Config) map[string]any {
-	out := core.CloneJSONMap(tmplObj)
+	out := make(map[string]any, len(allowedXrayTemplateTopLevelKeys))
+	for key, val := range tmplObj {
+		if _, allowed := allowedXrayTemplateTopLevelKeys[key]; allowed {
+			out[key] = val
+		}
+	}
+	out = core.CloneJSONMap(out)
 	// Always ensure core telemetry/api/policy are present if omitted, and merge managed inbounds/outbounds/routing/observatory.
 	for _, key := range []string{"log", "api", "stats", "policy"} {
 		if _, exists := out[key]; !exists {
@@ -1138,7 +1196,8 @@ func mergeRoutingSection(tmplRouting, managedRouting map[string]any) map[string]
 		return out
 	}
 
-	var prefix []any
+	var guardRules []any
+	var otherManagedRules []any
 	var catchAll any
 	if len(managedRules) > 0 {
 		last := managedRules[len(managedRules)-1]
@@ -1148,8 +1207,16 @@ func mergeRoutingSection(tmplRouting, managedRouting map[string]any) map[string]
 		}
 	}
 	for _, r := range managedRules {
-		prefix = append(prefix, r)
+		ob, _ := r["outboundTag"].(string)
+		if ob == "api" || ob == "block" {
+			guardRules = append(guardRules, r)
+			continue
+		}
+		otherManagedRules = append(otherManagedRules, r)
 	}
+	prefix := make([]any, 0, len(managedRules)+len(tmplRules)+1)
+	prefix = append(prefix, guardRules...)
+	prefix = append(prefix, otherManagedRules...)
 	for _, r := range tmplRules {
 		if isManagedRuleDuplicate(r) {
 			continue

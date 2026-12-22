@@ -10,6 +10,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
 )
 
 // Driver implements CoreDriver, ClientInboundProvider, TransitInboundProvider, and ManagedTLSProvider for sing-box multiprotocol nodes.
@@ -396,16 +397,17 @@ func (d *Driver) ValidateWireConfig(raw []byte) error {
 	if err := validateRawSingboxOutbounds(obj); err != nil {
 		return err
 	}
+	if err := validateRawSingboxEndpoints(obj); err != nil {
+		return err
+	}
+	if err := validateRawSingboxRoute(obj); err != nil {
+		return err
+	}
 	return validateRawSingboxExperimental(obj, inbList)
 }
 
 func validateRawSingboxInboundSecurity(m map[string]any, typ string) error {
-	if tr := core.MapVal(m["transport"]); tr != nil {
-		if strings.EqualFold(strings.TrimSpace(strVal(tr["type"])), topology.ClientTransportXHTTP) {
-			return fmt.Errorf("%w: singbox inbound %q cannot use xhttp transport", core.ErrInvalidRawConfig, strVal(m["tag"]))
-		}
-	}
-	if err := validateRawSingboxInboundTLSPaths(m); err != nil {
+	if err := validateRawSingboxInboundPrecheck(m, typ); err != nil {
 		return err
 	}
 	switch typ {
@@ -438,19 +440,80 @@ func validateRawSingboxInboundSecurity(m map[string]any, typ string) error {
 	}
 }
 
-func validateRawSingboxInboundTLSPaths(m map[string]any) error {
-	tlsMap := core.MapVal(m["tls"])
+func validateRawSingboxInboundPrecheck(m map[string]any, typ string) error {
+	if tr := core.MapVal(m["transport"]); tr != nil {
+		if strings.EqualFold(strings.TrimSpace(strVal(tr["type"])), topology.ClientTransportXHTTP) {
+			return fmt.Errorf("%w: singbox inbound %q cannot use xhttp transport", core.ErrInvalidRawConfig, strVal(m["tag"]))
+		}
+	}
+	if err := validateRawSingboxTLSPaths(m["tls"], "tls"); err != nil {
+		return err
+	}
+	if typ == topology.ClientProtocolHysteria2 {
+		return validateRawSingboxMasquerade(m)
+	}
+	return nil
+}
+
+func validateRawSingboxMasquerade(m map[string]any) error {
+	rawMasq, exists := m["masquerade"]
+	if !exists || rawMasq == nil {
+		return nil
+	}
+	encoded, err := json.Marshal(rawMasq)
+	if err != nil {
+		return fmt.Errorf("%w: invalid masquerade: %w", core.ErrInvalidRawConfig, err)
+	}
+	var masq Masquerade
+	if err := json.Unmarshal(encoded, &masq); err != nil {
+		return fmt.Errorf("%w: %w", core.ErrInvalidRawConfig, err)
+	}
+	inb := InboundConfig{
+		Tag:        strVal(m["tag"]),
+		Protocol:   topology.ClientProtocolHysteria2,
+		Masquerade: &masq,
+	}
+	if err := validateSingboxMasquerade(&inb); err != nil {
+		return fmt.Errorf("%w: %w", core.ErrInvalidRawConfig, err)
+	}
+	return nil
+}
+
+func validateRawSingboxTLSPaths(rawTLS any, prefix string) error {
+	tlsMap := core.MapVal(rawTLS)
 	if tlsMap == nil {
 		return nil
 	}
 	if certPath := strVal(tlsMap["certificate_path"]); certPath != "" {
-		if err := topology.ValidateLocalFilePath(certPath, "tls.certificate_path"); err != nil {
+		if err := topology.ValidateLocalFilePath(certPath, prefix+".certificate_path"); err != nil {
 			return fmt.Errorf("%w: %w", core.ErrInvalidRawConfig, err)
 		}
 	}
 	if keyPath := strVal(tlsMap["key_path"]); keyPath != "" {
-		if err := topology.ValidateLocalFilePath(keyPath, "tls.key_path"); err != nil {
+		if err := topology.ValidateLocalFilePath(keyPath, prefix+".key_path"); err != nil {
 			return fmt.Errorf("%w: %w", core.ErrInvalidRawConfig, err)
+		}
+	}
+	return validateRawSingboxTLSACME(tlsMap["acme"], prefix+".acme")
+}
+
+func validateRawSingboxTLSACME(rawACME any, prefix string) error {
+	if rawACME == nil {
+		return nil
+	}
+	acmeMap, ok := rawACME.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: %s must be a JSON object", core.ErrInvalidRawConfig, prefix)
+	}
+	if dataDirVal, exists := acmeMap["data_directory"]; exists && dataDirVal != nil {
+		dataDir, ok := dataDirVal.(string)
+		if !ok {
+			return fmt.Errorf("%w: %s.data_directory must be a string", core.ErrInvalidRawConfig, prefix)
+		}
+		if strings.TrimSpace(dataDir) != "" {
+			if err := core.ValidateCoreLogFilePath(dataDir, prefix+".data_directory", core.ErrInvalidRawConfig); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -475,8 +538,116 @@ func validateRawSingboxOutbounds(obj map[string]any) error {
 				return fmt.Errorf("%w: singbox outbound %q cannot use xhttp transport", core.ErrInvalidRawConfig, strVal(m["tag"]))
 			}
 		}
+		if err := validateRawSingboxTLSPaths(m["tls"], "outbound.tls"); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func validateRawSingboxEndpoints(obj map[string]any) error {
+	epVal, hasEP := obj["endpoints"]
+	if !hasEP || epVal == nil {
+		return nil
+	}
+	epList, ok := epVal.([]any)
+	if !ok {
+		return fmt.Errorf("%w: endpoints must be an array", core.ErrInvalidRawConfig)
+	}
+	for _, item := range epList {
+		if err := validateRawSingboxEndpoint(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateRawSingboxEndpoint(item any) error {
+	m, ok := item.(map[string]any)
+	if !ok || m == nil {
+		return fmt.Errorf("%w: endpoint must be a JSON object", core.ErrInvalidRawConfig)
+	}
+	if typ := strings.ToLower(strings.TrimSpace(strVal(m["type"]))); typ == "" {
+		return fmt.Errorf("%w: endpoint missing type", core.ErrInvalidRawConfig)
+	}
+	if tr := core.MapVal(m["transport"]); tr != nil {
+		if strings.EqualFold(strings.TrimSpace(strVal(tr["type"])), topology.ClientTransportXHTTP) {
+			return fmt.Errorf("%w: singbox endpoint %q cannot use xhttp transport", core.ErrInvalidRawConfig, strVal(m["tag"]))
+		}
+	}
+	if err := validateRawSingboxTLSPaths(m["tls"], "endpoint.tls"); err != nil {
+		return err
+	}
+	return validateRawSingboxEndpointStateDir(m)
+}
+
+func validateRawSingboxEndpointStateDir(m map[string]any) error {
+	stateDirVal, exists := m["state_directory"]
+	if !exists || stateDirVal == nil {
+		return nil
+	}
+	stateDir, ok := stateDirVal.(string)
+	if !ok {
+		return fmt.Errorf("%w: endpoint.state_directory must be a string", core.ErrInvalidRawConfig)
+	}
+	if strings.TrimSpace(stateDir) == "" {
+		return nil
+	}
+	return core.ValidateCoreLogFilePath(stateDir, "endpoint.state_directory", core.ErrInvalidRawConfig)
+}
+
+func validateRawSingboxRoute(obj map[string]any) error {
+	routeVal, hasRoute := obj["route"]
+	if !hasRoute || routeVal == nil {
+		return nil
+	}
+	routeMap, ok := routeVal.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: route must be a JSON object", core.ErrInvalidRawConfig)
+	}
+	rsVal, hasRS := routeMap["rule_set"]
+	if !hasRS || rsVal == nil {
+		return nil
+	}
+	rsList, ok := rsVal.([]any)
+	if !ok {
+		return fmt.Errorf("%w: route.rule_set must be an array", core.ErrInvalidRawConfig)
+	}
+	for _, item := range rsList {
+		if err := validateRawSingboxRuleSet(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateRawSingboxRuleSet(item any) error {
+	m, ok := item.(map[string]any)
+	if !ok || m == nil {
+		return fmt.Errorf("%w: route.rule_set entries must be JSON objects", core.ErrInvalidRawConfig)
+	}
+	typ := strings.ToLower(strings.TrimSpace(strVal(m["type"])))
+	switch typ {
+	case "local":
+		rawPath, ok := m["path"].(string)
+		if !ok || strings.TrimSpace(rawPath) == "" {
+			return fmt.Errorf("%w: local route.rule_set requires a non-empty path", core.ErrInvalidRawConfig)
+		}
+		return core.ValidateCoreLogFilePath(rawPath, "route.rule_set.path", core.ErrInvalidRawConfig)
+	case "remote":
+		rawURL, ok := m["url"].(string)
+		if !ok || strings.TrimSpace(rawURL) == "" {
+			return fmt.Errorf("%w: remote route.rule_set requires a non-empty url", core.ErrInvalidRawConfig)
+		}
+		if _, err := upstream.ValidateProbeURL(rawURL, upstream.ValidateOptions{}); err != nil {
+			return fmt.Errorf("%w: invalid route.rule_set.url: %w", core.ErrInvalidRawConfig, err)
+		}
+		return nil
+	case "inline":
+		return nil
+	default:
+		return fmt.Errorf("%w: unsupported route.rule_set type %q", core.ErrInvalidRawConfig, typ)
+	}
 }
 
 // Render builds sing-box wire configuration in managed, template, or raw mode with redaction and hashes.

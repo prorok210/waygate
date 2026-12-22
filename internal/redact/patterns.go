@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 )
 
 var (
@@ -21,6 +22,8 @@ var (
 
 	// Waygate subscription bearer token embedded in /sub/<token> path.
 	reSubTokenPath = regexp.MustCompile(`(/sub/)[A-Za-z0-9_-]{16,128}`)
+
+	customSubPrefixMatcher atomic.Pointer[subPrefixMatcher]
 
 	// Versioned encrypted envelopes (v2:<kid>:<b64> and v1:<b64>).
 	// Requires >= 8 base64/base64url characters immediately after colon so prose like "v1: ready" is never redacted.
@@ -68,6 +71,40 @@ var httpAuthSchemes = []string{
 	"vapid",
 }
 
+type subPrefixMatcher struct {
+	prefix string
+	re     *regexp.Regexp
+}
+
+// SetSubPrefix dynamically registers a custom subscription URL prefix so tokens embedded
+// in "/<prefix>/<token>" paths are redacted alongside the default "/sub/" prefix.
+// It is safe for concurrent use and performs zero allocations when unchanged.
+func SetSubPrefix(prefix string) {
+	norm := strings.Trim(strings.TrimSpace(prefix), "/")
+	if norm == "" || strings.EqualFold(norm, "sub") {
+		if customSubPrefixMatcher.Load() != nil {
+			customSubPrefixMatcher.Store(nil)
+		}
+		return
+	}
+	if cur := customSubPrefixMatcher.Load(); cur != nil && cur.prefix == norm {
+		return
+	}
+	re, err := regexp.Compile(`(?i)(/` + regexp.QuoteMeta(norm) + `/)[A-Za-z0-9_-]{16,128}`)
+	if err != nil {
+		return
+	}
+	customSubPrefixMatcher.Store(&subPrefixMatcher{prefix: norm, re: re})
+}
+
+// CurrentSubPrefix returns the currently registered custom subscription prefix, if any.
+func CurrentSubPrefix() string {
+	if cur := customSubPrefixMatcher.Load(); cur != nil {
+		return cur.prefix
+	}
+	return ""
+}
+
 func applySurgicalMasks(raw, marker string) string {
 	out := raw
 	out = rePEMBlock.ReplaceAllString(out, marker)
@@ -78,6 +115,9 @@ func applySurgicalMasks(raw, marker string) string {
 	out = reTelegramBotToken.ReplaceAllString(out, "/bot"+marker)
 	out = reJoinToken.ReplaceAllString(out, marker)
 	out = reSubTokenPath.ReplaceAllString(out, "${1}"+marker)
+	if m := customSubPrefixMatcher.Load(); m != nil {
+		out = m.re.ReplaceAllString(out, "${1}"+marker)
+	}
 	out = reEncryptedV2.ReplaceAllString(out, "${1}"+marker)
 	out = reEncryptedV1.ReplaceAllString(out, "${1}"+marker)
 	out = reArgon2Hash.ReplaceAllString(out, marker)
@@ -348,6 +388,9 @@ func matchesSecretRaw(val string) bool {
 		if re.MatchString(trimmed) {
 			return true
 		}
+	}
+	if m := customSubPrefixMatcher.Load(); m != nil && m.re.MatchString(trimmed) {
+		return true
 	}
 	lower := strings.ToLower(trimmed)
 	for _, sub := range []string{"-----begin ", "-----end ", "private key", "private_key", "privatekey", "presharedkey", "preshared_key", "cookie:", "set-cookie:", `"clients":`} {

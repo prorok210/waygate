@@ -603,6 +603,54 @@ func (s *Server) checkLoginBackoff(w http.ResponseWriter, ipBucket, username str
 	return true
 }
 
+const (
+	maxLoginGlobalTrackedUsers = 4096
+	maxLoginGlobalIPsPerUser   = 64
+)
+
+func (s *Server) markLoginGlobalFailureIP(normUser, ipBucket string) bool {
+	if normUser == "" {
+		return false
+	}
+	bucket := strings.TrimSpace(ipBucket)
+	if bucket == "" {
+		bucket = "unknown"
+	}
+	s.loginGlobalIPsMu.Lock()
+	defer s.loginGlobalIPsMu.Unlock()
+	if s.loginGlobalIPs == nil {
+		s.loginGlobalIPs = make(map[string]map[string]struct{})
+	}
+	ips, ok := s.loginGlobalIPs[normUser]
+	if !ok {
+		if len(s.loginGlobalIPs) >= maxLoginGlobalTrackedUsers {
+			for k := range s.loginGlobalIPs {
+				delete(s.loginGlobalIPs, k)
+				break
+			}
+		}
+		ips = make(map[string]struct{})
+		s.loginGlobalIPs[normUser] = ips
+	}
+	if _, seen := ips[bucket]; seen {
+		return false
+	}
+	if len(ips) >= maxLoginGlobalIPsPerUser {
+		return false
+	}
+	ips[bucket] = struct{}{}
+	return true
+}
+
+func (s *Server) clearLoginGlobalFailureIPs(normUser string) {
+	if normUser == "" {
+		return
+	}
+	s.loginGlobalIPsMu.Lock()
+	delete(s.loginGlobalIPs, normUser)
+	s.loginGlobalIPsMu.Unlock()
+}
+
 func (s *Server) recordLoginBackoffFailure(ipBucket, username string) {
 	normUser := strings.ToLower(strings.TrimSpace(username))
 	if normUser == "" {
@@ -611,7 +659,7 @@ func (s *Server) recordLoginBackoffFailure(ipBucket, username string) {
 	if s.loginBackoff != nil {
 		s.loginBackoff.RecordFailure(loginBackoffPairKey(ipBucket, normUser))
 	}
-	if s.loginGlobalBackoff != nil {
+	if s.loginGlobalBackoff != nil && s.markLoginGlobalFailureIP(normUser, ipBucket) {
 		s.loginGlobalBackoff.RecordFailure(normUser)
 	}
 }
@@ -627,6 +675,7 @@ func (s *Server) resetLoginBackoff(ipBucket, username string) {
 	if s.loginGlobalBackoff != nil {
 		s.loginGlobalBackoff.Reset(normUser)
 	}
+	s.clearLoginGlobalFailureIPs(normUser)
 }
 
 const (
@@ -754,6 +803,30 @@ func (s *Server) checkProbeAgentRateLimit(w http.ResponseWriter, adminID int64) 
 	key := "admin:" + strconv.FormatInt(adminID, 10)
 	if allowed, retryAfter := s.probeAgentLimiter.Allow(key); !allowed {
 		writeRateLimitError(w, retryAfter, "too many agent probe requests")
+		return false
+	}
+	return true
+}
+
+func (s *Server) checkMirrorOpRateLimit(w http.ResponseWriter, adminID int64) bool {
+	return s.checkPerAdminLimiter(w, s.mirrorOpLimiter, adminID, "too many mirror requests")
+}
+
+func (s *Server) checkGatewayProbeRateLimit(w http.ResponseWriter, adminID int64) bool {
+	return s.checkPerAdminLimiter(w, s.gatewayProbeLimiter, adminID, "too many gateway probe requests")
+}
+
+func (s *Server) checkProviderZonesRateLimit(w http.ResponseWriter, adminID int64) bool {
+	return s.checkPerAdminLimiter(w, s.providerZonesLimiter, adminID, "too many provider zone requests")
+}
+
+func (s *Server) checkPerAdminLimiter(w http.ResponseWriter, rl *auth.RateLimiter, adminID int64, msg string) bool {
+	if rl == nil {
+		return true
+	}
+	key := "admin:" + strconv.FormatInt(adminID, 10)
+	if allowed, retryAfter := rl.Allow(key); !allowed {
+		writeRateLimitError(w, retryAfter, msg)
 		return false
 	}
 	return true

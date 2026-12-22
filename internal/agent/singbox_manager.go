@@ -360,10 +360,24 @@ func (m *SingboxManager) buildGenericHooks(readinessCheck func(context.Context) 
 		AllowGracefulReload:  true,
 		EnsureDirsOnApply:    true,
 		ValidateBytes: func(raw []byte) (string, error) {
-			return validateCoreJSONBytes(raw, ErrInvalidSingboxConfig)
+			hash, err := validateCoreJSONBytes(raw, ErrInvalidSingboxConfig)
+			if err != nil {
+				return "", err
+			}
+			if err := verifySingboxMasqueradeConfig(raw); err != nil {
+				return "", fmt.Errorf("%w: %w", ErrInvalidSingboxConfig, err)
+			}
+			return hash, nil
 		},
 		ValidateApply: func(raw []byte, expectedHash string) (string, error) {
-			return validateCoreApplyJSONAndHash(raw, expectedHash, ErrInvalidSingboxConfig)
+			hash, err := validateCoreApplyJSONAndHash(raw, expectedHash, ErrInvalidSingboxConfig)
+			if err != nil {
+				return "", err
+			}
+			if err := verifySingboxMasqueradeConfig(raw); err != nil {
+				return "", fmt.Errorf("%w: %w", ErrInvalidSingboxConfig, err)
+			}
+			return hash, nil
 		},
 		ParseInbounds:  parseSingboxConfigMetadata,
 		FormatTestErr:  m.enrichConfigCheckError,

@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,7 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/notify"
 	"github.com/prorok210/waygate/internal/pki"
+	"github.com/prorok210/waygate/internal/redact"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/service/chains"
 	"github.com/prorok210/waygate/internal/service/cluster"
@@ -518,6 +520,12 @@ func (a *App) initCoreStorage() error {
 		return fmt.Errorf("waygated: open store: %w", err)
 	}
 
+	if !a.cfg.Crypto.StrictV2 && !strictV2ExplicitlyDisabled(os.LookupEnv) {
+		migCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		autoMigrateLegacyV1AndEnforceStrictV2(migCtx, st, box, a.logger)
+		cancel()
+	}
+
 	authMgr, err := auth.NewManager(auth.ManagerConfig{
 		Store:      st,
 		Cipher:     box,
@@ -585,11 +593,68 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 	return nil
 }
 
+func strictV2ExplicitlyDisabled(lookupEnv func(string) (string, bool)) bool {
+	if lookupEnv == nil {
+		return false
+	}
+	raw, ok := lookupEnv("WAYGATE_CRYPTO_STRICT_V2")
+	if !ok || strings.TrimSpace(raw) == "" {
+		return false
+	}
+	val, err := strconv.ParseBool(strings.TrimSpace(raw))
+	return err == nil && !val
+}
+
+func autoMigrateLegacyV1AndEnforceStrictV2(ctx context.Context, st *store.Store, box *crypto.Box, logger *slog.Logger) {
+	if st == nil || box == nil || box.StrictV2() {
+		return
+	}
+	dryReport, err := st.RotateEncryptionKey(ctx, box, box, store.RotateKeyOptions{DryRun: true})
+	if err != nil {
+		if logger != nil {
+			logger.Warn("legacy v1 encryption scan failed; strict_v2 remains disabled",
+				"error", redact.MaskDiagnostic(err.Error(), redact.DefaultMaxRunes),
+			)
+		}
+		return
+	}
+	if dryReport.LegacyV1Remaining > 0 {
+		rotReport, rotErr := st.RotateEncryptionKey(ctx, box, box, store.RotateKeyOptions{DryRun: false})
+		if rotErr != nil {
+			if logger != nil {
+				logger.Warn("legacy v1 to v2 auto-migration failed; strict_v2 remains disabled",
+					"error", redact.MaskDiagnostic(rotErr.Error(), redact.DefaultMaxRunes),
+				)
+			}
+			return
+		}
+		verifyReport, verifyErr := st.RotateEncryptionKey(ctx, box, box, store.RotateKeyOptions{DryRun: true})
+		if verifyErr != nil || verifyReport.LegacyV1Remaining > 0 {
+			remaining := -1
+			if verifyReport != nil {
+				remaining = verifyReport.LegacyV1Remaining
+			}
+			if logger != nil {
+				logger.Warn("legacy v1 rows remain after auto-migration; strict_v2 remains disabled", "remaining", remaining)
+			}
+			return
+		}
+		if logger != nil {
+			logger.Info("auto-migrated legacy encrypted rows to v2", "rotated", rotReport.TotalRotated)
+		}
+	}
+	box.SetStrictV2(true)
+	if logger != nil {
+		logger.Info("crypto strict_v2 enforced automatically (0 legacy v1 rows remain)")
+	}
+}
+
 func (a *App) initSettingsAndTelegram(o *appOptions) error {
 	subPrefix := strings.TrimSpace(a.cfg.SubPrefix)
 	if subPrefix == "" {
 		subPrefix = "sub"
 	}
+	redact.SetSubPrefix(subPrefix)
 	templateHTML, err := a.cfg.LoadSubPageTemplate()
 	if err != nil {
 		return fmt.Errorf("waygated: load sub_page_template_file: %w", err)

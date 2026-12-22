@@ -93,6 +93,17 @@ func NewBox(key []byte) (*Box, error) {
 	return NewBoxWithKeyring(key)
 }
 
+// NewBoxStrict constructs an AES-256-GCM Box with strict_v2 enabled so legacy v1/raw
+// ciphertexts are rejected fail-closed from initialization.
+func NewBoxStrict(primaryKey []byte, previousKeys ...[]byte) (*Box, error) {
+	box, err := NewBoxWithKeyring(primaryKey, previousKeys...)
+	if err != nil {
+		return nil, err
+	}
+	box.SetStrictV2(true)
+	return box, nil
+}
+
 // NewBoxWithKeyring constructs an AES-256-GCM Box that encrypts with primaryKey
 // and can transparently decrypt ciphertexts sealed under primaryKey or any key
 // in previousKeys (supporting zero-downtime key rotation and v1->v2 upgrades).
@@ -525,6 +536,16 @@ type v2StringCipher interface {
 // IsEncryptedString reports whether raw carries a known Waygate string envelope prefix ("v1:" or "v2:").
 func IsEncryptedString(raw string) bool {
 	return strings.HasPrefix(raw, Version2Prefix) || strings.HasPrefix(raw, VersionPrefix)
+}
+
+// IsLegacyV1String reports whether raw uses the legacy "v1:" string envelope prefix.
+func IsLegacyV1String(raw string) bool {
+	return strings.HasPrefix(raw, VersionPrefix)
+}
+
+// IsLegacyRawBytes reports whether non-empty ciphertext lacks the "WGV2:" envelope prefix.
+func IsLegacyRawBytes(ciphertext []byte) bool {
+	return len(ciphertext) > 0 && !bytes.HasPrefix(ciphertext, []byte(BytesV2Prefix))
 }
 
 // EncryptField seals plaintext with mandatory row-bound AAD into the v2 envelope when c supports it,

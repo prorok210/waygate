@@ -706,7 +706,7 @@ func (s *Server) executeLockedNodePatch(
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return lockedNodePatchResult{}, false
 	}
-	if req.ConfigMode != nil && !s.enforceRawConfigPolicy(w, ac, node.ConfigMode, true) {
+	if !s.enforceRawConfigPolicy(w, ac, prevNode.ConfigMode, true) || !s.enforceRawConfigPolicy(w, ac, node.ConfigMode, true) {
 		return lockedNodePatchResult{}, false
 	}
 	privKey, keyOK := s.resolvePatchRealityKey(w, node, req)

@@ -382,6 +382,10 @@ func (s *Server) routeNodeConfigReset(w http.ResponseWriter, r *http.Request) {
 		writeServiceUnavailable(w, "node controller is not configured")
 		return
 	}
+	currentMode := s.resolveTargetConfigMode(r.Context(), id, nil)
+	if !s.enforceRawConfigPolicy(w, ac, currentMode, true) {
+		return
+	}
 
 	var req nodeConfigResetRequest
 	if err := decodeStrictJSON(w, r, &req, true); err != nil {
