@@ -508,11 +508,11 @@ func (m *MirrorManager) CreateMirror(ctx context.Context, in CreateMirrorInput) 
 		return nil, err
 	}
 
-	model, err := m.prepareNewMirrorModel(node.ID, domain, listenMode, listenPort, tlsMode, dnsProviderKind, in)
+	model, sealKey, err := m.prepareNewMirrorModel(node.ID, domain, listenMode, listenPort, tlsMode, dnsProviderKind, in)
 	if err != nil {
 		return nil, err
 	}
-	created, err := m.store.CreateMirror(ctx, model)
+	created, err := m.store.CreateMirrorWithSeal(ctx, model, sealKey)
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			return nil, fmt.Errorf("%w: %w", ErrMirrorConflict, err)
@@ -546,10 +546,10 @@ func (m *MirrorManager) prepareNewMirrorModel(
 	listenPort int,
 	tlsMode, dnsProviderKind string,
 	in CreateMirrorInput,
-) (*store.SubscriptionMirror, error) {
+) (*store.SubscriptionMirror, func(int64) ([]byte, error), error) {
 	zoneID, zoneName, err := validateMirrorZoneBinding(domain, in.DNSZoneID, in.DNSZoneName)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	enabled := true
 	if in.Enabled != nil {
@@ -579,33 +579,39 @@ func (m *MirrorManager) prepareNewMirrorModel(
 	if tlsMode == store.MirrorTLSModeCustomPEM {
 		certInfo, err := validateMirrorCertAndKey(domain, in.CertPEM, in.KeyPEM, m.clock())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		encKey, err := certs.SealPrivateKey(m.box, []byte(in.KeyPEM), mirrorKeyAAD)
-		if err != nil {
-			return nil, fmt.Errorf("encrypt mirror key: %w", err)
+		if m.box == nil {
+			return nil, nil, fmt.Errorf("encrypt mirror key: %w", certs.ErrInvalidConfig)
+		}
+		keyBytes := []byte(in.KeyPEM)
+		sealKey := func(mirrorID int64) ([]byte, error) {
+			enc, sealErr := certs.SealPrivateKeyV2(m.box, keyBytes, store.AADMirrorKeyPEM(mirrorID))
+			if sealErr != nil {
+				return nil, fmt.Errorf("encrypt mirror key: %w", sealErr)
+			}
+			return enc, nil
 		}
 		model.CertPEM = certInfo.CertPEM
-		model.KeyPEMEnc = encKey
 		model.CertNotAfter = &certInfo.NotAfter
 		model.CertIssuer = certInfo.Issuer
 		model.CertFingerprint = certInfo.Fingerprint
-		return model, nil
+		return model, sealKey, nil
 	}
 
 	if m.acme == nil {
-		return nil, fmt.Errorf("%w: ACME manager is not configured", ErrMirrorInvalid)
+		return nil, nil, fmt.Errorf("%w: ACME manager is not configured", ErrMirrorInvalid)
 	}
 	acmeProvider := strings.ToLower(strings.TrimSpace(in.ACMEProvider))
 	if acmeProvider == "" {
 		acmeProvider = certs.ProviderLetsEncrypt
 	}
 	if _, err := certs.DirectoryURLForProvider(acmeProvider); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrMirrorInvalid, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrMirrorInvalid, err)
 	}
 	model.ACMEProvider = acmeProvider
 	model.ACMEEmail = strings.ToLower(strings.TrimSpace(in.ACMEEmail))
-	return model, nil
+	return model, nil, nil
 }
 
 // UpdateMirror updates mirror attributes/credentials, schedules asynchronous provisioning/reconciliation
@@ -833,7 +839,7 @@ func (m *MirrorManager) patchMirrorCertAndKey(
 	if err != nil {
 		return err
 	}
-	encKey, err := certs.SealPrivateKey(m.box, []byte(*in.KeyPEM), mirrorKeyAAD)
+	encKey, err := certs.SealPrivateKeyV2(m.box, []byte(*in.KeyPEM), store.AADMirrorKeyPEM(target.ID))
 	if err != nil {
 		return fmt.Errorf("encrypt mirror key: %w", err)
 	}
@@ -869,7 +875,7 @@ func (m *MirrorManager) preserveExistingMirrorCert(
 	if target.CertPEM == "" {
 		return fmt.Errorf("%w: cert_pem and key_pem are required for custom_pem mode", ErrMirrorInvalid)
 	}
-	plainKey, derr := m.box.DecryptWithAAD(target.KeyPEMEnc, []byte(mirrorKeyAAD))
+	plainKey, derr := m.box.DecryptBytesV2(target.KeyPEMEnc, store.AADMirrorKeyPEM(target.ID), mirrorKeyAAD)
 	if derr != nil {
 		return fmt.Errorf("decrypt existing mirror key: %w", derr)
 	}
@@ -1174,7 +1180,7 @@ func (m *MirrorManager) buildNodeSyncRequest(node *store.Node, mirrors []store.S
 		if !mir.Enabled || strings.TrimSpace(mir.CertPEM) == "" || len(mir.KeyPEMEnc) == 0 {
 			continue
 		}
-		keyBytes, err := m.box.DecryptWithAAD(mir.KeyPEMEnc, []byte(mirrorKeyAAD))
+		keyBytes, err := m.box.DecryptBytesV2(mir.KeyPEMEnc, store.AADMirrorKeyPEM(mir.ID), mirrorKeyAAD)
 		if err != nil {
 			return nil, fmt.Errorf("decrypt mirror %d key: %w", mir.ID, err)
 		}

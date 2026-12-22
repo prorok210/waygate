@@ -7,15 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
+	"github.com/prorok210/waygate/internal/redact"
 	"github.com/prorok210/waygate/internal/store"
-	clustersync "github.com/prorok210/waygate/internal/sync"
 )
 
 const (
@@ -23,62 +22,6 @@ const (
 	maxNodeProviderMetaKeyLen   = 64
 	maxNodeProviderMetaValRunes = 512
 )
-
-var metaKeyNormalizer = strings.NewReplacer("_", "", "-", "", ".", "")
-
-var forbiddenMetaKeyFragments = []string{
-	"apitoken",
-	"token",
-	"secret",
-	"password",
-	"passwd",
-	"privatekey",
-	"privkey",
-	"apikey",
-	"accesskey",
-	"secretkey",
-	"credential",
-	"passphrase",
-	"bearer",
-	"authorization",
-	"cookie",
-	"totp",
-	"recovery",
-	"preshared",
-	"seed",
-}
-
-var forbiddenMetaValuePrefixes = []string{
-	"bearer ",
-	"basic ",
-	"$argon2id$",
-	"$argon2i$",
-	"v1:",
-	"otpauth://",
-	"vless://",
-	"vmess://",
-	"trojan://",
-	"ss://",
-	"socks://",
-	"socks5://",
-	"socks5h://",
-}
-
-var forbiddenMetaValueSubstrings = []string{
-	"-----begin ",
-	"privatekey",
-	"presharedkey",
-	"bearer ",
-	"basic ",
-	"api_key=",
-	"apikey=",
-	"access_key=",
-	"accesskey=",
-	"secret=",
-	"token=",
-	"password=",
-	"auth=",
-}
 
 func validateAndMarshalProviderMeta(raw map[string]string, field string) (string, error) {
 	if len(raw) == 0 {
@@ -126,44 +69,11 @@ func hasStrictControlChars(s string) bool {
 }
 
 func isForbiddenMetaKey(key string) bool {
-	norm := metaKeyNormalizer.Replace(strings.ToLower(strings.TrimSpace(key)))
-	for _, frag := range forbiddenMetaKeyFragments {
-		if strings.Contains(norm, frag) {
-			return true
-		}
-	}
-	return false
+	return redact.IsForbiddenMetaKey(key)
 }
 
 func isForbiddenMetaValue(val string) bool {
-	if matchesForbiddenMetaValue(val) {
-		return true
-	}
-	if unescaped, err := url.QueryUnescape(val); err == nil && unescaped != val && matchesForbiddenMetaValue(unescaped) {
-		return true
-	}
-	if unescaped, err := url.PathUnescape(val); err == nil && unescaped != val && matchesForbiddenMetaValue(unescaped) {
-		return true
-	}
-	return false
-}
-
-func matchesForbiddenMetaValue(val string) bool {
-	lower := strings.ToLower(strings.TrimSpace(val))
-	if lower == "" {
-		return false
-	}
-	for _, pfx := range forbiddenMetaValuePrefixes {
-		if strings.HasPrefix(lower, pfx) {
-			return true
-		}
-	}
-	for _, sub := range forbiddenMetaValueSubstrings {
-		if strings.Contains(lower, sub) {
-			return true
-		}
-	}
-	return clustersync.ContainsAuthorizationHeader(lower) || clustersync.ContainsURLUserinfo(lower)
+	return redact.ContainsSecret(val)
 }
 
 func (s *Server) validateNodeProviderBindings(ctx context.Context, n *store.Node) error {

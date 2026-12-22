@@ -87,10 +87,22 @@ func extractRegisteredAPIV1Paths(t *testing.T) map[string]struct{} {
 				return true
 			}
 			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "HandleFunc" {
+			if !ok {
 				return true
 			}
-			lit, ok := call.Args[0].(*ast.BasicLit)
+			var patternArg ast.Expr
+			switch sel.Sel.Name {
+			case "HandleFunc":
+				patternArg = call.Args[0]
+			case "handleRoute":
+				if len(call.Args) < 4 {
+					return true
+				}
+				patternArg = call.Args[1]
+			default:
+				return true
+			}
+			lit, ok := patternArg.(*ast.BasicLit)
 			if !ok || lit.Kind != token.STRING {
 				return true
 			}
@@ -138,6 +150,7 @@ func TestOpenAPISpecValidAndRouteParity(t *testing.T) {
 						strings.HasPrefix(tmplPath, "/api/v1/auth/totp") ||
 						tmplPath == "/api/v1/auth/change-password" ||
 						tmplPath == "/api/v1/admins" ||
+						tmplPath == "/api/v1/admins/{id}" ||
 						tmplPath == "/api/v1/admins/{id}/reset-password" {
 						extra["Content-Type"] = "text/plain"
 						body = "probe"
@@ -376,6 +389,7 @@ func TestOpenAPISecurityRequirements(t *testing.T) {
 	requireSchemes("/api/v1/nodes/{id}/core/install/status", http.MethodGet, "sessionCookie")
 	requireSchemes("/api/v1/system/database", http.MethodGet, "sessionCookie")
 	requireSchemes("/api/v1/auth/step-up", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/admins/{id}", http.MethodPatch, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/config/reveal-secrets", http.MethodPost, "sessionCookie", "csrfHeader")
 
 	readyItem := doc.Paths.Find("/api/v1/ready")
@@ -1504,10 +1518,23 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 	createAdmRec := h.do(env, http.MethodPost, "/api/v1/admins", map[string]any{
 		"username": "contract-operator",
 		"password": "Op!" + tok1,
+		"role":     auth.RoleOperator,
 	}, sess, http.StatusCreated)
 	var createdAdm AdminDTO
 	require.NoError(t, json.Unmarshal(createAdmRec.Body.Bytes(), &createdAdm))
+	assert.Equal(t, auth.RoleOperator, createdAdm.Role)
 	aidStr := strconv.FormatInt(createdAdm.ID, 10)
+
+	// PATCH /api/v1/admins/{id} (role change + last-owner guard)
+	patchRoleRec := h.do(env, http.MethodPatch, "/api/v1/admins/"+aidStr, map[string]any{
+		"role": auth.RoleViewer,
+	}, sess, http.StatusOK)
+	var patchedAdm AdminDTO
+	require.NoError(t, json.Unmarshal(patchRoleRec.Body.Bytes(), &patchedAdm))
+	assert.Equal(t, auth.RoleViewer, patchedAdm.Role)
+	h.do(env, http.MethodPatch, "/api/v1/admins/"+strconv.FormatInt(admList.Items[0].ID, 10), map[string]any{
+		"role": auth.RoleOperator,
+	}, sess, http.StatusConflict)
 
 	// POST /api/v1/admins/{id}/reset-password
 	h.do(env, http.MethodPost, "/api/v1/admins/"+aidStr+"/reset-password", map[string]any{
@@ -1995,6 +2022,7 @@ var sseEventOpenAPISchemas = map[string]string{
 	SSEEventMirrorsUpdated:      "SSEMirrorsUpdatedEvent",
 	SSEEventNodeTLSCertsUpdated: "SSENodeTLSCertsUpdatedEvent",
 	SSEEventClusterPending:      "SSEClusterPendingEvent",
+	SSEEventSessionExpired:      "SSESessionExpiredEvent",
 }
 
 func validateOpenAPISchemaJSON(t *testing.T, doc *openapi3.T, schemaName string, rawJSON []byte) {
@@ -2201,11 +2229,13 @@ func TestOpenAPISSEEventPayloadsMatchSchemas(t *testing.T) {
 	assertLiveFrameMatchesOpenAPI(SSEEventNodeStatus)
 	assertLiveFrameMatchesOpenAPI(SSEEventClusterPending)
 
-	// 4. mirrors.updated and node_tls_certs.updated SSE payloads match OpenAPI schemas.
+	// 4. mirrors.updated, node_tls_certs.updated, and session_expired SSE payloads match OpenAPI schemas.
 	env.srv.sseHub.PublishMirrorsUpdated(1700000000)
 	assertLiveFrameMatchesOpenAPI(SSEEventMirrorsUpdated)
 	env.srv.sseHub.PublishNodeTLSCertsUpdated(created.ID, 1700000000)
 	assertLiveFrameMatchesOpenAPI(SSEEventNodeTLSCertsUpdated)
+	env.srv.sseHub.DisconnectAdmin(env.adminID, "role_changed")
+	assertLiveFrameMatchesOpenAPI(SSEEventSessionExpired)
 
 	// 4. Negative sanity check: ensure VisitJSON actively rejects missing required fields and invalid date-time formats.
 	tickSchema := doc.Components.Schemas["SSEMetricTickEvent"].Value

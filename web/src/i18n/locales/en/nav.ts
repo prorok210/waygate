@@ -39,6 +39,9 @@ export const navEn = {
   logout: 'Sign Out',
   twoFaOn: '2FA',
   twoFaOff: '2FA Off',
+  viewerBannerTitle: 'Read-only viewer session',
+  viewerBannerDescription:
+    'Changes, secret reveals, and administrator management are restricted for this role.',
   adminMenuFor: 'Admin menu for {{username}}',
   notifications: 'Notifications',
   notificationsTrigger: 'Notifications: {{count}} active',

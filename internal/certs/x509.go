@@ -166,7 +166,7 @@ func VerifyTLSConnection(
 	return errors.New("server TLS certificate matches neither system CAs nor pinned mirror certificate")
 }
 
-// SealPrivateKey encrypts plaintext keyPEM bytes with box and AAD, then zeroes keyPEM in place.
+// SealPrivateKey encrypts plaintext keyPEM bytes with box and legacy AAD, then zeroes keyPEM in place.
 func SealPrivateKey(box *crypto.Box, keyPEM []byte, aad string) ([]byte, error) {
 	defer crypto.SecureZero(keyPEM)
 	if box == nil {
@@ -181,6 +181,24 @@ func SealPrivateKey(box *crypto.Box, keyPEM []byte, aad string) ([]byte, error) 
 	normalized[len(trimmed)] = '\n'
 	defer crypto.SecureZero(normalized)
 	return box.EncryptWithAAD(normalized, []byte(aad))
+}
+
+// SealPrivateKeyV2 encrypts plaintext keyPEM bytes into a WGV2:<kid> envelope with mandatory row-bound AAD,
+// then zeroes keyPEM in place.
+func SealPrivateKeyV2(box *crypto.Box, keyPEM []byte, aad string) ([]byte, error) {
+	defer crypto.SecureZero(keyPEM)
+	if box == nil {
+		return nil, fmt.Errorf("%w: crypto box is required", ErrInvalidConfig)
+	}
+	trimmed := bytes.TrimSpace(keyPEM)
+	if len(trimmed) == 0 {
+		return nil, fmt.Errorf("%w: empty private key PEM", ErrInvalidCert)
+	}
+	normalized := make([]byte, len(trimmed)+1)
+	copy(normalized, trimmed)
+	normalized[len(trimmed)] = '\n'
+	defer crypto.SecureZero(normalized)
+	return box.EncryptBytesV2(normalized, aad)
 }
 
 // SanitizeText strips control characters/newlines and caps length to maxRunes for safe logging/persistence.

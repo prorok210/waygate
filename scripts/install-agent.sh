@@ -392,9 +392,12 @@ run_non_root_join() {
   data_dir="$4"
   node_name="$5"
 
-  export WAYGATE_JOIN_TOKEN
+  join_token="$WAYGATE_JOIN_TOKEN"
+  unset WAYGATE_JOIN_TOKEN
+
   set -- "$INSTALL_BIN" join \
     --server "$server_url" \
+    --token-stdin \
     --ca-sha256 "$ca_sha256" \
     --config-dir "$config_dir" \
     --data-dir "$data_dir"
@@ -404,15 +407,15 @@ run_non_root_join() {
 
   join_rc=0
   if command -v runuser >/dev/null 2>&1; then
-    runuser -u "$AGENT_USER" -- "$@" || join_rc=$?
+    printf '%s\n' "$join_token" | runuser -u "$AGENT_USER" -- "$@" || join_rc=$?
   elif command -v su >/dev/null 2>&1; then
     # shellcheck disable=SC2016 # Intentionally expanded by the target /bin/sh, not the caller.
-    su -s /bin/sh "$AGENT_USER" -c 'if [ "${1:-}" = "--" ]; then shift; fi; exec "$@"' sh -- "$@" || join_rc=$?
+    printf '%s\n' "$join_token" | su -s /bin/sh "$AGENT_USER" -c 'if [ "${1:-}" = "--" ]; then shift; fi; exec "$@"' sh -- "$@" || join_rc=$?
   else
-    unset WAYGATE_JOIN_TOKEN
+    join_token=""
     fail "neither runuser nor su found to run join as $AGENT_USER"
   fi
-  unset WAYGATE_JOIN_TOKEN
+  join_token=""
 
   if [ "$join_rc" -ne 0 ]; then
     fail "waygate-agent join failed (exit $join_rc)"

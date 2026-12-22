@@ -46,7 +46,8 @@ type NodeTLSCert struct {
 	UpdatedAt         time.Time
 }
 
-// EncryptNodeTLSKey encrypts a PEM-encoded private key with AES-256-GCM bound to node_tls_certs AAD.
+// EncryptNodeTLSKey encrypts a PEM-encoded private key with AES-256-GCM bound to legacy node_tls_certs AAD.
+// Prefer EncryptNodeTLSKeyForRow whenever the row ID is known.
 func EncryptNodeTLSKey(box *crypto.Box, keyPEM []byte) ([]byte, error) {
 	if box == nil {
 		return nil, fmt.Errorf("%w: encryption box is required", ErrInvalidInput)
@@ -61,7 +62,25 @@ func EncryptNodeTLSKey(box *crypto.Box, keyPEM []byte) ([]byte, error) {
 	return sealed, nil
 }
 
-// DecryptNodeTLSKey decrypts an AES-256-GCM sealed PEM private key stored in node_tls_certs.
+// EncryptNodeTLSKeyForRow encrypts a PEM-encoded private key into a WGV2:<kid> envelope bound to certID.
+func EncryptNodeTLSKeyForRow(box *crypto.Box, certID int64, keyPEM []byte) ([]byte, error) {
+	if box == nil {
+		return nil, fmt.Errorf("%w: encryption box is required", ErrInvalidInput)
+	}
+	if certID <= 0 {
+		return nil, fmt.Errorf("%w: positive cert id is required", ErrInvalidInput)
+	}
+	if len(keyPEM) == 0 {
+		return nil, fmt.Errorf("%w: private key PEM must not be empty", ErrInvalidInput)
+	}
+	sealed, err := box.EncryptBytesV2(keyPEM, AADNodeTLSCertKeyPEM(certID))
+	if err != nil {
+		return nil, fmt.Errorf("encrypt node tls key: %w", err)
+	}
+	return sealed, nil
+}
+
+// DecryptNodeTLSKey decrypts a legacy AES-256-GCM sealed PEM private key stored in node_tls_certs.
 func DecryptNodeTLSKey(box *crypto.Box, keyPEMEnc []byte) ([]byte, error) {
 	if box == nil {
 		return nil, fmt.Errorf("%w: encryption box is required", ErrInvalidInput)
@@ -70,6 +89,24 @@ func DecryptNodeTLSKey(box *crypto.Box, keyPEMEnc []byte) ([]byte, error) {
 		return nil, fmt.Errorf("%w: encrypted private key is empty", ErrInvalidInput)
 	}
 	plain, err := box.DecryptWithAAD(keyPEMEnc, []byte(nodeTLSKeyAAD))
+	if err != nil {
+		return nil, fmt.Errorf("decrypt node tls key: %w", err)
+	}
+	return plain, nil
+}
+
+// DecryptNodeTLSKeyForRow decrypts a WGV2 (row-bound) or legacy raw sealed PEM private key in node_tls_certs.
+func DecryptNodeTLSKeyForRow(box *crypto.Box, certID int64, keyPEMEnc []byte) ([]byte, error) {
+	if box == nil {
+		return nil, fmt.Errorf("%w: encryption box is required", ErrInvalidInput)
+	}
+	if len(keyPEMEnc) == 0 {
+		return nil, fmt.Errorf("%w: encrypted private key is empty", ErrInvalidInput)
+	}
+	if certID <= 0 {
+		return DecryptNodeTLSKey(box, keyPEMEnc)
+	}
+	plain, err := box.DecryptBytesV2(keyPEMEnc, AADNodeTLSCertKeyPEM(certID), LegacyNodeTLSKeyAAD)
 	if err != nil {
 		return nil, fmt.Errorf("decrypt node tls key: %w", err)
 	}

@@ -31,6 +31,8 @@ var (
 	ErrInvalidInput = errors.New("store: invalid input")
 	// ErrLastAdmin is returned when attempting to delete the sole remaining admin account.
 	ErrLastAdmin = errors.New("store: cannot delete last admin")
+	// ErrLastOwner is returned when attempting to delete or demote the sole remaining owner account.
+	ErrLastOwner = errors.New("store: cannot remove or demote last owner")
 	// ErrSchemaOutOfDate is returned when AutoMigrate is false and pending migrations exist.
 	ErrSchemaOutOfDate = errors.New("store: database schema is out of date; run 'waygated migrate'")
 )

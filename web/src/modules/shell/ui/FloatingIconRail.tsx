@@ -1,16 +1,18 @@
 import { Fragment, useCallback, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
+import type { AdminRole } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
 import { PanelLeft } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSidebarExpanded } from '../hooks/useSidebarExpanded';
-import { MAIN_NAV_GROUPS, NAV_ITEMS, isNavItemActive } from '../model/navConfig';
+import { MAIN_NAV_GROUPS, NAV_ITEMS, isNavItemActive, isNavItemVisible } from '../model/navConfig';
 import { MobileNavBars } from './MobileNavBars';
 import { NavIcon } from './navIcons';
 
 export interface FloatingIconRailProps {
+  adminRole?: AdminRole | null;
   defaultExpanded?: boolean;
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
@@ -25,6 +27,7 @@ export interface FloatingIconRailProps {
 }
 
 export function FloatingIconRail({
+  adminRole,
   defaultExpanded = true,
   expanded: controlledPinned,
   onExpandedChange,
@@ -77,7 +80,9 @@ export function FloatingIconRail({
     onMobileDrawerOpenChange(false);
   }, [onMobileDrawerOpenChange]);
 
-  const systemItems = NAV_ITEMS.filter((item) => item.group === 'system');
+  const systemItems = NAV_ITEMS.filter(
+    (item) => item.group === 'system' && isNavItemVisible(item, adminRole),
+  );
   const formattedAlertCount = activeAlertsCount > 99 ? '99+' : String(activeAlertsCount);
   const toggleLabel = pinned ? t('nav.collapseSidebar') : t('nav.expandSidebar');
 
@@ -285,6 +290,7 @@ export function FloatingIconRail({
       </div>
 
       <MobileNavBars
+        adminRole={adminRole}
         pathname={pathname}
         mobileDrawerOpen={mobileDrawerOpen}
         onMobileDrawerOpenChange={onMobileDrawerOpenChange}

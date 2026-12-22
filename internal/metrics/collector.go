@@ -6,9 +6,10 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/prorok210/waygate/internal/redact"
 )
 
 // Collector defaults and polling bounds (aligned with internal/config 5..300s).
@@ -587,111 +588,9 @@ func unreachableSnapshot(node NodeTarget, ts int64, err error) NodeSnapshot {
 	}
 }
 
-func hasSnapshotSecretMarker(raw string) bool {
-	upper := strings.ToUpper(raw)
-	return strings.Contains(upper, "-----BEGIN ") ||
-		strings.Contains(upper, "PRIVATE KEY") ||
-		strings.Contains(upper, "PRIVATEKEY") ||
-		strings.Contains(upper, "BEARER ") ||
-		containsURLUserinfo(raw)
-}
-
-func containsURLUserinfo(s string) bool {
-	rest := s
-	for {
-		idx := strings.Index(rest, "://")
-		if idx < 0 {
-			return false
-		}
-		after := rest[idx+3:]
-		if authorityHasUserinfo(after) {
-			return true
-		}
-		rest = after
-	}
-}
-
-func authorityHasUserinfo(afterScheme string) bool {
-	end := len(afterScheme)
-	inBrackets := false
-	for i := 0; i < len(afterScheme); i++ {
-		c := afterScheme[i]
-		if c == '[' {
-			inBrackets = true
-			continue
-		}
-		if c == ']' {
-			if inBrackets {
-				inBrackets = false
-				continue
-			}
-			end = i
-			break
-		}
-		if isURLAuthorityTerminator(c) {
-			end = i
-			break
-		}
-	}
-	return strings.LastIndexByte(afterScheme[:end], '@') > 0
-}
-
-func isURLAuthorityTerminator(c byte) bool {
-	if c <= 0x20 || c == 0x7f {
-		return true
-	}
-	switch c {
-	case '/', '?', '#', '"', '\'', '<', '>', '(', ')', '{', '}', ',', ';', '\\':
-		return true
-	default:
-		return false
-	}
-}
-
 func sanitizeSnapshotError(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	if hasSnapshotSecretMarker(raw) {
-		return "[redacted]"
-	}
-	var b strings.Builder
-	prevSpace := false
-	for _, r := range raw {
-		if r < 0x20 || r == 0x7f {
-			if !prevSpace {
-				b.WriteByte(' ')
-				prevSpace = true
-			}
-			continue
-		}
-		if r == ' ' {
-			if prevSpace {
-				continue
-			}
-			prevSpace = true
-		} else {
-			prevSpace = false
-		}
-		b.WriteRune(r)
-	}
-	cleaned := strings.TrimSpace(b.String())
-	if cleaned == "" {
-		return ""
-	}
-	if hasSnapshotSecretMarker(cleaned) {
-		return "[redacted]"
-	}
-	return truncateRunes(cleaned, maxSnapshotErrorLen)
-}
-
-func truncateRunes(s string, maxRunes int) string {
-	if maxRunes <= 0 {
-		return ""
-	}
-	runes := []rune(s)
-	if len(runes) <= maxRunes {
-		return s
-	}
-	return string(runes[:maxRunes])
+	return redact.MaskDiagnostic(raw, maxSnapshotErrorLen)
 }

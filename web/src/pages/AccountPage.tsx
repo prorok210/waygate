@@ -1,11 +1,24 @@
 import { useState } from 'react';
+import type { AdminRole } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, Pill, StatusBadge, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import type { I18nKey } from '@/i18n';
 import { ChangePasswordCard, SessionsTab, TotpSecurityCard, resolveAccountTab } from '@/modules/account';
 import type { AccountTabId } from '@/modules/account';
 import { useAuth } from '@/modules/auth';
 import { useDirtyGuard } from '@/modules/live';
+
+function roleI18nKey(role: AdminRole): I18nKey {
+  switch (role) {
+    case 'owner':
+      return 'common.roles.owner';
+    case 'operator':
+      return 'common.roles.operator';
+    case 'viewer':
+      return 'common.roles.viewer';
+  }
+}
 
 export function AccountPage() {
   const { admin } = useAuth();
@@ -44,6 +57,11 @@ export function AccountPage() {
             {admin ? (
               <Pill size="md" translate="no" className="mono bg-capsule text-fg-secondary">
                 {admin.username}
+              </Pill>
+            ) : null}
+            {admin ? (
+              <Pill size="md" className="bg-accent-tint text-accent-signal" data-testid="account-role-badge">
+                {t(roleI18nKey(admin.role))}
               </Pill>
             ) : null}
             <StatusBadge

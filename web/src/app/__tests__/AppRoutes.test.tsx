@@ -92,7 +92,7 @@ function installApiMock(options: { authenticated?: boolean } = {}) {
         return jsonResponse({ code: 'unauthorized', error: 'Authentication required' }, 401);
       }
       return jsonResponse({
-        admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+        admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
         csrf_token: 'csrf-token-routes',
       });
     }
@@ -266,7 +266,16 @@ function installApiMock(options: { authenticated?: boolean } = {}) {
     }
     if (url === '/api/v1/admins') {
       return jsonResponse({
-        items: [{ id: 1, username: 'ops-admin', totp_enabled: true, created_at: new Date().toISOString() }],
+        items: [
+          {
+            id: 1,
+            username: 'ops-admin',
+            role: 'owner',
+            totp_enabled: true,
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          },
+        ],
       });
     }
     if (url === '/api/v1/settings/general') {
@@ -372,7 +381,7 @@ describe('AppRoot & routes integration', () => {
           return jsonResponse({ code: 'unauthorized', error: 'Unauthorized' }, 401);
         }
         return jsonResponse({
-          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
           csrf_token: 'csrf-live',
         });
       }
@@ -387,7 +396,7 @@ describe('AppRoot & routes integration', () => {
         authed = true;
         return jsonResponse({
           authenticated: true,
-          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
           csrf_token: 'csrf-post-totp',
         });
       }
@@ -614,14 +623,14 @@ describe('AppRoot & routes integration', () => {
         return jsonResponse({
           authenticated: true,
           totp_required: false,
-          admin: { id: 1, username: 'ops-admin', totp_enabled: false },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: false },
           csrf_token: 'csrf-s01-s03',
         });
       }
       if (url === '/api/v1/auth/totp' && init?.method === 'POST') {
         return jsonResponse({
           authenticated: true,
-          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
           csrf_token: 'csrf-s01-s02-s03',
         });
       }
@@ -774,14 +783,14 @@ describe('AppRoot & routes integration', () => {
         return jsonResponse({
           authenticated: true,
           totp_required: false,
-          admin: { id: 1, username: 'ops-admin', totp_enabled: false },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: false },
           csrf_token: 'csrf-direct-1fa',
         });
       }
       if (url === '/api/v1/auth/totp' && init?.method === 'POST') {
         return jsonResponse({
           authenticated: true,
-          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
           csrf_token: 'csrf-direct-2fa',
         });
       }

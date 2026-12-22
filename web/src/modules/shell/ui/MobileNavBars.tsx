@@ -1,17 +1,25 @@
 import { useRef } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
+import type { AdminRole } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
 import { Drawer, MoreVertical } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
 import { useDrawerFocusRestore } from '../hooks/useDrawerFocusRestore';
 import { useRouteCloseDrawer } from '../hooks/useRouteCloseDrawer';
-import { MAIN_NAV_GROUPS, MOBILE_QUICK_IDS, NAV_ITEMS, isNavItemActive } from '../model/navConfig';
+import {
+  MAIN_NAV_GROUPS,
+  MOBILE_QUICK_IDS,
+  NAV_ITEMS,
+  isNavItemActive,
+  isNavItemVisible,
+} from '../model/navConfig';
 import { NavIcon } from './navIcons';
 import { ShellLiveStatus } from './ShellLiveStatus';
 
 export interface MobileNavBarsProps {
+  adminRole?: AdminRole | null;
   pathname: string;
   mobileDrawerOpen: boolean;
   onMobileDrawerOpenChange: (open: boolean) => void;
@@ -26,6 +34,7 @@ export interface MobileNavBarsProps {
 }
 
 export function MobileNavBars({
+  adminRole,
   pathname,
   mobileDrawerOpen,
   onMobileDrawerOpenChange,
@@ -80,7 +89,7 @@ export function MobileNavBars({
             ...MAIN_NAV_GROUPS,
             { id: 'system' as const, label: 'System', labelKey: 'nav.system' as const },
           ].map((group) => {
-            const items = NAV_ITEMS.filter((i) => i.group === group.id);
+            const items = NAV_ITEMS.filter((i) => i.group === group.id && isNavItemVisible(i, adminRole));
             return (
               <div key={group.id} className="flex flex-col gap-1">
                 <span className="type-header px-2.5 text-fg-muted">{t(group.labelKey)}</span>

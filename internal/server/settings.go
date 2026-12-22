@@ -262,7 +262,7 @@ func (m *RuntimeSettingsManager) loadPersistedTelegram(ctx context.Context) erro
 		if m.cipher == nil {
 			return auth.ErrEncryptionRequired
 		}
-		plain, err := m.cipher.DecryptString(row.SecretEnc)
+		plain, err := crypto.DecryptField(m.cipher, row.SecretEnc, store.AADAppSettingSecret(appSettingTelegramKey))
 		if err != nil {
 			return fmt.Errorf("decrypt telegram bot token: %w", err)
 		}
@@ -739,7 +739,7 @@ func (m *RuntimeSettingsManager) prepareTelegramUpdate(cur TelegramRuntimeConfig
 			return TelegramRuntimeConfig{}, "", auth.ErrEncryptionRequired
 		}
 		buf := []byte(token)
-		encToken, err = m.cipher.EncryptString(string(buf))
+		encToken, err = crypto.EncryptField(m.cipher, string(buf), store.AADAppSettingSecret(appSettingTelegramKey))
 		crypto.SecureZero(buf)
 		if err != nil {
 			return TelegramRuntimeConfig{}, "", fmt.Errorf("encrypt telegram bot token: %w", err)

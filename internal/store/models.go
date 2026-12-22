@@ -2,11 +2,31 @@ package store
 
 import "time"
 
+const (
+	// AdminRoleOwner grants full administrative privileges including admin CRUD, global settings, and raw configs.
+	AdminRoleOwner = "owner"
+	// AdminRoleOperator grants day-to-day operational control (nodes, chains, gateways, users, mirrors, DNS, alerts).
+	AdminRoleOperator = "operator"
+	// AdminRoleViewer grants read-only access without secret reveals or mutations.
+	AdminRoleViewer = "viewer"
+)
+
+// ValidAdminRole reports whether role is one of the supported RBAC roles.
+func ValidAdminRole(role string) bool {
+	switch role {
+	case AdminRoleOwner, AdminRoleOperator, AdminRoleViewer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Admin represents a row in the admins table.
-// TOTPSecretEnc and RecoveryHashesJSON are stored as opaque encrypted strings ("v1:<base64>").
+// TOTPSecretEnc and RecoveryHashesJSON are stored as opaque encrypted strings ("v2:<kid>:<base64>" or legacy "v1:<base64>").
 type Admin struct {
 	ID                 int64
 	Username           string
+	Role               string
 	PasswordHash       string
 	TOTPSecretEnc      string
 	TOTPEnabled        bool
@@ -14,6 +34,16 @@ type Admin struct {
 	RecoveryHashesJSON string
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+}
+
+// RevokedCertSerial represents an explicitly revoked mTLS client certificate serial number.
+type RevokedCertSerial struct {
+	SerialHex string
+	SubjectCN string
+	Reason    string
+	RevokedBy string
+	RevokedAt time.Time
+	ExpiresAt *time.Time
 }
 
 // Session represents a row in the sessions table.

@@ -51,6 +51,9 @@ func LoadKey(path string) ([]byte, error) {
 	if fi.Mode().Perm()&^fileMode != 0 {
 		return nil, fmt.Errorf("%w: mode %04o exceeds 0600", ErrInsecurePermissions, fi.Mode().Perm())
 	}
+	if err := checkFileOwner(fi); err != nil {
+		return nil, err
+	}
 
 	lr := &io.LimitedReader{R: f, N: KeySize + 1}
 	data, err := io.ReadAll(lr)
@@ -132,6 +135,56 @@ func LoadOrCreateKey(path string) ([]byte, error) {
 
 	syncDirBestEffort(dir)
 	return newKey, nil
+}
+
+// GenerateKey returns a freshly generated cryptographically random 32-byte AES-256 key.
+func GenerateKey() ([]byte, error) {
+	newKey := make([]byte, KeySize)
+	if _, err := io.ReadFull(rand.Reader, newKey); err != nil {
+		SecureZero(newKey)
+		return nil, fmt.Errorf("crypto: failed to generate key: %w", err)
+	}
+	return newKey, nil
+}
+
+// SaveKeyAtomic atomically writes a 32-byte key to path with mode 0600 inside a 0700
+// symlink-free directory, refusing symlinks on every component and target path.
+func SaveKeyAtomic(path string, key []byte) error {
+	if len(key) != KeySize {
+		return fmt.Errorf("%w: expected %d bytes, got %d", ErrInvalidKey, KeySize, len(key))
+	}
+	clean, err := validatePath(path)
+	if err != nil {
+		return err
+	}
+	if err := checkNoSymlinkPath(clean, true); err != nil {
+		return err
+	}
+	dir := filepath.Dir(clean)
+	if err := ensureDirNoSymlink(dir); err != nil {
+		return err
+	}
+	if info, lerr := os.Lstat(clean); lerr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(clean))
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: key path is not a regular file", ErrInvalidKey)
+		}
+	} else if !errors.Is(lerr, os.ErrNotExist) {
+		return lerr
+	}
+
+	tmpPath, err := writeTempSecret(dir, filepath.Base(clean), key)
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, clean); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("crypto: atomic key replace failed: %w", err)
+	}
+	syncDirBestEffort(dir)
+	return nil
 }
 
 func writeTempSecret(dir, base string, data []byte) (string, error) {

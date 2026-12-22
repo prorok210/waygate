@@ -252,7 +252,7 @@ func (s *ipServiceAdapter) collectProviderSecrets(ctx context.Context, providerI
 	if err != nil || p == nil || p.ConfigEnc == "" {
 		return nil
 	}
-	plain, err := s.box.DecryptString(p.ConfigEnc)
+	plain, err := s.box.DecryptStringV2(p.ConfigEnc, store.AADProviderConfig(p.ID))
 	if err != nil {
 		return nil
 	}

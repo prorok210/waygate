@@ -11,9 +11,10 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, clearCsrfToken, configureApiClient, setCsrfToken } from '@/api/client';
-import type { AdminIdentity, HealthResponse } from '@/api/types';
+import type { AdminIdentity, AdminRole, HealthResponse } from '@/api/types';
 import { isSubpathMockMode } from '@/common/router';
 import { authApi } from '../api/auth.queries';
+import { isOperatorRole, isOwnerRole, isViewerRole } from '../model/rbac';
 import { isAuthPath } from '../model/returnUrl';
 
 const StepUpDialog = lazy(() => import('../ui/StepUpDialog').then((m) => ({ default: m.StepUpDialog })));
@@ -28,6 +29,11 @@ export interface TotpChallengeState {
 export interface AuthContextValue {
   status: AuthStatus;
   admin: AdminIdentity | null;
+  role: AdminRole | null;
+  isOwner: boolean;
+  isOperator: boolean;
+  isViewer: boolean;
+  canMutate: boolean;
   csrfToken: string | null;
   totpChallenge: TotpChallengeState | null;
   health: HealthResponse | null;
@@ -35,6 +41,7 @@ export interface AuthContextValue {
   returnUrl: string | null;
   suppressReturnUrlRedirect: boolean;
   retryBoot: () => Promise<void>;
+  refreshSession: () => Promise<void>;
   setSession: (admin: AdminIdentity, csrfToken: string) => void;
   setTotpChallenge: (challenge: TotpChallengeState | null) => void;
   clearSession: (options?: { preserveReturnUrl?: boolean }) => void;
@@ -231,6 +238,18 @@ export function AuthProvider({
     await executeBootProbe();
   }, [executeBootProbe]);
 
+  const refreshSession = useCallback(async () => {
+    try {
+      const me = await authApi.me();
+      syncCsrf(me.csrf_token);
+      setAdmin(me.admin);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearSession({ preserveReturnUrl: true });
+      }
+    }
+  }, [clearSession, syncCsrf]);
+
   useEffect(() => {
     configureApiClient({
       onUnauthorized: () => {
@@ -294,10 +313,19 @@ export function AuthProvider({
     };
   }, [skipInitialBoot, syncCsrf]);
 
-  const value = useMemo<AuthContextValue>(
-    () => ({
+  const value = useMemo<AuthContextValue>(() => {
+    const role = admin?.role ?? null;
+    const isOwner = isOwnerRole(role);
+    const isOperator = isOperatorRole(role);
+    const isViewer = isViewerRole(role);
+    return {
       status,
       admin,
+      role,
+      isOwner,
+      isOperator,
+      isViewer,
+      canMutate: isOperator,
       csrfToken,
       totpChallenge,
       health,
@@ -305,31 +333,32 @@ export function AuthProvider({
       returnUrl,
       suppressReturnUrlRedirect,
       retryBoot,
+      refreshSession,
       setSession,
       setTotpChallenge,
       clearSession,
       clearReturnUrl,
       clearReturnUrlSuppression,
       syncCsrf,
-    }),
-    [
-      status,
-      admin,
-      csrfToken,
-      totpChallenge,
-      health,
-      bootError,
-      returnUrl,
-      suppressReturnUrlRedirect,
-      retryBoot,
-      setSession,
-      setTotpChallenge,
-      clearSession,
-      clearReturnUrl,
-      clearReturnUrlSuppression,
-      syncCsrf,
-    ],
-  );
+    };
+  }, [
+    status,
+    admin,
+    csrfToken,
+    totpChallenge,
+    health,
+    bootError,
+    returnUrl,
+    suppressReturnUrlRedirect,
+    retryBoot,
+    refreshSession,
+    setSession,
+    setTotpChallenge,
+    clearSession,
+    clearReturnUrl,
+    clearReturnUrlSuppression,
+    syncCsrf,
+  ]);
 
   return (
     <AuthContext.Provider value={value}>

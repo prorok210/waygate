@@ -99,3 +99,18 @@ export const RussianLocale = meta.story({
     await expect(canvas.getByRole('button', { name: /Свернуть боковую панель/ })).toBeVisible();
   },
 });
+
+export const ViewerReadOnly = meta.story({
+  args: {
+    admin: {
+      id: 3,
+      username: 'audit-viewer',
+      role: 'viewer',
+      totp_enabled: false,
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('viewer-readonly-banner')).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: 'Admin Accounts' })).toBeNull();
+  },
+});

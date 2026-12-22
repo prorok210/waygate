@@ -42,6 +42,9 @@ export const navRu = {
   logout: 'Выйти',
   twoFaOn: '2FA',
   twoFaOff: 'Без 2FA',
+  viewerBannerTitle: 'Сессия наблюдателя (только чтение)',
+  viewerBannerDescription:
+    'Изменения, показ секретов и управление администраторами недоступны для этой роли.',
   adminMenuFor: 'Меню администратора {{username}}',
   notifications: 'Уведомления',
   notificationsTrigger: 'Уведомления: {{count}} активных',

@@ -62,6 +62,9 @@ type ServerConfig struct {
 	ResolveNode               NodeResolver
 	EnrollHandler             EnrollHandler
 	SubProxyHandler           SubProxyHandlerFactory
+	IsCertRevoked             func(ctx context.Context, serialHex string) (bool, error)
+	TrustProxyClient          bool
+	TrustedProxies            []netip.Prefix
 	KeepAliveInterval         time.Duration
 	HandshakeTimeout          time.Duration
 	MaxStreamsPerNode         int
@@ -75,8 +78,11 @@ type ServerConfig struct {
 }
 
 type serverTLSSnapshot struct {
-	caPool     *x509.CertPool
-	serverCert tls.Certificate
+	caPool        *x509.CertPool
+	serverCert    tls.Certificate
+	caCertPEM     []byte
+	enrollCertPEM []byte
+	caFP          string
 }
 
 // Server serves authenticated reverse-tunnel agent connections (both direct mTLS+yamux
@@ -87,6 +93,9 @@ type Server struct {
 	resolveNode               NodeResolver
 	enrollHandler             EnrollHandler
 	subProxyHandler           SubProxyHandlerFactory
+	isCertRevoked             func(ctx context.Context, serialHex string) (bool, error)
+	trustProxyClient          bool
+	trustedProxies            []netip.Prefix
 	keepAliveInterval         time.Duration
 	handshakeTimeout          time.Duration
 	maxStreamsPerNode         int
@@ -166,6 +175,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		resolveNode:               cfg.ResolveNode,
 		enrollHandler:             cfg.EnrollHandler,
 		subProxyHandler:           cfg.SubProxyHandler,
+		isCertRevoked:             cfg.IsCertRevoked,
+		trustProxyClient:          cfg.TrustProxyClient,
+		trustedProxies:            append([]netip.Prefix(nil), cfg.TrustedProxies...),
 		keepAliveInterval:         cfg.KeepAliveInterval,
 		handshakeTimeout:          handshakeTimeout,
 		maxStreamsPerNode:         maxStreams,
@@ -382,6 +394,48 @@ func (s *Server) handleRawConn(ctx context.Context, rawConn net.Conn, chanLn *ch
 	}
 }
 
+func (s *Server) checkPeerCertRevoked(ctx context.Context, cs tls.ConnectionState, transport, remoteIP, agentIdentity string) bool {
+	if s.isCertRevoked == nil || len(cs.PeerCertificates) == 0 || cs.PeerCertificates[0].SerialNumber == nil {
+		return false
+	}
+	serialHex := strings.ToLower(cs.PeerCertificates[0].SerialNumber.Text(16))
+	revCtx, revCancel := context.WithTimeout(ctx, s.handshakeTimeout)
+	revoked, revErr := s.isCertRevoked(revCtx, serialHex)
+	revCancel()
+	if revErr != nil || revoked {
+		s.logger.Warn("tunnel peer rejected by certificate revocation check", "transport", transport, "remote_ip", remoteIP, "agent_id", agentIdentity, "revoked", revoked)
+		return true
+	}
+	return false
+}
+
+func (s *Server) startSubProxyServer(nodeID int64, yamuxSess *yamux.Session) (*http.Server, chan struct{}) {
+	if s.subProxyHandler == nil {
+		return nil, nil
+	}
+	h := s.subProxyHandler(nodeID)
+	if h == nil {
+		return nil, nil
+	}
+	perNodeSubProxyBudget := NewStreamBudget(s.maxSubProxyStreamsPerNode)
+	subLn := NewBoundedListenerWithBudgets(yamuxSess, perNodeSubProxyBudget, s.globalSubProxyBudget)
+	srv := &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: defaultHTTPReadHeader,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       defaultSubProxyIdleTimeout,
+		MaxHeaderBytes:    16 << 10,
+		ErrorLog:          log.New(io.Discard, "", 0),
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = srv.Serve(subLn)
+	}()
+	return srv, done
+}
+
 func (s *Server) serveVerifiedTunnelConn(
 	ctx context.Context,
 	conn net.Conn,
@@ -394,6 +448,9 @@ func (s *Server) serveVerifiedTunnelConn(
 	agentIdentity, err := ExtractVerifiedAgentIdentity(cs)
 	if err != nil {
 		s.logger.Warn("tunnel peer rejected", "transport", transport, "remote_ip", remoteIP, "error", err.Error())
+		return
+	}
+	if s.checkPeerCertRevoked(ctx, cs, transport, remoteIP, agentIdentity) {
 		return
 	}
 
@@ -411,31 +468,7 @@ func (s *Server) serveVerifiedTunnelConn(
 		return
 	}
 	bounded := NewSession(yamuxSess, s.maxStreamsPerNode)
-
-	var (
-		subProxySrv  *http.Server
-		subProxyDone chan struct{}
-	)
-	if s.subProxyHandler != nil {
-		if h := s.subProxyHandler(nodeID); h != nil {
-			perNodeSubProxyBudget := NewStreamBudget(s.maxSubProxyStreamsPerNode)
-			subLn := NewBoundedListenerWithBudgets(yamuxSess, perNodeSubProxyBudget, s.globalSubProxyBudget)
-			subProxySrv = &http.Server{
-				Handler:           h,
-				ReadHeaderTimeout: defaultHTTPReadHeader,
-				ReadTimeout:       15 * time.Second,
-				WriteTimeout:      30 * time.Second,
-				IdleTimeout:       defaultSubProxyIdleTimeout,
-				MaxHeaderBytes:    16 << 10,
-				ErrorLog:          log.New(io.Discard, "", 0),
-			}
-			subProxyDone = make(chan struct{})
-			go func() {
-				defer close(subProxyDone)
-				_ = subProxySrv.Serve(subLn)
-			}()
-		}
-	}
+	subProxySrv, subProxyDone := s.startSubProxyServer(nodeID, yamuxSess)
 
 	token := s.registry.Register(nodeID, agentIdentity, transport, remoteIP, bounded)
 	s.logger.Info("reverse tunnel connected", "node_id", nodeID, "agent_id", agentIdentity, "transport", transport, "remote_ip", remoteIP)
@@ -535,7 +568,7 @@ func (s *Server) handleWebSocketTunnel(runCtx context.Context, w http.ResponseWr
 		return
 	}
 
-	remoteIP := remoteIPFromRequest(r)
+	remoteIP := s.clientIPFromRequest(r)
 	releaseHS, ok := s.acquirePendingHandshake(s.wssHandshakeSem, remoteIP)
 	if !ok {
 		writeTunnelJSONError(w, http.StatusServiceUnavailable, "tunnel_busy", "too many concurrent tunnel handshakes")
@@ -575,13 +608,27 @@ func (s *Server) handleWebSocketTunnel(runCtx context.Context, w http.ResponseWr
 
 func (s *Server) handleEnrollHTTP(w http.ResponseWriter, r *http.Request) {
 	setTunnelSecurityHeaders(w)
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		writeTunnelJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
-		return
-	}
 	if s.enrollHandler == nil {
 		writeTunnelJSONError(w, http.StatusServiceUnavailable, "enrollment_unavailable", "agent enrollment is not enabled")
+		return
+	}
+	if r.Method == http.MethodGet {
+		snap := s.tlsSnap.Load()
+		if snap == nil || len(snap.caCertPEM) == 0 || len(snap.enrollCertPEM) == 0 {
+			writeTunnelJSONError(w, http.StatusServiceUnavailable, "enrollment_unavailable", "enrollment certificates unavailable")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(EnrollInfoResponse{
+			CACertPEM:     string(snap.caCertPEM),
+			EnrollCertPEM: string(snap.enrollCertPEM),
+		})
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
+		writeTunnelJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
 		return
 	}
 	rc := http.NewResponseController(w)
@@ -589,13 +636,13 @@ func (s *Server) handleEnrollHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = rc.SetReadDeadline(deadline)
 	_ = rc.SetWriteDeadline(deadline)
 
-	remoteIP := remoteIPFromRequest(r)
-	if allowed, _ := s.enrollLimiter.Allow("enroll:" + remoteIP); !allowed {
+	remoteIP := s.clientIPFromRequest(r)
+	if allowed, _ := s.enrollLimiter.Allow(remoteIP); !allowed {
 		writeTunnelJSONError(w, http.StatusTooManyRequests, "rate_limited", "too many enrollment attempts")
 		return
 	}
 
-	req, err := decodeEnrollRequest(w, r)
+	req, err := s.decodeEnrollRequest(w, r)
 	if err != nil {
 		writeTunnelJSONError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -617,12 +664,38 @@ func (s *Server) handleEnrollHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
-func decodeEnrollRequest(w http.ResponseWriter, r *http.Request) (EnrollRequest, error) {
+func (s *Server) decodeEnrollRequest(w http.ResponseWriter, r *http.Request) (EnrollRequest, error) {
 	limited := http.MaxBytesReader(w, r.Body, maxEnrollBodyBytes)
 	raw, err := io.ReadAll(limited)
 	if err != nil {
 		return EnrollRequest{}, errors.New("request body unreadable or exceeds limit")
 	}
+
+	var encWire encryptedEnrollRequestWire
+	if encDec := json.NewDecoder(bytes.NewReader(raw)); encDec.Decode(&encWire) == nil && encWire.EncryptedEnvelope != nil {
+		// Ensure strict top-level JSON with no extra fields or trailing tokens.
+		var strictEnc encryptedEnrollRequestWire
+		sdec := json.NewDecoder(bytes.NewReader(raw))
+		sdec.DisallowUnknownFields()
+		if err := sdec.Decode(&strictEnc); err != nil {
+			return EnrollRequest{}, errors.New("malformed encrypted enrollment envelope")
+		}
+		var trailing any
+		if err := sdec.Decode(&trailing); !errors.Is(err, io.EOF) {
+			return EnrollRequest{}, errors.New("unexpected trailing JSON data")
+		}
+		snap := s.tlsSnap.Load()
+		if snap == nil {
+			return EnrollRequest{}, errors.New("server enrollment key unavailable")
+		}
+		plain, err := OpenEnrollRequest(strictEnc.EncryptedEnvelope, snap.serverCert.PrivateKey, snap.caFP)
+		if err != nil {
+			return EnrollRequest{}, err
+		}
+		defer crypto.SecureZero(plain)
+		raw = plain
+	}
+
 	var req EnrollRequest
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -634,6 +707,10 @@ func decodeEnrollRequest(w http.ResponseWriter, r *http.Request) (EnrollRequest,
 		return EnrollRequest{}, errors.New("unexpected trailing JSON data")
 	}
 	return req, nil
+}
+
+func (s *Server) clientIPFromRequest(r *http.Request) string {
+	return ratelimit.ClientIP(r, s.trustProxyClient, s.trustedProxies...)
 }
 
 func buildServerTLSSnapshot(caCertPEM, serverCertPEM, serverKeyPEM []byte) (*serverTLSSnapshot, error) {
@@ -667,9 +744,16 @@ func buildServerTLSSnapshot(caCertPEM, serverCertPEM, serverKeyPEM []byte) (*ser
 	// Append CA certificate(s) to the presented server chain so direct enrollment
 	// clients can cryptographically verify the pinned CA SHA-256 fingerprint.
 	certPair.Certificate = append(certPair.Certificate, caDERs...)
+	caFP, err := pki.CAFingerprintSHA256FromPEM(caCertPEM)
+	if err != nil {
+		return nil, err
+	}
 	return &serverTLSSnapshot{
-		caPool:     caPool,
-		serverCert: certPair,
+		caPool:        caPool,
+		serverCert:    certPair,
+		caCertPEM:     append([]byte(nil), caCertPEM...),
+		enrollCertPEM: append([]byte(nil), serverCertPEM...),
+		caFP:          caFP,
 	}, nil
 }
 
@@ -695,17 +779,6 @@ func remoteIPString(addr net.Addr) string {
 	host, _, err := net.SplitHostPort(addr.String())
 	if err != nil {
 		return addr.String()
-	}
-	return host
-}
-
-func remoteIPFromRequest(r *http.Request) string {
-	if r == nil {
-		return ""
-	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err != nil {
-		return strings.TrimSpace(r.RemoteAddr)
 	}
 	return host
 }

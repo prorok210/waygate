@@ -496,9 +496,10 @@ func TestAppSSECollectorNaNInfAndGRPCSecretSanitization(t *testing.T) {
 	for _, secretErr := range []struct {
 		errText string
 		leak    string
+		wantCtx string
 	}{
-		{errText: "rpc error: code = Unavailable desc = Bearer grpc-secret-token-999", leak: "grpc-secret-token-999"},
-		{errText: "rpc error: -----BEGIN PRIVATE KEY-----\npem-body-secret", leak: "pem-body-secret"},
+		{errText: "rpc error: code = Unavailable desc = Bearer grpc-secret-token-999", leak: "grpc-secret-token-999", wantCtx: "rpc error: code = Unavailable"},
+		{errText: "rpc error: -----BEGIN PRIVATE KEY-----\npem-body-secret", leak: "pem-body-secret", wantCtx: "rpc error:"},
 	} {
 		agentClient.mu.Lock()
 		agentClient.healthErr = errors.New(secretErr.errText)
@@ -517,12 +518,16 @@ func TestAppSSECollectorNaNInfAndGRPCSecretSanitization(t *testing.T) {
 			case server.SSEEventNodeStatus:
 				var ns server.SSENodeStatusEvent
 				require.NoError(t, json.Unmarshal([]byte(fr.Data), &ns))
-				assert.Equal(t, "[redacted]", ns.LastError)
+				assert.Contains(t, ns.LastError, "[redacted]")
+				assert.Contains(t, ns.LastError, secretErr.wantCtx)
+				assert.NotContains(t, ns.LastError, secretErr.leak)
 			case server.SSEEventMetricTick:
 				var mt server.SSEMetricTickEvent
 				require.NoError(t, json.Unmarshal([]byte(fr.Data), &mt))
 				require.Len(t, mt.Nodes, 1)
-				assert.Equal(t, "[redacted]", mt.Nodes[0].LastError)
+				assert.Contains(t, mt.Nodes[0].LastError, "[redacted]")
+				assert.Contains(t, mt.Nodes[0].LastError, secretErr.wantCtx)
+				assert.NotContains(t, mt.Nodes[0].LastError, secretErr.leak)
 				sawTick = true
 			}
 		}

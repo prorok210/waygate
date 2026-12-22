@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/prorok210/waygate/internal/redact"
 )
 
 const (
@@ -927,38 +929,10 @@ func sanitizeTransportError(method, path string, err error) error {
 }
 
 // sanitizeText removes control characters, collapses whitespace, truncates long
-// strings, and redacts any text containing PEM block markers or bearer tokens.
+// strings, and surgically masks embedded secrets via internal/redact.
 func sanitizeText(s string, maxLen int) string {
-	if s == "" {
+	if s == "" || maxLen <= 0 {
 		return ""
 	}
-	upper := strings.ToUpper(s)
-	if strings.Contains(upper, "-----BEGIN ") || strings.Contains(upper, "PRIVATE KEY") || strings.Contains(upper, "BEARER ") {
-		return "[redacted]"
-	}
-	var b strings.Builder
-	b.Grow(min(len(s), maxLen))
-	prevSpace := false
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
-			if !prevSpace {
-				b.WriteByte(' ')
-				prevSpace = true
-			}
-			continue
-		}
-		if r == ' ' {
-			if prevSpace {
-				continue
-			}
-			prevSpace = true
-		} else {
-			prevSpace = false
-		}
-		if b.Len() >= maxLen {
-			break
-		}
-		b.WriteRune(r)
-	}
-	return strings.TrimSpace(b.String())
+	return redact.MaskDiagnostic(s, maxLen)
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { CreateAdminRequest, ResetAdminPasswordRequest } from '@/api/types';
+import type { AdminRole, CreateAdminRequest, ResetAdminPasswordRequest } from '@/api/types';
 import { isValidTotpCode, validateAdminPassword, validateAdminUsername } from './adminUtils';
 
 export type AdminFormErrorCode =
@@ -15,12 +15,14 @@ export type AdminFormErrorCode =
 
 export interface CreateAdminFormValues {
   username: string;
+  role: AdminRole;
   password: string;
   confirmPassword: string;
 }
 
 export const CREATE_ADMIN_DEFAULT_VALUES: CreateAdminFormValues = {
   username: '',
+  role: 'operator',
   password: '',
   confirmPassword: '',
 };
@@ -41,6 +43,7 @@ function mapPasswordErrorCode(kind: 'empty' | 'nul' | 'too_short' | 'too_long'):
 export const createAdminFormSchema = z
   .object({
     username: z.string(),
+    role: z.enum(['owner', 'operator', 'viewer']),
     password: z.string(),
     confirmPassword: z.string(),
   })
@@ -82,6 +85,7 @@ export function buildCreateAdminPayload(values: CreateAdminFormValues): CreateAd
   return {
     username: values.username.trim(),
     password: values.password,
+    role: values.role,
   };
 }
 

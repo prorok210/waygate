@@ -11,6 +11,14 @@ export { useSignIn } from './hooks/useSignIn';
 export type { AuthFormErrorState } from './hooks/useSignIn';
 export { useTotpChallenge } from './hooks/useTotpChallenge';
 export type { ChallengeMode } from './hooks/useTotpChallenge';
+export {
+  ADMIN_ROLES,
+  isAdminRole,
+  isOperatorRole,
+  isOwnerRole,
+  isViewerRole,
+  roleAtLeast,
+} from './model/rbac';
 export { isAuthPath, resolveOptionalReturnUrl, resolveSafeReturnUrl } from './model/returnUrl';
 export { BootScreen } from './ui/BootScreen';
 export type { BootScreenProps } from './ui/BootScreen';

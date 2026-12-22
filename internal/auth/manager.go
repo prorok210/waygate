@@ -16,6 +16,15 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 )
 
+const (
+	// RoleOwner grants full control-plane privileges.
+	RoleOwner = store.AdminRoleOwner
+	// RoleOperator grants operational privileges (nodes, chains, gateways, users, mirrors, DNS, alerts).
+	RoleOperator = store.AdminRoleOperator
+	// RoleViewer grants read-only access without secret reveals or mutations.
+	RoleViewer = store.AdminRoleViewer
+)
+
 var (
 	// ErrInvalidCredentials indicates wrong username/password or verification code.
 	ErrInvalidCredentials = errors.New("auth: invalid credentials")
@@ -27,9 +36,43 @@ var (
 	ErrTOTPNotEnabled = errors.New("auth: TOTP is not enabled")
 	// ErrInvalidUsername indicates a malformed admin username.
 	ErrInvalidUsername = errors.New("auth: invalid username")
+	// ErrInvalidRole indicates an unsupported admin RBAC role.
+	ErrInvalidRole = errors.New("auth: invalid role")
 	// ErrEncryptionRequired indicates an encryption box is missing for TOTP operations.
 	ErrEncryptionRequired = errors.New("auth: encryption box is required")
 )
+
+// ValidateAdminRole normalizes and validates an admin RBAC role.
+func ValidateAdminRole(raw string) (string, error) {
+	role := strings.ToLower(strings.TrimSpace(raw))
+	if !store.ValidAdminRole(role) {
+		return "", fmt.Errorf("%w: must be 'owner', 'operator', or 'viewer'", ErrInvalidRole)
+	}
+	return role, nil
+}
+
+func roleRank(role string) int {
+	switch role {
+	case RoleOwner:
+		return 3
+	case RoleOperator:
+		return 2
+	case RoleViewer:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// RoleAtLeast reports whether actual meets or exceeds the required RBAC role.
+// Unknown or empty roles fail closed and return false.
+func RoleAtLeast(actual, required string) bool {
+	reqRank := roleRank(required)
+	if reqRank == 0 {
+		return false
+	}
+	return roleRank(actual) >= reqRank
+}
 
 // Store is the minimal persistence interface required by Manager.
 type Store interface {
@@ -78,6 +121,14 @@ type sessionStepUpStore interface {
 
 var _ sessionStepUpStore = (*store.Store)(nil)
 
+// adminRoleStore is an optional extension interface satisfied by *store.Store
+// to atomically update an admin's RBAC role while enforcing the last-owner invariant.
+type adminRoleStore interface {
+	UpdateAdminRole(ctx context.Context, id int64, role string) (string, error)
+}
+
+var _ adminRoleStore = (*store.Store)(nil)
+
 // Cipher encrypts and decrypts sensitive TOTP secrets and recovery hashes stored in PostgreSQL.
 type Cipher interface {
 	EncryptString(plaintext string) (string, error)
@@ -101,6 +152,7 @@ type ManagerConfig struct {
 type AdminIdentity struct {
 	ID          int64  `json:"id"`
 	Username    string `json:"username"`
+	Role        string `json:"role"`
 	TOTPEnabled bool   `json:"totp_enabled"`
 }
 
@@ -208,15 +260,29 @@ func (m *Manager) Now() time.Time {
 }
 
 // CreateAdmin validates username & password strength, hashes the password with Argon2id,
-// persists the admin record, and writes a sanitized audit log entry attributed to "system".
+// persists the admin record with the owner role, and writes a sanitized audit log entry attributed to "system".
 func (m *Manager) CreateAdmin(ctx context.Context, username, password string) (*AdminIdentity, error) {
-	return m.CreateAdminWithActor(ctx, "system", username, password)
+	return m.CreateAdminWithActorAndRole(ctx, "system", username, password, RoleOwner)
 }
 
 // CreateAdminWithActor behaves like CreateAdmin while attributing the audit entry to actor
 // (defaulting to "system" when empty), avoiding duplicate system/operator audit records.
 func (m *Manager) CreateAdminWithActor(ctx context.Context, actor, username, password string) (*AdminIdentity, error) {
+	return m.CreateAdminWithActorAndRole(ctx, actor, username, password, RoleOwner)
+}
+
+// CreateAdminWithActorAndRole validates username, role, and password strength, hashes the password
+// with Argon2id, persists the admin record, and writes a secret-free audit log entry.
+func (m *Manager) CreateAdminWithActorAndRole(ctx context.Context, actor, username, password, role string) (*AdminIdentity, error) {
 	cleanUser, err := ValidateAdminUsername(username)
+	if err != nil {
+		return nil, err
+	}
+	cleanRole := role
+	if strings.TrimSpace(cleanRole) == "" {
+		cleanRole = RoleOwner
+	}
+	cleanRole, err = ValidateAdminRole(cleanRole)
 	if err != nil {
 		return nil, err
 	}
@@ -227,6 +293,7 @@ func (m *Manager) CreateAdminWithActor(ctx context.Context, actor, username, pas
 	now := m.Now()
 	admin := &store.Admin{
 		Username:           cleanUser,
+		Role:               cleanRole,
 		PasswordHash:       hash,
 		RecoveryHashesJSON: "[]",
 		CreatedAt:          now,
@@ -240,12 +307,39 @@ func (m *Manager) CreateAdminWithActor(ctx context.Context, actor, username, pas
 	}
 	_ = m.audit.Record(ctx, actor, "admin.create", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
 		"username": admin.Username,
+		"role":     admin.Role,
 	})
 	return &AdminIdentity{
 		ID:          admin.ID,
 		Username:    admin.Username,
+		Role:        admin.Role,
 		TOTPEnabled: admin.TOTPEnabled,
 	}, nil
+}
+
+// UpdateAdminRoleWithActor updates an admin's RBAC role while preserving the last-owner invariant,
+// returning the previous role on success.
+func (m *Manager) UpdateAdminRoleWithActor(ctx context.Context, actor string, adminID int64, role string) (string, error) {
+	cleanRole, err := ValidateAdminRole(role)
+	if err != nil {
+		return "", err
+	}
+	rs, ok := m.store.(adminRoleStore)
+	if !ok {
+		return "", errors.New("auth: store does not support role updates")
+	}
+	prevRole, err := rs.UpdateAdminRole(ctx, adminID, cleanRole)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(actor) == "" {
+		actor = "system"
+	}
+	_ = m.audit.Record(ctx, actor, "admin.role.update", "admin", strconv.FormatInt(adminID, 10), map[string]any{
+		"previous_role": prevRole,
+		"role":          cleanRole,
+	})
+	return prevRole, nil
 }
 
 // ResetAdminPassword enforces strong password policy, rotates the Argon2id hash,
@@ -611,6 +705,7 @@ func (m *Manager) AuthenticateRequest(ctx context.Context, r *http.Request) (*Au
 		Admin: AdminIdentity{
 			ID:          admin.ID,
 			Username:    admin.Username,
+			Role:        admin.Role,
 			TOTPEnabled: admin.TOTPEnabled,
 		},
 		Session: *sess,
@@ -818,7 +913,7 @@ func (m *Manager) BeginTOTPSetup(ctx context.Context, adminID int64) (*TOTPSetup
 	if err != nil {
 		return nil, err
 	}
-	enc, err := m.cipher.EncryptString(secret)
+	enc, err := crypto.EncryptField(m.cipher, secret, store.AADAdminTOTPSecret(admin.ID))
 	if err != nil {
 		return nil, fmt.Errorf("auth: encrypt TOTP secret: %w", err)
 	}
@@ -873,7 +968,7 @@ func (m *Manager) enableTOTP(ctx context.Context, adminID int64, code string, ro
 		return nil, nil, ErrTOTPNotSetup
 	}
 
-	secret, err := m.cipher.DecryptString(admin.TOTPSecretEnc)
+	secret, err := crypto.DecryptField(m.cipher, admin.TOTPSecretEnc, store.AADAdminTOTPSecret(admin.ID))
 	if err != nil {
 		return nil, nil, fmt.Errorf("auth: decrypt pending TOTP secret: %w", err)
 	}
@@ -887,7 +982,7 @@ func (m *Manager) enableTOTP(ctx context.Context, adminID int64, code string, ro
 	if err != nil {
 		return nil, nil, err
 	}
-	encHashes, err := m.cipher.EncryptString(hashesJSON)
+	encHashes, err := crypto.EncryptField(m.cipher, hashesJSON, store.AADAdminRecoveryHashes(admin.ID))
 	if err != nil {
 		return nil, nil, fmt.Errorf("auth: encrypt recovery hashes: %w", err)
 	}
@@ -1041,7 +1136,7 @@ func (m *Manager) verifySecondFactorLocked(ctx context.Context, admin *store.Adm
 		return "", ErrInvalidTOTPCode
 	}
 
-	secret, err := m.cipher.DecryptString(admin.TOTPSecretEnc)
+	secret, err := crypto.DecryptField(m.cipher, admin.TOTPSecretEnc, store.AADAdminTOTPSecret(admin.ID))
 	if err != nil {
 		return "", fmt.Errorf("auth: decrypt TOTP secret: %w", err)
 	}
@@ -1057,7 +1152,7 @@ func (m *Manager) verifySecondFactorLocked(ctx context.Context, admin *store.Adm
 		return "totp", nil
 	}
 
-	hashesJSON, err := m.decodeRecoveryHashes(admin.RecoveryHashesJSON)
+	hashesJSON, err := m.decodeRecoveryHashes(admin.ID, admin.RecoveryHashesJSON)
 	if err != nil {
 		return "", err
 	}
@@ -1067,7 +1162,7 @@ func (m *Manager) verifySecondFactorLocked(ctx context.Context, admin *store.Adm
 		return "", err
 	}
 	if matched {
-		encRemaining, err := m.cipher.EncryptString(remainingJSON)
+		encRemaining, err := crypto.EncryptField(m.cipher, remainingJSON, store.AADAdminRecoveryHashes(admin.ID))
 		if err != nil {
 			return "", fmt.Errorf("auth: encrypt remaining recovery hashes: %w", err)
 		}
@@ -1096,16 +1191,16 @@ func (m *Manager) advanceTOTPReplayStep(ctx context.Context, adminID, step int64
 	return m.replay.checkAndMark(adminID, step), nil
 }
 
-func (m *Manager) decodeRecoveryHashes(stored string) (string, error) {
+func (m *Manager) decodeRecoveryHashes(adminID int64, stored string) (string, error) {
 	trimmed := strings.TrimSpace(stored)
 	if trimmed == "" || trimmed == "[]" {
 		return "[]", nil
 	}
-	if strings.HasPrefix(trimmed, crypto.VersionPrefix) {
+	if crypto.IsEncryptedString(trimmed) {
 		if m.cipher == nil {
 			return "", ErrEncryptionRequired
 		}
-		plain, err := m.cipher.DecryptString(trimmed)
+		plain, err := crypto.DecryptField(m.cipher, trimmed, store.AADAdminRecoveryHashes(adminID))
 		if err != nil {
 			return "", fmt.Errorf("auth: decrypt recovery hashes: %w", err)
 		}
@@ -1145,6 +1240,7 @@ func (m *Manager) prepareSession(admin *store.Admin, userAgent string) (*store.S
 		Admin: AdminIdentity{
 			ID:          admin.ID,
 			Username:    admin.Username,
+			Role:        admin.Role,
 			TOTPEnabled: admin.TOTPEnabled,
 		},
 	}

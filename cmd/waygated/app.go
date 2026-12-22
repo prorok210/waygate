@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -428,6 +429,10 @@ func resolveAppDefaults(cfgCopy config.Config, o *appOptions) appDefaults {
 }
 
 func openStoreFromConfig(ctx context.Context, cfg *config.Config, autoMigrate bool) (*store.Store, error) {
+	return openStoreFromConfigWithLogger(ctx, cfg, autoMigrate, nil)
+}
+
+func openStoreFromConfigWithLogger(ctx context.Context, cfg *config.Config, autoMigrate bool, logger *slog.Logger) (*store.Store, error) {
 	dsn := cfg.Database.URL()
 	if dsn == "" && strings.TrimSpace(cfg.Database.URLFile) != "" {
 		var err error
@@ -436,6 +441,7 @@ func openStoreFromConfig(ctx context.Context, cfg *config.Config, autoMigrate bo
 			return nil, err
 		}
 	}
+	warnInsecureRemotePostgresDSN(logger, dsn)
 	return store.Open(ctx, store.OpenOptions{
 		DSN:             dsn,
 		MaxConns:        int32(cfg.Database.MaxConns), //nolint:gosec // G115: validated within [1..500]
@@ -447,18 +453,38 @@ func openStoreFromConfig(ctx context.Context, cfg *config.Config, autoMigrate bo
 	})
 }
 
-func (a *App) initCoreStorage() error {
-	masterKey, err := crypto.LoadOrCreateKey(a.cfg.MasterKeyPath)
-	if err != nil {
-		return fmt.Errorf("waygated: load master key: %w", err)
+func warnInsecureRemotePostgresDSN(logger *slog.Logger, dsn string) {
+	if logger == nil {
+		return
 	}
-	box, err := crypto.NewBox(masterKey)
-	crypto.SecureZero(masterKey)
+	u, err := url.Parse(strings.TrimSpace(dsn))
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		return
+	}
+	sslMode := strings.ToLower(strings.TrimSpace(u.Query().Get("sslmode")))
+	if sslMode != "disable" {
+		return
+	}
+	host := strings.TrimSpace(u.Hostname())
+	if host == "" || strings.EqualFold(host, "localhost") || strings.HasPrefix(host, "/") {
+		return
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && ip.IsLoopback() {
+		return
+	}
+	logger.Warn(
+		"PostgreSQL connection to non-loopback host uses sslmode=disable; use sslmode=require or sslmode=verify-full over untrusted networks",
+		"host", host,
+	)
+}
+
+func (a *App) initCoreStorage() error {
+	box, err := loadAppCryptoBox(a.cfg.MasterKeyPath, os.LookupEnv)
 	if err != nil {
-		return fmt.Errorf("waygated: initialize crypto box: %w", err)
+		return err
 	}
 
-	st, err := openStoreFromConfig(context.Background(), &a.cfg, a.cfg.Database.AutoMigrate)
+	st, err := openStoreFromConfigWithLogger(context.Background(), &a.cfg, a.cfg.Database.AutoMigrate, a.logger)
 	if err != nil {
 		return fmt.Errorf("waygated: open store: %w", err)
 	}

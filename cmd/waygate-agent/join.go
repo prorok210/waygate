@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -12,7 +13,9 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -32,18 +35,52 @@ const (
 	defaultJoinDataDir            = "/var/lib/waygate-agent"
 	defaultJoinTunnelKeepaliveSec = 20
 	maxJoinTokenFileBytes         = 4 << 10 // 4 KiB
+	defaultAgentServiceUser       = "waygate-agent"
 )
 
 type joinFlags struct {
-	serverURL string
-	token     string
-	tokenFile string
-	caSHA256  string
-	nodeName  string
-	configDir string
-	dataDir   string
-	configOut string
-	serve     bool
+	serverURL  string
+	token      string
+	tokenFile  string
+	tokenStdin bool
+	caSHA256   string
+	nodeName   string
+	configDir  string
+	dataDir    string
+	configOut  string
+	serve      bool
+}
+
+type joinDeps struct {
+	stdin       io.Reader
+	geteuid     func() int
+	lookupOwner func(username string) (uid, gid int, err error)
+	lchown      func(path string, uid, gid int) error
+}
+
+func defaultJoinDeps(geteuid func() int) joinDeps {
+	return joinDeps{
+		stdin:       os.Stdin,
+		geteuid:     geteuid,
+		lookupOwner: lookupSystemUserUIDGID,
+		lchown:      os.Lchown,
+	}
+}
+
+func lookupSystemUserUIDGID(username string) (int, int, error) {
+	u, err := user.Lookup(username)
+	if err != nil {
+		return 0, 0, err
+	}
+	uid, err := strconv.Atoi(u.Uid)
+	if err != nil {
+		return 0, 0, err
+	}
+	gid, err := strconv.Atoi(u.Gid)
+	if err != nil {
+		return 0, 0, err
+	}
+	return uid, gid, nil
 }
 
 func runJoin(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) error {
@@ -51,7 +88,11 @@ func runJoin(ctx context.Context, args []string, getenv func(string) string, std
 }
 
 func runJoinWithEUID(ctx context.Context, args []string, getenv func(string) string, geteuid func() int, stdout, stderr io.Writer) error {
-	jf, err := parseJoinFlags(args, getenv, stderr)
+	return runJoinWithDeps(ctx, args, getenv, defaultJoinDeps(geteuid), stdout, stderr)
+}
+
+func runJoinWithDeps(ctx context.Context, args []string, getenv func(string) string, deps joinDeps, stdout, stderr io.Writer) error {
+	jf, err := parseJoinFlagsWithStdin(args, getenv, deps.stdin, stderr)
 	if err != nil {
 		return err
 	}
@@ -84,28 +125,45 @@ func runJoinWithEUID(ctx context.Context, args []string, getenv func(string) str
 		return err
 	}
 
+	euid := -1
+	if deps.geteuid != nil {
+		euid = deps.geteuid()
+	}
+	autoChowned := false
+	if euid == 0 {
+		chowned, chownErr := autoChownJoinedFiles(resolveJoinOutputPaths(jf), deps)
+		if chownErr != nil {
+			return chownErr
+		}
+		autoChowned = chowned
+	}
+
 	_, _ = fmt.Fprintf(stdout, "enrolled node %q (id=%d, agent_id=%s)\nconfig written to %s\npki written to %s\n",
 		res.NodeName, res.NodeID, res.AgentID, cfgPath, pkiDir)
+	if autoChowned {
+		_, _ = fmt.Fprintf(stdout, "ownership set to %s:%s\n", defaultAgentServiceUser, defaultAgentServiceUser)
+	}
 
 	if jf.serve {
 		return runServe(ctx, []string{"--config", cfgPath}, getenv, stderr)
 	}
-	euid := -1
-	if geteuid != nil {
-		euid = geteuid()
-	}
-	writeJoinNextSteps(stdout, cfgPath, jf.configDir, euid)
+	writeJoinNextStepsWithChown(stdout, cfgPath, jf.configDir, euid, autoChowned)
 	return nil
 }
 
 func parseJoinFlags(args []string, getenv func(string) string, stderr io.Writer) (joinFlags, error) {
+	return parseJoinFlagsWithStdin(args, getenv, os.Stdin, stderr)
+}
+
+func parseJoinFlagsWithStdin(args []string, getenv func(string) string, stdin io.Reader, stderr io.Writer) (joinFlags, error) {
 	fs := flag.NewFlagSet("join", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
 	var jf joinFlags
 	fs.StringVar(&jf.serverURL, "server", "", "Control-plane tunnel URL (e.g. tls://tunnel.example.com:9443 or wss://tunnel.example.com/agent/tunnel)")
-	fs.StringVar(&jf.token, "token", "", "One-time join token (prefer --token-file or WAYGATE_JOIN_TOKEN env)")
+	fs.StringVar(&jf.token, "token", "", "One-time join token (prefer --token-stdin, --token-file, or WAYGATE_JOIN_TOKEN env)")
 	fs.StringVar(&jf.tokenFile, "token-file", "", "Path to regular secret file containing one-time join token (mode <= 0600, symlinks refused)")
+	fs.BoolVar(&jf.tokenStdin, "token-stdin", false, "Read one-time join token from stdin (single line, avoids process argv/env exposure)")
 	fs.StringVar(&jf.caSHA256, "ca-sha256", "", "Expected SHA-256 hex fingerprint of waygated internal CA")
 	fs.StringVar(&jf.nodeName, "name", "", "Optional node name (defaults to host name unless fixed by token)")
 	fs.StringVar(&jf.configDir, "config-dir", defaultJoinConfigDir, "Directory for generated agent.json and pki/ (0700)")
@@ -137,7 +195,7 @@ func parseJoinFlags(args []string, getenv func(string) string, stderr io.Writer)
 	if jf.serverURL == "" {
 		return joinFlags{}, errors.New("--server is required")
 	}
-	tok, err := resolveJoinToken(jf.token, jf.tokenFile, getenv)
+	tok, err := resolveJoinTokenWithStdin(jf.token, jf.tokenFile, jf.tokenStdin, stdin, getenv)
 	if err != nil {
 		return joinFlags{}, err
 	}
@@ -151,32 +209,73 @@ func parseJoinFlags(args []string, getenv func(string) string, stderr io.Writer)
 	return jf, nil
 }
 
-func resolveJoinToken(token, tokenFile string, getenv func(string) string) (string, error) {
-	if token != "" && tokenFile != "" {
-		return "", errors.New("cannot specify both --token and --token-file")
+func resolveJoinTokenWithStdin(token, tokenFile string, tokenStdin bool, stdin io.Reader, getenv func(string) string) (string, error) {
+	if countJoinTokenSources(token, tokenFile, tokenStdin) > 1 {
+		return "", errors.New("--token, --token-file, and --token-stdin are mutually exclusive")
+	}
+	if tokenStdin {
+		return readJoinTokenFromStdin(stdin)
 	}
 	if tokenFile != "" {
-		raw, err := agent.ReadSecretFileNoSymlink(tokenFile, maxJoinTokenFileBytes)
-		if err != nil {
-			return "", fmt.Errorf("read --token-file: %w", err)
-		}
-		tok := strings.TrimSpace(string(raw))
-		crypto.SecureZero(raw)
-		if tok == "" {
-			return "", errors.New("--token-file is empty")
-		}
-		if strings.ContainsAny(tok, "\r\n") {
-			return "", errors.New("--token-file must contain a single-line token")
-		}
-		return tok, nil
+		return readJoinTokenFromFile(tokenFile)
 	}
 	if token == "" && getenv != nil {
 		token = strings.TrimSpace(getenv("WAYGATE_JOIN_TOKEN"))
 	}
 	if token == "" {
-		return "", errors.New("--token, --token-file, or WAYGATE_JOIN_TOKEN is required")
+		return "", errors.New("--token-stdin, --token-file, WAYGATE_JOIN_TOKEN, or --token is required")
 	}
 	return token, nil
+}
+
+func countJoinTokenSources(token, tokenFile string, tokenStdin bool) int {
+	n := 0
+	if token != "" {
+		n++
+	}
+	if tokenFile != "" {
+		n++
+	}
+	if tokenStdin {
+		n++
+	}
+	return n
+}
+
+func readJoinTokenFromStdin(stdin io.Reader) (string, error) {
+	if stdin == nil {
+		return "", errors.New("--token-stdin requested but stdin is unavailable")
+	}
+	raw, err := io.ReadAll(io.LimitReader(bufio.NewReader(stdin), maxJoinTokenFileBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("read --token-stdin: %w", err)
+	}
+	defer crypto.SecureZero(raw)
+	if len(raw) > maxJoinTokenFileBytes {
+		return "", errors.New("--token-stdin exceeds maximum token size")
+	}
+	return validateSingleLineJoinToken(string(raw), "--token-stdin")
+}
+
+func readJoinTokenFromFile(tokenFile string) (string, error) {
+	raw, err := agent.ReadSecretFileNoSymlink(tokenFile, maxJoinTokenFileBytes)
+	if err != nil {
+		return "", fmt.Errorf("read --token-file: %w", err)
+	}
+	tok, err := validateSingleLineJoinToken(string(raw), "--token-file")
+	crypto.SecureZero(raw)
+	return tok, err
+}
+
+func validateSingleLineJoinToken(raw, flagName string) (string, error) {
+	tok := strings.TrimSpace(raw)
+	if tok == "" {
+		return "", fmt.Errorf("%s is empty", flagName)
+	}
+	if strings.ContainsAny(tok, "\r\n") {
+		return "", fmt.Errorf("%s must contain a single-line token", flagName)
+	}
+	return tok, nil
 }
 
 func resolveJoinPaths(jf *joinFlags, setFlags map[string]bool) error {
@@ -212,8 +311,61 @@ func resolveJoinPaths(jf *joinFlags, setFlags map[string]bool) error {
 	return nil
 }
 
+func lookupOptionalOwner(fn func(string) (int, int, error), name string) (int, int, bool) {
+	if fn == nil {
+		return 0, 0, false
+	}
+	uid, gid, err := fn(name)
+	if err != nil {
+		return 0, 0, false
+	}
+	return uid, gid, true
+}
+
+func autoChownJoinedFiles(paths joinOutputPaths, deps joinDeps) (bool, error) {
+	if deps.lchown == nil {
+		return false, nil
+	}
+	uid, gid, ok := lookupOptionalOwner(deps.lookupOwner, defaultAgentServiceUser)
+	if !ok {
+		// Service user does not exist yet on this host; fall back to printing manual chown guidance.
+		return false, nil
+	}
+	targets := []string{
+		paths.configDir,
+		paths.pkiDir,
+		paths.caPath,
+		paths.keyPath,
+		paths.certPath,
+		paths.cfgPath,
+	}
+	seen := make(map[string]struct{}, len(targets))
+	for _, p := range targets {
+		clean := filepath.Clean(p)
+		if _, dup := seen[clean]; dup {
+			continue
+		}
+		seen[clean] = struct{}{}
+		fi, statErr := os.Lstat(clean)
+		if statErr != nil {
+			return false, fmt.Errorf("stat joined path %s before chown: %w", clean, statErr)
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return false, fmt.Errorf("refusing to chown symlink %s", clean)
+		}
+		if chownErr := deps.lchown(clean, uid, gid); chownErr != nil {
+			return false, fmt.Errorf("chown %s to %s: %w", clean, defaultAgentServiceUser, chownErr)
+		}
+	}
+	return true, nil
+}
+
 func writeJoinNextSteps(stdout io.Writer, cfgPath, configDir string, euid int) {
-	if euid == 0 {
+	writeJoinNextStepsWithChown(stdout, cfgPath, configDir, euid, false)
+}
+
+func writeJoinNextStepsWithChown(stdout io.Writer, cfgPath, configDir string, euid int, autoChowned bool) {
+	if euid == 0 && !autoChowned {
 		_, _ = fmt.Fprintf(stdout, "warning: join ran as root; ensure non-root ownership before starting waygate-agent.service:\n  chown -R waygate-agent:waygate-agent %s\n", configDir)
 		if filepath.Dir(cfgPath) != configDir {
 			_, _ = fmt.Fprintf(stdout, "  chown waygate-agent:waygate-agent %s\n", cfgPath)

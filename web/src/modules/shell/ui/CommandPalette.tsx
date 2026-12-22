@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
+import type { AdminRole } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
 import { CloseButton, Dialog, Plus, Probe, Search } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCommandPaletteShortcut } from '../hooks/useCommandPaletteShortcut';
-import { NAV_ITEMS } from '../model/navConfig';
+import { NAV_ITEMS, isNavItemVisible } from '../model/navConfig';
 import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
 
 export type { CommandPaletteAction, CommandPaletteEntity };
@@ -13,6 +14,7 @@ export type { CommandPaletteAction, CommandPaletteEntity };
 export interface CommandPaletteProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  adminRole?: AdminRole | null;
   entities?: CommandPaletteEntity[];
   quickActions?: CommandPaletteAction[];
   loading?: boolean;
@@ -31,6 +33,7 @@ interface PaletteEntry {
 
 function CommandPaletteBody({
   onOpenChange,
+  adminRole,
   entities = [],
   quickActions,
   loading = false,
@@ -42,53 +45,62 @@ function CommandPaletteBody({
 
   const { entries, truncatedEntityCount } = useMemo(() => {
     const needle = query.trim().toLowerCase();
+    const isViewer = adminRole === 'viewer';
 
-    const defaultActions: CommandPaletteAction[] = quickActions ?? [
-      {
-        id: 'action-add-node',
-        label: t('nav.commandActionAddNode'),
-        subtitle: t('nav.commandActionAddNodeSub'),
-        onSelect: () => void navigate({ to: '/nodes', search: { action: 'new' } }),
-      },
-      {
-        id: 'action-add-provider',
-        label: t('nav.commandActionAddProvider'),
-        subtitle: t('nav.commandActionAddProviderSub'),
-        onSelect: () => void navigate({ to: '/providers/new' }),
-      },
-      {
-        id: 'action-create-chain',
-        label: t('nav.commandActionCreateChain'),
-        subtitle: t('nav.commandActionCreateChainSub'),
-        onSelect: () => void navigate({ to: '/chains/new' }),
-      },
-    ];
+    const defaultActions: CommandPaletteAction[] =
+      quickActions ??
+      (isViewer
+        ? []
+        : [
+            {
+              id: 'action-add-node',
+              label: t('nav.commandActionAddNode'),
+              subtitle: t('nav.commandActionAddNodeSub'),
+              onSelect: () => void navigate({ to: '/nodes', search: { action: 'new' } }),
+            },
+            {
+              id: 'action-add-provider',
+              label: t('nav.commandActionAddProvider'),
+              subtitle: t('nav.commandActionAddProviderSub'),
+              onSelect: () => void navigate({ to: '/providers/new' }),
+            },
+            {
+              id: 'action-create-chain',
+              label: t('nav.commandActionCreateChain'),
+              subtitle: t('nav.commandActionCreateChainSub'),
+              onSelect: () => void navigate({ to: '/chains/new' }),
+            },
+          ]);
 
     const navGroup = t('nav.commandGroupNavigation');
     const quickGroup = t('nav.commandGroupQuickActions');
 
     const navEntries: PaletteEntry[] = [
-      ...NAV_ITEMS.map((item) => ({
+      ...NAV_ITEMS.filter((item) => isNavItemVisible(item, adminRole)).map((item) => ({
         id: `nav-${item.id}`,
         group: navGroup,
         label: t(item.labelKey),
         subtitle: t(item.sectionLabelKey),
         onSelect: () => void navigate(parseRouterTarget(item.to)),
       })),
-      {
-        id: 'nav-providers-new',
-        group: navGroup,
-        label: t('nav.addProvider'),
-        subtitle: t('nav.sectionAddProvider'),
-        onSelect: () => void navigate({ to: '/providers/new' }),
-      },
-      {
-        id: 'nav-chains-new',
-        group: navGroup,
-        label: t('nav.createChain'),
-        subtitle: t('nav.sectionCreateChain'),
-        onSelect: () => void navigate({ to: '/chains/new' }),
-      },
+      ...(isViewer
+        ? []
+        : [
+            {
+              id: 'nav-providers-new',
+              group: navGroup,
+              label: t('nav.addProvider'),
+              subtitle: t('nav.sectionAddProvider'),
+              onSelect: () => void navigate({ to: '/providers/new' }),
+            },
+            {
+              id: 'nav-chains-new',
+              group: navGroup,
+              label: t('nav.createChain'),
+              subtitle: t('nav.sectionCreateChain'),
+              onSelect: () => void navigate({ to: '/chains/new' }),
+            },
+          ]),
     ];
 
     const actionEntries: PaletteEntry[] = defaultActions.map((act) => ({
@@ -122,7 +134,7 @@ function CommandPaletteBody({
       entries: [...matchedNavAndActions, ...cappedEntities],
       truncatedEntityCount: Math.max(0, matchedEntities.length - cappedEntities.length),
     };
-  }, [query, entities, quickActions, navigate, t]);
+  }, [query, adminRole, entities, quickActions, navigate, t]);
 
   const safeIndex = entries.length === 0 ? -1 : Math.min(activeIndex, entries.length - 1);
   const activeEntry = safeIndex >= 0 ? entries[safeIndex] : undefined;
@@ -254,7 +266,14 @@ function CommandPaletteBody({
   );
 }
 
-export function CommandPalette({ open, onOpenChange, entities, quickActions, loading }: CommandPaletteProps) {
+export function CommandPalette({
+  open,
+  onOpenChange,
+  adminRole,
+  entities,
+  quickActions,
+  loading,
+}: CommandPaletteProps) {
   const { t } = useI18n();
   useCommandPaletteShortcut(open, onOpenChange);
 
@@ -272,6 +291,7 @@ export function CommandPalette({ open, onOpenChange, entities, quickActions, loa
       {open ? (
         <CommandPaletteBody
           onOpenChange={onOpenChange}
+          adminRole={adminRole}
           entities={entities}
           quickActions={quickActions}
           loading={loading}

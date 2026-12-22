@@ -395,7 +395,7 @@ func (s *ClusterSyncer) PersistNodeConfig(ctx context.Context, nodeID int64, can
 		if strings.TrimSpace(*candidate.ConfigTemplate) == "" {
 			updated.ConfigTemplateEnc = ""
 		} else {
-			enc, eerr := s.box.EncryptString(*candidate.ConfigTemplate)
+			enc, eerr := s.box.EncryptStringV2(*candidate.ConfigTemplate, store.AADNodeConfigTemplate(updated.ID))
 			if eerr != nil {
 				return nil, nil, false, fmt.Errorf("sync: encrypt config template: %w", eerr)
 			}

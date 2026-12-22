@@ -119,6 +119,11 @@ export const commonEn = {
     timeRange: 'time range',
     metric: 'metric',
   },
+  roles: {
+    owner: 'Owner',
+    operator: 'Operator',
+    viewer: 'Viewer',
+  },
   dialog: {
     closeAria: 'Close dialog',
     blockingDeletion: 'Active references blocking deletion:',

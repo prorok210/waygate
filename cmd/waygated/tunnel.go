@@ -94,17 +94,25 @@ func (a *App) initReverseTunnel(o *appOptions) error {
 		return err
 	}
 
+	trustedProxies, err := a.cfg.ParsedTrustedProxies()
+	if err != nil {
+		return fmt.Errorf("waygated: parse trusted_proxies for tunnel listener: %w", err)
+	}
+
 	srv, err := tunnel.NewServer(tunnel.ServerConfig{
-		ListenAddr:      listenAddr,
-		CACertPEM:       caPEM,
-		ServerCertPEM:   certPEM,
-		ServerKeyPEM:    keyPEM,
-		Registry:        a.tunnelRegistry,
-		ResolveNode:     a.resolveTunnelNode,
-		EnrollHandler:   a.handleAgentEnroll,
-		SubProxyHandler: subProxyFactory,
-		Clock:           a.clock,
-		Logger:          a.logger,
+		ListenAddr:       listenAddr,
+		CACertPEM:        caPEM,
+		ServerCertPEM:    certPEM,
+		ServerKeyPEM:     keyPEM,
+		Registry:         a.tunnelRegistry,
+		ResolveNode:      a.resolveTunnelNode,
+		EnrollHandler:    a.handleAgentEnroll,
+		SubProxyHandler:  subProxyFactory,
+		IsCertRevoked:    a.store.IsCertSerialRevoked,
+		TrustProxyClient: a.cfg.TrustProxyClient,
+		TrustedProxies:   trustedProxies,
+		Clock:            a.clock,
+		Logger:           a.logger,
 	})
 	if err != nil {
 		return fmt.Errorf("waygated: init reverse-tunnel server: %w", err)

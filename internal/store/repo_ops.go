@@ -1043,6 +1043,63 @@ func (s *Store) CreateProvider(ctx context.Context, p *Provider) error {
 	return nil
 }
 
+// CreateProviderWithSeal inserts a provider and, when sealConfig is non-nil, seals config_enc
+// using the assigned provider ID within the same transaction.
+func (s *Store) CreateProviderWithSeal(ctx context.Context, p *Provider, sealConfig func(providerID int64) (string, error)) error {
+	if sealConfig == nil {
+		return s.CreateProvider(ctx, p)
+	}
+	if p == nil || strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Kind) == "" {
+		return fmt.Errorf("%w: provider name and kind are required", ErrInvalidInput)
+	}
+	category, err := normalizeProviderCategory(p.Category)
+	if err != nil {
+		return err
+	}
+	p.Category = category
+
+	now := nowUTC()
+	if p.CreatedAt.IsZero() {
+		p.CreatedAt = now
+	} else {
+		p.CreatedAt = utcTime(p.CreatedAt)
+	}
+	if p.UpdatedAt.IsZero() {
+		p.UpdatedAt = p.CreatedAt
+	} else {
+		p.UpdatedAt = utcTime(p.UpdatedAt)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return mapDBError("store: begin create provider", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var id int64
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO providers(name, kind, category, config_enc, created_at, updated_at)
+		VALUES($1, $2, $3, '', $4, $5)
+		RETURNING id`,
+		p.Name, p.Kind, p.Category, p.CreatedAt, p.UpdatedAt,
+	).Scan(&id); err != nil {
+		return mapDBError("store: create provider", err)
+	}
+	enc, err := sealConfig(id)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE providers SET config_enc = $1 WHERE id = $2`, enc, id); err != nil {
+		return mapDBError("store: seal provider config", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return mapDBError("store: commit create provider", err)
+	}
+	p.ID = id
+	p.ConfigEnc = enc
+	return nil
+}
+
 const providerSelectColumns = `
 	id, name, kind, category, config_enc, last_test_ok, last_test_at, last_test_detail, created_at, updated_at`
 

@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/prorok210/waygate/internal/redact"
 )
 
 const (
@@ -331,50 +333,14 @@ func containsControl(s string) bool {
 	return false
 }
 
-func containsSensitiveMarker(s string) bool {
-	upper := strings.ToUpper(s)
-	return strings.Contains(upper, "-----BEGIN ") ||
-		strings.Contains(upper, "PRIVATE KEY") ||
-		strings.Contains(upper, "PRIVATEKEY") ||
-		strings.Contains(upper, "BEARER ") ||
-		strings.Contains(s, "goroutine ") ||
-		strings.Contains(s, "\n\t/")
-}
-
 // SanitizeText removes control characters, collapses whitespace, truncates long text,
-// and redacts strings that look like private keys, credentials, or stack traces.
+// and surgically masks private keys, credentials, proxy URIs, or stack traces while
+// preserving diagnostic error stages and status codes.
 func SanitizeText(s string, maxLen int) string {
 	if s == "" || maxLen <= 0 {
 		return ""
 	}
-	if containsSensitiveMarker(s) {
-		return "[redacted]"
-	}
-	var b strings.Builder
-	b.Grow(min(len(s), maxLen))
-	prevSpace := false
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
-			if !prevSpace {
-				b.WriteByte(' ')
-				prevSpace = true
-			}
-			continue
-		}
-		if r == ' ' {
-			if prevSpace {
-				continue
-			}
-			prevSpace = true
-		} else {
-			prevSpace = false
-		}
-		if b.Len() >= maxLen {
-			break
-		}
-		b.WriteRune(r)
-	}
-	return strings.TrimSpace(b.String())
+	return redact.MaskDiagnostic(s, maxLen)
 }
 
 // SanitizeError formats err into a bounded, secret-free error string suitable for API responses.

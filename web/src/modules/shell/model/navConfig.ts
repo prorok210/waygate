@@ -1,3 +1,4 @@
+import type { AdminRole } from '@/api/types';
 import { normalizePath } from '@/common/router';
 import type { I18nKey } from '@/i18n';
 
@@ -30,6 +31,7 @@ export interface NavItemDef {
   to: string;
   group: NavGroupId;
   iconId: NavIconId;
+  requiredRole?: AdminRole;
   matchPrefixes?: string[];
   exact?: boolean;
 }
@@ -156,6 +158,7 @@ export const NAV_ITEMS: NavItemDef[] = [
     to: '/settings/admins',
     group: 'system',
     iconId: 'admins',
+    requiredRole: 'owner',
     matchPrefixes: ['/settings/admins'],
   },
   {
@@ -185,6 +188,18 @@ export const MAIN_NAV_GROUPS: Array<{
 
 // 4 direct route slots + 5th "More" drawer trigger in FloatingIconRail
 export const MOBILE_QUICK_IDS = new Set(['overview', 'nodes', 'chains', 'alerts']);
+
+const NAV_ROLE_RANK: Record<AdminRole, number> = {
+  viewer: 1,
+  operator: 2,
+  owner: 3,
+};
+
+export function isNavItemVisible(item: NavItemDef, role?: AdminRole | null): boolean {
+  if (!item.requiredRole) return true;
+  if (!role) return true;
+  return NAV_ROLE_RANK[role] >= NAV_ROLE_RANK[item.requiredRole];
+}
 
 export function isNavItemActive(item: NavItemDef, pathname: string): boolean {
   const norm = normalizePath(pathname);

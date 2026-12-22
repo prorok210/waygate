@@ -19,13 +19,13 @@ Every tagged release (`v*`) on [GitHub Releases](https://github.com/prorok210/wa
 
 ### Requirements & Configuration
 
-- **PostgreSQL 16+** (PostgreSQL 17 recommended). Supply the DSN via one of: `WAYGATE_DATABASE_URL`, `WAYGATE_DATABASE_URL_FILE` (or `database.url_file`, regular file with mode `<= 0600`, no symlinks), `DATABASE_URL`, or `database.url` (`url` and `url_file` cannot both be set).
+- **PostgreSQL 16+** (PostgreSQL 17 recommended). Supply the DSN via one of: `WAYGATE_DATABASE_URL`, `WAYGATE_DATABASE_URL_FILE` (or `database.url_file`, regular file with mode `<= 0600`, no symlinks), `DATABASE_URL`, or `database.url` (`url` and `url_file` cannot both be set). Use TLS (`sslmode=require` or `verify-full`) for non-loopback PostgreSQL connections (`waygated` logs a startup warning when a remote DSN uses `sslmode=disable`).
 - **Reference config (SSOT):** [`configs/waygated.example.json`](../configs/waygated.example.json) (all fields can also be overridden with `WAYGATE_*` env vars).
 - **Listeners:**
   - `admin_listen` (default `127.0.0.1:8090`) — Admin API + Web UI. Never exposed publicly by default.
   - `sub_listen` (default `127.0.0.1:8091`) — isolated read-only Subscription listener. Must not overlap `admin_listen` or `agent_tunnel_listen`.
   - `agent_tunnel_listen` (optional, e.g. `0.0.0.0:9443` or `127.0.0.1:9443` behind an L7 proxy) + `agent_tunnel_public_url` (`tls://tunnel.example.com:9443` or `wss://tunnel.example.com/agent/tunnel`) — TLS 1.3 reverse-tunnel and enrollment listener.
-- **State files:** `master.key` (`0600`) and internal CA/mTLS files under `pki/` (`0700`/`0600`) default inside `data_dir` (`/var/lib/waygate`).
+- **State files:** `master.key` (`0600`, owner UID verified, symlinks refused) and internal CA/mTLS files under `pki/` (`0700`/`0600`) default inside `data_dir` (`/var/lib/waygate`). During key rotation cutover, `WAYGATE_PREVIOUS_MASTER_KEY_PATH` can supply a previous `master.key` for read fallback.
 
 ### Initial Bootstrap
 
@@ -45,8 +45,10 @@ Run `waygated <subcommand> --help` for full flag details:
 - `waygated pki issue-node --name <node> [--ip <ip,...>] [--dns <fqdn>] [--out-dir <dir>]` — issue a server mTLS cert/key for legacy direct-mode (`listen`) agents.
 - `waygated pki rotate-node --name <node> [--ip <ip,...>] [--dns <fqdn>] [--days <0|1..3650>]` — atomically reissue a node certificate (preserving SANs when `--ip`/`--dns` are omitted).
 - `waygated pki status [--json]` — inspect CA, client, and node certificate expiry and SANs.
+- `waygated pki revoke --serial <hex> [--reason <text>] [--config <path>]` — persist a revoked client certificate serial in `revoked_cert_serials` so compromised node certificates are rejected immediately on tunnel handshake.
+- `waygated crypto rotate-key [--config <path>] [--new-key-file <path> | --in-place | --upgrade-only] [--previous-key-file <path>] [--dry-run] [--json]` — atomically re-encrypt all 10 `*_enc` database columns under a new `v2:<kid>` key (or upgrade legacy `v1:` rows to `v2:` with row-bound AAD) inside a single advisory-locked PostgreSQL transaction with round-trip verification before commit.
 - `waygated reality keygen [--json]` — generate an X25519 REALITY keypair and 16-hex-char `short_id`.
-- `waygated admin init | reset-password --username <user> [--password-stdin | --password-file <0600-path>]` — create an admin or reset a password (revoking active sessions).
+- `waygated admin init --username <user> [--role owner|operator|viewer] [--password-stdin | --password-file <0600-path>]` and `waygated admin reset-password --username <user> ...` — create an admin with an explicit RBAC role (default `owner`) or reset a password (revoking active sessions).
 - `waygated migrate [--config <path>]` — run pending PostgreSQL migrations under an advisory lock and exit (recommended before rolling out `serve` when `database.auto_migrate` is `false`).
 - `waygated serve [--config <path>] [--allow-unsafe-raw-config]` — run control-plane listeners, metrics, alerts, reconciliation, and Telegram integration.
 
@@ -65,8 +67,8 @@ curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install
     --ca-sha256 '<64-hex-ca-fingerprint>'
 ```
 
-- The agent generates its ECDSA P-256 key locally, pins the control-plane CA fingerprint, exchanges the token for a CA-signed client certificate, writes `/etc/waygate-agent/agent.json` and `pki/` (`0700`/`0600`), and installs/starts `waygate-agent.service` with zero inbound management ports.
-- If the `waygate-agent` binary is already installed (e.g. via `.deb`/`.rpm`), run `WAYGATE_JOIN_TOKEN='<token>' waygate-agent join --server <url> --ca-sha256 <64-hex>` directly.
+- The agent generates its ECDSA P-256 key locally, pins the control-plane CA fingerprint strictly (`tls://` refuses system CA fallback; `wss://` fetches the CA/enrollment cert from `GET /agent/enroll` and encrypts the enrollment request end-to-end with ECDH P-256 + HKDF-SHA256 + AES-256-GCM before sending the token), exchanges the token for a CA-signed client certificate, writes `/etc/waygate-agent/agent.json` and `pki/` (`0700`/`0600`), automatically adjusts ownership to `waygate-agent:waygate-agent` when invoked as `root`, and installs/starts `waygate-agent.service` with zero inbound management ports.
+- If the `waygate-agent` binary is already installed (e.g. via `.deb`/`.rpm`), run `WAYGATE_JOIN_TOKEN='<token>' waygate-agent join --server <url> --ca-sha256 <64-hex>` directly (or pass `--token-stdin` / `--token-file <0600-path>` to avoid exposing tokens in `ps` or shell history; `install-agent.sh` pipes tokens over `--token-stdin`). Tagged `waygated` releases generate commands pinned to that exact release tag.
 - For automated cloud provisioning, see [`deploy/cloud-init/waygate-agent.yaml`](../deploy/cloud-init/waygate-agent.yaml).
 
 ### Manual Configuration & Runtime Layout
@@ -90,8 +92,8 @@ curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install
 
 ### Docker Compose
 
-- Reference stack: [`deploy/docker/docker-compose.yml`](../deploy/docker/docker-compose.yml) (PostgreSQL 17 + `waygated` with `8090`/`8091` bound to `127.0.0.1`).
-- Dockerfiles: [`deploy/docker/Dockerfile.waygated`](../deploy/docker/Dockerfile.waygated) and [`deploy/docker/Dockerfile.waygate-agent`](../deploy/docker/Dockerfile.waygate-agent).
+- Reference stack: [`deploy/docker/docker-compose.yml`](../deploy/docker/docker-compose.yml) (digest-pinned PostgreSQL 17 + `waygated` with `8090`/`8091` bound to `127.0.0.1`, `read_only: true`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges:true`, memory/PID limits, and `WAYGATE_DATABASE_URL_FILE` secret-file guidance).
+- Dockerfiles: [`deploy/docker/Dockerfile.waygated`](../deploy/docker/Dockerfile.waygated) and [`deploy/docker/Dockerfile.waygate-agent`](../deploy/docker/Dockerfile.waygate-agent) (digest-pinned multi-arch base images).
 - When enabling `agent_tunnel_listen` in Docker, publish the tunnel port (e.g. `9443:9443` or `127.0.0.1:9443:9443` behind a reverse proxy) and set `WAYGATE_AGENT_TUNNEL_LISTEN` and `WAYGATE_AGENT_TUNNEL_PUBLIC_URL`.
 
 ---
@@ -122,6 +124,6 @@ systemctl reload waygated
 Waygate does not provide an in-app database backup endpoint; back up at the PostgreSQL and secret-file layer:
 
 1. **PostgreSQL:** schedule logical dumps (`pg_dump --format=custom`) or continuous archiving (`pgBackRest` / managed snapshots).
-2. **Encryption key & PKI:** back up `/var/lib/waygate/master.key` and `/var/lib/waygate/pki/` offline with restricted permissions (`0600`). Encrypted database columns (`*_enc`) cannot be decrypted without the matching `master.key`.
+2. **Encryption key & PKI:** back up `/var/lib/waygate/master.key` and `/var/lib/waygate/pki/` offline with restricted permissions (`0600`). Encrypted database columns (`*_enc`) cannot be decrypted without the matching `master.key`. To rotate `master.key` safely, run `waygated crypto rotate-key --config /etc/waygate/waygated.json --in-place` (or write a new key with `--new-key-file` and roll over with `WAYGATE_PREVIOUS_MASTER_KEY_PATH`).
 
 See also [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/API.md`](API.md), and [`SECURITY.md`](../SECURITY.md).

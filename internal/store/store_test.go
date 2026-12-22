@@ -93,7 +93,7 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "postgresql", info.Engine)
 	assert.Equal(t, "ok", info.Status)
 	assert.NotEmpty(t, info.ServerVersion)
-	assert.Equal(t, 10, info.SchemaVersion)
+	assert.Equal(t, 11, info.SchemaVersion)
 	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
 	// Verify session TimeZone is normalized to UTC.
@@ -143,7 +143,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 10, ver)
+	require.Equal(t, 11, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -170,6 +170,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 		"subscription_mirrors",
 		"acme_accounts",
 		"node_tls_certs",
+		"revoked_cert_serials",
 	}
 
 	existing := make(map[string]bool)
@@ -248,7 +249,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 10, gotVer)
+	require.Equal(t, 11, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1743,6 +1744,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{8, "0008_session_step_up.sql"},
 		{9, "0009_host_ip_remove_vm_providers.sql"},
 		{10, "0010_indexes_metrics_retention_cleanup.sql"},
+		{11, "0011_admin_rbac_and_crypto_v2.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1757,7 +1759,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 10, ver)
+	require.Equal(t, 11, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2337,7 +2339,7 @@ func TestMigration0009UpgradeFromLegacyVMProviders(t *testing.T) {
 
 	ver, err := upgraded.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 10, ver)
+	assert.Equal(t, 11, ver)
 
 	// Legacy VM provider deleted, DNS provider preserved.
 	provs, err := upgraded.ListProviders(ctx)

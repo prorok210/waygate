@@ -1,7 +1,10 @@
 import { useRef } from 'react';
 import type { FormEvent } from 'react';
-import { Button, Dialog, FormField, InlineAlertBanner, SecretInput, TextInput } from '@/common/ui';
+import type { AdminRole } from '@/api/types';
+import { Button, Dialog, FormField, InlineAlertBanner, SecretInput, Select, TextInput } from '@/common/ui';
+import type { SelectOption } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { isAdminRole } from '@/modules/auth';
 import { useCreateAdminForm } from '../hooks/useCreateAdminForm';
 
 export interface CreateAdminDialogProps {
@@ -41,6 +44,24 @@ export function CreateAdminDialog({ open, onOpenChange }: CreateAdminDialogProps
       confirmBoxRef.current?.querySelector('input')?.focus();
     }
   });
+
+  const roleOptions: SelectOption[] = [
+    {
+      value: 'owner' satisfies AdminRole,
+      label: t('admins.roles.owner'),
+      description: t('admins.roles.ownerDesc'),
+    },
+    {
+      value: 'operator' satisfies AdminRole,
+      label: t('admins.roles.operator'),
+      description: t('admins.roles.operatorDesc'),
+    },
+    {
+      value: 'viewer' satisfies AdminRole,
+      label: t('admins.roles.viewer'),
+      description: t('admins.roles.viewerDesc'),
+    },
+  ];
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -121,6 +142,30 @@ export function CreateAdminDialog({ open, onOpenChange }: CreateAdminDialogProps
               </FormField>
             );
           }}
+        </form.Field>
+
+        <form.Field name="role">
+          {(field) => (
+            <FormField
+              id="create-admin-role"
+              label={t('admins.createDialog.roleLabel')}
+              required
+              helperText={t('admins.createDialog.roleHelper')}
+            >
+              <Select
+                id="create-admin-role"
+                name="role"
+                value={field.state.value}
+                onValueChange={(next) => {
+                  if (isAdminRole(next)) {
+                    field.handleChange(next);
+                  }
+                }}
+                options={roleOptions}
+                disabled={isPending}
+              />
+            </FormField>
+          )}
         </form.Field>
 
         <form.Field name="password">

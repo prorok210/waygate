@@ -3288,6 +3288,72 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
+    test('S16.6 enforces RBAC roles across admin creation, inline role update, last-owner guard, and viewer UI', async ({
+      page,
+      api,
+      harness,
+      resetState,
+    }) => {
+      await resetState();
+      const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
+      await stepUpViaAPI(api, harness.adminPassword);
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/settings/admins`);
+      const me = await api.get<{ admin: AdminDTO }>('/api/v1/auth/me');
+      expect(me.admin.role).toBe('owner');
+      await expect(
+        page.getByRole('combobox', { name: `Role for ${me.admin.username}` }).first(),
+      ).toBeDisabled();
+
+      // Create a viewer account via UI modal
+      const viewerName = uniqueSuffix('rbac-viewer');
+      const viewerPass = 'ViewerRolePass!2026';
+      await page.getByRole('button', { name: 'Add Admin' }).first().click();
+      const dialog = page.getByRole('dialog');
+      await dialog.locator('#create-admin-username').fill(viewerName);
+      await dialog.getByRole('combobox', { name: /Role/i }).click();
+      await page.getByRole('option', { name: /Viewer/i }).click();
+      await dialog.locator('#create-admin-password').fill(viewerPass);
+      await dialog.locator('#create-admin-confirm-password').fill(viewerPass);
+      await dialog.getByRole('button', { name: 'Create Admin', exact: true }).click();
+      await expectToast(page, 'Administrator created');
+
+      // Update role inline Viewer -> Operator -> Viewer
+      const viewerRoleCombo = page.getByRole('combobox', { name: `Role for ${viewerName}` }).first();
+      await expect(viewerRoleCombo).toBeEnabled();
+      await viewerRoleCombo.click();
+      await page.getByRole('option', { name: 'Operator', exact: true }).click();
+      await expectToast(page, 'Role updated');
+
+      await viewerRoleCombo.click();
+      await page.getByRole('option', { name: 'Viewer', exact: true }).click();
+      await expectToast(page, 'Role updated');
+
+      // Verify viewer experience: read-only banner, no Admin Accounts nav, Viewer badge on /account, owner-only /settings/admins, 403 on mutations
+      const viewerApi = new ApiTestClient(harness.baseURL);
+      await loginViaAPI(viewerApi, viewerName, viewerPass);
+      const viewerMutate = await viewerApi.requestRaw('POST', '/api/v1/users', {
+        username: 'blocked-by-rbac',
+      });
+      expect(viewerMutate.status).toBe(403);
+
+      await page.context().clearCookies();
+      await attachAuthenticatedSession(page, viewerApi);
+      await page.goto(`${harness.baseURL}/account`);
+      await expect(page.getByTestId('viewer-readonly-banner')).toBeVisible();
+      await expect(page.getByTestId('account-role-badge')).toHaveText('Viewer');
+      await expect(
+        page
+          .getByRole('complementary', { name: 'Sidebar rail' })
+          .getByRole('link', { name: 'Admin Accounts' }),
+      ).toHaveCount(0);
+
+      await page.goto(`${harness.baseURL}/settings/admins`);
+      await expect(page.getByText('Owner role required')).toBeVisible();
+      assertNoErrors();
+    });
+
     test.describe.serial('S16 create & step-up reset (9/10 rate-limit tokens)', () => {
       let isolated: HarnessInstance;
       let api: ApiTestClient;

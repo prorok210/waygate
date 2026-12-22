@@ -259,7 +259,7 @@ func TestTOTPFullLifecycleReplayAndRecoveryCodes(t *testing.T) {
 	storedAdmin, err := st.GetAdminByID(ctx, admin.ID)
 	require.NoError(t, err)
 	require.False(t, storedAdmin.TOTPEnabled, "TOTP must remain disabled before confirmation")
-	require.True(t, strings.HasPrefix(storedAdmin.TOTPSecretEnc, crypto.VersionPrefix), "TOTP secret must be encrypted at rest")
+	require.True(t, strings.HasPrefix(storedAdmin.TOTPSecretEnc, crypto.Version2Prefix), "TOTP secret must be encrypted at rest using v2 envelope")
 	require.NotContains(t, storedAdmin.TOTPSecretEnc, setup.Secret)
 
 	// 2. Enable rejects wrong code, accepts live code, returns 8 XXXX-XXXX-XXXX-XXXX recovery codes
@@ -285,7 +285,7 @@ func TestTOTPFullLifecycleReplayAndRecoveryCodes(t *testing.T) {
 	}
 	afterEnable, err := st.GetAdminByID(ctx, admin.ID)
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(afterEnable.RecoveryHashesJSON, crypto.VersionPrefix), "recovery_hashes_json must be encrypted at rest")
+	require.True(t, strings.HasPrefix(afterEnable.RecoveryHashesJSON, crypto.Version2Prefix), "recovery_hashes_json must be encrypted at rest using v2 envelope")
 	require.NotContains(t, afterEnable.RecoveryHashesJSON, `"salt"`)
 
 	// Re-running setup while enabled must fail closed.
@@ -1401,7 +1401,7 @@ func TestLegacyPlaintextRecoveryCodesUpgradeToEncrypted(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, st.UpdateAdminTOTP(ctx, adm.ID, storedAdmin.TOTPSecretEnc, true, string(legacyJSON)))
 
-	// First legacy 8-char code must work AND transparently re-encrypt remaining hashes with "v1:".
+	// First legacy 8-char code must work AND transparently re-encrypt remaining hashes with "v2:<kid>:".
 	ch1, err := mgr.Login(ctx, "legacyrc", pwd, "198.51.100.10")
 	require.NoError(t, err)
 	res1, err := mgr.CompleteTOTP(ctx, ch1.ChallengeToken, "abcd-efgh", "198.51.100.10")
@@ -1410,7 +1410,7 @@ func TestLegacyPlaintextRecoveryCodesUpgradeToEncrypted(t *testing.T) {
 
 	upgraded, err := st.GetAdminByID(ctx, adm.ID)
 	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(upgraded.RecoveryHashesJSON, crypto.VersionPrefix))
+	require.True(t, strings.HasPrefix(upgraded.RecoveryHashesJSON, crypto.Version2Prefix))
 
 	// Reusing consumed legacy code fails; second legacy code works from encrypted row.
 	ch2, err := mgr.Login(ctx, "legacyrc", pwd, "198.51.100.10")
@@ -2256,6 +2256,33 @@ func TestSanitizeAuditMetaURLUserinfoBoundaries(t *testing.T) {
 	assert.Equal(t, "acme register account: admin@example.com at https://acme-v02.api.letsencrypt.org/acme/new-acct", out["acme_url_email"])
 	assert.Equal(t, "https://example.com/users/admin@example.com", out["path_email"])
 	assert.Equal(t, "https://example.com/lookup?email=admin@example.com", out["query_email"])
+}
+
+func TestSanitizeAuditMetaPreservesSafeFlagsCountersAndMasksAllProxySchemes(t *testing.T) {
+	t.Parallel()
+
+	out := SanitizeAuditMeta(map[string]any{
+		"recovery_codes_issued": 8,
+		"bot_token_configured":  true,
+		"sub_prefix_configured": true,
+		"v1_prose":              "v1: ready",
+		"hysteria2_uri":         "hysteria2://pass@198.51.100.1:443/?sni=example.com",
+		"tuic_uri":              "tuic://uuid:pass@198.51.100.1:443",
+		"anytls_uri":            "anytls://pass@198.51.100.1:443",
+		"wireguard_uri":         "wireguard://privkey@198.51.100.1:51820",
+		"v2_enc":                "v2:01234567:YWJjZGVmZ2hpamtsbW5vcA==",
+		"bot_token":             "123456:AAFakeSecretToken",
+	})
+	assert.Equal(t, 8, out["recovery_codes_issued"])
+	assert.Equal(t, true, out["bot_token_configured"])
+	assert.Equal(t, true, out["sub_prefix_configured"])
+	assert.Equal(t, "v1: ready", out["v1_prose"])
+	assert.Equal(t, "[REDACTED]", out["hysteria2_uri"])
+	assert.Equal(t, "[REDACTED]", out["tuic_uri"])
+	assert.Equal(t, "[REDACTED]", out["anytls_uri"])
+	assert.Equal(t, "[REDACTED]", out["wireguard_uri"])
+	assert.Equal(t, "[REDACTED]", out["v2_enc"])
+	assert.Equal(t, "[REDACTED]", out["bot_token"])
 }
 
 type auditPtrStringer struct {

@@ -486,7 +486,7 @@ func (m *NodeTLSManager) persistIssuedCert(ctx context.Context, existing *store.
 		return nil, fmt.Errorf("%w: ACME returned an empty certificate bundle", ErrNodeTLSCertInvalid)
 	}
 
-	encKey, err := store.EncryptNodeTLSKey(m.box, issued.KeyPEM)
+	encKey, err := store.EncryptNodeTLSKeyForRow(m.box, existing.ID, issued.KeyPEM)
 	issued.ZeroKey()
 	if err != nil {
 		return nil, err
@@ -753,7 +753,7 @@ func (m *NodeTLSManager) syncNodeCerts(ctx context.Context, node store.Node, cer
 		if strings.TrimSpace(c.CertPEM) == "" || len(c.KeyPEMEnc) == 0 {
 			continue
 		}
-		keyBytes, derr := store.DecryptNodeTLSKey(m.box, c.KeyPEMEnc)
+		keyBytes, derr := store.DecryptNodeTLSKeyForRow(m.box, c.ID, c.KeyPEMEnc)
 		if derr != nil {
 			return fmt.Errorf("decrypt tls key for %s: %w", c.Domain, derr)
 		}

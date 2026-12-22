@@ -1,7 +1,10 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-waygate}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -15,12 +18,24 @@ services:
       retries: 10
 
   waygated:
-    image: ghcr.io/prorok210/waygated:latest
+    # Pin an explicit release tag (e.g. ghcr.io/prorok210/waygated:vX.Y.Z) in production.
+    image: ghcr.io/prorok210/waygated:${WAYGATE_VERSION:-latest}
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    pids_limit: 256
     depends_on:
       postgres:
         condition: service_healthy
     environment:
+      # Prefer WAYGATE_DATABASE_URL_FILE pointing to a 0600 mounted secret file in production
+      # instead of passing credentials via WAYGATE_DATABASE_URL.
       WAYGATE_DATABASE_URL: postgres://${POSTGRES_USER:-waygate}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-waygate}?sslmode=disable
       WAYGATE_ADMIN_LISTEN: 0.0.0.0:8090
       WAYGATE_SUB_LISTEN: 0.0.0.0:8091

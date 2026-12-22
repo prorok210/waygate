@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/ratelimit"
 )
 
 const (
@@ -113,26 +114,7 @@ func HashToken(token string) string {
 // advertising X-Forwarded-Proto: https. Only the rightmost comma-separated token
 // from the last X-Forwarded-Proto header entry is inspected to prevent client spoofing.
 func IsSecureRequest(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) bool {
-	if r == nil {
-		return false
-	}
-	if r.TLS != nil {
-		return true
-	}
-	if !trustProxy || !isTrustedProxyRemote(r.RemoteAddr, trustedProxies) {
-		return false
-	}
-	vals := r.Header.Values("X-Forwarded-Proto")
-	if len(vals) == 0 {
-		return false
-	}
-	parts := strings.Split(vals[len(vals)-1], ",")
-	for i := len(parts) - 1; i >= 0; i-- {
-		if tok := strings.TrimSpace(parts[i]); tok != "" {
-			return strings.EqualFold(tok, "https")
-		}
-	}
-	return false
+	return ratelimit.IsSecureRequest(r, trustProxy, trustedProxies...)
 }
 
 // ResolveSecureCookie computes the cookie Secure attribute according to opts.SecurePolicy

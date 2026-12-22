@@ -63,7 +63,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/nodes']}>
           <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
             sseState="live"
             onReconnectSSE={vi.fn()}
             onSignOut={vi.fn()}
@@ -145,7 +145,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/']}>
           <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
             sseState="live"
             onTogglePauseSSE={vi.fn()}
             onReconnectSSE={vi.fn()}
@@ -210,7 +210,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       <I18nProvider initialLang="en">
         <TestMemoryRouter>
           <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
             sseState="live"
             onReconnectSSE={vi.fn()}
             firingAlerts={[MOCK_ALERT, MOCK_MUTED_ALERT]}
@@ -241,7 +241,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       <I18nProvider initialLang="en">
         <TestMemoryRouter>
           <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
             sseState="live"
             onReconnectSSE={vi.fn()}
             firingAlerts={[MOCK_ALERT, MOCK_MUTED_ALERT]}
@@ -308,7 +308,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       <I18nProvider initialLang="en">
         <TestMemoryRouter>
           <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
             sseState="live"
             onReconnectSSE={vi.fn()}
             firingAlerts={[]}
@@ -330,7 +330,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       <I18nProvider initialLang="en">
         <TestMemoryRouter>
           <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
             sseState="polling"
             onReconnectSSE={vi.fn()}
             onSignOut={vi.fn()}
@@ -410,7 +410,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/']}>
           <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
             sseState="live"
             onReconnectSSE={vi.fn()}
             onSignOut={vi.fn()}
@@ -463,7 +463,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/']}>
           <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
             sseState="live"
             onReconnectSSE={vi.fn()}
             onSignOut={vi.fn()}
@@ -490,7 +490,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       <I18nProvider initialLang="en">
         <TestMemoryRouter initialEntries={['/nodes']}>
           <AppShell
-            admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+            admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
             sseState="live"
             onReconnectSSE={vi.fn()}
             onSignOut={vi.fn()}
@@ -526,5 +526,27 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(screen.getByRole('heading', { name: 'Page Not Found' })).toBeInTheDocument();
     expect(screen.getByText('/missing-route')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to Overview' })).toHaveAttribute('href', '/');
+  });
+
+  it('shows read-only viewer banner and hides Admin Accounts navigation for non-owners', () => {
+    render(
+      <I18nProvider initialLang="en">
+        <TestMemoryRouter initialEntries={['/']}>
+          <AppShell
+            admin={{ id: 3, username: 'audit-viewer', role: 'viewer', totp_enabled: false }}
+            sseState="live"
+            onReconnectSSE={vi.fn()}
+            onSignOut={vi.fn()}
+          >
+            <div>Overview Content</div>
+          </AppShell>
+        </TestMemoryRouter>
+      </I18nProvider>,
+    );
+
+    expect(screen.getByTestId('viewer-readonly-banner')).toHaveTextContent('Read-only viewer session');
+    const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
+    expect(within(sidebar).queryByRole('link', { name: 'Admin Accounts' })).not.toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: 'Account Security' })).toBeInTheDocument();
   });
 });

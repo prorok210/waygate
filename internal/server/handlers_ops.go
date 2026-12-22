@@ -839,7 +839,7 @@ func (s *Server) decryptStoredProviderConfig(w http.ResponseWriter, p store.Prov
 		writeServiceUnavailable(w, "encryption key is not configured for provider credentials")
 		return nil, false
 	}
-	plain, err := s.cipher.DecryptString(p.ConfigEnc)
+	plain, err := crypto.DecryptField(s.cipher, p.ConfigEnc, store.AADProviderConfig(p.ID))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to decrypt provider config")
 		return nil, false
@@ -1029,7 +1029,7 @@ func executeProviderConnectionTest(ctx context.Context, prov ipmgmt.Provider, se
 	}, true
 }
 
-func (s *Server) encryptProviderConfig(w http.ResponseWriter, cleanCfg map[string]string) (string, bool) {
+func (s *Server) encryptProviderConfigForRow(w http.ResponseWriter, providerID int64, cleanCfg map[string]string) (string, bool) {
 	if len(cleanCfg) == 0 {
 		return "", true
 	}
@@ -1042,13 +1042,33 @@ func (s *Server) encryptProviderConfig(w http.ResponseWriter, cleanCfg map[strin
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to encode provider config")
 		return "", false
 	}
-	enc, err := s.cipher.EncryptString(string(rawCfg))
+	enc, err := crypto.EncryptField(s.cipher, string(rawCfg), store.AADProviderConfig(providerID))
 	crypto.SecureZero(rawCfg)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt provider config")
 		return "", false
 	}
 	return enc, true
+}
+
+func (s *Server) prepareProviderSealFn(w http.ResponseWriter, cleanCfg map[string]string) (func(int64) (string, error), func(), bool) {
+	if len(cleanCfg) == 0 {
+		return nil, func() {}, true
+	}
+	if s.cipher == nil {
+		writeServiceUnavailable(w, "encryption key is not configured for provider credentials")
+		return nil, func() {}, false
+	}
+	rawCfg, err := json.Marshal(cleanCfg)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to encode provider config")
+		return nil, func() {}, false
+	}
+	cleanup := func() { crypto.SecureZero(rawCfg) }
+	sealFn := func(providerID int64) (string, error) {
+		return crypto.EncryptField(s.cipher, string(rawCfg), store.AADProviderConfig(providerID))
+	}
+	return sealFn, cleanup, true
 }
 
 const maxAutoProviderNameAttempts = 8
@@ -1073,7 +1093,7 @@ func nextProviderSequenceStart(existing []store.Provider, kind string) int {
 	return maxSeq + 1
 }
 
-func (s *Server) createProviderWithSequenceName(ctx context.Context, p *store.Provider) error {
+func (s *Server) createProviderWithSequenceName(ctx context.Context, p *store.Provider, sealFn func(int64) (string, error)) error {
 	existing, err := s.store.ListProviders(ctx)
 	if err != nil {
 		return err
@@ -1081,7 +1101,7 @@ func (s *Server) createProviderWithSequenceName(ctx context.Context, p *store.Pr
 	seq := nextProviderSequenceStart(existing, p.Kind)
 	for attempt := range maxAutoProviderNameAttempts {
 		p.Name = fmt.Sprintf("%s-%d", p.Kind, seq+attempt)
-		err = s.store.CreateProvider(ctx, p)
+		err = s.store.CreateProviderWithSeal(ctx, p, sealFn)
 		if err == nil || !errors.Is(err, store.ErrConflict) {
 			return err
 		}
@@ -1119,22 +1139,22 @@ func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	configEnc, ok := s.encryptProviderConfig(w, cleanCfg)
+	sealFn, zeroRaw, ok := s.prepareProviderSealFn(w, cleanCfg)
 	if !ok {
 		return
 	}
+	defer zeroRaw()
 
 	p := &store.Provider{
-		Name:      name,
-		Kind:      kind,
-		Category:  string(desc.Category),
-		ConfigEnc: configEnc,
+		Name:     name,
+		Kind:     kind,
+		Category: string(desc.Category),
 	}
 	var createErr error
 	if autoName {
-		createErr = s.createProviderWithSequenceName(r.Context(), p)
+		createErr = s.createProviderWithSequenceName(r.Context(), p, sealFn)
 	} else {
-		createErr = s.store.CreateProvider(r.Context(), p)
+		createErr = s.store.CreateProviderWithSeal(r.Context(), p, sealFn)
 	}
 	if createErr != nil {
 		writeStoreError(w, createErr, "", "provider with this name already exists")
@@ -1275,7 +1295,7 @@ func (s *Server) preparePatchedProviderConfig(
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return ProviderDTO{}, "", false, false
 	}
-	configEnc, ok := s.encryptProviderConfig(w, merged)
+	configEnc, ok := s.encryptProviderConfigForRow(w, existing.ID, merged)
 	if !ok {
 		return ProviderDTO{}, "", false, false
 	}
@@ -1340,12 +1360,17 @@ func (s *Server) routeProvidersTest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) routeProvidersZones(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requirePostAuth(w, r); !ok {
+	ac, ok := s.requirePostAuth(w, r)
+	if !ok {
 		return
 	}
 	var req testProviderRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
 		handleDecodeError(w, err)
+		return
+	}
+	if !auth.RoleAtLeast(ac.Admin.Role, auth.RoleOwner) && (req.ProviderID == nil || *req.ProviderID <= 0 || req.Config.Set) {
+		writeError(w, http.StatusForbidden, "forbidden", "insufficient permissions for this operation")
 		return
 	}
 	if s.providerResolver == nil {
@@ -1576,7 +1601,7 @@ func (s *Server) routeNotifyTest(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodPost)
 		return
 	}
-	if _, ok := s.checkAuthRateLimit(w, r); !ok {
+	if !s.checkNotifyTestRateLimit(w, ac.Admin.ID) {
 		return
 	}
 	var empty struct{}

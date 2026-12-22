@@ -13,6 +13,11 @@ import (
 type createAdminRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	Role     string `json:"role"`
+}
+
+type patchAdminRoleRequest struct {
+	Role string `json:"role"`
 }
 
 type resetAdminPasswordRequest struct {
@@ -58,13 +63,15 @@ func (s *Server) handleCreateAdmin(w http.ResponseWriter, r *http.Request, ac *a
 		return
 	}
 
-	created, err := s.auth.CreateAdminWithActor(r.Context(), ac.Admin.Username, req.Username, req.Password)
+	created, err := s.auth.CreateAdminWithActorAndRole(r.Context(), ac.Admin.Username, req.Username, req.Password, req.Role)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrAuthBusy):
 			writeAuthBusy(w)
 		case errors.Is(err, auth.ErrInvalidUsername):
 			writeError(w, http.StatusBadRequest, "bad_request", "invalid admin username")
+		case errors.Is(err, auth.ErrInvalidRole):
+			writeError(w, http.StatusBadRequest, "bad_request", "invalid admin role; must be owner, operator, or viewer")
 		case errors.Is(err, auth.ErrWeakPassword):
 			writeError(w, http.StatusBadRequest, "weak_password", "password does not meet minimum strength requirements")
 		case errors.Is(err, store.ErrConflict):
@@ -88,10 +95,61 @@ func (s *Server) routeAdminByID(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if r.Method != http.MethodDelete {
-		writeMethodNotAllowed(w, http.MethodDelete)
+	switch r.Method {
+	case http.MethodPatch:
+		s.handlePatchAdminRole(w, r, ac)
+	case http.MethodDelete:
+		s.handleDeleteAdmin(w, r, ac)
+	default:
+		writeMethodNotAllowed(w, http.MethodPatch, http.MethodDelete)
+	}
+}
+
+func (s *Server) handlePatchAdminRole(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
+	if requireJSONContentType(w, r) {
 		return
 	}
+	if !s.requireStepUp(w, ac) {
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid admin id")
+		return
+	}
+	var req patchAdminRoleRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	role, err := auth.ValidateAdminRole(req.Role)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid admin role; must be owner, operator, or viewer")
+		return
+	}
+
+	prevRole, err := s.auth.UpdateAdminRoleWithActor(r.Context(), ac.Admin.Username, id, role)
+	if err != nil {
+		if errors.Is(err, store.ErrLastOwner) {
+			writeError(w, http.StatusConflict, "conflict", "cannot demote the last remaining owner")
+			return
+		}
+		writeStoreError(w, err, "admin not found", "")
+		return
+	}
+	if prevRole != role {
+		s.sseHub.DisconnectAdmin(id, "role_changed")
+	}
+
+	adminRec, err := s.store.GetAdminByID(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "admin not found", "")
+		return
+	}
+	writeJSON(w, http.StatusOK, adminToDTO(*adminRec))
+}
+
+func (s *Server) handleDeleteAdmin(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
 	if !s.requireStepUp(w, ac) {
 		return
 	}
@@ -110,9 +168,14 @@ func (s *Server) routeAdminByID(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "conflict", "cannot delete the last remaining admin")
 			return
 		}
+		if errors.Is(err, store.ErrLastOwner) {
+			writeError(w, http.StatusConflict, "conflict", "cannot delete the last remaining owner")
+			return
+		}
 		writeStoreError(w, err, "admin not found", "")
 		return
 	}
+	s.sseHub.DisconnectAdmin(id, "admin_deleted")
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "admin.delete", "admin", strconv.FormatInt(id, 10), nil)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
@@ -129,7 +192,7 @@ func (s *Server) routeAdminResetPassword(w http.ResponseWriter, r *http.Request)
 	if requireJSONContentType(w, r) {
 		return
 	}
-	if _, ok := s.checkAuthRateLimit(w, r); !ok {
+	if !s.checkStepUpRateLimit(w, ac.Admin.ID) {
 		return
 	}
 	id, err := parsePositiveID(r.PathValue("id"))
@@ -164,6 +227,7 @@ func (s *Server) routeAdminResetPassword(w http.ResponseWriter, r *http.Request)
 		writeAdminResetPasswordError(w, err)
 		return
 	}
+	s.sseHub.DisconnectAdmin(target.ID, "password_reset")
 
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }

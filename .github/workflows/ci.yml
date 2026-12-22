@@ -389,7 +389,7 @@ jobs:
       - name: Build snapshot archives and Linux packages (GoReleaser)
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
-          version: "~> v2"
+          version: v2.20.6
           args: release --snapshot --clean
 
       - name: Verify snapshot checksums
@@ -441,3 +441,48 @@ jobs:
           build-args: |
             VERSION=ci-snapshot
             COMMIT=${{ github.sha }}
+
+  security-sca:
+    name: Security SCA (govulncheck & npm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "^1.27"
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Audit production Web UI dependencies (npm audit)
+        run: npm --prefix web audit --omit=dev --audit-level=high
+
+      - name: Scan reachable Go vulnerabilities (govulncheck, advisory)
+        # Keep advisory on PRs so newly published Go stdlib CVEs between toolchain bumps
+        # surface prominently in job summaries without flapping unrelated PRs.
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          out="$(go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./... 2>&1)"
+          rc=$?
+          echo "${out}"
+          {
+            echo "## Go Vulnerability Scan (govulncheck)"
+            echo ""
+            echo '```text'
+            echo "${out}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          exit "${rc}"

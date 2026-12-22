@@ -352,6 +352,7 @@ export const MOCK_ADMINS: AdminDTO[] = [
   {
     id: 1,
     username: 'admin-ops',
+    role: 'owner',
     totp_enabled: true,
     created_at: '2026-11-01T08:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
@@ -359,6 +360,7 @@ export const MOCK_ADMINS: AdminDTO[] = [
   {
     id: 2,
     username: 'operator-eu',
+    role: 'operator',
     totp_enabled: false,
     created_at: '2026-11-14T11:30:00Z',
     updated_at: '2026-11-28T09:00:00Z',

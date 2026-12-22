@@ -336,7 +336,7 @@ func (s *ClusterSyncer) resolveGatewayOutboundByID(
 				Err:    fmt.Errorf("sync: gateway %d for chain %d missing encrypted config", gw.ID, chainID),
 			}
 		}
-		plainCfg, err := s.box.DecryptString(gw.ConfigEnc)
+		plainCfg, err := s.box.DecryptStringV2(gw.ConfigEnc, store.AADExternalGatewayConfig(gw.ID))
 		if err != nil {
 			return nil, &ReconcileError{
 				Stage:  ReconcileStageValidate,
@@ -565,7 +565,7 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(
 		}
 		return "", nil
 	}
-	plainKey, err := s.box.DecryptString(n.RealityPrivateKeyEnc)
+	plainKey, err := s.box.DecryptStringV2(n.RealityPrivateKeyEnc, store.AADNodeRealityPrivateKey(n.ID))
 	if err != nil {
 		return "", fmt.Errorf("sync: decrypt reality private key for node %q failed", n.Name)
 	}
@@ -587,7 +587,7 @@ func (s *ClusterSyncer) maybeDecryptNodeTemplate(n store.Node, decryptSecrets bo
 	if strings.TrimSpace(n.ConfigTemplateEnc) == "" {
 		return "", true, nil
 	}
-	plain, err := s.box.DecryptString(n.ConfigTemplateEnc)
+	plain, err := s.box.DecryptStringV2(n.ConfigTemplateEnc, store.AADNodeConfigTemplate(n.ID))
 	if err != nil {
 		return "", false, fmt.Errorf("sync: decrypt config template for node %q failed", n.Name)
 	}

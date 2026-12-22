@@ -171,10 +171,24 @@ func TestWSSAndEnrollBehindTLSTerminatingL7ReverseProxy(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "0.9.9-test", health.AgentVersion)
 
-	// 3. A rogue L7 proxy returning a forged internal CA cert on /agent/enroll MUST be rejected by VerifyEnrolledBundle.
+	// 3. A rogue L7 proxy returning a forged internal CA cert on /agent/enroll MUST be rejected
+	// by pinned CA verification BEFORE any POST /agent/enroll or join token is ever sent.
 	rogueCA, err := pki.InitCA(pki.WithCommonName("rogue-internal-ca"))
 	require.NoError(t, err)
+	rogueTunnelCert, err := pki.IssueTunnelServerCert(rogueCA, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, []string{"localhost"})
+	require.NoError(t, err)
+	var roguePostCount atomic.Int32
 	rogueSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(tunnel.EnrollInfoResponse{
+				CACertPEM:     string(rogueCA.CertPEM),
+				EnrollCertPEM: string(rogueTunnelCert.CertPEM),
+			})
+			return
+		}
+		roguePostCount.Add(1)
 		var req tunnel.EnrollRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		forgedCert, _, _ := pki.SignNodeClientCSR(rogueCA, []byte(req.CSRPEM), "agent-forged")
@@ -203,6 +217,7 @@ func TestWSSAndEnrollBehindTLSTerminatingL7ReverseProxy(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "fingerprint mismatch")
+	assert.Zero(t, roguePostCount.Load(), "rogue proxy must never receive POST /agent/enroll or join token")
 }
 
 func TestBoundedListenerRejectsExcessStreamsWithoutKillingTunnel(t *testing.T) {

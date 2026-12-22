@@ -92,7 +92,7 @@ describe('apiClient', () => {
       if (url === '/api/v1/auth/me') {
         meCalls += 1;
         return jsonResponse({
-          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
           csrf_token: 'fresh-csrf',
         });
       }

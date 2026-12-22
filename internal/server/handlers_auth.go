@@ -96,6 +96,9 @@ func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {
 		handleDecodeError(w, err)
 		return
 	}
+	if !s.checkLoginBackoff(w, req.Username) {
+		return
+	}
 
 	res, err := s.auth.LoginWithUserAgent(r.Context(), req.Username, req.Password, ip, r.UserAgent())
 	if err != nil {
@@ -103,12 +106,14 @@ func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, auth.ErrAuthBusy):
 			writeAuthBusy(w)
 		case errors.Is(err, auth.ErrInvalidCredentials):
+			s.loginBackoff.RecordFailure(req.Username)
 			writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		default:
 			writeError(w, http.StatusInternalServerError, "internal_error", "login failed")
 		}
 		return
 	}
+	s.loginBackoff.Reset(req.Username)
 
 	if res.TOTPRequired {
 		writeJSON(w, http.StatusOK, LoginResponse{
@@ -197,6 +202,7 @@ func (s *Server) routeLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.auth.Logout(r.Context(), r, ac.Admin.Username)
+	s.sseHub.DisconnectSession(ac.Session.ID, "logout")
 	auth.ClearSessionCookies(w, r, s.cookieOptions())
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
@@ -235,7 +241,7 @@ func (s *Server) routeAuthStepUp(w http.ResponseWriter, r *http.Request) {
 	if requireJSONContentType(w, r) {
 		return
 	}
-	if _, ok := s.checkAuthRateLimit(w, r); !ok {
+	if !s.checkStepUpRateLimit(w, ac.Admin.ID) {
 		return
 	}
 	var req stepUpRequest
@@ -335,7 +341,7 @@ func (s *Server) routeTOTPEnable(w http.ResponseWriter, r *http.Request) {
 	if !s.requireStepUp(w, ac) {
 		return
 	}
-	if _, ok := s.checkAuthRateLimit(w, r); !ok {
+	if !s.checkStepUpRateLimit(w, ac.Admin.ID) {
 		return
 	}
 	var req totpEnableRequest
@@ -364,6 +370,7 @@ func (s *Server) routeTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.sseHub.DisconnectAdmin(ac.Admin.ID, "totp_enabled")
 	auth.SetSessionCookies(w, r, freshSess.SessionToken, freshSess.CSRFToken, freshSess.ExpiresAt, s.now(), s.cookieOptions())
 	writeJSON(w, http.StatusOK, TOTPEnableResponse{
 		TOTPEnabled:   true,
@@ -385,7 +392,7 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Inline password + TOTP/recovery step-up is enforced by DisableTOTPAndRotateSessionWithUserAgent.
-	if _, ok := s.checkAuthRateLimit(w, r); !ok {
+	if !s.checkStepUpRateLimit(w, ac.Admin.ID) {
 		return
 	}
 	var req totpDisableRequest
@@ -415,6 +422,7 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.sseHub.DisconnectAdmin(ac.Admin.ID, "totp_disabled")
 	auth.SetSessionCookies(w, r, freshSess.SessionToken, freshSess.CSRFToken, freshSess.ExpiresAt, s.now(), s.cookieOptions())
 	writeJSON(w, http.StatusOK, TOTPDisableResponse{
 		TOTPEnabled: false,
@@ -460,6 +468,7 @@ func (s *Server) routeAuthSessionsRevokeOthers(w http.ResponseWriter, r *http.Re
 		writeStoreError(w, err, "", "")
 		return
 	}
+	s.sseHub.DisconnectOtherSessions(ac.Admin.ID, ac.Session.ID, "session_revoked")
 	writeJSON(w, http.StatusOK, RevokeOtherSessionsResponse{Revoked: revoked})
 }
 
@@ -483,6 +492,7 @@ func (s *Server) routeAuthSessionByID(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "session not found", "")
 		return
 	}
+	s.sseHub.DisconnectSession(id, "session_revoked")
 	if id == ac.Session.ID {
 		auth.ClearSessionCookies(w, r, s.cookieOptions())
 	}
@@ -502,7 +512,7 @@ func (s *Server) routeAuthChangePassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// Inline current_password + TOTP/recovery step-up is enforced by ChangePassword.
-	if _, ok := s.checkAuthRateLimit(w, r); !ok {
+	if !s.checkStepUpRateLimit(w, ac.Admin.ID) {
 		return
 	}
 
@@ -534,6 +544,7 @@ func (s *Server) routeAuthChangePassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	s.sseHub.DisconnectAdmin(ac.Admin.ID, "password_changed")
 	auth.SetSessionCookies(w, r, freshSess.SessionToken, freshSess.CSRFToken, freshSess.ExpiresAt, s.now(), s.cookieOptions())
 	writeJSON(w, http.StatusOK, ChangePasswordResponse{
 		OK:        true,
@@ -549,15 +560,54 @@ func writeAuthBusy(w http.ResponseWriter) {
 func (s *Server) checkAuthRateLimit(w http.ResponseWriter, r *http.Request) (string, bool) {
 	ip := s.clientIP(r)
 	if allowed, retryAfter := s.rateLimiter.Allow(ip); !allowed {
-		secs := int(math.Ceil(retryAfter.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many authentication attempts")
+		writeRateLimitError(w, retryAfter, "too many authentication attempts")
 		return "", false
 	}
 	return ip, true
+}
+
+func (s *Server) checkLoginBackoff(w http.ResponseWriter, username string) bool {
+	if s.loginBackoff == nil {
+		return true
+	}
+	if allowed, retryAfter := s.loginBackoff.Check(username); !allowed {
+		writeRateLimitError(w, retryAfter, "too many authentication attempts")
+		return false
+	}
+	return true
+}
+
+func (s *Server) checkStepUpRateLimit(w http.ResponseWriter, adminID int64) bool {
+	if s.stepUpLimiter == nil {
+		return true
+	}
+	key := "admin:" + strconv.FormatInt(adminID, 10)
+	if allowed, retryAfter := s.stepUpLimiter.Allow(key); !allowed {
+		writeRateLimitError(w, retryAfter, "too many authentication attempts")
+		return false
+	}
+	return true
+}
+
+func (s *Server) checkNotifyTestRateLimit(w http.ResponseWriter, adminID int64) bool {
+	if s.notifyTestLimiter == nil {
+		return true
+	}
+	key := "admin:" + strconv.FormatInt(adminID, 10)
+	if allowed, retryAfter := s.notifyTestLimiter.Allow(key); !allowed {
+		writeRateLimitError(w, retryAfter, "too many notification test requests")
+		return false
+	}
+	return true
+}
+
+func writeRateLimitError(w http.ResponseWriter, retryAfter time.Duration, msg string) {
+	secs := int(math.Ceil(retryAfter.Seconds()))
+	if secs < 1 {
+		secs = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(secs))
+	writeError(w, http.StatusTooManyRequests, "rate_limited", msg)
 }
 
 // requireJSONContentType enforces an explicit application/json Content-Type on

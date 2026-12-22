@@ -69,3 +69,65 @@ func (s *Store) UpsertACMEAccount(ctx context.Context, acct *ACMEAccount) (*ACME
 	out.CreatedAt = utcTime(out.CreatedAt)
 	return &out, nil
 }
+
+// UpsertACMEAccountWithSeal creates or updates an ACME account keyed by (provider, email)
+// and seals account_key_enc using the assigned row ID within the same transaction.
+func (s *Store) UpsertACMEAccountWithSeal(
+	ctx context.Context,
+	acct *ACMEAccount,
+	sealKey func(accountID int64) ([]byte, error),
+) (*ACMEAccount, error) {
+	if sealKey == nil {
+		return s.UpsertACMEAccount(ctx, acct)
+	}
+	if acct == nil {
+		return nil, fmt.Errorf("%w: acme account is required", ErrInvalidInput)
+	}
+	provider := strings.TrimSpace(strings.ToLower(acct.Provider))
+	email := strings.TrimSpace(strings.ToLower(acct.Email))
+	if provider == "" {
+		return nil, fmt.Errorf("%w: acme provider is required", ErrInvalidInput)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, mapDBError("upsert acme account begin tx", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var id int64
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO acme_accounts (provider, email, account_url, account_key_enc, created_at)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT(provider, email) DO UPDATE SET
+			account_url = excluded.account_url
+		RETURNING id`,
+		provider, email, strings.TrimSpace(acct.AccountURL), []byte{0}, nowUTC(),
+	).Scan(&id); err != nil {
+		return nil, mapDBError("upsert acme account", err)
+	}
+
+	encKey, err := sealKey(id)
+	if err != nil {
+		return nil, err
+	}
+	if len(encKey) == 0 {
+		return nil, fmt.Errorf("%w: sealed account_key_enc is required", ErrInvalidInput)
+	}
+
+	var out ACMEAccount
+	if err := tx.QueryRow(ctx, `
+		UPDATE acme_accounts
+		SET account_key_enc = $1
+		WHERE id = $2
+		RETURNING id, provider, email, account_url, account_key_enc, created_at`,
+		encKey, id,
+	).Scan(&out.ID, &out.Provider, &out.Email, &out.AccountURL, &out.AccountKeyEnc, &out.CreatedAt); err != nil {
+		return nil, mapDBError("upsert acme account seal key", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, mapDBError("upsert acme account commit", err)
+	}
+	out.CreatedAt = utcTime(out.CreatedAt)
+	return &out, nil
+}

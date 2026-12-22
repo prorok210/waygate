@@ -150,17 +150,7 @@ func sanitizeReconcileDiagnosticText(s string, maxRunes int) string {
 	if s == "" {
 		return ""
 	}
-	if isForbiddenMetaValue(s) {
-		return "[redacted]"
-	}
-	cleaned := clustersync.SanitizeReconcileTextMax(s, maxRunes)
-	if cleaned == "" {
-		return ""
-	}
-	if isForbiddenMetaValue(cleaned) {
-		return "[redacted]"
-	}
-	return cleaned
+	return clustersync.SanitizeReconcileTextMax(s, maxRunes)
 }
 
 func isReconcileErrorLoggedTo(err error, logger *slog.Logger) bool {

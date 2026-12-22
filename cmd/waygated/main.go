@@ -63,6 +63,11 @@ func run(
 	case "admin":
 		return runAdmin(args[1:], stdin, stdout, stderr, lookupEnv)
 
+	case "crypto":
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return runCrypto(ctx, args[1:], stdout, stderr, lookupEnv)
+
 	case "migrate":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
@@ -84,7 +89,7 @@ func run(
 }
 
 func printRootUsage(w io.Writer) {
-	writeLine(w, "usage: waygated <version|pki|reality|admin|migrate|serve>")
+	writeLine(w, "usage: waygated <version|pki|reality|admin|crypto|migrate|serve>")
 }
 
 func writeLine(w io.Writer, msg string) {
@@ -126,7 +131,7 @@ func (s *stringSliceFlag) Set(val string) error {
 
 func runPKI(args []string, stdout, stderr io.Writer, lookupEnv func(string) (string, bool)) int {
 	if len(args) == 0 {
-		writeLine(stderr, "usage: waygated pki <init|issue-node|rotate-node|status>")
+		writeLine(stderr, "usage: waygated pki <init|issue-node|rotate-node|revoke|status>")
 		return 2
 	}
 	switch args[0] {
@@ -136,10 +141,12 @@ func runPKI(args []string, stdout, stderr io.Writer, lookupEnv func(string) (str
 		return handleSubcommandError(stderr, "waygated pki issue-node", runPKIIssueNode(args[1:], stdout, stderr, lookupEnv))
 	case "rotate-node":
 		return handleSubcommandError(stderr, "waygated pki rotate-node", runPKIRotateNode(args[1:], stdout, stderr, lookupEnv))
+	case "revoke":
+		return handleSubcommandError(stderr, "waygated pki revoke", runPKIRevoke(args[1:], stdout, stderr, lookupEnv))
 	case "status":
 		return handleSubcommandError(stderr, "waygated pki status", runPKIStatus(args[1:], stdout, stderr, lookupEnv))
 	default:
-		writeLine(stderr, "usage: waygated pki <init|issue-node|rotate-node|status>")
+		writeLine(stderr, "usage: waygated pki <init|issue-node|rotate-node|revoke|status>")
 		return 2
 	}
 }
@@ -883,6 +890,7 @@ func runAdmin(args []string, stdin io.Reader, stdout, stderr io.Writer, lookupEn
 
 type adminFlagValues struct {
 	username      string
+	role          string
 	passwordFile  string
 	passwordStdin bool
 	configPath    string
@@ -895,6 +903,9 @@ func parseAdminFlags(subcmd string, args []string, stderr io.Writer) (adminFlagV
 
 	var v adminFlagValues
 	fs.StringVar(&v.username, "username", "", "Admin username (2..64 chars)")
+	if subcmd == "init" {
+		fs.StringVar(&v.role, "role", auth.RoleOwner, "Admin RBAC role (owner|operator|viewer)")
+	}
 	fs.StringVar(&v.passwordFile, "password-file", "", "Path to 0600 file containing the admin password")
 	fs.BoolVar(&v.passwordStdin, "password-stdin", false, "Read admin password from stdin")
 	fs.StringVar(&v.configPath, "config", "", "Path to waygated JSON config file")
@@ -1013,6 +1024,11 @@ func runAdminInit(args []string, stdin io.Reader, stdout, stderr io.Writer, look
 		return err
 	}
 
+	role, err := auth.ValidateAdminRole(v.role)
+	if err != nil {
+		return usageError{err}
+	}
+
 	ctx := context.Background()
 	st, mgr, err := openAuthManagerForCLI(ctx, cfg)
 	if err != nil {
@@ -1020,11 +1036,11 @@ func runAdminInit(args []string, stdin io.Reader, stdout, stderr io.Writer, look
 	}
 	defer func() { _ = st.Close() }()
 
-	admin, err := mgr.CreateAdmin(ctx, v.username, password)
+	admin, err := mgr.CreateAdminWithActorAndRole(ctx, "system", v.username, password, role)
 	if err != nil {
 		return err
 	}
-	writef(stdout, "created admin %q (id=%d)\n", admin.Username, admin.ID)
+	writef(stdout, "created admin %q (id=%d, role=%s)\n", admin.Username, admin.ID, admin.Role)
 	return nil
 }
 

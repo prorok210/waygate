@@ -512,7 +512,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		concurrentRec.Name = "gw-concurrent-winner"
 		parsedConcurrent, err := parseAndValidateGateway(ctx, st, nil, "vless://22222222-3333-4444-8555-666666666666@203.0.113.66:443?type=tcp&security=tls&sni=win.example.com#Win")
 		require.NoError(t, err)
-		concurrentEnc, concurrentSummary, err := encryptAndSummarizeGateway(box, parsedConcurrent)
+		concurrentEnc, concurrentSummary, err := encryptAndSummarizeGateway(box, gw.ID, parsedConcurrent)
 		require.NoError(t, err)
 		concurrentRec.ConfigEnc = concurrentEnc
 		concurrentRec.SummaryJSON = concurrentSummary

@@ -296,11 +296,14 @@ type TunnelStatusProvider interface {
 
 // Config configures the Admin/UI HTTP Server.
 type Config struct {
-	Store            *store.Store
-	Auth             *auth.Manager
-	Cipher           auth.Cipher
-	RateLimiter      *auth.RateLimiter
-	TrustProxyClient bool
+	Store             *store.Store
+	Auth              *auth.Manager
+	Cipher            auth.Cipher
+	RateLimiter       *auth.RateLimiter
+	LoginBackoff      *auth.AccountBackoff
+	StepUpLimiter     *auth.RateLimiter
+	NotifyTestLimiter *auth.RateLimiter
+	TrustProxyClient  bool
 	// TrustedProxies restricts which peer CIDRs are trusted when TrustProxyClient is true.
 	// Nil defaults to loopback (127.0.0.0/8, ::1/128); an explicit non-nil empty slice trusts no peer.
 	TrustedProxies []netip.Prefix

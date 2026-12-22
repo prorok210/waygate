@@ -1,5 +1,6 @@
 import { HttpResponse, http } from 'msw';
 import type {
+  AdminRole,
   AlertEventDTO,
   AlertMuteDTO,
   AlertRuleDTO,
@@ -176,17 +177,36 @@ export const opsHandlers = [
   http.get('/api/v1/audit', () => HttpResponse.json({ items: MOCK_AUDIT_LOGS })),
   http.get('/api/v1/admins', () => HttpResponse.json({ items: MOCK_ADMINS })),
   http.post('/api/v1/admins', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as { username?: string };
+    const body = (await request.json().catch(() => ({}))) as { username?: string; role?: AdminRole };
     return HttpResponse.json(
       {
         id: 99,
         username: body.username || 'operator-new',
+        role: body.role || 'owner',
         totp_enabled: false,
         created_at: STORY_NOW,
         updated_at: STORY_NOW,
       },
       { status: 201 },
     );
+  }),
+  http.patch('/api/v1/admins/:id', async ({ params, request }) => {
+    const target = MOCK_ADMINS.find((item) => item.id === parseId(params.id));
+    if (!target) return notFound('admin');
+    const body = (await request.json().catch(() => ({}))) as { role?: AdminRole };
+    const nextRole = body.role ?? target.role;
+    const ownerCount = MOCK_ADMINS.filter((item) => item.role === 'owner').length;
+    if (target.role === 'owner' && nextRole !== 'owner' && ownerCount <= 1) {
+      return HttpResponse.json(
+        { code: 'conflict', error: 'cannot demote the last remaining owner' },
+        { status: 409 },
+      );
+    }
+    return HttpResponse.json({
+      ...target,
+      role: nextRole,
+      updated_at: STORY_NOW,
+    });
   }),
   http.delete('/api/v1/admins/:id', () => HttpResponse.json({ ok: true })),
   http.post('/api/v1/admins/:id/reset-password', () => HttpResponse.json({ ok: true })),

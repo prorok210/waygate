@@ -39,6 +39,7 @@ export interface SSEClientOptions {
   onEvent?: <K extends SSEEventType>(eventType: K, payload: SSEEventMap[K], ts: number) => void;
   onPollData?: (summary: MetricsSummaryResponse, firingAlerts: AlertEventListResponse, ts: number) => void;
   onUnauthorized?: () => void;
+  onRoleChanged?: () => void;
   onResume?: () => void;
 }
 
@@ -235,6 +236,29 @@ export class SSEClient {
     es.addEventListener('cluster_pending', (ev) => {
       this.dispatchEvent('cluster_pending', ev as MessageEvent<string>);
     });
+    es.addEventListener('session_expired', (ev) => {
+      this.handleSessionExpired(ev as MessageEvent<string>);
+    });
+  }
+
+  private handleSessionExpired(ev: MessageEvent<string>): void {
+    let reason = 'session_expired';
+    try {
+      const parsed = JSON.parse(ev.data) as Partial<SSEEventMap['session_expired']> | null;
+      if (parsed && typeof parsed.reason === 'string' && parsed.reason.length > 0) {
+        reason = parsed.reason;
+      }
+    } catch {
+      // Fall back to default session_expired reason on malformed payload.
+    }
+    this.dispatchEvent('session_expired', { data: JSON.stringify({ reason }) } as MessageEvent<string>);
+    if (reason === 'role_changed') {
+      this.options.onRoleChanged?.();
+      this.reconnectNow();
+      return;
+    }
+    this.stop();
+    this.options.onUnauthorized?.();
   }
 
   private dispatchEvent<K extends SSEEventType>(eventType: K, ev: MessageEvent<string>): void {

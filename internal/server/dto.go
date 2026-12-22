@@ -515,6 +515,7 @@ type SubscriptionPreviewDTO struct {
 type AdminDTO struct {
 	ID          int64     `json:"id"`
 	Username    string    `json:"username"`
+	Role        string    `json:"role"`
 	TOTPEnabled bool      `json:"totp_enabled"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -1285,6 +1286,7 @@ func adminToDTO(a store.Admin) AdminDTO {
 	return AdminDTO{
 		ID:          a.ID,
 		Username:    a.Username,
+		Role:        a.Role,
 		TOTPEnabled: a.TOTPEnabled,
 		CreatedAt:   a.CreatedAt,
 		UpdatedAt:   a.UpdatedAt,
@@ -1443,7 +1445,7 @@ func providerToDTO(p store.Provider, cipher auth.Cipher, catalog ProviderCatalog
 	keys := []string{}
 	publicCfg := map[string]string{}
 	if p.ConfigEnc != "" && cipher != nil {
-		if plain, err := cipher.DecryptString(p.ConfigEnc); err == nil {
+		if plain, err := crypto.DecryptField(cipher, p.ConfigEnc, store.AADProviderConfig(p.ID)); err == nil {
 			buf := []byte(plain)
 			var cfg map[string]string
 			if uErr := json.Unmarshal(buf, &cfg); uErr == nil && len(cfg) > 0 {

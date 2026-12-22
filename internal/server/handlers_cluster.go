@@ -22,6 +22,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/crypto"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/ipmgmt"
@@ -316,7 +317,7 @@ func nodeAuditMeta(node *store.Node) map[string]any {
 	return meta
 }
 
-func (s *Server) encryptRealityPrivateKey(w http.ResponseWriter, privKey string) (string, bool) {
+func (s *Server) encryptRealityPrivateKeyForNode(w http.ResponseWriter, nodeID int64, privKey string) (string, bool) {
 	if privKey == "" {
 		return "", true
 	}
@@ -324,7 +325,7 @@ func (s *Server) encryptRealityPrivateKey(w http.ResponseWriter, privKey string)
 		writeServiceUnavailable(w, "encryption key is not configured for private key storage")
 		return "", false
 	}
-	enc, err := s.cipher.EncryptString(privKey)
+	enc, err := crypto.EncryptField(s.cipher, privKey, store.AADNodeRealityPrivateKey(nodeID))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt reality private key")
 		return "", false
@@ -361,13 +362,18 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if enc, ok := s.encryptRealityPrivateKey(w, privKey); !ok {
-		return
-	} else if enc != "" {
-		node.RealityPrivateKeyEnc = enc
+	var sealRealityKey func(int64) (string, error)
+	if privKey != "" {
+		if s.cipher == nil {
+			writeServiceUnavailable(w, "encryption key is not configured for private key storage")
+			return
+		}
+		sealRealityKey = func(nodeID int64) (string, error) {
+			return crypto.EncryptField(s.cipher, privKey, store.AADNodeRealityPrivateKey(nodeID))
+		}
 	}
 
-	if err := s.store.CreateNode(r.Context(), node); err != nil {
+	if err := s.store.CreateNodeWithSeal(r.Context(), node, sealRealityKey); err != nil {
 		writeNodeMutationStoreError(w, err, "", "node with this name already exists")
 		return
 	}
@@ -564,7 +570,7 @@ func (s *Server) resolvePatchRealityKey(w http.ResponseWriter, node *store.Node,
 	if privKey != "" || req.RealityPublicKey == nil || node.RealityPublicKey == "" || node.RealityPrivateKeyEnc == "" || s.cipher == nil {
 		return privKey, true
 	}
-	storedPriv, decErr := s.cipher.DecryptString(node.RealityPrivateKeyEnc)
+	storedPriv, decErr := crypto.DecryptField(s.cipher, node.RealityPrivateKeyEnc, store.AADNodeRealityPrivateKey(node.ID))
 	if decErr != nil {
 		return "", true
 	}
@@ -704,7 +710,7 @@ func (s *Server) executeLockedNodePatch(
 	if !keyOK || !s.ensureNodeChainsCompatible(w, r, node) || !s.ensureNodeMirrorPortsCompatible(w, r, node) {
 		return lockedNodePatchResult{}, false
 	}
-	if enc, encOK := s.encryptRealityPrivateKey(w, privKey); !encOK {
+	if enc, encOK := s.encryptRealityPrivateKeyForNode(w, node.ID, privKey); !encOK {
 		return lockedNodePatchResult{}, false
 	} else if enc != "" {
 		node.RealityPrivateKeyEnc = enc

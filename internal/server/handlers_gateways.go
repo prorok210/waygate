@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/upstream"
@@ -113,11 +114,6 @@ func (s *Server) handleCreateGatewayFallback(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	enc, err := s.cipher.EncryptString(parsed.NormalizedConfig)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt gateway config")
-		return
-	}
 	summaryBytes, err := json.Marshal(parsed.Summary)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to serialize gateway summary")
@@ -128,12 +124,14 @@ func (s *Server) handleCreateGatewayFallback(w http.ResponseWriter, r *http.Requ
 	gw := &store.ExternalGateway{
 		Name:        name,
 		Protocol:    parsed.Protocol,
-		ConfigEnc:   enc,
 		SummaryJSON: string(summaryBytes),
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	if err := s.store.CreateExternalGateway(ctx, gw); err != nil {
+	sealFn := func(gwID int64) (string, error) {
+		return crypto.EncryptField(s.cipher, parsed.NormalizedConfig, store.AADExternalGatewayConfig(gwID))
+	}
+	if err := s.store.CreateExternalGatewayWithSeal(ctx, gw, sealFn); err != nil {
 		writeStoreError(w, err, "", "gateway with this name already exists")
 		return
 	}
@@ -269,7 +267,7 @@ func (s *Server) handlePatchGatewayFallback(w http.ResponseWriter, r *http.Reque
 			s.writeGatewayError(w, r, err)
 			return
 		}
-		enc, err := s.cipher.EncryptString(parsed.NormalizedConfig)
+		enc, err := crypto.EncryptField(s.cipher, parsed.NormalizedConfig, store.AADExternalGatewayConfig(gw.ID))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "internal_error", "failed to encrypt gateway config")
 			return

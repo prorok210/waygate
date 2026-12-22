@@ -44,6 +44,7 @@ function renderAdminsPage(options?: {
   const currentAdmin: AdminIdentity = options?.currentAdmin ?? {
     id: 1,
     username: 'primary-admin',
+    role: 'owner',
     totp_enabled: true,
   };
 
@@ -86,6 +87,7 @@ describe('AdminsPage (S16)', () => {
           {
             id: 1,
             username: 'primary-admin',
+            role: 'owner',
             totp_enabled: true,
             created_at: '2026-12-01T00:00:00Z',
             updated_at: '2026-12-01T00:00:00Z',
@@ -93,6 +95,7 @@ describe('AdminsPage (S16)', () => {
           {
             id: 2,
             username: 'sec-ops@example.com',
+            role: 'operator',
             totp_enabled: false,
             created_at: '2026-12-01T00:05:00Z',
             updated_at: '2026-12-01T00:05:00Z',
@@ -127,6 +130,7 @@ describe('AdminsPage (S16)', () => {
           {
             id: 99,
             username: 'sole-admin',
+            role: 'owner',
             totp_enabled: false,
             created_at: '2026-12-01T00:00:00Z',
             updated_at: '2026-12-01T00:00:00Z',
@@ -136,7 +140,7 @@ describe('AdminsPage (S16)', () => {
     );
 
     renderAdminsPage({
-      currentAdmin: { id: 1, username: 'primary-admin', totp_enabled: false },
+      currentAdmin: { id: 1, username: 'primary-admin', role: 'owner', totp_enabled: false },
     });
 
     await waitFor(() => {
@@ -157,6 +161,7 @@ describe('AdminsPage (S16)', () => {
             {
               id: 1,
               username: 'primary-admin',
+              role: 'owner',
               totp_enabled: false,
               created_at: '2026-12-01T00:00:00Z',
               updated_at: '2026-12-01T00:00:00Z',
@@ -164,6 +169,7 @@ describe('AdminsPage (S16)', () => {
             {
               id: 2,
               username: 'operator-2',
+              role: 'operator',
               totp_enabled: false,
               created_at: '2026-12-01T00:05:00Z',
               updated_at: '2026-12-01T00:05:00Z',
@@ -178,7 +184,7 @@ describe('AdminsPage (S16)', () => {
     });
 
     renderAdminsPage({
-      currentAdmin: { id: 1, username: 'primary-admin', totp_enabled: false },
+      currentAdmin: { id: 1, username: 'primary-admin', role: 'owner', totp_enabled: false },
     });
 
     await waitFor(() => {
@@ -204,6 +210,7 @@ describe('AdminsPage (S16)', () => {
             {
               id: 1,
               username: 'primary-admin',
+              role: 'owner',
               totp_enabled: true,
               created_at: '2026-12-01T00:00:00Z',
               updated_at: '2026-12-01T00:00:00Z',
@@ -225,6 +232,7 @@ describe('AdminsPage (S16)', () => {
           {
             id: 3,
             username: 'ops@example.com',
+            role: 'operator',
             totp_enabled: false,
             created_at: '2026-12-01T00:10:00Z',
             updated_at: '2026-12-01T00:10:00Z',
@@ -282,7 +290,11 @@ describe('AdminsPage (S16)', () => {
         '/api/v1/admins',
         expect.objectContaining({
           method: 'POST',
-          body: JSON.stringify({ username: 'ops@example.com', password: 'very-strong-password-123' }),
+          body: JSON.stringify({
+            username: 'ops@example.com',
+            password: 'very-strong-password-123',
+            role: 'operator',
+          }),
         }),
       );
     });
@@ -301,6 +313,7 @@ describe('AdminsPage (S16)', () => {
             {
               id: 1,
               username: 'primary-admin',
+              role: 'owner',
               totp_enabled: true,
               created_at: '2026-12-01T00:00:00Z',
               updated_at: '2026-12-01T00:00:00Z',
@@ -308,6 +321,7 @@ describe('AdminsPage (S16)', () => {
             {
               id: 2,
               username: 'peer-admin',
+              role: 'operator',
               totp_enabled: false,
               created_at: '2026-12-01T00:05:00Z',
               updated_at: '2026-12-01T00:05:00Z',
@@ -329,7 +343,7 @@ describe('AdminsPage (S16)', () => {
     });
 
     renderAdminsPage({
-      currentAdmin: { id: 1, username: 'primary-admin', totp_enabled: true },
+      currentAdmin: { id: 1, username: 'primary-admin', role: 'owner', totp_enabled: true },
       onStatusChange: (status) => {
         latestStatus = status;
       },
@@ -406,6 +420,7 @@ describe('AdminsPage (S16)', () => {
               {
                 id: 1,
                 username: 'primary-admin',
+                role: 'owner',
                 totp_enabled: false,
                 created_at: '2026-12-01T00:00:00Z',
                 updated_at: '2026-12-01T00:00:00Z',
@@ -413,6 +428,7 @@ describe('AdminsPage (S16)', () => {
               {
                 id: 2,
                 username: 'peer-admin',
+                role: 'operator',
                 totp_enabled: false,
                 created_at: '2026-12-01T00:05:00Z',
                 updated_at: '2026-12-01T00:05:00Z',
@@ -435,7 +451,7 @@ describe('AdminsPage (S16)', () => {
     });
 
     renderAdminsPage({
-      currentAdmin: { id: 1, username: 'primary-admin', totp_enabled: false },
+      currentAdmin: { id: 1, username: 'primary-admin', role: 'owner', totp_enabled: false },
     });
 
     await waitFor(() => {
@@ -461,6 +477,7 @@ describe('AdminsPage (S16)', () => {
         {
           id: 3,
           username: 'pending-admin',
+          role: 'operator',
           totp_enabled: false,
           created_at: '2026-12-01T00:10:00Z',
           updated_at: '2026-12-01T00:10:00Z',
@@ -503,6 +520,7 @@ describe('AdminsPage (S16)', () => {
           {
             id: 1,
             username: 'primary-admin',
+            role: 'owner',
             totp_enabled: false,
             created_at: '2026-12-01T00:00:00Z',
             updated_at: '2026-12-01T00:00:00Z',
@@ -512,7 +530,7 @@ describe('AdminsPage (S16)', () => {
     );
 
     renderAdminsPage({
-      currentAdmin: { id: 1, username: 'primary-admin', totp_enabled: false },
+      currentAdmin: { id: 1, username: 'primary-admin', role: 'owner', totp_enabled: false },
     });
 
     await waitFor(() => {
@@ -535,6 +553,83 @@ describe('AdminsPage (S16)', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows owner-only notice for non-owners without calling GET /api/v1/admins', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    renderAdminsPage({
+      currentAdmin: { id: 2, username: 'ops-viewer', role: 'viewer', totp_enabled: false },
+    });
+
+    expect(await screen.findByText('Owner role required')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add Admin' })).not.toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('disables role demotion on the last remaining owner and allows updating peer roles', async () => {
+    const user = userEvent.setup({ delay: null });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/admins') && (!init?.method || init.method === 'GET')) {
+        return jsonResponse({
+          items: [
+            {
+              id: 1,
+              username: 'primary-admin',
+              role: 'owner',
+              totp_enabled: true,
+              created_at: '2026-12-01T00:00:00Z',
+              updated_at: '2026-12-01T00:00:00Z',
+            },
+            {
+              id: 2,
+              username: 'peer-operator',
+              role: 'operator',
+              totp_enabled: false,
+              created_at: '2026-12-01T00:05:00Z',
+              updated_at: '2026-12-01T00:05:00Z',
+            },
+          ],
+        });
+      }
+      if (url.endsWith('/api/v1/admins/2') && init?.method === 'PATCH') {
+        return jsonResponse({
+          id: 2,
+          username: 'peer-operator',
+          role: 'viewer',
+          totp_enabled: false,
+          created_at: '2026-12-01T00:05:00Z',
+          updated_at: '2026-12-01T00:10:00Z',
+        });
+      }
+      return jsonResponse({ ok: true });
+    });
+
+    renderAdminsPage();
+
+    await waitFor(() => {
+      expect(screen.getAllByText('peer-operator').length).toBeGreaterThan(0);
+    });
+
+    const ownerSelects = screen.getAllByRole('combobox', { name: 'Role for primary-admin' });
+    expect(ownerSelects[0]).toBeDisabled();
+
+    const peerSelects = screen.getAllByRole('combobox', { name: 'Role for peer-operator' });
+    expect(peerSelects[0]).toBeEnabled();
+    await user.click(peerSelects[0]!);
+    const viewerOpt = await screen.findByRole('option', { name: 'Viewer' });
+    await user.click(viewerOpt);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/v1/admins/2',
+        expect.objectContaining({
+          method: 'PATCH',
+          body: JSON.stringify({ role: 'viewer' }),
+        }),
+      );
     });
   });
 });
