@@ -482,7 +482,11 @@ func (s *Server) executeSubscriptionTokenRotation(ctx context.Context, id int64,
 		}
 		unlock := s.lockReconcile()
 		defer unlock()
-		return s.store.RotateSubscriptionCredentials(ctx, id, newToken, newVLESSUUID, generateUUIDv4)
+		preferred, prefErr := s.planRotatedChainUUIDs(ctx, id, newVLESSUUID)
+		if prefErr != nil {
+			return "", prefErr
+		}
+		return s.store.RotateSubscriptionCredentials(ctx, id, newToken, newVLESSUUID, preferred, generateUUIDv4)
 	}
 	existing, getErr := s.store.GetSubscriptionByID(ctx, id)
 	if getErr != nil {
@@ -492,6 +496,40 @@ func (s *Server) executeSubscriptionTokenRotation(ctx context.Context, id int64,
 		return "", err
 	}
 	return existing.SubToken, nil
+}
+
+func (s *Server) planRotatedChainUUIDs(ctx context.Context, subID int64, newVLESSUUID string) (map[int64]string, error) {
+	existingChains, err := s.store.ListSubscriptionChains(ctx, subID)
+	if err != nil || len(existingChains) == 0 {
+		return nil, err
+	}
+	orderedIDs := make([]int64, 0, len(existingChains))
+	for _, sc := range existingChains {
+		orderedIDs = append(orderedIDs, sc.ChainID)
+	}
+	chainByID, err := s.loadChainMapForSubscriptions(ctx, orderedIDs)
+	if err != nil {
+		return nil, err
+	}
+	nodeByID, err := s.loadNodeMapForSubscriptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	reallocated, err := allocateSubscriptionChainBindingsWithNodes(
+		&store.Subscription{ID: subID, VLESSUUID: newVLESSUUID},
+		orderedIDs,
+		chainByID,
+		nodeByID,
+		nil,
+	)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]string, len(reallocated))
+	for _, b := range reallocated {
+		out[b.ChainID] = b.ClientUUID
+	}
+	return out, nil
 }
 
 func (s *Server) routeSubscriptionLinks(w http.ResponseWriter, r *http.Request) {

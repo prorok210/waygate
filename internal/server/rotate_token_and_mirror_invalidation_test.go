@@ -102,12 +102,14 @@ func TestSubscriptionRotateTokenTwoModeAndMirrorInvalidation(t *testing.T) {
 	}
 	require.NoError(t, env.st.CreateNode(ctx, nodeRec))
 
+	// Two colliding chains on the same (entry_node, entry_port=443) verify both shared VLESS UUID
+	// reuse on chain 1 and distinct fresh client_uuid allocation on chain 2 across full rotation.
 	c1 := &store.Chain{
 		Name: "chain-rot-1", Enabled: true, EntryPort: 443,
 		Hops: []store.ChainHop{{HopOrder: 0, NodeID: &nodeRec.ID}},
 	}
 	c2 := &store.Chain{
-		Name: "chain-rot-2", Enabled: true, EntryPort: 8443,
+		Name: "chain-rot-2", Enabled: true, EntryPort: 443,
 		Hops: []store.ChainHop{{HopOrder: 0, NodeID: &nodeRec.ID}},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, c1))
@@ -157,8 +159,8 @@ func TestSubscriptionRotateTokenTwoModeAndMirrorInvalidation(t *testing.T) {
 	assert.NotEqual(t, sub1.VLESSUUID, sub2.VLESSUUID)
 	assert.NotEqual(t, sub1.Chains[0].ClientUUID, sub2.Chains[0].ClientUUID)
 	assert.NotEqual(t, sub1.Chains[1].ClientUUID, sub2.Chains[1].ClientUUID)
-	assert.NotEqual(t, sub2.Chains[0].ClientUUID, sub2.Chains[1].ClientUUID)
-	assert.NotEqual(t, sub2.VLESSUUID, sub2.Chains[0].ClientUUID)
+	assert.Equal(t, sub2.VLESSUUID, sub2.Chains[0].ClientUUID, "first chain reuses rotated vless_uuid")
+	assert.NotEqual(t, sub2.Chains[0].ClientUUID, sub2.Chains[1].ClientUUID, "colliding chain receives distinct rotated client_uuid")
 	assert.NotEqual(t, sub2.VLESSUUID, sub2.Chains[1].ClientUUID)
 	assert.Equal(t, syncBefore+1, nodesSpy.count(), "full credential rotation must trigger live user sync")
 	assert.Contains(t, mirrorSpy.snapshot(), sub1.SubToken)

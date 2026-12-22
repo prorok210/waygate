@@ -280,6 +280,7 @@ func (s *Store) RotateSubscriptionCredentials(
 	id int64,
 	newSubToken string,
 	newVLESSUUID string,
+	preferredChainUUIDs map[int64]string,
 	genChainUUID func() (string, error),
 ) (string, error) {
 	if id <= 0 || newSubToken == "" || newVLESSUUID == "" {
@@ -320,7 +321,7 @@ func (s *Store) RotateSubscriptionCredentials(
 		return "", err
 	}
 
-	if err := rotateSubscriptionChainUUIDsTx(ctx, tx, id, newVLESSUUID, chainIDs, genChainUUID); err != nil {
+	if err := rotateSubscriptionChainUUIDsTx(ctx, tx, id, newVLESSUUID, chainIDs, preferredChainUUIDs, genChainUUID); err != nil {
 		return "", err
 	}
 
@@ -359,13 +360,20 @@ func rotateSubscriptionChainUUIDsTx(
 	subID int64,
 	newVLESSUUID string,
 	chainIDs []int64,
+	preferredChainUUIDs map[int64]string,
 	genChainUUID func() (string, error),
 ) error {
 	usedUUIDs := map[string]struct{}{newVLESSUUID: {}}
 	for _, cid := range chainIDs {
-		nextUUID, err := allocateUniqueChainUUID(usedUUIDs, genChainUUID)
-		if err != nil {
-			return err
+		nextUUID := strings.TrimSpace(preferredChainUUIDs[cid])
+		if nextUUID != "" {
+			usedUUIDs[nextUUID] = struct{}{}
+		} else {
+			var err error
+			nextUUID, err = allocateUniqueChainUUID(usedUUIDs, genChainUUID)
+			if err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `
 			UPDATE subscription_chains

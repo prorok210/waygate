@@ -2594,6 +2594,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await linkOnlyDialog.getByRole('radio', { name: /Rotate subscription link only/i }).check();
       await linkOnlyDialog.getByRole('button', { name: 'Rotate Token' }).click();
       await expectToast(page, 'Subscription token rotated');
+      await expect(linkOnlyDialog).toBeHidden();
 
       const oldRes = await page.request.get(`${harness.subUrl}/sub/${oldToken}?format=vless`);
       expect(oldRes.status()).toBe(404);
@@ -2611,6 +2612,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         fullDialog.getByRole('radio', { name: /Revoke & reissue credentials \+ subscription link/i }),
       ).toBeChecked();
       await fullDialog.getByRole('button', { name: 'Rotate Token' }).click();
+      await expect(fullDialog).toBeHidden();
       await expectToast(page, 'Subscription token rotated');
 
       const afterFull = await api.get<{ sub_token: string; vless_uuid: string }>(
