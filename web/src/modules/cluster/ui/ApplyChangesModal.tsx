@@ -97,64 +97,61 @@ export function ApplyChangesModal({
             <Skeleton variant="card" className="h-16 w-full" />
           </div>
         ) : hasNodes ? (
-          <InlineAlertBanner
-            severity={hasDisruptive ? 'warning' : 'info'}
-            message={
-              hasDisruptive ? t('cluster.applyModal.disruptiveWarning') : t('cluster.applyModal.gracefulInfo')
-            }
-          />
-        ) : null}
+          <>
+            <InlineAlertBanner
+              severity={hasDisruptive ? 'warning' : 'info'}
+              message={
+                hasDisruptive
+                  ? t('cluster.applyModal.disruptiveWarning')
+                  : t('cluster.applyModal.gracefulInfo')
+              }
+            />
 
-        {showLoading ? (
-          <div data-testid="apply-changes-loading" aria-busy="true" className="flex flex-col gap-2.5">
-            <Skeleton variant="text" className="h-4 w-48" />
-            <Skeleton variant="card" className="h-16 w-full" />
-          </div>
-        ) : hasNodes ? (
-          <div className="flex flex-col gap-2">
-            <div className="text-[0.75rem] font-semibold tracking-[0.04em] text-fg-muted uppercase">
-              {t('cluster.applyModal.orderCaption', { count: nodes.length })}
+            <div className="flex flex-col gap-2">
+              <div className="text-[0.75rem] font-semibold tracking-[0.04em] text-fg-muted uppercase">
+                {t('cluster.applyModal.orderCaption', { count: nodes.length })}
+              </div>
+              <ul className="divide-y divide-line-divider rounded-lg border border-line-hairline bg-surface">
+                {nodes.map((node, index) => (
+                  <li
+                    key={node.node_id}
+                    data-testid={`apply-pending-node-${node.node_id}`}
+                    className="flex flex-col gap-1.5 px-3.5 py-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <Pill
+                          size="xs"
+                          className="border border-line-hairline bg-muted-tint font-mono text-fg-secondary tabular-nums"
+                        >
+                          {index + 1}
+                        </Pill>
+                        <span translate="no" className="type-table font-semibold text-fg">
+                          {node.node_name}
+                        </span>
+                        <StatusBadge variant={node.core_type} size="sm" />
+                      </div>
+                      <StatusBadge
+                        variant={node.disruptive ? 'drifted' : 'in_sync'}
+                        size="sm"
+                        label={t(getRestartModeLabelKey(node.restart_mode))}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pl-7 text-[0.75rem] text-fg-secondary">
+                      <span>{t(getReasonLabelKey(node.reason))}</span>
+                    </div>
+
+                    {node.last_error ? (
+                      <div className="pl-7 text-[0.75rem] break-words text-crit">
+                        {t('cluster.applyModal.previousErrorLabel', { error: node.last_error })}
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
             </div>
-            <ul className="divide-y divide-line-divider rounded-lg border border-line-hairline bg-surface">
-              {nodes.map((node, index) => (
-                <li
-                  key={node.node_id}
-                  data-testid={`apply-pending-node-${node.node_id}`}
-                  className="flex flex-col gap-1.5 px-3.5 py-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <Pill
-                        size="xs"
-                        className="border border-line-hairline bg-muted-tint font-mono text-fg-secondary tabular-nums"
-                      >
-                        {index + 1}
-                      </Pill>
-                      <span translate="no" className="type-table font-semibold text-fg">
-                        {node.node_name}
-                      </span>
-                      <StatusBadge variant={node.core_type} size="sm" />
-                    </div>
-                    <StatusBadge
-                      variant={node.disruptive ? 'drifted' : 'in_sync'}
-                      size="sm"
-                      label={t(getRestartModeLabelKey(node.restart_mode))}
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pl-7 text-[0.75rem] text-fg-secondary">
-                    <span>{t(getReasonLabelKey(node.reason))}</span>
-                  </div>
-
-                  {node.last_error ? (
-                    <div className="pl-7 text-[0.75rem] break-words text-crit">
-                      {t('cluster.applyModal.previousErrorLabel', { error: node.last_error })}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </div>
+          </>
         ) : (
           <div className="rounded-lg border border-line-hairline bg-surface px-4 py-6 text-center text-fg-secondary">
             {t('cluster.applyModal.emptyState')}
