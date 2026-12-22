@@ -646,7 +646,7 @@
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ApplyChangesModal</h2>
       <div class="badges">
-        <label for="c-0-cluster-applychangesmodal-props" class="badge ok as-toggle">6 prop types</label>
+        <label for="c-0-cluster-applychangesmodal-props" class="badge ok as-toggle">7 prop types</label>
         <label for="c-0-cluster-applychangesmodal-info" class="badge info as-toggle">1 info</label>
         <label for="c-0-cluster-applychangesmodal-stories" class="badge ok as-toggle">7 stories · 2 incomplete</label>
         
@@ -682,13 +682,15 @@
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">6 prop types</span>
+              <span class="badge ok">7 prop types</span>
             </div>
             <pre><code>Component: src/modules/cluster/ui/ApplyChangesModal.tsx::ApplyChangesModal</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>applyError: string | null
 
 applying: boolean
+
+loading?: boolean = false
 
 onConfirmApply: () =&gt; void
 
