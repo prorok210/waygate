@@ -235,8 +235,8 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 			reality_private_key_enc, reality_public_key, reality_short_id,
 			host_label_base,
 			dns_provider_id, dns_provider_meta_json,
-			enabled, last_seen_at, last_xray_version, last_core_version,
-			last_config_hash, last_structural_hash, last_error, created_at, updated_at
+			enabled, last_seen_at, last_core_version,
+			last_config_hash, observed_config_hash, last_structural_hash, last_error, created_at, updated_at
 		) VALUES(
 			$1, $2, $3, $4,
 			$5, $6, $7, $8, $9, $10,
@@ -249,8 +249,8 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 			$31, $32, $33,
 			$34,
 			$35, $36::jsonb,
-			$37, $38, $39, $40,
-			$41, $42, $43, $44, $45
+			$37, $38, $39,
+			$40, $41, $42, $43, $44, $45
 		) RETURNING id`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr,
 		n.PublicIPv4, n.PublicIPv6, n.DetectedIPv4, n.DetectedIPv6, n.DetectedIPSource, n.DetectedIPAt,
@@ -263,8 +263,8 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase,
 		n.DNSProviderID, n.DNSProviderMetaJSON,
-		n.Enabled, n.LastSeenAt, n.LastXrayVersion, n.LastCoreVersion,
-		n.LastConfigHash, n.LastStructuralHash, n.LastError, n.CreatedAt, n.UpdatedAt,
+		n.Enabled, n.LastSeenAt, n.LastCoreVersion,
+		n.LastConfigHash, n.ObservedConfigHash, n.LastStructuralHash, n.LastError, n.CreatedAt, n.UpdatedAt,
 	).Scan(&id)
 	if err != nil {
 		return 0, mapDBError("store: create node", err)
@@ -317,8 +317,8 @@ const nodeSelectColumns = `
 	reality_private_key_enc, reality_public_key, reality_short_id,
 	host_label_base,
 	dns_provider_id, dns_provider_meta_json::text,
-	enabled, last_seen_at, last_xray_version, last_core_version,
-	last_config_hash, last_structural_hash, last_error, created_at, updated_at`
+	enabled, last_seen_at, last_core_version,
+	last_config_hash, observed_config_hash, last_structural_hash, last_error, created_at, updated_at`
 
 func scanNode(scanner pgx.Row) (*Node, error) {
 	var n Node
@@ -334,11 +334,12 @@ func scanNode(scanner pgx.Row) (*Node, error) {
 		&n.RealityPrivateKeyEnc, &n.RealityPublicKey, &n.RealityShortID,
 		&n.HostLabelBase,
 		&n.DNSProviderID, &n.DNSProviderMetaJSON,
-		&n.Enabled, &n.LastSeenAt, &n.LastXrayVersion, &n.LastCoreVersion,
-		&n.LastConfigHash, &n.LastStructuralHash, &n.LastError, &n.CreatedAt, &n.UpdatedAt,
+		&n.Enabled, &n.LastSeenAt, &n.LastCoreVersion,
+		&n.LastConfigHash, &n.ObservedConfigHash, &n.LastStructuralHash, &n.LastError, &n.CreatedAt, &n.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
+	n.LastXrayVersion = n.LastCoreVersion
 	if strings.TrimSpace(n.ConnectionMode) == "" {
 		n.ConnectionMode = NodeConnectionModeDirect
 	}
@@ -457,8 +458,8 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			reality_private_key_enc = $27, reality_public_key = $28, reality_short_id = $29,
 			host_label_base = $30,
 			dns_provider_id = $31, dns_provider_meta_json = $32::jsonb,
-			enabled = $33, last_seen_at = $34, last_xray_version = $35, last_core_version = $36,
-			last_config_hash = $37, last_structural_hash = $38, last_error = $39, updated_at = $40
+			enabled = $33, last_seen_at = $34, last_core_version = $35,
+			last_config_hash = $36, observed_config_hash = $37, last_structural_hash = $38, last_error = $39, updated_at = $40
 		WHERE id = $41`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.PublishIPv6, n.WGIP,
@@ -470,8 +471,8 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase,
 		n.DNSProviderID, n.DNSProviderMetaJSON,
-		n.Enabled, n.LastSeenAt, n.LastXrayVersion, n.LastCoreVersion,
-		n.LastConfigHash, n.LastStructuralHash, n.LastError, n.UpdatedAt, n.ID,
+		n.Enabled, n.LastSeenAt, n.LastCoreVersion,
+		n.LastConfigHash, n.ObservedConfigHash, n.LastStructuralHash, n.LastError, n.UpdatedAt, n.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update node", err)
@@ -495,9 +496,11 @@ func (s *Store) UpdateNodeStatus(ctx context.Context, id int64, seenAt time.Time
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
-		SET last_seen_at = $1, last_xray_version = $2, last_core_version = $3, last_config_hash = $4, last_error = $5, updated_at = $6
-		WHERE id = $7`,
-		seenAt, xrayVersion, xrayVersion, configHash, lastErr, nowUTC(), id)
+		SET last_seen_at = $1, last_core_version = $2,
+		    last_config_hash = $3, observed_config_hash = $3,
+		    last_error = $4, updated_at = $5
+		WHERE id = $6`,
+		seenAt, xrayVersion, configHash, lastErr, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node status", err)
 	}
@@ -514,10 +517,11 @@ func (s *Store) UpdateNodeAppliedStatus(ctx context.Context, id int64, seenAt ti
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
-		SET last_seen_at = $1, last_xray_version = $2, last_core_version = $3,
-		    last_config_hash = $4, last_structural_hash = $5, last_error = $6, updated_at = $7
-		WHERE id = $8`,
-		seenAt, coreVersion, coreVersion, configHash, structuralHash, lastErr, nowUTC(), id)
+		SET last_seen_at = $1, last_core_version = $2,
+		    last_config_hash = $3, observed_config_hash = $3,
+		    last_structural_hash = $4, last_error = $5, updated_at = $6
+		WHERE id = $7`,
+		seenAt, coreVersion, configHash, structuralHash, lastErr, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node applied status", err)
 	}
@@ -552,8 +556,9 @@ func (s *Store) UpdateNodeLastError(ctx context.Context, id int64, lastError str
 	return requireAffected(tag)
 }
 
-// UpdateNodeRuntimeStatus updates only last_seen_at, last_xray_version, last_core_version,
-// last_config_hash, and updated_at for a node without touching last_error or administrative configuration columns.
+// UpdateNodeRuntimeStatus updates only last_seen_at, last_core_version,
+// last_config_hash, observed_config_hash, and updated_at for a node without touching
+// last_error or administrative configuration columns.
 func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenAt time.Time, xrayVersion, configHash string) error {
 	if lastSeenAt.IsZero() {
 		lastSeenAt = nowUTC()
@@ -562,9 +567,11 @@ func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenA
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
-		SET last_seen_at = $1, last_xray_version = $2, last_core_version = $3, last_config_hash = $4, updated_at = $5
-		WHERE id = $6`,
-		lastSeenAt, xrayVersion, xrayVersion, configHash, nowUTC(), id)
+		SET last_seen_at = $1, last_core_version = $2,
+		    last_config_hash = $3, observed_config_hash = $3,
+		    updated_at = $4
+		WHERE id = $5`,
+		lastSeenAt, xrayVersion, configHash, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node runtime status", err)
 	}
@@ -572,13 +579,14 @@ func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenA
 }
 
 // UpdateNodeAgentRuntimeStatus updates runtime telemetry fields reported by waygate-agent
-// (last_seen_at, agent_version, last_xray_version, last_core_version, last_config_hash,
+// (last_seen_at, agent_version, last_core_version, observed_config_hash,
 // installed_cores_json, core_running, traffic_stats_mode, and optional detected host IPs)
-// without touching last_error or administrative configuration columns (except auto-filling
-// empty public_ipv4 / public_ipv6 when detected public IPs are reported).
+// without touching last_config_hash, last_error, or administrative configuration columns
+// (except auto-filling empty public_ipv4 / public_ipv6 when detected public IPs are reported).
 type preparedNodeRuntimeStatus struct {
 	seenAt        time.Time
 	agentVer      string
+	coreVer       string
 	installedJSON *string
 	statsMode     *string
 	detIPv4       string
@@ -620,9 +628,14 @@ func prepareNodeRuntimeStatus(st NodeRuntimeStatus) (preparedNodeRuntimeStatus, 
 		}
 		detSource = normSource
 	}
+	coreVer := st.LastCoreVersion
+	if coreVer == "" {
+		coreVer = st.LastXrayVersion
+	}
 	return preparedNodeRuntimeStatus{
 		seenAt:        seenAt,
 		agentVer:      strings.TrimSpace(st.AgentVersion),
+		coreVer:       coreVer,
 		installedJSON: installedJSON,
 		statsMode:     statsMode,
 		detIPv4:       strings.TrimSpace(st.DetectedIPv4),
@@ -640,57 +653,55 @@ func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st N
 		UPDATE nodes
 		SET last_seen_at = $1,
 		    agent_version = CASE WHEN $2 <> '' THEN $2 ELSE agent_version END,
-		    last_xray_version = $3,
-		    last_core_version = $4,
-		    last_config_hash = $5,
-		    installed_cores_json = COALESCE($6::jsonb, installed_cores_json),
-		    core_running = $7,
-		    traffic_stats_mode = COALESCE($8, traffic_stats_mode),
+		    last_core_version = $3,
+		    observed_config_hash = $4,
+		    installed_cores_json = COALESCE($5::jsonb, installed_cores_json),
+		    core_running = $6,
+		    traffic_stats_mode = COALESCE($7, traffic_stats_mode),
 		    detected_ipv4 = CASE
-		        WHEN NOT $9 THEN detected_ipv4
-		        WHEN $12 = 'host_interface' THEN $10
-		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv4 = '' AND $10 <> '' THEN $10 ELSE detected_ipv4 END
-		        WHEN $10 <> '' THEN $10
+		        WHEN NOT $8 THEN detected_ipv4
+		        WHEN $11 = 'host_interface' THEN $9
+		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv4 = '' AND $9 <> '' THEN $9 ELSE detected_ipv4 END
+		        WHEN $9 <> '' THEN $9
 		        ELSE detected_ipv4
 		    END,
 		    detected_ipv6 = CASE
-		        WHEN NOT $9 THEN detected_ipv6
-		        WHEN $12 = 'host_interface' THEN $11
-		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv6 = '' AND $11 <> '' THEN $11 ELSE detected_ipv6 END
-		        WHEN $11 <> '' THEN $11
+		        WHEN NOT $8 THEN detected_ipv6
+		        WHEN $11 = 'host_interface' THEN $10
+		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv6 = '' AND $10 <> '' THEN $10 ELSE detected_ipv6 END
+		        WHEN $10 <> '' THEN $10
 		        ELSE detected_ipv6
 		    END,
 		    detected_ip_source = CASE
-		        WHEN NOT $9 THEN detected_ip_source
-		        WHEN $12 = 'tunnel_peer' AND detected_ip_source = 'host_interface' THEN detected_ip_source
-		        ELSE $12
+		        WHEN NOT $8 THEN detected_ip_source
+		        WHEN $11 = 'tunnel_peer' AND detected_ip_source = 'host_interface' THEN detected_ip_source
+		        ELSE $11
 		    END,
 		    detected_ip_at = CASE
-		        WHEN NOT $9 THEN detected_ip_at
-		        WHEN $12 = 'tunnel_peer' AND detected_ip_source = 'host_interface'
-		             AND NOT ((detected_ipv4 = '' AND $10 <> '') OR (detected_ipv6 = '' AND $11 <> ''))
+		        WHEN NOT $8 THEN detected_ip_at
+		        WHEN $11 = 'tunnel_peer' AND detected_ip_source = 'host_interface'
+		             AND NOT ((detected_ipv4 = '' AND $9 <> '') OR (detected_ipv6 = '' AND $10 <> ''))
 		        THEN detected_ip_at
 		        ELSE $1
 		    END,
 		    public_ipv4 = CASE
-		        WHEN $9 AND public_ipv4 = '' AND $10 <> ''
-		             AND NOT ($12 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv4 <> '')
-		        THEN $10
+		        WHEN $8 AND public_ipv4 = '' AND $9 <> ''
+		             AND NOT ($11 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv4 <> '')
+		        THEN $9
 		        ELSE public_ipv4
 		    END,
 		    public_ipv6 = CASE
-		        WHEN $9 AND public_ipv6 = '' AND $11 <> ''
-		             AND NOT ($12 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv6 <> '')
-		        THEN $11
+		        WHEN $8 AND public_ipv6 = '' AND $10 <> ''
+		             AND NOT ($11 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv6 <> '')
+		        THEN $10
 		        ELSE public_ipv6
 		    END,
-		    updated_at = $13
-		WHERE id = $14`,
+		    updated_at = $12
+		WHERE id = $13`,
 		p.seenAt,
 		p.agentVer,
-		st.LastXrayVersion,
-		st.LastCoreVersion,
-		st.LastConfigHash,
+		p.coreVer,
+		st.ObservedConfigHash,
 		p.installedJSON,
 		st.CoreRunning,
 		p.statsMode,

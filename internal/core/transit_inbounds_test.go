@@ -1,4 +1,4 @@
-package core
+package core_test
 
 import (
 	"encoding/json"
@@ -9,19 +9,24 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/xray"
+
+	"github.com/prorok210/waygate/internal/core"
+	_ "github.com/prorok210/waygate/internal/driver"
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 )
 
 func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	t.Parallel()
 
-	reg := DefaultRegistry()
+	reg := core.DefaultRegistry()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	xrayExit := xray.NodeConfig{
 		ID:                2,
 		Name:              "xray-exit",
-		CoreType:          CoreTypeXray,
+		CoreType:          core.CoreTypeXray,
 		PublicIPv4:        "198.51.100.20",
 		PublicIPv6:        "2001:db8::20",
 		PublicDomain:      "exit.example.com",
@@ -42,7 +47,7 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 		Enabled: true,
 	}
 
-	descs, err := ResolveNodeTransitInbounds(reg, NodeContextFromNode(xrayExit))
+	descs, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(xrayExit))
 	require.NoError(t, err)
 	require.Len(t, descs, 3)
 	assert.True(t, descs[0].IsDefault)
@@ -56,14 +61,14 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	assert.Equal(t, xray.TLSCertSourceManagedACME, descs[2].TLSCertSource)
 
 	// HAProxy and none return empty slices.
-	haDescs, err := ResolveNodeTransitInbounds(reg, NodeContextFromNode(xray.NodeConfig{ID: 9, Name: "ha", CoreType: CoreTypeHAProxy}))
+	haDescs, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(xray.NodeConfig{ID: 9, Name: "ha", CoreType: core.CoreTypeHAProxy}))
 	require.NoError(t, err)
 	assert.Empty(t, haDescs)
 
 	sbEntry := xray.NodeConfig{
 		ID:                1,
 		Name:              "sb-entry",
-		CoreType:          CoreTypeSingbox,
+		CoreType:          core.CoreTypeSingbox,
 		PublicIPv4:        "198.51.100.10",
 		RealitySNI:        "sb.example.com",
 		RealityPrivateKey: kp.PrivateKey,
@@ -73,7 +78,7 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	}
 
 	// Primary xhttp with compatible enabled named inbounds auto-selects by priority grpc -> ws -> vision.
-	autoGraph, err := ResolveChainGraph(reg, xray.ClusterState{
+	autoGraph, err := core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{sbEntry, xrayExit},
 		Chains: []xray.ChainConfig{{
 			ID: 1, Name: "auto-sb-ws", EgressMode: xray.ChainModeDirect, Enabled: true,
@@ -94,7 +99,7 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	xrayExitOnlyXhttp.ID = 3
 	xrayExitOnlyXhttp.Name = "xray-exit-xhttp-only"
 	xrayExitOnlyXhttp.CoreConfigJSON = `{"transit_transport":"xhttp","transit_port":8444}`
-	_, err = ResolveChainGraph(reg, xray.ClusterState{
+	_, err = core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{sbEntry, xrayExitOnlyXhttp},
 		Chains: []xray.ChainConfig{{
 			ID: 3, Name: "bad-sb-xhttp", EgressMode: xray.ChainModeDirect, Enabled: true,
@@ -108,7 +113,7 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	assert.Contains(t, err.Error(), "vision, ws, or grpc")
 
 	// Named vision inbound explicitly selected is preserved without auto-override.
-	graph, err := ResolveChainGraph(reg, xray.ClusterState{
+	graph, err := core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{sbEntry, xrayExit},
 		Chains: []xray.ChainConfig{{
 			ID: 2, Name: "ok-sb-vision", EgressMode: xray.ChainModeDirect, Enabled: true,
@@ -127,21 +132,21 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) {
 	t.Parallel()
 
-	reg := DefaultRegistry()
+	reg := core.DefaultRegistry()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	sbEntry := xray.NodeConfig{
-		ID: 1, Name: "sb-entry", CoreType: CoreTypeSingbox, PublicIPv4: "198.51.100.10", WGIP: "10.250.0.10",
+		ID: 1, Name: "sb-entry", CoreType: core.CoreTypeSingbox, PublicIPv4: "198.51.100.10", WGIP: "10.250.0.10",
 		RealitySNI: "sb.example.com", RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID, Enabled: true,
 	}
 	xrayEntry := xray.NodeConfig{
-		ID: 2, Name: "xray-entry", CoreType: CoreTypeXray, PublicIPv4: "198.51.100.11", WGIP: "10.250.0.11",
+		ID: 2, Name: "xray-entry", CoreType: core.CoreTypeXray, PublicIPv4: "198.51.100.11", WGIP: "10.250.0.11",
 		RealitySNI: "xe.example.com", RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID, Enabled: true,
 	}
 	makeExit := func(id int64, name, coreJSON, primaryTr string) xray.NodeConfig {
 		return xray.NodeConfig{
-			ID: id, Name: name, CoreType: CoreTypeXray, PublicIPv4: "198.51.100.20", WGIP: "10.250.0.20",
+			ID: id, Name: name, CoreType: core.CoreTypeXray, PublicIPv4: "198.51.100.20", WGIP: "10.250.0.20",
 			PublicDomain: "exit.example.com", RealitySNI: "exit.example.com",
 			RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 			TransitPort: 8444, TransitTransport: primaryTr, CoreConfigJSON: coreJSON, Enabled: true,
@@ -258,7 +263,7 @@ func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			graph, err := ResolveChainGraph(reg, xray.ClusterState{
+			graph, err := core.ResolveChainGraph(reg, xray.ClusterState{
 				Nodes: []xray.NodeConfig{tc.prevNode, tc.exitNode},
 				Chains: []xray.ChainConfig{{
 					ID: 1, Name: "c-auto", EgressMode: xray.ChainModeDirect, Enabled: true,
@@ -292,7 +297,7 @@ func TestSingboxNamedTransitManagedACMERender(t *testing.T) {
 	sbExit := xray.NodeConfig{
 		ID:                2,
 		Name:              "sb-exit",
-		CoreType:          CoreTypeSingbox,
+		CoreType:          core.CoreTypeSingbox,
 		PublicIPv4:        "198.51.100.30",
 		PublicDomain:      "sb-exit.example.com",
 		RealitySNI:        "sb-exit.example.com",
@@ -312,7 +317,7 @@ func TestSingboxNamedTransitManagedACMERender(t *testing.T) {
 	xrayEntry := xray.NodeConfig{
 		ID:                1,
 		Name:              "xray-entry",
-		CoreType:          CoreTypeXray,
+		CoreType:          core.CoreTypeXray,
 		PublicIPv4:        "198.51.100.29",
 		RealitySNI:        "x.example.com",
 		RealityPrivateKey: kp.PrivateKey,
@@ -321,8 +326,8 @@ func TestSingboxNamedTransitManagedACMERender(t *testing.T) {
 		Enabled:           true,
 	}
 
-	drv := NewSingboxDriver()
-	rendered, err := drv.Render(RenderContext{
+	drv := driversingbox.NewSingboxDriver()
+	rendered, err := drv.Render(core.RenderContext{
 		NodeName: sbExit.Name,
 		State: xray.ClusterState{
 			Nodes: []xray.NodeConfig{xrayEntry, sbExit},
@@ -360,7 +365,7 @@ func TestSingboxNamedTransitManagedACMERender(t *testing.T) {
 func TestXrayTransitInboundsDriverPortConflicts(t *testing.T) {
 	t.Parallel()
 
-	drv := NewXrayDriver()
+	drv := driverxray.NewXrayDriver()
 	_, err := drv.NormalizeCoreConfig(`{"transit_port":8444,"transit_inbounds":[{"tag":"dup","port":8444,"transport":"vision"}]}`)
 	require.Error(t, err)
 
@@ -395,11 +400,11 @@ func TestXrayTransitInboundsDriverPortConflicts(t *testing.T) {
 func TestSingboxTransitInboundsCDNSNIFallbackAndNodeCoverPortCollision(t *testing.T) {
 	t.Parallel()
 
-	drv := NewSingboxDriver()
+	drv := driversingbox.NewSingboxDriver()
 	node := xray.NodeConfig{
 		ID:           51,
 		Name:         "sb-cdn-sni",
-		CoreType:     CoreTypeSingbox,
+		CoreType:     core.CoreTypeSingbox,
 		PublicIPv4:   "198.51.100.51",
 		RealityMode:  xray.RealityModeSelfSteal,
 		RealitySNI:   "reality.example.com",
@@ -414,7 +419,7 @@ func TestSingboxTransitInboundsCDNSNIFallbackAndNodeCoverPortCollision(t *testin
 		Enabled: true,
 	}
 
-	descs, err := drv.TransitInbounds(NodeContextFromNode(node))
+	descs, err := drv.TransitInbounds(core.NodeContextFromNode(node))
 	require.NoError(t, err)
 	require.Len(t, descs, 3)
 	assert.Equal(t, "edge-cdn.example.com", descs[1].SNI)
@@ -428,13 +433,13 @@ func TestSingboxTransitInboundsCDNSNIFallbackAndNodeCoverPortCollision(t *testin
 			{"tag":"hit-node-cover","port":9443,"transport":"ws","security_mode":"none"}
 		]
 	}`
-	err = drv.ValidateNode(NodeContextFromNode(badNode))
+	err = drv.ValidateNode(core.NodeContextFromNode(badNode))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cover_tls_port")
 
 	// Template mode experimental API ports must not collide with named sing-box transit inbounds.
 	tmplNode := node
-	tmplNode.ConfigMode = ConfigModeTemplate
+	tmplNode.ConfigMode = core.ConfigModeTemplate
 	tmplNode.CoreConfigJSON = `{
 		"transit_port": 8444,
 		"transit_inbounds": [
@@ -442,12 +447,12 @@ func TestSingboxTransitInboundsCDNSNIFallbackAndNodeCoverPortCollision(t *testin
 		]
 	}`
 	tmplNode.ConfigTemplate = `{"experimental":{"v2ray_api":{"listen":"127.0.0.1:8445","stats":{"enabled":true}}}}`
-	err = drv.ValidateNode(NodeContextFromNode(tmplNode))
+	err = drv.ValidateNode(core.NodeContextFromNode(tmplNode))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "8445")
 
 	tmplNode.ConfigTemplate = `{"experimental":{"clash_api":{"external_controller":"127.0.0.1:9455"}}}`
-	err = drv.ValidateNode(NodeContextFromNode(tmplNode))
+	err = drv.ValidateNode(core.NodeContextFromNode(tmplNode))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "9455")
 }
@@ -456,9 +461,9 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 	t.Parallel()
 
 	// Legacy TransitPort on NodeConfig colliding with named transit_inbound when JSON omits transit_port.
-	_, err := XrayCoreConfigFromNode(xray.NodeConfig{
+	_, err := driverxray.CoreConfigFromNode(xray.NodeConfig{
 		Name:           "legacy-tr-col",
-		CoreType:       CoreTypeXray,
+		CoreType:       core.CoreTypeXray,
 		TransitPort:    8445,
 		CoreConfigJSON: `{"transit_inbounds":[{"tag":"sb-vision","port":8445,"transport":"vision"}]}`,
 	})
@@ -466,9 +471,9 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 	assert.Contains(t, err.Error(), "transit_port")
 
 	// Legacy CoverTLSPort on NodeConfig colliding with named TLS transit_inbound when JSON omits cover_tls_port.
-	_, err = XrayCoreConfigFromNode(xray.NodeConfig{
+	_, err = driverxray.CoreConfigFromNode(xray.NodeConfig{
 		Name:           "legacy-cover-col",
-		CoreType:       CoreTypeXray,
+		CoreType:       core.CoreTypeXray,
 		CoverTLSPort:   9448,
 		CoreConfigJSON: `{"transit_inbounds":[{"tag":"sb-ws","port":9448,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_sni":"ws.example.com"}]}`,
 	})
@@ -476,9 +481,9 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 	assert.Contains(t, err.Error(), "cover_tls_port")
 
 	// Legacy ExitSNIMux + DirectPort colliding with named transit_inbound.
-	_, err = XrayCoreConfigFromNode(xray.NodeConfig{
+	_, err = driverxray.CoreConfigFromNode(xray.NodeConfig{
 		Name:           "legacy-direct-col",
-		CoreType:       CoreTypeXray,
+		CoreType:       core.CoreTypeXray,
 		ExitSNIMux:     true,
 		DirectPort:     8447,
 		CoreConfigJSON: `{"transit_inbounds":[{"tag":"sb-grpc","port":8447,"transport":"grpc"}]}`,
@@ -492,7 +497,7 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 	entryNode := xray.NodeConfig{
 		ID:                71,
 		Name:              "xray-entry-port-col",
-		CoreType:          CoreTypeXray,
+		CoreType:          core.CoreTypeXray,
 		PublicIPv4:        "198.51.100.71",
 		RealitySNI:        "entry.example.com",
 		RealityPrivateKey: kp.PrivateKey,
@@ -504,7 +509,7 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 		}`,
 		Enabled: true,
 	}
-	_, err = ResolveChainGraph(DefaultRegistry(), xray.ClusterState{
+	_, err = core.ResolveChainGraph(core.DefaultRegistry(), xray.ClusterState{
 		Nodes: []xray.NodeConfig{entryNode},
 		Chains: []xray.ChainConfig{{
 			ID: 71, Name: "c-entry-col", EntryPort: 8445, EgressMode: xray.ChainModeDirect, Enabled: true,

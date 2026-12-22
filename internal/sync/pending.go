@@ -137,9 +137,6 @@ func (s *ClusterSyncer) applyPendingChanges(ctx context.Context, preIssueTLS boo
 		}
 	}
 
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-
 	if err := s.checkApplyContext(ctx); err != nil {
 		return nil, err
 	}
@@ -185,18 +182,15 @@ func (s *ClusterSyncer) failReconcile(ctx context.Context, err error) error {
 }
 
 func (s *ClusterSyncer) applyPendingTopoNodesLocked(ctx context.Context, loaded *loadedCluster) ([]int64, error) {
-	rawTopoNodes := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
-	topoNodes := make([]store.Node, 0, len(rawTopoNodes))
-	for _, n := range rawTopoNodes {
-		if !isUnconfiguredInitialCoreSwitchNode(n) {
-			topoNodes = append(topoNodes, n)
-		}
-	}
+	waves := filterTopoWaves(
+		collectEnabledTopoWaves(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains),
+		func(n store.Node) bool { return !isUnconfiguredInitialCoreSwitchNode(n) },
+	)
 	appliedIDs := []int64{}
-	if len(topoNodes) == 0 {
+	if len(waves) == 0 {
 		return appliedIDs, nil
 	}
-	rendered, rerr := s.renderGraphNodes(loaded, topoNodes)
+	rendered, rerr := s.renderGraphNodes(loaded, flattenTopoWaves(waves))
 	if rerr != nil {
 		return nil, rerr
 	}
@@ -205,7 +199,7 @@ func (s *ClusterSyncer) applyPendingTopoNodesLocked(ctx context.Context, loaded 
 			appliedIDs = append(appliedIDs, item.node.ID)
 		}
 	}
-	if perr := s.pushTopoConfigsLocked(ctx, loaded, rendered); perr != nil {
+	if perr := s.pushTopoWaves(ctx, loaded, indexRenderedByNodeID(rendered), waves); perr != nil {
 		return nil, perr
 	}
 	return appliedIDs, nil

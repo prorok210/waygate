@@ -66,6 +66,14 @@ type SSEClient struct {
 	evicted   chan struct{}
 }
 
+// Events returns the read-only channel of framed SSE payloads for this subscriber.
+func (c *SSEClient) Events() <-chan []byte {
+	if c == nil {
+		return nil
+	}
+	return c.ch
+}
+
 func (c *SSEClient) evict() {
 	if c == nil {
 		return

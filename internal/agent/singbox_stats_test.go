@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -18,10 +17,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
+	"github.com/prorok210/waygate/internal/agent/h2cgrpc"
 	"github.com/prorok210/waygate/internal/proto"
 )
 
@@ -84,43 +81,23 @@ func startFakeSingboxV2RayServer(
 	onQuery func(xrayQueryStatsRequest),
 ) string {
 	t.Helper()
-	srv := grpc.NewServer(grpc.ForceServerCodecV2(rawProtoCodec{}))
-	srv.RegisterService(&grpc.ServiceDesc{
-		ServiceName: serviceName,
-		HandlerType: (*any)(nil),
-		Methods: []grpc.MethodDesc{
-			{
-				MethodName: "QueryStats",
-				Handler: func(_ any, _ context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
-					var req rawMessage
-					if err := dec(&req); err != nil {
-						return nil, status.Errorf(codes.InvalidArgument, "decode: %v", err)
-					}
-					parsed, err := decodeQueryStatsRequest(req.data)
-					if err != nil {
-						return nil, status.Errorf(codes.InvalidArgument, "wire: %v", err)
-					}
-					if onQuery != nil {
-						onQuery(parsed)
-					}
-					items, sErr := statsFn()
-					if sErr != nil {
-						return nil, sErr
-					}
-					return &rawMessage{data: encodeQueryStatsResponse(items)}, nil
-				},
-			},
+	fullMethod := "/" + serviceName + "/QueryStats"
+	return startFakeH2CGRPCServer(t, map[string]fakeGRPCUnaryFunc{
+		fullMethod: func(_ context.Context, payload []byte) ([]byte, error) {
+			parsed, err := decodeQueryStatsRequest(payload)
+			if err != nil {
+				return nil, h2cgrpc.StatusErrorf(h2cgrpc.CodeInvalidArgument, "wire: %v", err)
+			}
+			if onQuery != nil {
+				onQuery(parsed)
+			}
+			items, sErr := statsFn()
+			if sErr != nil {
+				return nil, sErr
+			}
+			return encodeQueryStatsResponse(items), nil
 		},
-	}, new(struct{}))
-
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	go func() { _ = srv.Serve(ln) }()
-	t.Cleanup(func() {
-		srv.Stop()
-		_ = ln.Close()
 	})
-	return ln.Addr().String()
 }
 
 func buildSingboxStatsTestConfigJSON(v2rayAddr, clashAddr, clashSecret string) []byte {

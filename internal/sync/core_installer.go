@@ -616,14 +616,14 @@ func (s *ClusterSyncer) refreshNodeRuntimeAfterCoreInstall(
 	now := s.now().UTC()
 	coreType := normalizeNodeCoreType(node.CoreType)
 	var (
-		coreRunning bool
-		ver         string
-		hash        string
+		coreRunning  bool
+		ver          string
+		observedHash string
 	)
 	if coreType != core.CoreTypeNone {
 		coreRunning = healthCoreRunning(health, coreType)
 		ver = firstNonEmpty(healthCoreVersion(health), status.Version, node.LastCoreVersion, node.LastXrayVersion)
-		hash = firstNonEmpty(health.ConfigHash, node.LastConfigHash)
+		observedHash = firstNonEmpty(health.ConfigHash, node.ObservedConfigHash)
 	}
 
 	installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores)
@@ -632,7 +632,7 @@ func (s *ClusterSyncer) refreshNodeRuntimeAfterCoreInstall(
 		AgentVersion:       strings.TrimSpace(health.AgentVersion),
 		LastXrayVersion:    ver,
 		LastCoreVersion:    ver,
-		LastConfigHash:     hash,
+		ObservedConfigHash: observedHash,
 		InstalledCoresJSON: installedJSON,
 		HasInstalledCores:  hasInstalled,
 		CoreRunning:        coreRunning,

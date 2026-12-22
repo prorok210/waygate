@@ -27,6 +27,7 @@ import (
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
+	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
@@ -262,7 +263,7 @@ func setupLiveAgentFirstHarness(t *testing.T) *liveAgentFirstHarness {
 	})
 	require.NoError(t, err)
 
-	metricsAdapter := &metricsStoreAdapter{store: st}
+	metricsAdapter := cluster.NewMetricsStore(st)
 	alertEng, err := metrics.NewAlertEngine(metricsAdapter, nil)
 	require.NoError(t, err)
 	collector, err := metrics.NewCollector(metrics.CollectorConfig{
@@ -282,7 +283,7 @@ func setupLiveAgentFirstHarness(t *testing.T) *liveAgentFirstHarness {
 		Auth:          authMgr,
 		Cipher:        box,
 		SecureCookies: auth.SecureCookiesNever,
-		Nodes:         &nodeControllerAdapter{syncer: syncer},
+		Nodes:         cluster.NewNodeController(syncer, nil),
 	})
 	require.NoError(t, err)
 	t.Cleanup(srv.Close)

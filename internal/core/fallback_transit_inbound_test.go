@@ -1,4 +1,4 @@
-package core
+package core_test
 
 import (
 	"encoding/json"
@@ -8,6 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/xray"
+
+	"github.com/prorok210/waygate/internal/core"
+	_ "github.com/prorok210/waygate/internal/driver"
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 )
 
 func TestResolveChainGraphFallbackTransitInboundValidation(t *testing.T) {
@@ -17,13 +21,13 @@ func TestResolveChainGraphFallbackTransitInboundValidation(t *testing.T) {
 	require.NoError(t, err)
 
 	sbEntry := xray.NodeConfig{
-		ID: 1, Name: "sb-fb-entry", CoreType: CoreTypeSingbox, Enabled: true,
+		ID: 1, Name: "sb-fb-entry", CoreType: core.CoreTypeSingbox, Enabled: true,
 		PublicIPv4: "192.0.2.11", PublicIPv6: "2001:db8::11",
 		RealityMode: xray.RealityModeExternal, RealitySNI: "sb.example.com", RealityDest: "sb.example.com:443",
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 	}
 	xrayExit := xray.NodeConfig{
-		ID: 2, Name: "xray-fb-exit", CoreType: CoreTypeXray, Enabled: true,
+		ID: 2, Name: "xray-fb-exit", CoreType: core.CoreTypeXray, Enabled: true,
 		PublicIPv4: "198.51.100.22", PublicIPv6: "2001:db8::22", PublicDomain: "exit.example.com",
 		RealityMode: xray.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
@@ -39,16 +43,16 @@ func TestResolveChainGraphFallbackTransitInboundValidation(t *testing.T) {
 		}`,
 	}
 	xrayEntry := xray.NodeConfig{
-		ID: 3, Name: "xray-fb-entry", CoreType: CoreTypeXray, Enabled: true,
+		ID: 3, Name: "xray-fb-entry", CoreType: core.CoreTypeXray, Enabled: true,
 		PublicIPv4: "203.0.113.33", PublicIPv6: "2001:db8::33",
 		RealityMode: xray.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 	}
 
-	reg := DefaultRegistry()
+	reg := core.DefaultRegistry()
 
 	// Valid sing-box -> xray: auto primary resolves to sb-grpc, fallback is ws-cdn.
-	graph, err := ResolveChainGraph(reg, xray.ClusterState{
+	graph, err := core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{sbEntry, xrayExit},
 		Chains: []xray.ChainConfig{{
 			ID: 1, Name: "sb-fb-ok", Enabled: true, EgressMode: xray.ChainModeDirect,
@@ -88,7 +92,7 @@ func TestResolveChainGraphFallbackTransitInboundValidation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ResolveChainGraph(reg, xray.ClusterState{
+			_, err := core.ResolveChainGraph(reg, xray.ClusterState{
 				Nodes: []xray.NodeConfig{tc.src, xrayExit},
 				Chains: []xray.ChainConfig{{
 					ID: 10, Name: "bad-fb", Enabled: true, EgressMode: xray.ChainModeDirect,
@@ -115,12 +119,12 @@ func TestResolveChainGraphFallbackTransitInboundValidation(t *testing.T) {
 func TestSingboxDriverRenderFallbackTransitInboundURLTestAndDedup(t *testing.T) {
 	t.Parallel()
 
-	drv := NewSingboxDriver()
+	drv := driversingbox.NewSingboxDriver()
 	priv1, pub1 := testSingboxKeys(t)
 	priv2, pub2 := testSingboxKeys(t)
 
 	sbEntry := xray.NodeConfig{
-		ID: 1, Name: "sb-entry-fb", Enabled: true, CoreType: CoreTypeSingbox,
+		ID: 1, Name: "sb-entry-fb", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10",
 		RealityMode: xray.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
 		RealityPrivateKey: priv1, RealityPublicKey: pub1, RealityShortID: "1122aabb",
@@ -131,7 +135,7 @@ func TestSingboxDriverRenderFallbackTransitInboundURLTestAndDedup(t *testing.T) 
 		]}`,
 	}
 	xrayExit := xray.NodeConfig{
-		ID: 2, Name: "xray-exit-fb", Enabled: true, CoreType: CoreTypeXray,
+		ID: 2, Name: "xray-exit-fb", Enabled: true, CoreType: core.CoreTypeXray,
 		PublicIPv4: "198.51.100.20", PublicIPv6: "2001:db8::20", PublicDomain: "exit.example.com",
 		RealityMode: xray.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
 		RealityPrivateKey: priv2, RealityPublicKey: pub2, RealityShortID: "3344ccdd",
@@ -177,7 +181,7 @@ func TestSingboxDriverRenderFallbackTransitInboundURLTestAndDedup(t *testing.T) 
 		},
 	}
 
-	res, err := drv.Render(RenderContext{State: state, NodeName: sbEntry.Name})
+	res, err := drv.Render(core.RenderContext{State: state, NodeName: sbEntry.Name})
 	require.NoError(t, err)
 
 	var doc map[string]any

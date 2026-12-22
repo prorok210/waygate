@@ -14,6 +14,8 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
+
+	"github.com/prorok210/waygate/internal/service/chains"
 )
 
 func TestProbeChainWithOptionsDetectsPayloadStallAndFailover(t *testing.T) {
@@ -62,13 +64,13 @@ func TestProbeChainWithOptionsDetectsPayloadStallAndFailover(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	svc := &chainServiceAdapter{
-		store:           st,
-		cipher:          box,
-		syncer:          syncer,
-		defaultProbeURL: "http://198.51.100.99/ip",
-		probeTimeout:    5 * time.Second,
-		now:             func() time.Time { return time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC) },
+	svc := &chains.Service{
+		Store:           st,
+		Cipher:          box,
+		Syncer:          syncer,
+		DefaultProbeURL: "http://198.51.100.99/ip",
+		ProbeTimeout:    5 * time.Second,
+		Now:             func() time.Time { return time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC) },
 	}
 
 	chV6, err := svc.CreateChain(ctx, "admin", &store.Chain{

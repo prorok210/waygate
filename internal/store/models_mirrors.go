@@ -47,7 +47,6 @@ type SubscriptionMirror struct {
 	ACMEProvider        string
 	ACMEEmail           string
 	ACMEDNSProvider     string
-	ACMEDNSCredsEnc     []byte
 	ACMELastRenewAt     *time.Time
 	ACMELastError       string
 	DNSProviderID       *int64

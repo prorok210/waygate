@@ -26,6 +26,8 @@ import (
 	"github.com/prorok210/waygate/internal/notify"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/server"
+	"github.com/prorok210/waygate/internal/service/chains"
+	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/tunnel"
@@ -197,7 +199,7 @@ type App struct {
 	store              *store.Store
 	box                *crypto.Box
 	authMgr            *auth.Manager
-	pkiFactory         *reloadableAgentClientFactory
+	pkiFactory         *cluster.ReloadableAgentClientFactory
 	hybridFactory      *clustersync.HybridClientFactory
 	agentClientFactory clustersync.AgentClientFactory
 	tunnelRegistry     *tunnel.Registry
@@ -588,7 +590,7 @@ func (a *App) initSettingsAndTelegram(o *appOptions) error {
 }
 
 func (a *App) initMetricsAndAlerts(notifier metrics.Notifier) error {
-	metricsAdapter := &metricsStoreAdapter{store: a.store}
+	metricsAdapter := cluster.NewMetricsStore(a.store)
 	alertEngine, err := metrics.NewAlertEngine(metricsAdapter, notifier, metrics.WithClock(a.clock))
 	if err != nil {
 		return fmt.Errorf("waygated: init alert engine: %w", err)
@@ -755,18 +757,18 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		SecureCookies:        a.cfg.SecureCookies,
 		AllowUnsafeRawConfig: a.cfg.AllowUnsafeRawConfig,
 		ReconcileMu:          reconcileMu,
-		Nodes:                &nodeControllerAdapter{syncer: a.syncer, reconcileMu: reconcileMu},
-		Gateways: &gatewayServiceAdapter{
-			store:            a.store,
-			cipher:           a.box,
-			syncer:           a.syncer,
-			audit:            a.authMgr.Audit(),
-			resolveIPs:       resolveIPs,
-			defaultProbeURL:  a.cfg.ProbeURL,
-			probeTimeout:     upstream.DefaultProbeTimeout,
-			now:              a.clock,
-			reconcileMu:      reconcileMu,
-			onPendingChanged: a.publishClusterPending,
+		Nodes:                cluster.NewNodeController(a.syncer, reconcileMu),
+		Gateways: &chains.GatewayService{
+			Store:            a.store,
+			Cipher:           a.box,
+			Syncer:           a.syncer,
+			Audit:            a.authMgr.Audit(),
+			ResolveIPs:       resolveIPs,
+			DefaultProbeURL:  a.cfg.ProbeURL,
+			ProbeTimeout:     upstream.DefaultProbeTimeout,
+			Now:              a.clock,
+			ReconcileMu:      reconcileMu,
+			OnPendingChanged: a.publishClusterPending,
 		},
 		Chains:   a.newChainServiceAdapter(reconcileMu, resolveIPs),
 		Mirrors:  a.mirrorMgr,
@@ -825,22 +827,22 @@ func (a *App) publishClusterPending() {
 	a.sseHub.PublishClusterPending(ts)
 }
 
-func (a *App) newChainServiceAdapter(reconcileMu *sync.Mutex, resolveIPs func(context.Context, string) ([]netip.Addr, error)) *chainServiceAdapter {
-	return &chainServiceAdapter{
-		store:                      a.store,
-		cipher:                     a.box,
-		syncer:                     a.syncer,
-		audit:                      a.authMgr.Audit(),
-		resolveIPs:                 resolveIPs,
-		defaultProbeURL:            a.cfg.ProbeURL,
-		defaultTransitPayloadURL:   a.cfg.TransitPayloadProbeURL,
-		defaultTransitPayloadBytes: a.cfg.TransitPayloadProbeBytes,
-		probeTimeout:               upstream.DefaultProbeTimeout,
-		revertTimeout:              upstream.DefaultRevertTimeout,
-		now:                        a.clock,
-		reconcileMu:                reconcileMu,
-		onChainsChanged:            a.reconcileIPMonitorTargets,
-		onPendingChanged:           a.publishClusterPending,
+func (a *App) newChainServiceAdapter(reconcileMu *sync.Mutex, resolveIPs func(context.Context, string) ([]netip.Addr, error)) *chains.Service {
+	return &chains.Service{
+		Store:                      a.store,
+		Cipher:                     a.box,
+		Syncer:                     a.syncer,
+		Audit:                      a.authMgr.Audit(),
+		ResolveIPs:                 resolveIPs,
+		DefaultProbeURL:            a.cfg.ProbeURL,
+		DefaultTransitPayloadURL:   a.cfg.TransitPayloadProbeURL,
+		DefaultTransitPayloadBytes: a.cfg.TransitPayloadProbeBytes,
+		ProbeTimeout:               upstream.DefaultProbeTimeout,
+		RevertTimeout:              upstream.DefaultRevertTimeout,
+		Now:                        a.clock,
+		ReconcileMu:                reconcileMu,
+		OnChainsChanged:            a.reconcileIPMonitorTargets,
+		OnPendingChanged:           a.publishClusterPending,
 	}
 }
 
@@ -1260,8 +1262,14 @@ func (a *App) reconcileIPMonitorTargets(ctx context.Context) {
 	a.ipMonitor.ReconcileTargets(nodes)
 }
 
+const (
+	defaultAuditLogRetention            = 90 * 24 * time.Hour
+	defaultResolvedAlertEventsRetention = 30 * 24 * time.Hour
+)
+
 func (a *App) runSessionCleanupLoop(ctx context.Context) {
 	cleanup := func() {
+		now := a.clock().UTC()
 		if _, err := a.authMgr.CleanupExpiredSessions(ctx); err != nil && ctx.Err() == nil {
 			a.logger.Warn("expired session cleanup failed", "error", err.Error())
 		}
@@ -1269,13 +1277,19 @@ func (a *App) runSessionCleanupLoop(ctx context.Context) {
 		if retention <= 0 {
 			retention = time.Duration(config.DefaultMetricsRetentionDays) * 24 * time.Hour
 		}
-		cutoff := a.clock().UTC().Add(-retention)
+		cutoff := now.Add(-retention)
 		if _, err := a.store.PruneIPChecks(ctx, cutoff); err != nil && ctx.Err() == nil {
 			a.logger.Warn("ip checks retention cleanup failed", "error", err.Error())
 		}
-		tokenCutoff := a.clock().UTC().Add(-24 * time.Hour)
+		tokenCutoff := now.Add(-24 * time.Hour)
 		if _, err := a.store.PruneExpiredNodeJoinTokens(ctx, tokenCutoff); err != nil && ctx.Err() == nil {
 			a.logger.Warn("expired join tokens cleanup failed", "error", err.Error())
+		}
+		if _, err := a.store.PruneAuditLog(ctx, now.Add(-defaultAuditLogRetention)); err != nil && ctx.Err() == nil {
+			a.logger.Warn("audit log retention cleanup failed", "error", err.Error())
+		}
+		if _, err := a.store.PruneResolvedAlertEvents(ctx, now.Add(-defaultResolvedAlertEventsRetention)); err != nil && ctx.Err() == nil {
+			a.logger.Warn("resolved alert events retention cleanup failed", "error", err.Error())
 		}
 	}
 	cleanup()
@@ -1307,7 +1321,7 @@ func (a *App) runDriftReconcileLoop(ctx context.Context) {
 	}
 }
 
-func loadAgentClientFactory(pkiDir string, timeout time.Duration, logger *slog.Logger) (*reloadableAgentClientFactory, error) {
+func loadAgentClientFactory(pkiDir string, timeout time.Duration, logger *slog.Logger) (*cluster.ReloadableAgentClientFactory, error) {
 	if err := checkNoSymlinkComponents(filepath.Clean(pkiDir), true); err != nil {
 		return nil, fmt.Errorf("waygated: pki_dir: %w", err)
 	}
@@ -1324,7 +1338,7 @@ func loadAgentClientFactory(pkiDir string, timeout time.Duration, logger *slog.L
 	}
 	if missingCount == 3 {
 		logger.Warn("mTLS PKI not initialized; agent operations will fail closed until 'waygated pki init' is run", "pki_dir", pkiDir)
-		return newReloadableAgentClientFactory(pkiDir, timeout, nil), nil
+		return cluster.NewReloadableAgentClientFactory(pkiDir, timeout, nil, func(dir string) error { return checkNoSymlinkComponents(dir, false) }), nil
 	}
 
 	reloader, err := pki.NewClientTLSReloader(caPath, certPath, keyPath)
@@ -1335,7 +1349,7 @@ func loadAgentClientFactory(pkiDir string, timeout time.Duration, logger *slog.L
 	if err != nil {
 		return nil, fmt.Errorf("waygated: init mTLS client factory from %s: %w", pkiDir, err)
 	}
-	return newReloadableAgentClientFactory(pkiDir, timeout, factory), nil
+	return cluster.NewReloadableAgentClientFactory(pkiDir, timeout, factory, func(dir string) error { return checkNoSymlinkComponents(dir, false) }), nil
 }
 
 func clampDuration(d, minVal, maxVal time.Duration) time.Duration {

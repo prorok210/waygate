@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/xray"
@@ -373,8 +375,8 @@ func (s *ClusterSyncer) PersistNodeConfig(ctx context.Context, nodeID int64, can
 		return nil, nil, false, err
 	}
 
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
+	unlock := s.lockNode(nodeID)
+	defer unlock()
 
 	node, err := s.store.GetNodeByID(ctx, nodeID)
 	if err != nil {
@@ -424,12 +426,26 @@ func (s *ClusterSyncer) PersistNodeConfig(ctx context.Context, nodeID int64, can
 	return result, saved, syncEmptyCerts, nil
 }
 
-// ApplyPersistedNodeConfig acquires syncMu and pushes a previously persisted node config
-// (plus any already-issued TLS certificates) and reconciles upstream peers.
+// ApplyPersistedNodeConfig acquires the per-node lock to push a previously persisted node
+// config (plus any already-issued TLS certificates), then releases it and reconciles
+// affected upstream peers in reverse topological DAG waves.
 func (s *ClusterSyncer) ApplyPersistedNodeConfig(ctx context.Context, saved *store.Node, result *NodeConfigApplyResult, syncEmptyCerts bool) {
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-	s.applyUpdatedNodeConfigDetachedLocked(ctx, saved, result, syncEmptyCerts)
+	if saved == nil || saved.ID <= 0 {
+		return
+	}
+	timeout := max(s.agentTimeout*2, defaultDetachedApplyTimeout)
+	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	defer cancel()
+
+	unlock := s.lockNode(saved.ID)
+	ok := s.applyUpdatedNodeConfigDetachedLocked(applyCtx, saved, result, syncEmptyCerts)
+	unlock()
+	if !ok {
+		return
+	}
+	if upstreamErr := s.reconcileUpstreamPeersWaves(applyCtx, saved.ID); upstreamErr != nil {
+		result.ApplyError = sanitizeSyncError(upstreamErr)
+	}
 }
 
 // ResetNodeConfig resets config_mode to "managed" and clears any stored config_template_enc
@@ -444,92 +460,56 @@ func (s *ClusterSyncer) ResetNodeConfig(ctx context.Context, nodeID int64, apply
 	})
 }
 
-func (s *ClusterSyncer) applyUpdatedNodeConfigDetachedLocked(ctx context.Context, saved *store.Node, result *NodeConfigApplyResult, syncEmptyCerts bool) {
+func (s *ClusterSyncer) applyUpdatedNodeConfigDetachedLocked(applyCtx context.Context, saved *store.Node, result *NodeConfigApplyResult, syncEmptyCerts bool) bool {
 	if saved == nil || saved.ID <= 0 {
-		return
+		return false
 	}
 
-	timeout := max(s.agentTimeout*2, defaultDetachedApplyTimeout)
-	applyCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
-	defer cancel()
-
-	// Re-read the node under syncMu so concurrent disable/delete/edit during ACME issuance
-	// cannot push config to a disabled/deleted node or render mismatched state.
+	// Re-read the node under its per-node lock so concurrent disable/delete/edit during ACME
+	// issuance cannot push config to a disabled/deleted node or render mismatched state.
 	fresh, err := s.store.GetNodeByID(applyCtx, saved.ID)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
-		return
+		return false
 	}
 	result.Node = fresh
 	result.CoreType = normalizeNodeCoreType(fresh.CoreType)
 	result.ConfigMode = normalizeNodeConfigMode(fresh.ConfigMode)
 	if !fresh.Enabled {
 		result.ApplyError = ErrNodeDisabled.Error()
-		return
+		return false
 	}
 
 	primedNode, _, err := s.primeNodeRuntimeInfo(applyCtx, *fresh)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
-		return
+		return false
 	}
 
 	loaded, err := s.loadClusterState(applyCtx, true, primedNode.ID)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
-		return
+		return false
 	}
 	item, err := s.renderClusterNodeConfig(loaded, primedNode)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
-		return
+		return false
 	}
 	if syncEmptyCerts {
 		if err := s.syncPersistedNodeTLSCertsBeforeApply(applyCtx, item.node, true); err != nil {
 			result.ApplyError = sanitizeSyncError(err)
-			return
+			return false
 		}
 	}
 	_, appliedHash, err := s.pushItemWithOptions(applyCtx, item, false)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
-		return
+		return false
 	}
 	result.Applied = true
 	result.AppliedHash = appliedHash
-
-	// Propagate transit-facing config changes (transport, security mode, TLS/CDN, port) to upstream peers
-	// while keeping syncMu held (never re-acquiring syncMu via ReconcileCluster/SyncNode).
-	if upstreamErr := s.reconcileUpstreamPeersLocked(applyCtx, saved.ID); upstreamErr != nil {
-		result.ApplyError = sanitizeSyncError(upstreamErr)
-	}
-}
-
-func (s *ClusterSyncer) reconcileUpstreamPeersLocked(ctx context.Context, targetNodeID int64) error {
-	loaded, err := s.loadClusterState(ctx, true, 0)
-	if err != nil {
-		return fmt.Errorf("reload cluster state for upstream peer sync: %w", err)
-	}
-	upstreamIDs := collectUpstreamPeerNodeIDs(targetNodeID, loaded.storeNodes, loaded.state.Chains)
-	if len(upstreamIDs) == 0 {
-		return nil
-	}
-	topoNodes := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
-	var peerErrs []error
-	for _, peer := range topoNodes {
-		if _, affected := upstreamIDs[peer.ID]; !affected {
-			continue
-		}
-		peerItem, rerr := s.renderClusterNodeConfig(loaded, peer)
-		if rerr != nil {
-			peerErrs = append(peerErrs, fmt.Errorf("render upstream peer %q: %w", peer.Name, rerr))
-			continue
-		}
-		if _, _, perr := s.pushItemWithOptions(ctx, peerItem, false); perr != nil {
-			peerErrs = append(peerErrs, fmt.Errorf("push upstream peer %q: %w", peer.Name, perr))
-		}
-	}
-	return errors.Join(peerErrs...)
+	return true
 }
 
 func collectUpstreamPeerNodeIDs(targetNodeID int64, storeNodes []store.Node, chains []xray.ChainConfig) map[int64]struct{} {
@@ -803,11 +783,11 @@ func applyCandidateNodeOverrides(
 
 func syncCandidateSingboxNode(candidateNode *store.Node, rawSubmittedJSON string) error {
 	tempNC := storeNodeToXrayNodeConfig(*candidateNode)
-	sbCfg, sberr := core.MergeSingboxCoreConfigFromNode(tempNC, rawSubmittedJSON)
+	sbCfg, sberr := driversingbox.MergeSingboxCoreConfigFromNode(tempNC, rawSubmittedJSON)
 	if sberr != nil {
 		return fmt.Errorf("%w: %w", ErrConfigValidation, sberr)
 	}
-	if err := core.ApplySingboxCoreConfigToNode(sbCfg, &tempNC); err != nil {
+	if err := driversingbox.ApplySingboxCoreConfigToNode(sbCfg, &tempNC); err != nil {
 		return fmt.Errorf("%w: %w", ErrConfigValidation, err)
 	}
 	candidateNode.CoreConfigJSON = tempNC.CoreConfigJSON
@@ -820,11 +800,11 @@ func syncCandidateSingboxNode(candidateNode *store.Node, rawSubmittedJSON string
 
 func syncCandidateXrayNode(candidateNode *store.Node) error {
 	tempNC := storeNodeToXrayNodeConfig(*candidateNode)
-	xCfg, xerr := core.XrayCoreConfigFromNode(tempNC)
+	xCfg, xerr := driverxray.CoreConfigFromNode(tempNC)
 	if xerr != nil {
 		return fmt.Errorf("%w: %w", ErrConfigValidation, xerr)
 	}
-	if err := core.ApplyXrayCoreConfigToNode(xCfg, &tempNC); err != nil {
+	if err := driverxray.ApplyXrayCoreConfigToNode(xCfg, &tempNC); err != nil {
 		return fmt.Errorf("%w: %w", ErrConfigValidation, err)
 	}
 	candidateNode.CoreConfigJSON = tempNC.CoreConfigJSON
@@ -1014,35 +994,24 @@ func redactConfigTextForCore(coreType, raw string) string {
 	if raw == "" {
 		return ""
 	}
-	switch normalizeNodeCoreType(coreType) {
-	case core.CoreTypeXray:
-		redacted, err := core.RedactXrayConfig([]byte(raw))
-		if err == nil {
-			return string(redacted)
-		}
-		return redactedConfigPlaceholder
-	case core.CoreTypeSingbox:
-		redacted, err := core.RedactSingboxConfig([]byte(raw))
-		if err == nil {
-			return string(redacted)
-		}
-		return redactedConfigPlaceholder
+	ct := normalizeNodeCoreType(coreType)
+	if ct == core.CoreTypeNone || ct == core.CoreTypeHAProxy {
+		return raw
 	}
-	return raw
+	redacted, err := core.RedactCoreConfig(nil, ct, []byte(raw))
+	if err == nil {
+		return string(redacted)
+	}
+	return redactedConfigPlaceholder
 }
 
 func redactTemplateTextForCore(coreType, tmpl string) string {
 	if tmpl == "" {
 		return ""
 	}
-	switch normalizeNodeCoreType(coreType) {
-	case core.CoreTypeXray:
-		redacted, err := core.RedactXrayConfig([]byte(tmpl))
-		if err == nil {
-			return string(redacted)
-		}
-	case core.CoreTypeSingbox:
-		redacted, err := core.RedactSingboxConfig([]byte(tmpl))
+	ct := normalizeNodeCoreType(coreType)
+	if ct == core.CoreTypeXray || ct == core.CoreTypeSingbox {
+		redacted, err := core.RedactCoreConfig(nil, ct, []byte(tmpl))
 		if err == nil {
 			return string(redacted)
 		}

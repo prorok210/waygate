@@ -174,13 +174,61 @@ func (s *Store) QueryAggregatedMetrics(ctx context.Context, nodeID int64, fromTS
 	return out, nil
 }
 
-// PruneMetricSamples deletes samples with ts < beforeTS and returns the number removed.
-func (s *Store) PruneMetricSamples(ctx context.Context, beforeTS int64) (int64, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM metric_samples WHERE ts < $1`, beforeTS)
-	if err != nil {
-		return 0, mapDBError("store: prune metric samples", err)
+// DefaultPruneBatchSize bounds the number of rows deleted per SQL statement
+// during retention pruning to avoid long locks, WAL bursts, and autovacuum stalls.
+const DefaultPruneBatchSize = 5000
+
+func normalizePruneBatchSize(batchSize int) int {
+	if batchSize <= 0 {
+		return DefaultPruneBatchSize
 	}
-	return tag.RowsAffected(), nil
+	return batchSize
+}
+
+func (s *Store) execBatchedDelete(ctx context.Context, op, query string, cutoff any, batchSize int) (int64, error) {
+	limit := normalizePruneBatchSize(batchSize)
+	var total int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		tag, err := s.pool.Exec(ctx, query, cutoff, limit)
+		if err != nil {
+			return total, mapDBError(op, err)
+		}
+		n := tag.RowsAffected()
+		total += n
+		if n < int64(limit) {
+			return total, nil
+		}
+	}
+}
+
+// PruneMetricSamples deletes samples with ts < beforeTS in bounded chunks and returns the total removed.
+func (s *Store) PruneMetricSamples(ctx context.Context, beforeTS int64) (int64, error) {
+	return s.PruneMetricSamplesBatched(ctx, beforeTS, DefaultPruneBatchSize)
+}
+
+// PruneMetricSamplesBeforeTime deletes metric samples with sampled_at < before (UTC) in bounded chunks.
+func (s *Store) PruneMetricSamplesBeforeTime(ctx context.Context, before time.Time) (int64, error) {
+	return s.PruneMetricSamples(ctx, utcTime(before).Unix())
+}
+
+// PruneMetricSamplesBatched deletes samples with ts < beforeTS using at most batchSize rows per SQL statement.
+func (s *Store) PruneMetricSamplesBatched(ctx context.Context, beforeTS int64, batchSize int) (int64, error) {
+	return s.execBatchedDelete(
+		ctx,
+		"store: prune metric samples",
+		`DELETE FROM metric_samples
+		 WHERE id IN (
+			 SELECT id FROM metric_samples
+			 WHERE ts < $1
+			 ORDER BY ts ASC, id ASC
+			 LIMIT $2
+		 )`,
+		beforeTS,
+		batchSize,
+	)
 }
 
 func ptrNonEmptyString(s string) *string {
@@ -523,6 +571,30 @@ func (s *Store) ResolveAlertEvent(ctx context.Context, id int64, resolvedAt time
 		return mapDBError("store: resolve alert event", err)
 	}
 	return requireAffected(tag)
+}
+
+// PruneResolvedAlertEvents deletes resolved alert_events older than before in bounded chunks,
+// preserving all currently firing alert events regardless of age.
+func (s *Store) PruneResolvedAlertEvents(ctx context.Context, before time.Time) (int64, error) {
+	return s.PruneResolvedAlertEventsBatched(ctx, before, DefaultPruneBatchSize)
+}
+
+// PruneResolvedAlertEventsBatched deletes resolved alert_events with COALESCE(resolved_at, fired_at) < before
+// using at most batchSize rows per SQL statement. Active firing alerts are never deleted.
+func (s *Store) PruneResolvedAlertEventsBatched(ctx context.Context, before time.Time, batchSize int) (int64, error) {
+	return s.execBatchedDelete(
+		ctx,
+		"store: prune resolved alert events",
+		`DELETE FROM alert_events
+		 WHERE id IN (
+			 SELECT id FROM alert_events
+			 WHERE state = 'resolved' AND COALESCE(resolved_at, fired_at) < $1
+			 ORDER BY COALESCE(resolved_at, fired_at) ASC, id ASC
+			 LIMIT $2
+		 )`,
+		utcTime(before),
+		batchSize,
+	)
 }
 
 func validateAlertMute(m *AlertMute) error {
@@ -1189,4 +1261,27 @@ func (s *Store) ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]Aud
 		return nil, fmt.Errorf("store: iterate audit logs: %w", err)
 	}
 	return out, nil
+}
+
+// PruneAuditLog deletes audit_log entries older than before in bounded chunks.
+func (s *Store) PruneAuditLog(ctx context.Context, before time.Time) (int64, error) {
+	return s.PruneAuditLogBatched(ctx, before, DefaultPruneBatchSize)
+}
+
+// PruneAuditLogBatched deletes audit_log entries with created_at < before using at most
+// batchSize rows per SQL statement.
+func (s *Store) PruneAuditLogBatched(ctx context.Context, before time.Time, batchSize int) (int64, error) {
+	return s.execBatchedDelete(
+		ctx,
+		"store: prune audit log",
+		`DELETE FROM audit_log
+		 WHERE id IN (
+			 SELECT id FROM audit_log
+			 WHERE created_at < $1
+			 ORDER BY created_at ASC, id ASC
+			 LIMIT $2
+		 )`,
+		utcTime(before),
+		batchSize,
+	)
 }

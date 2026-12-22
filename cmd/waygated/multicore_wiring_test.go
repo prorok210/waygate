@@ -128,7 +128,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 	clients := make(map[int64]clustersync.AgentClient)
 	factory := &l4TestAgentFactory{clients: clients}
 	var mu sync.Mutex
-	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &mu)
+	st, box, chSvc := newTestSyncerAndAdapters(t, factory, &mu)
 
 	haNode := &store.Node{
 		Name:           "ha-edge",
@@ -163,7 +163,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	_, err = chSvc.syncer.ApplyPendingChanges(ctx)
+	_, err = chSvc.Syncer.ApplyPendingChanges(ctx)
 	require.NoError(t, err)
 	require.Len(t, haClient.appliedCores, 1)
 

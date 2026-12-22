@@ -1,0 +1,880 @@
+package singbox
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/topology"
+)
+
+func buildSingboxWireConfig(plan *CompiledNodePlan, buildTags *proto.CoreBuildTags) (map[string]any, error) {
+	doc := map[string]any{
+		"log": map[string]any{
+			"level":     plan.Config.EffectiveLogLevel(),
+			"timestamp": true,
+		},
+		"dns": buildSingboxDNS(plan.Config.DomainStrategy),
+	}
+
+	inbounds := make([]any, 0, len(plan.ClientGroups)+len(plan.TransitInbounds))
+	var rules []any
+	if plan.Config.EffectiveSniff() {
+		rules = append(rules, map[string]any{"action": "sniff"})
+	}
+	if plan.BlockPrivateIPs {
+		rules = append(rules, map[string]any{"ip_is_private": true, "action": "reject"})
+	}
+
+	for _, grp := range plan.ClientGroups {
+		renderedInb, err := renderSingboxClientInbound(grp, plan.Node.TLSCertsDir, plan.Node.PublicDomain)
+		if err != nil {
+			return nil, err
+		}
+		inbounds = append(inbounds, renderedInb)
+		rules = append(rules, renderSingboxClientRules(grp)...)
+	}
+	for _, tin := range plan.TransitInbounds {
+		renderedTin, err := renderSingboxTransitInbound(tin, plan.Node.TLSCertsDir, plan.Node.PublicDomain)
+		if err != nil {
+			return nil, err
+		}
+		inbounds = append(inbounds, renderedTin)
+	}
+	for _, tr := range plan.TransitRoutes {
+		rules = append(rules, renderSingboxTransitRule(tr))
+	}
+
+	outbounds, endpoints, err := buildSingboxOutboundsAndEndpoints(plan)
+	if err != nil {
+		return nil, err
+	}
+
+	// Unmatched traffic is rejected fail-closed.
+	rules = append(rules, map[string]any{"action": "reject"})
+
+	doc["inbounds"] = inbounds
+	if len(endpoints) > 0 {
+		doc["endpoints"] = endpoints
+	}
+	doc["outbounds"] = outbounds
+	doc["route"] = map[string]any{
+		"rules":                   rules,
+		"final":                   "direct",
+		"auto_detect_interface":   true,
+		"default_domain_resolver": "local",
+	}
+	if exp := buildSingboxExperimental(plan, buildTags); len(exp) > 0 {
+		doc["experimental"] = exp
+	}
+	return doc, nil
+}
+
+// ResolveSingboxAPIFeatures determines whether managed sing-box configs should emit
+// experimental.v2ray_api and experimental.clash_api based on inspected build tags.
+// When build tags are unknown (before the first agent health check or on older agents),
+// it defaults to omitting v2ray_api and keeping clash_api to match official SagerNet releases.
+func ResolveSingboxAPIFeatures(tags *proto.CoreBuildTags) (includeV2Ray, includeClash bool) {
+	if tags == nil || !tags.Known {
+		return false, true
+	}
+	return tags.HasV2RayAPI, tags.HasClashAPI
+}
+
+func buildSingboxExperimental(plan *CompiledNodePlan, buildTags *proto.CoreBuildTags) map[string]any {
+	includeV2Ray, includeClash := ResolveSingboxAPIFeatures(buildTags)
+	if !includeV2Ray && !includeClash {
+		return nil
+	}
+	exp := make(map[string]any, 2)
+	if includeV2Ray {
+		exp["v2ray_api"] = map[string]any{
+			"listen": fmt.Sprintf("127.0.0.1:%d", topology.DefaultAPIPort),
+			"stats": map[string]any{
+				"enabled": true,
+				"users":   collectSingboxStatsUsers(plan),
+			},
+		}
+	}
+	if includeClash {
+		exp["clash_api"] = map[string]any{
+			"external_controller": fmt.Sprintf("127.0.0.1:%d", topology.DefaultSingboxClashAPIPort),
+		}
+	}
+	return exp
+}
+
+// collectSingboxStatsUsers collects sorted unique entry-hop client user emails
+// (<xrayEmail>#c<chainID>) from ClientGroups only, excluding TransitInbounds so
+// multi-hop transit traffic is never double-counted.
+func collectSingboxStatsUsers(plan *CompiledNodePlan) []string {
+	seen := make(map[string]struct{})
+	for _, grp := range plan.ClientGroups {
+		for _, u := range grp.Users {
+			email := strings.TrimSpace(u.Email)
+			if email == "" {
+				continue
+			}
+			seen[email] = struct{}{}
+		}
+	}
+	users := make([]string, 0, len(seen))
+	for email := range seen {
+		users = append(users, email)
+	}
+	sort.Strings(users)
+	return users
+}
+
+func buildSingboxDNS(strategy string) map[string]any {
+	dnsCfg := map[string]any{
+		"servers": []any{
+			map[string]any{"tag": "local", "type": "local"},
+		},
+		"final": "local",
+	}
+	if strategy != "" && strategy != SingboxDomainStrategyAuto {
+		dnsCfg["strategy"] = strategy
+	}
+	return dnsCfg
+}
+
+func renderSingboxClientInbound(grp ClientGroupPlan, certsDir, publicDomain string) (map[string]any, error) {
+	inb := grp.Inbound
+	m := map[string]any{
+		"type":        inb.Protocol,
+		"tag":         grp.WireTag,
+		"listen":      grp.Listen,
+		"listen_port": grp.Port,
+	}
+	var err error
+	switch inb.Protocol {
+	case topology.ClientProtocolHysteria2:
+		err = populateSingboxHysteria2Inbound(m, grp, certsDir, publicDomain)
+	case topology.ClientProtocolTUIC:
+		err = populateSingboxTUICInbound(m, grp, certsDir, publicDomain)
+	case topology.ClientProtocolAnyTLS:
+		err = populateSingboxAnyTLSInbound(m, grp, certsDir, publicDomain)
+	default:
+		err = populateSingboxVLESSInbound(m, grp, certsDir, publicDomain)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+func populateSingboxHysteria2Inbound(m map[string]any, grp ClientGroupPlan, certsDir, publicDomain string) error {
+	inb := grp.Inbound
+	users := make([]any, 0, len(grp.Users))
+	for _, u := range grp.Users {
+		users = append(users, map[string]any{
+			"name":     u.Email,
+			"password": u.ID,
+		})
+	}
+	m["users"] = users
+	tlsCfg, err := buildSingboxServerTLS(inb, []string{"h3"}, certsDir, publicDomain)
+	if err != nil {
+		return err
+	}
+	m["tls"] = tlsCfg
+	if inb.UpMbps > 0 {
+		m["up_mbps"] = inb.UpMbps
+	}
+	if inb.DownMbps > 0 {
+		m["down_mbps"] = inb.DownMbps
+	}
+	if inb.IgnoreClientBandwidth {
+		m["ignore_client_bandwidth"] = true
+	}
+	if inb.Obfs == "salamander" {
+		m["obfs"] = map[string]any{
+			"type":     "salamander",
+			"password": inb.ObfsPassword,
+		}
+	}
+	if wireMasq := inb.Masquerade.ToWireValue(); wireMasq != nil {
+		m["masquerade"] = wireMasq
+	}
+	return nil
+}
+
+func populateSingboxTUICInbound(m map[string]any, grp ClientGroupPlan, certsDir, publicDomain string) error {
+	inb := grp.Inbound
+	users := make([]any, 0, len(grp.Users))
+	for _, u := range grp.Users {
+		users = append(users, map[string]any{
+			"name":     u.Email,
+			"uuid":     u.ID,
+			"password": u.ID,
+		})
+	}
+	m["users"] = users
+	cc := inb.CongestionControl
+	if cc == "" {
+		cc = SingboxDefaultCongestionCtrl
+	}
+	m["congestion_control"] = cc
+	if inb.AuthTimeout != "" {
+		m["auth_timeout"] = inb.AuthTimeout
+	}
+	if inb.ZeroRTTHandshake {
+		m["zero_rtt_handshake"] = true
+	}
+	if inb.Heartbeat != "" {
+		m["heartbeat"] = inb.Heartbeat
+	}
+	tlsCfg, err := buildSingboxServerTLS(inb, []string{"h3"}, certsDir, publicDomain)
+	if err != nil {
+		return err
+	}
+	m["tls"] = tlsCfg
+	return nil
+}
+
+func populateSingboxAnyTLSInbound(m map[string]any, grp ClientGroupPlan, certsDir, publicDomain string) error {
+	inb := grp.Inbound
+	users := make([]any, 0, len(grp.Users))
+	for _, u := range grp.Users {
+		users = append(users, map[string]any{
+			"name":     u.Email,
+			"password": u.ID,
+		})
+	}
+	m["users"] = users
+	if len(inb.PaddingScheme) > 0 {
+		m["padding_scheme"] = append([]string(nil), inb.PaddingScheme...)
+	}
+	tlsCfg, err := buildSingboxServerTLS(inb, nil, certsDir, publicDomain)
+	if err != nil {
+		return err
+	}
+	m["tls"] = tlsCfg
+	return nil
+}
+
+func populateSingboxVLESSInbound(m map[string]any, grp ClientGroupPlan, certsDir, publicDomain string) error {
+	inb := grp.Inbound
+	users := make([]any, 0, len(grp.Users))
+	for _, u := range grp.Users {
+		uMap := map[string]any{
+			"name": u.Email,
+			"uuid": u.ID,
+		}
+		if u.Flow != "" {
+			uMap["flow"] = u.Flow
+		}
+		users = append(users, uMap)
+	}
+	m["users"] = users
+
+	switch inb.SecurityMode {
+	case topology.SecurityModeReality:
+		m["tls"] = map[string]any{
+			"enabled":     true,
+			"server_name": inb.RealitySNI,
+			"reality": map[string]any{
+				"enabled": true,
+				"handshake": map[string]any{
+					"server":      grp.RealityDestHost,
+					"server_port": grp.RealityDestPort,
+				},
+				"private_key": grp.RealityPrivateKey,
+				"short_id":    append([]string(nil), grp.RealityShortIDs...),
+			},
+		}
+	case topology.SecurityModeTLS:
+		tlsCfg, err := buildSingboxServerTLS(inb, nil, certsDir, publicDomain)
+		if err != nil {
+			return err
+		}
+		m["tls"] = tlsCfg
+	}
+
+	if tr := buildSingboxInboundTransport(inb.Transport, inb.WSPath, inb.WSHost, inb.GRPCServiceName); tr != nil {
+		m["transport"] = tr
+	}
+	return nil
+}
+
+func buildSingboxServerTLS(inb InboundConfig, defaultALPN []string, certsDir, publicDomain string) (map[string]any, error) {
+	certPath := inb.TLSCertFile
+	keyPath := inb.TLSKeyFile
+	serverName := inb.TLSSNI
+	if inb.TLSCertSource == topology.TLSCertSourceManagedACME && (strings.TrimSpace(certPath) == "" || strings.TrimSpace(keyPath) == "") {
+		resolvedCert, resolvedKey, domain, err := topology.ResolveManagedTLSCertPaths(certsDir, inb.TLSSNI, publicDomain)
+		if err != nil {
+			return nil, fmt.Errorf("core: singbox client_inbound %q: %w", inb.Tag, err)
+		}
+		certPath = resolvedCert
+		keyPath = resolvedKey
+		serverName = domain
+	}
+	tlsCfg := map[string]any{
+		"enabled":          true,
+		"certificate_path": certPath,
+		"key_path":         keyPath,
+	}
+	if serverName != "" {
+		tlsCfg["server_name"] = serverName
+	}
+	alpn := inb.TLSALPN
+	if len(alpn) == 0 {
+		alpn = defaultALPN
+	}
+	if len(alpn) > 0 {
+		tlsCfg["alpn"] = append([]string(nil), alpn...)
+	}
+	return tlsCfg, nil
+}
+
+func buildSingboxInboundTransport(transport, wsPath, wsHost, grpcSvc string) map[string]any {
+	switch transport {
+	case topology.ClientTransportWS:
+		ws := map[string]any{
+			"type": "ws",
+			"path": core.FirstNonEmpty(wsPath, topology.DefaultWSPath),
+		}
+		if wsHost != "" {
+			ws["headers"] = map[string]any{"Host": wsHost}
+		}
+		return ws
+	case topology.ClientTransportGRPC:
+		return map[string]any{
+			"type":         "grpc",
+			"service_name": core.FirstNonEmpty(grpcSvc, topology.DefaultGRPCServiceName),
+		}
+	default:
+		return nil
+	}
+}
+
+func renderSingboxClientRules(grp ClientGroupPlan) []any {
+	var rules []any
+	for _, sr := range grp.SecondaryChainUserRoutes {
+		if sr.IsBlackhole {
+			rules = append(rules, map[string]any{
+				"inbound":   []string{grp.WireTag},
+				"auth_user": append([]string(nil), sr.Emails...),
+				"action":    "reject",
+			})
+		} else {
+			rules = append(rules, map[string]any{
+				"inbound":   []string{grp.WireTag},
+				"auth_user": append([]string(nil), sr.Emails...),
+				"outbound":  sr.OutboundTag,
+			})
+		}
+	}
+	if grp.PrimaryIsBlackhole {
+		rules = append(rules, map[string]any{
+			"inbound": []string{grp.WireTag},
+			"action":  "reject",
+		})
+	} else if grp.PrimaryOutboundTag != "" {
+		rules = append(rules, map[string]any{
+			"inbound":  []string{grp.WireTag},
+			"outbound": grp.PrimaryOutboundTag,
+		})
+	}
+	return rules
+}
+
+func renderSingboxTransitInbound(tin TransitInboundPlan, certsDir, publicDomain string) (map[string]any, error) {
+	if !tin.IsWG0 && core.FirstNonEmpty(tin.Protocol, topology.ClientProtocolVLESS) == topology.ClientProtocolAnyTLS {
+		return renderSingboxAnyTLSTransitInbound(tin, certsDir, publicDomain)
+	}
+	users := make([]any, 0, len(tin.Users))
+	for _, u := range tin.Users {
+		uMap := map[string]any{
+			"name": u.Email,
+			"uuid": u.ID,
+		}
+		if u.Flow != "" {
+			uMap["flow"] = u.Flow
+		}
+		users = append(users, uMap)
+	}
+	m := map[string]any{
+		"type":        "vless",
+		"tag":         tin.Tag,
+		"listen":      tin.Listen,
+		"listen_port": tin.Port,
+		"users":       users,
+	}
+	if tin.IsWG0 {
+		return m, nil
+	}
+	secMode := core.FirstNonEmpty(tin.SecurityMode, topology.SecurityModeReality)
+	switch secMode {
+	case topology.SecurityModeTLS:
+		tlsCfg, err := buildSingboxServerTLS(InboundConfig{
+			Tag:           tin.Tag,
+			TLSCertSource: tin.TLSCertSource,
+			TLSCertFile:   tin.TLSCertFile,
+			TLSKeyFile:    tin.TLSKeyFile,
+			TLSSNI:        tin.TLSSNI,
+			TLSALPN:       tin.TLSALPN,
+		}, nil, certsDir, publicDomain)
+		if err != nil {
+			return nil, err
+		}
+		m["tls"] = tlsCfg
+	case topology.SecurityModeNone:
+		// Plaintext loopback-only listener behind an external TLS terminator / CDN.
+	default:
+		m["tls"] = map[string]any{
+			"enabled":     true,
+			"server_name": tin.RealitySNI,
+			"reality": map[string]any{
+				"enabled": true,
+				"handshake": map[string]any{
+					"server":      tin.RealityDestHost,
+					"server_port": tin.RealityDestPort,
+				},
+				"private_key": tin.RealityPrivateKey,
+				"short_id":    append([]string(nil), tin.RealityShortIDs...),
+			},
+		}
+	}
+	if tr := buildSingboxInboundTransport(tin.Transport, tin.WSPath, tin.WSHost, tin.GRPCServiceName); tr != nil {
+		m["transport"] = tr
+	}
+	return m, nil
+}
+
+func renderSingboxAnyTLSTransitInbound(tin TransitInboundPlan, certsDir, publicDomain string) (map[string]any, error) {
+	users := make([]any, 0, len(tin.Users))
+	for _, u := range tin.Users {
+		users = append(users, map[string]any{
+			"name":     u.Email,
+			"password": u.ID,
+		})
+	}
+	tlsCfg, err := buildSingboxServerTLS(InboundConfig{
+		Tag:           tin.Tag,
+		TLSCertSource: tin.TLSCertSource,
+		TLSCertFile:   tin.TLSCertFile,
+		TLSKeyFile:    tin.TLSKeyFile,
+		TLSSNI:        tin.TLSSNI,
+		TLSALPN:       tin.TLSALPN,
+	}, nil, certsDir, publicDomain)
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]any{
+		"type":        topology.ClientProtocolAnyTLS,
+		"tag":         tin.Tag,
+		"listen":      tin.Listen,
+		"listen_port": tin.Port,
+		"users":       users,
+		"tls":         tlsCfg,
+	}
+	if len(tin.PaddingScheme) > 0 {
+		m["padding_scheme"] = append([]string(nil), tin.PaddingScheme...)
+	}
+	return m, nil
+}
+
+func renderSingboxTransitRule(tr TransitRoutePlan) map[string]any {
+	r := map[string]any{
+		"inbound":   append([]string(nil), tr.InboundTags...),
+		"auth_user": []string{tr.UserEmail},
+	}
+	if tr.IsBlackhole {
+		r["action"] = "reject"
+	} else {
+		r["outbound"] = tr.OutboundTag
+	}
+	return r
+}
+
+func buildSingboxOutboundsAndEndpoints(plan *CompiledNodePlan) ([]any, []any, error) {
+	var outbounds []any
+	var endpoints []any
+
+	defaultInterval := plan.Config.EffectiveURLTestInterval()
+	defaultTolerance := plan.Config.EffectiveURLTestTolerance()
+	for _, bal := range plan.PreferBalancers {
+		interval := core.FirstNonEmpty(bal.Interval, defaultInterval)
+		tolerance := bal.Tolerance
+		if tolerance <= 0 {
+			tolerance = defaultTolerance
+		}
+		outbounds = append(outbounds, map[string]any{
+			"type":                        "urltest",
+			"tag":                         bal.Tag,
+			"outbounds":                   append([]string(nil), bal.Outbounds...),
+			"url":                         topology.DefaultObservatoryProbeURL,
+			"interval":                    interval,
+			"tolerance":                   tolerance,
+			"interrupt_exist_connections": false,
+		})
+	}
+	for _, nh := range plan.NextHopOutbounds {
+		outbounds = append(outbounds, renderSingboxNextHopOutbound(nh))
+	}
+	for _, gw := range plan.GatewayOutbounds {
+		item, isEndpoint, err := convertXrayGatewayToSingbox(gw.Tag, gw.GatewayOutbound)
+		if err != nil {
+			return nil, nil, err
+		}
+		if isEndpoint {
+			endpoints = append(endpoints, item)
+		} else {
+			outbounds = append(outbounds, item)
+		}
+	}
+	outbounds = append(outbounds, map[string]any{
+		"type": "direct",
+		"tag":  "direct",
+	})
+	return outbounds, endpoints, nil
+}
+
+func renderSingboxNextHopOutbound(nh NextHopOutboundPlan) map[string]any {
+	if !nh.IsWG0 && core.FirstNonEmpty(nh.Protocol, topology.ClientProtocolVLESS) == topology.ClientProtocolAnyTLS {
+		return renderSingboxAnyTLSNextHopOutbound(nh)
+	}
+	ob := map[string]any{
+		"type":            "vless",
+		"tag":             nh.Tag,
+		"server":          nh.Address,
+		"server_port":     nh.Port,
+		"uuid":            nh.UUID,
+		"packet_encoding": "xudp",
+	}
+	if nh.IsWG0 {
+		return ob
+	}
+	applySingboxNextHopDomainResolver(ob, nh.DomainStrategy)
+	if nh.Transport == topology.TransitTransportVision {
+		ob["flow"] = topology.VLESSFlowVision
+	}
+	ob["tls"] = buildSingboxNextHopTLS(nh)
+	if tr := buildSingboxOutboundTransport(nh.Transport, nh.WSPath, nh.WSHost, nh.GRPCServiceName); tr != nil {
+		ob["transport"] = tr
+	}
+	return ob
+}
+
+func renderSingboxAnyTLSNextHopOutbound(nh NextHopOutboundPlan) map[string]any {
+	ob := map[string]any{
+		"type":        topology.ClientProtocolAnyTLS,
+		"tag":         nh.Tag,
+		"server":      nh.Address,
+		"server_port": nh.Port,
+		"password":    nh.UUID,
+		"tls":         buildSingboxNextHopTLS(nh),
+	}
+	applySingboxNextHopDomainResolver(ob, nh.DomainStrategy)
+	if nh.IdleSessionCheckInterval != "" {
+		ob["idle_session_check_interval"] = nh.IdleSessionCheckInterval
+	}
+	if nh.IdleSessionTimeout != "" {
+		ob["idle_session_timeout"] = nh.IdleSessionTimeout
+	}
+	if nh.MinIdleSession > 0 {
+		ob["min_idle_session"] = nh.MinIdleSession
+	}
+	return ob
+}
+
+func applySingboxNextHopDomainResolver(ob map[string]any, domainStrategy string) {
+	switch domainStrategy {
+	case "UseIPv4":
+		ob["domain_resolver"] = map[string]any{"server": "local", "strategy": "ipv4_only"}
+	case "UseIPv6":
+		ob["domain_resolver"] = map[string]any{"server": "local", "strategy": "ipv6_only"}
+	}
+}
+
+func buildSingboxNextHopTLS(nh NextHopOutboundPlan) map[string]any {
+	utls := map[string]any{
+		"enabled":     true,
+		"fingerprint": core.FirstNonEmpty(nh.Fingerprint, topology.DefaultFingerprint),
+	}
+	if nh.SecurityMode == topology.SecurityModeTLS || nh.SecurityMode == topology.SecurityModeNone {
+		tlsCfg := map[string]any{
+			"enabled":     true,
+			"server_name": nh.TLSSNI,
+			"utls":        utls,
+		}
+		if len(nh.TLSALPN) > 0 {
+			tlsCfg["alpn"] = append([]string(nil), nh.TLSALPN...)
+		}
+		return tlsCfg
+	}
+	return map[string]any{
+		"enabled":     true,
+		"server_name": nh.RealitySNI,
+		"utls":        utls,
+		"reality": map[string]any{
+			"enabled":    true,
+			"public_key": nh.RealityPubKey,
+			"short_id":   nh.RealityShortID,
+		},
+	}
+}
+
+func buildSingboxOutboundTransport(network, path, host, grpcSvc string) map[string]any {
+	switch network {
+	case topology.TransitTransportWS:
+		ws := map[string]any{
+			"type": "ws",
+			"path": core.FirstNonEmpty(path, topology.DefaultWSPath),
+		}
+		if host != "" {
+			ws["headers"] = map[string]any{"Host": host}
+		}
+		return ws
+	case topology.TransitTransportGRPC:
+		return map[string]any{
+			"type":         "grpc",
+			"service_name": core.FirstNonEmpty(grpcSvc, topology.DefaultGRPCServiceName),
+		}
+	default:
+		return nil
+	}
+}
+
+func convertXrayGatewayToSingbox(tag string, raw json.RawMessage) (map[string]any, bool, error) {
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+		return nil, false, fmt.Errorf("core: invalid gateway outbound JSON: %w", err)
+	}
+	proto, _ := obj["protocol"].(string)
+	proto = strings.ToLower(strings.TrimSpace(proto))
+	settings := core.MapVal(obj["settings"])
+	ss := core.MapVal(obj["streamSettings"])
+
+	if proto == "wireguard" {
+		ep, err := convertWireGuardGatewayToSingbox(tag, settings)
+		return ep, true, err
+	}
+	ob, err := convertProxyGatewayToSingbox(tag, proto, settings)
+	if err != nil {
+		return nil, false, err
+	}
+	if ss != nil {
+		if err := applyGatewayStreamToSingbox(ob, ss); err != nil {
+			return nil, false, err
+		}
+	}
+	return ob, false, nil
+}
+
+func convertProxyGatewayToSingbox(tag, proto string, settings map[string]any) (map[string]any, error) {
+	switch proto {
+	case "vless":
+		return convertVLESSGatewayToSingbox(tag, settings)
+	case "vmess":
+		return convertVMessGatewayToSingbox(tag, settings)
+	case "trojan", "shadowsocks", "socks", "http":
+		return convertServerGatewayToSingbox(tag, proto, settings)
+	default:
+		return nil, fmt.Errorf("core: singbox does not support gateway protocol %q", proto)
+	}
+}
+
+func convertVLESSGatewayToSingbox(tag string, settings map[string]any) (map[string]any, error) {
+	vnext := core.SliceOfMaps(settings["vnext"])
+	if len(vnext) == 0 {
+		return nil, fmt.Errorf("core: vless gateway missing vnext")
+	}
+	users := core.SliceOfMaps(vnext[0]["users"])
+	if len(users) == 0 {
+		return nil, fmt.Errorf("core: vless gateway missing users")
+	}
+	ob := map[string]any{
+		"type":            "vless",
+		"tag":             tag,
+		"server":          strVal(vnext[0]["address"]),
+		"server_port":     intVal(vnext[0]["port"]),
+		"uuid":            strVal(users[0]["id"]),
+		"packet_encoding": "xudp",
+	}
+	if flow := strVal(users[0]["flow"]); flow != "" {
+		ob["flow"] = flow
+	}
+	return ob, nil
+}
+
+func convertVMessGatewayToSingbox(tag string, settings map[string]any) (map[string]any, error) {
+	vnext := core.SliceOfMaps(settings["vnext"])
+	if len(vnext) == 0 {
+		return nil, fmt.Errorf("core: vmess gateway missing vnext")
+	}
+	users := core.SliceOfMaps(vnext[0]["users"])
+	if len(users) == 0 {
+		return nil, fmt.Errorf("core: vmess gateway missing users")
+	}
+	return map[string]any{
+		"type":        "vmess",
+		"tag":         tag,
+		"server":      strVal(vnext[0]["address"]),
+		"server_port": intVal(vnext[0]["port"]),
+		"uuid":        strVal(users[0]["id"]),
+		"security":    core.FirstNonEmpty(strVal(users[0]["security"]), "auto"),
+		"alter_id":    intVal(users[0]["alterId"]),
+	}, nil
+}
+
+func convertServerGatewayToSingbox(tag, proto string, settings map[string]any) (map[string]any, error) {
+	srvs := core.SliceOfMaps(settings["servers"])
+	if len(srvs) == 0 {
+		return nil, fmt.Errorf("core: %s gateway missing servers", proto)
+	}
+	srv := srvs[0]
+	ob := map[string]any{
+		"type":        proto,
+		"tag":         tag,
+		"server":      strVal(srv["address"]),
+		"server_port": intVal(srv["port"]),
+	}
+	switch proto {
+	case "trojan":
+		ob["password"] = strVal(srv["password"])
+	case "shadowsocks":
+		ob["method"] = strVal(srv["method"])
+		ob["password"] = strVal(srv["password"])
+	case "socks", "http":
+		if users := core.SliceOfMaps(srv["users"]); len(users) > 0 {
+			ob["username"] = strVal(users[0]["user"])
+			ob["password"] = strVal(users[0]["pass"])
+		}
+	}
+	return ob, nil
+}
+
+func convertWireGuardGatewayToSingbox(tag string, settings map[string]any) (map[string]any, error) {
+	peers := core.SliceOfMaps(settings["peers"])
+	if len(peers) == 0 {
+		return nil, fmt.Errorf("core: wireguard gateway missing peers")
+	}
+	peer := peers[0]
+	host, portStr, err := net.SplitHostPort(strVal(peer["endpoint"]))
+	if err != nil {
+		return nil, fmt.Errorf("core: wireguard gateway invalid endpoint %q: %w", strVal(peer["endpoint"]), err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return nil, fmt.Errorf("core: wireguard gateway invalid port %q", portStr)
+	}
+	wgPeer := map[string]any{
+		"address":     host,
+		"port":        port,
+		"public_key":  strVal(peer["publicKey"]),
+		"allowed_ips": peer["allowedIPs"],
+	}
+	if psk := strVal(peer["preSharedKey"]); psk != "" {
+		wgPeer["pre_shared_key"] = psk
+	}
+	if ka := intVal(peer["keepAlive"]); ka > 0 {
+		wgPeer["persistent_keepalive_interval"] = ka
+	}
+	if res := peer["reserved"]; res != nil {
+		wgPeer["reserved"] = res
+	}
+	ep := map[string]any{
+		"type":        "wireguard",
+		"tag":         tag,
+		"address":     settings["address"],
+		"private_key": strVal(settings["secretKey"]),
+		"peers":       []any{wgPeer},
+	}
+	if mtu := intVal(settings["mtu"]); mtu > 0 {
+		ep["mtu"] = mtu
+	}
+	return ep, nil
+}
+
+func applyGatewayStreamToSingbox(ob, ss map[string]any) error {
+	netName := strings.ToLower(strings.TrimSpace(strVal(ss["network"])))
+	if netName == topology.ClientTransportXHTTP {
+		return fmt.Errorf("core: singbox does not support gateway transport %q", topology.ClientTransportXHTTP)
+	}
+	sec := strings.ToLower(strings.TrimSpace(strVal(ss["security"])))
+	switch sec {
+	case "tls":
+		tlsSettings := core.MapVal(ss["tlsSettings"])
+		tlsObj := map[string]any{"enabled": true}
+		if sni := strVal(tlsSettings["serverName"]); sni != "" {
+			tlsObj["server_name"] = sni
+		}
+		if alpn, ok := tlsSettings["alpn"]; ok {
+			tlsObj["alpn"] = alpn
+		}
+		if fp := strVal(tlsSettings["fingerprint"]); fp != "" {
+			tlsObj["utls"] = map[string]any{"enabled": true, "fingerprint": fp}
+		}
+		ob["tls"] = tlsObj
+	case "reality":
+		rs := core.MapVal(ss["realitySettings"])
+		tlsObj := map[string]any{
+			"enabled":     true,
+			"server_name": strVal(rs["serverName"]),
+			"reality": map[string]any{
+				"enabled":    true,
+				"public_key": strVal(rs["publicKey"]),
+				"short_id":   strVal(rs["shortId"]),
+			},
+		}
+		if fp := strVal(rs["fingerprint"]); fp != "" {
+			tlsObj["utls"] = map[string]any{"enabled": true, "fingerprint": fp}
+		}
+		ob["tls"] = tlsObj
+	}
+
+	switch netName {
+	case "", "tcp", "raw":
+	case "ws":
+		ws := core.MapVal(ss["wsSettings"])
+		ob["transport"] = buildSingboxOutboundTransport("ws", strVal(ws["path"]), strVal(ws["host"]), "")
+	case "grpc":
+		gs := core.MapVal(ss["grpcSettings"])
+		ob["transport"] = buildSingboxOutboundTransport("grpc", "", "", strVal(gs["serviceName"]))
+	case "httpupgrade":
+		hu := core.MapVal(ss["httpupgradeSettings"])
+		tr := map[string]any{"type": "httpupgrade", "path": core.FirstNonEmpty(strVal(hu["path"]), "/")}
+		if host := strVal(hu["host"]); host != "" {
+			tr["host"] = host
+		}
+		ob["transport"] = tr
+	default:
+		return fmt.Errorf("core: singbox does not support gateway transport %q", netName)
+	}
+	return nil
+}
+
+func strVal(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+func intVal(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	default:
+		return 0
+	}
+}
+
+// BuildSingboxServerTLS builds a sing-box server TLS block for an inbound (exported for testing).
+func BuildSingboxServerTLS(inb InboundConfig, defaultALPN []string, certsDir, publicDomain string) (map[string]any, error) {
+	return buildSingboxServerTLS(inb, defaultALPN, certsDir, publicDomain)
+}

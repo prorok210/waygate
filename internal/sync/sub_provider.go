@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/xray"
@@ -467,7 +468,7 @@ func enrichEndpointFromTerminatingCore(
 	}
 	termNode := &nc
 
-	xCfg, err := core.XrayCoreConfigFromNode(*termNode)
+	xCfg, err := driverxray.CoreConfigFromNode(*termNode)
 	if err != nil {
 		return
 	}

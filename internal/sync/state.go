@@ -17,8 +17,10 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -30,7 +32,25 @@ type loadedCluster struct {
 	storeNodes     []store.Node
 	nodeContexts   map[int64]core.NodeContext
 	graph          *core.ChainGraph
+	compiled       *topology.CompiledCluster
 	haproxyMirrors map[int64]core.HAProxyMirrorConfig
+}
+
+func (lc *loadedCluster) nodeChainRoutingSig(nodeName string) string {
+	if lc == nil {
+		return ""
+	}
+	if lc.compiled != nil {
+		return lc.compiled.NodeChainRoutingSig(nodeName)
+	}
+	return topology.ComputeNodeChainRoutingSig(lc.state, nodeName)
+}
+
+func (lc *loadedCluster) buildInboundUsers(nodeName string) ([]xray.InboundUserList, error) {
+	if lc != nil && lc.compiled != nil {
+		return lc.compiled.BuildNodeInboundUsers(nodeName)
+	}
+	return xray.BuildInboundUsers(lc.state, nodeName)
 }
 
 type loadClusterOpts struct {
@@ -113,13 +133,59 @@ func (s *ClusterSyncer) buildLoadedClusterFromSnapshot(ctx context.Context, snap
 		return nil, err
 	}
 
+	compiled := s.compileLoadedClusterOnce(&state, nodeContexts, opts)
+
 	return &loadedCluster{
 		state:          state,
 		storeNodes:     snap.Nodes,
 		nodeContexts:   nodeContexts,
 		graph:          graph,
+		compiled:       compiled,
 		haproxyMirrors: buildHAProxyMirrorsMap(snap.Mirrors, s.effectiveHAProxyMirrorPort()),
 	}, nil
+}
+
+func (s *ClusterSyncer) compileLoadedClusterOnce(
+	state *xray.ClusterState,
+	nodeContexts map[int64]core.NodeContext,
+	opts loadClusterOpts,
+) *topology.CompiledCluster {
+	reg := s.registry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	// Sync structured core_config_json into legacy NodeConfig fields ONCE per cluster snapshot
+	// so every node render hits the O(1) CompiledCluster fast-path without O(N^2) JSON re-marshaling.
+	syncedNodes := make([]topology.NodeConfig, len(state.Nodes))
+	copy(syncedNodes, state.Nodes)
+	for i := range syncedNodes {
+		if !syncedNodes[i].Enabled || normalizeNodeCoreType(syncedNodes[i].CoreType) == core.CoreTypeNone {
+			continue
+		}
+		if err := core.SyncNodeConfig(reg, &syncedNodes[i]); err != nil {
+			return nil
+		}
+	}
+	syncedState := *state
+	syncedState.Nodes = syncedNodes
+	requireGateways := opts.decryptSecrets && opts.onlyNodeID == 0
+	cc, err := topology.CompileCluster(syncedState, requireGateways)
+	if err != nil {
+		return nil
+	}
+	state.Nodes = syncedNodes
+	for _, n := range syncedNodes {
+		if nc, ok := nodeContexts[n.ID]; ok {
+			nc.Node = n
+			nc.CoreType = n.CoreType
+			nc.CoreConfigJSON = n.CoreConfigJSON
+			nc.ConfigMode = n.ConfigMode
+			nc.ConfigTemplate = n.ConfigTemplate
+			nodeContexts[n.ID] = nc
+		}
+	}
+	s.compileCount.Add(1)
+	return &cc
 }
 
 func (s *ClusterSyncer) resolveLoadedGraph(
@@ -795,7 +861,7 @@ func writeOptionalNodeSigExtras(writeField func(string, string), node store.Node
 		writeField("haproxy_mirrors", fmt.Sprintf("%s:%d:%s", haMirrors.BackendAddr, port, strings.Join(domains, ",")))
 	}
 	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeSingbox {
-		includeV2Ray, includeClash := core.ResolveSingboxAPIFeatures(singboxBuildTagsFromNode(node))
+		includeV2Ray, includeClash := driversingbox.ResolveSingboxAPIFeatures(singboxBuildTagsFromNode(node))
 		writeField("singbox_v2ray_api", strconv.FormatBool(includeV2Ray))
 		writeField("singbox_clash_api", strconv.FormatBool(includeClash))
 	}

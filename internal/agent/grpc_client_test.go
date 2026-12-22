@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"errors"
-	"net"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,10 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
+	"github.com/prorok210/waygate/internal/agent/h2cgrpc"
 	"github.com/prorok210/waygate/internal/proto"
 )
 
@@ -91,69 +88,33 @@ func TestXrayGRPCClientRealLocalServerRoundTrip(t *testing.T) {
 		lastQueryStats xrayQueryStatsRequest
 	)
 
-	grpcSrv := grpc.NewServer(grpc.ForceServerCodecV2(rawProtoCodec{}))
-	grpcSrv.RegisterService(&grpc.ServiceDesc{
-		ServiceName: "xray.app.proxyman.command.HandlerService",
-		HandlerType: (*any)(nil),
-		Methods: []grpc.MethodDesc{
-			{
-				MethodName: "AlterInbound",
-				Handler: func(_ any, _ context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
-					var req rawMessage
-					if err := dec(&req); err != nil {
-						return nil, status.Errorf(codes.InvalidArgument, "decode: %v", err)
-					}
-					parsed, err := decodeAlterInboundRequest(req.data)
-					if err != nil {
-						return nil, status.Errorf(codes.InvalidArgument, "wire: %v", err)
-					}
-					mu.Lock()
-					alterCalls = append(alterCalls, parsed)
-					mu.Unlock()
-					return &rawMessage{}, nil
-				},
-			},
+	addr := startFakeH2CGRPCServer(t, map[string]fakeGRPCUnaryFunc{
+		grpcMethodAlterInbound: func(_ context.Context, payload []byte) ([]byte, error) {
+			parsed, err := decodeAlterInboundRequest(payload)
+			if err != nil {
+				return nil, h2cgrpc.StatusErrorf(h2cgrpc.CodeInvalidArgument, "wire: %v", err)
+			}
+			mu.Lock()
+			alterCalls = append(alterCalls, parsed)
+			mu.Unlock()
+			return nil, nil
 		},
-	}, new(struct{}))
-	grpcSrv.RegisterService(&grpc.ServiceDesc{
-		ServiceName: "xray.app.stats.command.StatsService",
-		HandlerType: (*any)(nil),
-		Methods: []grpc.MethodDesc{
-			{
-				MethodName: "QueryStats",
-				Handler: func(_ any, _ context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
-					var req rawMessage
-					if err := dec(&req); err != nil {
-						return nil, status.Errorf(codes.InvalidArgument, "decode: %v", err)
-					}
-					parsed, err := decodeQueryStatsRequest(req.data)
-					if err != nil {
-						return nil, status.Errorf(codes.InvalidArgument, "wire: %v", err)
-					}
-					mu.Lock()
-					lastQueryStats = parsed
-					mu.Unlock()
-					payload := encodeQueryStatsResponse([]xrayStat{
-						{Name: "user>>>alice@example.com>>>traffic>>>uplink", Value: 5000},
-						{Name: "user>>>alice@example.com>>>traffic>>>downlink", Value: 15000},
-					})
-					return &rawMessage{data: payload}, nil
-				},
-			},
+		grpcMethodQueryStats: func(_ context.Context, payload []byte) ([]byte, error) {
+			parsed, err := decodeQueryStatsRequest(payload)
+			if err != nil {
+				return nil, h2cgrpc.StatusErrorf(h2cgrpc.CodeInvalidArgument, "wire: %v", err)
+			}
+			mu.Lock()
+			lastQueryStats = parsed
+			mu.Unlock()
+			return encodeQueryStatsResponse([]xrayStat{
+				{Name: "user>>>alice@example.com>>>traffic>>>uplink", Value: 5000},
+				{Name: "user>>>alice@example.com>>>traffic>>>downlink", Value: 15000},
+			}), nil
 		},
-	}, new(struct{}))
-
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	go func() {
-		_ = grpcSrv.Serve(ln)
-	}()
-	t.Cleanup(func() {
-		grpcSrv.Stop()
-		_ = ln.Close()
 	})
 
-	client, err := NewXrayGRPCClient(ln.Addr().String())
+	client, err := NewXrayGRPCClient(addr)
 	require.NoError(t, err)
 	defer func() { _ = client.Close() }()
 
@@ -397,7 +358,7 @@ func (m *statefulMockGRPCClient) AddUser(_ context.Context, tag string, user pro
 		m.live[tag] = make(map[string]proto.XrayUser)
 	}
 	if _, exists := m.live[tag][user.Email]; exists {
-		return status.Errorf(codes.Unknown, "app/proxyman/inbound: User %s already exists.", user.Email)
+		return h2cgrpc.StatusErrorf(h2cgrpc.CodeUnknown, "app/proxyman/inbound: User %s already exists.", user.Email)
 	}
 	if err := m.failAddAfter[user.Email]; err != nil {
 		return err
@@ -411,13 +372,13 @@ func (m *statefulMockGRPCClient) RemoveUser(_ context.Context, tag, email string
 	defer m.mu.Unlock()
 	m.rmCalls++
 	if m.failRmEmail != "" && email == m.failRmEmail {
-		return status.Error(codes.Unavailable, "xray unavailable during reconcile remove")
+		return h2cgrpc.NewStatusError(h2cgrpc.CodeUnavailable, "xray unavailable during reconcile remove")
 	}
 	if m.live == nil || m.live[tag] == nil {
-		return status.Errorf(codes.Unknown, "app/proxyman/inbound: User %s not found.", email)
+		return h2cgrpc.StatusErrorf(h2cgrpc.CodeUnknown, "app/proxyman/inbound: User %s not found.", email)
 	}
 	if _, exists := m.live[tag][email]; !exists {
-		return status.Errorf(codes.Unknown, "app/proxyman/inbound: User %s not found.", email)
+		return h2cgrpc.StatusErrorf(h2cgrpc.CodeUnknown, "app/proxyman/inbound: User %s not found.", email)
 	}
 	delete(m.live[tag], email)
 	return nil
@@ -503,7 +464,7 @@ func TestUserSyncerIdempotentResponsesAndExternalRestart(t *testing.T) {
 	t.Run("idempotent_not_found_and_handler_not_found_fail_closed", func(t *testing.T) {
 		mock := &mockGRPCClient{
 			rmErrByEmail: map[string]error{
-				alice.Email: status.Error(codes.Unknown, "app/proxyman/inbound: User alice@example.com not found."),
+				alice.Email: h2cgrpc.NewStatusError(h2cgrpc.CodeUnknown, "app/proxyman/inbound: User alice@example.com not found."),
 			},
 		}
 		syncer, err := NewUserSyncer(mock)
@@ -514,7 +475,7 @@ func TestUserSyncerIdempotentResponsesAndExternalRestart(t *testing.T) {
 
 		// RemoveUser returning "user not found" converges cleanly with 0 errors and removes from state.
 		// Rotate bob when RemoveUser returns "not found" still proceeds to AddUser cleanly.
-		mock.rmErrByEmail[bob.Email] = status.Error(codes.NotFound, "user not found")
+		mock.rmErrByEmail[bob.Email] = h2cgrpc.NewStatusError(h2cgrpc.CodeNotFound, "user not found")
 		resp, err := syncer.Sync(ctx, proto.SyncUsersRequest{
 			Inbounds: []proto.InboundUsers{{Tag: "direct-v4", Users: []proto.XrayUser{bobRotated}}},
 		})
@@ -528,7 +489,7 @@ func TestUserSyncerIdempotentResponsesAndExternalRestart(t *testing.T) {
 		assert.Equal(t, bobRotated.UUID, snap[bob.Email].UUID)
 
 		// Handler/inbound not found MUST NOT be swallowed as converged!
-		mock.rmErrByEmail[bob.Email] = status.Error(codes.NotFound, "handler not found: direct-v4")
+		mock.rmErrByEmail[bob.Email] = h2cgrpc.NewStatusError(h2cgrpc.CodeNotFound, "handler not found: direct-v4")
 		resp, err = syncer.Sync(ctx, proto.SyncUsersRequest{
 			Inbounds: []proto.InboundUsers{{Tag: "direct-v4", Users: []proto.XrayUser{}}},
 		})
@@ -699,62 +660,31 @@ func TestXrayGRPCClientRetriesTransientUnavailable(t *testing.T) {
 		return err
 	}
 
-	grpcSrv := grpc.NewServer(grpc.ForceServerCodecV2(rawProtoCodec{}))
-	grpcSrv.RegisterService(&grpc.ServiceDesc{
-		ServiceName: "xray.app.proxyman.command.HandlerService",
-		HandlerType: (*any)(nil),
-		Methods: []grpc.MethodDesc{
-			{
-				MethodName: "AlterInbound",
-				Handler: func(_ any, _ context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
-					var req rawMessage
-					if err := dec(&req); err != nil {
-						return nil, status.Errorf(codes.InvalidArgument, "decode: %v", err)
-					}
-					alterCalls.Add(1)
-					if err := nextErr(&alterErrs); err != nil {
-						return nil, err
-					}
-					return &rawMessage{}, nil
-				},
-			},
+	addr := startFakeH2CGRPCServer(t, map[string]fakeGRPCUnaryFunc{
+		grpcMethodAlterInbound: func(_ context.Context, _ []byte) ([]byte, error) {
+			alterCalls.Add(1)
+			if err := nextErr(&alterErrs); err != nil {
+				return nil, err
+			}
+			return nil, nil
 		},
-	}, new(struct{}))
-	grpcSrv.RegisterService(&grpc.ServiceDesc{
-		ServiceName: "xray.app.stats.command.StatsService",
-		HandlerType: (*any)(nil),
-		Methods: []grpc.MethodDesc{
-			{
-				MethodName: "QueryStats",
-				Handler: func(_ any, _ context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
-					var req rawMessage
-					if err := dec(&req); err != nil {
-						return nil, status.Errorf(codes.InvalidArgument, "decode: %v", err)
-					}
-					queryCalls.Add(1)
-					if err := nextErr(&queryErrs); err != nil {
-						return nil, err
-					}
-					payload := encodeQueryStatsResponse([]xrayStat{
-						{Name: "user>>>alice@example.com>>>traffic>>>uplink", Value: 42},
-					})
-					return &rawMessage{data: payload}, nil
-				},
-			},
+		grpcMethodQueryStats: func(_ context.Context, _ []byte) ([]byte, error) {
+			queryCalls.Add(1)
+			if err := nextErr(&queryErrs); err != nil {
+				return nil, err
+			}
+			return encodeQueryStatsResponse([]xrayStat{
+				{Name: "user>>>alice@example.com>>>traffic>>>uplink", Value: 42},
+			}), nil
 		},
-	}, new(struct{}))
+	})
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	go func() { _ = grpcSrv.Serve(ln) }()
-	t.Cleanup(grpcSrv.Stop)
-
-	client, err := NewXrayGRPCClient(ln.Addr().String(), WithGRPCRetry(3, time.Millisecond))
+	client, err := NewXrayGRPCClient(addr, WithGRPCRetry(3, time.Millisecond))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = client.Close() })
 
 	ctx := context.Background()
-	unavail := status.Error(codes.Unavailable, "xray restarting")
+	unavail := h2cgrpc.NewStatusError(h2cgrpc.CodeUnavailable, "xray restarting")
 
 	// 1. AddUser retries two transient Unavailable errors and succeeds on attempt 3.
 	mu.Lock()
@@ -788,7 +718,7 @@ func TestXrayGRPCClientRetriesTransientUnavailable(t *testing.T) {
 
 	// 4. Non-Unavailable errors MUST NOT be retried.
 	mu.Lock()
-	alterErrs = []error{status.Error(codes.NotFound, "user not found")}
+	alterErrs = []error{h2cgrpc.NewStatusError(h2cgrpc.CodeNotFound, "user not found")}
 	mu.Unlock()
 	alterCalls.Store(0)
 	err = client.RemoveUser(ctx, "client", "missing@example.com")
@@ -804,6 +734,6 @@ func TestXrayGRPCClientRetriesTransientUnavailable(t *testing.T) {
 	require.Error(t, err)
 	code, ok := grpcStatusCode(err)
 	assert.True(t, ok)
-	assert.Equal(t, codes.Unavailable, code)
+	assert.Equal(t, h2cgrpc.CodeUnavailable, code)
 	assert.Equal(t, int32(3), alterCalls.Load())
 }

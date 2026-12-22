@@ -14,10 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
-
+	"github.com/prorok210/waygate/internal/agent/h2cgrpc"
 	"github.com/prorok210/waygate/internal/proto"
 )
 
@@ -151,7 +148,7 @@ func parseSingboxConfigMetadataAndAPIs(raw []byte) ([]string, singboxAPIConfig, 
 type defaultSingboxStatsClient struct {
 	mu         sync.Mutex
 	grpcAddr   string
-	grpcConn   *grpc.ClientConn
+	grpcConn   *h2cgrpc.Client
 	httpClient *http.Client
 	clock      func() time.Time
 }
@@ -183,7 +180,7 @@ func (c *defaultSingboxStatsClient) Close() error {
 	return nil
 }
 
-func (c *defaultSingboxStatsClient) ensureGRPCConn(addr string) (*grpc.ClientConn, error) {
+func (c *defaultSingboxStatsClient) ensureGRPCConn(addr string) (*h2cgrpc.Client, error) {
 	if err := ValidateLoopbackAddr(addr); err != nil {
 		return nil, err
 	}
@@ -197,14 +194,7 @@ func (c *defaultSingboxStatsClient) ensureGRPCConn(addr string) (*grpc.ClientCon
 		c.grpcConn = nil
 		c.grpcAddr = ""
 	}
-	conn, err := grpc.NewClient(
-		"passthrough:///"+addr,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithDefaultCallOptions(
-			grpc.ForceCodecV2(rawProtoCodec{}),
-			grpc.MaxCallRecvMsgSize(int(proto.DefaultMaxBodyBytes)),
-		),
-	)
+	conn, err := h2cgrpc.NewClient(addr, proto.DefaultMaxBodyBytes)
 	if err != nil {
 		return nil, fmt.Errorf("agent: init singbox v2ray_api gRPC client: %w", err)
 	}
@@ -221,21 +211,20 @@ func (c *defaultSingboxStatsClient) QueryUserTraffic(ctx context.Context, v2rayA
 	rpcCtx, cancel := withBoundedTimeout(ctx, defaultGRPCTimeout)
 	defer cancel()
 
-	req := &rawMessage{data: encodeQueryStatsRequest(xrayQueryStatsRequest{
+	req := encodeQueryStatsRequest(xrayQueryStatsRequest{
 		Pattern: userStatsPattern,
 		Reset:   false,
-	})}
-	resp := &rawMessage{}
-	if err := invokeGRPCWithRetry(rpcCtx, conn, grpcMethodV2RayQueryStats, req, resp); err != nil {
-		if code, ok := grpcStatusCode(err); ok && code == codes.Unimplemented {
-			resp.data = nil
-			err = invokeGRPCWithRetry(rpcCtx, conn, grpcMethodExperimentalV2RayQueryStats, req, resp)
+	})
+	respData, err := invokeGRPCWithRetry(rpcCtx, conn, grpcMethodV2RayQueryStats, req)
+	if err != nil {
+		if code, ok := grpcStatusCode(err); ok && code == h2cgrpc.CodeUnimplemented {
+			respData, err = invokeGRPCWithRetry(rpcCtx, conn, grpcMethodExperimentalV2RayQueryStats, req)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("agent: singbox QueryStats: %w", err)
 		}
 	}
-	stats, err := decodeQueryStatsResponse(resp.data)
+	stats, err := decodeQueryStatsResponse(respData)
 	if err != nil {
 		return nil, fmt.Errorf("agent: decode singbox QueryStats response: %w", err)
 	}
@@ -258,27 +247,26 @@ func filterAllowedSingboxTrafficStats(items []proto.UserTrafficDelta) []proto.Us
 	return out
 }
 
-func invokeGRPCWithRetry(ctx context.Context, conn *grpc.ClientConn, method string, req, resp *rawMessage) error {
+func invokeGRPCWithRetry(ctx context.Context, conn *h2cgrpc.Client, method string, req []byte) ([]byte, error) {
 	var lastErr error
 	for attempt := 0; attempt < defaultGRPCRetryAttempts; attempt++ {
-		resp.data = nil
-		err := conn.Invoke(ctx, method, req, resp)
+		respData, err := conn.Invoke(ctx, method, req)
 		if err == nil {
-			return nil
+			return respData, nil
 		}
 		lastErr = err
 		if !isGRPCUnavailableErr(err) || attempt+1 >= defaultGRPCRetryAttempts {
-			return err
+			return nil, err
 		}
 		timer := time.NewTimer(defaultGRPCRetryBackoff)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return lastErr
+			return nil, lastErr
 		case <-timer.C:
 		}
 	}
-	return lastErr
+	return nil, lastErr
 }
 
 type clashConnectionsPayload struct {

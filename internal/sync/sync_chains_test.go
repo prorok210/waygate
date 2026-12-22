@@ -590,31 +590,51 @@ func TestZeroChainDeterministicOrderingAndDriftIsolation(t *testing.T) {
 		n1 := seedChainNode(t, st, box, "a-node", "127.0.0.1:19223", "198.51.100.1", "", "10.250.0.7", false)
 		n2 := seedChainNode(t, st, box, "b-node", "127.0.0.1:19224", "198.51.100.2", "", "10.250.0.8", false)
 		n3 := seedChainNode(t, st, box, "c-node", "127.0.0.1:19225", "198.51.100.3", "", "10.250.0.9", false)
+		// Chain c-node -> b-node -> a-node creates strict DAG waves: [a-node] -> [b-node] -> [c-node].
+		require.NoError(t, st.CreateChain(ctx, &store.Chain{
+			Name:       "c-b-a-order",
+			EntryPort:  443,
+			EgressMode: xray.ChainModeDirect,
+			Enabled:    true,
+			Hops: []store.ChainHop{
+				{HopOrder: 0, NodeID: &n3.ID, TransitFamily: xray.TransitFamilyIPv4},
+				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+				{HopOrder: 2, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			},
+		}))
 
 		factory := NewMockAgentClientFactory(t)
 		c1 := NewMockAgentClient(t)
 		c2 := NewMockAgentClient(t)
 		c3 := NewMockAgentClient(t)
 
+		var orderMu sync.Mutex
 		var order []string
 		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n1.ID })).Return(c1, nil).Twice()
 		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n2.ID })).Return(c2, nil).Twice()
 		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n3.ID })).Return(c3, nil).Once()
 
-		// First run: all 3 succeed in order a-node -> b-node -> c-node.
+		// First run: all 3 succeed in DAG wave order a-node -> b-node -> c-node.
 		c1.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+			orderMu.Lock()
 			order = append(order, "a-node")
+			orderMu.Unlock()
 			return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash}, nil
 		}).Twice()
 		c2.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+			orderMu.Lock()
 			order = append(order, "b-node")
-			if len(order) > 3 {
+			callCount := len(order)
+			orderMu.Unlock()
+			if callCount > 3 {
 				return &proto.ApplyConfigResponse{Applied: false, Error: "b-node failed"}, nil
 			}
 			return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash}, nil
 		}).Twice()
 		c3.EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+			orderMu.Lock()
 			order = append(order, "c-node")
+			orderMu.Unlock()
 			return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash}, nil
 		}).Once()
 
@@ -625,7 +645,7 @@ func TestZeroChainDeterministicOrderingAndDriftIsolation(t *testing.T) {
 		assert.Equal(t, []string{"a-node", "b-node", "c-node"}, order)
 
 		// Second run: simulate stopped Xray cores so ReconcileCluster pushes again;
-		// b-node fails -> must abort before touching c-node!
+		// b-node fails in Wave 1 -> Wave 2 must skip upstream c-node cleanly!
 		c1.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: false}, nil).Once()
 		c2.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{XrayRunning: false}, nil).Once()
 		err = syncer.ReconcileCluster(ctx)

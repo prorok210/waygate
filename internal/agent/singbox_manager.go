@@ -263,23 +263,11 @@ type SingboxManagerConfig struct {
 }
 
 // SingboxManager handles fail-closed validation, atomic 0600 config writes,
-// graceful reload/restart, automatic rollback to last-good.json, and telemetry
+// reload/restart, automatic rollback to last-good.json, and telemetry
 // collection via loopback v2ray_api/clash_api for sing-box nodes.
 type SingboxManager struct {
-	configPath          string
-	lastGoodPath        string
-	tempBaseDir         string
-	dirPerm             os.FileMode
-	filePerm            os.FileMode
-	lastGoodFilePerm    os.FileMode
-	runner              SingboxRunner
-	readinessCheck      func(ctx context.Context) error
-	healthCheckAttempts int
-	healthCheckInterval time.Duration
-	rollbackTimeout     time.Duration
-
-	applyMu sync.RWMutex
-	state   coreStateStore
+	engine *GenericCoreManager
+	runner SingboxRunner
 
 	telemetryMu         sync.Mutex
 	statsClient         SingboxStatsClient
@@ -318,19 +306,6 @@ func NewSingboxManager(cfg SingboxManagerConfig) (*SingboxManager, error) {
 		return nil, err
 	}
 
-	attempts := cfg.HealthCheckAttempts
-	if attempts <= 0 {
-		attempts = defaultHealthCheckAttempts
-	}
-	interval := cfg.HealthCheckInterval
-	if interval <= 0 {
-		interval = defaultHealthCheckInterval
-	}
-	rollbackTimeout := cfg.RollbackTimeout
-	if rollbackTimeout <= 0 {
-		rollbackTimeout = defaultRollbackTimeout
-	}
-
 	statsClient := cfg.StatsClient
 	var ownedCloser io.Closer
 	if statsClient == nil {
@@ -340,28 +315,83 @@ func NewSingboxManager(cfg SingboxManagerConfig) (*SingboxManager, error) {
 	}
 
 	m := &SingboxManager{
-		configPath:          cleanConfigPath,
-		lastGoodPath:        cleanLastGoodPath,
-		tempBaseDir:         cfg.TempBaseDir,
-		dirPerm:             dPerm,
-		filePerm:            fPerm,
-		lastGoodFilePerm:    fileMode,
-		runner:              cfg.Runner,
-		readinessCheck:      cfg.ReadinessCheck,
-		healthCheckAttempts: attempts,
-		healthCheckInterval: interval,
-		rollbackTimeout:     rollbackTimeout,
-		statsClient:         statsClient,
-		ownedStatsCloser:    ownedCloser,
-		trafficTracker:      NewTrafficDeltaTracker(),
-		clashCumTracker:     newClashConnectionTrafficTracker(),
-		clashDeltaTracker:   newClashConnectionTrafficTracker(),
+		runner:            cfg.Runner,
+		statsClient:       statsClient,
+		ownedStatsCloser:  ownedCloser,
+		trafficTracker:    NewTrafficDeltaTracker(),
+		clashCumTracker:   newClashConnectionTrafficTracker(),
+		clashDeltaTracker: newClashConnectionTrafficTracker(),
 	}
+
+	engine, err := NewGenericCoreManager(GenericCoreConfig{
+		ConfigPath:          cleanConfigPath,
+		LastGoodPath:        cleanLastGoodPath,
+		TempBaseDir:         cfg.TempBaseDir,
+		DirPerm:             dPerm,
+		FilePerm:            fPerm,
+		LastGoodFilePerm:    fileMode,
+		Runner:              cfg.Runner,
+		HealthCheckAttempts: cfg.HealthCheckAttempts,
+		HealthCheckInterval: cfg.HealthCheckInterval,
+		RollbackTimeout:     cfg.RollbackTimeout,
+		Hooks:               m.buildGenericHooks(cfg.ReadinessCheck),
+	})
+	if err != nil {
+		_ = m.Close()
+		return nil, err
+	}
+	m.engine = engine
+
 	if err := m.loadPreexistingConfig(); err != nil {
 		_ = m.Close()
 		return nil, err
 	}
 	return m, nil
+}
+
+func (m *SingboxManager) buildGenericHooks(readinessCheck func(context.Context) error) GenericCoreHooks {
+	return GenericCoreHooks{
+		CoreType:             CoreTypeSingbox,
+		DisplayName:          "sing-box",
+		InvalidConfigErr:     ErrInvalidSingboxConfig,
+		ValidateTempPrefix:   "waygate-singbox-validate-",
+		ValidateTempFilename: "config.json",
+		ReloadOnApply:        true,
+		AllowGracefulReload:  true,
+		EnsureDirsOnApply:    true,
+		ValidateBytes: func(raw []byte) (string, error) {
+			return validateCoreJSONBytes(raw, ErrInvalidSingboxConfig)
+		},
+		ValidateApply: func(raw []byte, expectedHash string) (string, error) {
+			return validateCoreApplyJSONAndHash(raw, expectedHash, ErrInvalidSingboxConfig)
+		},
+		ParseInbounds:  parseSingboxConfigMetadata,
+		FormatTestErr:  m.enrichConfigCheckError,
+		ReadinessCheck: readinessCheck,
+		OnStateCommitted: func(raw []byte, _ bool) {
+			if _, apiCfg, perr := parseSingboxConfigMetadataAndAPIs(raw); perr == nil {
+				m.setAPIConfig(apiCfg)
+			}
+			m.resetTelemetryTracker(false)
+		},
+		OnRestartReloaded: func(data []byte, reloaded bool) error {
+			if inbounds, apiCfg, metaErr := parseSingboxConfigMetadataAndAPIs(data); metaErr == nil {
+				m.engine.SetState(sha256Hex(data), inbounds)
+				m.setAPIConfig(apiCfg)
+			}
+			m.resetTelemetryTracker(!reloaded)
+			return nil
+		},
+		OnRolledBack: func(raw []byte) {
+			if _, apiCfg, perr := parseSingboxConfigMetadataAndAPIs(raw); perr == nil {
+				m.setAPIConfig(apiCfg)
+			}
+			m.resetTelemetryTracker(false)
+		},
+		OnStopped: func() {
+			m.resetTelemetryTracker(true)
+		},
+	}
 }
 
 // Close releases any internally owned sing-box stats client connections.
@@ -373,7 +403,7 @@ func (m *SingboxManager) Close() error {
 }
 
 func (m *SingboxManager) loadPreexistingConfig() error {
-	data, err := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.DefaultMaxBodyBytes, m.engine.filePerm)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -384,10 +414,10 @@ func (m *SingboxManager) loadPreexistingConfig() error {
 	if err != nil {
 		return err
 	}
-	m.state.set(sha256Hex(data), inbounds)
+	m.engine.SetState(sha256Hex(data), inbounds)
 	m.setAPIConfig(apiCfg)
-	if _, lerr := os.Lstat(m.lastGoodPath); errors.Is(lerr, os.ErrNotExist) {
-		return writeFileAtomicWithMode(m.lastGoodPath, data, m.dirPerm, m.lastGoodFilePerm)
+	if _, lerr := os.Lstat(m.engine.lastGoodPath); errors.Is(lerr, os.ErrNotExist) {
+		return writeFileAtomicWithMode(m.engine.lastGoodPath, data, m.engine.dirPerm, m.engine.lastGoodFilePerm)
 	}
 	return nil
 }
@@ -421,13 +451,14 @@ func (m *SingboxManager) CoreType() string {
 }
 
 // Capabilities returns the runtime capabilities supported by SingboxManager.
+// SupportsGracefulReload is false because sing-box SIGHUP recreates listeners and drops active sessions.
 func (m *SingboxManager) Capabilities() proto.CoreCapabilities {
 	return proto.CoreCapabilities{
 		SupportsClientTermination: true,
 		SupportsL4Passthrough:     false,
 		SupportsLiveUserSync:      false,
 		SupportsTrafficStats:      true,
-		SupportsGracefulReload:    true,
+		SupportsGracefulReload:    false,
 		SupportsRawConfig:         true,
 		SupportsTemplateMode:      true,
 	}
@@ -435,17 +466,13 @@ func (m *SingboxManager) Capabilities() proto.CoreCapabilities {
 
 // InstanceID queries the underlying SingboxRunner for the active systemd invocation identity.
 func (m *SingboxManager) InstanceID(ctx context.Context) (string, error) {
-	inspector, ok := m.runner.(InstanceInspector)
-	if !ok {
-		return "", nil
-	}
-	return inspector.InstanceID(ctx)
+	return m.engine.InstanceID(ctx)
 }
 
 // Status returns the current active config hash, inbound tags, capabilities,
 // `sing-box version`, supervised running status, build-tag diagnostics, and process InstanceID.
 func (m *SingboxManager) Status(ctx context.Context) proto.CoreStatus {
-	hash, inbounds := m.state.snapshot()
+	hash, inbounds := m.engine.StateSnapshot()
 	running, err := m.runner.IsRunning(ctx)
 	if err != nil {
 		running = false
@@ -521,311 +548,34 @@ func (m *SingboxManager) buildDiagnostics(tags SingboxBuildTags, statsMode strin
 
 // ValidateConfig validates candidate JSON via a 0600 temp file and `sing-box check -c <tmp>`.
 func (m *SingboxManager) ValidateConfig(ctx context.Context, req proto.ValidateCoreConfigRequest) (proto.ValidateCoreConfigResponse, error) {
-	if err := checkTargetCoreType(req.CoreType, CoreTypeSingbox); err != nil {
-		return proto.ValidateCoreConfigResponse{}, err
-	}
-	rawConfig := []byte(req.Config)
-	actualHash, err := validateCoreJSONBytes(rawConfig, ErrInvalidSingboxConfig)
-	if err != nil {
-		return proto.ValidateCoreConfigResponse{}, err
-	}
-
-	ver, _ := m.runner.Version(ctx)
-	if terr := m.validateCandidateBytes(ctx, rawConfig); terr != nil {
-		return proto.ValidateCoreConfigResponse{
-			Valid:       false,
-			CoreType:    CoreTypeSingbox,
-			CoreVersion: ver,
-			ConfigHash:  actualHash,
-			Error:       m.enrichConfigCheckError(ctx, rawConfig, terr),
-		}, nil
-	}
-	return proto.ValidateCoreConfigResponse{
-		Valid:       true,
-		CoreType:    CoreTypeSingbox,
-		CoreVersion: ver,
-		ConfigHash:  actualHash,
-	}, nil
-}
-
-func (m *SingboxManager) validateCandidateBytes(ctx context.Context, rawConfig []byte) error {
-	tmpDir, tmpPath, err := writeCandidateTempFile0600(m.tempBaseDir, "waygate-singbox-validate-", "config.json", rawConfig)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		_ = os.RemoveAll(tmpDir)
-	}()
-	return m.runner.TestConfig(ctx, tmpPath)
+	return m.engine.ValidateConfig(ctx, req)
 }
 
 // GetConfig safely reads the active sing-box JSON configuration (refusing symlinks) along with metadata.
 func (m *SingboxManager) GetConfig(ctx context.Context) (proto.GetCoreConfigResponse, error) {
-	m.applyMu.RLock()
-	defer m.applyMu.RUnlock()
-
-	ver, _ := m.runner.Version(ctx)
-	running, _ := m.runner.IsRunning(ctx)
-	lastGoodHash := readHashNoSymlinkIfExists(m.lastGoodPath, m.filePerm)
-
-	data, err := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return proto.GetCoreConfigResponse{
-				CoreType:       CoreTypeSingbox,
-				CoreVersion:    ver,
-				CoreRunning:    running,
-				ActiveInbounds: []string{},
-				LastGoodHash:   lastGoodHash,
-			}, nil
-		}
-		return proto.GetCoreConfigResponse{}, err
-	}
-
-	inbounds, err := parseSingboxConfigMetadata(data)
-	if err != nil {
-		return proto.GetCoreConfigResponse{}, err
-	}
-	return proto.GetCoreConfigResponse{
-		CoreType:       CoreTypeSingbox,
-		CoreVersion:    ver,
-		CoreRunning:    running,
-		Config:         string(data),
-		ConfigHash:     sha256Hex(data),
-		ActiveInbounds: inbounds,
-		LastGoodHash:   lastGoodHash,
-	}, nil
+	return m.engine.GetConfig(ctx)
 }
 
 // ApplyConfig validates candidate JSON via `sing-box check -c <tmp>`, backs up any existing config
 // to last-good.json, atomically writes config.json, reloads/restarts sing-box, verifies health,
 // and rolls back to last-good.json on failure.
 func (m *SingboxManager) ApplyConfig(ctx context.Context, req proto.ApplyCoreConfigRequest) (proto.ApplyCoreConfigResponse, error) {
-	if err := checkTargetCoreType(req.CoreType, CoreTypeSingbox); err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-	rawConfig := []byte(req.Config)
-	actualHash, err := validateCoreApplyJSONAndHash(rawConfig, req.ExpectedHash, ErrInvalidSingboxConfig)
-	if err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-
-	m.applyMu.Lock()
-	defer m.applyMu.Unlock()
-
-	if err := ensureManagerDirs(m.configPath, m.lastGoodPath, m.dirPerm); err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-
-	prevHash, prevInbounds := m.state.snapshot()
-	if req.NoRestart {
-		if resp, failed := m.checkNoRestartRunning(ctx, prevHash); failed {
-			return resp, nil
-		}
-	}
-
-	return m.executeApplySwap(ctx, rawConfig, actualHash, prevHash, prevInbounds, req.NoRestart)
+	return m.engine.ApplyConfig(ctx, req)
 }
 
-func (m *SingboxManager) executeApplySwap(
-	ctx context.Context,
-	rawConfig []byte,
-	actualHash, prevHash string,
-	prevInbounds []string,
-	noRestart bool,
-) (proto.ApplyCoreConfigResponse, error) {
-	if err := m.validateCandidateBytes(ctx, rawConfig); err != nil {
-		if errors.Is(err, ErrSymlink) || errors.Is(err, ErrInsecurePermissions) || errors.Is(err, ErrInvalidPath) {
-			return proto.ApplyCoreConfigResponse{}, err
-		}
-		ver, _ := m.runner.Version(ctx)
-		return proto.ApplyCoreConfigResponse{
-			Applied:     false,
-			CoreType:    CoreTypeSingbox,
-			CoreVersion: ver,
-			ConfigHash:  prevHash,
-			RolledBack:  false,
-			Error:       m.enrichConfigCheckError(ctx, rawConfig, err),
-		}, nil
-	}
-
-	if err := m.backupExistingToLastGood(); err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-	if err := writeFileAtomicWithMode(m.configPath, rawConfig, m.dirPerm, m.filePerm); err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-
-	if !noRestart {
-		if resp, failed := m.reloadAndVerifyOrRollback(ctx, prevHash, prevInbounds); failed {
-			return resp, nil
-		}
-	}
-	return m.finalizeAppliedConfig(ctx, rawConfig, actualHash), nil
-}
-
-func (m *SingboxManager) checkNoRestartRunning(ctx context.Context, prevHash string) (proto.ApplyCoreConfigResponse, bool) {
-	running, rerr := m.runner.IsRunning(ctx)
-	if rerr == nil && running {
-		return proto.ApplyCoreConfigResponse{}, false
-	}
-	ver, _ := m.runner.Version(ctx)
-	msg := "no_restart apply refused: sing-box is not running"
-	if rerr != nil {
-		msg = SanitizeText(msg+": "+SanitizeError(rerr), 200)
-	}
-	return proto.ApplyCoreConfigResponse{
-		Applied:     false,
-		CoreType:    CoreTypeSingbox,
-		CoreVersion: ver,
-		ConfigHash:  prevHash,
-		RolledBack:  false,
-		Error:       msg,
-	}, true
-}
-
-func (m *SingboxManager) backupExistingToLastGood() error {
-	existing, rerr := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
-	if rerr != nil {
-		if errors.Is(rerr, os.ErrNotExist) {
-			return nil
-		}
-		return rerr
-	}
-	return writeFileAtomicWithMode(m.lastGoodPath, existing, m.dirPerm, m.lastGoodFilePerm)
-}
-
-func (m *SingboxManager) reloadAndVerifyOrRollback(ctx context.Context, prevHash string, prevInbounds []string) (proto.ApplyCoreConfigResponse, bool) {
-	_, applyErr := m.reloadOrRestart(ctx)
-	if applyErr == nil {
-		applyErr = m.verifyRunning(ctx)
-	}
-	if applyErr == nil {
-		return proto.ApplyCoreConfigResponse{}, false
-	}
-
-	rolledBack, rbHash, rbErr := m.rollback(ctx, prevHash, prevInbounds)
-	verCtx, verCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-	ver, _ := m.runner.Version(verCtx)
-	verCancel()
-	msg := "apply failed: " + SanitizeError(applyErr)
-	if rbErr != nil {
-		msg = SanitizeText(msg+"; rollback failed: "+SanitizeError(rbErr), 200)
-	}
-	return proto.ApplyCoreConfigResponse{
-		Applied:     false,
-		CoreType:    CoreTypeSingbox,
-		CoreVersion: ver,
-		ConfigHash:  rbHash,
-		RolledBack:  rolledBack,
-		Error:       msg,
-	}, true
-}
-
-func (m *SingboxManager) finalizeAppliedConfig(ctx context.Context, rawConfig []byte, actualHash string) proto.ApplyCoreConfigResponse {
-	err := writeFileAtomicWithMode(m.lastGoodPath, rawConfig, m.dirPerm, m.lastGoodFilePerm)
-	inbounds, apiCfg, _ := parseSingboxConfigMetadataAndAPIs(rawConfig)
-	m.state.set(actualHash, inbounds)
-	m.setAPIConfig(apiCfg)
-	m.resetTelemetryTracker(false)
-	ver, _ := m.runner.Version(ctx)
-	resp := proto.ApplyCoreConfigResponse{
-		Applied:     true,
-		CoreType:    CoreTypeSingbox,
-		CoreVersion: ver,
-		ConfigHash:  actualHash,
-	}
-	if err != nil {
-		resp.Error = "applied config but failed to update last-good snapshot"
-	}
-	return resp
-}
-
-// Restart restarts sing-box (or gracefully reloads when req.GracefulReload is true and sing-box is active).
+// Restart restarts sing-box (or reloads when req.GracefulReload is true and sing-box is active).
 func (m *SingboxManager) Restart(ctx context.Context, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error) {
-	m.applyMu.Lock()
-	defer m.applyMu.Unlock()
-
-	var (
-		reloaded bool
-		opErr    error
-	)
-	if req.GracefulReload {
-		reloaded, opErr = m.reloadOrRestart(ctx)
-	} else {
-		opErr = m.runner.Restart(ctx)
-	}
-	if opErr != nil {
-		ver, _ := m.runner.Version(ctx)
-		return proto.RestartCoreResponse{
-			Restarted:   false,
-			CoreType:    CoreTypeSingbox,
-			CoreVersion: ver,
-			Error:       SanitizeError(opErr),
-		}, nil
-	}
-	if err := m.verifyRunning(ctx); err != nil {
-		ver, _ := m.runner.Version(ctx)
-		return proto.RestartCoreResponse{
-			Restarted:   false,
-			CoreType:    CoreTypeSingbox,
-			CoreVersion: ver,
-			Error:       SanitizeError(err),
-		}, nil
-	}
-
-	ver, _ := m.runner.Version(ctx)
-	data, err := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			m.state.set("", nil)
-			return proto.RestartCoreResponse{
-				Restarted:   true,
-				CoreType:    CoreTypeSingbox,
-				CoreVersion: ver,
-				Reloaded:    reloaded,
-			}, nil
-		}
-		return proto.RestartCoreResponse{
-			Restarted:   false,
-			CoreType:    CoreTypeSingbox,
-			CoreVersion: ver,
-			Error:       "singbox restarted but failed to reload config state: " + SanitizeError(err),
-		}, nil
-	}
-	inbounds, apiCfg, metaErr := parseSingboxConfigMetadataAndAPIs(data)
-	if metaErr == nil {
-		m.state.set(sha256Hex(data), inbounds)
-		m.setAPIConfig(apiCfg)
-	}
-	m.resetTelemetryTracker(!reloaded)
-	return proto.RestartCoreResponse{
-		Restarted:   true,
-		CoreType:    CoreTypeSingbox,
-		CoreVersion: ver,
-		Reloaded:    reloaded,
-	}, nil
+	return m.engine.Restart(ctx, req)
 }
 
-// Reload gracefully reloads sing-box when active, or restarts it if inactive.
+// Reload reloads sing-box via SIGHUP when active, or restarts it if inactive.
 func (m *SingboxManager) Reload(ctx context.Context) (proto.RestartCoreResponse, error) {
-	return m.Restart(ctx, proto.RestartCoreRequest{GracefulReload: true})
+	return m.engine.Reload(ctx)
 }
 
-// Stop stops the managed sing-box systemd unit serialized against config/restart locks.
+// Stop stops the managed sing-box process serialized against config/restart locks.
 func (m *SingboxManager) Stop(ctx context.Context) error {
-	m.applyMu.Lock()
-	defer m.applyMu.Unlock()
-
-	stopper, ok := m.runner.(ServiceStopper)
-	if !ok {
-		return fmt.Errorf("%w: singbox runner does not support stop", ErrUnsupportedCoreOperation)
-	}
-	if err := stopper.Stop(ctx); err != nil {
-		return err
-	}
-	m.resetTelemetryTracker(true)
-	return nil
+	return m.engine.Stop(ctx)
 }
 
 // CollectTraffic implements TrafficCollector via loopback v2ray_api StatsService
@@ -935,8 +685,8 @@ func (m *SingboxManager) CollectCumulativeTraffic(ctx context.Context) (Cumulati
 		return CumulativeTrafficMetrics{TrafficStatsMode: proto.TrafficStatsModeUnavailable}, nil
 	}
 
-	m.applyMu.RLock()
-	defer m.applyMu.RUnlock()
+	unlock := m.engine.RLockLifecycle()
+	defer unlock()
 
 	if !m.isRunningOnce(ctx) {
 		return CumulativeTrafficMetrics{
@@ -1025,7 +775,7 @@ func (m *SingboxManager) collectClashCumulativeTraffic(
 }
 
 func (m *SingboxManager) hasActiveConfig() bool {
-	hash, _ := m.state.snapshot()
+	hash, _ := m.engine.StateSnapshot()
 	return hash != ""
 }
 
@@ -1144,68 +894,6 @@ func (m *SingboxManager) enrichConfigCheckError(ctx context.Context, rawConfig [
 		return SanitizeText(msg+" (sing-box binary lacks with_clash_api build tag)", 200)
 	}
 	return msg
-}
-
-func (m *SingboxManager) reloadOrRestart(ctx context.Context) (bool, error) {
-	active, err := m.runner.IsRunning(ctx)
-	if err == nil && active {
-		return true, m.runner.Reload(ctx)
-	}
-	return false, m.runner.Restart(ctx)
-}
-
-func (m *SingboxManager) rollback(ctx context.Context, prevHash string, prevInbounds []string) (bool, string, error) {
-	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.rollbackTimeout)
-	defer cancel()
-
-	lastGoodData, err := readFileNoSymlinkWithMaxPerm(m.lastGoodPath, proto.DefaultMaxBodyBytes, m.filePerm)
-	if err != nil {
-		return false, prevHash, fmt.Errorf("read last-good config: %w", err)
-	}
-	if err := writeFileAtomicWithMode(m.configPath, lastGoodData, m.dirPerm, m.filePerm); err != nil {
-		return false, prevHash, fmt.Errorf("restore active config: %w", err)
-	}
-	if _, err := m.reloadOrRestart(rbCtx); err != nil {
-		return false, prevHash, fmt.Errorf("reload/restart after restore: %w", err)
-	}
-	if err := m.verifyRunning(rbCtx); err != nil {
-		return false, prevHash, fmt.Errorf("health check after restore: %w", err)
-	}
-
-	rbHash := sha256Hex(lastGoodData)
-	rbInbounds, rbAPICfg, perr := parseSingboxConfigMetadataAndAPIs(lastGoodData)
-	if len(rbInbounds) == 0 && len(prevInbounds) > 0 {
-		rbInbounds = prevInbounds
-	}
-	m.state.set(rbHash, rbInbounds)
-	if perr == nil {
-		m.setAPIConfig(rbAPICfg)
-	}
-	m.resetTelemetryTracker(false)
-	return true, rbHash, nil
-}
-
-func (m *SingboxManager) verifyRunning(ctx context.Context) error {
-	return verifyServiceWithRetries(
-		ctx,
-		m.healthCheckAttempts,
-		m.healthCheckInterval,
-		defaultReadinessTimeout,
-		false,
-		func(verifyCtx context.Context) error {
-			running, err := m.runner.IsRunning(verifyCtx)
-			if err != nil {
-				return err
-			}
-			if !running {
-				return errors.New("sing-box process is not running")
-			}
-			if m.readinessCheck != nil {
-				return m.readinessCheck(verifyCtx)
-			}
-			return nil
-		},
-	)
 }
 
 func validateCoreJSONBytes(rawConfig []byte, errSentinel error) (string, error) {
