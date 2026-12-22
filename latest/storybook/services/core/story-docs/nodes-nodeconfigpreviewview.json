@@ -3,7 +3,7 @@
     "nodes-nodeconfigpreviewview": {
       "id": "nodes-nodeconfigpreviewview",
       "name": "NodeConfigPreviewView",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.stories.tsx",
       "import": "import { NodeConfigPreviewView } from './NodeConfigPreviewView';\nimport { buildMockNodeSubscriptionPreviews } from '@/app/mocks/fixturesSubPreview';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
       "stories": {
         "nodes-nodeconfigpreviewview--config-and-subscription-tabs": {

@@ -2,13 +2,13 @@
   "components": {
     "nodes-optioncardgroup": {
       "id": "nodes-optioncardgroup",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.stories.tsx",
       "name": "OptionCardGroup",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "OptionCardGroup",
         "exportName": "OptionCardGroup",
-        "filePath": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx",
+        "filePath": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx",
         "props": {
           "value": {
             "name": "value",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "OptionCardGroupProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
             },
             "declarations": [
               {
                 "name": "OptionCardGroupProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
               }
             ]
           },
@@ -39,12 +39,12 @@
             "defaultValue": null,
             "parent": {
               "name": "OptionCardGroupProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
             },
             "declarations": [
               {
                 "name": "OptionCardGroupProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
               }
             ]
           },
@@ -61,12 +61,12 @@
             "defaultValue": null,
             "parent": {
               "name": "OptionCardGroupProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
             },
             "declarations": [
               {
                 "name": "OptionCardGroupProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
               }
             ]
           },
@@ -80,12 +80,12 @@
             "defaultValue": null,
             "parent": {
               "name": "OptionCardGroupProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
             },
             "declarations": [
               {
                 "name": "OptionCardGroupProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
               }
             ]
           },
@@ -110,12 +110,12 @@
             },
             "parent": {
               "name": "OptionCardGroupProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
             },
             "declarations": [
               {
                 "name": "OptionCardGroupProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
               }
             ]
           },
@@ -129,12 +129,12 @@
             "defaultValue": null,
             "parent": {
               "name": "OptionCardGroupProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
             },
             "declarations": [
               {
                 "name": "OptionCardGroupProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
               }
             ]
           }

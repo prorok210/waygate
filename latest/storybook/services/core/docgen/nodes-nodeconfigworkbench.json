@@ -2,13 +2,13 @@
   "components": {
     "nodes-nodeconfigworkbench": {
       "id": "nodes-nodeconfigworkbench",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.stories.tsx",
       "name": "NodeConfigWorkbench",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "NodeConfigWorkbench",
         "exportName": "NodeConfigWorkbench",
-        "filePath": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx",
+        "filePath": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx",
         "props": {
           "nodeId": {
             "name": "nodeId",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigWorkbenchProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigWorkbenchProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
               }
             ]
           },
@@ -39,12 +39,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigWorkbenchProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigWorkbenchProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
               }
             ]
           },
@@ -58,12 +58,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigWorkbenchProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigWorkbenchProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
               }
             ]
           },
@@ -77,12 +77,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigWorkbenchProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigWorkbenchProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
               }
             ]
           },
@@ -99,12 +99,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigWorkbenchProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigWorkbenchProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
               }
             ]
           },
@@ -121,12 +121,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigWorkbenchProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigWorkbenchProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
               }
             ]
           },
@@ -152,12 +152,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigWorkbenchProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigWorkbenchProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
               }
             ]
           },
@@ -180,12 +180,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigWorkbenchProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigWorkbenchProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
               }
             ]
           },
@@ -199,12 +199,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigWorkbenchProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigWorkbenchProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
               }
             ]
           },
@@ -218,12 +218,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigWorkbenchProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigWorkbenchProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
               }
             ]
           }

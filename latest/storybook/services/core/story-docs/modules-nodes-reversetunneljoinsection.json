@@ -3,7 +3,7 @@
     "modules-nodes-reversetunneljoinsection": {
       "id": "modules-nodes-reversetunneljoinsection",
       "name": "ReverseTunnelJoinSection",
-      "path": "./src/modules/nodes/ui/ReverseTunnelJoinSection.stories.tsx",
+      "path": "./src/modules/node-enrollment/ui/ReverseTunnelJoinSection.stories.tsx",
       "import": "import { ReverseTunnelJoinSection } from './ReverseTunnelJoinSection';",
       "stories": {
         "modules-nodes-reversetunneljoinsection--ready-to-generate": {

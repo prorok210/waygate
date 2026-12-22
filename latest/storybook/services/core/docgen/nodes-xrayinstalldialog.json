@@ -2,13 +2,13 @@
   "components": {
     "nodes-xrayinstalldialog": {
       "id": "nodes-xrayinstalldialog",
-      "path": "./src/modules/nodes/ui/XrayInstallDialog.stories.tsx",
+      "path": "./src/modules/node-config/ui/XrayInstallDialog.stories.tsx",
       "name": "XrayInstallDialog",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "XrayInstallDialog",
         "exportName": "XrayInstallDialog",
-        "filePath": "src/modules/nodes/ui/XrayInstallDialog.tsx",
+        "filePath": "src/modules/node-config/ui/XrayInstallDialog.tsx",
         "props": {
           "open": {
             "name": "open",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           },
@@ -39,12 +39,12 @@
             "defaultValue": null,
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           },
@@ -58,12 +58,12 @@
             "defaultValue": null,
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           },
@@ -88,12 +88,12 @@
             },
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           },
@@ -107,12 +107,12 @@
             "defaultValue": null,
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           },
@@ -128,12 +128,12 @@
             },
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           },
@@ -149,12 +149,12 @@
             },
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           },
@@ -168,12 +168,12 @@
             "defaultValue": null,
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           },
@@ -187,12 +187,12 @@
             "defaultValue": null,
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           },
@@ -206,12 +206,12 @@
             "defaultValue": null,
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           },
@@ -225,12 +225,12 @@
             "defaultValue": null,
             "parent": {
               "name": "XrayInstallDialogProps",
-              "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+              "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
             },
             "declarations": [
               {
                 "name": "XrayInstallDialogProps",
-                "fileName": "src/modules/nodes/ui/XrayInstallDialog.tsx"
+                "fileName": "src/modules/node-config/ui/XrayInstallDialog.tsx"
               }
             ]
           }

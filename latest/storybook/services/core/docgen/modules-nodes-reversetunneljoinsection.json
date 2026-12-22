@@ -2,13 +2,13 @@
   "components": {
     "modules-nodes-reversetunneljoinsection": {
       "id": "modules-nodes-reversetunneljoinsection",
-      "path": "./src/modules/nodes/ui/ReverseTunnelJoinSection.stories.tsx",
+      "path": "./src/modules/node-enrollment/ui/ReverseTunnelJoinSection.stories.tsx",
       "name": "ReverseTunnelJoinSection",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "ReverseTunnelJoinSection",
         "exportName": "ReverseTunnelJoinSection",
-        "filePath": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx",
+        "filePath": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx",
         "props": {
           "tunnelEnabled": {
             "name": "tunnelEnabled",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -39,12 +39,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -58,12 +58,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -77,12 +77,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -96,12 +96,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -115,12 +115,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -139,12 +139,12 @@
             },
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -160,12 +160,12 @@
             },
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -179,12 +179,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -198,12 +198,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -217,12 +217,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -236,12 +236,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -255,12 +255,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -274,12 +274,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -293,12 +293,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -312,12 +312,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -331,12 +331,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           },
@@ -350,12 +350,12 @@
             "defaultValue": null,
             "parent": {
               "name": "ReverseTunnelJoinSectionProps",
-              "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+              "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
             },
             "declarations": [
               {
                 "name": "ReverseTunnelJoinSectionProps",
-                "fileName": "src/modules/nodes/ui/ReverseTunnelJoinSection.tsx"
+                "fileName": "src/modules/node-enrollment/ui/ReverseTunnelJoinSection.tsx"
               }
             ]
           }

@@ -3,7 +3,7 @@
     "nodes-nodeconfigworkbench": {
       "id": "nodes-nodeconfigworkbench",
       "name": "NodeConfigWorkbench",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigWorkbench.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.stories.tsx",
       "import": "import { NodeConfigWorkbench } from './NodeConfigWorkbench';\nimport { MOCK_NODES, MOCK_CHAINS } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
       "stories": {
         "nodes-nodeconfigworkbench--default-reality": {

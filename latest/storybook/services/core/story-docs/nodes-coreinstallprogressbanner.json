@@ -3,7 +3,7 @@
     "nodes-coreinstallprogressbanner": {
       "id": "nodes-coreinstallprogressbanner",
       "name": "CoreInstallProgressBanner",
-      "path": "./src/modules/nodes/ui/CoreInstallProgressBanner.stories.tsx",
+      "path": "./src/modules/node-config/ui/CoreInstallProgressBanner.stories.tsx",
       "import": "import { CoreInstallProgressBanner } from './CoreInstallProgressBanner';",
       "stories": {
         "nodes-coreinstallprogressbanner--active-verifying": {

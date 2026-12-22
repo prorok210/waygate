@@ -3,7 +3,7 @@
     "nodes-nodecoresetupview": {
       "id": "nodes-nodecoresetupview",
       "name": "NodeCoreSetupView",
-      "path": "./src/modules/nodes/ui/NodeCoreSetupView.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeCoreSetupView.stories.tsx",
       "import": "import { NodeCoreSetupView } from './NodeCoreSetupView';",
       "stories": {
         "nodes-nodecoresetupview--xray-not-installed": {

@@ -3,7 +3,7 @@
     "nodes-singboxinboundssection": {
       "id": "nodes-singboxinboundssection",
       "name": "SingboxInboundsSection",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.stories.tsx",
       "import": "import { SingboxInboundsSection } from './SingboxInboundsSection';\nimport { fn } from 'storybook/test';",
       "stories": {
         "nodes-singboxinboundssection--managed-acme-and-custom": {

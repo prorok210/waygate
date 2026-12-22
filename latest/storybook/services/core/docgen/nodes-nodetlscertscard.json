@@ -2,13 +2,13 @@
   "components": {
     "nodes-nodetlscertscard": {
       "id": "nodes-nodetlscertscard",
-      "path": "./src/modules/nodes/ui/NodeTlsCertsCard.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeTlsCertsCard.stories.tsx",
       "name": "NodeTlsCertsCard",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "NodeTlsCertsCard",
         "exportName": "NodeTlsCertsCard",
-        "filePath": "src/modules/nodes/ui/NodeTlsCertsCard.tsx",
+        "filePath": "src/modules/node-config/ui/NodeTlsCertsCard.tsx",
         "props": {
           "node": {
             "name": "node",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeTlsCertsCardProps",
-              "fileName": "src/modules/nodes/ui/NodeTlsCertsCard.tsx"
+              "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
             },
             "declarations": [
               {
                 "name": "NodeTlsCertsCardProps",
-                "fileName": "src/modules/nodes/ui/NodeTlsCertsCard.tsx"
+                "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
               }
             ]
           },
@@ -39,12 +39,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeTlsCertsCardProps",
-              "fileName": "src/modules/nodes/ui/NodeTlsCertsCard.tsx"
+              "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
             },
             "declarations": [
               {
                 "name": "NodeTlsCertsCardProps",
-                "fileName": "src/modules/nodes/ui/NodeTlsCertsCard.tsx"
+                "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
               }
             ]
           }

@@ -2,13 +2,13 @@
   "components": {
     "modules-nodes-nodejoincommanddialog": {
       "id": "modules-nodes-nodejoincommanddialog",
-      "path": "./src/modules/nodes/ui/NodeJoinCommandDialog.stories.tsx",
+      "path": "./src/modules/node-enrollment/ui/NodeJoinCommandDialog.stories.tsx",
       "name": "NodeJoinCommandDialog",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "NodeJoinCommandDialog",
         "exportName": "NodeJoinCommandDialog",
-        "filePath": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx",
+        "filePath": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx",
         "props": {
           "open": {
             "name": "open",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           },
@@ -39,12 +39,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           },
@@ -58,12 +58,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           },
@@ -82,12 +82,12 @@
             },
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           },
@@ -101,12 +101,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           },
@@ -120,12 +120,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           },
@@ -139,12 +139,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           },
@@ -158,12 +158,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           },
@@ -177,12 +177,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           },
@@ -196,12 +196,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           },
@@ -215,12 +215,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeJoinCommandDialogProps",
-              "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+              "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
             },
             "declarations": [
               {
                 "name": "NodeJoinCommandDialogProps",
-                "fileName": "src/modules/nodes/ui/NodeJoinCommandDialog.tsx"
+                "fileName": "src/modules/node-enrollment/ui/NodeJoinCommandDialog.tsx"
               }
             ]
           }

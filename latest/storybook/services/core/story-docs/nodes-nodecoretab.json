@@ -3,7 +3,7 @@
     "nodes-nodecoretab": {
       "id": "nodes-nodecoretab",
       "name": "NodeCoreTab",
-      "path": "./src/modules/nodes/ui/NodeCoreTab.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeCoreTab.stories.tsx",
       "import": "import { NodeCoreTab } from './NodeCoreTab';\nimport { MOCK_CHAINS, MOCK_NODES } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
       "stories": {
         "nodes-nodecoretab--active-xray": {

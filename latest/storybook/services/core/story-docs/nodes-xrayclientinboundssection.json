@@ -3,7 +3,7 @@
     "nodes-xrayclientinboundssection": {
       "id": "nodes-xrayclientinboundssection",
       "name": "InteractiveWrapper",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/XrayClientInboundsSection.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/XrayClientInboundsSection.stories.tsx",
       "import": "import { XrayClientInboundsSection } from './XrayClientInboundsSection';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';",
       "stories": {
         "nodes-xrayclientinboundssection--primary-only": {

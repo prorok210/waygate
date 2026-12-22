@@ -2,13 +2,13 @@
   "components": {
     "nodes-transitinboundssection": {
       "id": "nodes-transitinboundssection",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.stories.tsx",
       "name": "InteractiveWrapper",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "TransitInboundsSection",
         "exportName": "TransitInboundsSection",
-        "filePath": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx",
+        "filePath": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx",
         "props": {
           "coreKind": {
             "name": "coreKind",
@@ -29,12 +29,12 @@
             "defaultValue": null,
             "parent": {
               "name": "TransitInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "TransitInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
               }
             ]
           },
@@ -48,12 +48,12 @@
             "defaultValue": null,
             "parent": {
               "name": "TransitInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "TransitInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
               }
             ]
           },
@@ -70,12 +70,12 @@
             "defaultValue": null,
             "parent": {
               "name": "TransitInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "TransitInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
               }
             ]
           },
@@ -94,12 +94,12 @@
             },
             "parent": {
               "name": "TransitInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "TransitInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
               }
             ]
           },
@@ -113,12 +113,12 @@
             "defaultValue": null,
             "parent": {
               "name": "TransitInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "TransitInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
               }
             ]
           },
@@ -132,12 +132,12 @@
             "defaultValue": null,
             "parent": {
               "name": "TransitInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "TransitInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
               }
             ]
           },
@@ -151,12 +151,12 @@
             "defaultValue": null,
             "parent": {
               "name": "TransitInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "TransitInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.tsx"
               }
             ]
           }

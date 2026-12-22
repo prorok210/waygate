@@ -2,13 +2,13 @@
   "components": {
     "nodes-nodeconfigpreviewview": {
       "id": "nodes-nodeconfigpreviewview",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.stories.tsx",
       "name": "NodeConfigPreviewView",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "NodeConfigPreviewView",
         "exportName": "NodeConfigPreviewView",
-        "filePath": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx",
+        "filePath": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx",
         "props": {
           "configFormat": {
             "name": "configFormat",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -39,12 +39,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -58,12 +58,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -77,12 +77,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -96,12 +96,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -117,12 +117,12 @@
             },
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -138,12 +138,12 @@
             },
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -157,12 +157,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -176,12 +176,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -195,12 +195,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -214,12 +214,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           },
@@ -233,12 +233,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeConfigPreviewViewProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeConfigPreviewViewProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigPreviewView.tsx"
               }
             ]
           }

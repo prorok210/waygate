@@ -2,13 +2,13 @@
   "components": {
     "nodes-nodecoresetupview": {
       "id": "nodes-nodecoresetupview",
-      "path": "./src/modules/nodes/ui/NodeCoreSetupView.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeCoreSetupView.stories.tsx",
       "name": "NodeCoreSetupView",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "NodeCoreSetupView",
         "exportName": "NodeCoreSetupView",
-        "filePath": "src/modules/nodes/ui/NodeCoreSetupView.tsx",
+        "filePath": "src/modules/node-config/ui/NodeCoreSetupView.tsx",
         "props": {
           "node": {
             "name": "node",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreSetupViewProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreSetupViewProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
               }
             ]
           },
@@ -41,12 +41,12 @@
             },
             "parent": {
               "name": "NodeCoreSetupViewProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreSetupViewProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
               }
             ]
           },
@@ -60,12 +60,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreSetupViewProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreSetupViewProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
               }
             ]
           },
@@ -81,12 +81,12 @@
             },
             "parent": {
               "name": "NodeCoreSetupViewProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreSetupViewProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
               }
             ]
           },
@@ -100,12 +100,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreSetupViewProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreSetupViewProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
               }
             ]
           },
@@ -119,12 +119,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreSetupViewProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreSetupViewProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
               }
             ]
           },
@@ -138,12 +138,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreSetupViewProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreSetupViewProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
               }
             ]
           },
@@ -159,12 +159,12 @@
             },
             "parent": {
               "name": "NodeCoreSetupViewProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreSetupViewProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreSetupView.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
               }
             ]
           }

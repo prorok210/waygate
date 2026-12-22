@@ -3,7 +3,7 @@
     "modules-nodes-nodejoincommanddialog": {
       "id": "modules-nodes-nodejoincommanddialog",
       "name": "NodeJoinCommandDialog",
-      "path": "./src/modules/nodes/ui/NodeJoinCommandDialog.stories.tsx",
+      "path": "./src/modules/node-enrollment/ui/NodeJoinCommandDialog.stories.tsx",
       "import": "import { NodeJoinCommandDialog } from './NodeJoinCommandDialog';",
       "stories": {
         "modules-nodes-nodejoincommanddialog--with-presets": {

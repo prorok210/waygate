@@ -2,13 +2,13 @@
   "components": {
     "nodes-singboxmasqueradefields": {
       "id": "nodes-singboxmasqueradefields",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.stories.tsx",
       "name": "SingboxMasqueradeFields",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "SingboxMasqueradeFields",
         "exportName": "SingboxMasqueradeFields",
-        "filePath": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx",
+        "filePath": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx",
         "props": {
           "idPrefix": {
             "name": "idPrefix",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxMasqueradeFieldsProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxMasqueradeFieldsProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
               }
             ]
           },
@@ -39,12 +39,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxMasqueradeFieldsProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxMasqueradeFieldsProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
               }
             ]
           },
@@ -58,12 +58,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxMasqueradeFieldsProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxMasqueradeFieldsProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
               }
             ]
           },
@@ -77,12 +77,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxMasqueradeFieldsProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxMasqueradeFieldsProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.tsx"
               }
             ]
           }

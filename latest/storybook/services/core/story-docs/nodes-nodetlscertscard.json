@@ -3,7 +3,7 @@
     "nodes-nodetlscertscard": {
       "id": "nodes-nodetlscertscard",
       "name": "NodeTlsCertsCard",
-      "path": "./src/modules/nodes/ui/NodeTlsCertsCard.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeTlsCertsCard.stories.tsx",
       "import": "import { NodeTlsCertsCard } from './NodeTlsCertsCard';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';",
       "stories": {
         "nodes-nodetlscertscard--valid-and-expiring": {

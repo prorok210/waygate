@@ -3,7 +3,7 @@
     "nodes-singboxmasqueradefields": {
       "id": "nodes-singboxmasqueradefields",
       "name": "SingboxMasqueradeFields",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/SingboxMasqueradeFields.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/SingboxMasqueradeFields.stories.tsx",
       "import": "import { SingboxMasqueradeFields } from './SingboxMasqueradeFields';\nimport { fn } from 'storybook/test';",
       "stories": {
         "nodes-singboxmasqueradefields--disabled": {

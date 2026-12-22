@@ -3,7 +3,7 @@
     "nodes-xrayinstalldialog": {
       "id": "nodes-xrayinstalldialog",
       "name": "XrayInstallDialog",
-      "path": "./src/modules/nodes/ui/XrayInstallDialog.stories.tsx",
+      "path": "./src/modules/node-config/ui/XrayInstallDialog.stories.tsx",
       "import": "import { XrayInstallDialog } from './XrayInstallDialog';\nimport { ApiError } from '@/api/client';",
       "stories": {
         "nodes-xrayinstalldialog--fresh-install": {

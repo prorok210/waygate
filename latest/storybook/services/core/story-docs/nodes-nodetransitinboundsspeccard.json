@@ -3,7 +3,7 @@
     "nodes-nodetransitinboundsspeccard": {
       "id": "nodes-nodetransitinboundsspeccard",
       "name": "NodeTransitInboundsSpecCard",
-      "path": "./src/modules/nodes/ui/NodeTransitInboundsSpecCard.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeTransitInboundsSpecCard.stories.tsx",
       "import": "import { NodeTransitInboundsSpecCard } from './NodeTransitInboundsSpecCard';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';",
       "stories": {
         "nodes-nodetransitinboundsspeccard--populated-xray": {

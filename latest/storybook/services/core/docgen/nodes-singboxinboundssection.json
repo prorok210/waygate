@@ -2,13 +2,13 @@
   "components": {
     "nodes-singboxinboundssection": {
       "id": "nodes-singboxinboundssection",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.stories.tsx",
       "name": "SingboxInboundsSection",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "SingboxInboundsSection",
         "exportName": "SingboxInboundsSection",
-        "filePath": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx",
+        "filePath": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx",
         "props": {
           "node": {
             "name": "node",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
               }
             ]
           },
@@ -39,12 +39,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
               }
             ]
           },
@@ -61,12 +61,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
               }
             ]
           },
@@ -80,12 +80,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
               }
             ]
           },
@@ -104,12 +104,12 @@
             },
             "parent": {
               "name": "SingboxInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
               }
             ]
           },
@@ -128,12 +128,12 @@
             },
             "parent": {
               "name": "SingboxInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
               }
             ]
           },
@@ -147,12 +147,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
               }
             ]
           },
@@ -166,12 +166,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
               }
             ]
           },
@@ -185,12 +185,12 @@
             "defaultValue": null,
             "parent": {
               "name": "SingboxInboundsSectionProps",
-              "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
             },
             "declarations": [
               {
                 "name": "SingboxInboundsSectionProps",
-                "fileName": "src/modules/nodes/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/SingboxInboundsSection.tsx"
               }
             ]
           }

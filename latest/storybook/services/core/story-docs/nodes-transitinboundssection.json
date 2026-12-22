@@ -3,7 +3,7 @@
     "nodes-transitinboundssection": {
       "id": "nodes-transitinboundssection",
       "name": "InteractiveWrapper",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/TransitInboundsSection.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/TransitInboundsSection.stories.tsx",
       "import": "import { TransitInboundsSection } from './TransitInboundsSection';",
       "stories": {
         "nodes-transitinboundssection--empty": {

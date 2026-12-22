@@ -373,16 +373,6 @@
         "$ref": "../services/core/story-docs/nodes-coreinstallprogressbanner.json#/components/nodes-coreinstallprogressbanner"
       }
     },
-    "nodes-editnodedrawer": {
-      "id": "nodes-editnodedrawer",
-      "name": "EditNodeDrawer",
-      "docgen": {
-        "$ref": "../services/core/docgen/nodes-editnodedrawer.json#/components/nodes-editnodedrawer"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/nodes-editnodedrawer.json#/components/nodes-editnodedrawer"
-      }
-    },
     "nodes-nodeconfigpreviewview": {
       "id": "nodes-nodeconfigpreviewview",
       "name": "NodeConfigPreviewView",
@@ -453,16 +443,6 @@
         "$ref": "../services/core/story-docs/nodes-xrayclientinboundssection.json#/components/nodes-xrayclientinboundssection"
       }
     },
-    "nodes-nodecoreavailabilitystrip": {
-      "id": "nodes-nodecoreavailabilitystrip",
-      "name": "NodeCoreAvailabilityStrip",
-      "docgen": {
-        "$ref": "../services/core/docgen/nodes-nodecoreavailabilitystrip.json#/components/nodes-nodecoreavailabilitystrip"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/nodes-nodecoreavailabilitystrip.json#/components/nodes-nodecoreavailabilitystrip"
-      }
-    },
     "nodes-nodecoresetupview": {
       "id": "nodes-nodecoresetupview",
       "name": "NodeCoreSetupView",
@@ -473,16 +453,6 @@
         "$ref": "../services/core/story-docs/nodes-nodecoresetupview.json#/components/nodes-nodecoresetupview"
       }
     },
-    "nodes-nodecorestatuscell": {
-      "id": "nodes-nodecorestatuscell",
-      "name": "NodeCoreStatusCell",
-      "docgen": {
-        "$ref": "../services/core/docgen/nodes-nodecorestatuscell.json#/components/nodes-nodecorestatuscell"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/nodes-nodecorestatuscell.json#/components/nodes-nodecorestatuscell"
-      }
-    },
     "nodes-nodecoretab": {
       "id": "nodes-nodecoretab",
       "name": "NodeCoreTab",
@@ -491,6 +461,86 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/nodes-nodecoretab.json#/components/nodes-nodecoretab"
+      }
+    },
+    "nodes-nodetlscertscard": {
+      "id": "nodes-nodetlscertscard",
+      "name": "NodeTlsCertsCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodetlscertscard.json#/components/nodes-nodetlscertscard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodetlscertscard.json#/components/nodes-nodetlscertscard"
+      }
+    },
+    "nodes-nodetransitinboundsspeccard": {
+      "id": "nodes-nodetransitinboundsspeccard",
+      "name": "NodeTransitInboundsSpecCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodetransitinboundsspeccard.json#/components/nodes-nodetransitinboundsspeccard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodetransitinboundsspeccard.json#/components/nodes-nodetransitinboundsspeccard"
+      }
+    },
+    "nodes-xrayinstalldialog": {
+      "id": "nodes-xrayinstalldialog",
+      "name": "XrayInstallDialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-xrayinstalldialog.json#/components/nodes-xrayinstalldialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-xrayinstalldialog.json#/components/nodes-xrayinstalldialog"
+      }
+    },
+    "modules-nodes-nodejoincommanddialog": {
+      "id": "modules-nodes-nodejoincommanddialog",
+      "name": "NodeJoinCommandDialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/modules-nodes-nodejoincommanddialog.json#/components/modules-nodes-nodejoincommanddialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/modules-nodes-nodejoincommanddialog.json#/components/modules-nodes-nodejoincommanddialog"
+      }
+    },
+    "modules-nodes-reversetunneljoinsection": {
+      "id": "modules-nodes-reversetunneljoinsection",
+      "name": "ReverseTunnelJoinSection",
+      "docgen": {
+        "$ref": "../services/core/docgen/modules-nodes-reversetunneljoinsection.json#/components/modules-nodes-reversetunneljoinsection"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/modules-nodes-reversetunneljoinsection.json#/components/modules-nodes-reversetunneljoinsection"
+      }
+    },
+    "nodes-editnodedrawer": {
+      "id": "nodes-editnodedrawer",
+      "name": "EditNodeDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-editnodedrawer.json#/components/nodes-editnodedrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-editnodedrawer.json#/components/nodes-editnodedrawer"
+      }
+    },
+    "nodes-nodecoreavailabilitystrip": {
+      "id": "nodes-nodecoreavailabilitystrip",
+      "name": "NodeCoreAvailabilityStrip",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodecoreavailabilitystrip.json#/components/nodes-nodecoreavailabilitystrip"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodecoreavailabilitystrip.json#/components/nodes-nodecoreavailabilitystrip"
+      }
+    },
+    "nodes-nodecorestatuscell": {
+      "id": "nodes-nodecorestatuscell",
+      "name": "NodeCoreStatusCell",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodecorestatuscell.json#/components/nodes-nodecorestatuscell"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodecorestatuscell.json#/components/nodes-nodecorestatuscell"
       }
     },
     "nodes-nodedetailheader": {
@@ -543,16 +593,6 @@
         "$ref": "../services/core/story-docs/nodes-nodeipandproviderstab.json#/components/nodes-nodeipandproviderstab"
       }
     },
-    "modules-nodes-nodejoincommanddialog": {
-      "id": "modules-nodes-nodejoincommanddialog",
-      "name": "NodeJoinCommandDialog",
-      "docgen": {
-        "$ref": "../services/core/docgen/modules-nodes-nodejoincommanddialog.json#/components/modules-nodes-nodejoincommanddialog"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/modules-nodes-nodejoincommanddialog.json#/components/modules-nodes-nodejoincommanddialog"
-      }
-    },
     "nodes-nodeoverviewtab": {
       "id": "nodes-nodeoverviewtab",
       "name": "NodeOverviewTab",
@@ -593,26 +633,6 @@
         "$ref": "../services/core/story-docs/nodes-nodetelemetrytab.json#/components/nodes-nodetelemetrytab"
       }
     },
-    "nodes-nodetlscertscard": {
-      "id": "nodes-nodetlscertscard",
-      "name": "NodeTlsCertsCard",
-      "docgen": {
-        "$ref": "../services/core/docgen/nodes-nodetlscertscard.json#/components/nodes-nodetlscertscard"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/nodes-nodetlscertscard.json#/components/nodes-nodetlscertscard"
-      }
-    },
-    "nodes-nodetransitinboundsspeccard": {
-      "id": "nodes-nodetransitinboundsspeccard",
-      "name": "NodeTransitInboundsSpecCard",
-      "docgen": {
-        "$ref": "../services/core/docgen/nodes-nodetransitinboundsspeccard.json#/components/nodes-nodetransitinboundsspeccard"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/nodes-nodetransitinboundsspeccard.json#/components/nodes-nodetransitinboundsspeccard"
-      }
-    },
     "nodes-nodetransportbadges": {
       "id": "nodes-nodetransportbadges",
       "name": "NodeTransportBadges",
@@ -641,26 +661,6 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/nodes-providermetafieldseditor.json#/components/nodes-providermetafieldseditor"
-      }
-    },
-    "modules-nodes-reversetunneljoinsection": {
-      "id": "modules-nodes-reversetunneljoinsection",
-      "name": "ReverseTunnelJoinSection",
-      "docgen": {
-        "$ref": "../services/core/docgen/modules-nodes-reversetunneljoinsection.json#/components/modules-nodes-reversetunneljoinsection"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/modules-nodes-reversetunneljoinsection.json#/components/modules-nodes-reversetunneljoinsection"
-      }
-    },
-    "nodes-xrayinstalldialog": {
-      "id": "nodes-xrayinstalldialog",
-      "name": "XrayInstallDialog",
-      "docgen": {
-        "$ref": "../services/core/docgen/nodes-xrayinstalldialog.json#/components/nodes-xrayinstalldialog"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/nodes-xrayinstalldialog.json#/components/nodes-xrayinstalldialog"
       }
     },
     "overview-livefleetlist": {

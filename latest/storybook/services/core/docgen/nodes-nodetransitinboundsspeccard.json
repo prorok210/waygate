@@ -2,13 +2,13 @@
   "components": {
     "nodes-nodetransitinboundsspeccard": {
       "id": "nodes-nodetransitinboundsspeccard",
-      "path": "./src/modules/nodes/ui/NodeTransitInboundsSpecCard.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeTransitInboundsSpecCard.stories.tsx",
       "name": "NodeTransitInboundsSpecCard",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "NodeTransitInboundsSpecCard",
         "exportName": "NodeTransitInboundsSpecCard",
-        "filePath": "src/modules/nodes/ui/NodeTransitInboundsSpecCard.tsx",
+        "filePath": "src/modules/node-config/ui/NodeTransitInboundsSpecCard.tsx",
         "props": {
           "coreKind": {
             "name": "coreKind",
@@ -29,12 +29,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeTransitInboundsSpecCardProps",
-              "fileName": "src/modules/nodes/ui/NodeTransitInboundsSpecCard.tsx"
+              "fileName": "src/modules/node-config/ui/NodeTransitInboundsSpecCard.tsx"
             },
             "declarations": [
               {
                 "name": "NodeTransitInboundsSpecCardProps",
-                "fileName": "src/modules/nodes/ui/NodeTransitInboundsSpecCard.tsx"
+                "fileName": "src/modules/node-config/ui/NodeTransitInboundsSpecCard.tsx"
               }
             ]
           },
@@ -48,12 +48,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeTransitInboundsSpecCardProps",
-              "fileName": "src/modules/nodes/ui/NodeTransitInboundsSpecCard.tsx"
+              "fileName": "src/modules/node-config/ui/NodeTransitInboundsSpecCard.tsx"
             },
             "declarations": [
               {
                 "name": "NodeTransitInboundsSpecCardProps",
-                "fileName": "src/modules/nodes/ui/NodeTransitInboundsSpecCard.tsx"
+                "fileName": "src/modules/node-config/ui/NodeTransitInboundsSpecCard.tsx"
               }
             ]
           },
@@ -67,12 +67,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeTransitInboundsSpecCardProps",
-              "fileName": "src/modules/nodes/ui/NodeTransitInboundsSpecCard.tsx"
+              "fileName": "src/modules/node-config/ui/NodeTransitInboundsSpecCard.tsx"
             },
             "declarations": [
               {
                 "name": "NodeTransitInboundsSpecCardProps",
-                "fileName": "src/modules/nodes/ui/NodeTransitInboundsSpecCard.tsx"
+                "fileName": "src/modules/node-config/ui/NodeTransitInboundsSpecCard.tsx"
               }
             ]
           },
@@ -91,12 +91,12 @@
             },
             "parent": {
               "name": "NodeTransitInboundsSpecCardProps",
-              "fileName": "src/modules/nodes/ui/NodeTransitInboundsSpecCard.tsx"
+              "fileName": "src/modules/node-config/ui/NodeTransitInboundsSpecCard.tsx"
             },
             "declarations": [
               {
                 "name": "NodeTransitInboundsSpecCardProps",
-                "fileName": "src/modules/nodes/ui/NodeTransitInboundsSpecCard.tsx"
+                "fileName": "src/modules/node-config/ui/NodeTransitInboundsSpecCard.tsx"
               }
             ]
           }

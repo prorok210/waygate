@@ -2,13 +2,13 @@
   "components": {
     "nodes-nodecoretab": {
       "id": "nodes-nodecoretab",
-      "path": "./src/modules/nodes/ui/NodeCoreTab.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeCoreTab.stories.tsx",
       "name": "NodeCoreTab",
       "jsDocTags": {},
       "reactComponentMeta": {
         "displayName": "NodeCoreTab",
         "exportName": "NodeCoreTab",
-        "filePath": "src/modules/nodes/ui/NodeCoreTab.tsx",
+        "filePath": "src/modules/node-config/ui/NodeCoreTab.tsx",
         "props": {
           "detail": {
             "name": "detail",
@@ -20,12 +20,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -42,12 +42,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -64,12 +64,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -83,12 +83,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -102,12 +102,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -121,12 +121,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -140,12 +140,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -159,12 +159,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -178,12 +178,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -197,12 +197,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -216,12 +216,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -235,12 +235,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -254,12 +254,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -273,12 +273,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -292,12 +292,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -311,12 +311,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -330,12 +330,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -351,12 +351,12 @@
             },
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           },
@@ -370,12 +370,12 @@
             "defaultValue": null,
             "parent": {
               "name": "NodeCoreTabProps",
-              "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
             },
             "declarations": [
               {
                 "name": "NodeCoreTabProps",
-                "fileName": "src/modules/nodes/ui/NodeCoreTab.tsx"
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
           }

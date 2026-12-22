@@ -3,7 +3,7 @@
     "nodes-optioncardgroup": {
       "id": "nodes-optioncardgroup",
       "name": "OptionCardGroup",
-      "path": "./src/modules/nodes/ui/NodeConfigWorkbench/OptionCardGroup.stories.tsx",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.stories.tsx",
       "import": "import { OptionCardGroup } from './OptionCardGroup';\nimport { fn } from 'storybook/test';",
       "stories": {
         "nodes-optioncardgroup--three-column-keyboard-navigation": {
