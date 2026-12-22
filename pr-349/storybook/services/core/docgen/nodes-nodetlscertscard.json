@@ -1,0 +1,85 @@
+{
+  "components": {
+    "nodes-nodetlscertscard": {
+      "id": "nodes-nodetlscertscard",
+      "path": "./src/modules/node-config/ui/NodeTlsCertsCard.stories.tsx",
+      "name": "NodeTlsCertsCard",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeTlsCertsCard",
+        "exportName": "NodeTlsCertsCard",
+        "filePath": "src/modules/node-config/ui/NodeTlsCertsCard.tsx",
+        "props": {
+          "node": {
+            "name": "node",
+            "required": true,
+            "type": {
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 45 more ...; wg_ip: string; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeTlsCertsCardProps",
+              "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTlsCertsCardProps",
+                "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
+              }
+            ]
+          },
+          "coreConfig": {
+            "name": "coreConfig",
+            "required": false,
+            "type": {
+              "name": "Record<string, unknown>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeTlsCertsCardProps",
+              "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTlsCertsCardProps",
+                "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "node": {
+          "name": "node",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 45 more ...; wg_ip: string; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 45 more ...; wg_ip: string; }"
+            }
+          }
+        },
+        "coreConfig": {
+          "name": "coreConfig",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "Record<string, unknown>"
+          },
+          "table": {
+            "type": {
+              "summary": "Record<string, unknown>"
+            }
+          }
+        }
+      }
+    }
+  }
+}

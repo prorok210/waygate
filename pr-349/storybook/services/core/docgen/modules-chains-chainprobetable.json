@@ -1,0 +1,372 @@
+{
+  "components": {
+    "modules-chains-chainprobetable": {
+      "id": "modules-chains-chainprobetable",
+      "path": "./src/modules/chains/ui/ChainProbeTable.stories.tsx",
+      "name": "ChainProbeTable",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ChainProbeTable",
+        "exportName": "ChainProbeTable",
+        "filePath": "src/modules/chains/ui/ChainProbeTable.tsx",
+        "props": {
+          "chain": {
+            "name": "chain",
+            "required": true,
+            "type": {
+              "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainProbeTableProps",
+              "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainProbeTableProps",
+                "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+              }
+            ]
+          },
+          "nodes": {
+            "name": "nodes",
+            "required": true,
+            "type": {
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 45 more ...; wg_ip: string; }[]",
+              "element": {
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 45 more ...; wg_ip: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainProbeTableProps",
+              "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainProbeTableProps",
+                "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+              }
+            ]
+          },
+          "gateways": {
+            "name": "gateways",
+            "required": true,
+            "type": {
+              "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
+              "element": {
+                "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainProbeTableProps",
+              "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainProbeTableProps",
+                "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+              }
+            ]
+          },
+          "probeResult": {
+            "name": "probeResult",
+            "required": true,
+            "type": {
+              "name": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefined; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainProbeTableProps",
+              "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainProbeTableProps",
+                "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+              }
+            ]
+          },
+          "probeError": {
+            "name": "probeError",
+            "required": false,
+            "type": {
+              "name": "{ code?: string | undefined; message: string; } | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "ChainProbeTableProps",
+              "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainProbeTableProps",
+                "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+              }
+            ]
+          },
+          "probeUrl": {
+            "name": "probeUrl",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "''"
+            },
+            "parent": {
+              "name": "ChainProbeTableProps",
+              "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainProbeTableProps",
+                "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+              }
+            ]
+          },
+          "onProbeUrlChange": {
+            "name": "onProbeUrlChange",
+            "required": false,
+            "type": {
+              "name": "(next: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainProbeTableProps",
+              "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainProbeTableProps",
+                "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+              }
+            ]
+          },
+          "payloadProbe": {
+            "name": "payloadProbe",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ChainProbeTableProps",
+              "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainProbeTableProps",
+                "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+              }
+            ]
+          },
+          "onPayloadProbeChange": {
+            "name": "onPayloadProbeChange",
+            "required": false,
+            "type": {
+              "name": "(next: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainProbeTableProps",
+              "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainProbeTableProps",
+                "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainProbeTableProps",
+              "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainProbeTableProps",
+                "fileName": "src/modules/chains/ui/ChainProbeTable.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "chain": {
+          "name": "chain",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+            }
+          }
+        },
+        "nodes": {
+          "name": "nodes",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 45 more ...; wg_ip: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 45 more ...; wg_ip: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 45 more ...; wg_ip: string; }[]"
+            }
+          }
+        },
+        "gateways": {
+          "name": "gateways",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]"
+            }
+          }
+        },
+        "probeResult": {
+          "name": "probeResult",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefined; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefined; } | null"
+            }
+          }
+        },
+        "probeError": {
+          "name": "probeError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ code?: string | undefined; message: string; } | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "{ code?: string | undefined; message: string; } | null | undefined"
+            }
+          }
+        },
+        "probeUrl": {
+          "name": "probeUrl",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            },
+            "defaultValue": {
+              "summary": "''"
+            }
+          }
+        },
+        "onProbeUrlChange": {
+          "name": "onProbeUrlChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(next: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(next: string) => void"
+            }
+          }
+        },
+        "payloadProbe": {
+          "name": "payloadProbe",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "onPayloadProbeChange": {
+          "name": "onPayloadProbeChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(next: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(next: boolean) => void"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}
