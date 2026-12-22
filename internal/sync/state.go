@@ -133,8 +133,7 @@ func (s *ClusterSyncer) buildLoadedClusterFromSnapshot(ctx context.Context, snap
 		XPaddingBytes: defaults.XPaddingBytes,
 		Fingerprint:   defaults.Fingerprint,
 	}
-	rawModeNodeIDs := collectRawModeNodeIDs(snap.Nodes)
-	compiled, err := s.compileLoadedClusterOnce(&state, nodeContexts, opts, rawModeNodeIDs)
+	compiled, err := s.compileLoadedClusterOnce(&state, nodeContexts, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -148,24 +147,10 @@ func (s *ClusterSyncer) buildLoadedClusterFromSnapshot(ctx context.Context, snap
 	}, nil
 }
 
-func collectRawModeNodeIDs(nodes []store.Node) map[int64]bool {
-	var rawIDs map[int64]bool
-	for _, n := range nodes {
-		if normalizeNodeConfigMode(n.ConfigMode) == core.ConfigModeRaw {
-			if rawIDs == nil {
-				rawIDs = make(map[int64]bool)
-			}
-			rawIDs[n.ID] = true
-		}
-	}
-	return rawIDs
-}
-
 func (s *ClusterSyncer) compileLoadedClusterOnce(
 	state *topology.ClusterState,
 	nodeContexts map[int64]core.NodeContext,
 	opts loadClusterOpts,
-	rawModeNodeIDs map[int64]bool,
 ) (*topology.CompiledCluster, error) {
 	reg := s.registry
 	if reg == nil {
@@ -188,7 +173,6 @@ func (s *ClusterSyncer) compileLoadedClusterOnce(
 	requireGateways := opts.decryptSecrets && opts.onlyNodeID == 0
 	cc, err := core.CompileClusterWithOptions(reg, syncedState, core.CompileOptions{
 		RequireGateways: requireGateways,
-		RawModeNodeIDs:  rawModeNodeIDs,
 	})
 	if err != nil {
 		return nil, err
@@ -516,7 +500,7 @@ func (s *ClusterSyncer) buildClusterNodeConfigsWithOpts(
 				Err:      err,
 			}
 		}
-		tmpl, tmplDecrypted, err := s.maybeDecryptNodeTemplate(n, decryptSecrets, onlyNodeID)
+		tmpl, _, err := s.maybeDecryptNodeTemplate(n, decryptSecrets, onlyNodeID)
 		if err != nil {
 			return nil, nil, &ReconcileError{
 				NodeID:   n.ID,
@@ -529,20 +513,13 @@ func (s *ClusterSyncer) buildClusterNodeConfigsWithOpts(
 
 		coreType := normalizeNodeCoreType(n.CoreType)
 		configMode := normalizeNodeConfigMode(n.ConfigMode)
-		effectiveMode := configMode
-		if !tmplDecrypted && (configMode == core.ConfigModeTemplate || configMode == core.ConfigModeRaw) {
-			// Peer node's template/raw payload was intentionally not decrypted for single-node
-			// secret isolation; fall back to managed mode in graph metadata so unrelated nodes
-			// don't fail ValidateNode while computeNodeStructuralSig still hashes ConfigTemplateEnc.
-			effectiveMode = core.ConfigModeManaged
-		}
 
 		nc := topology.NodeConfig{
 			ID:                n.ID,
 			Name:              n.Name,
 			CoreType:          coreType,
 			CoreConfigJSON:    n.CoreConfigJSON,
-			ConfigMode:        effectiveMode,
+			ConfigMode:        configMode,
 			ConfigTemplate:    tmpl,
 			TLSCertsDir:       s.nodeTLSCertsDir(n.ID),
 			PublicIPv4:        n.PublicIPv4,

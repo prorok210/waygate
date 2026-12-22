@@ -167,4 +167,33 @@ describe('Cluster explicit pending changes flow', () => {
     expect(screen.queryByText('All enabled nodes are up to date.')).not.toBeInTheDocument();
     expect(screen.getByTestId('apply-changes-confirm-btn')).toBeDisabled();
   });
+
+  it('renders localized observed_drift reason badge in EN and RU', async () => {
+    const user = userEvent.setup({ delay: null });
+    markAllEnabledMockNodesPending('observed_drift');
+    const { unmount } = renderHarness();
+
+    await screen.findByTestId('pending-changes-bar');
+    await user.click(screen.getByTestId('pending-changes-open-modal'));
+    const modal = await screen.findByTestId('apply-changes-modal');
+    expect(modal).toHaveTextContent('On-disk config drifted from target');
+    unmount();
+
+    const pendingRu = getMockClusterPending();
+    render(
+      <I18nProvider initialLang="ru">
+        <ApplyChangesModal
+          open
+          onOpenChange={vi.fn()}
+          pending={pendingRu}
+          applying={false}
+          applyError={null}
+          onConfirmApply={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByTestId('apply-changes-modal')).toHaveTextContent(
+      'Конфигурация на диске отличается от целевой',
+    );
+  });
 });

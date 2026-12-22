@@ -8,6 +8,7 @@ import (
 	_ "github.com/prorok210/waygate/internal/driver" // register default core drivers
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
+	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 )
 
@@ -115,6 +116,13 @@ func (a *NodeController) SwitchNodeCore(ctx context.Context, nodeID int64, targe
 // callers MUST already hold reconcileMu (e.g., Server.handlePatchNode).
 func (a *NodeController) SwitchNodeCoreUnlocked(ctx context.Context, nodeID int64, targetCoreType string) (*clustersync.CoreSwitchResult, error) {
 	return a.syncer.SwitchNodeCore(ctx, nodeID, targetCoreType)
+}
+
+// SwitchNodeCoreWithPatchUnlocked atomically activates target core on the agent and persists
+// the patched node model + core-switch runtime status reset in one PostgreSQL transaction
+// without re-acquiring reconcileMu.
+func (a *NodeController) SwitchNodeCoreWithPatchUnlocked(ctx context.Context, candidate store.Node) (*clustersync.CoreSwitchResult, error) {
+	return a.syncer.SwitchNodeCoreWithPatch(ctx, candidate)
 }
 
 func (a *NodeController) InstallNodeCore(ctx context.Context, nodeID int64, req clustersync.CoreInstallRequest) (*clustersync.CoreInstallResult, error) {

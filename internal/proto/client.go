@@ -505,8 +505,18 @@ func (c *AgentClient) SyncMirrors(ctx context.Context, req *SyncMirrorsRequest) 
 		}
 		payload.Mirrors[i] = norm
 	}
+	var headers map[string]string
+	if req.CacheEpoch > 0 || req.FlushCache {
+		headers = make(map[string]string, 2)
+		if req.CacheEpoch > 0 {
+			headers[HeaderMirrorCacheEpoch] = strconv.FormatUint(req.CacheEpoch, 10)
+		}
+		if req.FlushCache {
+			headers[HeaderMirrorCacheFlush] = "1"
+		}
+	}
 	var resp SyncMirrorsResponse
-	if err := c.doJSON(ctx, http.MethodPut, PathMirrorsSync, &payload, &resp); err != nil {
+	if err := c.doJSONWithHeaders(ctx, http.MethodPut, PathMirrorsSync, &payload, headers, &resp); err != nil {
 		return nil, err
 	}
 	return &resp, nil

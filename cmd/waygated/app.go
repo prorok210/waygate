@@ -572,10 +572,11 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 			}
 			return a.settingsMgr.CurrentCoreDefaults()
 		},
-		ResolveIPs:   resolveIPs,
-		TunnelPeerIP: a.tunnelPeerIPForNode,
-		OnNodeStatus: a.handleSyncerNodeStatus,
-		Logger:       a.logger,
+		ResolveIPs:        resolveIPs,
+		TunnelPeerIP:      a.tunnelPeerIPForNode,
+		OnNodeStatus:      a.handleSyncerNodeStatus,
+		OnTopologyChanged: a.invalidateSubTopologyCache,
+		Logger:            a.logger,
 	})
 	if err != nil {
 		return fmt.Errorf("waygated: init cluster syncer: %w", err)

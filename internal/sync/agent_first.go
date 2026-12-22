@@ -167,9 +167,28 @@ func (s *ClusterSyncer) evictProbeClientIfUnregistered(ctx context.Context, cano
 
 // SwitchNodeCore validates chain compatibility fail-closed, instructs the node's mTLS agent
 // to activate targetCoreType via POST /agent/v1/core/activate, and only upon agent success
-// persists the updated core_type, resets core_config_json/config_mode/config_template_enc,
-// clears applied config baselines, and emits a node status update.
+// atomically persists the updated core_type, resets core_config_json/config_mode/config_template_enc,
+// clears applied config baselines, and emits a node status update. If PostgreSQL persistence
+// fails after activation, the live agent is rolled back to its previous core.
 func (s *ClusterSyncer) SwitchNodeCore(ctx context.Context, nodeID int64, targetCoreType string) (*CoreSwitchResult, error) {
+	return s.switchNodeCore(ctx, nodeID, targetCoreType, nil)
+}
+
+// SwitchNodeCoreWithPatch coordinates a PATCH /api/v1/nodes/{id} that changes core_type
+// together with other node specification fields: it validates preconditions and chain/mirror
+// compatibility before touching the live agent, activates the target core, persists all
+// patched node fields and core-switch runtime resets in a single PostgreSQL transaction,
+// and rolls back the live agent to the previous core if DB persistence fails.
+func (s *ClusterSyncer) SwitchNodeCoreWithPatch(ctx context.Context, candidate store.Node) (*CoreSwitchResult, error) {
+	return s.switchNodeCore(ctx, candidate.ID, candidate.CoreType, &candidate)
+}
+
+func (s *ClusterSyncer) switchNodeCore(
+	ctx context.Context,
+	nodeID int64,
+	targetCoreType string,
+	patchNode *store.Node,
+) (*CoreSwitchResult, error) {
 	if s == nil || s.store == nil || s.clientFactory == nil {
 		return nil, fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
 	}
@@ -198,7 +217,11 @@ func (s *ClusterSyncer) SwitchNodeCore(ctx context.Context, nodeID int64, target
 	}
 	prevCore := normalizeNodeCoreType(node.CoreType)
 
-	if err := s.checkCoreSwitchChainCompatibility(ctx, *node, targetCore, reg); err != nil {
+	targetModel := buildCoreSwitchTargetNode(*node, patchNode, targetCore)
+	if err := s.checkCoreSwitchPatchPreconditions(ctx, *node, targetModel); err != nil {
+		return nil, err
+	}
+	if err := s.checkCoreSwitchChainCompatibility(ctx, *node, targetModel, targetCore, reg); err != nil {
 		return nil, err
 	}
 
@@ -207,7 +230,121 @@ func (s *ClusterSyncer) SwitchNodeCore(ctx context.Context, nodeID int64, target
 		return nil, err
 	}
 
-	return s.persistCoreSwitchLocked(ctx, *node, prevCore, targetCore, actResp)
+	res, err := s.persistCoreSwitchLocked(ctx, targetModel, prevCore, targetCore, actResp)
+	if err != nil {
+		s.rollbackAgentCoreActivation(ctx, *node, prevCore, targetCore, actResp.StoppedPrevious)
+		return nil, err
+	}
+	return res, nil
+}
+
+func buildCoreSwitchTargetNode(existing store.Node, patchNode *store.Node, targetCore string) store.Node {
+	if patchNode != nil {
+		updated := *patchNode
+		updated.ID = existing.ID
+		updated.CoreType = targetCore
+		return updated
+	}
+	updated := existing
+	updated.CoreType = targetCore
+	updated.CoreConfigJSON = "{}"
+	updated.ConfigMode = core.ConfigModeManaged
+	updated.ConfigTemplateEnc = ""
+	return updated
+}
+
+func (s *ClusterSyncer) checkCoreSwitchPatchPreconditions(ctx context.Context, existing, target store.Node) error {
+	if target.Name != existing.Name {
+		if conflict, err := s.store.GetNodeByName(ctx, target.Name); err == nil && conflict != nil && conflict.ID != existing.ID {
+			return fmt.Errorf("%w: node with this name already exists", store.ErrConflict)
+		}
+	}
+	if target.DNSProviderID != nil {
+		if *target.DNSProviderID <= 0 {
+			return fmt.Errorf("%w: dns_provider_id must be a positive provider id", store.ErrInvalidInput)
+		}
+		prov, err := s.store.GetProviderByID(ctx, *target.DNSProviderID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return fmt.Errorf("%w: dns_provider_id references unknown provider %d", store.ErrInvalidInput, *target.DNSProviderID)
+			}
+			return fmt.Errorf("sync: validate node dns_provider_id: %w", err)
+		}
+		if prov.Category != "dns" {
+			return fmt.Errorf("%w: dns_provider_id provider %d has category %q, expected \"dns\"", store.ErrInvalidInput, *target.DNSProviderID, prov.Category)
+		}
+	}
+	return nil
+}
+
+func (s *ClusterSyncer) rollbackAgentCoreActivation(
+	ctx context.Context,
+	node store.Node,
+	prevCore, targetCore string,
+	stoppedPrevious bool,
+) {
+	if prevCore == "" || prevCore == targetCore {
+		return
+	}
+	rbCtx, cancel := s.withAgentTimeout(context.WithoutCancel(ctx))
+	defer cancel()
+	if _, rbErr := s.activateCoreOnAgent(rbCtx, node, prevCore); rbErr != nil {
+		s.effectiveLogger().Warn("core switch rollback on agent failed after persistence error",
+			"node_id", node.ID,
+			"previous_core", prevCore,
+			"target_core", targetCore,
+			"error", sanitizeSyncText(rbErr.Error()),
+		)
+		return
+	}
+	if !stoppedPrevious || prevCore == core.CoreTypeNone {
+		return
+	}
+	s.restartRolledBackCore(rbCtx, node, prevCore, targetCore)
+}
+
+func (s *ClusterSyncer) restartRolledBackCore(ctx context.Context, node store.Node, prevCore, targetCore string) {
+	node.CoreType = prevCore
+	client, err := s.clientFactory.ClientForNode(node)
+	if err != nil || client == nil {
+		errText := "nil agent client"
+		if err != nil {
+			errText = sanitizeSyncText(err.Error())
+		}
+		s.effectiveLogger().Warn("core switch rollback core restart failed after persistence error",
+			"node_id", node.ID,
+			"previous_core", prevCore,
+			"target_core", targetCore,
+			"error", errText,
+		)
+		return
+	}
+	_, spec, err := s.resolveNodeDriver(node)
+	if err != nil {
+		s.effectiveLogger().Warn("core switch rollback core restart failed after persistence error",
+			"node_id", node.ID,
+			"previous_core", prevCore,
+			"target_core", targetCore,
+			"error", sanitizeSyncText(err.Error()),
+		)
+		return
+	}
+	_, restarted, errMsg, err := s.restartCoreWithFallback(ctx, client, node, spec)
+	if err != nil || !restarted {
+		detail := sanitizeSyncText(errMsg)
+		if err != nil {
+			detail = sanitizeSyncText(err.Error())
+		}
+		if detail == "" {
+			detail = "core restart reported restarted=false"
+		}
+		s.effectiveLogger().Warn("core switch rollback core restart failed after persistence error",
+			"node_id", node.ID,
+			"previous_core", prevCore,
+			"target_core", targetCore,
+			"error", detail,
+		)
+	}
 }
 
 func validateSwitchTargetCore(reg *core.Registry, raw string) (string, error) {
@@ -227,6 +364,7 @@ func validateSwitchTargetCore(reg *core.Registry, raw string) (string, error) {
 func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 	ctx context.Context,
 	node store.Node,
+	candidate store.Node,
 	targetCore string,
 	reg *core.Registry,
 ) error {
@@ -248,12 +386,6 @@ func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 		return fmt.Errorf("%w: cannot switch node %q to %q while enabled chain %q uses it", ErrConfigConflict, node.Name, core.CoreTypeNone, chainsUsing[0].Name)
 	}
 
-	candidate := node
-	candidate.CoreType = targetCore
-	candidate.CoreConfigJSON = "{}"
-	candidate.ConfigMode = core.ConfigModeManaged
-	candidate.ConfigTemplateEnc = ""
-
 	allChains, err := s.store.ListChains(ctx)
 	if err != nil {
 		return fmt.Errorf("sync: list chains for core switch check: %w", err)
@@ -270,9 +402,7 @@ func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 	if _, err := core.CompileClusterWithOptions(reg, topology.ClusterState{
 		Nodes:  nodeConfigs,
 		Chains: chainConfigs,
-	}, core.CompileOptions{
-		RawModeNodeIDs: collectRawModeNodeIDs(mergedNodes),
-	}); err != nil {
+	}, core.CompileOptions{}); err != nil {
 		return fmt.Errorf("%w: switching node %q to %q breaks active chains: %w", ErrConfigConflict, node.Name, targetCore, err)
 	}
 	return nil
@@ -388,23 +518,12 @@ func mapActivateCoreAgentError(nodeName, targetCore string, err error) error {
 
 func (s *ClusterSyncer) persistCoreSwitchLocked(
 	ctx context.Context,
-	node store.Node,
+	updated store.Node,
 	prevCore string,
 	targetCore string,
 	actResp *proto.ActivateCoreResponse,
 ) (*CoreSwitchResult, error) {
 	now := s.now().UTC()
-	updated := node
-	updated.CoreType = targetCore
-	updated.CoreConfigJSON = "{}"
-	updated.ConfigMode = core.ConfigModeManaged
-	updated.ConfigTemplateEnc = ""
-	updated.CoreRunning = serviceActiveForCore(actResp.InstalledCores, targetCore)
-	updated.LastConfigHash = ""
-	updated.LastStructuralHash = ""
-	updated.LastError = ""
-	updated.LastSeenAt = &now
-
 	coreVer := strings.TrimSpace(actResp.CoreVersion)
 	coreRunning := serviceActiveForCore(actResp.InstalledCores, targetCore)
 	if targetCore == core.CoreTypeNone {
@@ -413,13 +532,7 @@ func (s *ClusterSyncer) persistCoreSwitchLocked(
 	}
 	installedJSON, hasInstalled := encodeInstalledCoresJSON(actResp.InstalledCores)
 
-	if err := s.store.UpdateNode(ctx, &updated); err != nil {
-		return nil, fmt.Errorf("sync: persist switched core for node %q: %w", node.Name, err)
-	}
-	if err := s.store.UpdateNodeAppliedStatus(ctx, node.ID, now, coreVer, "", "", ""); err != nil {
-		return nil, fmt.Errorf("sync: reset applied status for switched core on node %q: %w", node.Name, err)
-	}
-	if err := s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+	saved, err := s.store.PersistNodeCoreSwitch(ctx, &updated, store.NodeRuntimeStatus{
 		LastSeenAt:         now,
 		LastXrayVersion:    coreVer,
 		LastCoreVersion:    coreVer,
@@ -427,15 +540,11 @@ func (s *ClusterSyncer) persistCoreSwitchLocked(
 		InstalledCoresJSON: installedJSON,
 		HasInstalledCores:  hasInstalled,
 		CoreRunning:        coreRunning,
-	}); err != nil {
-		return nil, fmt.Errorf("sync: persist runtime status for switched core on node %q: %w", node.Name, err)
-	}
-	s.clearAppliedConfig(node.ID)
-
-	saved, err := s.store.GetNodeByID(ctx, node.ID)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("sync: reload node %q after core switch: %w", node.Name, err)
+		return nil, fmt.Errorf("sync: persist switched core for node %q: %w", updated.Name, err)
 	}
+	s.clearAppliedConfig(updated.ID)
 
 	s.emitNodeStatusFromModel(ctx, *saved, saved.CoreRunning, saved.LastSeenAt, saved.LastCoreVersion, "")
 

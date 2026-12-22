@@ -934,3 +934,211 @@ func TestValidateClusterSnapshotInTxFailsClosedOnDNSCacheMiss(t *testing.T) {
 	err = syncer.ValidateClusterSnapshotInTx(ctx, snap)
 	require.ErrorIs(t, err, ErrDNSCacheMiss)
 }
+
+func TestReconcileNodeDriftCurrentTickDetectionAndCrashedDriftedCorePush(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+
+	node := seedChainNode(t, st, box, "drift-tick-node", "127.0.0.1:29711", "198.51.100.151", "", "10.250.0.151", false)
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "drift-tick-chain",
+		EntryPort:  443,
+		EgressMode: topology.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID, TransitFamily: topology.TransitFamilyIPv4}},
+	}))
+
+	client := &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: orderedCoreFactory{clients: map[int64]AgentClient{node.ID: client}},
+		Clock:         func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	// Baseline: apply once so LastConfigHash, LastStructuralHash, and ObservedConfigHash all match target.
+	res, err := syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{node.ID}, res.AppliedNodes)
+	require.False(t, res.Pending.HasPending)
+	targetHash := client.configHash
+	require.NotEmpty(t, targetHash)
+
+	// 1. Out-of-band on-disk tamper while core is running: DB ObservedConfigHash still equals targetHash
+	//    before ReconcileDrift runs, so detection MUST happen on the current tick from fresh Health().
+	client.mu.Lock()
+	client.running = true
+	client.configHash = "on-disk-drifted-hash-aaa"
+	applyBefore := len(client.applyCoreCalls) + len(client.applyXrayCalls)
+	restartBefore := len(client.restartCoreReqs) + client.restartXrayCnt
+	client.mu.Unlock()
+
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+
+	client.mu.Lock()
+	assert.Equal(t, applyBefore, len(client.applyCoreCalls)+len(client.applyXrayCalls), "running drifted core must not be silently pushed")
+	assert.Equal(t, restartBefore, len(client.restartCoreReqs)+client.restartXrayCnt, "running drifted core must not be silently restarted")
+	client.mu.Unlock()
+
+	stored, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "on-disk-drifted-hash-aaa", stored.ObservedConfigHash)
+
+	pendingDrift, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.True(t, pendingDrift.HasPending)
+	require.Len(t, pendingDrift.Nodes, 1)
+	assert.Equal(t, PendingReasonObservedDrift, pendingDrift.Nodes[0].Reason)
+
+	// 2. Core crashes with ONLY on-disk drift (no unapplied CP spec edits): ReconcileDrift MUST push
+	//    the confirmed target config rather than restarting the tampered on-disk config.
+	client.mu.Lock()
+	client.running = false
+	client.configHash = "on-disk-drifted-hash-bbb"
+	applyBeforeCrash := len(client.applyCoreCalls) + len(client.applyXrayCalls)
+	restartBeforeCrash := len(client.restartCoreReqs) + client.restartXrayCnt
+	client.mu.Unlock()
+
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+
+	client.mu.Lock()
+	assert.Equal(t, applyBeforeCrash+1, len(client.applyCoreCalls)+len(client.applyXrayCalls), "crashed drifted core without pending CP edits must push confirmed target config")
+	assert.Equal(t, restartBeforeCrash, len(client.restartCoreReqs)+client.restartXrayCnt, "crashed drifted core without pending CP edits must not call RestartCore on drifted disk file")
+	assert.Equal(t, targetHash, client.configHash)
+	assert.True(t, client.running)
+	client.mu.Unlock()
+
+	pendingAfterRecover, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	assert.False(t, pendingAfterRecover.HasPending)
+
+	// 3. Structural CP edit + crashed core: hasUnappliedSpecEdits=true -> MUST NOT push unapplied edits;
+	//    must restart existing on-disk config and keep reason=config_changed.
+	stored, err = st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	stored.CoverTLSPort = 9448
+	require.NoError(t, st.UpdateNode(ctx, stored))
+
+	client.mu.Lock()
+	client.running = false
+	client.configHash = "on-disk-drifted-hash-ccc"
+	applyBeforeEditedCrash := len(client.applyCoreCalls) + len(client.applyXrayCalls)
+	restartBeforeEditedCrash := len(client.restartCoreReqs) + client.restartXrayCnt
+	client.mu.Unlock()
+
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+
+	client.mu.Lock()
+	assert.Equal(t, applyBeforeEditedCrash, len(client.applyCoreCalls)+len(client.applyXrayCalls), "crashed core with unapplied CP edits must never push unapplied edits")
+	assert.Equal(t, restartBeforeEditedCrash+1, len(client.restartCoreReqs)+client.restartXrayCnt, "crashed core with unapplied CP edits must recover stopped core via restart")
+	client.mu.Unlock()
+
+	pendingEdited, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.True(t, pendingEdited.HasPending)
+	require.Len(t, pendingEdited.Nodes, 1)
+	assert.Equal(t, PendingReasonConfigChanged, pendingEdited.Nodes[0].Reason)
+}
+
+func TestApplyPendingChangesExcludesNonPendingNodesFromFailedAndSkipped(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	exitNode := seedChainNode(t, st, box, "align-exit", "127.0.0.1:29721", "198.51.100.161", "", "10.250.0.161", false)
+	entryNode := seedChainNode(t, st, box, "align-entry", "127.0.0.1:29722", "198.51.100.162", "", "10.250.0.162", false)
+	soloNode := seedChainNode(t, st, box, "align-solo", "127.0.0.1:29723", "198.51.100.163", "", "10.250.0.163", false)
+
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "align-chain", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "align-solo-chain", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &soloNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+		},
+	}))
+
+	exitClient := &failingCoreAgent{fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}}
+	entryClient := &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}
+	soloClient := &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store: st,
+		Box:   box,
+		ClientFactory: orderedCoreFactory{clients: map[int64]AgentClient{
+			exitNode.ID:  exitClient,
+			entryNode.ID: entryClient,
+			soloNode.ID:  soloClient,
+		}},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	// 1. Apply all 3 nodes cleanly so none are pending.
+	initRes, err := syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	assert.Len(t, initRes.AppliedNodes, 3)
+
+	// 2. Edit ONLY exitNode.CoverTLSPort (entryNode and soloNode rendered configs do not change).
+	exitReloaded, err := st.GetNodeByID(ctx, exitNode.ID)
+	require.NoError(t, err)
+	exitReloaded.CoverTLSPort = 9449
+	require.NoError(t, st.UpdateNode(ctx, exitReloaded))
+
+	pendingBefore, err := syncer.PendingChanges(ctx)
+	require.NoError(t, err)
+	require.Len(t, pendingBefore.Nodes, 1)
+	assert.Equal(t, exitNode.ID, pendingBefore.Nodes[0].NodeID)
+
+	// 3. Fail exitNode apply: non-pending upstream entryNode and sibling soloNode MUST NOT
+	//    be reported in AppliedNodes, FailedNodes, or SkippedNodes.
+	exitClient.setApplyErr(errors.New("simulated exit apply failure"))
+
+	failRes, applyErr := syncer.ApplyPendingChanges(ctx)
+	require.Error(t, applyErr)
+	require.NotNil(t, failRes)
+	assert.Empty(t, failRes.AppliedNodes)
+	assert.Equal(t, []int64{exitNode.ID}, failRes.FailedNodes)
+	assert.Empty(t, failRes.SkippedNodes, "non-pending upstream entryNode must not leak into SkippedNodes")
+}
+
+type failingCoreAgent struct {
+	*fakeCoreAgentClient
+	errMu    sync.Mutex
+	applyErr error
+}
+
+func (f *failingCoreAgent) setApplyErr(err error) {
+	f.errMu.Lock()
+	f.applyErr = err
+	f.errMu.Unlock()
+}
+
+func (f *failingCoreAgent) ApplyCoreConfig(ctx context.Context, req *proto.ApplyCoreConfigRequest) (*proto.ApplyCoreConfigResponse, error) {
+	f.errMu.Lock()
+	err := f.applyErr
+	f.errMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return f.fakeCoreAgentClient.ApplyCoreConfig(ctx, req)
+}
+
+func (f *failingCoreAgent) ApplyConfig(ctx context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+	f.errMu.Lock()
+	err := f.applyErr
+	f.errMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return f.fakeCoreAgentClient.ApplyConfig(ctx, req)
+}

@@ -107,3 +107,31 @@ export const RussianLocale = meta.story({
     locale: 'ru',
   },
 });
+
+export const ObservedDrift = meta.story({
+  args: {
+    pending: {
+      has_pending: true,
+      pending_count: 2,
+      disruptive_count: 1,
+      nodes: [
+        {
+          node_id: 3,
+          node_name: 'exit-eu-01',
+          core_type: 'xray',
+          restart_mode: 'restart',
+          disruptive: true,
+          reason: 'observed_drift',
+        },
+        {
+          node_id: 1,
+          node_name: 'entry-ha-03',
+          core_type: 'haproxy',
+          restart_mode: 'reload_graceful',
+          disruptive: false,
+          reason: 'observed_drift',
+        },
+      ],
+    },
+  },
+});

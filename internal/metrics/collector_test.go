@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -332,11 +331,21 @@ func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {
 	require.NoError(t, samples.InsertSample(context.Background(), Sample{NodeID: 1, Timestamp: now.Add(-15 * 24 * time.Hour).Unix()}))
 	require.NoError(t, samples.InsertSample(context.Background(), Sample{NodeID: 1, Timestamp: now.Add(-24 * time.Hour).Unix()}))
 
-	var polls atomic.Int32
+	var (
+		polls         atomic.Int32
+		activeFetches atomic.Int32
+		pollDoneCh    = make(chan int32, 8)
+	)
 	fetcher := &fakeFetcher{
 		nodes: []NodeTarget{{ID: 1, Name: "node-1", Enabled: true}},
 		fetchFn: func(_ context.Context, node NodeTarget) (NodeSnapshot, error) {
-			polls.Add(1)
+			activeFetches.Add(1)
+			defer activeFetches.Add(-1)
+			n := polls.Add(1)
+			select {
+			case pollDoneCh <- n:
+			default:
+			}
 			return NodeSnapshot{NodeID: node.ID, NodeName: node.Name, Timestamp: getNow().Unix(), Reachable: true, XrayUp: true}, nil
 		},
 	}
@@ -365,29 +374,39 @@ func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {
 	assert.Equal(t, int64(1), deleted)
 	assert.Len(t, samples.Samples(), 1)
 
-	beforeGoroutines := runtime.NumGoroutine()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
+	var runWG sync.WaitGroup
+	runWG.Add(1)
 	go func() {
+		defer runWG.Done()
 		done <- col.Run(ctx)
 	}()
 
-	// Wait for initial cycle.
-	deadline := time.Now().Add(2 * time.Second)
-	for polls.Load() < 1 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
+	// Wait for initial cycle (fetch + initial retention prune) before advancing clock.
+	select {
+	case n := <-pollDoneCh:
+		require.GreaterOrEqual(t, n, int32(1))
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "initial poll did not run")
 	}
-	require.GreaterOrEqual(t, polls.Load(), int32(1), "initial poll did not run")
+	require.Eventually(t, func() bool {
+		return len(samples.PrunedCutoffs()) >= 2
+	}, 2*time.Second, 5*time.Millisecond, "initial Run retention prune did not complete")
 
 	// Trigger a second tick after advancing clock by 2 hours to also trigger periodic retention prune.
 	advance(2 * time.Hour)
 	tickCh <- getNow()
 
-	deadline = time.Now().Add(2 * time.Second)
-	for polls.Load() < 2 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
+	select {
+	case n := <-pollDoneCh:
+		require.GreaterOrEqual(t, n, int32(2))
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "second poll did not run")
 	}
-	require.GreaterOrEqual(t, polls.Load(), int32(2), "second poll did not run")
+	require.Eventually(t, func() bool {
+		return len(samples.PrunedCutoffs()) >= 3
+	}, 2*time.Second, 5*time.Millisecond, "post-2h periodic retention prune did not complete")
 
 	cancel()
 	select {
@@ -396,6 +415,7 @@ func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		require.FailNow(t, "Run did not stop on context cancel")
 	}
+	runWG.Wait()
 
 	select {
 	case <-stopped:
@@ -403,12 +423,14 @@ func TestCollectorPruneRetentionAndRunShutdown(t *testing.T) {
 		require.FailNow(t, "ticker stop function was not invoked")
 	}
 
+	// Confirm zero active fetch workers remain and closing tickCh triggers no further polls.
+	assert.Zero(t, activeFetches.Load(), "all fetch workers must exit before Run returns")
+	pollsAtExit := polls.Load()
+	close(tickCh)
+	assert.Equal(t, pollsAtExit, polls.Load(), "closed ticker must not trigger additional polls after Run exits")
+
 	// At least 3 prune calls: explicit test call + initial Run cycle + post-2h tick.
 	assert.GreaterOrEqual(t, len(samples.PrunedCutoffs()), 3)
-
-	// Allow runtime scheduler to settle and confirm no leaked worker goroutines.
-	time.Sleep(20 * time.Millisecond)
-	assert.LessOrEqual(t, runtime.NumGoroutine(), beforeGoroutines+2, "possible goroutine leak")
 }
 
 func TestCollectorCollectOnceFlushesPartialTrafficOnShutdownCancel(t *testing.T) {

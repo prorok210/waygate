@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -482,6 +483,17 @@ func (s *Server) handleSyncMirrors(w http.ResponseWriter, r *http.Request) {
 	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
+	}
+	if rawEpoch := strings.TrimSpace(r.Header.Get(proto.HeaderMirrorCacheEpoch)); rawEpoch != "" {
+		epoch, perr := strconv.ParseUint(rawEpoch, 10, 64)
+		if perr != nil {
+			proto.WriteError(w, http.StatusBadRequest, "invalid_mirror_config", "invalid mirror cache epoch header")
+			return
+		}
+		req.CacheEpoch = epoch
+	}
+	if rawFlush := strings.TrimSpace(r.Header.Get(proto.HeaderMirrorCacheFlush)); rawFlush == "1" || strings.EqualFold(rawFlush, "true") {
+		req.FlushCache = true
 	}
 	statuses, err := s.mirrorServer.ApplyWithConfig(r.Context(), req)
 	if err != nil {

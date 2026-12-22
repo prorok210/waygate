@@ -286,11 +286,11 @@ func (s *Server) handlePatchSubscription(w http.ResponseWriter, r *http.Request,
 
 	auditMeta := subscriptionAuditMeta(updated)
 	auditMeta["reset_traffic"] = req.ResetTraffic
+	if !isEffectiveActiveSubscription(updated) || bindingsChanged {
+		s.invalidateMirrorTokenCache(updated.SubToken)
+	}
 	if subscriptionPatchAffectsLiveSync(prev, updated) || (bindingsChanged && isEffectiveActiveSubscription(updated)) {
 		s.maybeSyncUsersLive(w, r, "subscription.update", updated.ID, auditMeta)
-	}
-	if !isEffectiveActiveSubscription(updated) || (isEffectiveActiveSubscription(&prev) && !isEffectiveActiveSubscription(updated)) {
-		s.invalidateMirrorTokenCache(updated.SubToken)
 	}
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.update", "subscription", strconv.FormatInt(updated.ID, 10), auditMeta)
 	writeJSON(w, http.StatusOK, dto)
@@ -402,10 +402,10 @@ func (s *Server) handleDeleteSubscription(w http.ResponseWriter, r *http.Request
 		"user_id":    existing.UserID,
 		"xray_email": existing.XrayEmail,
 	}
+	s.invalidateMirrorTokenCache(existing.SubToken)
 	if isEffectiveActiveSubscription(existing) {
 		s.maybeSyncUsersLive(w, r, "subscription.delete", id, auditMeta)
 	}
-	s.invalidateMirrorTokenCache(existing.SubToken)
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "subscription.delete", "subscription", strconv.FormatInt(id, 10), auditMeta)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
@@ -460,10 +460,10 @@ func (s *Server) routeSubscriptionRotateToken(w http.ResponseWriter, r *http.Req
 		"xray_email":         subRec.XrayEmail,
 		"rotate_credentials": rotateCredentials,
 	}
+	s.invalidateMirrorTokenCache(oldToken)
 	if rotateCredentials && isEffectiveActiveSubscription(subRec) {
 		s.maybeSyncUsersLive(w, r, "subscription.rotate_token", id, auditMeta)
 	}
-	s.invalidateMirrorTokenCache(oldToken)
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.rotate_token", "subscription", strconv.FormatInt(id, 10), auditMeta)
 	writeJSON(w, http.StatusOK, dto)
 }

@@ -42,8 +42,16 @@ func buildNodeSubscriptionPreviews(prep *preparedCandidate) *NodeSubscriptionPre
 		Fingerprint:   state.Fingerprint,
 		SpiderX:       state.SpiderX,
 	}
-	xrayEps := topology.BuildSubscriptionEndpointsFromChains(previewNodes, matchingChains, bindings, xrayOpts)
-	subEps := buildSubEndpointsFromXray(xrayEps, matchingChains, previewNodes, xrayOpts)
+	compiled, ok := topology.CompileSubscriptionTopology(previewNodes, matchingChains, xrayOpts)
+	if !ok {
+		return &NodeSubscriptionPreviews{
+			EndpointsCount:    0,
+			Synthetic:         synthetic,
+			SyntheticInbounds: syntheticInbounds,
+		}
+	}
+	xrayEps := compiled.BuildEndpoints(bindings)
+	subEps := buildSubEndpointsFromCompiled(xrayEps, compiled, xrayOpts)
 	if len(subEps) == 0 {
 		return &NodeSubscriptionPreviews{
 			EndpointsCount:    0,

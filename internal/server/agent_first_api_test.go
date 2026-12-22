@@ -276,3 +276,83 @@ func TestPatchCoreTypeWithoutNodeControllerPreservesOfflineUnitTests(t *testing.
 	sw503 := env.doReq(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(dto.ID, 10)+"/core/switch", map[string]any{"core_type": "xray"}, sess)
 	require.Equal(t, http.StatusServiceUnavailable, sw503.Code)
 }
+
+func TestPatchNodeCoreSwitchPrevalidationAndRollbackOnUpdateFailure(t *testing.T) {
+	nc := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	other := &store.Node{
+		Name:      "peer-existing",
+		AgentAddr: "10.250.0.61:9223",
+		CoreType:  core.CoreTypeNone,
+		Enabled:   true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, other))
+
+	mainNode := &store.Node{
+		Name:      "patch-rollback-node",
+		AgentAddr: "10.250.0.62:9223",
+		CoreType:  core.CoreTypeNone,
+		Enabled:   true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, mainNode))
+	nodeIDStr := strconv.FormatInt(mainNode.ID, 10)
+
+	// 1. Pre-checks reject duplicate name and invalid dns_provider_id BEFORE touching SwitchNodeCore!
+	dupRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+nodeIDStr, map[string]any{
+		"name":      other.Name,
+		"core_type": "haproxy",
+	}, sess)
+	require.Equal(t, http.StatusConflict, dupRec.Code, dupRec.Body.String())
+
+	badDNSRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+nodeIDStr, map[string]any{
+		"dns_provider_id": 99999,
+		"core_type":       "haproxy",
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, badDNSRec.Code, badDNSRec.Body.String())
+
+	// 2. If UpdateNode fails AFTER fallback SwitchNodeCore(haproxy) succeeds (simulated via a
+	//    concurrent conflicting node inserted during the switch RPC), handlePatchNode MUST
+	//    roll back the live agent via SwitchNodeCore(none) and preserve DB state.
+	switchedHA := *mainNode
+	switchedHA.CoreType = core.CoreTypeHAProxy
+	nc.EXPECT().SwitchNodeCore(mock.Anything, mainNode.ID, core.CoreTypeHAProxy).RunAndReturn(
+		func(rctx context.Context, _ int64, _ string) (*clustersync.CoreSwitchResult, error) {
+			require.NoError(t, env.st.CreateNode(rctx, &store.Node{
+				Name:      "raced-patch-name",
+				AgentAddr: "10.250.0.69:9223",
+				CoreType:  core.CoreTypeNone,
+				Enabled:   true,
+			}))
+			return &clustersync.CoreSwitchResult{
+				Node:             &switchedHA,
+				NodeID:           mainNode.ID,
+				PreviousCoreType: core.CoreTypeNone,
+				CoreType:         core.CoreTypeHAProxy,
+				Active:           true,
+			}, nil
+		},
+	).Once()
+	nc.EXPECT().SwitchNodeCore(mock.Anything, mainNode.ID, core.CoreTypeNone).Return(&clustersync.CoreSwitchResult{
+		Node:             mainNode,
+		NodeID:           mainNode.ID,
+		PreviousCoreType: core.CoreTypeHAProxy,
+		CoreType:         core.CoreTypeNone,
+		Active:           true,
+	}, nil).Once()
+
+	racedRec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+nodeIDStr, map[string]any{
+		"name":      "raced-patch-name",
+		"core_type": "haproxy",
+	}, sess)
+	require.Equal(t, http.StatusConflict, racedRec.Code, racedRec.Body.String())
+
+	reloaded, err := env.st.GetNodeByID(ctx, mainNode.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "patch-rollback-node", reloaded.Name)
+	assert.Equal(t, core.CoreTypeNone, reloaded.CoreType)
+}

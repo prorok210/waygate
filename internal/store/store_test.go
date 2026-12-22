@@ -2768,6 +2768,80 @@ func (s *StoreSuite) TestUpdateNodePreservesConcurrentAgentRuntimeTelemetry() {
 	s.Equal("transient probe timeout", got.LastError)
 }
 
+func (s *StoreSuite) TestPersistNodeCoreSwitchAtomicCommitAndRollback() {
+	other := &Node{
+		Name:      "switch-tx-peer",
+		AgentAddr: "10.250.0.91:9223",
+		CoreType:  "none",
+		Enabled:   true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, other))
+
+	node := &Node{
+		Name:      "switch-tx-main",
+		AgentAddr: "10.250.0.92:9223",
+		CoreType:  "xray",
+		Enabled:   true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, node))
+
+	seenBefore := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	s.Require().NoError(s.store.UpdateNodeAppliedStatus(s.ctx, node.ID, seenBefore, "25.5.0", "hash-before", "struct-before", "old-err"))
+	s.Require().NoError(s.store.UpdateNodeAgentRuntimeStatus(s.ctx, node.ID, NodeRuntimeStatus{
+		LastSeenAt:         seenBefore,
+		LastCoreVersion:    "25.5.0",
+		ObservedConfigHash: "obs-before",
+		CoreRunning:        true,
+	}))
+
+	// 1. Constraint violation (duplicate name) rolls back ALL columns inside the single transaction.
+	bad := *node
+	bad.Name = other.Name
+	bad.CoreType = "haproxy"
+	bad.CoreConfigJSON = "{}"
+	bad.ConfigMode = "managed"
+	_, err := s.store.PersistNodeCoreSwitch(s.ctx, &bad, NodeRuntimeStatus{
+		LastSeenAt:         seenBefore.Add(time.Minute),
+		LastCoreVersion:    "3.0.9",
+		ObservedConfigHash: "",
+		CoreRunning:        false,
+	})
+	s.Require().ErrorIs(err, ErrConflict)
+
+	afterFail, err := s.store.GetNodeByID(s.ctx, node.ID)
+	s.Require().NoError(err)
+	s.Equal("switch-tx-main", afterFail.Name)
+	s.Equal("xray", afterFail.CoreType)
+	s.Equal("hash-before", afterFail.LastConfigHash)
+	s.Equal("struct-before", afterFail.LastStructuralHash)
+	s.Equal("obs-before", afterFail.ObservedConfigHash)
+	s.Equal("old-err", afterFail.LastError)
+	s.True(afterFail.CoreRunning)
+
+	// 2. Valid PersistNodeCoreSwitch commits spec, clears applied hashes, and persists runtime status atomically.
+	okNode := *node
+	okNode.CoreType = "haproxy"
+	okNode.CoreConfigJSON = "{}"
+	okNode.ConfigMode = "managed"
+	seenAfter := seenBefore.Add(2 * time.Minute)
+	persisted, err := s.store.PersistNodeCoreSwitch(s.ctx, &okNode, NodeRuntimeStatus{
+		LastSeenAt:         seenAfter,
+		LastCoreVersion:    "3.0.9",
+		ObservedConfigHash: "",
+		InstalledCoresJSON: `[{"type":"haproxy","available":true,"version":"3.0.9"}]`,
+		HasInstalledCores:  true,
+		CoreRunning:        false,
+	})
+	s.Require().NoError(err)
+	s.Equal("haproxy", persisted.CoreType)
+	s.Empty(persisted.LastConfigHash)
+	s.Empty(persisted.LastStructuralHash)
+	s.Empty(persisted.ObservedConfigHash)
+	s.Empty(persisted.LastError)
+	s.Equal("3.0.9", persisted.LastCoreVersion)
+	s.False(persisted.CoreRunning)
+}
+
 func TestMapDBErrorAndSchemaVersionGuards(t *testing.T) {
 	t.Parallel()
 

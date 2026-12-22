@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -19,9 +20,6 @@ func TopologicalNodeOrder(nodes []topology.NodeConfig, chains []topology.ChainCo
 // CompileOptions configures optional extensions for CompileClusterWithOptions.
 type CompileOptions struct {
 	RequireGateways bool
-	// RawModeNodeIDs optionally marks nodes whose stored config_mode is "raw"
-	// even when their template payload was intentionally left undecrypted.
-	RawModeNodeIDs map[int64]bool
 }
 
 // CompileCluster validates cluster nodes through the registered CoreDrivers and compiles
@@ -62,13 +60,12 @@ func CompileClusterWithOptions(reg *Registry, state topology.ClusterState, opts 
 	compiled, err := topology.CompileClusterWithOptions(state, topology.CompileOptions{
 		RequireGatewayConfig: opts.RequireGateways,
 		ResolveCapabilities:  resolveCaps,
-		RawModeNodeIDs:       opts.RawModeNodeIDs,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	if err := validateDriverL4Edges(nodesByID, driversByNodeID, compiled.HAProxyEdgesByNodeID, opts.RawModeNodeIDs); err != nil {
+	if err := validateDriverL4Edges(nodesByID, driversByNodeID, compiled.HAProxyEdgesByNodeID); err != nil {
 		return nil, err
 	}
 
@@ -95,7 +92,16 @@ func validateRegisteredNodes(reg *Registry, nodes []topology.NodeConfig) (map[in
 			return nil, nil, fmt.Errorf("core: node %q: %w", raw.Name, err)
 		}
 		if raw.Enabled {
-			if err := drv.ValidateNode(nc); err != nil {
+			valCtx := nc
+			if (valCtx.EffectiveConfigMode() == ConfigModeRaw || valCtx.EffectiveConfigMode() == ConfigModeTemplate) &&
+				strings.TrimSpace(valCtx.EffectiveConfigTemplate()) == "" {
+				// Template/raw payload was intentionally left undecrypted for graph-only compilation
+				// or single-node secret isolation; validate structural node metadata while keeping
+				// nc.ConfigMode intact for raw-mode graph and L4 edge semantics.
+				valCtx.ConfigMode = ConfigModeManaged
+				valCtx.Node.ConfigMode = ConfigModeManaged
+			}
+			if err := drv.ValidateNode(valCtx); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -109,7 +115,6 @@ func validateDriverL4Edges(
 	nodesByID map[int64]NodeContext,
 	driversByNodeID map[int64]CoreDriver,
 	edgesByNode map[int64][]HAProxyEdge,
-	rawModeNodeIDs map[int64]bool,
 ) error {
 	nodeIDs := make([]int64, 0, len(edgesByNode))
 	for id := range edgesByNode {
@@ -119,7 +124,7 @@ func validateDriverL4Edges(
 
 	for _, nodeID := range nodeIDs {
 		nc := nodesByID[nodeID]
-		if nc.EffectiveConfigMode() == ConfigModeRaw || rawModeNodeIDs[nodeID] {
+		if nc.EffectiveConfigMode() == ConfigModeRaw {
 			continue
 		}
 		if validator, ok := driversByNodeID[nodeID].(L4EdgeValidator); ok {

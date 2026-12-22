@@ -80,8 +80,10 @@ func TestBuildSubEndpointsFromXray_SingboxMultiprotocol(t *testing.T) {
 		{XrayEmail: "u1@waygate.local", SubToken: "tok1", ChainID: 2, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
 	}
 
-	xrayEps := topology.BuildSubscriptionEndpointsFromChains(nodeConfigs, chainConfigs, bindings, topology.SubscriptionOptions{})
-	subEps := buildSubEndpointsFromXray(xrayEps, chainConfigs, nodeConfigs, topology.SubscriptionOptions{})
+	compiled, ok := topology.CompileSubscriptionTopology(nodeConfigs, chainConfigs, topology.SubscriptionOptions{})
+	require.True(t, ok)
+	xrayEps := compiled.BuildEndpoints(bindings)
+	subEps := buildSubEndpointsFromCompiled(xrayEps, compiled, topology.SubscriptionOptions{})
 	require.Len(t, subEps, 2)
 
 	assert.Equal(t, sub.ProtocolHysteria2, subEps[0].Protocol)

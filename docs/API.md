@@ -65,7 +65,7 @@ curl -fsS --max-time 3 -X POST "https://waygate.example.com/api/v1/alerts/webhoo
 | `POST /agent/v1/core/install` | Start async `xray`/`singbox` download & verified install (`202 Accepted`, `409` on conflict) |
 | `POST /agent/v1/core/install/upload` | Streaming mTLS upload (`<= 64 MiB`, `X-Waygate-Core-*` headers) for `proxy_via_cp` installs |
 | `GET /agent/v1/core/install/status` | Poll async core installation state (`idle`..`succeeded`/`rolled_back`/`failed`) and progress |
-| `PUT /agent/v1/mirrors/sync` | Reconcile enabled HTTPS subscription mirror listeners and certs on the agent |
+| `PUT /agent/v1/mirrors/sync` | Reconcile enabled HTTPS subscription mirror listeners and certs on the agent (optional `X-Waygate-Mirror-Cache-Epoch` / `X-Waygate-Mirror-Cache-Flush` headers flush stale mirror cache on reconnect or epoch advance) |
 | `POST /agent/v1/mirrors/acme-challenge` | Install (`set`) or remove (`clear`) an ephemeral in-memory TLS-ALPN-01 challenge cert |
 | `POST /agent/v1/mirrors/cache/invalidate` | Evict cached stale subscription snapshots for one SHA-256 `token_hash` |
 | `POST /agent/v1/tls-certs/sync` | Persist/prune node-scoped managed ACME TLS cert bundles (`tls-certs/`); legacy alias: `POST /v1/tls-certs/sync` |
