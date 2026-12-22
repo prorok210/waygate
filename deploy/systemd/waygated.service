@@ -7,6 +7,7 @@
 #              /etc/waygate/waygated.json (0640 root:waygate or 0600 waygate:waygate)
 #   - Secrets: /etc/waygate/database.url (strictly 0600 waygate:waygate; PostgreSQL DSN)
 #              /etc/waygate/telegram.token (strictly 0600 waygate:waygate when Telegram is enabled)
+#              /etc/waygate/security-webhook.secret (strictly 0600 waygate:waygate when security_webhook is enabled)
 #   - State:   /var/lib/waygate (0700 waygate:waygate; stores master.key and PKI)
 #
 # SIGHUP (ExecReload) triggers a hot-reload of mTLS PKI certificates without dropping listeners.

@@ -1,5 +1,9 @@
 # Security Policy
 
+## Supported Versions
+
+Security fixes are released for the latest minor version on `main`. Maintainers aim to acknowledge private reports within 72 hours.
+
 ## Reporting a Vulnerability
 
 **Do not report security vulnerabilities via public GitHub Issues or Pull Requests.**
