@@ -72,7 +72,7 @@ export function NotificationsDrawer({
   muteError,
   onDismissMuteError,
 }: NotificationsDrawerProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const statusLabel = useStatusLabel();
   const { pathname } = useLocation();
   const [tab, setTab] = useState<NotificationsTab>('all');
@@ -160,7 +160,7 @@ export function NotificationsDrawer({
                   </span>
                 </div>
                 <span className="type-mono-sm shrink-0 text-fg-muted">
-                  {formatRelativeTime(alert.fired_at)}
+                  {formatRelativeTime(alert.fired_at, undefined, lang)}
                 </span>
               </div>
 
@@ -228,7 +228,7 @@ export function NotificationsDrawer({
                 </span>
               </div>
               <span className="type-mono-sm shrink-0 text-fg-muted">
-                {formatRelativeTime(rot.updated_at)}
+                {formatRelativeTime(rot.updated_at, undefined, lang)}
               </span>
             </div>
 

@@ -3,7 +3,6 @@ import { arrayMove } from '@dnd-kit/sortable';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { ChainDTO, ChainEgressMode, ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
-import { parseStrictPort } from '@/common/parsePort';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
@@ -20,6 +19,8 @@ import {
 } from '../model/chainDraft';
 import { resolveChainEntryPort } from '../model/chainEntryPort';
 import { buildCatalogInsertedHop, validateCatalogInsert } from '../model/dragHelpers';
+import { formatLocalizedChainIssue } from '../model/graphSummary';
+import { formatEntryPortInput, parseChainEntryPortInput } from '../model/metadataValidation';
 import {
   analyzeChainDraft,
   createEmptyDraft,
@@ -50,10 +51,6 @@ export interface UseChainBuilderParams {
   initialChain: ChainDTO | null;
   onSuccess?: (saved: ChainDTO) => void;
   onClusterMutated?: () => void;
-}
-
-function formatEntryPortInput(port: number): string {
-  return port > 0 ? String(port) : '';
 }
 
 function applyHopsTransition(
@@ -103,11 +100,6 @@ function applyHopsTransition(
     entryPortCleared,
     autoSelected,
   };
-}
-
-function parseChainEntryPortInput(raw: string): { value: number | null; error: string | null } {
-  if (raw.trim() === '') return { value: 0, error: null };
-  return parseStrictPort(raw, { label: 'Entry port', allowZero: true });
 }
 
 export function useChainBuilder({
@@ -410,7 +402,12 @@ export function useChainBuilder({
   );
 
   const entryPortCheck = parseChainEntryPortInput(entryPortInput);
-  const rawNameError = analysis.issues.find((i) => i.field === 'name')?.message;
+  const fieldErr = (field: string) =>
+    formatLocalizedChainIssue(
+      analysis.issues.find((i) => i.field === field),
+      t,
+    );
+  const rawNameError = fieldErr('name');
   const nameError = nameTouched || Boolean(submitError) || draft.name.length > 0 ? rawNameError : undefined;
 
   return {
@@ -430,10 +427,10 @@ export function useChainBuilder({
       saveMutation.mutate(latestDraftRef.current);
     },
     nameError,
-    labelError: analysis.issues.find((i) => i.field === 'label')?.message,
-    portError: entryPortCheck.error ?? analysis.issues.find((i) => i.field === 'entryPort')?.message,
-    inboundError: analysis.issues.find((i) => i.field === 'clientInboundTag')?.message,
-    gatewayError: analysis.issues.find((i) => i.field === 'gatewayId')?.message,
+    labelError: fieldErr('label'),
+    portError: entryPortCheck.error ?? fieldErr('entryPort'),
+    inboundError: fieldErr('clientInboundTag'),
+    gatewayError: fieldErr('gatewayId'),
     dnd,
     handleEgressModeChange,
     handleEntryPortChange,

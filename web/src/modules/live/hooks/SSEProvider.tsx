@@ -10,6 +10,7 @@ import type {
   SSEEventType,
   SSEMetricTickEvent,
   SSENodeStatusEvent,
+  SSENodeTLSCertsUpdatedEvent,
 } from '@/api/types';
 import { SSEContext, type SSEContextValue } from './sseContext';
 
@@ -124,6 +125,13 @@ export function SSEProvider({
           } else if (eventType === 'mirrors.updated') {
             void queryClient.invalidateQueries({ queryKey: ['mirrors'] });
             void queryClient.invalidateQueries({ queryKey: ['subscriptions'] });
+          } else if (eventType === 'node_tls_certs.updated') {
+            const ev = payload as Partial<SSENodeTLSCertsUpdatedEvent> | null | undefined;
+            if (typeof ev?.node_id === 'number' && Number.isInteger(ev.node_id) && ev.node_id > 0) {
+              void queryClient.invalidateQueries({ queryKey: ['nodes', 'tlsCerts', ev.node_id] });
+            } else {
+              void queryClient.invalidateQueries({ queryKey: ['nodes', 'tlsCerts'] });
+            }
           } else if (eventType === 'cluster_pending') {
             void queryClient.invalidateQueries({ queryKey: ['cluster', 'pending'] });
           }
@@ -138,6 +146,7 @@ export function SSEProvider({
           void queryClient.invalidateQueries({ queryKey: ['nodes', 'list'] });
           void queryClient.invalidateQueries({ queryKey: ['alerts', 'events'] });
           void queryClient.invalidateQueries({ queryKey: ['mirrors'] });
+          void queryClient.invalidateQueries({ queryKey: ['nodes', 'tlsCerts'] });
           void queryClient.invalidateQueries({ queryKey: ['cluster', 'pending'] });
         },
         onUnauthorized,

@@ -43,7 +43,7 @@ describe('Mirrors UI flows (MSW)', () => {
     server.close();
   });
 
-  it('deploys via bound zone + auto-generated Mirror Subdomain, edits on row click, and exposes direct Check/Disable/Delete actions without 3-dots or table Renew TLS', async () => {
+  it('deploys via bound zone + auto-generated Mirror Subdomain, edits on row click, and exposes primary Check plus overflow Edit/Disable/Delete actions without table Renew TLS', async () => {
     const user = userEvent.setup({ delay: null });
     renderWithProviders(<MirrorsSettingsTab nodes={MIXED_NODES} />, {
       route: '/',
@@ -57,9 +57,9 @@ describe('Mirrors UI flows (MSW)', () => {
     const table = await screen.findByRole('table');
     expect(within(table).getByText('https://sub-fi.example.com')).toBeInTheDocument();
     expect(within(table).getByText('https://backup-fi.example.com')).toBeInTheDocument();
-    // No Renew TLS button or 3-dots menu on table rows
+    // No Renew TLS button on table rows; secondary actions live in the row overflow menu
     expect(within(table).queryByRole('button', { name: /Renew TLS/i })).not.toBeInTheDocument();
-    expect(within(table).queryByRole('button', { name: /Mirror actions for/i })).not.toBeInTheDocument();
+    expect(within(table).getAllByRole('button', { name: /Mirror actions for/i })).toHaveLength(3);
 
     // Filter by domain
     const searchInput = screen.getByPlaceholderText('Filter by domain or node…');
@@ -117,11 +117,17 @@ describe('Mirrors UI flows (MSW)', () => {
     await user.click(screen.getByTestId('mirror-submit-button'));
     expect(await within(table).findByText('https://sub-fi-v2.example.com')).toBeInTheDocument();
 
-    // Toggle disabled + delete created Auto-DNS mirror directly via inline buttons
-    await user.click(within(table).getByRole('button', { name: 'Disable cedar-edge.example.com' }));
+    // Toggle disabled + delete created Auto-DNS mirror via row overflow menu
+    await user.click(
+      within(table).getByRole('button', { name: 'Mirror actions for cedar-edge.example.com' }),
+    );
+    await user.click(await screen.findByRole('menuitem', { name: 'Disable cedar-edge.example.com' }));
     expect(await screen.findByText('Mirror disabled')).toBeInTheDocument();
 
-    await user.click(within(table).getByRole('button', { name: 'Delete cedar-edge.example.com' }));
+    await user.click(
+      within(table).getByRole('button', { name: 'Mirror actions for cedar-edge.example.com' }),
+    );
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete cedar-edge.example.com' }));
     const confirmDialog = await screen.findByRole('alertdialog');
     expect(within(confirmDialog).getByTestId('mirror-delete-cleanup-dns')).toBeChecked();
     await user.click(within(confirmDialog).getByRole('button', { name: 'Delete Mirror' }));
@@ -227,6 +233,86 @@ describe('Mirrors UI flows (MSW)', () => {
     const preflightPanel = await screen.findByTestId('mirror-preflight-result');
     expect(preflightPanel).toHaveTextContent(/occupied by Xray/i);
     expect(screen.queryByTestId('mirror-preflight-cap-dropin')).not.toBeInTheDocument();
+
+    // Blocking preflight error disables primary submit button until resolved
+    const submitBtn = screen.getByTestId('mirror-submit-button');
+    expect(submitBtn).toBeDisabled();
+
+    await user.clear(portInput);
+    await user.type(portInput, '8443');
+    await waitFor(() => {
+      expect(submitBtn).toBeEnabled();
+    });
+  });
+
+  it('blocks Deploy Mirror submit when preflight reports a domain conflict and unlocks after regenerating subdomain', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<MirrorsSettingsTab nodes={MIXED_NODES} />, {
+      route: '/',
+      routes: [{ path: '/settings', element: <div>Settings</div> }],
+    });
+
+    await screen.findByRole('table');
+    await user.click(screen.getByTestId('add-mirror-button'));
+    const subInput = (await screen.findByLabelText(/Mirror Subdomain/i)) as HTMLInputElement;
+
+    // Type an existing mirror subdomain ('sub-fi' -> 'sub-fi.example.com') to trigger domain conflict preflight
+    await user.clear(subInput);
+    await user.type(subInput, 'sub-fi');
+
+    const preflightPanel = await screen.findByTestId('mirror-preflight-result');
+    expect(preflightPanel).toHaveTextContent(/already/i);
+    expect(screen.getByTestId('mirror-submit-button')).toBeDisabled();
+
+    await user.click(screen.getByTestId('mirror-regenerate-subdomain'));
+    await waitFor(() => {
+      expect(screen.getByTestId('mirror-submit-button')).toBeEnabled();
+    });
+  });
+
+  it('unlocks Deploy Mirror submit when editing cert_pem or key_pem after a custom-PEM preflight error', async () => {
+    const user = userEvent.setup({ delay: null });
+    server.use(
+      http.post('/api/v1/mirrors/preflight', async ({ request }) => {
+        const body = (await request.json()) as { tls_mode?: string; cert_pem?: string };
+        if (body.tls_mode === 'custom_pem' && !body.cert_pem?.includes('VALID-CERT')) {
+          return HttpResponse.json({
+            ok: false,
+            node_core_type: 'xray',
+            tunnel_connected: true,
+            errors: ['invalid TLS certificate PEM'],
+            warnings: [],
+            hints: [],
+          });
+        }
+        return HttpResponse.json({
+          ok: true,
+          node_core_type: 'xray',
+          tunnel_connected: true,
+          errors: [],
+          warnings: [],
+          hints: [],
+        });
+      }),
+    );
+
+    renderWithProviders(<MirrorsSettingsTab nodes={MIXED_NODES} />, {
+      route: '/',
+      routes: [{ path: '/settings', element: <div>Settings</div> }],
+    });
+
+    await screen.findByRole('table');
+    await user.click(screen.getByTestId('add-mirror-button'));
+    await screen.findByTestId('mirror-domain-zone-mode');
+
+    await selectRadixOption(user, screen.getByLabelText(/TLS Mode/i), 'custom_pem');
+    const preflightPanel = await screen.findByTestId('mirror-preflight-result');
+    expect(preflightPanel).toHaveTextContent(/invalid TLS certificate PEM/i);
+    expect(screen.getByTestId('mirror-submit-button')).toBeDisabled();
+
+    // Editing cert_pem clears the stale blocking preflight result and re-enables submit.
+    await user.type(screen.getByLabelText(/Certificate PEM/i), 'VALID-CERT');
+    expect(screen.getByTestId('mirror-submit-button')).toBeEnabled();
   });
 
   it('binds Cloudflare zones in Settings → Mirrors and saves directly with Save Mirror Settings (auto-closing picker)', async () => {

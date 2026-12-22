@@ -1,15 +1,16 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DataTable, TelemetryChart } from '@/common/ui';
+import { DataTable } from '@/common/ui';
+import { TelemetryChart } from '@/common/ui/TelemetryChart';
 import {
   I18nProvider,
   LANG_STORAGE_KEY,
   LangSwitcher,
   applyLang,
   detectInitialLang,
-  en,
-  ru,
+  formatPlural,
+  loadLocale,
   translate,
   useDataTableLabels,
   useI18n,
@@ -18,6 +19,8 @@ import {
   useTelemetryChartLabels,
   type I18nKey,
 } from '@/i18n';
+import { en } from '@/i18n/locales/en';
+import { ru } from '@/i18n/locales/ru';
 import { renderWithProviders } from '@/test/testUtils';
 
 function collectLeafKeys(obj: Record<string, unknown>, prefix = ''): string[] {
@@ -63,6 +66,13 @@ describe('i18n', () => {
     }
   });
 
+  it('loads locale dictionaries dynamically on demand', async () => {
+    const loadedEn = await loadLocale('en');
+    const loadedRu = await loadLocale('ru');
+    expect(loadedEn.overview.title).toBe('Cluster Overview');
+    expect(loadedRu.overview.title).toBe('Обзор кластера');
+  });
+
   it('defaults to en when localStorage is empty or invalid', () => {
     expect(detectInitialLang()).toBe('en');
     window.localStorage.setItem(LANG_STORAGE_KEY, 'de');
@@ -75,6 +85,32 @@ describe('i18n', () => {
     expect(translate('en', 'common.copied', { label: 'Token' })).toBe('Token copied to clipboard.');
     expect(translate('ru', 'common.copied', { label: 'Токен' })).toBe('Скопировано в буфер обмена: Токен.');
     expect(translate('en', 'common.secondsAgo', {})).toBe('{{n}}s ago');
+  });
+
+  it('selects grammatically accurate Russian and English plural forms via Intl.PluralRules', () => {
+    const ruChains = {
+      one: 'Настроена {{count}} цепочка',
+      few: 'Настроены {{count}} цепочки',
+      many: 'Настроено {{count}} цепочек',
+      other: 'Настроено {{count}} цепочек',
+    };
+    expect(formatPlural('ru', 0, ruChains)).toBe('Настроено 0 цепочек');
+    expect(formatPlural('ru', 1, ruChains)).toBe('Настроена 1 цепочка');
+    expect(formatPlural('ru', 2, ruChains)).toBe('Настроены 2 цепочки');
+    expect(formatPlural('ru', 4, ruChains)).toBe('Настроены 4 цепочки');
+    expect(formatPlural('ru', 5, ruChains)).toBe('Настроено 5 цепочек');
+    expect(formatPlural('ru', 11, ruChains)).toBe('Настроено 11 цепочек');
+    expect(formatPlural('ru', 21, ruChains)).toBe('Настроена 21 цепочка');
+    expect(formatPlural('ru', 22, ruChains)).toBe('Настроены 22 цепочки');
+    expect(formatPlural('ru', 25, ruChains)).toBe('Настроено 25 цепочек');
+    expect(formatPlural('ru', 101, ruChains)).toBe('Настроена 101 цепочка');
+    expect(formatPlural('ru', 104, ruChains)).toBe('Настроены 104 цепочки');
+    expect(formatPlural('ru', 111, ruChains)).toBe('Настроено 111 цепочек');
+
+    const enChains = { one: '{{count}} chain', other: '{{count}} chains' };
+    expect(formatPlural('en', 0, enChains)).toBe('0 chains');
+    expect(formatPlural('en', 1, enChains)).toBe('1 chain');
+    expect(formatPlural('en', 2, enChains)).toBe('2 chains');
   });
 
   it('returns the raw key if a lookup path does not exist at runtime', () => {

@@ -221,7 +221,7 @@ export const coresRu = {
     applyKeysError: 'Не удалось сохранить ключи X25519 на узле.',
     keepaliveTitle: 'Keepalive (XMux / Sockopt)',
     keepaliveSubtitle: 'Пул потоков XHTTP, TCP keepalive и TCP Fast Open (пусто — по умолчанию)',
-    transitIdentityTitle: 'Межнодовый транзит и ключи узла',
+    transitIdentityTitle: 'Межузловой транзит и ключи узла',
     transitIdentitySubtitle:
       'Транспорт межузловой пересылки, режим безопасности транзита (REALITY / TLS / Reverse Proxy) и ключи узла.',
     transitCoverPortHint: 'Локальный порт сайта-прикрытия для self-steal.',

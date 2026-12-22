@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useI18n } from './context';
+import { formatPlural } from './plural';
 
 export type LocalizableStatusKey =
   | 'up'
@@ -30,13 +31,23 @@ export type LocalizableStatusKey =
 export type LocalizableSseState = 'live' | 'paused' | 'polling' | 'reconnecting' | 'connecting';
 
 export function useDataTableLabels() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return useMemo(
     () => ({
       showingRange: (start: number, end: number, total: number) =>
         t('common.table.showingRange', { start, end, total }),
       showingWindowCap: (count: number, label: string, cap: number) =>
-        t('common.table.showingWindowCap', { count, label, cap }),
+        formatPlural(
+          lang,
+          count,
+          {
+            one: t('common.table.showingWindowCapOne'),
+            few: t('common.table.showingWindowCapFew'),
+            many: t('common.table.showingWindowCap'),
+            other: t('common.table.showingWindowCap'),
+          },
+          { label, cap },
+        ),
       records: t('common.table.records'),
       page: (pageNum: number) => t('common.table.page', { page: pageNum }),
       previous: t('common.table.previous'),
@@ -48,7 +59,7 @@ export function useDataTableLabels() {
       expandDetails: t('common.table.expandDetails'),
       collapseDetails: t('common.table.collapseDetails'),
     }),
-    [t],
+    [lang, t],
   );
 }
 

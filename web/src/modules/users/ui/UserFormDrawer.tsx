@@ -127,7 +127,12 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <form.Field name="displayName">
             {(field) => (
-              <FormField id="user-display-name" label={t('users.form.displayNameLabel')} optional>
+              <FormField
+                id="user-display-name"
+                label={t('users.form.displayNameLabel')}
+                optional
+                optionalLabel={t('common.optional')}
+              >
                 <TextInput
                   id="user-display-name"
                   name="display_name"
@@ -143,7 +148,12 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
 
           <form.Field name="telegramId">
             {(field) => (
-              <FormField id="user-telegram-id" label={t('users.form.telegramIdLabel')} optional>
+              <FormField
+                id="user-telegram-id"
+                label={t('users.form.telegramIdLabel')}
+                optional
+                optionalLabel={t('common.optional')}
+              >
                 <TextInput
                   id="user-telegram-id"
                   name="telegram_id"
@@ -177,7 +187,12 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
 
         <form.Field name="note">
           {(field) => (
-            <FormField id="user-note" label={t('users.form.noteLabel')} optional>
+            <FormField
+              id="user-note"
+              label={t('users.form.noteLabel')}
+              optional
+              optionalLabel={t('common.optional')}
+            >
               <Textarea
                 id="user-note"
                 name="note"
@@ -314,7 +329,12 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
 
                   <form.Field name="subExpireDate">
                     {(field) => (
-                      <FormField id="init-sub-expire" label={t('users.form.expiryDateLabel')} optional>
+                      <FormField
+                        id="init-sub-expire"
+                        label={t('users.form.expiryDateLabel')}
+                        optional
+                        optionalLabel={t('common.optional')}
+                      >
                         <TextInput
                           id="init-sub-expire"
                           type="date"
@@ -354,7 +374,12 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
 
                 <form.Field name="subNote">
                   {(field) => (
-                    <FormField id="init-sub-note" label={t('users.form.subNoteLabel')} optional>
+                    <FormField
+                      id="init-sub-note"
+                      label={t('users.form.subNoteLabel')}
+                      optional
+                      optionalLabel={t('common.optional')}
+                    >
                       <TextInput
                         id="init-sub-note"
                         value={field.state.value}

@@ -50,7 +50,7 @@ export const coresSingboxRu = {
   masqueradeModeProxy: 'Прокси-URL',
   masqueradeModeString: 'Статический ответ',
   masqueradeDirectoryLabel: 'Локальная папка',
-  masqueradeDirectoryHelper: 'Абсолютный путь на ноде (например, /var/lib/cover-site).',
+  masqueradeDirectoryHelper: 'Абсолютный путь на узле (например, /var/lib/cover-site).',
   masqueradeUrlLabel: 'URL прокси',
   masqueradeRewriteHostLabel: 'Перезаписывать заголовок Host',
   masqueradeStatusCodeLabel: 'HTTP-код ответа',

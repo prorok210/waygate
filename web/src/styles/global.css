@@ -430,6 +430,37 @@
     position: relative;
   }
 
+  /* Horizontal table scroll indicators for sticky first/last columns */
+  .waygate-table-scroll[data-scroll-left='true'] .waygate-sticky-first {
+    box-shadow: inset -1px 0 0 var(--border-hairline);
+  }
+
+  .waygate-table-scroll[data-scroll-left='true'] .waygate-sticky-first::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: -14px;
+    bottom: 0;
+    width: 14px;
+    pointer-events: none;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--bg-canvas) 62%, transparent), transparent);
+  }
+
+  .waygate-table-scroll[data-scroll-right='true'] .waygate-sticky-last {
+    box-shadow: inset 1px 0 0 var(--border-hairline);
+  }
+
+  .waygate-table-scroll[data-scroll-right='true'] .waygate-sticky-last::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -14px;
+    bottom: 0;
+    width: 14px;
+    pointer-events: none;
+    background: linear-gradient(270deg, color-mix(in srgb, var(--bg-canvas) 62%, transparent), transparent);
+  }
+
   @media (max-width: 767px), (pointer: coarse) {
     .waygate-touch-target::after {
       content: '';

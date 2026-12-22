@@ -1,27 +1,23 @@
-import { Suspense, lazy, useCallback, useEffect } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { Outlet, useLocation, useNavigate, useRouteContext } from '@tanstack/react-router';
+import { useLocation, useRouteContext } from '@tanstack/react-router';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
-import { formatLocationHref } from '@/common/router';
-import { RouterRedirect, Skeleton, ToastProvider, useToast } from '@/common/ui';
-import { I18nProvider, useI18n } from '@/i18n';
+import { formatLocationHref, normalizePath } from '@/common/router';
+import { RouterRedirect } from '@/common/ui/RouterRedirect';
+import { ToastProvider } from '@/common/ui/ToastProvider';
+import { I18nProvider, getActiveLang, loadLocale, useI18n } from '@/i18n';
 import type { I18nKey } from '@/i18n';
 import {
   AuthProvider,
   BootScreen,
-  authApi,
   isAuthPath,
   resolveOptionalReturnUrl,
   resolveSafeReturnUrl,
   useAuth,
   type AuthStatus,
 } from '@/modules/auth';
-import { SSEProvider, useSSE, useSyncWarningToast } from '@/modules/live';
-import { AddNodeDrawer } from '@/modules/nodes';
-import { AppShell, normalizePath } from '@/modules/shell';
-import { NotFoundPage } from '@/pages/NotFoundPage';
 import { SignInPage } from '@/pages/SignInPage';
 import { TotpChallengePage } from '@/pages/TotpChallengePage';
 
@@ -31,6 +27,12 @@ export interface AppRouterContext {
   extraContent?: ReactNode;
 }
 
+const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
+const AuthenticatedApp = lazy(async () => {
+  const [, mod] = await Promise.all([loadLocale(getActiveLang()), import('./AuthenticatedApp')]);
+  return { default: mod.AuthenticatedApp };
+});
+const AddNodeDrawer = lazy(() => import('@/modules/nodes').then((m) => ({ default: m.AddNodeDrawer })));
 const OverviewPage = lazy(() => import('@/pages/OverviewPage').then((m) => ({ default: m.OverviewPage })));
 const NodesPage = lazy(() => import('@/pages/NodesPage').then((m) => ({ default: m.NodesPage })));
 const NodeDetailPage = lazy(() =>
@@ -60,25 +62,6 @@ const AuditPage = lazy(() => import('@/pages/AuditPage').then((m) => ({ default:
 const AccountPage = lazy(() => import('@/pages/AccountPage').then((m) => ({ default: m.AccountPage })));
 const AdminsPage = lazy(() => import('@/pages/AdminsPage').then((m) => ({ default: m.AdminsPage })));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
-
-function RouteSkeleton() {
-  const { t } = useI18n();
-  return (
-    <div aria-busy="true" aria-label={t('nav.loadingView')} className="flex flex-col gap-6 py-2">
-      <div className="flex flex-col gap-2">
-        <Skeleton variant="text" className="w-40" />
-        <Skeleton variant="text" className="h-7 w-64" />
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Skeleton variant="card" />
-        <Skeleton variant="card" />
-        <Skeleton variant="card" />
-        <Skeleton variant="card" />
-      </div>
-      <Skeleton variant="chart" />
-    </div>
-  );
-}
 
 function resolveDocumentTitleKey(authStatus: AuthStatus, pathname: string): I18nKey {
   if (authStatus === 'booting') return 'common.loading';
@@ -134,6 +117,11 @@ export function OverviewRouteView() {
 export function NodesInventoryRoute() {
   const [searchParams, updateParams] = useSyncedSearchParams();
   const actionNew = searchParams.get('action') === 'new';
+  const [drawerMounted, setDrawerMounted] = useState(actionNew);
+
+  if (actionNew && !drawerMounted) {
+    setDrawerMounted(true);
+  }
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
@@ -147,7 +135,11 @@ export function NodesInventoryRoute() {
   return (
     <>
       <NodesPage />
-      <AddNodeDrawer open={actionNew} onOpenChange={handleOpenChange} />
+      {drawerMounted ? (
+        <Suspense fallback={null}>
+          <AddNodeDrawer open={actionNew} onOpenChange={handleOpenChange} />
+        </Suspense>
+      ) : null}
     </>
   );
 }
@@ -323,58 +315,6 @@ function UnauthenticatedGate() {
   return <UnauthenticatedRedirect />;
 }
 
-function AuthenticatedOutlet() {
-  const { returnUrl, clearReturnUrl } = useAuth();
-  const { pathname } = useLocation();
-
-  useEffect(() => {
-    if (!returnUrl) return;
-    const norm = normalizePath(pathname);
-    if (!isAuthPath(norm)) {
-      clearReturnUrl();
-    }
-  }, [pathname, returnUrl, clearReturnUrl]);
-
-  return (
-    <Suspense fallback={<RouteSkeleton />}>
-      <Outlet />
-    </Suspense>
-  );
-}
-
-function AuthenticatedShell() {
-  const { admin, clearSession } = useAuth();
-  const { state: sseState, paused: ssePaused, togglePaused, reconnectNow } = useSSE();
-  const { toast } = useToast();
-  const queryClient = useQueryClient();
-  const navigate = useNavigate();
-
-  const handleSignOut = useCallback(() => {
-    void authApi
-      .logout()
-      .catch(() => undefined)
-      .finally(() => {
-        queryClient.clear();
-        clearSession();
-        void navigate({ to: '/login', replace: true });
-      });
-  }, [clearSession, navigate, queryClient]);
-
-  return (
-    <AppShell
-      admin={admin}
-      sseState={sseState}
-      ssePaused={ssePaused}
-      onTogglePauseSSE={togglePaused}
-      onReconnectSSE={reconnectNow}
-      onSignOut={handleSignOut}
-      onToast={toast}
-    >
-      <AuthenticatedOutlet />
-    </AppShell>
-  );
-}
-
 function AppContent() {
   const { status, clearSession } = useAuth();
   const queryClient = useQueryClient();
@@ -405,16 +345,15 @@ function AppContent() {
   return (
     <>
       <DocumentTitleSync authStatus={status} />
-      <SSEProvider enabled onUnauthorized={handleUnauthorized}>
-        <AuthenticatedShell />
-      </SSEProvider>
+      <Suspense fallback={<BootScreen />}>
+        <AuthenticatedApp onUnauthorized={handleUnauthorized} />
+      </Suspense>
     </>
   );
 }
 
 function AuthWithToast({ skipInitialBoot = false }: { skipInitialBoot?: boolean }) {
   const queryClient = useQueryClient();
-  useSyncWarningToast();
 
   const handleSessionCleared = useCallback(() => {
     queryClient.clear();

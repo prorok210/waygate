@@ -122,6 +122,7 @@ export default defineConfig({
           name: 'unit-node',
           environment: 'node',
           pool: 'threads',
+          setupFiles: ['./src/test/setupNode.ts'],
           include: ['src/**/*.test.ts', 'e2e/**/*.test.ts'],
           exclude: ['e2e/specs/**', 'node_modules/**', 'dist/**', ...DOM_TS_TESTS],
         },

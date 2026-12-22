@@ -92,6 +92,7 @@ export function NodeOptionalSettingsSection({
               label={t('nodes.addDrawer.hostLabelBase')}
               helperText={t('nodes.addDrawer.hostLabelHelper')}
               optional
+              optionalLabel={t('common.optional')}
             >
               <TextInput
                 id="add-node-label-base"
@@ -107,6 +108,7 @@ export function NodeOptionalSettingsSection({
               label={t('nodes.addDrawer.publicHostname')}
               helperText={isDnsLockedByProvider ? t('nodes.addDrawer.publicHostnameSyncedHelper') : undefined}
               optional
+              optionalLabel={t('common.optional')}
             >
               <TextInput
                 id="add-node-domain"
@@ -130,6 +132,7 @@ export function NodeOptionalSettingsSection({
                 label={t('nodes.addDrawer.wgIp')}
                 helperText={t('nodes.addDrawer.wgIpHelper')}
                 optional
+                optionalLabel={t('common.optional')}
               >
                 <TextInput
                   id="add-node-wg-ip"
@@ -146,6 +149,7 @@ export function NodeOptionalSettingsSection({
               label={t('nodes.addDrawer.publicIpv4')}
               helperText={isIpLockedByProvider ? t('nodes.addDrawer.publicIpManagedHelper') : undefined}
               optional
+              optionalLabel={t('common.optional')}
             >
               <TextInput
                 id="add-node-ipv4"
@@ -167,6 +171,7 @@ export function NodeOptionalSettingsSection({
               label={t('nodes.addDrawer.publicIpv6')}
               helperText={isIpLockedByProvider ? t('nodes.addDrawer.publicIpManagedHelper') : undefined}
               optional
+              optionalLabel={t('common.optional')}
             >
               <TextInput
                 id="add-node-ipv6"

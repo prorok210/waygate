@@ -15,7 +15,7 @@ import type {
 } from '@/api/types';
 import { MOCK_SYSTEM_DATABASE, STORY_NOW } from './fixtures';
 import { MOCK_CORE_RELEASES } from './fixturesCoreReleases';
-import { MOCK_SUB_PAGE_PREVIEW_HTML } from './fixturesNodeDetail';
+import { buildMockSubPagePreviewHtml, type MockSubPagePreviewOptions } from './subPagePreviewMock';
 import {
   MOCK_ADMINS,
   MOCK_ALERT_EVENTS,
@@ -254,12 +254,13 @@ export const opsHandlers = [
       ...((await request.json().catch(() => ({}))) as object),
     }),
   ),
-  http.post('/api/v1/settings/subscription-page/preview', () =>
-    HttpResponse.json({
+  http.post('/api/v1/settings/subscription-page/preview', async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as MockSubPagePreviewOptions;
+    return HttpResponse.json({
       csp: "default-src 'none'; style-src 'unsafe-inline'",
-      html: MOCK_SUB_PAGE_PREVIEW_HTML,
-    }),
-  ),
+      html: buildMockSubPagePreviewHtml(body),
+    });
+  }),
   http.post('/api/v1/settings/subscription-page/reset', () => HttpResponse.json(MOCK_SUB_PAGE_SETTINGS)),
   http.post('/api/v1/nodes/probe-agent', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<ProbeAgentRequest>;

@@ -5,11 +5,14 @@ export const clusterRu = {
   pendingBar: {
     title: 'Есть неприменённые изменения ядер',
     summaryDisruptive:
-      '{{count}} узел ожидает применения ({{disruptive}} перезапустит/перезагрузит ядро с разрывом текущих соединений)',
+      '{{count}} узел ожидает применения ({{disruptive}} с перезапуском/перезагрузкой ядра и разрывом соединений)',
+    summaryDisruptiveFew:
+      '{{count}} узла ожидают применения ({{disruptive}} с перезапуском/перезагрузкой ядра и разрывом соединений)',
     summaryDisruptivePlural:
-      '{{count}} узла(ов) ожидают применения ({{disruptive}} перезапустят/перезагрузят ядро с разрывом соединений)',
+      '{{count}} узлов ожидают применения ({{disruptive}} с перезапуском/перезагрузкой ядра и разрывом соединений)',
     summaryGraceful: '{{count}} узел ожидает мягкой перезагрузки HAProxy (без обрыва соединений)',
-    summaryGracefulPlural: '{{count}} узла(ов) ожидают мягкой перезагрузки HAProxy (без обрыва соединений)',
+    summaryGracefulFew: '{{count}} узла ожидают мягкой перезагрузки HAProxy (без обрыва соединений)',
+    summaryGracefulPlural: '{{count}} узлов ожидают мягкой перезагрузки HAProxy (без обрыва соединений)',
     moreNodes: 'и ещё {{count}}',
     reviewApply: 'Применить изменения',
   },
@@ -41,7 +44,9 @@ export const clusterRu = {
       config_changed: 'Изменена структура конфигурации',
     },
     toastSuccessTitle: 'Изменения применены',
-    toastSuccessDescription: 'Конфигурация обновлена на {{count}} узл(е/ах).',
+    toastSuccessDescriptionOne: 'Конфигурация обновлена на {{count}} узле.',
+    toastSuccessDescriptionFew: 'Конфигурация обновлена на {{count}} узлах.',
+    toastSuccessDescription: 'Конфигурация обновлена на {{count}} узлах.',
     toastErrorTitle: 'Ошибка применения',
   },
 } as const satisfies DeepStringify<typeof clusterEn>;

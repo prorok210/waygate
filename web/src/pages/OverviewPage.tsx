@@ -74,7 +74,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             alerts={state.alertSummary}
           />
 
-          {state.nodes.length === 0 ? (
+          {!state.overviewError && state.nodes.length === 0 ? (
             <EmptyState
               className="col-span-1 md:col-span-8 xl:col-span-12"
               icon={<NavNodes size={20} />}
@@ -123,6 +123,8 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             rowErrors={state.nodeRowErrors}
             onSyncNode={state.syncNode}
             onRequestRestart={state.setRestartTarget}
+            error={state.overviewError}
+            onRetry={state.refetchOverview}
           />
 
           <RecentAlertsCard

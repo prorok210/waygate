@@ -15,6 +15,7 @@ import {
   nodesApi,
 } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
+import { formatJoinCommandMultiline } from '../model/joinCommandFormat';
 import { makeNode, makeNodeDetail, renderWithProviders } from './testHelpers';
 
 describe('Reverse tunnel UI & onboarding', () => {
@@ -525,5 +526,23 @@ describe('Reverse tunnel UI & onboarding', () => {
       }
       unmount();
     }
+  });
+
+  it('formats long join commands across POSIX backslash-continued lines without breaking quoted values', () => {
+    const installCmd =
+      "curl -fsSL https://example.com/install-agent.sh | sudo WAYGATE_JOIN_TOKEN='wgj_test_token' sh -s -- --server 'tls://tunnel.example.com:9443' --ca-sha256 '0123456789abcdef' --name 'edge eu 01'";
+    const formattedInstall = formatJoinCommandMultiline(installCmd);
+    const installLines = formattedInstall.split('\n');
+    expect(installLines.length).toBeGreaterThanOrEqual(4);
+    expect(installLines.slice(0, -1).every((line) => line.endsWith(' \\'))).toBe(true);
+    expect(formattedInstall).toContain("--name 'edge eu 01'");
+    expect(formattedInstall).toContain("WAYGATE_JOIN_TOKEN='wgj_test_token'");
+    expect(formattedInstall.replace(/ \\\n\s+/g, ' ')).toBe(installCmd);
+
+    const manualCmd =
+      "WAYGATE_JOIN_TOKEN='wgj_test_token' waygate-agent join --server 'tls://tunnel.example.com:9443' --ca-sha256 '0123456789abcdef'";
+    const formattedManual = formatJoinCommandMultiline(manualCmd);
+    expect(formattedManual.split('\n').length).toBeGreaterThanOrEqual(3);
+    expect(formattedManual.replace(/ \\\n\s+/g, ' ')).toBe(manualCmd);
   });
 });

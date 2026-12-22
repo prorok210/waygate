@@ -131,6 +131,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
               id="general-sub-base-url"
               label={t('settings.general.subBaseUrlLabel')}
               optional
+              optionalLabel={t('common.optional')}
               error={state.fieldErrors.sub_base_url}
               helperText={t('settings.general.subBaseUrlHelper')}
             >
@@ -170,6 +171,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
               id="general-sub-mirror-urls"
               label={t('settings.general.subMirrorUrlsLabel')}
               optional
+              optionalLabel={t('common.optional')}
               error={state.fieldErrors.sub_mirror_urls}
               helperText={t('settings.general.subMirrorUrlsHelper')}
               className="md:col-span-2"

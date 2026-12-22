@@ -247,6 +247,7 @@ export type ClusterPendingNodeDTO = Schemas['ClusterPendingNodeDTO'];
 export type ClusterPendingChangesResponse = Schemas['ClusterPendingChangesResponse'];
 export type ClusterApplyResponse = Schemas['ClusterApplyResponse'];
 export type SSEClusterPendingEvent = Schemas['SSEClusterPendingEvent'];
+export type SSENodeTLSCertsUpdatedEvent = Schemas['SSENodeTLSCertsUpdatedEvent'];
 export type AdminDTO = Schemas['AdminDTO'];
 export type AdminListResponse = Schemas['AdminListResponse'];
 export type CreateAdminRequest = Schemas['CreateAdminRequest'];
@@ -272,13 +273,19 @@ export type SubscriptionPagePreviewResponse = Schemas['SubscriptionPagePreviewRe
 
 // UI Helper Types
 export type SSEEventType =
-  'metric_tick' | 'node_status' | 'alert_transition' | 'mirrors.updated' | 'cluster_pending';
+  | 'metric_tick'
+  | 'node_status'
+  | 'alert_transition'
+  | 'mirrors.updated'
+  | 'node_tls_certs.updated'
+  | 'cluster_pending';
 
 export type SSEEventMap = {
   metric_tick: SSEMetricTickEvent;
   node_status: SSENodeStatusEvent;
   alert_transition: SSEAlertTransitionEvent;
   'mirrors.updated': SSEMirrorsUpdatedEvent;
+  'node_tls_certs.updated': SSENodeTLSCertsUpdatedEvent;
   cluster_pending: SSEClusterPendingEvent;
 };
 

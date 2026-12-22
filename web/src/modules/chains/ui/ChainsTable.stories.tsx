@@ -222,7 +222,7 @@ export const RussianLocale = meta.story({
     await expect(canvasElement.textContent).toContain('ХОПЫ');
     await expect(canvasElement.textContent).not.toContain('ПОРТ ВХОДА');
     await expect(canvasElement.textContent).toContain('1 хоп');
-    await expect(canvasElement.textContent).toContain('2 хоп.');
+    await expect(canvasElement.textContent).toContain('2 хопа');
   },
 });
 

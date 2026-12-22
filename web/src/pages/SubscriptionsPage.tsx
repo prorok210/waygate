@@ -20,7 +20,7 @@ import {
   TextInput,
 } from '@/common/ui';
 import type { DataTableColumn, SelectOption } from '@/common/ui';
-import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { MirrorsSettingsTab } from '@/modules/mirrors';
 import { nodesQueries } from '@/modules/nodes';
@@ -41,7 +41,6 @@ import { usersQueries } from '@/modules/users';
 
 export function SubscriptionsPage() {
   const { t } = useI18n();
-  const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
   const page = useSubscriptionsPage();
   const [mirrorCreateOpen, setMirrorCreateOpen] = useState(false);
@@ -107,7 +106,9 @@ export function SubscriptionsPage() {
     {
       key: 'status',
       header: t('subscriptions.columns.status'),
-      renderCell: (sub) => <StatusBadge variant={sub.status} label={statusLabel(sub.status)} />,
+      renderCell: (sub) => (
+        <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} />
+      ),
     },
     {
       key: 'usage',

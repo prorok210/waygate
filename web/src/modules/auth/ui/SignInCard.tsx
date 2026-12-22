@@ -1,4 +1,8 @@
-import { BrandMark, Button, FormField, InlineAlertBanner, SecretInput, TextInput } from '@/common/ui';
+import { Button } from '@/common/ui/Button';
+import { FormField, TextInput } from '@/common/ui/FormField';
+import { InlineAlertBanner } from '@/common/ui/InlineAlertBanner';
+import { SecretInput } from '@/common/ui/SecretInput';
+import { BrandMark } from '@/common/ui/icons/BrandMark';
 import { useI18n } from '@/i18n';
 import { useSignIn } from '../hooks/useSignIn';
 

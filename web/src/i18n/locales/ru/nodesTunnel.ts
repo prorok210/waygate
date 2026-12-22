@@ -51,7 +51,7 @@ export const nodesAddDrawerReverseRu = {
   joinCommandDialogSubtitleNamed: 'Выполните эту команду на узле {{name}}, чтобы подключить его к кластеру.',
   reversePresetToggle: 'Ручные параметры',
   reversePresetSubtitle: 'Метка хоста, публичный домен, IP-адреса',
-  reversePresetOptionalTag: 'Опционально',
+  reversePresetOptionalTag: 'Необязательно',
   reversePresetConfiguredCount: 'настроено: {{count}}',
   reversePresetAppliedNote: 'Будет применено автоматически при подключении узла:',
   reversePresetHostLabel: 'Метка: {{label}}',

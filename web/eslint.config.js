@@ -11,10 +11,6 @@ const NO_DEEP_MODULE_IMPORTS = {
 
 const UI_VENDOR_RESTRICTED_PATHS = [
   {
-    name: 'radix-ui',
-    message: 'Confine radix-ui imports to `src/common/ui/` primitives.',
-  },
-  {
     name: '@ui-sdk/core',
     message: 'Confine @ui-sdk imports to `src/common/ui/` primitives.',
   },

@@ -163,7 +163,7 @@ export function NodeDetailHeader({
   onRetryHostInfo,
   onOpenCoreTab,
 }: NodeDetailHeaderProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { node, mtls_cert, xray_status, latest_metrics } = detail;
   const agent = getNodeAgentStatus(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
@@ -317,7 +317,7 @@ export function NodeDetailHeader({
                 {hostInfo.tcp_congestion ? ` (${hostInfo.tcp_congestion})` : ''}
               </span>
               <span className="type-mono-sm truncate text-fg-muted tabular-nums">
-                {t('nodes.host.upDuration', { uptime: formatUptime(hostInfo.uptime_sec) })}
+                {t('nodes.host.upDuration', { uptime: formatUptime(hostInfo.uptime_sec, lang) })}
               </span>
             </div>
           </div>

@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import type { MetricPointDTO, NodeDetailDTO, TimeseriesRange } from '@/api/types';
 import { formatBytes, formatThroughputBitsPerSec } from '@/common/format';
-import { SegmentedControl, TelemetryChart } from '@/common/ui';
+import { SegmentedControl } from '@/common/ui';
+import { TelemetryChart } from '@/common/ui/TelemetryChart';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import { resolveSingboxTelemetrySupport } from '../model/coreInstall';
 import { buildNodeTelemetryViewModel } from '../model/nodeTelemetry';

@@ -940,12 +940,12 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     await screen.findByRole('heading', { name: 'Создать цепочку' });
     const ruCatalogBtn = screen.getByTestId('catalog-node-99');
     expect(ruCatalogBtn).toBeDisabled();
-    expect(ruCatalogBtn).toHaveTextContent('Сначала настройте ядро на ноде');
+    expect(ruCatalogBtn).toHaveTextContent('Сначала настройте ядро на узле');
     const ruHop0Target = document.querySelector('#hop-target-0') as HTMLElement;
     const ruOpts = await getRadixSelectOptions(user, ruHop0Target);
     const noneOptRu = ruOpts.find((o) => o.value === '99');
     expect(noneOptRu?.disabled).toBe(true);
-    expect(noneOptRu?.text).toContain('Сначала настройте ядро на ноде');
+    expect(noneOptRu?.text).toContain('Сначала настройте ядро на узле');
   });
 
   it('displays resolved default entry port without :Auto on ChainDetailPage SubHeaderStrip and Canvas entry node', async () => {

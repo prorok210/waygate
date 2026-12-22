@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { ApiError, apiClient, configureApiClient, setCsrfToken } from '@/api/client';
 import { I18nProvider } from '@/i18n';
 import { nodesApi } from '@/modules/nodes/api/nodes.queries';
+import { AuthProvider, useAuth } from '../hooks/AuthContext';
 import { StepUpDialog } from '../ui/StepUpDialog';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -145,5 +146,69 @@ describe('StepUpDialog & apiClient step-up retry', () => {
       code: 'step_up_required',
     });
     expect(stepUpPrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it('lazy-loads StepUpDialog inside AuthProvider on step_up_required and retries after verification', async () => {
+    const user = userEvent.setup({ delay: null });
+    let revealAttempts = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/v1/health') {
+        return jsonResponse({ status: 'ok', version: '2.0.0' });
+      }
+      if (url === '/api/v1/auth/me') {
+        return jsonResponse({
+          admin: { id: 1, username: 'ops-admin', role: 'admin', totp_enabled: false },
+          csrf_token: 'csrf-auth-provider',
+        });
+      }
+      if (url === '/api/v1/auth/step-up') {
+        return jsonResponse({ ok: true, step_up_expires_at: '2026-12-22T03:30:00Z' });
+      }
+      if (url === '/api/v1/nodes/7/config/reveal-secrets') {
+        revealAttempts += 1;
+        if (revealAttempts === 1) {
+          return jsonResponse(
+            { code: 'step_up_required', error: 'step-up verification required for this operation' },
+            403,
+          );
+        }
+        return jsonResponse({
+          node_id: 7,
+          core_type: 'xray',
+          config_mode: 'managed',
+          core_config: {},
+          rendered_config: '{"privateKey":"revealed-via-lazy"}',
+          secrets_masked: false,
+        });
+      }
+      return jsonResponse({});
+    });
+
+    function StatusIndicator() {
+      const { status } = useAuth();
+      return <div data-testid="auth-boot-status">{status}</div>;
+    }
+
+    render(
+      <I18nProvider>
+        <AuthProvider>
+          <StatusIndicator />
+        </AuthProvider>
+      </I18nProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('auth-boot-status')).toHaveTextContent('authenticated'));
+
+    const pendingReveal = nodesApi.getConfig(7, true);
+    expect(await screen.findByRole('heading', { name: /Confirm Operator Identity/i })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Current Password/i), 'test-pass-phrase');
+    await user.click(screen.getByRole('button', { name: /Verify & Continue/i }));
+
+    const snapshot = await pendingReveal;
+    expect(revealAttempts).toBe(2);
+    expect(snapshot.rendered_config).toContain('revealed-via-lazy');
   });
 });

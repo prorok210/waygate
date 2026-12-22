@@ -55,6 +55,12 @@ export function formatLocationHref(location: { pathname: string; searchStr: stri
   return `${location.pathname}${location.searchStr}${hashSuffix}`;
 }
 
+export function normalizePath(pathname: string): string {
+  if (!pathname) return '/';
+  const trimmed = pathname.replace(/\/+$/, '');
+  return trimmed === '' ? '/' : trimmed;
+}
+
 export function isSubpathMockMode(): boolean {
   return import.meta.env.VITE_API_MOCKS === 'on' && import.meta.env.BASE_URL !== '/';
 }

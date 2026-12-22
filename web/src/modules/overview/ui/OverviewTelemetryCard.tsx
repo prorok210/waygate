@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { NodeDTO, TimeseriesRange } from '@/api/types';
-import { Select, TelemetryChart } from '@/common/ui';
-import type { TabItem, TelemetryPrimaryColor, TelemetrySecondaryColor } from '@/common/ui';
+import { Select } from '@/common/ui';
+import type { TabItem } from '@/common/ui';
+import { TelemetryChart } from '@/common/ui/TelemetryChart';
+import type { TelemetryPrimaryColor, TelemetrySecondaryColor } from '@/common/ui/TelemetryChart';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import type { TelemetryTarget } from '../hooks/useOverviewTelemetry';
 import { getNodeCoreType } from '../model/fleetStatus';

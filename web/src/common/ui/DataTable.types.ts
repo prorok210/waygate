@@ -155,8 +155,8 @@ export function getDataCellClassParts<T>({
     col.align === 'right' ? 'text-right' : 'text-left',
     isPillList && cellIdx === 0 && 'rounded-l-md',
     isPillList && cellIdx === cellCount - 1 && 'rounded-r-md',
-    col.stickyFirst && 'sticky left-0 z-10',
-    col.stickyLast && 'sticky right-0 z-10',
+    col.stickyFirst && 'waygate-sticky-first sticky left-0 z-10',
+    col.stickyLast && 'waygate-sticky-last sticky right-0 z-10',
     cellBg,
     'transition-[background-color] duration-150 ease-out',
     hasRowClick && 'group-hover:bg-elevated-hover',
@@ -186,8 +186,8 @@ export function getHeaderClassParts<T>(col: DataTableColumn<T>, isPillList = fal
     'type-header px-2 whitespace-nowrap text-fg-secondary xl:px-3',
     !isPillList && 'first:pl-5 last:pr-5',
     col.align === 'right' ? 'text-right' : 'text-left',
-    col.stickyFirst && 'sticky left-0 z-10 bg-capsule',
-    col.stickyLast && 'sticky right-0 z-10 bg-capsule',
+    col.stickyFirst && 'waygate-sticky-first sticky left-0 z-10 bg-capsule',
+    col.stickyLast && 'waygate-sticky-last sticky right-0 z-10 bg-capsule',
     col.className,
   ];
 }
@@ -196,8 +196,15 @@ export function getMobileCardClassParts(isSelected: boolean, hasRowClick: boolea
   return [
     'flex flex-col gap-2.5 rounded-lg border p-3.5 transition-[background-color,border-color] duration-150 ease-out',
     isSelected ? 'border-accent-signal/40 bg-accent-tint' : 'border-line-hairline bg-capsule',
-    hasRowClick && 'cursor-pointer hover:bg-elevated-hover',
+    hasRowClick && 'cursor-pointer hover:bg-elevated-hover active:bg-elevated-hover',
   ];
+}
+
+export function updateTableScrollEdges(el: HTMLDivElement) {
+  const canScrollLeft = el.scrollLeft > 1;
+  const canScrollRight = el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+  el.dataset.scrollLeft = canScrollLeft ? 'true' : 'false';
+  el.dataset.scrollRight = canScrollRight ? 'true' : 'false';
 }
 
 export function resolvePaginationFooter(

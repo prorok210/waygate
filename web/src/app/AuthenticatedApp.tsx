@@ -1,0 +1,101 @@
+import { Suspense, useCallback, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
+import { normalizePath } from '@/common/router';
+import { Skeleton, useToast } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { isAuthPath, useAuth } from '@/modules/auth';
+import { SSEProvider, useSSE, useSyncWarningToast } from '@/modules/live';
+import { AppShell } from '@/modules/shell';
+
+function RouteSkeleton() {
+  const { t } = useI18n();
+  return (
+    <div aria-busy="true" aria-label={t('nav.loadingView')} className="flex flex-col gap-6 py-2">
+      <div className="flex flex-col gap-2">
+        <Skeleton variant="text" className="w-40" />
+        <Skeleton variant="text" className="h-7 w-64" />
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Skeleton variant="card" />
+        <Skeleton variant="card" />
+        <Skeleton variant="card" />
+        <Skeleton variant="card" />
+      </div>
+      <Skeleton variant="chart" />
+    </div>
+  );
+}
+
+function AuthenticatedOutlet() {
+  const { returnUrl, clearReturnUrl } = useAuth();
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    if (!returnUrl) return;
+    const norm = normalizePath(pathname);
+    if (!isAuthPath(norm)) {
+      clearReturnUrl();
+    }
+  }, [pathname, returnUrl, clearReturnUrl]);
+
+  return (
+    <Suspense fallback={<RouteSkeleton />}>
+      <Outlet />
+    </Suspense>
+  );
+}
+
+function AuthenticatedShell() {
+  const { admin, clearSession } = useAuth();
+  const { state: sseState, paused: ssePaused, togglePaused, reconnectNow } = useSSE();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+
+  useSyncWarningToast();
+
+  const handleSignOut = useCallback(() => {
+    void authSignOut(queryClient, clearSession, navigate);
+  }, [clearSession, navigate, queryClient]);
+
+  return (
+    <AppShell
+      admin={admin}
+      sseState={sseState}
+      ssePaused={ssePaused}
+      onTogglePauseSSE={togglePaused}
+      onReconnectSSE={reconnectNow}
+      onSignOut={handleSignOut}
+      onToast={toast}
+    >
+      <AuthenticatedOutlet />
+    </AppShell>
+  );
+}
+
+async function authSignOut(
+  queryClient: ReturnType<typeof useQueryClient>,
+  clearSession: () => void,
+  navigate: ReturnType<typeof useNavigate>,
+) {
+  const { authApi } = await import('@/modules/auth');
+  await authApi
+    .logout()
+    .catch(() => undefined)
+    .finally(() => {
+      queryClient.clear();
+      clearSession();
+      void navigate({ to: '/login', replace: true });
+    });
+}
+
+export function AuthenticatedApp({ onUnauthorized }: { onUnauthorized: () => void }) {
+  return (
+    <SSEProvider enabled onUnauthorized={onUnauthorized}>
+      <AuthenticatedShell />
+    </SSEProvider>
+  );
+}
+
+export default AuthenticatedApp;

@@ -9,6 +9,7 @@ import {
   Code2 as LucideCode,
   Copy as LucideCopy,
   Download as LucideDownload,
+  Ellipsis,
   EllipsisVertical,
   ExternalLink as LucideExternalLink,
   Eye,
@@ -91,6 +92,10 @@ export function ExternalLink(props: IconProps) {
 
 export function Menu(props: IconProps) {
   return renderActionIcon(LucideMenu, props);
+}
+
+export function MoreHorizontal(props: IconProps) {
+  return renderActionIcon(Ellipsis, props);
 }
 
 export function MoreVertical(props: IconProps) {

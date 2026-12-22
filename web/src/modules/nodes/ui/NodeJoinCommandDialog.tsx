@@ -37,7 +37,7 @@ export function NodeJoinCommandDialog({
     <Dialog
       open={open && Boolean(generated)}
       onOpenChange={onOpenChange}
-      size="md"
+      size="lg"
       title={t('nodes.addDrawer.joinCommandDialogTitle')}
       description={
         targetName

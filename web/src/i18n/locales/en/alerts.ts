@@ -68,6 +68,8 @@ export const alertsEn = {
     filteredEmptyTitle: 'No matching alert events',
     filteredEmptyDesc: 'Adjust or clear your state, source, node, or rule filters.',
     clearFilters: 'Clear Filters',
+    paginationLabelOne: 'alert event',
+    paginationLabelFew: 'alert events',
     paginationLabel: 'alert events',
   },
   rules: {

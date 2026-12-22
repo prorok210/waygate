@@ -15,7 +15,7 @@ export const overviewEn = {
   retry: 'Retry',
   emptyClusterTitle: 'No nodes registered yet',
   emptyClusterDesc:
-    'Add your first Xray or HAProxy host running waygate-agent to begin monitoring and routing traffic.',
+    'Add your first Xray, sing-box, or HAProxy host running waygate-agent to begin monitoring and routing traffic.',
   kpiActiveNodes: 'Active Nodes',
   kpiThroughput: 'Cluster Throughput',
   kpiTotalTraffic: 'Total Traffic',

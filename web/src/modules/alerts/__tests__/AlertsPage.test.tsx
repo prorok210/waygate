@@ -275,7 +275,7 @@ describe('AlertsPage (S11)', () => {
     await selectRadixOption(user, screen.getByLabelText('Event state'), 'resolved');
 
     await waitFor(() => {
-      expect(screen.getByText(/Showing 1 alert events/)).toBeInTheDocument();
+      expect(screen.getByText(/Showing 1 alert event \(/)).toBeInTheDocument();
     });
 
     // Page-level firing KPIs and Events tab badge remain 1 from unfiltered firing query
@@ -356,7 +356,7 @@ describe('AlertsPage (S11)', () => {
 
     await screen.findByText(/Showing 2 alert events/);
     await selectRadixOption(user, screen.getByLabelText('Filter by node'), '1');
-    expect(screen.getByText(/Showing 1 alert events \(window capped at 100\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 alert event \(window capped at 100\)/)).toBeInTheDocument();
 
     await selectRadixOption(user, screen.getByLabelText('Event state'), 'firing');
     await waitFor(() => {
@@ -672,7 +672,7 @@ describe('AlertsPage (S11)', () => {
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
     await selectRadixOption(user, screen.getByLabelText('Event severity'), 'warning');
-    expect(screen.getByText(/Showing 1 alert events/)).toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 alert event \(/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
     await selectRadixOption(user, screen.getByLabelText('Event severity'), 'all');
@@ -680,7 +680,7 @@ describe('AlertsPage (S11)', () => {
 
     const searchInput = screen.getByRole('textbox', { name: 'Search alert events' });
     await user.type(searchInput, 'sshd');
-    expect(screen.getByText(/Showing 1 alert events/)).toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 alert event \(/)).toBeInTheDocument();
     await user.clear(searchInput);
     expect(screen.getByText(/Showing 2 alert events/)).toBeInTheDocument();
   });

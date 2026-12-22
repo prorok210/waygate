@@ -61,7 +61,13 @@ function TemplateEditorCard({
         </Pill>
       </div>
 
-      <FormField id={id} label={t('settings.core.templateSourceLabel', { title })} optional error={error}>
+      <FormField
+        id={id}
+        label={t('settings.core.templateSourceLabel', { title })}
+        optional
+        optionalLabel={t('common.optional')}
+        error={error}
+      >
         <Textarea
           id={id}
           name={id}

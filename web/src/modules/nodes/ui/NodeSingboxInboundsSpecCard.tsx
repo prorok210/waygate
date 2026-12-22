@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { ChainDTO, NodeDTO, SingboxInboundConfig } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Chevron, NavChains, Pill } from '@/common/ui';
+import { Chevron, NavChains, Pill, isInteractiveDescendant } from '@/common/ui';
 import { useI18n, type TranslateFn } from '@/i18n';
 import { countBoundChainsByInboundTag } from '../model/clientInboundsValidation';
 import { parseSingboxClientInbounds, resolveSingboxInboundDisplay } from '../model/singboxModel';
@@ -18,7 +18,7 @@ export interface NodeSingboxInboundsSpecCardProps {
 }
 
 const GRID_COLS_CLASS =
-  'md:grid-cols-[minmax(150px,1.25fr)_96px_104px_minmax(130px,1.05fr)_minmax(150px,1.3fr)_minmax(145px,1.1fr)_16px]';
+  'md:grid-cols-[minmax(150px,1.25fr)_96px_104px_minmax(130px,1.05fr)_minmax(150px,1.3fr)_minmax(145px,1.1fr)_32px]';
 
 function buildInboundSecurityFlags(ib: SingboxInboundConfig, t: TranslateFn): string[] {
   const flags: string[] = [];
@@ -112,20 +112,16 @@ export function NodeSingboxInboundsSpecCard({
                 <div
                   key={ib.tag}
                   data-testid={`singbox-spec-inbound-${ib.tag}`}
+                  onClick={(event) => {
+                    if (isInteractiveDescendant(event.target, event.currentTarget)) return;
+                    setSelectedTag(ib.tag);
+                  }}
                   className={cn(
-                    'group relative grid grid-cols-1 items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-elevated-hover/35 sm:px-5 md:grid',
+                    'group grid cursor-pointer grid-cols-1 items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-elevated-hover/35 sm:px-5 md:grid',
                     GRID_COLS_CLASS,
                   )}
                 >
-                  <button
-                    type="button"
-                    data-testid={`singbox-spec-inbound-details-${ib.tag}`}
-                    aria-label={t('nodes.coreTab.clientInboundsOpenAria', { tag: ib.tag })}
-                    onClick={() => setSelectedTag(ib.tag)}
-                    className="absolute inset-0 z-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
-                  />
-
-                  <div className="pointer-events-none relative z-10 flex min-w-0 flex-col gap-0.5">
+                  <div className="flex min-w-0 flex-col gap-0.5">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span translate="no" className="type-mono-sm truncate font-semibold text-fg">
                         {ib.tag}
@@ -139,7 +135,7 @@ export function NodeSingboxInboundsSpecCard({
                     {ib.label ? <span className="type-meta truncate text-fg-muted">{ib.label}</span> : null}
                   </div>
 
-                  <div className="pointer-events-none relative z-10 flex min-w-0 flex-col gap-0.5">
+                  <div className="flex min-w-0 flex-col gap-0.5">
                     <span translate="no" className="type-mono-sm text-fg tabular-nums">
                       :{ib.port}
                     </span>
@@ -153,7 +149,7 @@ export function NodeSingboxInboundsSpecCard({
                     ) : null}
                   </div>
 
-                  <div className="pointer-events-none relative z-10 flex items-center">
+                  <div className="flex items-center">
                     <Pill
                       size="xs"
                       translate="no"
@@ -163,7 +159,7 @@ export function NodeSingboxInboundsSpecCard({
                     </Pill>
                   </div>
 
-                  <div className="pointer-events-none relative z-10 flex min-w-0 flex-wrap items-center gap-1.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     <span
                       className={cn(
                         'text-[0.8125rem] whitespace-nowrap',
@@ -177,13 +173,13 @@ export function NodeSingboxInboundsSpecCard({
                     ) : null}
                   </div>
 
-                  <div className="pointer-events-none relative z-10 min-w-0">
+                  <div className="min-w-0">
                     <span translate="no" className="type-mono-sm block truncate text-fg-secondary">
                       {primarySni || '—'}
                     </span>
                   </div>
 
-                  <div className="pointer-events-none relative z-10 flex flex-wrap items-center gap-1.5 md:justify-end">
+                  <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
                     {boundChains.length === 0 ? (
                       <span className="type-meta text-fg-muted">
                         {t('nodes.coreTab.clientInboundsUnbound')}
@@ -194,7 +190,8 @@ export function NodeSingboxInboundsSpecCard({
                           key={chain.id}
                           to="/chains/$id"
                           params={{ id: String(chain.id) }}
-                          className="waygate-pill pointer-events-auto inline-flex h-6 items-center gap-1.5 rounded-sm bg-accent-tint px-2 text-[0.75rem] leading-snug font-medium text-accent-signal transition-colors hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
+                          onClick={(event) => event.stopPropagation()}
+                          className="waygate-pill inline-flex h-6 items-center gap-1.5 rounded-sm bg-accent-tint px-2 text-[0.75rem] leading-snug font-medium text-accent-signal transition-colors hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
                         >
                           <NavChains size={12} className="shrink-0 opacity-85" aria-hidden="true" />
                           <span translate="no">{chain.name}</span>
@@ -203,13 +200,24 @@ export function NodeSingboxInboundsSpecCard({
                     )}
                   </div>
 
-                  <div className="pointer-events-none relative z-10 hidden justify-end md:flex">
-                    <Chevron
-                      direction="right"
-                      size={15}
-                      aria-hidden="true"
-                      className="shrink-0 text-fg-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-fg"
-                    />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      data-testid={`singbox-spec-inbound-details-${ib.tag}`}
+                      aria-label={t('nodes.coreTab.clientInboundsOpenAria', { tag: ib.tag })}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setSelectedTag(ib.tag);
+                      }}
+                      className="waygate-touch-target inline-flex size-8 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-elevated-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus-ring"
+                    >
+                      <Chevron
+                        direction="right"
+                        size={15}
+                        aria-hidden="true"
+                        className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
+                      />
+                    </button>
                   </div>
                 </div>
               );

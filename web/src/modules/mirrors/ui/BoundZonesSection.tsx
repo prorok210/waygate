@@ -206,7 +206,12 @@ export function BoundZonesSection({
                   hasError={Boolean(manualZoneError)}
                 />
               </FormField>
-              <FormField id="mirror-manual-zone-id" label={t('mirrors.settings.manualZoneIdLabel')} optional>
+              <FormField
+                id="mirror-manual-zone-id"
+                label={t('mirrors.settings.manualZoneIdLabel')}
+                optional
+                optionalLabel={t('common.optional')}
+              >
                 <TextInput
                   id="mirror-manual-zone-id"
                   value={manualZoneId}

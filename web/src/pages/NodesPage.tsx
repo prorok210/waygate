@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { NodeDTO } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import { Button, ConfirmDialog, Plus, StatusBadge, SubHeaderStrip } from '@/common/ui';
-import { useI18n, useStatusLabel } from '@/i18n';
+import { useI18n, usePlural, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { clusterQueries } from '@/modules/cluster';
 import { ipQueries, summarizeClusterIPStatus } from '@/modules/ip';
@@ -18,6 +18,7 @@ import { AddNodeDrawer, NodesTable, useNodesInventory } from '@/modules/nodes';
 
 export function NodesPage() {
   const { t } = useI18n();
+  const plural = usePlural();
   const statusLabel = useStatusLabel();
   const [mirrorTargetNode, setMirrorTargetNode] = useState<NodeDTO | null>(null);
   const chainsQuery = useQuery(chainsQueries.list());
@@ -40,12 +41,18 @@ export function NodesPage() {
     [ipChecksQuery.data?.items, ipRotationsQuery.data?.items],
   );
 
+  const attentionSummary = plural(inv.counts.attention, {
+    one: t('nodes.attentionCountOne'),
+    few: t('nodes.attentionCountFew'),
+    many: t('nodes.attentionCountMany'),
+    other: t('nodes.attentionCountMany'),
+  });
   const freshness =
     inv.counts.attention > 0
-      ? t('nodes.freshnessWithAttention', {
+      ? t('nodes.freshnessWithAttentionSummary', {
           total: inv.counts.total,
           online: inv.counts.online,
-          attention: inv.counts.attention,
+          attentionSummary,
         })
       : t('nodes.freshness', {
           total: inv.counts.total,

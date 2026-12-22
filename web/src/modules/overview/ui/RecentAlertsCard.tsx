@@ -38,7 +38,7 @@ export function RecentAlertsCard({
   onMuteAlert1h,
   className,
 }: RecentAlertsCardProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const statusLabel = useStatusLabel();
   const navigate = useNavigate();
 
@@ -114,7 +114,7 @@ export function RecentAlertsCard({
               const metaIp = ev.meta?.remote_ip || ev.meta?.ip || '';
               const timeLabel = isFiring
                 ? formatUtcTime(ev.fired_at)
-                : formatRelativeTime(ev.resolved_at ?? ev.fired_at);
+                : formatRelativeTime(ev.resolved_at ?? ev.fired_at, undefined, lang);
               const subtitleParts = [
                 ev.node_name || t('overview.recentAlerts.globalTarget'),
                 metaIp,

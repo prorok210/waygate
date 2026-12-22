@@ -1581,4 +1581,38 @@ describe('OverviewPage (S03)', () => {
     expect(badge.closest('.waygate-pill')?.className).toContain('text-warn');
     expect(within(activeNodesCard).queryByText('100% online')).not.toBeInTheDocument();
   });
+
+  it('shows error state with Retry and hides EmptyState when overview API returns HTTP 500', async () => {
+    const user = userEvent.setup({ delay: null });
+    let failRequests = true;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/nodes' || url === '/api/v1/metrics/summary') {
+        if (failRequests) {
+          return jsonResponse({ code: 'internal_error', error: 'database connection lost' }, 500);
+        }
+        return url === '/api/v1/nodes' ? jsonResponse(SAMPLE_NODES) : jsonResponse(SAMPLE_SUMMARY);
+      }
+      if (url.startsWith('/api/v1/alerts/events'))
+        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
+      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url === '/api/v1/subscriptions')
+        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
+      return jsonResponse({ items: [] });
+    });
+
+    renderOverview();
+
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts.length).toBeGreaterThanOrEqual(1);
+    expect(alerts[0]).toHaveTextContent(/database connection lost/i);
+    expect(screen.queryByRole('heading', { name: 'No nodes registered yet' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No nodes registered yet/i)).not.toBeInTheDocument();
+
+    failRequests = false;
+    await user.click(within(alerts[0]!).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('fleet-node-row-3')).toBeInTheDocument();
+  });
 });

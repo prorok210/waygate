@@ -1,7 +1,7 @@
 import type { ClusterPendingChangesResponse } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, Pill, StatusWarn } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 
 export interface PendingChangesBarProps {
   pending: ClusterPendingChangesResponse | null | undefined;
@@ -19,6 +19,7 @@ export function PendingChangesBar({
   className,
 }: PendingChangesBarProps) {
   const { t } = useI18n();
+  const plural = usePlural();
 
   if (!pending?.has_pending || pending.pending_count <= 0) {
     return null;
@@ -28,12 +29,21 @@ export function PendingChangesBar({
   const disruptive = pending.disruptive_count;
   const summaryText =
     disruptive > 0
-      ? t(
-          count === 1 ? 'cluster.pendingBar.summaryDisruptive' : 'cluster.pendingBar.summaryDisruptivePlural',
-          { count, disruptive },
-        )
-      : t(count === 1 ? 'cluster.pendingBar.summaryGraceful' : 'cluster.pendingBar.summaryGracefulPlural', {
+      ? plural(
           count,
+          {
+            one: t('cluster.pendingBar.summaryDisruptive'),
+            few: t('cluster.pendingBar.summaryDisruptiveFew'),
+            many: t('cluster.pendingBar.summaryDisruptivePlural'),
+            other: t('cluster.pendingBar.summaryDisruptivePlural'),
+          },
+          { disruptive },
+        )
+      : plural(count, {
+          one: t('cluster.pendingBar.summaryGraceful'),
+          few: t('cluster.pendingBar.summaryGracefulFew'),
+          many: t('cluster.pendingBar.summaryGracefulPlural'),
+          other: t('cluster.pendingBar.summaryGracefulPlural'),
         });
 
   const nodes = Array.isArray(pending?.nodes) ? pending.nodes : [];

@@ -973,13 +973,17 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes`);
       const row = page.locator('tr', { hasText: node.name });
-      await row.getByRole('button', { name: 'Disable', exact: true }).click();
+      await row.getByTestId(`node-actions-menu-${node.id}`).click();
+      await page.getByRole('menuitem', { name: 'Disable', exact: true }).click();
       await expect(row.getByTestId(`node-decommissioned-${node.id}`)).toHaveText('Out of service');
       await expect(row.getByText('mTLS')).toBeVisible();
 
-      await row.getByRole('button', { name: 'Enable', exact: true }).click();
+      await row.getByTestId(`node-actions-menu-${node.id}`).click();
+      await page.getByRole('menuitem', { name: 'Enable', exact: true }).click();
       await expect(row.getByTestId(`node-decommissioned-${node.id}`)).toHaveCount(0);
-      await expect(row.getByRole('button', { name: 'Disable', exact: true })).toBeVisible();
+      await row.getByTestId(`node-actions-menu-${node.id}`).click();
+      await expect(page.getByRole('menuitem', { name: 'Disable', exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
       assertNoErrors();
     });
 
@@ -998,7 +1002,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/nodes`);
       const row2 = page.locator('tr', { hasText: node2.name });
-      await row2.getByRole('button', { name: 'Delete', exact: true }).click();
+      await row2.getByTestId(`node-actions-menu-${node2.id}`).click();
+      await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Node' }).click();
       await expect(page.getByRole('link', { name: node2.name })).toHaveCount(0);
 

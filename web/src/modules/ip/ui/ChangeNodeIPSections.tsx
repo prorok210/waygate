@@ -21,7 +21,12 @@ export function ChangeNodeIPDnsSection({ state }: { state: DrawerFormState }) {
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <state.form.Field name="dnsProviderId">
           {(field) => (
-            <FormField id="change-ip-dns-provider" label={t('ip.changeDrawer.dnsProviderLabel')} optional>
+            <FormField
+              id="change-ip-dns-provider"
+              label={t('ip.changeDrawer.dnsProviderLabel')}
+              optional
+              optionalLabel={t('common.optional')}
+            >
               <Select
                 id="change-ip-dns-provider"
                 name="dns_provider_id"
@@ -45,6 +50,7 @@ export function ChangeNodeIPDnsSection({ state }: { state: DrawerFormState }) {
               id="change-ip-domain"
               label={t('ip.changeDrawer.domainLabel')}
               optional
+              optionalLabel={t('common.optional')}
               helperText={t('ip.changeDrawer.domainHelper')}
             >
               <TextInput
@@ -192,6 +198,7 @@ export function ChangeNodeIPManualSection({ state }: { state: DrawerFormState })
                 id="change-ip-new-ipv4"
                 label={t('ip.changeDrawer.manualIpv4Label')}
                 optional
+                optionalLabel={t('common.optional')}
                 helperText={t('ip.changeDrawer.manualIpv4Helper')}
                 error={error}
               >
@@ -228,6 +235,7 @@ export function ChangeNodeIPManualSection({ state }: { state: DrawerFormState })
                 id="change-ip-new-ipv6"
                 label={t('ip.changeDrawer.manualIpv6Label')}
                 optional
+                optionalLabel={t('common.optional')}
                 helperText={t('ip.changeDrawer.manualIpv6Helper')}
                 error={error}
               >

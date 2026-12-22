@@ -4,6 +4,7 @@ import { formatApiError } from '@/common/formatApiError';
 import { InlineAlertBanner, SegmentedControl, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { PreviewViewport } from '../hooks/useSubPagePreview';
+import { stripPreviewScripts } from '../model/stripPreviewScripts';
 
 export interface SubPagePreviewPaneProps {
   preview: SubscriptionPagePreviewResponse | null;
@@ -11,6 +12,7 @@ export interface SubPagePreviewPaneProps {
   error: { code?: string; message: string } | null;
   viewport: PreviewViewport;
   onViewportChange: (viewport: PreviewViewport) => void;
+  stripBuiltinScripts?: boolean;
 }
 
 export function SubPagePreviewPane({
@@ -19,9 +21,15 @@ export function SubPagePreviewPane({
   error,
   viewport,
   onViewportChange,
+  stripBuiltinScripts = true,
 }: SubPagePreviewPaneProps) {
   const { t, lang } = useI18n();
   const formattedError = error ? formatApiError({ code: error.code, message: error.message, lang }) : null;
+  const sanitizedPreviewHtml = preview?.html
+    ? stripBuiltinScripts
+      ? stripPreviewScripts(preview.html)
+      : preview.html
+    : '';
 
   return (
     <section className="waygate-card flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface p-5 xl:col-span-6">
@@ -60,7 +68,7 @@ export function SubPagePreviewPane({
           <iframe
             sandbox=""
             title={t('settings.subPage.previewIframeTitle')}
-            srcDoc={preview?.html ?? ''}
+            srcDoc={sanitizedPreviewHtml}
             data-viewport={viewport}
             className={cn(
               'min-h-[560px] flex-1 rounded-md border border-line-hairline bg-canvas',

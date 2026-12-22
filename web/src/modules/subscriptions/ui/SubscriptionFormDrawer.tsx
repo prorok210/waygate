@@ -283,6 +283,7 @@ function SubscriptionFormBody({
                 id="sub-expire-at"
                 label={t('subscriptions.form.expirationLabel')}
                 optional
+                optionalLabel={t('common.optional')}
                 helperText={
                   expiryMode === 'clear'
                     ? t('subscriptions.form.expirationHelperClear')
@@ -384,7 +385,12 @@ function SubscriptionFormBody({
 
         <form.Field name="note">
           {(field) => (
-            <FormField id="sub-note" label={t('subscriptions.form.noteLabel')} optional>
+            <FormField
+              id="sub-note"
+              label={t('subscriptions.form.noteLabel')}
+              optional
+              optionalLabel={t('common.optional')}
+            >
               <Textarea
                 id="sub-note"
                 name="note"

@@ -78,6 +78,9 @@ describe('common/format', () => {
     expect(formatUptime(180)).toBe('3m');
     expect(formatUptime(7260)).toBe('2h 1m');
     expect(formatUptime(90_000)).toBe('1d 1h');
+    expect(formatUptime(180, 'ru')).toBe('3м');
+    expect(formatUptime(7260, 'ru')).toBe('2ч 1м');
+    expect(formatUptime(90_000, 'ru')).toBe('1д 1ч');
 
     expect(formatUtcTime(1733074800)).toBe('17:40 UTC');
     expect(formatUtcTime(1733074805, true)).toBe('17:40:05 UTC');
@@ -90,6 +93,11 @@ describe('common/format', () => {
     expect(formatRelativeTime('2026-12-01T11:45:00Z', now)).toBe('15m ago');
     expect(formatRelativeTime('2026-12-01T09:00:00Z', now)).toBe('3h ago');
     expect(formatRelativeTime('2026-11-29T12:00:00Z', now)).toBe('2d ago');
+    expect(formatRelativeTime('2026-12-01T11:59:55Z', now, 'ru')).toBe('только что');
+    expect(formatRelativeTime('2026-12-01T11:59:20Z', now, 'ru')).toBe('40с назад');
+    expect(formatRelativeTime('2026-12-01T11:45:00Z', now, 'ru')).toBe('15м назад');
+    expect(formatRelativeTime('2026-12-01T09:00:00Z', now, 'ru')).toBe('3ч назад');
+    expect(formatRelativeTime('2026-11-29T12:00:00Z', now, 'ru')).toBe('2д назад');
   });
 
   it('formats host and port pairs per RFC 3986 without double-bracketing IPv6', () => {

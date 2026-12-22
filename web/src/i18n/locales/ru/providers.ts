@@ -148,6 +148,12 @@ export const providersRu = {
   descriptorUnavailableTitle: 'Схема провайдера недоступна',
   descriptorUnavailableDesc:
     'Тип провайдера «{{kind}}» устарел или его внешний плагин больше не загружен. Вы можете переименовать или удалить этого провайдера, но редактирование параметров и проверка подключения отключены.',
+  catalogDescriptions: {
+    hetzner: 'Облачный API Hetzner Cloud v1 для выделения и ротации Primary/Floating IP и перезагрузки VM.',
+    sprintbox: 'API облачных серверов Sprintbox для управления IP-адресами и перезагрузки VM.',
+    webdock: 'API облачных серверов Webdock для поиска VM и автоматизации операций с IP.',
+    cloudflare: 'Cloudflare API v4 для автоматического обновления A/AAAA DNS-записей и выпуска ACME DNS-01.',
+  },
   catalogLoadErrorTitle: 'Не удалось загрузить схему провайдера',
   providersLoadErrorTitle: 'Не удалось загрузить список настроенных провайдеров',
   testUnsupportedTooltip: 'Проверка подключения недоступна для этого типа провайдера',

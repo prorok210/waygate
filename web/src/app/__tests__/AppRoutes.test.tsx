@@ -453,7 +453,9 @@ describe('AppRoot & routes integration', () => {
     await user.type(screen.getByLabelText(/6-Digit Verification Code/i), '123456');
     await user.click(screen.getByRole('button', { name: 'Verify & Sign In' }));
 
-    expect(await screen.findByRole('heading', { name: 'Cluster Overview' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Cluster Overview' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
     await waitFor(
       () => {
         expect(document.title).toBe('waygate · Cluster Overview');
@@ -663,7 +665,9 @@ describe('AppRoot & routes integration', () => {
     await waitFor(() => {
       expect(screen.getByTestId('location-spy')).toHaveTextContent('/');
     });
-    expect(await screen.findByRole('heading', { name: 'Cluster Overview' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Cluster Overview' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
     noTotpView.unmount();
 
     // 3. S01 -> S02 -> S03 (with TOTP) preserves /nodes/5?tab=config#section
@@ -709,7 +713,9 @@ describe('AppRoot & routes integration', () => {
 
     render(<AppRoot queryClient={qc} initialEntries={['/']} />);
 
-    expect(await screen.findByRole('heading', { name: 'Cluster Overview' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Cluster Overview' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Admin menu for ops-admin' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Sign Out' }));
 

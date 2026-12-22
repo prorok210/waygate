@@ -14,7 +14,7 @@ import { createToaster } from '@ui-sdk/react/toast';
 import { cn } from '@/common/cn';
 import { CloseButton } from './Button';
 import { PillLabel } from './Pill';
-import { StatusCrit, StatusInfo, StatusOk, StatusWarn } from './icons';
+import { StatusCrit, StatusInfo, StatusOk, StatusWarn } from './icons/StatusCoreIcons';
 
 export type ToastSeverity = 'success' | 'info' | 'warning' | 'error';
 

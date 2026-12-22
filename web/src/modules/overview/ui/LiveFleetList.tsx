@@ -47,6 +47,8 @@ export interface LiveFleetListProps {
   rowErrors: Readonly<Record<number, string>>;
   onSyncNode: (nodeId: number) => void;
   onRequestRestart: (node: NodeDTO) => void;
+  error?: string | null;
+  onRetry?: () => void;
   className?: string;
 }
 
@@ -62,6 +64,8 @@ export function LiveFleetList({
   rowErrors,
   onSyncNode,
   onRequestRestart,
+  error,
+  onRetry,
   className,
 }: LiveFleetListProps) {
   const { t } = useI18n();
@@ -98,7 +102,16 @@ export function LiveFleetList({
           />
         </div>
 
-        {rows.length === 0 ? (
+        {error && rows.length === 0 ? (
+          <div className="p-4">
+            <InlineAlertBanner
+              severity="error"
+              code={t('overview.fetchErrorCode')}
+              message={error}
+              action={onRetry ? { label: t('overview.retry'), onClick: onRetry } : undefined}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="mx-4 my-4 flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-md bg-input/70 p-4 text-center">
             <p className="type-table text-fg-secondary">
               {totalNodesCount === 0 ? t('overview.emptyClusterTitle') : t('overview.liveFleetEmptyFiltered')}

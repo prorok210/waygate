@@ -19,7 +19,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn, StatusVariant } from '@/common/ui';
-import { useDataTableLabels, useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n, usePlural } from '@/i18n';
 import type { AlertEventLimit } from '../model/alertMetadata';
 import { findMatchingMute, formatMuteUntilShort } from '../model/alertMutes';
 import { AlertEventsToolbar } from './AlertEventsToolbar';
@@ -82,6 +82,7 @@ export function AlertEventsTab({
   onMuteEvent,
 }: AlertEventsTabProps) {
   const { t } = useI18n();
+  const plural = usePlural();
   const tableLabels = useDataTableLabels();
 
   const isFiltered =
@@ -360,7 +361,12 @@ export function AlertEventsTab({
         mode: 'window-cap',
         showingCount: events.length,
         cap: eventLimit,
-        label: t('alerts.events.paginationLabel'),
+        label: plural(events.length, {
+          one: t('alerts.events.paginationLabelOne'),
+          few: t('alerts.events.paginationLabelFew'),
+          many: t('alerts.events.paginationLabel'),
+          other: t('alerts.events.paginationLabel'),
+        }),
       }}
     />
   );
