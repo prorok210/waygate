@@ -14,7 +14,7 @@ export const coresTransitRu = {
   transitSecurityModeLabel: 'Безопасность транзита',
   transitSecurityReality: 'REALITY',
   transitSecurityTls: 'TLS 1.3',
-  transitSecurityNone: 'Plaintext (Loopback)',
+  transitSecurityNone: 'Без TLS (Loopback)',
   transitTransportXhttpHint: 'Параметры XHTTP-потока для входящих транзитных соединений.',
   transitTransportWsHint: 'Параметры WebSocket, согласованные с исходящими шагами цепочки.',
   transitTransportGrpcHint: 'Имя gRPC-сервиса, согласованное с исходящими шагами цепочки.',

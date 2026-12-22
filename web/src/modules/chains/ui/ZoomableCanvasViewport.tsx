@@ -10,6 +10,7 @@ import { CANVAS_DROPZONE_ID, type ChainDropTargetData } from '../model/dragHelpe
 
 export interface ZoomableCanvasViewportProps {
   naturalWidth: number;
+  minAutoFitScale?: number;
   defaultContainerWidth?: number;
   enableCanvasDropzone?: boolean;
   onScaleChange?: (scale: number) => void;
@@ -24,6 +25,7 @@ const DOT_GRID_STYLE = {
 
 export function ZoomableCanvasViewport({
   naturalWidth,
+  minAutoFitScale,
   defaultContainerWidth,
   enableCanvasDropzone = false,
   onScaleChange,
@@ -38,6 +40,7 @@ export function ZoomableCanvasViewport({
     viewportRef,
     contentRef,
     naturalWidth,
+    minAutoFitScale,
     defaultContainerWidth,
     onScaleChange,
   });

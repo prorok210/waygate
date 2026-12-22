@@ -35,6 +35,24 @@ export function StatusMuted(props: IconProps) {
   return renderStatusIcon(CirclePause, props);
 }
 
+export function StatusNeutral({ size = 16, title, ...rest }: IconProps) {
+  const a11y = getIconA11yProps({ ...rest, title });
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      data-icon="status-neutral"
+      {...a11y}
+      {...rest}
+    >
+      {title ? <title>{title}</title> : null}
+      <circle cx="8" cy="8" r="3.25" fill="currentColor" opacity={0.85} />
+    </svg>
+  );
+}
+
 /** Official XTLS Xray-core C4 pinwheel mark (XTLS/Xray-docs-next logo-dark.svg). */
 export function CoreXray({ size = 16, title, fill = 'currentColor', stroke = 'none', ...rest }: IconProps) {
   const a11y = getIconA11yProps({ ...rest, title });

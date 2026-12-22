@@ -515,7 +515,28 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
       const layer = within(resizedView.container).getByTestId('canvas-transform-layer');
       const readout = within(resizedView.container).getByTestId('canvas-zoom-readout');
 
-      // Shrink viewport to 760px (< 2-hop natural width 1272px) -> scales down automatically
+      // Initial 2-hop chain at 1040px viewport fits near 100% (>= 95%)
+      const initialTwoHopScale = Number(layer.getAttribute('data-zoom-scale'));
+      expect(initialTwoHopScale).toBeGreaterThanOrEqual(0.95);
+      expect(initialTwoHopScale).toBeLessThanOrEqual(1);
+
+      // Shrink viewport to 900px (< 2-hop natural width 1052px) -> scales down smoothly within [0.85, 0.90]
+      for (const obs of observers) {
+        obs.cb(
+          obs.targets.map((target) => ({
+            target,
+            contentRect: { width: 900, height: 280 } as DOMRectReadOnly,
+          })) as ResizeObserverEntry[],
+          {} as ResizeObserver,
+        );
+      }
+      await waitFor(() => {
+        const s = Number(layer.getAttribute('data-zoom-scale'));
+        expect(s).toBeLessThan(initialTwoHopScale);
+        expect(s).toBeGreaterThanOrEqual(0.85);
+      });
+
+      // Shrink viewport to 760px -> compact 2-4 hop desktop readability floor holds at 85% instead of shrinking to 62%
       for (const obs of observers) {
         obs.cb(
           obs.targets.map((target) => ({
@@ -526,9 +547,9 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
         );
       }
       await waitFor(() => {
-        expect(Number(layer.getAttribute('data-zoom-scale'))).toBeLessThan(0.65);
+        expect(Number(layer.getAttribute('data-zoom-scale'))).toBe(0.85);
       });
-      expect(readout.textContent).toMatch(/^(5[0-9]|6[0-4])%$/);
+      expect(readout.textContent).toBe('85%');
       resizedView.unmount();
     } finally {
       globalThis.ResizeObserver = originalRO;

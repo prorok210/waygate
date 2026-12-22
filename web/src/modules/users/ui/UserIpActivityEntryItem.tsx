@@ -1,5 +1,5 @@
 import { StatusBadge } from '@/common/ui';
-import { useI18n, useStatusLabel } from '@/i18n';
+import { useI18n } from '@/i18n';
 import type { UserIpActivityEntry } from '../model/ipActivity';
 
 export interface UserIpActivityEntryItemProps {
@@ -10,12 +10,15 @@ export interface UserIpActivityEntryItemProps {
 
 export function UserIpActivityEntryItem({ entry, layout, testId }: UserIpActivityEntryItemProps) {
   const { t } = useI18n();
-  const statusLabel = useStatusLabel();
   const subscriptionLabel = entry.subscriptionName ?? t('users.detail.ipActivityUnattributed');
 
   const dot = <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-series-teal" />;
   const statusBadge = entry.subscriptionStatus ? (
-    <StatusBadge variant={entry.subscriptionStatus} label={statusLabel(entry.subscriptionStatus)} size="sm" />
+    <StatusBadge
+      variant={entry.subscriptionStatus}
+      label={t(`subscriptions.statuses.${entry.subscriptionStatus}`)}
+      size="sm"
+    />
   ) : null;
 
   if (layout === 'stacked') {

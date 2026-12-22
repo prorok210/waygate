@@ -132,7 +132,7 @@ export function GatewaysTable({
         if (gw.last_probe_at === null && !probeErr) {
           return (
             <div className="flex flex-col items-start gap-0.5">
-              <StatusBadge tone="muted" label={t('gateways.notProbed')} size="sm" />
+              <StatusBadge variant="neutral" label={t('gateways.notProbed')} size="sm" />
               <span className="type-meta text-fg-muted">{t('gateways.notProbedMeta')}</span>
             </div>
           );
@@ -209,7 +209,7 @@ export function GatewaysTable({
             <div className="flex flex-wrap items-center gap-1.5">
               <IngressProtocolBadge protocol={gw.protocol} />
               {gw.last_probe_at === null && !probeErr ? (
-                <StatusBadge tone="muted" label={t('gateways.notProbed')} size="sm" />
+                <StatusBadge variant="neutral" label={t('gateways.notProbed')} size="sm" />
               ) : (
                 <StatusBadge
                   variant={ok ? 'up' : 'failed'}

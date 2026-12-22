@@ -13,7 +13,7 @@ export const auditRu = {
   filterTargetKind: 'Тип объекта',
   filterTargetId: 'ID объекта',
   filterPageSize: 'Размер страницы',
-  placeholderActor: 'Инициатор (ops-admin)…',
+  placeholderActor: 'Инициатор…',
   placeholderTargetId: 'ID объекта…',
   allActions: 'Все действия',
   allTargetKinds: 'Все типы объектов',

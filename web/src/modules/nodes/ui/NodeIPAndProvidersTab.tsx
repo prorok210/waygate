@@ -13,7 +13,7 @@ export interface NodeIPAndProvidersTabProps {
 }
 
 export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProvidersTabProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const tableLabels = useDataTableLabels();
   const { node, dns_provider } = detail;
   const state = useNodeIPAndProviders(detail);
@@ -78,11 +78,17 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
     {
       key: 'detail',
       header: t('nodes.ipTab.colDetail'),
-      renderCell: (c) => (
-        <span className="type-meta block break-words [overflow-wrap:anywhere] text-fg-secondary">
-          {c.detail || '—'}
-        </span>
-      ),
+      renderCell: (c) => {
+        const displayDetail =
+          lang === 'ru' && c.detail
+            ? c.detail.replace(/(\d+)\s*ms\b/g, `$1 ${t('common.unitMs')}`)
+            : c.detail;
+        return (
+          <span className="type-meta block break-words [overflow-wrap:anywhere] text-fg-secondary">
+            {displayDetail || '—'}
+          </span>
+        );
+      },
     },
   ];
 
@@ -165,7 +171,9 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
                 </span>
               </div>
               {c.detail ? (
-                <p className="type-meta break-words [overflow-wrap:anywhere] text-fg-secondary">{c.detail}</p>
+                <p className="type-meta break-words [overflow-wrap:anywhere] text-fg-secondary">
+                  {lang === 'ru' ? c.detail.replace(/(\d+)\s*ms\b/g, `$1 ${t('common.unitMs')}`) : c.detail}
+                </p>
               ) : null}
             </div>
           )}

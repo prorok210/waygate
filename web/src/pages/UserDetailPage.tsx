@@ -116,7 +116,9 @@ export function UserDetailPage() {
     {
       key: 'status',
       header: t('users.columns.status'),
-      renderCell: (sub) => <StatusBadge variant={sub.status} label={statusLabel(sub.status)} />,
+      renderCell: (sub) => (
+        <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} />
+      ),
     },
     {
       key: 'chains',
@@ -271,7 +273,7 @@ export function UserDetailPage() {
                   {formatDateShortUTC(sub.expire_at, t('common.never'))}
                 </span>
               </div>
-              <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
+              <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} size="sm" />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2">

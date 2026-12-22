@@ -256,7 +256,7 @@ export function LiveFleetList({
                           <StatusBadge variant="apply_error" label={statusLabel('apply_error')} size="sm" />
                         </span>
                       ) : configModeOverride ? (
-                        <StatusBadge tone="muted" label={configModeOverride} size="sm" />
+                        <StatusBadge variant="neutral" label={configModeOverride} size="sm" />
                       ) : null}
 
                       {healthState === 'pending' ? (

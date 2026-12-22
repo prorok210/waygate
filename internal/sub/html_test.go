@@ -354,3 +354,15 @@ func TestRenderHTML_EmeraldTealBrandMobileFirstAndProgressStyling(t *testing.T) 
 	assert.NotContains(t, htmlOut, `data-en="Open in App"`)
 	assert.NotContains(t, htmlOut, `data-deeplinks-panel`)
 }
+
+func TestRenderHTML_LocalStorageGuardedForSandboxedIframes(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	htmlOut, err := RenderHTMLAt(sampleActiveProfile(now), now)
+	require.NoError(t, err)
+
+	// Every localStorage access in the embedded script must be wrapped in try/catch
+	// so sandboxed preview iframes (without allow-same-origin) never throw SecurityError.
+	assert.Contains(t, htmlOut, `try{return window.localStorage.getItem(k);}catch(e){return null;}`)
+	assert.Contains(t, htmlOut, `try{window.localStorage.setItem(k,v);}catch(e){}`)
+	assert.Equal(t, 2, strings.Count(htmlPageJS, "localStorage"), "all localStorage reads/writes must route through safeGet/safeSet")
+}

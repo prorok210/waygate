@@ -6,7 +6,7 @@ import { useLocation, useRouteContext } from '@tanstack/react-router';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { formatLocationHref, normalizePath } from '@/common/router';
 import { RouterRedirect } from '@/common/ui/RouterRedirect';
-import { ToastProvider } from '@/common/ui/ToastProvider';
+import { DeferredToastProvider } from './DeferredToastProvider';
 import { I18nProvider, getActiveLang, loadLocaleNamespaces, useI18n } from '@/i18n';
 import type { I18nKey, LocaleNamespace } from '@/i18n';
 import {
@@ -420,10 +420,10 @@ export function RootShell() {
   return (
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
-        <ToastProvider>
+        <DeferredToastProvider>
           <AuthWithToast skipInitialBoot={skipInitialBoot} />
           {extraContent}
-        </ToastProvider>
+        </DeferredToastProvider>
       </I18nProvider>
     </QueryClientProvider>
   );

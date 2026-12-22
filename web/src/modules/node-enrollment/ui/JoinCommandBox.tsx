@@ -28,7 +28,7 @@ export function JoinCommandBox({
   variant = 'dialog',
   onCopy,
 }: JoinCommandBoxProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const isInline = variant === 'inline';
   const [manualState, setManualState] = useState<{
     tokenId: number;
@@ -97,7 +97,7 @@ export function JoinCommandBox({
             label={
               isExpired
                 ? t('nodes.addDrawer.reverseExpired')
-                : t('nodes.addDrawer.reverseExpiresIn', { remaining: formatCountdown(remainingSec) })
+                : t('nodes.addDrawer.reverseExpiresIn', { remaining: formatCountdown(remainingSec, lang) })
             }
           />
         </div>

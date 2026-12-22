@@ -51,7 +51,7 @@ export function CanvasHopTransitInboundSelect({
         <Select
           id={`hop-transit-inbound-${index}`}
           size="sm"
-          ariaLabel={`${t('chains.transitInboundLabel')} Hop ${index}`}
+          ariaLabel={`${t('chains.transitInboundLabel')} ${t('chains.hopBadge', { index })}`}
           value={value}
           onValueChange={onChange}
         >
@@ -105,7 +105,7 @@ export function CanvasHopTransitInboundSelect({
             <Select
               id={`hop-fallback-transit-inbound-${index}`}
               size="sm"
-              ariaLabel={`${t('chains.fallbackTransitInboundLabel')} Hop ${index}`}
+              ariaLabel={`${t('chains.fallbackTransitInboundLabel')} ${t('chains.hopBadge', { index })}`}
               value={fallbackValue}
               onValueChange={onFallbackChange}
             >

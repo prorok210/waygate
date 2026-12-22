@@ -107,7 +107,7 @@ export const settingsRu = {
     xPaddingHelper: 'Длина или диапазон (например, 100-1000).',
     xPaddingPlaceholder: '100-1000…',
     templateSourceLabel: 'Исходник «{{title}}»',
-    templateBudget: '{{used}} / 256.0 KiB',
+    templateBudget: '{{used}} / 256.0 КиБ',
     expertOverrideTitle: 'Расширенное переопределение',
     expertOverrideDescription:
       'Необязательные Go-шаблоны для клиентских подписок Clash, sing-box и Xray. Оставьте пустыми для использования встроенных шаблонов.',
@@ -264,7 +264,7 @@ export const settingsRu = {
   },
   system: {
     runtimeHeading: 'Среда выполнения и сборка панели',
-    runtimeDescription: 'Состояние панели управления в реальном времени и метаданные бинарника.',
+    runtimeDescription: 'Состояние панели управления в реальном времени и метаданные сборки.',
     healthyBadge: 'Исправна',
     healthLoadError: 'Не удалось загрузить метаданные состояния панели управления.',
     tileStatus: 'Статус панели управления',

@@ -307,7 +307,7 @@ export function useShellLiveData({
         ...(ev.rule_id !== null ? { rule_id: ev.rule_id } : {}),
         ...(ev.node_id !== null ? { node_id: ev.node_id } : {}),
         preset: '1h',
-        reason: 'Muted 1h from Notifications Center',
+        reason: t('nav.notificationsMuteReason1h'),
       });
     },
     onMutate: (ev) => {

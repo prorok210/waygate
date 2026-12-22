@@ -218,7 +218,7 @@ export function WrappingPatchbay({
           const hop = hops[hopIdx];
           if (!hop) return null;
 
-          let name = hop.fallbackName || `Hop ${hopIdx}`;
+          let name = hop.fallbackName || t('chains.hopBadge', { index: hopIdx });
           let coreOrProtocol = 'xray';
           let port: number | null = hopIdx === 0 ? entryPortInfo.port : null;
           let isDefaultPort = hopIdx === 0 && entryPortInfo.isDefault;

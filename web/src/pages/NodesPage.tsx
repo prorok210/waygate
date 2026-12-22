@@ -18,7 +18,7 @@ import { AddNodeDrawer } from '@/modules/node-enrollment';
 import { NodesTable, useNodesInventory } from '@/modules/nodes';
 
 export function NodesPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const plural = usePlural();
   const [mirrorTargetNode, setMirrorTargetNode] = useState<Schemas['NodeDTO'] | null>(null);
   const chainsQuery = useQuery(chainsQueries.list());
@@ -136,10 +136,12 @@ export function NodesPage() {
           if (!summary || !summary.hasFailure) return [];
           const families = summary.failingChecks.map((c) => c.family.toUpperCase()).join(', ');
           const details = summary.failingChecks
-            .map(
-              (c) =>
-                `${c.family.toUpperCase()} ${formatHostPort(c.ip, c.port) || '—'} — ${c.detail || t('ip.checks.statusFailed')}`,
-            )
+            .map((c) => {
+              const rawDetail = c.detail || t('ip.checks.statusFailed');
+              const localizedDetail =
+                lang === 'ru' ? rawDetail.replace(/(\d+)\s*ms\b/g, `$1 ${t('common.unitMs')}`) : rawDetail;
+              return `${c.family.toUpperCase()} ${formatHostPort(c.ip, c.port) || '—'} — ${localizedDetail}`;
+            })
             .join('\n');
           return [
             {

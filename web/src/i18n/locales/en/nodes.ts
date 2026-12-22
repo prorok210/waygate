@@ -13,7 +13,7 @@ export const nodesEn = {
     ipDriftChip: 'IP Drift',
   },
   searchAriaLabel: 'Search nodes',
-  searchPlaceholder: 'Search name, IP, or mTLS addr...',
+  searchPlaceholder: 'Name, IP, or mTLS…',
   resetFilters: 'Reset',
   clearFilters: 'Clear Filters',
   filterStatusGroup: 'Filter nodes by status',

@@ -588,4 +588,70 @@ describe('SubscriptionsPage', () => {
     await user.click(screen.getByRole('radio', { name: /Managed \(0\)/i }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
+
+  it('shows mirror count in SubHeaderStrip freshness text when Mirrors tab is active', async () => {
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(mirrorsApi, 'list').mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          node_id: 1,
+          node_name: 'edge-eu-01',
+          domain: 'mirror-1.example.com',
+          listen_port: 8443,
+          listen_mode: 'dedicated_port',
+          url: 'https://mirror-1.example.com:8443',
+          tls_mode: 'acme_dns01',
+          acme_provider: 'letsencrypt',
+          acme_email: 'ops@example.com',
+          auto_dns: false,
+          dns_proxied: false,
+          enabled: true,
+          status: 'active',
+          consecutive_failures: 0,
+          has_cert: true,
+          node_connection_mode: 'reverse',
+          last_latency_ms: 21,
+          last_error: '',
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+        {
+          id: 2,
+          node_id: 2,
+          node_name: 'edge-de-02',
+          domain: 'mirror-2.example.com',
+          listen_port: 8443,
+          listen_mode: 'dedicated_port',
+          url: 'https://mirror-2.example.com:8443',
+          tls_mode: 'acme_dns01',
+          acme_provider: 'letsencrypt',
+          acme_email: 'ops@example.com',
+          auto_dns: false,
+          dns_proxied: false,
+          enabled: true,
+          status: 'active',
+          consecutive_failures: 0,
+          has_cert: true,
+          node_connection_mode: 'reverse',
+          last_latency_ms: 34,
+          last_error: '',
+          created_at: '2026-12-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+        },
+      ],
+    });
+    vi.spyOn(settingsApi, 'getGeneral').mockResolvedValue({
+      profile_title: 'Waygate VPN',
+      profile_update_hours: 12,
+      sub_base_url: 'https://main.example.com',
+      sub_base_url_placeholder: false,
+      sub_mirror_urls: [],
+      sub_prefix: '/sub',
+    });
+
+    renderPage('/subscriptions?tab=mirrors');
+
+    expect(await screen.findByText('Showing 2 mirrors')).toBeInTheDocument();
+  });
 });

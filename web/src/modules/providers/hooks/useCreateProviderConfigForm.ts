@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 import {
   buildCreateProviderPayload,
   buildTestProviderPayload,
@@ -48,6 +48,7 @@ export function useCreateProviderConfigForm(options: {
 }) {
   const { descriptor, onCreated, onClose } = options;
   const { t } = useI18n();
+  const plural = usePlural();
   const { toast } = useToast();
 
   const [apiError, setApiError] = useState<string | null>(null);
@@ -62,9 +63,11 @@ export function useCreateProviderConfigForm(options: {
       toast({
         severity: 'success',
         title: t('providers.toastCreated', { name: created.name }),
-        description: t('providers.toastCreatedDesc', {
-          kind: created.kind,
-          count: created.configured_keys.length,
+        description: plural(created.configured_keys.length, {
+          one: t('providers.toastCreatedDescOne', { kind: created.kind }),
+          few: t('providers.toastCreatedDescFew', { kind: created.kind }),
+          many: t('providers.toastCreatedDescMany', { kind: created.kind }),
+          other: t('providers.toastCreatedDescMany', { kind: created.kind }),
         }),
       });
       onClose();

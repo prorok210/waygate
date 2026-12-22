@@ -747,4 +747,37 @@ describe('Icons & UI Primitives', () => {
     expect(screen.getByRole('columnheader', { name: 'Name' }).className).toContain('w-[180px]');
     expect(screen.getByRole('cell', { name: 'edge-eu-01' }).className).toContain('w-[180px]');
   });
+
+  it('gives DataTable search full mobile width even with a title, hints sortable headers, and renders neutral dot on StatusBadge variant="neutral"', () => {
+    const rows = [{ id: 1, name: 'cf-primary' }];
+    const columns = [
+      { key: 'name', header: 'Name', sortable: true, renderCell: (r: (typeof rows)[0]) => r.name },
+    ];
+    const { container } = render(
+      <>
+        <DataTable
+          title="DNS Providers"
+          toolbar={<input type="search" aria-label="Search providers" />}
+          rows={rows}
+          columns={columns}
+          getRowKey={(r) => r.id}
+        />
+        <StatusBadge tone="muted" variant="neutral" label="Not checked" />
+      </>,
+    );
+
+    const searchInput = screen.getByRole('searchbox', { name: 'Search providers' });
+    const searchWrapper = searchInput.parentElement;
+    expect(searchWrapper?.className).toContain('w-full');
+    expect(searchWrapper?.className).toContain('sm:w-auto');
+    expect(searchWrapper?.className).toContain('sm:justify-end');
+
+    const sortBtn = screen.getByRole('button', { name: 'Name' });
+    expect(sortBtn.querySelector('svg.lucide-arrow-up-down')).not.toBeNull();
+
+    const neutralBadge = screen.getByText('Not checked').closest('.waygate-pill');
+    expect(neutralBadge?.querySelector('svg.lucide-circle-pause')).toBeNull();
+    expect(neutralBadge?.querySelector('svg circle')).not.toBeNull();
+    expect(container).toBeTruthy();
+  });
 });

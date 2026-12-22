@@ -12,7 +12,7 @@ import {
   PillLabel,
   Plus,
   Search,
-  StatusMuted,
+  StatusNeutral,
   StatusOk,
   Tabs,
   TextInput,
@@ -105,7 +105,7 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
           <span className="inline-flex items-center gap-1">
             {unconfigured ? (
               <>
-                <StatusMuted size={11} className="text-fg-muted" />
+                <StatusNeutral size={11} className="text-fg-muted" />
                 <span>{t('chains.catalogCoreNotConfigured')}</span>
               </>
             ) : coreType === 'haproxy' ? (

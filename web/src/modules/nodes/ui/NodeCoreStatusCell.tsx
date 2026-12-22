@@ -1,6 +1,6 @@
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { CoreHaproxy, CoreSingbox, CoreXray, LiveDot, StatusBadge, StatusMuted } from '@/common/ui';
+import { CoreHaproxy, CoreSingbox, CoreXray, LiveDot, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getNodeCoreStatus } from '../model/nodeValidation';
 
@@ -15,14 +15,7 @@ export function NodeCoreStatusCell({ node, layout = 'cell' }: NodeCoreStatusCell
 
   if (!coreStatus.configured) {
     if (layout === 'inline') {
-      return (
-        <StatusBadge
-          tone="muted"
-          icon={<StatusMuted size={14} />}
-          label={t('nodes.coreStatus.notConfigured')}
-          size="sm"
-        />
-      );
+      return <StatusBadge variant="neutral" label={t('nodes.coreStatus.notConfigured')} size="sm" />;
     }
     return (
       <span

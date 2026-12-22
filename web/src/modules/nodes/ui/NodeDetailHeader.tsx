@@ -15,7 +15,7 @@ import {
   Refresh,
   Skeleton,
   StatusBadge,
-  StatusMuted,
+  StatusNeutral,
   Trash,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -185,7 +185,7 @@ export function NodeDetailHeader({
           : coreStatus.coreType;
 
   const coreIcon = !coreStatus.configured ? (
-    <StatusMuted size={15} className="shrink-0 text-fg-muted" aria-hidden="true" />
+    <StatusNeutral size={15} className="shrink-0 text-fg-muted" aria-hidden="true" />
   ) : coreStatus.coreType === 'haproxy' ? (
     <CoreHaproxy size={15} className="shrink-0 text-series-orchid" aria-hidden="true" />
   ) : coreStatus.coreType === 'singbox' ? (

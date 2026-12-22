@@ -181,13 +181,12 @@ export function ChainMobileHopList({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span
-                    translate="no"
                     className={cn(
                       'type-mono-sm shrink-0 font-semibold',
                       isTerminating ? 'text-accent-signal' : 'text-fg',
                     )}
                   >
-                    Hop {idx}
+                    {t('chains.hopBadge', { index: idx })}
                   </span>
                   <Pill
                     size="xs"
@@ -280,7 +279,7 @@ export function ChainMobileHopList({
                   <div className="min-w-0 flex-1">
                     <Select
                       id={`hop-transit-${idx}`}
-                      ariaLabel={`${t('chains.transitLabel')} Hop ${idx}`}
+                      ariaLabel={`${t('chains.transitLabel')} ${t('chains.hopBadge', { index: idx })}`}
                       value={hop.transitFamily}
                       onValueChange={(nextVal) =>
                         onHopChange(idx, {

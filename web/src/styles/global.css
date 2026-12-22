@@ -393,6 +393,27 @@
     position: relative;
   }
 
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+
+  @media (hover: none), (pointer: coarse) {
+    .waygate-kbd-shortcut {
+      display: none !important;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+    .waygate-touch-only-inline {
+      display: none;
+    }
+  }
+
   /* Horizontal table scroll indicators for sticky first/last columns */
   .waygate-table-scroll[data-scroll-left='true'] .waygate-sticky-first {
     box-shadow: inset -1px 0 0 var(--border-hairline);
@@ -432,6 +453,11 @@
       width: max(100%, 44px);
       height: max(100%, 44px);
       transform: translate(-50%, -50%);
+    }
+
+    label:has(> input[type='checkbox']),
+    label:has(> span > input[type='checkbox']) {
+      min-height: 40px;
     }
   }
 }

@@ -162,7 +162,7 @@ export const nodesCoreEn = {
     },
     haproxyTitle: 'HAProxy',
     haproxySummary:
-      'High-throughput L4 TCP/TLS SNI passthrough relay for edge entry nodes ahead of Xray exits.',
+      'High-throughput L4 TCP/TLS SNI passthrough relay for edge entry nodes ahead of Xray or sing-box exits.',
     haproxyCaps: {
       l4Passthrough: 'L4 Passthrough',
       sniRouting: 'SNI Routing',

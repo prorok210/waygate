@@ -85,7 +85,7 @@ export const subscriptionsEn = {
     title: 'Delete subscription {{name}}?',
     titleFallback: 'Delete subscription?',
     description:
-      'This permanently deletes {{username}} / {{name}} and invalidates its subscription URL and credentials in Xray.',
+      'This permanently deletes {{username}} / {{name}} and invalidates its subscription URL and credentials in Xray and sing-box.',
     confirm: 'Delete Subscription',
   },
   form: {
@@ -171,6 +171,7 @@ export const subscriptionsEn = {
       'Sing-Box format does not natively support Xray XHTTP transport; use VLESS, Clash, or Xray JSON.',
     assignedChainsHeading: 'Assigned Routing Chains ({{count}})',
     assignedChainsAria: 'Assigned Routing Chains',
+    clientUuidPrefix: 'Client UUID:',
     noAssignedChains: 'No routing chains assigned to this subscription.',
     inspectChainAria: 'Inspect chain {{name}}',
     sharedUuidHint:

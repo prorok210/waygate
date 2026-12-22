@@ -74,7 +74,7 @@ export function MirrorsTable({
             <span
               translate="no"
               title={mirror.url}
-              className="type-mono-sm max-w-[200px] truncate text-fg transition-colors group-hover:text-accent-signal xl:max-w-[230px]"
+              className="type-mono-sm max-w-[155px] truncate text-fg transition-colors group-hover:text-accent-signal xl:max-w-[175px]"
             >
               {mirror.url}
             </span>
@@ -82,7 +82,7 @@ export function MirrorsTable({
               type="button"
               variant="ghost"
               size="sm"
-              className="shrink-0"
+              className="h-7 w-7 shrink-0 p-0"
               aria-label={isCopied ? t('mirrors.actions.copied') : t('mirrors.actions.copyUrl')}
               title={isCopied ? t('mirrors.actions.copied') : t('mirrors.actions.copyUrl')}
               onClick={(e) => {
@@ -105,7 +105,7 @@ export function MirrorsTable({
           params={{ id: String(mirror.node_id) }}
           translate="no"
           onClick={(e) => e.stopPropagation()}
-          className="type-table text-fg hover:text-accent-signal hover:underline"
+          className="type-table whitespace-nowrap text-fg hover:text-accent-signal hover:underline"
         >
           {mirror.node_name || `#${mirror.node_id}`}
         </Link>
@@ -115,7 +115,7 @@ export function MirrorsTable({
       key: 'mode',
       header: t('mirrors.columns.modePort'),
       renderCell: (mirror) => (
-        <div className="flex flex-col gap-0.5">
+        <div className="flex max-w-[125px] flex-col gap-0.5">
           <span className="type-label text-fg">{t(`mirrors.modes.${mirror.listen_mode}`)}</span>
           <span className="type-mono-sm text-fg-muted">:{mirror.listen_port}</span>
         </div>
@@ -127,7 +127,7 @@ export function MirrorsTable({
       renderCell: (mirror) => {
         const expiry = getMirrorCertExpiryStatus(mirror.cert_not_after);
         return (
-          <div className="flex flex-col items-start gap-1">
+          <div className="flex max-w-[180px] flex-col items-start gap-1">
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="type-label text-fg">{t(`mirrors.tlsModes.${mirror.tls_mode}`)}</span>
               {mirror.auto_dns ? (
@@ -158,7 +158,7 @@ export function MirrorsTable({
               <span
                 translate="no"
                 title={mirror.acme_last_error}
-                className="type-mono-sm max-w-[200px] truncate text-crit"
+                className="type-mono-sm max-w-[165px] truncate text-crit"
               >
                 {t('mirrors.cert.acmeErrorPrefix', { error: mirror.acme_last_error })}
               </span>
@@ -177,7 +177,7 @@ export function MirrorsTable({
             <span
               translate="no"
               title={mirror.last_error}
-              className="type-mono-sm max-w-[200px] truncate text-crit"
+              className="type-mono-sm max-w-[130px] truncate text-crit"
             >
               {mirror.last_error}
             </span>
@@ -188,8 +188,9 @@ export function MirrorsTable({
     {
       key: 'latency',
       header: t('mirrors.columns.latency'),
+      className: 'whitespace-nowrap',
       renderCell: (mirror) => (
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-0.5 whitespace-nowrap">
           <span className="type-mono-sm text-fg">
             {mirror.last_latency_ms > 0 ? t('mirrors.check.latencyMs', { ms: mirror.last_latency_ms }) : '—'}
           </span>
@@ -209,7 +210,7 @@ export function MirrorsTable({
       header: t('mirrors.columns.actions'),
       align: 'right',
       stickyLast: true,
-      className: 'pl-2 last:pr-3',
+      className: 'w-[1%] whitespace-nowrap pl-2 last:pr-3',
       renderCell: (mirror) => {
         const isBusy = busyMirrorId === mirror.id;
         const toggleLabel = mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable');
@@ -298,10 +299,13 @@ export function MirrorsTable({
 
   return (
     <DataTable
+      variant="dense"
       title={t('mirrors.heading')}
       columns={columns}
       rows={[...mirrors]}
-      tableClassName="min-w-[920px]"
+      tableClassName="min-w-[820px]"
+      mobileSkeletonHeight={184}
+      mobileSkeletonCount={3}
       getRowKey={(m) => m.id}
       onRowClick={(mirror) => onEdit(mirror)}
       labels={tableLabels}

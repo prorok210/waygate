@@ -70,7 +70,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
         : 'text-fg-muted';
 
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-12 xl:items-start">
       <form
         onSubmit={handleSave}
         noValidate
@@ -236,7 +236,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
             </label>
 
             <Pill size="sm" translate="no" className={cn('mono bg-surface', counterColor)}>
-              {t('settings.core.templateBudget', { used: formatKiB(state.templateBytes) })}
+              {t('settings.core.templateBudget', { used: formatKiB(state.templateBytes, lang) })}
             </Pill>
           </div>
 
@@ -263,17 +263,18 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
           </FormField>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-4">
+        <div className="flex flex-col-reverse gap-3 border-t border-line-divider pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <Button
             variant="danger-ghost"
             size="md"
+            className="self-start sm:self-center"
             disabled={state.isSaving || state.isResetting}
             onClick={() => state.setResetDialogOpen(true)}
           >
             {t('settings.subPage.resetButton')}
           </Button>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 sm:ml-auto">
             <Button
               variant="secondary"
               size="md"

@@ -125,7 +125,7 @@ export function TransitPatchbay({
       ? t('chains.terminationSummaryNamed', {
           name: analysis.terminatingNode
             ? analysis.terminatingNode.name
-            : `Hop ${analysis.terminatingHopIdx}`,
+            : t('chains.hopBadge', { index: analysis.terminatingHopIdx }),
         })
       : t('chains.terminationSummaryNone');
 

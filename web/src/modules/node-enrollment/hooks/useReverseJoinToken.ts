@@ -7,14 +7,24 @@ import { useI18n } from '@/i18n';
 import { nodesMutations } from '@/modules/nodes';
 import { nodesKeys, nodesQueries } from '@/modules/nodes';
 
-export function formatCountdown(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '0s';
+export function formatCountdown(seconds: number, lang: 'en' | 'ru' = 'en'): string {
+  const isRu = lang === 'ru';
+  if (!Number.isFinite(seconds) || seconds <= 0) return isRu ? '0 с' : '0s';
   const hrs = Math.floor(seconds / 3600);
   const mins = Math.floor((seconds % 3600) / 60);
   const secs = Math.floor(seconds % 60);
-  if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`;
-  if (mins > 0) return `${mins}m ${secs}s`;
-  return `${secs}s`;
+  const hUnit = isRu ? ' ч' : 'h';
+  const mUnit = isRu ? ' мин' : 'm';
+  const sUnit = isRu ? ' с' : 's';
+  if (hrs > 0) {
+    if (mins === 0 && secs === 0) return `${hrs}${hUnit}`;
+    if (secs === 0) return `${hrs}${hUnit} ${mins}${mUnit}`;
+    return `${hrs}${hUnit} ${mins}${mUnit} ${secs}${sUnit}`;
+  }
+  if (mins > 0) {
+    return secs === 0 ? `${mins}${mUnit}` : `${mins}${mUnit} ${secs}${sUnit}`;
+  }
+  return `${secs}${sUnit}`;
 }
 
 export function useReverseJoinToken() {

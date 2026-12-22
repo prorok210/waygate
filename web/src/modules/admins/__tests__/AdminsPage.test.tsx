@@ -252,14 +252,16 @@ describe('AdminsPage (S16)', () => {
     await user.click(screen.getByRole('button', { name: 'Add Admin' }));
     const dialog = await screen.findByRole('dialog');
 
-    // Invalid username + short password check
+    // Invalid username + short Cyrillic password (12 UTF-8 bytes, 6 code points) check
     await user.type(within(dialog).getByLabelText(/Username/i), 'a');
-    await user.type(within(dialog).getByLabelText(/^Password/i), 'short');
+    await user.type(within(dialog).getByLabelText(/^Password/i), 'пароль');
     await user.type(within(dialog).getByLabelText(/Confirm Password/i), 'different');
     await user.click(within(dialog).getByRole('button', { name: 'Create Admin' }));
 
     expect(within(dialog).getByText(/between 2 and 64 characters/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/at least 12 bytes/i)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Password must be at least 12 characters \(currently 6\)\./i),
+    ).toBeInTheDocument();
 
     // Valid inputs -> 503 service_busy keeps inputs intact and shows Retry
     await user.clear(within(dialog).getByLabelText(/Username/i));
@@ -631,5 +633,37 @@ describe('AdminsPage (S16)', () => {
         }),
       );
     });
+  });
+
+  it('guards CreateAdminDialog against accidental dismissal once form fields are modified', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      jsonResponse({
+        items: [
+          {
+            id: 1,
+            username: 'primary-admin',
+            role: 'owner',
+            totp_enabled: true,
+            created_at: '2026-12-01T00:00:00Z',
+            updated_at: '2026-12-01T00:00:00Z',
+          },
+        ],
+      }),
+    );
+
+    renderAdminsPage();
+    await waitFor(() => {
+      expect(screen.getAllByText('primary-admin').length).toBeGreaterThan(0);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Add Admin' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Username/i), 'draft-ops');
+
+    // Pressing Escape when dirty triggers Dialog's inline discard confirmation instead of silently closing
+    await user.keyboard('{Escape}');
+    const confirm = await within(dialog).findByRole('alert');
+    expect(within(confirm).getByRole('button', { name: /Discard/i })).toBeInTheDocument();
   });
 });

@@ -12,18 +12,20 @@ export function SystemTab() {
         aria-labelledby="system-runtime-heading"
         className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6 lg:col-span-6"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-divider pb-4">
-          <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-3 border-b border-line-divider pb-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex min-w-0 flex-col gap-1 sm:flex-1">
             <h2 id="system-runtime-heading" className="type-heading-display text-fg">
               {t('settings.system.runtimeHeading')}
             </h2>
             <p className="type-body text-fg-secondary">{t('settings.system.runtimeDescription')}</p>
           </div>
           {state.health ? (
-            <StatusBadge
-              variant={state.isHealthy ? 'up' : 'degraded'}
-              label={state.isHealthy ? t('settings.system.healthyBadge') : state.health.status}
-            />
+            <div className="flex shrink-0 items-center">
+              <StatusBadge
+                variant={state.isHealthy ? 'up' : 'degraded'}
+                label={state.isHealthy ? t('settings.system.healthyBadge') : state.health.status}
+              />
+            </div>
           ) : null}
         </div>
 

@@ -33,7 +33,7 @@ export function SingboxRoutingSection({ coreConfig, onChangeConfig }: SingboxRou
               value={values.domain_strategy}
               onValueChange={(next) => update('domain_strategy', next)}
               options={[
-                { value: 'auto', label: 'auto' },
+                { value: 'auto', label: t('nodes.coreTab.autoValue') },
                 { value: 'prefer_ipv4', label: 'prefer_ipv4' },
                 { value: 'prefer_ipv6', label: 'prefer_ipv6' },
                 { value: 'ipv4_only', label: 'ipv4_only' },

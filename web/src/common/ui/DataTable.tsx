@@ -24,7 +24,7 @@ import type {
 } from './DataTable.types';
 import { InlineAlertBanner } from './InlineAlertBanner';
 import { Skeleton } from './Skeleton';
-import { Chevron } from './icons';
+import { ArrowUpDown, Chevron } from './icons';
 
 export type { DataTableColumn, DataTableLabels, DataTablePagination, DataTableProps, DataTableSort };
 
@@ -50,6 +50,8 @@ export function DataTable<T>({
   onRowClick,
   selectedRowKey,
   renderMobileCard,
+  mobileSkeletonHeight,
+  mobileSkeletonCount = 4,
   labels,
   className,
 }: DataTableProps<T>) {
@@ -122,7 +124,14 @@ export function DataTable<T>({
         <div className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line-divider px-5 py-3">
           {title ? <h2 className="type-heading text-fg">{title}</h2> : null}
           {toolbar ? (
-            <div className={cn('flex flex-wrap items-center gap-2', !title && 'w-full')}>{toolbar}</div>
+            <div
+              className={cn(
+                'flex flex-wrap items-center gap-2',
+                title ? 'w-full sm:w-auto sm:justify-end' : 'w-full',
+              )}
+            >
+              {toolbar}
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -136,17 +145,22 @@ export function DataTable<T>({
           />
         </div>
       ) : loading ? (
-        <>
+        <Fragment key="datatable-loading">
           <div className="hidden flex-col gap-2 px-5 py-4 md:flex">
             {Array.from({ length: 6 }, (_, idx) => (
-              <Skeleton key={idx} variant="row" />
+              <Skeleton key={`desktop-skeleton-${idx}`} variant="row" />
             ))}
           </div>
-          <div className="flex flex-col gap-2 p-3 md:hidden" data-testid="datatable-mobile-skeleton">
-            {Array.from({ length: 4 }, (_, idx) => (
+          <div
+            key="datatable-mobile-skeleton"
+            className="flex flex-col gap-2 p-3 md:hidden"
+            data-testid="datatable-mobile-skeleton"
+          >
+            {Array.from({ length: mobileSkeletonCount }, (_, idx) => (
               <div
-                key={idx}
-                className="flex flex-col gap-2.5 rounded-md border border-line-hairline bg-elevated p-3.5"
+                key={`mobile-skeleton-${idx}`}
+                style={mobileSkeletonHeight ? { minHeight: mobileSkeletonHeight } : undefined}
+                className="flex flex-col justify-between gap-2.5 rounded-lg border border-line-hairline bg-elevated p-3.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <Skeleton variant="text" className="h-4 w-32" />
@@ -160,11 +174,11 @@ export function DataTable<T>({
               </div>
             ))}
           </div>
-        </>
+        </Fragment>
       ) : sortedRows.length === 0 ? (
         <div className="px-5 py-4">{isFiltered && filteredEmptyState ? filteredEmptyState : emptyState}</div>
       ) : (
-        <>
+        <Fragment key="datatable-rows">
           <div
             ref={scrollContainerRef}
             onScroll={(event) => updateTableScrollEdges(event.currentTarget)}
@@ -201,12 +215,17 @@ export function DataTable<T>({
                           <button
                             type="button"
                             onClick={() => handleToggleSort(col.key)}
-                            className="waygate-touch-target inline-flex items-center gap-1 hover:text-fg"
+                            className="waygate-touch-target group/sort inline-flex items-center gap-1 hover:text-fg"
                           >
                             <span>{col.header}</span>
                             {sortDir ? (
                               <Chevron size={12} direction={sortDir === 'asc' ? 'up' : 'down'} />
-                            ) : null}
+                            ) : (
+                              <ArrowUpDown
+                                size={12}
+                                className="text-fg-muted/70 transition-colors group-hover/sort:text-fg-secondary"
+                              />
+                            )}
                           </button>
                         ) : (
                           col.header
@@ -302,7 +321,11 @@ export function DataTable<T>({
             </table>
           </div>
 
-          <div className="flex flex-col gap-2 p-3 md:hidden" data-testid="datatable-mobile-cards">
+          <div
+            key="datatable-mobile-cards"
+            className="flex flex-col gap-2 p-3 md:hidden"
+            data-testid="datatable-mobile-cards"
+          >
             {sortedRows.map((row) => {
               const key = getRowKey(row);
               const isExpanded = expandable?.expandedKeys.has(key) ?? false;
@@ -355,7 +378,7 @@ export function DataTable<T>({
               );
             })}
           </div>
-        </>
+        </Fragment>
       )}
 
       {pagination ? <DataTableFooter pagination={pagination} labels={resolvedLabels} /> : null}

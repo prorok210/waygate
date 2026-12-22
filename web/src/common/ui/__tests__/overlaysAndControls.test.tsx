@@ -20,9 +20,11 @@ import {
   Tabs,
   TextInput,
   Textarea,
+  ToastHost,
   ToastProvider,
   useToast,
 } from '..';
+import type { ToastContextValue } from '..';
 
 function ControlledTabsHarness() {
   const [val, setVal] = useState<'overview' | 'config' | 'audit'>('overview');
@@ -767,12 +769,13 @@ describe('common/ui Overlays & Controls', () => {
     expect(screen.getByRole('dialog', { name: 'Mirror Drawer' })).toBeInTheDocument();
   });
 
-  it('portals toasts at z-[80] outside modal Drawer aria-hidden siblings, remains dismissible, and never collides with form getByLabel', async () => {
+  it('portals toasts at z-[80] above modal Drawer and Dialog overlays, outside aria-hidden siblings, and never collides with form getByLabel', async () => {
     const user = userEvent.setup({ delay: null });
 
     function ToastWithModalDrawerHarness() {
       const { toast } = useToast();
       const [drawerOpen, setDrawerOpen] = useState(true);
+      const [dialogOpen, setDialogOpen] = useState(false);
       return (
         <div data-testid="app-root-shell">
           <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} title="Edit Node">
@@ -786,11 +789,15 @@ describe('common/ui Overlays & Controls', () => {
             >
               Trigger Drawer Error
             </Button>
+            <Button onClick={() => setDialogOpen(true)}>Open Apply Modal</Button>
             <label>
               <input type="checkbox" />
               alpha-chain
             </label>
           </Drawer>
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen} title="Apply Pending Changes">
+            <p>Review diff before applying</p>
+          </Dialog>
         </div>
       );
     }
@@ -810,6 +817,7 @@ describe('common/ui Overlays & Controls', () => {
     const appShell = document.querySelector('[data-testid="app-root-shell"]');
     expect(appShell?.contains(alertToast)).toBe(false);
     expect(alertToast.closest('[aria-hidden="true"]')).toBeNull();
+    // Viewport z-[80] sits above modal Drawer/Dialog (z-50) and ConfirmDialog (z-[70]) so in-modal errors remain visible
     expect(screen.getByRole('region', { name: 'Notifications' }).className).toContain('z-[80]');
 
     // Must match strictly the checkbox, never the toast alert/status div
@@ -820,5 +828,71 @@ describe('common/ui Overlays & Controls', () => {
     await user.click(within(alertToast).getByRole('button', { name: 'Dismiss notification' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Edit Node' })).toBeInTheDocument();
+
+    // Opening a modal Dialog renders its popup at z-50 while ToastProvider remains z-[80]
+    await user.click(within(dialog).getByRole('button', { name: 'Open Apply Modal' }));
+    const applyDialog = await screen.findByRole('dialog', { name: 'Apply Pending Changes' });
+    expect(applyDialog.className).toContain('z-50');
+  });
+
+  it('focuses the first form input inside Drawer before the header close button', async () => {
+    render(
+      <Drawer open onOpenChange={() => undefined} title="Create User">
+        <label htmlFor="drawer-first-input">Username</label>
+        <TextInput id="drawer-first-input" />
+      </Drawer>,
+    );
+
+    const input = await screen.findByLabelText('Username');
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+  });
+
+  it('keeps underline TabsList on a single horizontally scrollable row on narrow viewports', () => {
+    render(
+      <Tabs
+        aria-label="Settings sections"
+        variant="underline"
+        value="general"
+        onValueChange={() => undefined}
+        items={[
+          { value: 'general', label: 'General', content: <div>General</div> },
+          { value: 'dns', label: 'DNS', content: <div>DNS</div> },
+        ]}
+      />,
+    );
+    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
+    expect(tablist.className).toContain('flex-nowrap');
+    expect(tablist.className).toContain('overflow-x-auto');
+    expect(tablist.className).toContain('scrollbar-none');
+  });
+
+  it('registers ToastHost API once without churning onRegister across toast updates', async () => {
+    const registrations: Array<ToastContextValue | null> = [];
+    const onRegister = (api: ToastContextValue | null) => {
+      registrations.push(api);
+    };
+
+    const { unmount } = render(<ToastHost onRegister={onRegister} />);
+    expect(registrations).toHaveLength(1);
+    const api = registrations[0];
+    expect(api).not.toBeNull();
+
+    act(() => {
+      api!.toast({ severity: 'info', title: 'First toast' });
+      api!.toast({ severity: 'success', title: 'Second toast' });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('First toast')).toBeInTheDocument();
+      expect(screen.getByText('Second toast')).toBeInTheDocument();
+    });
+    // Must not detach/re-register on toast state updates
+    expect(registrations).toHaveLength(1);
+
+    unmount();
+    expect(registrations).toHaveLength(2);
+    expect(registrations[1]).toBeNull();
   });
 });
