@@ -9,9 +9,11 @@ import {
   clearCsrfToken,
   configureApiClient,
   getCsrfToken,
+  openapiClient,
   parseRetryAfter,
   setCsrfToken,
   triStatePatch,
+  unwrapOpenApi,
 } from '../client';
 
 function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
@@ -266,5 +268,65 @@ describe('apiClient', () => {
     expect(parsed).not.toBeNull();
     expect(parsed).toBeGreaterThanOrEqual(25);
     expect(parsed).toBeLessThanOrEqual(35);
+  });
+
+  it('routes openapiClient through relative transport with CSRF, sync warnings, and transparent 403 step_up_required retry', async () => {
+    const onSyncWarning = vi.fn();
+    const onStepUpRequired = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    configureApiClient({ onSyncWarning, onStepUpRequired });
+    setCsrfToken('csrf-openapi-1');
+
+    let syncAttempts = 0;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/nodes/7/sync') {
+        syncAttempts += 1;
+        if (syncAttempts === 1) {
+          return jsonResponse(
+            { code: 'step_up_required', error: 'Re-authentication required' },
+            { status: 403 },
+          );
+        }
+        return jsonResponse(
+          { ok: true, node_id: 7, config_hash: 'hash-7' },
+          { status: 200, headers: { 'X-Waygate-Sync-Warning': 'Node config applied with drift warning' } },
+        );
+      }
+      if (url === '/api/v1/cluster/apply') {
+        return jsonResponse(
+          { code: 'step_up_required', error: 'Re-authentication required' },
+          { status: 403 },
+        );
+      }
+      if (url === '/api/v1/auth/me') {
+        return jsonResponse({
+          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          csrf_token: 'csrf-openapi-2',
+        });
+      }
+      throw new Error(`Unexpected fetch: ${url} (${init?.method ?? 'GET'})`);
+    });
+
+    const syncRes = await unwrapOpenApi(
+      openapiClient.POST('/api/v1/nodes/{id}/sync', { params: { path: { id: 7 } } }),
+    );
+    expect(syncRes).toEqual({ ok: true, node_id: 7, config_hash: 'hash-7' });
+    expect(onStepUpRequired).toHaveBeenCalledTimes(1);
+    expect(onSyncWarning).toHaveBeenCalledWith('Node config applied with drift warning');
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('/api/v1/nodes/7/sync');
+    expect((fetchSpy.mock.calls[0]?.[1]?.headers as Record<string, string>)['X-Waygate-CSRF']).toBe(
+      'csrf-openapi-1',
+    );
+
+    // When step-up is cancelled (returns false), the original 403 ApiError propagates
+    await expect(unwrapOpenApi(openapiClient.POST('/api/v1/cluster/apply'))).rejects.toMatchObject({
+      status: 403,
+      code: 'step_up_required',
+    });
+    expect(onStepUpRequired).toHaveBeenCalledTimes(2);
+
+    // CSRF rotation also runs through unwrapOpenApi
+    await unwrapOpenApi(openapiClient.GET('/api/v1/auth/me'));
+    expect(getCsrfToken()).toBe('csrf-openapi-2');
   });
 });

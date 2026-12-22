@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/mini';
 import type {
   CreateUserRequest,
   InitialSubscriptionRequest,
@@ -65,43 +65,45 @@ export function createUserFormSchema(mode: 'create' | 'edit') {
       subChainIds: z.array(z.number()),
       subNote: z.string(),
     })
-    .superRefine((values, ctx) => {
-      const usernameCheck = validateVPNUsername(values.username);
-      if (!usernameCheck.valid && usernameCheck.error) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['username'],
-          message: usernameCheck.error,
-        });
-      }
-
-      if (mode === 'create' && values.includeInitialSub) {
-        const trimmedSubName = values.subName.trim();
-        if (trimmedSubName.includes('/') || trimmedSubName.includes('\\')) {
+    .check(
+      z.superRefine((values, ctx) => {
+        const usernameCheck = validateVPNUsername(values.username);
+        if (!usernameCheck.valid && usernameCheck.error) {
           ctx.addIssue({
             code: 'custom',
-            path: ['subName'],
-            message: 'subNameSlashes' satisfies UserInitialSubErrorCode,
+            path: ['username'],
+            message: usernameCheck.error,
           });
         }
 
-        const trimmedLimit = values.subLimitGiB.trim();
-        const parsedGiB = trimmedLimit === '' ? Number.NaN : Number(trimmedLimit);
-        if (trimmedLimit === '') {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['subLimitGiB'],
-            message: 'subLimitEmpty' satisfies UserInitialSubErrorCode,
-          });
-        } else if (Number.isNaN(parsedGiB) || !Number.isFinite(parsedGiB) || parsedGiB < 0) {
-          ctx.addIssue({
-            code: 'custom',
-            path: ['subLimitGiB'],
-            message: 'subLimitInvalid' satisfies UserInitialSubErrorCode,
-          });
+        if (mode === 'create' && values.includeInitialSub) {
+          const trimmedSubName = values.subName.trim();
+          if (trimmedSubName.includes('/') || trimmedSubName.includes('\\')) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['subName'],
+              message: 'subNameSlashes' satisfies UserInitialSubErrorCode,
+            });
+          }
+
+          const trimmedLimit = values.subLimitGiB.trim();
+          const parsedGiB = trimmedLimit === '' ? Number.NaN : Number(trimmedLimit);
+          if (trimmedLimit === '') {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['subLimitGiB'],
+              message: 'subLimitEmpty' satisfies UserInitialSubErrorCode,
+            });
+          } else if (Number.isNaN(parsedGiB) || !Number.isFinite(parsedGiB) || parsedGiB < 0) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['subLimitGiB'],
+              message: 'subLimitInvalid' satisfies UserInitialSubErrorCode,
+            });
+          }
         }
-      }
-    });
+      }),
+    );
 }
 
 export function buildCreateUserPayload(values: UserFormValues): CreateUserRequest {

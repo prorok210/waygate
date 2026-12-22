@@ -306,7 +306,9 @@ describe('Icons & UI Primitives', () => {
     // Stacks above centered Dialog (z-50) and Select/HoverPopover (z-[60]) via z-[70] on both overlay and content
     const alertDialog = screen.getByRole('alertdialog', { name: 'Delete Gateway gw-egress-01?' });
     expect(alertDialog.className).toContain('z-[70]');
-    expect(alertDialog.previousElementSibling?.className).toContain('z-[70]');
+    expect(
+      alertDialog.parentElement?.querySelector('[data-slot="alert-dialog-backdrop"]')?.className,
+    ).toContain('z-[70]');
   });
 
   it('resets ConfirmDialog requireAckCheckbox across controlled open transitions', async () => {
@@ -526,7 +528,7 @@ describe('Icons & UI Primitives', () => {
     expect(onRowClick).toHaveBeenCalledTimes(2);
   });
 
-  it('supports TanStack Table client sorting and controlled onSort callbacks with aria-sort', async () => {
+  it('supports client sorting and controlled onSort callbacks with aria-sort', async () => {
     const user = userEvent.setup({ delay: null });
     const rows = [
       { id: 1, name: 'zeta-01', latency: 42 },

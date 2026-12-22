@@ -1,8 +1,7 @@
 import { forwardRef } from 'react';
 import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
-import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
-import { Input as SdkInput } from '@ui-sdk/react/input';
-import { Textarea as SdkTextarea } from '@ui-sdk/react/textarea';
+import { Field } from '@base-ui/react/field';
+import { Input as BaseInput } from '@base-ui/react/input';
 import { cn } from '@/common/cn';
 import { StatusCrit } from './icons/StatusCoreIcons';
 
@@ -33,35 +32,35 @@ export function FormField({
   const errorId = error ? `${id}-error` : undefined;
 
   return (
-    <Field invalid={error ? true : undefined} className={cn('flex flex-col gap-1.5', className)}>
+    <Field.Root invalid={error ? true : undefined} className={cn('flex flex-col gap-1.5', className)}>
       <div className="flex items-center justify-between gap-2">
-        <FieldLabel render={<label htmlFor={id} />} className="type-table text-fg">
+        <Field.Label render={<label htmlFor={id} />} className="type-table text-fg">
           {label}
           {required ? (
             <span className="ml-1 text-crit" aria-hidden="true">
               *
             </span>
           ) : null}
-        </FieldLabel>
+        </Field.Label>
         {!required && optional ? <span className="type-meta text-fg-muted">{optionalLabel}</span> : null}
       </div>
 
       {children}
 
       {error ? (
-        <FieldDescription
+        <Field.Description
           render={<p id={errorId} role="alert" />}
           className="type-meta flex items-center gap-1.5 text-crit"
         >
           <StatusCrit size={14} className="shrink-0" />
           <span>{error}</span>
-        </FieldDescription>
+        </Field.Description>
       ) : helperText ? (
-        <FieldDescription render={<p id={helperId} />} className="type-meta text-fg-secondary">
+        <Field.Description render={<p id={helperId} />} className="type-meta text-fg-secondary">
           {helperText}
-        </FieldDescription>
+        </Field.Description>
       ) : null}
-    </Field>
+    </Field.Root>
   );
 }
 
@@ -91,7 +90,7 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(
     ref,
   ) => {
     return (
-      <SdkInput
+      <BaseInput
         ref={ref}
         value={toTextValue(value)}
         defaultValue={toTextValue(defaultValue)}
@@ -142,15 +141,15 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
     ref,
   ) => {
     return (
-      <SdkTextarea
+      <Field.Control
         ref={ref}
-        rows={rows}
         value={toTextValue(value)}
         defaultValue={toTextValue(defaultValue)}
         aria-invalid={hasError || undefined}
         render={(props) => (
           <textarea
-            {...props}
+            {...(props as TextareaHTMLAttributes<HTMLTextAreaElement>)}
+            rows={rows}
             spellCheck={spellCheck ?? (monospace ? false : undefined)}
             onSelect={onSelect}
             onSubmit={onSubmit}
@@ -166,7 +165,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
             : 'border-line-control hover:border-line-control-hover focus:border-focus-ring focus:ring-1 focus:ring-focus-ring/35',
           className,
         )}
-        {...rest}
+        {...(rest as Record<string, unknown>)}
       />
     );
   },

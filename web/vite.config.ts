@@ -116,11 +116,6 @@ export default defineConfig({
               priority: 40,
             },
             {
-              name: 'vendor-tanstack-table',
-              test: /[\\/]node_modules[\\/]@tanstack[\\/](?:react-table|table-core)[\\/]/,
-              priority: 38,
-            },
-            {
               name: 'vendor-tanstack-form',
               test: /[\\/]node_modules[\\/]@tanstack[\\/](?:react-form|form-core)[\\/]/,
               priority: 37,
@@ -129,11 +124,6 @@ export default defineConfig({
               name: 'vendor-tanstack',
               test: /[\\/]node_modules[\\/]@tanstack[\\/]/,
               priority: 35,
-            },
-            {
-              name: 'vendor-charts',
-              test: /[\\/]node_modules[\\/](?:recharts|d3-[^\\/]+|victory-vendor)[\\/]/,
-              priority: 30,
             },
             {
               name: 'vendor-zod',
@@ -171,8 +161,18 @@ export default defineConfig({
               priority: 20,
             },
             {
-              name: 'module-nodes-workbench',
-              test: /[\\/]src[\\/]modules[\\/]nodes[\\/]ui[\\/]NodeConfigWorkbench[\\/]/,
+              name: 'module-node-config-workbench',
+              test: /[\\/]src[\\/]modules[\\/]node-config[\\/]ui[\\/]NodeConfigWorkbench[\\/]/,
+              priority: 14,
+            },
+            {
+              name: 'module-node-config',
+              test: /[\\/]src[\\/]modules[\\/]node-config[\\/]/,
+              priority: 12,
+            },
+            {
+              name: 'module-node-enrollment',
+              test: /[\\/]src[\\/]modules[\\/]node-enrollment[\\/]/,
               priority: 12,
             },
             {

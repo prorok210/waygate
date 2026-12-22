@@ -1,6 +1,6 @@
 import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from 'react';
-import { Button as PrimitiveButton } from '@ui-sdk/react/button';
+import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { type ButtonSize, type ButtonVariant, getButtonClassName } from './buttonStyles';
@@ -38,7 +38,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     const isDisabled = Boolean(disabled || loading);
 
     return (
-      <PrimitiveButton
+      <BaseButton
         ref={ref}
         type={type}
         disabled={isDisabled}
@@ -70,7 +70,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         {!loading && rightIcon ? (
           <span className="inline-flex shrink-0 items-center">{rightIcon}</span>
         ) : null}
-      </PrimitiveButton>
+      </BaseButton>
     );
   },
 );
@@ -84,7 +84,7 @@ export interface CloseButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEl
 export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(
   ({ 'aria-label': ariaLabel = 'Close', className, type = 'button', onClick, ...rest }, ref) => {
     return (
-      <PrimitiveButton
+      <BaseButton
         ref={ref}
         type={type}
         aria-label={ariaLabel}
@@ -106,7 +106,7 @@ export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(
         {...rest}
       >
         <CloseIcon size={16} />
-      </PrimitiveButton>
+      </BaseButton>
     );
   },
 );

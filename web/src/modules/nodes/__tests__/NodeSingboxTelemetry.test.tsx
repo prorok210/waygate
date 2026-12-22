@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';
 import { buildMockTimeseries } from '@/app/mocks/fixturesOps';
-import { NodeCoreSetupView, NodeOverviewTab, NodeSingboxSpecView, NodeTelemetryTab } from '@/modules/nodes';
-import { makeNode, renderWithProviders } from './testHelpers';
+import { NodeCoreSetupView, NodeSingboxSpecView } from '@/modules/node-config';
+import { NodeOverviewTab, NodeTelemetryTab } from '@/modules/nodes';
+import { makeNode, renderWithProviders } from '@/test/nodeTestHelpers';
 
 describe('sing-box telemetry & capability UI (#264 / #307)', () => {
   it('displays User Stats capability pill when with_v2ray_api is enabled', () => {

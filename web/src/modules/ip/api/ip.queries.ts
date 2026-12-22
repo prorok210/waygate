@@ -1,31 +1,25 @@
 import { queryOptions } from '@tanstack/react-query';
-import { apiClient } from '@/api/client';
+import { openapiClient, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
-import { toQueryString } from '@/api/queryString';
-import type { IPCheckListResponse, RunIPChecksRequest } from '@/api/types';
-import { createQueryKeys } from '@/common/queryKeys';
+import { ipKeys, type IPListParams } from '@/api/queryKeys';
+import type { RunIPChecksRequest } from '@/api/types';
 
-const keys = createQueryKeys('ip');
-
-export interface IPListParams {
-  node_id?: number;
-  limit?: number;
-}
-
-export const ipKeys = {
-  all: () => keys.all,
-  checks: (params?: IPListParams) => keys.of('checks', params ?? {}),
-};
+export { ipKeys, type IPListParams };
 
 export const ipApi = {
   listChecks: (params?: IPListParams, options?: RequestOptions) =>
-    apiClient.get<IPCheckListResponse>(`/api/v1/ip/checks${toQueryString({ ...params })}`, options),
+    unwrapOpenApi(
+      openapiClient.GET('/api/v1/ip/checks', {
+        ...options,
+        params: params ? { query: params } : undefined,
+      }),
+    ),
   runChecks: (body?: RunIPChecksRequest) =>
-    apiClient.post<IPCheckListResponse>('/api/v1/ip/checks/run', body ?? {}),
+    unwrapOpenApi(openapiClient.POST('/api/v1/ip/checks/run', { body: body ?? {} })),
 };
 
 export const ipQueries = {
-  all: keys.all,
+  all: ipKeys.all(),
   checks: (params?: IPListParams) =>
     queryOptions({
       queryKey: ipKeys.checks(params),

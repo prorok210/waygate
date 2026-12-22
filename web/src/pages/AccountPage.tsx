@@ -31,6 +31,7 @@ export function AccountPage() {
 
   useDirtyGuard({
     isDirty: activeTab === 'security' && passwordDirty,
+    scope: 'account',
     message: t('account.dirtyTabDialog.guardMessage'),
   });
 

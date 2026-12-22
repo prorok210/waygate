@@ -1,8 +1,6 @@
-import { apiClient, type RequestOptions } from '@/api/client';
-import type { ClusterApplyResponse, ClusterPendingChangesResponse } from '@/api/types';
+import { openapiClient, unwrapOpenApi, type RequestOptions } from '@/api/client';
 
 export const clusterApi = {
-  pending: (options?: RequestOptions) =>
-    apiClient.get<ClusterPendingChangesResponse>('/api/v1/cluster/pending', options),
-  apply: () => apiClient.post<ClusterApplyResponse>('/api/v1/cluster/apply', {}),
+  pending: (options?: RequestOptions) => unwrapOpenApi(openapiClient.GET('/api/v1/cluster/pending', options)),
+  apply: () => unwrapOpenApi(openapiClient.POST('/api/v1/cluster/apply')),
 };

@@ -1,15 +1,22 @@
-import { forwardRef } from 'react';
+import { createContext, forwardRef, useContext, useState } from 'react';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
-import {
-  Tabs as SdkTabs,
-  TabsList as SdkTabsList,
-  TabsPanel as SdkTabsPanel,
-  TabsTab as SdkTabsTab,
-} from '@ui-sdk/react/tabs';
+import { Tabs as BaseTabs } from '@base-ui/react/tabs';
 import { cn } from '@/common/cn';
 import { Pill, PillLabel } from './Pill';
 
 export type TabsVariant = 'pill' | 'underline';
+
+interface TabsActivationContextValue {
+  activateOnFocus: boolean;
+  loopFocus: boolean;
+  activeValue: string | undefined;
+}
+
+const TabsActivationContext = createContext<TabsActivationContextValue>({
+  activateOnFocus: true,
+  loopFocus: true,
+  activeValue: undefined,
+});
 
 export interface TabsRootProps extends Omit<
   ComponentPropsWithoutRef<'div'>,
@@ -25,26 +32,46 @@ export interface TabsRootProps extends Omit<
 
 export const TabsRoot = forwardRef<HTMLDivElement, TabsRootProps>(
   (
-    { value, defaultValue, onValueChange, orientation, activation = 'automatic', loop = true, ...rest },
+    {
+      value,
+      defaultValue,
+      onValueChange,
+      orientation,
+      activation = 'automatic',
+      loop = true,
+      children,
+      ...rest
+    },
     ref,
-  ) => (
-    <SdkTabs
-      ref={ref}
-      value={value}
-      defaultValue={defaultValue}
-      onValueChange={
-        onValueChange
-          ? (next) => {
-              if (next !== null) onValueChange(next);
+  ) => {
+    const [uncontrolledValue, setUncontrolledValue] = useState<string | undefined>(defaultValue);
+    const activeValue = value !== undefined ? value : uncontrolledValue;
+
+    return (
+      <TabsActivationContext.Provider
+        value={{ activateOnFocus: activation === 'automatic', loopFocus: loop, activeValue }}
+      >
+        <BaseTabs.Root
+          ref={ref}
+          value={value}
+          defaultValue={defaultValue}
+          onValueChange={(next) => {
+            if (next !== null && next !== undefined) {
+              const nextStr = String(next);
+              if (value === undefined) {
+                setUncontrolledValue(nextStr);
+              }
+              onValueChange?.(nextStr);
             }
-          : undefined
-      }
-      orientation={orientation}
-      activation={activation}
-      loop={loop}
-      {...rest}
-    />
-  ),
+          }}
+          orientation={orientation}
+          {...rest}
+        >
+          {children}
+        </BaseTabs.Root>
+      </TabsActivationContext.Provider>
+    );
+  },
 );
 TabsRoot.displayName = 'TabsRoot';
 
@@ -53,20 +80,25 @@ export interface TabsListProps extends ComponentPropsWithoutRef<'div'> {
 }
 
 export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
-  ({ variant = 'pill', className, children, ...rest }, ref) => (
-    <SdkTabsList
-      ref={ref}
-      className={cn(
-        variant === 'pill'
-          ? 'inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1'
-          : 'flex flex-wrap items-center gap-5 border-b border-line-hairline',
-        className,
-      )}
-      {...rest}
-    >
-      {children}
-    </SdkTabsList>
-  ),
+  ({ variant = 'pill', className, children, ...rest }, ref) => {
+    const { activateOnFocus, loopFocus } = useContext(TabsActivationContext);
+    return (
+      <BaseTabs.List
+        ref={ref}
+        activateOnFocus={activateOnFocus}
+        loopFocus={loopFocus}
+        className={cn(
+          variant === 'pill'
+            ? 'inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1'
+            : 'flex flex-wrap items-center gap-5 border-b border-line-hairline',
+          className,
+        )}
+        {...rest}
+      >
+        {children}
+      </BaseTabs.List>
+    );
+  },
 );
 TabsList.displayName = 'TabsList';
 
@@ -79,7 +111,7 @@ export interface TabsTriggerProps extends Omit<ComponentPropsWithoutRef<'button'
 
 export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
   ({ value, variant = 'pill', icon, badge, disabled, className, children, ...rest }, ref) => (
-    <SdkTabsTab
+    <BaseTabs.Tab
       ref={ref}
       value={value}
       disabled={disabled}
@@ -88,8 +120,8 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
         'transition-[background-color,color,border-color] duration-150 ease-out',
         'disabled:cursor-not-allowed disabled:opacity-45 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45',
         variant === 'pill'
-          ? 'waygate-pill h-8 rounded-sm border border-transparent px-3 text-fg-secondary hover:text-fg data-[selected]:waygate-pill-active data-[selected]:border-accent-signal/35 data-[selected]:text-fg'
-          : '-mb-px h-10 border-b-2 border-transparent px-1 text-[0.8125rem] text-fg-secondary hover:text-fg data-[selected]:border-accent-signal data-[selected]:text-accent-signal',
+          ? 'waygate-pill h-8 rounded-sm border border-transparent px-3 text-fg-secondary hover:text-fg data-[active]:waygate-pill-active data-[active]:border-accent-signal/35 data-[active]:text-fg'
+          : '-mb-px h-10 border-b-2 border-transparent px-1 text-[0.8125rem] text-fg-secondary hover:text-fg data-[active]:border-accent-signal data-[active]:text-accent-signal',
         className,
       )}
       {...rest}
@@ -109,7 +141,7 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
           {badge}
         </Pill>
       ) : null}
-    </SdkTabsTab>
+    </BaseTabs.Tab>
   ),
 );
 TabsTrigger.displayName = 'TabsTrigger';
@@ -120,15 +152,21 @@ export interface TabsContentProps extends ComponentPropsWithoutRef<'div'> {
 }
 
 export const TabsContent = forwardRef<HTMLDivElement, TabsContentProps>(
-  ({ value, keepMounted, className, ...rest }, ref) => (
-    <SdkTabsPanel
-      ref={ref}
-      value={value}
-      keepMounted={keepMounted}
-      className={cn('focus-visible:outline-none focus-visible:shadow-none', className)}
-      {...rest}
-    />
-  ),
+  ({ value, keepMounted, className, ...rest }, ref) => {
+    const { activeValue } = useContext(TabsActivationContext);
+    if (!keepMounted && activeValue !== undefined && activeValue !== value) {
+      return null;
+    }
+    return (
+      <BaseTabs.Panel
+        ref={ref}
+        value={value}
+        keepMounted={keepMounted}
+        className={cn('focus-visible:outline-none focus-visible:shadow-none', className)}
+        {...rest}
+      />
+    );
+  },
 );
 TabsContent.displayName = 'TabsContent';
 

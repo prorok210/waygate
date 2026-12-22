@@ -1,52 +1,47 @@
 import { queryOptions } from '@tanstack/react-query';
-import { apiClient } from '@/api/client';
+import { openapiClient, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
-import { toQueryString } from '@/api/queryString';
+import { providersKeys } from '@/api/queryKeys';
 import type {
   CreateProviderRequest,
   ListProviderZonesRequest,
-  OKResponse,
   PatchProviderRequest,
-  ProviderCatalogResponse,
   ProviderCategory,
-  ProviderDTO,
-  ProviderListResponse,
-  ProviderTestResponse,
-  ProviderZonesResponse,
   TestProviderRequest,
 } from '@/api/types';
-import { createQueryKeys } from '@/common/queryKeys';
 
-const keys = createQueryKeys('providers');
-
-export const providersKeys = {
-  all: () => keys.all,
-  catalog: (category?: ProviderCategory) => keys.of('catalog', category ?? 'all'),
-  lists: () => keys.of('list'),
-  list: (category?: ProviderCategory) => keys.of('list', category ?? 'all'),
-};
+export { providersKeys };
 
 export const providersApi = {
   catalog: (category?: ProviderCategory, options?: RequestOptions) =>
-    apiClient.get<ProviderCatalogResponse>(
-      `/api/v1/providers/catalog${toQueryString({ category })}`,
-      options,
+    unwrapOpenApi(
+      openapiClient.GET('/api/v1/providers/catalog', {
+        ...options,
+        params: category ? { query: { category } } : undefined,
+      }),
     ),
   list: (category?: ProviderCategory, options?: RequestOptions) =>
-    apiClient.get<ProviderListResponse>(`/api/v1/providers${toQueryString({ category })}`, options),
-  create: (body: CreateProviderRequest) => apiClient.post<ProviderDTO>('/api/v1/providers', body),
+    unwrapOpenApi(
+      openapiClient.GET('/api/v1/providers', {
+        ...options,
+        params: category ? { query: { category } } : undefined,
+      }),
+    ),
+  create: (body: CreateProviderRequest) => unwrapOpenApi(openapiClient.POST('/api/v1/providers', { body })),
   patch: (id: number, body: PatchProviderRequest) =>
-    apiClient.patch<ProviderDTO>(`/api/v1/providers/${id}`, body),
+    unwrapOpenApi(openapiClient.PATCH('/api/v1/providers/{id}', { params: { path: { id } }, body })),
   testConfig: (body: TestProviderRequest) =>
-    apiClient.post<ProviderTestResponse>('/api/v1/providers/test', body),
+    unwrapOpenApi(openapiClient.POST('/api/v1/providers/test', { body })),
   listZones: (body: ListProviderZonesRequest, options?: RequestOptions) =>
-    apiClient.post<ProviderZonesResponse>('/api/v1/providers/zones', body, options),
-  testById: (id: number) => apiClient.post<ProviderTestResponse>(`/api/v1/providers/${id}/test`, {}),
-  remove: (id: number) => apiClient.delete<OKResponse>(`/api/v1/providers/${id}`),
+    unwrapOpenApi(openapiClient.POST('/api/v1/providers/zones', { ...options, body })),
+  testById: (id: number) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/providers/{id}/test', { params: { path: { id } } })),
+  remove: (id: number) =>
+    unwrapOpenApi(openapiClient.DELETE('/api/v1/providers/{id}', { params: { path: { id } } })),
 };
 
 export const providersQueries = {
-  all: keys.all,
+  all: providersKeys.all(),
   catalog: (category?: ProviderCategory) =>
     queryOptions({
       queryKey: providersKeys.catalog(category),

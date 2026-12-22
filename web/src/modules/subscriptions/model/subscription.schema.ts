@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/mini';
 import type {
   CreateSubscriptionRequest,
   PatchSubscriptionRequest,
@@ -85,57 +85,59 @@ export function createSubscriptionFormSchema(mode: 'create' | 'edit') {
       note: z.string(),
       resetTraffic: z.boolean(),
     })
-    .superRefine((values, ctx) => {
-      if (mode === 'create') {
-        const uid = Number.parseInt(values.userIdStr, 10);
-        if (!Number.isFinite(uid) || uid <= 0) {
+    .check(
+      z.superRefine((values, ctx) => {
+        if (mode === 'create') {
+          const uid = Number.parseInt(values.userIdStr, 10);
+          if (!Number.isFinite(uid) || uid <= 0) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['userIdStr'],
+              message: 'selectUser' satisfies SubscriptionFormErrorCode,
+            });
+          }
+        }
+
+        const trimmedName = values.name.trim();
+        if (trimmedName.includes('/') || trimmedName.includes('\\')) {
           ctx.addIssue({
             code: 'custom',
-            path: ['userIdStr'],
-            message: 'selectUser' satisfies SubscriptionFormErrorCode,
+            path: ['name'],
+            message: 'nameSlashes' satisfies SubscriptionFormErrorCode,
+          });
+        } else if (utf8Encoder.encode(trimmedName).byteLength > 64) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['name'],
+            message: 'nameLength' satisfies SubscriptionFormErrorCode,
           });
         }
-      }
 
-      const trimmedName = values.name.trim();
-      if (trimmedName.includes('/') || trimmedName.includes('\\')) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['name'],
-          message: 'nameSlashes' satisfies SubscriptionFormErrorCode,
-        });
-      } else if (utf8Encoder.encode(trimmedName).byteLength > 64) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['name'],
-          message: 'nameLength' satisfies SubscriptionFormErrorCode,
-        });
-      }
+        const trimmedLimit = values.limitGiB.trim();
+        const parsedLimit = Number(trimmedLimit);
+        if (trimmedLimit === '') {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['limitGiB'],
+            message: 'limitEmpty' satisfies SubscriptionFormErrorCode,
+          });
+        } else if (Number.isNaN(parsedLimit) || !Number.isFinite(parsedLimit) || parsedLimit < 0) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['limitGiB'],
+            message: 'limitInvalid' satisfies SubscriptionFormErrorCode,
+          });
+        }
 
-      const trimmedLimit = values.limitGiB.trim();
-      const parsedLimit = Number(trimmedLimit);
-      if (trimmedLimit === '') {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['limitGiB'],
-          message: 'limitEmpty' satisfies SubscriptionFormErrorCode,
-        });
-      } else if (Number.isNaN(parsedLimit) || !Number.isFinite(parsedLimit) || parsedLimit < 0) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['limitGiB'],
-          message: 'limitInvalid' satisfies SubscriptionFormErrorCode,
-        });
-      }
-
-      if (values.expiryMode === 'set' && !dateInputValueToRFC3339(values.expireDate)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['expireDate'],
-          message: 'expireInvalid' satisfies SubscriptionFormErrorCode,
-        });
-      }
-    });
+        if (values.expiryMode === 'set' && !dateInputValueToRFC3339(values.expireDate)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['expireDate'],
+            message: 'expireInvalid' satisfies SubscriptionFormErrorCode,
+          });
+        }
+      }),
+    );
 }
 
 export function buildCreateSubscriptionPayload(values: SubscriptionFormValues): CreateSubscriptionRequest {

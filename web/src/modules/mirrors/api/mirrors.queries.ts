@@ -1,16 +1,14 @@
 import { queryOptions } from '@tanstack/react-query';
-import { apiClient, triStatePatch } from '@/api/client';
+import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
+import { mirrorsKeys } from '@/api/queryKeys';
 import type {
   CreateMirrorRequest,
   MirrorDTO,
   MirrorListResponse,
   MirrorPreflightRequest,
-  MirrorPreflightResult,
-  OKResponse,
   UpdateMirrorRequest,
 } from '@/api/types';
-import { createQueryKeys } from '@/common/queryKeys';
 import type { MirrorSettingsDTO, UpdateMirrorSettingsRequest } from '../model/mirrorSettings';
 
 export type MirrorRecordDTO = MirrorDTO;
@@ -19,42 +17,43 @@ export type CreateMirrorPayload = CreateMirrorRequest;
 export type UpdateMirrorPayload = UpdateMirrorRequest;
 export type MirrorPreflightPayload = MirrorPreflightRequest;
 
-const keys = createQueryKeys('mirrors');
-
-export const mirrorsKeys = {
-  all: () => keys.all,
-  list: (nodeId?: number) => (nodeId !== undefined ? ([...keys.all, 'node', nodeId] as const) : keys.all),
-  detail: (id: number) => keys.of(id),
-  settings: () => [...keys.all, 'settings'] as const,
-};
+export { mirrorsKeys };
 
 export const mirrorsApi = {
   list: (nodeId?: number, options?: RequestOptions) =>
-    apiClient.get<MirrorListWithZoneResponse>(
-      nodeId !== undefined
-        ? `/api/v1/mirrors?node_id=${encodeURIComponent(String(nodeId))}`
-        : '/api/v1/mirrors',
-      options,
+    unwrapOpenApi(
+      openapiClient.GET('/api/v1/mirrors', {
+        ...options,
+        params: nodeId !== undefined ? { query: { node_id: nodeId } } : undefined,
+      }),
     ),
   get: (id: number, options?: RequestOptions) =>
-    apiClient.get<MirrorRecordDTO>(`/api/v1/mirrors/${id}`, options),
+    unwrapOpenApi(openapiClient.GET('/api/v1/mirrors/{id}', { ...options, params: { path: { id } } })),
   preflight: (body: MirrorPreflightPayload) =>
-    apiClient.post<MirrorPreflightResult>('/api/v1/mirrors/preflight', body),
-  create: (body: CreateMirrorPayload) => apiClient.post<MirrorRecordDTO>('/api/v1/mirrors', body),
+    unwrapOpenApi(openapiClient.POST('/api/v1/mirrors/preflight', { body })),
+  create: (body: CreateMirrorPayload) => unwrapOpenApi(openapiClient.POST('/api/v1/mirrors', { body })),
   patch: (id: number, patch: UpdateMirrorPayload) =>
-    apiClient.patch<MirrorRecordDTO>(`/api/v1/mirrors/${id}`, triStatePatch(patch)),
+    unwrapOpenApi(
+      openapiClient.PATCH('/api/v1/mirrors/{id}', { params: { path: { id } }, body: triStatePatch(patch) }),
+    ),
   remove: (id: number, cleanupDns = false) =>
-    apiClient.delete<OKResponse>(`/api/v1/mirrors/${id}${cleanupDns ? '?cleanup_dns=true' : ''}`),
-  check: (id: number) => apiClient.post<MirrorRecordDTO>(`/api/v1/mirrors/${id}/check`, {}),
-  renew: (id: number) => apiClient.post<MirrorRecordDTO>(`/api/v1/mirrors/${id}/renew`, {}),
-  getSettings: (options?: RequestOptions) =>
-    apiClient.get<MirrorSettingsDTO>('/api/v1/settings/mirrors', options),
-  updateSettings: (body: UpdateMirrorSettingsRequest) =>
-    apiClient.put<MirrorSettingsDTO>('/api/v1/settings/mirrors', body),
+    unwrapOpenApi(
+      openapiClient.DELETE('/api/v1/mirrors/{id}', {
+        params: { path: { id }, ...(cleanupDns ? { query: { cleanup_dns: true } } : {}) },
+      }),
+    ),
+  check: (id: number) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/mirrors/{id}/check', { params: { path: { id } } })),
+  renew: (id: number) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/mirrors/{id}/renew', { params: { path: { id } } })),
+  getSettings: (options?: RequestOptions): Promise<MirrorSettingsDTO> =>
+    unwrapOpenApi(openapiClient.GET('/api/v1/settings/mirrors', options)),
+  updateSettings: (body: UpdateMirrorSettingsRequest): Promise<MirrorSettingsDTO> =>
+    unwrapOpenApi(openapiClient.PUT('/api/v1/settings/mirrors', { body })),
 };
 
 export const mirrorsQueries = {
-  all: keys.all,
+  all: mirrorsKeys.all(),
   list: (nodeId?: number) =>
     queryOptions({
       queryKey: mirrorsKeys.list(nodeId),

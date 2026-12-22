@@ -6,7 +6,7 @@ import { ipApi } from '@/modules/ip';
 import { NodeIPAndProvidersTab, NodeProvidersCard, nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { createUser, selectRadixOption } from '@/test/testUtils';
-import { makeNode, makeNodeDetail, renderWithProviders } from './testHelpers';
+import { makeNode, makeNodeDetail, renderWithProviders } from '@/test/nodeTestHelpers';
 
 const CATALOG: ProviderDescriptorDTO[] = [
   {

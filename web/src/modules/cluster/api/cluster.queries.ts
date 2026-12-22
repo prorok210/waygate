@@ -1,16 +1,11 @@
 import { mutationOptions, queryOptions } from '@tanstack/react-query';
-import { createQueryKeys } from '@/common/queryKeys';
+import { clusterKeys } from '@/api/queryKeys';
 import { clusterApi } from './cluster.api';
 
-const keys = createQueryKeys('cluster');
-
-export const clusterKeys = {
-  all: () => keys.all,
-  pending: () => [...keys.all, 'pending'] as const,
-};
+export { clusterKeys };
 
 export const clusterQueries = {
-  all: keys.all,
+  all: clusterKeys.all(),
   pending: () =>
     queryOptions({
       queryKey: clusterKeys.pending(),

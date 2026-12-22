@@ -267,7 +267,7 @@ export function useChainBuilder({
   }, [ready, initialChain, nodes, draft, baselineDraft, resetDragState, updateDraft]);
 
   const isDirty = ready && isDraftDirty(draft, baselineDraft);
-  useDirtyGuard({ isDirty });
+  useDirtyGuard({ isDirty, scope: 'chain' });
 
   const analysis = useMemo(
     () =>

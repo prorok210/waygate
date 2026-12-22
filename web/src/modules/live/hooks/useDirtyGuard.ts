@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { registerDirtyGuard } from '@/api/sseClient';
+import { registerDirtyGuard, type DirtyGuardScope } from '@/api/sseClient';
 
 export interface UseDirtyGuardOptions {
   isDirty: boolean;
+  scope?: DirtyGuardScope;
   nodeId?: number;
   message?: string;
 }
 
 export function useDirtyGuard({
   isDirty,
+  scope,
   nodeId,
   message = 'You have unsaved changes. Leave without saving?',
 }: UseDirtyGuardOptions) {
@@ -40,12 +42,14 @@ export function useDirtyGuard({
   }, [isDirty, message]);
 
   useEffect(() => {
+    const resolvedScope: DirtyGuardScope = scope ?? (nodeId !== undefined ? 'node' : 'form');
     return registerDirtyGuard({
+      scope: resolvedScope,
       nodeId,
       isDirty: () => isDirty,
       onRemoteUpdate: markRemoteUpdate,
     });
-  }, [isDirty, nodeId, markRemoteUpdate]);
+  }, [isDirty, scope, nodeId, markRemoteUpdate]);
 
   return useMemo(
     () => ({

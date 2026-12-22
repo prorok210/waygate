@@ -8,7 +8,7 @@ import { InlineAlertBanner } from '../InlineAlertBanner';
 import { Skeleton } from '../Skeleton';
 import { TelemetryChartHeader } from './TelemetryChartHeader';
 import type { ActiveTelemetryPoint } from './TelemetryPlotParts';
-import { DEFAULT_CHART_WIDTH, TelemetryRechartsPlot } from './TelemetryRechartsPlot';
+import { DEFAULT_CHART_WIDTH, TelemetrySvgPlot } from './TelemetrySvgPlot';
 import { TelemetryTable } from './TelemetryTable';
 import {
   buildPlotSeries,
@@ -379,7 +379,7 @@ export function TelemetryChart({
           formatDelta={deltaFormatter}
         />
       ) : (
-        <TelemetryRechartsPlot
+        <TelemetrySvgPlot
           variant={variant}
           hasSecondaryData={hasSecondaryData}
           builtSeries={builtSeries}

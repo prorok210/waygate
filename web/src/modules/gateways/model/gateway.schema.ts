@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/mini';
 import type { CreateGatewayRequest, GatewayDTO, PatchGatewayRequest } from '@/api/types';
 
 export type GatewayFormErrorCode = 'errRawRequired' | 'errEditRequired';
@@ -21,26 +21,28 @@ export function createGatewayFormSchema(isEdit: boolean) {
       name: z.string(),
       rawConfig: z.string(),
     })
-    .superRefine((values, ctx) => {
-      const trimmedName = values.name.trim();
-      const trimmedRaw = values.rawConfig.trim();
+    .check(
+      z.superRefine((values, ctx) => {
+        const trimmedName = values.name.trim();
+        const trimmedRaw = values.rawConfig.trim();
 
-      if (!isEdit && !trimmedRaw) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['rawConfig'],
-          message: 'errRawRequired' satisfies GatewayFormErrorCode,
-        });
-      }
+        if (!isEdit && !trimmedRaw) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['rawConfig'],
+            message: 'errRawRequired' satisfies GatewayFormErrorCode,
+          });
+        }
 
-      if (isEdit && !trimmedName && !trimmedRaw) {
-        ctx.addIssue({
-          code: 'custom',
-          path: [],
-          message: 'errEditRequired' satisfies GatewayFormErrorCode,
-        });
-      }
-    });
+        if (isEdit && !trimmedName && !trimmedRaw) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [],
+            message: 'errEditRequired' satisfies GatewayFormErrorCode,
+          });
+        }
+      }),
+    );
 }
 
 export function buildCreateGatewayPayload(values: GatewayFormValues): CreateGatewayRequest {

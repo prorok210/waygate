@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { NodeTransportBadges } from '../ui/NodeTransportBadges';
-import { makeNode, renderWithProviders } from './testHelpers';
+import { makeNode, renderWithProviders } from '@/test/nodeTestHelpers';
 
 describe('NodeTransportBadges', () => {
   it('renders structured two-line client and transit rows for Xray managed nodes without managed noise', () => {

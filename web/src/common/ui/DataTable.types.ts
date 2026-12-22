@@ -100,15 +100,22 @@ export interface DataTableProps<T> {
   className?: string;
 }
 
-export interface DataTableColumnMeta<T> {
-  column?: DataTableColumn<T>;
-  isExpand?: boolean;
-}
-
-export interface DataTableTableMeta<T> {
-  getRowKey: (row: T) => string | number;
-  expandable?: DataTableProps<T>['expandable'];
-  labels: Required<DataTableLabels>;
+export function compareSortValues(a: unknown, b: unknown): number {
+  const aNil = a === null || a === undefined;
+  const bNil = b === null || b === undefined;
+  if (aNil && bNil) return 0;
+  if (aNil) return 1;
+  if (bNil) return -1;
+  if (typeof a === 'number' && typeof b === 'number') {
+    if (Number.isNaN(a) && Number.isNaN(b)) return 0;
+    if (Number.isNaN(a)) return 1;
+    if (Number.isNaN(b)) return -1;
+    return a - b;
+  }
+  if (typeof a === 'boolean' && typeof b === 'boolean') {
+    return Number(a) - Number(b);
+  }
+  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
 }
 
 const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"], [role="menuitem"]';

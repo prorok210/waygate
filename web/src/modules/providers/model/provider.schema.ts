@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/mini';
 import type {
   CreateProviderRequest,
   ListProviderZonesRequest,
@@ -92,25 +92,27 @@ export function createProviderConfigFormSchema(descriptor: ProviderDescriptorDTO
       name: z.string(),
       configValues: z.record(z.string(), z.string()),
     })
-    .superRefine((values, ctx) => {
-      if (!descriptor) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['name'],
-          message: 'errKindRequired' satisfies ProviderFormErrorCode,
-        });
-        return;
-      }
+    .check(
+      z.superRefine((values, ctx) => {
+        if (!descriptor) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['name'],
+            message: 'errKindRequired' satisfies ProviderFormErrorCode,
+          });
+          return;
+        }
 
-      const fieldErrors = validateProviderConfigFields(descriptor, values.configValues);
-      for (const [key, code] of Object.entries(fieldErrors)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['configValues', key],
-          message: code,
-        });
-      }
-    });
+        const fieldErrors = validateProviderConfigFields(descriptor, values.configValues);
+        for (const [key, code] of Object.entries(fieldErrors)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['configValues', key],
+            message: code,
+          });
+        }
+      }),
+    );
 }
 
 export function buildCreateProviderPayload(
@@ -144,27 +146,29 @@ export function createEditProviderFormSchema(
       name: z.string(),
       configValues: z.record(z.string(), z.string()),
     })
-    .superRefine((values, ctx) => {
-      if (!values.name.trim()) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['name'],
-          message: 'errNameRequired' satisfies ProviderFormErrorCode,
-        });
-      }
+    .check(
+      z.superRefine((values, ctx) => {
+        if (!values.name.trim()) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['name'],
+            message: 'errNameRequired' satisfies ProviderFormErrorCode,
+          });
+        }
 
-      const fieldErrors = validateProviderConfigFields(descriptor, values.configValues, {
-        configuredKeys,
-        preserveConfiguredSecrets: true,
-      });
-      for (const [key, code] of Object.entries(fieldErrors)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['configValues', key],
-          message: code,
+        const fieldErrors = validateProviderConfigFields(descriptor, values.configValues, {
+          configuredKeys,
+          preserveConfiguredSecrets: true,
         });
-      }
-    });
+        for (const [key, code] of Object.entries(fieldErrors)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['configValues', key],
+            message: code,
+          });
+        }
+      }),
+    );
 }
 
 function buildPartialConfigDelta(

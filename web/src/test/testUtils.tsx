@@ -1,6 +1,13 @@
 import type { ReactElement, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within, type RenderOptions, type RenderResult } from '@testing-library/react';
+import {
+  render,
+  screen,
+  waitFor,
+  within,
+  type RenderOptions,
+  type RenderResult,
+} from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider, type Lang } from '@/i18n';
@@ -90,15 +97,16 @@ export async function selectRadixOption(
 ): Promise<void> {
   await user.click(trigger);
   const listbox = await screen.findByRole('listbox');
-  if (typeof valueOrLabel === 'string') {
-    const options = Array.from(listbox.querySelectorAll<HTMLElement>('[role="option"]'));
-    const byValue = options.find((el) => el.getAttribute('data-option-value') === valueOrLabel);
-    if (byValue) {
-      await user.click(byValue);
-      return;
+  const option = await waitFor(() => {
+    if (typeof valueOrLabel === 'string') {
+      const options = Array.from(listbox.querySelectorAll<HTMLElement>('[role="option"]'));
+      const byValue = options.find((el) => el.getAttribute('data-option-value') === valueOrLabel);
+      if (byValue) {
+        return byValue;
+      }
     }
-  }
-  const option = within(listbox).getByRole('option', { name: valueOrLabel });
+    return within(listbox).getByRole('option', { name: valueOrLabel });
+  });
   await user.click(option);
 }
 

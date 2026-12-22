@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/mini';
 import type { AdminRole, CreateAdminRequest, ResetAdminPasswordRequest } from '@/api/types';
 import { isValidTotpCode, validateAdminPassword, validateAdminUsername } from './adminUtils';
 
@@ -47,39 +47,41 @@ export const createAdminFormSchema = z
     password: z.string(),
     confirmPassword: z.string(),
   })
-  .superRefine((values, ctx) => {
-    const userErr = validateAdminUsername(values.username);
-    if (userErr === 'length') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['username'],
-        message: 'usernameLength' satisfies AdminFormErrorCode,
-      });
-    } else if (userErr === 'pattern') {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['username'],
-        message: 'usernamePattern' satisfies AdminFormErrorCode,
-      });
-    }
+  .check(
+    z.superRefine((values, ctx) => {
+      const userErr = validateAdminUsername(values.username);
+      if (userErr === 'length') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['username'],
+          message: 'usernameLength' satisfies AdminFormErrorCode,
+        });
+      } else if (userErr === 'pattern') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['username'],
+          message: 'usernamePattern' satisfies AdminFormErrorCode,
+        });
+      }
 
-    const pwErr = validateAdminPassword(values.password);
-    if (pwErr) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['password'],
-        message: mapPasswordErrorCode(pwErr.kind),
-      });
-    }
+      const pwErr = validateAdminPassword(values.password);
+      if (pwErr) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['password'],
+          message: mapPasswordErrorCode(pwErr.kind),
+        });
+      }
 
-    if (values.confirmPassword !== values.password) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['confirmPassword'],
-        message: 'passwordsMismatch' satisfies AdminFormErrorCode,
-      });
-    }
-  });
+      if (values.confirmPassword !== values.password) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['confirmPassword'],
+          message: 'passwordsMismatch' satisfies AdminFormErrorCode,
+        });
+      }
+    }),
+  );
 
 export function buildCreateAdminPayload(values: CreateAdminFormValues): CreateAdminRequest {
   return {
@@ -111,40 +113,42 @@ export function createStepUpResetFormSchema(requiresTotp: boolean) {
       currentPassword: z.string(),
       totpCode: z.string(),
     })
-    .superRefine((values, ctx) => {
-      const pwErr = validateAdminPassword(values.newPassword);
-      if (pwErr) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['newPassword'],
-          message: mapPasswordErrorCode(pwErr.kind),
-        });
-      }
+    .check(
+      z.superRefine((values, ctx) => {
+        const pwErr = validateAdminPassword(values.newPassword);
+        if (pwErr) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['newPassword'],
+            message: mapPasswordErrorCode(pwErr.kind),
+          });
+        }
 
-      if (values.confirmPassword !== values.newPassword) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['confirmPassword'],
-          message: 'passwordsMismatch' satisfies AdminFormErrorCode,
-        });
-      }
+        if (values.confirmPassword !== values.newPassword) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['confirmPassword'],
+            message: 'passwordsMismatch' satisfies AdminFormErrorCode,
+          });
+        }
 
-      if (!values.currentPassword) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['currentPassword'],
-          message: 'currentPasswordRequired' satisfies AdminFormErrorCode,
-        });
-      }
+        if (!values.currentPassword) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['currentPassword'],
+            message: 'currentPasswordRequired' satisfies AdminFormErrorCode,
+          });
+        }
 
-      if (requiresTotp && !isValidTotpCode(values.totpCode)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['totpCode'],
-          message: 'totpRequired' satisfies AdminFormErrorCode,
-        });
-      }
-    });
+        if (requiresTotp && !isValidTotpCode(values.totpCode)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['totpCode'],
+            message: 'totpRequired' satisfies AdminFormErrorCode,
+          });
+        }
+      }),
+    );
 }
 
 export function buildResetPasswordPayload(

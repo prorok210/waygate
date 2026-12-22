@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NodeEndpointsCell } from '../ui/NodeEndpointsCell';
 import { NodeErrorPopover } from '../ui/NodeErrorPopover';
 import { NodeMobileCard } from '../ui/NodeMobileCard';
-import { makeNode, renderWithProviders } from './testHelpers';
+import { makeNode, renderWithProviders } from '@/test/nodeTestHelpers';
 
 describe('NodeEndpointsCell', () => {
   afterEach(() => {
