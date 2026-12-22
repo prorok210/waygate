@@ -1,0 +1,252 @@
+{
+  "components": {
+    "cluster-applychangesmodal": {
+      "id": "cluster-applychangesmodal",
+      "path": "./src/modules/cluster/ui/ApplyChangesModal.stories.tsx",
+      "name": "ApplyChangesModal",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ApplyChangesModal",
+        "exportName": "ApplyChangesModal",
+        "filePath": "src/modules/cluster/ui/ApplyChangesModal.tsx",
+        "props": {
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ApplyChangesModalProps",
+              "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ApplyChangesModalProps",
+                "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+              }
+            ]
+          },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": true,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ApplyChangesModalProps",
+              "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ApplyChangesModalProps",
+                "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+              }
+            ]
+          },
+          "pending": {
+            "name": "pending",
+            "required": true,
+            "type": {
+              "name": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | \"config_changed\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[]; pending_count: n..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ApplyChangesModalProps",
+              "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ApplyChangesModalProps",
+                "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+              }
+            ]
+          },
+          "loading": {
+            "name": "loading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ApplyChangesModalProps",
+              "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ApplyChangesModalProps",
+                "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+              }
+            ]
+          },
+          "applying": {
+            "name": "applying",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ApplyChangesModalProps",
+              "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ApplyChangesModalProps",
+                "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+              }
+            ]
+          },
+          "applyError": {
+            "name": "applyError",
+            "required": true,
+            "type": {
+              "name": "string | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ApplyChangesModalProps",
+              "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ApplyChangesModalProps",
+                "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+              }
+            ]
+          },
+          "onConfirmApply": {
+            "name": "onConfirmApply",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ApplyChangesModalProps",
+              "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ApplyChangesModalProps",
+                "fileName": "src/modules/cluster/ui/ApplyChangesModal.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "pending": {
+          "name": "pending",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | \"config_changed\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[]; pending_count: n..."
+          },
+          "table": {
+            "type": {
+              "summary": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | \"config_changed\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[]; pending_count: n..."
+            }
+          }
+        },
+        "loading": {
+          "name": "loading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "applying": {
+          "name": "applying",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "applyError": {
+          "name": "applyError",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "string | null"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null"
+            }
+          }
+        },
+        "onConfirmApply": {
+          "name": "onConfirmApply",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}
