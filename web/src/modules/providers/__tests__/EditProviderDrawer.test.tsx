@@ -471,6 +471,65 @@ describe('EditProviderDrawer', () => {
     );
   });
 
+  it('emits explicit base_url: "" on listZones when reverting a saved custom base_url back to official default', async () => {
+    const user = userEvent.setup({ delay: null });
+    const selectableDesc = {
+      ...CF_DESCRIPTOR,
+      fields: CF_DESCRIPTOR.fields.map((field) =>
+        field.key === 'base_url'
+          ? {
+              ...field,
+              type: 'select' as const,
+              placeholder: 'https://api.cloudflare.com/client/v4',
+              options: ['https://api.cloudflare.com/client/v4', 'https://cf-proxy.example.com/client/v4'],
+            }
+          : field,
+      ),
+    };
+    const cfWithSavedProxy = {
+      ...CF_PROVIDER,
+      id: 7,
+      name: 'cf-custom-proxy',
+      configured_keys: ['api_token', 'base_url'],
+      public_config: {
+        base_url: 'https://cf-proxy.example.com/client/v4',
+      },
+    };
+    const listZonesSpy = vi.mocked(providersApi.listZones);
+
+    renderWithProviders(
+      <EditProviderDrawer provider={cfWithSavedProxy} descriptor={selectableDesc} onClose={vi.fn()} />,
+    );
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(listZonesSpy).toHaveBeenCalledWith(
+        { kind: 'cloudflare', provider_id: cfWithSavedProxy.id },
+        expect.anything(),
+      ),
+    );
+    listZonesSpy.mockClear();
+
+    // Advanced is auto-expanded for saved custom base_url; revert to Default official endpoint.
+    const baseUrlSelect = within(dialog).getByLabelText(/API Base URL/i);
+    await selectRadixOption(user, baseUrlSelect, /Default \(https:\/\/api\.cloudflare\.com\/client\/v4\)/);
+    expect(listZonesSpy).not.toHaveBeenCalled();
+
+    // Enter a fresh official API token and trigger Load zones -> MUST include explicit base_url: "".
+    await user.type(within(dialog).getByLabelText(/API Token/i), 'fresh-official-cf-token');
+    await user.click(within(dialog).getByRole('button', { name: /Load zones|Reload zones/i }));
+
+    await waitFor(() =>
+      expect(listZonesSpy).toHaveBeenCalledWith({
+        kind: 'cloudflare',
+        config: {
+          api_token: 'fresh-official-cf-token',
+          base_url: '',
+        },
+        provider_id: cfWithSavedProxy.id,
+      }),
+    );
+  });
+
   it('translates catalog description in RU via providers.catalogDescriptions.<kind>', async () => {
     renderWithProviders(
       <ProviderConfigDialog mode="create" open descriptor={CF_DESCRIPTOR} onOpenChange={vi.fn()} />,

@@ -115,6 +115,25 @@ describe('provider.schema', () => {
         kind: 'cloudflare',
         provider_id: 2,
       });
+
+      // Reverting a saved custom base_url back to official default MUST emit explicit base_url: ''
+      // so backend mergeProviderConfig clears the stored proxy instead of sending the new official token to it.
+      expect(
+        buildListProviderZonesPayload({
+          kind: 'cloudflare',
+          apiToken: '  cf-official-tok  ',
+          baseUrl: '',
+          existingBaseUrl: 'https://cf-proxy.example.com/client/v4',
+          providerId: 2,
+        }),
+      ).toEqual({
+        kind: 'cloudflare',
+        config: {
+          api_token: 'cf-official-tok',
+          base_url: '',
+        },
+        provider_id: 2,
+      });
     });
 
     it('initializes defaults cleanly and omits optional fields when blank', () => {

@@ -26,13 +26,16 @@ export function useCloudflareZones(options: {
   hasStoredToken?: boolean;
   apiToken: string;
   baseUrl: string;
+  existingBaseUrl?: string;
 }): CloudflareZonesState | undefined {
-  const { enabled, providerId, hasStoredToken = false, apiToken, baseUrl } = options;
+  const { enabled, providerId, hasStoredToken = false, apiToken, baseUrl, existingBaseUrl = '' } = options;
   const trimmedToken = apiToken.trim();
   const trimmedBaseUrl = baseUrl.trim();
+  const trimmedExistingBaseUrl = existingBaseUrl.trim();
   const useStoredQuery = enabled && providerId !== undefined && hasStoredToken && trimmedToken === '';
   const canFetch = enabled && (trimmedToken.length > 0 || (providerId !== undefined && hasStoredToken));
-  const manualKey = `${providerId ?? 'new'}|${trimmedToken}|${trimmedBaseUrl}`;
+  const clearingBaseUrl = providerId !== undefined && trimmedBaseUrl === '' && trimmedExistingBaseUrl !== '';
+  const manualKey = `${providerId ?? 'new'}|${trimmedToken}|${trimmedBaseUrl}|${clearingBaseUrl ? 'clear' : ''}`;
 
   const [manualResult, setManualResult] = useState<ManualZonesResult | null>(null);
 
@@ -52,12 +55,13 @@ export function useCloudflareZones(options: {
   });
 
   const manualMutation = useMutation({
-    mutationFn: (vars: { key: string; token: string; url: string }) =>
+    mutationFn: (vars: { key: string; token: string; url: string; existingUrl: string }) =>
       providersApi.listZones(
         buildListProviderZonesPayload({
           kind: 'cloudflare',
           apiToken: vars.token,
           baseUrl: vars.url,
+          existingBaseUrl: vars.existingUrl,
           providerId,
         }),
       ),
@@ -79,8 +83,22 @@ export function useCloudflareZones(options: {
       void storedQuery.refetch();
       return;
     }
-    manualMutation.mutate({ key: manualKey, token: trimmedToken, url: trimmedBaseUrl });
-  }, [canFetch, useStoredQuery, storedQuery, manualMutation, manualKey, trimmedToken, trimmedBaseUrl]);
+    manualMutation.mutate({
+      key: manualKey,
+      token: trimmedToken,
+      url: trimmedBaseUrl,
+      existingUrl: trimmedExistingBaseUrl,
+    });
+  }, [
+    canFetch,
+    useStoredQuery,
+    storedQuery,
+    manualMutation,
+    manualKey,
+    trimmedToken,
+    trimmedBaseUrl,
+    trimmedExistingBaseUrl,
+  ]);
 
   if (!enabled) return undefined;
 

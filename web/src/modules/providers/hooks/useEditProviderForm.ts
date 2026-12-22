@@ -143,6 +143,7 @@ export function useEditProviderForm(options: {
     hasStoredToken: provider.configured_keys.includes('api_token') && !baseUrlChanged,
     apiToken: effectiveConfigValues.api_token ?? '',
     baseUrl: effectiveConfigValues.base_url ?? '',
+    existingBaseUrl: provider.public_config?.base_url ?? '',
   });
 
   const testMutation = useTestProviderConfigMutation({

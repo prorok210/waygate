@@ -277,13 +277,19 @@ export function buildListProviderZonesPayload(options: {
   kind: string;
   apiToken?: string;
   baseUrl?: string;
+  existingBaseUrl?: string;
   providerId?: number;
 }): Schemas['ListProviderZonesRequest'] {
   const config: Record<string, string> = {};
   const token = (options.apiToken ?? '').trim();
   const baseUrl = (options.baseUrl ?? '').trim();
+  const existingBaseUrl = (options.existingBaseUrl ?? '').trim();
   if (token) config.api_token = token;
-  if (baseUrl) config.base_url = baseUrl;
+  if (baseUrl) {
+    config.base_url = baseUrl;
+  } else if (options.providerId !== undefined && existingBaseUrl) {
+    config.base_url = '';
+  }
   return {
     kind: options.kind,
     ...(Object.keys(config).length > 0 ? { config } : {}),
