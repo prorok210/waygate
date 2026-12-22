@@ -147,6 +147,7 @@ func NewClient(target string, maxRecvBytes int64) (*Client, error) {
 			Timeout:   defaultDialTimeout,
 			KeepAlive: 30 * time.Second,
 		}).DialContext,
+		DisableCompression:  true,
 		MaxIdleConns:        4,
 		MaxIdleConnsPerHost: 4,
 		IdleConnTimeout:     defaultIdleTimeout,
@@ -212,10 +213,10 @@ func (c *Client) Invoke(ctx context.Context, fullMethod string, reqPayload []byt
 		_ = resp.Body.Close()
 	}()
 
-	return c.decodeResponse(resp)
+	return c.decodeResponse(ctx, resp)
 }
 
-func (c *Client) decodeResponse(resp *http.Response) ([]byte, error) {
+func (c *Client) decodeResponse(ctx context.Context, resp *http.Response) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return nil, &StatusError{
@@ -234,7 +235,7 @@ func (c *Client) decodeResponse(resp *http.Response) ([]byte, error) {
 	maxWire := c.maxRecvBytes + grpcFrameHeaderLen
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxWire+1))
 	if err != nil {
-		return nil, &StatusError{Code: CodeUnavailable, Message: err.Error()}
+		return nil, mapTransportError(ctx, err)
 	}
 	if int64(len(body)) > maxWire {
 		return nil, &StatusError{

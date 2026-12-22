@@ -294,3 +294,85 @@ func TestH2CClientUnreachableMapsToUnavailable(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, CodeUnavailable, code)
 }
+
+func TestH2CClientDisableCompressionAndMidStreamTimeoutCancel(t *testing.T) {
+	var (
+		mu              sync.Mutex
+		acceptEncodings []string
+		headersFlushed  = make(chan struct{}, 2)
+	)
+	var protocols http.Protocols
+	protocols.SetUnencryptedHTTP2(true)
+
+	srv := &http.Server{
+		Protocols:         &protocols,
+		ReadHeaderTimeout: 5 * time.Second,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			acceptEncodings = append(acceptEncodings, r.Header.Get("Accept-Encoding"))
+			mu.Unlock()
+
+			w.Header().Set("Content-Type", "application/grpc")
+			w.Header().Set("Trailer", "Grpc-Status, Grpc-Message")
+			w.WriteHeader(http.StatusOK)
+			if fl, ok := w.(http.Flusher); ok {
+				fl.Flush()
+			}
+			headersFlushed <- struct{}{}
+			// Block until the client cancels or times out mid-stream (before body/trailers).
+			<-r.Context().Done()
+		}),
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = srv.Serve(ln)
+	}()
+	t.Cleanup(func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+		<-done
+	})
+
+	client, err := NewClient(ln.Addr().String(), 1<<20)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = client.Close() })
+
+	// 1. Mid-stream deadline expiry after HTTP 200 headers flush must map to CodeDeadlineExceeded.
+	timeoutCtx, timeoutCancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
+	defer timeoutCancel()
+	_, err = client.Invoke(timeoutCtx, "/test.Svc/Hang", []byte("req"))
+	require.Error(t, err)
+	code, ok := StatusCode(err)
+	require.True(t, ok)
+	assert.Equal(t, CodeDeadlineExceeded, code)
+	<-headersFlushed
+
+	// 2. Mid-stream explicit cancellation after HTTP 200 headers flush must map to CodeCanceled.
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		_, invErr := client.Invoke(cancelCtx, "/test.Svc/Hang", []byte("req"))
+		errCh <- invErr
+	}()
+	<-headersFlushed
+	cancel()
+	err = <-errCh
+	require.Error(t, err)
+	code, ok = StatusCode(err)
+	require.True(t, ok)
+	assert.Equal(t, CodeCanceled, code)
+
+	// 3. DisableCompression must prevent net/http from injecting Accept-Encoding: gzip.
+	mu.Lock()
+	gotEncodings := append([]string(nil), acceptEncodings...)
+	mu.Unlock()
+	require.Len(t, gotEncodings, 2)
+	for _, enc := range gotEncodings {
+		assert.Empty(t, enc, "DisableCompression must prevent net/http from sending Accept-Encoding: gzip")
+	}
+}

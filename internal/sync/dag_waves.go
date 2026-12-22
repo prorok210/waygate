@@ -16,7 +16,28 @@ import (
 
 const maxDAGWaveConcurrency = 16
 
-// lockNode acquires the per-node mutex for nodeID and returns its unlock function.
+type nodeLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func (s *ClusterSyncer) newNodeUnlock(nodeID int64, entry *nodeLockEntry) func() {
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			entry.mu.Unlock()
+			s.nodeLocksMu.Lock()
+			entry.refs--
+			if entry.refs == 0 && s.nodeLocks[nodeID] == entry {
+				delete(s.nodeLocks, nodeID)
+			}
+			s.nodeLocksMu.Unlock()
+		})
+	}
+}
+
+// lockNode acquires the ref-counted per-node mutex for nodeID and returns an idempotent
+// unlock function that automatically evicts the map entry once the last holder/waiter releases.
 // Independent nodes never block each other during config pushes, restarts, or core switches.
 func (s *ClusterSyncer) lockNode(nodeID int64) func() {
 	if s == nil || nodeID <= 0 {
@@ -24,17 +45,18 @@ func (s *ClusterSyncer) lockNode(nodeID int64) func() {
 	}
 	s.nodeLocksMu.Lock()
 	if s.nodeLocks == nil {
-		s.nodeLocks = make(map[int64]*sync.Mutex)
+		s.nodeLocks = make(map[int64]*nodeLockEntry)
 	}
-	mu := s.nodeLocks[nodeID]
-	if mu == nil {
-		mu = &sync.Mutex{}
-		s.nodeLocks[nodeID] = mu
+	entry := s.nodeLocks[nodeID]
+	if entry == nil {
+		entry = &nodeLockEntry{}
+		s.nodeLocks[nodeID] = entry
 	}
+	entry.refs++
 	s.nodeLocksMu.Unlock()
 
-	mu.Lock()
-	return mu.Unlock
+	entry.mu.Lock()
+	return s.newNodeUnlock(nodeID, entry)
 }
 
 func (s *ClusterSyncer) tryLockNode(nodeID int64) (func(), bool) {
@@ -43,33 +65,27 @@ func (s *ClusterSyncer) tryLockNode(nodeID int64) (func(), bool) {
 	}
 	s.nodeLocksMu.Lock()
 	if s.nodeLocks == nil {
-		s.nodeLocks = make(map[int64]*sync.Mutex)
+		s.nodeLocks = make(map[int64]*nodeLockEntry)
 	}
-	mu := s.nodeLocks[nodeID]
-	if mu == nil {
-		mu = &sync.Mutex{}
-		s.nodeLocks[nodeID] = mu
+	entry := s.nodeLocks[nodeID]
+	if entry != nil {
+		if !entry.mu.TryLock() {
+			s.nodeLocksMu.Unlock()
+			return nil, false
+		}
+		entry.refs++
+		s.nodeLocksMu.Unlock()
+		return s.newNodeUnlock(nodeID, entry), true
 	}
-	s.nodeLocksMu.Unlock()
-
-	if !mu.TryLock() {
+	entry = &nodeLockEntry{}
+	if !entry.mu.TryLock() {
+		s.nodeLocksMu.Unlock()
 		return nil, false
 	}
-	return mu.Unlock, true
-}
-
-// evictNodeLock removes an idle per-node mutex from the map when a node is evicted/deleted.
-// Uses TryLock to guarantee an actively held mutex is never removed while in use.
-func (s *ClusterSyncer) evictNodeLock(nodeID int64) {
-	if s == nil || nodeID <= 0 {
-		return
-	}
-	s.nodeLocksMu.Lock()
-	defer s.nodeLocksMu.Unlock()
-	if mu, ok := s.nodeLocks[nodeID]; ok && mu.TryLock() {
-		delete(s.nodeLocks, nodeID)
-		mu.Unlock()
-	}
+	entry.refs = 1
+	s.nodeLocks[nodeID] = entry
+	s.nodeLocksMu.Unlock()
+	return s.newNodeUnlock(nodeID, entry), true
 }
 
 // CompileCount returns the number of single-pass cluster topology compilations performed by this syncer.

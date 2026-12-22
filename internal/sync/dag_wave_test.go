@@ -317,3 +317,67 @@ func TestFetchNodeSnapshotDoesNotClobberPushedLastConfigHash(t *testing.T) {
 	assert.Equal(t, "pushed-new-hash", got.LastConfigHash, "stale health poll must never clobber pushed last_config_hash")
 	assert.Equal(t, "stale-pre-push-hash", got.ObservedConfigHash, "observed_config_hash must reflect latest agent health report")
 }
+
+func TestRefCountedNodeLockMutualExclusionEvictAndNoLeak(t *testing.T) {
+	t.Parallel()
+
+	syncer := &ClusterSyncer{}
+	const nodeID int64 = 42
+	const (
+		goroutines = 16
+		iters      = 40
+	)
+
+	var (
+		inCS       atomic.Int32
+		maxInCS    atomic.Int32
+		violations atomic.Int32
+		wg         sync.WaitGroup
+	)
+
+	for i := range goroutines {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for j := range iters {
+				if j%5 == 0 {
+					syncer.EvictNode(nodeID, "")
+				}
+				var unlock func()
+				if (id+j)%4 == 0 {
+					var ok bool
+					unlock, ok = syncer.tryLockNode(nodeID)
+					if !ok {
+						continue
+					}
+				} else {
+					unlock = syncer.lockNode(nodeID)
+				}
+				cur := inCS.Add(1)
+				if cur > 1 {
+					violations.Add(1)
+				}
+				for {
+					prev := maxInCS.Load()
+					if cur <= prev || maxInCS.CompareAndSwap(prev, cur) {
+						break
+					}
+				}
+				time.Sleep(50 * time.Microsecond)
+				inCS.Add(-1)
+				// Calling unlock twice must be idempotent and never corrupt ref counts.
+				unlock()
+				unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	assert.Zero(t, violations.Load(), "concurrent lockNode/EvictNode must preserve strict mutual exclusion")
+	assert.Equal(t, int32(1), maxInCS.Load())
+
+	syncer.nodeLocksMu.Lock()
+	remaining := len(syncer.nodeLocks)
+	syncer.nodeLocksMu.Unlock()
+	assert.Zero(t, remaining, "ref-counted nodeLocks must auto-evict all idle entries with zero leak")
+}

@@ -4160,12 +4160,22 @@ func TestTransitTargetProbes_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 	assert.Equal(t, int32(1), seenTimeoutSec.Load())
 
 	// 3. Cancel-on-first-failure: when one family fails immediately, the sibling goroutine's context is canceled immediately.
+	ipv6Started := make(chan struct{})
 	siblingCanceled := make(chan struct{}, 1)
 	proberFailFast := &mockTransitProbeClient{
 		fn: func(pctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
 			if req.TargetIP == "198.51.100.20" {
+				// Wait until the sibling IPv6 probe is actually in-flight so this subtest
+				// deterministically exercises in-flight sibling cancellation rather than
+				// short-circuiting before the second goroutine enters ProbeTransit.
+				select {
+				case <-ipv6Started:
+				case <-pctx.Done():
+					return nil, pctx.Err()
+				}
 				return &proto.ProbeTransitResponse{OK: false, Error: "connection refused"}, nil
 			}
+			close(ipv6Started)
 			select {
 			case <-pctx.Done():
 				siblingCanceled <- struct{}{}

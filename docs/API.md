@@ -66,7 +66,7 @@ curl -fsS --max-time 3 -X POST "https://waygate.example.com/api/v1/alerts/webhoo
 | `POST /agent/v1/probe/upstream` | Isolated candidate gateway outbound probe via temporary core process (`ok`, `rtt_ms`, `egress_ip`) |
 | `POST /agent/v1/probe/transit` | Next-hop TLS/TCP reachability and optional bounded payload-stall probe (`failure_stage`, `bytes_read`) |
 | `PUT /agent/v1/xray/config` | Legacy Xray config apply (`409 core_type_mismatch` on `singbox`, `haproxy`, or `none`) |
-| `POST /agent/v1/xray/users/sync` | Live Xray user diff via local gRPC `HandlerService` (`409 core_type_mismatch` on non-`xray`) |
+| `POST /agent/v1/xray/users/sync` | Live Xray user diff via loopback `h2c` gRPC `HandlerService` (`127.0.0.1:10085`; `409 core_type_mismatch` on non-`xray`) |
 | `POST /agent/v1/xray/restart` | Legacy Xray restart (`409 core_type_mismatch` on `singbox`, `haproxy`, or `none`) |
 
 See [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) and [`docs/DEPLOYMENT.md`](DEPLOYMENT.md) for supervision and deployment details.

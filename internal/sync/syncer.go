@@ -187,7 +187,7 @@ type ClusterSyncer struct {
 	coreDownload           coreDownloadHooks  // test-only hooks for proxy_via_cp download tests
 
 	nodeLocksMu  sync.Mutex
-	nodeLocks    map[int64]*sync.Mutex
+	nodeLocks    map[int64]*nodeLockEntry
 	compileCount atomic.Int64
 	quotaMu      sync.Mutex
 
@@ -400,7 +400,6 @@ func (s *ClusterSyncer) EvictNode(nodeID int64, addr string) {
 		delete(s.appliedNodes, nodeID)
 		delete(s.agentTLSCertsDirs, nodeID)
 		s.nodeStateMu.Unlock()
-		s.evictNodeLock(nodeID)
 		if s.clientFactory != nil {
 			if evictor, ok := s.clientFactory.(interface{ EvictNode(int64) }); ok {
 				evictor.EvictNode(nodeID)

@@ -274,10 +274,11 @@ func TestTelegramBotReadOnlyAndAlertMuteE2E(t *testing.T) {
 	mockTG := newTGInteractiveMockServer(t, tgToken)
 
 	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{
-		"data_dir":     dataDir,
-		"sub_base_url": "https://sub.example.com",
-		"sub_prefix":   subPrefix,
-		"probe_url":    "http://198.51.100.99/ip",
+		"data_dir":             dataDir,
+		"sub_base_url":         "https://sub.example.com",
+		"sub_prefix":           subPrefix,
+		"probe_url":            "http://198.51.100.99/ip",
+		"metrics_interval_sec": 300,
 		"telegram": map[string]any{
 			"enabled":          true,
 			"bot_token_file":   tgTokenFile,
@@ -371,6 +372,10 @@ func TestTelegramBotReadOnlyAndAlertMuteE2E(t *testing.T) {
 	}
 	require.NoError(t, st.CreateAlertRule(ctx, rule))
 
+	sseClient, err := app.SSEHub().Subscribe()
+	require.NoError(t, err)
+	t.Cleanup(func() { app.SSEHub().Unsubscribe(sseClient) })
+
 	appCtx, appCancel := context.WithCancel(ctx)
 	require.NoError(t, app.Start(appCtx))
 	t.Cleanup(func() {
@@ -418,6 +423,10 @@ func TestTelegramBotReadOnlyAndAlertMuteE2E(t *testing.T) {
 		return c.method == "answerCallbackQuery" && c.callbackID == "cb-legacy-sub"
 	})
 	assert.Contains(t, legacyAns.text, "Unsupported")
+
+	// Wait for the initial startup collector cycle (including persistAndEvaluateSnapshots) to finish
+	// before triggering synthetic AlertEngine evaluations so the background collector never races them.
+	waitForStartupMetricTick(t, sseClient, 10*time.Second)
 
 	// 5. Alert firing -> Mute 1h callback (From.ID verified) -> muted_until persisted + audit_log -> AlertEngine suppresses notifications.
 	_, err = app.AlertEngine().Evaluate(ctx, []metrics.NodeSnapshot{{
@@ -498,4 +507,21 @@ func countSendMessagesContaining(calls []tgInteractiveAPIRecord, substr string) 
 		}
 	}
 	return n
+}
+
+func waitForStartupMetricTick(t *testing.T, client *server.SSEClient, timeout time.Duration) {
+	t.Helper()
+	wantHeader := []byte("event: " + server.SSEEventMetricTick + "\n")
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case frame := <-client.Events():
+			if bytes.Contains(frame, wantHeader) {
+				return
+			}
+		case <-timer.C:
+			require.FailNowf(t, "timed out waiting for startup SSE metric_tick", "timeout=%v", timeout)
+		}
+	}
 }
