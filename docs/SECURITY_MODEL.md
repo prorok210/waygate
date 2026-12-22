@@ -76,4 +76,4 @@ Technical reference for Waygate's threat boundaries, authentication controls, mT
 ## 6. Supply Chain & Container Hardening
 
 - **Automated scanning:** Pre-commit hooks and CI scan Git history with `gitleaks`; CI runs `govulncheck` and `npm audit --omit=dev --audit-level=high`.
-- **Container defaults:** Dockerfiles use digest-pinned multi-arch base images and distroless non-root runtime (`65532:65532`). [`deploy/docker/docker-compose.yml`](../deploy/docker/docker-compose.yml) enforces `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, memory/PID limits, and secret-file mounting (`WAYGATE_DATABASE_URL_FILE`, `POSTGRES_PASSWORD_FILE`).
+- **Container defaults:** Dockerfiles use digest-pinned multi-arch base images and distroless non-root runtime (`65532:65532`). [`deploy/docker/docker-compose.yml`](../deploy/docker/docker-compose.yml) enforces `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, memory/PID limits, and secret-file mounting (`database.url_file` -> `/run/secrets/waygate_db_url`, `POSTGRES_PASSWORD_FILE`).

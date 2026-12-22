@@ -37,7 +37,7 @@ All authenticated `/api/v1/*` routes enforce roles fail-closed (`403 {"code":"fo
   - **DNS providers:** `POST`/`PATCH`/`DELETE /api/v1/providers*`, `POST /api/v1/providers/test`, `POST /api/v1/providers/{id}/test`, and `POST /api/v1/providers/zones` when supplying inline `config` or omitting `provider_id`.
   - **Global settings:** `PUT /api/v1/settings/telegram`, and `PUT /api/v1/settings/subscription-page` when enabling `custom_template_enabled` or modifying `custom_template_html`.
   - **Node security & secrets:** `POST /api/v1/nodes/{id}/core/install`, `POST /api/v1/nodes/{id}/pki/revoke`, `POST /api/v1/nodes/{id}/config/reveal-secrets`, `POST /api/v1/nodes/{id}/config/preview` with `reveal_secrets: true`, and opt-in `raw` core config mutations (`POST /api/v1/nodes`, `PATCH /api/v1/nodes/{id}`, `PUT /api/v1/nodes/{id}/config`).
-- **Wrong-credential UX & lockout:** supplying an incorrect current password or TOTP code on `/auth/step-up`, `/auth/change-password`, `/admins/{id}/reset-password`, or `/auth/totp/{enable,disable}` returns `400` (not `401`) so typos do not drop active UI sessions. Five consecutive failures in a session revoke that session (`401 session_revoked` + SSE disconnect); repeated TOTP failures apply cross-session per-admin exponential backoff (`429` + `Retry-After`) and emit a deduplicated `critical` alert via Telegram and SSE.
+- **Wrong-credential UX & lockout:** supplying an incorrect current password or TOTP code on `/auth/step-up`, `/auth/change-password`, `/admins/{id}/reset-password`, or `/auth/totp/{enable,disable}` returns `400` (not `401`) so typos do not drop active UI sessions. Five consecutive failures in a session across `/auth/step-up`, `/auth/change-password`, `/admins/{id}/reset-password`, and `/auth/totp/disable` revoke that session (`401 session_revoked` + SSE disconnect); repeated TOTP failures during login (`/auth/totp`) or step-up verification apply cross-session per-admin exponential backoff (`429` + `Retry-After`) and emit a deduplicated `critical` alert via Telegram and SSE.
 - **Custom API origins & raw configs:** custom DNS provider and Telegram API base URLs default strictly to official origins unless explicitly allowlisted via `allowed_custom_api_origins`; `provider.test` and `provider.zones.list` are audit-logged. Raw core config mode is disabled by default (`allow_unsafe_raw_config: false` -> `403 raw_config_disabled`).
 
 ### Rate Limits
@@ -66,12 +66,12 @@ CSRF=$(curl -fsS -c cookies.txt -X POST https://panel.example.com/api/v1/auth/lo
   -H 'Origin: https://panel.example.com' \
   -d '{"username":"admin","password":"your-password"}' | jq -r '.csrf_token')
 
-# 2. Complete step-up verification (10-minute grace window)
+# 2. Complete step-up verification (10-minute grace window; include "totp_code" when 2FA is enabled)
 curl -fsS -b cookies.txt -X POST https://panel.example.com/api/v1/auth/step-up \
   -H 'Content-Type: application/json' \
   -H 'Origin: https://panel.example.com' \
   -H "X-Waygate-CSRF: ${CSRF}" \
-  -d '{"current_password":"your-password"}'
+  -d '{"password":"your-password"}'
 
 # 3. Call a step-up-protected owner endpoint (e.g. revoke a node mTLS certificate)
 curl -fsS -b cookies.txt -X POST https://panel.example.com/api/v1/nodes/1/pki/revoke \
