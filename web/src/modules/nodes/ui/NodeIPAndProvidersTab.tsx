@@ -183,6 +183,7 @@ export function NodeIPAndProvidersTab({
                 tableLayout="fixed"
                 tableClassName="min-w-[880px]"
                 variant="dense"
+                loading={state.checksLoading}
                 columns={checkColumns}
                 rows={state.checks}
                 getRowKey={(c) => c.id}

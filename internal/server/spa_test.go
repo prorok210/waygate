@@ -133,4 +133,43 @@ func TestSPAHandler_CompressionNegotiationAndCaching(t *testing.T) {
 
 		require.Equal(t, http.StatusNotFound, rec.Code)
 	})
+
+	t.Run("preserves Content-Type for compressed json/txt/ico assets and negotiates multi-header Accept-Encoding", func(t *testing.T) {
+		largeJSON := `{"name":"waygate","items":[` + strings.Repeat(`"entry",`, 60) + `"end"]}`
+		largeTxt := strings.Repeat("User-agent: *\nDisallow: /api/\n", 20)
+		fakeBrManifest := []byte("br-manifest-bytes")
+		extFS := fstest.MapFS{
+			"manifest.json":    {Data: []byte(largeJSON)},
+			"manifest.json.br": {Data: fakeBrManifest},
+			"robots.txt":       {Data: []byte(largeTxt)},
+			"favicon.ico":      {Data: bytes.Repeat([]byte{0x00, 0x00, 0x01, 0x00}, 128)},
+		}
+		extHandler := newSPAHandler(extFS)
+
+		// Multiple Accept-Encoding header lines must all be inspected when negotiating br/gzip.
+		reqJSON := httptest.NewRequest(http.MethodGet, "/manifest.json", nil)
+		reqJSON.Header.Add("Accept-Encoding", "deflate")
+		reqJSON.Header.Add("Accept-Encoding", "br")
+		recJSON := httptest.NewRecorder()
+		extHandler.ServeHTTP(recJSON, reqJSON)
+		require.Equal(t, http.StatusOK, recJSON.Code)
+		assert.Equal(t, "br", recJSON.Header().Get("Content-Encoding"))
+		assert.Equal(t, fakeBrManifest, recJSON.Body.Bytes())
+		assert.True(t, strings.HasPrefix(recJSON.Header().Get("Content-Type"), "application/json"), "got %q", recJSON.Header().Get("Content-Type"))
+
+		reqTxt := httptest.NewRequest(http.MethodGet, "/robots.txt", nil)
+		reqTxt.Header.Add("Accept-Encoding", "identity")
+		reqTxt.Header.Add("Accept-Encoding", "gzip")
+		recTxt := httptest.NewRecorder()
+		extHandler.ServeHTTP(recTxt, reqTxt)
+		require.Equal(t, http.StatusOK, recTxt.Code)
+		assert.Equal(t, "gzip", recTxt.Header().Get("Content-Encoding"))
+		assert.True(t, strings.HasPrefix(recTxt.Header().Get("Content-Type"), "text/plain"), "got %q", recTxt.Header().Get("Content-Type"))
+
+		// Verify distroless fallback table directly (independent of host /etc/mime.types).
+		assert.Equal(t, "application/json; charset=utf-8", fallbackAssetContentType(".json"))
+		assert.Equal(t, "text/plain; charset=utf-8", fallbackAssetContentType(".txt"))
+		assert.Equal(t, "image/x-icon", fallbackAssetContentType(".ico"))
+		assert.Equal(t, "text/plain; charset=utf-8", resolveAssetContentType("custom.unknownext", []byte("plain text body")))
+	})
 }

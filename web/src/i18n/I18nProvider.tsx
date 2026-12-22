@@ -43,7 +43,7 @@ export function I18nProvider({ initialLang, children }: I18nProviderProps) {
       return;
     }
     const loader = needFull ? loadLocale(lang) : loadCoreLocale(lang);
-    void loader;
+    void loader.catch(() => undefined);
   }, [lang]);
 
   const setLang = useCallback((nextLang: Lang) => {
@@ -57,11 +57,13 @@ export function I18nProvider({ initialLang, children }: I18nProviderProps) {
     }
     const seq = ++requestSeqRef.current;
     const loader = needFull ? loadLocale(nextLang) : loadCoreLocale(nextLang);
-    void loader.then(() => {
-      if (seq !== requestSeqRef.current) return;
-      setLangState(nextLang);
-      applyLang(nextLang);
-    });
+    void loader
+      .then(() => {
+        if (seq !== requestSeqRef.current) return;
+        setLangState(nextLang);
+        applyLang(nextLang);
+      })
+      .catch(() => undefined);
   }, []);
 
   const t = useCallback<TranslateFn>(

@@ -222,7 +222,10 @@ export function useMirrorForm({
       field === 'tls_mode' ||
       field === 'dns_provider_id' ||
       field === 'dns_zone_id' ||
-      field === 'auto_dns'
+      field === 'auto_dns' ||
+      field === 'cert_pem' ||
+      field === 'key_pem' ||
+      field === 'replaceCert'
     ) {
       resetPreflight();
     }
@@ -247,17 +250,15 @@ export function useMirrorForm({
   };
 
   const preflightMutation = useMutation({
-    mutationFn: async (payload: ReturnType<typeof buildMirrorPreflightPayload>) => {
-      const seq = ++preflightSeqRef.current;
-      const res = await mirrorsApi.preflight(payload);
-      return { seq, res };
-    },
-    onSuccess: ({ seq, res }) => {
-      if (seq !== preflightSeqRef.current) return;
+    onMutate: () => ({ seq: ++preflightSeqRef.current }),
+    mutationFn: (payload: ReturnType<typeof buildMirrorPreflightPayload>) => mirrorsApi.preflight(payload),
+    onSuccess: (res, _payload, context) => {
+      if (context && context.seq !== preflightSeqRef.current) return;
       setPreflightError(null);
       setPreflightResult(res);
     },
-    onError: (err) => {
+    onError: (err, _payload, context) => {
+      if (context && context.seq !== preflightSeqRef.current) return;
       setPreflightResult(null);
       setPreflightError(formatMirrorApiError(err, t('mirrors.form.preflightFailed')));
     },

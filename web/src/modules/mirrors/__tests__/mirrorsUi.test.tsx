@@ -270,6 +270,51 @@ describe('Mirrors UI flows (MSW)', () => {
     });
   });
 
+  it('unlocks Deploy Mirror submit when editing cert_pem or key_pem after a custom-PEM preflight error', async () => {
+    const user = userEvent.setup({ delay: null });
+    server.use(
+      http.post('/api/v1/mirrors/preflight', async ({ request }) => {
+        const body = (await request.json()) as { tls_mode?: string; cert_pem?: string };
+        if (body.tls_mode === 'custom_pem' && !body.cert_pem?.includes('VALID-CERT')) {
+          return HttpResponse.json({
+            ok: false,
+            node_core_type: 'xray',
+            tunnel_connected: true,
+            errors: ['invalid TLS certificate PEM'],
+            warnings: [],
+            hints: [],
+          });
+        }
+        return HttpResponse.json({
+          ok: true,
+          node_core_type: 'xray',
+          tunnel_connected: true,
+          errors: [],
+          warnings: [],
+          hints: [],
+        });
+      }),
+    );
+
+    renderWithProviders(<MirrorsSettingsTab nodes={MIXED_NODES} />, {
+      route: '/',
+      routes: [{ path: '/settings', element: <div>Settings</div> }],
+    });
+
+    await screen.findByRole('table');
+    await user.click(screen.getByTestId('add-mirror-button'));
+    await screen.findByTestId('mirror-domain-zone-mode');
+
+    await selectRadixOption(user, screen.getByLabelText(/TLS Mode/i), 'custom_pem');
+    const preflightPanel = await screen.findByTestId('mirror-preflight-result');
+    expect(preflightPanel).toHaveTextContent(/invalid TLS certificate PEM/i);
+    expect(screen.getByTestId('mirror-submit-button')).toBeDisabled();
+
+    // Editing cert_pem clears the stale blocking preflight result and re-enables submit.
+    await user.type(screen.getByLabelText(/Certificate PEM/i), 'VALID-CERT');
+    expect(screen.getByTestId('mirror-submit-button')).toBeEnabled();
+  });
+
   it('binds Cloudflare zones in Settings → Mirrors and saves directly with Save Mirror Settings (auto-closing picker)', async () => {
     const user = userEvent.setup({ delay: null });
     renderWithProviders(<MirrorDefaultsSettingsTab />, {

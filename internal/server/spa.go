@@ -121,6 +121,44 @@ func isCompressibleAsset(rel string) bool {
 	}
 }
 
+func fallbackAssetContentType(ext string) string {
+	switch strings.ToLower(ext) {
+	case ".html", ".htm":
+		return "text/html; charset=utf-8"
+	case ".js", ".mjs":
+		return "text/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".json", ".webmanifest":
+		return "application/json; charset=utf-8"
+	case ".txt":
+		return "text/plain; charset=utf-8"
+	case ".xml":
+		return "application/xml; charset=utf-8"
+	case ".ico":
+		return "image/x-icon"
+	case ".wasm":
+		return "application/wasm"
+	case ".woff2":
+		return "font/woff2"
+	default:
+		return ""
+	}
+}
+
+func resolveAssetContentType(rel string, raw []byte) string {
+	ext := path.Ext(rel)
+	if ct := mime.TypeByExtension(ext); ct != "" {
+		return ct
+	}
+	if ct := fallbackAssetContentType(ext); ct != "" {
+		return ct
+	}
+	return http.DetectContentType(raw)
+}
+
 func (h *spaHandler) loadAsset(rel string) (*spaAssetEntry, string, bool) {
 	f, err := h.fsys.Open(rel)
 	if err != nil {
@@ -298,7 +336,7 @@ func (h *spaHandler) writeAssetResponse(w http.ResponseWriter, r *http.Request, 
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
-		if ct := mime.TypeByExtension(path.Ext(rel)); ct != "" {
+		if ct := resolveAssetContentType(rel, entry.raw); ct != "" {
 			w.Header().Set("Content-Type", ct)
 		}
 	}
@@ -308,7 +346,8 @@ func (h *spaHandler) writeAssetResponse(w http.ResponseWriter, r *http.Request, 
 	encoding := ""
 	if entry.compress {
 		w.Header().Add("Vary", "Accept-Encoding")
-		switch negotiateEncoding(r.Header.Get("Accept-Encoding"), len(entry.brData) > 0, len(entry.gzipData) > 0) {
+		acceptEncoding := strings.Join(r.Header.Values("Accept-Encoding"), ",")
+		switch negotiateEncoding(acceptEncoding, len(entry.brData) > 0, len(entry.gzipData) > 0) {
 		case "br":
 			payload = entry.brData
 			etag = entry.brETag
