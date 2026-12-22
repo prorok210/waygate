@@ -1,8 +1,8 @@
-import type { ChainDTO, CreateChainRequest, PatchChainRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_GATEWAYS, STORY_NOW } from './fixtures';
 import { getMockNode, listMockNodes } from './nodeStore';
 
-function cloneChain(c: ChainDTO): ChainDTO {
+function cloneChain(c: Schemas['ChainDTO']): Schemas['ChainDTO'] {
   return {
     ...c,
     client_inbound_tag: c.client_inbound_tag ?? '',
@@ -10,7 +10,7 @@ function cloneChain(c: ChainDTO): ChainDTO {
   };
 }
 
-let chainsState: ChainDTO[] = MOCK_CHAINS.map(cloneChain);
+let chainsState: Schemas['ChainDTO'][] = MOCK_CHAINS.map(cloneChain);
 let nextChainId = Math.max(0, ...MOCK_CHAINS.map((c) => c.id)) + 1;
 
 export function resetMockChainStore(): void {
@@ -18,16 +18,19 @@ export function resetMockChainStore(): void {
   nextChainId = Math.max(0, ...MOCK_CHAINS.map((c) => c.id)) + 1;
 }
 
-export function listMockChains(): ChainDTO[] {
+export function listMockChains(): Schemas['ChainDTO'][] {
   return chainsState.map(cloneChain);
 }
 
-export function getMockChain(id: number): ChainDTO | undefined {
+export function getMockChain(id: number): Schemas['ChainDTO'] | undefined {
   const found = chainsState.find((c) => c.id === id);
   return found ? cloneChain(found) : undefined;
 }
 
-function hydrateHops(chainId: number, hopsInput: NonNullable<CreateChainRequest['hops']>): ChainDTO['hops'] {
+function hydrateHops(
+  chainId: number,
+  hopsInput: NonNullable<Schemas['CreateChainRequest']['hops']>,
+): Schemas['ChainDTO']['hops'] {
   return hopsInput.map((h, idx) => {
     const kind = h.kind === 'gateway' ? 'gateway' : 'node';
     const node = kind === 'node' && h.node_id ? getMockNode(h.node_id) : undefined;
@@ -49,9 +52,9 @@ function hydrateHops(chainId: number, hopsInput: NonNullable<CreateChainRequest[
   });
 }
 
-export function createMockChain(body: Partial<CreateChainRequest>): ChainDTO {
+export function createMockChain(body: Partial<Schemas['CreateChainRequest']>): Schemas['ChainDTO'] {
   const id = nextChainId++;
-  const created: ChainDTO = {
+  const created: Schemas['ChainDTO'] = {
     id,
     name: (body.name ?? '').trim() || `chain-${id}`,
     label: (body.label ?? '').trim(),
@@ -68,11 +71,14 @@ export function createMockChain(body: Partial<CreateChainRequest>): ChainDTO {
   return cloneChain(created);
 }
 
-export function patchMockChain(id: number, patch: Partial<PatchChainRequest>): ChainDTO | null {
+export function patchMockChain(
+  id: number,
+  patch: Partial<Schemas['PatchChainRequest']>,
+): Schemas['ChainDTO'] | null {
   const idx = chainsState.findIndex((c) => c.id === id);
   if (idx === -1) return null;
   const current = chainsState[idx]!;
-  const updated: ChainDTO = {
+  const updated: Schemas['ChainDTO'] = {
     ...current,
     ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
     ...(patch.label !== undefined ? { label: patch.label.trim() } : {}),

@@ -1,18 +1,24 @@
 import { Fragment, useCallback, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
-import type { AdminRole } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
 import { PanelLeft } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSidebarExpanded } from '../hooks/useSidebarExpanded';
-import { MAIN_NAV_GROUPS, NAV_ITEMS, isNavItemActive, isNavItemVisible } from '../model/navConfig';
+import {
+  MAIN_NAV_GROUPS,
+  NAV_ITEMS,
+  isNavItemActive,
+  isNavItemVisible,
+  shouldShowNavGroupHeader,
+} from '../model/navConfig';
 import { MobileNavBars } from './MobileNavBars';
 import { NavIcon } from './navIcons';
 
 export interface FloatingIconRailProps {
-  adminRole?: AdminRole | null;
+  adminRole?: Schemas['AdminRole'] | null;
   defaultExpanded?: boolean;
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
@@ -130,25 +136,38 @@ export function FloatingIconRail({
             <nav aria-label={t('nav.primaryRailNavigation')} className="flex flex-col">
               {MAIN_NAV_GROUPS.map((group, groupIdx) => {
                 const items = NAV_ITEMS.filter((i) => i.group === group.id);
+                const showHeader = shouldShowNavGroupHeader(group, items);
                 return (
                   <Fragment key={group.id}>
-                    <div
-                      className={cn(
-                        'flex h-5 items-center',
-                        groupIdx > 0 ? 'mt-2.5' : 'mt-0',
-                        visuallyExpanded ? 'px-2.5' : 'justify-center',
-                      )}
-                    >
-                      {visuallyExpanded ? (
-                        <span className="type-header whitespace-nowrap text-fg-muted">
-                          {t(group.labelKey)}
-                        </span>
-                      ) : groupIdx > 0 ? (
-                        <div aria-hidden="true" className="h-px w-6 bg-line-hairline" />
-                      ) : null}
-                    </div>
+                    {showHeader ? (
+                      <div
+                        className={cn(
+                          'flex h-5 items-center',
+                          groupIdx > 0 ? 'mt-2.5' : 'mt-0',
+                          visuallyExpanded ? 'px-2.5' : 'justify-center',
+                        )}
+                      >
+                        {visuallyExpanded ? (
+                          <span className="type-header whitespace-nowrap text-fg-muted">
+                            {t(group.labelKey)}
+                          </span>
+                        ) : groupIdx > 0 ? (
+                          <div aria-hidden="true" className="h-px w-6 bg-line-hairline" />
+                        ) : null}
+                      </div>
+                    ) : groupIdx > 0 ? (
+                      <div
+                        aria-hidden="true"
+                        className={cn(
+                          'my-2 flex h-px items-center',
+                          visuallyExpanded ? 'px-2.5' : 'justify-center',
+                        )}
+                      >
+                        <div className={cn('h-px bg-line-hairline', visuallyExpanded ? 'w-full' : 'w-6')} />
+                      </div>
+                    ) : null}
 
-                    <div className="mt-0.5 flex flex-col gap-0.5">
+                    <div className={cn('flex flex-col gap-0.5', showHeader && 'mt-0.5')}>
                       {items.map((item) => {
                         const active = isNavItemActive(item, pathname);
                         const label = t(item.labelKey);

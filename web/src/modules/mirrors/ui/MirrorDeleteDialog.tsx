@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import type { MirrorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ConfirmDialog } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface MirrorDeleteDialogProps {
-  mirror: MirrorDTO | null;
+  mirror: Schemas['MirrorDTO'] | null;
   onOpenChange: (open: boolean) => void;
   loading: boolean;
-  onConfirm: (mirror: MirrorDTO, cleanupDns: boolean) => Promise<void>;
+  onConfirm: (mirror: Schemas['MirrorDTO'], cleanupDns: boolean) => Promise<void>;
 }
 
 export function MirrorDeleteDialog({ mirror, onOpenChange, loading, onConfirm }: MirrorDeleteDialogProps) {

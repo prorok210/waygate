@@ -3,17 +3,7 @@ import { useLocation } from '@tanstack/react-router';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  AlertEventListResponse,
-  AlertMuteListResponse,
-  AuditListResponse,
-  GatewayListResponse,
-  MetricsSummaryResponse,
-  MetricsTimeseriesResponse,
-  NodeDTO,
-  NodeListResponse,
-  SubscriptionListResponse,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { SSEProvider } from '@/modules/live';
@@ -75,7 +65,7 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function makeNode(overrides: Partial<NodeDTO>): NodeDTO {
+function makeNode(overrides: Partial<Schemas['NodeDTO']>): Schemas['NodeDTO'] {
   return {
     id: 1,
     name: 'edge-eu-01',
@@ -116,7 +106,7 @@ function makeNode(overrides: Partial<NodeDTO>): NodeDTO {
   };
 }
 
-const SAMPLE_NODES: NodeListResponse = {
+const SAMPLE_NODES: Schemas['NodeListResponse'] = {
   items: [
     makeNode({ id: 1, name: 'edge-eu-01', core_type: 'haproxy', config_mode: 'template' }),
     makeNode({
@@ -141,7 +131,7 @@ const SAMPLE_NODES: NodeListResponse = {
   ],
 };
 
-const SAMPLE_SUMMARY: MetricsSummaryResponse = {
+const SAMPLE_SUMMARY: Schemas['MetricsSummaryResponse'] = {
   active_alerts_count: 2,
   active_subscriptions: 62,
   active_users: 34,
@@ -203,7 +193,7 @@ const SAMPLE_SUMMARY: MetricsSummaryResponse = {
   ],
 };
 
-const SAMPLE_ALERTS: AlertEventListResponse = {
+const SAMPLE_ALERTS: Schemas['AlertEventListResponse'] = {
   items: [
     {
       id: 101,
@@ -253,7 +243,7 @@ const SAMPLE_ALERTS: AlertEventListResponse = {
   ],
 };
 
-const SAMPLE_AUDIT: AuditListResponse = {
+const SAMPLE_AUDIT: Schemas['AuditListResponse'] = {
   items: [
     {
       id: 501,
@@ -276,7 +266,7 @@ const SAMPLE_AUDIT: AuditListResponse = {
   ],
 };
 
-const SAMPLE_GATEWAYS: GatewayListResponse = {
+const SAMPLE_GATEWAYS: Schemas['GatewayListResponse'] = {
   items: [
     {
       id: 11,
@@ -294,7 +284,7 @@ const SAMPLE_GATEWAYS: GatewayListResponse = {
   ],
 };
 
-const SAMPLE_TIMESERIES: MetricsTimeseriesResponse = {
+const SAMPLE_TIMESERIES: Schemas['MetricsTimeseriesResponse'] = {
   node_id: 2,
   range: '1h',
   points: [
@@ -327,7 +317,7 @@ const SAMPLE_TIMESERIES: MetricsTimeseriesResponse = {
 
 const GIB = 1024 ** 3;
 
-const SAMPLE_SUBSCRIPTIONS: SubscriptionListResponse = {
+const SAMPLE_SUBSCRIPTIONS: Schemas['SubscriptionListResponse'] = {
   items: [
     {
       id: 1,
@@ -445,16 +435,19 @@ describe('OverviewPage (S03)', () => {
           total_subscriptions: 0,
           total_users: 0,
           nodes: [],
-        } satisfies MetricsSummaryResponse);
+        } satisfies Schemas['MetricsSummaryResponse']);
       }
-      if (url === '/api/v1/nodes') return jsonResponse({ items: [] } satisfies NodeListResponse);
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url === '/api/v1/nodes') return jsonResponse({ items: [] } satisfies Schemas['NodeListResponse']);
+      if (url === '/api/v1/gateways')
+        return jsonResponse({ items: [] } satisfies Schemas['GatewayListResponse']);
       if (url.startsWith('/api/v1/alerts/events'))
-        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['AlertEventListResponse']);
+      if (url === '/api/v1/alerts/mutes')
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
-      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+      if (url.startsWith('/api/v1/audit'))
+        return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
       return jsonResponse({}, 404);
     });
@@ -493,9 +486,10 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
       if (url === '/api/v1/gateways') return jsonResponse(SAMPLE_GATEWAYS);
       if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(SAMPLE_ALERTS);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url === '/api/v1/alerts/mutes')
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
         return jsonResponse({
@@ -676,7 +670,7 @@ describe('OverviewPage (S03)', () => {
   });
 
   it('C4: shows recently resolved alerts even when 0 alerts are firing', async () => {
-    const resolvedOnly: AlertEventListResponse = {
+    const resolvedOnly: Schemas['AlertEventListResponse'] = {
       items: [SAMPLE_ALERTS.items[2]!],
     };
 
@@ -686,11 +680,13 @@ describe('OverviewPage (S03)', () => {
         return jsonResponse({ ...SAMPLE_SUMMARY, active_alerts_count: 0 });
       if (url === '/api/v1/nodes')
         return jsonResponse({ items: [SAMPLE_NODES.items[0]!, SAMPLE_NODES.items[1]!] });
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url === '/api/v1/gateways')
+        return jsonResponse({ items: [] } satisfies Schemas['GatewayListResponse']);
       if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(resolvedOnly);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url === '/api/v1/alerts/mutes')
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
         return jsonResponse({
@@ -736,7 +732,7 @@ describe('OverviewPage (S03)', () => {
   });
 
   it('U3: excludes muted firing alerts from Overview KPI critical/warning breakdown and badge', async () => {
-    const activeMuteResponse: AlertMuteListResponse = {
+    const activeMuteResponse: Schemas['AlertMuteListResponse'] = {
       items: [
         {
           id: 51,
@@ -752,7 +748,7 @@ describe('OverviewPage (S03)', () => {
         },
       ],
     };
-    const criticalOnlyFiring: AlertEventListResponse = {
+    const criticalOnlyFiring: Schemas['AlertEventListResponse'] = {
       items: [SAMPLE_ALERTS.items[0]!],
     };
 
@@ -761,11 +757,12 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
       if (url === '/api/v1/nodes')
         return jsonResponse({ items: [SAMPLE_NODES.items[0]!, SAMPLE_NODES.items[1]!] });
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url === '/api/v1/gateways')
+        return jsonResponse({ items: [] } satisfies Schemas['GatewayListResponse']);
       if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(criticalOnlyFiring);
       if (url === '/api/v1/alerts/mutes') return jsonResponse(activeMuteResponse);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
         return jsonResponse({
@@ -828,11 +825,13 @@ describe('OverviewPage (S03)', () => {
       }
       if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
       if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url === '/api/v1/gateways')
+        return jsonResponse({ items: [] } satisfies Schemas['GatewayListResponse']);
       if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(SAMPLE_ALERTS);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url === '/api/v1/alerts/mutes')
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
         return jsonResponse({
@@ -943,11 +942,13 @@ describe('OverviewPage (S03)', () => {
       const url = String(input);
       if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
       if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url === '/api/v1/gateways')
+        return jsonResponse({ items: [] } satisfies Schemas['GatewayListResponse']);
       if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(SAMPLE_ALERTS);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url === '/api/v1/alerts/mutes')
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
         return jsonResponse({
@@ -1052,7 +1053,8 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/gateways') return jsonResponse(SAMPLE_GATEWAYS);
       if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(SAMPLE_ALERTS);
       if (url === '/api/v1/alerts/mutes' && init?.method === 'POST') return jsonResponse({ id: 9 }, 201);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+      if (url === '/api/v1/alerts/mutes')
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions') return jsonResponse(SAMPLE_SUBSCRIPTIONS);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
@@ -1166,13 +1168,16 @@ describe('OverviewPage (S03)', () => {
       const url = String(input);
       if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
       if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url === '/api/v1/gateways')
+        return jsonResponse({ items: [] } satisfies Schemas['GatewayListResponse']);
       if (url.startsWith('/api/v1/alerts/events'))
-        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['AlertEventListResponse']);
+      if (url === '/api/v1/alerts/mutes')
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
-      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+      if (url.startsWith('/api/v1/audit'))
+        return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
       if (url === '/api/v1/metrics/timeseries?node_id=1&range=1h') {
         return jsonResponse({
@@ -1192,7 +1197,7 @@ describe('OverviewPage (S03)', () => {
               active_users: 5,
             },
           ],
-        } satisfies MetricsTimeseriesResponse);
+        } satisfies Schemas['MetricsTimeseriesResponse']);
       }
       if (url === '/api/v1/metrics/timeseries?node_id=2&range=1h') {
         return jsonResponse({
@@ -1212,7 +1217,7 @@ describe('OverviewPage (S03)', () => {
               active_users: 15,
             },
           ],
-        } satisfies MetricsTimeseriesResponse);
+        } satisfies Schemas['MetricsTimeseriesResponse']);
       }
       if (url === '/api/v1/metrics/timeseries?node_id=3&range=1h') {
         return jsonResponse({ code: 'node_unavailable', error: 'node 3 unavailable' }, 502);
@@ -1241,13 +1246,16 @@ describe('OverviewPage (S03)', () => {
       const url = String(input);
       if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
       if (url === '/api/v1/nodes') return jsonResponse(SAMPLE_NODES);
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url === '/api/v1/gateways')
+        return jsonResponse({ items: [] } satisfies Schemas['GatewayListResponse']);
       if (url.startsWith('/api/v1/alerts/events'))
-        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['AlertEventListResponse']);
+      if (url === '/api/v1/alerts/mutes')
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
-      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+      if (url.startsWith('/api/v1/audit'))
+        return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/v1/metrics/timeseries')) {
         return jsonResponse({ code: 'timeseries_down', error: 'metrics store unavailable' }, 503);
@@ -1274,7 +1282,7 @@ describe('OverviewPage (S03)', () => {
       wg_ip: '10.250.0.4',
       last_error: '',
     });
-    const standbyMetric: MetricsSummaryResponse['nodes'][number] = {
+    const standbyMetric: Schemas['MetricsSummaryResponse']['nodes'][number] = {
       node_id: 4,
       name: 'standby-fi-04',
       enabled: true,
@@ -1298,22 +1306,30 @@ describe('OverviewPage (S03)', () => {
         return jsonResponse({
           ...SAMPLE_SUMMARY,
           nodes: [...SAMPLE_SUMMARY.nodes, standbyMetric],
-        } satisfies MetricsSummaryResponse);
+        } satisfies Schemas['MetricsSummaryResponse']);
       }
       if (url === '/api/v1/nodes') {
-        return jsonResponse({ items: [...SAMPLE_NODES.items, standbyNode] } satisfies NodeListResponse);
+        return jsonResponse({
+          items: [...SAMPLE_NODES.items, standbyNode],
+        } satisfies Schemas['NodeListResponse']);
       }
-      if (url === '/api/v1/gateways') return jsonResponse({ items: [] } satisfies GatewayListResponse);
+      if (url === '/api/v1/gateways')
+        return jsonResponse({ items: [] } satisfies Schemas['GatewayListResponse']);
       if (url.startsWith('/api/v1/alerts/events'))
-        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['AlertEventListResponse']);
       if (url.startsWith('/api/v1/alerts/mutes'))
-        return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url.startsWith('/api/v1/subscriptions'))
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
-      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+      if (url.startsWith('/api/v1/audit'))
+        return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/v1/metrics/timeseries')) {
-        return jsonResponse({ node_id: 1, range: '1h', points: [] } satisfies MetricsTimeseriesResponse);
+        return jsonResponse({
+          node_id: 1,
+          range: '1h',
+          points: [],
+        } satisfies Schemas['MetricsTimeseriesResponse']);
       }
       return jsonResponse({}, 404);
     });
@@ -1346,7 +1362,7 @@ describe('OverviewPage (S03)', () => {
   });
 
   it('renders Active Nodes donut with non-zero health slices only and omits Fleet Distribution card', async () => {
-    const mixedNodes: NodeListResponse = {
+    const mixedNodes: Schemas['NodeListResponse'] = {
       items: [
         makeNode({ id: 1, name: 'healthy-01' }),
         makeNode({ id: 2, name: 'down-02' }),
@@ -1354,7 +1370,7 @@ describe('OverviewPage (S03)', () => {
         makeNode({ id: 4, name: 'disabled-04', enabled: false }),
       ],
     };
-    const mixedSummary: MetricsSummaryResponse = {
+    const mixedSummary: Schemas['MetricsSummaryResponse'] = {
       ...SAMPLE_SUMMARY,
       nodes: [
         { ...SAMPLE_SUMMARY.nodes[0]!, node_id: 1, name: 'healthy-01', xray_up: true, last_error: '' },
@@ -1367,12 +1383,13 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/metrics/summary') return jsonResponse(mixedSummary);
       if (url === '/api/v1/nodes') return jsonResponse(mixedNodes);
       if (url.startsWith('/api/v1/alerts/events'))
-        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['AlertEventListResponse']);
       if (url.startsWith('/api/v1/alerts/mutes'))
-        return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url.startsWith('/api/v1/subscriptions'))
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
-      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+      if (url.startsWith('/api/v1/audit'))
+        return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({}, 404);
     });
@@ -1458,11 +1475,13 @@ describe('OverviewPage (S03)', () => {
         return url === '/api/v1/nodes' ? jsonResponse(SAMPLE_NODES) : jsonResponse(SAMPLE_SUMMARY);
       }
       if (url.startsWith('/api/v1/alerts/events'))
-        return jsonResponse({ items: [] } satisfies AlertEventListResponse);
-      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] } satisfies AlertMuteListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['AlertEventListResponse']);
+      if (url === '/api/v1/alerts/mutes')
+        return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
-      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
+        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+      if (url.startsWith('/api/v1/audit'))
+        return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({ items: [] });
     });

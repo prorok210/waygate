@@ -1,4 +1,4 @@
-import type { MirrorACMEProvider, MirrorDTO, MirrorListenMode, MirrorTLSMode, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { isValidSubdomainLabel } from './subdomainGenerator';
 
 export const MAX_MANAGED_MIRRORS = 64;
@@ -17,10 +17,10 @@ export interface MirrorFormValues {
   dns_zone_id: string;
   dns_zone_name: string;
   domain: string;
-  listen_mode: MirrorListenMode;
+  listen_mode: Schemas['MirrorListenMode'];
   listen_port: string;
-  tls_mode: MirrorTLSMode;
-  acme_provider: MirrorACMEProvider;
+  tls_mode: Schemas['MirrorTLSMode'];
+  acme_provider: Schemas['MirrorACMEProvider'];
   acme_email: string;
   dns_provider_id: string;
   auto_dns: boolean;
@@ -57,15 +57,15 @@ export interface MirrorCertExpiryStatus {
   level: 'none' | 'expired' | 'expiring' | 'ok';
 }
 
-export function isACMETLSMode(tlsMode: MirrorTLSMode): boolean {
+export function isACMETLSMode(tlsMode: Schemas['MirrorTLSMode']): boolean {
   return tlsMode === 'acme_dns01' || tlsMode === 'acme_alpn01';
 }
 
-export function isShared443Mode(listenMode: MirrorListenMode): boolean {
+export function isShared443Mode(listenMode: Schemas['MirrorListenMode']): boolean {
   return listenMode === 'haproxy_sni';
 }
 
-export function nodeHasExitSniMux(node?: NodeDTO): boolean {
+export function nodeHasExitSniMux(node?: Schemas['NodeDTO']): boolean {
   if (!node) return false;
   if (node.exit_sni_mux || node.behind_sni_mux) return true;
   if (node.core_config && typeof node.core_config === 'object') {
@@ -74,8 +74,8 @@ export function nodeHasExitSniMux(node?: NodeDTO): boolean {
   return false;
 }
 
-export function recommendedListenModeForNode(node?: NodeDTO): {
-  listen_mode: MirrorListenMode;
+export function recommendedListenModeForNode(node?: Schemas['NodeDTO']): {
+  listen_mode: Schemas['MirrorListenMode'];
   listen_port: string;
 } {
   const coreType = (node?.core_type ?? '').trim().toLowerCase();
@@ -225,7 +225,9 @@ export function validateMirrorForm(
   return errors;
 }
 
-export function summarizeMirrorsByNode(mirrors: readonly MirrorDTO[]): Record<number, NodeMirrorSummary> {
+export function summarizeMirrorsByNode(
+  mirrors: readonly Schemas['MirrorDTO'][],
+): Record<number, NodeMirrorSummary> {
   const map: Record<number, NodeMirrorSummary> = {};
   for (const m of mirrors) {
     let entry = map[m.node_id];

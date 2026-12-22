@@ -88,7 +88,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
               }}
               secondaryAction={{
                 label: t('overview.configureProviders'),
-                onClick: () => void navigate({ to: '/providers' }),
+                onClick: () => void navigate({ to: '/settings', search: { tab: 'dns' } }),
               }}
             />
           ) : null}

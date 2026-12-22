@@ -2,11 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
 import { subscriptionsKeys, type SubscriptionsListParams } from '@/api/queryKeys';
-import type {
-  CreateSubscriptionRequest,
-  PatchSubscriptionRequest,
-  RotateSubscriptionTokenRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export { subscriptionsKeys, type SubscriptionsListParams };
 
@@ -27,9 +23,9 @@ export const subscriptionsApi = {
     ),
   get: (id: number, options?: RequestOptions) =>
     unwrapOpenApi(openapiClient.GET('/api/v1/subscriptions/{id}', { ...options, params: { path: { id } } })),
-  create: (body: CreateSubscriptionRequest) =>
+  create: (body: Schemas['CreateSubscriptionRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/subscriptions', { body })),
-  patch: (id: number, patch: PatchSubscriptionRequest) =>
+  patch: (id: number, patch: Schemas['PatchSubscriptionRequest']) =>
     unwrapOpenApi(
       openapiClient.PATCH('/api/v1/subscriptions/{id}', {
         params: { path: { id } },
@@ -38,7 +34,7 @@ export const subscriptionsApi = {
     ),
   remove: (id: number) =>
     unwrapOpenApi(openapiClient.DELETE('/api/v1/subscriptions/{id}', { params: { path: { id } } })),
-  rotateToken: (id: number, body?: RotateSubscriptionTokenRequest) =>
+  rotateToken: (id: number, body?: Schemas['RotateSubscriptionTokenRequest']) =>
     unwrapOpenApi(
       openapiClient.POST('/api/v1/subscriptions/{id}/rotate-token', {
         params: { path: { id } },

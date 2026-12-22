@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Chevron, StatusBadge } from '@/common/ui';
 import type { StatusTone } from '@/common/ui';
@@ -18,7 +18,7 @@ import type { NodeErrorEntry } from './NodeErrorPopover';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodeMobileCardProps {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   pendingBadge?: ReactNode;
   mirrorBadge?: ReactNode;
   ipBadges?: ReactNode;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import type { ChainDTO, CoreInstallStatusDTO, NodeDTO, NodeDetailDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   CodeIcon,
@@ -33,14 +33,14 @@ import { NodeSingboxSpecView } from './NodeSingboxSpecView';
 import { NodeTlsCertsCard } from './NodeTlsCertsCard';
 
 export interface NodeCoreTabProps {
-  detail: NodeDetailDTO;
-  chains: readonly ChainDTO[];
-  nodes: readonly NodeDTO[];
+  detail: Schemas['NodeDetailDTO'];
+  chains: readonly Schemas['ChainDTO'][];
+  nodes: readonly Schemas['NodeDTO'][];
   activatingCore: string | null;
   coreSwitchPending: boolean;
   syncPending: boolean;
   restartPending: boolean;
-  coreInstallStatus: CoreInstallStatusDTO | null;
+  coreInstallStatus: Schemas['CoreInstallStatusDTO'] | null;
   coreInstallActive: boolean;
   onActivateCore: (coreType: 'xray' | 'haproxy' | 'singbox') => void;
   onDeactivateCore: () => void;

@@ -1,13 +1,5 @@
 import type { Page } from '@playwright/test';
-import type {
-  AdminDTO,
-  AlertRuleListResponse,
-  AuditListResponse,
-  ChainDTO,
-  NodeConfigSnapshotDTO,
-  NodeDTO,
-  TOTPSetupResponse,
-} from '../../src/api/types';
+import type { Schemas } from '../../src/api/types';
 import {
   dismissAllToasts,
   expectToast,
@@ -46,7 +38,7 @@ async function setupTotpAdmin(baseURL: string, username: string, password: strin
   const api = new ApiTestClient(baseURL);
   await loginViaAPI(api, username, password);
   await stepUpViaAPI(api, password);
-  const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+  const setup = await api.post<Schemas['TOTPSetupResponse']>('/api/v1/auth/totp/setup');
   await waitForSafeTotpWindow();
   const code = generateTotpCode(setup.secret, Date.now() - 30_000);
   await api.post('/api/v1/auth/totp/enable', { code });
@@ -63,7 +55,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
     test.describe.configure({ mode: 'parallel' });
   }
 
-  test.describe.serial('Core apiClient & SSEClient Boundaries', () => {
+  test.describe.serial('Core openapiClient & SSEClient Boundaries', () => {
     test.beforeEach(async ({ resetState }) => {
       await resetState();
     });
@@ -349,7 +341,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page).toHaveURL(/\/nodes/);
     });
 
-    test('S03.B3 Configure Providers CTA from empty overview navigates to /providers', async ({
+    test('S03.B3 Configure Providers CTA from empty overview navigates to /settings?tab=dns', async ({
       page,
       api,
       harness,
@@ -357,7 +349,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/`);
       await page.getByRole('button', { name: 'Configure Providers' }).click();
-      await expect(page).toHaveURL(/\/providers$/);
+      await expect(page).toHaveURL(/\/settings\?tab=dns$/);
     });
 
     test('S03.B5 Escape dismisses Search ⌘K and NotificationsCenter cleanly', async ({
@@ -575,7 +567,9 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await confirmStepUpDialog(page, harness.adminPassword);
       await expectToast(page, 'Secrets revealed for this session');
 
-      const audit = await api.get<AuditListResponse>(`/api/v1/audit?target_kind=node&target_id=${node.id}`);
+      const audit = await api.get<Schemas['AuditListResponse']>(
+        `/api/v1/audit?target_kind=node&target_id=${node.id}`,
+      );
       expect(audit.items.some((entry) => entry.action.includes('reveal'))).toBe(true);
     });
 
@@ -607,7 +601,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       // 1. Xray node in template mode with real privateKey
       const xrayNode = await apiSeed.createNode(api, isolated.agentAddr);
-      const unmaskedXray = await api.post<NodeConfigSnapshotDTO>(
+      const unmaskedXray = await api.post<Schemas['NodeConfigSnapshotDTO']>(
         `/api/v1/nodes/${xrayNode.id}/config/reveal-secrets`,
         {},
       );
@@ -621,7 +615,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       });
 
       // 2. HAProxy node in raw mode
-      const haproxyNode = await api.post<NodeDTO>(
+      const haproxyNode = await api.post<Schemas['NodeDTO']>(
         '/api/v1/nodes',
         buildHaproxyNodePayload(isolated.secondaryAgentAddr),
       );
@@ -667,7 +661,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expectToast(page, 'Configuration saved & applied');
       await dismissAllToasts(page);
 
-      const afterXray = await api.post<NodeConfigSnapshotDTO>(
+      const afterXray = await api.post<Schemas['NodeConfigSnapshotDTO']>(
         `/api/v1/nodes/${xrayNode.id}/config/reveal-secrets`,
         {},
       );
@@ -688,7 +682,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.getByRole('button', { name: 'Save & Apply' }).click();
       await expectToast(page, 'Configuration saved & applied');
 
-      const afterHaproxy = await api.post<NodeConfigSnapshotDTO>(
+      const afterHaproxy = await api.post<Schemas['NodeConfigSnapshotDTO']>(
         `/api/v1/nodes/${haproxyNode.id}/config/reveal-secrets`,
         {},
       );
@@ -734,7 +728,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       mockAgent,
     }) => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      const disabledNode = await api.post<NodeDTO>(
+      const disabledNode = await api.post<Schemas['NodeDTO']>(
         '/api/v1/nodes',
         buildHaproxyNodePayload(harness.secondaryAgentAddr, { enabled: false }),
       );
@@ -793,7 +787,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       mockAgent,
     }) => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      const disabledNode = await api.post<NodeDTO>(
+      const disabledNode = await api.post<Schemas['NodeDTO']>(
         '/api/v1/nodes',
         buildHaproxyNodePayload(harness.secondaryAgentAddr, { enabled: false }),
       );
@@ -838,7 +832,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       const node = await apiSeed.createNode(api, harness.agentAddr, { dns_provider_id: prov.id });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/providers`);
+      await page.goto(`${harness.baseURL}/settings?tab=dns`);
       await page
         .locator('tr', { hasText: prov.name })
         .getByRole('button', { name: 'Delete', exact: true })
@@ -857,7 +851,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(delResp.status()).toBe(200);
 
       await expect(page.locator('tr', { hasText: prov.name })).toHaveCount(0);
-      const nodeDetail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
+      const nodeDetail = await api.get<{ node: Schemas['NodeDTO'] }>(`/api/v1/nodes/${node.id}/detail`);
       expect(nodeDetail.node.dns_provider_id).toBeNull();
     });
 
@@ -887,13 +881,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(catalog.items.map((item) => item.kind)).toEqual(['cloudflare']);
 
       await attachAuthenticatedSession(page, api);
-      await page.goto(`${harness.baseURL}/providers`);
+      await page.goto(`${harness.baseURL}/settings?tab=dns`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await expect(page).toHaveURL(/\/providers\/new$/);
-      await page
-        .getByTestId('provider-catalog-card-cloudflare')
-        .getByRole('button', { name: 'Create' })
-        .click();
       const dialog = page.getByRole('dialog');
       await dialog.locator('#add-prov-name').fill('missing-cf-secret');
       await dialog.getByRole('button', { name: 'Create Provider' }).click();
@@ -909,13 +898,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       const prov = await apiSeed.createProvider(api, { name: 'dup-prov-name', kind: 'cloudflare' });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/providers`);
+      await page.goto(`${harness.baseURL}/settings?tab=dns`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await expect(page).toHaveURL(/\/providers\/new$/);
-      await page
-        .getByTestId('provider-catalog-card-cloudflare')
-        .getByRole('button', { name: 'Create' })
-        .click();
       const dialog = page.getByRole('dialog');
       await dialog.locator('#add-prov-name').fill(prov.name);
       await dialog.locator('#provider-field-api_token').fill('synthetic-dup-cf-token');
@@ -939,7 +923,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/providers`);
+      await page.goto(`${harness.baseURL}/settings?tab=dns`);
       await page.locator('tr', { hasText: provB.name }).getByText(provB.name).click();
 
       const dialog = page.getByRole('dialog');
@@ -1060,7 +1044,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(modal).toBeHidden();
       await expect(bar).toBeHidden();
 
-      const chainsAfterApply = await api.get<{ items: ChainDTO[] }>('/api/v1/chains');
+      const chainsAfterApply = await api.get<{ items: Schemas['ChainDTO'][] }>('/api/v1/chains');
       expect(chainsAfterApply.items).toHaveLength(1);
     });
 
@@ -1357,7 +1341,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       api,
       harness,
     }) => {
-      const rules = await api.get<AlertRuleListResponse>('/api/v1/alerts/rules');
+      const rules = await api.get<Schemas['AlertRuleListResponse']>('/api/v1/alerts/rules');
       const builtin = rules.items.find((r) => r.is_builtin);
       expect(builtin).toBeDefined();
       if (!builtin) return;
@@ -1522,7 +1506,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         page,
       }) => {
         await stepUpViaAPI(api, isolated.adminCredentials.password);
-        const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+        const setup = await api.post<Schemas['TOTPSetupResponse']>('/api/v1/auth/totp/setup');
         await waitForSafeTotpWindow();
         const enabled = await api.post<{ totp_enabled: boolean; recovery_codes: string[] }>(
           '/api/v1/auth/totp/enable',
@@ -1623,7 +1607,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       const api = new ApiTestClient(isolated.baseURL);
       await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await stepUpViaAPI(api, isolated.adminCredentials.password);
-      const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+      const setup = await api.post<Schemas['TOTPSetupResponse']>('/api/v1/auth/totp/setup');
       await waitForSafeTotpWindow();
       await api.post('/api/v1/auth/totp/enable', {
         code: generateTotpCode(setup.secret, Date.now() - 30_000),
@@ -1680,7 +1664,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       resetState,
     }) => {
       await resetState();
-      const me = await api.get<{ admin: AdminDTO }>('/api/v1/auth/me');
+      const me = await api.get<{ admin: Schemas['AdminDTO'] }>('/api/v1/auth/me');
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/settings/admins`);
@@ -1710,7 +1694,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         page,
       }) => {
         const second = buildCreateAdminPayload({ username: 'ops-stepup-b2' });
-        await api.post<AdminDTO>('/api/v1/admins', second);
+        await api.post<Schemas['AdminDTO']>('/api/v1/admins', second);
         await attachAuthenticatedSession(page, api);
 
         await page.goto(`${isolated.baseURL}/settings/admins`);
@@ -1729,8 +1713,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         page,
       }) => {
         const second = buildCreateAdminPayload({ username: 'ops-stepup-b4' });
-        const createdSecond = await api.post<AdminDTO>('/api/v1/admins', second);
-        const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+        const createdSecond = await api.post<Schemas['AdminDTO']>('/api/v1/admins', second);
+        const setup = await api.post<Schemas['TOTPSetupResponse']>('/api/v1/auth/totp/setup');
         await waitForSafeTotpWindow();
         await api.post('/api/v1/auth/totp/enable', {
           code: generateTotpCode(setup.secret, Date.now() - 30_000),

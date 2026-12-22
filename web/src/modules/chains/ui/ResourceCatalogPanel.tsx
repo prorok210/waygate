@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useDraggable } from '@dnd-kit/core';
-import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   CoreHaproxy,
@@ -36,13 +36,13 @@ import {
 
 export interface ResourceCatalogPanelProps {
   draft: ChainDraft;
-  nodes: NodeDTO[];
-  gateways: GatewayDTO[];
-  onInsertResource: (kind: ChainHopKind, id: number) => void;
+  nodes: Schemas['NodeDTO'][];
+  gateways: Schemas['GatewayDTO'][];
+  onInsertResource: (kind: Schemas['ChainHopKind'], id: number) => void;
 }
 
 interface CatalogNodeItemProps {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   inUse: boolean;
   onInsert: (id: number) => void;
 }
@@ -153,7 +153,7 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
 }
 
 interface CatalogGatewayItemProps {
-  gw: GatewayDTO;
+  gw: Schemas['GatewayDTO'];
   inHops: boolean;
   isEgress: boolean;
   onInsert: (id: number) => void;

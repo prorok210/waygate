@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, FormField, InlineAlertBanner, Refresh, Select, Skeleton, TextInput } from '@/common/ui';
 import type { SelectOption } from '@/common/ui';
@@ -24,9 +24,9 @@ export interface NodeDnsProviderEditorProps {
   variant?: 'card' | 'embedded';
   headerLeft?: ReactNode;
   headerTrailingAction?: ReactNode;
-  provider?: ProviderDTO;
-  descriptor?: ProviderDescriptorDTO;
-  zones: readonly ProviderZoneDTO[];
+  provider?: Schemas['ProviderDTO'];
+  descriptor?: Schemas['ProviderDescriptorDTO'];
+  zones: readonly Schemas['ProviderZoneDTO'][];
   hasRequestedZones?: boolean;
   loadingZones: boolean;
   refreshingZones: boolean;

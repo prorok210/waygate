@@ -1,4 +1,4 @@
-import type { ChainDTO, NodeDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { XRAY_API_PORT, parseStrictPortString } from './clientInboundsModel';
 import { stableJson } from './configSyntax';
@@ -31,8 +31,8 @@ export function validateTransitInboundDraft(params: {
   draft: TransitInboundDraft;
   coreConfig: Record<string, unknown>;
   coreKind: TransitInboundCoreKind;
-  node?: NodeDTO;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   editingIndex?: number;
   t: TranslateFn;
 }): TransitInboundFieldErrors {
@@ -145,9 +145,9 @@ export function validateTransitInboundDraft(params: {
 export function validateAllTransitInbounds(
   coreConfig: Record<string, unknown>,
   coreKind: TransitInboundCoreKind,
-  node: NodeDTO | undefined,
+  node: Schemas['NodeDTO'] | undefined,
   t: TranslateFn,
-  dnsZones?: readonly ProviderZoneDTO[],
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][],
 ): string | null {
   const list = parseTransitInbounds(coreConfig, coreKind);
   if (list.length > MAX_TRANSIT_INBOUNDS) {
@@ -175,9 +175,9 @@ export function validateAllTransitInbounds(
 
 export function countBoundChainsByTransitInboundTag(
   nodeId: number | undefined,
-  chains: readonly ChainDTO[],
-): Map<string, ChainDTO[]> {
-  const byTag = new Map<string, ChainDTO[]>();
+  chains: readonly Schemas['ChainDTO'][],
+): Map<string, Schemas['ChainDTO'][]> {
+  const byTag = new Map<string, Schemas['ChainDTO'][]>();
   if (!nodeId) return byTag;
   for (const chain of chains) {
     for (const hop of chain.hops) {

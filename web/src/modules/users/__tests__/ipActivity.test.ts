@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { buildUserIpActivity, groupSubscriptionsByUserId } from '../model/ipActivity';
 
-function makeSub(overrides: Partial<SubscriptionDTO> = {}): SubscriptionDTO {
+function makeSub(overrides: Partial<Schemas['SubscriptionDTO']> = {}): Schemas['SubscriptionDTO'] {
   return {
     id: 1,
     user_id: 10,

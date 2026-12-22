@@ -9,7 +9,7 @@ import {
 import { HttpResponse, http } from 'msw';
 import { expect } from 'storybook/test';
 import preview from '../../.storybook/preview';
-import type { UserDetailDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_SUBSCRIPTIONS, MOCK_USERS } from '@/app/mocks/fixtures';
 import { handlers } from '@/app/mocks/handlers';
 import { UserDetailPage } from './UserDetailPage';
@@ -35,7 +35,7 @@ function UserDetailRouteHarness({ path }: { path: string }) {
   return <RouterProvider router={router} />;
 }
 
-const SPARSE_USER_DETAIL: UserDetailDTO = {
+const SPARSE_USER_DETAIL: Schemas['UserDetailDTO'] = {
   ...MOCK_USERS[1]!,
   display_name: '',
   telegram_id: '',
@@ -48,7 +48,7 @@ const SPARSE_USER_DETAIL: UserDetailDTO = {
   subscriptions: [],
 };
 
-const MANY_IPS_LONG_USER: UserDetailDTO = {
+const MANY_IPS_LONG_USER: Schemas['UserDetailDTO'] = {
   ...MOCK_USERS[0]!,
   display_name: 'Alexandra Bartholomew-Kowalski (Platform SRE Lead)',
   telegram_id: '@alexandra_platform_sre_ops',

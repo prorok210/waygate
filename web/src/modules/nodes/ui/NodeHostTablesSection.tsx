@@ -1,4 +1,4 @@
-import type { HostDiskInfoDTO, HostInterfaceInfoDTO, NodeHostInfoDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatBytes } from '@/common/format';
 import { formatApiError } from '@/common/formatApiError';
 import { DataTable, InlineAlertBanner, ProportionalBar, Skeleton, StatusBadge } from '@/common/ui';
@@ -6,7 +6,7 @@ import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 
 export interface NodeHostTablesSectionProps {
-  info?: NodeHostInfoDTO;
+  info?: Schemas['NodeHostInfoDTO'];
   isLoading: boolean;
   isFetching: boolean;
   errorInfo: { code: string; message: string } | null;
@@ -23,7 +23,7 @@ export function NodeHostTablesSection({
   const { t, lang } = useI18n();
   const tableLabels = useDataTableLabels();
 
-  const diskColumns: DataTableColumn<HostDiskInfoDTO>[] = [
+  const diskColumns: DataTableColumn<Schemas['HostDiskInfoDTO']>[] = [
     {
       key: 'mount',
       header: t('nodes.host.colMountpoint'),
@@ -65,7 +65,7 @@ export function NodeHostTablesSection({
     return rawState;
   };
 
-  const ifaceColumns: DataTableColumn<HostInterfaceInfoDTO>[] = [
+  const ifaceColumns: DataTableColumn<Schemas['HostInterfaceInfoDTO']>[] = [
     {
       key: 'name',
       header: t('nodes.host.colInterface'),

@@ -1,10 +1,5 @@
 import { HttpResponse, http } from 'msw';
-import type {
-  CreateNodeJoinTokenRequest,
-  CreateNodeRequest,
-  NodeConfigUpdateRequest,
-  NodeDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { findMockInboundReferenceConflict, listMockChains } from './chainStore';
 import { MOCK_CORES } from './fixtures';
 import {
@@ -54,7 +49,7 @@ export const nodeHandlers = [
     }),
   ),
   http.post('/api/v1/node-join-tokens', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateNodeJoinTokenRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['CreateNodeJoinTokenRequest']>;
     const id = mockJoinTokenNextId++;
     const ttlMin = typeof body.ttl_minutes === 'number' && body.ttl_minutes > 0 ? body.ttl_minutes : 15;
     const nodeName = (body.node_name ?? '').trim();
@@ -94,14 +89,14 @@ export const nodeHandlers = [
     });
   }),
   http.post('/api/v1/nodes', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateNodeRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['CreateNodeRequest']>;
     return HttpResponse.json(createMockNode(body), { status: 201 });
   }),
   http.patch('/api/v1/nodes/:id', async ({ params, request }) => {
     const id = parseId(params.id);
     const existing = getMockNode(id);
     if (!existing) return notFound('node');
-    const patch = (await request.json().catch(() => ({}))) as Partial<NodeDTO>;
+    const patch = (await request.json().catch(() => ({}))) as Partial<Schemas['NodeDTO']>;
     const updated = patchMockNode(id, patch);
     if (updated && Object.keys(patch).some((key) => STRUCTURAL_NODE_PATCH_FIELDS.has(key))) {
       markMockNodesPending([id], 'config_changed');
@@ -164,7 +159,7 @@ export const nodeHandlers = [
     const node = getMockNode(id);
     const cfg = buildMockNodeConfig(id);
     if (!cfg || !node) return notFound('node');
-    const body = (await request.json().catch(() => ({}))) as Partial<NodeConfigUpdateRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['NodeConfigUpdateRequest']>;
     const coreType = body.core_type || cfg.core_type || 'xray';
     const isHaproxy = coreType === 'haproxy';
     const nextCoreConfig = (body.core_config as Record<string, unknown> | undefined) ?? cfg.core_config;
@@ -217,7 +212,7 @@ export const nodeHandlers = [
   }),
   http.put('/api/v1/nodes/:id/config', async ({ params, request }) => {
     const id = parseId(params.id);
-    const body = (await request.json().catch(() => ({}))) as Partial<NodeConfigUpdateRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['NodeConfigUpdateRequest']>;
     if (body.core_config && typeof body.core_config === 'object') {
       const conflict = findMockInboundReferenceConflict(id, body.core_config as Record<string, unknown>);
       if (conflict) {

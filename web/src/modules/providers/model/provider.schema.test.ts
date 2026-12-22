@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   buildCreateProviderPayload,
   buildListProviderZonesPayload,
@@ -13,7 +13,7 @@ import {
   validateProviderConfigFields,
 } from './provider.schema';
 
-const REQUIRED_SELECT_DESCRIPTOR: ProviderDescriptorDTO = {
+const REQUIRED_SELECT_DESCRIPTOR: Schemas['ProviderDescriptorDTO'] = {
   kind: 'custom-dns',
   display_name: 'Custom DNS',
   description: 'DNS provider with required select field',
@@ -36,7 +36,7 @@ const REQUIRED_SELECT_DESCRIPTOR: ProviderDescriptorDTO = {
   },
 };
 
-const CLOUDFLARE_DESCRIPTOR: ProviderDescriptorDTO = {
+const CLOUDFLARE_DESCRIPTOR: Schemas['ProviderDescriptorDTO'] = {
   kind: 'cloudflare',
   display_name: 'Cloudflare DNS',
   description: 'Cloudflare DNS API v4',
@@ -163,7 +163,7 @@ describe('provider.schema', () => {
   });
 
   describe('edit and test payload builders', () => {
-    const EXISTING_CF: ProviderDTO = {
+    const EXISTING_CF: Schemas['ProviderDTO'] = {
       id: 2,
       name: 'cf-dns',
       kind: 'cloudflare',
@@ -199,7 +199,7 @@ describe('provider.schema', () => {
     });
 
     it('includes partial config delta only for changed fields, sends empty string to clear fields, and omits untouched secrets/non-secrets', () => {
-      const existingWithBaseUrl: ProviderDTO = {
+      const existingWithBaseUrl: Schemas['ProviderDTO'] = {
         ...EXISTING_CF,
         configured_keys: ['api_token', 'base_url', 'zone_id'],
         public_config: {
@@ -207,7 +207,7 @@ describe('provider.schema', () => {
           base_url: 'https://cf.example.com/client/v4',
         },
       };
-      const cfWithBaseUrl: ProviderDescriptorDTO = {
+      const cfWithBaseUrl: Schemas['ProviderDescriptorDTO'] = {
         ...CLOUDFLARE_DESCRIPTOR,
         fields: [
           ...CLOUDFLARE_DESCRIPTOR.fields,

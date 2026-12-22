@@ -1,6 +1,6 @@
-import type { CoreSpecDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
-export const MOCK_CORES: CoreSpecDTO[] = [
+export const MOCK_CORES: Schemas['CoreSpecDTO'][] = [
   {
     type: 'xray',
     display_name: 'Xray (VLESS)',

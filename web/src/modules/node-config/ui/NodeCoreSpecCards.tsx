@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { ChainDTO, NodeConfigSnapshotDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -20,10 +20,10 @@ function truncateMiddle(value: string, head = 16, tail = 6): string {
 }
 
 export interface NodeXraySpecViewProps {
-  node: NodeDTO;
-  snapshot?: NodeConfigSnapshotDTO;
-  chains?: readonly ChainDTO[];
-  nodes?: readonly NodeDTO[];
+  node: Schemas['NodeDTO'];
+  snapshot?: Schemas['NodeConfigSnapshotDTO'];
+  chains?: readonly Schemas['ChainDTO'][];
+  nodes?: readonly Schemas['NodeDTO'][];
 }
 
 export function NodeXraySpecView({ node, snapshot, chains = [], nodes = [] }: NodeXraySpecViewProps) {
@@ -260,10 +260,10 @@ export function NodeXraySpecView({ node, snapshot, chains = [], nodes = [] }: No
 }
 
 export interface NodeHAProxySpecViewProps {
-  node: NodeDTO;
-  snapshot?: NodeConfigSnapshotDTO;
-  chains: readonly ChainDTO[];
-  nodes: readonly NodeDTO[];
+  node: Schemas['NodeDTO'];
+  snapshot?: Schemas['NodeConfigSnapshotDTO'];
+  chains: readonly Schemas['ChainDTO'][];
+  nodes: readonly Schemas['NodeDTO'][];
 }
 
 export function NodeHAProxySpecView({ node, snapshot, chains, nodes }: NodeHAProxySpecViewProps) {

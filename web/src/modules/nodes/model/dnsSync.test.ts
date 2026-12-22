@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { NodeDNSRecordChangeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   resolveDnsSyncTtlDisplay,
   isCloudflareDnsKind,
@@ -68,7 +68,7 @@ describe('dnsSync model helpers', () => {
   });
 
   it('summarizes record change counts and formats TTL', () => {
-    const changes: NodeDNSRecordChangeDTO[] = [
+    const changes: Schemas['NodeDNSRecordChangeDTO'][] = [
       {
         type: 'A',
         name: 'node.example.com',

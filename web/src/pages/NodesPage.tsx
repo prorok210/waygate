@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import { Button, ConfirmDialog, Plus, StatusBadge, SubHeaderStrip } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
@@ -20,7 +20,7 @@ import { NodesTable, useNodesInventory } from '@/modules/nodes';
 export function NodesPage() {
   const { t } = useI18n();
   const plural = usePlural();
-  const [mirrorTargetNode, setMirrorTargetNode] = useState<NodeDTO | null>(null);
+  const [mirrorTargetNode, setMirrorTargetNode] = useState<Schemas['NodeDTO'] | null>(null);
   const chainsQuery = useQuery(chainsQueries.list());
   const pendingQuery = useQuery(clusterQueries.pending());
   const mirrorsQuery = useQuery(mirrorsQueries.list());

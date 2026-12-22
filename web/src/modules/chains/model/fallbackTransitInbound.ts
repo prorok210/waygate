@@ -1,15 +1,18 @@
-import type { NodeDTO, TransitInboundDescriptor } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainDraft, ChainHopDraft, GraphValidationIssue } from './chainDraft';
 import { getNodeCoreType } from './chainDraft';
 
 export function validateHopFallbackTransitInbound(params: {
   hopIndex: number;
   hop: ChainHopDraft;
-  node: NodeDTO;
-  prevNode?: NodeDTO;
+  node: Schemas['NodeDTO'];
+  prevNode?: Schemas['NodeDTO'];
   terminatingHopIdx: number;
-  primaryDescriptor: TransitInboundDescriptor | null;
-  resolveTransitInbound: (node: NodeDTO, tag: string) => TransitInboundDescriptor | null;
+  primaryDescriptor: Schemas['TransitInboundDescriptor'] | null;
+  resolveTransitInbound: (
+    node: Schemas['NodeDTO'],
+    tag: string,
+  ) => Schemas['TransitInboundDescriptor'] | null;
   isCompatibleSingboxToXray: (transport: string) => boolean;
   issues: GraphValidationIssue[];
 }): void {
@@ -108,8 +111,11 @@ export function validateFallbackTransitEndpoint(params: {
   draft: ChainDraft;
   hopIndex: number;
   hop: ChainHopDraft;
-  node: NodeDTO;
-  resolveTransitInbound: (node: NodeDTO, tag: string) => TransitInboundDescriptor | null;
+  node: Schemas['NodeDTO'];
+  resolveTransitInbound: (
+    node: Schemas['NodeDTO'],
+    tag: string,
+  ) => Schemas['TransitInboundDescriptor'] | null;
   issues: GraphValidationIssue[];
 }): void {
   const { draft, hopIndex, hop, node, resolveTransitInbound, issues } = params;

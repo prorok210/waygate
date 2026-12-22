@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { UpdateTelegramSettingsRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { settingsMutations } from '../api/settings.mutations';
@@ -211,7 +211,7 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
     }
 
     setFormError(null);
-    const payload: UpdateTelegramSettingsRequest = {
+    const payload: Schemas['UpdateTelegramSettingsRequest'] = {
       enabled: activeForm.enabled,
       allowed_chat_ids: activeForm.allowed_chat_ids,
       api_base_url: activeForm.api_base_url.trim(),

@@ -1,13 +1,6 @@
-import type {
-  NodeDTO,
-  SingboxTransitInboundConfig,
-  XraySecurityMode,
-  XrayTLSACMEChallenge,
-  XrayTLSCertSource,
-  XrayTransitInboundConfig,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 
-export type TransitInboundTransport = XrayTransitInboundConfig['transport'];
+export type TransitInboundTransport = Schemas['XrayTransitInboundConfig']['transport'];
 import {
   XRAY_API_PORT,
   isReservedInboundTag,
@@ -48,14 +41,14 @@ export interface TransitInboundDraft extends AnytlsTransitDraftFields {
   protocol: TransitInboundProtocol;
   port: string;
   transport: TransitInboundTransport;
-  security_mode: XraySecurityMode;
+  security_mode: Schemas['XraySecurityMode'];
   reality_mode: '' | 'self_steal' | 'external';
   reality_sni: string;
   reality_dest: string;
   cover_tls_port: string;
   client_fingerprint: string;
-  tls_cert_source: '' | XrayTLSCertSource;
-  tls_acme_challenge: '' | XrayTLSACMEChallenge;
+  tls_cert_source: '' | Schemas['XrayTLSCertSource'];
+  tls_acme_challenge: '' | Schemas['XrayTLSACMEChallenge'];
   tls_cert_file: string;
   tls_key_file: string;
   tls_sni: string;
@@ -84,7 +77,8 @@ export interface TransitInboundFieldErrors extends AnytlsTransitFieldErrors {
   tls_sni?: string;
 }
 
-export type AnyTransitInboundConfig = XrayTransitInboundConfig | SingboxTransitInboundConfig;
+export type AnyTransitInboundConfig =
+  Schemas['XrayTransitInboundConfig'] | Schemas['SingboxTransitInboundConfig'];
 
 function asStr(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
@@ -108,7 +102,10 @@ function normalizeProtocol(v: unknown, coreKind: TransitInboundCoreKind): Transi
   return 'vless';
 }
 
-function normalizeSecurity(v: unknown, protocol: TransitInboundProtocol = 'vless'): XraySecurityMode {
+function normalizeSecurity(
+  v: unknown,
+  protocol: TransitInboundProtocol = 'vless',
+): Schemas['XraySecurityMode'] {
   if (protocol === 'anytls') return 'tls';
   const s = asStr(v, 'reality').trim().toLowerCase();
   if (s === 'tls' || s === 'none') return s;
@@ -138,7 +135,7 @@ export function parseTransitInbounds(
     const protocol = normalizeProtocol(entry.protocol, coreKind);
     const security_mode = normalizeSecurity(entry.security_mode, protocol);
     const base = {
-      ...(entry as Partial<XrayTransitInboundConfig & SingboxTransitInboundConfig>),
+      ...(entry as Partial<Schemas['XrayTransitInboundConfig'] & Schemas['SingboxTransitInboundConfig']>),
       tag,
       port,
       enabled: typeof entry.enabled === 'boolean' ? entry.enabled : true,
@@ -146,7 +143,7 @@ export function parseTransitInbounds(
     };
     if (coreKind === 'singbox' && protocol === 'anytls') {
       const { transport: _drop, ...rest } = base;
-      items.push({ ...rest, protocol: 'anytls' } as SingboxTransitInboundConfig);
+      items.push({ ...rest, protocol: 'anytls' } as Schemas['SingboxTransitInboundConfig']);
     } else {
       items.push({ ...base, transport: normalizeTransport(entry.transport, coreKind) });
     }
@@ -260,7 +257,7 @@ export function resolveTransitInboundEffectiveTlsCertSource(
   draft: Pick<TransitInboundDraft, 'tls_cert_source' | 'tls_cert_file' | 'tls_key_file'>,
   coreKind: TransitInboundCoreKind,
   coreConfig?: Record<string, unknown>,
-): XrayTLSCertSource {
+): Schemas['XrayTLSCertSource'] {
   const parentSource =
     coreKind === 'xray' ? normalizeTlsCertSource(coreConfig?.transit_tls_cert_source) : 'custom';
   return resolveEffectiveInboundTlsCertSource({
@@ -280,7 +277,7 @@ export function transitInboundConfigFromDraft(
   const port = parseStrictPortString(draft.port) ?? 8445;
   const prev = existing as Record<string, unknown> | undefined;
   const isAnytls = coreKind === 'singbox' && draft.protocol === 'anytls';
-  const effSecMode: XraySecurityMode = isAnytls ? 'tls' : draft.security_mode;
+  const effSecMode: Schemas['XraySecurityMode'] = isAnytls ? 'tls' : draft.security_mode;
   const out: Record<string, unknown> = {
     tag: draft.tag.trim().toLowerCase(),
     enabled: draft.enabled,
@@ -354,7 +351,7 @@ export function transitInboundConfigFromDraft(
 export function resolveTransitOccupiedPorts(
   coreConfig: Record<string, unknown>,
   coreKind: TransitInboundCoreKind,
-  node?: NodeDTO,
+  node?: Schemas['NodeDTO'],
   excludeIndex?: number,
 ): {
   primaryTransitPort: number;
@@ -418,7 +415,7 @@ export function resolveTransitOccupiedPorts(
 export function suggestNextTransitPort(
   coreConfig: Record<string, unknown>,
   coreKind: TransitInboundCoreKind,
-  node?: NodeDTO,
+  node?: Schemas['NodeDTO'],
 ): number {
   const occ = resolveTransitOccupiedPorts(coreConfig, coreKind, node);
   const busy = new Set<number>([

@@ -1,14 +1,14 @@
-import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Probe, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
 import { ChainProbeTable } from './ChainProbeTable';
 
 export interface ChainProbeSectionProps {
-  chain: ChainDTO;
-  nodes: NodeDTO[];
-  gateways: GatewayDTO[];
-  probeResult: ChainProbeResultDTO | null;
+  chain: Schemas['ChainDTO'];
+  nodes: Schemas['NodeDTO'][];
+  gateways: Schemas['GatewayDTO'][];
+  probeResult: Schemas['ChainProbeResultDTO'] | null;
   probeError: ChainProbeError | null;
   probeUrl: string;
   onProbeUrlChange: (next: string) => void;

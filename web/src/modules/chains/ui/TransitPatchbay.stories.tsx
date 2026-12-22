@@ -1,10 +1,10 @@
 import { expect, fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { ChainDTO, ChainProbeResultDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { TransitPatchbay } from './TransitPatchbay';
 
-const HAPROXY_CUSTOM_DEFAULT_NODE: NodeDTO = {
+const HAPROXY_CUSTOM_DEFAULT_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[1]!,
   id: 20,
   name: 'edge-ha-8443',
@@ -15,7 +15,7 @@ const HAPROXY_CUSTOM_DEFAULT_NODE: NodeDTO = {
   },
 };
 
-const XRAY_DEFAULT_CHAIN: ChainDTO = {
+const XRAY_DEFAULT_CHAIN: Schemas['ChainDTO'] = {
   ...MOCK_CHAINS[1]!,
   id: 10,
   name: 'us-xray-default',
@@ -29,7 +29,7 @@ const XRAY_DEFAULT_CHAIN: ChainDTO = {
   ],
 };
 
-const HAPROXY_DEFAULT_CHAIN: ChainDTO = {
+const HAPROXY_DEFAULT_CHAIN: Schemas['ChainDTO'] = {
   ...MOCK_CHAINS[0]!,
   id: 11,
   name: 'eu-ha-8443-default',
@@ -44,7 +44,7 @@ const HAPROXY_DEFAULT_CHAIN: ChainDTO = {
   ],
 };
 
-const PROBE_RESULT: ChainProbeResultDTO = {
+const PROBE_RESULT: Schemas['ChainProbeResultDTO'] = {
   chain_id: 1,
   ok: true,
   degraded: false,
@@ -94,7 +94,7 @@ const PROBE_RESULT: ChainProbeResultDTO = {
   },
 };
 
-const XRAY_SNI_MUX_NODE: NodeDTO = {
+const XRAY_SNI_MUX_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[2]!,
   id: 21,
   name: 'exit-us-sni-04',
@@ -104,7 +104,7 @@ const XRAY_SNI_MUX_NODE: NodeDTO = {
   behind_sni_mux: true,
 };
 
-const XRAY_SNI_MUX_CHAIN: ChainDTO = {
+const XRAY_SNI_MUX_CHAIN: Schemas['ChainDTO'] = {
   ...XRAY_DEFAULT_CHAIN,
   id: 12,
   name: 'us-xray-snimux',

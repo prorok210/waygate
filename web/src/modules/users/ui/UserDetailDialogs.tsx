@@ -1,9 +1,9 @@
-import type { SubscriptionDTO, UserDetailDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ConfirmDialog } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface UserDetailDialogsProps {
-  user: UserDetailDTO;
+  user: Schemas['UserDetailDTO'];
   disableConfirmOpen: boolean;
   onDisableConfirmOpenChange: (open: boolean) => void;
   togglingStatus: boolean;
@@ -12,11 +12,11 @@ export interface UserDetailDialogsProps {
   onDeleteUserConfirmOpenChange: (open: boolean) => void;
   deletingUser: boolean;
   onConfirmDeleteUser: () => Promise<void>;
-  rotateSubTarget: SubscriptionDTO | null;
+  rotateSubTarget: Schemas['SubscriptionDTO'] | null;
   onRotateSubTargetClear: () => void;
   rotatingToken: boolean;
   onConfirmRotateSub: () => Promise<void>;
-  deleteSubTarget: SubscriptionDTO | null;
+  deleteSubTarget: Schemas['SubscriptionDTO'] | null;
   onDeleteSubTargetClear: () => void;
   deletingSub: boolean;
   onConfirmDeleteSub: () => Promise<void>;

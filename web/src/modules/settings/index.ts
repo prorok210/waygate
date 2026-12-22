@@ -25,6 +25,7 @@ export {
 export type { SubPageFormState } from './model/subPageTelegramUtils';
 export { CoreSettingsTab } from './ui/CoreSettingsTab';
 export type { CoreSettingsTabProps } from './ui/CoreSettingsTab';
+export { DnsSettingsTab } from './ui/DnsSettingsTab';
 export { GeneralSettingsTab } from './ui/GeneralSettingsTab';
 export type { GeneralSettingsTabProps } from './ui/GeneralSettingsTab';
 export { ExternalMirrorUrlsCard } from './ui/ExternalMirrorUrlsCard';

@@ -1,11 +1,11 @@
-import type { ProviderCategory, ProviderSource } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { ProviderCloudflareIcon, ProviderDnsFallbackIcon } from '@/common/ui';
 
 export interface ProviderLogoProps {
   kind: string;
-  category?: ProviderCategory;
-  source?: ProviderSource;
+  category?: Schemas['ProviderCategory'];
+  source?: Schemas['ProviderSource'];
   size?: 'xs' | 'sm' | 'md' | 'lg';
   variant?: 'brand' | 'mono';
   className?: string;

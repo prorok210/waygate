@@ -20,9 +20,9 @@ Layered modular layout under `web/src/`:
   - `model/` — pure domain logic, Zod validation schemas, and types (no React/TanStack/UI).
   - `api/` — API request functions (no React/UI).
   - `hooks/` — React Query/Form hooks and side effects.
-  - `ui/` — presentational module components (no effects or direct `apiClient`).
+  - `ui/` — presentational module components (no effects or direct `@/api/client`).
   - `index.ts` — mandatory public barrel.
-- `src/pages/` — screen composition from modules (no effects or direct `apiClient`).
+- `src/pages/` — screen composition from modules (no effects or direct `@/api/client`).
 - `src/app/` — app bootstrap, router, providers, and deterministic MSW mocks (`src/app/mocks/`).
 - `src/styles/` — source design tokens (`tokens.json`), generated `tokens.css`, and `global.css`.
 - `e2e/` — Playwright E2E specs (`e2e/specs/`) and fixtures running against live `waygated`.
@@ -54,7 +54,7 @@ Enforced automatically by `eslint` (`--max-warnings 0`), Prettier, `token-lint.m
 - **Layer dependency direction:**
   - `src/api/` cannot import React, TanStack, `common/`, `i18n/`, `modules/`, `pages/`, or `app/`.
   - `src/common/` and `src/common/ui/` must remain domain-agnostic (no `api/`, `i18n/`, `modules/`, `pages/`, or `app/`).
-  - `src/modules/*/model/` cannot import React, TanStack, `apiClient`, `common/ui/`, `pages/`, or `app/`.
+  - `src/modules/*/model/` cannot import React, TanStack, `@/api/client`, `common/ui/`, `pages/`, or `app/`.
   - `src/modules/*/api/` cannot import React, `common/ui/`, `pages/`, or `app/`.
   - `src/common/ui/`, `src/i18n/LangSwitcher.tsx`, `src/modules/*/ui/`, and `src/pages/` cannot call `useEffect`/`useLayoutEffect`; `modules/*/ui/` and `pages/` also cannot import `@/api/client` directly.
 - **File size ceiling:** no source `.ts`/`.tsx` file in `src/` (excluding tests, stories, and `*.generated.ts`) may exceed **450 lines**.

@@ -1,4 +1,4 @@
-import type { ChainDTO, ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type {
   ChainDraft,
   ChainHopRole,
@@ -17,8 +17,8 @@ export { resolveTerminatingHopIdx } from './haproxyValidation';
 export { createEmptyDraft, getHopGatewayOptions, getHopNodeOptions } from './hopOptions';
 
 export function computeHopRoles(
-  hops: ReadonlyArray<{ kind: ChainHopKind; nodeId: number | null }>,
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  hops: ReadonlyArray<{ kind: Schemas['ChainHopKind']; nodeId: number | null }>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
   terminatingHopIdx: number,
 ): ChainHopRole[] {
   return hops.map((hop, idx) => {
@@ -37,16 +37,16 @@ export function computeHopRoles(
 }
 
 export interface AnalyzeChainOptions {
-  nodes: NodeDTO[];
-  gateways: GatewayDTO[];
-  existingChains?: ChainDTO[];
+  nodes: Schemas['NodeDTO'][];
+  gateways: Schemas['GatewayDTO'][];
+  existingChains?: Schemas['ChainDTO'][];
   editingChainId?: number | null;
 }
 
 function validateHops(
   draft: ChainDraft,
-  nodesById: ReadonlyMap<number, NodeDTO>,
-  gatewaysById: ReadonlyMap<number, GatewayDTO>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
+  gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>,
   issues: GraphValidationIssue[],
 ): void {
   const pushError = (message: string, target: { hopIndex?: number; field?: string }) =>
@@ -243,8 +243,8 @@ function validateHops(
 
 export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOptions): GraphAnalysis {
   const issues: GraphValidationIssue[] = [];
-  const nodesById = new Map<number, NodeDTO>(options.nodes.map((n) => [n.id, n]));
-  const gatewaysById = new Map<number, GatewayDTO>(options.gateways.map((g) => [g.id, g]));
+  const nodesById = new Map<number, Schemas['NodeDTO']>(options.nodes.map((n) => [n.id, n]));
+  const gatewaysById = new Map<number, Schemas['GatewayDTO']>(options.gateways.map((g) => [g.id, g]));
 
   validateChainMetadata(draft, gatewaysById, issues);
   validateHops(draft, nodesById, gatewaysById, issues);
@@ -378,7 +378,7 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
   };
 }
 
-export function analyzeChainDTO(chain: ChainDTO, options: AnalyzeChainOptions): GraphAnalysis {
+export function analyzeChainDTO(chain: Schemas['ChainDTO'], options: AnalyzeChainOptions): GraphAnalysis {
   return analyzeChainDraft(draftFromChain(chain), {
     ...options,
     editingChainId: chain.id,

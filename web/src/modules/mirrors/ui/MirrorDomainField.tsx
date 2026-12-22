@@ -1,14 +1,15 @@
 import { Link } from '@tanstack/react-router';
+import type { Schemas } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import { Button, Refresh, Select, type SelectOption, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { type BoundMirrorZoneDTO, zoneSelectionKey } from '../model/mirrorSettings';
+import { zoneSelectionKey } from '../model/mirrorSettings';
 import type { MirrorDomainInputMode, MirrorFormErrors, MirrorFormValues } from '../model/mirrorValidation';
 
 export interface MirrorDomainFieldProps {
   values: MirrorFormValues;
   fieldErrors: MirrorFormErrors;
-  activeZones: readonly BoundMirrorZoneDTO[];
+  activeZones: readonly Schemas['BoundMirrorZoneDTO'][];
   onSubdomainChange: (next: string) => void;
   onDomainChange: (next: string) => void;
   onSelectZone: (zoneKey: string) => void;

@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { CreateSubscriptionRequest, PatchSubscriptionRequest, SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { subscriptionsApi, subscriptionsKeys } from '../api/subscriptions.queries';
@@ -19,10 +19,10 @@ import type { SubscriptionFormErrorCode } from '../model/subscription.schema';
 
 export interface UseSubscriptionFormOptions {
   mode: 'create' | 'edit';
-  subscription?: SubscriptionDTO | null;
+  subscription?: Schemas['SubscriptionDTO'] | null;
   defaultUserId?: number;
   onClose: () => void;
-  onSuccess?: (sub: SubscriptionDTO) => void;
+  onSuccess?: (sub: Schemas['SubscriptionDTO']) => void;
 }
 
 function translateSubscriptionError(code: string, t: ReturnType<typeof useI18n>['t']): string {
@@ -62,7 +62,7 @@ export function useSubscriptionForm({
   const [formError, setFormError] = useState<string | null>(null);
 
   const createMutation = useMutation({
-    mutationFn: (body: CreateSubscriptionRequest) => subscriptionsApi.create(body),
+    mutationFn: (body: Schemas['CreateSubscriptionRequest']) => subscriptionsApi.create(body),
     onSuccess: async (created) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: subscriptionsKeys.all() }),
@@ -95,7 +95,7 @@ export function useSubscriptionForm({
   });
 
   const patchMutation = useMutation({
-    mutationFn: (payload: { id: number; patch: PatchSubscriptionRequest }) =>
+    mutationFn: (payload: { id: number; patch: Schemas['PatchSubscriptionRequest'] }) =>
       subscriptionsApi.patch(payload.id, payload.patch),
     onSuccess: async (updated) => {
       queryClient.setQueryData(subscriptionsKeys.detail(updated.id), updated);

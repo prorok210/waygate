@@ -1,14 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type {
-  CreateProviderRequest,
-  PatchProviderRequest,
-  ProviderDTO,
-  ProviderListResponse,
-  ProviderTestResponse,
-  TestProviderRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { providersApi, providersKeys } from '../api/providers.queries';
 
 export function formatProviderApiError(err: unknown, fallback: string): string {
@@ -20,13 +13,15 @@ export function formatProviderApiError(err: unknown, fallback: string): string {
 
 function updateCachedProviderLists(
   queryClient: QueryClient,
-  updater: (items: readonly ProviderDTO[], categoryFilter: string) => ProviderDTO[],
+  updater: (items: readonly Schemas['ProviderDTO'][], categoryFilter: string) => Schemas['ProviderDTO'][],
 ): void {
-  const entries = queryClient.getQueriesData<ProviderListResponse>({ queryKey: providersKeys.lists() });
+  const entries = queryClient.getQueriesData<Schemas['ProviderListResponse']>({
+    queryKey: providersKeys.lists(),
+  });
   for (const [queryKey, data] of entries) {
     if (!data) continue;
     const categoryFilter = typeof queryKey[2] === 'string' ? queryKey[2] : 'all';
-    queryClient.setQueryData<ProviderListResponse>(queryKey, {
+    queryClient.setQueryData<Schemas['ProviderListResponse']>(queryKey, {
       ...data,
       items: updater(data.items, categoryFilter),
     });
@@ -54,13 +49,13 @@ export function updateCachedProviderTestStatus(
 }
 
 export function useCreateProviderMutation(options: {
-  onSuccess: (created: ProviderDTO) => void;
+  onSuccess: (created: Schemas['ProviderDTO']) => void;
   onError: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (body: CreateProviderRequest) => providersApi.create(body),
+    mutationFn: (body: Schemas['CreateProviderRequest']) => providersApi.create(body),
     onSuccess: (created) => {
       updateCachedProviderLists(queryClient, (items, categoryFilter) => {
         if (categoryFilter !== 'all' && created.category !== categoryFilter) {
@@ -80,13 +75,14 @@ export function useCreateProviderMutation(options: {
 }
 
 export function useUpdateProviderMutation(options: {
-  onSuccess: (updated: ProviderDTO) => void;
+  onSuccess: (updated: Schemas['ProviderDTO']) => void;
   onError: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, body }: { id: number; body: PatchProviderRequest }) => providersApi.patch(id, body),
+    mutationFn: ({ id, body }: { id: number; body: Schemas['PatchProviderRequest'] }) =>
+      providersApi.patch(id, body),
     onSuccess: (updated) => {
       updateCachedProviderLists(queryClient, (items) =>
         items.map((p) => (p.id === updated.id ? updated : p)),
@@ -101,11 +97,11 @@ export function useUpdateProviderMutation(options: {
 }
 
 export function useTestProviderConfigMutation(options?: {
-  onSuccess?: (result: ProviderTestResponse) => void;
+  onSuccess?: (result: Schemas['ProviderTestResponse']) => void;
   onError?: (message: string) => void;
 }) {
   return useMutation({
-    mutationFn: (body: TestProviderRequest) => providersApi.testConfig(body),
+    mutationFn: (body: Schemas['TestProviderRequest']) => providersApi.testConfig(body),
     onSuccess: (result) => {
       options?.onSuccess?.(result);
     },
@@ -116,14 +112,14 @@ export function useTestProviderConfigMutation(options?: {
 }
 
 export function useDeleteProviderMutation(options: {
-  onSuccess: (provider: ProviderDTO) => void;
-  onConflict: (provider: ProviderDTO, errorMessage: string) => void;
+  onSuccess: (provider: Schemas['ProviderDTO']) => void;
+  onConflict: (provider: Schemas['ProviderDTO'], errorMessage: string) => void;
   onError: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (provider: ProviderDTO) => providersApi.remove(provider.id),
+    mutationFn: (provider: Schemas['ProviderDTO']) => providersApi.remove(provider.id),
     onSuccess: (_, provider) => {
       updateCachedProviderLists(queryClient, (items) => items.filter((p) => p.id !== provider.id));
       void queryClient.invalidateQueries({ queryKey: providersKeys.lists() });

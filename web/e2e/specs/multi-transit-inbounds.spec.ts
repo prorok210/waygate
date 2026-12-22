@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import type { NodeDTO } from '../../src/api/types';
+import type { Schemas } from '../../src/api/types';
 import { selectRadixOption, selectRadixOptionByLabel } from '../fixtures/radix-select';
 import { buildCreateNodePayload, RFC_NODES, uniqueSuffix } from '../fixtures/test-data';
 import { type ApiTestClient, apiSeed, expect, test } from '../fixtures/waygated-harness';
@@ -51,7 +51,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
       wg_ip: RFC_NODES.beta.wg_ip,
       reality_sni: 'xhttp-exit.example.com',
     });
-    const xrayEntry = await api.post<NodeDTO>(
+    const xrayEntry = await api.post<Schemas['NodeDTO']>(
       '/api/v1/nodes',
       buildCreateNodePayload(harness.tertiaryAgentAddr, {
         name: uniqueSuffix('xray-entry-tr'),
@@ -495,7 +495,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
         ],
       },
     });
-    const xrayEntry = await api.post<NodeDTO>(
+    const xrayEntry = await api.post<Schemas['NodeDTO']>(
       '/api/v1/nodes',
       buildCreateNodePayload(harness.tertiaryAgentAddr, {
         name: uniqueSuffix('xr-entry-at'),

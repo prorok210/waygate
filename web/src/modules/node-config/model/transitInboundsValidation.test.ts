@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { translate, type TranslateFn } from '@/i18n';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import {
@@ -20,7 +20,7 @@ import { hasNodeManagedAcmeTls } from './tlsCertsModel';
 
 const t: TranslateFn = (key, vars) => translate('en', key, vars);
 
-const XRAY_NODE: NodeDTO = {
+const XRAY_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 21,
   core_type: 'xray',
@@ -37,7 +37,7 @@ const XRAY_NODE: NodeDTO = {
   },
 };
 
-const SINGBOX_NODE: NodeDTO = {
+const SINGBOX_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 22,
   core_type: 'singbox',
@@ -238,7 +238,7 @@ describe('transitInboundsModel & validation', () => {
     );
     expect(allErrs).not.toBeNull();
 
-    const chains: ChainDTO[] = [
+    const chains: Schemas['ChainDTO'][] = [
       {
         id: 1,
         name: 'sb-to-xray-vision',
@@ -283,7 +283,7 @@ describe('transitInboundsModel & validation', () => {
     const counts = countBoundChainsByTransitInboundTag(21, chains);
     expect(counts.get('sb-vision')?.map((c) => c.name)).toEqual(['sb-to-xray-vision']);
 
-    const fallbackChains: ChainDTO[] = [
+    const fallbackChains: Schemas['ChainDTO'][] = [
       {
         ...chains[0]!,
         id: 2,
@@ -316,7 +316,7 @@ describe('transitInboundsModel & validation', () => {
   });
 
   it('detects Managed ACME TLS on named transit_inbounds in hasNodeManagedAcmeTls', () => {
-    const plainNode: NodeDTO = {
+    const plainNode: Schemas['NodeDTO'] = {
       ...XRAY_NODE,
       client_inbounds: [],
       transit_inbounds: [],
@@ -337,7 +337,7 @@ describe('transitInboundsModel & validation', () => {
     };
     expect(hasNodeManagedAcmeTls(plainNode)).toBe(true);
 
-    const inheritedNode: NodeDTO = {
+    const inheritedNode: Schemas['NodeDTO'] = {
       ...XRAY_NODE,
       client_inbounds: [],
       transit_inbounds: [],
@@ -350,7 +350,7 @@ describe('transitInboundsModel & validation', () => {
     };
     expect(hasNodeManagedAcmeTls(inheritedNode)).toBe(true);
 
-    const projectedNode: NodeDTO = {
+    const projectedNode: Schemas['NodeDTO'] = {
       ...XRAY_NODE,
       client_inbounds: [],
       core_config: { security_mode: 'reality', transit_security_mode: 'reality' },

@@ -1,10 +1,10 @@
-import type { ProviderFieldDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, FormField, InlineAlertBanner, Refresh, Select } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { CloudflareZonesState } from '../hooks/useCloudflareZones';
 
 export interface CloudflareZoneFieldProps {
-  field: ProviderFieldDTO;
+  field: Schemas['ProviderFieldDTO'];
   idPrefix: string;
   value: string;
   error?: string;

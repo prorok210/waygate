@@ -1,15 +1,15 @@
 import { mutationOptions } from '@tanstack/react-query';
-import type { CreateSubscriptionRequest, PatchSubscriptionRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { subscriptionsApi } from './subscriptions.queries';
 
 export const subscriptionsMutations = {
   create: () =>
     mutationOptions({
-      mutationFn: (body: CreateSubscriptionRequest) => subscriptionsApi.create(body),
+      mutationFn: (body: Schemas['CreateSubscriptionRequest']) => subscriptionsApi.create(body),
     }),
   patch: () =>
     mutationOptions({
-      mutationFn: ({ id, patch }: { id: number; patch: PatchSubscriptionRequest }) =>
+      mutationFn: ({ id, patch }: { id: number; patch: Schemas['PatchSubscriptionRequest'] }) =>
         subscriptionsApi.patch(id, patch),
     }),
   remove: () =>

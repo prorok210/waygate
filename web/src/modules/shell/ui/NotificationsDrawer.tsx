@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
-import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime } from '@/common/format';
 import {
@@ -30,10 +30,10 @@ export interface NotificationsDrawerProps {
   anchorRef?: React.RefObject<HTMLButtonElement | null>;
   sseState: SSEConnectionState;
   ssePaused?: boolean;
-  firingAlerts: AlertEventDTO[];
-  activeMutes?: AlertMuteDTO[];
-  onMuteAlert1h?: (alertEvent: AlertEventDTO) => void;
-  onInspectAlert?: (alertEvent: AlertEventDTO) => void;
+  firingAlerts: Schemas['AlertEventDTO'][];
+  activeMutes?: Schemas['AlertMuteDTO'][];
+  onMuteAlert1h?: (alertEvent: Schemas['AlertEventDTO']) => void;
+  onInspectAlert?: (alertEvent: Schemas['AlertEventDTO']) => void;
   mutingAlertIds?: ReadonlySet<number>;
   mutedAlertIds?: ReadonlySet<number>;
   muteError?: string | null;

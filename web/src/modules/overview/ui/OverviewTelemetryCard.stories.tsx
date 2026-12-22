@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { expect, fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { MetricPointDTO, TimeseriesRange } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_NODES, STORY_NOW_UNIX } from '@/app/mocks/fixtures';
 import { buildMockTimeseries } from '@/app/mocks/fixturesOps';
 import {
@@ -23,7 +23,7 @@ const DEFAULT_TABS = [
   { value: 'users', label: 'Active Users' },
 ];
 
-function buildLowTrafficPoints(): MetricPointDTO[] {
+function buildLowTrafficPoints(): Schemas['MetricPointDTO'][] {
   return Array.from({ length: 16 }, (_, i) => ({
     ts: STORY_NOW_UNIX - (15 - i) * 180,
     cpu_pct: 12 + (i % 5),
@@ -38,7 +38,7 @@ function buildLowTrafficPoints(): MetricPointDTO[] {
   }));
 }
 
-function buildHighTrafficPoints(): MetricPointDTO[] {
+function buildHighTrafficPoints(): Schemas['MetricPointDTO'][] {
   return Array.from({ length: 16 }, (_, i) => ({
     ts: STORY_NOW_UNIX - (15 - i) * 180,
     cpu_pct: 64 + Math.sin(i * 0.4) * 12,
@@ -54,11 +54,11 @@ function buildHighTrafficPoints(): MetricPointDTO[] {
 }
 
 function OverviewTelemetryCardDemo(
-  args: OverviewTelemetryCardProps & { rawPoints?: readonly MetricPointDTO[] },
+  args: OverviewTelemetryCardProps & { rawPoints?: readonly Schemas['MetricPointDTO'][] },
 ) {
   const [target, setTarget] = useState<'all' | number>(args.selectedTarget ?? 'all');
   const [metric, setMetric] = useState<TelemetryMetricKey>(args.activeMetric ?? 'throughput');
-  const [range, setRange] = useState<TimeseriesRange>(args.range ?? '1h');
+  const [range, setRange] = useState<Schemas['TimeseriesRange']>(args.range ?? '1h');
 
   const rawPoints = useMemo(() => {
     if (args.rawPoints) return args.rawPoints;
@@ -104,7 +104,7 @@ const meta = preview.meta({
     onSelectTarget: fn(),
     activeMetric: 'throughput' as const,
     onMetricChange: fn(),
-    range: '1h' as TimeseriesRange,
+    range: '1h' as Schemas['TimeseriesRange'],
     onRangeChange: fn(),
     series: extractOverviewTelemetrySeries(CLUSTER_RAW_POINTS, 'throughput'),
     labels: {

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { ApiError } from '@/api/client';
-import type { StepUpRequest, StepUpResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { authApi } from '../api/auth.queries';
 
@@ -12,7 +12,7 @@ export interface StepUpDialogError {
 
 export interface UseStepUpDialogOptions {
   requiresTotp: boolean;
-  onVerify?: (payload: StepUpRequest) => Promise<StepUpResponse | void>;
+  onVerify?: (payload: Schemas['StepUpRequest']) => Promise<Schemas['StepUpResponse'] | void>;
   onSuccess: (expiresAt?: string) => void;
   onCancel: () => void;
 }
@@ -64,7 +64,9 @@ export function useStepUpDialog({ requiresTotp, onVerify, onSuccess, onCancel }:
 
     setIsPending(true);
     setApiError(null);
-    const payload: StepUpRequest = requiresTotp ? { password, totp_code: trimmedCode } : { password };
+    const payload: Schemas['StepUpRequest'] = requiresTotp
+      ? { password, totp_code: trimmedCode }
+      : { password };
 
     try {
       const res = onVerify ? await onVerify(payload) : await authApi.stepUp(payload);

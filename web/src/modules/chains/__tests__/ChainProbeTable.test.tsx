@@ -1,6 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { createUser, renderWithProviders } from '@/test/testUtils';
 import { ChainProbeTable } from '../ui/ChainProbeTable';
 import { makeGateway, makeNode } from './fixtures';
@@ -35,7 +35,7 @@ const GATEWAYS = [
   }),
 ];
 
-const MULTI_CHAIN: ChainDTO = {
+const MULTI_CHAIN: Schemas['ChainDTO'] = {
   id: 1,
   name: 'eu-multi',
   label: 'EU Multi',
@@ -102,7 +102,7 @@ describe('ChainProbeTable', () => {
   });
 
   it('shows em-dash RTT for Skipped (Relay) hops even when rtt_ms > 0, omits [TERM] jargon, and renders failures', () => {
-    const probeResult: ChainProbeResultDTO = {
+    const probeResult: Schemas['ChainProbeResultDTO'] = {
       chain_id: 1,
       ok: false,
       error: 'gateway unreachable',
@@ -171,7 +171,7 @@ describe('ChainProbeTable', () => {
   });
 
   it('renders single-hop direct and blackhole fallback rows when hops array in probeResult is empty', () => {
-    const blackholeChain: ChainDTO = {
+    const blackholeChain: Schemas['ChainDTO'] = {
       ...MULTI_CHAIN,
       egress_mode: 'blackhole',
       gateway_id: null,
@@ -193,7 +193,7 @@ describe('ChainProbeTable', () => {
   });
 
   it('renders honest DEGRADED badge and fallback detail when prefer primary fails and fallback succeeds', () => {
-    const degradedResult: ChainProbeResultDTO = {
+    const degradedResult: Schemas['ChainProbeResultDTO'] = {
       chain_id: MULTI_CHAIN.id,
       ok: true,
       status: 'degraded',
@@ -258,7 +258,7 @@ describe('ChainProbeTable', () => {
       exit_sni_mux: true,
       behind_sni_mux: true,
     });
-    const directSingleChain: ChainDTO = {
+    const directSingleChain: Schemas['ChainDTO'] = {
       ...MULTI_CHAIN,
       id: 21,
       entry_port: 0,
@@ -266,7 +266,7 @@ describe('ChainProbeTable', () => {
       gateway_id: null,
       hops: [{ ...MULTI_CHAIN.hops[0]!, node_id: 21, node_name: 'exit-direct-only' }],
     };
-    const sniMuxSingleChain: ChainDTO = {
+    const sniMuxSingleChain: Schemas['ChainDTO'] = {
       ...directSingleChain,
       id: 22,
       hops: [{ ...MULTI_CHAIN.hops[0]!, node_id: 22, node_name: 'exit-snimux' }],
@@ -310,7 +310,7 @@ describe('ChainProbeTable', () => {
       protocol: 'socks',
       summary: { host: '2001:db8::55', port: 1080, protocol: 'socks' },
     });
-    const directIpv6Chain: ChainDTO = {
+    const directIpv6Chain: Schemas['ChainDTO'] = {
       ...MULTI_CHAIN,
       id: 31,
       entry_port: 443,
@@ -318,7 +318,7 @@ describe('ChainProbeTable', () => {
       gateway_id: null,
       hops: [{ ...MULTI_CHAIN.hops[0]!, node_id: 31, node_name: 'edge-v6-only' }],
     };
-    const gwIpv6Chain: ChainDTO = {
+    const gwIpv6Chain: Schemas['ChainDTO'] = {
       ...directIpv6Chain,
       id: 32,
       egress_mode: 'gateway',
@@ -354,7 +354,7 @@ describe('ChainProbeTable', () => {
   it('distinguishes payload stall (16 KiB), handshake failure, and non-stall payload error and wires toggle', async () => {
     const user = createUser();
     const onPayloadProbeChange = vi.fn();
-    const probeResult: ChainProbeResultDTO = {
+    const probeResult: Schemas['ChainProbeResultDTO'] = {
       chain_id: MULTI_CHAIN.id,
       ok: false,
       status: 'failed',
@@ -450,7 +450,7 @@ describe('ChainProbeTable', () => {
   });
 
   it('renders DEGRADED status and backup inbound path label when primary transit stalls and backup succeeds', () => {
-    const degradedBackup: ChainProbeResultDTO = {
+    const degradedBackup: Schemas['ChainProbeResultDTO'] = {
       chain_id: MULTI_CHAIN.id,
       ok: true,
       status: 'degraded',

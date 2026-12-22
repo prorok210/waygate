@@ -2,7 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { openapiClient, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
 import { ipKeys, type IPListParams } from '@/api/queryKeys';
-import type { RunIPChecksRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export { ipKeys, type IPListParams };
 
@@ -14,7 +14,7 @@ export const ipApi = {
         params: params ? { query: params } : undefined,
       }),
     ),
-  runChecks: (body?: RunIPChecksRequest) =>
+  runChecks: (body?: Schemas['RunIPChecksRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/ip/checks/run', { body: body ?? {} })),
 };
 

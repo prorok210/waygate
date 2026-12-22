@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
-import type { GatewayDTO, NodeDTO, ProbeResultDTO, UpstreamProtocol } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import { buildProbeRequestBody } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
@@ -24,9 +24,9 @@ import {
 export type GatewayFormMode = 'uri' | 'manual';
 
 export interface UseGatewayFormOptions {
-  editingGateway: GatewayDTO | null;
+  editingGateway: Schemas['GatewayDTO'] | null;
   onOpenChange: (open: boolean) => void;
-  enabledNodes?: readonly NodeDTO[];
+  enabledNodes?: readonly Schemas['NodeDTO'][];
   nodesReady?: boolean;
 }
 
@@ -73,7 +73,7 @@ export function useGatewayForm({
   const [parsedFragmentName, setParsedFragmentName] = useState<string | null>(null);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
-  const [probeResult, setProbeResult] = useState<ProbeResultDTO | null>(null);
+  const [probeResult, setProbeResult] = useState<Schemas['ProbeResultDTO'] | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
 
   const saveMutation = useSaveGatewayMutation({
@@ -93,7 +93,7 @@ export function useGatewayForm({
     },
   });
 
-  const handleProbeSuccess = (res: ProbeResultDTO) => {
+  const handleProbeSuccess = (res: Schemas['ProbeResultDTO']) => {
     setProbeResult(res);
     setProbeError(null);
   };
@@ -284,7 +284,7 @@ export function useGatewayForm({
     clearProbeState();
   };
 
-  const handleGeneratedRaw = (raw: string, protocol: UpstreamProtocol) => {
+  const handleGeneratedRaw = (raw: string, protocol: Schemas['UpstreamProtocol']) => {
     applyParsedFragmentName();
     form.setFieldValue('rawConfig', raw);
     setBuilderModifiedSinceSwitch(false);

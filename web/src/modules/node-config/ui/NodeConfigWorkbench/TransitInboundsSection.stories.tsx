@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { MOCK_CLOUDFLARE_ZONES } from '@/app/mocks/fixturesProviders';
 import { TransitInboundsSection } from './TransitInboundsSection';
 
-const XRAY_EXIT_NODE: NodeDTO = {
+const XRAY_EXIT_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 301,
   name: 'xray-exit-multi',
@@ -17,7 +17,7 @@ const XRAY_EXIT_NODE: NodeDTO = {
   transit_transport: 'xhttp',
 };
 
-const BOUND_CHAIN: ChainDTO = {
+const BOUND_CHAIN: Schemas['ChainDTO'] = {
   ...MOCK_CHAINS[0]!,
   id: 901,
   name: 'sb-to-xray-vision',
@@ -62,8 +62,8 @@ function InteractiveWrapper({
   coreKind?: 'xray' | 'singbox';
   initialConfig: Record<string, unknown>;
   savedConfig?: Record<string, unknown>;
-  node?: NodeDTO;
-  chains?: ChainDTO[];
+  node?: Schemas['NodeDTO'];
+  chains?: Schemas['ChainDTO'][];
 }) {
   const [cfg, setCfg] = useState<Record<string, unknown>>(initialConfig);
   return (

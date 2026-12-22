@@ -1,4 +1,4 @@
-import type { ChainDTO, CoreSpecDTO, NodeConfigMode, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { resolveNodeClientInbound } from '@/modules/chains';
 import { resolveXraySecurityValues, type XraySecurityResolvedConfig } from './xraySecurityModel';
 import { resolveXrayTransitValues, type XrayTransitResolvedConfig } from './xrayTransitModel';
@@ -120,36 +120,29 @@ export function cloneConfigObject(
   }
 }
 
-export function resolveCoreSpec(coreType: string, cores?: readonly CoreSpecDTO[]): CoreSpecDTO | undefined {
+export function resolveCoreSpec(
+  coreType: string,
+  cores?: readonly Schemas['CoreSpecDTO'][],
+): Schemas['CoreSpecDTO'] | undefined {
   return cores?.find((c) => c.type === coreType);
 }
 
-export function resolveRenderedFilename(coreType: string, cores?: readonly CoreSpecDTO[]): string {
+export function resolveRenderedFilename(coreType: string, cores?: readonly Schemas['CoreSpecDTO'][]): string {
   const fmt = resolveCoreSpec(coreType, cores)?.config_format;
-  if (fmt === 'haproxy' || coreType === 'haproxy') {
-    return 'haproxy.cfg';
-  }
-  if (fmt === 'json' || coreType === 'xray') {
-    return 'config.json';
-  }
+  if (fmt === 'haproxy' || coreType === 'haproxy') return 'haproxy.cfg';
+  if (fmt === 'json' || coreType === 'xray') return 'config.json';
   return fmt ? `config.${fmt}` : 'config.txt';
 }
 
 export function isJsonEditorMode(
   coreType: string,
-  configMode: NodeConfigMode,
-  cores?: readonly CoreSpecDTO[],
+  configMode: Schemas['NodeConfigMode'],
+  cores?: readonly Schemas['CoreSpecDTO'][],
 ): boolean {
-  if (configMode === 'managed') {
-    return true;
-  }
+  if (configMode === 'managed') return true;
   const spec = resolveCoreSpec(coreType, cores);
-  if (configMode === 'template') {
-    const fmt = spec?.template_format ?? (coreType === 'haproxy' ? 'haproxy' : 'json');
-    return fmt === 'json';
-  }
-  const fmt = spec?.config_format ?? (coreType === 'haproxy' ? 'haproxy' : 'json');
-  return fmt === 'json';
+  const raw = configMode === 'template' ? spec?.template_format : spec?.config_format;
+  return (raw ?? (coreType === 'haproxy' ? 'haproxy' : 'json')) === 'json';
 }
 
 export function parseCoreConfigJsonText(text: string): JsonParseResult {
@@ -215,7 +208,7 @@ function normalizeTriToggle(val: unknown): string {
 }
 
 export function resolveXrayFormValues(
-  node: NodeDTO | undefined,
+  node: Schemas['NodeDTO'] | undefined,
   coreConfig: Record<string, unknown>,
 ): XrayResolvedConfig {
   const xmux = isRecord(coreConfig.xmux) ? coreConfig.xmux : {};
@@ -348,10 +341,10 @@ export function parseSniMapFromHAProxyRendered(renderedConfig?: string): Map<num
 }
 
 function findTerminatingNodeHop(
-  sortedHops: ChainDTO['hops'],
+  sortedHops: Schemas['ChainDTO']['hops'],
   startIdx: number,
-  nodeMap: Map<number, NodeDTO>,
-): ChainDTO['hops'][number] | null {
+  nodeMap: Map<number, Schemas['NodeDTO']>,
+): Schemas['ChainDTO']['hops'][number] | null {
   for (let i = startIdx; i < sortedHops.length; i += 1) {
     const h = sortedHops[i];
     if (!h || h.kind !== 'node' || !h.node_id) {
@@ -366,11 +359,11 @@ function findTerminatingNodeHop(
 }
 
 function buildSingleHAProxyRoute(params: {
-  chain: ChainDTO;
+  chain: Schemas['ChainDTO'];
   nodeId: number;
   defaultListenPort: number;
   sniFromRendered: Map<number, string>;
-  nodeMap: Map<number, NodeDTO>;
+  nodeMap: Map<number, Schemas['NodeDTO']>;
 }): ActiveHAProxyRoute | null {
   const { chain, nodeId, defaultListenPort, sniFromRendered, nodeMap } = params;
   if (!chain.enabled || chain.egress_mode === 'blackhole') {
@@ -417,14 +410,14 @@ function buildSingleHAProxyRoute(params: {
 
 export function computeActiveHAProxyRoutes(params: {
   nodeId: number;
-  chains: readonly ChainDTO[];
+  chains: readonly Schemas['ChainDTO'][];
   defaultListenPort: number;
   renderedConfig?: string;
-  nodes?: readonly NodeDTO[];
+  nodes?: readonly Schemas['NodeDTO'][];
 }): ActiveHAProxyRoute[] {
   const { nodeId, chains, defaultListenPort, renderedConfig, nodes } = params;
   const sniFromRendered = parseSniMapFromHAProxyRendered(renderedConfig);
-  const nodeMap = new Map<number, NodeDTO>();
+  const nodeMap = new Map<number, Schemas['NodeDTO']>();
   for (const item of nodes ?? []) {
     nodeMap.set(item.id, item);
   }

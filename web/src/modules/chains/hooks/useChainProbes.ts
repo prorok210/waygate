@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '@/api/client';
-import type { ChainProbeResultDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { readProbePreferences } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
@@ -30,7 +30,7 @@ const IDLE_PROBE_ALL: ProbeAllProgress = {
 
 export interface RunProbeOutcome {
   ok: boolean;
-  result?: ChainProbeResultDTO;
+  result?: Schemas['ChainProbeResultDTO'];
   error?: ChainProbeError;
 }
 
@@ -39,7 +39,9 @@ export function useChainProbes() {
   const { t } = useI18n();
   const plural = usePlural();
 
-  const [probeResultsByChainId, setProbeResultsByChainId] = useState<Record<number, ChainProbeResultDTO>>({});
+  const [probeResultsByChainId, setProbeResultsByChainId] = useState<
+    Record<number, Schemas['ChainProbeResultDTO']>
+  >({});
   const [probeErrorByChainId, setProbeErrorByChainId] = useState<Record<number, ChainProbeError>>({});
   const [probingChainIds, setProbingChainIds] = useState<ReadonlySet<number>>(() => new Set());
   const [probeAllProgress, setProbeAllProgress] = useState<ProbeAllProgress>(IDLE_PROBE_ALL);

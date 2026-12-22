@@ -1,14 +1,5 @@
 import type { ConsoleMessage, Page } from '@playwright/test';
-import type {
-  AdminDTO,
-  AdminListResponse,
-  AlertRuleListResponse,
-  AuditListResponse,
-  HealthResponse,
-  NodeDTO,
-  ProviderDTO,
-  TOTPSetupResponse,
-} from '../../src/api/types';
+import type { Schemas } from '../../src/api/types';
 import {
   confirmStepUpDialog,
   expectToast,
@@ -128,7 +119,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       const healthRes = await page.request.get(`${harness.baseURL}/api/v1/health`);
       expect(healthRes.status()).toBe(200);
-      const health = (await healthRes.json()) as HealthResponse;
+      const health = (await healthRes.json()) as Schemas['HealthResponse'];
       expect(health.status).toBe('ok');
       expect(typeof health.web_embedded).toBe('boolean');
 
@@ -318,7 +309,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const api = new ApiTestClient(isolatedBaseUrl);
       await loginViaAPI(api, username, password);
       await stepUpViaAPI(api, password);
-      const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+      const setup = await api.post<Schemas['TOTPSetupResponse']>('/api/v1/auth/totp/setup');
       await waitForSafeTotpWindow();
       const code = generateTotpCode(setup.secret, Date.now() - 30_000);
       const enabled = await api.post<{ totp_enabled: boolean; recovery_codes: string[] }>(
@@ -791,7 +782,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       await apiSeed.createNode(api, harness.agentAddr);
-      await api.post<NodeDTO>('/api/v1/nodes', buildHaproxyNodePayload(harness.secondaryAgentAddr));
+      await api.post<Schemas['NodeDTO']>(
+        '/api/v1/nodes',
+        buildHaproxyNodePayload(harness.secondaryAgentAddr),
+      );
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes`);
@@ -815,7 +809,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       await apiSeed.createNode(api, harness.agentAddr, { enabled: true });
-      await api.post<NodeDTO>(
+      await api.post<Schemas['NodeDTO']>(
         '/api/v1/nodes',
         buildHaproxyNodePayload(harness.secondaryAgentAddr, { enabled: false }),
       );
@@ -968,7 +962,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       const node1 = await apiSeed.createNode(api, harness.agentAddr);
-      const node2 = await api.post<NodeDTO>(
+      const node2 = await api.post<Schemas['NodeDTO']>(
         '/api/v1/nodes',
         buildHaproxyNodePayload(harness.secondaryAgentAddr),
       );
@@ -1438,7 +1432,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await resetState();
     });
 
-    test('S13.1 renders DNS-only catalog (Cloudflare only), collapsed Advanced options, and creates auto-named provider without leaking secret', async ({
+    test('S13.1 redirects /providers to Settings -> DNS, opens Cloudflare create dialog directly, and creates auto-named provider without leaking secret', async ({
       page,
       api,
       harness,
@@ -1447,24 +1441,13 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/providers`);
+      await expect(page).toHaveURL(/\/settings\?tab=dns$/);
+      await expect(page.getByRole('link', { name: 'Providers' })).toHaveCount(0);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await expect(page).toHaveURL(/\/providers\/new$/);
-
-      await expect(page.locator('nav[aria-label="Breadcrumb"]')).toBeVisible();
-      await expect(page.getByTestId('provider-catalog-card-manual')).toHaveCount(0);
-      await expect(page.getByTestId('provider-catalog-card-hetzner')).toHaveCount(0);
-      await expect(page.getByTestId('provider-catalog-card-sprintbox')).toHaveCount(0);
-      await expect(page.getByTestId('provider-catalog-card-webdock')).toHaveCount(0);
-      await expect(page.getByTestId('provider-logo-cloudflare')).toBeVisible();
-
-      const cfCard = page.getByTestId('provider-catalog-card-cloudflare');
-      await expect(cfCard).toBeVisible();
-      await expect(cfCard.getByText('Manage DNS')).toBeVisible();
-      await expect(cfCard.getByText('DNS TXT (ACME)')).toBeVisible();
-      await cfCard.getByRole('button', { name: 'Create', exact: true }).click();
 
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
+      await expect(dialog.getByTestId('provider-logo-cloudflare')).toBeVisible();
       await expect(dialog.locator('#provider-field-api_token')).toHaveAttribute(
         'autocomplete',
         'new-password',
@@ -1474,11 +1457,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       // HIGH-01: base_url is not editable in standard provider creation forms.
       await expect(dialog.locator('#provider-field-base_url')).toHaveCount(0);
 
-      // Leave name empty -> backend auto-generates cloudflare-1 and UI redirects to /providers
+      // Leave name empty -> backend auto-generates cloudflare-1 and stays on /settings?tab=dns
       await dialog.locator('#provider-field-api_token').fill('synthetic-cf-auto-secret');
       await dialog.getByRole('button', { name: 'Create Provider' }).click();
       await expect(dialog).toBeHidden();
-      await expect(page).toHaveURL(/\/providers$/);
+      await expect(page).toHaveURL(/\/settings\?tab=dns$/);
 
       const row = page.locator('tr', { hasText: 'cloudflare-1' });
       await expect(row).toBeVisible();
@@ -1490,7 +1473,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S13.2 creates DNS provider (cloudflare) from /providers/new card and filters via search', async ({
+    test('S13.2 creates DNS provider (cloudflare) in Settings -> DNS and filters via search', async ({
       page,
       api,
       harness,
@@ -1509,15 +1492,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         });
       });
 
-      await page.goto(`${harness.baseURL}/providers`);
+      await page.goto(`${harness.baseURL}/settings?tab=dns`);
       await page.getByRole('button', { name: 'Add Provider' }).first().click();
-      await expect(page).toHaveURL(/\/providers\/new$/);
-
-      const cfCard = page.getByTestId('provider-catalog-card-cloudflare');
-      await expect(cfCard).toBeVisible();
-      await expect(cfCard.getByText('Manage DNS')).toBeVisible();
-      await expect(cfCard.getByText('DNS', { exact: true })).toHaveCount(0);
-      await cfCard.getByRole('button', { name: 'Create', exact: true }).click();
 
       const dialog = page.getByRole('dialog');
       await expect(dialog.getByTestId('cloudflare-token-scopes-note')).toBeVisible();
@@ -1532,7 +1508,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       );
       await dialog.getByRole('button', { name: 'Create Provider' }).click();
       await expect(dialog).toBeHidden();
-      await expect(page).toHaveURL(/\/providers$/);
+      await expect(page).toHaveURL(/\/settings\?tab=dns$/);
 
       await expect(page.locator('table').getByText(dnsName)).toBeVisible();
       const searchInput = page.getByRole('textbox', { name: 'Search providers' });
@@ -1562,7 +1538,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/providers`);
+      await page.goto(`${harness.baseURL}/settings?tab=dns`);
       const table = page.locator('table');
       await expect(table.getByText('Configured Keys')).toHaveCount(0);
       await expect(table.getByText('Category / Source')).toHaveCount(0);
@@ -1607,7 +1583,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         });
       });
 
-      await page.goto(`${harness.baseURL}/providers`);
+      await page.goto(`${harness.baseURL}/settings?tab=dns`);
       // Clickable table row opens EditProviderDrawer directly
       await page.locator('tr', { hasText: prov.name }).getByText(prov.name).click();
 
@@ -1638,7 +1614,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(editedRow).toBeVisible();
       expect(await page.content()).not.toContain(originalSecret);
 
-      const afterUpdate = await api.get<{ items: ProviderDTO[] }>('/api/v1/providers');
+      const afterUpdate = await api.get<{ items: Schemas['ProviderDTO'][] }>('/api/v1/providers');
       const updatedProv = afterUpdate.items.find((item) => item.id === prov.id);
       expect(updatedProv?.public_config).toEqual({ zone_id: 'zone-e2e-updated-02' });
       expect(updatedProv?.configured_keys).toEqual(['api_token', 'zone_id']);
@@ -1650,7 +1626,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await editDialog.getByRole('button', { name: 'Save Changes' }).click();
       await expect(editDialog).toBeHidden();
 
-      const listResp = await api.get<{ items: ProviderDTO[] }>('/api/v1/providers');
+      const listResp = await api.get<{ items: Schemas['ProviderDTO'][] }>('/api/v1/providers');
       const persisted = listResp.items.find((item) => item.id === prov.id);
       expect(persisted).toBeDefined();
       expect(persisted?.name).toBe(editedName);
@@ -1659,7 +1635,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S13.7 configures Cloudflare with optional sequential name, token scopes, zone picker, and updates zone from list without re-entering token', async ({
+    test('S13.7 redirects legacy /providers/new to Settings -> DNS, configures Cloudflare with optional sequential name and zone picker, and updates zone without re-entering token', async ({
       page,
       api,
       harness,
@@ -1681,11 +1657,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       });
 
       await page.goto(`${harness.baseURL}/providers/new`);
-      const cfCard = page.getByTestId('provider-catalog-card-cloudflare');
-      await expect(cfCard).toBeVisible();
-      await expect(cfCard.getByTestId('provider-logo-cloudflare')).toBeVisible();
-      await expect(cfCard.getByText('DNS', { exact: true })).toHaveCount(0);
-      await cfCard.getByRole('button', { name: 'Create', exact: true }).click();
+      await expect(page).toHaveURL(/\/settings\?tab=dns$/);
+      await page.getByRole('button', { name: 'Add Provider' }).first().click();
 
       const createDialog = page.getByRole('dialog');
       await expect(createDialog.locator('#add-prov-name')).toHaveAttribute('autocomplete', 'off');
@@ -1702,13 +1675,13 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await selectRadixOption(page, createDialog.locator('#provider-field-zone_id'), 'zone-initial-001');
       await expect(createDialog.locator('#provider-field-base_url')).toHaveCount(0);
 
-      // Leave name empty -> backend generates cloudflare-1 and redirects to /providers
+      // Leave name empty -> backend generates cloudflare-1 and stays on /settings?tab=dns
       await createDialog.getByRole('button', { name: 'Create Provider' }).click();
       await expect(createDialog).toBeHidden();
-      await expect(page).toHaveURL(/\/providers$/);
+      await expect(page).toHaveURL(/\/settings\?tab=dns$/);
 
       // Also seed a provider with custom base_url via Admin API so we verify EditProviderDrawer shows it read-only.
-      const customProv = await api.post<ProviderDTO>('/api/v1/providers', {
+      const customProv = await api.post<Schemas['ProviderDTO']>('/api/v1/providers', {
         name: 'cloudflare-custom-url',
         kind: 'cloudflare',
         config: {
@@ -1750,7 +1723,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await editDialog.getByRole('button', { name: 'Save Changes' }).click();
       await expect(editDialog).toBeHidden();
 
-      const listResp = await api.get<{ items: ProviderDTO[] }>('/api/v1/providers');
+      const listResp = await api.get<{ items: Schemas['ProviderDTO'][] }>('/api/v1/providers');
       const saved = listResp.items.find((p) => p.name === customProv.name);
       expect(saved).toBeDefined();
       expect(saved?.configured_keys).toEqual(['api_token', 'base_url', 'zone_id']);
@@ -1774,7 +1747,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const relay = await api.post<NodeDTO>(
+      const relay = await api.post<Schemas['NodeDTO']>(
         '/api/v1/nodes',
         buildHaproxyNodePayload(harness.secondaryAgentAddr),
       );
@@ -1908,7 +1881,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const relay = await api.post<NodeDTO>(
+      const relay = await api.post<Schemas['NodeDTO']>(
         '/api/v1/nodes',
         buildHaproxyNodePayload(harness.secondaryAgentAddr),
       );
@@ -1992,7 +1965,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const relay = await api.post<NodeDTO>(
+      const relay = await api.post<Schemas['NodeDTO']>(
         '/api/v1/nodes',
         buildHaproxyNodePayload(harness.secondaryAgentAddr),
       );
@@ -2033,7 +2006,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const assertNoErrors = attachPageErrorGuards(page);
       const n1 = await apiSeed.createNode(api, harness.agentAddr, { name: 'entry-xray' });
       const gw = await apiSeed.createGateway(api, 'vless', { name: 'mid-vless-gw' });
-      const n2 = await api.post<NodeDTO>(
+      const n2 = await api.post<Schemas['NodeDTO']>(
         '/api/v1/nodes',
         buildCreateNodePayload(harness.tertiaryAgentAddr, {
           name: 'exit-xray-2',
@@ -2070,7 +2043,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const relay = await api.post<NodeDTO>(
+      const relay = await api.post<Schemas['NodeDTO']>(
         '/api/v1/nodes',
         buildHaproxyNodePayload(harness.secondaryAgentAddr),
       );
@@ -2711,7 +2684,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const rules = await api.get<AlertRuleListResponse>('/api/v1/alerts/rules');
+      const rules = await api.get<Schemas['AlertRuleListResponse']>('/api/v1/alerts/rules');
       const firstRule = mustItem(rules.items, 0, 'first alert rule');
       await attachAuthenticatedSession(page, api);
 
@@ -2946,7 +2919,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect
         .poll(
           async () => {
-            const detail = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
+            const detail = await api.get<{ node: Schemas['NodeDTO'] }>(`/api/v1/nodes/${node.id}/detail`);
             return detail.node.ipv4_drift && detail.node.detected_ipv4 === '198.51.100.77';
           },
           { timeout: 15_000 },
@@ -2972,7 +2945,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByText('Host IP in sync')).toBeVisible();
       await expect(driftBanner).toHaveCount(0);
 
-      const persisted = await api.get<{ node: NodeDTO }>(`/api/v1/nodes/${node.id}/detail`);
+      const persisted = await api.get<{ node: Schemas['NodeDTO'] }>(`/api/v1/nodes/${node.id}/detail`);
       expect(persisted.node.public_ipv4).toBe('198.51.100.77');
       expect(persisted.node.public_ipv6).toBe('2001:db8::77');
       expect(persisted.node.ipv4_drift).toBe(false);
@@ -3013,8 +2986,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.goto(`${harness.baseURL}/audit`);
       await page.locator('#audit-filter-actor').fill(harness.adminUsername);
-      await page.locator('#audit-filter-action').fill('node.create');
-      await page.locator('#audit-filter-target-kind').fill('node');
+      await selectRadixOption(page, page.locator('#audit-filter-action'), 'node.create');
+      await selectRadixOption(page, page.locator('#audit-filter-target-kind'), 'node');
       await page.locator('#audit-filter-target-id').fill(String(node.id));
       await page.getByRole('button', { name: 'Apply Filters' }).click();
 
@@ -3034,7 +3007,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/audit?actor=${harness.adminUsername}&target_kind=node`);
       await page.getByRole('button', { name: 'Clear', exact: true }).click();
       await expect(page.locator('#audit-filter-actor')).toHaveValue('');
-      await expect(page.locator('#audit-filter-target-kind')).toHaveValue('');
+      await expect(page.locator('#audit-filter-target-kind')).toHaveAttribute('data-value', '');
+      await expect(page.locator('#audit-filter-action')).toHaveAttribute('data-value', '');
       await expect(page).not.toHaveURL(/target_kind=/);
       assertNoErrors();
     });
@@ -3061,7 +3035,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
       // Seed enough audit events cleanly via quick user create/delete pairs if needed
-      const current = await api.get<AuditListResponse>('/api/v1/audit?limit=51&offset=0');
+      const current = await api.get<Schemas['AuditListResponse']>('/api/v1/audit?limit=51&offset=0');
       const needed = Math.max(0, 52 - current.items.length);
       for (let i = 0; i < needed; i += 2) {
         const u = await apiSeed.createUser(api, { username: uniqueSuffix(`aud${i}`) });
@@ -3133,7 +3107,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       test('S15.2 TotpSecurityCard enrolls 2FA and displays 8 recovery codes once', async ({ page }) => {
         const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
         const disposable = buildCreateAdminPayload({ username: 's15-totp-enroll-1' });
-        await primaryApi.post<AdminDTO>('/api/v1/admins', disposable);
+        await primaryApi.post<Schemas['AdminDTO']>('/api/v1/admins', disposable);
         const api = new ApiTestClient(isolated.baseURL);
         await loginViaAPI(api, disposable.username, disposable.password);
         await attachAuthenticatedSession(page, api);
@@ -3163,7 +3137,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
         await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
         const disposable = buildCreateAdminPayload({ username: 's15-totp-enroll-2' });
-        await primaryApi.post<AdminDTO>('/api/v1/admins', disposable);
+        await primaryApi.post<Schemas['AdminDTO']>('/api/v1/admins', disposable);
         const api = new ApiTestClient(isolated.baseURL);
         await loginViaAPI(api, disposable.username, disposable.password);
         await attachAuthenticatedSession(page, api);
@@ -3207,7 +3181,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await loginViaAPI(primaryApi, isolated.adminCredentials.username, isolated.adminCredentials.password);
       await stepUpViaAPI(primaryApi, isolated.adminCredentials.password);
 
-      const setup = await primaryApi.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+      const setup = await primaryApi.post<Schemas['TOTPSetupResponse']>('/api/v1/auth/totp/setup');
       await waitForSafeTotpWindow(10_000);
       const enrollStepMs = Math.floor(Date.now() / 30_000) * 30_000 - 30_000;
       await primaryApi.post('/api/v1/auth/totp/enable', {
@@ -3308,7 +3282,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const assertNoErrors = attachPageErrorGuards(page);
       const secondCreds = buildCreateAdminPayload({ username: 'ops-delete-target' });
       await stepUpViaAPI(api, harness.adminPassword);
-      await api.post<AdminDTO>('/api/v1/admins', secondCreds);
+      await api.post<Schemas['AdminDTO']>('/api/v1/admins', secondCreds);
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/settings/admins`);
@@ -3316,7 +3290,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Admin' }).click();
 
       await expectToast(page, 'Administrator deleted');
-      const list = await api.get<AdminListResponse>('/api/v1/admins');
+      const list = await api.get<Schemas['AdminListResponse']>('/api/v1/admins');
       expect(list.items.some((a) => a.username === secondCreds.username)).toBe(false);
       assertNoErrors();
     });
@@ -3333,7 +3307,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/settings/admins`);
-      const me = await api.get<{ admin: AdminDTO }>('/api/v1/auth/me');
+      const me = await api.get<{ admin: Schemas['AdminDTO'] }>('/api/v1/auth/me');
       expect(me.admin.role).toBe('owner');
       await expect(
         page.getByRole('combobox', { name: `Role for ${me.admin.username}` }).first(),
@@ -3475,7 +3449,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       }) => {
         const assertNoErrors = attachPageErrorGuards(page);
         const secondCreds = buildCreateAdminPayload({ username: 'ops-stepup' });
-        await api.post<AdminDTO>('/api/v1/admins', secondCreds);
+        await api.post<Schemas['AdminDTO']>('/api/v1/admins', secondCreds);
         const secondClient = new ApiTestClient(isolated.baseURL);
         await loginViaAPI(secondClient, secondCreds.username, secondCreds.password);
         await attachAuthenticatedSession(page, api);
@@ -3502,8 +3476,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       }) => {
         const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
         const secondCreds = buildCreateAdminPayload({ username: 'ops-totp-target' });
-        await api.post<AdminDTO>('/api/v1/admins', secondCreds);
-        const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+        await api.post<Schemas['AdminDTO']>('/api/v1/admins', secondCreds);
+        const setup = await api.post<Schemas['TOTPSetupResponse']>('/api/v1/auth/totp/setup');
         await waitForSafeTotpWindow(10_000);
         const enrollStepMs = Math.floor(Date.now() / 30_000) * 30_000 - 30_000;
         await api.post('/api/v1/auth/totp/enable', {
@@ -3568,7 +3542,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S17.2 Core & Templates tab updates uTLS fingerprint and XHTTP defaults', async ({
+    test('S17.2 Core & Templates tab updates uTLS fingerprint, XHTTP defaults, and collapsible Expert Override templates', async ({
       page,
       api,
       harness,
@@ -3577,16 +3551,26 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/settings?tab=core`);
+      const expertToggle = page.getByTestId('core-expert-override-toggle');
+      await expect(expertToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator('#core-clash-template')).toHaveCount(0);
+
       await page.locator('#core-default-fingerprint').fill('chrome');
       await page.locator('#core-xhttp-path').fill('/xhttp-e2e');
       await selectRadixOption(page, page.locator('#core-xhttp-mode'), 'stream-one');
       await page.locator('#core-x-padding-bytes').fill('120-900');
+
+      await expertToggle.click();
+      await expect(expertToggle).toHaveAttribute('aria-expanded', 'true');
+      await page.locator('#core-clash-template').fill('mixed-port: 7890');
       await page.getByRole('button', { name: 'Save Core Settings' }).click();
 
       await expectToast(page, 'Core & templates saved');
       await page.reload();
       await expect(page.locator('#core-default-fingerprint')).toHaveValue('chrome');
       await expect(page.locator('#core-xhttp-path')).toHaveValue('/xhttp-e2e');
+      await expect(page.getByTestId('core-expert-override-toggle')).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.getByTestId('core-expert-override-customized')).toHaveText('Customized');
       assertNoErrors();
     });
 
@@ -3655,7 +3639,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       harness,
     }) => {
       const assertNoErrors = attachPageErrorGuards(page);
-      const health = await api.get<HealthResponse>('/api/v1/health');
+      const health = await api.get<Schemas['HealthResponse']>('/api/v1/health');
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/settings?tab=system`);

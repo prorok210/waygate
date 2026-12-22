@@ -1,10 +1,6 @@
 import { HttpResponse, http } from 'msw';
-import type {
-  CreateMirrorPayload,
-  MirrorPreflightPayload,
-  UpdateMirrorPayload,
-  UpdateMirrorSettingsRequest,
-} from '@/modules/mirrors';
+import type { Schemas } from '@/api/types';
+import type { CreateMirrorPayload, MirrorPreflightPayload, UpdateMirrorPayload } from '@/modules/mirrors';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 import { getMockMirrorSettings, updateMockMirrorSettings } from './mirrorSettingsStore';
 import {
@@ -22,7 +18,7 @@ export const mirrorHandlers = [
   http.get('/api/v1/settings/mirrors', () => HttpResponse.json(getMockMirrorSettings())),
 
   http.put('/api/v1/settings/mirrors', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<UpdateMirrorSettingsRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['UpdateMirrorSettingsRequest']>;
     const updated = updateMockMirrorSettings({
       zones: body.zones ?? [],
       subdomain_strategy: body.subdomain_strategy ?? 'word_pair',

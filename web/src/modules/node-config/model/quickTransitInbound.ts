@@ -1,4 +1,4 @@
-import type { NodeDTO, XrayTransitInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { isRecord } from './nodeCoreModel';
 import {
   type AnyTransitInboundConfig,
@@ -13,7 +13,7 @@ import {
 export type QuickCompatibleTransitTransport = 'grpc' | 'ws' | 'vision';
 
 export interface QuickCompatibleTransitResult {
-  inbound: XrayTransitInboundConfig;
+  inbound: Schemas['XrayTransitInboundConfig'];
   nextCoreConfig: Record<string, unknown>;
 }
 
@@ -46,8 +46,8 @@ function pickUniqueTransitTag(
 
 function resolveInheritedSecuritySettings(
   coreConfig: Record<string, unknown>,
-  node: NodeDTO,
-): Partial<XrayTransitInboundConfig> {
+  node: Schemas['NodeDTO'],
+): Partial<Schemas['XrayTransitInboundConfig']> {
   const transitSec = asTrimmed(coreConfig.transit_security_mode).toLowerCase();
   const clientSec = asTrimmed(coreConfig.security_mode).toLowerCase();
   const publicDomain = asTrimmed(node.public_domain);
@@ -69,7 +69,7 @@ function resolveInheritedSecuritySettings(
       ? rawAlpn.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
       : [];
 
-    const tlsOut: Partial<XrayTransitInboundConfig> = { security_mode: 'tls' };
+    const tlsOut: Partial<Schemas['XrayTransitInboundConfig']> = { security_mode: 'tls' };
     if (certSource === 'managed_acme' || certSource === 'custom') tlsOut.tls_cert_source = certSource;
     if (certSource === 'managed_acme' && (challenge === 'dns01' || challenge === 'tls_alpn01')) {
       tlsOut.tls_acme_challenge = challenge;
@@ -84,7 +84,7 @@ function resolveInheritedSecuritySettings(
 
   const cdnHost = asTrimmed(coreConfig.transit_cdn_host);
   if (transitSec === 'none' && (cdnHost || publicDomain)) {
-    const noneOut: Partial<XrayTransitInboundConfig> = {
+    const noneOut: Partial<Schemas['XrayTransitInboundConfig']> = {
       security_mode: 'none',
       none_listen_addr: asTrimmed(coreConfig.transit_none_listen_addr) === '::1' ? '::1' : '127.0.0.1',
     };
@@ -100,7 +100,7 @@ function resolveInheritedSecuritySettings(
   const realitySni = asTrimmed(coreConfig.reality_sni || node.reality_sni);
   const realityDest = asTrimmed(coreConfig.reality_dest);
   const coverTlsPort = asPosInt(coreConfig.cover_tls_port) ?? asPosInt(node.cover_tls_port);
-  const realityOut: Partial<XrayTransitInboundConfig> = { security_mode: 'reality' };
+  const realityOut: Partial<Schemas['XrayTransitInboundConfig']> = { security_mode: 'reality' };
   if (realityMode === 'self_steal' || realityMode === 'external') realityOut.reality_mode = realityMode;
   if (realitySni) realityOut.reality_sni = realitySni;
   if (realityMode === 'external' && realityDest) realityOut.reality_dest = realityDest;
@@ -110,7 +110,7 @@ function resolveInheritedSecuritySettings(
 
 export function buildQuickCompatibleTransitInbound(params: {
   coreConfig: Record<string, unknown>;
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   transport?: QuickCompatibleTransitTransport;
 }): QuickCompatibleTransitResult {
   const { node, transport = 'grpc' } = params;
@@ -125,7 +125,7 @@ export function buildQuickCompatibleTransitInbound(params: {
   const security = resolveInheritedSecuritySettings(safeConfig, node);
   const labelTransport = transport === 'grpc' ? 'gRPC' : transport === 'ws' ? 'WS' : 'Vision';
 
-  const inbound: XrayTransitInboundConfig = {
+  const inbound: Schemas['XrayTransitInboundConfig'] = {
     tag,
     label: `sing-box ${labelTransport}`,
     enabled: true,

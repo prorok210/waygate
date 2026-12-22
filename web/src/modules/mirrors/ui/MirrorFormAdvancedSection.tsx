@@ -1,4 +1,4 @@
-import type { MirrorListenMode, MirrorTLSMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   FormField,
@@ -77,7 +77,7 @@ export function MirrorFormAdvancedSection({
           <Select
             id="mirror-listen-mode"
             value={values.listen_mode}
-            onValueChange={(next) => updateField('listen_mode', next as MirrorListenMode)}
+            onValueChange={(next) => updateField('listen_mode', next as Schemas['MirrorListenMode'])}
             options={listenModeOptions}
           />
         </FormField>
@@ -113,7 +113,7 @@ export function MirrorFormAdvancedSection({
         <Select
           id="mirror-tls-mode"
           value={values.tls_mode}
-          onValueChange={(next) => updateField('tls_mode', next as MirrorTLSMode)}
+          onValueChange={(next) => updateField('tls_mode', next as Schemas['MirrorTLSMode'])}
           options={tlsModeOptions}
         />
       </FormField>

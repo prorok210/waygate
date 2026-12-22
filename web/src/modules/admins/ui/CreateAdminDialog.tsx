@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { FormEvent } from 'react';
-import type { AdminRole } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Dialog, FormField, InlineAlertBanner, SecretInput, Select, TextInput } from '@/common/ui';
 import type { SelectOption } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -47,17 +47,17 @@ export function CreateAdminDialog({ open, onOpenChange }: CreateAdminDialogProps
 
   const roleOptions: SelectOption[] = [
     {
-      value: 'owner' satisfies AdminRole,
+      value: 'owner' satisfies Schemas['AdminRole'],
       label: t('admins.roles.owner'),
       description: t('admins.roles.ownerDesc'),
     },
     {
-      value: 'operator' satisfies AdminRole,
+      value: 'operator' satisfies Schemas['AdminRole'],
       label: t('admins.roles.operator'),
       description: t('admins.roles.operatorDesc'),
     },
     {
-      value: 'viewer' satisfies AdminRole,
+      value: 'viewer' satisfies Schemas['AdminRole'],
       label: t('admins.roles.viewer'),
       description: t('admins.roles.viewerDesc'),
     },

@@ -1,6 +1,8 @@
-import type { ChainDTO, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
-export function makeNode(overrides: Partial<NodeDTO> & { id: number; name: string }): NodeDTO {
+export function makeNode(
+  overrides: Partial<Schemas['NodeDTO']> & { id: number; name: string },
+): Schemas['NodeDTO'] {
   return {
     agent_addr: `10.250.0.${overrides.id}:9223`,
     behind_sni_mux: false,
@@ -39,7 +41,9 @@ export function makeNode(overrides: Partial<NodeDTO> & { id: number; name: strin
   };
 }
 
-export function makeGateway(overrides: Partial<GatewayDTO> & { id: number; name: string }): GatewayDTO {
+export function makeGateway(
+  overrides: Partial<Schemas['GatewayDTO']> & { id: number; name: string },
+): Schemas['GatewayDTO'] {
   return {
     created_at: '2026-01-01T00:00:00Z',
     last_probe_at: null,
@@ -61,7 +65,7 @@ export function makeGateway(overrides: Partial<GatewayDTO> & { id: number; name:
   };
 }
 
-export const SAMPLE_NODES: NodeDTO[] = [
+export const SAMPLE_NODES: Schemas['NodeDTO'][] = [
   makeNode({
     id: 1,
     name: 'edge-eu-01',
@@ -86,7 +90,7 @@ export const SAMPLE_NODES: NodeDTO[] = [
   }),
 ];
 
-export const SAMPLE_GATEWAYS: GatewayDTO[] = [
+export const SAMPLE_GATEWAYS: Schemas['GatewayDTO'][] = [
   makeGateway({
     id: 10,
     name: 'gw-egress-01',
@@ -95,7 +99,7 @@ export const SAMPLE_GATEWAYS: GatewayDTO[] = [
   }),
 ];
 
-export const SAMPLE_CHAINS: ChainDTO[] = [
+export const SAMPLE_CHAINS: Schemas['ChainDTO'][] = [
   {
     id: 1,
     name: 'eu-xhttp-relay',

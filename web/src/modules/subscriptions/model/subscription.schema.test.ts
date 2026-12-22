@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   buildCreateSubscriptionPayload,
   buildPatchSubscriptionPayload,
@@ -7,7 +7,7 @@ import {
   createSubscriptionFormSchema,
 } from './subscription.schema';
 
-const SAMPLE_SUB: SubscriptionDTO = {
+const SAMPLE_SUB: Schemas['SubscriptionDTO'] = {
   id: 5,
   user_id: 1,
   username: 'alice.ops',

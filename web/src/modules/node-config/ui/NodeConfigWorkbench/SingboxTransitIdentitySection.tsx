@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import { parseOptionalUnsignedInt } from '@/common/numericInput';
 import {
@@ -30,7 +30,7 @@ function truncateKey(value: string, head = 16, tail = 6): string {
 }
 
 export interface SingboxTransitIdentitySectionProps {
-  node?: NodeDTO;
+  node?: Schemas['NodeDTO'];
   coreConfig: Record<string, unknown>;
   realityPublicKey?: string;
   keygenPending: boolean;

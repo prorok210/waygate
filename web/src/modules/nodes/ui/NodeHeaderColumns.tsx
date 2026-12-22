@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
-import type { ChainDTO, NodeBoundProviderDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import {
@@ -66,7 +66,7 @@ function CopyableEndpoint({
   );
 }
 
-export function NodeEndpointsCard({ node }: { node: NodeDTO }) {
+export function NodeEndpointsCard({ node }: { node: Schemas['NodeDTO'] }) {
   const { t } = useI18n();
   const isReverse = isReverseTunnelNode(node);
 
@@ -192,8 +192,8 @@ export function NodeRelationsCard({
   mirrorsSlot,
   onOpenProvidersTab,
 }: {
-  chains: readonly ChainDTO[];
-  boundProviders: readonly NodeBoundProviderDTO[];
+  chains: readonly Schemas['ChainDTO'][];
+  boundProviders: readonly Schemas['NodeBoundProviderDTO'][];
   coreConfigured?: boolean;
   mirrorsSlot?: ReactNode;
   onOpenProvidersTab?: () => void;

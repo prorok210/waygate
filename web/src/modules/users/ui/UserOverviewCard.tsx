@@ -1,4 +1,4 @@
-import type { UserDetailDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Pill, StatusBadge } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
@@ -7,7 +7,7 @@ import { buildUserIpActivity } from '../model/ipActivity';
 import { UserIpActivityEntryItem } from './UserIpActivityEntryItem';
 
 export interface UserOverviewCardProps {
-  user: UserDetailDTO;
+  user: Schemas['UserDetailDTO'];
 }
 
 export function UserOverviewCard({ user }: UserOverviewCardProps) {

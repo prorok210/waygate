@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ensureNodeRealityIdentity } from './ensureRealityIdentity';
 import { nodesApi } from './nodes.queries';
 
-function makeBaseNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
+function makeBaseNode(overrides: Partial<Schemas['NodeDTO']> = {}): Schemas['NodeDTO'] {
   return {
     id: 42,
     name: 'sb-relay-01',

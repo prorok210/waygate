@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { ChainDTO, NodeDTO, SingboxInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatHostPort } from '@/common/format';
 import { Drawer, NavChains, Pill } from '@/common/ui';
@@ -19,9 +19,9 @@ function formatEndpoint(host: string, port?: number): string {
 export interface NodeSingboxInboundDetailDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  inbound: SingboxInboundConfig | null;
-  boundChains: readonly ChainDTO[];
-  node: NodeDTO;
+  inbound: Schemas['SingboxInboundConfig'] | null;
+  boundChains: readonly Schemas['ChainDTO'][];
+  node: Schemas['NodeDTO'];
 }
 
 export function NodeSingboxInboundDetailDrawer({

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   DataTable,
@@ -22,10 +22,10 @@ import {
 } from '../model/probeStates';
 
 export interface ChainProbeTableProps {
-  chain: ChainDTO;
-  nodes: NodeDTO[];
-  gateways: GatewayDTO[];
-  probeResult: ChainProbeResultDTO | null;
+  chain: Schemas['ChainDTO'];
+  nodes: Schemas['NodeDTO'][];
+  gateways: Schemas['GatewayDTO'][];
+  probeResult: Schemas['ChainProbeResultDTO'] | null;
   probeError?: { code?: string; message: string } | null;
   probeUrl?: string;
   onProbeUrlChange?: (next: string) => void;

@@ -1,4 +1,4 @@
-import type { NodeDNSRecordChangeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { parseProxiedFlag } from './dnsConfig';
 
@@ -81,7 +81,7 @@ export function resolveNodeDnsSyncPreview(params: {
 }
 
 export function summarizeDnsSyncChanges(
-  changes: readonly NodeDNSRecordChangeDTO[] | undefined,
+  changes: readonly Schemas['NodeDNSRecordChangeDTO'][] | undefined,
 ): DnsSyncSummaryCounts {
   const counts: DnsSyncSummaryCounts = {
     total: 0,

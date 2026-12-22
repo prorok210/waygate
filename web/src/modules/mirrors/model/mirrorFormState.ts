@@ -1,4 +1,4 @@
-import type { MirrorACMEProvider, MirrorListenMode, MirrorTLSMode, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type {
   CreateMirrorPayload,
   MirrorPreflightPayload,
@@ -6,7 +6,6 @@ import type {
   UpdateMirrorPayload,
 } from '../api/mirrors.queries';
 import {
-  type MirrorSettingsDTO,
   getDefaultBoundZone,
   matchDomainToBoundZone,
   resolveEffectiveDefaultTlsMode,
@@ -21,7 +20,7 @@ import {
 } from './mirrorValidation';
 import { composeMirrorDomain, generateSubdomainLabel } from './subdomainGenerator';
 
-function normalizeACMEProvider(raw?: string): MirrorACMEProvider {
+function normalizeACMEProvider(raw?: string): Schemas['MirrorACMEProvider'] {
   return raw === 'letsencrypt_staging' ? 'letsencrypt_staging' : 'letsencrypt';
 }
 
@@ -33,8 +32,8 @@ export function parseOptionalPositiveInt(raw: string): number | undefined {
 export function buildInitialMirrorFormValues(options: {
   mirror: MirrorRecordDTO | null;
   defaultNodeId: number | undefined;
-  reverseNodes: readonly NodeDTO[];
-  mirrorSettings: MirrorSettingsDTO;
+  reverseNodes: readonly Schemas['NodeDTO'][];
+  mirrorSettings: Schemas['MirrorSettingsDTO'];
   existingDomains: readonly string[];
 }): MirrorFormValues {
   const { mirror, defaultNodeId, reverseNodes, mirrorSettings, existingDomains } = options;
@@ -153,7 +152,7 @@ export function applyMirrorFieldUpdate<K extends keyof MirrorFormValues>(
   context: {
     isEdit: boolean;
     listenModeTouched: boolean;
-    reverseNodes: readonly NodeDTO[];
+    reverseNodes: readonly Schemas['NodeDTO'][];
     editingMirror: MirrorRecordDTO | null;
   },
 ): MirrorFormValues {
@@ -176,7 +175,7 @@ export function applyMirrorFieldUpdate<K extends keyof MirrorFormValues>(
     }
   }
   if (field === 'listen_mode') {
-    const nextListenMode = value as MirrorListenMode;
+    const nextListenMode = value as Schemas['MirrorListenMode'];
     if (isShared443Mode(nextListenMode)) {
       next.listen_port = '443';
     } else if (
@@ -189,7 +188,7 @@ export function applyMirrorFieldUpdate<K extends keyof MirrorFormValues>(
     }
   }
   if (field === 'tls_mode') {
-    const nextMode = value as MirrorTLSMode;
+    const nextMode = value as Schemas['MirrorTLSMode'];
     if (nextMode === 'acme_alpn01') {
       next.listen_port = '443';
       next.dns_proxied = false;

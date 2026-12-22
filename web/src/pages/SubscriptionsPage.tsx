@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import type { SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -78,7 +78,7 @@ export function SubscriptionsPage() {
     { value: 'limited', label: t('subscriptions.statuses.limited') },
   ];
 
-  const columns: DataTableColumn<SubscriptionDTO>[] = [
+  const columns: DataTableColumn<Schemas['SubscriptionDTO']>[] = [
     {
       key: 'name',
       header: t('subscriptions.columns.nameUser'),

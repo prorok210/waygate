@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SSEClient } from '../sseClient';
-import type { SSEMetricTickEvent } from '../types';
+import type { Schemas } from '../types';
 
 class MockEventSource {
   static instances: MockEventSource[] = [];
@@ -79,7 +79,7 @@ describe('SSEClient', () => {
     es?.emitOpen();
     expect(client.getState()).toBe('live');
 
-    const tick: SSEMetricTickEvent = {
+    const tick: Schemas['SSEMetricTickEvent'] = {
       ts: 1796083200,
       active_alerts_count: 1,
       nodes: [],

@@ -1,4 +1,4 @@
-import type { IPCheckDTO, NodeDetailDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatHostPort, formatUtcTimestamp } from '@/common/format';
 import { DataTable, StatusBadge } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
@@ -8,7 +8,7 @@ import { NodeIPStatusCard } from './NodeIPStatusCard';
 import { NodeProvidersCard } from './NodeProvidersCard';
 
 export interface NodeIPAndProvidersTabProps {
-  detail: NodeDetailDTO;
+  detail: Schemas['NodeDetailDTO'];
   onEditNode?: () => void;
 }
 
@@ -18,7 +18,7 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
   const { node, dns_provider } = detail;
   const state = useNodeIPAndProviders(detail);
 
-  const checkColumns: DataTableColumn<IPCheckDTO>[] = [
+  const checkColumns: DataTableColumn<Schemas['IPCheckDTO']>[] = [
     {
       key: 'checked_at',
       header: t('nodes.ipTab.colCheckedAt'),

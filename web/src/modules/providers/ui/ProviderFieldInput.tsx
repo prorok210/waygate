@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import type { ProviderFieldDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, FormField, SecretInput, Select, StatusBadge, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { isSecretProviderField } from '../model/providerHelpers';
 
 export interface ProviderFieldInputProps {
-  field: ProviderFieldDTO;
+  field: Schemas['ProviderFieldDTO'];
   providerKind?: string;
   idPrefix: string;
   value: string;

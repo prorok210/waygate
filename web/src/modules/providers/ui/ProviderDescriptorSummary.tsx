@@ -1,14 +1,14 @@
-import type { NodeDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { ProviderBoundNodesCell } from './ProviderBoundNodesCell';
 import { ProviderCapabilityBadges } from './ProviderCapabilityBadges';
 import { ProviderLogo } from './ProviderLogo';
 
 export interface ProviderDescriptorSummaryProps {
-  descriptor: ProviderDescriptorDTO;
+  descriptor: Schemas['ProviderDescriptorDTO'];
   showLogo?: boolean;
-  boundNodes?: readonly NodeDTO[];
-  onSelectNode?: (node: NodeDTO) => void;
+  boundNodes?: readonly Schemas['NodeDTO'][];
+  onSelectNode?: (node: Schemas['NodeDTO']) => void;
 }
 
 export function ProviderDescriptorSummary({

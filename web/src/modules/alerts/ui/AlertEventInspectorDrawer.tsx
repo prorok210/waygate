@@ -1,4 +1,4 @@
-import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { Button, Drawer, InsetMiniTile, StatusBadge } from '@/common/ui';
 import type { StatusVariant } from '@/common/ui';
@@ -6,13 +6,13 @@ import { useI18n } from '@/i18n';
 import { findMatchingMute, formatMuteUntilShort } from '../model/alertMutes';
 
 export interface AlertEventInspectorDrawerProps {
-  event: AlertEventDTO | null;
-  activeMutes: readonly AlertMuteDTO[];
+  event: Schemas['AlertEventDTO'] | null;
+  activeMutes: readonly Schemas['AlertMuteDTO'][];
   onClose: () => void;
-  onRequestMute: (event: AlertEventDTO) => void;
+  onRequestMute: (event: Schemas['AlertEventDTO']) => void;
 }
 
-function severityVariant(severity: AlertEventDTO['severity']): StatusVariant {
+function severityVariant(severity: Schemas['AlertEventDTO']['severity']): StatusVariant {
   return severity;
 }
 

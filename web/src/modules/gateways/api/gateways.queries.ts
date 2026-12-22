@@ -2,12 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
 import { gatewaysKeys } from '@/api/queryKeys';
-import type {
-  CreateGatewayRequest,
-  PatchGatewayRequest,
-  ProbeGatewayRequest,
-  ProbeRawGatewayRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export { gatewaysKeys };
 
@@ -15,18 +10,19 @@ export const gatewaysApi = {
   list: (options?: RequestOptions) => unwrapOpenApi(openapiClient.GET('/api/v1/gateways', options)),
   get: (id: number, options?: RequestOptions) =>
     unwrapOpenApi(openapiClient.GET('/api/v1/gateways/{id}', { ...options, params: { path: { id } } })),
-  create: (body: CreateGatewayRequest) => unwrapOpenApi(openapiClient.POST('/api/v1/gateways', { body })),
-  patch: (id: number, patch: PatchGatewayRequest) =>
+  create: (body: Schemas['CreateGatewayRequest']) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/gateways', { body })),
+  patch: (id: number, patch: Schemas['PatchGatewayRequest']) =>
     unwrapOpenApi(
       openapiClient.PATCH('/api/v1/gateways/{id}', { params: { path: { id } }, body: triStatePatch(patch) }),
     ),
   remove: (id: number) =>
     unwrapOpenApi(openapiClient.DELETE('/api/v1/gateways/{id}', { params: { path: { id } } })),
-  probe: (id: number, body?: ProbeGatewayRequest) =>
+  probe: (id: number, body?: Schemas['ProbeGatewayRequest']) =>
     unwrapOpenApi(
       openapiClient.POST('/api/v1/gateways/{id}/probe', { params: { path: { id } }, body: body ?? {} }),
     ),
-  probeRaw: (body: ProbeRawGatewayRequest) =>
+  probeRaw: (body: Schemas['ProbeRawGatewayRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/gateways/probe', { body })),
 };
 

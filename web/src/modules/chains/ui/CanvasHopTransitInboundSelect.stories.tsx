@@ -1,13 +1,13 @@
 import { DndContext } from '@dnd-kit/core';
 import { expect, fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import type { ChainDraft } from '../model/chainDraft';
 import { analyzeChainDraft } from '../model/graphValidation';
 import { ChainCanvas } from './ChainCanvas';
 
-const SB_ENTRY: NodeDTO = {
+const SB_ENTRY: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 401,
   name: 'sb-entry-eu',
@@ -21,7 +21,7 @@ const SB_ENTRY: NodeDTO = {
   transit_inbounds: undefined,
 };
 
-const XRAY_EXIT_MULTI: NodeDTO = {
+const XRAY_EXIT_MULTI: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 402,
   name: 'xray-exit-us',
@@ -65,7 +65,7 @@ const XRAY_EXIT_MULTI: NodeDTO = {
   ],
 };
 
-const XRAY_EXIT_WITH_BACKUP: NodeDTO = {
+const XRAY_EXIT_WITH_BACKUP: Schemas['NodeDTO'] = {
   ...XRAY_EXIT_MULTI,
   id: 404,
   name: 'xray-exit-backup-us',
@@ -89,7 +89,7 @@ const XRAY_EXIT_WITH_BACKUP: NodeDTO = {
   ],
 };
 
-const XRAY_EXIT_XHTTP_ONLY: NodeDTO = {
+const XRAY_EXIT_XHTTP_ONLY: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 403,
   name: 'xray-exit-xhttp-only',
@@ -107,7 +107,7 @@ const ALL_NODES = [SB_ENTRY, XRAY_EXIT_MULTI, XRAY_EXIT_WITH_BACKUP, XRAY_EXIT_X
 
 function renderCrossCore(
   transitInboundTag: string,
-  targetNode: NodeDTO = XRAY_EXIT_MULTI,
+  targetNode: Schemas['NodeDTO'] = XRAY_EXIT_MULTI,
   options: {
     fallbackTransitInboundTag?: string;
     onCreateCompatibleTransit?: (nodeId: number) => void;
@@ -290,7 +290,7 @@ export const BackupTransitRussianLocale = meta.story({
   },
 });
 
-const SB_EXIT_ANYTLS: NodeDTO = {
+const SB_EXIT_ANYTLS: Schemas['NodeDTO'] = {
   ...SB_ENTRY,
   id: 405,
   name: 'sb-exit-anytls',
@@ -327,7 +327,7 @@ const SB_EXIT_ANYTLS: NodeDTO = {
   ],
 };
 
-function renderEdge(prev: NodeDTO, next: NodeDTO, transitInboundTag: string) {
+function renderEdge(prev: Schemas['NodeDTO'], next: Schemas['NodeDTO'], transitInboundTag: string) {
   const nodes = [prev, next];
   const draft: ChainDraft = {
     name: 'anytls-edge-story',

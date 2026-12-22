@@ -1,11 +1,11 @@
-import type { NodeDTO, NodeTLSChallengeType, NodeTLSCertDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { getMockNode } from './nodeStore';
 
 let nextCertId = 100;
 
-const certsByNode = new Map<number, NodeTLSCertDTO[]>();
+const certsByNode = new Map<number, Schemas['NodeTLSCertDTO'][]>();
 
-function asChallenge(raw: unknown): NodeTLSChallengeType {
+function asChallenge(raw: unknown): Schemas['NodeTLSChallengeType'] {
   return typeof raw === 'string' && raw.trim().toLowerCase() === 'tls_alpn01' ? 'tls_alpn01' : 'dns01';
 }
 
@@ -14,10 +14,10 @@ function asCertSource(raw: unknown): 'custom' | 'managed_acme' {
 }
 
 function extractDomainsFromNode(
-  node: NodeDTO,
-): Array<{ domain: string; challenge_type: NodeTLSChallengeType }> {
+  node: Schemas['NodeDTO'],
+): Array<{ domain: string; challenge_type: Schemas['NodeTLSChallengeType'] }> {
   const cfg = node.core_config ?? {};
-  const specs = new Map<string, NodeTLSChallengeType>();
+  const specs = new Map<string, Schemas['NodeTLSChallengeType']>();
   const parentSource = asCertSource(cfg.tls_cert_source);
   const parentChallenge = asChallenge(cfg.tls_acme_challenge);
   const fallbackDomain = (node.public_domain ?? '').trim().toLowerCase();
@@ -58,7 +58,7 @@ function extractDomainsFromNode(
   return Array.from(specs.entries()).map(([domain, challenge_type]) => ({ domain, challenge_type }));
 }
 
-export function listMockNodeTlsCerts(nodeId: number): NodeTLSCertDTO[] | null {
+export function listMockNodeTlsCerts(nodeId: number): Schemas['NodeTLSCertDTO'][] | null {
   const node = getMockNode(nodeId);
   if (!node) return null;
   const specs = extractDomainsFromNode(node);
@@ -67,7 +67,7 @@ export function listMockNodeTlsCerts(nodeId: number): NodeTLSCertDTO[] | null {
   const now = new Date().toISOString();
   const notAfter = new Date(Date.now() + 89 * 86_400_000).toISOString();
 
-  const merged: NodeTLSCertDTO[] = specs.map((spec) => {
+  const merged: Schemas['NodeTLSCertDTO'][] = specs.map((spec) => {
     const prev = byDomain.get(spec.domain);
     if (prev) {
       return {
@@ -98,14 +98,14 @@ export function listMockNodeTlsCerts(nodeId: number): NodeTLSCertDTO[] | null {
   return merged;
 }
 
-export function renewMockNodeTlsCert(nodeId: number, certId: number): NodeTLSCertDTO | null {
+export function renewMockNodeTlsCert(nodeId: number, certId: number): Schemas['NodeTLSCertDTO'] | null {
   const list = listMockNodeTlsCerts(nodeId);
   if (!list) return null;
   const idx = list.findIndex((c) => c.id === certId);
   if (idx < 0) return null;
   const now = new Date().toISOString();
   const notAfter = new Date(Date.now() + 90 * 86_400_000).toISOString();
-  const updated: NodeTLSCertDTO = {
+  const updated: Schemas['NodeTLSCertDTO'] = {
     ...list[idx]!,
     status: 'valid',
     last_error: undefined,

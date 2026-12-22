@@ -1,4 +1,4 @@
-import type { ChainHopTransitFamily, NodeDTO, TransitInboundDescriptor } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainDraft, ChainHopDraft, GraphValidationIssue } from './chainDraft';
 import { getNodeCoreType } from './chainDraft';
 import { resolveTerminatingHopIdx } from './haproxyValidation';
@@ -27,7 +27,7 @@ export function isCompatibleSingboxToXrayTransport(transport: string): boolean {
 }
 
 export function isCompatibleSingboxToXrayTransit(
-  desc: Pick<TransitInboundDescriptor, 'protocol' | 'transport'>,
+  desc: Pick<Schemas['TransitInboundDescriptor'], 'protocol' | 'transport'>,
 ): boolean {
   const proto = desc.protocol.trim().toLowerCase();
   if (proto !== '' && proto !== 'vless') return false;
@@ -35,23 +35,23 @@ export function isCompatibleSingboxToXrayTransit(
 }
 
 export function isAnytlsTransit(
-  desc: Pick<TransitInboundDescriptor, 'protocol'> | null | undefined,
+  desc: Pick<Schemas['TransitInboundDescriptor'], 'protocol'> | null | undefined,
 ): boolean {
   return Boolean(desc && desc.protocol.trim().toLowerCase() === 'anytls');
 }
 
 export interface EffectiveTransitInboundResult {
-  descriptor: TransitInboundDescriptor | null;
+  descriptor: Schemas['TransitInboundDescriptor'] | null;
   isAutoMode: boolean;
   isAutoFallback: boolean;
   hasCompatibleTransit: boolean;
 }
 
 export function selectBestCompatibleTransitInbound(
-  targetNode: NodeDTO | null | undefined,
-): TransitInboundDescriptor | null {
+  targetNode: Schemas['NodeDTO'] | null | undefined,
+): Schemas['TransitInboundDescriptor'] | null {
   const list = getNodeTransitInbounds(targetNode);
-  let best: TransitInboundDescriptor | null = null;
+  let best: Schemas['TransitInboundDescriptor'] | null = null;
   let bestPrio = Number.POSITIVE_INFINITY;
   for (const item of list) {
     if (!item.enabled) continue;
@@ -66,9 +66,9 @@ export function selectBestCompatibleTransitInbound(
 }
 
 export function resolveEffectiveNodeTransitInbound(params: {
-  prevNode?: NodeDTO | null;
-  targetNode: NodeDTO | null | undefined;
-  transitFamily?: ChainHopTransitFamily;
+  prevNode?: Schemas['NodeDTO'] | null;
+  targetNode: Schemas['NodeDTO'] | null | undefined;
+  transitFamily?: Schemas['ChainHopTransitFamily'];
   tag?: string | null;
 }): EffectiveTransitInboundResult {
   const { prevNode, targetNode, transitFamily, tag } = params;
@@ -132,8 +132,8 @@ export function resolveEffectiveNodeTransitInbound(params: {
 }
 
 export function findFirstCompatibleTransitInboundTag(
-  prevNode: NodeDTO | null | undefined,
-  targetNode: NodeDTO | null | undefined,
+  prevNode: Schemas['NodeDTO'] | null | undefined,
+  targetNode: Schemas['NodeDTO'] | null | undefined,
 ): string | null {
   if (!prevNode || !targetNode) return null;
   if (getNodeCoreType(prevNode) !== 'singbox' || getNodeCoreType(targetNode) !== 'xray') return null;
@@ -156,7 +156,7 @@ function isActiveSingboxToXrayEdge(
   hops: readonly ChainHopDraft[],
   idx: number,
   termIdx: number,
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): boolean {
   if (idx <= 0 || termIdx < 0 || idx <= termIdx) return false;
   const hop = hops[idx];
@@ -172,7 +172,7 @@ function isActiveSingboxToXrayEdge(
 export function autoSelectCompatibleTransitInbounds(
   prevHops: readonly ChainHopDraft[],
   nextHops: ChainHopDraft[],
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): { hops: ChainHopDraft[]; autoSelected: AutoSelectedTransitInbound[] } {
   const prevTermIdx = resolveTerminatingHopIdx(prevHops, nodesById);
   const nextTermIdx = resolveTerminatingHopIdx(nextHops, nodesById);
@@ -226,7 +226,7 @@ export function autoSelectCompatibleTransitInbounds(
 
 export function sanitizeHopTransitInboundTags(
   hops: ChainHopDraft[],
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): ChainHopDraft[] {
   const termIdx = resolveTerminatingHopIdx(hops, nodesById);
   let changed = false;
@@ -243,7 +243,7 @@ export function sanitizeHopTransitInboundTags(
 
 export function validateHopTransitInbounds(params: {
   draft: ChainDraft;
-  nodesById: ReadonlyMap<number, NodeDTO>;
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>;
   terminatingHopIdx: number;
   issues: GraphValidationIssue[];
 }): void {

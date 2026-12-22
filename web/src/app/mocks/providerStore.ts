@@ -1,13 +1,4 @@
-import type {
-  CreateProviderRequest,
-  ListProviderZonesRequest,
-  PatchProviderRequest,
-  ProviderDTO,
-  ProviderDescriptorDTO,
-  ProviderTestResponse,
-  ProviderZonesResponse,
-  TestProviderRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_PROVIDERS, MOCK_PROVIDER_CATALOG, STORY_NOW } from './fixtures';
 import { MOCK_CLOUDFLARE_ZONES } from './fixturesProviders';
 
@@ -26,11 +17,11 @@ function mockErr(
   return { ok: false, status, data: { code, error } };
 }
 
-let mockProviders: ProviderDTO[] = [];
+let mockProviders: Schemas['ProviderDTO'][] = [];
 let mockProviderSecrets = new Map<number, Record<string, string>>();
 let nextProviderId = 100;
 
-function cloneProvider(p: ProviderDTO): ProviderDTO {
+function cloneProvider(p: Schemas['ProviderDTO']): Schemas['ProviderDTO'] {
   return {
     ...p,
     configured_keys: [...p.configured_keys],
@@ -48,17 +39,17 @@ export function resetMockProviderStore(): void {
 
 resetMockProviderStore();
 
-export function listMockProviders(category?: string | null): ProviderDTO[] {
+export function listMockProviders(category?: string | null): Schemas['ProviderDTO'][] {
   const items = category ? mockProviders.filter((p) => p.category === category) : mockProviders;
   return items.map(cloneProvider);
 }
 
-function getSecretKeys(desc: ProviderDescriptorDTO): Set<string> {
+function getSecretKeys(desc: Schemas['ProviderDescriptorDTO']): Set<string> {
   return new Set(desc.fields.filter((f) => f.secret || f.type === 'password').map((f) => f.key));
 }
 
 function extractPublicConfig(
-  desc: ProviderDescriptorDTO,
+  desc: Schemas['ProviderDescriptorDTO'],
   cfg: Record<string, string>,
 ): Record<string, string> {
   const secretKeys = getSecretKeys(desc);
@@ -79,12 +70,12 @@ function hasUnsafeBaseUrl(cfg: Record<string, string>): boolean {
 
 const SAFE_PATH_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
-function getKnownFieldKeys(desc: ProviderDescriptorDTO): Set<string> {
+function getKnownFieldKeys(desc: Schemas['ProviderDescriptorDTO']): Set<string> {
   return new Set(desc.fields.map((f) => f.key));
 }
 
 function normalizeNewProviderConfig(
-  desc: ProviderDescriptorDTO,
+  desc: Schemas['ProviderDescriptorDTO'],
   raw: Record<string, string>,
 ): Record<string, string> {
   const known = getKnownFieldKeys(desc);
@@ -102,7 +93,10 @@ function normalizeNewProviderConfig(
   return out;
 }
 
-function validateCandidateConfig(desc: ProviderDescriptorDTO, cfg: Record<string, string>): string | null {
+function validateCandidateConfig(
+  desc: Schemas['ProviderDescriptorDTO'],
+  cfg: Record<string, string>,
+): string | null {
   const allowed = getKnownFieldKeys(desc);
   for (const key of Object.keys(cfg)) {
     if (!allowed.has(key)) {
@@ -150,7 +144,9 @@ function stringRecordsEqual(a: Record<string, string>, b: Record<string, string>
   return true;
 }
 
-export function createMockProvider(body: Partial<CreateProviderRequest>): StoreResult<ProviderDTO> {
+export function createMockProvider(
+  body: Partial<Schemas['CreateProviderRequest']>,
+): StoreResult<Schemas['ProviderDTO']> {
   const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === body.kind);
   if (!desc) return mockErr(400, 'bad_request', 'unsupported provider kind');
   const rawName = (body.name ?? '').trim();
@@ -164,7 +160,7 @@ export function createMockProvider(body: Partial<CreateProviderRequest>): StoreR
 
   const id = nextProviderId++;
   mockProviderSecrets.set(id, cleanCfg);
-  const created: ProviderDTO = {
+  const created: Schemas['ProviderDTO'] = {
     id,
     name,
     kind: desc.kind,
@@ -182,7 +178,7 @@ export function createMockProvider(body: Partial<CreateProviderRequest>): StoreR
 }
 
 function mergeProviderConfig(
-  desc: ProviderDescriptorDTO,
+  desc: Schemas['ProviderDescriptorDTO'],
   existing: Record<string, string>,
   incoming: Record<string, string>,
 ): Record<string, string> {
@@ -215,7 +211,10 @@ function mergeProviderConfig(
   return merged;
 }
 
-export function patchMockProvider(id: number, body: Partial<PatchProviderRequest>): StoreResult<ProviderDTO> {
+export function patchMockProvider(
+  id: number,
+  body: Partial<Schemas['PatchProviderRequest']>,
+): StoreResult<Schemas['ProviderDTO']> {
   const idx = mockProviders.findIndex((p) => p.id === id);
   if (idx === -1) return mockErr(404, 'not_found', 'provider not found');
   const existing = mockProviders[idx]!;
@@ -249,7 +248,7 @@ export function patchMockProvider(id: number, body: Partial<PatchProviderRequest
     nextPublicConfig = extractPublicConfig(desc, nextCfg);
   }
 
-  const updated: ProviderDTO = {
+  const updated: Schemas['ProviderDTO'] = {
     ...existing,
     name: nextName,
     configured_keys: nextConfiguredKeys,
@@ -270,7 +269,7 @@ export function deleteMockProvider(id: number): boolean {
   return mockProviders.length < before || id === 99;
 }
 
-function buildTestSuccess(kind: string, cfg: Record<string, string>): ProviderTestResponse {
+function buildTestSuccess(kind: string, cfg: Record<string, string>): Schemas['ProviderTestResponse'] {
   if (kind === 'cloudflare') {
     const zone = (cfg.zone_id ?? '').trim();
     return {
@@ -293,7 +292,7 @@ type CandidateConfigResult =
   | ({ ok: false } & MockErrorResult);
 
 function resolveCandidateConfig(
-  desc: ProviderDescriptorDTO,
+  desc: Schemas['ProviderDescriptorDTO'],
   body: { kind?: string; provider_id?: number; config?: Record<string, string> },
 ): CandidateConfigResult {
   let candidateCfg =
@@ -317,8 +316,8 @@ function resolveCandidateConfig(
 }
 
 export function testMockProviderConfig(
-  body: Partial<TestProviderRequest>,
-): StoreResult<ProviderTestResponse> {
+  body: Partial<Schemas['TestProviderRequest']>,
+): StoreResult<Schemas['ProviderTestResponse']> {
   const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === body.kind);
   if (!desc) return mockErr(400, 'bad_request', 'unsupported provider kind');
   const resolved = resolveCandidateConfig(desc, body);
@@ -327,7 +326,7 @@ export function testMockProviderConfig(
   const { candidateCfg, matchesStored, existingIndex } = resolved;
   const secret = (candidateCfg.api_token ?? '').toLowerCase();
   const isBadCred = secret.includes('invalid') || secret.includes('bad') || secret.includes('fail');
-  const response: ProviderTestResponse = isBadCred
+  const response: Schemas['ProviderTestResponse'] = isBadCred
     ? {
         ok: false,
         latency_ms: 63,
@@ -347,15 +346,15 @@ export function testMockProviderConfig(
   return { ok: true, status: 200, data: response };
 }
 
-export function testMockSavedProvider(id: number): StoreResult<ProviderTestResponse> {
+export function testMockSavedProvider(id: number): StoreResult<Schemas['ProviderTestResponse']> {
   const existing = mockProviders.find((p) => p.id === id);
   if (!existing) return mockErr(404, 'not_found', 'provider not found');
   return testMockProviderConfig({ kind: existing.kind, provider_id: existing.id });
 }
 
 export function listMockProviderZones(
-  body: Partial<ListProviderZonesRequest>,
-): StoreResult<ProviderZonesResponse> {
+  body: Partial<Schemas['ListProviderZonesRequest']>,
+): StoreResult<Schemas['ProviderZonesResponse']> {
   const desc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === body.kind);
   if (!desc) return mockErr(400, 'bad_request', 'unsupported provider kind');
   if (desc.kind !== 'cloudflare')

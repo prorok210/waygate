@@ -1,10 +1,5 @@
 import { HttpResponse, http } from 'msw';
-import type {
-  CreateGatewayRequest,
-  PatchGatewayRequest,
-  ProbeGatewayRequest,
-  ProbeRawGatewayRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   createMockGateway,
   deleteMockGateway,
@@ -32,7 +27,7 @@ export const clusterHandlers = [
   }),
   http.get('/api/v1/gateways', () => HttpResponse.json({ items: listMockGateways() })),
   http.post('/api/v1/gateways/probe', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<ProbeRawGatewayRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['ProbeRawGatewayRequest']>;
     const res = probeMockRawGateway(body);
     return HttpResponse.json(res.data, { status: res.status });
   }),
@@ -41,12 +36,12 @@ export const clusterHandlers = [
     return gw ? HttpResponse.json(gw) : notFound('gateway');
   }),
   http.post('/api/v1/gateways', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateGatewayRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['CreateGatewayRequest']>;
     const res = createMockGateway(body);
     return HttpResponse.json(res.data, { status: res.status });
   }),
   http.patch('/api/v1/gateways/:id', async ({ params, request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<PatchGatewayRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['PatchGatewayRequest']>;
     const res = patchMockGateway(parseId(params.id), body);
     if (res.status >= 200 && res.status < 300 && body.raw_config !== undefined) {
       markAllEnabledMockNodesPending('config_changed');
@@ -57,7 +52,7 @@ export const clusterHandlers = [
     deleteMockGateway(parseId(params.id)) ? HttpResponse.json({ ok: true }) : notFound('gateway'),
   ),
   http.post('/api/v1/gateways/:id/probe', async ({ params, request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<ProbeGatewayRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['ProbeGatewayRequest']>;
     const res = probeMockSavedGateway(parseId(params.id), body);
     return HttpResponse.json(res.data, { status: res.status });
   }),

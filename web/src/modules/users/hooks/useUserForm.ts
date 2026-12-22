@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { CreateUserRequest, PatchUserRequest, UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { subscriptionsKeys } from '@/modules/subscriptions';
@@ -19,9 +19,9 @@ import { validateVPNUsername } from '../model/validateVPNUsername';
 
 export interface UseUserFormOptions {
   mode: 'create' | 'edit';
-  user?: UserDTO | null;
+  user?: Schemas['UserDTO'] | null;
   onClose: () => void;
-  onSuccess?: (user: UserDTO) => void;
+  onSuccess?: (user: Schemas['UserDTO']) => void;
 }
 
 function translateInitialSubError(code: string, t: ReturnType<typeof useI18n>['t']): string {
@@ -46,7 +46,7 @@ export function useUserForm({ mode, user, onClose, onSuccess }: UseUserFormOptio
   const [formError, setFormError] = useState<string | null>(null);
 
   const createMutation = useMutation({
-    mutationFn: (body: CreateUserRequest) => usersApi.create(body),
+    mutationFn: (body: Schemas['CreateUserRequest']) => usersApi.create(body),
     onSuccess: async (created) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['users'] }),
@@ -75,7 +75,7 @@ export function useUserForm({ mode, user, onClose, onSuccess }: UseUserFormOptio
   });
 
   const patchMutation = useMutation({
-    mutationFn: (payload: { id: number; patch: PatchUserRequest }) =>
+    mutationFn: (payload: { id: number; patch: Schemas['PatchUserRequest'] }) =>
       usersApi.patch(payload.id, payload.patch),
     onSuccess: async (updated) => {
       await Promise.all([

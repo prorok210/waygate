@@ -1,9 +1,4 @@
-import type {
-  SingboxMasquerade,
-  SingboxMasqueradeFile,
-  SingboxMasqueradeProxy,
-  SingboxMasqueradeString,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { isRecord } from './nodeCoreModel';
 
@@ -90,15 +85,15 @@ export function normalizeMasqueradeDirectoryInput(raw: string): string {
   return trimmed;
 }
 
-function isMasqueradeFileObj(val: unknown): val is SingboxMasqueradeFile {
+function isMasqueradeFileObj(val: unknown): val is Schemas['SingboxMasqueradeFile'] {
   return isRecord(val) && val.type === 'file';
 }
 
-function isMasqueradeProxyObj(val: unknown): val is SingboxMasqueradeProxy {
+function isMasqueradeProxyObj(val: unknown): val is Schemas['SingboxMasqueradeProxy'] {
   return isRecord(val) && val.type === 'proxy';
 }
 
-function isMasqueradeStringObj(val: unknown): val is SingboxMasqueradeString {
+function isMasqueradeStringObj(val: unknown): val is Schemas['SingboxMasqueradeString'] {
   return isRecord(val) && val.type === 'string';
 }
 
@@ -149,7 +144,9 @@ function parseHeadersText(text: string): { headers: Record<string, string>; inva
   return { headers, invalidLine: false };
 }
 
-export function masqueradeFormStateFromValue(val: SingboxMasquerade | undefined): SingboxMasqueradeFormState {
+export function masqueradeFormStateFromValue(
+  val: Schemas['SingboxMasquerade'] | undefined,
+): SingboxMasqueradeFormState {
   const base = emptySingboxMasqueradeFormState();
   if (!val) return base;
   if (typeof val === 'string') {
@@ -202,7 +199,7 @@ export function masqueradeFormStateFromValue(val: SingboxMasquerade | undefined)
 
 export function buildSingboxMasqueradeFromForm(
   state: SingboxMasqueradeFormState,
-): SingboxMasquerade | undefined {
+): Schemas['SingboxMasquerade'] | undefined {
   switch (state.masquerade_mode) {
     case 'none':
       return undefined;
@@ -226,7 +223,7 @@ export function buildSingboxMasqueradeFromForm(
       return url;
     }
     case 'string': {
-      const out: SingboxMasqueradeString = { type: 'string' };
+      const out: Schemas['SingboxMasqueradeString'] = { type: 'string' };
       const statusRaw = state.masquerade_status_code.trim();
       if (statusRaw && /^\d+$/.test(statusRaw)) {
         out.status_code = Number.parseInt(statusRaw, 10);
@@ -376,7 +373,7 @@ export function validateSingboxMasqueradeValue(val: unknown, t: TranslateFn): st
   return t('cores.singboxForm.validationMasqueradeUrl');
 }
 
-export function formatSingboxMasqueradeSummary(val: SingboxMasquerade | undefined): string {
+export function formatSingboxMasqueradeSummary(val: Schemas['SingboxMasquerade'] | undefined): string {
   if (!val) return '';
   if (typeof val === 'string') return val.trim();
   if (isMasqueradeFileObj(val)) return `file://${val.directory}`;

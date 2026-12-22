@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
-import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { clusterApi } from '@/modules/cluster';
 import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
@@ -428,7 +428,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     const manyNodes = Array.from({ length: 6 }, (_, idx) =>
       makeNode({ id: 20 + idx, name: `node-eu-0${idx + 1}`, core_type: 'xray' }),
     );
-    const sixHopChain: ChainDTO = {
+    const sixHopChain: Schemas['ChainDTO'] = {
       id: 42,
       name: 'long-six-hop-chain',
       label: 'Long Route',
@@ -536,7 +536,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
   });
 
   it('visualizes skipped relay, healthy RTT, crimson broken-link indicator + error callout directly on the canvas and renders ChainProbeTable below', async () => {
-    const threeHopChain: ChainDTO = {
+    const threeHopChain: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[0]!,
       hops: [
         ...SAMPLE_CHAINS[0]!.hops,
@@ -559,7 +559,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [...SAMPLE_GATEWAYS, extraGw] });
     vi.spyOn(chainsApi, 'get').mockResolvedValue({ ...threeHopChain, gateway_id: 11 });
 
-    const breakProbe: ChainProbeResultDTO = {
+    const breakProbe: Schemas['ChainProbeResultDTO'] = {
       chain_id: 1,
       ok: false,
       error: 'hop 1 connection refused',
@@ -650,7 +650,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
   });
 
   it('suppresses stale probe overlays and probe table when draft topology is edited and clears them on save', async () => {
-    const threeHopChain: ChainDTO = {
+    const threeHopChain: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[0]!,
       gateway_id: 11,
       hops: [
@@ -716,7 +716,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
         },
       ],
     });
-    const savedTwoHopChain: ChainDTO = {
+    const savedTwoHopChain: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[0]!,
       gateway_id: 11,
       updated_at: '2026-02-02T00:00:00Z',
@@ -959,7 +959,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
   });
 
   it('displays resolved default entry port without :Auto on ChainDetailPage SubHeaderStrip and Canvas entry node', async () => {
-    const autoChain: ChainDTO = {
+    const autoChain: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[0]!,
       entry_port: 0,
     };

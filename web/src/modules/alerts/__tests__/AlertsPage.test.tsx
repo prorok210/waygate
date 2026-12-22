@@ -3,13 +3,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
-import type {
-  AlertEventDTO,
-  AlertMuteDTO,
-  AlertRuleDTO,
-  NodeDTO,
-  SecurityWebhookStatusDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { alertsApi } from '@/modules/alerts';
@@ -44,7 +38,7 @@ vi.mock('@/modules/live', () => ({
   }),
 }));
 
-const MOCK_NODES: NodeDTO[] = [
+const MOCK_NODES: Schemas['NodeDTO'][] = [
   {
     id: 1,
     name: 'edge-eu-01',
@@ -84,7 +78,7 @@ const MOCK_NODES: NodeDTO[] = [
   },
 ];
 
-const MOCK_RULES: AlertRuleDTO[] = [
+const MOCK_RULES: Schemas['AlertRuleDTO'][] = [
   {
     id: 1,
     name: 'Node unreachable',
@@ -115,7 +109,7 @@ const MOCK_RULES: AlertRuleDTO[] = [
 
 const FUTURE_MUTE_UNTIL = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
 
-const MOCK_EVENTS: AlertEventDTO[] = [
+const MOCK_EVENTS: Schemas['AlertEventDTO'][] = [
   {
     id: 101,
     rule_id: 1,
@@ -148,7 +142,7 @@ const MOCK_EVENTS: AlertEventDTO[] = [
   },
 ];
 
-const MOCK_MUTES: AlertMuteDTO[] = [
+const MOCK_MUTES: Schemas['AlertMuteDTO'][] = [
   {
     id: 11,
     rule_id: 2,
@@ -163,7 +157,7 @@ const MOCK_MUTES: AlertMuteDTO[] = [
   },
 ];
 
-const MOCK_WEBHOOK: SecurityWebhookStatusDTO = {
+const MOCK_WEBHOOK: Schemas['SecurityWebhookStatusDTO'] = {
   enabled: true,
   endpoint_path: '/api/v1/alerts/webhook/security',
   auth_header: 'Authorization',
@@ -214,7 +208,7 @@ describe('AlertsPage (S11)', () => {
   });
 
   it('uses New Rule as header primary CTA, renders Muted until badge on muted firing rows, and excludes muted from firing count', async () => {
-    const mutedFiringEvent: AlertEventDTO = {
+    const mutedFiringEvent: Schemas['AlertEventDTO'] = {
       id: 104,
       rule_id: 2,
       rule_name: 'Custom high CPU',

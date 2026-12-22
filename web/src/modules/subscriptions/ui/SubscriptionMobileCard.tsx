@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { extractSubscriptionOnlineIps, formatDateShortUTC } from '../model/formatters';
@@ -8,13 +8,13 @@ import { QuotaDisplay } from './QuotaDisplay';
 import { SubscriptionChainsBadge } from './SubscriptionChainsBadge';
 
 export interface SubscriptionMobileCardProps {
-  sub: SubscriptionDTO;
+  sub: Schemas['SubscriptionDTO'];
   isSelected: boolean;
   resetting: boolean;
   onOpenDelivery: (subId: number) => void;
-  onResetTraffic: (sub: SubscriptionDTO) => void;
-  onEdit: (sub: SubscriptionDTO) => void;
-  onDelete: (sub: SubscriptionDTO) => void;
+  onResetTraffic: (sub: Schemas['SubscriptionDTO']) => void;
+  onEdit: (sub: Schemas['SubscriptionDTO']) => void;
+  onDelete: (sub: Schemas['SubscriptionDTO']) => void;
 }
 
 export function SubscriptionMobileCard({

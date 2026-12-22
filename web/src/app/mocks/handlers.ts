@@ -1,16 +1,5 @@
 import { HttpResponse, http } from 'msw';
-import type {
-  CreateChainRequest,
-  CreateProviderRequest,
-  CreateSubscriptionRequest,
-  CreateUserRequest,
-  ListProviderZonesRequest,
-  PatchChainRequest,
-  PatchProviderRequest,
-  SubscriptionDTO,
-  TestProviderRequest,
-  UserDetailDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   createMockChain,
   deleteMockChain,
@@ -96,7 +85,7 @@ function buildMockSubMirrorPath(origin: string, subToken: string): string {
   return `${origin}${cleanPrefix}/${subToken}`;
 }
 
-function enrichMockSubscription(sub: SubscriptionDTO): SubscriptionDTO {
+function enrichMockSubscription(sub: Schemas['SubscriptionDTO']): Schemas['SubscriptionDTO'] {
   const mirrorUrls = buildMockEffectiveMirrorOrigins().map((origin) =>
     buildMockSubMirrorPath(origin, sub.sub_token),
   );
@@ -192,22 +181,22 @@ const coreHandlers = [
     return HttpResponse.json({ items: listMockProviders(category) });
   }),
   http.post('/api/v1/providers', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateProviderRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['CreateProviderRequest']>;
     const res = createMockProvider(body);
     return HttpResponse.json(res.data, { status: res.status });
   }),
   http.post('/api/v1/providers/test', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<TestProviderRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['TestProviderRequest']>;
     const res = testMockProviderConfig(body);
     return HttpResponse.json(res.data, { status: res.status });
   }),
   http.post('/api/v1/providers/zones', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<ListProviderZonesRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['ListProviderZonesRequest']>;
     const res = listMockProviderZones(body);
     return HttpResponse.json(res.data, { status: res.status });
   }),
   http.patch('/api/v1/providers/:id', async ({ params, request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<PatchProviderRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['PatchProviderRequest']>;
     const res = patchMockProvider(parseId(params.id), body);
     return HttpResponse.json(res.data, { status: res.status });
   }),
@@ -224,14 +213,16 @@ const coreHandlers = [
     return chain ? HttpResponse.json(chain) : notFound('chain');
   }),
   http.post('/api/v1/chains', async ({ request }) => {
-    const created = createMockChain((await request.json().catch(() => ({}))) as Partial<CreateChainRequest>);
+    const created = createMockChain(
+      (await request.json().catch(() => ({}))) as Partial<Schemas['CreateChainRequest']>,
+    );
     markAllEnabledMockNodesPending('config_changed');
     return HttpResponse.json(created, { status: 201 });
   }),
   http.patch('/api/v1/chains/:id', async ({ params, request }) => {
     const updated = patchMockChain(
       parseId(params.id),
-      (await request.json().catch(() => ({}))) as Partial<PatchChainRequest>,
+      (await request.json().catch(() => ({}))) as Partial<Schemas['PatchChainRequest']>,
     );
     if (updated) markAllEnabledMockNodesPending('config_changed');
     return updated ? HttpResponse.json(updated) : notFound('chain');
@@ -284,14 +275,14 @@ const coreHandlers = [
   http.get('/api/v1/users/:id', ({ params }) => {
     const user = MOCK_USERS.find((u) => u.id === parseId(params.id));
     if (!user) return notFound('user');
-    const detail: UserDetailDTO = {
+    const detail: Schemas['UserDetailDTO'] = {
       ...user,
       subscriptions: MOCK_SUBSCRIPTIONS.filter((s) => s.user_id === user.id).map(enrichMockSubscription),
     };
     return HttpResponse.json(detail);
   }),
   http.post('/api/v1/users', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateUserRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['CreateUserRequest']>;
     return HttpResponse.json(
       {
         ...MOCK_USERS[0]!,
@@ -325,8 +316,8 @@ const coreHandlers = [
     return sub ? HttpResponse.json(enrichMockSubscription(sub)) : notFound('subscription');
   }),
   http.post('/api/v1/subscriptions', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateSubscriptionRequest>;
-    const created: SubscriptionDTO = {
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['CreateSubscriptionRequest']>;
+    const created: Schemas['SubscriptionDTO'] = {
       ...MOCK_SUBSCRIPTIONS[0]!,
       id: 99,
       name: body.name || 'default',

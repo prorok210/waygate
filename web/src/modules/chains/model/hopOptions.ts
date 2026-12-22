@@ -1,4 +1,4 @@
-import type { ChainHopKind, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainDraft, ChainHopDraft, HopTargetOption } from './chainDraft';
 import {
   formatNodeCoreLabel,
@@ -14,9 +14,9 @@ export interface HopNodeOptionLabels {
 export function getHopNodeOptions(
   hopIndex: number,
   draft: ChainDraft,
-  nodes: NodeDTO[],
+  nodes: Schemas['NodeDTO'][],
   labels?: HopNodeOptionLabels,
-): HopTargetOption<NodeDTO>[] {
+): HopTargetOption<Schemas['NodeDTO']>[] {
   const nodesById = new Map(nodes.map((n) => [n.id, n]));
   const usedElsewhere = new Map<number, number>();
   draft.hops.forEach((h, idx) => {
@@ -77,8 +77,8 @@ export function getHopNodeOptions(
 export function getHopGatewayOptions(
   hopIndex: number,
   draft: ChainDraft,
-  gateways: GatewayDTO[],
-): HopTargetOption<GatewayDTO>[] {
+  gateways: Schemas['GatewayDTO'][],
+): HopTargetOption<Schemas['GatewayDTO']>[] {
   const usedElsewhere = new Map<number, number>();
   draft.hops.forEach((h, idx) => {
     if (idx !== hopIndex && h.kind === 'gateway' && h.gatewayId !== null) {
@@ -100,9 +100,9 @@ export function getHopGatewayOptions(
 
 export function buildHopAfterKindChange(
   hop: ChainHopDraft,
-  nextKind: ChainHopKind,
-  nodeOptions: HopTargetOption<NodeDTO>[],
-  gatewayOptions: HopTargetOption<GatewayDTO>[],
+  nextKind: Schemas['ChainHopKind'],
+  nodeOptions: HopTargetOption<Schemas['NodeDTO']>[],
+  gatewayOptions: HopTargetOption<Schemas['GatewayDTO']>[],
 ): ChainHopDraft {
   if (nextKind === 'gateway') {
     const firstGw = gatewayOptions.find((o) => !o.disabled)?.item ?? null;
@@ -130,7 +130,7 @@ export function buildHopAfterKindChange(
   };
 }
 
-export function createEmptyDraft(nodes: NodeDTO[], seq = 1): ChainDraft {
+export function createEmptyDraft(nodes: Schemas['NodeDTO'][], seq = 1): ChainDraft {
   const baseDraft: ChainDraft = {
     name: '',
     label: '',

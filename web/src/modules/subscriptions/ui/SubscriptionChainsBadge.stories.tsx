@@ -1,10 +1,10 @@
 import { expect, screen, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { SubscriptionChainDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';
 import { SubscriptionChainsBadge } from './SubscriptionChainsBadge';
 
-const MANY_CHAINS: SubscriptionChainDTO[] = [
+const MANY_CHAINS: Schemas['SubscriptionChainDTO'][] = [
   ...MOCK_SUBSCRIPTIONS[0]!.chains,
   {
     chain_id: 4,

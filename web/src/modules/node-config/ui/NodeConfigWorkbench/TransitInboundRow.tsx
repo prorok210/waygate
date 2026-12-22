@@ -1,4 +1,4 @@
-import type { ChainDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, EditIcon, HoverPopover, NavChains, Pill, Trash, isInteractiveDescendant } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -20,7 +20,7 @@ export interface TransitInboundRowProps {
   securityMode: string;
   sni: string;
   cdnHost?: string;
-  boundChains: readonly ChainDTO[];
+  boundChains: readonly Schemas['ChainDTO'][];
   onEdit: () => void;
   onDelete: () => void;
 }

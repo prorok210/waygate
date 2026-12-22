@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { ChainDTO, NodeDTO, SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { ArrowUpRight, Button, ConfirmDialog, Drawer, InlineAlertBanner, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -13,10 +13,10 @@ export interface SubscriptionDeliveryDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   subscriptionId: number | null;
-  initialSubscription?: SubscriptionDTO | null;
-  chains?: readonly ChainDTO[];
-  nodes?: readonly NodeDTO[];
-  onEditSubscription?: (sub: SubscriptionDTO) => void;
+  initialSubscription?: Schemas['SubscriptionDTO'] | null;
+  chains?: readonly Schemas['ChainDTO'][];
+  nodes?: readonly Schemas['NodeDTO'][];
+  onEditSubscription?: (sub: Schemas['SubscriptionDTO']) => void;
 }
 
 export function SubscriptionDeliveryDrawer({

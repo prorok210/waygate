@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { AuditDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { useLimitPlusOnePagination } from '@/common/hooks/useLimitPlusOnePagination';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
@@ -27,8 +27,8 @@ export function AuditPage() {
   const [searchParams, updateParams] = useSyncedSearchParams();
 
   const appliedActor = searchParams.get('actor') ?? '';
-  const appliedAction = searchParams.get('action') ?? '';
-  const appliedTargetKind = searchParams.get('target_kind') ?? '';
+  const appliedAction = (searchParams.get('action') ?? '').trim();
+  const appliedTargetKind = (searchParams.get('target_kind') ?? '').trim();
   const appliedTargetId = searchParams.get('target_id') ?? '';
   const pageSize = parseAuditPageSize(searchParams.get('limit'));
   const urlPage = parseInitialAuditPage(searchParams.get('offset'), pageSize);
@@ -62,7 +62,7 @@ export function AuditPage() {
     setDraftTargetId(appliedTargetId);
   }
 
-  const [inspectedEntry, setInspectedEntry] = useState<AuditDTO | null>(null);
+  const [inspectedEntry, setInspectedEntry] = useState<Schemas['AuditDTO'] | null>(null);
 
   const pagination = useLimitPlusOnePagination({ pageSize, initialPage: urlPage });
   const [prevUrlPage, setPrevUrlPage] = useState(urlPage);
@@ -96,6 +96,8 @@ export function AuditPage() {
     () => pagination.slicePage(auditQuery.data?.items ?? []),
     [pagination, auditQuery.data?.items],
   );
+  const observedActions = useMemo(() => visibleItems.map((item) => item.action), [visibleItems]);
+  const observedTargetKinds = useMemo(() => visibleItems.map((item) => item.target_kind), [visibleItems]);
 
   const syncUrlParams = useCallback(
     (updates: SearchParamUpdates) => {
@@ -145,7 +147,7 @@ export function AuditPage() {
   const startEntry = visibleItems.length > 0 ? pagination.offset + 1 : 0;
   const endEntry = pagination.offset + visibleItems.length;
 
-  const columns: DataTableColumn<AuditDTO>[] = [
+  const columns: DataTableColumn<Schemas['AuditDTO']>[] = [
     {
       key: 'created_at',
       header: t('audit.colTimestamp'),
@@ -234,6 +236,8 @@ export function AuditPage() {
         draftTargetId={draftTargetId}
         pageSize={pageSize}
         isFiltered={isFiltered}
+        observedActions={observedActions}
+        observedTargetKinds={observedTargetKinds}
         onDraftActorChange={setDraftActor}
         onDraftActionChange={setDraftAction}
         onDraftTargetKindChange={setDraftTargetKind}

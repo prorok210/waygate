@@ -1,5 +1,5 @@
 import { z } from 'zod/mini';
-import type { CreateNodeJoinTokenRequest, CreateNodeRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { validateAgentAddr, validateProviderMetaEntry, validateSafeName } from '@/modules/nodes';
 
@@ -101,8 +101,8 @@ function applySharedNodePresetsToPayload(
   }
 }
 
-export function buildCreateNodePayload(values: AddNodeFormValues): CreateNodeRequest {
-  const payload: CreateNodeRequest = {
+export function buildCreateNodePayload(values: AddNodeFormValues): Schemas['CreateNodeRequest'] {
+  const payload: Schemas['CreateNodeRequest'] = {
     name: values.name.trim(),
     core_type: 'none',
     agent_addr: values.agentAddr.trim(),
@@ -116,8 +116,8 @@ export function buildCreateNodePayload(values: AddNodeFormValues): CreateNodeReq
 
 export function buildCreateJoinTokenPayload(
   values: AddNodeFormValues,
-): Omit<CreateNodeJoinTokenRequest, 'ttl_minutes'> {
-  const payload: Omit<CreateNodeJoinTokenRequest, 'ttl_minutes'> = {
+): Omit<Schemas['CreateNodeJoinTokenRequest'], 'ttl_minutes'> {
+  const payload: Omit<Schemas['CreateNodeJoinTokenRequest'], 'ttl_minutes'> = {
     enabled: values.enabled,
   };
 

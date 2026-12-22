@@ -1,12 +1,5 @@
 import { useMemo } from 'react';
-import type {
-  ChainDTO,
-  NodeDTO,
-  SubscriptionDTO,
-  SubscriptionStatus,
-  TrafficResetStrategy,
-  UserDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Dialog, FormField, InlineAlertBanner, Select, TextInput, Textarea } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { formatChainEntryPortSummary, resolveChainEntryPort } from '@/modules/chains';
@@ -17,25 +10,25 @@ export interface SubscriptionFormDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: 'create' | 'edit';
-  subscription?: SubscriptionDTO | null;
+  subscription?: Schemas['SubscriptionDTO'] | null;
   defaultUserId?: number;
-  users?: readonly UserDTO[];
-  chains?: readonly ChainDTO[];
-  nodes?: readonly NodeDTO[];
+  users?: readonly Schemas['UserDTO'][];
+  chains?: readonly Schemas['ChainDTO'][];
+  nodes?: readonly Schemas['NodeDTO'][];
   chainsLoading?: boolean;
-  onSuccess?: (sub: SubscriptionDTO) => void;
+  onSuccess?: (sub: Schemas['SubscriptionDTO']) => void;
 }
 
 interface SubscriptionFormBodyProps {
   mode: 'create' | 'edit';
-  subscription?: SubscriptionDTO | null;
+  subscription?: Schemas['SubscriptionDTO'] | null;
   defaultUserId?: number;
-  users: readonly UserDTO[];
-  chains: readonly ChainDTO[];
-  nodes: readonly NodeDTO[];
+  users: readonly Schemas['UserDTO'][];
+  chains: readonly Schemas['ChainDTO'][];
+  nodes: readonly Schemas['NodeDTO'][];
   chainsLoading: boolean;
   onClose: () => void;
-  onSuccess?: (sub: SubscriptionDTO) => void;
+  onSuccess?: (sub: Schemas['SubscriptionDTO']) => void;
 }
 
 function firstErrorString(errors: readonly unknown[]): string | undefined {
@@ -193,7 +186,7 @@ function SubscriptionFormBody({
                   id="sub-status"
                   name="status"
                   value={field.state.value}
-                  onChange={(e) => field.handleChange(e.target.value as SubscriptionStatus)}
+                  onChange={(e) => field.handleChange(e.target.value as Schemas['SubscriptionStatus'])}
                 >
                   <option value="active">{t('subscriptions.statuses.active')}</option>
                   <option value="disabled">{t('subscriptions.statuses.disabled')}</option>
@@ -215,7 +208,7 @@ function SubscriptionFormBody({
                   id="sub-reset-strategy"
                   name="traffic_reset_strategy"
                   value={field.state.value}
-                  onChange={(e) => field.handleChange(e.target.value as TrafficResetStrategy)}
+                  onChange={(e) => field.handleChange(e.target.value as Schemas['TrafficResetStrategy'])}
                 >
                   <option value="none">{t('subscriptions.resetScheduleOptions.none')}</option>
                   <option value="day">{t('subscriptions.resetScheduleOptions.day')}</option>

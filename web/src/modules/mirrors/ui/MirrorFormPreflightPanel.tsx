@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import type { MirrorListenMode, MirrorPreflightHint, MirrorPreflightResult } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, InlineAlertBanner, Pill, Refresh, StatusBadge, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { SYSTEMD_CAP_NET_BIND_DROPIN_SNIPPET } from '../model/mirrorValidation';
 
 export interface MirrorFormPreflightPanelProps {
-  result: MirrorPreflightResult;
-  listenMode: MirrorListenMode;
+  result: Schemas['MirrorPreflightResult'];
+  listenMode: Schemas['MirrorListenMode'];
   autoDns?: boolean;
   zoneName?: string;
   pending?: boolean;
@@ -142,7 +142,7 @@ function PreflightHintCard({
   copied,
   onCopy,
 }: {
-  hint: MirrorPreflightHint;
+  hint: Schemas['MirrorPreflightHint'];
   copied: boolean;
   onCopy: (snippet: string) => void;
 }) {

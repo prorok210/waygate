@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
-import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -37,8 +37,8 @@ export function translateConfigFieldErrors(
 }
 
 export function useCreateProviderConfigForm(options: {
-  descriptor: ProviderDescriptorDTO;
-  onCreated?: (created: ProviderDTO) => void;
+  descriptor: Schemas['ProviderDescriptorDTO'];
+  onCreated?: (created: Schemas['ProviderDTO']) => void;
   onClose: () => void;
 }) {
   const { descriptor, onCreated, onClose } = options;

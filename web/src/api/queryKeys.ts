@@ -1,4 +1,4 @@
-import type { ProviderCategory, TimeseriesRange } from './types';
+import type { Schemas } from './types';
 
 export function createQueryKeys<const Scope extends string>(scope: Scope) {
   return {
@@ -112,7 +112,8 @@ export const ipKeys = {
 export const metricsKeys = {
   all: metricsScope.all,
   summary: () => metricsScope.of('summary'),
-  timeseries: (nodeId: number, range: TimeseriesRange) => metricsScope.of('timeseries', nodeId, range),
+  timeseries: (nodeId: number, range: Schemas['TimeseriesRange']) =>
+    metricsScope.of('timeseries', nodeId, range),
 };
 
 export const mirrorsKeys = {
@@ -141,9 +142,9 @@ export const nodesKeys = {
 
 export const providersKeys = {
   all: () => providersScope.all,
-  catalog: (category?: ProviderCategory) => providersScope.of('catalog', category ?? 'all'),
+  catalog: (category?: Schemas['ProviderCategory']) => providersScope.of('catalog', category ?? 'all'),
   lists: () => providersScope.of('list'),
-  list: (category?: ProviderCategory) => providersScope.of('list', category ?? 'all'),
+  list: (category?: Schemas['ProviderCategory']) => providersScope.of('list', category ?? 'all'),
 };
 
 export const settingsKeys = {

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   DropdownMenuContent,
@@ -20,7 +20,7 @@ import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';
 export interface NodeDnsZonesState {
   supported: boolean;
   hasRequested?: boolean;
-  zones: readonly ProviderZoneDTO[];
+  zones: readonly Schemas['ProviderZoneDTO'][];
   isLoading: boolean;
   isFetching: boolean;
   error: string | null;
@@ -33,12 +33,12 @@ export interface AddNodeProvidersSectionProps {
   disabled?: boolean;
   embedded?: boolean;
   headerActions?: ReactNode;
-  allProviders: ProviderDTO[];
-  descriptorByKind: ReadonlyMap<string, ProviderDescriptorDTO>;
+  allProviders: Schemas['ProviderDTO'][];
+  descriptorByKind: ReadonlyMap<string, Schemas['ProviderDescriptorDTO']>;
   dnsProviderId: string;
   dnsProviderMeta: Record<string, string>;
-  selectedDnsProvider?: ProviderDTO;
-  selectedDnsDescriptor?: ProviderDescriptorDTO;
+  selectedDnsProvider?: Schemas['ProviderDTO'];
+  selectedDnsDescriptor?: Schemas['ProviderDescriptorDTO'];
   nodeNameHint?: string;
   nodePublicDomain?: string;
   dnsZones: NodeDnsZonesState;
@@ -85,7 +85,7 @@ export function AddNodeProvidersSection({
   const hasAnyConfigured = allProviders.length > 0;
   const hasAnyBound = Boolean(dnsProviderId);
 
-  const handleBindProvider = (provider: ProviderDTO) => {
+  const handleBindProvider = (provider: Schemas['ProviderDTO']) => {
     const desc = descriptorByKind.get(provider.kind);
     if (!dnsProviderId && providerHasDnsCapabilities(provider, desc)) {
       onDnsProviderChange(String(provider.id));

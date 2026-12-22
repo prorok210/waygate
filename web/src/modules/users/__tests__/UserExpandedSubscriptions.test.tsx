@@ -1,11 +1,11 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { renderWithProviders } from '@/test/testUtils';
 import { UserExpandedSubscriptions } from '../ui/UserExpandedSubscriptions';
 
-const sampleUser: UserDTO = {
+const sampleUser: Schemas['UserDTO'] = {
   id: 1,
   username: 'alice.ops',
   display_name: 'Alice Vance',

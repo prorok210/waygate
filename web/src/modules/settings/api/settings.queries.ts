@@ -2,18 +2,13 @@ import { queryOptions } from '@tanstack/react-query';
 import { MAX_TEMPLATE_BYTES, assertByteBudget, openapiClient, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
 import { settingsKeys } from '@/api/queryKeys';
-import type {
-  UpdateCoreSettingsRequest,
-  UpdateGeneralSettingsRequest,
-  UpdateSubscriptionPageSettingsRequest,
-  UpdateTelegramSettingsRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export { settingsKeys };
 
 export const settingsApi = {
   getCore: (options?: RequestOptions) => unwrapOpenApi(openapiClient.GET('/api/v1/settings', options)),
-  updateCore: (body: UpdateCoreSettingsRequest) => {
+  updateCore: (body: Schemas['UpdateCoreSettingsRequest']) => {
     if (body.xray_json_template) {
       assertByteBudget(body.xray_json_template, MAX_TEMPLATE_BYTES, 'Xray JSON template');
     }
@@ -27,22 +22,22 @@ export const settingsApi = {
   },
   getGeneral: (options?: RequestOptions) =>
     unwrapOpenApi(openapiClient.GET('/api/v1/settings/general', options)),
-  updateGeneral: (body: UpdateGeneralSettingsRequest) =>
+  updateGeneral: (body: Schemas['UpdateGeneralSettingsRequest']) =>
     unwrapOpenApi(openapiClient.PUT('/api/v1/settings/general', { body })),
   getTelegram: (options?: RequestOptions) =>
     unwrapOpenApi(openapiClient.GET('/api/v1/settings/telegram', options)),
-  updateTelegram: (body: UpdateTelegramSettingsRequest) =>
+  updateTelegram: (body: Schemas['UpdateTelegramSettingsRequest']) =>
     unwrapOpenApi(openapiClient.PUT('/api/v1/settings/telegram', { body })),
   testNotify: () => unwrapOpenApi(openapiClient.POST('/api/v1/notify/test')),
   getSubPage: (options?: RequestOptions) =>
     unwrapOpenApi(openapiClient.GET('/api/v1/settings/subscription-page', options)),
-  updateSubPage: (body: UpdateSubscriptionPageSettingsRequest) => {
+  updateSubPage: (body: Schemas['UpdateSubscriptionPageSettingsRequest']) => {
     if (body.custom_template_html) {
       assertByteBudget(body.custom_template_html, MAX_TEMPLATE_BYTES, 'Custom HTML template');
     }
     return unwrapOpenApi(openapiClient.PUT('/api/v1/settings/subscription-page', { body }));
   },
-  previewSubPage: (body: UpdateSubscriptionPageSettingsRequest) => {
+  previewSubPage: (body: Schemas['UpdateSubscriptionPageSettingsRequest']) => {
     if (body.custom_template_html) {
       assertByteBudget(body.custom_template_html, MAX_TEMPLATE_BYTES, 'Custom HTML template');
     }

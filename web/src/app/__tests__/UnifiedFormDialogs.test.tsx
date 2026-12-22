@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AlertRuleDTO, NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MuteDrawer, RuleBuilderDrawer } from '@/modules/alerts';
 import { GatewayFormDrawer } from '@/modules/gateways';
 import { AddNodeDrawer } from '@/modules/node-enrollment';
@@ -11,7 +11,7 @@ import { SubscriptionFormDrawer } from '@/modules/subscriptions';
 import { UserFormDrawer } from '@/modules/users';
 import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
 
-const SAMPLE_NODE: NodeDTO = {
+const SAMPLE_NODE: Schemas['NodeDTO'] = {
   id: 1,
   name: 'edge-eu-01',
   agent_addr: '10.250.0.10:9223',
@@ -48,7 +48,7 @@ const SAMPLE_NODE: NodeDTO = {
   updated_at: '2026-12-01T00:00:00Z',
 };
 
-const SAMPLE_PROVIDER: ProviderDTO = {
+const SAMPLE_PROVIDER: Schemas['ProviderDTO'] = {
   id: 2,
   name: 'cf-dns-main',
   kind: 'cloudflare',
@@ -59,7 +59,7 @@ const SAMPLE_PROVIDER: ProviderDTO = {
   updated_at: '2026-12-01T00:00:00Z',
 };
 
-const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
+const SAMPLE_CATALOG: Schemas['ProviderDescriptorDTO'][] = [
   {
     kind: 'cloudflare',
     display_name: 'Cloudflare DNS',
@@ -109,7 +109,7 @@ const SAMPLE_CATALOG: ProviderDescriptorDTO[] = [
   },
 ];
 
-const SAMPLE_RULE: AlertRuleDTO = {
+const SAMPLE_RULE: Schemas['AlertRuleDTO'] = {
   id: 1,
   name: 'High CPU',
   metric: 'cpu_pct',

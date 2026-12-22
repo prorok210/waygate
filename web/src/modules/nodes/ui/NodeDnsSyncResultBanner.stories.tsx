@@ -1,9 +1,9 @@
 import { expect, fn, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { NodeDNSSyncResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { NodeDnsSyncResultBanner } from './NodeDnsSyncResultBanner';
 
-const MIXED_RESULT: NodeDNSSyncResponse = {
+const MIXED_RESULT: Schemas['NodeDNSSyncResponse'] = {
   ok: true,
   node_id: 1,
   provider_id: 2,

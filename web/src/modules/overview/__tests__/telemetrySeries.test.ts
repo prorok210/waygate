@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { MetricPointDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   aggregateClusterTimeseries,
   extractOverviewTelemetrySeries,
   formatOverviewMetricValue,
 } from '../index';
 
-function makePoint(overrides: Partial<MetricPointDTO> = {}): MetricPointDTO {
+function makePoint(overrides: Partial<Schemas['MetricPointDTO']> = {}): Schemas['MetricPointDTO'] {
   return {
     ts: 1733072400,
     cpu_pct: 20,
@@ -29,7 +29,7 @@ describe('aggregateClusterTimeseries', () => {
   });
 
   it('aligns points by ts, sums throughput/users/memory, averages cpu/disk/load/xray_up, and sorts ascending', () => {
-    const node1: MetricPointDTO[] = [
+    const node1: Schemas['MetricPointDTO'][] = [
       makePoint({
         ts: 1733073000,
         net_rx_bps: 20_000_000,
@@ -56,7 +56,7 @@ describe('aggregateClusterTimeseries', () => {
       }),
     ];
 
-    const node2: MetricPointDTO[] = [
+    const node2: Schemas['MetricPointDTO'][] = [
       makePoint({
         ts: 1733073000,
         net_rx_bps: 30_000_000,
@@ -154,11 +154,11 @@ describe('aggregateClusterTimeseries', () => {
   });
 
   it('merges staggered per-node timestamps into aligned range buckets without double-counting intra-bucket samples', () => {
-    const node1: MetricPointDTO[] = [
+    const node1: Schemas['MetricPointDTO'][] = [
       makePoint({ ts: 1733072408, net_rx_bps: 10_000_000, mem_used_bytes: 1_000_000_000, active_users: 5 }),
       makePoint({ ts: 1733072442, net_rx_bps: 20_000_000, mem_used_bytes: 2_000_000_000, active_users: 7 }),
     ];
-    const node2: MetricPointDTO[] = [
+    const node2: Schemas['MetricPointDTO'][] = [
       makePoint({ ts: 1733072451, net_rx_bps: 5_000_000, mem_used_bytes: 1_000_000_000, active_users: 3 }),
     ];
 

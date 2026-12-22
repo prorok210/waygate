@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import type { ChainDTO, NodeDTO, ProviderDTO, ProviderZoneDTO, SingboxInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, Drawer, FormField, InlineAlertBanner, Pill, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -21,12 +21,12 @@ export interface SingboxClientInboundDrawerProps {
   tagLocked: boolean;
   initialDraft: SingboxInboundDraft;
   editingIndex?: number;
-  existingInbounds: readonly SingboxInboundConfig[];
+  existingInbounds: readonly Schemas['SingboxInboundConfig'][];
   transitPort: number;
-  boundChains: readonly ChainDTO[];
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  dnsZones?: readonly ProviderZoneDTO[];
+  boundChains: readonly Schemas['ChainDTO'][];
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   dnsZonesError?: string | null;
   onOpenChange: (open: boolean) => void;
   onApplyDraft: (draft: SingboxInboundDraft) => void;

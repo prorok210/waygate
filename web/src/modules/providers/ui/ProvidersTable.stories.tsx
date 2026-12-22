@@ -1,10 +1,10 @@
 import { expect, fn, within } from 'storybook/test';
-import type { ProviderDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_NODES, MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';
 import preview from '../../../../.storybook/preview';
 import { ProvidersTable } from './ProvidersTable';
 
-const STORY_PROVIDERS: ProviderDTO[] = [
+const STORY_PROVIDERS: Schemas['ProviderDTO'][] = [
   {
     id: 1,
     name: 'cf-dns-primary',

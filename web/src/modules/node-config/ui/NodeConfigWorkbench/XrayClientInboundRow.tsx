@@ -1,4 +1,4 @@
-import type { ChainDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, EditIcon, HoverPopover, NavChains, Pill, Trash, isInteractiveDescendant } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -24,7 +24,7 @@ export interface XrayClientInboundRowProps {
   cdnHost?: string;
   splitEnabled: boolean;
   acceptProxy: boolean;
-  boundChains: readonly ChainDTO[];
+  boundChains: readonly Schemas['ChainDTO'][];
   deleteDisabled: boolean;
   deleteReasonTitle?: string;
   deleteTooltip: string;

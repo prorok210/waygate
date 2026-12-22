@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -40,7 +40,7 @@ import { NodeMobileCard } from './NodeMobileCard';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
 export interface NodesTableProps {
-  nodes: NodeDTO[];
+  nodes: Schemas['NodeDTO'][];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -62,14 +62,14 @@ export interface NodesTableProps {
   onAddNode: () => void;
   pendingActionNodeId: number | null;
   onSync: (nodeId: number) => void;
-  onRestart: (node: NodeDTO) => void;
-  onToggleEnabled: (node: NodeDTO, nextEnabled: boolean) => void;
-  onDelete: (node: NodeDTO) => void;
-  onMakeMirror?: (node: NodeDTO) => void;
-  renderPendingBadge?: (node: NodeDTO) => ReactNode;
-  renderMirrorBadge?: (node: NodeDTO) => ReactNode;
-  renderIpBadges?: (node: NodeDTO) => ReactNode;
-  getExtraErrors?: (node: NodeDTO) => readonly NodeErrorEntry[];
+  onRestart: (node: Schemas['NodeDTO']) => void;
+  onToggleEnabled: (node: Schemas['NodeDTO'], nextEnabled: boolean) => void;
+  onDelete: (node: Schemas['NodeDTO']) => void;
+  onMakeMirror?: (node: Schemas['NodeDTO']) => void;
+  renderPendingBadge?: (node: Schemas['NodeDTO']) => ReactNode;
+  renderMirrorBadge?: (node: Schemas['NodeDTO']) => ReactNode;
+  renderIpBadges?: (node: Schemas['NodeDTO']) => ReactNode;
+  getExtraErrors?: (node: Schemas['NodeDTO']) => readonly NodeErrorEntry[];
 }
 
 export function NodesTable({
@@ -102,7 +102,7 @@ export function NodesTable({
   const tableLabels = useDataTableLabels();
   const navigate = useNavigate();
 
-  const columns: DataTableColumn<NodeDTO>[] = [
+  const columns: DataTableColumn<Schemas['NodeDTO']>[] = [
     {
       key: 'name',
       header: t('nodes.colNode'),

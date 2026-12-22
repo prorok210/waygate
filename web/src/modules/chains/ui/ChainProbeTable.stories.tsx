@@ -1,15 +1,15 @@
 import { fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { ChainProbeSection } from './ChainProbeSection';
 import { ChainProbeTable } from './ChainProbeTable';
 
-const SAMPLE_CHAIN: ChainDTO = MOCK_CHAINS[0]!;
+const SAMPLE_CHAIN: Schemas['ChainDTO'] = MOCK_CHAINS[0]!;
 const NODE_A = MOCK_NODES[0]!;
 const NODE_B = MOCK_NODES[1] ?? MOCK_NODES[0]!;
 
-const PAYLOAD_PASS: ChainProbeResultDTO = {
+const PAYLOAD_PASS: Schemas['ChainProbeResultDTO'] = {
   chain_id: SAMPLE_CHAIN.id,
   ok: true,
   status: 'ok',
@@ -39,7 +39,7 @@ const PAYLOAD_PASS: ChainProbeResultDTO = {
   ],
 };
 
-const PAYLOAD_STALL_AND_HANDSHAKE: ChainProbeResultDTO = {
+const PAYLOAD_STALL_AND_HANDSHAKE: Schemas['ChainProbeResultDTO'] = {
   chain_id: SAMPLE_CHAIN.id,
   ok: false,
   status: 'failed',
@@ -92,7 +92,7 @@ const PAYLOAD_STALL_AND_HANDSHAKE: ChainProbeResultDTO = {
   ],
 };
 
-const PREFER_DEGRADED_ON_STALL: ChainProbeResultDTO = {
+const PREFER_DEGRADED_ON_STALL: Schemas['ChainProbeResultDTO'] = {
   chain_id: SAMPLE_CHAIN.id,
   ok: true,
   status: 'degraded',
@@ -138,7 +138,7 @@ const PREFER_DEGRADED_ON_STALL: ChainProbeResultDTO = {
   ],
 };
 
-const BACKUP_TRANSIT_DEGRADED_ON_STALL: ChainProbeResultDTO = {
+const BACKUP_TRANSIT_DEGRADED_ON_STALL: Schemas['ChainProbeResultDTO'] = {
   chain_id: SAMPLE_CHAIN.id,
   ok: true,
   status: 'degraded',

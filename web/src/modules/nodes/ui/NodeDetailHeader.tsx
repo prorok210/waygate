@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { CoreInstallStatusDTO, NodeDetailDTO, NodeHostInfoDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatBytes, formatUptime, formatUtcTimestamp } from '@/common/format';
 import {
@@ -79,8 +79,8 @@ export function NodeDetailActions({
 }
 
 export interface NodeDetailNoticesProps {
-  detail: NodeDetailDTO;
-  coreInstallStatus?: CoreInstallStatusDTO | null;
+  detail: Schemas['NodeDetailDTO'];
+  coreInstallStatus?: Schemas['CoreInstallStatusDTO'] | null;
   showInstallNotice?: boolean;
   onOpenCoreTab?: () => void;
 }
@@ -136,8 +136,8 @@ export function NodeDetailNotices({
 }
 
 export interface NodeDetailHeaderProps {
-  detail: NodeDetailDTO;
-  hostInfo?: NodeHostInfoDTO;
+  detail: Schemas['NodeDetailDTO'];
+  hostInfo?: Schemas['NodeHostInfoDTO'];
   hostInfoLoading?: boolean;
   hostInfoError?: boolean;
   onRetryHostInfo?: () => void;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { ApiError } from '@/api/client';
-import type { SubscriptionDTO, UserDetailDTO, UserStatus } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { subscriptionsApi, subscriptionsKeys } from '@/modules/subscriptions';
@@ -33,18 +33,18 @@ export function useUserDetail() {
     };
   }, [isValidId, queryClient, userId]);
 
-  const [deliverySub, setDeliverySub] = useState<SubscriptionDTO | null>(null);
+  const [deliverySub, setDeliverySub] = useState<Schemas['SubscriptionDTO'] | null>(null);
   const [subFormState, setSubFormState] = useState<{
     open: boolean;
     mode: 'create' | 'edit';
-    subscription: SubscriptionDTO | null;
+    subscription: Schemas['SubscriptionDTO'] | null;
   }>({ open: false, mode: 'create', subscription: null });
 
-  const [rotateSubTarget, setRotateSubTarget] = useState<SubscriptionDTO | null>(null);
-  const [deleteSubTarget, setDeleteSubTarget] = useState<SubscriptionDTO | null>(null);
+  const [rotateSubTarget, setRotateSubTarget] = useState<Schemas['SubscriptionDTO'] | null>(null);
+  const [deleteSubTarget, setDeleteSubTarget] = useState<Schemas['SubscriptionDTO'] | null>(null);
   const [resettingSubId, setResettingSubId] = useState<number | null>(null);
 
-  const userQuery = useQuery<UserDetailDTO>({
+  const userQuery = useQuery<Schemas['UserDetailDTO']>({
     queryKey: usersKeys.detail(isValidId ? userId : 0),
     queryFn: () => usersApi.get(userId),
     enabled: isValidId && !isDeleted,
@@ -59,7 +59,7 @@ export function useUserDetail() {
   };
 
   const toggleUserStatusMutation = useMutation({
-    mutationFn: (nextStatus: UserStatus) => usersApi.patch(userId, { status: nextStatus }),
+    mutationFn: (nextStatus: Schemas['UserStatus']) => usersApi.patch(userId, { status: nextStatus }),
     onSuccess: async (updated) => {
       setDisableConfirmOpen(false);
       await invalidateUserAndSubs();
@@ -125,7 +125,7 @@ export function useUserDetail() {
   });
 
   const resetTrafficMutation = useMutation({
-    mutationFn: (sub: SubscriptionDTO) => {
+    mutationFn: (sub: Schemas['SubscriptionDTO']) => {
       setResettingSubId(sub.id);
       return subscriptionsApi.patch(sub.id, { reset_traffic: true });
     },
@@ -210,7 +210,7 @@ export function useUserDetail() {
       }
     },
     resettingTraffic: resetTrafficMutation.isPending,
-    resetSubTraffic: (sub: SubscriptionDTO) => resetTrafficMutation.mutate(sub),
+    resetSubTraffic: (sub: Schemas['SubscriptionDTO']) => resetTrafficMutation.mutate(sub),
     deletingSub: deleteSubMutation.isPending,
     confirmDeleteSub: async () => {
       if (deleteSubTarget) {

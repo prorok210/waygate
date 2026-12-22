@@ -1,5 +1,5 @@
 import { mutationOptions } from '@tanstack/react-query';
-import type { ChangePasswordRequest, TOTPDisableRequest, TOTPEnableRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { accountApi } from './account.queries';
 
 export const accountMutations = {
@@ -9,15 +9,15 @@ export const accountMutations = {
     }),
   enableTotp: () =>
     mutationOptions({
-      mutationFn: (body: TOTPEnableRequest) => accountApi.enableTotp(body),
+      mutationFn: (body: Schemas['TOTPEnableRequest']) => accountApi.enableTotp(body),
     }),
   disableTotp: () =>
     mutationOptions({
-      mutationFn: (body: TOTPDisableRequest) => accountApi.disableTotp(body),
+      mutationFn: (body: Schemas['TOTPDisableRequest']) => accountApi.disableTotp(body),
     }),
   changePassword: () =>
     mutationOptions({
-      mutationFn: (body: ChangePasswordRequest) => accountApi.changePassword(body),
+      mutationFn: (body: Schemas['ChangePasswordRequest']) => accountApi.changePassword(body),
     }),
   revokeSession: () =>
     mutationOptions({

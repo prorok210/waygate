@@ -1,4 +1,4 @@
-import type { ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { CloseIcon } from '@/common/ui';
 import { ProviderLogo } from '@/modules/providers';
 
@@ -7,8 +7,8 @@ export function BoundProviderHeader({
   descriptor,
   fallbackId,
 }: {
-  provider?: ProviderDTO;
-  descriptor?: ProviderDescriptorDTO;
+  provider?: Schemas['ProviderDTO'];
+  descriptor?: Schemas['ProviderDescriptorDTO'];
   fallbackId: string;
 }) {
   const name = provider?.name ?? `#${fallbackId}`;

@@ -1,4 +1,4 @@
-import type { ChainDTO, ChainHopProbeResultDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import { getNodeCoreType } from './chainDraft';
 import { DEFAULT_PUBLIC_PORT, resolveHopDisplayPort } from './chainEntryPort';
@@ -15,16 +15,16 @@ export type InlineProbeState =
  * 0-based fixtures start at `hop_order = 0`.
  */
 export function findInterHopProbe(
-  probeResult: ChainProbeResultDTO | null | undefined,
+  probeResult: Schemas['ChainProbeResultDTO'] | null | undefined,
   edgeIndex: number,
-): ChainHopProbeResultDTO | undefined {
+): Schemas['ChainHopProbeResultDTO'] | undefined {
   if (!probeResult || edgeIndex < 1) return undefined;
   const zeroBased = probeResult.hops.some((h) => h.hop_order === 0);
   const targetOrder = zeroBased ? edgeIndex - 1 : edgeIndex;
   return probeResult.hops.find((h) => h.hop_order === targetOrder);
 }
 
-export function isProbeHopDegraded(probe?: ChainHopProbeResultDTO | null): boolean {
+export function isProbeHopDegraded(probe?: Schemas['ChainHopProbeResultDTO'] | null): boolean {
   return Boolean(probe && probe.ok && (probe.degraded || probe.status === 'degraded'));
 }
 
@@ -34,7 +34,7 @@ export function formatTransitFamilyLabel(family: string, privateLabel: string): 
 
 export function formatHopProbeFamily(
   family: string,
-  probe: ChainHopProbeResultDTO | null | undefined,
+  probe: Schemas['ChainHopProbeResultDTO'] | null | undefined,
   privateLabel: string,
 ): string {
   const baseLabel = formatTransitFamilyLabel(family, privateLabel);
@@ -51,14 +51,17 @@ export function formatHopProbeFamily(
   return baseLabel;
 }
 
-export function isProbeResultDegraded(result?: ChainProbeResultDTO | null): boolean {
+export function isProbeResultDegraded(result?: Schemas['ChainProbeResultDTO'] | null): boolean {
   if (!result || !result.ok) return false;
   return Boolean(
     result.degraded || result.status === 'degraded' || result.hops.some((h) => isProbeHopDegraded(h)),
   );
 }
 
-export function resolveHopProbeState(probing: boolean, probe?: ChainHopProbeResultDTO): InlineProbeState {
+export function resolveHopProbeState(
+  probing: boolean,
+  probe?: Schemas['ChainHopProbeResultDTO'],
+): InlineProbeState {
   if (probing) return 'probing';
   if (!probe) return 'idle';
   if (probe.skipped) {
@@ -71,7 +74,7 @@ export function resolveHopProbeState(probing: boolean, probe?: ChainHopProbeResu
 
 export function resolveEgressProbeState(
   probing: boolean,
-  gatewayProbe?: ChainProbeResultDTO['gateway_probe'],
+  gatewayProbe?: Schemas['ChainProbeResultDTO']['gateway_probe'],
 ): InlineProbeState {
   if (probing) return 'probing';
   if (!gatewayProbe) return 'idle';
@@ -89,7 +92,7 @@ export function stateToDataAttr(state: InlineProbeState): string {
   return state;
 }
 
-export function computeTotalProbeRtt(result: ChainProbeResultDTO): number {
+export function computeTotalProbeRtt(result: Schemas['ChainProbeResultDTO']): number {
   if (result.gateway_probe && result.gateway_probe.rtt_ms > 0) {
     return result.gateway_probe.rtt_ms;
   }
@@ -136,7 +139,7 @@ export interface ProbeRowLabels {
 }
 
 function formatHopFailureDetail(
-  edge: ChainHopProbeResultDTO,
+  edge: Schemas['ChainHopProbeResultDTO'],
   fallbackError: string,
   labels: ProbeRowLabels,
 ): string {
@@ -157,7 +160,7 @@ function formatHopFailureDetail(
   return base;
 }
 
-function formatHopDegradedDetail(edge: ChainHopProbeResultDTO, labels: ProbeRowLabels): string {
+function formatHopDegradedDetail(edge: Schemas['ChainHopProbeResultDTO'], labels: ProbeRowLabels): string {
   const base = edge.error || edge.target || labels.detailVerified;
   if (edge.primary_failure_stage === 'payload' && edge.primary_payload_stall) {
     const prefix =
@@ -170,10 +173,10 @@ function formatHopDegradedDetail(edge: ChainHopProbeResultDTO, labels: ProbeRowL
 }
 
 export function buildProbeRows(
-  chain: ChainDTO,
-  probeResult: ChainProbeResultDTO | null,
-  nodesById: ReadonlyMap<number, NodeDTO>,
-  gatewaysById: ReadonlyMap<number, GatewayDTO>,
+  chain: Schemas['ChainDTO'],
+  probeResult: Schemas['ChainProbeResultDTO'] | null,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
+  gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>,
   labels: ProbeRowLabels,
 ): ProbeRowItem[] {
   if (!probeResult) return [];

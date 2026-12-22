@@ -1,11 +1,6 @@
-import type {
-  CoreSettingsDTO,
-  GeneralSettingsDTO,
-  UpdateCoreSettingsRequest,
-  UpdateGeneralSettingsRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 
-export type SettingsTabId = 'general' | 'core' | 'sub-page' | 'telegram' | 'system';
+export type SettingsTabId = 'general' | 'core' | 'sub-page' | 'dns' | 'telegram' | 'system';
 
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -29,6 +24,7 @@ export function resolveSettingsTab(raw: string | null): SettingsTabId {
   switch (raw) {
     case 'core':
     case 'sub-page':
+    case 'dns':
     case 'telegram':
     case 'system':
       return raw;
@@ -88,7 +84,7 @@ export const DEFAULT_GENERAL_FORM: GeneralFormState = {
   sub_prefix: '/sub',
 };
 
-export function toGeneralFormState(dto: GeneralSettingsDTO): GeneralFormState {
+export function toGeneralFormState(dto: Schemas['GeneralSettingsDTO']): GeneralFormState {
   return {
     profile_title: dto.profile_title,
     profile_update_hours: String(dto.profile_update_hours),
@@ -165,7 +161,7 @@ export function validateSingleManualMirrorUrl(
 
 export function validateGeneralForm(form: GeneralFormState): {
   errors: Partial<Record<keyof GeneralFormState, GeneralFieldErrorCode>>;
-  payload: UpdateGeneralSettingsRequest | null;
+  payload: Schemas['UpdateGeneralSettingsRequest'] | null;
 } {
   const errors: Partial<Record<keyof GeneralFormState, GeneralFieldErrorCode>> = {};
 
@@ -296,7 +292,7 @@ export const DEFAULT_CORE_FORM: CoreFormState = {
   xray_json_template: '',
 };
 
-export function toCoreFormState(dto: CoreSettingsDTO): CoreFormState {
+export function toCoreFormState(dto: Schemas['CoreSettingsDTO']): CoreFormState {
   return {
     default_fingerprint: dto.default_fingerprint,
     xhttp_path: dto.xhttp_path,
@@ -325,7 +321,7 @@ export type CoreFieldIssue =
 export function validateCoreForm(form: CoreFormState): {
   errors: Partial<Record<keyof CoreFormState, CoreFieldIssue>>;
   budgetBanner: Extract<CoreFieldIssue, { kind: 'budget' }> | null;
-  payload: UpdateCoreSettingsRequest | null;
+  payload: Schemas['UpdateCoreSettingsRequest'] | null;
 } {
   const errors: Partial<Record<keyof CoreFormState, CoreFieldIssue>> = {};
   let budgetBanner: Extract<CoreFieldIssue, { kind: 'budget' }> | null = null;
@@ -365,7 +361,7 @@ export function validateCoreForm(form: CoreFormState): {
     }
   }
 
-  const payload: UpdateCoreSettingsRequest = {
+  const payload: Schemas['UpdateCoreSettingsRequest'] = {
     default_fingerprint: fp,
     xhttp_path: xhttpPath,
     xhttp_mode: form.xhttp_mode.trim(),

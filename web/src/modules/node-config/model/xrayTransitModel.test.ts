@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { NodeDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   findXrayTransitValidationCode,
   resolveXrayTransitValues,
@@ -16,9 +16,9 @@ const baseNode = {
   dns_provider_id: 7,
   transit_transport: 'xhttp',
   transit_port: 8444,
-} as unknown as NodeDTO;
+} as unknown as Schemas['NodeDTO'];
 
-const zones: ProviderZoneDTO[] = [{ id: 'z1', name: 'example.com', status: 'active' }];
+const zones: Schemas['ProviderZoneDTO'][] = [{ id: 'z1', name: 'example.com', status: 'active' }];
 
 describe('xrayTransitModel', () => {
   it('defaults to xhttp + reality and reads core_config transit overrides', () => {

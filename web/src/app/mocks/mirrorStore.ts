@@ -1,10 +1,4 @@
-import type {
-  MirrorListenMode,
-  MirrorPreflightHint,
-  MirrorPreflightResult,
-  MirrorTLSMode,
-  NodeDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   type CreateMirrorPayload,
   type MirrorPreflightPayload,
@@ -45,13 +39,13 @@ function buildMirrorOrigin(domain: string, port: number): string {
   return port === 443 ? `https://${clean}` : `https://${clean}:${port}`;
 }
 
-function nodeCoreType(node?: NodeDTO): 'none' | 'xray' | 'haproxy' | 'singbox' {
+function nodeCoreType(node?: Schemas['NodeDTO']): 'none' | 'xray' | 'haproxy' | 'singbox' {
   const c = (node?.core_type ?? '').trim().toLowerCase();
   if (c === 'none' || c === 'haproxy' || c === 'singbox') return c;
   return 'xray';
 }
 
-function nodeHasExitMux(node?: NodeDTO): boolean {
+function nodeHasExitMux(node?: Schemas['NodeDTO']): boolean {
   if (!node) return false;
   if (node.exit_sni_mux || node.behind_sni_mux) return true;
   if (node.core_config && typeof node.core_config === 'object') {
@@ -60,12 +54,12 @@ function nodeHasExitMux(node?: NodeDTO): boolean {
   return false;
 }
 
-export function preflightMockMirror(req: Partial<MirrorPreflightPayload>): MirrorPreflightResult {
+export function preflightMockMirror(req: Partial<MirrorPreflightPayload>): Schemas['MirrorPreflightResult'] {
   const errors: string[] = [];
   const warnings: string[] = [];
-  const hints: MirrorPreflightHint[] = [];
+  const hints: Schemas['MirrorPreflightHint'][] = [];
   const domain = (req.domain ?? '').trim().toLowerCase().replace(/\.$/, '');
-  const listenMode = (req.listen_mode ?? 'dedicated_port') as MirrorListenMode;
+  const listenMode = (req.listen_mode ?? 'dedicated_port') as Schemas['MirrorListenMode'];
   const port = req.listen_port ?? 443;
   const node = req.node_id ? getMockNode(req.node_id) : undefined;
   const coreType = node ? nodeCoreType(node) : undefined;
@@ -196,8 +190,8 @@ export function createMockMirror(req: Partial<CreateMirrorPayload>): {
   if (!req.node_id || !req.domain?.trim() || !isValidMirrorDomain(req.domain)) {
     return { status: 400, code: 'bad_request', error: 'node_id and valid domain are required' };
   }
-  const tlsMode = (req.tls_mode ?? 'custom_pem') as MirrorTLSMode;
-  const listenMode = (req.listen_mode ?? 'dedicated_port') as MirrorListenMode;
+  const tlsMode = (req.tls_mode ?? 'custom_pem') as Schemas['MirrorTLSMode'];
+  const listenMode = (req.listen_mode ?? 'dedicated_port') as Schemas['MirrorListenMode'];
   const port = req.listen_port ?? (tlsMode === 'acme_alpn01' || listenMode !== 'dedicated_port' ? 443 : 2096);
   if (listenMode === 'haproxy_sni' && port !== 443) {
     return { status: 400, code: 'bad_request', error: `${listenMode} requires listen_port 443` };
@@ -272,7 +266,7 @@ export function patchMockMirror(
   const cur = mirrorsState[idx]!;
   const nextDomain = (patch.domain ?? cur.domain).trim().toLowerCase().replace(/\.$/, '');
   const nextPort = patch.listen_port ?? cur.listen_port;
-  const nextTlsMode = (patch.tls_mode ?? cur.tls_mode) as MirrorTLSMode;
+  const nextTlsMode = (patch.tls_mode ?? cur.tls_mode) as Schemas['MirrorTLSMode'];
   const dup = mirrorsState.some((m) => m.id !== id && m.domain === nextDomain && m.listen_port === nextPort);
   if (dup) {
     return { status: 409, code: 'conflict', error: 'mirror already exists for this domain and port' };
@@ -284,7 +278,7 @@ export function patchMockMirror(
   const nextAutoDns = patch.auto_dns ?? cur.auto_dns;
   const nextProxied =
     nextAutoDns && nextTlsMode !== 'acme_alpn01' ? (patch.dns_proxied ?? cur.dns_proxied) : false;
-  const nextListenMode = (patch.listen_mode ?? cur.listen_mode) as MirrorListenMode;
+  const nextListenMode = (patch.listen_mode ?? cur.listen_mode) as Schemas['MirrorListenMode'];
   const needsReprovision =
     enabled &&
     (cur.status !== 'active' ||

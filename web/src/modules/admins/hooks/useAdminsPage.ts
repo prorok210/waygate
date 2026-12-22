@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { AdminDTO, AdminRole } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/modules/auth';
@@ -20,8 +20,8 @@ export function useAdminsPage() {
   const queryClient = useQueryClient();
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [resetTarget, setResetTarget] = useState<AdminDTO | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<AdminDTO | null>(null);
+  const [resetTarget, setResetTarget] = useState<Schemas['AdminDTO'] | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Schemas['AdminDTO'] | null>(null);
   const [deleteError, setDeleteError] = useState<DeleteAdminError | null>(null);
   const [updatingRoleId, setUpdatingRoleId] = useState<number | null>(null);
 
@@ -32,9 +32,9 @@ export function useAdminsPage() {
   const admins = adminsQuery.data?.items ?? [];
   const isLastAdmin = admins.length <= 1;
   const ownerCount = admins.filter((item) => item.role === 'owner').length;
-  const isLastOwner = (row: AdminDTO) => row.role === 'owner' && ownerCount <= 1;
+  const isLastOwner = (row: Schemas['AdminDTO']) => row.role === 'owner' && ownerCount <= 1;
 
-  const translateRole = (role: AdminRole): string => {
+  const translateRole = (role: Schemas['AdminRole']): string => {
     switch (role) {
       case 'owner':
         return t('admins.roles.owner');
@@ -115,7 +115,7 @@ export function useAdminsPage() {
       : t('admins.loadError')
     : null;
 
-  const openDeleteDialog = (target: AdminDTO) => {
+  const openDeleteDialog = (target: Schemas['AdminDTO']) => {
     setDeleteError(null);
     setDeleteTarget(target);
   };
@@ -134,7 +134,7 @@ export function useAdminsPage() {
     }
   };
 
-  const changeAdminRole = (target: AdminDTO, nextRole: AdminRole) => {
+  const changeAdminRole = (target: Schemas['AdminDTO'], nextRole: Schemas['AdminRole']) => {
     if (target.role === nextRole) return;
     updateRoleMutation.mutate({ id: target.id, body: { role: nextRole } });
   };

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { GatewayDTO, UpstreamProtocol } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatHostPort, formatUtcTimestamp } from '@/common/format';
 import {
   Button,
@@ -19,7 +19,7 @@ import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import { IngressProtocolBadge } from './IngressProtocolBadge';
 
-const PROTOCOLS: ReadonlyArray<UpstreamProtocol> = [
+const PROTOCOLS: ReadonlyArray<Schemas['UpstreamProtocol']> = [
   'vless',
   'shadowsocks',
   'vmess',
@@ -51,22 +51,22 @@ function DeleteGatewayIcon() {
 }
 
 export interface GatewaysTableProps {
-  gateways: GatewayDTO[];
+  gateways: Schemas['GatewayDTO'][];
   totalCount: number;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
-  protocolFilter: 'all' | UpstreamProtocol;
-  onProtocolFilterChange: (next: 'all' | UpstreamProtocol) => void;
+  protocolFilter: 'all' | Schemas['UpstreamProtocol'];
+  onProtocolFilterChange: (next: 'all' | Schemas['UpstreamProtocol']) => void;
   search: string;
   onSearchChange: (next: string) => void;
   probingIds?: ReadonlySet<number>;
   probeErrorsById?: Readonly<Record<number, string>>;
   probeNodeLabel?: string;
   onAdd: () => void;
-  onProbe: (gw: GatewayDTO) => void;
-  onEdit: (gw: GatewayDTO) => void;
-  onDelete: (gw: GatewayDTO) => void;
+  onProbe: (gw: Schemas['GatewayDTO']) => void;
+  onEdit: (gw: Schemas['GatewayDTO']) => void;
+  onDelete: (gw: Schemas['GatewayDTO']) => void;
 }
 
 export function GatewaysTable({
@@ -91,7 +91,7 @@ export function GatewaysTable({
   const tableLabels = useDataTableLabels();
   const isFiltered = protocolFilter !== 'all' || search.trim().length > 0;
 
-  const columns: DataTableColumn<GatewayDTO>[] = [
+  const columns: DataTableColumn<Schemas['GatewayDTO']>[] = [
     {
       key: 'name',
       header: t('gateways.colGateway'),
@@ -196,7 +196,7 @@ export function GatewaysTable({
     },
   ];
 
-  const renderMobileCard = (gw: GatewayDTO) => {
+  const renderMobileCard = (gw: Schemas['GatewayDTO']) => {
     const probeErr = gw.last_probe_error || probeErrorsById?.[gw.id] || '';
     const ok = gw.last_probe_at !== null && gw.last_probe_ok === true;
     return (
@@ -302,7 +302,7 @@ export function GatewaysTable({
               aria-label={t('gateways.filterProtocolAria')}
               value={protocolFilter}
               options={protocolOptions}
-              onValueChange={(next) => onProtocolFilterChange(next as 'all' | UpstreamProtocol)}
+              onValueChange={(next) => onProtocolFilterChange(next as 'all' | Schemas['UpstreamProtocol'])}
               className="w-full sm:w-44"
             />
           </div>

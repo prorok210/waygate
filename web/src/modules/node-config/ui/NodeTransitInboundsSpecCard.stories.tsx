@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { NodeTransitInboundsSpecCard } from './NodeTransitInboundsSpecCard';
 
-const EXIT_NODE: NodeDTO = {
+const EXIT_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 350,
   name: 'xray-exit-spec',
@@ -13,7 +13,7 @@ const EXIT_NODE: NodeDTO = {
   reality_sni: 'exit.example.com',
 };
 
-const BOUND_CHAIN: ChainDTO = {
+const BOUND_CHAIN: Schemas['ChainDTO'] = {
   ...MOCK_CHAINS[0]!,
   id: 950,
   name: 'sb-to-xray-vision',

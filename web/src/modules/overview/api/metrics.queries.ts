@@ -2,13 +2,13 @@ import { queryOptions } from '@tanstack/react-query';
 import { openapiClient, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
 import { metricsKeys } from '@/api/queryKeys';
-import type { TimeseriesRange } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export { metricsKeys };
 
 export const metricsApi = {
   summary: (options?: RequestOptions) => unwrapOpenApi(openapiClient.GET('/api/v1/metrics/summary', options)),
-  timeseries: (nodeId: number, range: TimeseriesRange = '24h', options?: RequestOptions) =>
+  timeseries: (nodeId: number, range: Schemas['TimeseriesRange'] = '24h', options?: RequestOptions) =>
     unwrapOpenApi(
       openapiClient.GET('/api/v1/metrics/timeseries', {
         ...options,
@@ -24,7 +24,7 @@ export const metricsQueries = {
       queryKey: metricsKeys.summary(),
       queryFn: ({ signal }) => metricsApi.summary({ signal }),
     }),
-  timeseries: (nodeId: number, range: TimeseriesRange = '24h') =>
+  timeseries: (nodeId: number, range: Schemas['TimeseriesRange'] = '24h') =>
     queryOptions({
       queryKey: metricsKeys.timeseries(nodeId, range),
       queryFn: ({ signal }) => metricsApi.timeseries(nodeId, range, { signal }),

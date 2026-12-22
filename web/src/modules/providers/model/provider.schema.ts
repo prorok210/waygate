@@ -1,12 +1,5 @@
 import { z } from 'zod/mini';
-import type {
-  CreateProviderRequest,
-  ListProviderZonesRequest,
-  PatchProviderRequest,
-  ProviderDTO,
-  ProviderDescriptorDTO,
-  TestProviderRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { buildEditFieldValues, buildInitialFieldValues, isSecretProviderField } from './providerHelpers';
 
 export type ProviderFormErrorCode = 'errNameRequired' | 'errKindRequired' | `errFieldRequired:${string}`;
@@ -17,7 +10,7 @@ export interface EditProviderFormValues {
 }
 
 export function resolveEffectiveProviderConfig(
-  descriptor: ProviderDescriptorDTO | undefined,
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
   configValues: Record<string, string>,
 ): Record<string, string> {
   return {
@@ -27,7 +20,7 @@ export function resolveEffectiveProviderConfig(
 }
 
 export function validateProviderConfigFields(
-  descriptor: ProviderDescriptorDTO | undefined,
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
   configValues: Record<string, string>,
   options?: { configuredKeys?: readonly string[]; preserveConfiguredSecrets?: boolean },
 ): Record<string, ProviderFormErrorCode> {
@@ -52,7 +45,7 @@ export function validateProviderConfigFields(
 }
 
 function collectTrimmedConfig(
-  descriptor: ProviderDescriptorDTO | undefined,
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
   configValues: Record<string, string>,
 ): Record<string, string> {
   const trimmedConfig: Record<string, string> = {};
@@ -78,7 +71,7 @@ export interface CreateProviderConfigFormValues {
 }
 
 export function createProviderConfigDefaultValues(
-  descriptor: ProviderDescriptorDTO | undefined,
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
 ): CreateProviderConfigFormValues {
   return {
     name: '',
@@ -86,7 +79,7 @@ export function createProviderConfigDefaultValues(
   };
 }
 
-export function createProviderConfigFormSchema(descriptor: ProviderDescriptorDTO | undefined) {
+export function createProviderConfigFormSchema(descriptor: Schemas['ProviderDescriptorDTO'] | undefined) {
   return z
     .object({
       name: z.string(),
@@ -117,8 +110,8 @@ export function createProviderConfigFormSchema(descriptor: ProviderDescriptorDTO
 
 export function buildCreateProviderPayload(
   values: Pick<CreateProviderConfigFormValues, 'name' | 'configValues'>,
-  descriptor: ProviderDescriptorDTO,
-): CreateProviderRequest {
+  descriptor: Schemas['ProviderDescriptorDTO'],
+): Schemas['CreateProviderRequest'] {
   const trimmedName = values.name.trim();
   return {
     ...(trimmedName ? { name: trimmedName } : {}),
@@ -128,8 +121,8 @@ export function buildCreateProviderPayload(
 }
 
 export function createEditProviderDefaultValues(
-  provider: ProviderDTO,
-  descriptor: ProviderDescriptorDTO | undefined,
+  provider: Schemas['ProviderDTO'],
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
 ): EditProviderFormValues {
   return {
     name: provider.name,
@@ -138,7 +131,7 @@ export function createEditProviderDefaultValues(
 }
 
 export function createEditProviderFormSchema(
-  descriptor: ProviderDescriptorDTO | undefined,
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
   configuredKeys: readonly string[],
 ) {
   return z
@@ -173,8 +166,8 @@ export function createEditProviderFormSchema(
 
 function buildPartialConfigDelta(
   values: EditProviderFormValues,
-  provider: ProviderDTO,
-  descriptor: ProviderDescriptorDTO | undefined,
+  provider: Schemas['ProviderDTO'],
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
 ): Record<string, string> {
   const initialPublic = provider.public_config ?? {};
   const nextTrimmed = collectTrimmedConfig(descriptor, values.configValues);
@@ -210,17 +203,17 @@ function buildPartialConfigDelta(
 
 export function hasProviderConfigChanges(
   values: EditProviderFormValues,
-  provider: ProviderDTO,
-  descriptor: ProviderDescriptorDTO | undefined,
+  provider: Schemas['ProviderDTO'],
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
 ): boolean {
   return Object.keys(buildPartialConfigDelta(values, provider, descriptor)).length > 0;
 }
 
 export function buildPatchProviderPayload(
   values: EditProviderFormValues,
-  provider: ProviderDTO,
-  descriptor: ProviderDescriptorDTO | undefined,
-): PatchProviderRequest {
+  provider: Schemas['ProviderDTO'],
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
+): Schemas['PatchProviderRequest'] {
   const delta = buildPartialConfigDelta(values, provider, descriptor);
   return {
     name: values.name.trim(),
@@ -230,11 +223,11 @@ export function buildPatchProviderPayload(
 
 export function buildTestProviderPayload(options: {
   kind: string;
-  descriptor?: ProviderDescriptorDTO;
+  descriptor?: Schemas['ProviderDescriptorDTO'];
   configValues: Record<string, string>;
   providerId?: number;
   existingPublicConfig?: Record<string, string>;
-}): TestProviderRequest {
+}): Schemas['TestProviderRequest'] {
   const config = collectTrimmedConfig(options.descriptor, options.configValues);
   if (options.providerId !== undefined && options.existingPublicConfig) {
     const secretKeys = new Set(
@@ -259,7 +252,7 @@ export function buildListProviderZonesPayload(options: {
   apiToken?: string;
   baseUrl?: string;
   providerId?: number;
-}): ListProviderZonesRequest {
+}): Schemas['ListProviderZonesRequest'] {
   const config: Record<string, string> = {};
   const token = (options.apiToken ?? '').trim();
   const baseUrl = (options.baseUrl ?? '').trim();

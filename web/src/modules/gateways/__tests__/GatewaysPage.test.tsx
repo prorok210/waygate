@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '@/api/client';
-import type { ChainDTO, GatewayDTO, NodeDTO, UpstreamProtocol } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { clearProbePreferences, writeProbePreferences } from '@/common/probePreferences';
 import { chainsApi } from '@/modules/chains';
 import { gatewaysApi } from '@/modules/gateways';
@@ -10,7 +10,7 @@ import { nodesApi } from '@/modules/nodes';
 import { GatewaysPage } from '@/pages/GatewaysPage';
 import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
 
-function makeNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
+function makeNode(overrides: Partial<Schemas['NodeDTO']> = {}): Schemas['NodeDTO'] {
   return {
     id: 1,
     name: 'edge-eu-01',
@@ -51,7 +51,7 @@ function makeNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
   };
 }
 
-function makeChain(overrides: Partial<ChainDTO> = {}): ChainDTO {
+function makeChain(overrides: Partial<Schemas['ChainDTO']> = {}): Schemas['ChainDTO'] {
   return {
     id: 7,
     name: 'relay-gw-chain',
@@ -69,9 +69,9 @@ function makeChain(overrides: Partial<ChainDTO> = {}): ChainDTO {
 
 function makeGateway(
   id: number,
-  protocol: UpstreamProtocol,
-  overrides: Partial<GatewayDTO> = {},
-): GatewayDTO {
+  protocol: Schemas['UpstreamProtocol'],
+  overrides: Partial<Schemas['GatewayDTO']> = {},
+): Schemas['GatewayDTO'] {
   return {
     id,
     name: `gw-${protocol}-${id}`,
@@ -107,7 +107,7 @@ describe('GatewaysPage (S07)', () => {
   });
 
   it('renders all 7 IngressProtocolBadge protocols, Not Probed state, and compact mobile summary cards', async () => {
-    const protocols: UpstreamProtocol[] = [
+    const protocols: Schemas['UpstreamProtocol'][] = [
       'vless',
       'shadowsocks',
       'vmess',

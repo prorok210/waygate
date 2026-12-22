@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { UpstreamProtocol } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, FormField, InlineAlertBanner, StatusBadge, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -13,16 +13,16 @@ import { IngressProtocolBadge } from './IngressProtocolBadge';
 import { IngressProtocolFields } from './IngressProtocolFields';
 
 export interface IngressConfigFormProps {
-  initialProtocol?: UpstreamProtocol;
+  initialProtocol?: Schemas['UpstreamProtocol'];
   value?: IngressBuilderState;
   onChange?: (next: IngressBuilderState) => void;
   externalError?: string | null;
   onValidationError?: (error: string | null) => void;
-  onGenerateRawConfig: (rawConfig: string, protocol: UpstreamProtocol) => void;
+  onGenerateRawConfig: (rawConfig: string, protocol: Schemas['UpstreamProtocol']) => void;
   className?: string;
 }
 
-const ALL_PROTOCOLS: ReadonlyArray<UpstreamProtocol> = [
+const ALL_PROTOCOLS: ReadonlyArray<Schemas['UpstreamProtocol']> = [
   'vless',
   'shadowsocks',
   'vmess',
@@ -61,7 +61,7 @@ export function IngressConfigForm({
     }
   };
 
-  const selectProtocol = (protocol: UpstreamProtocol) => {
+  const selectProtocol = (protocol: Schemas['UpstreamProtocol']) => {
     commitState({
       ...createDefaultIngressState(protocol),
       host: state.host,

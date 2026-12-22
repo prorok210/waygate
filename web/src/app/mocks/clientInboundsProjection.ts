@@ -1,4 +1,4 @@
-import type { ClientInboundDescriptor, NodeDTO, XraySecurityMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 function asStr(v: unknown, fallback = ''): string {
   return typeof v === 'string' ? v : fallback;
@@ -8,7 +8,7 @@ function asPosInt(v: unknown, fallback = 0): number {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.trunc(v) : fallback;
 }
 
-function asSecMode(v: unknown): XraySecurityMode {
+function asSecMode(v: unknown): Schemas['XraySecurityMode'] {
   const s = asStr(v, 'reality').trim().toLowerCase();
   if (s === 'tls' || s === 'none') return s;
   return 'reality';
@@ -20,7 +20,9 @@ function asStrArray(v: unknown): string[] | undefined {
   return arr.length > 0 ? arr : undefined;
 }
 
-export function projectMockNodeClientInbounds(node: NodeDTO): ClientInboundDescriptor[] {
+export function projectMockNodeClientInbounds(
+  node: Schemas['NodeDTO'],
+): Schemas['ClientInboundDescriptor'][] {
   const ct = (node.core_type ?? 'xray').trim().toLowerCase();
   if (node.core_configured === false || (ct !== 'xray' && ct !== 'singbox')) {
     return [];
@@ -29,7 +31,7 @@ export function projectMockNodeClientInbounds(node: NodeDTO): ClientInboundDescr
     const rawList = Array.isArray(node.core_config?.client_inbounds)
       ? (node.core_config.client_inbounds as unknown[])
       : [];
-    const out: ClientInboundDescriptor[] = [];
+    const out: Schemas['ClientInboundDescriptor'][] = [];
     for (const rawItem of rawList) {
       if (typeof rawItem !== 'object' || rawItem === null || Array.isArray(rawItem)) continue;
       const item = rawItem as Record<string, unknown>;
@@ -100,7 +102,7 @@ export function projectMockNodeClientInbounds(node: NodeDTO): ClientInboundDescr
   }
 
   const primaryEnabled = cfg.primary_inbound_enabled !== false;
-  const out: ClientInboundDescriptor[] = primaryEnabled
+  const out: Schemas['ClientInboundDescriptor'][] = primaryEnabled
     ? [
         {
           tag: '',

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { MirrorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { mirrorsApi, mirrorsKeys } from '../api/mirrors.queries';
@@ -26,7 +26,7 @@ export function useMirrorActions() {
   };
 
   const checkMutation = useMutation({
-    mutationFn: async (mirror: MirrorDTO) => {
+    mutationFn: async (mirror: Schemas['MirrorDTO']) => {
       setBusyMirrorId(mirror.id);
       return mirrorsApi.check(mirror.id);
     },
@@ -44,7 +44,7 @@ export function useMirrorActions() {
   });
 
   const toggleMutation = useMutation({
-    mutationFn: async ({ mirror, enabled }: { mirror: MirrorDTO; enabled: boolean }) => {
+    mutationFn: async ({ mirror, enabled }: { mirror: Schemas['MirrorDTO']; enabled: boolean }) => {
       setBusyMirrorId(mirror.id);
       return mirrorsApi.patch(mirror.id, { enabled });
     },
@@ -62,7 +62,7 @@ export function useMirrorActions() {
   });
 
   const renewMutation = useMutation({
-    mutationFn: async (mirror: MirrorDTO) => {
+    mutationFn: async (mirror: Schemas['MirrorDTO']) => {
       setBusyMirrorId(mirror.id);
       return mirrorsApi.renew(mirror.id);
     },
@@ -81,7 +81,13 @@ export function useMirrorActions() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async ({ mirror, cleanupDns = false }: { mirror: MirrorDTO; cleanupDns?: boolean }) => {
+    mutationFn: async ({
+      mirror,
+      cleanupDns = false,
+    }: {
+      mirror: Schemas['MirrorDTO'];
+      cleanupDns?: boolean;
+    }) => {
       setBusyMirrorId(mirror.id);
       return mirrorsApi.remove(mirror.id, cleanupDns);
     },
@@ -95,7 +101,7 @@ export function useMirrorActions() {
     onSettled: () => setBusyMirrorId(null),
   });
 
-  const copyMirrorUrl = async (mirror: MirrorDTO) => {
+  const copyMirrorUrl = async (mirror: Schemas['MirrorDTO']) => {
     try {
       if (!navigator.clipboard?.writeText) {
         throw new Error('Clipboard unavailable');
@@ -114,10 +120,12 @@ export function useMirrorActions() {
     busyMirrorId,
     copiedId,
     copyMirrorUrl,
-    checkMirror: (m: MirrorDTO) => checkMutation.mutate(m),
-    renewMirror: (m: MirrorDTO) => renewMutation.mutate(m),
-    toggleMirror: (m: MirrorDTO, enabled: boolean) => toggleMutation.mutate({ mirror: m, enabled }),
-    deleteMirror: (m: MirrorDTO, cleanupDns = false) => deleteMutation.mutateAsync({ mirror: m, cleanupDns }),
+    checkMirror: (m: Schemas['MirrorDTO']) => checkMutation.mutate(m),
+    renewMirror: (m: Schemas['MirrorDTO']) => renewMutation.mutate(m),
+    toggleMirror: (m: Schemas['MirrorDTO'], enabled: boolean) =>
+      toggleMutation.mutate({ mirror: m, enabled }),
+    deleteMirror: (m: Schemas['MirrorDTO'], cleanupDns = false) =>
+      deleteMutation.mutateAsync({ mirror: m, cleanupDns }),
     deletePending: deleteMutation.isPending,
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ChainProbeResultDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   CANVAS_EDGE_WIDTH,
   CANVAS_EGRESS_WIDTH,
@@ -301,7 +301,7 @@ describe('canvasLayout zoom & auto-fit math', () => {
 
 describe('canvasProbeView & summarizeProbeFailure', () => {
   it('maps skipped relay, healthy link, crimson hop break point, and downstream skipped egress', () => {
-    const failingProbe: ChainProbeResultDTO = {
+    const failingProbe: Schemas['ChainProbeResultDTO'] = {
       chain_id: 1,
       ok: false,
       error: 'hop 1 failed',
@@ -411,7 +411,7 @@ describe('canvasProbeView & summarizeProbeFailure', () => {
   });
 
   it('marks egress edge & node as break point when all hops pass but gateway egress probe fails', () => {
-    const egressFailProbe: ChainProbeResultDTO = {
+    const egressFailProbe: Schemas['ChainProbeResultDTO'] = {
       chain_id: 1,
       ok: false,
       hops: [
@@ -475,7 +475,7 @@ describe('canvasProbeView & summarizeProbeFailure', () => {
   });
 
   it('maps real backend 1-based hop_order (to.hop.HopOrder = 1, 2, ...) onto inter-hop canvas edges and break points', () => {
-    const backendTwoHopFail: ChainProbeResultDTO = {
+    const backendTwoHopFail: Schemas['ChainProbeResultDTO'] = {
       chain_id: 2,
       ok: false,
       error: 'simulated transit probe failure',
@@ -528,7 +528,7 @@ describe('canvasProbeView & summarizeProbeFailure', () => {
       'fail',
     );
 
-    const backendThreeHop: ChainProbeResultDTO = {
+    const backendThreeHop: Schemas['ChainProbeResultDTO'] = {
       chain_id: 3,
       ok: false,
       error: 'connection refused',

@@ -10,16 +10,7 @@ import {
   subscriptionsKeys,
 } from '@/api/queryKeys';
 import { SSEClient, hasDirtyGuardForNode, type SSEConnectionState } from '@/api/sseClient';
-import type {
-  MetricsSummaryResponse,
-  NodeDetailDTO,
-  SSEAlertTransitionEvent,
-  SSEEventMap,
-  SSEEventType,
-  SSEMetricTickEvent,
-  SSENodeStatusEvent,
-  SSENodeTLSCertsUpdatedEvent,
-} from '@/api/types';
+import type { Schemas, SSEEventMap, SSEEventType } from '@/api/types';
 import {
   SSEConnectionStateContext,
   SSEControlsContext,
@@ -57,86 +48,95 @@ export function SSEProvider({
         },
         onEvent: (eventType, payload) => {
           if (eventType === 'metric_tick') {
-            const tick = payload as Partial<SSEMetricTickEvent> | null | undefined;
+            const tick = payload as Partial<Schemas['SSEMetricTickEvent']> | null | undefined;
             if (!tick || typeof tick !== 'object') return;
-            queryClient.setQueryData<MetricsSummaryResponse | undefined>(metricsKeys.summary(), (prev) =>
-              prev
-                ? {
-                    ...prev,
-                    active_alerts_count:
-                      typeof tick.active_alerts_count === 'number' &&
-                      Number.isFinite(tick.active_alerts_count)
-                        ? tick.active_alerts_count
-                        : prev.active_alerts_count,
-                    nodes: Array.isArray(tick.nodes) ? tick.nodes : prev.nodes,
-                  }
-                : undefined,
+            queryClient.setQueryData<Schemas['MetricsSummaryResponse'] | undefined>(
+              metricsKeys.summary(),
+              (prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      active_alerts_count:
+                        typeof tick.active_alerts_count === 'number' &&
+                        Number.isFinite(tick.active_alerts_count)
+                          ? tick.active_alerts_count
+                          : prev.active_alerts_count,
+                      nodes: Array.isArray(tick.nodes) ? tick.nodes : prev.nodes,
+                    }
+                  : undefined,
             );
             if (Array.isArray(tick.nodes)) {
               for (const m of tick.nodes) {
-                queryClient.setQueryData<NodeDetailDTO | undefined>(nodesKeys.detail(m.node_id), (prev) => {
-                  if (!prev) return undefined;
-                  return {
-                    ...prev,
-                    latest_metrics: {
-                      ts:
-                        typeof tick.ts === 'number' && Number.isFinite(tick.ts)
-                          ? tick.ts
-                          : (prev.latest_metrics?.ts ?? Math.floor(Date.now() / 1000)),
-                      cpu_pct: m.cpu_pct,
-                      mem_used_bytes: m.mem_used_bytes,
-                      mem_total_bytes: m.mem_total_bytes,
-                      disk_used_pct: m.disk_used_pct,
-                      net_rx_bps: m.net_rx_bps,
-                      net_tx_bps: m.net_tx_bps,
-                      load1: m.load1,
-                      active_users: m.active_users,
-                      xray_up: m.xray_up,
-                    },
-                    xray_status: {
-                      ...prev.xray_status,
-                      xray_up: m.xray_up,
-                      active_users: m.active_users,
-                      last_seen_at: m.last_seen_at ?? prev.xray_status.last_seen_at,
-                    },
-                  };
-                });
+                queryClient.setQueryData<Schemas['NodeDetailDTO'] | undefined>(
+                  nodesKeys.detail(m.node_id),
+                  (prev) => {
+                    if (!prev) return undefined;
+                    return {
+                      ...prev,
+                      latest_metrics: {
+                        ts:
+                          typeof tick.ts === 'number' && Number.isFinite(tick.ts)
+                            ? tick.ts
+                            : (prev.latest_metrics?.ts ?? Math.floor(Date.now() / 1000)),
+                        cpu_pct: m.cpu_pct,
+                        mem_used_bytes: m.mem_used_bytes,
+                        mem_total_bytes: m.mem_total_bytes,
+                        disk_used_pct: m.disk_used_pct,
+                        net_rx_bps: m.net_rx_bps,
+                        net_tx_bps: m.net_tx_bps,
+                        load1: m.load1,
+                        active_users: m.active_users,
+                        xray_up: m.xray_up,
+                      },
+                      xray_status: {
+                        ...prev.xray_status,
+                        xray_up: m.xray_up,
+                        active_users: m.active_users,
+                        last_seen_at: m.last_seen_at ?? prev.xray_status.last_seen_at,
+                      },
+                    };
+                  },
+                );
               }
             }
           } else if (eventType === 'node_status') {
-            const ev = payload as SSENodeStatusEvent;
+            const ev = payload as Schemas['SSENodeStatusEvent'];
             if (!hasDirtyGuardForNode(ev.node_id)) {
               void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(ev.node_id) });
             }
             void queryClient.invalidateQueries({ queryKey: nodesKeys.lists() });
-            queryClient.setQueryData<MetricsSummaryResponse | undefined>(metricsKeys.summary(), (prev) => {
-              if (!prev) return undefined;
-              return {
-                ...prev,
-                nodes: prev.nodes.map((node) =>
-                  node.node_id === ev.node_id
-                    ? {
-                        ...node,
-                        name: ev.name,
-                        enabled: ev.enabled,
-                        xray_up: ev.xray_up,
-                        last_seen_at: ev.last_seen_at,
-                      }
-                    : node,
-                ),
-              };
-            });
+            queryClient.setQueryData<Schemas['MetricsSummaryResponse'] | undefined>(
+              metricsKeys.summary(),
+              (prev) => {
+                if (!prev) return undefined;
+                return {
+                  ...prev,
+                  nodes: prev.nodes.map((node) =>
+                    node.node_id === ev.node_id
+                      ? {
+                          ...node,
+                          name: ev.name,
+                          enabled: ev.enabled,
+                          xray_up: ev.xray_up,
+                          last_seen_at: ev.last_seen_at,
+                        }
+                      : node,
+                  ),
+                };
+              },
+            );
           } else if (eventType === 'alert_transition') {
-            const ev = payload as SSEAlertTransitionEvent;
+            const ev = payload as Schemas['SSEAlertTransitionEvent'];
             void queryClient.invalidateQueries({ queryKey: alertsKeys.eventsAll() });
-            queryClient.setQueryData<MetricsSummaryResponse | undefined>(metricsKeys.summary(), (prev) =>
-              prev ? { ...prev, active_alerts_count: ev.active_alerts_count } : undefined,
+            queryClient.setQueryData<Schemas['MetricsSummaryResponse'] | undefined>(
+              metricsKeys.summary(),
+              (prev) => (prev ? { ...prev, active_alerts_count: ev.active_alerts_count } : undefined),
             );
           } else if (eventType === 'mirrors.updated') {
             void queryClient.invalidateQueries({ queryKey: mirrorsKeys.all() });
             void queryClient.invalidateQueries({ queryKey: subscriptionsKeys.all() });
           } else if (eventType === 'node_tls_certs.updated') {
-            const ev = payload as Partial<SSENodeTLSCertsUpdatedEvent> | null | undefined;
+            const ev = payload as Partial<Schemas['SSENodeTLSCertsUpdatedEvent']> | null | undefined;
             if (typeof ev?.node_id === 'number' && Number.isInteger(ev.node_id) && ev.node_id > 0) {
               void queryClient.invalidateQueries({ queryKey: nodesKeys.tlsCerts(ev.node_id) });
             } else {

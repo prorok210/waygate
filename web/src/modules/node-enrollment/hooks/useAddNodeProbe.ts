@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { AnyFormApi } from '@tanstack/react-form';
 import { ApiError } from '@/api/client';
-import type { AgentProbeResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { nodesApi } from '@/modules/nodes';
 import type { AddNodeFormValues } from '../model/addNode.schema';
@@ -13,7 +13,7 @@ export type ProbeAutoFilledField = 'publicIpv4' | 'publicIpv6' | 'wgIp';
 export function useAddNodeProbe(params: { form: AnyFormApi }) {
   const { form } = params;
   const { t } = useI18n();
-  const [probeResult, setProbeResult] = useState<AgentProbeResponse | null>(null);
+  const [probeResult, setProbeResult] = useState<Schemas['AgentProbeResponse'] | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
   const [autoFilledFields, setAutoFilledFields] = useState<ProbeAutoFilledField[]>([]);
   const [preservedUserFields, setPreservedUserFields] = useState(false);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { InstallNodeCoreRequest, MirrorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import {
   ConfirmDialog,
@@ -45,7 +45,7 @@ export function NodeDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [installCoreTarget, setInstallCoreTarget] = useState<'xray' | 'singbox' | null>(null);
   const [mirrorDrawerOpen, setMirrorDrawerOpen] = useState(false);
-  const [editingMirror, setEditingMirror] = useState<MirrorDTO | null>(null);
+  const [editingMirror, setEditingMirror] = useState<Schemas['MirrorDTO'] | null>(null);
 
   const coreInstall = useNodeCoreInstall(state.validNodeId, Boolean(state.detailQuery.data));
   const hostInfo = useNodeHostDiagnostics(state.validNodeId ?? 0, Boolean(state.detailQuery.data));
@@ -149,7 +149,7 @@ export function NodeDetailPage() {
     setInstallCoreTarget(target);
   };
 
-  const handleSubmitCoreInstall = async (request: InstallNodeCoreRequest) => {
+  const handleSubmitCoreInstall = async (request: Schemas['InstallNodeCoreRequest']) => {
     try {
       await coreInstall.startInstall(request);
       setInstallCoreTarget(null);

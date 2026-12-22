@@ -1,12 +1,12 @@
 import { HttpResponse, http } from 'msw';
 import { expect, screen, within } from 'storybook/test';
 import preview from '../../.storybook/preview';
-import type { SubscriptionDTO, UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_SUBSCRIPTIONS, MOCK_USERS, STORY_NOW } from '@/app/mocks/fixtures';
 import { handlers } from '@/app/mocks/handlers';
 import { UsersPage } from './UsersPage';
 
-const LONG_USERS: UserDTO[] = [
+const LONG_USERS: Schemas['UserDTO'][] = [
   {
     ...MOCK_USERS[0]!,
     id: 11,
@@ -20,7 +20,7 @@ const LONG_USERS: UserDTO[] = [
   ...MOCK_USERS,
 ];
 
-const LONG_SUBS: SubscriptionDTO[] = [
+const LONG_SUBS: Schemas['SubscriptionDTO'][] = [
   {
     ...MOCK_SUBSCRIPTIONS[0]!,
     id: 201,

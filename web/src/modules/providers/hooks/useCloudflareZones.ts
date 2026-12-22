@@ -1,12 +1,12 @@
 import { useCallback, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { providersApi, providersKeys } from '../api/providers.queries';
 import { buildListProviderZonesPayload } from '../model/provider.schema';
 import { formatProviderApiError } from './useProviderMutations';
 
 export interface CloudflareZonesState {
-  zones: readonly ProviderZoneDTO[];
+  zones: readonly Schemas['ProviderZoneDTO'][];
   isLoading: boolean;
   error: string | null;
   loaded: boolean;
@@ -16,7 +16,7 @@ export interface CloudflareZonesState {
 
 interface ManualZonesResult {
   key: string;
-  zones: ProviderZoneDTO[];
+  zones: Schemas['ProviderZoneDTO'][];
   error: string | null;
 }
 

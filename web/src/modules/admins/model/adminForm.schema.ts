@@ -1,5 +1,5 @@
 import { z } from 'zod/mini';
-import type { AdminRole, CreateAdminRequest, ResetAdminPasswordRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { isValidTotpCode, validateAdminPassword, validateAdminUsername } from './adminUtils';
 
 export type AdminFormErrorCode =
@@ -15,7 +15,7 @@ export type AdminFormErrorCode =
 
 export interface CreateAdminFormValues {
   username: string;
-  role: AdminRole;
+  role: Schemas['AdminRole'];
   password: string;
   confirmPassword: string;
 }
@@ -83,7 +83,7 @@ export const createAdminFormSchema = z
     }),
   );
 
-export function buildCreateAdminPayload(values: CreateAdminFormValues): CreateAdminRequest {
+export function buildCreateAdminPayload(values: CreateAdminFormValues): Schemas['CreateAdminRequest'] {
   return {
     username: values.username.trim(),
     password: values.password,
@@ -154,7 +154,7 @@ export function createStepUpResetFormSchema(requiresTotp: boolean) {
 export function buildResetPasswordPayload(
   values: StepUpResetFormValues,
   requiresTotp: boolean,
-): ResetAdminPasswordRequest {
+): Schemas['ResetAdminPasswordRequest'] {
   return {
     new_password: values.newPassword,
     current_password: values.currentPassword,

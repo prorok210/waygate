@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { MirrorPreflightResult, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { type MirrorRecordDTO, mirrorsApi, mirrorsKeys } from '../api/mirrors.queries';
@@ -11,9 +11,7 @@ import {
   buildMirrorSavePayloads,
 } from '../model/mirrorFormState';
 import {
-  type BoundMirrorZoneDTO,
   DEFAULT_MIRROR_SETTINGS,
-  type MirrorSettingsDTO,
   getDefaultBoundZone,
   matchDomainToBoundZone,
   resolveEffectiveDefaultTlsMode,
@@ -42,8 +40,8 @@ export function useMirrorForm({
 }: {
   editingMirror: MirrorRecordDTO | null;
   defaultNodeId?: number;
-  reverseNodes: readonly NodeDTO[];
-  mirrorSettings?: MirrorSettingsDTO;
+  reverseNodes: readonly Schemas['NodeDTO'][];
+  mirrorSettings?: Schemas['MirrorSettingsDTO'];
   existingMirrors?: readonly MirrorRecordDTO[];
   txtSupportByProviderId?: ReadonlyMap<string, boolean>;
   onSaved: (mirror: MirrorRecordDTO) => void;
@@ -72,7 +70,7 @@ export function useMirrorForm({
   const [listenModeTouched, setListenModeTouched] = useState<boolean>(isEdit);
   const [fieldErrors, setFieldErrors] = useState<MirrorFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [preflightResult, setPreflightResult] = useState<MirrorPreflightResult | null>(null);
+  const [preflightResult, setPreflightResult] = useState<Schemas['MirrorPreflightResult'] | null>(null);
   const [preflightError, setPreflightError] = useState<string | null>(null);
 
   const queryClient = useQueryClient();
@@ -117,7 +115,7 @@ export function useMirrorForm({
     setPreflightError(null);
   };
 
-  const applyBoundZone = (zone: BoundMirrorZoneDTO, subOverride?: string) => {
+  const applyBoundZone = (zone: Schemas['BoundMirrorZoneDTO'], subOverride?: string) => {
     resetPreflight();
     setValues((prev) => {
       const sub =

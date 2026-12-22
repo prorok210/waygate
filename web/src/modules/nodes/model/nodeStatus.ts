@@ -1,4 +1,4 @@
-import type { ChainDTO, NodeDTO, NodeMTLSCertStatus } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export type NodeStatusTone = 'ok' | 'warn' | 'crit' | 'info' | 'violet' | 'teal' | 'orchid' | 'muted';
 
@@ -50,7 +50,9 @@ const OFFLINE_ERROR_FRAGMENTS = [
   'eof',
 ] as const;
 
-export function isNodeCoreConfigured(node: Pick<NodeDTO, 'core_type' | 'core_configured'>): boolean {
+export function isNodeCoreConfigured(
+  node: Pick<Schemas['NodeDTO'], 'core_type' | 'core_configured'>,
+): boolean {
   if (node.core_configured === false) return false;
   const raw = (node.core_type ?? '').trim().toLowerCase();
   return raw !== 'none';
@@ -58,7 +60,7 @@ export function isNodeCoreConfigured(node: Pick<NodeDTO, 'core_type' | 'core_con
 
 export function resolveActiveCoreVersion(
   node: Pick<
-    NodeDTO,
+    Schemas['NodeDTO'],
     'core_type' | 'core_configured' | 'installed_cores' | 'last_core_version' | 'last_xray_version'
   >,
   lastXrayVersion?: string,
@@ -79,11 +81,11 @@ export function resolveActiveCoreVersion(
   return `v${raw.replace(/^v/i, '')}`;
 }
 
-export function isReverseTunnelNode(node: Pick<NodeDTO, 'connection_mode'>): boolean {
+export function isReverseTunnelNode(node: Pick<Schemas['NodeDTO'], 'connection_mode'>): boolean {
   return (node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse';
 }
 
-export function getNodeAgentLinkStatus(node: NodeDTO): NodeAgentLinkStatus {
+export function getNodeAgentLinkStatus(node: Schemas['NodeDTO']): NodeAgentLinkStatus {
   if (isReverseTunnelNode(node)) {
     if (node.tunnel?.connected) {
       return 'online';
@@ -106,7 +108,7 @@ export function getNodeAgentLinkStatus(node: NodeDTO): NodeAgentLinkStatus {
   return 'online';
 }
 
-export function getNodeAgentStatus(node: NodeDTO): NodeAgentStatusDisplay {
+export function getNodeAgentStatus(node: Schemas['NodeDTO']): NodeAgentStatusDisplay {
   if (!node.enabled) {
     return { status: 'disabled', tone: 'muted', label: 'Disabled' };
   }
@@ -120,7 +122,10 @@ export function getNodeAgentStatus(node: NodeDTO): NodeAgentStatusDisplay {
   return { status: 'offline', tone: 'crit', label: 'Offline' };
 }
 
-export function getNodeCoreStatus(node: NodeDTO, coreRunningOverride?: boolean): NodeCoreStatusDisplay {
+export function getNodeCoreStatus(
+  node: Schemas['NodeDTO'],
+  coreRunningOverride?: boolean,
+): NodeCoreStatusDisplay {
   if (!isNodeCoreConfigured(node)) {
     return { coreType: 'none', configured: false, running: false, kind: 'none', tone: 'muted' };
   }
@@ -171,7 +176,7 @@ export function getNodeCoreStatus(node: NodeDTO, coreRunningOverride?: boolean):
   };
 }
 
-export function getNodeHealthDisplay(node: NodeDTO, xrayUp?: boolean): NodeHealthDisplay {
+export function getNodeHealthDisplay(node: Schemas['NodeDTO'], xrayUp?: boolean): NodeHealthDisplay {
   if (!node.enabled) {
     return { status: 'disabled', tone: 'muted', label: 'Disabled' };
   }
@@ -198,7 +203,7 @@ export function getNodeHealthDisplay(node: NodeDTO, xrayUp?: boolean): NodeHealt
   return { status: 'up', tone: 'ok', label: 'Up' };
 }
 
-export function nodeNeedsAttention(node: NodeDTO): boolean {
+export function nodeNeedsAttention(node: Schemas['NodeDTO']): boolean {
   if (!node.enabled) return false;
   if (isReverseTunnelNode(node) && !node.tunnel?.connected && node.last_seen_at !== null) {
     return true;
@@ -206,7 +211,7 @@ export function nodeNeedsAttention(node: NodeDTO): boolean {
   return Boolean((node.last_error ?? '').trim());
 }
 
-export function getNodeAttentionMessage(node: NodeDTO, tunnelDisconnectedLabel: string): string {
+export function getNodeAttentionMessage(node: Schemas['NodeDTO'], tunnelDisconnectedLabel: string): string {
   const trimmed = (node.last_error ?? '').trim();
   if (trimmed) return trimmed;
   if (isReverseTunnelNode(node) && !node.tunnel?.connected) {
@@ -219,10 +224,13 @@ export interface MTLSCertBadgeSpec {
   tone: NodeStatusTone;
   label: string;
   daysLeft?: number;
-  status: NodeMTLSCertStatus;
+  status: Schemas['NodeMTLSCertStatus'];
 }
 
-export function getMTLSCertBadgeSpec(status: NodeMTLSCertStatus, daysLeft?: number): MTLSCertBadgeSpec {
+export function getMTLSCertBadgeSpec(
+  status: Schemas['NodeMTLSCertStatus'],
+  daysLeft?: number,
+): MTLSCertBadgeSpec {
   const safeDays = daysLeft !== undefined ? Math.max(0, Math.floor(daysLeft)) : undefined;
   switch (status) {
     case 'valid':
@@ -253,7 +261,7 @@ export interface NodeBlockingChainRef {
 }
 
 export function findBlockingChainsForNode(
-  chains: readonly ChainDTO[],
+  chains: readonly Schemas['ChainDTO'][],
   nodeId: number,
   labels: { enabled: string; disabled: string } = { enabled: 'Enabled', disabled: 'Disabled' },
 ): NodeBlockingChainRef[] {
@@ -280,7 +288,7 @@ export interface NodeCoreMetaLabels {
 }
 
 export function buildNodeCoreMetaParts(
-  node: NodeDTO,
+  node: Schemas['NodeDTO'],
   coreType: string,
   labels: NodeCoreMetaLabels,
 ): string[] {
@@ -309,7 +317,7 @@ export function buildNodeCoreMetaParts(
   return parts;
 }
 
-export function formatInstalledCoresSummary(node: NodeDTO): string {
+export function formatInstalledCoresSummary(node: Schemas['NodeDTO']): string {
   return (node.installed_cores ?? [])
     .filter((core) => core.available)
     .map((core) => {

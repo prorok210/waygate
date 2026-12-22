@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ProviderFieldDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Chevron } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -9,7 +9,7 @@ import { CloudflareZoneField } from './CloudflareZoneField';
 import { ProviderFieldInput } from './ProviderFieldInput';
 
 export interface ProviderFieldsSectionProps {
-  fields: readonly ProviderFieldDTO[];
+  fields: readonly Schemas['ProviderFieldDTO'][];
   providerKind?: string;
   idPrefix: string;
   values: Record<string, string>;
@@ -51,7 +51,7 @@ export function ProviderFieldsSection({
   const hasAdvancedError = advancedFields.some((f) => Boolean(errors?.[f.key]));
   const isAdvancedExpanded = advancedOpen || hasAdvancedError;
 
-  const renderField = (field: ProviderFieldDTO) => {
+  const renderField = (field: Schemas['ProviderFieldDTO']) => {
     if (providerKind?.toLowerCase() === 'cloudflare' && field.key === 'zone_id' && cloudflareZones) {
       return (
         <CloudflareZoneField

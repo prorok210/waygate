@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import type { ToastInput } from '@/common/ui';
 import { loadLocaleNamespaces, useI18n, usePlural, useStatusLabel } from '@/i18n';
@@ -19,21 +19,21 @@ export interface UseShellLiveDataOptions {
   hasFiringAlertsOverride: boolean;
   hasActiveMutesOverride?: boolean;
   hasCommandEntitiesOverride: boolean;
-  firingAlertsOverride?: AlertEventDTO[];
-  activeMutesOverride?: AlertMuteDTO[];
+  firingAlertsOverride?: Schemas['AlertEventDTO'][];
+  activeMutesOverride?: Schemas['AlertMuteDTO'][];
   onToast?: (input: ToastInput) => void;
 }
 
 export interface ShellLiveDataResult {
-  firingAlerts: AlertEventDTO[];
-  activeMutes: AlertMuteDTO[];
+  firingAlerts: Schemas['AlertEventDTO'][];
+  activeMutes: Schemas['AlertMuteDTO'][];
   commandEntities: CommandPaletteEntity[];
   commandPaletteLoading: boolean;
   mutingAlertIds: ReadonlySet<number>;
   mutedAlertIds: ReadonlySet<number>;
   muteError: string | null;
   dismissMuteError: () => void;
-  muteAlert1h: (alertEvent: AlertEventDTO) => void;
+  muteAlert1h: (alertEvent: Schemas['AlertEventDTO']) => void;
 }
 
 export function useShellLiveData({
@@ -54,7 +54,7 @@ export function useShellLiveData({
   const [muteError, setMuteError] = useState<string | null>(null);
   const lastSyncedSummaryAtRef = useRef<number>(0);
 
-  const pruneMutedAlertIds = useCallback((items: ReadonlyArray<AlertEventDTO>) => {
+  const pruneMutedAlertIds = useCallback((items: ReadonlyArray<Schemas['AlertEventDTO']>) => {
     const activeIds = new Set(items.map((ev) => ev.id));
     setMutedAlertIds((prev) => {
       if (prev.size === 0) return prev;
@@ -101,7 +101,7 @@ export function useShellLiveData({
       if (key[0] !== 'alerts' || key[1] !== 'events') return;
       const params = key[2] as { state?: string; limit?: number } | undefined;
       if (params?.state !== 'firing' || params?.limit !== 50) return;
-      const data = event.query.state.data as { items?: AlertEventDTO[] } | undefined;
+      const data = event.query.state.data as { items?: Schemas['AlertEventDTO'][] } | undefined;
       if (data?.items) {
         pruneMutedAlertIds(data.items);
       }
@@ -302,7 +302,7 @@ export function useShellLiveData({
   ]);
 
   const muteMutation = useMutation({
-    mutationFn: async (ev: AlertEventDTO) => {
+    mutationFn: async (ev: Schemas['AlertEventDTO']) => {
       return alertsApi.createMute({
         ...(ev.rule_id !== null ? { rule_id: ev.rule_id } : {}),
         ...(ev.node_id !== null ? { node_id: ev.node_id } : {}),
@@ -361,7 +361,7 @@ export function useShellLiveData({
   });
 
   const muteAlert1h = useCallback(
-    (ev: AlertEventDTO) => {
+    (ev: Schemas['AlertEventDTO']) => {
       if (ev.rule_id === null && ev.node_id === null) return;
       if (mutingAlertIds.has(ev.id) || mutedAlertIds.has(ev.id)) return;
       muteMutation.mutate(ev);

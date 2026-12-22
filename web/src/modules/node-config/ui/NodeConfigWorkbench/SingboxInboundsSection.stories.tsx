@@ -4,10 +4,10 @@ import preview from '../../../../../.storybook/preview';
 import { MOCK_PROVIDERS } from '@/app/mocks/fixtures';
 import { MOCK_CLOUDFLARE_ZONES } from '@/app/mocks/fixturesProviders';
 import { MOCK_SINGBOX_NODE } from '@/app/mocks/fixturesSingboxNode';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { SingboxInboundsSection } from './SingboxInboundsSection';
 
-const baseSingboxNode: NodeDTO = {
+const baseSingboxNode: Schemas['NodeDTO'] = {
   ...MOCK_SINGBOX_NODE,
   public_domain: 'sb.example.com',
   dns_provider_id: 2,
@@ -59,7 +59,7 @@ function StatefulSingboxInbounds({
   node = baseSingboxNode,
 }: {
   initialConfig: Record<string, unknown>;
-  node?: NodeDTO;
+  node?: Schemas['NodeDTO'];
 }) {
   const [cfg, setCfg] = useState(initialConfig);
   return (

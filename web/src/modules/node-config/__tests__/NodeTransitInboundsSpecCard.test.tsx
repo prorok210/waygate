@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { renderWithProviders } from '@/test/testUtils';
 import { NodeTransitInboundsSpecCard } from '../ui/NodeTransitInboundsSpecCard';
 
-const NODE: NodeDTO = {
+const NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 351,
   name: 'xray-exit-unit',
@@ -23,7 +23,7 @@ describe('NodeTransitInboundsSpecCard', () => {
   });
 
   it('renders named transit inbounds with port, transport, security, disabled badge, and bound chain count', () => {
-    const chains: ChainDTO[] = [
+    const chains: Schemas['ChainDTO'][] = [
       {
         ...MOCK_CHAINS[0]!,
         id: 951,

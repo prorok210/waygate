@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { ChainDTO, GatewayDTO, UpstreamProtocol } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useProbePreferences } from '@/common/hooks/useProbePreferences';
 import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
@@ -16,7 +16,7 @@ import {
 import { nodesQueries } from '@/modules/nodes';
 
 function findBlockingChainsForGateway(
-  chains: ChainDTO[],
+  chains: Schemas['ChainDTO'][],
   gatewayId: number,
   enabledLabel: string,
   disabledLabel: string,
@@ -39,11 +39,11 @@ export function GatewaysPage() {
   const { t } = useI18n();
   const { toast } = useToast();
 
-  const [protocolFilter, setProtocolFilter] = useState<'all' | UpstreamProtocol>('all');
+  const [protocolFilter, setProtocolFilter] = useState<'all' | Schemas['UpstreamProtocol']>('all');
   const [search, setSearch] = useState('');
   const [formOpen, setFormOpen] = useState(false);
-  const [editingGateway, setEditingGateway] = useState<GatewayDTO | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<GatewayDTO | null>(null);
+  const [editingGateway, setEditingGateway] = useState<Schemas['GatewayDTO'] | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Schemas['GatewayDTO'] | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
     title: string;
     description: string;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { Button, Mirror, PauseIcon, Pill, PlayIcon, Plus, Probe, StatusBadge, Trash } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -12,7 +12,7 @@ import { MirrorDeleteDialog } from './MirrorDeleteDialog';
 import { MirrorStatusBadge } from './MirrorStatusBadge';
 
 export interface NodeMirrorsCardProps {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   onAddMirror: () => void;
   onEditMirror: (mirror: MirrorRecordDTO) => void;
 }

@@ -1,4 +1,4 @@
-import type { GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import {
   Button,
@@ -20,8 +20,8 @@ import { IngressProtocolBadge } from './IngressProtocolBadge';
 export interface GatewayFormDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  editingGateway: GatewayDTO | null;
-  enabledNodes?: readonly NodeDTO[];
+  editingGateway: Schemas['GatewayDTO'] | null;
+  enabledNodes?: readonly Schemas['NodeDTO'][];
   nodesReady?: boolean;
   probeNodeLabel?: string;
 }

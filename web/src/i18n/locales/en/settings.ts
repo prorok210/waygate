@@ -3,12 +3,13 @@ export const settingsEn = {
   breadcrumbSettings: 'Settings',
   title: 'System Settings',
   subtitle:
-    'Control plane configuration, client templates, landing page, Telegram notifications, and system status.',
+    'Control plane configuration, client templates, landing page, DNS providers, Telegram notifications, and system status.',
   tabsAria: 'System settings sections',
   tabs: {
     general: 'General & Routing',
     core: 'Core & Templates',
     subPage: 'Subscription Page',
+    dns: 'DNS',
     telegram: 'Telegram Bot',
     system: 'System',
   },
@@ -101,6 +102,10 @@ export const settingsEn = {
     xPaddingPlaceholder: '100-1000…',
     templateSourceLabel: '{{title}} Source',
     templateBudget: '{{used}} / 256.0 KiB',
+    expertOverrideTitle: 'Expert Override',
+    expertOverrideDescription:
+      'Optional Go template overrides for Clash, sing-box, and Xray client subscriptions. Leave blank to use built-in templates.',
+    expertOverrideCustomized: 'Customized',
     clashTitle: 'Clash YAML Template',
     clashDescription: 'Optional Go template override for Clash subscriptions (max 256 KiB).',
     clashPlaceholder: 'Leave blank to use the built-in Clash template…',

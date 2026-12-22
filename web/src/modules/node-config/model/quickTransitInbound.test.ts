@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { buildQuickCompatibleTransitInbound } from './quickTransitInbound';
 import { MAX_TRANSIT_INBOUNDS } from './transitInboundsModel';
 
-const XRAY_REALITY_NODE: NodeDTO = {
+const XRAY_REALITY_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 301,
   name: 'xray-exit-reality',

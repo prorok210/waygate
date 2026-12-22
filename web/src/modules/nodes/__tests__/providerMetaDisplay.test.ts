@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderCapabilitiesDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { type TranslateFn, translate } from '@/i18n';
 import { humanizeMetaKey, resolveMetaFieldLabel, resolveProviderMetaDisplayItems } from '../index';
 
-const DNS_CAPABILITIES: ProviderCapabilitiesDTO = {
+const DNS_CAPABILITIES: Schemas['ProviderCapabilitiesDTO'] = {
   can_manage_dns: true,
   can_manage_txt: true,
 };
 
-const CLOUDFLARE_DESCRIPTOR: ProviderDescriptorDTO = {
+const CLOUDFLARE_DESCRIPTOR: Schemas['ProviderDescriptorDTO'] = {
   kind: 'cloudflare',
   display_name: 'Cloudflare',
   description: 'DNS provider',
@@ -23,7 +23,7 @@ const CLOUDFLARE_DESCRIPTOR: ProviderDescriptorDTO = {
   ],
 };
 
-const CUSTOM_DNS_DESCRIPTOR: ProviderDescriptorDTO = {
+const CUSTOM_DNS_DESCRIPTOR: Schemas['ProviderDescriptorDTO'] = {
   kind: 'custom_dns',
   display_name: 'Custom DNS',
   description: 'Custom DNS descriptor',
@@ -36,7 +36,7 @@ const CUSTOM_DNS_DESCRIPTOR: ProviderDescriptorDTO = {
   ],
 };
 
-const SAMPLE_ZONES: ProviderZoneDTO[] = [
+const SAMPLE_ZONES: Schemas['ProviderZoneDTO'][] = [
   { id: 'zone-example-001', name: 'example.com', status: 'active' },
   { id: 'zone-example-002', name: 'edge.example.org', status: 'active' },
 ];

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import type { ChainDraft } from '../model/chainDraft';
 import { resolveChainEntryPort, resolveHopDisplayPort } from '../model/chainEntryPort';
 import { resolveNodeClientInbound } from '../model/clientInboundValidation';
 import { analyzeChainDraft } from '../model/graphValidation';
 
-const multiNode: NodeDTO = {
+const multiNode: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 1,
   name: 'core-de-02',
@@ -85,7 +85,7 @@ const multiNode: NodeDTO = {
   ],
 };
 
-const haNode: NodeDTO = {
+const haNode: Schemas['NodeDTO'] = {
   ...MOCK_NODES[1]!,
   id: 2,
   name: 'edge-eu-01',
@@ -93,7 +93,7 @@ const haNode: NodeDTO = {
   core_config: { default_listen_port: 443, sni_routing_mode: 'auto', send_proxy_v2: false },
 };
 
-const nodesById = new Map<number, NodeDTO>([
+const nodesById = new Map<number, Schemas['NodeDTO']>([
   [multiNode.id, multiNode],
   [haNode.id, haNode],
 ]);
@@ -212,7 +212,7 @@ describe('clientInboundValidation & port resolution', () => {
   });
 
   it('allows HAProxy multi-SNI routing to two distinct inbounds on the same Xray node and blocks direct+non-wg0 coexistence', () => {
-    const existingPrimaryViaHa: ChainDTO = {
+    const existingPrimaryViaHa: Schemas['ChainDTO'] = {
       id: 50,
       name: 'ha-primary',
       label: '',
@@ -285,7 +285,7 @@ describe('clientInboundValidation & port resolution', () => {
     );
     expect(secondNamedViaHa.valid).toBe(true);
 
-    const existingDirectNamed: ChainDTO = {
+    const existingDirectNamed: Schemas['ChainDTO'] = {
       id: 51,
       name: 'direct-vision',
       label: '',
@@ -348,7 +348,7 @@ describe('clientInboundValidation & port resolution', () => {
   });
 });
 
-const singboxMulti: NodeDTO = {
+const singboxMulti: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   id: 30,
   name: 'sb-edge-01',
@@ -509,7 +509,7 @@ describe('sing-box clientInboundValidation', () => {
     expect(udpErr?.message).toContain('hysteria2');
     expect(udpErr?.message).not.toContain('security_mode');
 
-    const sbPrimaryUdp: NodeDTO = {
+    const sbPrimaryUdp: Schemas['NodeDTO'] = {
       ...singboxMulti,
       id: 31,
       name: 'sb-udp-primary',
@@ -531,7 +531,7 @@ describe('sing-box clientInboundValidation', () => {
   });
 
   it('flags HAProxy send_proxy_v2 mismatches on sing-box TCP inbounds and mentions both cores on HAProxy-only named inbound', () => {
-    const haProxyV2: NodeDTO = {
+    const haProxyV2: Schemas['NodeDTO'] = {
       ...haNode,
       id: 32,
       name: 'edge-proxy-v2',

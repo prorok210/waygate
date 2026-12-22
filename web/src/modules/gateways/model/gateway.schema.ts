@@ -1,5 +1,5 @@
 import { z } from 'zod/mini';
-import type { CreateGatewayRequest, GatewayDTO, PatchGatewayRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export type GatewayFormErrorCode = 'errRawRequired' | 'errEditRequired';
 
@@ -8,7 +8,9 @@ export interface GatewayFormValues {
   rawConfig: string;
 }
 
-export function createGatewayFormDefaultValues(editingGateway: GatewayDTO | null): GatewayFormValues {
+export function createGatewayFormDefaultValues(
+  editingGateway: Schemas['GatewayDTO'] | null,
+): GatewayFormValues {
   return {
     name: editingGateway?.name ?? '',
     rawConfig: '',
@@ -45,14 +47,14 @@ export function createGatewayFormSchema(isEdit: boolean) {
     );
 }
 
-export function buildCreateGatewayPayload(values: GatewayFormValues): CreateGatewayRequest {
+export function buildCreateGatewayPayload(values: GatewayFormValues): Schemas['CreateGatewayRequest'] {
   return {
     name: values.name.trim() || undefined,
     raw_config: values.rawConfig.trim(),
   };
 }
 
-export function buildPatchGatewayPayload(values: GatewayFormValues): PatchGatewayRequest {
+export function buildPatchGatewayPayload(values: GatewayFormValues): Schemas['PatchGatewayRequest'] {
   return {
     name: values.name.trim() || undefined,
     raw_config: values.rawConfig.trim() || undefined,

@@ -1,37 +1,6 @@
 import crypto from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
-import type {
-  AdminListResponse,
-  AlertMuteDTO,
-  AlertMuteListResponse,
-  AlertRuleDTO,
-  AlertRuleListResponse,
-  ChainDTO,
-  ChainHopInput,
-  ChainListResponse,
-  CreateAlertMuteRequest,
-  CreateAlertRuleRequest,
-  CreateChainRequest,
-  CreateGatewayRequest,
-  CreateNodeRequest,
-  CreateProviderRequest,
-  CreateSubscriptionRequest,
-  CreateUserRequest,
-  GatewayDTO,
-  GatewayListResponse,
-  GeneralSettingsDTO,
-  LoginResponse,
-  MeResponse,
-  NodeDTO,
-  NodeListResponse,
-  ProviderDTO,
-  ProviderListResponse,
-  SubscriptionDTO,
-  SubscriptionListResponse,
-  UpstreamProtocol,
-  UserDTO,
-  UserListResponse,
-} from '../../src/api/types';
+import type { Schemas } from '../../src/api/types';
 import type { MockAgentHandle } from './mock-agent';
 import {
   buildCreateAlertMutePayload,
@@ -335,7 +304,7 @@ export class ApiTestClient {
       }
 
       if (res.status === 403 && code === 'csrf_failed' && !isRetry && !PUBLIC_AUTH_PATHS.has(normalized)) {
-        const me = await this.get<MeResponse>('/api/v1/auth/me');
+        const me = await this.get<Schemas['MeResponse']>('/api/v1/auth/me');
         if (me.csrf_token) {
           this.setCsrfToken(me.csrf_token);
           return this.request<T>(method, reqPath, body, true);
@@ -416,14 +385,14 @@ export async function loginViaAPI(
   password: string,
   totpSecret?: string,
   totpTimestampMs?: number,
-): Promise<LoginResponse> {
-  const res = await client.post<LoginResponse>('/api/v1/auth/login', { username, password });
+): Promise<Schemas['LoginResponse']> {
+  const res = await client.post<Schemas['LoginResponse']>('/api/v1/auth/login', { username, password });
   if (res.totp_required && res.challenge_token) {
     if (!totpSecret) {
       throw new Error('loginViaAPI encountered totp_required=true without a totpSecret');
     }
     const code = generateTotpCode(totpSecret, totpTimestampMs);
-    return client.post<LoginResponse>('/api/v1/auth/totp', {
+    return client.post<Schemas['LoginResponse']>('/api/v1/auth/totp', {
       challenge_token: res.challenge_token,
       code,
     });
@@ -467,55 +436,61 @@ export async function loginViaUI(
 }
 
 export interface ClusterBaselineSeed {
-  node: NodeDTO;
-  gateway: GatewayDTO;
-  chain: ChainDTO;
-  user: UserDTO;
-  subscription: SubscriptionDTO;
+  node: Schemas['NodeDTO'];
+  gateway: Schemas['GatewayDTO'];
+  chain: Schemas['ChainDTO'];
+  user: Schemas['UserDTO'];
+  subscription: Schemas['SubscriptionDTO'];
 }
 
 export const apiSeed = {
   async createNode(
     api: ApiTestClient,
     agentAddr: string,
-    overrides: Partial<CreateNodeRequest> = {},
-  ): Promise<NodeDTO> {
-    return api.post<NodeDTO>('/api/v1/nodes', buildCreateNodePayload(agentAddr, overrides));
+    overrides: Partial<Schemas['CreateNodeRequest']> = {},
+  ): Promise<Schemas['NodeDTO']> {
+    return api.post<Schemas['NodeDTO']>('/api/v1/nodes', buildCreateNodePayload(agentAddr, overrides));
   },
 
   async createGateway(
     api: ApiTestClient,
-    protocol: UpstreamProtocol = 'socks',
-    overrides: Partial<CreateGatewayRequest> & { host?: string } = {},
-  ): Promise<GatewayDTO> {
-    return api.post<GatewayDTO>('/api/v1/gateways', buildCreateGatewayPayload(protocol, overrides));
+    protocol: Schemas['UpstreamProtocol'] = 'socks',
+    overrides: Partial<Schemas['CreateGatewayRequest']> & { host?: string } = {},
+  ): Promise<Schemas['GatewayDTO']> {
+    return api.post<Schemas['GatewayDTO']>(
+      '/api/v1/gateways',
+      buildCreateGatewayPayload(protocol, overrides),
+    );
   },
 
   async createProvider(
     api: ApiTestClient,
-    overrides: Partial<CreateProviderRequest> = {},
-  ): Promise<ProviderDTO> {
-    return api.post<ProviderDTO>('/api/v1/providers', buildCreateProviderPayload(overrides));
+    overrides: Partial<Schemas['CreateProviderRequest']> = {},
+  ): Promise<Schemas['ProviderDTO']> {
+    return api.post<Schemas['ProviderDTO']>('/api/v1/providers', buildCreateProviderPayload(overrides));
   },
 
   async createChain(
     api: ApiTestClient,
-    hops: ChainHopInput[],
-    overrides: Partial<CreateChainRequest> = {},
-  ): Promise<ChainDTO> {
-    return api.post<ChainDTO>('/api/v1/chains', buildCreateChainPayload(hops, overrides));
+    hops: Schemas['ChainHopInput'][],
+    overrides: Partial<Schemas['CreateChainRequest']> = {},
+  ): Promise<Schemas['ChainDTO']> {
+    return api.post<Schemas['ChainDTO']>('/api/v1/chains', buildCreateChainPayload(hops, overrides));
   },
 
-  async createUser(api: ApiTestClient, overrides: Partial<CreateUserRequest> = {}): Promise<UserDTO> {
-    return api.post<UserDTO>('/api/v1/users', buildCreateUserPayload(overrides));
+  async createUser(
+    api: ApiTestClient,
+    overrides: Partial<Schemas['CreateUserRequest']> = {},
+  ): Promise<Schemas['UserDTO']> {
+    return api.post<Schemas['UserDTO']>('/api/v1/users', buildCreateUserPayload(overrides));
   },
 
   async createSubscription(
     api: ApiTestClient,
     userId: number,
-    overrides: Partial<CreateSubscriptionRequest> = {},
-  ): Promise<SubscriptionDTO> {
-    return api.post<SubscriptionDTO>(
+    overrides: Partial<Schemas['CreateSubscriptionRequest']> = {},
+  ): Promise<Schemas['SubscriptionDTO']> {
+    return api.post<Schemas['SubscriptionDTO']>(
       '/api/v1/subscriptions',
       buildCreateSubscriptionPayload(userId, overrides),
     );
@@ -523,29 +498,32 @@ export const apiSeed = {
 
   async createAlertRule(
     api: ApiTestClient,
-    overrides: Partial<CreateAlertRuleRequest> = {},
-  ): Promise<AlertRuleDTO> {
-    return api.post<AlertRuleDTO>('/api/v1/alerts/rules', buildCreateAlertRulePayload(overrides));
+    overrides: Partial<Schemas['CreateAlertRuleRequest']> = {},
+  ): Promise<Schemas['AlertRuleDTO']> {
+    return api.post<Schemas['AlertRuleDTO']>('/api/v1/alerts/rules', buildCreateAlertRulePayload(overrides));
   },
 
   async createAlertMute(
     api: ApiTestClient,
-    overrides: Partial<CreateAlertMuteRequest> = {},
-  ): Promise<AlertMuteDTO> {
+    overrides: Partial<Schemas['CreateAlertMuteRequest']> = {},
+  ): Promise<Schemas['AlertMuteDTO']> {
     let payloadOverrides: CreateAlertMuteOverrides;
     if (typeof overrides.rule_id === 'number') {
       payloadOverrides = { ...overrides, rule_id: overrides.rule_id };
     } else if (typeof overrides.node_id === 'number') {
       payloadOverrides = { ...overrides, node_id: overrides.node_id };
     } else {
-      const rules = await api.get<AlertRuleListResponse>('/api/v1/alerts/rules');
+      const rules = await api.get<Schemas['AlertRuleListResponse']>('/api/v1/alerts/rules');
       const firstRule = rules.items[0];
       if (!firstRule) {
         throw new Error('apiSeed.createAlertMute: no alert rules available to resolve rule_id');
       }
       payloadOverrides = { ...overrides, rule_id: firstRule.id };
     }
-    return api.post<AlertMuteDTO>('/api/v1/alerts/mutes', buildCreateAlertMutePayload(payloadOverrides));
+    return api.post<Schemas['AlertMuteDTO']>(
+      '/api/v1/alerts/mutes',
+      buildCreateAlertMutePayload(payloadOverrides),
+    );
   },
 
   async seedClusterBaseline(api: ApiTestClient, agentAddr: string): Promise<ClusterBaselineSeed> {
@@ -568,27 +546,27 @@ export async function resetTestState(
   mockAgent?: MockAgentHandle | MockAgentHandle[],
   adminPassword = 'E2eAdminPass!2026',
 ): Promise<void> {
-  const chains = await api.get<ChainListResponse>('/api/v1/chains');
+  const chains = await api.get<Schemas['ChainListResponse']>('/api/v1/chains');
   for (const chain of chains.items) {
     await api.delete(`/api/v1/chains/${chain.id}`);
   }
 
-  const subscriptions = await api.get<SubscriptionListResponse>('/api/v1/subscriptions');
+  const subscriptions = await api.get<Schemas['SubscriptionListResponse']>('/api/v1/subscriptions');
   for (const sub of subscriptions.items) {
     await api.delete(`/api/v1/subscriptions/${sub.id}`);
   }
 
-  const users = await api.get<UserListResponse>('/api/v1/users');
+  const users = await api.get<Schemas['UserListResponse']>('/api/v1/users');
   for (const user of users.items) {
     await api.delete(`/api/v1/users/${user.id}`);
   }
 
-  const mutes = await api.get<AlertMuteListResponse>('/api/v1/alerts/mutes');
+  const mutes = await api.get<Schemas['AlertMuteListResponse']>('/api/v1/alerts/mutes');
   for (const mute of mutes.items) {
     await api.delete(`/api/v1/alerts/mutes/${mute.id}`);
   }
 
-  const rules = await api.get<AlertRuleListResponse>('/api/v1/alerts/rules');
+  const rules = await api.get<Schemas['AlertRuleListResponse']>('/api/v1/alerts/rules');
   for (const rule of rules.items) {
     if (!rule.is_builtin) {
       await api.delete(`/api/v1/alerts/rules/${rule.id}`);
@@ -597,22 +575,22 @@ export async function resetTestState(
     }
   }
 
-  const nodes = await api.get<NodeListResponse>('/api/v1/nodes');
+  const nodes = await api.get<Schemas['NodeListResponse']>('/api/v1/nodes');
   for (const node of nodes.items) {
     await api.delete(`/api/v1/nodes/${node.id}`);
   }
 
-  const gateways = await api.get<GatewayListResponse>('/api/v1/gateways');
+  const gateways = await api.get<Schemas['GatewayListResponse']>('/api/v1/gateways');
   for (const gateway of gateways.items) {
     await api.delete(`/api/v1/gateways/${gateway.id}`);
   }
 
-  const providers = await api.get<ProviderListResponse>('/api/v1/providers');
+  const providers = await api.get<Schemas['ProviderListResponse']>('/api/v1/providers');
   for (const provider of providers.items) {
     await api.delete(`/api/v1/providers/${provider.id}`);
   }
 
-  const admins = await api.get<AdminListResponse>('/api/v1/admins').catch(() => ({ items: [] }));
+  const admins = await api.get<Schemas['AdminListResponse']>('/api/v1/admins').catch(() => ({ items: [] }));
   const extraAdmins = admins.items.filter((admin) => admin.username !== 'e2eadmin');
   if (extraAdmins.length > 0) {
     await stepUpViaAPI(api, adminPassword).catch(() => undefined);
@@ -630,7 +608,7 @@ export async function resetTestState(
 }
 
 export async function resetRuntimeSettings(api: ApiTestClient): Promise<void> {
-  const general = await api.get<GeneralSettingsDTO>('/api/v1/settings/general').catch(() => null);
+  const general = await api.get<Schemas['GeneralSettingsDTO']>('/api/v1/settings/general').catch(() => null);
   if (
     general &&
     (general.profile_title !== 'Waygate' ||

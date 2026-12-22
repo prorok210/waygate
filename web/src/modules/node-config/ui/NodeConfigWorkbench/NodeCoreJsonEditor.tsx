@@ -1,9 +1,9 @@
-import type { NodeConfigMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { ConfigCodeEditor } from './ConfigCodeEditor';
 
 export interface NodeCoreJsonEditorProps {
-  configMode: NodeConfigMode;
+  configMode: Schemas['NodeConfigMode'];
   configFormat: string;
   isJson: boolean;
   editorText: string;

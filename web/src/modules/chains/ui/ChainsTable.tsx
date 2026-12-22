@@ -1,4 +1,4 @@
-import type { ChainDTO, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -43,13 +43,13 @@ function DeleteChainIcon() {
 }
 
 export interface ChainsTableProps {
-  chains: ChainDTO[];
-  filteredChains: ChainDTO[];
-  nodesById: ReadonlyMap<number, NodeDTO>;
-  gatewaysById: ReadonlyMap<number, GatewayDTO>;
+  chains: Schemas['ChainDTO'][];
+  filteredChains: Schemas['ChainDTO'][];
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>;
+  gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>;
   subCountByChainId: ReadonlyMap<number, number>;
   subsError: boolean;
-  probeResultsByChainId: Readonly<Record<number, ChainProbeResultDTO>>;
+  probeResultsByChainId: Readonly<Record<number, Schemas['ChainProbeResultDTO']>>;
   probeErrorByChainId: Readonly<Record<number, ChainProbeError>>;
   probingChainIds: ReadonlySet<number>;
   statusFilter: ChainStatusFilter;
@@ -62,7 +62,7 @@ export interface ChainsTableProps {
   onCreate: () => void;
   onOpenChain: (chainId: number) => void;
   onProbeChain: (chainId: number) => void;
-  onDeleteChain: (chain: ChainDTO) => void;
+  onDeleteChain: (chain: Schemas['ChainDTO']) => void;
 }
 
 export function ChainsTable({
@@ -106,7 +106,7 @@ export function ChainsTable({
     onSearchQueryChange('');
   };
 
-  const columns: DataTableColumn<ChainDTO>[] = [
+  const columns: DataTableColumn<Schemas['ChainDTO']>[] = [
     {
       key: 'name',
       header: t('chains.colName'),
@@ -219,7 +219,7 @@ export function ChainsTable({
     },
   ];
 
-  const renderMobileCard = (chain: ChainDTO) => {
+  const renderMobileCard = (chain: Schemas['ChainDTO']) => {
     const hopCountLabel = formatHops(chain.hops.length);
     const isProbing = probingChainIds.has(chain.id);
 

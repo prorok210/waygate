@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import type { MetricPointDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   NodeCoreAvailabilityStrip,
   buildCoreAvailabilityBuckets,
@@ -9,7 +9,7 @@ import {
 } from '@/modules/nodes';
 import { renderWithProviders } from '@/test/nodeTestHelpers';
 
-function makePoint(ts: number, xrayUpRatio: number): MetricPointDTO {
+function makePoint(ts: number, xrayUpRatio: number): Schemas['MetricPointDTO'] {
   return {
     ts,
     cpu_pct: 20,

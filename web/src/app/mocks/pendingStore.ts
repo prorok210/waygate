@@ -1,4 +1,4 @@
-import type { ClusterApplyResponse, ClusterPendingChangesResponse, ClusterPendingNodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { getMockNode, listMockNodes } from './nodeStore';
 
 let pendingReasonByNodeId = new Map<
@@ -14,7 +14,7 @@ function isSupportedMockCore(rawCore: string | undefined): rawCore is 'xray' | '
 function buildPendingNode(
   nodeId: number,
   entry: { reason: 'not_applied' | 'config_changed'; last_error?: string },
-): ClusterPendingNodeDTO | null {
+): Schemas['ClusterPendingNodeDTO'] | null {
   const node = getMockNode(nodeId);
   if (!node || !node.enabled) return null;
   const rawCore = (node.core_type ?? '').trim().toLowerCase();
@@ -22,7 +22,7 @@ function buildPendingNode(
     return null;
   }
   const coreType = rawCore;
-  const restartMode: ClusterPendingNodeDTO['restart_mode'] =
+  const restartMode: Schemas['ClusterPendingNodeDTO']['restart_mode'] =
     coreType === 'haproxy' ? 'reload_graceful' : coreType === 'singbox' ? 'reload_disruptive' : 'restart';
   return {
     node_id: node.id,
@@ -75,8 +75,8 @@ export function isMockNodePending(nodeId: number): boolean {
   return pendingReasonByNodeId.has(nodeId);
 }
 
-export function getMockClusterPending(): ClusterPendingChangesResponse {
-  const nodes: ClusterPendingNodeDTO[] = [];
+export function getMockClusterPending(): Schemas['ClusterPendingChangesResponse'] {
+  const nodes: Schemas['ClusterPendingNodeDTO'][] = [];
   for (const [nodeId, entry] of pendingReasonByNodeId.entries()) {
     const built = buildPendingNode(nodeId, entry);
     if (built) nodes.push(built);
@@ -91,7 +91,8 @@ export function getMockClusterPending(): ClusterPendingChangesResponse {
 }
 
 export function applyMockClusterPending():
-  { ok: true; data: ClusterApplyResponse } | { ok: false; status: number; code: string; error: string } {
+  | { ok: true; data: Schemas['ClusterApplyResponse'] }
+  | { ok: false; status: number; code: string; error: string } {
   const current = getMockClusterPending();
   if (applyFailureMessage) {
     const first = current.nodes[0];

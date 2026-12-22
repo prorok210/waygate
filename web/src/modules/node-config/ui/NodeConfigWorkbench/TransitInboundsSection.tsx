@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { ChainDTO, NodeDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, InlineAlertBanner, Plus } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -24,9 +24,9 @@ import { TRANSIT_INBOUNDS_GRID_COLS_CLASS, TransitInboundRow } from './TransitIn
 
 export interface TransitInboundsSectionProps {
   coreKind: TransitInboundCoreKind;
-  node?: NodeDTO;
-  dnsZones?: readonly ProviderZoneDTO[];
-  chains?: readonly ChainDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
+  chains?: readonly Schemas['ChainDTO'][];
   coreConfig: Record<string, unknown>;
   savedCoreConfig?: Record<string, unknown>;
   onChangeConfig: (next: Record<string, unknown>) => void;

@@ -1,4 +1,4 @@
-import type { ChainDTO, SingboxInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, EditIcon, HoverPopover, NavChains, Pill, Trash, isInteractiveDescendant } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -9,15 +9,18 @@ export const SINGBOX_INBOUNDS_GRID_COLS_CLASS =
   'lg:grid-cols-[minmax(130px,1.15fr)_104px_106px_minmax(155px,1.45fr)_minmax(135px,1.15fr)_minmax(115px,0.9fr)_76px]';
 
 export interface SingboxInboundRowProps {
-  inbound: SingboxInboundConfig;
+  inbound: Schemas['SingboxInboundConfig'];
   isStaged: boolean;
   effectiveSni: string;
-  boundChains: readonly ChainDTO[];
+  boundChains: readonly Schemas['ChainDTO'][];
   onEdit: () => void;
   onDelete: () => void;
 }
 
-function buildSecurityFlags(ib: SingboxInboundConfig, t: ReturnType<typeof useI18n>['t']): string[] {
+function buildSecurityFlags(
+  ib: Schemas['SingboxInboundConfig'],
+  t: ReturnType<typeof useI18n>['t'],
+): string[] {
   const flags: string[] = [];
   const secMode = ib.protocol === 'vless' ? (ib.security_mode || 'reality').toLowerCase() : 'tls';
   if (secMode === 'tls' && ib.tls_cert_source === 'managed_acme') {

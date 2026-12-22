@@ -1,13 +1,13 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { renderWithProviders } from '@/test/testUtils';
 import { ChainInlineEdge, ChainInlineProbeBar } from '../ui/ChainInlineProbe';
 import { HopCapsule } from '../ui/HopCapsule';
 import { TransitPatchbay } from '../ui/TransitPatchbay';
 import { SAMPLE_GATEWAYS, SAMPLE_NODES } from './fixtures';
 
-const THREE_HOP_CHAIN: ChainDTO = {
+const THREE_HOP_CHAIN: Schemas['ChainDTO'] = {
   id: 1,
   name: 'eu-xhttp-relay',
   label: 'EU Relay',
@@ -60,7 +60,7 @@ const THREE_HOP_CHAIN: ChainDTO = {
   ],
 };
 
-const PASSING_PROBE: ChainProbeResultDTO = {
+const PASSING_PROBE: Schemas['ChainProbeResultDTO'] = {
   chain_id: 1,
   ok: true,
   hops: [
@@ -191,7 +191,7 @@ describe('TransitPatchbay & ChainInlineProbe', () => {
     expect(screen.getByTestId('patchbay-ping-pill-3')).toHaveAttribute('data-probe-state', 'probing');
     expect(container.querySelectorAll('.animate-transit-pulse').length).toBeGreaterThan(0);
 
-    const mixedProbe: ChainProbeResultDTO = {
+    const mixedProbe: Schemas['ChainProbeResultDTO'] = {
       chain_id: 1,
       ok: false,
       hops: [
@@ -339,7 +339,7 @@ describe('TransitPatchbay & ChainInlineProbe', () => {
       },
       SAMPLE_NODES[1]!,
     ];
-    const autoChain: ChainDTO = {
+    const autoChain: Schemas['ChainDTO'] = {
       ...THREE_HOP_CHAIN,
       entry_port: 0,
     };
@@ -383,7 +383,7 @@ describe('TransitPatchbay & ChainInlineProbe', () => {
   });
 
   it('omits port on unresolved downstream node hops instead of inheriting Hop 0 entry port', () => {
-    const chainWithMissingMiddleHop: ChainDTO = {
+    const chainWithMissingMiddleHop: Schemas['ChainDTO'] = {
       ...THREE_HOP_CHAIN,
       entry_port: 9443,
     };

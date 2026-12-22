@@ -1,24 +1,24 @@
-import type { AlertRuleDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { Button, DataTable, EmptyState, Lock, Pill, Plus, StatusBadge, StatusWarn } from '@/common/ui';
 import type { DataTableColumn, StatusVariant } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
 
 export interface AlertRulesTabProps {
-  rules: AlertRuleDTO[];
+  rules: Schemas['AlertRuleDTO'][];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
   togglingRuleId: number | null;
   clearingMuteRuleId: number | null;
   onCreateRule: () => void;
-  onEditRule: (rule: AlertRuleDTO) => void;
-  onToggleRule: (rule: AlertRuleDTO) => void;
-  onClearRuleMute: (rule: AlertRuleDTO) => void;
-  onDeleteRule: (rule: AlertRuleDTO) => void;
+  onEditRule: (rule: Schemas['AlertRuleDTO']) => void;
+  onToggleRule: (rule: Schemas['AlertRuleDTO']) => void;
+  onClearRuleMute: (rule: Schemas['AlertRuleDTO']) => void;
+  onDeleteRule: (rule: Schemas['AlertRuleDTO']) => void;
 }
 
-function severityVariant(severity: AlertRuleDTO['severity']): StatusVariant {
+function severityVariant(severity: Schemas['AlertRuleDTO']['severity']): StatusVariant {
   return severity;
 }
 
@@ -39,7 +39,7 @@ export function AlertRulesTab({
   const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
 
-  const columns: DataTableColumn<AlertRuleDTO>[] = [
+  const columns: DataTableColumn<Schemas['AlertRuleDTO']>[] = [
     {
       key: 'name',
       header: t('alerts.rules.colRule'),

@@ -1,23 +1,17 @@
-import type {
-  HealthResponse,
-  MeResponse,
-  NodeDTO,
-  SessionInfoDTO,
-  SystemDatabaseResponse,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export const STORY_NOW = '2026-12-02T15:00:00Z';
 export const STORY_NOW_MS = Date.parse(STORY_NOW);
 export const STORY_NOW_UNIX = Math.floor(STORY_NOW_MS / 1000);
 
-export const MOCK_HEALTH: HealthResponse = {
+export const MOCK_HEALTH: Schemas['HealthResponse'] = {
   status: 'ok',
   version: '2.0.0-mock',
   commit: 'mock000',
   web_embedded: true,
 };
 
-export const MOCK_SYSTEM_DATABASE: SystemDatabaseResponse = {
+export const MOCK_SYSTEM_DATABASE: Schemas['SystemDatabaseResponse'] = {
   engine: 'postgresql',
   status: 'ok',
   server_version: '17.4',
@@ -30,7 +24,7 @@ export const MOCK_SYSTEM_DATABASE: SystemDatabaseResponse = {
   },
 };
 
-export const MOCK_ME: MeResponse = {
+export const MOCK_ME: Schemas['MeResponse'] = {
   admin: {
     id: 1,
     username: 'admin-ops',
@@ -40,7 +34,7 @@ export const MOCK_ME: MeResponse = {
   csrf_token: 'example-csrf-token-waygate',
 };
 
-export const MOCK_SESSIONS: SessionInfoDTO[] = [
+export const MOCK_SESSIONS: Schemas['SessionInfoDTO'][] = [
   {
     id: 101,
     current: true,
@@ -63,7 +57,7 @@ export { MOCK_CORES } from './fixturesCores';
 export { MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS } from './fixturesProviders';
 import { MOCK_SINGBOX_NODE } from './fixturesSingboxNode';
 
-export const MOCK_NODES: NodeDTO[] = [
+export const MOCK_NODES: Schemas['NodeDTO'][] = [
   {
     id: 1,
     name: 'core-de-02',

@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import type { SecurityWebhookStatusDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Copy, InlineAlertBanner, InsetMiniTile, Skeleton, StatusBadge, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface WebhookStatusPanelProps {
-  status: SecurityWebhookStatusDTO | undefined;
+  status: Schemas['SecurityWebhookStatusDTO'] | undefined;
   loading: boolean;
   error: string | null;
   onRetry: () => void;

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -20,7 +20,7 @@ export interface NodeConflictDialogState {
   blockingItems: BlockingItemLink[];
 }
 
-export function useNodesInventory(chains: readonly ChainDTO[]) {
+export function useNodesInventory(chains: readonly Schemas['ChainDTO'][]) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -30,8 +30,8 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
   const [search, setSearch] = useState('');
   const [addOpen, setAddOpen] = useState(false);
 
-  const [deleteTarget, setDeleteTarget] = useState<NodeDTO | null>(null);
-  const [restartTarget, setRestartTarget] = useState<NodeDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Schemas['NodeDTO'] | null>(null);
+  const [restartTarget, setRestartTarget] = useState<Schemas['NodeDTO'] | null>(null);
   const [conflictDialog, setConflictDialog] = useState<NodeConflictDialogState | null>(null);
   const [pendingActionNodeId, setPendingActionNodeId] = useState<number | null>(null);
 
@@ -90,7 +90,7 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
   });
 
   const toggleEnabledMutation = useMutation({
-    mutationFn: ({ node, nextEnabled }: { node: NodeDTO; nextEnabled: boolean }) =>
+    mutationFn: ({ node, nextEnabled }: { node: Schemas['NodeDTO']; nextEnabled: boolean }) =>
       nodesApi.patch(node.id, { enabled: nextEnabled }),
     onMutate: ({ node }) => setPendingActionNodeId(node.id),
     onSettled: () => setPendingActionNodeId(null),
@@ -126,7 +126,7 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (node: NodeDTO) => nodesApi.remove(node.id),
+    mutationFn: (node: Schemas['NodeDTO']) => nodesApi.remove(node.id),
     onSuccess: (_, node) => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
@@ -233,7 +233,7 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
       if (restartTarget) restartMutation.mutate(restartTarget.id);
     },
     restartPending: restartMutation.isPending,
-    toggleEnabled: (node: NodeDTO, nextEnabled: boolean) =>
+    toggleEnabled: (node: Schemas['NodeDTO'], nextEnabled: boolean) =>
       toggleEnabledMutation.mutate({ node, nextEnabled }),
     confirmDelete: () => {
       if (deleteTarget) deleteMutation.mutate(deleteTarget);

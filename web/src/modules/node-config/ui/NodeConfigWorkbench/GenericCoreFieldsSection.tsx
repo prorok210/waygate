@@ -1,19 +1,19 @@
-import type { CoreFieldMetadataDTO, CoreSpecDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { FormField, Select, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface GenericCoreFieldsSectionProps {
-  coreSpec?: CoreSpecDTO;
+  coreSpec?: Schemas['CoreSpecDTO'];
   coreConfig: Record<string, unknown>;
   activeRawObjects: Record<string, string>;
   activeRawArrays: Record<string, string>;
   activeRawIntegers: Record<string, string>;
   objectFieldErrors: Record<string, string>;
   integerFieldErrors: Record<string, string>;
-  onDriverFieldChange: (field: CoreFieldMetadataDTO, rawVal: unknown) => void;
-  onObjectFieldChange: (field: CoreFieldMetadataDTO, text: string) => void;
-  onStringArrayFieldChange: (field: CoreFieldMetadataDTO, text: string) => void;
-  onIntegerFieldChange: (field: CoreFieldMetadataDTO, text: string) => void;
+  onDriverFieldChange: (field: Schemas['CoreFieldMetadataDTO'], rawVal: unknown) => void;
+  onObjectFieldChange: (field: Schemas['CoreFieldMetadataDTO'], text: string) => void;
+  onStringArrayFieldChange: (field: Schemas['CoreFieldMetadataDTO'], text: string) => void;
+  onIntegerFieldChange: (field: Schemas['CoreFieldMetadataDTO'], text: string) => void;
 }
 
 export function GenericCoreFieldsSection({
