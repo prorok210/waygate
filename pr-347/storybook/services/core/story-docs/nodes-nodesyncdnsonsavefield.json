@@ -1,0 +1,204 @@
+{
+  "components": {
+    "nodes-nodesyncdnsonsavefield": {
+      "id": "nodes-nodesyncdnsonsavefield",
+      "name": "NodeSyncDnsOnSaveField",
+      "path": "./src/modules/nodes/ui/NodeSyncDnsOnSaveField.stories.tsx",
+      "import": "import { NodeSyncDnsOnSaveField } from './NodeSyncDnsOnSaveField';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "nodes-nodesyncdnsonsavefield--checked": {
+          "id": "nodes-nodesyncdnsonsavefield--checked",
+          "name": "Checked",
+          "snippet": "const Checked = () => (\n  <NodeSyncDnsOnSaveField\n    idPrefix=\"story-node\"\n    checked\n    disabled={false}\n    onChange={fn()}\n  />\n);",
+          "template": [
+            "const Checked = () => (\n  <NodeSyncDnsOnSaveField",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-node\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checked",
+              "text": "\n    checked",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "disabled",
+              "text": "\n    disabled={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n    onChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "checked",
+                "disabled",
+                "onChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-nodesyncdnsonsavefield--unchecked": {
+          "id": "nodes-nodesyncdnsonsavefield--unchecked",
+          "name": "Unchecked",
+          "snippet": "const Unchecked = () => (\n  <NodeSyncDnsOnSaveField\n    idPrefix=\"story-node\"\n    checked={false}\n    disabled={false}\n    onChange={fn()}\n  />\n);",
+          "template": [
+            "const Unchecked = () => (\n  <NodeSyncDnsOnSaveField",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-node\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checked",
+              "text": "\n    checked={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "disabled",
+              "text": "\n    disabled={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n    onChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "checked",
+                "disabled",
+                "onChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-nodesyncdnsonsavefield--disabled-with-hint": {
+          "id": "nodes-nodesyncdnsonsavefield--disabled-with-hint",
+          "name": "Disabled With Hint",
+          "snippet": "const DisabledWithHint = () => (\n  <NodeSyncDnsOnSaveField\n    idPrefix=\"story-node\"\n    checked\n    disabled={false}\n    onChange={fn()}\n    disabledReason=\"IPv6 is configured, but Publish IPv6 is disabled. Enable it or set a public IPv4.\"\n  />\n);",
+          "template": [
+            "const DisabledWithHint = () => (\n  <NodeSyncDnsOnSaveField",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-node\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checked",
+              "text": "\n    checked",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "disabled",
+              "text": "\n    disabled={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n    onChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "disabledReason",
+              "text": "\n    disabledReason=\"IPv6 is configured, but Publish IPv6 is disabled. Enable it or set a public IPv4.\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "checked",
+                "disabled",
+                "onChange",
+                "disabledReason"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-nodesyncdnsonsavefield--russian-locale": {
+          "id": "nodes-nodesyncdnsonsavefield--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <NodeSyncDnsOnSaveField\n    idPrefix=\"story-node\"\n    checked\n    disabled={false}\n    onChange={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <NodeSyncDnsOnSaveField",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-node\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checked",
+              "text": "\n    checked",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "disabled",
+              "text": "\n    disabled={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n    onChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "checked",
+                "disabled",
+                "onChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
