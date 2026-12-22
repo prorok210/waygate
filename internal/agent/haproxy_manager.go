@@ -17,7 +17,7 @@ var (
 	ErrInvalidHAProxyConfig = errors.New("agent: invalid haproxy config")
 )
 
-// HAProxyRunner abstracts native haproxy binary validation and systemd lifecycle operations.
+// HAProxyRunner abstracts native haproxy binary validation and supervised process lifecycle operations.
 type HAProxyRunner interface {
 	TestConfig(ctx context.Context, configPath string) error
 	Reload(ctx context.Context) error
@@ -306,7 +306,7 @@ func (m *HAProxyManager) Capabilities() proto.CoreCapabilities {
 	}
 }
 
-// InstanceID queries the underlying HAProxyRunner for the active systemd invocation identity.
+// InstanceID queries the underlying HAProxyRunner for the active supervised process invocation identity.
 func (m *HAProxyManager) InstanceID(ctx context.Context) (string, error) {
 	return m.engine.InstanceID(ctx)
 }
@@ -367,7 +367,7 @@ func (m *HAProxyManager) Reload(ctx context.Context) (proto.RestartCoreResponse,
 	return m.engine.Reload(ctx)
 }
 
-// Stop stops the managed HAProxy systemd unit serialized against config/restart locks.
+// Stop stops the managed HAProxy process serialized against config/restart locks.
 func (m *HAProxyManager) Stop(ctx context.Context) error {
 	return m.engine.Stop(ctx)
 }

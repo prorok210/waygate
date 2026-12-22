@@ -1254,8 +1254,8 @@ export type paths = {
         /**
          * Revoke a node mTLS certificate and drop live connections
          * @description Owner-only endpoint requiring an active step-up window (`POST /api/v1/auth/step-up`).
-         *     Records the certificate serial in `revoked_cert_serials`, immediately terminates
-         *     matching live reverse-tunnel `yamux` sessions, and evicts cached direct-mode mTLS clients.
+         *     Records the certificate serial in the revocation list, immediately terminates
+         *     matching live reverse-tunnel sessions, and evicts cached direct-mode mTLS clients.
          *     When `serial_hex` is omitted, the serial is resolved from the node's active reverse-tunnel
          *     session, local PKI certificate file, or persisted `last_cert_serial_hex` metadata.
          */
@@ -1791,7 +1791,7 @@ export type paths = {
         /**
          * Inspect PostgreSQL database status and pool statistics
          * @description Returns live PostgreSQL health status (`ok` or `degraded`), server version, applied schema
-         *     version, and `pgxpool` connection statistics. Never returns DSNs, hostnames, usernames,
+         *     version, and database connection pool statistics. Never returns DSNs, hostnames, usernames,
          *     or credentials.
          */
         get: operations["getSystemDatabase"];
@@ -3499,6 +3499,10 @@ export type components = {
         MirrorPreflightResult: {
             can_bind_privileged_port: boolean;
             errors: string[];
+            /**
+             * @deprecated
+             * @description Legacy field indicating whether the target node sits behind an SNI multiplexer.
+             */
             exit_sni_mux?: boolean;
             hints?: components["schemas"]["MirrorPreflightHint"][];
             mirror_supported: boolean;
@@ -3629,7 +3633,7 @@ export type components = {
             warnings?: string[];
         };
         /**
-         * @description Transport mode between `waygated` and `waygate-agent` (`direct` inbound mTLS to `agent_addr`, or `reverse` outbound yamux tunnel from agent).
+         * @description Transport mode between `waygated` and `waygate-agent` (`direct` inbound mTLS to `agent_addr`, or `reverse` outbound tunnel from agent).
          * @example reverse
          * @enum {string}
          */
@@ -3713,6 +3717,10 @@ export type components = {
             behind_sni_mux: boolean;
             /** @description Core-agnostic projection of client-facing inbound listeners available on this node (primary default inbound `tag: ""` followed by named `core_config.client_inbounds[]` on Xray nodes, `core_config.client_inbounds[]` on sing-box nodes; empty array on `haproxy` and `none` nodes). */
             client_inbounds?: components["schemas"]["ClientInboundDescriptor"][];
+            /**
+             * @deprecated
+             * @description Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+             */
             client_transport: components["schemas"]["ClientTransport"];
             config_mode?: components["schemas"]["NodeConfigMode"];
             connection_mode?: components["schemas"]["NodeConnectionMode"];
@@ -3738,7 +3746,11 @@ export type components = {
              * @example xray
              */
             core_type?: string;
-            /** @example 9443 */
+            /**
+             * @deprecated
+             * @description Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+             * @example 9443
+             */
             cover_tls_port: number;
             /**
              * Format: date-time
@@ -3762,7 +3774,11 @@ export type components = {
              * @example 2001:db8::10
              */
             detected_ipv6?: string;
-            /** @example 8443 */
+            /**
+             * @deprecated
+             * @description Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+             * @example 8443
+             */
             direct_port: number;
             /**
              * Format: int64
@@ -3855,14 +3871,34 @@ export type components = {
              * @example false
              */
             publish_ipv6: boolean;
-            /** @example  */
+            /**
+             * @deprecated
+             * @description Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+             * @example
+             */
             reality_dest: string;
+            /**
+             * @deprecated
+             * @description Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+             */
             reality_mode: components["schemas"]["RealityMode"];
-            /** @example example-reality-public-key-placeholder */
+            /**
+             * @deprecated
+             * @description Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+             * @example example-reality-public-key-placeholder
+             */
             reality_public_key: string;
-            /** @example a1b2c3d4 */
+            /**
+             * @deprecated
+             * @description Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+             * @example a1b2c3d4
+             */
             reality_short_id: string;
-            /** @example exit.example.com */
+            /**
+             * @deprecated
+             * @description Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+             * @example exit.example.com
+             */
             reality_sni: string;
             /**
              * @description Active per-user traffic statistics source reported by `waygate-agent` (`v2ray_api` gRPC, `clash_api` `/connections`, or `unavailable`).
@@ -3872,8 +3908,16 @@ export type components = {
             traffic_stats_mode?: "v2ray_api" | "clash_api" | "unavailable";
             /** @description Core-agnostic projection of inter-node transit listeners available on this node (primary default transit inbound `tag: ""` followed by named `core_config.transit_inbounds[]` on Xray and sing-box nodes; empty array on `haproxy` and `none` nodes). */
             transit_inbounds?: components["schemas"]["TransitInboundDescriptor"][];
-            /** @example 8444 */
+            /**
+             * @deprecated
+             * @description Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+             * @example 8444
+             */
             transit_port: number;
+            /**
+             * @deprecated
+             * @description Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+             */
             transit_transport: components["schemas"]["TransitTransport"];
             tunnel?: components["schemas"]["NodeTunnelStatusDTO"];
             /**
@@ -4012,7 +4056,11 @@ export type components = {
              * @example 2026-01-01T00:00:00Z
              */
             last_seen_at: string | null;
-            /** @example 25.1.1 */
+            /**
+             * @deprecated
+             * @description Legacy Xray-specific version field; prefer `last_core_version` on the node resource.
+             * @example 25.1.1
+             */
             last_xray_version: string;
             /**
              * Format: double
@@ -4141,7 +4189,7 @@ export type components = {
         NodeTLSChallengeType: "dns01" | "tls_alpn01";
         NodeTunnelStatusDTO: {
             /**
-             * @description Whether the reverse-tunnel yamux session is currently active.
+             * @description Whether the reverse-tunnel session is currently active.
              * @example true
              */
             connected: boolean;
@@ -4174,6 +4222,10 @@ export type components = {
             last_error: string;
             /** Format: date-time */
             last_seen_at: string | null;
+            /**
+             * @deprecated
+             * @description Legacy Xray-specific version field; prefer `node.last_core_version` for multi-core nodes.
+             */
             last_xray_version: string;
             observed_config_hash?: string;
             xray_up: boolean;
@@ -4891,7 +4943,11 @@ export type components = {
              * @example 2026-01-01T00:10:00Z
              */
             last_seen_at: string | null;
-            /** @example 1.8.24 */
+            /**
+             * @deprecated
+             * @description Legacy Xray-specific version field; prefer `last_core_version` on the node resource.
+             * @example 1.8.24
+             */
             last_xray_version: string;
             /** @example eu-1 */
             name: string;
@@ -5778,7 +5834,7 @@ export type components = {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description Runtime service/encryption key is not configured, or Argon2id concurrency semaphore is saturated (`service_busy`). */
+        /** @description Runtime service/encryption key is not configured, or password verification concurrency limit is saturated (`service_busy`). */
         ServiceUnavailable: {
             headers: {
                 /** @description Present (`2`) when returning `service_busy`. */

@@ -1,6 +1,6 @@
 # Waygate Node Agent (waygate-agent) hardened systemd unit template.
 #
-# Single self-contained runtime layout (no polkit, no per-core systemd units, no /etc/{xray,sing-box,haproxy}):
+# Self-contained runtime layout under /etc/waygate-agent and /var/lib/waygate-agent:
 #   - Dedicated system user/group: waygate-agent:waygate-agent
 #   - Binary:  /usr/local/bin/waygate-agent (0755 root:root)
 #   - Config:  /etc/waygate-agent/ (0700 waygate-agent:waygate-agent),
@@ -17,11 +17,12 @@
 #              No symlinks are permitted on any parent directory above data_dir.
 #
 # Embedded process supervisor & zero-downtime agent restarts:
-#   waygate-agent directly spawns, reloads (SIGHUP for sing-box, SIGUSR2 for HAProxy -W),
-#   stops, and auto-restarts the active proxy core as a managed child process inside
-#   /var/lib/waygate-agent/. Pairing KillMode=process with --keep-core-on-exit ensures
-#   `systemctl restart waygate-agent` upgrades or restarts the agent without dropping
-#   active VPN connections; the new agent process re-attaches via runtime/proc.json.
+#   waygate-agent directly spawns, reloads (graceful SIGUSR2 for HAProxy -W; disruptive
+#   restart/SIGHUP for Xray and sing-box), stops, and auto-restarts the active proxy core
+#   as a managed child process inside /var/lib/waygate-agent/. Pairing KillMode=process with
+#   --keep-core-on-exit ensures `systemctl restart waygate-agent` upgrades or restarts the
+#   agent without dropping active VPN connections; the new agent process re-attaches via
+#   runtime/proc.json.
 #   Because KillMode=process leaves the running core alive across `systemctl stop waygate-agent`,
 #   stop the proxy core explicitly via the Control Plane (Deactivate) or POST /agent/v1/core/stop.
 #

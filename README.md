@@ -32,30 +32,34 @@
 
 Requires Docker with the Compose plugin on a Linux VPS or local machine.
 
-1. **Clone the repository and configure your domain and database secret files:**
+1. **Clone the repository, configure your domains, and generate database secret files:**
 
 ```sh
 git clone https://github.com/prorok210/waygate.git
 cd waygate/deploy/docker
 cp .env.example .env
-# Edit .env to set your public tunnel and subscription domains, then create secret files:
+# Edit .env to set WAYGATE_AGENT_TUNNEL_PUBLIC_URL and WAYGATE_SUB_BASE_URL to your real domains.
+
 mkdir -p secrets && chmod 700 secrets
-printf '%s' 'replace-with-strong-password' > secrets/postgres.password
+openssl rand -hex 24 | tr -d '\n' > secrets/postgres.password
 printf 'postgres://waygate:%s@postgres:5432/waygate?sslmode=disable' \
   "$(cat secrets/postgres.password)" > secrets/database.url
 chmod 600 secrets/postgres.password secrets/database.url
-sudo chown 65532:65532 secrets/database.url   # required on Linux for the non-root container
+sudo chown 65532:65532 secrets/database.url   # Linux: readable by the non-root container user
 ```
 
-2. **Initialize certificates, start the stack, and create your first admin:**
+2. **Build the image (until `v0.13.0` is published on GHCR), initialize PKI, start the stack, and create your first admin:**
 
 ```sh
+docker compose build                          # skip once WAYGATE_VERSION is published on GHCR
 docker compose run --rm waygated pki init
 docker compose up -d
 docker compose run --rm -it waygated admin init --username admin
 ```
 
-3. **Open the web console** at `http://localhost:8090` (on a remote server, forward the port over SSH or place it behind an HTTPS reverse proxy), sign in, and go to **Nodes -> Add Node** to enroll your first server.
+> **Note:** On startup, `waygated` logs a reminder that `postgres:5432` uses `sslmode=disable`; this is expected inside the isolated Compose network. If you place a host HTTPS reverse proxy in front of Docker, set `trust_proxy_client: true` and add your Docker bridge subnet (e.g. `172.16.0.0/12`) to `trusted_proxies` in `waygated.docker.json`.
+
+3. **Open the web console** at `http://localhost:8090` (or forward the port from a remote server via `ssh -L 8090:127.0.0.1:8090 user@panel.example.com`), sign in, and go to **Nodes -> Add Node** to enroll your first server.
 
 Prefer bare-metal packages? Download Linux `.tar.gz` archives, `.deb`/`.rpm` packages, or systemd units from [GitHub Releases](https://github.com/prorok210/waygate/releases) and follow [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 

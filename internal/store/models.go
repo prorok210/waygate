@@ -72,7 +72,7 @@ const (
 )
 
 // Node represents a row in the nodes table.
-// RealityPrivateKeyEnc and ConfigTemplateEnc are stored as opaque encrypted strings ("v1:<base64>").
+// RealityPrivateKeyEnc and ConfigTemplateEnc are stored as opaque encrypted strings ("v2:<kid>:<base64>" or legacy "v1:<base64>").
 type Node struct {
 	ID                   int64
 	Name                 string
@@ -91,7 +91,7 @@ type Node struct {
 	CoreType             string // e.g. "none", "xray", "haproxy" (default "xray")
 	CoreConfigJSON       string // core-specific JSON object (default "{}")
 	ConfigMode           string // "managed" | "template" | "raw" (default "managed")
-	ConfigTemplateEnc    string // opaque encrypted template/raw payload ("v1:<base64>")
+	ConfigTemplateEnc    string // opaque encrypted template/raw payload ("v2:<kid>:<base64>" or legacy "v1:<base64>")
 	AgentVersion         string // latest reported waygate-agent version
 	InstalledCoresJSON   string // JSON array of proto.InstalledCoreInfo (default "[]")
 	CoreRunning          bool   // latest reported active core running state
@@ -324,7 +324,7 @@ type IPCheck struct {
 }
 
 // Provider represents a row in the providers table.
-// ConfigEnc is stored as an opaque encrypted string ("v1:<base64>").
+// ConfigEnc is stored as an opaque encrypted string ("v2:<kid>:<base64>" or legacy "v1:<base64>").
 type Provider struct {
 	ID             int64
 	Name           string
@@ -360,7 +360,7 @@ type AuditLogFilter struct {
 }
 
 // ExternalGateway represents a row in the external_gateways table.
-// ConfigEnc is stored as an opaque encrypted string ("v1:<base64>").
+// ConfigEnc is stored as an opaque encrypted string ("v2:<kid>:<base64>" or legacy "v1:<base64>").
 type ExternalGateway struct {
 	ID                int64
 	Name              string

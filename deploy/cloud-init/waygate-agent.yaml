@@ -2,21 +2,25 @@
 # Waygate Node Agent (waygate-agent) hardened non-root VPS bootstrap template.
 #
 # Usage:
-#   1. Create a single-use join token in Waygate Control Plane (POST /api/v1/node-join-tokens).
+#   1. Create a short-lived single-use join token (default TTL 15 minutes) in the Waygate Web UI
+#      (Nodes -> Add Node) or via POST /api/v1/node-join-tokens.
 #   2. Replace the placeholders below (tunnel URL, CA SHA-256 fingerprint, join token, node name).
 #      NEVER commit real tokens, domains, or IP addresses to Git.
-#   3. Optionally pin RELEASE_BASE_URL to a specific release tag instead of `latest`.
+#   3. Update WAYGATE_VERSION below to pin the exact release tag you want to deploy.
+#   4. Security note (IMDSv2): cloud-init user-data stays readable in cloud instance metadata on
+#      hosts with IMDSv1 enabled. Enforce IMDSv2 (or restrict metadata access for unprivileged
+#      processes) and keep join tokens single-use with a short TTL.
 #
 # What this template does:
 #   - Creates a single unprivileged system user/group: waygate-agent.
 #   - Enforces /etc/waygate-agent (0700) and /var/lib/waygate-agent (0700) owned by waygate-agent:waygate-agent.
-#   - Downloads the GoReleaser waygate-agent_<version>_linux_{amd64,arm64}.tar.gz archive over HTTPS,
-#     verifies SHA256SUMS, and installs /usr/local/bin/waygate-agent.
+#   - Downloads the pinned GoReleaser waygate-agent_<version>_linux_{amd64,arm64}.tar.gz archive
+#     over HTTPS, verifies SHA256SUMS, and installs /usr/local/bin/waygate-agent.
 #   - Runs `waygate-agent join` as non-root user `waygate-agent` passing WAYGATE_JOIN_TOKEN via env
 #     (never via `--token` CLI arguments).
 #   - Installs hardened waygate-agent.service (KillMode=process, --keep-core-on-exit,
 #     CAP_NET_BIND_SERVICE, ReadWritePaths=/var/lib/waygate-agent, ReadOnlyPaths=/etc/waygate-agent).
-#   - No polkit rules, no separate xray/sing-box/haproxy systemd units, and no /etc/<core> directories needed.
+#   - Supervises the active proxy core directly inside /var/lib/waygate-agent.
 
 package_update: true
 packages:
@@ -78,7 +82,8 @@ runcmd:
     - pipefail
     - -c
     - |
-      RELEASE_BASE_URL='https://github.com/prorok210/waygate/releases/latest/download'
+      WAYGATE_VERSION='v0.13.0'
+      RELEASE_BASE_URL="https://github.com/prorok210/waygate/releases/download/${WAYGATE_VERSION}"
       NOLOGIN="$(command -v nologin || echo /usr/sbin/nologin)"
 
       getent group waygate-agent >/dev/null || groupadd --system waygate-agent

@@ -2,18 +2,20 @@
 
 ## Overview
 
-`web/` enforces UI quality through three independent local verification layers backed by deterministic MSW v3 API mocks:
+`web/` enforces UI quality through 4 mandatory local verification layers backed by deterministic MSW v3 API mocks (plus live Playwright E2E):
 
-1. **Storybook 11 + Vitest Browser (`npm --prefix web run test:stories`)**:
+1. **Static checks, contracts, types & unit tests (`make web-check`)**:
+   - Runs `lint` (zero raw hex/color literals outside `src/styles/tokens.css`, strict module import boundaries, zero dependency cycles, file line ceilings), `format:check`, `tokens:check`, `api:check`, `typecheck`, Vitest unit suites (`unit-node` + `unit-jsdom`), `test:verify:unit`, and `build`.
+2. **Storybook 11 + Vitest Browser (`npm --prefix web run test:stories`)**:
    - Runs every `*.stories.tsx` in real headless Chromium via `@vitest/browser-playwright`.
    - Enforces `@storybook/addon-a11y` (`test: 'error'`) via axe-core on every story.
    - Runs `auditPage(document.body, { only: ['icon-off-center', 'text-clipped', 'broken-image'] })` in `afterEach` on every story.
-2. **UI Checker (`npm --prefix web run verify:ui`)**:
-   - Launches Vite dev server with `VITE_API_MOCKS=on` (using `src/app/mocks/` deterministic RFC 5737/3849/1918 fixtures and clean SSE mock).
-   - Audits all Waygate routes and interactive overlays defined in `scripts/verify/scenarios.ts` across Obsidian Dark theme (`desktop` 1440×900 and `mobile` 390×844).
+3. **UI Checker (`npm --prefix web run verify:ui`)**:
+   - Launches Vite dev server with `VITE_API_MOCKS=on` (using `src/app/mocks/` deterministic RFC 5737/3849/1918/ULA fixtures and clean SSE mock).
+   - Audits all Waygate routes and interactive overlays defined in `scripts/verify/scenarios.ts` across the `'dark'` theme (`desktop` 1440×900 and `mobile` 390×844).
    - Compares layout geometry, computed typography/colors, `auditPage` invariants, runtime console/5xx errors, and `pixelmatch` regions against a base git ref (`HEAD` by default or `--base <ref>`).
-3. **Static Design Token & Architecture Checks (`npm --prefix web run lint`)**:
-   - Enforces zero raw hex/color literals outside `src/styles/tokens.css`, strict module import boundaries, zero dependency cycles, and file line ceilings.
+4. **Playwright E2E (`make web-e2e`)**:
+   - Exercises end-to-end operator workflows against live `bin/waygated` (`-tags embedweb`) and PostgreSQL.
 
 ## Commands
 
@@ -26,7 +28,8 @@ npm --prefix web run test:stories
 # 2. Build static Storybook documentation bundle (outputs to ignored storybook-static/)
 npm --prefix web run build-storybook
 
-# 3. Verifier unit & browser regression tests (audit, diff, pixels, commit gate)
+# 3. Verifier unit tests (run by `make web-check`) and full verifier regression suite
+npm --prefix web run test:verify:unit
 npm --prefix web run test:verify
 
 # 4. Audit current worktree across all scenarios (no base worktree required)
@@ -69,4 +72,4 @@ Partial (`--only`), audit-only (`--audit-only`), stale fingerprint/base reports,
 
 - `src/main.tsx` activates MSW strictly when `import.meta.env.VITE_API_MOCKS === 'on'` via dynamic `await import('./app/mocks/browser')`.
 - Production builds (`npm --prefix web run build`) tree-shake all MSW/mock code out of `web/dist/assets/`.
-- All mock IPs use RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), RFC 1918 (`10.250.0.0/24`), and `example.com`.
+- All mock IPs use RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`, `172.28.240.0/28`), and `example.com`.

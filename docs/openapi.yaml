@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: |
     Authoritative HTTP/JSON contract for the Waygate Admin Control Plane (`/api/v1/*`)
-    served by `waygated` (`internal/server`) and consumed by the embedded TypeScript Web UI (`web/`).
+    served by `waygated` and consumed by the embedded Web UI.
 
     ### Network & Listener Isolation
     - The Admin/UI listener defaults to loopback (`127.0.0.1:8090`, never binds publicly by default)
@@ -24,15 +24,15 @@ info:
       (`Origin`, `Sec-Fetch-Site`, `Referer`) and, on authenticated routes, constant-time validation
       of the `X-Waygate-CSRF` header against the active session token.
     - Request JSON bodies are bounded to **1 MiB** (`413 payload_too_large`), reject unknown fields
-      (`DisallowUnknownFields`) and trailing tokens (`400 bad_request`), and use UTC RFC 3339 timestamps.
+      and trailing tokens (`400 bad_request`), and use UTC RFC 3339 timestamps.
     - All API responses set `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
       `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
       `Permissions-Policy: camera=(), microphone=(), geolocation=()`,
       `Cross-Origin-Opener-Policy: same-origin`, and `Strict-Transport-Security` when served over HTTPS.
     - Role-based access control (`owner` / `operator` / `viewer`) is enforced fail-closed across all
       authenticated `/api/v1/*` routes (`403 forbidden` when a caller lacks the required role).
-    - Password hashes, encrypted secrets (`*_enc`), and plaintext provider credentials are never
-      returned in API responses or recorded in `audit_log`.
+    - Password hashes, encrypted secrets, and plaintext provider credentials are never
+      returned in API responses or recorded in the audit log.
 
 servers:
   - url: /
@@ -58,11 +58,16 @@ tags:
   - name: Gateways
     description: Standalone external proxy gateways (`vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http`, `wireguard`) with isolated node probing.
   - name: Chains
-    description: Multi-hop proxy routing chains (1..16 polymorphic node and external gateway hops over IPv4, IPv6, dual-stack prefer, Private/Overlay `wg0`, or `auto`) with cluster reconciliation and stepwise probing.
+    description: >-
+      Multi-hop proxy routing chains (1..16 polymorphic node and external gateway hops over IPv4, IPv6,
+      dual-stack prefer, Private/Overlay `wg0`, or `auto`) with cluster reconciliation and stepwise
+      probing.
   - name: IP Management
     description: Public IPv4/IPv6 health probes and host-detected IP drift monitoring.
   - name: Providers
-    description: Built-in DNS provider configurations (Cloudflare DNS, secret-free metadata only).
+    description: >-
+      Built-in DNS provider configurations (Cloudflare DNS, secret-free metadata only),
+      managed in the Web UI under Settings -> DNS.
   - name: Admins
     description: Multi-admin operator accounts and privileged password resets.
   - name: Settings
@@ -1110,7 +1115,10 @@ paths:
       tags: [Nodes]
       operationId: getNodeConfig
       summary: Inspect node core config, rendered wire config, and deployed agent config (redacted)
-      description: Returns the node core configuration snapshot with private keys and secrets redacted. Rejects `reveal_secrets` query parameters with `400`; use `POST /api/v1/nodes/{id}/config/reveal-secrets` instead.
+      description: >-
+        Returns the node core configuration snapshot with private keys and secrets redacted. Rejects
+        `reveal_secrets` query parameters with `400`; use `POST
+        /api/v1/nodes/{id}/config/reveal-secrets` instead.
       security:
         - sessionCookie: []
       parameters:
@@ -1136,7 +1144,11 @@ paths:
       tags: [Nodes]
       operationId: updateNodeConfig
       summary: Update node core type, config mode, core config, or template/raw payload
-      description: "Updates node core settings and optionally applies them to the agent. Using `config_mode: \"raw\"` requires the `owner` role (`403 forbidden`), opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise), and an active step-up verification window (`403 step_up_required`)."
+      description: >-
+        Updates node core settings and optionally applies them to the agent. Using `config_mode: "raw"`
+        requires the `owner` role (`403 forbidden`), opt-in `allow_unsafe_raw_config` (`403
+        raw_config_disabled` otherwise), and an active step-up verification window (`403
+        step_up_required`).
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1177,7 +1189,10 @@ paths:
       tags: [Nodes]
       operationId: revealNodeConfigSecrets
       summary: Reveal unredacted node core config, private keys, and templates
-      description: "Requires the `owner` role (`403 forbidden`), an active step-up verification window (`403 step_up_required`), and always records a `node.config.reveal_secrets` audit event. Response carries `Cache-Control: no-store`."
+      description: >-
+        Requires the `owner` role (`403 forbidden`), an active step-up verification window (`403
+        step_up_required`), and always records a `node.config.reveal_secrets` audit event. Response
+        carries `Cache-Control: no-store`.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1216,7 +1231,11 @@ paths:
       tags: [Nodes]
       operationId: previewNodeConfig
       summary: Preview candidate core wire config without persisting changes
-      description: "Renders a candidate core config preview without mutating persisted state. Using `config_mode: \"raw\"` requires the `owner` role (`403 forbidden`) and opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise); setting `reveal_secrets: true` requires the `owner` role (`403 forbidden`) and an active step-up verification window (`403 step_up_required`)."
+      description: >-
+        Renders a candidate core config preview without mutating persisted state. Using `config_mode:
+        "raw"` requires the `owner` role (`403 forbidden`) and opt-in `allow_unsafe_raw_config` (`403
+        raw_config_disabled` otherwise); setting `reveal_secrets: true` requires the `owner` role (`403
+        forbidden`) and an active step-up verification window (`403 step_up_required`).
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1257,7 +1276,10 @@ paths:
       tags: [Nodes]
       operationId: validateNodeConfig
       summary: Validate candidate node config locally and optionally dry-run on the node agent
-      description: "Validates a candidate node configuration locally and optionally dry-runs it on the node agent. Using `config_mode: \"raw\"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise)."
+      description: >-
+        Validates a candidate node configuration locally and optionally dry-runs it on the node agent.
+        Using `config_mode: "raw"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled`
+        otherwise).
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1524,8 +1546,8 @@ paths:
       summary: Revoke a node mTLS certificate and drop live connections
       description: |
         Owner-only endpoint requiring an active step-up window (`POST /api/v1/auth/step-up`).
-        Records the certificate serial in `revoked_cert_serials`, immediately terminates
-        matching live reverse-tunnel `yamux` sessions, and evicts cached direct-mode mTLS clients.
+        Records the certificate serial in the revocation list, immediately terminates
+        matching live reverse-tunnel sessions, and evicts cached direct-mode mTLS clients.
         When `serial_hex` is omitted, the serial is resolved from the node's active reverse-tunnel
         session, local PKI certificate file, or persisted `last_cert_serial_hex` metadata.
       security:
@@ -1727,7 +1749,9 @@ paths:
       tags: [Users]
       operationId: updateUser
       summary: Partially update a VPN user account
-      description: Updates user account metadata or status. Disabling a user immediately removes all of their subscriptions from live Xray nodes and blocks subscription endpoints fail-closed.
+      description: >-
+        Updates user account metadata or status. Disabling a user immediately removes all of their
+        subscriptions from live Xray nodes and blocks subscription endpoints fail-closed.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3035,7 +3059,10 @@ paths:
       tags: [Providers]
       operationId: createProvider
       summary: Create a DNS provider
-      description: Validates provider credentials fail-closed (restricting custom `base_url` origins to official defaults and configured `allowed_custom_api_origins`) and stores `config` encrypted at rest. Requires an active step-up verification window (`POST /api/v1/auth/step-up`).
+      description: >-
+        Validates provider credentials fail-closed (restricting custom `base_url` origins to official
+        defaults and configured `allowed_custom_api_origins`) and stores `config` encrypted at rest.
+        Requires an active step-up verification window (`POST /api/v1/auth/step-up`).
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3072,7 +3099,14 @@ paths:
       tags: [Providers]
       operationId: testProviderConfig
       summary: Test provider API connectivity without saving
-      description: Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Validates candidate provider configuration (optionally partial-merging stored credentials and omitted keys from `provider_id`; empty non-secret values clear those keys for the test while omitted/whitespace-only secret fields keep stored secrets; changing `base_url` without resupplying credentials or using an unlisted custom origin fails closed with `400`), executes a live `TestConnection` check with a bounded timeout, and records a secret-free `provider.test` audit event without persisting changes or leaking secrets.
+      description: >-
+        Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Validates
+        candidate provider configuration (optionally partial-merging stored credentials and omitted keys
+        from `provider_id`; empty non-secret values clear those keys for the test while
+        omitted/whitespace-only secret fields keep stored secrets; changing `base_url` without
+        resupplying credentials or using an unlisted custom origin fails closed with `400`), executes a
+        live `TestConnection` check with a bounded timeout, and records a secret-free `provider.test`
+        audit event without persisting changes or leaking secrets.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3109,7 +3143,13 @@ paths:
       tags: [Providers]
       operationId: listProviderZones
       summary: List DNS zones accessible to a DNS provider
-      description: Validates candidate DNS provider configuration (optionally partial-merging stored credentials from `provider_id`; ad-hoc config overrides require Owner role plus an active step-up window; changing `base_url` without resupplying credentials or using an unlisted custom origin fails closed with `400`), returns DNS zones managed by the account (e.g., Cloudflare zones), and records a secret-free `provider.zones.list` audit event without persisting changes or leaking secrets.
+      description: >-
+        Validates candidate DNS provider configuration (optionally partial-merging stored credentials
+        from `provider_id`; ad-hoc config overrides require Owner role plus an active step-up window;
+        changing `base_url` without resupplying credentials or using an unlisted custom origin fails
+        closed with `400`), returns DNS zones managed by the account (e.g., Cloudflare zones), and
+        records a secret-free `provider.zones.list` audit event without persisting changes or leaking
+        secrets.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3222,7 +3262,10 @@ paths:
       tags: [Providers]
       operationId: testProvider
       summary: Test connectivity of a saved provider
-      description: Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Decrypts the stored provider configuration, executes a live `TestConnection` check, records a secret-free `provider.test` audit event, and returns the connectivity status.
+      description: >-
+        Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Decrypts the
+        stored provider configuration, executes a live `TestConnection` check, records a secret-free
+        `provider.test` audit event, and returns the connectivity status.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3275,7 +3318,10 @@ paths:
       tags: [Admins]
       operationId: createAdmin
       summary: Create a new admin operator account
-      description: Creates a new administrator account with the requested RBAC role (`owner`, `operator`, or `viewer`; defaults to `owner` when omitted). Requires `owner` role and an active step-up verification window.
+      description: >-
+        Creates a new administrator account with the requested RBAC role (`owner`, `operator`, or
+        `viewer`; defaults to `owner` when omitted). Requires `owner` role and an active step-up
+        verification window.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3357,7 +3403,10 @@ paths:
       tags: [Admins]
       operationId: deleteAdmin
       summary: Delete an admin operator account
-      description: Deletes the target admin atomically. Requires `owner` role and an active step-up verification window. Refuses self-deletion and deletion of the last remaining admin or last remaining `owner` with `409 Conflict`. Immediately disconnects active SSE streams of the deleted admin.
+      description: >-
+        Deletes the target admin atomically. Requires `owner` role and an active step-up verification
+        window. Refuses self-deletion and deletion of the last remaining admin or last remaining `owner`
+        with `409 Conflict`. Immediately disconnects active SSE streams of the deleted admin.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3388,7 +3437,11 @@ paths:
       tags: [Admins]
       operationId: resetAdminPassword
       summary: Reset an admin account password
-      description: Requires the `owner` role (`403 forbidden`) and either an active step-up verification window or inline acting admin `current_password` (and `totp_code` or recovery code when TOTP is enabled). Revokes all active sessions and TOTP challenges and immediately disconnects active SSE streams of the target admin.
+      description: >-
+        Requires the `owner` role (`403 forbidden`) and either an active step-up verification window or
+        inline acting admin `current_password` (and `totp_code` or recovery code when TOTP is enabled).
+        Revokes all active sessions and TOTP challenges and immediately disconnects active SSE streams
+        of the target admin.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3603,7 +3656,12 @@ paths:
       tags: [Settings]
       operationId: updateTelegramSettings
       summary: Update Telegram bot settings and hot-reload the live Telegram bot
-      description: "Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Updates Telegram runtime settings. Non-default `api_base_url` origins must be listed in `allowed_custom_api_origins`, and changing `api_base_url` without resupplying `bot_token` fails closed with `400` (except clearing the token with `clear_token: true` back to the default Telegram API endpoint)."
+      description: >-
+        Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Updates Telegram
+        runtime settings. Non-default `api_base_url` origins must be listed in
+        `allowed_custom_api_origins`, and changing `api_base_url` without resupplying `bot_token` fails
+        closed with `400` (except clearing the token with `clear_token: true` back to the default
+        Telegram API endpoint).
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3655,7 +3713,10 @@ paths:
       tags: [Settings]
       operationId: updateSubscriptionPageSettings
       summary: Update subscription landing page configuration live
-      description: Updates subscription landing page appearance and optional custom Go HTML template. Enabling or modifying `custom_template_html` requires an active step-up verification window (`POST /api/v1/auth/step-up`, `403 step_up_required`).
+      description: >-
+        Updates subscription landing page appearance and optional custom Go HTML template. Enabling or
+        modifying `custom_template_html` requires an active step-up verification window (`POST
+        /api/v1/auth/step-up`, `403 step_up_required`).
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3853,7 +3914,7 @@ paths:
       summary: Inspect PostgreSQL database status and pool statistics
       description: |
         Returns live PostgreSQL health status (`ok` or `degraded`), server version, applied schema
-        version, and `pgxpool` connection statistics. Never returns DSNs, hostnames, usernames,
+        version, and database connection pool statistics. Never returns DSNs, hostnames, usernames,
         or credentials.
       security:
         - sessionCookie: []
@@ -3909,7 +3970,11 @@ paths:
       tags: [Mirrors]
       operationId: createMirror
       summary: Create a managed subscription mirror
-      description: Validates and persists a managed subscription mirror immediately with status `provisioning` (or `disabled` when created disabled), then runs Auto-DNS sync, ACME certificate issuance, node agent reconciliation, and initial HTTPS health probing asynchronously in the background with live updates broadcast over SSE `mirrors.updated`.
+      description: >-
+        Validates and persists a managed subscription mirror immediately with status `provisioning` (or
+        `disabled` when created disabled), then runs Auto-DNS sync, ACME certificate issuance, node
+        agent reconciliation, and initial HTTPS health probing asynchronously in the background with
+        live updates broadcast over SSE `mirrors.updated`.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4013,7 +4078,12 @@ paths:
       tags: [Mirrors]
       operationId: updateMirror
       summary: Update a managed subscription mirror
-      description: Validates and persists mirror configuration updates immediately. When changes require Auto-DNS sync, ACME certificate re-issuance, agent reconciliation, or health probing on an enabled mirror, transitions status to `provisioning`, cancels any superseded in-flight provisioning for this mirror, and executes the provisioning pipeline asynchronously with SSE `mirrors.updated` notifications.
+      description: >-
+        Validates and persists mirror configuration updates immediately. When changes require Auto-DNS
+        sync, ACME certificate re-issuance, agent reconciliation, or health probing on an enabled
+        mirror, transitions status to `provisioning`, cancels any superseded in-flight provisioning for
+        this mirror, and executes the provisioning pipeline asynchronously with SSE `mirrors.updated`
+        notifications.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4387,7 +4457,10 @@ components:
             code: internal_error
             error: internal server error
     BadGateway:
-      description: Upstream agent, cluster reconcile, notification, or DNS provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`).
+      description: >-
+        Upstream agent, cluster reconcile, notification, or DNS provider operation failed. Authenticated
+        `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`,
+        `reason`).
       content:
         application/json:
           schema:
@@ -4400,7 +4473,9 @@ components:
             stage: restart
             reason: "xray service restart failed: address already in use"
     ServiceUnavailable:
-      description: Runtime service/encryption key is not configured, or Argon2id concurrency semaphore is saturated (`service_busy`).
+      description: >-
+        Runtime service/encryption key is not configured, or password verification concurrency
+        limit is saturated (`service_busy`).
       headers:
         Retry-After:
           description: Present (`2`) when returning `service_busy`.
@@ -4459,12 +4534,18 @@ components:
     NodeConfigMode:
       type: string
       enum: ["managed", "template", "raw"]
-      description: "Node configuration mode. `raw` mode is disabled by default (`403 raw_config_disabled` unless `allow_unsafe_raw_config` is enabled), requires the `owner` role (`403 forbidden`), and raw config mutations require an active step-up verification window (`403 step_up_required`)."
+      description: >-
+        Node configuration mode. `raw` mode is disabled by default (`403 raw_config_disabled` unless
+        `allow_unsafe_raw_config` is enabled), requires the `owner` role (`403 forbidden`), and raw
+        config mutations require an active step-up verification window (`403 step_up_required`).
 
     TransitTransport:
       type: string
       enum: ["xhttp", "vision"]
-      description: Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP + `xtls-rprx-vision` + REALITY). Private / Overlay (`wg0`) transit always remains plaintext `xhttp` without `flow`.
+      description: >-
+        Inter-node public REALITY transit transport (`xhttp` default, or `vision` for VLESS + TCP +
+        `xtls-rprx-vision` + REALITY). Private / Overlay (`wg0`) transit always remains plaintext
+        `xhttp` without `flow`.
 
     UserStatus:
       type: string
@@ -4940,7 +5021,9 @@ components:
     NodeConnectionMode:
       type: string
       enum: [direct, reverse]
-      description: Transport mode between `waygated` and `waygate-agent` (`direct` inbound mTLS to `agent_addr`, or `reverse` outbound yamux tunnel from agent).
+      description: >-
+        Transport mode between `waygated` and `waygate-agent` (`direct` inbound mTLS to
+        `agent_addr`, or `reverse` outbound tunnel from agent).
       example: reverse
 
     NodeTunnelStatusDTO:
@@ -4949,7 +5032,7 @@ components:
       properties:
         connected:
           type: boolean
-          description: Whether the reverse-tunnel yamux session is currently active.
+          description: Whether the reverse-tunnel session is currently active.
           example: true
         transport:
           type: string
@@ -5185,7 +5268,10 @@ components:
           $ref: "#/components/schemas/NodeTunnelStatusDTO"
         agent_addr:
           type: string
-          description: Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public; excluding wildcards, link-local, multicast, and zoned IPs) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
+          description: >-
+            Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or
+            public; excluding wildcards, link-local, multicast, and zoned IPs) or RFC 1123 DNS hostname
+            verified against the agent mTLS certificate SAN.
           example: 10.250.0.1:9223
         core_type:
           type: string
@@ -5219,16 +5305,26 @@ components:
             - $ref: "#/components/schemas/SingboxCoreConfig"
             - type: object
               additionalProperties: true
-          description: Structured per-core configuration object (`XrayCoreConfig` on `xray` nodes, `SingboxCoreConfig` on `singbox` nodes, `HAProxyCoreConfig` on `haproxy` nodes) synchronized bidirectionally with legacy Xray fields.
+          description: >-
+            Structured per-core configuration object (`XrayCoreConfig` on `xray` nodes,
+            `SingboxCoreConfig` on `singbox` nodes, `HAProxyCoreConfig` on `haproxy` nodes) synchronized
+            bidirectionally with legacy Xray fields.
           example: {}
         client_inbounds:
           type: array
-          description: 'Core-agnostic projection of client-facing inbound listeners available on this node (primary default inbound `tag: ""` followed by named `core_config.client_inbounds[]` on Xray nodes, `core_config.client_inbounds[]` on sing-box nodes; empty array on `haproxy` and `none` nodes).'
+          description: >-
+            Core-agnostic projection of client-facing inbound listeners available on this node (primary
+            default inbound `tag: ""` followed by named `core_config.client_inbounds[]` on Xray nodes,
+            `core_config.client_inbounds[]` on sing-box nodes; empty array on `haproxy` and `none`
+            nodes).
           items:
             $ref: "#/components/schemas/ClientInboundDescriptor"
         transit_inbounds:
           type: array
-          description: 'Core-agnostic projection of inter-node transit listeners available on this node (primary default transit inbound `tag: ""` followed by named `core_config.transit_inbounds[]` on Xray and sing-box nodes; empty array on `haproxy` and `none` nodes).'
+          description: >-
+            Core-agnostic projection of inter-node transit listeners available on this node (primary
+            default transit inbound `tag: ""` followed by named `core_config.transit_inbounds[]` on Xray
+            and sing-box nodes; empty array on `haproxy` and `none` nodes).
           items:
             $ref: "#/components/schemas/TransitInboundDescriptor"
         config_mode:
@@ -5278,15 +5374,24 @@ components:
           description: Optional Private / Overlay IP (RFC 1918 / ULA / CGNAT) used for `wg0` inter-hop transit.
           example: 10.250.0.1
         reality_mode:
-          $ref: "#/components/schemas/RealityMode"
+          deprecated: true
+          description: Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+          allOf:
+            - $ref: "#/components/schemas/RealityMode"
         reality_sni:
           type: string
+          deprecated: true
+          description: Legacy flat Xray field; prefer `core_config` for multi-core nodes.
           example: exit.example.com
         reality_dest:
           type: string
+          deprecated: true
+          description: Legacy flat Xray field; prefer `core_config` for multi-core nodes.
           example: ""
         cover_tls_port:
           type: integer
+          deprecated: true
+          description: Legacy flat Xray field; prefer `core_config` for multi-core nodes.
           minimum: 0
           maximum: 65535
           example: 9443
@@ -5301,27 +5406,41 @@ components:
           example: true
         direct_port:
           type: integer
+          deprecated: true
+          description: Legacy flat Xray field; prefer `core_config` for multi-core nodes.
           minimum: 0
           maximum: 65535
           example: 8443
         transit_port:
           type: integer
+          deprecated: true
+          description: Legacy flat Xray field; prefer `core_config` for multi-core nodes.
           minimum: 0
           maximum: 65535
           example: 8444
         reality_public_key:
           type: string
+          deprecated: true
+          description: Legacy flat Xray field; prefer `core_config` for multi-core nodes.
           example: example-reality-public-key-placeholder
         reality_short_id:
           type: string
+          deprecated: true
+          description: Legacy flat Xray field; prefer `core_config` for multi-core nodes.
           example: a1b2c3d4
         host_label_base:
           type: string
           example: Exit
         client_transport:
-          $ref: "#/components/schemas/ClientTransport"
+          deprecated: true
+          description: Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+          allOf:
+            - $ref: "#/components/schemas/ClientTransport"
         transit_transport:
-          $ref: "#/components/schemas/TransitTransport"
+          deprecated: true
+          description: Legacy flat Xray field; prefer `core_config` for multi-core nodes.
+          allOf:
+            - $ref: "#/components/schemas/TransitTransport"
         dns_provider_id:
           type: integer
           format: int64
@@ -5402,7 +5521,9 @@ components:
           $ref: "#/components/schemas/NodeConnectionMode"
         agent_addr:
           type: string
-          description: Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
+          description: >-
+            Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or
+            public) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
           example: 10.250.0.1:9223
         core_type:
           type: string
@@ -5456,7 +5577,9 @@ components:
           example: false
         behind_sni_mux:
           type: boolean
-          description: Whether client entry is fronted by `sni_mux` (`acceptProxyProtocol`); defaults to `false` and takes precedence over `exit_sni_mux` when values match (`400` on conflict).
+          description: >-
+            Whether client entry is fronted by `sni_mux` (`acceptProxyProtocol`); defaults to `false`
+            and takes precedence over `exit_sni_mux` when values match (`400` on conflict).
           example: false
         direct_port:
           type: integer
@@ -5521,7 +5644,9 @@ components:
           description: Canonical `host:port` without scheme — literal IPv4/IPv6 or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
         core_type:
           type: string
-          description: Optional new core type (`none`, `xray`, `haproxy`, `singbox`). Coordinates with agent `ActivateCore` when wired and fails with `409` if switching breaks enabled chains.
+          description: >-
+            Optional new core type (`none`, `xray`, `haproxy`, `singbox`). Coordinates with agent
+            `ActivateCore` when wired and fails with `409` if switching breaks enabled chains.
         core_config:
           type: object
           additionalProperties: true
@@ -5637,7 +5762,10 @@ components:
     NodeTLSChallengeType:
       type: string
       enum: [dns01, tls_alpn01]
-      description: ACME validation challenge mechanism used for certificate issuance and renewal. `tls_alpn01` requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
+      description: >-
+        ACME validation challenge mechanism used for certificate issuance and renewal. `tls_alpn01`
+        requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is
+        occupied.
 
     NodeTLSCertDTO:
       type: object
@@ -5768,7 +5896,9 @@ components:
       properties:
         agent_addr:
           type: string
-          description: Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or public) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
+          description: >-
+            Canonical `host:port` without scheme — literal IPv4/IPv6 (loopback, RFC 1918, ULA, CGNAT, or
+            public) or RFC 1123 DNS hostname verified against the agent mTLS certificate SAN.
           example: 10.250.0.10:9223
 
     AgentProbeResponse:
@@ -5912,7 +6042,10 @@ components:
           minLength: 64
           maxLength: 64
           pattern: "^[0-9a-fA-F]{64}$"
-          description: Optional 64-character hex SHA-256 digest of the release archive/binary artifact. When omitted and `source_url` is unset, `waygated` automatically resolves the official GitHub release SHA-256 for the node's architecture. Mandatory when `source_url` is set.
+          description: >-
+            Optional 64-character hex SHA-256 digest of the release archive/binary artifact. When
+            omitted and `source_url` is unset, `waygated` automatically resolves the official GitHub
+            release SHA-256 for the node's architecture. Mandatory when `source_url` is set.
           example: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
         delivery:
           type: string
@@ -5923,7 +6056,11 @@ components:
         source_url:
           type: string
           maxLength: 2048
-          description: Optional release URL override strictly matching `https://github.com/XTLS/Xray-core/releases/download/...` (xray) or `https://github.com/SagerNet/sing-box/releases/download/...` (singbox). When omitted, derived from `version` and node architecture (`amd64`/`arm64`).
+          description: >-
+            Optional release URL override strictly matching
+            `https://github.com/XTLS/Xray-core/releases/download/...` (xray) or
+            `https://github.com/SagerNet/sing-box/releases/download/...` (singbox). When omitted,
+            derived from `version` and node architecture (`amd64`/`arm64`).
           example: https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip
         reinstall:
           type: boolean
@@ -6298,6 +6435,8 @@ components:
           nullable: true
         last_xray_version:
           type: string
+          deprecated: true
+          description: Legacy Xray-specific version field; prefer `node.last_core_version` for multi-core nodes.
         last_config_hash:
           type: string
         observed_config_hash:
@@ -6736,7 +6875,10 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-          description: Safe VPN user handle (`[A-Za-z0-9_.-@]`). Reserved transit names/prefixes (`egress`, `egress-*`, `transit`, `transit-*`, `chain`, `chain-*`, case-insensitive) are rejected with `400 bad_request`.
+          description: >-
+            Safe VPN user handle (`[A-Za-z0-9_.-@]`). Reserved transit names/prefixes (`egress`,
+            `egress-*`, `transit`, `transit-*`, `chain`, `chain-*`, case-insensitive) are rejected with
+            `400 bad_request`.
           example: alice
         display_name:
           type: string
@@ -6763,7 +6905,10 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-          description: Safe VPN user handle (`[A-Za-z0-9_.-@]`). Reserved transit names/prefixes (`egress`, `egress-*`, `transit`, `transit-*`, `chain`, `chain-*`, case-insensitive) are rejected with `400 bad_request`.
+          description: >-
+            Safe VPN user handle (`[A-Za-z0-9_.-@]`). Reserved transit names/prefixes (`egress`,
+            `egress-*`, `transit`, `transit-*`, `chain`, `chain-*`, case-insensitive) are rejected with
+            `400 bad_request`.
         display_name:
           type: string
           maxLength: 128
@@ -6979,6 +7124,8 @@ components:
           example: "2026-01-01T00:00:00Z"
         last_xray_version:
           type: string
+          deprecated: true
+          description: Legacy Xray-specific version field; prefer `last_core_version` on the node resource.
           example: "25.1.1"
         last_error:
           type: string
@@ -7352,6 +7499,8 @@ components:
           example: "2026-01-01T00:10:00Z"
         last_xray_version:
           type: string
+          deprecated: true
+          description: Legacy Xray-specific version field; prefer `last_core_version` on the node resource.
           example: "1.8.24"
         last_error:
           type: string
@@ -7409,7 +7558,10 @@ components:
       properties:
         reason:
           type: string
-          description: Reason the SSE stream was closed (for example `session_expired`, `session_rotated`, `logout`, `session_revoked`, `password_changed`, `password_reset`, `totp_enabled`, `totp_disabled`, `role_changed`, or `admin_deleted`).
+          description: >-
+            Reason the SSE stream was closed (for example `session_expired`, `session_rotated`,
+            `logout`, `session_revoked`, `password_changed`, `password_reset`, `totp_enabled`,
+            `totp_disabled`, `role_changed`, or `admin_deleted`).
           example: session_expired
 
     ClusterPendingNodeDTO:
@@ -7870,7 +8022,10 @@ components:
           example: example-token
         options:
           type: array
-          description: Allowed values for `select` fields. For `base_url` fields when `allowed_custom_api_origins` is configured on `waygated`, `type` becomes `select` and `options` lists the official API base URL followed by each allowlisted proxy URL.
+          description: >-
+            Allowed values for `select` fields. For `base_url` fields when `allowed_custom_api_origins`
+            is configured on `waygated`, `type` becomes `select` and `options` lists the official API
+            base URL followed by each allowlisted proxy URL.
           items:
             type: string
           example: [primary, floating]
@@ -7960,7 +8115,9 @@ components:
         config:
           type: object
           maxProperties: 32
-          description: Partial key/value config update. Omitted keys stay unchanged, blank non-secrets clear the key, blank secrets preserve stored credentials, and non-empty secrets replace them.
+          description: >-
+            Partial key/value config update. Omitted keys stay unchanged, blank non-secrets clear the
+            key, blank secrets preserve stored credentials, and non-empty secrets replace them.
           additionalProperties:
             type: string
             maxLength: 4096
@@ -7987,7 +8144,10 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Optional existing provider ID; verifies matching kind and partial-merges stored configuration (preserving omitted keys and stored secrets when omitted or whitespace-only, while clearing non-secret keys explicitly set to empty string).
+          description: >-
+            Optional existing provider ID; verifies matching kind and partial-merges stored
+            configuration (preserving omitted keys and stored secrets when omitted or whitespace-only,
+            while clearing non-secret keys explicitly set to empty string).
           example: 1
 
     ProviderTestResponse:
@@ -8453,7 +8613,12 @@ components:
         custom_template_html:
           type: string
           maxLength: 262144
-          description: "Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled` is `true`). Validated with an HTML AST parser that rejects `<script>`, inline `on*` event handlers, `javascript:`/`vbscript:`/`data:` active URIs (including `srcset`), `<meta http-equiv>`, `<link>`, `<iframe>`, `<object>`, `<embed>`, `<base>`, `<form>`, `<animate>`, `<set>`, and `<use>`; served under `script-src 'none'` CSP."
+          description: >-
+            Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled`
+            is `true`). Validated with an HTML AST parser that rejects `<script>`, inline `on*` event
+            handlers, `javascript:`/`vbscript:`/`data:` active URIs (including `srcset`), `<meta
+            http-equiv>`, `<link>`, `<iframe>`, `<object>`, `<embed>`, `<base>`, `<form>`, `<animate>`,
+            `<set>`, and `<use>`; served under `script-src 'none'` CSP.
 
     SubscriptionPagePreviewResponse:
       type: object
@@ -8576,7 +8741,10 @@ components:
         raw_config:
           type: string
           minLength: 1
-          description: Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks5h://`, `socks://`, `http://`, `https://`) or WireGuard INI configuration to probe without persisting.
+          description: >-
+            Proxy URI (`vless://`, `vmess://`, `trojan://`, `ss://`, `socks5://`, `socks5h://`,
+            `socks://`, `http://`, `https://`) or WireGuard INI configuration to probe without
+            persisting.
         node_id:
           type: integer
           format: int64
@@ -8631,11 +8799,18 @@ components:
           $ref: "#/components/schemas/ChainHopTransitFamily"
         transit_inbound_tag:
           type: string
-          description: 'Target node named transit inbound slug (`""` uses auto mode: primary transit inbound when compatible, or for non-`wg0` `sing-box -> xray` edges the best enabled compatible transit inbound in priority order `grpc -> ws -> vision`). Always empty on hop 0, gateway hops, and `wg0` hops.'
+          description: >-
+            Target node named transit inbound slug (`""` uses auto mode: primary transit inbound when
+            compatible, or for non-`wg0` `sing-box -> xray` edges the best enabled compatible transit
+            inbound in priority order `grpc -> ws -> vision`). Always empty on hop 0, gateway hops, and
+            `wg0` hops.
           example: ""
         fallback_transit_inbound_tag:
           type: string
-          description: 'Optional backup named transit inbound slug on the same target node for hop-level transport failover (`""` disables backup transit failover). Must differ from the effective primary transit inbound and must be empty on hop 0, gateway hops, and `wg0` hops.'
+          description: >-
+            Optional backup named transit inbound slug on the same target node for hop-level transport
+            failover (`""` disables backup transit failover). Must differ from the effective primary
+            transit inbound and must be empty on hop 0, gateway hops, and `wg0` hops.
           example: ""
         transit_uuid:
           type: string
@@ -8667,11 +8842,18 @@ components:
         transit_inbound_tag:
           type: string
           maxLength: 32
-          description: 'Optional named transit inbound slug on the target node (`""` or omitted uses auto mode: primary transit inbound when compatible, or for non-`wg0` `sing-box -> xray` edges the best enabled compatible transit inbound in priority order `grpc -> ws -> vision`). Must be empty on `hop_order: 0`, gateway hops, and `wg0` hops.'
+          description: >-
+            Optional named transit inbound slug on the target node (`""` or omitted uses auto mode:
+            primary transit inbound when compatible, or for non-`wg0` `sing-box -> xray` edges the best
+            enabled compatible transit inbound in priority order `grpc -> ws -> vision`). Must be empty
+            on `hop_order: 0`, gateway hops, and `wg0` hops.
         fallback_transit_inbound_tag:
           type: string
           maxLength: 32
-          description: 'Optional backup named transit inbound slug on the same target node for hop-level transport failover (`""` or omitted disables backup transit failover). Must differ from the effective primary transit inbound and must be empty on `hop_order: 0`, gateway hops, and `wg0` hops.'
+          description: >-
+            Optional backup named transit inbound slug on the same target node for hop-level transport
+            failover (`""` or omitted disables backup transit failover). Must differ from the effective
+            primary transit inbound and must be empty on `hop_order: 0`, gateway hops, and `wg0` hops.
         transit_uuid:
           type: string
 
@@ -8703,12 +8885,20 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
-          description: "Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). Must be `0` when targeting a named `client_inbound_tag` directly (`terminatingIdx == 0`), because the named inbound owns its listen port. Behind HAProxy (`terminatingIdx > 0`), `entry_port` controls HAProxy's frontend port while HAProxy forwards to the selected inbound's `listen_port`."
+          description: >-
+            Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy
+            `default_listen_port`). Must be `0` when targeting a named `client_inbound_tag` directly
+            (`terminatingIdx == 0`), because the named inbound owns its listen port. Behind HAProxy
+            (`terminatingIdx > 0`), `entry_port` controls HAProxy's frontend port while HAProxy forwards
+            to the selected inbound's `listen_port`.
           example: 443
         client_inbound_tag:
           type: string
           maxLength: 32
-          description: "Optional named client inbound tag on the chain's terminating node (`\"\"` selects the node's primary/default inbound). Must match an enabled entry in the terminating node's `client_inbounds`."
+          description: >-
+            Optional named client inbound tag on the chain's terminating node (`""` selects the node's
+            primary/default inbound). Must match an enabled entry in the terminating node's
+            `client_inbounds`.
           example: ""
         egress_mode:
           $ref: "#/components/schemas/ChainEgressMode"
@@ -8758,7 +8948,10 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
-          description: "Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). Must be `0` when targeting a named `client_inbound_tag` directly (`terminatingIdx == 0`), because the named inbound owns its listen port."
+          description: >-
+            Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy
+            `default_listen_port`). Must be `0` when targeting a named `client_inbound_tag` directly
+            (`terminatingIdx == 0`), because the named inbound owns its listen port.
         client_inbound_tag:
           type: string
           maxLength: 32
@@ -8793,7 +8986,10 @@ components:
           type: integer
           minimum: 0
           maximum: 65535
-          description: "Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy `default_listen_port`). Must be `0` when targeting a named `client_inbound_tag` directly (`terminatingIdx == 0`), because the named inbound owns its listen port."
+          description: >-
+            Public client entry port on hop 0 (`0` = default port, `443` publicly or HAProxy
+            `default_listen_port`). Must be `0` when targeting a named `client_inbound_tag` directly
+            (`terminatingIdx == 0`), because the named inbound owns its listen port.
         client_inbound_tag:
           type: string
           maxLength: 32
@@ -8835,7 +9031,9 @@ components:
         payload_url:
           type: string
           maxLength: 2048
-          description: Optional https:// URL or relative /path requested over the pinned TLS transit connection during payload probing. Full https:// hostnames align TLS SNI and HTTP Host.
+          description: >-
+            Optional https:// URL or relative /path requested over the pinned TLS transit connection
+            during payload probing. Full https:// hostnames align TLS SNI and HTTP Host.
 
     ChainHopProbeResultDTO:
       type: object
@@ -9151,7 +9349,9 @@ components:
     XraySecurityMode:
       type: string
       enum: [reality, tls, none]
-      description: Client inbound security mode for Xray nodes (`reality` default, native `tls` 1.3 with custom or ACME-managed PEM files, or loopback-only plaintext `none` behind a local TLS reverse proxy/CDN).
+      description: >-
+        Client inbound security mode for Xray nodes (`reality` default, native `tls` 1.3 with custom or
+        ACME-managed PEM files, or loopback-only plaintext `none` behind a local TLS reverse proxy/CDN).
 
     XrayTLSCertSource:
       type: string
@@ -9161,7 +9361,9 @@ components:
     XrayTLSACMEChallenge:
       type: string
       enum: [dns01, tls_alpn01]
-      description: ACME validation challenge used when `tls_cert_source` is `managed_acme`. `tls_alpn01` requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
+      description: >-
+        ACME validation challenge used when `tls_cert_source` is `managed_acme`. `tls_alpn01` requires
+        TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
 
     XrayXHTTPDownloadTargetMode:
       type: string
@@ -9217,7 +9419,10 @@ components:
     XrayCoreConfig:
       type: object
       additionalProperties: true
-      description: 'Structured configuration schema for `xray` core nodes (`core_config`). Omitted fields fall back to safe defaults (`security_mode: "reality"`, `transit_transport: "xhttp"`, `transit_security_mode: "reality"`).'
+      description: >-
+        Structured configuration schema for `xray` core nodes (`core_config`). Omitted fields fall back
+        to safe defaults (`security_mode: "reality"`, `transit_transport: "xhttp"`,
+        `transit_security_mode: "reality"`).
       properties:
         client_transport:
           type: string
@@ -9237,10 +9442,14 @@ components:
           $ref: "#/components/schemas/XrayTLSACMEChallenge"
         transit_tls_cert_file:
           type: string
-          description: Absolute path to PEM certificate chain for inter-node transit on the node host (required when `transit_security_mode` is `tls` and `transit_tls_cert_source` is `custom`).
+          description: >-
+            Absolute path to PEM certificate chain for inter-node transit on the node host (required
+            when `transit_security_mode` is `tls` and `transit_tls_cert_source` is `custom`).
         transit_tls_key_file:
           type: string
-          description: Absolute path to PEM private key for inter-node transit on the node host (required when `transit_security_mode` is `tls` and `transit_tls_cert_source` is `custom`).
+          description: >-
+            Absolute path to PEM private key for inter-node transit on the node host (required when
+            `transit_security_mode` is `tls` and `transit_tls_cert_source` is `custom`).
         transit_sni:
           type: string
         transit_alpn:
@@ -9939,7 +10148,10 @@ components:
           description: Optional static response body returned for unauthenticated HTTP/3 requests.
 
     SingboxMasquerade:
-      description: Hysteria 2 HTTP/3 masquerade configuration for active-probing resilience as a URL string (`http://`, `https://`, or `file:///`) or a structured sing-box masquerade object (`file`, `proxy`, or `string`).
+      description: >-
+        Hysteria 2 HTTP/3 masquerade configuration for active-probing resilience as a URL string
+        (`http://`, `https://`, or `file:///`) or a structured sing-box masquerade object (`file`,
+        `proxy`, or `string`).
       oneOf:
         - type: string
           example: https://example.com
@@ -10499,6 +10711,8 @@ components:
           enum: [none, xray, haproxy, singbox]
         exit_sni_mux:
           type: boolean
+          deprecated: true
+          description: Legacy field indicating whether the target node sits behind an SNI multiplexer.
         mirror_supported:
           type: boolean
         can_bind_privileged_port:
@@ -10786,4 +11000,7 @@ components:
         rotate_credentials:
           type: boolean
           default: true
-          description: When true or omitted, rotates `sub_token`, `vless_uuid`, and all bound `subscription_chains.client_uuid` values and syncs active nodes. When false, rotates `sub_token` only.
+          description: >-
+            When true or omitted, rotates `sub_token`, `vless_uuid`, and all bound
+            `subscription_chains.client_uuid` values and syncs active nodes. When false, rotates
+            `sub_token` only.

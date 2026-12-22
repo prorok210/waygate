@@ -40,7 +40,7 @@ Waygate is a self-hosted management system for multi-hop VPN and proxy infrastru
 
 - **Zero secrets or real data:** never include secrets, real IPs, real domains, tokens, keys, passwords, TOTP seeds, mTLS certificates, or live dumps in Git, commits, PRs, issues, logs, or replies.
 - **Filesystem security:** create secret, credential, and key files (`master.key`, `database.url`, PKI keys, runtime configs) atomically with `0600` permissions (directories `0700`) and refuse to follow symlinks.
-- **Network isolation:** `admin_listen` (default `127.0.0.1:8090`), `sub_listen` (default `127.0.0.1:8091`), and `waygate-agent` (`127.0.0.1:9223`) default to loopback; explicit wildcard/IP binds and `trusted_proxies` CIDRs are opt-in. Internal proxy core APIs (Xray gRPC `127.0.0.1:10085`, sing-box `clash_api` `127.0.0.1:9090`) remain loopback-only. `sub_listen` is read-only with zero admin routes.
+- **Network isolation:** `admin_listen` (default `127.0.0.1:8090`), `sub_listen` (default `127.0.0.1:8091`), and legacy direct-mode `waygate-agent` (`listen_addr` default `127.0.0.1:9223`; `reverse` mode opens no inbound port) default to loopback; explicit wildcard/IP binds and `trusted_proxies` CIDRs are opt-in. Internal proxy core APIs (Xray gRPC `127.0.0.1:10085`, sing-box `clash_api` `127.0.0.1:9090`) remain loopback-only. `sub_listen` is read-only with zero admin routes.
 - **Safe mutations:** mutating operations (applying Xray, sing-box, or HAProxy configs, upstream/gateway changes, DNS sync) validate before applying and explicitly roll back on failure.
 - **Honest reporting:** report only actually modified files and commands that were truly executed.
 

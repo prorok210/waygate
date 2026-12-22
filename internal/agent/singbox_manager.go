@@ -20,7 +20,7 @@ var (
 	ErrInvalidSingboxConfig = errors.New("agent: invalid singbox config")
 )
 
-// SingboxRunner abstracts native sing-box binary validation and systemd lifecycle operations.
+// SingboxRunner abstracts native sing-box binary validation and supervised process lifecycle operations.
 type SingboxRunner interface {
 	TestConfig(ctx context.Context, configPath string) error
 	Reload(ctx context.Context) error
@@ -464,7 +464,7 @@ func (m *SingboxManager) Capabilities() proto.CoreCapabilities {
 	}
 }
 
-// InstanceID queries the underlying SingboxRunner for the active systemd invocation identity.
+// InstanceID queries the underlying SingboxRunner for the active supervised process invocation identity.
 func (m *SingboxManager) InstanceID(ctx context.Context) (string, error) {
 	return m.engine.InstanceID(ctx)
 }

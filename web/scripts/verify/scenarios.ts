@@ -295,7 +295,7 @@ export const scenarios: Scenario[] = [
   { name: 'settings-dns', path: '/settings?tab=dns', viewports: ['desktop', 'mobile'] },
   {
     name: 'add-provider-dialog',
-    path: '/providers',
+    path: '/settings?tab=dns',
     viewports: ['desktop'],
     steps: async (page) => {
       const addBtn = page.getByRole('button', { name: /Add (DNS )?Provider/i }).first();
@@ -314,7 +314,7 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'edit-provider-dialog',
-    path: '/providers',
+    path: '/settings?tab=dns',
     viewports: ['desktop'],
     steps: async (page) => {
       const firstRow = page.locator('tbody tr').first();
