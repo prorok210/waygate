@@ -35,6 +35,7 @@ var (
 	_ interface {
 		SyncUsersLive(context.Context) error
 		EvictNodeClient(string)
+		EvictNode(int64, string)
 	} = (*nodeControllerAdapter)(nil)
 	_ server.SubPreviewer            = (*subPreviewerAdapter)(nil)
 	_ server.IPService               = (*ipServiceAdapter)(nil)
@@ -100,14 +101,32 @@ func (a *nodeControllerAdapter) ValidateNodeConfig(ctx context.Context, nodeID i
 
 func (a *nodeControllerAdapter) UpdateNodeConfig(ctx context.Context, nodeID int64, candidate clustersync.NodeConfigCandidate) (*clustersync.NodeConfigApplyResult, error) {
 	unlock := a.lockReconcile()
-	defer unlock()
-	return a.syncer.UpdateNodeConfig(ctx, nodeID, candidate)
+	result, saved, syncEmptyCerts, err := a.syncer.PersistNodeConfig(ctx, nodeID, candidate)
+	unlock()
+	if err != nil || !candidate.Apply {
+		return result, err
+	}
+	// Run ACME issuance outside reconcileMu and syncMu with a full ACME timeout budget.
+	if saved != nil && saved.Enabled {
+		if ierr := a.syncer.EnsureNodeTLSCertsDetached(ctx, *saved); ierr != nil {
+			result.ApplyError = clustersync.SanitizeReconcileText(ierr.Error())
+			return result, nil
+		}
+	}
+	unlockApply := a.lockReconcile()
+	defer unlockApply()
+	a.syncer.ApplyPersistedNodeConfig(ctx, saved, result, syncEmptyCerts)
+	return result, nil
 }
 
 func (a *nodeControllerAdapter) ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*clustersync.NodeConfigApplyResult, error) {
-	unlock := a.lockReconcile()
-	defer unlock()
-	return a.syncer.ResetNodeConfig(ctx, nodeID, apply)
+	managed := core.ConfigModeManaged
+	emptyTmpl := ""
+	return a.UpdateNodeConfig(ctx, nodeID, clustersync.NodeConfigCandidate{
+		ConfigMode:     &managed,
+		ConfigTemplate: &emptyTmpl,
+		Apply:          apply,
+	})
 }
 
 func (a *nodeControllerAdapter) ProbeAgent(ctx context.Context, agentAddr string) (*clustersync.AgentProbeResult, error) {
@@ -143,6 +162,11 @@ func (a *nodeControllerAdapter) GetClusterPendingChanges(ctx context.Context) (*
 }
 
 func (a *nodeControllerAdapter) ApplyClusterChanges(ctx context.Context) (*clustersync.ClusterApplyResult, error) {
+	// Pre-issue missing/expired ACME certificates BEFORE acquiring reconcileMu so slow
+	// external ACME/DNS-01 challenges never stall unrelated cluster mutations.
+	if err := a.syncer.EnsureClusterTLSCerts(ctx); err != nil {
+		return nil, err
+	}
 	unlock := a.lockReconcile()
 	defer unlock()
 	return a.syncer.ApplyPendingChanges(ctx)
@@ -157,6 +181,13 @@ func (a *nodeControllerAdapter) EvictNodeClient(addr string) {
 		return
 	}
 	a.syncer.EvictNodeClient(addr)
+}
+
+func (a *nodeControllerAdapter) EvictNode(nodeID int64, addr string) {
+	if a == nil || a.syncer == nil {
+		return
+	}
+	a.syncer.EvictNode(nodeID, addr)
 }
 
 func (a *nodeControllerAdapter) EmitsNodeStatus() bool {
@@ -300,13 +331,15 @@ type metricsStoreAdapter struct {
 }
 
 var (
-	_ metrics.SampleStore    = (*metricsStoreAdapter)(nil)
-	_ metrics.AlertStore     = (*metricsStoreAdapter)(nil)
-	_ metrics.AlertMuteStore = (*metricsStoreAdapter)(nil)
+	_ metrics.SampleStore           = (*metricsStoreAdapter)(nil)
+	_ metrics.BatchSampleStore      = (*metricsStoreAdapter)(nil)
+	_ metrics.AggregatedSampleStore = (*metricsStoreAdapter)(nil)
+	_ metrics.AlertStore            = (*metricsStoreAdapter)(nil)
+	_ metrics.AlertMuteStore        = (*metricsStoreAdapter)(nil)
 )
 
-func (m *metricsStoreAdapter) InsertSample(ctx context.Context, s metrics.Sample) error {
-	return m.store.InsertMetricSample(ctx, &store.MetricSample{
+func toStoreMetricSample(s metrics.Sample) store.MetricSample {
+	return store.MetricSample{
 		NodeID:        s.NodeID,
 		TS:            s.Timestamp,
 		CPUPct:        s.CPUPct,
@@ -318,7 +351,54 @@ func (m *metricsStoreAdapter) InsertSample(ctx context.Context, s metrics.Sample
 		Load1:         s.Load1,
 		XrayUp:        s.XrayUp,
 		ActiveUsers:   s.ActiveUsers,
-	})
+	}
+}
+
+func (m *metricsStoreAdapter) InsertSample(ctx context.Context, s metrics.Sample) error {
+	row := toStoreMetricSample(s)
+	return m.store.InsertMetricSample(ctx, &row)
+}
+
+func (m *metricsStoreAdapter) InsertSamples(ctx context.Context, samples []metrics.Sample) error {
+	if len(samples) == 0 {
+		return nil
+	}
+	rows := make([]store.MetricSample, len(samples))
+	for i, s := range samples {
+		rows[i] = toStoreMetricSample(s)
+	}
+	return m.store.InsertMetricSamples(ctx, rows)
+}
+
+func (m *metricsStoreAdapter) QueryAggregatedSamples(ctx context.Context, nodeID, fromTS, toTS, bucketSec int64) ([]metrics.AggregatedPoint, error) {
+	rows, err := m.store.QueryAggregatedMetrics(ctx, nodeID, fromTS, toTS, bucketSec)
+	if err != nil {
+		return nil, err
+	}
+	pts := make([]metrics.AggregatedPoint, 0, len(rows))
+	for _, r := range rows {
+		memUsed := clampInt64ToUint64(r.AvgMemUsedBytes)
+		memTotal := clampInt64ToUint64(r.MaxMemTotalBytes)
+		memPct := 0.0
+		if memTotal > 0 {
+			memPct = (float64(memUsed) / float64(memTotal)) * 100.0
+		}
+		pts = append(pts, metrics.AggregatedPoint{
+			Timestamp:     r.BucketTS,
+			SampleCount:   r.SampleCount,
+			CPUPct:        r.AvgCPUPct,
+			MemUsedBytes:  memUsed,
+			MemTotalBytes: memTotal,
+			MemUsedPct:    memPct,
+			NetRxBps:      clampInt64ToUint64(r.AvgNetRxBps),
+			NetTxBps:      clampInt64ToUint64(r.AvgNetTxBps),
+			DiskUsedPct:   r.AvgDiskUsedPct,
+			Load1:         r.AvgLoad1,
+			XrayUpRatio:   r.XrayUpRatio,
+			ActiveUsers:   r.MaxActiveUsers,
+		})
+	}
+	return pts, nil
 }
 
 func (m *metricsStoreAdapter) ListSamples(ctx context.Context, nodeID int64, fromTS, toTS int64) ([]metrics.Sample, error) {

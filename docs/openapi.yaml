@@ -2389,6 +2389,7 @@ paths:
         - `node_status`: `SSENodeStatusEvent`
         - `alert_transition`: `SSEAlertTransitionEvent`
         - `mirrors.updated`: `SSEMirrorsUpdatedEvent`
+        - `node_tls_certs.updated`: `SSENodeTLSCertsUpdatedEvent`
         - `cluster_pending`: `SSEClusterPendingEvent`
         Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
       security:
@@ -7577,6 +7578,19 @@ components:
       type: object
       required: [timestamp]
       properties:
+        timestamp:
+          type: integer
+          format: int64
+          example: 1700000000
+
+    SSENodeTLSCertsUpdatedEvent:
+      type: object
+      required: [node_id, timestamp]
+      properties:
+        node_id:
+          type: integer
+          format: int64
+          example: 1
         timestamp:
           type: integer
           format: int64

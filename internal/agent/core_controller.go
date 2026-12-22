@@ -98,6 +98,7 @@ type CoreController struct {
 	haproxyMgr      *HAProxyManager
 	singboxMgr      *SingboxManager
 	ownedGRPCClient io.Closer
+	probeCache      coreProbeCache
 }
 
 var (
@@ -1015,8 +1016,9 @@ func buildCoreProbeDeps(
 	versionFn := runner.Version
 	if resolveManagedFn != nil {
 		if managedBin, ok := resolveManagedFn(coresDir); ok {
+			prevBin := bin
 			bin = managedBin
-			if isExec {
+			if isExec && managedBin != prevBin {
 				versionFn = func(vctx context.Context) (string, error) {
 					out, err := runBoundedCommand(vctx, coreProbeTimeout, managedBin, "version")
 					if err != nil {
@@ -1063,25 +1065,7 @@ func (c *CoreController) probeCoreLocked(ctx context.Context, coreType, activeTy
 	defer cancelVersion()
 
 	if deps.isExec || c.cfg.LookPathFn != nil {
-		lookPath := c.cfg.LookPathFn
-		if lookPath == nil {
-			lookPath = exec.LookPath
-		}
-		if deps.binToken == "" || validateExecutableToken(deps.binToken) != nil {
-			return info
-		}
-		resolved, lerr := lookPath(deps.binToken)
-		if lerr != nil {
-			return info
-		}
-		info.BinaryPath = resolved
-		ver, tags, verr := runCoreVersionTagsProbe(versionCtx, deps)
-		if verr != nil {
-			return info
-		}
-		info.Available = true
-		info.Version = ver
-		info.BuildTags = tags
+		c.probeResolvedCoreLocked(versionCtx, coreType, deps, &info)
 		return info
 	}
 
@@ -1095,6 +1079,52 @@ func (c *CoreController) probeCoreLocked(ctx context.Context, coreType, activeTy
 	info.BinaryPath = deps.binToken
 	info.BuildTags = tags
 	return info
+}
+
+func (c *CoreController) probeResolvedCoreLocked(
+	ctx context.Context,
+	coreType string,
+	deps coreProbeDeps,
+	info *proto.InstalledCoreInfo,
+) {
+	lookPath := c.cfg.LookPathFn
+	if lookPath == nil {
+		lookPath = exec.LookPath
+	}
+	if deps.binToken == "" || validateExecutableToken(deps.binToken) != nil {
+		return
+	}
+	resolved, lerr := lookPath(deps.binToken)
+	if lerr != nil {
+		return
+	}
+	info.BinaryPath = resolved
+
+	var (
+		id     binaryStatIdentity
+		statOK bool
+	)
+	if deps.isExec {
+		id, statOK = statResolvedBinaryIdentity(resolved)
+		if statOK {
+			if ver, tags, hit := c.probeCache.Lookup(coreType, resolved, id); hit {
+				info.Available = true
+				info.Version = ver
+				info.BuildTags = tags
+				return
+			}
+		}
+	}
+	ver, tags, verr := runCoreVersionTagsProbe(ctx, deps)
+	if verr != nil {
+		return
+	}
+	if deps.isExec && statOK {
+		c.probeCache.Store(coreType, resolved, id, ver, tags)
+	}
+	info.Available = true
+	info.Version = ver
+	info.BuildTags = tags
 }
 
 func runCoreVersionTagsProbe(ctx context.Context, deps coreProbeDeps) (string, *proto.CoreBuildTags, error) {
@@ -1112,12 +1142,38 @@ func buildSingboxVersionTagsProbeFn(
 	fallbackVersionFn func(context.Context) (string, error),
 ) func(context.Context) (string, *proto.CoreBuildTags, error) {
 	if execRunner != nil && strings.TrimSpace(binToken) != "" {
+		if strings.TrimSpace(binToken) == strings.TrimSpace(execRunner.BinaryPath()) {
+			return func(vctx context.Context) (string, *proto.CoreBuildTags, error) {
+				ver, tags, err := execRunner.VersionAndBuildTags(vctx)
+				if err != nil {
+					return "", nil, err
+				}
+				return ver, &proto.CoreBuildTags{
+					Known:       tags.Known,
+					HasV2RayAPI: tags.HasV2RayAPI,
+					HasClashAPI: tags.HasClashAPI,
+				}, nil
+			}
+		}
 		return func(vctx context.Context) (string, *proto.CoreBuildTags, error) {
 			out, err := runBoundedCommand(vctx, coreProbeTimeout, binToken, "version")
 			if err != nil {
 				return "", nil, err
 			}
 			ver, tags := parseSingboxVersionAndBuildTags(out)
+			return ver, &proto.CoreBuildTags{
+				Known:       tags.Known,
+				HasV2RayAPI: tags.HasV2RayAPI,
+				HasClashAPI: tags.HasClashAPI,
+			}, nil
+		}
+	}
+	if inspector, ok := runner.(SingboxVersionTagsInspector); ok {
+		return func(vctx context.Context) (string, *proto.CoreBuildTags, error) {
+			ver, tags, err := inspector.VersionAndBuildTags(vctx)
+			if err != nil {
+				return "", nil, err
+			}
 			return ver, &proto.CoreBuildTags{
 				Known:       tags.Known,
 				HasV2RayAPI: tags.HasV2RayAPI,

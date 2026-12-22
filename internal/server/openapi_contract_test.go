@@ -2070,11 +2070,12 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 }
 
 var sseEventOpenAPISchemas = map[string]string{
-	SSEEventMetricTick:      "SSEMetricTickEvent",
-	SSEEventNodeStatus:      "SSENodeStatusEvent",
-	SSEEventAlertTransition: "SSEAlertTransitionEvent",
-	SSEEventMirrorsUpdated:  "SSEMirrorsUpdatedEvent",
-	SSEEventClusterPending:  "SSEClusterPendingEvent",
+	SSEEventMetricTick:          "SSEMetricTickEvent",
+	SSEEventNodeStatus:          "SSENodeStatusEvent",
+	SSEEventAlertTransition:     "SSEAlertTransitionEvent",
+	SSEEventMirrorsUpdated:      "SSEMirrorsUpdatedEvent",
+	SSEEventNodeTLSCertsUpdated: "SSENodeTLSCertsUpdatedEvent",
+	SSEEventClusterPending:      "SSEClusterPendingEvent",
 }
 
 func validateOpenAPISchemaJSON(t *testing.T, doc *openapi3.T, schemaName string, rawJSON []byte) {
@@ -2281,9 +2282,11 @@ func TestOpenAPISSEEventPayloadsMatchSchemas(t *testing.T) {
 	assertLiveFrameMatchesOpenAPI(SSEEventNodeStatus)
 	assertLiveFrameMatchesOpenAPI(SSEEventClusterPending)
 
-	// 4. mirrors.updated SSE payload matches OpenAPI schema.
+	// 4. mirrors.updated and node_tls_certs.updated SSE payloads match OpenAPI schemas.
 	env.srv.sseHub.PublishMirrorsUpdated(1700000000)
 	assertLiveFrameMatchesOpenAPI(SSEEventMirrorsUpdated)
+	env.srv.sseHub.PublishNodeTLSCertsUpdated(created.ID, 1700000000)
+	assertLiveFrameMatchesOpenAPI(SSEEventNodeTLSCertsUpdated)
 
 	// 4. Negative sanity check: ensure VisitJSON actively rejects missing required fields and invalid date-time formats.
 	tickSchema := doc.Components.Schemas["SSEMetricTickEvent"].Value

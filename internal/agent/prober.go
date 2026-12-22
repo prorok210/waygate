@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/prorok210/waygate/internal/proto"
@@ -165,8 +166,21 @@ func (p *execProbeProcess) Kill() error {
 	if p == nil || p.cmd == nil || p.cmd.Process == nil {
 		return nil
 	}
-	err := p.cmd.Process.Kill()
-	if errors.Is(err, os.ErrProcessDone) {
+	return killProbeProcessGroup(p.cmd)
+}
+
+func killProbeProcessGroup(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return nil
+	}
+	if pid := cmd.Process.Pid; pid > 0 {
+		err := syscall.Kill(-pid, syscall.SIGKILL)
+		if err == nil || errors.Is(err, syscall.ESRCH) {
+			return nil
+		}
+	}
+	err := cmd.Process.Kill()
+	if errors.Is(err, os.ErrProcessDone) || errors.Is(err, syscall.ESRCH) {
 		return nil
 	}
 	return err
@@ -196,8 +210,13 @@ func (l *ExecProbeLauncher) Start(ctx context.Context, configPath string, _ stri
 	//nolint:gosec // G204: bin and cleanCfg are validated via validateExecutableToken, validateFilePath, and checkNoSymlinkPath
 	cmd := exec.CommandContext(ctx, bin, "run", "-c", cleanCfg)
 	cmd.Dir = filepath.Dir(cleanCfg)
+	cmd.Env = buildCoreChildEnv(os.Environ())
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		return killProbeProcessGroup(cmd)
+	}
 	if err := cmd.Start(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("%w: %w", ErrProbeUnavailable, err)

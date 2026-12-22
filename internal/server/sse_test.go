@@ -826,3 +826,23 @@ func TestEventsStreamSecurityWebhookRejectsSecretsAndRedactsMessage(t *testing.T
 	assert.Equal(t, "edge-sec", got.Event.Meta["node"])
 	assert.Equal(t, "ops", got.Event.Meta["username"])
 }
+
+func TestSSEHubPublishNodeTLSCertsUpdated(t *testing.T) {
+	t.Parallel()
+
+	hub := NewSSEHub(SSEHubConfig{MaxClients: 4, ClientBuffer: 8})
+	client, err := hub.Subscribe()
+	require.NoError(t, err)
+	defer hub.Unsubscribe(client)
+
+	hub.PublishNodeTLSCertsUpdated(42, 1700001234)
+	raw := string(<-client.ch)
+	assert.Contains(t, raw, "event: "+SSEEventNodeTLSCertsUpdated+"\n")
+	parts := strings.SplitN(raw, "data: ", 2)
+	require.Len(t, parts, 2)
+
+	var got SSENodeTLSCertsUpdatedEvent
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(parts[1])), &got))
+	assert.Equal(t, int64(42), got.NodeID)
+	assert.Equal(t, int64(1700001234), got.Timestamp)
+}

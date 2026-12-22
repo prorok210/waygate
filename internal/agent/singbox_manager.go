@@ -48,6 +48,7 @@ type ExecSingboxRunner struct {
 	workDir        string
 	supervisor     *ProcessSupervisor
 	commandTimeout time.Duration
+	versionCache   binaryVersionCache
 }
 
 // NewExecSingboxRunner validates cfg and constructs an ExecSingboxRunner.
@@ -180,18 +181,47 @@ func (r *ExecSingboxRunner) IsRunning(_ context.Context) (bool, error) {
 	return r.supervisor.IsRunning(CoreTypeSingbox), nil
 }
 
+func (r *ExecSingboxRunner) versionOutput(ctx context.Context) (string, error) {
+	bin := r.effectiveSingboxBin()
+	resolved, id, statOK := statBinaryIdentity(bin, nil)
+	if statOK {
+		if cached, ok := r.versionCache.Lookup(resolved, id); ok {
+			return cached, nil
+		}
+	}
+	out, err := runBoundedCommand(ctx, r.commandTimeout, bin, "version")
+	if err != nil {
+		return "", err
+	}
+	if statOK {
+		r.versionCache.Store(resolved, id, out)
+	}
+	return out, nil
+}
+
+// VersionAndBuildTags inspects both version and compile-time build tags from a single
+// cached `sing-box version` execution keyed by resolved binary (canonical path, mtime, size).
+func (r *ExecSingboxRunner) VersionAndBuildTags(ctx context.Context) (string, SingboxBuildTags, error) {
+	out, err := r.versionOutput(ctx)
+	if err != nil {
+		return "", SingboxBuildTags{}, fmt.Errorf("singbox version failed: %w", err)
+	}
+	ver, tags := parseSingboxVersionAndBuildTags(out)
+	return ver, tags, nil
+}
+
 // Version parses the installed sing-box version via `sing-box version`.
 func (r *ExecSingboxRunner) Version(ctx context.Context) (string, error) {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.effectiveSingboxBin(), "version")
+	ver, _, err := r.VersionAndBuildTags(ctx)
 	if err != nil {
-		return "", fmt.Errorf("singbox version failed: %w", err)
+		return "", err
 	}
-	return parseSingboxVersionOutput(out), nil
+	return ver, nil
 }
 
 // BuildTags inspects compile-time tags (`with_v2ray_api`, `with_clash_api`) from `sing-box version`.
 func (r *ExecSingboxRunner) BuildTags(ctx context.Context) (SingboxBuildTags, error) {
-	out, err := runBoundedCommand(ctx, r.commandTimeout, r.effectiveSingboxBin(), "version")
+	out, err := r.versionOutput(ctx)
 	if err != nil {
 		return SingboxBuildTags{}, fmt.Errorf("singbox version tags failed: %w", err)
 	}
@@ -420,13 +450,9 @@ func (m *SingboxManager) Status(ctx context.Context) proto.CoreStatus {
 	if err != nil {
 		running = false
 	}
-	ver, err := m.runner.Version(ctx)
-	if err != nil {
-		ver = ""
-	}
+	ver, tags := m.inspectVersionAndBuildTags(ctx)
 	instID, _ := m.InstanceID(ctx)
 	caps := m.Capabilities()
-	tags := m.inspectBuildTags(ctx)
 	m.telemetryMu.Lock()
 	apiCfg := m.apiConfig
 	clashCapable := m.supportsClashTraffic()
@@ -444,6 +470,21 @@ func (m *SingboxManager) Status(ctx context.Context) proto.CoreStatus {
 		Diagnostics:      m.buildDiagnostics(tags, statsMode),
 		TrafficStatsMode: statsMode,
 	}
+}
+
+func (m *SingboxManager) inspectVersionAndBuildTags(ctx context.Context) (string, SingboxBuildTags) {
+	if inspector, ok := m.runner.(SingboxVersionTagsInspector); ok {
+		ver, tags, err := inspector.VersionAndBuildTags(ctx)
+		if err != nil {
+			return "", SingboxBuildTags{}
+		}
+		return ver, tags
+	}
+	ver, err := m.runner.Version(ctx)
+	if err != nil {
+		ver = ""
+	}
+	return ver, m.inspectBuildTags(ctx)
 }
 
 func (m *SingboxManager) inspectBuildTags(ctx context.Context) SingboxBuildTags {

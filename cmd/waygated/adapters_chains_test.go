@@ -1880,3 +1880,156 @@ func TestResolveTransitProbeTargetAnyTLSSingbox(t *testing.T) {
 	assert.Equal(t, []string{"h2"}, req.ALPN)
 	assert.Empty(t, req.Mode)
 }
+
+func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	var failValidationDNS atomic.Bool
+	syncer, err := clustersync.NewClusterSyncer(clustersync.SyncerConfig{
+		Store:           st,
+		Box:             box,
+		ClientFactory:   factory,
+		DefaultProbeURL: "http://198.51.100.99/ip",
+		ResolveIPs: func(_ context.Context, host string) ([]netip.Addr, error) {
+			if host == "gw-vbc.example.com" && failValidationDNS.Load() {
+				return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+			}
+			return []netip.Addr{netip.MustParseAddr("203.0.113.10")}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+	gwSvc.syncer = syncer
+	chSvc.syncer = syncer
+	gwSvc.resolveIPs = func(_ context.Context, _ string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("203.0.113.10")}, nil
+	}
+
+	n1 := seedTestAdapterNode(t, st, box, "vbc-node-1", "127.0.0.1:19201", "198.51.100.11", "10.250.0.11")
+	n2 := seedTestAdapterNode(t, st, box, "vbc-node-2", "127.0.0.1:19202", "198.51.100.12", "10.250.0.12")
+
+	// Seed a valid external gateway + chain + subscription binding.
+	gw, err := gwSvc.CreateGateway(ctx, "admin", "vbc-gw", "socks5://user1:pass1@gw-vbc.example.com:1080")
+	require.NoError(t, err)
+
+	baseChain, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "vbc-base",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+		},
+	})
+	require.NoError(t, err)
+
+	user := &store.User{Username: "vbc-user", Status: "active"}
+	require.NoError(t, st.CreateUser(ctx, user))
+	sub := &store.Subscription{
+		UserID:    user.ID,
+		Name:      "main",
+		XrayEmail: "vbc-user/main",
+		VLESSUUID: "11111111-1111-4111-8111-111111111111",
+		SubToken:  "vbc-sub-token-01",
+		Status:    "active",
+	}
+	require.NoError(t, st.CreateSubscription(ctx, sub))
+	require.NoError(t, st.SetSubscriptionChains(ctx, sub.ID, []store.SubscriptionChain{
+		{ChainID: baseChain.ID, ClientUUID: sub.VLESSUUID},
+	}))
+
+	// 1. Trigger ValidateClusterSnapshot failure (gateway hostname resolves to loopback during cluster dry-run):
+	//    CreateChain must fail BEFORE inserting any chain row into PostgreSQL.
+	failValidationDNS.Store(true)
+	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "vbc-should-not-commit",
+		EntryPort:  8445,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+		},
+	})
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	chainsAfterBadCreate, err := st.ListChains(ctx)
+	require.NoError(t, err)
+	require.Len(t, chainsAfterBadCreate, 1)
+	assert.Equal(t, baseChain.ID, chainsAfterBadCreate[0].ID)
+
+	// 2. UpdateChain failing ValidateClusterSnapshot must leave chains, hops, and subscription_chains untouched.
+	_, err = chSvc.UpdateChain(ctx, "admin", &store.Chain{
+		ID:         baseChain.ID,
+		Name:       "vbc-base-bad-update",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	})
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+
+	unchangedChain, err := st.GetChainByID(ctx, baseChain.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "vbc-base", unchangedChain.Name)
+	require.Len(t, unchangedChain.Hops, 1)
+
+	unchangedBindings, err := st.ListSubscriptionChains(ctx, sub.ID)
+	require.NoError(t, err)
+	require.Len(t, unchangedBindings, 1)
+	assert.Equal(t, sub.VLESSUUID, unchangedBindings[0].ClientUUID)
+
+	// 3. UpdateGateway failing ValidateClusterSnapshot must fail before writing to DB, leaving gateway untouched.
+	badName := "vbc-gw-bad"
+	newRaw := "socks5://user2:pass2@gw-vbc.example.com:1080"
+	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{
+		Name:      &badName,
+		RawConfig: &newRaw,
+	})
+	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+
+	unchangedGW, err := st.GetExternalGatewayByID(ctx, gw.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "vbc-gw", unchangedGW.Name)
+
+	// 4. Restore valid DNS and verify UpdateChain commits chain + hops + bindings atomically,
+	//    and DeleteChain validates candidate snapshot before committing deletion.
+	failValidationDNS.Store(false)
+	secondChain, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name:       "vbc-second",
+		EntryPort:  8445,
+		EgressMode: xray.ChainModeDirect,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+		},
+	})
+	require.NoError(t, err)
+
+	updated, err := chSvc.UpdateChain(ctx, "admin", &store.Chain{
+		ID:         baseChain.ID,
+		Name:       "vbc-base-twohop",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "vbc-base-twohop", updated.Name)
+	require.Len(t, updated.Hops, 2)
+
+	require.NoError(t, chSvc.DeleteChain(ctx, "admin", secondChain.ID))
+	_, err = st.GetChainByID(ctx, secondChain.ID)
+	require.ErrorIs(t, err, store.ErrNotFound)
+	assert.Empty(t, factory.snapshotCalls(), "validate-before-commit DB mutations must not trigger implicit agent applies")
+}

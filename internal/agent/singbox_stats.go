@@ -58,6 +58,12 @@ type SingboxBuildTagInspector interface {
 	BuildTags(ctx context.Context) (SingboxBuildTags, error)
 }
 
+// SingboxVersionTagsInspector is an optional SingboxRunner interface returning both
+// version and compile-time build tags from a single `sing-box version` inspection.
+type SingboxVersionTagsInspector interface {
+	VersionAndBuildTags(ctx context.Context) (string, SingboxBuildTags, error)
+}
+
 // SingboxStatsClient queries sing-box local loopback v2ray_api and clash_api endpoints.
 type SingboxStatsClient interface {
 	QueryUserTraffic(ctx context.Context, v2rayAddr string) ([]proto.UserTrafficDelta, error)

@@ -148,7 +148,10 @@ func AggregateSeriesWithBucket(samples []Sample, bucketSec int64) ([]AggregatedP
 	return out, nil
 }
 
-// QueryTimeseries loads samples for nodeID covering [now-rng, now] and returns downsampled points.
+// QueryTimeseries loads downsampled metric points for nodeID covering [now-rng, now].
+// When store implements AggregatedSampleStore, downsampling delegates directly to the
+// database (e.g. store.QueryAggregatedMetrics) without materializing raw rows; otherwise
+// it falls back to ListSamples + in-memory AggregateSeries.
 func QueryTimeseries(ctx context.Context, store SampleStore, nodeID int64, rng TimeseriesRange, now time.Time) ([]AggregatedPoint, error) {
 	if store == nil {
 		return nil, errors.New("sample store is required")
@@ -157,14 +160,21 @@ func QueryTimeseries(ctx context.Context, store SampleStore, nodeID int64, rng T
 	if err != nil {
 		return nil, err
 	}
+	bucketSec, err := rng.BucketSeconds()
+	if err != nil {
+		return nil, err
+	}
 	toTS := now.UTC().Unix()
 	fromTS := now.UTC().Add(-dur).Unix()
 
+	if aggStore, ok := store.(AggregatedSampleStore); ok {
+		return aggStore.QueryAggregatedSamples(ctx, nodeID, fromTS, toTS, bucketSec)
+	}
 	samples, err := store.ListSamples(ctx, nodeID, fromTS, toTS)
 	if err != nil {
 		return nil, err
 	}
-	return AggregateSeries(samples, rng)
+	return AggregateSeriesWithBucket(samples, bucketSec)
 }
 
 func alignBucket(ts, bucketSec int64) int64 {

@@ -27,6 +27,7 @@ type fakeMirrorDNSProvider struct {
 	kind        string
 	canTXT      bool
 	updateErr   error
+	onUpdate    func(ctx context.Context, req ipmgmt.DNSUpdateRequest) error
 	records     map[string]ipmgmt.DNSRecord
 	txtRecords  map[string]string
 	updateCalls []ipmgmt.DNSUpdateRequest
@@ -41,15 +42,24 @@ func (f *fakeMirrorDNSProvider) Capabilities() ipmgmt.Capabilities {
 	}
 }
 
-func (f *fakeMirrorDNSProvider) UpdateRecords(_ context.Context, req ipmgmt.DNSUpdateRequest) ([]ipmgmt.DNSRecordChange, error) {
+func (f *fakeMirrorDNSProvider) UpdateRecords(ctx context.Context, req ipmgmt.DNSUpdateRequest) ([]ipmgmt.DNSRecordChange, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	if f.records == nil {
 		f.records = make(map[string]ipmgmt.DNSRecord)
 	}
 	f.updateCalls = append(f.updateCalls, req)
-	if f.updateErr != nil {
-		return nil, f.updateErr
+	hook := f.onUpdate
+	uerr := f.updateErr
+	f.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx, req); err != nil {
+			return nil, err
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if uerr != nil {
+		return nil, uerr
 	}
 	changes := make([]ipmgmt.DNSRecordChange, 0, len(req.Records))
 	for _, r := range req.Records {

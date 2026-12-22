@@ -3,8 +3,10 @@ package sync
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -530,4 +533,146 @@ func TestApplyPendingChangesSkipsUnconfiguredNodeAndHandlesColdBootUserOnlyAndMi
 		return req.ExpectedHash == migratedItem.hash && !req.NoRestart
 	})).Return(&proto.ApplyConfigResponse{Applied: true, ConfigHash: migratedItem.hash, XrayVersion: "25.5.1"}, nil).Once()
 	require.NoError(t, coldSyncer.reconcileNodeDriftLocked(ctx, loaded, migratedItem))
+}
+
+func TestDNSResolveCacheTTLAndNonBlockingLookup(t *testing.T) {
+	t.Parallel()
+
+	var nowMu sync.Mutex
+	cur := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return cur
+	}
+	advance := func(d time.Duration) {
+		nowMu.Lock()
+		cur = cur.Add(d)
+		nowMu.Unlock()
+	}
+
+	var calls atomic.Int32
+	blockCh := make(chan struct{})
+	var blockOnHost atomic.Bool
+
+	cache := newDNSResolveCache(func(ctx context.Context, host string) ([]netip.Addr, error) {
+		calls.Add(1)
+		if blockOnHost.Load() {
+			select {
+			case <-blockCh:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if host == "fail.example.com" {
+			return nil, errors.New("nxdomain")
+		}
+		return []netip.Addr{netip.MustParseAddr("198.51.100.77")}, nil
+	}, clock)
+	defer func() {
+		close(blockCh)
+		cache.Close()
+	}()
+
+	// 1. Fresh resolve populates cache; non-blocking lookup within TTL hits without calling resolver.
+	ips, err := cache.ResolveFresh(context.Background(), "ok.example.com")
+	require.NoError(t, err)
+	require.Equal(t, []netip.Addr{netip.MustParseAddr("198.51.100.77")}, ips)
+	assert.Equal(t, int32(1), calls.Load())
+
+	ips2, hit, err := cache.LookupNonBlocking("ok.example.com")
+	require.True(t, hit)
+	require.NoError(t, err)
+	assert.Equal(t, ips, ips2)
+	assert.Equal(t, int32(1), calls.Load(), "TTL hit must not invoke resolver")
+
+	// 2. Non-blocking lookup on a cold uncached host must return immediately even when resolver hangs.
+	blockOnHost.Store(true)
+	start := time.Now()
+	_, hit, _ = cache.LookupNonBlocking("slow.example.com")
+	assert.False(t, hit)
+	assert.Less(t, time.Since(start), 250*time.Millisecond, "non-blocking lookup must not wait on external DNS")
+
+	// 3. Advancing past TTL triggers background refresh while returning stale value immediately.
+	advance(defaultDNSCachePositiveTTL + time.Second)
+	start = time.Now()
+	staleIPs, hit, err := cache.LookupNonBlocking("ok.example.com")
+	require.True(t, hit)
+	require.NoError(t, err)
+	assert.Equal(t, ips, staleIPs)
+	assert.Less(t, time.Since(start), 250*time.Millisecond)
+}
+
+func TestPendingChangesDoesNotBlockOnSyncMuOrSlowDNS(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	priv, pub, sid := testRealityKeyPair(t)
+	privEnc, err := box.EncryptString(priv)
+	require.NoError(t, err)
+
+	node := &store.Node{
+		Name:                 "pending-nonblock",
+		AgentAddr:            "127.0.0.1:19611",
+		PublicIPv4:           "198.51.100.66",
+		CoreType:             core.CoreTypeXray,
+		ConfigMode:           core.ConfigModeManaged,
+		RealityMode:          xray.RealityModeExternal,
+		RealitySNI:           "slow-decoy.example.com",
+		RealityDest:          "slow-decoy.example.com:443",
+		RealityPrivateKeyEnc: privEnc,
+		RealityPublicKey:     pub,
+		RealityShortID:       sid,
+		Enabled:              true,
+	}
+	require.NoError(t, st.CreateNode(ctx, node))
+
+	parsedUp, err := upstream.ParseAndValidate("socks5://user1:pass1@slow-gw.example.com:1080#SlowGW", upstream.ValidateOptions{})
+	require.NoError(t, err)
+	upEnc, err := box.EncryptString(parsedUp.NormalizedConfig)
+	require.NoError(t, err)
+	gw := &store.ExternalGateway{Name: "SlowGW", Protocol: parsedUp.Protocol, ConfigEnc: upEnc}
+	require.NoError(t, st.CreateExternalGateway(ctx, gw))
+
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name:       "nonblock-chain",
+		EntryPort:  8443,
+		EgressMode: xray.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
+	}))
+
+	releaseDNS := make(chan struct{})
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: NewMockAgentClientFactory(t),
+		ResolveIPs: func(rctx context.Context, _ string) ([]netip.Addr, error) {
+			select {
+			case <-releaseDNS:
+				return []netip.Addr{netip.MustParseAddr("203.0.113.88")}, nil
+			case <-rctx.Done():
+				return nil, rctx.Err()
+			}
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		close(releaseDNS)
+		syncer.Close()
+	})
+
+	// Hold syncMu explicitly to simulate an in-flight Apply/Reconcile while calling read-only PendingChanges.
+	syncer.syncMu.Lock()
+	defer syncer.syncMu.Unlock()
+
+	callCtx, cancel := context.WithTimeout(ctx, 1*time.Second)
+	defer cancel()
+	pending, err := syncer.PendingChanges(callCtx)
+	require.NoError(t, err, "PendingChanges must never block on syncMu or hanging external DNS")
+	require.True(t, pending.HasPending)
+	require.Len(t, pending.Nodes, 1)
+	assert.Equal(t, node.ID, pending.Nodes[0].NodeID)
 }

@@ -343,14 +343,34 @@ func (s *ClusterSyncer) validateNodeConfigOnAgent(
 }
 
 // UpdateNodeConfig validates and persists node multi-core config settings cleanly, and when
-// candidate.Apply is true executes the config push using a detached context (context.WithoutCancel)
-// with a bounded timeout so HTTP client disconnect cannot leave an apply half-finished.
+// candidate.Apply is true pre-issues any missing ACME certificates OUTSIDE syncMu (with a full
+// ACME timeout budget rather than the 30s config-push timeout) before applying the core config.
 func (s *ClusterSyncer) UpdateNodeConfig(ctx context.Context, nodeID int64, candidate NodeConfigCandidate) (*NodeConfigApplyResult, error) {
+	result, saved, syncEmptyCerts, err := s.PersistNodeConfig(ctx, nodeID, candidate)
+	if err != nil {
+		return nil, err
+	}
+	if !candidate.Apply {
+		return result, nil
+	}
+	if saved != nil && saved.Enabled {
+		if err := s.EnsureNodeTLSCertsDetached(ctx, *saved); err != nil {
+			result.ApplyError = sanitizeSyncError(err)
+			return result, nil
+		}
+	}
+	s.ApplyPersistedNodeConfig(ctx, saved, result, syncEmptyCerts)
+	return result, nil
+}
+
+// PersistNodeConfig validates and persists a node config candidate under syncMu without
+// performing external ACME issuance or pushing to the agent.
+func (s *ClusterSyncer) PersistNodeConfig(ctx context.Context, nodeID int64, candidate NodeConfigCandidate) (*NodeConfigApplyResult, *store.Node, bool, error) {
 	if nodeID <= 0 {
-		return nil, fmt.Errorf("%w: nodeID must be positive", ErrInvalidConfig)
+		return nil, nil, false, fmt.Errorf("%w: nodeID must be positive", ErrInvalidConfig)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 
 	s.syncMu.Lock()
@@ -358,14 +378,14 @@ func (s *ClusterSyncer) UpdateNodeConfig(ctx context.Context, nodeID int64, cand
 
 	node, err := s.store.GetNodeByID(ctx, nodeID)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 	prep, err := s.prepareAndRenderCandidate(ctx, *node, &candidate, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 	if err := s.validateCandidateManagedTLS(ctx, prep.node); err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 
 	updated := prep.node
@@ -375,21 +395,23 @@ func (s *ClusterSyncer) UpdateNodeConfig(ctx context.Context, nodeID int64, cand
 		} else {
 			enc, eerr := s.box.EncryptString(*candidate.ConfigTemplate)
 			if eerr != nil {
-				return nil, fmt.Errorf("sync: encrypt config template: %w", eerr)
+				return nil, nil, false, fmt.Errorf("sync: encrypt config template: %w", eerr)
 			}
 			updated.ConfigTemplateEnc = enc
 		}
 	}
 
 	if err := s.store.UpdateNode(ctx, &updated); err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 	saved, err := s.store.GetNodeByID(ctx, nodeID)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
+	syncEmptyCerts := false
 	if mgr := s.getTLSCertManager(); mgr != nil {
-		_, _, _ = mgr.ReconcileNodeDesiredCerts(ctx, *saved)
+		_, pruned, _ := mgr.ReconcileNodeDesiredCerts(ctx, *saved)
+		syncEmptyCerts = pruned > 0
 	}
 
 	result := &NodeConfigApplyResult{
@@ -399,11 +421,15 @@ func (s *ClusterSyncer) UpdateNodeConfig(ctx context.Context, nodeID int64, cand
 		CoreConfig:   prep.coreConfigRaw,
 		RenderedHash: prep.rendered.FullHash,
 	}
+	return result, saved, syncEmptyCerts, nil
+}
 
-	if candidate.Apply {
-		s.applyUpdatedNodeConfigDetached(ctx, saved, result)
-	}
-	return result, nil
+// ApplyPersistedNodeConfig acquires syncMu and pushes a previously persisted node config
+// (plus any already-issued TLS certificates) and reconciles upstream peers.
+func (s *ClusterSyncer) ApplyPersistedNodeConfig(ctx context.Context, saved *store.Node, result *NodeConfigApplyResult, syncEmptyCerts bool) {
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	s.applyUpdatedNodeConfigDetachedLocked(ctx, saved, result, syncEmptyCerts)
 }
 
 // ResetNodeConfig resets config_mode to "managed" and clears any stored config_template_enc
@@ -418,7 +444,7 @@ func (s *ClusterSyncer) ResetNodeConfig(ctx context.Context, nodeID int64, apply
 	})
 }
 
-func (s *ClusterSyncer) applyUpdatedNodeConfigDetached(ctx context.Context, saved *store.Node, result *NodeConfigApplyResult) {
+func (s *ClusterSyncer) applyUpdatedNodeConfigDetachedLocked(ctx context.Context, saved *store.Node, result *NodeConfigApplyResult, syncEmptyCerts bool) {
 	if saved == nil || !saved.Enabled {
 		if saved != nil && !saved.Enabled {
 			result.ApplyError = ErrNodeDisabled.Error()
@@ -445,6 +471,12 @@ func (s *ClusterSyncer) applyUpdatedNodeConfigDetached(ctx context.Context, save
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
 		return
+	}
+	if syncEmptyCerts {
+		if err := s.syncPersistedNodeTLSCertsBeforeApply(applyCtx, item.node, true); err != nil {
+			result.ApplyError = sanitizeSyncError(err)
+			return
+		}
 	}
 	_, appliedHash, err := s.pushItemWithOptions(applyCtx, item, false)
 	if err != nil {

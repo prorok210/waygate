@@ -30,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/agent"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
@@ -5432,4 +5433,148 @@ func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T)
 	assert.Equal(t, []string{"relay-stand"}, applyOrder, "RestartNode on upstream sender must apply full config on downstream transit_transport drift")
 	orderMu.Unlock()
 	assert.Contains(t, string(relayAgent.runner.lastConfig()), `"flow":"xtls-rprx-vision"`)
+}
+
+type probeConcurrencyFakeAgent struct {
+	*fakeCoreAgentClient
+	inFlight    atomic.Int32
+	maxInFlight atomic.Int32
+	calls       atomic.Int32
+}
+
+func (a *probeConcurrencyFakeAgent) ProbeTransit(ctx context.Context, _ proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+	a.calls.Add(1)
+	cur := a.inFlight.Add(1)
+	for {
+		prev := a.maxInFlight.Load()
+		if cur <= prev || a.maxInFlight.CompareAndSwap(prev, cur) {
+			break
+		}
+	}
+	defer a.inFlight.Add(-1)
+
+	select {
+	case <-time.After(15 * time.Millisecond):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return &proto.ProbeTransitResponse{OK: true, RTTMs: 5}, nil
+}
+
+func TestRunTransitTargetProbesDetailedBoundsConcurrency(t *testing.T) {
+	t.Parallel()
+
+	agentCli := &probeConcurrencyFakeAgent{
+		fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
+	}
+	targets := make([]transitProbeTarget, 24)
+	for i := range targets {
+		targets[i] = transitProbeTarget{
+			IP:   "198.51.100.20",
+			Port: 10000 + i,
+			SNI:  "probe.example.com",
+		}
+	}
+
+	syncer := &ClusterSyncer{agentTimeout: 5 * time.Second}
+	eval := syncer.runTransitTargetProbesDetailed(context.Background(), agentCli, targets)
+	require.True(t, eval.ok)
+	assert.False(t, eval.degraded)
+	assert.Equal(t, int32(len(targets)), agentCli.calls.Load())
+	assert.LessOrEqual(t, int(agentCli.maxInFlight.Load()), maxConcurrentTransitProbes,
+		"runTransitTargetProbesDetailed must bound goroutine fan-out")
+	assert.Greater(t, int(agentCli.maxInFlight.Load()), 1, "probes should still execute concurrently within semaphore bound")
+}
+
+type evictingReverseFactory struct {
+	mu             sync.Mutex
+	evictedNodeIDs []int64
+	evictedAddrs   []string
+}
+
+func (f *evictingReverseFactory) ClientForNode(_ store.Node) (AgentClient, error) {
+	return nil, errors.New("unused")
+}
+
+func (f *evictingReverseFactory) Evict(addr string) {
+	f.mu.Lock()
+	f.evictedAddrs = append(f.evictedAddrs, addr)
+	f.mu.Unlock()
+}
+
+func (f *evictingReverseFactory) EvictNode(nodeID int64) {
+	f.mu.Lock()
+	f.evictedNodeIDs = append(f.evictedNodeIDs, nodeID)
+	f.mu.Unlock()
+}
+
+func TestEvictNodeClearsReverseNodeStateAndClientCache(t *testing.T) {
+	t.Parallel()
+
+	st := openTestStore(t)
+	factory := &evictingReverseFactory{}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           testCryptoBox(t),
+		ClientFactory: factory,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	const reverseNodeID int64 = 77
+	syncer.nodeStateMu.Lock()
+	syncer.appliedNodes[reverseNodeID] = nodeAppliedConfig{fullHash: "abc", agentAddr: ""}
+	syncer.agentTLSCertsDirs[reverseNodeID] = "/var/lib/waygate-agent/tls-certs"
+	syncer.nodeStateMu.Unlock()
+
+	// Reverse nodes have empty AgentAddr; EvictNode must still evict all caches keyed by nodeID.
+	syncer.EvictNode(reverseNodeID, "")
+
+	syncer.nodeStateMu.Lock()
+	_, hasApplied := syncer.appliedNodes[reverseNodeID]
+	_, hasCertsDir := syncer.agentTLSCertsDirs[reverseNodeID]
+	syncer.nodeStateMu.Unlock()
+
+	assert.False(t, hasApplied, "appliedNodes entry must be evicted for reverse node")
+	assert.False(t, hasCertsDir, "agentTLSCertsDirs entry must be evicted for reverse node")
+
+	factory.mu.Lock()
+	assert.Equal(t, []int64{reverseNodeID}, factory.evictedNodeIDs)
+	assert.Empty(t, factory.evictedAddrs)
+	factory.mu.Unlock()
+}
+
+func TestResolveNodeProbeTargetsWithCustomRegistry(t *testing.T) {
+	t.Parallel()
+
+	reg := core.NewRegistry()
+	require.NoError(t, reg.Register(core.NewXrayDriver()))
+	node := store.Node{
+		ID:             5,
+		Name:           "custom-reg-node",
+		CoreType:       core.CoreTypeXray,
+		PublicIPv4:     "198.51.100.5",
+		RealitySNI:     "primary.example.com",
+		CoreConfigJSON: `{"client_inbounds":[{"tag":"alt-ws","port":8448,"transport":"ws","security_mode":"tls","tls_sni":"alt.example.com","tls_cert_file":"/etc/xray/cert.pem","tls_key_file":"/etc/xray/key.pem"}]}`,
+		Enabled:        true,
+	}
+	nodeID := node.ID
+	chains := []store.Chain{{
+		ID:               1,
+		Name:             "alt-chain",
+		EntryPort:        8448,
+		ClientInboundTag: "alt-ws",
+		EgressMode:       xray.ChainModeDirect,
+		Enabled:          true,
+		Hops:             []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nodeID}},
+	}}
+
+	targets := ResolveNodeProbeTargetsWithRegistry(reg, node, chains, []store.Node{node})
+	require.Equal(t, []NodeProbeTarget{{Port: 8448, SNI: "alt.example.com"}}, targets)
+
+	// An empty registry (no xray driver registered) must NOT fall back to DefaultRegistry and therefore
+	// resolves only the node's top-level RealitySNI, proving reg is actually honored.
+	emptyReg := core.NewRegistry()
+	fallbackTargets := ResolveNodeProbeTargetsWithRegistry(emptyReg, node, chains, []store.Node{node})
+	require.Equal(t, []NodeProbeTarget{{Port: 8448, SNI: "primary.example.com"}}, fallbackTargets)
 }

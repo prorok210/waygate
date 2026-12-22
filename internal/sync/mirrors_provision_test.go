@@ -680,3 +680,87 @@ func TestMirrorManager_HealthHelpersSkipInFlightAndDisabledMirrors(t *testing.T)
 	assert.Equal(t, store.MirrorStatusDisabled, afterDisable.Status)
 	assert.Empty(t, afterDisable.LastError)
 }
+
+func TestDeleteMirrorOrderErrorPropagationAndMapCleanup(t *testing.T) {
+	ctx := context.Background()
+	fix := newAsyncMirrorTestFixture(t, []string{"del-order.example.com"}, nil)
+
+	created, err := fix.mgr.CreateMirror(ctx, CreateMirrorInput{
+		NodeID:        fix.revNode.ID,
+		Domain:        "del-order.example.com",
+		ListenPort:    2096,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		ACMEEmail:     "ops@example.com",
+		DNSProviderID: &fix.cfProv.ID,
+		AutoDNS:       true,
+	})
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool {
+		cur, gerr := fix.mgr.GetMirror(ctx, created.ID)
+		return gerr == nil && !fix.mgr.isProvisioningInFlight(created.ID) && cur.Status == store.MirrorStatusActive
+	}, 3*time.Second, 15*time.Millisecond)
+
+	// Configure syncNodeCore and agent SyncMirrors to fail AND DNS cleanup to verify DB row is ALREADY deleted.
+	fix.mgr.syncNodeCore = func(_ context.Context, _ int64) error {
+		return errors.New("simulated core resync failure")
+	}
+	fix.fakeCli.syncMu.Lock()
+	fix.fakeCli.syncErr = errors.New("simulated mirror reconcile failure")
+	fix.fakeCli.syncMu.Unlock()
+
+	var dnsSawDeletedInDB atomic.Bool
+	fix.cfDNS.mu.Lock()
+	fix.cfDNS.onUpdate = func(dctx context.Context, req ipmgmt.DNSUpdateRequest) error {
+		for _, rec := range req.Records {
+			if rec.Delete {
+				_, gerr := fix.st.GetMirror(dctx, created.ID)
+				if errors.Is(gerr, store.ErrNotFound) {
+					dnsSawDeletedInDB.Store(true)
+				}
+				return errors.New("simulated dns delete failure")
+			}
+		}
+		return nil
+	}
+	fix.cfDNS.mu.Unlock()
+
+	delErr := fix.mgr.DeleteMirror(ctx, created.ID, true)
+	require.Error(t, delErr, "DeleteMirror must propagate ReconcileNode and DNS cleanup errors")
+	assert.Contains(t, delErr.Error(), "simulated mirror reconcile failure")
+	assert.Contains(t, delErr.Error(), "simulated dns delete failure")
+	assert.True(t, dnsSawDeletedInDB.Load(), "DB delete must occur BEFORE DNS cleanup")
+
+	// Mirror row remains deleted in DB even when post-delete cleanup/reconcile returns errors.
+	_, err = fix.st.GetMirror(ctx, created.ID)
+	require.ErrorIs(t, err, store.ErrNotFound)
+
+	// Also verify SNI-mode mirror deletion propagates syncNodeCore errors (never silently swallowed).
+	sniMirror, err := fix.st.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID:     fix.revNode.ID,
+		Domain:     "del-sni.example.com",
+		ListenMode: store.MirrorListenModeHAProxySNI,
+		ListenPort: 443,
+		TLSMode:    store.MirrorTLSModeACMEDNS01,
+		Status:     store.MirrorStatusActive,
+		Enabled:    true,
+	})
+	require.NoError(t, err)
+	sniDelErr := fix.mgr.DeleteMirror(ctx, sniMirror.ID, false)
+	require.Error(t, sniDelErr)
+	assert.Contains(t, sniDelErr.Error(), "simulated core resync failure")
+	assert.Contains(t, sniDelErr.Error(), "simulated mirror reconcile failure")
+
+	// Verify provJobs, provSlots, and nodeLocks have no leaked entries for the deleted mirror/node.
+	fix.mgr.provMu.Lock()
+	_, hasSlot := fix.mgr.provSlots[created.ID]
+	_, hasJob := fix.mgr.provJobs[created.ID]
+	fix.mgr.provMu.Unlock()
+	assert.False(t, hasSlot, "provSlots must not leak deleted mirror entries")
+	assert.False(t, hasJob, "provJobs must not leak deleted mirror entries")
+
+	fix.mgr.nodeLocksMu.Lock()
+	_, hasNodeLock := fix.mgr.nodeLocks[fix.revNode.ID]
+	fix.mgr.nodeLocksMu.Unlock()
+	assert.False(t, hasNodeLock, "ref-counted nodeLocks must clean up idle entries after release")
+}

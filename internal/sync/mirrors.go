@@ -125,6 +125,11 @@ type UpdateMirrorInput struct {
 	Enabled          *bool
 }
 
+type mirrorNodeLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // MirrorManager orchestrates database CRUD, agent config synchronization over reverse tunnels,
 // automated ACME DNS-01/TLS-ALPN-01 issuance and renewal, auto-DNS provisioning,
 // periodic HTTPS healthchecks with hysteresis failover, and dynamic subscription mirror feeds.
@@ -154,7 +159,7 @@ type MirrorManager struct {
 	logger                  *slog.Logger
 
 	nodeLocksMu sync.Mutex
-	nodeLocks   map[int64]*sync.Mutex
+	nodeLocks   map[int64]*mirrorNodeLock
 
 	renewMu      sync.Mutex
 	renewBackoff map[int64]renewBackoffState
@@ -242,7 +247,7 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 		systemRoots:             roots,
 		clock:                   clock,
 		logger:                  logger,
-		nodeLocks:               make(map[int64]*sync.Mutex),
+		nodeLocks:               make(map[int64]*mirrorNodeLock),
 		renewBackoff:            make(map[int64]renewBackoffState),
 		provSlots:               make(map[int64]*mirrorProvisionSlot),
 		provJobs:                make(map[int64]*mirrorJobState),
@@ -894,11 +899,6 @@ func (m *MirrorManager) DeleteMirror(ctx context.Context, id int64, cleanupDNS b
 	if err != nil {
 		return err
 	}
-	if cleanupDNS {
-		if err := m.cleanupMirrorAutoDNS(ctx, *existing); err != nil {
-			return fmt.Errorf("cleanup mirror auto_dns records: %w", err)
-		}
-	}
 
 	slot.writeMu.Lock()
 	_, _ = m.supersedeMirrorJob(id)
@@ -908,12 +908,39 @@ func (m *MirrorManager) DeleteMirror(ctx context.Context, id int64, cleanupDNS b
 		return err
 	}
 	m.resetRenewBackoff(id)
-	if existing.ListenMode == store.MirrorListenModeHAProxySNI && m.syncNodeCore != nil {
-		_ = m.syncNodeCore(ctx, existing.NodeID)
-	}
-	_ = m.ReconcileNode(ctx, existing.NodeID)
+	m.cleanupDeletedMirrorState(id, slot)
 	m.notifyAll(ctx)
-	return nil
+
+	var postErrs []error
+	if existing.ListenMode == store.MirrorListenModeHAProxySNI && m.syncNodeCore != nil {
+		if syncErr := m.syncNodeCore(ctx, existing.NodeID); syncErr != nil {
+			m.logger.Warn("sync node core after mirror delete failed",
+				"mirror_id", id,
+				"node_id", existing.NodeID,
+				"err", SanitizeReconcileText(syncErr.Error()),
+			)
+			postErrs = append(postErrs, fmt.Errorf("sync node core after mirror delete: %w", syncErr))
+		}
+	}
+	if recErr := m.ReconcileNode(ctx, existing.NodeID); recErr != nil {
+		m.logger.Warn("reconcile node after mirror delete failed",
+			"mirror_id", id,
+			"node_id", existing.NodeID,
+			"err", SanitizeReconcileText(recErr.Error()),
+		)
+		postErrs = append(postErrs, fmt.Errorf("reconcile node after mirror delete: %w", recErr))
+	}
+	if cleanupDNS {
+		if dnsErr := m.cleanupMirrorAutoDNS(ctx, *existing); dnsErr != nil {
+			m.logger.Warn("cleanup mirror auto_dns after delete failed",
+				"mirror_id", id,
+				"node_id", existing.NodeID,
+				"err", SanitizeReconcileText(dnsErr.Error()),
+			)
+			postErrs = append(postErrs, fmt.Errorf("cleanup mirror auto_dns records: %w", dnsErr))
+		}
+	}
+	return errors.Join(postErrs...)
 }
 
 // CheckMirror runs an immediate reconcile and HTTPS health probe for mirror id.
@@ -1023,9 +1050,8 @@ func (m *MirrorManager) reconcileNodeWithStatuses(
 	nodeID int64,
 	runningHint map[int64]proto.MirrorRuntimeStatus,
 ) (map[int64]proto.MirrorRuntimeStatus, error) {
-	mu := m.nodeLock(nodeID)
-	mu.Lock()
-	defer mu.Unlock()
+	unlockNode := m.lockNode(nodeID)
+	defer unlockNode()
 
 	node, err := m.store.GetNodeByID(ctx, nodeID)
 	if err != nil {
@@ -1794,15 +1820,26 @@ func (m *MirrorManager) requireReverseNode(ctx context.Context, nodeID int64) (*
 	return node, nil
 }
 
-func (m *MirrorManager) nodeLock(nodeID int64) *sync.Mutex {
+func (m *MirrorManager) lockNode(nodeID int64) func() {
 	m.nodeLocksMu.Lock()
-	defer m.nodeLocksMu.Unlock()
-	mu, ok := m.nodeLocks[nodeID]
+	entry, ok := m.nodeLocks[nodeID]
 	if !ok {
-		mu = &sync.Mutex{}
-		m.nodeLocks[nodeID] = mu
+		entry = &mirrorNodeLock{}
+		m.nodeLocks[nodeID] = entry
 	}
-	return mu
+	entry.refs++
+	m.nodeLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		m.nodeLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 && m.nodeLocks[nodeID] == entry {
+			delete(m.nodeLocks, nodeID)
+		}
+		m.nodeLocksMu.Unlock()
+	}
 }
 
 func (m *MirrorManager) notifyEffectiveMirrors(ctx context.Context) {

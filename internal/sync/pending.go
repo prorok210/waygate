@@ -50,8 +50,9 @@ type ClusterApplyResult struct {
 	Pending      *ClusterPendingChanges `json:"pending"`
 }
 
-// ValidateCluster loads cluster state and validates all enabled node configs, ports,
-// multi-hop chains, and SSRF/DNS constraints fail-closed without pushing to agents.
+// ValidateCluster loads a consistent cluster snapshot and validates all enabled node configs,
+// ports, multi-hop chains, and SSRF/DNS constraints fail-closed without pushing to agents
+// or acquiring syncMu.
 func (s *ClusterSyncer) ValidateCluster(ctx context.Context) error {
 	if s == nil || s.store == nil {
 		return fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
@@ -59,11 +60,28 @@ func (s *ClusterSyncer) ValidateCluster(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	snap, err := s.store.LoadClusterSnapshot(ctx)
+	if err != nil {
+		return &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: load cluster snapshot: %w", err),
+		}
+	}
+	return s.ValidateClusterSnapshot(ctx, snap)
+}
 
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-
-	loaded, err := s.loadClusterState(ctx, true, 0)
+// ValidateClusterSnapshot runs pure in-memory dry-run compilation and validation against
+// a pre-loaded (optionally candidate-mutated) ClusterSnapshot without writing to PostgreSQL,
+// pushing to agents, or holding syncMu.
+func (s *ClusterSyncer) ValidateClusterSnapshot(ctx context.Context, snap *store.ClusterSnapshot) error {
+	if s == nil || s.box == nil {
+		return fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	loaded, err := s.buildLoadedClusterFromSnapshot(ctx, snap, loadClusterOpts{decryptSecrets: true})
 	if err != nil {
 		return err
 	}
@@ -77,6 +95,7 @@ func (s *ClusterSyncer) ValidateCluster(ctx context.Context) error {
 
 // PendingChanges computes the list of enabled nodes whose desired structural config
 // requires explicit Apply/Restart, ordered in reverse topological order (exit -> relay -> entry).
+// Read-only: never acquires syncMu and never blocks HTTP reads on external DNS lookups.
 func (s *ClusterSyncer) PendingChanges(ctx context.Context) (*ClusterPendingChanges, error) {
 	if s == nil || s.store == nil {
 		return nil, fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
@@ -85,10 +104,7 @@ func (s *ClusterSyncer) PendingChanges(ctx context.Context) (*ClusterPendingChan
 		return nil, err
 	}
 
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-
-	return s.computePendingChangesLocked(ctx)
+	return s.computePendingChanges(ctx, true)
 }
 
 // ApplyPendingChanges explicitly reconciles all pending structural changes across enabled
@@ -98,60 +114,36 @@ func (s *ClusterSyncer) ApplyPendingChanges(ctx context.Context) (*ClusterApplyR
 	if s == nil || s.store == nil || s.clientFactory == nil {
 		return nil, fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
 	}
+	if err := s.checkApplyContext(ctx); err != nil {
+		return nil, err
+	}
+
+	// Pre-issue any missing/expired ACME certificates BEFORE acquiring syncMu so slow
+	// external ACME/DNS-01 validation never blocks cluster sync or UI reads.
+	if err := s.EnsureClusterTLSCerts(ctx); err != nil {
+		return nil, s.failReconcile(ctx, err)
+	}
 
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
 
-	if err := ctx.Err(); err != nil {
-		recErr := &ReconcileError{
-			Stage:  ReconcileStageApply,
-			Reason: SanitizeReconcileText(err.Error()),
-			Err:    err,
-		}
-		s.logReconcileError(ctx, recErr)
-		return nil, recErr
+	if err := s.checkApplyContext(ctx); err != nil {
+		return nil, err
 	}
 
 	loaded, err := s.loadClusterStateWithOpts(ctx, true, 0, true)
 	if err != nil {
-		recErr := ensureReconcileError(err)
-		s.logReconcileError(ctx, recErr)
-		return nil, recErr
+		return nil, s.failReconcile(ctx, err)
 	}
 
-	rawTopoNodes := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
-	topoNodes := make([]store.Node, 0, len(rawTopoNodes))
-	for _, n := range rawTopoNodes {
-		if isUnconfiguredInitialCoreSwitchNode(n) {
-			continue
-		}
-		topoNodes = append(topoNodes, n)
-	}
-	appliedIDs := []int64{}
-	if len(topoNodes) > 0 {
-		rendered, rerr := s.renderGraphNodes(loaded, topoNodes)
-		if rerr != nil {
-			recErr := ensureReconcileError(rerr)
-			s.logReconcileError(ctx, recErr)
-			return nil, recErr
-		}
-		for _, item := range rendered {
-			if s.isRenderedNodePending(item) {
-				appliedIDs = append(appliedIDs, item.node.ID)
-			}
-		}
-		if perr := s.pushTopoConfigsLocked(ctx, loaded, rendered); perr != nil {
-			recErr := ensureReconcileError(perr)
-			s.logReconcileError(ctx, recErr)
-			return nil, recErr
-		}
+	appliedIDs, err := s.applyPendingTopoNodesLocked(ctx, loaded)
+	if err != nil {
+		return nil, s.failReconcile(ctx, err)
 	}
 
-	pending, perr := s.computePendingChangesLocked(ctx)
+	pending, perr := s.computePendingChanges(ctx, true)
 	if perr != nil {
-		recErr := ensureReconcileError(perr)
-		s.logReconcileError(ctx, recErr)
-		return nil, recErr
+		return nil, s.failReconcile(ctx, perr)
 	}
 	return &ClusterApplyResult{
 		AppliedNodes: appliedIDs,
@@ -160,8 +152,58 @@ func (s *ClusterSyncer) ApplyPendingChanges(ctx context.Context) (*ClusterApplyR
 	}, nil
 }
 
-func (s *ClusterSyncer) computePendingChangesLocked(ctx context.Context) (*ClusterPendingChanges, error) {
-	loaded, err := s.loadClusterStateWithOpts(ctx, true, 0, true)
+func (s *ClusterSyncer) checkApplyContext(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		recErr := &ReconcileError{
+			Stage:  ReconcileStageApply,
+			Reason: SanitizeReconcileText(err.Error()),
+			Err:    err,
+		}
+		s.logReconcileError(ctx, recErr)
+		return recErr
+	}
+	return nil
+}
+
+func (s *ClusterSyncer) failReconcile(ctx context.Context, err error) error {
+	recErr := ensureReconcileError(err)
+	s.logReconcileError(ctx, recErr)
+	return recErr
+}
+
+func (s *ClusterSyncer) applyPendingTopoNodesLocked(ctx context.Context, loaded *loadedCluster) ([]int64, error) {
+	rawTopoNodes := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
+	topoNodes := make([]store.Node, 0, len(rawTopoNodes))
+	for _, n := range rawTopoNodes {
+		if !isUnconfiguredInitialCoreSwitchNode(n) {
+			topoNodes = append(topoNodes, n)
+		}
+	}
+	appliedIDs := []int64{}
+	if len(topoNodes) == 0 {
+		return appliedIDs, nil
+	}
+	rendered, rerr := s.renderGraphNodes(loaded, topoNodes)
+	if rerr != nil {
+		return nil, rerr
+	}
+	for _, item := range rendered {
+		if s.isRenderedNodePending(item) {
+			appliedIDs = append(appliedIDs, item.node.ID)
+		}
+	}
+	if perr := s.pushTopoConfigsLocked(ctx, loaded, rendered); perr != nil {
+		return nil, perr
+	}
+	return appliedIDs, nil
+}
+
+func (s *ClusterSyncer) computePendingChanges(ctx context.Context, nonBlockingDNS bool) (*ClusterPendingChanges, error) {
+	loaded, err := s.loadClusterStateWithConfig(ctx, loadClusterOpts{
+		decryptSecrets:    true,
+		allowUnconfigured: true,
+		nonBlockingDNS:    nonBlockingDNS,
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -579,6 +579,7 @@ export type paths = {
          *     - `node_status`: `SSENodeStatusEvent`
          *     - `alert_transition`: `SSEAlertTransitionEvent`
          *     - `mirrors.updated`: `SSEMirrorsUpdatedEvent`
+         *     - `node_tls_certs.updated`: `SSENodeTLSCertsUpdatedEvent`
          *     - `cluster_pending`: `SSEClusterPendingEvent`
          *     Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
          */
@@ -5065,6 +5066,18 @@ export type components = {
             ts: number;
             /** @example true */
             xray_up: boolean;
+        };
+        SSENodeTLSCertsUpdatedEvent: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            node_id: number;
+            /**
+             * Format: int64
+             * @example 1700000000
+             */
+            timestamp: number;
         };
         /** @enum {string} */
         SubPageAppId: "happ" | "v2rayng" | "hiddify" | "streisand" | "shadowrocket" | "clash";

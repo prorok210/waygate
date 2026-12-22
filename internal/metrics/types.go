@@ -169,7 +169,7 @@ func (s NodeSnapshot) ToSample() Sample {
 	}
 }
 
-// Sample maps cleanly to the metric_samples SQLite table.
+// Sample maps cleanly to the metric_samples PostgreSQL table.
 type Sample struct {
 	ID            int64   `json:"id,omitempty"`
 	NodeID        int64   `json:"node_id"`
@@ -307,6 +307,18 @@ type SampleStore interface {
 	InsertSample(ctx context.Context, sample Sample) error
 	ListSamples(ctx context.Context, nodeID int64, fromTS, toTS int64) ([]Sample, error)
 	DeleteSamplesBefore(ctx context.Context, cutoffTS int64) (int64, error)
+}
+
+// BatchSampleStore is an optional SampleStore extension that persists a cycle's
+// metric samples in a single batch operation (e.g., PostgreSQL COPY).
+type BatchSampleStore interface {
+	InsertSamples(ctx context.Context, samples []Sample) error
+}
+
+// AggregatedSampleStore is an optional SampleStore extension that computes downsampled
+// timeseries buckets directly in the database instead of loading raw rows into memory.
+type AggregatedSampleStore interface {
+	QueryAggregatedSamples(ctx context.Context, nodeID, fromTS, toTS, bucketSec int64) ([]AggregatedPoint, error)
 }
 
 // AlertStore persists alert rules and alert event lifecycles.

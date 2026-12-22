@@ -45,7 +45,6 @@ type gatewayServiceAdapter struct {
 	resolveIPs       func(context.Context, string) ([]netip.Addr, error)
 	defaultProbeURL  string
 	probeTimeout     time.Duration
-	revertTimeout    time.Duration
 	now              func() time.Time
 	reconcileMu      *sync.Mutex
 	onPendingChanged func()
@@ -95,70 +94,60 @@ func (g *gatewayServiceAdapter) ListGateways(ctx context.Context) ([]store.Exter
 	return g.store.ListExternalGateways(ctx)
 }
 
-func (g *gatewayServiceAdapter) UpdateGateway(ctx context.Context, actor string, id int64, req server.UpdateGatewayRequest) (*store.ExternalGateway, error) {
-	var (
-		hasName   bool
-		cleanName string
-		parsed    *upstream.ParsedUpstream
-		enc       string
-		sumJSON   string
-	)
+type parsedGatewayUpdate struct {
+	hasName   bool
+	cleanName string
+	parsed    *upstream.ParsedUpstream
+	enc       string
+	sumJSON   string
+}
+
+func (g *gatewayServiceAdapter) parseGatewayUpdateRequest(ctx context.Context, req server.UpdateGatewayRequest) (parsedGatewayUpdate, error) {
+	var out parsedGatewayUpdate
 	if req.Name != nil {
 		n, nErr := normalizeGatewayName(*req.Name)
 		if nErr != nil {
-			return nil, nErr
+			return out, nErr
 		}
-		cleanName = n
-		hasName = true
+		out.cleanName = n
+		out.hasName = true
 	}
 	if req.RawConfig != nil {
 		p, err := parseAndValidateGateway(ctx, g.store, g.resolveIPs, *req.RawConfig)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
 		e, sJSON, err := encryptAndSummarizeGateway(g.cipher, p)
 		if err != nil {
-			return nil, err
+			return out, err
 		}
-		parsed = p
-		enc = e
-		sumJSON = sJSON
+		out.parsed = p
+		out.enc = e
+		out.sumJSON = sJSON
+	}
+	return out, nil
+}
+
+func (g *gatewayServiceAdapter) UpdateGateway(ctx context.Context, actor string, id int64, req server.UpdateGatewayRequest) (*store.ExternalGateway, error) {
+	upd, err := g.parseGatewayUpdateRequest(ctx, req)
+	if err != nil {
+		return nil, err
 	}
 
 	unlock := g.lockReconcile()
 	defer unlock()
 
-	gw, err := g.store.GetExternalGatewayByID(ctx, id)
+	savedGW, needReconcile, err := g.commitValidatedGatewayUpdate(ctx, id, req.RawConfig != nil, upd)
 	if err != nil {
 		return nil, err
 	}
-	prev := *gw
-
-	if hasName {
-		gw.Name = cleanName
-	}
-	if parsed != nil {
-		gw.Protocol = parsed.Protocol
-		gw.ConfigEnc = enc
-		gw.SummaryJSON = sumJSON
+	if needReconcile {
+		g.notifyPendingChanged()
 	}
 
-	needReconcile := false
-	if req.RawConfig != nil && g.syncer != nil {
-		usedByEnabled, err := g.store.ListChainsUsingGateway(ctx, id, true)
-		if err != nil {
-			return nil, err
-		}
-		needReconcile = len(usedByEnabled) > 0
-	}
-
-	if err := g.persistGatewayWithOptionalReconcileLocked(ctx, gw, &prev, needReconcile); err != nil {
-		return nil, err
-	}
-
-	meta := map[string]any{"name": gw.Name, "protocol": gw.Protocol}
-	if parsed != nil {
-		meta = gatewayAuditMeta(gw.Name, parsed.Summary)
+	meta := map[string]any{"name": savedGW.Name, "protocol": savedGW.Protocol}
+	if upd.parsed != nil {
+		meta = gatewayAuditMeta(savedGW.Name, upd.parsed.Summary)
 	}
 	g.recordAudit(ctx, actor, "gateway.update", id, meta)
 	readCtx, cancelRead := detachedTimeoutContext(ctx, postCommitAuditTimeout)
@@ -166,28 +155,90 @@ func (g *gatewayServiceAdapter) UpdateGateway(ctx context.Context, actor string,
 	return g.store.GetExternalGatewayByID(readCtx, id)
 }
 
-func (g *gatewayServiceAdapter) persistGatewayWithOptionalReconcileLocked(ctx context.Context, gw, prev *store.ExternalGateway, needReconcile bool) error {
-	if err := g.store.UpdateExternalGateway(ctx, gw); err != nil {
-		return err
-	}
-	if !needReconcile {
-		return nil
-	}
-	if g.syncer != nil {
-		valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
-		err := g.syncer.ValidateCluster(valCtx)
-		cancelVal()
+func (g *gatewayServiceAdapter) commitValidatedGatewayUpdate(
+	ctx context.Context,
+	id int64,
+	hasRawConfig bool,
+	upd parsedGatewayUpdate,
+) (*store.ExternalGateway, bool, error) {
+	var (
+		savedGW       *store.ExternalGateway
+		needReconcile bool
+	)
+	err := g.store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
+		snap, err := ttx.LoadSnapshot(txCtx)
 		if err != nil {
-			revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.effectiveRevertTimeout())
-			defer cancel()
-			if rbErr := g.store.UpdateExternalGateway(revertCtx, prev); rbErr != nil {
-				return wrapChainRevertError(err, fmt.Errorf("rollback db: %w", rbErr))
+			return err
+		}
+		gw, ok := findGatewayInSnapshot(snap.Gateways, id)
+		if !ok {
+			return store.ErrNotFound
+		}
+		if upd.hasName {
+			gw.Name = upd.cleanName
+		}
+		if upd.parsed != nil {
+			gw.Protocol = upd.parsed.Protocol
+			gw.ConfigEnc = upd.enc
+			gw.SummaryJSON = upd.sumJSON
+		}
+		needReconcile = hasRawConfig && g.syncer != nil && snapshotHasEnabledChainUsingGateway(snap.Chains, id)
+		if needReconcile {
+			candSnap := cloneSnapshotWithGateway(snap, gw)
+			valCtx, cancelVal := detachedTimeoutContext(txCtx, postCommitSyncTimeout)
+			valErr := g.syncer.ValidateClusterSnapshot(valCtx, candSnap)
+			cancelVal()
+			if valErr != nil {
+				return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
 			}
-			return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, err)
+		}
+		if err := ttx.UpdateExternalGateway(txCtx, &gw); err != nil {
+			return err
+		}
+		savedGW = &gw
+		return nil
+	})
+	return savedGW, needReconcile, err
+}
+
+func findGatewayInSnapshot(gateways []store.ExternalGateway, id int64) (store.ExternalGateway, bool) {
+	for _, gw := range gateways {
+		if gw.ID == id {
+			return gw, true
 		}
 	}
-	g.notifyPendingChanged()
-	return nil
+	return store.ExternalGateway{}, false
+}
+
+func snapshotHasEnabledChainUsingGateway(chains []store.Chain, gwID int64) bool {
+	for i := range chains {
+		ch := &chains[i]
+		if !ch.Enabled {
+			continue
+		}
+		if ch.GatewayID != nil && *ch.GatewayID == gwID {
+			return true
+		}
+		for _, h := range ch.Hops {
+			if h.IsGateway() && h.GatewayIDValue() == gwID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func cloneSnapshotWithGateway(snap *store.ClusterSnapshot, updated store.ExternalGateway) *store.ClusterSnapshot {
+	cp := *snap
+	cp.Gateways = make([]store.ExternalGateway, len(snap.Gateways))
+	for i, gw := range snap.Gateways {
+		if gw.ID == updated.ID {
+			cp.Gateways[i] = updated
+		} else {
+			cp.Gateways[i] = gw
+		}
+	}
+	return &cp
 }
 
 func (g *gatewayServiceAdapter) DeleteGateway(ctx context.Context, actor string, id int64) error {
@@ -272,13 +323,6 @@ func (g *gatewayServiceAdapter) effectiveProbeTimeout() time.Duration {
 	return upstream.DefaultProbeTimeout
 }
 
-func (g *gatewayServiceAdapter) effectiveRevertTimeout() time.Duration {
-	if g.revertTimeout > 0 {
-		return g.revertTimeout
-	}
-	return upstream.DefaultRevertTimeout
-}
-
 func (g *gatewayServiceAdapter) recordAudit(ctx context.Context, actor, action string, targetID int64, meta map[string]any) {
 	g.recordAuditTarget(ctx, actor, action, strconv.FormatInt(targetID, 10), meta)
 }
@@ -325,43 +369,40 @@ func (c *chainServiceAdapter) notifyChainsChanged(ctx context.Context) {
 }
 
 func (c *chainServiceAdapter) CreateChain(ctx context.Context, actor string, chain *store.Chain) (*store.Chain, error) {
+	if chain == nil {
+		return nil, fmt.Errorf("%w: chain is required", store.ErrInvalidInput)
+	}
 	unlock := c.lockReconcile()
 	defer unlock()
 
-	if err := c.prepareAndValidateChain(ctx, chain); err != nil {
+	if err := c.store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
+		snap, err := ttx.LoadSnapshot(txCtx)
+		if err != nil {
+			return err
+		}
+		if err := prepareAndValidateChainWithSnapshot(snap, chain, nil); err != nil {
+			return err
+		}
+		if chain.Enabled && c.syncer != nil {
+			candSnap := cloneSnapshotWithCreatedChain(snap, *chain)
+			valCtx, cancelVal := detachedTimeoutContext(txCtx, postCommitSyncTimeout)
+			valErr := c.syncer.ValidateClusterSnapshot(valCtx, candSnap)
+			cancelVal()
+			if valErr != nil {
+				return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+			}
+		}
+		return ttx.CreateChain(txCtx, chain)
+	}); err != nil {
 		return nil, err
 	}
 
-	if err := c.store.CreateChain(ctx, chain); err != nil {
-		return nil, err
-	}
-	if chain.Enabled && c.syncer != nil {
-		valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
-		err := c.syncer.ValidateCluster(valCtx)
-		cancelVal()
-		if err != nil {
-			if rbErr := c.rollbackCreatedChain(ctx, chain.ID); rbErr != nil {
-				c.notifyChainsChanged(ctx)
-				return nil, wrapChainRevertError(err, rbErr)
-			}
-			return nil, fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, err)
-		}
-	}
 	c.notifyChainsChanged(ctx)
 	c.notifyPendingChanged()
 	c.recordAudit(ctx, actor, "chain.create", chain.ID, chainAuditMeta(chain))
 	readCtx, cancelRead := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelRead()
 	return c.store.GetChainByID(readCtx, chain.ID)
-}
-
-func (c *chainServiceAdapter) rollbackCreatedChain(ctx context.Context, chainID int64) error {
-	revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.effectiveRevertTimeout())
-	defer cancel()
-	if err := c.store.DeleteChain(revertCtx, chainID); err != nil {
-		return fmt.Errorf("rollback delete: %w", err)
-	}
-	return nil
 }
 
 func (c *chainServiceAdapter) GetChain(ctx context.Context, id int64) (*store.Chain, error) {
@@ -380,41 +421,36 @@ func (c *chainServiceAdapter) UpdateChain(ctx context.Context, actor string, cha
 	unlock := c.lockReconcile()
 	defer unlock()
 
-	prev, err := c.store.GetChainByID(ctx, chain.ID)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.prepareAndValidateChainWithPrev(ctx, chain, prev); err != nil {
-		return nil, err
-	}
-	uuidPlan, err := c.planChainUUIDReallocations(ctx, chain)
-	if err != nil {
+	if err := c.store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
+		snap, err := ttx.LoadSnapshot(txCtx)
+		if err != nil {
+			return err
+		}
+		prev, ok := findChainInSnapshot(snap.Chains, chain.ID)
+		if !ok {
+			return store.ErrNotFound
+		}
+		if err := prepareAndValidateChainWithSnapshot(snap, chain, &prev); err != nil {
+			return err
+		}
+		uuidPlan, err := planChainUUIDReallocationsFromSnapshot(snap, chain)
+		if err != nil {
+			return err
+		}
+		if (prev.Enabled || chain.Enabled) && c.syncer != nil {
+			candSnap := cloneSnapshotWithUpdatedChain(snap, *chain, uuidPlan)
+			valCtx, cancelVal := detachedTimeoutContext(txCtx, postCommitSyncTimeout)
+			valErr := c.syncer.ValidateClusterSnapshot(valCtx, candSnap)
+			cancelVal()
+			if valErr != nil {
+				return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+			}
+		}
+		return ttx.UpdateChainWithBindings(txCtx, chain, toStoreBindingUpdates(uuidPlan))
+	}); err != nil {
 		return nil, err
 	}
 
-	if err := c.store.UpdateChain(ctx, chain); err != nil {
-		return nil, err
-	}
-	appliedChanges, err := c.applyBindingChanges(ctx, uuidPlan)
-	if err != nil {
-		if rbErr := c.rollbackUpdatedChainDB(ctx, prev, appliedChanges); rbErr != nil {
-			c.notifyChainsChanged(ctx)
-			return nil, wrapChainRevertError(err, rbErr)
-		}
-		return nil, err
-	}
-	if (prev.Enabled || chain.Enabled) && c.syncer != nil {
-		valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
-		err := c.syncer.ValidateCluster(valCtx)
-		cancelVal()
-		if err != nil {
-			if rbErr := c.rollbackUpdatedChainDB(ctx, prev, appliedChanges); rbErr != nil {
-				c.notifyChainsChanged(ctx)
-				return nil, wrapChainRevertError(err, rbErr)
-			}
-			return nil, fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, err)
-		}
-	}
 	c.notifyChainsChanged(ctx)
 	c.notifyPendingChanged()
 	c.recordAudit(ctx, actor, "chain.update", chain.ID, chainAuditMeta(chain))
@@ -423,22 +459,86 @@ func (c *chainServiceAdapter) UpdateChain(ctx context.Context, actor string, cha
 	return c.store.GetChainByID(readCtx, chain.ID)
 }
 
-func (c *chainServiceAdapter) rollbackUpdatedChainDB(ctx context.Context, prev *store.Chain, changes []subscriptionBindingChange) error {
-	revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.effectiveRevertTimeout())
-	defer cancel()
-	return c.restoreUpdatedChainDB(revertCtx, prev, changes)
-}
-
-func (c *chainServiceAdapter) restoreUpdatedChainDB(ctx context.Context, prev *store.Chain, changes []subscriptionBindingChange) error {
-	if err := c.store.UpdateChain(ctx, prev); err != nil {
-		return fmt.Errorf("restore db: %w", err)
-	}
-	for _, ch := range changes {
-		if err := c.store.SetSubscriptionChains(ctx, ch.subID, ch.origBindings); err != nil {
-			return fmt.Errorf("restore subscription %d bindings: %w", ch.subID, err)
+func findChainInSnapshot(chains []store.Chain, id int64) (store.Chain, bool) {
+	for i := range chains {
+		if chains[i].ID == id {
+			return chains[i], true
 		}
 	}
-	return nil
+	return store.Chain{}, false
+}
+
+func cloneSnapshotWithCreatedChain(snap *store.ClusterSnapshot, cand store.Chain) *store.ClusterSnapshot {
+	cp := *snap
+	cand.ID = nextCandidateChainID(0, snap.Chains)
+	cp.Chains = make([]store.Chain, 0, len(snap.Chains)+1)
+	cp.Chains = append(cp.Chains, snap.Chains...)
+	cp.Chains = append(cp.Chains, cand)
+	return &cp
+}
+
+func cloneSnapshotWithUpdatedChain(snap *store.ClusterSnapshot, updated store.Chain, plan []subscriptionBindingChange) *store.ClusterSnapshot {
+	cp := *snap
+	cp.Chains = make([]store.Chain, len(snap.Chains))
+	for i := range snap.Chains {
+		if snap.Chains[i].ID == updated.ID {
+			cp.Chains[i] = updated
+		} else {
+			cp.Chains[i] = snap.Chains[i]
+		}
+	}
+	if len(plan) == 0 {
+		return &cp
+	}
+	replacedBySub := make(map[int64][]store.SubscriptionChain, len(plan))
+	for _, ch := range plan {
+		replacedBySub[ch.subID] = ch.nextBindings
+	}
+	nextBindings := make([]store.SubscriptionChain, 0, len(snap.SubscriptionChains))
+	emitted := make(map[int64]bool, len(plan))
+	for _, sc := range snap.SubscriptionChains {
+		if repl, ok := replacedBySub[sc.SubscriptionID]; ok {
+			if !emitted[sc.SubscriptionID] {
+				nextBindings = append(nextBindings, repl...)
+				emitted[sc.SubscriptionID] = true
+			}
+			continue
+		}
+		nextBindings = append(nextBindings, sc)
+	}
+	cp.SubscriptionChains = nextBindings
+	return &cp
+}
+
+func cloneSnapshotWithoutChain(snap *store.ClusterSnapshot, chainID int64) *store.ClusterSnapshot {
+	cp := *snap
+	cp.Chains = make([]store.Chain, 0, len(snap.Chains))
+	for i := range snap.Chains {
+		if snap.Chains[i].ID != chainID {
+			cp.Chains = append(cp.Chains, snap.Chains[i])
+		}
+	}
+	cp.SubscriptionChains = make([]store.SubscriptionChain, 0, len(snap.SubscriptionChains))
+	for _, sc := range snap.SubscriptionChains {
+		if sc.ChainID != chainID {
+			cp.SubscriptionChains = append(cp.SubscriptionChains, sc)
+		}
+	}
+	return &cp
+}
+
+func toStoreBindingUpdates(plan []subscriptionBindingChange) []store.SubscriptionBindingsUpdate {
+	if len(plan) == 0 {
+		return nil
+	}
+	out := make([]store.SubscriptionBindingsUpdate, len(plan))
+	for i, ch := range plan {
+		out[i] = store.SubscriptionBindingsUpdate{
+			SubscriptionID: ch.subID,
+			Bindings:       ch.nextBindings,
+		}
+	}
+	return out
 }
 
 type chainEntryPortKey struct {
@@ -492,13 +592,9 @@ func adapterChainEntryPortKey(c *store.Chain, nodeByID map[int64]store.Node) (ch
 	return chainEntryPortKey{nodeID: termNodeID, bucket: "port:" + strconv.Itoa(port)}, true
 }
 
-func (c *chainServiceAdapter) planChainUUIDReallocations(ctx context.Context, updated *store.Chain) ([]subscriptionBindingChange, error) {
-	allNodes, err := c.store.ListNodes(ctx, store.NodeFilter{})
-	if err != nil {
-		return nil, fmt.Errorf("list nodes for client_uuid collision check: %w", err)
-	}
-	nodeByID := make(map[int64]store.Node, len(allNodes))
-	for _, n := range allNodes {
+func planChainUUIDReallocationsFromSnapshot(snap *store.ClusterSnapshot, updated *store.Chain) ([]subscriptionBindingChange, error) {
+	nodeByID := make(map[int64]store.Node, len(snap.Nodes))
+	for _, n := range snap.Nodes {
 		nodeByID[n.ID] = n
 	}
 
@@ -507,17 +603,8 @@ func (c *chainServiceAdapter) planChainUUIDReallocations(ctx context.Context, up
 		return nil, nil
 	}
 
-	allChains, err := c.store.ListChains(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list chains for client_uuid collision check: %w", err)
-	}
-	allBindings, err := c.store.ListAllSubscriptionChains(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list subscription bindings for client_uuid collision check: %w", err)
-	}
-
-	samePortOthers := findOtherChainsOnEntryPort(allChains, updated.ID, targetKey, nodeByID)
-	bindingsBySub, usedUUIDs, updatedBindings := partitionBindingsForCollisionCheck(allBindings, samePortOthers, updated.ID)
+	samePortOthers := findOtherChainsOnEntryPort(snap.Chains, updated.ID, targetKey, nodeByID)
+	bindingsBySub, usedUUIDs, updatedBindings := partitionBindingsForCollisionCheck(snap.SubscriptionChains, samePortOthers, updated.ID)
 	if len(updatedBindings) == 0 {
 		return nil, nil
 	}
@@ -597,20 +684,6 @@ func replaceChainBindingUUID(in []store.SubscriptionChain, chainID int64, newUUI
 	return next
 }
 
-func (c *chainServiceAdapter) applyBindingChanges(ctx context.Context, plan []subscriptionBindingChange) ([]subscriptionBindingChange, error) {
-	if len(plan) == 0 {
-		return nil, nil
-	}
-	applied := make([]subscriptionBindingChange, 0, len(plan))
-	for _, ch := range plan {
-		if err := c.store.SetSubscriptionChains(ctx, ch.subID, ch.nextBindings); err != nil {
-			return applied, fmt.Errorf("reallocate subscription %d chain bindings: %w", ch.subID, err)
-		}
-		applied = append(applied, ch)
-	}
-	return applied, nil
-}
-
 func allocateUniqueBindingUUID(used map[string]bool) (string, error) {
 	for i := 0; i < 8; i++ {
 		fresh, err := generateUUIDv4()
@@ -634,55 +707,37 @@ func (c *chainServiceAdapter) DeleteChain(ctx context.Context, actor string, id 
 	unlock := c.lockReconcile()
 	defer unlock()
 
-	prev, err := c.store.GetChainByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	bindings, err := c.snapshotChainBindings(ctx, id)
-	if err != nil {
-		return err
-	}
-	if err := c.store.DeleteChain(ctx, id); err != nil {
-		return err
-	}
-	if prev.Enabled && c.syncer != nil {
-		valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
-		err := c.syncer.ValidateCluster(valCtx)
-		cancelVal()
+	var deletedPrev *store.Chain
+	if err := c.store.WithTopologyTx(ctx, func(txCtx context.Context, ttx *store.TopologyTx) error {
+		snap, err := ttx.LoadSnapshot(txCtx)
 		if err != nil {
-			if rbErr := c.rollbackDeletedChain(ctx, prev, bindings); rbErr != nil {
-				c.notifyChainsChanged(ctx)
-				return wrapChainRevertError(err, rbErr)
-			}
-			return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, err)
+			return err
 		}
+		prev, ok := findChainInSnapshot(snap.Chains, id)
+		if !ok {
+			return store.ErrNotFound
+		}
+		if prev.Enabled && c.syncer != nil {
+			candSnap := cloneSnapshotWithoutChain(snap, id)
+			valCtx, cancelVal := detachedTimeoutContext(txCtx, postCommitSyncTimeout)
+			valErr := c.syncer.ValidateClusterSnapshot(valCtx, candSnap)
+			cancelVal()
+			if valErr != nil {
+				return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+			}
+		}
+		if err := ttx.DeleteChain(txCtx, id); err != nil {
+			return err
+		}
+		deletedPrev = &prev
+		return nil
+	}); err != nil {
+		return err
 	}
+
 	c.notifyChainsChanged(ctx)
 	c.notifyPendingChanged()
-	c.recordAudit(ctx, actor, "chain.delete", id, chainAuditMeta(prev))
-	return nil
-}
-
-func (c *chainServiceAdapter) snapshotChainBindings(ctx context.Context, chainID int64) ([]store.SubscriptionChain, error) {
-	all, err := c.store.ListAllSubscriptionChains(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var out []store.SubscriptionChain
-	for _, b := range all {
-		if b.ChainID == chainID {
-			out = append(out, b)
-		}
-	}
-	return out, nil
-}
-
-func (c *chainServiceAdapter) rollbackDeletedChain(ctx context.Context, prev *store.Chain, bindings []store.SubscriptionChain) error {
-	revertCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.effectiveRevertTimeout())
-	defer cancel()
-	if err := c.store.RestoreChainWithBindings(revertCtx, prev, bindings); err != nil {
-		return fmt.Errorf("restore deleted chain: %w", err)
-	}
+	c.recordAudit(ctx, actor, "chain.delete", id, chainAuditMeta(deletedPrev))
 	return nil
 }
 
@@ -1724,12 +1779,22 @@ func isUntouchedPersistedHop0(hops []store.ChainHop, prev *store.Chain) bool {
 }
 
 func (c *chainServiceAdapter) prepareAndValidateChain(ctx context.Context, chain *store.Chain) error {
-	return c.prepareAndValidateChainWithPrev(ctx, chain, nil)
+	snap, err := c.store.LoadClusterSnapshot(ctx)
+	if err != nil {
+		return fmt.Errorf("load cluster snapshot for chain validation: %w", err)
+	}
+	return prepareAndValidateChainWithSnapshot(snap, chain, nil)
 }
 
-func (c *chainServiceAdapter) prepareAndValidateChainWithPrev(ctx context.Context, chain, prev *store.Chain) error {
+func prepareAndValidateChainWithSnapshot(snap *store.ClusterSnapshot, chain, prev *store.Chain) error {
 	if chain == nil {
 		return fmt.Errorf("%w: chain is required", store.ErrInvalidInput)
+	}
+	if strings.TrimSpace(chain.Name) == "" {
+		return fmt.Errorf("%w: chain name is required", store.ErrInvalidInput)
+	}
+	if chain.EntryPort < 0 || chain.EntryPort > 65535 {
+		return fmt.Errorf("%w: entry_port must be between 0 and 65535", store.ErrInvalidInput)
 	}
 	if len(chain.Hops) < 1 || len(chain.Hops) > store.MaxChainHops {
 		return fmt.Errorf("%w: hops must contain between 1 and %d entries", store.ErrInvalidInput, store.MaxChainHops)
@@ -1743,7 +1808,9 @@ func (c *chainServiceAdapter) prepareAndValidateChainWithPrev(ctx context.Contex
 	} else {
 		chain.ClientInboundTag = ""
 	}
-	if err := c.validateChainGateway(ctx, chain); err != nil {
+	gwByID := indexGatewaysByID(snap.Gateways)
+	nodeByID := indexNodesByID(snap.Nodes)
+	if err := validateChainGatewayInSnapshot(gwByID, chain); err != nil {
 		return err
 	}
 
@@ -1758,7 +1825,7 @@ func (c *chainServiceAdapter) prepareAndValidateChainWithPrev(ctx context.Contex
 	var prevNode *store.Node
 	for i := range hops {
 		prevIsGateway := i > 0 && hops[i-1].IsGateway()
-		curNode, err := c.validateAndNormalizeSingleHop(ctx, chain, i, &hops[i], prevIsGateway, prevNode, seenNodes, seenGateways)
+		curNode, err := validateAndNormalizeSingleHopFromSnapshot(nodeByID, gwByID, chain, i, &hops[i], prevIsGateway, prevNode, seenNodes, seenGateways)
 		if err != nil {
 			return err
 		}
@@ -1766,11 +1833,28 @@ func (c *chainServiceAdapter) prepareAndValidateChainWithPrev(ctx context.Contex
 	}
 
 	chain.Hops = hops
-	return c.validateCandidateChainGraph(ctx, chain)
+	return validateCandidateChainGraphInSnapshot(snap.Nodes, snap.Chains, chain)
 }
 
-func (c *chainServiceAdapter) validateAndNormalizeSingleHop(
-	ctx context.Context,
+func indexNodesByID(nodes []store.Node) map[int64]store.Node {
+	out := make(map[int64]store.Node, len(nodes))
+	for _, n := range nodes {
+		out[n.ID] = n
+	}
+	return out
+}
+
+func indexGatewaysByID(gateways []store.ExternalGateway) map[int64]store.ExternalGateway {
+	out := make(map[int64]store.ExternalGateway, len(gateways))
+	for _, gw := range gateways {
+		out[gw.ID] = gw
+	}
+	return out
+}
+
+func validateAndNormalizeSingleHopFromSnapshot(
+	nodeByID map[int64]store.Node,
+	gwByID map[int64]store.ExternalGateway,
 	chain *store.Chain,
 	idx int,
 	h *store.ChainHop,
@@ -1791,9 +1875,9 @@ func (c *chainServiceAdapter) validateAndNormalizeSingleHop(
 	}
 	h.Kind = kind
 	if kind == store.ChainHopKindGateway {
-		return nil, c.validateAndNormalizeGatewayHop(ctx, chain, h, seenGateways)
+		return nil, validateAndNormalizeGatewayHopFromSnapshot(gwByID, chain, h, seenGateways)
 	}
-	return c.validateAndNormalizeNodeHop(ctx, chain, idx, h, prevIsGateway, prevNode, seenNodes)
+	return validateAndNormalizeNodeHopFromSnapshot(nodeByID, chain, idx, h, prevIsGateway, prevNode, seenNodes)
 }
 
 func resolveChainHopKind(h *store.ChainHop) (string, error) {
@@ -1814,8 +1898,8 @@ func resolveChainHopKind(h *store.ChainHop) (string, error) {
 	return kind, nil
 }
 
-func (c *chainServiceAdapter) validateAndNormalizeGatewayHop(
-	ctx context.Context,
+func validateAndNormalizeGatewayHopFromSnapshot(
+	gwByID map[int64]store.ExternalGateway,
 	chain *store.Chain,
 	h *store.ChainHop,
 	seenGateways map[int64]bool,
@@ -1835,11 +1919,8 @@ func (c *chainServiceAdapter) validateAndNormalizeGatewayHop(
 	}
 	seenGateways[gwID] = true
 
-	if _, err := c.store.GetExternalGatewayByID(ctx, gwID); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("%w: hop %d references unknown gateway %d", store.ErrInvalidInput, h.HopOrder, gwID)
-		}
-		return err
+	if _, ok := gwByID[gwID]; !ok {
+		return fmt.Errorf("%w: hop %d references unknown gateway %d", store.ErrInvalidInput, h.HopOrder, gwID)
 	}
 	tf := strings.ToLower(strings.TrimSpace(h.TransitFamily))
 	if tf != "" && tf != xray.TransitFamilyAuto {
@@ -1858,8 +1939,8 @@ func (c *chainServiceAdapter) validateAndNormalizeGatewayHop(
 	return nil
 }
 
-func (c *chainServiceAdapter) validateAndNormalizeNodeHop(
-	ctx context.Context,
+func validateAndNormalizeNodeHopFromSnapshot(
+	nodeByID map[int64]store.Node,
 	chain *store.Chain,
 	idx int,
 	h *store.ChainHop,
@@ -1879,12 +1960,9 @@ func (c *chainServiceAdapter) validateAndNormalizeNodeHop(
 	}
 	seenNodes[nodeID] = true
 
-	n, err := c.store.GetNodeByID(ctx, nodeID)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, fmt.Errorf("%w: hop %d references unknown node %d", store.ErrInvalidInput, h.HopOrder, nodeID)
-		}
-		return nil, err
+	n, ok := nodeByID[nodeID]
+	if !ok {
+		return nil, fmt.Errorf("%w: hop %d references unknown node %d", store.ErrInvalidInput, h.HopOrder, nodeID)
 	}
 	if chain.Enabled && !n.Enabled {
 		return nil, fmt.Errorf("%w: hop %d node %q is disabled", store.ErrInvalidInput, h.HopOrder, n.Name)
@@ -1900,14 +1978,14 @@ func (c *chainServiceAdapter) validateAndNormalizeNodeHop(
 		return nil, err
 	}
 	h.FallbackTransitInboundTag = normFBTag
-	tf, err := validateNodeHopTransit(prevNode, *n, idx, h.TransitFamily, h.TransitInboundTag, h.FallbackTransitInboundTag, prevIsGateway, chain.Enabled)
+	tf, err := validateNodeHopTransit(prevNode, n, idx, h.TransitFamily, h.TransitInboundTag, h.FallbackTransitInboundTag, prevIsGateway, chain.Enabled)
 	if err != nil {
 		return nil, err
 	}
 	h.TransitFamily = tf
 	if idx == 0 {
 		h.TransitUUID = ""
-		return n, nil
+		return &n, nil
 	}
 	if strings.TrimSpace(h.TransitUUID) == "" {
 		tuuid, err := generateUUIDv4()
@@ -1916,20 +1994,12 @@ func (c *chainServiceAdapter) validateAndNormalizeNodeHop(
 		}
 		h.TransitUUID = tuuid
 	}
-	return n, nil
+	return &n, nil
 }
 
-func (c *chainServiceAdapter) validateCandidateChainGraph(ctx context.Context, chain *store.Chain) error {
+func validateCandidateChainGraphInSnapshot(allNodes []store.Node, allChains []store.Chain, chain *store.Chain) error {
 	if chain == nil || chain.EgressMode == xray.ChainModeBlackhole {
 		return nil
-	}
-	allNodes, err := c.store.ListNodes(ctx, store.NodeFilter{})
-	if err != nil {
-		return fmt.Errorf("load cluster nodes for chain validation: %w", err)
-	}
-	allChains, err := c.store.ListChains(ctx)
-	if err != nil {
-		return fmt.Errorf("load cluster chains for validation: %w", err)
 	}
 
 	reg := core.DefaultRegistry()
@@ -2199,17 +2269,14 @@ func validateNodeHopTransitPair(idx int, tf, transitInboundTag, fallbackTransitI
 	return nil
 }
 
-func (c *chainServiceAdapter) validateChainGateway(ctx context.Context, chain *store.Chain) error {
+func validateChainGatewayInSnapshot(gwByID map[int64]store.ExternalGateway, chain *store.Chain) error {
 	switch chain.EgressMode {
 	case xray.ChainModeGateway:
 		if chain.GatewayID == nil || *chain.GatewayID <= 0 {
 			return fmt.Errorf("%w: gateway_id > 0 is required when egress_mode is 'gateway'", store.ErrInvalidInput)
 		}
-		if _, err := c.store.GetExternalGatewayByID(ctx, *chain.GatewayID); err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return fmt.Errorf("%w: external gateway %d not found", store.ErrInvalidInput, *chain.GatewayID)
-			}
-			return err
+		if _, ok := gwByID[*chain.GatewayID]; !ok {
+			return fmt.Errorf("%w: external gateway %d not found", store.ErrInvalidInput, *chain.GatewayID)
 		}
 		return nil
 	case xray.ChainModeDirect, xray.ChainModeBlackhole:

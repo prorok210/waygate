@@ -230,6 +230,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	go func() {
 		defer s.wg.Done()
 		<-runCtx.Done()
+		s.mu.Lock()
+		s.closing = true
+		s.mu.Unlock()
 		_ = ln.Close()
 		_ = chanLn.Close()
 		shutCtx, shutCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -238,9 +241,6 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			_ = httpSrv.Close()
 		}
 		s.registry.CloseAll()
-		s.mu.Lock()
-		s.closing = true
-		s.mu.Unlock()
 	}()
 
 	var acceptErr error
@@ -259,6 +259,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		}(rawConn)
 	}
 
+	s.mu.Lock()
+	s.closing = true
+	s.mu.Unlock()
 	cancel()
 	s.wg.Wait()
 	return acceptErr
