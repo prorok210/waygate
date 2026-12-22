@@ -409,6 +409,7 @@ func TestInteractiveMenuNavigationPhotosAndTransitions(t *testing.T) {
 		BaseURL:           srv.URL,
 		AllowLoopbackHTTP: true,
 		AllowedChatIDs:    []int64{allowedChat},
+		AllowMutations:    true,
 		Control:           ctrl,
 		HTTPTimeout:       2 * time.Second,
 	}, nil)
@@ -520,6 +521,7 @@ func TestMessageNotModifiedBenignAndAllowedUpdatesAndSendAlertButtons(t *testing
 		BaseURL:           srv.URL,
 		AllowLoopbackHTTP: true,
 		AllowedChatIDs:    []int64{allowedChat},
+		AllowMutations:    true,
 		HTTPTimeout:       2 * time.Second,
 		PollTimeout:       1 * time.Second,
 	}, nil)
@@ -648,6 +650,7 @@ func TestAlertsMenuShowsActiveAlertsAndDegradedModeFallback(t *testing.T) {
 			BaseURL:           srv.URL,
 			AllowLoopbackHTTP: true,
 			AllowedChatIDs:    []int64{allowedChat},
+			AllowMutations:    true,
 			Control:           ctrl,
 			HTTPTimeout:       2 * time.Second,
 		}, status)
@@ -806,7 +809,7 @@ func TestPaginationClampingAndStaleUsersPage(t *testing.T) {
 		rules[i] = metrics.AlertRule{ID: int64(i + 1), Name: fmt.Sprintf("rule-%d", i+1), Severity: metrics.SeverityWarning, Enabled: true}
 	}
 	assert.Contains(t, formatAlertsMenu(nil, true, 0, rules, now, 7, 5), "<b>Alert Rules</b> (page 2/2)")
-	aKb := alertsMenuKeyboard(rules, now, 7, 5)
+	aKb := alertsMenuKeyboard(rules, now, 7, 5, true)
 	rawAKb, err := json.Marshal(aKb)
 	require.NoError(t, err)
 	assert.Contains(t, string(rawAKb), `"callback_data":"a:l:0"`)
@@ -829,7 +832,7 @@ func TestPaginationClampingAndStaleUsersPage(t *testing.T) {
 		users[i] = UserSummary{ID: int64(i + 1), Username: fmt.Sprintf("user-%d", i+1), Status: "active"}
 	}
 	ctrl := &pagedUsersControlProvider{mockControlProvider: &mockControlProvider{users: users}}
-	resp, err := routeCallback(context.Background(), ctrl, nil, TelegramActor{ChatID: 1, UserID: 1}, callbackAction{scope: "u", action: "l", page: 5})
+	resp, err := routeCallback(context.Background(), ctrl, nil, TelegramActor{ChatID: 1, UserID: 1}, callbackAction{scope: "u", action: "l", page: 5}, false)
 	require.NoError(t, err)
 	assert.Contains(t, resp.text, "<b>Users</b> (page 2/2, total 6)")
 	assert.Contains(t, resp.text, "user-6")
@@ -856,7 +859,7 @@ func TestPaginationClampingAndStaleUsersPage(t *testing.T) {
 		action:  "m",
 		id:      8,
 		muteDur: time.Hour,
-	})
+	}, true)
 	require.NoError(t, err)
 	assert.Contains(t, muteResp.text, "<b>Alert Rules</b> (page 2/2)")
 	assert.Contains(t, muteResp.text, "rule-8")
@@ -928,4 +931,115 @@ func TestFormatChainDetailPolymorphicHops(t *testing.T) {
 	assert.Contains(t, rendered, "3. [gw] <b>gateway-11</b> (<code>auto</code>)")
 	assert.Contains(t, rendered, "4. [gw] <b>gateway</b> (<code>auto</code>)")
 	assert.Contains(t, rendered, "5. <b>node</b> (<code>ipv6</code>)")
+}
+
+func TestTelegramAllowedUsersAndDefaultReadOnlyMutations(t *testing.T) {
+	t.Parallel()
+
+	srv, calls, mu := newInteractiveMockTGServer(t, false)
+	now := time.Unix(2500000000, 0).UTC()
+	const allowedChat int64 = -1001987654321
+	const allowedUser int64 = 77
+	const deniedUser int64 = 88
+
+	// Invalid AllowedUserIDs fail closed on construction.
+	_, err := NewTelegramBot(TelegramConfig{
+		Token:             testBotToken,
+		BaseURL:           srv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{allowedChat},
+		AllowedUserIDs:    []int64{0},
+	}, nil)
+	require.Error(t, err)
+
+	ctrl := &mockControlProvider{
+		overview: ClusterOverview{ActiveAlerts: 1, CheckedAt: now.Unix()},
+		subDetail: SubscriptionDetail{
+			Summary: SubscriptionSummary{ID: 10, UserID: 1, Username: "alice", Name: "main", Status: "active"},
+		},
+		chainDetail: ChainDetail{
+			Summary: ChainSummary{ID: 2, Name: "chain-eu", Enabled: true},
+		},
+		alertRules: []metrics.AlertRule{{ID: 5, Name: "High CPU", Severity: metrics.SeverityCritical, Enabled: true}},
+	}
+
+	// Default AllowMutations is false; AllowedUserIDs restricts senders inside allowed group chats.
+	bot, err := NewTelegramBot(TelegramConfig{
+		Token:             testBotToken,
+		BaseURL:           srv.URL,
+		AllowLoopbackHTTP: true,
+		AllowedChatIDs:    []int64{allowedChat},
+		AllowedUserIDs:    []int64{allowedUser},
+		Control:           ctrl,
+		HTTPTimeout:       2 * time.Second,
+	}, nil)
+	require.NoError(t, err)
+	defer bot.CloseIdleConnections()
+
+	ctx := context.Background()
+
+	// Unlisted user and missing sender in an allowed chat must be silently ignored.
+	require.NoError(t, bot.HandleUpdate(ctx, Update{
+		UpdateID: 1,
+		Message:  &Message{MessageID: 1, Chat: Chat{ID: allowedChat}, From: &User{ID: deniedUser, Username: "mallory"}, Text: "/menu"},
+	}))
+	require.NoError(t, bot.HandleUpdate(ctx, Update{
+		UpdateID: 2,
+		Message:  &Message{MessageID: 2, Chat: Chat{ID: allowedChat}, From: nil, Text: "/menu"},
+	}))
+	require.NoError(t, bot.HandleUpdate(ctx, Update{
+		UpdateID: 3,
+		CallbackQuery: &CallbackQuery{
+			ID:      "cb-denied-user",
+			From:    &User{ID: deniedUser, Username: "mallory"},
+			Message: &Message{MessageID: 10, Chat: Chat{ID: allowedChat}},
+			Data:    "m:home",
+		},
+	}))
+	assert.Equal(t, 0, ctrl.callCount())
+	mu.Lock()
+	assert.Empty(t, *calls)
+	mu.Unlock()
+
+	// Firing alert in default read-only mode omits Mute buttons.
+	require.NoError(t, bot.SendAlert(ctx, metrics.AlertEvent{
+		RuleID: 5, RuleName: "High CPU", State: metrics.AlertStateFiring, Severity: metrics.SeverityCritical,
+	}))
+	// Read-only detail views omit mutating buttons.
+	for i, data := range []string{"s:v:10", "c:v:2", "a:l:0"} {
+		require.NoError(t, bot.HandleUpdate(ctx, Update{
+			UpdateID: int64(10 + i),
+			CallbackQuery: &CallbackQuery{
+				ID:      fmt.Sprintf("cb-view-%d", i),
+				From:    &User{ID: allowedUser, Username: "admin1"},
+				Message: &Message{MessageID: 20, Chat: Chat{ID: allowedChat}},
+				Data:    data,
+			},
+		}))
+	}
+	mu.Lock()
+	for _, c := range *calls {
+		if c.method == "sendMessage" || c.method == "editMessageText" {
+			rawMarkup, _ := json.Marshal(c.jsonBody["reply_markup"])
+			for _, forbidden := range []string{"s:t:", "s:r:", "s:k:", "c:t:", "a:m:", "a:u:"} {
+				assert.NotContains(t, string(rawMarkup), forbidden, "read-only keyboard must omit mutating callback %s", forbidden)
+			}
+		}
+	}
+	mu.Unlock()
+
+	// All mutating callbacks are rejected fail-closed before touching ControlProvider.
+	beforeCalls := ctrl.callCount()
+	for i, data := range []string{"s:t:10", "s:r:10", "s:k:10", "c:t:2", "a:m:5:1h", "a:u:5"} {
+		require.NoError(t, bot.HandleUpdate(ctx, Update{
+			UpdateID: int64(30 + i),
+			CallbackQuery: &CallbackQuery{
+				ID:      fmt.Sprintf("cb-mut-%d", i),
+				From:    &User{ID: allowedUser, Username: "admin1"},
+				Message: &Message{MessageID: 20, Chat: Chat{ID: allowedChat}},
+				Data:    data,
+			},
+		}))
+	}
+	assert.Equal(t, beforeCalls, ctrl.callCount(), "ControlProvider must not be called when allow_mutations is false")
 }

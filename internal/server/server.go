@@ -27,13 +27,14 @@ import (
 // Server implements the Admin/UI HTTP API (/api/v1/*) and embedded SPA handler.
 // It is strictly isolated from the public Subscription listener.
 type Server struct {
-	store            *store.Store
-	auth             *auth.Manager
-	cipher           auth.Cipher
-	rateLimiter      *auth.RateLimiter
-	trustProxyClient bool
-	trustedProxies   []netip.Prefix
-	secureCookies    string
+	store                *store.Store
+	auth                 *auth.Manager
+	cipher               auth.Cipher
+	rateLimiter          *auth.RateLimiter
+	trustProxyClient     bool
+	trustedProxies       []netip.Prefix
+	secureCookies        string
+	allowUnsafeRawConfig bool
 
 	nodes                NodeController
 	gateways             GatewayService
@@ -110,6 +111,7 @@ func New(cfg Config) (*Server, error) {
 		trustProxyClient:     cfg.TrustProxyClient,
 		trustedProxies:       trustedProxies,
 		secureCookies:        secureCookies,
+		allowUnsafeRawConfig: cfg.AllowUnsafeRawConfig,
 		nodes:                cfg.Nodes,
 		gateways:             cfg.Gateways,
 		chains:               cfg.Chains,
@@ -365,6 +367,7 @@ func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/auth/totp", s.routeTOTPVerify)
 	m.HandleFunc("/api/v1/auth/logout", s.routeLogout)
 	m.HandleFunc("/api/v1/auth/me", s.routeMe)
+	m.HandleFunc("/api/v1/auth/step-up", s.routeAuthStepUp)
 	m.HandleFunc("/api/v1/auth/totp/setup", s.routeTOTPSetup)
 	m.HandleFunc("/api/v1/auth/totp/enable", s.routeTOTPEnable)
 	m.HandleFunc("/api/v1/auth/totp/disable", s.routeTOTPDisable)
@@ -391,6 +394,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	m.HandleFunc("/api/v1/nodes/{id}/hostinfo", s.routeNodeHostInfo)
 	m.HandleFunc("/api/v1/nodes/{id}/detail", s.routeNodeDetail)
 	m.HandleFunc("/api/v1/nodes/{id}/config", s.routeNodeConfig)
+	m.HandleFunc("/api/v1/nodes/{id}/config/reveal-secrets", s.routeNodeConfigRevealSecrets)
 	m.HandleFunc("/api/v1/nodes/{id}/config/preview", s.routeNodeConfigPreview)
 	m.HandleFunc("/api/v1/nodes/{id}/config/validate", s.routeNodeConfigValidate)
 	m.HandleFunc("/api/v1/nodes/{id}/config/reset", s.routeNodeConfigReset)
@@ -496,6 +500,32 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.Auth
 		}
 	}
 	return ac, true
+}
+
+// requireStepUp enforces an active step-up verification grace window on ac.Session,
+// failing closed with 403 step_up_required when re-authentication is needed.
+func (s *Server) requireStepUp(w http.ResponseWriter, ac *auth.AuthContext) bool {
+	if ac != nil && s.auth.HasActiveStepUp(ac.Session) {
+		return true
+	}
+	writeError(w, http.StatusForbidden, "step_up_required", "step-up verification required for this operation")
+	return false
+}
+
+// enforceRawConfigPolicy gates raw proxy core config mode behind the explicit
+// opt-in AllowUnsafeRawConfig setting and (on mutations) an active step-up window.
+func (s *Server) enforceRawConfigPolicy(w http.ResponseWriter, ac *auth.AuthContext, configMode string, requireStepUpOnWrite bool) bool {
+	if strings.ToLower(strings.TrimSpace(configMode)) != core.ConfigModeRaw {
+		return true
+	}
+	if !s.allowUnsafeRawConfig {
+		writeError(w, http.StatusForbidden, "raw_config_disabled", "raw core config mode is disabled; enable allow_unsafe_raw_config or --allow-unsafe-raw-config")
+		return false
+	}
+	if requireStepUpOnWrite {
+		return s.requireStepUp(w, ac)
+	}
+	return true
 }
 
 func (s *Server) clientIP(r *http.Request) string {

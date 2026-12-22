@@ -4,6 +4,9 @@ set -eu
 if [ "${1:-}" = "remove" ] || [ "${1:-}" = "0" ]; then
   if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
     systemctl stop waygate-agent.service >/dev/null 2>&1 || true
+    # KillMode=process + --keep-core-on-exit preserves proxy cores across restarts;
+    # on full package removal, terminate the entire service cgroup so no orphaned core lingers.
+    systemctl kill --kill-who=all waygate-agent.service >/dev/null 2>&1 || true
     systemctl disable waygate-agent.service >/dev/null 2>&1 || true
   fi
 fi

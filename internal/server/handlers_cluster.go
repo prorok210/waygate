@@ -413,6 +413,9 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	if !s.enforceRawConfigPolicy(w, ac, node.ConfigMode, true) {
+		return
+	}
 
 	privKey, err := validateAndApplyRealityPrivateKey(req.RealityPrivateKey, node.RealityPublicKey != "", node)
 	if err != nil {
@@ -682,7 +685,7 @@ func jsonStringsEqual(a, b string) bool {
 }
 
 func (s *Server) notifyNodePostUpdate(prevConnMode, prevAgentAddr, prevIPv4, prevIPv6 string, node *store.Node) {
-	if prevConnMode == store.NodeConnectionModeReverse && node.ConnectionMode != store.NodeConnectionModeReverse && s.tunnelStatus != nil {
+	if s.tunnelStatus != nil && (!node.Enabled || (prevConnMode == store.NodeConnectionModeReverse && node.ConnectionMode != store.NodeConnectionModeReverse)) {
 		s.tunnelStatus.CloseNodeTunnel(node.ID)
 	}
 	if prevConnMode != node.ConnectionMode || prevAgentAddr != node.AgentAddr {
@@ -719,7 +722,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 		return
 	}
 
-	res, ok := s.executeLockedNodePatch(w, r, id, req)
+	res, ok := s.executeLockedNodePatch(w, r, ac, id, req)
 	if !ok {
 		return
 	}
@@ -740,6 +743,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request, ac *aut
 func (s *Server) executeLockedNodePatch(
 	w http.ResponseWriter,
 	r *http.Request,
+	ac *auth.AuthContext,
 	id int64,
 	req patchNodeRequest,
 ) (lockedNodePatchResult, bool) {
@@ -762,6 +766,9 @@ func (s *Server) executeLockedNodePatch(
 	}
 	if err := s.validateNodeModel(r.Context(), node); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return lockedNodePatchResult{}, false
+	}
+	if req.ConfigMode != nil && !s.enforceRawConfigPolicy(w, ac, node.ConfigMode, true) {
 		return lockedNodePatchResult{}, false
 	}
 	privKey, keyOK := s.resolvePatchRealityKey(w, node, req)

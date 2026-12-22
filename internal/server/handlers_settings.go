@@ -174,6 +174,8 @@ func (s *Server) routeSettingsTelegram(w http.ResponseWriter, r *http.Request) {
 			"enabled":              dto.Enabled,
 			"bot_token_configured": dto.BotTokenConfigured,
 			"allowed_chat_count":   len(dto.AllowedChatIDs),
+			"allowed_user_count":   len(dto.AllowedUserIDs),
+			"allow_mutations":      dto.AllowMutations,
 			"api_base_url":         dto.APIBaseURL,
 		})
 		writeJSON(w, http.StatusOK, dto)

@@ -375,6 +375,8 @@ func TestOpenAPISecurityRequirements(t *testing.T) {
 	requireSchemes("/api/v1/nodes/{id}/core/install", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/core/install/status", http.MethodGet, "sessionCookie")
 	requireSchemes("/api/v1/system/database", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/auth/step-up", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/nodes/{id}/config/reveal-secrets", http.MethodPost, "sessionCookie", "csrfHeader")
 
 	readyItem := doc.Paths.Find("/api/v1/ready")
 	require.NotNil(t, readyItem, "missing path /api/v1/ready")
@@ -452,6 +454,16 @@ func testOpenAPIHealthAndAuth(t *testing.T, h *contractHarness) {
 	require.NoError(t, json.Unmarshal(cpRec.Body.Bytes(), &cpResp))
 	require.True(t, cpResp.OK)
 	sess = &clientSession{cookies: cpRec.Result().Cookies(), csrf: cpResp.CSRFToken}
+
+	// POST /api/v1/auth/step-up unlocks the 10-minute step-up window for TOTP enrollment.
+	stepUpRec := h.do(env, http.MethodPost, "/api/v1/auth/step-up", map[string]any{
+		"password": newPwd,
+	}, sess, http.StatusOK)
+	var stepUpResp StepUpResponse
+	require.NoError(t, json.Unmarshal(stepUpRec.Body.Bytes(), &stepUpResp))
+	require.True(t, stepUpResp.OK)
+	require.False(t, stepUpResp.StepUpExpiresAt.IsZero())
+	h.do(env, http.MethodGet, "/api/v1/auth/me", nil, sess, http.StatusOK)
 
 	// POST /api/v1/auth/totp/setup
 	setupRec := h.do(env, http.MethodPost, "/api/v1/auth/totp/setup", nil, sess, http.StatusOK)
@@ -777,6 +789,25 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		SecretsMasked:  true,
 	}, nil).Once()
 	h.do(env, http.MethodGet, "/api/v1/nodes/"+node1IDStr+"/config", nil, sess, http.StatusOK)
+
+	// POST /api/v1/nodes/{id}/config/reveal-secrets (requires active step-up window)
+	h.do(env, http.MethodPost, "/api/v1/auth/step-up", map[string]any{
+		"password": env.adminPwd,
+	}, sess, http.StatusOK)
+	nc.EXPECT().GetNodeConfig(mock.Anything, node1.ID, true).Return(&clustersync.NodeConfigSnapshot{
+		NodeID:         node1.ID,
+		CoreType:       core.CoreTypeXray,
+		ConfigMode:     core.ConfigModeManaged,
+		CoreConfig:     json.RawMessage(`{}`),
+		ConfigTemplate: "",
+		RenderedConfig: `{"log":{"loglevel":"warning"}}`,
+		DeployedConfig: `{"log":{"loglevel":"warning"}}`,
+		RenderedHash:   "abc",
+		DeployedHash:   "abc",
+		InSync:         true,
+		SecretsMasked:  false,
+	}, nil).Once()
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/config/reveal-secrets", map[string]any{}, sess, http.StatusOK)
 
 	nc.EXPECT().PreviewNodeConfig(mock.Anything, node1.ID, mock.AnythingOfType("sync.NodeConfigCandidate")).Return(&clustersync.NodeConfigPreview{
 		NodeID:         node1.ID,
@@ -1575,6 +1606,11 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 	require.NoError(t, json.Unmarshal(admRec.Body.Bytes(), &admList))
 	require.NotEmpty(t, admList.Items)
 
+	// Step-up once for admin CRUD operations.
+	h.do(env, http.MethodPost, "/api/v1/auth/step-up", map[string]any{
+		"password": env.adminPwd,
+	}, sess, http.StatusOK)
+
 	// DELETE /api/v1/admins/{selfID} returns 409 conflict on self-deletion.
 	h.do(env, http.MethodDelete, "/api/v1/admins/"+strconv.FormatInt(admList.Items[0].ID, 10), nil, sess, http.StatusConflict)
 
@@ -1638,6 +1674,8 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 		"enabled":          true,
 		"bot_token":        "123456:" + tgTok,
 		"allowed_chat_ids": []int64{10001},
+		"allowed_user_ids": []int64{5001},
+		"allow_mutations":  false,
 		"api_base_url":     "https://api.telegram.org",
 	}, sess, http.StatusOK)
 

@@ -389,6 +389,8 @@ export const MOCK_TELEGRAM_SETTINGS: TelegramSettingsDTO = {
   bot_token_configured: true,
   api_base_url: 'https://telegram.example.com',
   allowed_chat_ids: [100200300],
+  allowed_user_ids: [],
+  allow_mutations: false,
 };
 
 export const MOCK_SUB_PAGE_SETTINGS: SubscriptionPageSettingsDTO = {

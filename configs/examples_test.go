@@ -97,9 +97,12 @@ func TestWaygatedExampleConfig(t *testing.T) {
 	assert.Equal(t, "auto", cfg.SecureCookies)
 	assert.False(t, cfg.TrustProxyClient, "TrustProxyClient safe default must be false")
 	assert.Equal(t, config.DefaultTrustedProxies(), cfg.TrustedProxies, "TrustedProxies safe default must be loopback CIDRs")
+	assert.False(t, cfg.AllowUnsafeRawConfig, "AllowUnsafeRawConfig safe default must be false")
 	assert.False(t, cfg.Telegram.Enabled)
 	assert.Equal(t, "/etc/waygate/telegram.token", cfg.Telegram.BotTokenFile)
 	assert.Empty(t, cfg.Telegram.AllowedChatIDs)
+	assert.Empty(t, cfg.Telegram.AllowedUserIDs)
+	assert.False(t, cfg.Telegram.AllowMutations, "Telegram AllowMutations safe default must be false")
 	assert.Equal(t, "https://api.telegram.org", cfg.Telegram.APIBaseURL)
 	assert.False(t, cfg.SecurityWebhook.Enabled)
 	assert.Equal(t, "/etc/waygate/security-webhook.secret", cfg.SecurityWebhook.SecretFile)
@@ -250,7 +253,7 @@ func TestSystemdUnitTemplates(t *testing.T) {
 			wantUser:         "waygate",
 			wantGroup:        "waygate",
 			wantExecStart:    "/usr/local/bin/waygated serve --config /etc/waygate/waygated.json",
-			wantMemoryMax:    "256M",
+			wantMemoryMax:    "768M",
 			wantCapabilities: "",
 			wantRWPaths:      []string{"/var/lib/waygate"},
 			wantROPaths:      []string{"/etc/waygate"},
@@ -340,6 +343,11 @@ func TestSystemdUnitTemplates(t *testing.T) {
 			}
 			for _, p := range tc.mustContainRO {
 				assert.True(t, pathCoveredByAny(p, roPaths), "example config read-only path %q is not covered by ReadOnlyPaths=%v", p, roPaths)
+			}
+			if tc.name == "waygated.service" {
+				assert.Equal(t, "512M", svc["MemoryHigh"], "[Service] MemoryHigh")
+				assert.Equal(t, "0", svc["MemorySwapMax"], "[Service] MemorySwapMax")
+				assert.Equal(t, "GOMEMLIMIT=512MiB", svc["Environment"], "[Service] Environment GOMEMLIMIT")
 			}
 			if tc.name == "waygate-agent.service" {
 				assert.Equal(t, "process", svc["KillMode"], "[Service] KillMode must be process for zero-downtime restarts")
@@ -528,6 +536,9 @@ func TestCloudInitTemplate(t *testing.T) {
 	assert.NotContains(t, runcmd, "TMPDIR=", "cloud-init runcmd must not clobber POSIX TMPDIR")
 	assert.Contains(t, runcmd, "SHA256SUMS")
 	assert.Contains(t, runcmd, "sha256sum -c")
+	assert.Contains(t, runcmd, `\.tar\.gz`)
+	assert.Contains(t, runcmd, "tar -xzf")
+	assert.NotContains(t, runcmd, "waygate-agent-linux-", "cloud-init must download GoReleaser .tar.gz archive, not raw binary name")
 	assert.Contains(t, runcmd, "sudo -u waygate-agent env WAYGATE_JOIN_TOKEN=")
 	assert.Contains(t, runcmd, "/usr/local/bin/waygate-agent join")
 	assert.Contains(t, runcmd, "--config-dir /etc/waygate-agent")

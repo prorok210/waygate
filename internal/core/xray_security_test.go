@@ -130,15 +130,24 @@ func TestXrayDriverPlaintextLoopbackAndInlineKeyRedaction(t *testing.T) {
 	})
 	require.ErrorIs(t, tmplErr, ErrInvalidTemplate)
 
-	// Loopback plaintext VLESS inbound and WireGuard transit-wg are allowed.
+	// Loopback plaintext VLESS inbound is allowed in raw mode; non-loopback transit-wg bypass is rejected.
 	goodRaw := `{
 		"inbounds": [
 			{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door"},
-			{"tag": "client", "listen": "127.0.0.1", "port": 8443, "protocol": "vless", "streamSettings": {"network": "xhttp", "security": "none"}},
-			{"tag": "transit-wg", "listen": "10.250.0.2", "port": 8444, "protocol": "vless", "streamSettings": {"network": "xhttp", "security": "none"}}
+			{"tag": "client", "listen": "127.0.0.1", "port": 8443, "protocol": "vless", "streamSettings": {"network": "xhttp", "security": "none"}}
 		]
 	}`
 	require.NoError(t, drv.ValidateWireConfig([]byte(goodRaw)))
+
+	for _, badWGListen := range []string{"0.0.0.0", "::", "", "198.51.100.10", "10.250.0.2"} {
+		badRawWG := `{
+			"inbounds": [
+				{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door"},
+				{"tag": "transit-wg", "listen": "` + badWGListen + `", "port": 8444, "protocol": "vless", "streamSettings": {"network": "xhttp", "security": "none"}}
+			]
+		}`
+		require.ErrorIs(t, drv.ValidateWireConfig([]byte(badRawWG)), ErrInvalidRawConfig, "transit-wg listen=%q must be rejected in raw mode", badWGListen)
+	}
 
 	// Inline TLS private key PEM lines are redacted while file paths stay readable.
 	withInlineKey := `{

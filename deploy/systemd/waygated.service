@@ -46,7 +46,10 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 CapabilityBoundingSet=
 AmbientCapabilities=
-MemoryMax=256M
+Environment=GOMEMLIMIT=512MiB
+MemoryHigh=512M
+MemoryMax=768M
+MemorySwapMax=0
 ReadWritePaths=/var/lib/waygate
 ReadOnlyPaths=/etc/waygate
 

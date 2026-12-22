@@ -362,6 +362,9 @@ func normalizeAppConfig(cfg *config.Config, o *appOptions) (config.Config, error
 	if cfg.Telegram.AllowedChatIDs != nil {
 		cfgCopy.Telegram.AllowedChatIDs = append([]int64(nil), cfg.Telegram.AllowedChatIDs...)
 	}
+	if cfg.Telegram.AllowedUserIDs != nil {
+		cfgCopy.Telegram.AllowedUserIDs = append([]int64(nil), cfg.Telegram.AllowedUserIDs...)
+	}
 	if o.adminLn != nil && o.subLn != nil {
 		aAddr := o.adminLn.Addr().String()
 		sAddr := o.subLn.Addr().String()
@@ -563,6 +566,8 @@ func (a *App) initSettingsAndTelegram(o *appOptions) error {
 			Enabled:           a.cfg.Telegram.Enabled,
 			BotToken:          token,
 			AllowedChatIDs:    a.cfg.Telegram.AllowedChatIDs,
+			AllowedUserIDs:    a.cfg.Telegram.AllowedUserIDs,
+			AllowMutations:    a.cfg.Telegram.AllowMutations,
 			APIBaseURL:        tgBaseURL,
 			AllowLoopbackHTTP: o.telegramBaseURL != "",
 		},
@@ -763,14 +768,15 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 	}
 	reconcileMu := a.sharedReconcileMu()
 	return server.Config{
-		Store:            a.store,
-		Auth:             a.authMgr,
-		Cipher:           a.box,
-		TrustProxyClient: a.cfg.TrustProxyClient,
-		TrustedProxies:   trustedProxies,
-		SecureCookies:    a.cfg.SecureCookies,
-		ReconcileMu:      reconcileMu,
-		Nodes:            &nodeControllerAdapter{syncer: a.syncer, reconcileMu: reconcileMu},
+		Store:                a.store,
+		Auth:                 a.authMgr,
+		Cipher:               a.box,
+		TrustProxyClient:     a.cfg.TrustProxyClient,
+		TrustedProxies:       trustedProxies,
+		SecureCookies:        a.cfg.SecureCookies,
+		AllowUnsafeRawConfig: a.cfg.AllowUnsafeRawConfig,
+		ReconcileMu:          reconcileMu,
+		Nodes:                &nodeControllerAdapter{syncer: a.syncer, reconcileMu: reconcileMu},
 		Gateways: &gatewayServiceAdapter{
 			store:            a.store,
 			cipher:           a.box,

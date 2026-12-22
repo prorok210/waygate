@@ -146,6 +146,9 @@ func (a *App) resolveTunnelNode(ctx context.Context, agentIdentity string) (int6
 	if node.ConnectionMode != store.NodeConnectionModeReverse {
 		return 0, errors.New("node is not configured for reverse tunnel")
 	}
+	if !node.Enabled {
+		return 0, tunnel.ErrNodeDisabled
+	}
 	return node.ID, nil
 }
 
@@ -216,7 +219,10 @@ func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, r
 	tokenHash := server.HashJoinToken(rawToken)
 	now := a.clock().UTC()
 	reqName := sanitizeEnrolledNodeName(req.NodeName)
-	agentVer := strings.TrimSpace(req.AgentVersion)
+	agentVer, verErr := validateEnrolledAgentVersion(req.AgentVersion)
+	if verErr != nil {
+		return nil, http.StatusBadRequest, "bad_request", verErr
+	}
 
 	var (
 		caCertPEM   []byte
@@ -376,4 +382,20 @@ func sanitizeEnrolledNodeName(raw string) string {
 		}
 	}
 	return strings.Trim(b.String(), ".-_")
+}
+
+func validateEnrolledAgentVersion(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	if len(s) > 64 {
+		return "", errors.New("agent_version exceeds 64 characters")
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return "", errors.New("agent_version must contain printable ASCII characters only")
+		}
+	}
+	return s, nil
 }

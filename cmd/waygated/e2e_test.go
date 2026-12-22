@@ -956,7 +956,14 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	noCSRFResp, _ := api.do(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, false)
 	require.Equal(t, http.StatusForbidden, noCSRFResp.StatusCode)
 
-	// TOTP setup & enable with valid CSRF token -> 200!
+	// TOTP setup & enable with valid CSRF token -> 403 step_up_required before step-up, 200 after step-up!
+	noStepUpResp, noStepUpRaw := api.do(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, true)
+	require.Equal(t, http.StatusForbidden, noStepUpResp.StatusCode, "body=%s", string(noStepUpRaw))
+	assert.Contains(t, string(noStepUpRaw), "step_up_required")
+	var stepUpRes server.StepUpResponse
+	api.mustJSON(http.MethodPost, "/api/v1/auth/step-up", map[string]string{"password": finalPwd}, http.StatusOK, &stepUpRes)
+	require.True(t, stepUpRes.OK)
+
 	var totpSetup server.TOTPSetupResponse
 	api.mustJSON(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, http.StatusOK, &totpSetup)
 	require.NotEmpty(t, totpSetup.Secret)
@@ -1616,7 +1623,9 @@ func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
 	require.True(t, loginRes.Authenticated)
 	assert.Equal(t, csrfCookie1, loginRes.CSRFToken)
 
-	// 2. TOTP setup & enable -> rotates session cookie + returns fresh csrf_token + Secure cookies.
+	// 2. Step-up, then TOTP setup & enable -> rotates session cookie + returns fresh csrf_token + Secure cookies.
+	stepUpResp, stepUpRaw := doRaw(http.MethodPost, "/api/v1/auth/step-up", map[string]string{"password": adminPwd}, sess1, loginRes.CSRFToken)
+	require.Equal(t, http.StatusOK, stepUpResp.StatusCode, "body=%s", string(stepUpRaw))
 	setupResp, setupRaw := doRaw(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, sess1, loginRes.CSRFToken)
 	require.Equal(t, http.StatusOK, setupResp.StatusCode, "body=%s", string(setupRaw))
 	var setupRes server.TOTPSetupResponse
@@ -2358,7 +2367,10 @@ func TestWaygatedWaveBHardeningE2E(t *testing.T) {
 	require.NotEmpty(t, sessCookieVal)
 	assert.Equal(t, csrfCookieVal, loginRes.CSRFToken)
 
-	// Authenticated POST /api/v1/auth/totp/setup behind HTTPS proxy succeeds & returns inline <svg in qr_svg!
+	// Authenticated POST /api/v1/auth/step-up + totp/setup behind HTTPS proxy succeeds & returns inline <svg in qr_svg!
+	suResp, suRaw := doProxy(http.MethodPost, "/api/v1/auth/step-up", map[string]string{"password": adminPwd},
+		sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
+	require.Equal(t, http.StatusOK, suResp.StatusCode, "body=%s", string(suRaw))
 	totpResp, totpRaw := doProxy(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{},
 		sessCookieVal, loginRes.CSRFToken, "https://admin.example.com", "https", "198.51.100.77")
 	require.Equal(t, http.StatusOK, totpResp.StatusCode, "body=%s", string(totpRaw))

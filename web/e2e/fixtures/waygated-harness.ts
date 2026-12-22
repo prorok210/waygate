@@ -11,6 +11,7 @@ import {
   ApiTestClient,
   ApiTestError,
   apiSeed,
+  confirmStepUpDialog,
   dismissAllToasts,
   expectToast,
   generateInvalidTotpCode,
@@ -18,6 +19,7 @@ import {
   loginViaUI,
   resetRuntimeSettings,
   resetTestState,
+  stepUpViaAPI,
   waitForSafeTotpWindow,
 } from './auth';
 import {
@@ -106,6 +108,7 @@ export interface StartHarnessOptions {
   metricsIntervalSec?: number;
   agentTimeoutSec?: number;
   providersDir?: string;
+  allowUnsafeRawConfig?: boolean;
 }
 
 export interface AdditionalMockAgentOptions {
@@ -900,6 +903,7 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       ...(options.providersDir || providersDir
         ? { WAYGATE_PROVIDERS_DIR: options.providersDir ?? providersDir }
         : {}),
+      ...(options.allowUnsafeRawConfig ? { WAYGATE_ALLOW_UNSAFE_RAW_CONFIG: 'true' } : {}),
       ...(tunnelPort && tunnelUrl
         ? {
             WAYGATE_AGENT_TUNNEL_LISTEN: `127.0.0.1:${tunnelPort}`,
@@ -1696,6 +1700,7 @@ export const test = base.extend<E2ETestFixtures, E2EWorkerFixtures>({
 export {
   ApiTestClient,
   apiSeed,
+  confirmStepUpDialog,
   dismissAllToasts,
   expect,
   expectToast,
@@ -1704,5 +1709,6 @@ export {
   loginViaUI,
   resetRuntimeSettings,
   resetTestState,
+  stepUpViaAPI,
   waitForSafeTotpWindow,
 };

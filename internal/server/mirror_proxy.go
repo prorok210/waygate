@@ -1,8 +1,10 @@
 package server
 
 import (
+	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -11,17 +13,28 @@ import (
 	"github.com/prorok210/waygate/internal/sub"
 )
 
+var defaultMirrorTrustedProxies = []netip.Prefix{
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("::1/128"),
+}
+
 // NewMirrorSubProxyHandler returns an isolated HTTP handler bound strictly to nodeID for
 // reverse-tunnel subscription proxy streams initiated by waygate-agent.
 // It exposes zero Admin API routes, permits only GET/HEAD on /healthz and /<sub_prefix>/*,
-// verifies host/origin ownership against enabled mirrors belonging to nodeID, and forwards
-// to an isolated subHandler over a loopback trusted-proxy hop.
+// verifies node enabled state and host/origin ownership against enabled mirrors belonging
+// to nodeID, parses X-Forwarded-For right-to-left skipping trustedProxies (defaulting to
+// loopback), and forwards to an isolated subHandler over a loopback trusted-proxy hop.
 func NewMirrorSubProxyHandler(
 	nodeID int64,
 	st *store.Store,
 	subHandler http.Handler,
 	dynCfgFn func() sub.DynamicHandlerConfig,
+	trustedProxies ...netip.Prefix,
 ) http.Handler {
+	effTrusted := trustedProxies
+	if len(effTrusted) == 0 {
+		effTrusted = defaultMirrorTrustedProxies
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if nodeID <= 0 || st == nil || subHandler == nil {
 			http.Error(w, "mirror sub proxy unavailable", http.StatusServiceUnavailable)
@@ -32,12 +45,11 @@ func NewMirrorSubProxyHandler(
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		subPrefix := "sub"
-		if dynCfgFn != nil {
-			if p := strings.Trim(strings.TrimSpace(dynCfgFn().Prefix), "/"); p != "" {
-				subPrefix = p
-			}
+		if !ensureMirrorNodeEnabled(w, r, st, nodeID) {
+			return
 		}
+
+		subPrefix := resolveMirrorSubPrefix(dynCfgFn)
 		if !isAllowedMirrorProxyPath(r.URL.Path, subPrefix) {
 			http.NotFound(w, r)
 			return
@@ -59,9 +71,36 @@ func NewMirrorSubProxyHandler(
 			return
 		}
 
-		fwdReq := cloneMirrorSubRequest(r, matched.Domain, matched.ListenPort)
+		fwdReq := cloneMirrorSubRequest(r, matched.Domain, matched.ListenPort, effTrusted)
 		subHandler.ServeHTTP(w, fwdReq)
 	})
+}
+
+func ensureMirrorNodeEnabled(w http.ResponseWriter, r *http.Request, st *store.Store, nodeID int64) bool {
+	node, err := st.GetNodeByID(r.Context(), nodeID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "mirror node is disabled or unavailable", http.StatusForbidden)
+			return false
+		}
+		http.Error(w, "mirror node lookup failed", http.StatusServiceUnavailable)
+		return false
+	}
+	if node == nil || !node.Enabled {
+		http.Error(w, "mirror node is disabled", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+func resolveMirrorSubPrefix(dynCfgFn func() sub.DynamicHandlerConfig) string {
+	if dynCfgFn == nil {
+		return "sub"
+	}
+	if p := strings.Trim(strings.TrimSpace(dynCfgFn().Prefix), "/"); p != "" {
+		return p
+	}
+	return "sub"
 }
 
 func isAllowedMirrorProxyPath(reqPath, subPrefix string) bool {
@@ -155,7 +194,7 @@ func findAuthorizedNodeMirror(
 	return nil, nil
 }
 
-func cloneMirrorSubRequest(r *http.Request, domain string, listenPort int) *http.Request {
+func cloneMirrorSubRequest(r *http.Request, domain string, listenPort int, trustedProxies []netip.Prefix) *http.Request {
 	fwd := r.Clone(r.Context())
 	fwd.RemoteAddr = "127.0.0.1:0"
 
@@ -171,7 +210,7 @@ func cloneMirrorSubRequest(r *http.Request, domain string, listenPort int) *http
 	fwd.Header.Set("X-Forwarded-Proto", "https")
 	fwd.Header.Set("X-Forwarded-Host", canonHost)
 
-	if clientIP := parseValidForwardedClientIP(r.Header.Get("X-Forwarded-For")); clientIP != "" {
+	if clientIP := parseValidForwardedClientIP(r.Header.Values("X-Forwarded-For"), trustedProxies); clientIP != "" {
 		fwd.Header.Set("X-Forwarded-For", clientIP)
 	} else {
 		fwd.Header.Del("X-Forwarded-For")
@@ -179,12 +218,40 @@ func cloneMirrorSubRequest(r *http.Request, domain string, listenPort int) *http
 	return fwd
 }
 
-func parseValidForwardedClientIP(rawXFF string) string {
-	for part := range strings.SplitSeq(rawXFF, ",") {
-		trimmed := strings.TrimSpace(part)
-		if ip := net.ParseIP(trimmed); ip != nil {
-			return ip.String()
+// parseValidForwardedClientIP extracts the real client IP by walking all X-Forwarded-For
+// header lines right-to-left, skipping trustedProxies and stopping fail-closed at any
+// empty, malformed, or zoned token so spoofed left-hand entries can never win.
+func parseValidForwardedClientIP(values []string, trustedProxies []netip.Prefix) string {
+	var lastTrusted netip.Addr
+	for i := len(values) - 1; i >= 0; i-- {
+		parts := strings.Split(values[i], ",")
+		for j := len(parts) - 1; j >= 0; j-- {
+			token := strings.TrimSpace(parts[j])
+			ip, err := netip.ParseAddr(token)
+			if err != nil || !ip.IsValid() || ip.Zone() != "" {
+				if lastTrusted.IsValid() {
+					return lastTrusted.String()
+				}
+				return ""
+			}
+			ip = ip.Unmap()
+			if !ipMatchesAnyPrefix(ip, trustedProxies) {
+				return ip.String()
+			}
+			lastTrusted = ip
 		}
 	}
+	if lastTrusted.IsValid() {
+		return lastTrusted.String()
+	}
 	return ""
+}
+
+func ipMatchesAnyPrefix(ip netip.Addr, prefixes []netip.Prefix) bool {
+	for _, pfx := range prefixes {
+		if pfx.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -29,8 +30,10 @@ import (
 
 const (
 	maxEnrollBodyBytes       = 64 << 10 // 64 KiB
+	wsHandshakeReadLimit     = 64 << 10 // 64 KiB cap until inner mTLS handshake succeeds
 	defaultEnrollRatePerMin  = 10
 	defaultMaxPendingHandshk = 64
+	defaultMaxPendingPerIP   = 4
 	defaultHTTPReadHeader    = 5 * time.Second
 	defaultHTTPIdleTimeout   = 60 * time.Second
 	defaultEnrollDeadline    = 15 * time.Second
@@ -62,6 +65,8 @@ type ServerConfig struct {
 	HandshakeTimeout          time.Duration
 	MaxStreamsPerNode         int
 	MaxSubProxyStreamsPerNode int
+	MaxPendingHandshakes      int
+	MaxPendingPerIP           int
 	EnrollRateLimitMin        int
 	Clock                     func() time.Time
 	Logger                    *slog.Logger
@@ -86,7 +91,11 @@ type Server struct {
 	maxSubProxyStreamsPerNode int
 	enrollLimiter             *ratelimit.Limiter
 	logger                    *slog.Logger
-	handshakeSem              chan struct{}
+	directHandshakeSem        chan struct{}
+	wssHandshakeSem           chan struct{}
+	maxPendingPerIP           int
+	pendingPerIPMu            sync.Mutex
+	pendingPerIP              map[string]int
 
 	tlsSnap atomic.Pointer[serverTLSSnapshot]
 
@@ -123,6 +132,14 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if maxSubProxyStreams <= 0 {
 		maxSubProxyStreams = DefaultMaxReverseStreams
 	}
+	maxPending := cfg.MaxPendingHandshakes
+	if maxPending <= 0 {
+		maxPending = defaultMaxPendingHandshk
+	}
+	maxPendingPerIP := cfg.MaxPendingPerIP
+	if maxPendingPerIP <= 0 {
+		maxPendingPerIP = defaultMaxPendingPerIP
+	}
 	rateLimit := cfg.EnrollRateLimitMin
 	if rateLimit <= 0 {
 		rateLimit = defaultEnrollRatePerMin
@@ -151,8 +168,11 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 			Window: time.Minute,
 			Now:    clock,
 		}),
-		logger:       logger,
-		handshakeSem: make(chan struct{}, defaultMaxPendingHandshk),
+		logger:             logger,
+		directHandshakeSem: make(chan struct{}, maxPending),
+		wssHandshakeSem:    make(chan struct{}, maxPending),
+		maxPendingPerIP:    maxPendingPerIP,
+		pendingPerIP:       make(map[string]int),
 	}
 	s.tlsSnap.Store(snap)
 	return s, nil
@@ -267,10 +287,58 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	return acceptErr
 }
 
-func (s *Server) handleRawConn(ctx context.Context, rawConn net.Conn, chanLn *chanListener) {
+func (s *Server) acquirePendingHandshake(pool chan struct{}, remoteIP string) (func(), bool) {
+	key := handshakeIPBucketKey(remoteIP)
+	s.pendingPerIPMu.Lock()
+	if s.pendingPerIP[key] >= s.maxPendingPerIP {
+		s.pendingPerIPMu.Unlock()
+		return nil, false
+	}
+	s.pendingPerIP[key]++
+	s.pendingPerIPMu.Unlock()
+
 	select {
-	case s.handshakeSem <- struct{}{}:
+	case pool <- struct{}{}:
 	default:
+		s.releasePendingIP(key)
+		return nil, false
+	}
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			<-pool
+			s.releasePendingIP(key)
+		})
+	}, true
+}
+
+func (s *Server) releasePendingIP(key string) {
+	s.pendingPerIPMu.Lock()
+	if cur := s.pendingPerIP[key]; cur <= 1 {
+		delete(s.pendingPerIP, key)
+	} else {
+		s.pendingPerIP[key] = cur - 1
+	}
+	s.pendingPerIPMu.Unlock()
+}
+
+func handshakeIPBucketKey(remoteIP string) string {
+	ip, err := netip.ParseAddr(strings.TrimSpace(remoteIP))
+	if err != nil || !ip.IsValid() {
+		return "unknown"
+	}
+	ip = ip.Unmap()
+	if ip.Is6() {
+		return netip.PrefixFrom(ip, 64).Masked().String()
+	}
+	return ip.String()
+}
+
+func (s *Server) handleRawConn(ctx context.Context, rawConn net.Conn, chanLn *chanListener) {
+	remoteIP := remoteIPString(rawConn.RemoteAddr())
+	releaseHS, ok := s.acquirePendingHandshake(s.directHandshakeSem, remoteIP)
+	if !ok {
 		_ = rawConn.Close()
 		return
 	}
@@ -279,7 +347,7 @@ func (s *Server) handleRawConn(ctx context.Context, rawConn net.Conn, chanLn *ch
 	hsCtx, hsCancel := context.WithTimeout(ctx, s.handshakeTimeout)
 	err := tlsConn.HandshakeContext(hsCtx)
 	hsCancel()
-	<-s.handshakeSem
+	releaseHS()
 
 	if err != nil {
 		_ = tlsConn.Close()
@@ -288,7 +356,7 @@ func (s *Server) handleRawConn(ctx context.Context, rawConn net.Conn, chanLn *ch
 
 	cs := tlsConn.ConnectionState()
 	if cs.NegotiatedProtocol == ALPNTunnel {
-		s.serveVerifiedTunnelConn(ctx, tlsConn, cs, TransportMTLS, remoteIPString(rawConn.RemoteAddr()))
+		s.serveVerifiedTunnelConn(ctx, tlsConn, cs, TransportMTLS, remoteIP)
 		return
 	}
 
@@ -449,18 +517,11 @@ func (s *Server) handleWebSocketTunnel(runCtx context.Context, w http.ResponseWr
 		return
 	}
 
-	select {
-	case s.handshakeSem <- struct{}{}:
-	default:
+	remoteIP := remoteIPFromRequest(r)
+	releaseHS, ok := s.acquirePendingHandshake(s.wssHandshakeSem, remoteIP)
+	if !ok {
 		writeTunnelJSONError(w, http.StatusServiceUnavailable, "tunnel_busy", "too many concurrent tunnel handshakes")
 		return
-	}
-	hsReleased := false
-	releaseHS := func() {
-		if !hsReleased {
-			hsReleased = true
-			<-s.handshakeSem
-		}
 	}
 	defer releaseHS()
 
@@ -470,7 +531,9 @@ func (s *Server) handleWebSocketTunnel(runCtx context.Context, w http.ResponseWr
 	if err != nil {
 		return
 	}
-	wsConn.SetReadLimit(-1)
+	// Cap incoming WebSocket message size strictly during unauthenticated inner mTLS
+	// handshake to prevent single-frame OOM amplification; lift only after mTLS succeeds.
+	wsConn.SetReadLimit(wsHandshakeReadLimit)
 
 	sessCtx, cancelSess := context.WithCancel(runCtx)
 	defer cancelSess()
@@ -485,10 +548,11 @@ func (s *Server) handleWebSocketTunnel(runCtx context.Context, w http.ResponseWr
 	hsCancel()
 	releaseHS()
 	if err != nil {
-		s.logger.Warn("wss inner mTLS handshake failed", "remote_ip", remoteIPFromRequest(r), "error", err.Error())
+		s.logger.Warn("wss inner mTLS handshake failed", "remote_ip", remoteIP, "error", err.Error())
 		return
 	}
-	s.serveVerifiedTunnelConn(sessCtx, innerTLS, innerTLS.ConnectionState(), TransportWSS, remoteIPFromRequest(r))
+	wsConn.SetReadLimit(-1)
+	s.serveVerifiedTunnelConn(sessCtx, innerTLS, innerTLS.ConnectionState(), TransportWSS, remoteIP)
 }
 
 func (s *Server) handleEnrollHTTP(w http.ResponseWriter, r *http.Request) {

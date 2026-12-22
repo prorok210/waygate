@@ -67,7 +67,7 @@ func (b *TelegramBot) dispatchCommandWithMarkup(ctx context.Context, cmd string)
 	case "/alerts":
 		text, alerts, err := b.handleAlertsCommand(ctx)
 		if hasControl {
-			return text, alertsShortcutKeyboard(alerts), err
+			return text, alertsShortcutKeyboard(alerts, b.allowMutations), err
 		}
 		return text, nil, err
 	default:
@@ -91,13 +91,16 @@ func (b *TelegramBot) handleMenuCommand(ctx context.Context) (string, *InlineKey
 
 func (b *TelegramBot) handleCallbackQuery(ctx context.Context, cb *CallbackQuery) error {
 	// Fail-closed authorization BEFORE any answerCallbackQuery, store, or audit call.
-	if cb == nil || cb.Message == nil || !b.IsAllowedChat(cb.Message.Chat.ID) || cb.From == nil || cb.From.IsBot {
+	if cb == nil || cb.Message == nil || !b.IsAllowedChat(cb.Message.Chat.ID) || cb.From == nil || cb.From.IsBot || !b.IsAllowedUser(cb.From) {
 		return nil
 	}
 
 	act, err := parseCallbackData(cb.Data)
 	if err != nil {
 		return b.AnswerCallbackQuery(ctx, cb.ID, "Invalid action", false)
+	}
+	if isMutatingCallback(act) && !b.allowMutations {
+		return b.AnswerCallbackQuery(ctx, cb.ID, "Mutations are disabled in Telegram config", true)
 	}
 
 	ctrl := b.getControlProvider()
@@ -111,7 +114,7 @@ func (b *TelegramBot) handleCallbackQuery(ctx context.Context, cb *CallbackQuery
 		Username: cb.From.Username,
 	}
 
-	resp, routeErr := routeCallback(ctx, ctrl, b.getStatusProvider(), actor, act)
+	resp, routeErr := routeCallback(ctx, ctrl, b.getStatusProvider(), actor, act, b.allowMutations)
 	if routeErr != nil {
 		_ = b.AnswerCallbackQuery(ctx, cb.ID, "Action failed", true)
 		return sanitizeError("callback", routeErr, b.token)
@@ -120,6 +123,19 @@ func (b *TelegramBot) handleCallbackQuery(ctx context.Context, cb *CallbackQuery
 	deliverErr := b.deliverMenuResponse(ctx, cb.Message, resp)
 	ackErr := b.AnswerCallbackQuery(ctx, cb.ID, resp.toast, resp.showAlert)
 	return errors.Join(deliverErr, ackErr)
+}
+
+func isMutatingCallback(act callbackAction) bool {
+	switch act.scope {
+	case "s":
+		return act.action == "t" || act.action == "r" || act.action == "k"
+	case "c":
+		return act.action == "t"
+	case "a":
+		return act.action == "m" || act.action == "u"
+	default:
+		return false
+	}
 }
 
 func (b *TelegramBot) deliverMenuResponse(ctx context.Context, msg *Message, resp menuResponse) error {
@@ -361,7 +377,7 @@ func parseMuteDuration(raw string) (time.Duration, error) {
 	}
 }
 
-func routeCallback(ctx context.Context, ctrl ControlProvider, status StatusProvider, actor TelegramActor, act callbackAction) (menuResponse, error) {
+func routeCallback(ctx context.Context, ctrl ControlProvider, status StatusProvider, actor TelegramActor, act callbackAction, allowMutations bool) (menuResponse, error) {
 	switch act.scope {
 	case "m":
 		return routeMenuCallback(ctx, ctrl, act)
@@ -370,11 +386,11 @@ func routeCallback(ctx context.Context, ctrl ControlProvider, status StatusProvi
 	case "u":
 		return routeUserCallback(ctx, ctrl, act)
 	case "s":
-		return routeSubscriptionCallback(ctx, ctrl, actor, act)
+		return routeSubscriptionCallback(ctx, ctrl, actor, act, allowMutations)
 	case "c":
-		return routeChainCallback(ctx, ctrl, actor, act)
+		return routeChainCallback(ctx, ctrl, actor, act, allowMutations)
 	case "a":
-		return routeAlertCallback(ctx, ctrl, status, actor, act)
+		return routeAlertCallback(ctx, ctrl, status, actor, act, allowMutations)
 	default:
 		return menuResponse{}, errors.New("unknown callback scope")
 	}
@@ -523,14 +539,14 @@ func routeUserCallback(ctx context.Context, ctrl ControlProvider, act callbackAc
 	}
 }
 
-func routeSubscriptionCallback(ctx context.Context, ctrl ControlProvider, actor TelegramActor, act callbackAction) (menuResponse, error) {
+func routeSubscriptionCallback(ctx context.Context, ctrl ControlProvider, actor TelegramActor, act callbackAction, allowMutations bool) (menuResponse, error) {
 	switch act.action {
 	case "v":
 		d, err := ctrl.SubscriptionDetail(ctx, act.id)
 		if err != nil {
 			return menuResponse{}, err
 		}
-		return menuResponse{text: formatSubscriptionDetail(d), markup: subscriptionDetailKeyboard(d)}, nil
+		return menuResponse{text: formatSubscriptionDetail(d), markup: subscriptionDetailKeyboard(d, allowMutations)}, nil
 	case "q":
 		return routeSubQRCallback(ctx, ctrl, act.id)
 	case "c":
@@ -542,7 +558,7 @@ func routeSubscriptionCallback(ctx context.Context, ctrl ControlProvider, actor 
 		}
 		return menuResponse{
 			text:   formatSubscriptionDetail(d),
-			markup: subscriptionDetailKeyboard(d),
+			markup: subscriptionDetailKeyboard(d, allowMutations),
 			toast:  "Subscription status: " + d.Summary.Status,
 		}, nil
 	case "r":
@@ -552,7 +568,7 @@ func routeSubscriptionCallback(ctx context.Context, ctrl ControlProvider, actor 
 		}
 		return menuResponse{
 			text:   formatSubscriptionDetail(d),
-			markup: subscriptionDetailKeyboard(d),
+			markup: subscriptionDetailKeyboard(d, allowMutations),
 			toast:  "Traffic counter reset",
 		}, nil
 	case "k":
@@ -562,7 +578,7 @@ func routeSubscriptionCallback(ctx context.Context, ctrl ControlProvider, actor 
 		}
 		return menuResponse{
 			text:   formatSubscriptionDetail(d),
-			markup: subscriptionDetailKeyboard(d),
+			markup: subscriptionDetailKeyboard(d, allowMutations),
 			toast:  "Subscription token rotated",
 		}, nil
 	default:
@@ -622,7 +638,7 @@ func routeSubChartCallback(ctx context.Context, ctrl ControlProvider, subID int6
 	}, nil
 }
 
-func routeChainCallback(ctx context.Context, ctrl ControlProvider, actor TelegramActor, act callbackAction) (menuResponse, error) {
+func routeChainCallback(ctx context.Context, ctrl ControlProvider, actor TelegramActor, act callbackAction, allowMutations bool) (menuResponse, error) {
 	switch act.action {
 	case "l":
 		chains, err := ctrl.ListChains(ctx)
@@ -640,7 +656,7 @@ func routeChainCallback(ctx context.Context, ctrl ControlProvider, actor Telegra
 		}
 		return menuResponse{
 			text:   formatChainDetail(d),
-			markup: chainDetailKeyboard(d),
+			markup: chainDetailKeyboard(d, allowMutations),
 		}, nil
 	case "t":
 		d, err := ctrl.ToggleChain(ctx, actor, act.id)
@@ -653,7 +669,7 @@ func routeChainCallback(ctx context.Context, ctrl ControlProvider, actor Telegra
 		}
 		return menuResponse{
 			text:   formatChainDetail(d),
-			markup: chainDetailKeyboard(d),
+			markup: chainDetailKeyboard(d, allowMutations),
 			toast:  "Chain " + state,
 		}, nil
 	default:
@@ -661,7 +677,7 @@ func routeChainCallback(ctx context.Context, ctrl ControlProvider, actor Telegra
 	}
 }
 
-func routeAlertCallback(ctx context.Context, ctrl ControlProvider, status StatusProvider, actor TelegramActor, act callbackAction) (menuResponse, error) {
+func routeAlertCallback(ctx context.Context, ctrl ControlProvider, status StatusProvider, actor TelegramActor, act callbackAction, allowMutations bool) (menuResponse, error) {
 	var toast string
 	switch act.action {
 	case "m":
@@ -704,7 +720,7 @@ func routeAlertCallback(ctx context.Context, ctrl ControlProvider, status Status
 	page := alertRulePage(rules, act)
 	return menuResponse{
 		text:   formatAlertsMenu(alerts, alertsAvailable, ov.ActiveAlerts, rules, now, page, menuPageSize),
-		markup: alertsMenuKeyboard(rules, now, page, menuPageSize),
+		markup: alertsMenuKeyboard(rules, now, page, menuPageSize, allowMutations),
 		toast:  toast,
 	}, nil
 }
@@ -738,19 +754,19 @@ func buildUserTrafficSummary(d UserDetail) TrafficSummary {
 	}
 }
 
-func alertFiringKeyboard(ruleID int64) *InlineKeyboardMarkup {
-	return &InlineKeyboardMarkup{
-		InlineKeyboard: [][]InlineKeyboardButton{
-			{
-				{Text: "Mute 1h", CallbackData: fmt.Sprintf("a:m:%d:1h", ruleID)},
-				{Text: "Mute 24h", CallbackData: fmt.Sprintf("a:m:%d:24h", ruleID)},
-			},
-			{
-				{Text: "Alerts", CallbackData: "a:l:0"},
-				{Text: "Overview", CallbackData: "m:home"},
-			},
-		},
+func alertFiringKeyboard(ruleID int64, allowMutations bool) *InlineKeyboardMarkup {
+	var rows [][]InlineKeyboardButton
+	if allowMutations {
+		rows = append(rows, []InlineKeyboardButton{
+			{Text: "Mute 1h", CallbackData: fmt.Sprintf("a:m:%d:1h", ruleID)},
+			{Text: "Mute 24h", CallbackData: fmt.Sprintf("a:m:%d:24h", ruleID)},
+		})
 	}
+	rows = append(rows, []InlineKeyboardButton{
+		{Text: "Alerts", CallbackData: "a:l:0"},
+		{Text: "Overview", CallbackData: "m:home"},
+	})
+	return &InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
 func mainMenuKeyboard() *InlineKeyboardMarkup {
@@ -776,23 +792,25 @@ func nodesShortcutKeyboard(nodes []NodeSummary) *InlineKeyboardMarkup {
 	return nodesListKeyboard(nodes, 0, menuPageSize)
 }
 
-func alertsShortcutKeyboard(alerts []metrics.AlertEvent) *InlineKeyboardMarkup {
+func alertsShortcutKeyboard(alerts []metrics.AlertEvent, allowMutations bool) *InlineKeyboardMarkup {
 	var rows [][]InlineKeyboardButton
-	seen := make(map[int64]struct{})
-	for _, ev := range alerts {
-		if ev.RuleID <= 0 {
-			continue
-		}
-		if _, ok := seen[ev.RuleID]; ok {
-			continue
-		}
-		seen[ev.RuleID] = struct{}{}
-		rows = append(rows, []InlineKeyboardButton{
-			{Text: fmt.Sprintf("Mute 1h (%s)", truncateRunes(ev.RuleName, 16)), CallbackData: fmt.Sprintf("a:m:%d:1h", ev.RuleID)},
-			{Text: "Mute 24h", CallbackData: fmt.Sprintf("a:m:%d:24h", ev.RuleID)},
-		})
-		if len(rows) >= 4 {
-			break
+	if allowMutations {
+		seen := make(map[int64]struct{})
+		for _, ev := range alerts {
+			if ev.RuleID <= 0 {
+				continue
+			}
+			if _, ok := seen[ev.RuleID]; ok {
+				continue
+			}
+			seen[ev.RuleID] = struct{}{}
+			rows = append(rows, []InlineKeyboardButton{
+				{Text: fmt.Sprintf("Mute 1h (%s)", truncateRunes(ev.RuleName, 16)), CallbackData: fmt.Sprintf("a:m:%d:1h", ev.RuleID)},
+				{Text: "Mute 24h", CallbackData: fmt.Sprintf("a:m:%d:24h", ev.RuleID)},
+			})
+			if len(rows) >= 4 {
+				break
+			}
 		}
 	}
 	rows = append(rows, []InlineKeyboardButton{
@@ -893,32 +911,39 @@ func userDetailKeyboard(d UserDetail) *InlineKeyboardMarkup {
 	return &InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
-func subscriptionDetailKeyboard(d SubscriptionDetail) *InlineKeyboardMarkup {
-	toggleLabel := "Disable"
-	if d.Summary.Status == "disabled" {
-		toggleLabel = "Enable"
-	}
+func subscriptionDetailKeyboard(d SubscriptionDetail, allowMutations bool) *InlineKeyboardMarkup {
 	subID := d.Summary.ID
-	return &InlineKeyboardMarkup{
-		InlineKeyboard: [][]InlineKeyboardButton{
-			{
-				{Text: "QR Code", CallbackData: fmt.Sprintf("s:q:%d", subID)},
-				{Text: "Traffic Chart", CallbackData: fmt.Sprintf("s:c:%d", subID)},
-			},
-			{
+	rows := [][]InlineKeyboardButton{
+		{
+			{Text: "QR Code", CallbackData: fmt.Sprintf("s:q:%d", subID)},
+			{Text: "Traffic Chart", CallbackData: fmt.Sprintf("s:c:%d", subID)},
+		},
+	}
+	if allowMutations {
+		toggleLabel := "Disable"
+		if d.Summary.Status == "disabled" {
+			toggleLabel = "Enable"
+		}
+		rows = append(rows,
+			[]InlineKeyboardButton{
 				{Text: toggleLabel, CallbackData: fmt.Sprintf("s:t:%d", subID)},
 				{Text: "Reset Traffic", CallbackData: fmt.Sprintf("s:r:%d", subID)},
 			},
-			{
+			[]InlineKeyboardButton{
 				{Text: "Rotate Token", CallbackData: fmt.Sprintf("s:k:%d", subID)},
 				{Text: "Refresh", CallbackData: fmt.Sprintf("s:v:%d", subID)},
 			},
-			{
-				{Text: "User", CallbackData: fmt.Sprintf("u:v:%d", d.Summary.UserID)},
-				{Text: "Overview", CallbackData: "m:home"},
-			},
-		},
+		)
+	} else {
+		rows = append(rows, []InlineKeyboardButton{
+			{Text: "Refresh", CallbackData: fmt.Sprintf("s:v:%d", subID)},
+		})
 	}
+	rows = append(rows, []InlineKeyboardButton{
+		{Text: "User", CallbackData: fmt.Sprintf("u:v:%d", d.Summary.UserID)},
+		{Text: "Overview", CallbackData: "m:home"},
+	})
+	return &InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
 func chainsListKeyboard(chains []ChainSummary, page, pageSize int) *InlineKeyboardMarkup {
@@ -944,17 +969,25 @@ func chainsListKeyboard(chains []ChainSummary, page, pageSize int) *InlineKeyboa
 	return &InlineKeyboardMarkup{InlineKeyboard: rows}
 }
 
-func chainDetailKeyboard(d ChainDetail) *InlineKeyboardMarkup {
-	toggleLabel := "Enable"
-	if d.Summary.Enabled {
-		toggleLabel = "Disable"
+func chainDetailKeyboard(d ChainDetail, allowMutations bool) *InlineKeyboardMarkup {
+	firstRow := []InlineKeyboardButton{}
+	if allowMutations {
+		toggleLabel := "Enable"
+		if d.Summary.Enabled {
+			toggleLabel = "Disable"
+		}
+		firstRow = append(firstRow, InlineKeyboardButton{
+			Text:         toggleLabel,
+			CallbackData: fmt.Sprintf("c:t:%d", d.Summary.ID),
+		})
 	}
+	firstRow = append(firstRow, InlineKeyboardButton{
+		Text:         "Refresh",
+		CallbackData: fmt.Sprintf("c:v:%d", d.Summary.ID),
+	})
 	return &InlineKeyboardMarkup{
 		InlineKeyboard: [][]InlineKeyboardButton{
-			{
-				{Text: toggleLabel, CallbackData: fmt.Sprintf("c:t:%d", d.Summary.ID)},
-				{Text: "Refresh", CallbackData: fmt.Sprintf("c:v:%d", d.Summary.ID)},
-			},
+			firstRow,
 			{
 				{Text: "Chains", CallbackData: "c:l:0"},
 				{Text: "Overview", CallbackData: "m:home"},
@@ -963,19 +996,21 @@ func chainDetailKeyboard(d ChainDetail) *InlineKeyboardMarkup {
 	}
 }
 
-func alertsMenuKeyboard(rules []metrics.AlertRule, now time.Time, page, pageSize int) *InlineKeyboardMarkup {
+func alertsMenuKeyboard(rules []metrics.AlertRule, now time.Time, page, pageSize int, allowMutations bool) *InlineKeyboardMarkup {
 	clampedPage, start, end, totalPages := clampPage(len(rules), page, pageSize)
 	var rows [][]InlineKeyboardButton
-	for i := start; i < end; i++ {
-		r := rules[i]
-		row := []InlineKeyboardButton{
-			{Text: fmt.Sprintf("Mute 1h: %s", truncateRunes(r.Name, 14)), CallbackData: fmt.Sprintf("a:m:%d:1h", r.ID)},
-			{Text: "24h", CallbackData: fmt.Sprintf("a:m:%d:24h", r.ID)},
+	if allowMutations {
+		for i := start; i < end; i++ {
+			r := rules[i]
+			row := []InlineKeyboardButton{
+				{Text: fmt.Sprintf("Mute 1h: %s", truncateRunes(r.Name, 14)), CallbackData: fmt.Sprintf("a:m:%d:1h", r.ID)},
+				{Text: "24h", CallbackData: fmt.Sprintf("a:m:%d:24h", r.ID)},
+			}
+			if r.IsMuted(now) {
+				row = append(row, InlineKeyboardButton{Text: "Unmute", CallbackData: fmt.Sprintf("a:u:%d", r.ID)})
+			}
+			rows = append(rows, row)
 		}
-		if r.IsMuted(now) {
-			row = append(row, InlineKeyboardButton{Text: "Unmute", CallbackData: fmt.Sprintf("a:u:%d", r.ID)})
-		}
-		rows = append(rows, row)
 	}
 	if nav := paginationRow("a:l", clampedPage, totalPages); len(nav) > 0 {
 		rows = append(rows, nav)

@@ -8,7 +8,7 @@ import {
   expect,
   test,
 } from '../fixtures/waygated-harness';
-import { expectToast, generateTotpCode, waitForSafeTotpWindow } from '../fixtures/auth';
+import { confirmStepUpDialog, expectToast, generateTotpCode, waitForSafeTotpWindow } from '../fixtures/auth';
 import {
   expectRadixSelectValue,
   findRadixOptionValueByText,
@@ -328,6 +328,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     // 1. Enable 2FA on primary admin and capture 8 recovery codes
     await page.goto(`${isolated.baseURL}/account`);
     await page.getByRole('button', { name: 'Set Up 2FA' }).click();
+    await confirmStepUpDialog(page, isolated.adminCredentials.password);
     const secret = (
       await page.locator('section[aria-labelledby="totp-security-heading"] code').first().innerText()
     ).trim();
@@ -383,6 +384,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.locator('#create-admin-password').fill('InitialOpsPass!2026');
     await page.locator('#create-admin-confirm-password').fill('InitialOpsPass!2026');
     await page.getByRole('button', { name: 'Create Admin', exact: true }).click();
+    await confirmStepUpDialog(page, isolated.adminCredentials.password, recoveryCodes[1]!.trim());
     await expectToast(page, 'Administrator created');
 
     await page.getByRole('button', { name: `Reset password for ${secondAdmin}` }).click();

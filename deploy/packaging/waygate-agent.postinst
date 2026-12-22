@@ -2,8 +2,17 @@
 set -eu
 umask 077
 
+is_upgrade=0
 case "${1:-configure}" in
-  configure|1|2)
+  configure)
+    if [ -n "${2:-}" ]; then
+      is_upgrade=1
+    fi
+    ;;
+  1)
+    ;;
+  2)
+    is_upgrade=1
     ;;
   abort-upgrade|abort-remove|abort-deconfigure)
     exit 0
@@ -44,43 +53,54 @@ if ! getent passwd waygate-agent >/dev/null 2>&1; then
   fi
 fi
 
-ensure_dir() {
+ensure_root_dir() {
   d="$1"
   owner="$2"
-  mode="$3"
+  group="$3"
+  mode="$4"
   if [ -L "$d" ]; then
     echo "waygate-agent postinst: refusing symlink directory: $d" >&2
     exit 1
   fi
-  if [ -e "$d" ] && [ ! -d "$d" ]; then
+  if [ ! -e "$d" ]; then
+    install -d -m "$mode" -o "$owner" -g "$group" "$d"
+  elif [ ! -d "$d" ]; then
     echo "waygate-agent postinst: path exists and is not a directory: $d" >&2
-    exit 1
-  fi
-  if [ ! -d "$d" ]; then
-    # shellcheck disable=SC2174 # umask 077 restricts intermediate dirs; parents are ensured first.
-    mkdir -p -m "$mode" "$d"
-  fi
-  if [ ! -L "$d" ]; then
-    chown "$owner" "$d"
-    chmod "$mode" "$d"
-  else
-    echo "waygate-agent postinst: refusing symlink directory: $d" >&2
     exit 1
   fi
 }
 
-ensure_dir /etc/waygate-agent waygate-agent:waygate-agent 0700
-ensure_dir /etc/waygate-agent/pki waygate-agent:waygate-agent 0700
-ensure_dir /var/lib/waygate-agent waygate-agent:waygate-agent 0700
-ensure_dir /var/lib/waygate-agent/cores waygate-agent:waygate-agent 0700
-ensure_dir /var/lib/waygate-agent/runtime waygate-agent:waygate-agent 0700
-ensure_dir /var/lib/waygate-agent/runtime/xray waygate-agent:waygate-agent 0700
-ensure_dir /var/lib/waygate-agent/runtime/singbox waygate-agent:waygate-agent 0700
-ensure_dir /var/lib/waygate-agent/runtime/haproxy waygate-agent:waygate-agent 0700
-ensure_dir /var/lib/waygate-agent/logs waygate-agent:waygate-agent 0700
-ensure_dir /var/lib/waygate-agent/tls-certs waygate-agent:waygate-agent 0700
-ensure_dir /var/lib/waygate-agent/mirrors waygate-agent:waygate-agent 0700
+TMPFILES_CONF="/usr/lib/tmpfiles.d/waygate-agent.conf"
+if command -v systemd-tmpfiles >/dev/null 2>&1 && [ -f "$TMPFILES_CONF" ]; then
+  systemd-tmpfiles --create "$TMPFILES_CONF"
+else
+  ensure_root_dir /etc/waygate-agent waygate-agent waygate-agent 0700
+  ensure_root_dir /var/lib/waygate-agent waygate-agent waygate-agent 0700
+fi
+
+# Create subdirectories strictly as the unprivileged waygate-agent user so root
+# never follows attacker-controlled symlinks inside user-owned directories.
+if command -v runuser >/dev/null 2>&1; then
+  runuser -u waygate-agent -- install -d -m 0700 \
+    /etc/waygate-agent/pki \
+    /var/lib/waygate-agent/cores \
+    /var/lib/waygate-agent/runtime \
+    /var/lib/waygate-agent/runtime/xray \
+    /var/lib/waygate-agent/runtime/singbox \
+    /var/lib/waygate-agent/runtime/haproxy \
+    /var/lib/waygate-agent/logs \
+    /var/lib/waygate-agent/tls-certs \
+    /var/lib/waygate-agent/mirrors
+elif command -v su >/dev/null 2>&1; then
+  su -s /bin/sh waygate-agent -c 'install -d -m 0700 /etc/waygate-agent/pki /var/lib/waygate-agent/cores /var/lib/waygate-agent/runtime /var/lib/waygate-agent/runtime/xray /var/lib/waygate-agent/runtime/singbox /var/lib/waygate-agent/runtime/haproxy /var/lib/waygate-agent/logs /var/lib/waygate-agent/tls-certs /var/lib/waygate-agent/mirrors'
+else
+  echo "waygate-agent postinst: neither runuser nor su found" >&2
+  exit 1
+fi
 
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload >/dev/null 2>&1 || true
+  if [ "$is_upgrade" -eq 1 ]; then
+    systemctl try-restart waygate-agent.service >/dev/null 2>&1 || true
+  fi
 fi

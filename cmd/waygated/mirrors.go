@@ -119,12 +119,17 @@ func (a *App) buildMirrorSubProxyFactory(o *appOptions) (tunnel.SubProxyHandlerF
 	if err != nil {
 		return nil, err
 	}
+	trustedProxies, err := a.cfg.ParsedTrustedProxies()
+	if err != nil {
+		return nil, fmt.Errorf("waygated: parse trusted_proxies for mirror sub proxy: %w", err)
+	}
 	return func(nodeID int64) http.Handler {
 		return server.NewMirrorSubProxyHandler(
 			nodeID,
 			a.store,
 			subHandler,
 			a.settingsMgr.CurrentDynamicHandlerConfig,
+			trustedProxies...,
 		)
 	}, nil
 }

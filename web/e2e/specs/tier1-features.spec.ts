@@ -10,7 +10,14 @@ import type {
   ProviderDTO,
   TOTPSetupResponse,
 } from '../../src/api/types';
-import { expectToast, generateTotpCode, resetRuntimeSettings, waitForSafeTotpWindow } from '../fixtures/auth';
+import {
+  confirmStepUpDialog,
+  expectToast,
+  generateTotpCode,
+  resetRuntimeSettings,
+  stepUpViaAPI,
+  waitForSafeTotpWindow,
+} from '../fixtures/auth';
 import { expectRadixSelectValue, selectRadixOption } from '../fixtures/radix-select';
 import {
   RFC_GATEWAY_IPS,
@@ -44,6 +51,7 @@ interface ErrorGuardOptions {
   allowAuthMe401?: boolean;
   allowSandboxScriptBlock?: boolean;
   allowProviderTest400?: boolean;
+  allowStepUp403?: boolean;
 }
 
 function attachPageErrorGuards(page: Page, options: ErrorGuardOptions = {}): () => void {
@@ -72,6 +80,16 @@ function attachPageErrorGuards(page: Page, options: ErrorGuardOptions = {}): () 
       options.allowSandboxScriptBlock &&
       text ===
         "Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set."
+    ) {
+      return;
+    }
+    if (
+      options.allowStepUp403 &&
+      text === 'Failed to load resource: the server responded with a status of 403 (Forbidden)' &&
+      (msg.location().url.endsWith('/api/v1/auth/totp/setup') ||
+        msg.location().url.endsWith('/api/v1/admins') ||
+        msg.location().url.endsWith('/config/reveal-secrets') ||
+        /\/api\/v1\/nodes\/\d+\/config$/.test(msg.location().url))
     ) {
       return;
     }
@@ -303,6 +321,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     async function enableTotpInIsolated(isolatedBaseUrl: string, username: string, password: string) {
       const api = new ApiTestClient(isolatedBaseUrl);
       await loginViaAPI(api, username, password);
+      await stepUpViaAPI(api, password);
       const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
       await waitForSafeTotpWindow();
       const code = generateTotpCode(setup.secret, Date.now() - 30_000);
@@ -1043,7 +1062,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       api,
       harness,
     }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
+      const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
       const seeded = await apiSeed.seedClusterBaseline(api, harness.agentAddr);
       await attachAuthenticatedSession(page, api);
 
@@ -1053,6 +1072,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(diffDialog.getByText('[REDACTED]').first()).toBeVisible();
 
       await diffDialog.getByRole('button', { name: 'Reveal Secrets' }).click();
+      await confirmStepUpDialog(page, harness.adminPassword);
       await expectToast(page, 'Secrets revealed for this session');
       await expect(diffDialog.getByRole('button', { name: 'Mask Secrets' })).toBeVisible();
       await expect(diffDialog.getByText('[REDACTED]')).toHaveCount(0);
@@ -1110,14 +1130,16 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
     test('S05.6 raw mode edits and Reset to Defaults restores builder mode', async ({
       page,
-      api,
-      harness,
+      startIsolated,
     }) => {
-      const assertNoErrors = attachPageErrorGuards(page);
-      const node = await apiSeed.createNode(api, harness.agentAddr);
+      const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
+      const isolated = await startIsolated({ allowUnsafeRawConfig: true });
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      const node = await apiSeed.createNode(api, isolated.agentAddr);
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
+      await page.goto(`${isolated.baseURL}/nodes/${node.id}/core/edit`);
       const modeGroup = page.getByRole('radiogroup', { name: 'Configuration mode' });
       await expect(modeGroup.getByRole('radio', { name: /Template/i })).toHaveCount(0);
       await modeGroup.getByRole('radio', { name: 'Raw' }).click();
@@ -1147,6 +1169,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       );
       await page.locator('#workbench-template-editor').fill(validRaw);
       await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await confirmStepUpDialog(page, isolated.adminCredentials.password);
       await expectToast(page, 'Configuration saved & applied');
       await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
       await expect(page.getByRole('heading', { level: 3, name: 'Raw Configuration' })).toBeVisible();
@@ -3229,7 +3252,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test.describe.serial('S15 2FA enrollment & disable (9/10 rate-limit tokens)', () => {
+    test.describe.serial('S15 2FA enrollment (8/10 rate-limit tokens)', () => {
       let isolated: HarnessInstance;
       let primaryApi: ApiTestClient;
 
@@ -3237,6 +3260,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         isolated = await startIsolatedHarness();
         primaryApi = new ApiTestClient(isolated.baseURL);
         await loginViaAPI(primaryApi, isolated.adminCredentials.username, isolated.adminCredentials.password);
+        await stepUpViaAPI(primaryApi, isolated.adminCredentials.password);
       });
 
       test.afterAll(async () => {
@@ -3244,7 +3268,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       });
 
       test('S15.2 TotpSecurityCard enrolls 2FA and displays 8 recovery codes once', async ({ page }) => {
-        const assertNoErrors = attachPageErrorGuards(page);
+        const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
         const disposable = buildCreateAdminPayload({ username: 's15-totp-enroll-1' });
         await primaryApi.post<AdminDTO>('/api/v1/admins', disposable);
         const api = new ApiTestClient(isolated.baseURL);
@@ -3253,6 +3277,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
         await page.goto(`${isolated.baseURL}/account`);
         await page.getByRole('button', { name: 'Set Up 2FA' }).click();
+        await confirmStepUpDialog(page, disposable.password);
 
         const secretEl = page
           .locator('code')
@@ -3272,7 +3297,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       test('S15.3 RecoveryCodesModal requires acknowledgement checkbox and copies all 8 codes', async ({
         page,
       }) => {
-        const assertNoErrors = attachPageErrorGuards(page);
+        const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
         await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
         const disposable = buildCreateAdminPayload({ username: 's15-totp-enroll-2' });
         await primaryApi.post<AdminDTO>('/api/v1/admins', disposable);
@@ -3282,6 +3307,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
         await page.goto(`${isolated.baseURL}/account`);
         await page.getByRole('button', { name: 'Set Up 2FA' }).click();
+        await confirmStepUpDialog(page, disposable.password);
         const secretText = (
           await page
             .locator('code')
@@ -3306,39 +3332,45 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         await expect(page.getByText('2FA Enabled').first()).toBeVisible();
         assertNoErrors();
       });
+    });
 
-      test('S15.4 DisableTotpDialog disables 2FA with password + TOTP and syncs CSRF token', async ({
-        page,
-      }) => {
-        const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
-        const setup = await primaryApi.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
-        await waitForSafeTotpWindow(10_000);
-        const enrollStepMs = Math.floor(Date.now() / 30_000) * 30_000 - 30_000;
-        await primaryApi.post('/api/v1/auth/totp/enable', {
-          code: generateTotpCode(setup.secret, enrollStepMs),
-        });
+    test('S15.4 DisableTotpDialog disables 2FA with password + TOTP and syncs CSRF token', async ({
+      page,
+      startIsolated,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+      const isolated = await startIsolated();
+      const primaryApi = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(primaryApi, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await stepUpViaAPI(primaryApi, isolated.adminCredentials.password);
 
-        const loginStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, enrollStepMs + 30_000);
-        await loginViaUI(
-          page,
-          isolated.adminCredentials.username,
-          isolated.adminCredentials.password,
-          setup.secret,
-          isolated.baseURL,
-          loginStepMs,
-        );
-
-        await page.goto(`${isolated.baseURL}/account`);
-        await page.getByRole('button', { name: 'Disable 2FA' }).click();
-        await page.locator('#disable-totp-password').fill(isolated.adminCredentials.password);
-        const disableStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, loginStepMs + 30_000);
-        await page.locator('#disable-totp-code').fill(generateTotpCode(setup.secret, disableStepMs));
-        await page.getByRole('alertdialog').getByRole('button', { name: 'Disable 2FA' }).click();
-
-        await expectToast(page, 'Two-factor authentication disabled');
-        await expect(page.getByText('2FA Disabled').first()).toBeVisible();
-        assertNoErrors();
+      const setup = await primaryApi.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
+      await waitForSafeTotpWindow(10_000);
+      const enrollStepMs = Math.floor(Date.now() / 30_000) * 30_000 - 30_000;
+      await primaryApi.post('/api/v1/auth/totp/enable', {
+        code: generateTotpCode(setup.secret, enrollStepMs),
       });
+
+      const loginStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, enrollStepMs + 30_000);
+      await loginViaUI(
+        page,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+        setup.secret,
+        isolated.baseURL,
+        loginStepMs,
+      );
+
+      await page.goto(`${isolated.baseURL}/account`);
+      await page.getByRole('button', { name: 'Disable 2FA' }).click();
+      await page.locator('#disable-totp-password').fill(isolated.adminCredentials.password);
+      const disableStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, loginStepMs + 30_000);
+      await page.locator('#disable-totp-code').fill(generateTotpCode(setup.secret, disableStepMs));
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Disable 2FA' }).click();
+
+      await expectToast(page, 'Two-factor authentication disabled');
+      await expect(page.getByText('2FA Disabled').first()).toBeVisible();
+      assertNoErrors();
     });
 
     test.describe.serial('S15 sessions & revocation (4/10 rate-limit tokens)', () => {
@@ -3412,6 +3444,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await resetState();
       const assertNoErrors = attachPageErrorGuards(page);
       const secondCreds = buildCreateAdminPayload({ username: 'ops-delete-target' });
+      await stepUpViaAPI(api, harness.adminPassword);
       await api.post<AdminDTO>('/api/v1/admins', secondCreds);
       await attachAuthenticatedSession(page, api);
 
@@ -3440,7 +3473,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       });
 
       test('S16.2 creates secondary admin via Add Admin modal and signs in via API', async ({ page }) => {
-        const assertNoErrors = attachPageErrorGuards(page);
+        const assertNoErrors = attachPageErrorGuards(page, { allowStepUp403: true });
         await attachAuthenticatedSession(page, api);
 
         await page.goto(`${isolated.baseURL}/settings/admins`);
@@ -3451,6 +3484,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         await page.locator('#create-admin-password').fill(newAdminPass);
         await page.locator('#create-admin-confirm-password').fill(newAdminPass);
         await page.getByRole('button', { name: 'Create Admin', exact: true }).click();
+        await confirmStepUpDialog(page, isolated.adminCredentials.password);
 
         await expect(page.locator('table').getByText(newAdminName)).toBeVisible();
         const secondaryApi = new ApiTestClient(isolated.baseURL);
@@ -3489,14 +3523,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         page,
       }) => {
         const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+        const secondCreds = buildCreateAdminPayload({ username: 'ops-totp-target' });
+        await api.post<AdminDTO>('/api/v1/admins', secondCreds);
         const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
         await waitForSafeTotpWindow(10_000);
         const enrollStepMs = Math.floor(Date.now() / 30_000) * 30_000 - 30_000;
         await api.post('/api/v1/auth/totp/enable', {
           code: generateTotpCode(setup.secret, enrollStepMs),
         });
-        const secondCreds = buildCreateAdminPayload({ username: 'ops-totp-target' });
-        await api.post<AdminDTO>('/api/v1/admins', secondCreds);
 
         const loginStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, enrollStepMs + 30_000);
         await loginViaUI(

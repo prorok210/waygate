@@ -58,8 +58,15 @@ type LoginResponse struct {
 
 // MeResponse is returned by GET /api/v1/auth/me.
 type MeResponse struct {
-	Admin     auth.AdminIdentity `json:"admin"`
-	CSRFToken string             `json:"csrf_token"`
+	Admin           auth.AdminIdentity `json:"admin"`
+	CSRFToken       string             `json:"csrf_token"`
+	StepUpExpiresAt *time.Time         `json:"step_up_expires_at,omitempty"`
+}
+
+// StepUpResponse is returned by POST /api/v1/auth/step-up.
+type StepUpResponse struct {
+	OK              bool      `json:"ok"`
+	StepUpExpiresAt time.Time `json:"step_up_expires_at"`
 }
 
 // TOTPSetupResponse is returned by POST /api/v1/auth/totp/setup.
@@ -549,6 +556,8 @@ type TelegramSettingsDTO struct {
 	Enabled            bool    `json:"enabled"`
 	BotTokenConfigured bool    `json:"bot_token_configured"`
 	AllowedChatIDs     []int64 `json:"allowed_chat_ids"`
+	AllowedUserIDs     []int64 `json:"allowed_user_ids"`
+	AllowMutations     bool    `json:"allow_mutations"`
 	APIBaseURL         string  `json:"api_base_url"`
 }
 

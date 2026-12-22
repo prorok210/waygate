@@ -301,7 +301,10 @@ function installApiMock(options: { authenticated?: boolean } = {}) {
       return jsonResponse({
         enabled: false,
         bot_token_configured: false,
-        chat_id: '',
+        allowed_chat_ids: [],
+        allowed_user_ids: [],
+        allow_mutations: false,
+        api_base_url: 'https://api.telegram.org',
       });
     }
     return jsonResponse({ items: [] });

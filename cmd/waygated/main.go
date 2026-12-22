@@ -1116,8 +1116,12 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer, look
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
-	var configPath string
+	var (
+		configPath           string
+		allowUnsafeRawConfig bool
+	)
 	fs.StringVar(&configPath, "config", "", "Path to waygated JSON config file")
+	fs.BoolVar(&allowUnsafeRawConfig, "allow-unsafe-raw-config", false, "Allow unsafe raw proxy core configuration editing (disabled by default)")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -1137,6 +1141,9 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer, look
 	if err != nil {
 		writef(stderr, "waygated serve: %v\n", err)
 		return 1
+	}
+	if setFlags["allow-unsafe-raw-config"] {
+		cfg.AllowUnsafeRawConfig = allowUnsafeRawConfig
 	}
 
 	logger := slog.New(slog.NewTextHandler(stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))

@@ -2,11 +2,19 @@ package sub
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"html/template"
-	"regexp"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/net/html"
+)
+
+const (
+	maxRenderedCustomHTMLBytes    = MaxCustomTemplateBytes * 4
+	maxCustomTemplateCacheEntries = 64
 )
 
 // HTMLFormatLinks contains relative subscription download links by format.
@@ -88,52 +96,110 @@ type HTMLTemplateData struct {
 }
 
 var (
-	customStyleBlockRe  = regexp.MustCompile(`(?is)<style(?:\s[^>]*)?>(.*?)</style>`)
-	customScriptBlockRe = regexp.MustCompile(`(?is)<script(?:\s[^>]*)?>(.*?)</script>`)
+	customTemplateCacheMu sync.RWMutex
+	customTemplateCache   = make(map[[32]byte]*template.Template)
+
+	sampleDataOnce     sync.Once
+	cachedActiveSample HTMLTemplateData
+	cachedInactSample  HTMLTemplateData
 )
 
+type limitWriter struct {
+	buf       bytes.Buffer
+	remaining int
+}
+
+func newLimitWriter(limit int) *limitWriter {
+	return &limitWriter{remaining: limit}
+}
+
+func (w *limitWriter) Write(p []byte) (int, error) {
+	if len(p) > w.remaining {
+		return 0, fmt.Errorf("%w: rendered output exceeds safety limit", ErrInvalidCustomTemplate)
+	}
+	w.remaining -= len(p)
+	return w.buf.Write(p)
+}
+
 // ValidateCustomTemplate validates a user-provided Go html/template override fail-closed:
-// size <= 256 KiB, non-empty, no NUL bytes, valid Go html/template syntax, and executes
-// cleanly against RFC 5737 / example.com active and inactive sample data.
+// size <= 256 KiB, non-empty, no NUL bytes, valid Go html/template syntax, executes cleanly
+// within streaming output bounds against RFC 5737 / example.com active and inactive sample
+// data, and contains no forbidden active HTML/script constructs (<script>, on* handlers,
+// javascript: URIs, <meta http-equiv=...>, <iframe>, <object>, <embed>, <base>, <form>).
 func ValidateCustomTemplate(raw string) error {
+	_, err := compileAndValidateCustomTemplate(raw)
+	return err
+}
+
+func compileAndValidateCustomTemplate(raw string) (*template.Template, error) {
 	if len(raw) > MaxCustomTemplateBytes {
-		return fmt.Errorf("%w: template exceeds %d bytes", ErrInvalidCustomTemplate, MaxCustomTemplateBytes)
+		return nil, fmt.Errorf("%w: template exceeds %d bytes", ErrInvalidCustomTemplate, MaxCustomTemplateBytes)
 	}
 	if strings.TrimSpace(raw) == "" {
-		return fmt.Errorf("%w: template must not be empty", ErrInvalidCustomTemplate)
+		return nil, fmt.Errorf("%w: template must not be empty", ErrInvalidCustomTemplate)
 	}
 	if strings.ContainsRune(raw, 0) {
-		return fmt.Errorf("%w: template contains NUL byte", ErrInvalidCustomTemplate)
+		return nil, fmt.Errorf("%w: template contains NUL byte", ErrInvalidCustomTemplate)
 	}
+
+	key := sha256.Sum256([]byte(raw))
+	customTemplateCacheMu.RLock()
+	if cached, ok := customTemplateCache[key]; ok {
+		customTemplateCacheMu.RUnlock()
+		return cached, nil
+	}
+	customTemplateCacheMu.RUnlock()
 
 	tmpl, err := template.New("custom-subscription").Option("missingkey=error").Parse(raw)
 	if err != nil {
-		return fmt.Errorf("%w: parse: %w", ErrInvalidCustomTemplate, err)
+		return nil, fmt.Errorf("%w: parse: %w", ErrInvalidCustomTemplate, err)
 	}
 
-	activeSample := sampleTemplateData(true)
-	if err := executeBoundedTemplate(tmpl, activeSample); err != nil {
-		return fmt.Errorf("%w: active sample execution: %w", ErrInvalidCustomTemplate, err)
+	activeOut, err := executeBoundedTemplate(tmpl, sampleTemplateData(true))
+	if err != nil {
+		return nil, fmt.Errorf("%w: active sample execution: %w", ErrInvalidCustomTemplate, err)
 	}
-	inactiveSample := sampleTemplateData(false)
-	if err := executeBoundedTemplate(tmpl, inactiveSample); err != nil {
-		return fmt.Errorf("%w: inactive sample execution: %w", ErrInvalidCustomTemplate, err)
+	if _, err := validateAndExtractCustomHTMLStyles(activeOut); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidCustomTemplate, err)
 	}
-	return nil
+
+	inactiveOut, err := executeBoundedTemplate(tmpl, sampleTemplateData(false))
+	if err != nil {
+		return nil, fmt.Errorf("%w: inactive sample execution: %w", ErrInvalidCustomTemplate, err)
+	}
+	if _, err := validateAndExtractCustomHTMLStyles(inactiveOut); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidCustomTemplate, err)
+	}
+
+	customTemplateCacheMu.Lock()
+	if len(customTemplateCache) >= maxCustomTemplateCacheEntries {
+		clear(customTemplateCache)
+	}
+	customTemplateCache[key] = tmpl
+	customTemplateCacheMu.Unlock()
+	return tmpl, nil
 }
 
-func executeBoundedTemplate(tmpl *template.Template, data HTMLTemplateData) error {
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
-		return err
+func executeBoundedTemplate(tmpl *template.Template, data HTMLTemplateData) (string, error) {
+	lw := newLimitWriter(maxRenderedCustomHTMLBytes)
+	if err := tmpl.Execute(lw, data); err != nil {
+		return "", err
 	}
-	if buf.Len() > MaxCustomTemplateBytes*4 {
-		return fmt.Errorf("rendered output exceeds safety limit")
-	}
-	return nil
+	return lw.buf.String(), nil
 }
 
 func sampleTemplateData(active bool) HTMLTemplateData {
+	sampleDataOnce.Do(func() {
+		cachedActiveSample = buildSampleTemplateData(true)
+		cachedInactSample = buildSampleTemplateData(false)
+	})
+	if active {
+		return cachedActiveSample
+	}
+	return cachedInactSample
+}
+
+func buildSampleTemplateData(active bool) HTMLTemplateData {
 	data := HTMLTemplateData{
 		Title:             "Waygate",
 		Subtitle:          "Personal VPN Access",
@@ -190,46 +256,37 @@ func sampleTemplateData(active bool) HTMLTemplateData {
 }
 
 func renderCustomHTML(raw string, data HTMLTemplateData) (string, string, error) {
-	if err := ValidateCustomTemplate(raw); err != nil {
+	tmpl, err := compileAndValidateCustomTemplate(raw)
+	if err != nil {
 		return "", "", err
 	}
-	tmpl, err := template.New("custom-subscription").Option("missingkey=error").Parse(raw)
+	rendered, err := executeBoundedTemplate(tmpl, data)
 	if err != nil {
-		return "", "", fmt.Errorf("%w: parse: %w", ErrInvalidCustomTemplate, err)
-	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
 		return "", "", fmt.Errorf("%w: execute: %w", ErrInvalidCustomTemplate, err)
 	}
-	if buf.Len() > MaxCustomTemplateBytes*4 {
-		return "", "", fmt.Errorf("%w: rendered output exceeds safety limit", ErrInvalidCustomTemplate)
+	styles, err := validateAndExtractCustomHTMLStyles(rendered)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: %w", ErrInvalidCustomTemplate, err)
 	}
-	rendered := buf.String()
-	return rendered, buildCustomHTMLCSP(rendered), nil
+	return rendered, buildCustomHTMLCSP(styles), nil
 }
 
-func buildCustomHTMLCSP(renderedHTML string) string {
-	styleSrc := collectCSPHashes(customStyleBlockRe, renderedHTML)
-	scriptSrc := collectCSPHashes(customScriptBlockRe, renderedHTML)
+func buildCustomHTMLCSP(styleBlocks []string) string {
+	styleSrc := collectStyleCSPHashes(styleBlocks)
 	return fmt.Sprintf(
-		"default-src 'none'; style-src %s; script-src %s; img-src 'self' data:; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		"default-src 'none'; style-src %s; script-src 'none'; img-src 'self' data:; connect-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 		styleSrc,
-		scriptSrc,
 	)
 }
 
-func collectCSPHashes(re *regexp.Regexp, html string) string {
-	matches := re.FindAllStringSubmatch(html, -1)
-	if len(matches) == 0 {
+func collectStyleCSPHashes(styleBlocks []string) string {
+	if len(styleBlocks) == 0 {
 		return "'none'"
 	}
-	seen := make(map[string]struct{}, len(matches))
-	hashes := make([]string, 0, len(matches))
-	for _, m := range matches {
-		if len(m) < 2 {
-			continue
-		}
-		token := "'sha256-" + cspSHA256(m[1]) + "'"
+	seen := make(map[string]struct{}, len(styleBlocks))
+	hashes := make([]string, 0, len(styleBlocks))
+	for _, css := range styleBlocks {
+		token := "'sha256-" + cspSHA256(css) + "'"
 		if _, dup := seen[token]; dup {
 			continue
 		}
@@ -240,6 +297,180 @@ func collectCSPHashes(re *regexp.Regexp, html string) string {
 		return "'none'"
 	}
 	return strings.Join(hashes, " ")
+}
+
+var forbiddenCustomHTMLTags = map[string]struct{}{
+	"script":        {},
+	"iframe":        {},
+	"object":        {},
+	"embed":         {},
+	"applet":        {},
+	"base":          {},
+	"form":          {},
+	"frame":         {},
+	"frameset":      {},
+	"portal":        {},
+	"foreignobject": {},
+	"noscript":      {},
+	"animate":       {},
+	"set":           {},
+	"use":           {},
+	"link":          {},
+}
+
+var urlBearingHTMLAttrs = map[string]struct{}{
+	"href":       {},
+	"src":        {},
+	"xlink:href": {},
+	"action":     {},
+	"data":       {},
+	"poster":     {},
+	"background": {},
+	"cite":       {},
+	"ping":       {},
+}
+
+func validateAndExtractCustomHTMLStyles(rendered string) ([]string, error) {
+	doc, err := html.Parse(strings.NewReader(rendered))
+	if err != nil {
+		return nil, fmt.Errorf("parse html: %w", err)
+	}
+	var styles []string
+	var walk func(*html.Node) error
+	walk = func(n *html.Node) error {
+		if n.Type == html.ElementNode {
+			if err := validateCustomHTMLElement(n, &styles); err != nil {
+				return err
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if err := walk(c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk(doc); err != nil {
+		return nil, err
+	}
+	return styles, nil
+}
+
+func validateCustomHTMLElement(n *html.Node, styles *[]string) error {
+	tag := strings.ToLower(strings.TrimSpace(n.Data))
+	if _, forbidden := forbiddenCustomHTMLTags[tag]; forbidden {
+		return fmt.Errorf("forbidden HTML element <%s>", tag)
+	}
+	if err := validateCustomHTMLAttributes(tag, n.Attr); err != nil {
+		return err
+	}
+	if tag == "style" {
+		css := extractElementText(n)
+		if err := validateCustomStyleContent(css); err != nil {
+			return err
+		}
+		*styles = append(*styles, css)
+	}
+	return nil
+}
+
+func validateCustomHTMLAttributes(tag string, attrs []html.Attribute) error {
+	for _, attr := range attrs {
+		key := strings.ToLower(strings.TrimSpace(attr.Key))
+		if attr.Namespace != "" {
+			key = strings.ToLower(strings.TrimSpace(attr.Namespace)) + ":" + key
+		}
+		if strings.HasPrefix(key, "on") {
+			return fmt.Errorf("forbidden inline event handler attribute %q", attr.Key)
+		}
+		if key == "srcdoc" || key == "formaction" {
+			return fmt.Errorf("forbidden HTML attribute %q", attr.Key)
+		}
+		if tag == "meta" && key == "http-equiv" {
+			return fmt.Errorf("forbidden <meta http-equiv> directive")
+		}
+		if key == "srcset" {
+			if err := validateCustomHTMLSrcset(attr.Val); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, isURL := urlBearingHTMLAttrs[key]; isURL {
+			if err := validateCustomHTMLAttrURL(key, attr.Val); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func validateCustomHTMLSrcset(rawVal string) error {
+	// Validate each comma-separated candidate as a whole (after stripping whitespace/controls)
+	// so `img.png 1x, javascript:alert(1) 2x`, `img.png,javascript:alert(1)`, and embedded
+	// tab/newline obfuscations like `ja&#x09;vascript:alert(1) 1x` are all rejected.
+	for _, part := range strings.Split(rawVal, ",") {
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		if err := validateCustomHTMLAttrURL("srcset", part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateCustomHTMLAttrURL(attrName, rawVal string) error {
+	compact := stripWhitespaceAndControls(rawVal)
+	lower := strings.ToLower(compact)
+	for _, bad := range []string{"javascript:", "vbscript:", "livescript:", "mocha:", "file:", "blob:"} {
+		if strings.HasPrefix(lower, bad) {
+			return fmt.Errorf("forbidden URI scheme in attribute %q", attrName)
+		}
+	}
+	if strings.HasPrefix(lower, "data:") {
+		if attrName == "src" && isSafeRasterDataURI(lower) {
+			return nil
+		}
+		return fmt.Errorf("forbidden data: URI in attribute %q", attrName)
+	}
+	return nil
+}
+
+func isSafeRasterDataURI(lower string) bool {
+	return strings.HasPrefix(lower, "data:image/png;") ||
+		strings.HasPrefix(lower, "data:image/jpeg;") ||
+		strings.HasPrefix(lower, "data:image/webp;") ||
+		strings.HasPrefix(lower, "data:image/gif;")
+}
+
+func stripWhitespaceAndControls(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func extractElementText(n *html.Node) string {
+	var b strings.Builder
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.TextNode {
+			b.WriteString(c.Data)
+		}
+	}
+	return b.String()
+}
+
+func validateCustomStyleContent(css string) error {
+	lower := strings.ToLower(stripWhitespaceAndControls(css))
+	if strings.Contains(lower, "javascript:") || strings.Contains(lower, "expression(") || strings.Contains(lower, "@import") {
+		return fmt.Errorf("forbidden CSS construct inside <style>")
+	}
+	return nil
 }
 
 // RenderPreviewHTML renders a safe subscription page preview using strictly

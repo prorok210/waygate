@@ -29,8 +29,9 @@ const (
 	Argon2SaltLen        = 16
 
 	// DefaultArgon2MaxConcurrency bounds simultaneous 64 MiB Argon2id derivations
-	// to prevent memory-exhaustion (OOM) DoS under concurrent authentication bursts.
-	DefaultArgon2MaxConcurrency = 4
+	// to 2 (128 MiB peak) to prevent memory-exhaustion (OOM) DoS under concurrent
+	// authentication bursts.
+	DefaultArgon2MaxConcurrency = 2
 
 	// DefaultArgon2AcquireTimeout is the default maximum duration Manager waits to
 	// acquire an Argon2id semaphore slot before failing fast with ErrAuthBusy.

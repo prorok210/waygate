@@ -74,7 +74,7 @@ Every managed node is uniform and can serve simultaneously as an entry, intermed
 
 ## 5. Security Model
 
-- **Admin authentication:** Argon2id password hashing (bounded concurrency semaphore), random 32-byte session tokens stored only as SHA-256 hex in PostgreSQL, `HttpOnly; SameSite=Strict` cookies, `Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF` enforcement on all unsafe methods, sliding-window IP rate limits, optional TOTP 2FA with recovery codes, and secret-free `audit_log`.
+- **Admin authentication:** Argon2id password hashing (bounded concurrency semaphore), random 32-byte session tokens stored only as SHA-256 hex in PostgreSQL, `HttpOnly; SameSite=Strict` cookies, `Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF` enforcement on all unsafe methods, sliding-window IP rate limits, optional TOTP 2FA with recovery codes, step-up verification with a 10-minute session grace window for sensitive operations, and secret-free `audit_log`.
 - **mTLS & enrollment:** internal ECDSA P-256 CA, TLS 1.3 `RequireAndVerifyClientCert`, CN/SAN identity binding, CA SHA-256 fingerprint pinning during `waygate-agent join`, and `SIGHUP` certificate hot-reload.
 - **Encryption at rest:** sensitive database columns (`*_enc`) are encrypted with AES-256-GCM using `/var/lib/waygate/master.key` (`0600`), with table/column AAD on newer `BYTEA` columns (`acme_accounts`, `node_tls_certs`, `subscription_mirrors`).
 - **Outbound & filesystem hardening:** SSRF/DNS-rebinding guards on external integrations and probes; private/loopback/CGNAT CIDR blocking in core routing rules; symlink refusal and `0700`/`0600` permissions on secret and runtime paths.
@@ -84,14 +84,14 @@ Every managed node is uniform and can serve simultaneously as an entry, intermed
 ## 6. Monitoring, Alerts, Telegram & DNS
 
 - **Telemetry & alerts (`internal/metrics`):** polls agents every 15-30s, stores `metric_samples` (default 14-day retention), broadcasts live updates over SSE, and evaluates rules across 14 metrics (`cpu_pct`, `mem_used_pct`, `net_rx_bps`, `net_tx_bps`, `disk_used_pct`, `load1`, `node_down`, `xray_down`, `transit_down`, `transit_degraded`, `ip_unhealthy`, `cert_expiry_days`, `mirror_down`, `mirror_cert_expiry_days`) with scoped alert mutes and optional inbound security webhooks.
-- **Telegram (`internal/notify`):** delivers firing/resolved alert notifications and serves 6 bot commands (`/start`, `/help`, `/menu`, `/status`, `/nodes`, `/alerts`) plus an inline interactive menu with status views, PNG charts, alert muting, and subscription/chain actions (planned to be streamlined to alerting + read-only status/mutes).
+- **Telegram (`internal/notify`):** delivers firing/resolved alert notifications and serves 6 bot commands (`/start`, `/help`, `/menu`, `/status`, `/nodes`, `/alerts`) plus an inline interactive menu with status views, PNG charts, alert muting, and optional subscription/chain actions (read-only by default via `allow_mutations: false` with optional `allowed_user_ids` sender filtering).
 - **DNS & deprecated VM providers (`internal/ipmgmt`):** Cloudflare DNS A/AAAA sync and ACME DNS-01 TXT management remain supported. Legacy cloud VM providers (`hetzner`, `sprintbox`, `webdock`), automated IP rotation, and external JSON-over-stdio plugins ([`docs/PROVIDER_PLUGINS.md`](PROVIDER_PLUGINS.md)) are deprecated and scheduled for removal in favor of host-native IP auto-detection from `waygate-agent`.
 
 ---
 
 ## 7. PostgreSQL Storage Overview
 
-Authoritative table definitions, columns, constraints, and indexes live in [`internal/store/migrations/`](../internal/store/migrations/) — **7 versioned migrations** (`0001_init.sql` through `0007_node_traffic_stats_mode.sql`) running under a schema-scoped `pg_advisory_lock` across **24 domain tables** (plus `schema_migrations`):
+Authoritative table definitions, columns, constraints, and indexes live in [`internal/store/migrations/`](../internal/store/migrations/) — **8 versioned migrations** (`0001_init.sql` through `0008_session_step_up.sql`) running under a schema-scoped `pg_advisory_lock` across **24 domain tables** (plus `schema_migrations`):
 
 - **Auth & audit (3):** `admins`, `sessions`, `audit_log`
 - **Cluster & TLS (3):** `nodes`, `node_join_tokens`, `node_tls_certs`

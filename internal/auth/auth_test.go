@@ -2429,3 +2429,105 @@ func TestAuditLoggerRecordPointerJSONPersistence(t *testing.T) {
 	assert.Nil(t, val)
 	assert.Equal(t, "[REDACTED]", decoded["secret_ptr"])
 }
+
+func TestVerifyStepUpGraceWindowTOTPAndRecoveryCode(t *testing.T) {
+	st := openTestStore(t)
+	box := newTestBox(t)
+	ctx := context.Background()
+
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	mgr, err := NewManager(ManagerConfig{
+		Store:  st,
+		Cipher: box,
+		Now:    func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 2, DefaultArgon2MaxConcurrency)
+
+	pwd := newTestPassword(t)
+	adm, err := mgr.CreateAdminWithActor(ctx, "bootstrap-op", "stepup-admin", pwd)
+	require.NoError(t, err)
+
+	// Audit entry uses explicit actor (not duplicate "system").
+	createLogs, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "admin.create", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, createLogs, 1)
+	assert.Equal(t, "bootstrap-op", createLogs[0].Actor)
+
+	// Fresh login session starts with NO active step-up window.
+	loginRes, err := mgr.LoginWithUserAgent(ctx, "stepup-admin", pwd, "198.51.100.10", "StepUpTest")
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookieName, Value: loginRes.SessionToken})
+	ac, err := mgr.AuthenticateRequest(ctx, req)
+	require.NoError(t, err)
+	assert.Nil(t, ac.Session.StepUpExpiresAt)
+	assert.False(t, mgr.HasActiveStepUp(ac.Session))
+
+	// Wrong password fails closed.
+	_, err = mgr.VerifyStepUp(ctx, ac.Session.ID, adm.ID, "wrong-password-123", "", "test.action")
+	require.ErrorIs(t, err, ErrInvalidCredentials)
+
+	// Valid password sets a 10-minute grace window persisted on the session.
+	exp, err := mgr.VerifyStepUp(ctx, ac.Session.ID, adm.ID, pwd, "", "test.action")
+	require.NoError(t, err)
+	assert.True(t, exp.Equal(now.Add(DefaultStepUpGraceWindow)))
+
+	ac, err = mgr.AuthenticateRequest(ctx, req)
+	require.NoError(t, err)
+	require.NotNil(t, ac.Session.StepUpExpiresAt)
+	assert.True(t, mgr.HasActiveStepUp(ac.Session))
+
+	// Advance 9m59s: still active; advance past 10m: expired.
+	now = now.Add(9*time.Minute + 59*time.Second)
+	assert.True(t, mgr.HasActiveStepUp(ac.Session))
+	now = now.Add(2 * time.Second)
+	assert.False(t, mgr.HasActiveStepUp(ac.Session))
+
+	// Enable TOTP and verify step-up enforces TOTP + replay guard + single-use recovery codes.
+	setup, err := mgr.BeginTOTPSetup(ctx, adm.ID)
+	require.NoError(t, err)
+	enableCode, err := GenerateTOTPCode(setup.Secret, now)
+	require.NoError(t, err)
+	recoveryCodes, rotated, err := mgr.EnableTOTPAndRotateSessionWithUserAgent(ctx, adm.ID, enableCode, "StepUpTest")
+	require.NoError(t, err)
+	require.NotEmpty(t, recoveryCodes)
+
+	req2 := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8090/api/v1/auth/me", nil)
+	req2.AddCookie(&http.Cookie{Name: SessionCookieName, Value: rotated.SessionToken})
+	ac2, err := mgr.AuthenticateRequest(ctx, req2)
+	require.NoError(t, err)
+	assert.False(t, mgr.HasActiveStepUp(ac2.Session), "newly rotated session after TOTP enable must require fresh step-up")
+
+	// Missing TOTP code fails closed.
+	_, err = mgr.VerifyStepUp(ctx, ac2.Session.ID, adm.ID, pwd, "", "test.totp")
+	require.ErrorIs(t, err, ErrInvalidTOTPCode)
+
+	// Live TOTP code succeeds and replay fails closed.
+	now = now.Add(35 * time.Second)
+	totpCode, err := GenerateTOTPCode(setup.Secret, now)
+	require.NoError(t, err)
+	_, err = mgr.VerifyStepUp(ctx, ac2.Session.ID, adm.ID, pwd, totpCode, "test.totp")
+	require.NoError(t, err)
+	_, err = mgr.VerifyStepUp(ctx, ac2.Session.ID, adm.ID, pwd, totpCode, "test.totp")
+	require.ErrorIs(t, err, ErrTOTPReplay)
+
+	// Single-use recovery code succeeds once and cannot be reused.
+	_, err = mgr.VerifyStepUp(ctx, ac2.Session.ID, adm.ID, pwd, recoveryCodes[0], "test.recovery")
+	require.NoError(t, err)
+	_, err = mgr.VerifyStepUp(ctx, ac2.Session.ID, adm.ID, pwd, recoveryCodes[0], "test.recovery")
+	require.ErrorIs(t, err, ErrInvalidTOTPCode)
+
+	// Revoked session cannot succeed step-up.
+	require.NoError(t, st.DeleteSessionByID(ctx, ac2.Session.ID))
+	_, err = mgr.VerifyStepUp(ctx, ac2.Session.ID, adm.ID, pwd, recoveryCodes[1], "test.revoked")
+	require.ErrorIs(t, err, ErrUnauthenticated)
+
+	// ResetAdminPasswordWithActor writes one audit entry attributed to the acting operator.
+	newPwd := newTestPassword(t)
+	require.NoError(t, mgr.ResetAdminPasswordWithActor(ctx, "sec-operator", adm.ID, newPwd, map[string]any{"target_username": "stepup-admin"}))
+	resetLogs, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "admin.password.reset", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, resetLogs, 1)
+	assert.Equal(t, "sec-operator", resetLogs[0].Actor)
+}
