@@ -237,7 +237,7 @@ export const nodesRu = {
     checkAgent: 'Проверить агента',
     checkingAgent: 'Проверка…',
     agentFirstNotice:
-      'Сначала узел регистрируется в режиме агента (без ядра). На карточке узла вы сможете проверить телеметрию и активировать Xray или HAProxy.',
+      'Сначала узел регистрируется в режиме агента (без ядра). На карточке узла вы сможете проверить телеметрию и активировать Xray, sing-box или HAProxy.',
     probeReachable: 'Агент доступен',
     probeVersion: 'v{{version}}',
     probeHostLine: '{{hostname}} · {{os}}',
@@ -340,7 +340,7 @@ export const nodesRu = {
     openTelemetryCta: 'Открыть графики телеметрии',
     agentOnlyBannerTitle: 'Узел работает в режиме агента (ядро не настроено)',
     agentOnlyBannerDescription:
-      'Телеметрия хоста собирается через mTLS. Активируйте Xray или HAProxy во вкладке «Ядро», когда будете готовы.',
+      'Телеметрия хоста собирается через mTLS. Активируйте Xray, sing-box или HAProxy во вкладке «Ядро», когда будете готовы.',
     configureCoreCta: 'Настроить ядро',
     cpuTitle: 'Загрузка CPU',
     cpuLabel: 'CPU',
@@ -394,7 +394,7 @@ export const nodesRu = {
     ariaLabel: 'Режим конфигурации',
     managed: 'Конструктор',
     template: 'Шаблон (Legacy)',
-    raw: 'Сырой',
+    raw: 'JSON / Код',
   },
   configCore: {
     label: 'Ядро:',
@@ -410,7 +410,7 @@ export const nodesRu = {
     ariaLabel: 'Представления конфигурации ядра',
     form: 'Форма',
     json: 'JSON',
-    rawEditor: 'Сырой конфиг',
+    rawEditor: 'JSON / Код',
     diff: 'Diff',
     diffWithCount: 'Diff ({{count}})',
   },
@@ -420,5 +420,7 @@ export const nodesRu = {
   ...nodesCoreRu,
   mirrorsCountBadge: '{{active}}/{{total}} зерк.',
   mirrorsCountBadgeAria: '{{active}} активных из {{total}} зеркал подписок',
+  mirrorsCountBadgeAriaOne: '{{active}} активное из {{total}} зеркала подписок',
+  mirrorsCountBadgeAriaFew: '{{active}} активных из {{total}} зеркал подписок',
   generateRealityKeypair: 'Сгенерировать ключи REALITY',
 } as const satisfies DeepStringify<typeof nodesEn>;

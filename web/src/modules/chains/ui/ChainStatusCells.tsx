@@ -100,7 +100,7 @@ export function ChainLastProbeCell({
         data-probe-status="ok"
         className="type-mono-sm whitespace-nowrap text-ok"
       >
-        {computeTotalProbeRtt(result)} ms ✓
+        {computeTotalProbeRtt(result)} {t('common.unitMs')} ✓
       </span>
     );
   }

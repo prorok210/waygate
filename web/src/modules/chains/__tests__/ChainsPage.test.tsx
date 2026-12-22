@@ -294,7 +294,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     // Direct inline Delete -> ConfirmDialog
     await user.click(within(row).getByRole('button', { name: 'Delete' }));
     const alertDialog = await screen.findByRole('alertdialog');
-    expect(within(alertDialog).getByText(/unlinks it from 1 bound subscriptions/i)).toBeInTheDocument();
+    expect(within(alertDialog).getByText(/unlinks it from 1 bound subscription\./i)).toBeInTheDocument();
     fireEvent.click(within(alertDialog).getByRole('button', { name: 'Delete Chain' }));
     await waitFor(() => {
       expect(removeSpy).toHaveBeenCalledWith(1);

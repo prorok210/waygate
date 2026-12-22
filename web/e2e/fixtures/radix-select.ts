@@ -12,7 +12,7 @@ export async function selectRadixOption(page: Page, trigger: Locator, value: str
   await expect(trigger).toBeVisible();
   await trigger.click();
 
-  const listbox = page.locator('[role="listbox"]:not([hidden])').last();
+  const listbox = page.locator('[data-open] [role="listbox"]:not([hidden])').last();
   await expect(listbox).toBeVisible();
 
   const option = listbox.locator(`[role="option"][data-option-value="${escapeCssAttrValue(value)}"]`).first();
@@ -32,7 +32,7 @@ export async function selectRadixOptionByLabel(
   await expect(trigger).toBeVisible();
   await trigger.click();
 
-  const listbox = page.locator('[role="listbox"]:not([hidden])').last();
+  const listbox = page.locator('[data-open] [role="listbox"]:not([hidden])').last();
   await expect(listbox).toBeVisible();
 
   const option = listbox.getByRole('option', { name: label }).first();
@@ -67,7 +67,7 @@ export async function findRadixOptionValueByText(
   await expect(trigger).toBeVisible();
   await trigger.click();
 
-  const listbox = page.locator('[role="listbox"]:not([hidden])').last();
+  const listbox = page.locator('[data-open] [role="listbox"]:not([hidden])').last();
   await expect(listbox).toBeVisible();
 
   try {
@@ -93,7 +93,7 @@ export async function expectRadixOptionState(
   await expect(trigger).toBeVisible();
   await trigger.click();
 
-  const listbox = page.locator('[role="listbox"]:not([hidden])').last();
+  const listbox = page.locator('[data-open] [role="listbox"]:not([hidden])').last();
   await expect(listbox).toBeVisible();
 
   try {

@@ -177,8 +177,8 @@ function MirrorFormDrawerBody({
       subtitle={t('mirrors.form.subtitle')}
       dirty={form.dirty}
       dirtyMessage={t('mirrors.form.dirtyConfirm')}
-      keepEditingLabel={t('settings.dirtyTabDialog.cancelLabel')}
-      discardLabel={t('settings.discardChanges')}
+      keepEditingLabel={t('common.keepEditing')}
+      discardLabel={t('common.discardChanges')}
       closeLabel={t('common.dialog.closeAria')}
       footer={({ requestClose }) => (
         <div className="flex w-full items-center justify-end gap-2">

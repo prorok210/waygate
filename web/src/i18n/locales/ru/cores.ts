@@ -26,7 +26,7 @@ export const coresRu = {
   capLiveUserSync: 'Живая синхронизация',
   capTrafficStats: 'Статистика трафика',
   capGracefulReload: 'Плавный перезапуск',
-  capRawTemplate: 'Сырой шаблон',
+  capRawTemplate: 'Ручной шаблон',
   matrixTitle: 'Матрица «Узел × Ядро» (Узлов: {{count}})',
   matrixSubtitle:
     'Активный драйвер ядра, режим конфигурации, статус синхронизации и быстрый переход к конфигу',

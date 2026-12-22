@@ -74,7 +74,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), String(gateway.id));
       await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
 
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Save to plan' }).click();
       await expect(page.locator('[data-testid="chain-detail-submit-error"]')).toHaveCount(0);
       await expect(page).toHaveURL(/\/chains\/\d+$/);
 
@@ -159,7 +159,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expectRadixSelectValue(page.locator('#hop-target-1'), String(nodeAlpha.id));
       await expectRadixSelectValue(page.locator('#hop-target-2'), String(nodeGamma.id));
 
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Save to plan' }).click();
       await expect(page.locator('[data-testid="chain-detail-submit-error"]')).toHaveCount(0);
       await expect(page).toHaveURL(/\/chains\/\d+$/);
 

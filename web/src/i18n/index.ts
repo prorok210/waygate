@@ -5,19 +5,23 @@ export type { I18nMessages } from './locales/en';
 export {
   LANG_STORAGE_KEY,
   applyLang,
+  areLocaleNamespacesLoaded,
   detectInitialLang,
   getActiveLang,
   getLoadedLocale,
+  getRequestedNamespaces,
   isAnyFullLocaleLoaded,
   isLocaleLoaded,
   loadCoreLocale,
   loadLocale,
+  loadLocaleNamespaces,
   registerLocaleMessages,
   subscribeLocaleLoaded,
   translate,
   translateWithDictionary,
   type I18nKey,
   type Lang,
+  type LocaleNamespace,
   type TranslateFn,
 } from './translate';
 export type { DeepStringify } from './types';

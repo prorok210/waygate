@@ -101,7 +101,7 @@ export function NodeCoreSetupView({
       className="flex flex-col gap-5"
     >
       <div className="flex flex-col gap-1">
-        <h2 id="core-setup-heading" className="type-title text-fg">
+        <h2 id="core-setup-heading" className="type-display text-fg">
           {t('nodes.coreSetup.title')}
         </h2>
         <p className="type-meta max-w-2xl text-fg-secondary">{t('nodes.coreSetup.subtitle')}</p>

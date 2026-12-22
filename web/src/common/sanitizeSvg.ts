@@ -24,21 +24,45 @@ const ALLOWED_SVG_TAGS = new Set([
   'title',
 ]);
 
+const FORBIDDEN_URL_ATTRS = new Set(['href', 'xlink:href', 'src']);
+
+const UNSAFE_URL_SCHEMES = ['javascript:', 'data:', 'vbscript:', 'http://', 'https://', '//'] as const;
+
+/**
+ * Strips all ASCII control characters (`\x00-\x20`, `\x7f`) and whitespace before
+ * URL-scheme checks so obfuscated payloads like `java\tscript:` or `\x00javascript:`
+ * cannot bypass scheme detection.
+ */
+export function normalizeSvgUrlValue(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) continue;
+    const ch = value[i]!;
+    if (/\s/.test(ch)) continue;
+    out += ch;
+  }
+  return out.toLowerCase();
+}
+
+export function hasUnsafeSvgUrlScheme(value: string): boolean {
+  const normalized = normalizeSvgUrlValue(value);
+  return UNSAFE_URL_SCHEMES.some((scheme) => normalized.startsWith(scheme));
+}
+
 function isUnsafeAttributeValue(name: string, value: string): boolean {
   const lowerName = name.toLowerCase();
   if (lowerName === 'style' || lowerName.startsWith('on')) return true;
-  if (lowerName === 'href' || lowerName === 'xlink:href' || lowerName === 'src') {
-    const trimmed = value.trim().toLowerCase();
-    if (
-      trimmed.startsWith('javascript:') ||
-      trimmed.startsWith('data:') ||
-      trimmed.startsWith('vbscript:') ||
-      trimmed.startsWith('http://') ||
-      trimmed.startsWith('https://') ||
-      trimmed.startsWith('//')
-    ) {
-      return true;
-    }
+  if (FORBIDDEN_URL_ATTRS.has(lowerName) || lowerName.endsWith(':href')) {
+    // QR SVGs are strictly geometric primitives and never require href/xlink:href/src.
+    return true;
+  }
+  const normalized = normalizeSvgUrlValue(value);
+  if (hasUnsafeSvgUrlScheme(normalized)) {
+    return true;
+  }
+  if (normalized.includes('url(')) {
+    return true;
   }
   return false;
 }

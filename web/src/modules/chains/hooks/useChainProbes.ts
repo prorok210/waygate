@@ -3,7 +3,7 @@ import { ApiError } from '@/api/client';
 import type { ChainProbeResultDTO } from '@/api/types';
 import { readProbePreferences } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 import { chainsApi } from '../api/chains.queries';
 import { computeTotalProbeRtt, isProbeResultDegraded } from '../model/probeStates';
 
@@ -37,6 +37,7 @@ export interface RunProbeOutcome {
 export function useChainProbes() {
   const { toast } = useToast();
   const { t } = useI18n();
+  const plural = usePlural();
 
   const [probeResultsByChainId, setProbeResultsByChainId] = useState<Record<number, ChainProbeResultDTO>>({});
   const [probeErrorByChainId, setProbeErrorByChainId] = useState<Record<number, ChainProbeError>>({});
@@ -214,17 +215,36 @@ export function useChainProbes() {
           if (failed === 0) {
             toast({
               severity: 'success',
-              title: t('chains.probeAllPassedToast', { count: passed }),
+              title: plural(passed, {
+                one: t('chains.probeAllPassedToastOne'),
+                few: t('chains.probeAllPassedToastFew'),
+                many: t('chains.probeAllPassedToast'),
+                other: t('chains.probeAllPassedToast'),
+              }),
             });
           } else if (passed === 0) {
             toast({
               severity: 'error',
-              title: t('chains.probeAllFailedToast', { count: failed }),
+              title: plural(failed, {
+                one: t('chains.probeAllFailedToastOne'),
+                few: t('chains.probeAllFailedToastFew'),
+                many: t('chains.probeAllFailedToast'),
+                other: t('chains.probeAllFailedToast'),
+              }),
             });
           } else {
             toast({
               severity: 'warning',
-              title: t('chains.probeAllMixedToast', { total: uniqueIds.length, passed, failed }),
+              title: plural(
+                uniqueIds.length,
+                {
+                  one: t('chains.probeAllMixedToastOne'),
+                  few: t('chains.probeAllMixedToastFew'),
+                  many: t('chains.probeAllMixedToast'),
+                  other: t('chains.probeAllMixedToast'),
+                },
+                { total: uniqueIds.length, passed, failed },
+              ),
             });
           }
         }
@@ -235,7 +255,7 @@ export function useChainProbes() {
         }
       }
     },
-    [runProbe, toast, t],
+    [plural, runProbe, toast, t],
   );
 
   const clearProbe = useCallback((chainId: number) => {

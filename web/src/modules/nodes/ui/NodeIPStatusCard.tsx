@@ -76,7 +76,9 @@ export function NodeIPStatusCard({
       <StatusBadge
         variant={check.ok ? 'up' : 'failed'}
         label={
-          check.ok ? `${t('ip.checks.statusReachable')} · ${check.rtt_ms}ms` : t('ip.checks.statusFailed')
+          check.ok
+            ? `${t('ip.checks.statusReachable')} · ${check.rtt_ms} ${t('common.unitMs')}`
+            : t('ip.checks.statusFailed')
         }
         size="sm"
       />

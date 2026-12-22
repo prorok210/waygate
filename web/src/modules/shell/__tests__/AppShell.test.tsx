@@ -200,7 +200,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     // LangSwitcher toggles EN -> RU live
     const ruRadio = screen.getByRole('radio', { name: 'Русский' });
     await user.click(ruRadio);
-    expect(screen.getByRole('button', { name: 'Уведомления: 1 активных' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Уведомления: 1 активный' })).toBeInTheDocument();
     expect(screen.queryByText('Обзор · Состояние кластера')).not.toBeInTheDocument();
   });
 
@@ -548,5 +548,46 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
     expect(within(sidebar).queryByRole('link', { name: 'Admin Accounts' })).not.toBeInTheDocument();
     expect(within(sidebar).getByRole('link', { name: 'Account Security' })).toBeInTheDocument();
+  });
+
+  it('localizes CommandPalette group headings in RU, deduplicates entries, and keeps active subtitle readable', () => {
+    render(
+      <I18nProvider initialLang="ru">
+        <TestMemoryRouter initialEntries={['/']}>
+          <CommandPalette
+            open={true}
+            onOpenChange={vi.fn()}
+            adminRole="owner"
+            entities={[
+              {
+                id: 'node-1',
+                group: 'Nodes',
+                title: 'edge-ru-01',
+                subtitle: '198.51.100.1 · xray',
+                to: '/nodes/1',
+              },
+              {
+                id: 'chain-1',
+                group: 'Chains',
+                title: 'eu-relay',
+                subtitle: ':443 · 2 хопа',
+                to: '/chains/1',
+              },
+            ]}
+          />
+        </TestMemoryRouter>
+      </I18nProvider>,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Навигация')).toBeInTheDocument();
+    expect(within(dialog).getByText('Быстрые действия')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Nodes')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Chains')).not.toBeInTheDocument();
+    // Create Chain appears only once (in Quick Actions, not duplicated in Navigation)
+    expect(within(dialog).getAllByRole('option', { name: /Создать цепочку/ })).toHaveLength(1);
+    const activeOption = within(dialog).getAllByRole('option')[0]!;
+    expect(activeOption).toHaveAttribute('aria-selected', 'true');
+    expect(activeOption.querySelector('.text-fg-secondary')).not.toBeNull();
   });
 });

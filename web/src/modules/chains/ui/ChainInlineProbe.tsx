@@ -60,9 +60,9 @@ export function ChainInlineEdge({
     state === 'probing'
       ? t('chains.probingStatus')
       : state === 'degraded' && isProbeHopDegraded(hopProbe) && hopProbe?.active_family
-        ? `${hopProbe.active_family} · ${hopProbe.rtt_ms ?? 0} ms ⚠`
+        ? `${hopProbe.active_family} · ${hopProbe.rtt_ms ?? 0} ${t('common.unitMs')} ⚠`
         : state === 'ok' || state === 'degraded'
-          ? `${hopProbe?.rtt_ms ?? 0} ms`
+          ? `${hopProbe?.rtt_ms ?? 0} ${t('common.unitMs')}`
           : state === 'fail'
             ? t('chains.probeStatusFailed')
             : state === 'skipped-wg0'
@@ -246,7 +246,7 @@ export function ChainInlineProbeBar({ chain, probing, probeResult, onClearProbe 
                 </Pill>
                 {probeResult.ok ? (
                   <span translate="no" className="type-mono-sm text-fg-secondary">
-                    {computeTotalProbeRtt(probeResult)} ms
+                    {computeTotalProbeRtt(probeResult)} {t('common.unitMs')}
                     {probeResult.gateway_probe?.egress_ip ? ` · ${probeResult.gateway_probe.egress_ip}` : ''}
                   </span>
                 ) : null}

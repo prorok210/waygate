@@ -6,10 +6,12 @@ export const commonEn = {
   refreshing: 'Refreshing…',
   save: 'Save',
   saving: 'Saving…',
+  confirm: 'Confirm',
   cancel: 'Cancel',
   close: 'Close',
   dismiss: 'Dismiss',
   ok: 'OK',
+  unitMs: 'ms',
   copy: 'Copy',
   copiedShort: 'Copied',
   copied: '{{label}} copied to clipboard.',
@@ -126,9 +128,13 @@ export const commonEn = {
   },
   dialog: {
     closeAria: 'Close dialog',
+    closeInspectorAria: 'Close inspector',
     blockingDeletion: 'Active references blocking deletion:',
     blockingDisable: 'Active references blocking disable:',
     blockingCoreSwitch: 'Active chains blocking core driver switch:',
     blockingCoreDeactivate: 'Active chains blocking core deactivation:',
+  },
+  toast: {
+    dismissAria: 'Dismiss notification',
   },
 } as const;

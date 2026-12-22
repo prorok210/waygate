@@ -143,6 +143,10 @@ export const accountEn = {
       title: 'Revoke All Other Sessions',
       description:
         'Sign out {{count}} other active session(s)? Your current browser session will remain active.',
+      descriptionOne:
+        'Sign out {{count}} other active session? Your current browser session will remain active.',
+      descriptionFew:
+        'Sign out {{count}} other active sessions? Your current browser session will remain active.',
       confirmLabel: 'Revoke Other Sessions',
       toastTitle: 'Other sessions revoked',
       toastDescription: 'Revoked {{count}} other session(s).',

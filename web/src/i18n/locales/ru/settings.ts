@@ -258,7 +258,7 @@ export const settingsRu = {
     tileBuildCommit: 'Коммит сборки',
     unknownCommit: 'неизвестен',
     tileEmbeddedWeb: 'Встроенный Web UI',
-    embeddedValue: 'Встроен (go:embed)',
+    embeddedValue: 'Встроенный',
     externalValue: 'Внешний',
     databaseHeading: 'База данных PostgreSQL',
     databaseDescription: 'Состояние подключения PostgreSQL, версия схемы и метрики пула соединений.',

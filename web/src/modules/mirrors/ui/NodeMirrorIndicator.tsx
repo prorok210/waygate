@@ -1,6 +1,6 @@
 import { Mirror, Pill } from '@/common/ui';
 import { cn } from '@/common/cn';
-import { useI18n } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 import type { NodeMirrorSummary } from '../model/mirrorValidation';
 
 export interface NodeMirrorIndicatorProps {
@@ -9,6 +9,7 @@ export interface NodeMirrorIndicatorProps {
 
 export function NodeMirrorIndicator({ summary }: NodeMirrorIndicatorProps) {
   const { t } = useI18n();
+  const plural = usePlural();
   if (!summary || summary.total <= 0) {
     return null;
   }
@@ -28,7 +29,16 @@ export function NodeMirrorIndicator({ summary }: NodeMirrorIndicatorProps) {
       size="sm"
       icon={<Mirror size={12} />}
       className={cn(toneClass, 'whitespace-nowrap')}
-      aria-label={t('nodes.mirrorsCountBadgeAria', { active: summary.active, total: summary.total })}
+      aria-label={plural(
+        summary.active,
+        {
+          one: t('nodes.mirrorsCountBadgeAriaOne'),
+          few: t('nodes.mirrorsCountBadgeAriaFew'),
+          many: t('nodes.mirrorsCountBadgeAria'),
+          other: t('nodes.mirrorsCountBadgeAria'),
+        },
+        { active: summary.active, total: summary.total },
+      )}
       title={summary.urls.join('\n')}
       data-testid="node-mirror-indicator"
     >

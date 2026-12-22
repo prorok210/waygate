@@ -354,7 +354,7 @@ export function NodeHAProxySpecView({ node, snapshot, chains, nodes }: NodeHAPro
             </SpecRow>
             <SpecRow label={t('cores.haproxyForm.timeoutConnectMs')}>
               <span translate="no" className="type-mono-sm num text-fg">
-                {values.timeout_connect_ms.toLocaleString('en-US')} ms
+                {values.timeout_connect_ms.toLocaleString('en-US')} {t('common.unitMs')}
               </span>
             </SpecRow>
             <SpecRow label={t('cores.haproxyForm.timeoutClientSec')}>

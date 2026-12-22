@@ -230,7 +230,7 @@ export function NodeCoreEditPage() {
             >
               {node.name}
             </Button>
-            <h1 className="type-title flex items-center gap-2 text-fg">
+            <h1 className="type-display flex items-center gap-2 text-fg">
               {isXray ? (
                 <CoreXray size={18} className="shrink-0 text-series-teal" aria-hidden="true" />
               ) : isSingbox ? (

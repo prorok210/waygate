@@ -1,4 +1,4 @@
-import { useContext, useRef, useState } from 'react';
+import { useCallback, useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { SSEConnectionState } from '@/api/sseClient';
@@ -7,8 +7,13 @@ import { InlineAlertBanner } from '@/common/ui';
 import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { countUnmutedFiringAlerts } from '@/modules/alerts';
-import { ApplyChangesModal, PendingChangesBar, useClusterPending } from '@/modules/cluster';
-import { SSEContext } from '@/modules/live';
+import {
+  ApplyChangesModal,
+  PendingChangesBar,
+  useApplyChangesModalTrigger,
+  useClusterPending,
+} from '@/modules/cluster';
+import { SSEConnectionStateContext, SSEControlsContext } from '@/modules/live';
 import { useShellLiveData } from '../hooks/useShellLiveData';
 import { useSidebarExpanded } from '../hooks/useSidebarExpanded';
 import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
@@ -86,16 +91,17 @@ function AppShellLayout({
   children,
 }: AppShellInternalProps) {
   const { t } = useI18n();
-  const sseCtx = useContext(SSEContext);
+  const sseStateCtx = useContext(SSEConnectionStateContext);
+  const sseControlsCtx = useContext(SSEControlsContext);
   const sidebar = useSidebarExpanded(defaultSidebarExpanded);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const bellButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  const effectiveSseState = sseCtx ? sseCtx.state : sseState;
-  const effectivePaused = ssePaused ?? (sseCtx ? sseCtx.paused : sseState === 'paused');
-  const effectiveTogglePause = onTogglePauseSSE ?? sseCtx?.togglePaused;
-  const effectiveReconnect = onReconnectSSE ?? sseCtx?.reconnectNow;
+  const effectiveSseState = sseStateCtx ? sseStateCtx.state : sseState;
+  const effectivePaused = ssePaused ?? (sseStateCtx ? sseStateCtx.paused : sseState === 'paused');
+  const effectiveTogglePause = onTogglePauseSSE ?? sseControlsCtx?.togglePaused;
+  const effectiveReconnect = onReconnectSSE ?? sseControlsCtx?.reconnectNow;
 
   // Bell & Rail indicator exclude muted firing alerts
   const activeAlertsCount = countUnmutedFiringAlerts(firingAlerts, activeMutes, mutedAlertIds);
@@ -124,14 +130,6 @@ function AppShellLayout({
         onSignOut={onSignOut}
       />
 
-      {!isViewer ? (
-        <PendingChangesBar
-          pending={pendingChanges}
-          applying={applyingPending}
-          onOpenModal={() => onApplyModalOpenChange(true)}
-        />
-      ) : null}
-
       <div className="flex min-w-0 flex-1">
         <FloatingIconRail
           adminRole={admin?.role}
@@ -147,22 +145,32 @@ function AppShellLayout({
           onReconnectSSE={effectiveReconnect}
         />
 
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="w-full min-w-0 flex-1 px-4 pt-5 pb-24 focus-visible:outline-none sm:px-6 lg:px-8 lg:pb-10"
-        >
-          {isViewer ? (
-            <div data-testid="viewer-readonly-banner" className="mb-4">
-              <InlineAlertBanner
-                severity="info"
-                title={t('nav.viewerBannerTitle')}
-                message={t('nav.viewerBannerDescription')}
-              />
-            </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {!isViewer ? (
+            <PendingChangesBar
+              pending={pendingChanges}
+              applying={applyingPending}
+              onOpenModal={() => onApplyModalOpenChange(true)}
+            />
           ) : null}
-          {children}
-        </main>
+
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="w-full min-w-0 flex-1 px-4 pt-5 pb-24 focus-visible:outline-none sm:px-6 lg:px-8 lg:pb-10"
+          >
+            {isViewer ? (
+              <div data-testid="viewer-readonly-banner" className="mb-4">
+                <InlineAlertBanner
+                  severity="info"
+                  title={t('nav.viewerBannerTitle')}
+                  message={t('nav.viewerBannerDescription')}
+                />
+              </div>
+            ) : null}
+            {children}
+          </main>
+        </div>
       </div>
 
       <NotificationsDrawer
@@ -224,6 +232,11 @@ function LiveAppShell(props: AppShellProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [applyModalOpen, setApplyModalOpen] = useState(false);
+
+  const handleOpenApplyModalFromBus = useCallback(() => {
+    setApplyModalOpen(true);
+  }, []);
+  useApplyChangesModalTrigger(handleOpenApplyModalFromBus);
 
   const pendingState = useClusterPending({
     enabled: props.pendingChanges === undefined,

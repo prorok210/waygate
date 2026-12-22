@@ -3,6 +3,7 @@ import type { ReactNode, RefObject } from 'react';
 import { AlertDialog as BaseAlertDialog } from '@base-ui/react/alert-dialog';
 import { Link } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
+import { useOverlayLabels } from '@/common/overlayLabels';
 import { parseRouterTarget } from '@/common/router';
 import { Button, CloseButton } from './Button';
 import { StatusCrit, StatusWarn } from './icons';
@@ -41,10 +42,10 @@ function ConfirmDialogInner({
   variant,
   title,
   description,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
-  closeLabel = 'Close dialog',
-  blockingItemsHeading = 'Active references blocking deletion:',
+  confirmLabel,
+  cancelLabel,
+  closeLabel,
+  blockingItemsHeading,
   onConfirm,
   loading = false,
   blockingItems = [],
@@ -53,7 +54,14 @@ function ConfirmDialogInner({
   cancelRef,
   titleRef,
 }: ConfirmDialogInnerProps) {
+  const labels = useOverlayLabels();
   const [acked, setAcked] = useState(false);
+
+  const resolvedConfirmLabel = confirmLabel ?? labels.confirm;
+  const resolvedCancelLabel = cancelLabel ?? labels.cancel;
+  const resolvedCloseLabel = closeLabel ?? labels.closeDialog;
+  const resolvedBlockingHeading = blockingItemsHeading ?? labels.blockingItemsHeading;
+  const resolvedConflictCloseLabel = confirmLabel ?? labels.close;
 
   const isConflict = variant === 'conflict-409';
   const isDestructive = variant === 'destructive';
@@ -89,12 +97,12 @@ function ConfirmDialogInner({
             </BaseAlertDialog.Description>
           </div>
         </div>
-        <CloseButton aria-label={closeLabel} onClick={() => onOpenChange(false)} />
+        <CloseButton aria-label={resolvedCloseLabel} onClick={() => onOpenChange(false)} />
       </div>
 
       {blockingItems.length > 0 ? (
         <div className="mt-4 rounded-md border border-warn/30 bg-input p-3">
-          <p className="type-meta mb-2 text-warn">{blockingItemsHeading}</p>
+          <p className="type-meta mb-2 text-warn">{resolvedBlockingHeading}</p>
           <ul className="flex flex-col gap-1.5">
             {blockingItems.map((item) => (
               <li key={item.label} className="type-mono-sm text-fg">
@@ -134,13 +142,13 @@ function ConfirmDialogInner({
           <BaseAlertDialog.Close
             render={<Button ref={cancelRef} variant="secondary" size="md" disabled={loading} />}
           >
-            {cancelLabel}
+            {resolvedCancelLabel}
           </BaseAlertDialog.Close>
         ) : null}
 
         {isConflict ? (
           <BaseAlertDialog.Close render={<Button ref={cancelRef} variant="primary" size="md" />}>
-            {confirmLabel === 'Confirm' ? 'Close' : confirmLabel}
+            {resolvedConflictCloseLabel}
           </BaseAlertDialog.Close>
         ) : (
           <Button
@@ -152,7 +160,7 @@ function ConfirmDialogInner({
               void onConfirm?.();
             }}
           >
-            {confirmLabel}
+            {resolvedConfirmLabel}
           </Button>
         )}
       </div>
@@ -200,7 +208,7 @@ export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProp
       <BaseAlertDialog.Portal>
         <BaseAlertDialog.Backdrop
           data-slot="alert-dialog-backdrop"
-          className="fixed inset-0 z-[70] m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[70] m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0"
         />
         <BaseAlertDialog.Popup
           ref={setPopupNode}
@@ -210,6 +218,7 @@ export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProp
           className={cn(
             'fixed top-1/2 left-1/2 z-[70] m-0 w-[calc(100vw-24px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2',
             'rounded-xl border border-line-rim bg-elevated p-6 shadow-overlay',
+            'transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0',
             'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',
           )}
         >

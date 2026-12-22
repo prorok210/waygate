@@ -12,8 +12,9 @@ export const subscriptionsRu = {
   rowMoreActionsAria: 'Действия для {{name}}',
   unlimited: 'Безлимит',
   usedLabel: 'Использовано {{used}}',
-  shownCountOne: 'Показана 1 подписка',
-  shownCountMany: 'Показано подписок: {{count}}',
+  shownCountOne: 'Показана {{count}} подписка',
+  shownCountFew: 'Показаны {{count}} подписки',
+  shownCountMany: 'Показано {{count}} подписок',
   emptyTitle: 'Подписок пока нет',
   emptyDescription:
     'Создайте профиль подписки для пользователя, чтобы выпустить ссылки VLESS, Clash и sing-box.',
@@ -164,7 +165,7 @@ export const subscriptionsRu = {
     copyXrayAria: 'Копировать ссылку Xray',
     copyXrayJsonAria: 'Копировать ссылку Xray JSON',
     directCoreNote: 'Прямой формат ядра: ?format=xray (или ?format=xray-json)',
-    rotateHint: 'Обновление токена сразу отключает старый sub_url (UUID сохраняются)',
+    rotateHint: 'Обновление токена сразу отключает старую ссылку подписки (UUID сохраняются)',
     formatsHeading: 'Клиентские форматы',
     formatTabsAria: 'Вкладки форматов подписки',
     formatEndpoint: 'Формат {{label}}',
@@ -178,9 +179,9 @@ export const subscriptionsRu = {
     noAssignedChains: 'К этой подписке не привязано ни одной цепочки.',
     inspectChainAria: 'Открыть цепочку {{name}}',
     sharedUuidHint:
-      'Цепочки с общей входной точкой (entry_node, entry_port) автоматически используют один client_uuid.',
+      'Цепочки с общим входным узлом и портом автоматически используют один идентификатор клиента (UUID).',
     rotateDialogTitle: 'Обновить токен подписки?',
     rotateDialogDesc:
-      'Обновление токена немедленно делает старый sub_url недействительным. Существующие vless_uuid и client_uuid цепочек сохраняются, поэтому активные туннели продолжат работу до обновления у клиента.',
+      'Обновление токена немедленно делает старую ссылку подписки недействительной. Существующие учётные данные подключения (UUID) сохраняются, поэтому активные туннели продолжат работу до обновления у клиента.',
   },
 } as const satisfies DeepStringify<typeof subscriptionsEn>;

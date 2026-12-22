@@ -523,10 +523,12 @@ describe('NodeIPAndProvidersTab', () => {
     const healthyRegion = screen.getByRole('region', { name: 'Latest IP Health Checks' });
     const healthyTable = await within(healthyRegion).findByRole('table');
     expect(healthyTable.className).toContain('table-fixed');
-    expect(healthyTable.className).toContain('min-w-[880px]');
+    expect(healthyTable.className).toContain('min-w-[980px]');
     const healthyHeaderClasses = within(healthyTable)
       .getAllByRole('columnheader')
       .map((th) => th.className);
+    expect(healthyHeaderClasses[2]).toContain('w-[232px]');
+    expect(healthyHeaderClasses[2]).toContain('xl:w-[280px]');
     unmount();
 
     vi.spyOn(ipApi, 'listChecks').mockResolvedValueOnce({ items: longErrorChecks });
@@ -538,7 +540,7 @@ describe('NodeIPAndProvidersTab', () => {
     const errorRegion = screen.getByRole('region', { name: 'Latest IP Health Checks' });
     const errorTable = await within(errorRegion).findByRole('table');
     expect(errorTable.className).toContain('table-fixed');
-    expect(errorTable.className).toContain('min-w-[880px]');
+    expect(errorTable.className).toContain('min-w-[980px]');
 
     const errorHeaderClasses = within(errorTable)
       .getAllByRole('columnheader')
@@ -744,5 +746,55 @@ describe('NodeIPAndProvidersTab', () => {
     expect(await screen.findByText('cf-dns')).toBeInTheDocument();
     await user.click(screen.getByTestId('probe-refresh-zones'));
     expect(listZonesSpy).not.toHaveBeenCalled();
+  });
+
+  it('orders NodeIPStatusCard before NodeProvidersCard before Latest IP Health Checks card and widens IPv6 endpoint column (#345)', async () => {
+    const detail = makeNodeDetail({
+      node: makeNode({
+        dns_provider_id: 8,
+        dns_provider_meta: { zone_id: 'zone-1', record_name: 'edge-eu-01.example.com' },
+        public_ipv4: '198.51.100.11',
+        public_ipv6: '2001:db8:abcd:ef01::1',
+      }),
+      dns_provider: BOUND_DNS_PROVIDER,
+      latest_ip_checks: [
+        {
+          id: 501,
+          node_id: 1,
+          node_name: 'edge-eu-01',
+          family: 'ipv6',
+          ip: '2001:db8:abcd:ef01::1',
+          port: 443,
+          ok: true,
+          rtt_ms: 17,
+          detail: '',
+          checked_at: '2026-12-01T00:10:00Z',
+        },
+      ],
+    });
+    vi.spyOn(ipApi, 'listChecks').mockResolvedValueOnce({ items: detail.latest_ip_checks });
+
+    const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={detail} />);
+    render(wrapper);
+
+    const ipStatusCard = screen.getByRole('region', { name: 'Public IP & Host Detection' });
+    const providersCard = screen.getByTestId('node-providers-card');
+    const latestChecksCard = screen.getByRole('region', { name: 'Latest IP Health Checks' });
+
+    expect(
+      ipStatusCard.compareDocumentPosition(providersCard) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      providersCard.compareDocumentPosition(latestChecksCard) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(ipStatusCard.contains(latestChecksCard)).toBe(false);
+    expect(latestChecksCard).toHaveClass('waygate-card');
+
+    const checksTable = await within(latestChecksCard).findByRole('table');
+    const endpointHeader = within(checksTable).getByRole('columnheader', { name: 'Endpoint' });
+    expect(endpointHeader.className).toContain('w-[232px]');
+    expect(endpointHeader.className).toContain('xl:w-[280px]');
+    const endpointText = within(checksTable).getByText('[2001:db8:abcd:ef01::1]:443');
+    expect(endpointText.className).toContain('md:whitespace-nowrap');
   });
 });

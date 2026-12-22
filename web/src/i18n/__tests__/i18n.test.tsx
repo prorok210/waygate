@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DataTable } from '@/common/ui';
+import { ConfirmDialog, DataTable, Dialog, Drawer, FormField, TextInput, useToast } from '@/common/ui';
 import { TelemetryChart } from '@/common/ui/TelemetryChart';
 import {
   I18nProvider,
@@ -208,5 +208,84 @@ describe('i18n', () => {
     expect(screen.getByRole('button', { name: 'Далее' })).toBeInTheDocument();
     expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent(/Пик/);
     expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent(/к сред\./);
+  });
+
+  it('localizes ConfirmDialog, Dialog, Drawer, ToastProvider, and FormField optional defaults in RU without explicit label props', async () => {
+    const user = userEvent.setup({ delay: null });
+
+    function OverlayProbe() {
+      const { toast } = useToast();
+      return (
+        <div>
+          <FormField id="opt-field" label="Комментарий" optional>
+            <TextInput id="opt-field" />
+          </FormField>
+          <button type="button" onClick={() => toast({ severity: 'info', title: 'Событие сохранено' })}>
+            Trigger Toast
+          </button>
+          <ConfirmDialog
+            open={true}
+            onOpenChange={vi.fn()}
+            variant="conflict-409"
+            title="Удалить элемент?"
+            description="Проверка локализации."
+            blockingItems={[{ label: 'chain-01' }]}
+            onConfirm={vi.fn()}
+          />
+        </div>
+      );
+    }
+
+    const { unmount } = renderWithProviders(<OverlayProbe />, { lang: 'ru' });
+    expect(screen.getByText('Необязательно')).toBeInTheDocument();
+    expect(screen.getByText('Активные ссылки, блокирующие удаление:')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Закрыть' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Закрыть диалог' })).toBeInTheDocument();
+    unmount();
+
+    const confirmView = renderWithProviders(
+      <ConfirmDialog
+        open={true}
+        onOpenChange={vi.fn()}
+        variant="destructive"
+        title="Подтверждение"
+        description="Продолжить?"
+        onConfirm={vi.fn()}
+      />,
+      { lang: 'ru' },
+    );
+    expect(screen.getByRole('button', { name: 'Отмена' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Подтвердить' })).toBeInTheDocument();
+    confirmView.unmount();
+
+    const dialogView = renderWithProviders(
+      <Dialog open={true} onOpenChange={vi.fn()} title="Настройка">
+        <div>Содержимое</div>
+      </Dialog>,
+      { lang: 'ru' },
+    );
+    expect(screen.getByRole('button', { name: 'Закрыть диалог' })).toBeInTheDocument();
+    dialogView.unmount();
+
+    const drawerView = renderWithProviders(
+      <Drawer open={true} onOpenChange={vi.fn()} title="Инспектор">
+        <div>Детали</div>
+      </Drawer>,
+      { lang: 'ru' },
+    );
+    expect(screen.getByRole('button', { name: 'Закрыть панель' })).toBeInTheDocument();
+    drawerView.unmount();
+
+    function ToastTrigger() {
+      const { toast } = useToast();
+      return (
+        <button type="button" onClick={() => toast({ severity: 'success', title: 'Готово' })}>
+          Показать уведомление
+        </button>
+      );
+    }
+    renderWithProviders(<ToastTrigger />, { lang: 'ru' });
+    await user.click(screen.getByRole('button', { name: 'Показать уведомление' }));
+    expect(await screen.findByRole('button', { name: 'Закрыть уведомление' })).toBeInTheDocument();
   });
 });

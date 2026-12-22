@@ -194,7 +194,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await expectRadixSelectValue(page.locator('#hop-target-0'), relayOptVal!);
     await expectRadixSelectValue(page.locator('#hop-target-1'), exitOptVal!);
 
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Save to plan' }).click();
     await expect(page).toHaveURL(/\/chains\/\d+$/);
     await page.getByRole('button', { name: 'Probe Chain' }).click();
     await expect(page.locator('[data-testid="chain-probe-table"]')).toContainText('18 ms');

@@ -2,11 +2,12 @@ import type { SessionInfoDTO } from '@/api/types';
 import { formatDateTime } from '@/common/format';
 import { Button, ConfirmDialog, DataTable, EmptyState, NavAccount, StatusBadge } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useDataTableLabels, useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n, usePlural } from '@/i18n';
 import { useSessionsTab } from '../hooks/useSessionsTab';
 
 export function SessionsTab() {
   const { t } = useI18n();
+  const plural = usePlural();
   const tableLabels = useDataTableLabels();
   const state = useSessionsTab();
 
@@ -195,8 +196,11 @@ export function SessionsTab() {
         onOpenChange={state.setRevokeOthersOpen}
         variant="destructive"
         title={t('account.sessions.revokeOthersDialog.title')}
-        description={t('account.sessions.revokeOthersDialog.description', {
-          count: state.otherSessionsCount,
+        description={plural(state.otherSessionsCount, {
+          one: t('account.sessions.revokeOthersDialog.descriptionOne'),
+          few: t('account.sessions.revokeOthersDialog.descriptionFew'),
+          many: t('account.sessions.revokeOthersDialog.description'),
+          other: t('account.sessions.revokeOthersDialog.description'),
         })}
         confirmLabel={t('account.sessions.revokeOthersDialog.confirmLabel')}
         cancelLabel={t('account.cancel')}

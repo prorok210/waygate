@@ -7,8 +7,8 @@ import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { formatLocationHref, normalizePath } from '@/common/router';
 import { RouterRedirect } from '@/common/ui/RouterRedirect';
 import { ToastProvider } from '@/common/ui/ToastProvider';
-import { I18nProvider, getActiveLang, loadLocale, useI18n } from '@/i18n';
-import type { I18nKey } from '@/i18n';
+import { I18nProvider, getActiveLang, loadLocaleNamespaces, useI18n } from '@/i18n';
+import type { I18nKey, LocaleNamespace } from '@/i18n';
 import {
   AuthProvider,
   BootScreen,
@@ -27,43 +27,108 @@ export interface AppRouterContext {
   extraContent?: ReactNode;
 }
 
+function withNamespaces<T>(
+  namespaces: readonly LocaleNamespace[],
+  loader: () => Promise<T>,
+): () => Promise<T> {
+  return async () => {
+    const [, mod] = await Promise.all([loadLocaleNamespaces(getActiveLang(), namespaces), loader()]);
+    return mod;
+  };
+}
+
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
-const AuthenticatedApp = lazy(async () => {
-  const [, mod] = await Promise.all([loadLocale(getActiveLang()), import('./AuthenticatedApp')]);
-  return { default: mod.AuthenticatedApp };
-});
-const AddNodeDrawer = lazy(() =>
-  import('@/modules/node-enrollment').then((m) => ({ default: m.AddNodeDrawer })),
+const AuthenticatedApp = lazy(
+  withNamespaces(['live', 'cluster', 'alerts'], () =>
+    import('./AuthenticatedApp').then((m) => ({ default: m.AuthenticatedApp })),
+  ),
 );
-const OverviewPage = lazy(() => import('@/pages/OverviewPage').then((m) => ({ default: m.OverviewPage })));
-const NodesPage = lazy(() => import('@/pages/NodesPage').then((m) => ({ default: m.NodesPage })));
-const NodeDetailPage = lazy(() =>
-  import('@/pages/NodeDetailPage').then((m) => ({ default: m.NodeDetailPage })),
+const AddNodeDrawer = lazy(
+  withNamespaces(['nodes', 'providers'], () =>
+    import('@/modules/node-enrollment').then((m) => ({ default: m.AddNodeDrawer })),
+  ),
 );
-const NodeCoreEditPage = lazy(() =>
-  import('@/pages/NodeCoreEditPage').then((m) => ({ default: m.NodeCoreEditPage })),
+const OverviewPage = lazy(
+  withNamespaces(['overview', 'alerts', 'audit'], () =>
+    import('@/pages/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+  ),
 );
-const GatewaysPage = lazy(() => import('@/pages/GatewaysPage').then((m) => ({ default: m.GatewaysPage })));
-const ProvidersPage = lazy(() => import('@/pages/ProvidersPage').then((m) => ({ default: m.ProvidersPage })));
-const AddProviderPage = lazy(() =>
-  import('@/pages/AddProviderPage').then((m) => ({ default: m.AddProviderPage })),
+const NodesPage = lazy(
+  withNamespaces(['nodes', 'ip', 'mirrors', 'chains'], () =>
+    import('@/pages/NodesPage').then((m) => ({ default: m.NodesPage })),
+  ),
 );
-const ChainsPage = lazy(() => import('@/pages/ChainsPage').then((m) => ({ default: m.ChainsPage })));
-const ChainDetailPage = lazy(() =>
-  import('@/pages/ChainDetailPage').then((m) => ({ default: m.ChainDetailPage })),
+const NodeDetailPage = lazy(
+  withNamespaces(['nodes', 'cores', 'chains', 'ip', 'mirrors', 'providers', 'transitInbounds'], () =>
+    import('@/pages/NodeDetailPage').then((m) => ({ default: m.NodeDetailPage })),
+  ),
 );
-const UsersPage = lazy(() => import('@/pages/UsersPage').then((m) => ({ default: m.UsersPage })));
-const UserDetailPage = lazy(() =>
-  import('@/pages/UserDetailPage').then((m) => ({ default: m.UserDetailPage })),
+const NodeCoreEditPage = lazy(
+  withNamespaces(['nodes', 'cores', 'chains', 'transitInbounds'], () =>
+    import('@/pages/NodeCoreEditPage').then((m) => ({ default: m.NodeCoreEditPage })),
+  ),
 );
-const SubscriptionsPage = lazy(() =>
-  import('@/pages/SubscriptionsPage').then((m) => ({ default: m.SubscriptionsPage })),
+const GatewaysPage = lazy(
+  withNamespaces(['gateways'], () =>
+    import('@/pages/GatewaysPage').then((m) => ({ default: m.GatewaysPage })),
+  ),
 );
-const AlertsPage = lazy(() => import('@/pages/AlertsPage').then((m) => ({ default: m.AlertsPage })));
-const AuditPage = lazy(() => import('@/pages/AuditPage').then((m) => ({ default: m.AuditPage })));
-const AccountPage = lazy(() => import('@/pages/AccountPage').then((m) => ({ default: m.AccountPage })));
-const AdminsPage = lazy(() => import('@/pages/AdminsPage').then((m) => ({ default: m.AdminsPage })));
-const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const ProvidersPage = lazy(
+  withNamespaces(['providers'], () =>
+    import('@/pages/ProvidersPage').then((m) => ({ default: m.ProvidersPage })),
+  ),
+);
+const AddProviderPage = lazy(
+  withNamespaces(['providers'], () =>
+    import('@/pages/AddProviderPage').then((m) => ({ default: m.AddProviderPage })),
+  ),
+);
+const ChainsPage = lazy(
+  withNamespaces(['chains', 'nodes', 'gateways'], () =>
+    import('@/pages/ChainsPage').then((m) => ({ default: m.ChainsPage })),
+  ),
+);
+const ChainDetailPage = lazy(
+  withNamespaces(['chains', 'nodes', 'gateways', 'cores', 'transitInbounds'], () =>
+    import('@/pages/ChainDetailPage').then((m) => ({ default: m.ChainDetailPage })),
+  ),
+);
+const UsersPage = lazy(
+  withNamespaces(['users', 'subscriptions', 'chains', 'mirrors', 'settings'], () =>
+    import('@/pages/UsersPage').then((m) => ({ default: m.UsersPage })),
+  ),
+);
+const UserDetailPage = lazy(
+  withNamespaces(['users', 'subscriptions', 'chains', 'mirrors', 'settings'], () =>
+    import('@/pages/UserDetailPage').then((m) => ({ default: m.UserDetailPage })),
+  ),
+);
+const SubscriptionsPage = lazy(
+  withNamespaces(['subscriptions', 'mirrors', 'settings', 'chains', 'nodes', 'providers'], () =>
+    import('@/pages/SubscriptionsPage').then((m) => ({ default: m.SubscriptionsPage })),
+  ),
+);
+const AlertsPage = lazy(
+  withNamespaces(['alerts', 'nodes'], () =>
+    import('@/pages/AlertsPage').then((m) => ({ default: m.AlertsPage })),
+  ),
+);
+const AuditPage = lazy(
+  withNamespaces(['audit'], () => import('@/pages/AuditPage').then((m) => ({ default: m.AuditPage }))),
+);
+const AccountPage = lazy(
+  withNamespaces(['account'], () => import('@/pages/AccountPage').then((m) => ({ default: m.AccountPage }))),
+);
+const AdminsPage = lazy(
+  withNamespaces(['admins', 'settings'], () =>
+    import('@/pages/AdminsPage').then((m) => ({ default: m.AdminsPage })),
+  ),
+);
+const SettingsPage = lazy(
+  withNamespaces(['settings', 'mirrors', 'cores', 'nodes', 'providers'], () =>
+    import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+  ),
+);
 
 function resolveDocumentTitleKey(authStatus: AuthStatus, pathname: string): I18nKey {
   if (authStatus === 'booting') return 'common.loading';

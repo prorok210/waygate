@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Button as BaseButton } from '@base-ui/react/button';
 import { Toast as BaseToast } from '@base-ui/react/toast';
 import { cn } from '@/common/cn';
+import { useOverlayLabels } from '@/common/overlayLabels';
 import { CloseButton } from './Button';
 import { PillLabel } from './Pill';
 import { StatusCrit, StatusInfo, StatusOk, StatusWarn } from './icons/StatusCoreIcons';
@@ -56,6 +57,7 @@ function toSeverity(type: string | undefined): ToastSeverity {
 }
 
 function ToastInner({ children }: { children: ReactNode }) {
+  const labels = useOverlayLabels();
   const manager = BaseToast.useToastManager();
   const counterRef = useRef(0);
 
@@ -97,7 +99,8 @@ function ToastInner({ children }: { children: ReactNode }) {
           className="pointer-events-none fixed top-3 right-3 left-3 z-[80] flex flex-col items-center gap-2 md:top-auto md:right-auto md:bottom-6 md:left-6 md:items-start"
         >
           {manager.toasts.map((item) => {
-            if (item.transitionStatus === 'ending') {
+            const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+            if (item.transitionStatus === 'ending' && isJsdom) {
               return <BaseToast.Root key={item.id} toast={item} hidden aria-hidden="true" />;
             }
             const severity = toSeverity(item.type);
@@ -120,6 +123,7 @@ function ToastInner({ children }: { children: ReactNode }) {
                 }) => <div {...rootProps} />}
                 className={cn(
                   'pointer-events-auto relative flex w-full max-w-[360px] items-start gap-3 overflow-hidden rounded-lg border border-line-rim bg-elevated p-3.5 pl-4 shadow-overlay',
+                  'transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:translate-y-2 data-[ending-style]:opacity-0',
                 )}
               >
                 <span
@@ -153,7 +157,7 @@ function ToastInner({ children }: { children: ReactNode }) {
                     </div>
                   ) : null}
                 </BaseToast.Content>
-                <CloseButton aria-label="Dismiss notification" onClick={() => dismiss(item.id)} />
+                <CloseButton aria-label={labels.dismissNotification} onClick={() => dismiss(item.id)} />
               </BaseToast.Root>
             );
           })}

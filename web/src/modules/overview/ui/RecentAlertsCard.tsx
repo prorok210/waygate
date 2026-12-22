@@ -3,7 +3,7 @@ import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime, formatUtcTime } from '@/common/format';
 import { Button, StatusBadge, StatusCrit, StatusOk } from '@/common/ui';
-import { useI18n, useStatusLabel } from '@/i18n';
+import { useI18n, usePlural, useStatusLabel } from '@/i18n';
 import { findMatchingMute, formatMuteUntilShort } from '@/modules/alerts';
 import { handleCardSurfaceClick } from './cardInteraction';
 
@@ -39,13 +39,23 @@ export function RecentAlertsCard({
   className,
 }: RecentAlertsCardProps) {
   const { t, lang } = useI18n();
+  const plural = usePlural();
   const statusLabel = useStatusLabel();
   const navigate = useNavigate();
 
   const orderedEvents = [...firingEvents, ...resolvedEvents].slice(0, MAX_DISPLAYED_EVENTS);
-  const nodeUnit = totalNodesCount === 1 ? t('overview.fleetNodeSingular') : t('overview.fleetNodePlural');
-  const attentionUnit =
-    needsAttentionCount === 1 ? t('overview.fleetNodeSingular') : t('overview.fleetNodePlural');
+  const emptyAllClearSub = plural(totalNodesCount, {
+    one: t('overview.recentAlerts.emptyAllClearSubOne'),
+    few: t('overview.recentAlerts.emptyAllClearSubFew'),
+    many: t('overview.recentAlerts.emptyAllClearSubMany'),
+    other: t('overview.recentAlerts.emptyAllClearSubMany'),
+  });
+  const emptyWithAttention = plural(needsAttentionCount, {
+    one: t('overview.recentAlerts.emptyWithAttentionOne'),
+    few: t('overview.recentAlerts.emptyWithAttentionFew'),
+    many: t('overview.recentAlerts.emptyWithAttentionMany'),
+    other: t('overview.recentAlerts.emptyWithAttentionMany'),
+  });
 
   return (
     <section
@@ -75,12 +85,7 @@ export function RecentAlertsCard({
           needsAttentionCount > 0 ? (
             <div className="mx-5 my-4 flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-md border-l-2 border-l-crit bg-crit-tint/40 p-4 text-center">
               <StatusCrit size={18} className="text-crit" />
-              <p className="type-table text-fg">
-                {t('overview.recentAlerts.emptyWithAttention', {
-                  count: needsAttentionCount,
-                  unit: attentionUnit,
-                })}
-              </p>
+              <p className="type-table text-fg">{emptyWithAttention}</p>
               <p className="type-meta text-fg-secondary">
                 {t('overview.recentAlerts.emptyWithAttentionSub')}
               </p>
@@ -89,12 +94,7 @@ export function RecentAlertsCard({
             <div className="mx-5 my-4 flex min-h-[120px] flex-col items-center justify-center gap-2 rounded-md bg-input/60 p-4 text-center">
               <StatusOk size={18} className="text-ok" />
               <p className="type-table text-fg">{t('overview.recentAlerts.emptyAllClear')}</p>
-              <p className="type-meta text-fg-secondary">
-                {t('overview.recentAlerts.emptyAllClearSub', {
-                  count: totalNodesCount,
-                  unit: nodeUnit,
-                })}
-              </p>
+              <p className="type-meta text-fg-secondary">{emptyAllClearSub}</p>
             </div>
           )
         ) : (
@@ -115,11 +115,9 @@ export function RecentAlertsCard({
               const timeLabel = isFiring
                 ? formatUtcTime(ev.fired_at)
                 : formatRelativeTime(ev.resolved_at ?? ev.fired_at, undefined, lang);
-              const subtitleParts = [
-                ev.node_name || t('overview.recentAlerts.globalTarget'),
-                metaIp,
-                timeLabel,
-              ].filter(Boolean);
+              const targetParts = [ev.node_name || t('overview.recentAlerts.globalTarget'), metaIp].filter(
+                Boolean,
+              );
 
               return (
                 <div
@@ -127,7 +125,7 @@ export function RecentAlertsCard({
                   data-testid={`alert-row-${ev.id}`}
                   data-state={ev.state}
                   className={cn(
-                    'relative flex items-center justify-between gap-2 px-4 py-2.5 transition-colors duration-150 hover:bg-elevated/40',
+                    'relative flex flex-col gap-1.5 px-4 py-2.5 transition-colors duration-150 hover:bg-elevated/40',
                     !reducedMotion && washedAlertIds.has(ev.id) && 'animate-row-wash',
                   )}
                 >
@@ -140,73 +138,81 @@ export function RecentAlertsCard({
                       )}
                     />
                   ) : null}
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    {isFiring ? (
-                      <StatusBadge
-                        variant={
-                          ev.severity === 'critical'
-                            ? 'critical'
-                            : ev.severity === 'warning'
-                              ? 'warning'
-                              : 'info'
-                        }
-                        label={statusLabel(
-                          ev.severity === 'critical'
-                            ? 'critical'
-                            : ev.severity === 'warning'
-                              ? 'warning'
-                              : 'info',
-                        )}
-                        size="sm"
-                      />
-                    ) : (
-                      <StatusBadge variant="resolved" label={statusLabel('resolved')} size="sm" />
-                    )}
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span translate="no" title={ev.rule_name} className="type-table truncate text-fg">
-                        {ev.rule_name}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      {isFiring ? (
+                        <StatusBadge
+                          variant={
+                            ev.severity === 'critical'
+                              ? 'critical'
+                              : ev.severity === 'warning'
+                                ? 'warning'
+                                : 'info'
+                          }
+                          label={statusLabel(
+                            ev.severity === 'critical'
+                              ? 'critical'
+                              : ev.severity === 'warning'
+                                ? 'warning'
+                                : 'info',
+                          )}
+                          size="sm"
+                        />
+                      ) : (
+                        <StatusBadge variant="resolved" label={statusLabel('resolved')} size="sm" />
+                      )}
+                      <span className="type-meta whitespace-nowrap text-fg-muted tabular-nums">
+                        {timeLabel}
                       </span>
-                      <span
-                        title={subtitleParts.join(' · ')}
-                        className="type-meta truncate text-fg-secondary tabular-nums"
-                      >
-                        {subtitleParts.join(' · ')}
-                      </span>
+                    </div>
+
+                    <div className="shrink-0">
+                      {isFiring ? (
+                        isMuted ? (
+                          <StatusBadge variant="muted" size="sm" label={mutedLabel} />
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            loading={mutingAlertId === ev.id}
+                            disabled={!canMute || mutingAlertId === ev.id}
+                            title={
+                              canMute
+                                ? t('overview.recentAlerts.mute1hTitle')
+                                : t('overview.recentAlerts.muteDisabledTitle')
+                            }
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onMuteAlert1h(ev);
+                            }}
+                          >
+                            {t('overview.recentAlerts.mute1h')}
+                          </Button>
+                        )
+                      ) : (
+                        <Link
+                          to="/alerts"
+                          search={{ tab: 'events', event: String(ev.id) }}
+                          onClick={(event) => event.stopPropagation()}
+                          className="waygate-touch-target inline-flex h-7 items-center rounded-sm px-2.5 text-[0.75rem] leading-none font-medium text-fg-secondary transition-colors duration-150 ease-out hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        >
+                          {t('overview.recentAlerts.inspect')}
+                        </Link>
+                      )}
                     </div>
                   </div>
 
-                  {isFiring ? (
-                    isMuted ? (
-                      <StatusBadge variant="muted" size="sm" label={mutedLabel} />
-                    ) : (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        loading={mutingAlertId === ev.id}
-                        disabled={!canMute || mutingAlertId === ev.id}
-                        title={
-                          canMute
-                            ? t('overview.recentAlerts.mute1hTitle')
-                            : t('overview.recentAlerts.muteDisabledTitle')
-                        }
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onMuteAlert1h(ev);
-                        }}
-                      >
-                        {t('overview.recentAlerts.mute1h')}
-                      </Button>
-                    )
-                  ) : (
-                    <Link
-                      to="/alerts"
-                      search={{ tab: 'events', event: String(ev.id) }}
-                      onClick={(event) => event.stopPropagation()}
-                      className="waygate-touch-target inline-flex h-7 items-center rounded-sm px-2.5 text-[0.75rem] leading-none font-medium text-fg-secondary transition-colors duration-150 ease-out hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span translate="no" title={ev.rule_name} className="type-table break-words text-fg">
+                      {ev.rule_name}
+                    </span>
+                    <span
+                      title={targetParts.join(' · ')}
+                      className="type-meta break-words text-fg-secondary tabular-nums"
                     >
-                      {t('overview.recentAlerts.inspect')}
-                    </Link>
-                  )}
+                      {targetParts.join(' · ')}
+                    </span>
+                  </div>
                 </div>
               );
             })}

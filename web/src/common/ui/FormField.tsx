@@ -3,6 +3,7 @@ import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'rea
 import { Field } from '@base-ui/react/field';
 import { Input as BaseInput } from '@base-ui/react/input';
 import { cn } from '@/common/cn';
+import { useOverlayLabels } from '@/common/overlayLabels';
 import { StatusCrit } from './icons/StatusCoreIcons';
 
 export interface FormFieldProps {
@@ -22,12 +23,14 @@ export function FormField({
   label,
   required = false,
   optional = false,
-  optionalLabel = 'Optional',
+  optionalLabel,
   helperText,
   error,
   children,
   className,
 }: FormFieldProps) {
+  const overlayLabels = useOverlayLabels();
+  const resolvedOptionalLabel = optionalLabel ?? overlayLabels.optionalField;
   const helperId = helperText ? `${id}-helper` : undefined;
   const errorId = error ? `${id}-error` : undefined;
 
@@ -42,7 +45,9 @@ export function FormField({
             </span>
           ) : null}
         </Field.Label>
-        {!required && optional ? <span className="type-meta text-fg-muted">{optionalLabel}</span> : null}
+        {!required && optional ? (
+          <span className="type-meta text-fg-muted">{resolvedOptionalLabel}</span>
+        ) : null}
       </div>
 
       {children}

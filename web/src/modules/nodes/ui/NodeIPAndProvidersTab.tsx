@@ -22,7 +22,7 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
     {
       key: 'checked_at',
       header: t('nodes.ipTab.colCheckedAt'),
-      className: 'w-[200px] xl:w-[216px]',
+      className: 'w-[196px] xl:w-[208px]',
       renderCell: (c) => (
         <span className="type-mono-sm whitespace-nowrap text-fg-secondary">
           {formatUtcTimestamp(c.checked_at)}
@@ -32,15 +32,18 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
     {
       key: 'family',
       header: t('nodes.ipTab.colFamily'),
-      className: 'w-[96px] xl:w-[104px]',
+      className: 'w-[92px]',
       renderCell: (c) => <span className="type-mono-sm text-fg uppercase">{c.family}</span>,
     },
     {
       key: 'endpoint',
       header: t('nodes.ipTab.colEndpoint'),
-      className: 'w-[172px] xl:w-[216px]',
+      className: 'w-[232px] xl:w-[280px]',
       renderCell: (c) => (
-        <span translate="no" className="type-mono-sm block break-words [overflow-wrap:anywhere] text-fg">
+        <span
+          translate="no"
+          className="type-mono-sm block break-words [overflow-wrap:anywhere] text-fg md:whitespace-nowrap"
+        >
           {formatHostPort(c.ip, c.port) || '—'}
         </span>
       ),
@@ -48,7 +51,7 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
     {
       key: 'status',
       header: t('nodes.ipTab.colResult'),
-      className: 'w-[112px] xl:w-[120px]',
+      className: 'w-[116px]',
       renderCell: (c) => (
         <StatusBadge
           variant={c.ok ? 'up' : 'failed'}
@@ -61,8 +64,12 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
       key: 'rtt',
       header: t('nodes.ipTab.colRtt'),
       align: 'right',
-      className: 'w-[76px] xl:w-[84px]',
-      renderCell: (c) => <span className="type-mono-sm whitespace-nowrap text-fg">{c.rtt_ms} ms</span>,
+      className: 'w-[80px] xl:w-[88px]',
+      renderCell: (c) => (
+        <span className="type-mono-sm whitespace-nowrap text-fg">
+          {c.rtt_ms} {t('common.unitMs')}
+        </span>
+      ),
     },
     {
       key: 'detail',
@@ -78,68 +85,19 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
   return (
     <div className="flex flex-col gap-5">
       {/* 1. Host IP Auto-Detection, Drift Remediation & Health Checks */}
-      <div className="waygate-card overflow-hidden rounded-lg border border-line-hairline bg-surface">
-        <NodeIPStatusCard
-          embedded
-          node={node}
-          latestIpv4Check={state.latestIpv4Check}
-          latestIpv6Check={state.latestIpv6Check}
-          runCheckPending={state.runCheckMutation.isPending}
-          applyDetectedPending={state.applyDetectedIpMutation.isPending}
-          canSyncDnsAfterApply={state.canSyncDnsAfterApply}
-          syncDnsReadyAfterApply={state.postApplyDnsReady}
-          syncDnsDisabledReason={state.postApplyDnsDisabledReason}
-          onRunCheck={() => state.runCheckMutation.mutate()}
-          onEditIp={onEditNode}
-          onApplyDetectedIp={(syncDnsAfter) => state.applyDetectedIpMutation.mutate(syncDnsAfter)}
-        />
-
-        <div className="border-t border-line-divider">
-          <div className="px-5 pt-3.5 pb-1">
-            <h4 className="type-header text-fg-muted">{t('nodes.ipTab.latestChecksTitle')}</h4>
-          </div>
-          <section aria-label={t('nodes.ipTab.latestChecksTitle')}>
-            <DataTable
-              className="rounded-none border-0 shadow-none"
-              tableLayout="fixed"
-              tableClassName="min-w-[880px]"
-              variant="dense"
-              loading={state.checksLoading}
-              columns={checkColumns}
-              rows={state.checks}
-              getRowKey={(c) => c.id}
-              labels={tableLabels}
-              renderMobileCard={(c) => (
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span translate="no" className="type-mono-sm min-w-0 truncate text-fg">
-                      {formatHostPort(c.ip, c.port) || '—'}
-                    </span>
-                    <StatusBadge
-                      variant={c.ok ? 'up' : 'failed'}
-                      label={c.ok ? t('nodes.health.up') : t('ip.checks.statusFailed')}
-                      size="sm"
-                      className="shrink-0"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[0.75rem] text-fg-secondary">
-                    <span className="type-mono-sm">
-                      <span className="uppercase">{c.family}</span> · {formatUtcTimestamp(c.checked_at)}
-                    </span>
-                    <span className="type-mono-sm shrink-0 text-fg">{c.rtt_ms} ms</span>
-                  </div>
-                  {c.detail ? (
-                    <p className="type-meta break-words [overflow-wrap:anywhere] text-fg-secondary">
-                      {c.detail}
-                    </p>
-                  ) : null}
-                </div>
-              )}
-              emptyState={<p className="type-body text-fg-muted">{t('nodes.ipTab.checksEmpty')}</p>}
-            />
-          </section>
-        </div>
-      </div>
+      <NodeIPStatusCard
+        node={node}
+        latestIpv4Check={state.latestIpv4Check}
+        latestIpv6Check={state.latestIpv6Check}
+        runCheckPending={state.runCheckMutation.isPending}
+        applyDetectedPending={state.applyDetectedIpMutation.isPending}
+        canSyncDnsAfterApply={state.canSyncDnsAfterApply}
+        syncDnsReadyAfterApply={state.postApplyDnsReady}
+        syncDnsDisabledReason={state.postApplyDnsDisabledReason}
+        onRunCheck={() => state.runCheckMutation.mutate()}
+        onEditIp={onEditNode}
+        onApplyDetectedIp={(syncDnsAfter) => state.applyDetectedIpMutation.mutate(syncDnsAfter)}
+      />
 
       {/* 2. DNS Provider binding & sync */}
       <NodeProvidersCard
@@ -161,6 +119,55 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
         onDnsMetaChange={state.setDnsMeta}
         dnsSync={state.dnsSync}
       />
+
+      {/* 3. Latest IP Health Checks */}
+      <section
+        aria-label={t('nodes.ipTab.latestChecksTitle')}
+        data-testid="node-latest-ip-checks-card"
+        className="waygate-card overflow-hidden rounded-lg border border-line-hairline bg-surface"
+      >
+        <div className="border-b border-line-divider px-5 py-3.5">
+          <h3 className="type-heading text-fg">{t('nodes.ipTab.latestChecksTitle')}</h3>
+        </div>
+        <DataTable
+          className="rounded-none border-0 shadow-none"
+          tableLayout="fixed"
+          tableClassName="min-w-[980px]"
+          variant="dense"
+          loading={state.checksLoading}
+          columns={checkColumns}
+          rows={state.checks}
+          getRowKey={(c) => c.id}
+          labels={tableLabels}
+          renderMobileCard={(c) => (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span translate="no" className="type-mono-sm min-w-0 truncate text-fg">
+                  {formatHostPort(c.ip, c.port) || '—'}
+                </span>
+                <StatusBadge
+                  variant={c.ok ? 'up' : 'failed'}
+                  label={c.ok ? t('nodes.health.up') : t('ip.checks.statusFailed')}
+                  size="sm"
+                  className="shrink-0"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[0.75rem] text-fg-secondary">
+                <span className="type-mono-sm">
+                  <span className="uppercase">{c.family}</span> · {formatUtcTimestamp(c.checked_at)}
+                </span>
+                <span className="type-mono-sm shrink-0 text-fg">
+                  {c.rtt_ms} {t('common.unitMs')}
+                </span>
+              </div>
+              {c.detail ? (
+                <p className="type-meta break-words [overflow-wrap:anywhere] text-fg-secondary">{c.detail}</p>
+              ) : null}
+            </div>
+          )}
+          emptyState={<p className="type-body text-fg-muted">{t('nodes.ipTab.checksEmpty')}</p>}
+        />
+      </section>
     </div>
   );
 }

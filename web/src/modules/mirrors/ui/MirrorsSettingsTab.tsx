@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { NodeDTO } from '@/api/types';
-import { Button, Globe, Plus, SegmentedControl, StatusBadge } from '@/common/ui';
+import { Button, Globe, Pill, Plus, SegmentedControl, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { type MirrorRecordDTO, mirrorsQueries } from '../api/mirrors.queries';
 import { useMirrorActions } from '../hooks/useMirrorActions';
@@ -158,14 +158,14 @@ export function MirrorsSettingsTab({
                     *.{defaultZone.zone_name}
                   </span>
                   {boundZonesCount > 1 ? (
-                    <StatusBadge
-                      tone="muted"
-                      size="sm"
-                      label={t('mirrors.defaultsBar.moreZonesCount', { count: boundZonesCount - 1 })}
-                    />
+                    <Pill size="sm" className="border-line-hairline bg-muted-tint text-fg-secondary">
+                      {t('mirrors.defaultsBar.moreZonesCount', { count: boundZonesCount - 1 })}
+                    </Pill>
                   ) : null}
                   {defaultZone.provider_name ? (
-                    <StatusBadge tone="muted" size="sm" label={defaultZone.provider_name} />
+                    <Pill size="sm" className="border-line-hairline bg-muted-tint text-fg-secondary">
+                      {defaultZone.provider_name}
+                    </Pill>
                   ) : null}
                   {mirrorSettings.default_auto_dns ? (
                     <StatusBadge
