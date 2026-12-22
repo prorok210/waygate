@@ -1,10 +1,9 @@
 import type { Schemas } from '@/api/types';
 import { getMockNode, listMockNodes } from './nodeStore';
 
-let pendingReasonByNodeId = new Map<
-  number,
-  { reason: 'not_applied' | 'config_changed'; last_error?: string }
->();
+type MockPendingReason = Schemas['ClusterPendingNodeDTO']['reason'];
+
+let pendingReasonByNodeId = new Map<number, { reason: MockPendingReason; last_error?: string }>();
 let applyFailureMessage: string | null = null;
 
 function isSupportedMockCore(rawCore: string | undefined): rawCore is 'xray' | 'haproxy' | 'singbox' {
@@ -13,7 +12,7 @@ function isSupportedMockCore(rawCore: string | undefined): rawCore is 'xray' | '
 
 function buildPendingNode(
   nodeId: number,
-  entry: { reason: 'not_applied' | 'config_changed'; last_error?: string },
+  entry: { reason: MockPendingReason; last_error?: string },
 ): Schemas['ClusterPendingNodeDTO'] | null {
   const node = getMockNode(nodeId);
   if (!node || !node.enabled) return null;
@@ -46,7 +45,7 @@ export function setMockClusterApplyError(message: string | null): void {
 
 export function markMockNodesPending(
   nodeIds: readonly number[],
-  reason: 'not_applied' | 'config_changed' = 'config_changed',
+  reason: MockPendingReason = 'config_changed',
 ): void {
   for (const id of nodeIds) {
     if (!Number.isFinite(id) || id <= 0) continue;
@@ -58,9 +57,7 @@ export function markMockNodesPending(
   }
 }
 
-export function markAllEnabledMockNodesPending(
-  reason: 'not_applied' | 'config_changed' = 'config_changed',
-): void {
+export function markAllEnabledMockNodesPending(reason: MockPendingReason = 'config_changed'): void {
   const enabledIds = listMockNodes(true)
     .filter((n) => isSupportedMockCore((n.core_type ?? '').trim().toLowerCase()))
     .map((n) => n.id);

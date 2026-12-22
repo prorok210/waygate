@@ -2,6 +2,8 @@ package sync
 
 import (
 	"context"
+	"errors"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -718,7 +720,7 @@ func TestRawModeHAProxyUndecryptedCompilesOnDecryptSecretsFalseAndOnlyNodeID(t *
 	// 7. Core-switch chain compatibility check (checkCoreSwitchChainCompatibility) on active chain
 	//    peer exit1 (switching xray -> singbox) must reach core.CompileClusterWithOptions and succeed
 	//    without failing on the undecrypted raw-mode HAProxy node.
-	require.NoError(t, syncer.checkCoreSwitchChainCompatibility(ctx, *exit1, core.CoreTypeSingbox, syncer.registry))
+	require.NoError(t, syncer.checkCoreSwitchChainCompatibility(ctx, *exit1, *exit1, core.CoreTypeSingbox, syncer.registry))
 }
 
 func TestPushItemRejectedApplyAndHashMismatchPreserveLastConfigHash(t *testing.T) {
@@ -796,4 +798,234 @@ func TestPushItemRejectedApplyAndHashMismatchPreserveLastConfigHash(t *testing.T
 	assert.Equal(t, "unexpected-agent-hash", afterMismatch.ObservedConfigHash)
 	assert.True(t, afterMismatch.CoreRunning, "hash mismatch must preserve core_running state")
 	assert.Equal(t, "agent applied config hash mismatch", afterMismatch.LastError)
+}
+
+func TestSubProviderSingleflightCompiledReuseAndAutoIPInvalidation(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	now := time.Date(2026, 12, 22, 14, 0, 0, 0, time.UTC)
+	node := seedChainNode(t, st, box, "sf-autoip-node", "127.0.0.1:19541", "", "", "10.250.0.141", false)
+	// Start with an explicit IP first to verify singleflight & compiled topology reuse.
+	node.PublicIPv4 = "198.51.100.141"
+	require.NoError(t, st.UpdateNode(ctx, node))
+
+	ch := &store.Chain{
+		Name: "sf-chain", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
+	}
+	require.NoError(t, st.CreateChain(ctx, ch))
+
+	user := &store.User{Username: "sf-user", Status: "active"}
+	require.NoError(t, st.CreateUser(ctx, user))
+	subRec := &store.Subscription{
+		UserID:    user.ID,
+		Name:      "main",
+		XrayEmail: "sf-user/main",
+		VLESSUUID: testUUID(t),
+		SubToken:  "sf-sub-token-0001",
+		Status:    "active",
+	}
+	require.NoError(t, st.CreateSubscription(ctx, subRec))
+	require.NoError(t, st.SetSubscriptionChains(ctx, subRec.ID, []store.SubscriptionChain{
+		{ChainID: ch.ID, ClientUUID: subRec.VLESSUUID},
+	}))
+
+	sp, err := NewSubProvider(SubProviderConfig{
+		Store:            st,
+		SubBaseURL:       "https://sub.example.com",
+		Clock:            func() time.Time { return now },
+		TopologyCacheTTL: 30 * time.Second,
+	})
+	require.NoError(t, err)
+
+	// 1. Concurrent cold-cache fetches coalesce via singleflight into 1 DB load + 1 topology compile.
+	const workers = 16
+	start := make(chan struct{})
+	errCh := make(chan error, workers)
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			prof, gerr := sp.GetProfileByToken(ctx, subRec.SubToken)
+			if gerr != nil {
+				errCh <- gerr
+				return
+			}
+			if len(prof.Endpoints) != 1 || prof.Endpoints[0].Host != "198.51.100.141" {
+				errCh <- errors.New("unexpected endpoints from concurrent singleflight fetch")
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errCh)
+	for gerr := range errCh {
+		require.NoError(t, gerr)
+	}
+	assert.Equal(t, int64(1), sp.TopologyCacheLoads(), "concurrent cold fetches must coalesce via singleflight")
+	assert.Equal(t, int64(1), sp.TopologyCompileCount(), "concurrent cold fetches must compile topology once")
+
+	// 2. Subsequent hits reuse the pre-compiled subscription topology without recompiling.
+	for range 5 {
+		prof, gerr := sp.GetProfileByToken(ctx, subRec.SubToken)
+		require.NoError(t, gerr)
+		require.Len(t, prof.Endpoints, 1)
+	}
+	assert.Equal(t, int64(1), sp.TopologyCacheLoads())
+	assert.Equal(t, int64(1), sp.TopologyCompileCount())
+
+	// 3. Host-native auto-IP fill via ClusterSyncer triggers OnTopologyChanged -> SubProvider.Invalidate()
+	//    so the newly detected PublicIPv4 appears immediately without waiting for TTL expiry.
+	node.PublicIPv4 = ""
+	require.NoError(t, st.UpdateNode(ctx, node))
+	sp.Invalidate()
+	profEmpty, err := sp.GetProfileByToken(ctx, subRec.SubToken)
+	require.NoError(t, err)
+	assert.Empty(t, profEmpty.Endpoints)
+	revBeforeAutoIP := sp.TopologyCacheRevision()
+
+	factory := NewMockAgentClientFactory(t)
+	client := NewMockAgentClient(t)
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == node.ID })).Return(client, nil).Once()
+	client.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{
+		XrayRunning:  true,
+		XrayVersion:  "25.5.0",
+		DetectedIPv4: "203.0.113.141",
+	}, nil).Once()
+	client.EXPECT().Metrics(mock.Anything).Return(&proto.MetricsResponse{
+		Timestamp: now.Unix(),
+		System:    proto.SystemMetrics{CPUPct: 5.0},
+	}, nil).Once()
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:             st,
+		Box:               box,
+		ClientFactory:     factory,
+		Clock:             func() time.Time { return now },
+		OnTopologyChanged: sp.Invalidate,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name, Enabled: true})
+	require.NoError(t, err)
+	assert.Greater(t, sp.TopologyCacheRevision(), revBeforeAutoIP, "auto-IP update must invalidate SubProvider cache")
+
+	profUpdated, err := sp.GetProfileByToken(ctx, subRec.SubToken)
+	require.NoError(t, err)
+	require.Len(t, profUpdated.Endpoints, 1)
+	assert.Equal(t, "203.0.113.141", profUpdated.Endpoints[0].Host)
+}
+
+func TestPrepareCyclePreloadsMirrorsAndWarmsGatewayDNSCache(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	now := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
+	n1 := seedChainNode(t, st, box, "preload-n1", "127.0.0.1:19551", "198.51.100.151", "", "10.250.0.151", false)
+	n2 := seedChainNode(t, st, box, "preload-n2", "127.0.0.1:19552", "198.51.100.152", "", "10.250.0.152", false)
+	gw := seedTestGateway(t, st, box, "preload-dns-gw", "socks5://u:p@warm-gw.example.com:1080")
+
+	// Chain 1 uses an intermediate gateway hop between n1 and n2 (exercising evaluateGraphTransitStatus's
+	// resolveDialer path against the preloaded cycle DNS cache); Chain 2 uses the same gateway as terminal egress.
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "preload-c1", EntryPort: 8443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "preload-c2", EntryPort: 8443, EgressMode: topology.ChainModeGateway, GatewayID: &gw.ID, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n2.ID}},
+	}))
+
+	certExpiry := now.Add(30 * 24 * time.Hour)
+	mir, err := st.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID:       n1.ID,
+		Domain:       "preload-m1.example.com",
+		ListenMode:   store.MirrorListenModeDedicatedPort,
+		ListenPort:   2096,
+		TLSMode:      store.MirrorTLSModeCustomPEM,
+		CertNotAfter: &certExpiry,
+		Enabled:      true,
+		Status:       store.MirrorStatusActive,
+	})
+	require.NoError(t, err)
+
+	var (
+		dnsCalls atomic.Int32
+		failLive atomic.Bool
+	)
+	c1 := &fakeCoreAgentClient{
+		coreType:       core.CoreTypeXray,
+		coreVersion:    "25.5.0",
+		running:        true,
+		activeInbounds: []string{"client-p8443-v4"},
+	}
+	c2 := &fakeCoreAgentClient{
+		coreType:       core.CoreTypeXray,
+		coreVersion:    "25.5.0",
+		running:        true,
+		activeInbounds: []string{"client-p8443-v4", "transit-v4"},
+	}
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store: st,
+		Box:   box,
+		ClientFactory: orderedCoreFactory{clients: map[int64]AgentClient{
+			n1.ID: c1,
+			n2.ID: c2,
+		}},
+		Clock: func() time.Time { return now },
+		ResolveIPs: func(_ context.Context, host string) ([]netip.Addr, error) {
+			if failLive.Load() {
+				return nil, errors.New("live DNS must not be called when PrepareCycle warmed gateway DNS cache")
+			}
+			if host == "warm-gw.example.com" {
+				dnsCalls.Add(1)
+			}
+			return []netip.Addr{netip.MustParseAddr("203.0.113.155")}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	cycleCtx, err := syncer.PrepareCycle(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), dnsCalls.Load(), "PrepareCycle must warm unique gateway hostname once per cycle")
+
+	// Disable live DNS and delete the mirror in DB after PrepareCycle: FetchNodeSnapshot
+	// (including intermediate-gateway resolveDialer probe on n1) and PopulateMirrorSnapshotMetrics
+	// MUST serve from the preloaded cycle snapshot and warmed gateway DNS cache.
+	failLive.Store(true)
+	require.NoError(t, st.DeleteMirror(ctx, mir.ID))
+
+	snap1, err := syncer.FetchNodeSnapshot(cycleCtx, metrics.NodeTarget{ID: n1.ID, Name: n1.Name, Enabled: true})
+	require.NoError(t, err)
+	assert.True(t, snap1.TransitOK, "intermediate gateway hop transit probe must succeed using warmed gateway DNS cache")
+	c1.mu.Lock()
+	require.Len(t, c1.probeTransitReq, 1, "n1 must execute transit probe through intermediate gateway dialer")
+	assert.NotEmpty(t, c1.probeTransitReq[0].DialerOutboundJSON)
+	c1.mu.Unlock()
+	PopulateMirrorSnapshotMetrics(cycleCtx, st, now, &snap1)
+	assert.False(t, snap1.MirrorsUnconfigured, "PrepareCycle must preload mirrors for PopulateMirrorSnapshotMetrics")
+	require.NotNil(t, snap1.MirrorDown)
+	assert.False(t, *snap1.MirrorDown)
+	require.NotNil(t, snap1.MirrorCertExpiryDays)
+	assert.InDelta(t, 30.0, *snap1.MirrorCertExpiryDays, 0.01)
+
+	snap2, err := syncer.FetchNodeSnapshot(cycleCtx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Enabled: true})
+	require.NoError(t, err)
+	assert.True(t, snap2.TransitOK)
+	PopulateMirrorSnapshotMetrics(cycleCtx, st, now, &snap2)
+	assert.True(t, snap2.MirrorsUnconfigured)
+	assert.Nil(t, snap2.MirrorDown)
+	assert.Equal(t, int32(1), dnsCalls.Load(), "per-node snapshots must reuse warmed gateway DNS cache")
 }

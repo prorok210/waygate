@@ -271,29 +271,13 @@ func validateCandidateChainGraphInSnapshot(allNodes []store.Node, allChains []st
 		chainConfigs = buildValidationChainConfigs(allChains, *chain, candID)
 	}
 
-	rawModeNodeIDs := collectValidationRawModeNodeIDs(allNodes)
 	if _, err := core.CompileClusterWithOptions(reg, topology.ClusterState{
 		Nodes:  nodeConfigs,
 		Chains: chainConfigs,
-	}, core.CompileOptions{
-		RawModeNodeIDs: rawModeNodeIDs,
-	}); err != nil {
+	}, core.CompileOptions{}); err != nil {
 		return fmt.Errorf("%w: %w", store.ErrInvalidInput, err)
 	}
 	return nil
-}
-
-func collectValidationRawModeNodeIDs(nodes []store.Node) map[int64]bool {
-	var rawIDs map[int64]bool
-	for _, n := range nodes {
-		if strings.EqualFold(strings.TrimSpace(n.ConfigMode), core.ConfigModeRaw) {
-			if rawIDs == nil {
-				rawIDs = make(map[int64]bool)
-			}
-			rawIDs[n.ID] = true
-		}
-	}
-	return rawIDs
 }
 
 // BuildValidationNodeConfigs converts store nodes to graph-validation NodeConfigs.
@@ -369,12 +353,16 @@ func storeNodeToGraphNodeConfig(n store.Node) topology.NodeConfig {
 	if coreType == "" {
 		coreType = core.CoreTypeXray
 	}
+	configMode := strings.ToLower(strings.TrimSpace(n.ConfigMode))
+	if configMode == "" {
+		configMode = core.ConfigModeManaged
+	}
 	return topology.NodeConfig{
 		ID:               n.ID,
 		Name:             n.Name,
 		CoreType:         coreType,
 		CoreConfigJSON:   n.CoreConfigJSON,
-		ConfigMode:       core.ConfigModeManaged,
+		ConfigMode:       configMode,
 		PublicIPv4:       n.PublicIPv4,
 		PublicIPv6:       n.PublicIPv6,
 		PublicDomain:     n.PublicDomain,

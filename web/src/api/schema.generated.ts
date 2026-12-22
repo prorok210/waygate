@@ -2437,7 +2437,7 @@ export type components = {
              * @example config_changed
              * @enum {string}
              */
-            reason: "not_applied" | "config_changed";
+            reason: "not_applied" | "config_changed" | "observed_drift";
             /**
              * @example restart
              * @enum {string}

@@ -123,9 +123,6 @@ type CoreCapabilityResolver func(coreType string) (CoreCapabilities, bool)
 type CompileOptions struct {
 	RequireGatewayConfig bool
 	ResolveCapabilities  CoreCapabilityResolver
-	// RawModeNodeIDs optionally marks nodes whose stored config_mode is "raw"
-	// even when their template payload was left undecrypted for secret isolation.
-	RawModeNodeIDs map[int64]bool
 }
 
 func coreSupportsClientTerminationWithOpts(coreType string, opts CompileOptions) bool {
@@ -457,7 +454,7 @@ func CompileClusterWithOptions(state ClusterState, opts CompileOptions) (Compile
 	}
 
 	haProxyEdgesByNode := buildHAProxyEdges(activeChains, nodesByID)
-	if err := validateHAProxyEdges(nodesByID, haProxyEdgesByNode, opts.RawModeNodeIDs); err != nil {
+	if err := validateHAProxyEdges(nodesByID, haProxyEdgesByNode); err != nil {
 		return CompiledCluster{}, err
 	}
 	if err := validateSharedNamedInboundCoexistence(activeChains, haProxyEdgesByNode); err != nil {

@@ -2354,8 +2354,8 @@ func TestValidateCandidateChainGraphAllowsRawModeHAProxyPeerWithCustomL4Rules(t 
 	require.NoError(t, err)
 
 	// Second chain sharing :443 and identical terminating SNI on the SAME raw-mode HAProxy node:
-	// validateCandidateChainGraphInSnapshot must pass RawModeNodeIDs so raw-mode HAProxy is not
-	// falsely validated as managed HAProxy.
+	// validateCandidateChainGraphInSnapshot must pass ConfigMode="raw" honestly so raw-mode HAProxy
+	// is not falsely validated as managed HAProxy.
 	c2, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name: "svc-raw-ha-c2", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{

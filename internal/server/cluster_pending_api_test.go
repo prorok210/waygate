@@ -377,7 +377,7 @@ func TestPatchNodeFallbackGraphAllowsRawModeHAProxyPeerWithCustomL4Rules(t *test
 	}))
 
 	// Patching exit1 triggers Server.validateCandidateClusterGraph; it must preserve raw-mode HAProxy
-	// identity via RawModeNodeIDs instead of rejecting duplicate SNI on :443.
+	// ConfigMode honestly instead of rejecting duplicate SNI on :443.
 	rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(exit1.ID, 10), map[string]any{
 		"cover_tls_port": 9446,
 	}, sess)

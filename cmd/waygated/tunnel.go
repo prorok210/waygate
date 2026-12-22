@@ -382,7 +382,12 @@ func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, info tunne
 			CoreRunning:        node.CoreRunning,
 		}
 		applyTunnelPeerDetectedIP(&status, node, info.RemoteAddr)
-		_ = a.store.UpdateNodeAgentRuntimeStatus(ctx, nodeID, status)
+		autoFill := status.HasDetectedIPs &&
+			((strings.TrimSpace(node.PublicIPv4) == "" && strings.TrimSpace(status.DetectedIPv4) != "") ||
+				(strings.TrimSpace(node.PublicIPv6) == "" && strings.TrimSpace(status.DetectedIPv6) != ""))
+		if err := a.store.UpdateNodeAgentRuntimeStatus(ctx, nodeID, status); err == nil && autoFill {
+			a.invalidateSubTopologyCache()
+		}
 	} else {
 		lastSeen = node.LastSeenAt
 	}

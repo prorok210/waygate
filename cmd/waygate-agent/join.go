@@ -556,6 +556,7 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 		Logger:            slogger,
 		OnConnected: func(_ string) {
 			mirrorSrv.CloseUpstreamIdleConnections()
+			mirrorSrv.FlushCache()
 		},
 		OnDisconnected: func(_ error) {
 			mirrorSrv.CloseUpstreamIdleConnections()
