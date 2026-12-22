@@ -42,14 +42,6 @@ var (
 	_ server.ProviderResolver        = (*serverProviderResolverAdapter)(nil)
 )
 
-func buildValidationNodeConfigs(allNodes []store.Node, chainEnabled bool) []xray.NodeConfig {
-	return chains.BuildValidationNodeConfigs(allNodes, chainEnabled)
-}
-
-func buildValidationChainConfigs(allChains []store.Chain, cand store.Chain, candID int64) []xray.ChainConfig {
-	return chains.BuildValidationChainConfigs(allChains, cand, candID)
-}
-
 // telegramStatusProvider supplies strictly read-only cluster status views for Telegram commands.
 type telegramStatusProvider struct {
 	store          *store.Store

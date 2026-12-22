@@ -128,7 +128,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 	clients := make(map[int64]clustersync.AgentClient)
 	factory := &l4TestAgentFactory{clients: clients}
 	var mu sync.Mutex
-	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &mu)
+	st, box, chSvc := newTestSyncerAndAdapters(t, factory, &mu)
 
 	haNode := &store.Node{
 		Name:           "ha-edge",

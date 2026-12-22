@@ -773,8 +773,8 @@ func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loa
 			return err
 		}
 		if primed {
-			s.updateLoadedClusterNodeInPlace(loaded, updatedNode)
-			updatedItem, rerr := s.renderClusterNodeConfig(loaded, updatedNode)
+			localLoaded := s.cloneLoadedClusterWithUpdatedNode(loaded, updatedNode)
+			updatedItem, rerr := s.renderClusterNodeConfig(localLoaded, updatedNode)
 			if rerr != nil {
 				return rerr
 			}
@@ -795,30 +795,44 @@ func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loa
 	return s.reconcileHealthyTopoNodeLocked(ctx, loaded, client, item, health, matchKind, prevFullHash)
 }
 
-func (s *ClusterSyncer) updateLoadedClusterNodeInPlace(loaded *loadedCluster, updatedNode store.Node) {
+func (s *ClusterSyncer) cloneLoadedClusterWithUpdatedNode(loaded *loadedCluster, updatedNode store.Node) *loadedCluster {
 	if loaded == nil {
-		return
+		return nil
 	}
 	tlsDir := s.nodeTLSCertsDir(updatedNode.ID)
-	for i := range loaded.storeNodes {
-		if loaded.storeNodes[i].ID == updatedNode.ID {
-			loaded.storeNodes[i] = updatedNode
+	cloned := *loaded
+	cloned.storeNodes = append([]store.Node(nil), loaded.storeNodes...)
+	for i := range cloned.storeNodes {
+		if cloned.storeNodes[i].ID == updatedNode.ID {
+			cloned.storeNodes[i] = updatedNode
 			break
 		}
 	}
-	for i := range loaded.state.Nodes {
-		if loaded.state.Nodes[i].ID == updatedNode.ID {
-			loaded.state.Nodes[i].TLSCertsDir = tlsDir
+	cloned.state.Nodes = append([]xray.NodeConfig(nil), loaded.state.Nodes...)
+	tlsDirChanged := false
+	for i := range cloned.state.Nodes {
+		if cloned.state.Nodes[i].ID == updatedNode.ID {
+			if cloned.state.Nodes[i].TLSCertsDir != tlsDir {
+				tlsDirChanged = true
+			}
+			cloned.state.Nodes[i].TLSCertsDir = tlsDir
 			break
 		}
 	}
-	if nctx, ok := loaded.nodeContexts[updatedNode.ID]; ok {
-		nctx.Node.TLSCertsDir = tlsDir
-		if normalizeNodeCoreType(updatedNode.CoreType) == core.CoreTypeSingbox {
-			nctx.BuildTags = singboxBuildTagsFromNode(updatedNode)
+	cloned.nodeContexts = make(map[int64]core.NodeContext, len(loaded.nodeContexts))
+	for id, nctx := range loaded.nodeContexts {
+		if id == updatedNode.ID {
+			nctx.Node.TLSCertsDir = tlsDir
+			if normalizeNodeCoreType(updatedNode.CoreType) == core.CoreTypeSingbox {
+				nctx.BuildTags = singboxBuildTagsFromNode(updatedNode)
+			}
 		}
-		loaded.nodeContexts[updatedNode.ID] = nctx
+		cloned.nodeContexts[id] = nctx
 	}
+	if tlsDirChanged {
+		cloned.compiled = nil
+	}
+	return &cloned
 }
 
 func (s *ClusterSyncer) effectiveRegistry() *core.Registry {

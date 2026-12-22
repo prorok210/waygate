@@ -155,7 +155,7 @@ func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, a
 	return n
 }
 
-func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFactory, mu *sync.Mutex) (*store.Store, *crypto.Box, *chains.GatewayService, *chains.Service) {
+func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFactory, mu *sync.Mutex) (*store.Store, *crypto.Box, *chains.Service) {
 	t.Helper()
 	st := storetest.Open(t)
 
@@ -175,14 +175,6 @@ func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFacto
 	})
 	require.NoError(t, err)
 
-	gwSvc := &chains.GatewayService{
-		Store:           st,
-		Cipher:          box,
-		Syncer:          syncer,
-		Audit:           authMgr.Audit(),
-		DefaultProbeURL: "http://198.51.100.99/ip",
-		ReconcileMu:     mu,
-	}
 	chSvc := &chains.Service{
 		Store:           st,
 		Cipher:          box,
@@ -191,7 +183,7 @@ func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFacto
 		DefaultProbeURL: "http://198.51.100.99/ip",
 		ReconcileMu:     mu,
 	}
-	return st, box, gwSvc, chSvc
+	return st, box, chSvc
 }
 
 func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
