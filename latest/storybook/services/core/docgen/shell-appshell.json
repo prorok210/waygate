@@ -310,7 +310,7 @@
             "name": "pendingChanges",
             "required": false,
             "type": {
-              "name": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | \"config_changed\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[]; pending_count: n..."
+              "name": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | ... 1 more ... | \"observed_drift\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[];..."
             },
             "description": "",
             "defaultValue": null,
@@ -588,11 +588,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | \"config_changed\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[]; pending_count: n..."
+            "value": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | ... 1 more ... | \"observed_drift\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[];..."
           },
           "table": {
             "type": {
-              "summary": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | \"config_changed\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[]; pending_count: n..."
+              "summary": "{ disruptive_count: number; has_pending: boolean; nodes: { core_type: \"xray\" | \"haproxy\" | \"singbox\"; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: \"not_applied\" | ... 1 more ... | \"observed_drift\"; restart_mode: \"restart\" | ... 1 more ... | \"reload_graceful\"; }[];..."
             }
           }
         },

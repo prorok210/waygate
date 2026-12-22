@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/91 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">89/91 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">3/91 without API description</a><span class="filter-pill ok" aria-disabled="true">495 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">194/495 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/91 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">89/91 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">3/91 without API description</a><span class="filter-pill ok" aria-disabled="true">496 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">194/496 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -648,7 +648,7 @@
       <div class="badges">
         <label for="c-0-cluster-applychangesmodal-props" class="badge ok as-toggle">7 prop types</label>
         <label for="c-0-cluster-applychangesmodal-info" class="badge info as-toggle">1 info</label>
-        <label for="c-0-cluster-applychangesmodal-stories" class="badge ok as-toggle">7 stories · 2 incomplete</label>
+        <label for="c-0-cluster-applychangesmodal-stories" class="badge ok as-toggle">8 stories · 2 incomplete</label>
         
         
       </div>
@@ -698,7 +698,7 @@ onOpenChange: (open: boolean) =&gt; void
 
 open: boolean
 
-pending: { disruptive_count: number; has_pending: boolean; nodes: { core_type: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: &quot;not_applied&quot; | &quot;config_changed&quot;; restart_mode: &quot;restart&quot; | ... 1 more ... | &quot;reload_graceful&quot;; }[]; pending_count: n...</code></pre>
+pending: { disruptive_count: number; has_pending: boolean; nodes: { core_type: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: &quot;not_applied&quot; | ... 1 more ... | &quot;observed_drift&quot;; restart_mode: &quot;restart&quot; | ... 1 more ... | &quot;reload_graceful&quot;; }[];...</code></pre>
           </div>
         </div>
     
@@ -985,6 +985,47 @@ pending: { disruptive_count: number; has_pending: boolean; nodes: { core_type: &
 );</code></pre>
               
             </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Observed Drift</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const ObservedDrift = () =&gt; (
+  &lt;ApplyChangesModal
+    open
+    pending={{
+      has_pending: true,
+      pending_count: 2,
+      disruptive_count: 1,
+      nodes: [
+        {
+          node_id: 3,
+          node_name: &#39;exit-eu-01&#39;,
+          core_type: &#39;xray&#39;,
+          restart_mode: &#39;restart&#39;,
+          disruptive: true,
+          reason: &#39;observed_drift&#39;,
+        },
+        {
+          node_id: 1,
+          node_name: &#39;entry-ha-03&#39;,
+          core_type: &#39;haproxy&#39;,
+          restart_mode: &#39;reload_graceful&#39;,
+          disruptive: false,
+          reason: &#39;observed_drift&#39;,
+        },
+      ],
+    }}
+    applying={false}
+    applyError={null}
+    onOpenChange={() =&gt; {}}
+    onConfirmApply={() =&gt; {}}
+  /&gt;
+);</code></pre>
+              
+            </div>
         </div>
     
     
@@ -1073,7 +1114,7 @@ onToast?: (input: ToastInput) =&gt; void
 
 onTogglePauseSSE?: () =&gt; void
 
-pendingChanges?: { disruptive_count: number; has_pending: boolean; nodes: { core_type: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: &quot;not_applied&quot; | &quot;config_changed&quot;; restart_mode: &quot;restart&quot; | ... 1 more ... | &quot;reload_graceful&quot;; }[]; pending_count: n...
+pendingChanges?: { disruptive_count: number; has_pending: boolean; nodes: { core_type: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: &quot;not_applied&quot; | ... 1 more ... | &quot;observed_drift&quot;; restart_mode: &quot;restart&quot; | ... 1 more ... | &quot;reload_graceful&quot;; }[];...
 
 ssePaused?: boolean
 
@@ -15622,7 +15663,7 @@ className?: string
 
 onOpenModal: () =&gt; void
 
-pending: { disruptive_count: number; has_pending: boolean; nodes: { core_type: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: &quot;not_applied&quot; | &quot;config_changed&quot;; restart_mode: &quot;restart&quot; | ... 1 more ... | &quot;reload_graceful&quot;; }[]; pending_count: n...</code></pre>
+pending: { disruptive_count: number; has_pending: boolean; nodes: { core_type: &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;; disruptive: boolean; last_error?: string | undefined; node_id: number; node_name: string; reason: &quot;not_applied&quot; | ... 1 more ... | &quot;observed_drift&quot;; restart_mode: &quot;restart&quot; | ... 1 more ... | &quot;reload_graceful&quot;; }[];...</code></pre>
           </div>
         </div>
     
