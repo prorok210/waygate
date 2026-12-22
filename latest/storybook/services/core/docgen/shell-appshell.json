@@ -14,7 +14,7 @@
             "name": "admin",
             "required": true,
             "type": {
-              "name": "{ id: number; totp_enabled: boolean; username: string; } | null"
+              "name": "{ id: number; role: \"owner\" | \"operator\" | \"viewer\"; totp_enabled: boolean; username: string; } | null"
             },
             "description": "",
             "defaultValue": null,
@@ -372,11 +372,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ id: number; totp_enabled: boolean; username: string; } | null"
+            "value": "{ id: number; role: \"owner\" | \"operator\" | \"viewer\"; totp_enabled: boolean; username: string; } | null"
           },
           "table": {
             "type": {
-              "summary": "{ id: number; totp_enabled: boolean; username: string; } | null"
+              "summary": "{ id: number; role: \"owner\" | \"operator\" | \"viewer\"; totp_enabled: boolean; username: string; } | null"
             }
           }
         },

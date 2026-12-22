@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/88 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">86/88 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/88 without API description</a><span class="filter-pill ok" aria-disabled="true">484 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">192/484 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/88 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">86/88 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">2/88 without API description</a><span class="filter-pill ok" aria-disabled="true">485 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">192/485 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -1005,7 +1005,7 @@ pending: { disruptive_count: number; has_pending: boolean; nodes: { core_type: &
       <div class="badges">
         <label for="c-1-shell-appshell-props" class="badge ok as-toggle">17 prop types</label>
         <label for="c-1-shell-appshell-info" class="badge info as-toggle">1 info</label>
-        <label for="c-1-shell-appshell-stories" class="badge ok as-toggle">5 stories</label>
+        <label for="c-1-shell-appshell-stories" class="badge ok as-toggle">6 stories</label>
         
         
       </div>
@@ -1045,7 +1045,7 @@ pending: { disruptive_count: number; has_pending: boolean; nodes: { core_type: &
             <pre><code>Props:</code></pre>
             <pre><code>activeMutes?: { created_at: string; created_by: string; id: number; mode: &quot;duration&quot; | &quot;until_resolved&quot;; muted_until: string | null; node_id: number | null; node_name: string; reason: string; rule_id: number | null; rule_name: string; }[]
 
-admin: { id: number; totp_enabled: boolean; username: string; } | null
+admin: { id: number; role: &quot;owner&quot; | &quot;operator&quot; | &quot;viewer&quot;; totp_enabled: boolean; username: string; } | null
 
 children: ReactNode
 
@@ -1226,6 +1226,41 @@ import { MOCK_ALERT_EVENTS, MOCK_ALERT_MUTES } from '@/app/mocks/fixturesOps';</
               <pre><code>const RussianLocale = () =&gt; (
   &lt;AppShell
     admin={MOCK_ME.admin}
+    sseState=&quot;live&quot;
+    ssePaused={false}
+    onTogglePauseSSE={fn()}
+    onReconnectSSE={fn()}
+    firingAlerts={MOCK_ALERT_EVENTS.filter((e) =&gt; e.state === &#39;firing&#39;)}
+    activeMutes={MOCK_ALERT_MUTES}
+    onSignOut={fn()}
+    liveSync={false}
+  &gt;
+    &lt;div className=&quot;flex flex-col gap-3&quot;&gt;
+      &lt;h1 className=&quot;type-display text-fg&quot;&gt;Overview&lt;/h1&gt;
+      &lt;p className=&quot;type-body text-fg-secondary&quot;&gt;
+        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert
+        indicators.
+      &lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/AppShell&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Viewer Read Only</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const ViewerReadOnly = () =&gt; (
+  &lt;AppShell
+    admin={{
+      id: 3,
+      username: &#39;audit-viewer&#39;,
+      role: &#39;viewer&#39;,
+      totp_enabled: false,
+    }}
     sseState=&quot;live&quot;
     ssePaused={false}
     onTogglePauseSSE={fn()}
