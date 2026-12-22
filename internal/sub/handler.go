@@ -711,7 +711,7 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, format, ok := h.validateSubscriptionRequest(w, r, runtimeCfg.routePrefix)
+	token, format, compat, ok := h.validateSubscriptionRequest(w, r, runtimeCfg.routePrefix)
 	if !ok {
 		return
 	}
@@ -735,7 +735,7 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.serveActiveProfile(w, r, &profileCopy, format, now)
+	h.serveActiveProfile(w, r, &profileCopy, format, compat, now)
 }
 
 func serveHealthz(w http.ResponseWriter, r *http.Request) {
@@ -765,37 +765,38 @@ func (h *subHandler) allowRequest(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func (h *subHandler) validateSubscriptionRequest(w http.ResponseWriter, r *http.Request, routePrefix string) (string, Format, bool) {
+func (h *subHandler) validateSubscriptionRequest(w http.ResponseWriter, r *http.Request, routePrefix string) (string, Format, string, bool) {
 	path := r.URL.Path
 	if !strings.HasPrefix(path, routePrefix) {
 		writePlainError(w, r, http.StatusNotFound, "not found\n")
-		return "", "", false
+		return "", "", "", false
 	}
 
 	token := path[len(routePrefix):]
 	if token == "" || strings.Contains(token, "/") {
 		writePlainError(w, r, http.StatusNotFound, "not found\n")
-		return "", "", false
+		return "", "", "", false
 	}
 	if !isReadMethod(r.Method) {
 		writeMethodNotAllowed(w, r)
-		return "", "", false
+		return "", "", "", false
 	}
 	if !ValidateSubToken(token) {
 		writePlainError(w, r, http.StatusNotFound, "not found\n")
-		return "", "", false
+		return "", "", "", false
 	}
 
 	format, err := ResolveFormat(r)
 	if err != nil {
 		writePlainError(w, r, http.StatusBadRequest, "invalid format\n")
-		return "", "", false
+		return "", "", "", false
 	}
-	if _, err := subutil.ResolveSingBoxCompat(r); err != nil {
+	compat, err := subutil.ResolveSingBoxCompat(r)
+	if err != nil {
 		writePlainError(w, r, http.StatusBadRequest, "invalid singbox_compat\n")
-		return "", "", false
+		return "", "", "", false
 	}
-	return token, format, true
+	return token, format, compat, true
 }
 
 func (h *subHandler) lookupProfile(w http.ResponseWriter, r *http.Request, token string, format Format) (*Profile, bool) {
@@ -847,8 +848,8 @@ func (h *subHandler) serveInactiveProfile(w http.ResponseWriter, r *http.Request
 	writeBytesResponse(w, r, http.StatusForbidden, "text/plain; charset=utf-8", []byte("subscription unavailable\n"))
 }
 
-func (h *subHandler) serveActiveProfile(w http.ResponseWriter, r *http.Request, profile *Profile, format Format, now time.Time) {
-	body, contentType, formatWarning, csp, ok := h.renderActiveFormat(w, r, profile, format, now)
+func (h *subHandler) serveActiveProfile(w http.ResponseWriter, r *http.Request, profile *Profile, format Format, compat string, now time.Time) {
+	body, contentType, formatWarning, csp, ok := h.renderActiveFormat(w, r, profile, format, compat, now)
 	if !ok {
 		return
 	}
@@ -867,6 +868,7 @@ func (h *subHandler) renderActiveFormat(
 	r *http.Request,
 	profile *Profile,
 	format Format,
+	compat string,
 	now time.Time,
 ) (body []byte, contentType, formatWarning, csp string, ok bool) {
 	switch format {
@@ -879,7 +881,7 @@ func (h *subHandler) renderActiveFormat(
 		return []byte(out), "text/plain; charset=utf-8", "", "", true
 
 	case FormatSingBox:
-		return h.renderActiveSingBox(w, r, profile, now)
+		return h.renderActiveSingBox(w, r, profile, compat, now)
 
 	case FormatClash:
 		out, err := RenderClashAt(profile, now)
@@ -927,13 +929,9 @@ func (h *subHandler) renderActiveSingBox(
 	w http.ResponseWriter,
 	r *http.Request,
 	profile *Profile,
+	compat string,
 	now time.Time,
 ) (body []byte, contentType, formatWarning, csp string, ok bool) {
-	compat, err := subutil.ResolveSingBoxCompat(r)
-	if err != nil {
-		writePlainError(w, r, http.StatusBadRequest, "invalid singbox_compat\n")
-		return nil, "", "", "", false
-	}
 	hasXHTTP := HasXHTTPEndpoints(profile)
 	renderTarget := profile
 	if hasXHTTP {

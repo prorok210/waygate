@@ -126,6 +126,49 @@ func TestMultiprotocolURIAndBase64(t *testing.T) {
 	assert.True(t, strings.HasPrefix(lines[3], "vless://"+p.VLESSUUID+"@203.0.113.20:443?"))
 }
 
+func TestAnyTLSOmitsUnsetOptionalParams(t *testing.T) {
+	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	p := &Profile{
+		Username:  "alice",
+		VLESSUUID: "11111111-1111-4111-8111-111111111111",
+		Status:    StatusActive,
+		Endpoints: []Endpoint{
+			{
+				Protocol: ProtocolAnyTLS,
+				Label:    "AnyTLS Minimal",
+				Host:     "2001:db8::12",
+				Port:     10443,
+				SNI:      "any.example.com",
+				Security: SecurityTLS,
+				Password: "anytls-user-secret",
+			},
+		},
+	}
+	encoded, err := RenderVLESSAt(p, now)
+	require.NoError(t, err)
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+	require.NoError(t, err)
+	u, err := url.Parse(strings.TrimSpace(string(raw)))
+	require.NoError(t, err)
+	assert.False(t, u.Query().Has("idle_session_check_interval"))
+	assert.False(t, u.Query().Has("idle_session_timeout"))
+	assert.False(t, u.Query().Has("min_idle_session"))
+
+	directURI := buildAnyTLSURI("fallback-secret", normalizedEndpoint{
+		protocol: ProtocolAnyTLS,
+		label:    "AnyTLS Empty FP",
+		host:     "198.51.100.22",
+		port:     443,
+		sni:      "any.example.com",
+	})
+	directURL, err := url.Parse(directURI)
+	require.NoError(t, err)
+	assert.False(t, directURL.Query().Has("fp"))
+	assert.False(t, directURL.Query().Has("idle_session_check_interval"))
+	assert.False(t, directURL.Query().Has("idle_session_timeout"))
+	assert.False(t, directURL.Query().Has("min_idle_session"))
+}
+
 func TestMultiprotocolSingBoxRender(t *testing.T) {
 	p := multiprotocolTestProfile()
 	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)

@@ -128,4 +128,16 @@ func TestStrictSingBoxFiltersMixedXHTTPAndVisionProfile(t *testing.T) {
 	decoded, err := base64.StdEncoding.DecodeString(recFallback.Body.String())
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(string(decoded), "vless://"))
+
+	// Real HiddifyNext UA advertising "sing-box" routes to Clash YAML and keeps both Vision and XHTTP.
+	reqHiddify := httptest.NewRequest(http.MethodGet, "/s/"+mixed.SubToken, nil)
+	reqHiddify.Header.Set("User-Agent", "HiddifyNext/2.1.1 (windows) like ClashMeta v2ray sing-box")
+	recHiddify := httptest.NewRecorder()
+	hDefault.ServeHTTP(recHiddify, reqHiddify)
+	require.Equal(t, http.StatusOK, recHiddify.Code)
+	assert.Equal(t, "application/yaml; charset=utf-8", recHiddify.Header().Get("Content-Type"))
+	assert.Empty(t, recHiddify.Header().Get(HeaderFormatWarning))
+	assert.Contains(t, recHiddify.Body.String(), "proxies:")
+	assert.Contains(t, recHiddify.Body.String(), "de-xhttp")
+	assert.Contains(t, recHiddify.Body.String(), "de-vision")
 }

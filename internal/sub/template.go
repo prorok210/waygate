@@ -249,17 +249,23 @@ func validateSingBoxTemplateGroup(gm map[string]any, seenTags map[string]struct{
 		return false, fmt.Errorf("%w: template outbound type %q is not allowed", ErrInvalidClientTemplate, obType)
 	}
 	tag, _ := gm["tag"].(string)
-	if tag == "" {
+	if strings.TrimSpace(tag) == "" {
 		return false, fmt.Errorf("%w: template outbound missing tag", ErrInvalidClientTemplate)
 	}
-	if tag == singBoxDirectTag || tag == singBoxReservedBlockTag {
+	if tag == singBoxDirectTag || tag == singBoxReservedBlockTag || tag == singBoxDNSOutTag {
 		return false, fmt.Errorf("%w: template outbound cannot use reserved tag %q", ErrInvalidClientTemplate, tag)
 	}
 	if _, dup := seenTags[tag]; dup {
 		return false, fmt.Errorf("%w: duplicate template outbound tag %q", ErrInvalidClientTemplate, tag)
 	}
 	seenTags[tag] = struct{}{}
+	if def, ok := gm["default"].(string); ok && def == proxyListSentinel {
+		return false, fmt.Errorf("%w: template group %q default cannot be %q", ErrInvalidClientTemplate, tag, proxyListSentinel)
+	}
+	return validateSingBoxTemplateGroupMembers(tag, gm)
+}
 
+func validateSingBoxTemplateGroupMembers(tag string, gm map[string]any) (bool, error) {
 	rawMembers, hasMembers := gm["outbounds"]
 	if !hasMembers || rawMembers == nil {
 		return false, fmt.Errorf("%w: template group %q missing outbounds array", ErrInvalidClientTemplate, tag)
@@ -444,6 +450,10 @@ func yamlMapNodeToMap(n *yaml.Node, depth int, nodeCount *int) (map[string]any, 
 	}
 	out := make(map[string]any, len(n.Content)/2)
 	for i := 0; i < len(n.Content); i += 2 {
+		*nodeCount++
+		if *nodeCount > maxTemplateYAMLNodes {
+			return nil, fmt.Errorf("max YAML node count exceeded")
+		}
 		keyNode := n.Content[i]
 		valNode := n.Content[i+1]
 		if keyNode.Anchor != "" || keyNode.Kind == yaml.AliasNode {

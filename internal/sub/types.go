@@ -597,10 +597,13 @@ func filterXrayEndpoints(eps []normalizedEndpoint) []normalizedEndpoint {
 	return out
 }
 
-func filterSingBoxEndpoints(eps []normalizedEndpoint) []normalizedEndpoint {
+func filterSingBoxEndpoints(eps []normalizedEndpoint, legacy bool) []normalizedEndpoint {
 	out := make([]normalizedEndpoint, 0, len(eps))
 	for _, ep := range eps {
 		if ep.protocol == ProtocolVLESS && ep.transport == TransportXHTTP {
+			continue
+		}
+		if legacy && ep.protocol == ProtocolAnyTLS {
 			continue
 		}
 		out = append(out, ep)

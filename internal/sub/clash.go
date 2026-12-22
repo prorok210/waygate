@@ -2,7 +2,6 @@ package sub
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -115,14 +114,24 @@ func defaultClashBaseMap() map[string]any {
 	}
 }
 
+func appendClashConfigMap(root *yaml.Node, m map[string]any) error {
+	for _, k := range sortedMapKeys(m) {
+		valNode, err := anyToYAMLNode(m[k], false)
+		if err != nil {
+			return err
+		}
+		if err := appendYAMLKeyNode(root, k, valNode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func buildClashBaseDocument(vlessUUID string, eps []normalizedEndpoint, names []string) (*yaml.Node, error) {
 	root := yamlMapNode()
-	appendYAMLKV(root, "mixed-port", yamlIntNode(7890))
-	appendYAMLKV(root, "allow-lan", yamlBoolNode(false))
-	appendYAMLKV(root, "ipv6", yamlBoolNode(true))
-	appendYAMLKV(root, "mode", yamlStrNode("rule"))
-	appendYAMLKV(root, "log-level", yamlStrNode("warning"))
-	appendYAMLKV(root, "dns", buildClashDefaultDNSNode())
+	if err := appendClashConfigMap(root, defaultClashBaseMap()); err != nil {
+		return nil, err
+	}
 
 	proxiesNode, err := buildClashProxiesNode(vlessUUID, eps, names)
 	if err != nil {
@@ -132,44 +141,6 @@ func buildClashBaseDocument(vlessUUID string, eps []normalizedEndpoint, names []
 	appendYAMLKV(root, "proxy-groups", buildClashProxyGroupsNode(names))
 	appendYAMLKV(root, "rules", buildClashRulesNode())
 	return root, nil
-}
-
-func buildClashDefaultDNSNode() *yaml.Node {
-	dns := yamlMapNode()
-	appendYAMLKV(dns, "enable", yamlBoolNode(true))
-	appendYAMLKV(dns, "ipv6", yamlBoolNode(true))
-	appendYAMLKV(dns, "enhanced-mode", yamlStrNode("fake-ip"))
-	appendYAMLKV(dns, "fake-ip-range", yamlStrNode("198.18.0.1/16"))
-	appendYAMLKV(dns, "fake-ip-filter", yamlStrSeqNode(
-		"*.lan",
-		"*.local",
-		"+.local",
-		"time.*.com",
-		"ntp.*.com",
-		"+.stun.*.*",
-		"+.stun.*.*.*",
-	))
-	appendYAMLKV(dns, "default-nameserver", yamlStrSeqNode(
-		"9.9.9.9",
-		"1.1.1.1",
-		"8.8.8.8",
-	))
-	appendYAMLKV(dns, "proxy-server-nameserver", yamlStrSeqNode(
-		"system",
-		"https://dns.quad9.net/dns-query",
-		"9.9.9.9",
-		"https://1.1.1.1/dns-query",
-		"https://8.8.8.8/dns-query",
-	))
-	appendYAMLKV(dns, "nameserver", yamlStrSeqNode(
-		"https://1.1.1.1/dns-query",
-		"https://8.8.8.8/dns-query",
-		"https://dns.quad9.net/dns-query",
-		"tls://9.9.9.9",
-		"9.9.9.9",
-		"system",
-	))
-	return dns
 }
 
 func buildClashTemplateDocument(tplMap map[string]any, vlessUUID string, eps []normalizedEndpoint, names []string) (*yaml.Node, error) {
@@ -182,14 +153,8 @@ func buildClashTemplateDocument(tplMap map[string]any, vlessUUID string, eps []n
 	}
 	merged := deepMergeMaps(defaultClashBaseMap(), override)
 	root := yamlMapNode()
-	for _, k := range sortedMapKeys(merged) {
-		valNode, err := anyToYAMLNode(merged[k], false)
-		if err != nil {
-			return nil, err
-		}
-		if err := appendYAMLKeyNode(root, k, valNode); err != nil {
-			return nil, err
-		}
+	if err := appendClashConfigMap(root, merged); err != nil {
+		return nil, err
 	}
 
 	proxiesNode, err := buildClashProxiesNode(vlessUUID, eps, names)
@@ -727,8 +692,6 @@ func anyToYAMLNode(val any, nameFirst bool) (*yaml.Node, error) {
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatUint(v, 10)}, nil
 	case float64:
 		return yamlFloatNode(v)
-	case json.Number:
-		return yamlJSONNumberNode(v)
 	case string:
 		return yamlStrNode(v), nil
 	case []string:
@@ -751,17 +714,6 @@ func yamlFloatNode(v float64) (*yaml.Node, error) {
 		return nil, err
 	}
 	return &n, nil
-}
-
-func yamlJSONNumberNode(v json.Number) (*yaml.Node, error) {
-	if i, err := v.Int64(); err == nil {
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(i, 10)}, nil
-	}
-	f, err := v.Float64()
-	if err != nil {
-		return nil, fmt.Errorf("invalid number %q: %w", v.String(), err)
-	}
-	return yamlFloatNode(f)
 }
 
 func sliceAnyToYAMLNode(items []any, nameFirst bool) (*yaml.Node, error) {

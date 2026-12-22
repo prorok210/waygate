@@ -30,8 +30,10 @@ const (
 
 	// SingBoxCompatModern selects the sing-box 1.12+ typed DNS and route action schema.
 	SingBoxCompatModern = "1.12"
-	// SingBoxCompatLegacy selects the sing-box 1.10/1.11 address-based DNS and legacy route schema.
+	// SingBoxCompatLegacy selects the sing-box 1.11 address-based DNS and legacy route schema.
 	SingBoxCompatLegacy = "1.11"
+	// SingBoxCompatLegacy110 selects the sing-box 1.10 legacy schema (omits Hysteria2 server_ports).
+	SingBoxCompatLegacy110 = "1.10"
 )
 
 // ErrInvalidFormat indicates an unsupported, malformed, or repeated ?format= query value.
@@ -46,7 +48,9 @@ func ParseSingBoxCompat(raw string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "auto":
 		return "", nil
-	case "1.10", "1.11", "legacy":
+	case "1.10":
+		return SingBoxCompatLegacy110, nil
+	case "1.11", "legacy":
 		return SingBoxCompatLegacy, nil
 	case "1.12", "1.12+", "modern":
 		return SingBoxCompatModern, nil
@@ -87,14 +91,18 @@ func ResolveSingBoxCompat(r *http.Request) (string, error) {
 
 // DetectSingBoxCompat selects the sing-box schema version from User-Agent.
 // Official clients reporting versions prior to 1.12 (e.g. SFA/1.10, SFI/1.11,
-// SFM/1.11, SFT/1.10, sing-box/1.11) receive SingBoxCompatLegacy; 1.12+ or
-// unrecognized User-Agents default to SingBoxCompatModern.
+// SFM/1.11, SFT/1.10, sing-box/1.11) receive SingBoxCompatLegacy110 (<= 1.10) or
+// SingBoxCompatLegacy (1.11); 1.12+ or unrecognized User-Agents default to
+// SingBoxCompatModern.
 func DetectSingBoxCompat(userAgent string) string {
 	major, minor, ok := parseSingBoxVersion(strings.ToLower(userAgent))
 	if !ok {
 		return SingBoxCompatModern
 	}
-	if major < 1 || (major == 1 && minor < 12) {
+	if major < 1 || (major == 1 && minor <= 10) {
+		return SingBoxCompatLegacy110
+	}
+	if major == 1 && minor < 12 {
 		return SingBoxCompatLegacy
 	}
 	return SingBoxCompatModern
@@ -131,6 +139,9 @@ func findVersionAfterMarker(s, marker string) (major, minor int, ok bool) {
 
 func parseMajorMinorPrefix(s string) (major, minor int, ok bool) {
 	s = strings.TrimLeft(s, " \t")
+	if len(s) > 0 && (s[0] == 'v' || s[0] == 'V') {
+		s = s[1:]
+	}
 	majEnd := leadingDigitsLen(s)
 	if majEnd == 0 || majEnd >= len(s) || s[majEnd] != '.' {
 		return 0, 0, false
@@ -210,6 +221,9 @@ func ResolveFormatWithExplicit(r *http.Request) (Format, bool, error) {
 func DetectFormat(userAgent, accept string) Format {
 	uaLower := strings.ToLower(userAgent)
 
+	if strings.Contains(uaLower, "hiddify") {
+		return FormatClash
+	}
 	if isSingBoxUA(uaLower) {
 		return FormatSingBox
 	}
@@ -254,7 +268,6 @@ func isVPNClientUA(uaLower string) bool {
 		"v2rayn",
 		"v2raytun",
 		"v2ray",
-		"hiddify",
 		"streisand",
 		"shadowrocket",
 		"v2box",

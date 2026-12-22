@@ -64,6 +64,7 @@ const (
 	singBoxURLTestTag       = "Auto"
 	singBoxDirectTag        = "direct"
 	singBoxReservedBlockTag = "block"
+	singBoxDNSOutTag        = "dns-out"
 	singBoxDNSRemoteTag     = "remote"
 	singBoxDNSLocalTag      = "local"
 	singBoxProbeURL         = "https://www.gstatic.com/generate_204"
@@ -94,7 +95,8 @@ func RenderSingBoxWithOptions(p *Profile, now time.Time, opts RenderOptions) ([]
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidProfile, err)
 	}
-	legacy := compat == subutil.SingBoxCompatLegacy
+	legacy110 := compat == subutil.SingBoxCompatLegacy110
+	legacy := compat == subutil.SingBoxCompatLegacy || legacy110
 
 	var tplMap map[string]any
 	if effOpts.SingboxTemplate != "" {
@@ -107,10 +109,10 @@ func RenderSingBoxWithOptions(p *Profile, now time.Time, opts RenderOptions) ([]
 		}
 	}
 
-	compatEps := filterSingBoxEndpoints(eps)
+	compatEps := filterSingBoxEndpoints(eps, legacy)
 	reserved := buildSingBoxReservedTags(tplMap)
 	tags := deduplicateTags(compatEps, reserved)
-	epOutbounds := buildSingBoxEndpointOutbounds(p.VLESSUUID, compatEps, tags)
+	epOutbounds := buildSingBoxEndpointOutbounds(p.VLESSUUID, compatEps, tags, legacy110)
 	outbounds := buildSingBoxOutbounds(epOutbounds, tags, legacy)
 	cfg := buildSingBoxConfig(outbounds, legacy)
 
@@ -150,6 +152,7 @@ func buildSingBoxReservedTags(tplMap map[string]any) map[string]struct{} {
 		singBoxURLTestTag:       {},
 		singBoxDirectTag:        {},
 		singBoxReservedBlockTag: {},
+		singBoxDNSOutTag:        {},
 	}
 	if tplMap == nil {
 		return reserved
@@ -229,36 +232,50 @@ func mergeSingBoxTemplateOutbounds(
 	_, hasCustomURLTest := customTags[singBoxURLTestTag]
 	needDefaultSelector := !hasCustomSelector && hasTag(referenced, singBoxSelectorTag)
 	if needDefaultSelector {
-		out = append(out, buildDefaultSingBoxSelector(tags, hasCustomURLTest))
+		out = append(out, buildDefaultSingBoxSelector(tags))
 	}
-	if !hasCustomURLTest && len(tags) > 0 && (needDefaultSelector || hasTag(referenced, singBoxURLTestTag)) {
-		out = append(out, buildDefaultSingBoxURLTest(tags))
+	needDefaultURLTest := !hasCustomURLTest && ((needDefaultSelector && len(tags) > 0) || hasTag(referenced, singBoxURLTestTag))
+	if needDefaultURLTest {
+		urlTestTags := tags
+		if len(urlTestTags) == 0 {
+			urlTestTags = []string{singBoxDirectTag}
+		}
+		out = append(out, buildDefaultSingBoxURLTest(urlTestTags))
 	}
 
 	out = append(out, epOutbounds...)
 	out = append(out, singBoxMap{"type": "direct", "tag": singBoxDirectTag})
 	if legacy {
 		out = append(out, singBoxMap{"type": "block", "tag": singBoxReservedBlockTag})
+		out = append(out, singBoxMap{"type": "dns", "tag": singBoxDNSOutTag})
 	}
 	return out
 }
 
 func expandSingBoxGroupOutbound(gm map[string]any, tags []string) singBoxMap {
 	cp := make(singBoxMap, len(gm))
+	fellBackToDirect := false
 	for k, v := range gm {
 		if k == "outbounds" {
-			cp[k] = expandSingBoxProxySentinel(v, tags)
+			expanded, fallback := expandSingBoxProxySentinel(v, tags)
+			cp[k] = expanded
+			fellBackToDirect = fallback
 			continue
 		}
 		cp[k] = v
 	}
+	if fellBackToDirect && gm["type"] == "selector" {
+		if def, ok := cp["default"].(string); ok && def != "" && def != singBoxDirectTag {
+			cp["default"] = singBoxDirectTag
+		}
+	}
 	return cp
 }
 
-func expandSingBoxProxySentinel(raw any, tags []string) any {
+func expandSingBoxProxySentinel(raw any, tags []string) (any, bool) {
 	list, ok := raw.([]any)
 	if !ok {
-		return raw
+		return raw, false
 	}
 	out := make([]string, 0, len(list)+len(tags))
 	for _, item := range list {
@@ -272,7 +289,10 @@ func expandSingBoxProxySentinel(raw any, tags []string) any {
 		}
 		out = append(out, s)
 	}
-	return out
+	if len(out) == 0 {
+		return []string{singBoxDirectTag}, true
+	}
+	return out, false
 }
 
 func collectReferencedOutboundTags(merged map[string]any, customGroups []singBoxMap) map[string]struct{} {
@@ -289,13 +309,18 @@ func collectRouteReferencedTags(refs map[string]struct{}, rawRoute any) {
 		return
 	}
 	addStringTag(refs, route["final"])
-	rules, ok := route["rules"].([]any)
-	if !ok {
-		return
+	if rules, ok := route["rules"].([]any); ok {
+		for _, item := range rules {
+			if rm, ok := item.(map[string]any); ok {
+				addStringTag(refs, rm["outbound"])
+			}
+		}
 	}
-	for _, item := range rules {
-		if rm, ok := item.(map[string]any); ok {
-			addStringTag(refs, rm["outbound"])
+	if ruleSets, ok := route["rule_set"].([]any); ok {
+		for _, item := range ruleSets {
+			if rsm, ok := item.(map[string]any); ok {
+				addStringTag(refs, rsm["download_detour"])
+			}
 		}
 	}
 }
@@ -305,13 +330,32 @@ func collectDNSReferencedTags(refs map[string]struct{}, rawDNS any) {
 	if !ok {
 		return
 	}
-	servers, ok := dns["servers"].([]any)
-	if !ok {
+	if servers, ok := dns["servers"].([]any); ok {
+		for _, item := range servers {
+			if sm, ok := item.(map[string]any); ok {
+				addStringTag(refs, sm["detour"])
+			}
+		}
+	}
+	if rules, ok := dns["rules"].([]any); ok {
+		for _, item := range rules {
+			if rm, ok := item.(map[string]any); ok {
+				addStringOrSliceTags(refs, rm["outbound"])
+			}
+		}
+	}
+}
+
+func addStringOrSliceTags(dst map[string]struct{}, v any) {
+	if s, ok := v.(string); ok {
+		if s != "" {
+			dst[s] = struct{}{}
+		}
 		return
 	}
-	for _, item := range servers {
-		if sm, ok := item.(map[string]any); ok {
-			addStringTag(refs, sm["detour"])
+	if list, ok := v.([]any); ok {
+		for _, item := range list {
+			addStringTag(dst, item)
 		}
 	}
 }
@@ -342,19 +386,19 @@ func hasTag(set map[string]struct{}, tag string) bool {
 	return ok
 }
 
-func buildSingBoxEndpointOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []string) []singBoxMap {
+func buildSingBoxEndpointOutbounds(vlessUUID string, eps []normalizedEndpoint, tags []string, legacy110 bool) []singBoxMap {
 	out := make([]singBoxMap, 0, len(eps))
 	for i, ep := range eps {
 		uuid := ep.clientUUID
 		if uuid == "" {
 			uuid = vlessUUID
 		}
-		out = append(out, buildSingBoxEndpointOutbound(tags[i], uuid, ep))
+		out = append(out, buildSingBoxEndpointOutbound(tags[i], uuid, ep, legacy110))
 	}
 	return out
 }
 
-func buildDefaultSingBoxSelector(tags []string, skipURLTest bool) singBoxMap {
+func buildDefaultSingBoxSelector(tags []string) singBoxMap {
 	if len(tags) == 0 {
 		return singBoxMap{
 			"type":      "selector",
@@ -364,18 +408,14 @@ func buildDefaultSingBoxSelector(tags []string, skipURLTest bool) singBoxMap {
 		}
 	}
 	selectorOutbounds := make([]string, 0, len(tags)+2)
-	defaultTarget := tags[0]
-	if !skipURLTest {
-		selectorOutbounds = append(selectorOutbounds, singBoxURLTestTag)
-		defaultTarget = singBoxURLTestTag
-	}
+	selectorOutbounds = append(selectorOutbounds, singBoxURLTestTag)
 	selectorOutbounds = append(selectorOutbounds, tags...)
 	selectorOutbounds = append(selectorOutbounds, singBoxDirectTag)
 	return singBoxMap{
 		"type":      "selector",
 		"tag":       singBoxSelectorTag,
 		"outbounds": selectorOutbounds,
-		"default":   defaultTarget,
+		"default":   singBoxURLTestTag,
 	}
 }
 
@@ -395,10 +435,10 @@ func buildDefaultSingBoxURLTest(tags []string) singBoxMap {
 func buildSingBoxOutbounds(epOutbounds []singBoxMap, tags []string, legacy bool) []singBoxMap {
 	capHint := len(epOutbounds) + 3
 	if legacy {
-		capHint++
+		capHint += 2
 	}
 	outbounds := make([]singBoxMap, 0, capHint)
-	outbounds = append(outbounds, buildDefaultSingBoxSelector(tags, false))
+	outbounds = append(outbounds, buildDefaultSingBoxSelector(tags))
 	if len(tags) > 0 {
 		outbounds = append(outbounds, buildDefaultSingBoxURLTest(tags))
 		outbounds = append(outbounds, epOutbounds...)
@@ -412,14 +452,18 @@ func buildSingBoxOutbounds(epOutbounds []singBoxMap, tags []string, legacy bool)
 			"type": "block",
 			"tag":  singBoxReservedBlockTag,
 		})
+		outbounds = append(outbounds, singBoxMap{
+			"type": "dns",
+			"tag":  singBoxDNSOutTag,
+		})
 	}
 	return outbounds
 }
 
-func buildSingBoxEndpointOutbound(tag, vlessUUID string, ep normalizedEndpoint) singBoxMap {
+func buildSingBoxEndpointOutbound(tag, vlessUUID string, ep normalizedEndpoint, legacy110 bool) singBoxMap {
 	switch ep.protocol {
 	case ProtocolHysteria2:
-		return buildSingBoxHysteria2Outbound(tag, vlessUUID, ep)
+		return buildSingBoxHysteria2Outbound(tag, vlessUUID, ep, legacy110)
 	case ProtocolTUIC:
 		return buildSingBoxTUICOutbound(tag, vlessUUID, ep)
 	case ProtocolAnyTLS:
@@ -429,7 +473,7 @@ func buildSingBoxEndpointOutbound(tag, vlessUUID string, ep normalizedEndpoint) 
 	}
 }
 
-func buildSingBoxHysteria2Outbound(tag, fallbackSecret string, ep normalizedEndpoint) singBoxMap {
+func buildSingBoxHysteria2Outbound(tag, fallbackSecret string, ep normalizedEndpoint, legacy110 bool) singBoxMap {
 	secret := ep.password
 	if secret == "" {
 		secret = fallbackSecret
@@ -440,7 +484,7 @@ func buildSingBoxHysteria2Outbound(tag, fallbackSecret string, ep normalizedEndp
 		"server":   ep.host,
 		"password": secret,
 	}
-	if ep.portHopping != "" {
+	if ep.portHopping != "" && !legacy110 {
 		ob["server_ports"] = []string{strings.ReplaceAll(ep.portHopping, "-", ":")}
 	} else {
 		ob["server_port"] = ep.port
@@ -590,27 +634,30 @@ func buildSingBoxTLS(ep normalizedEndpoint) singBoxMap {
 func buildSingBoxConfig(outbounds []singBoxMap, legacy bool) singBoxConfig {
 	dns := buildSingBoxDNS(legacy)
 	route := buildSingBoxRoute(legacy)
+	tunIn := singBoxMap{
+		"type":         "tun",
+		"tag":          "tun-in",
+		"address":      []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"},
+		"auto_route":   true,
+		"strict_route": true,
+	}
+	mixedIn := singBoxMap{
+		"type":        "mixed",
+		"tag":         "mixed-in",
+		"listen":      "127.0.0.1",
+		"listen_port": 2080,
+	}
+	if legacy {
+		tunIn["sniff"] = true
+		mixedIn["sniff"] = true
+	}
 	return singBoxConfig{
 		Log: singBoxLog{
 			Level:     "warn",
 			Timestamp: true,
 		},
-		DNS: dns,
-		Inbounds: []singBoxMap{
-			{
-				"type":         "tun",
-				"tag":          "tun-in",
-				"address":      []string{"172.19.0.1/30", "fdfe:dcba:9876::1/126"},
-				"auto_route":   true,
-				"strict_route": true,
-			},
-			{
-				"type":        "mixed",
-				"tag":         "mixed-in",
-				"listen":      "127.0.0.1",
-				"listen_port": 2080,
-			},
-		},
+		DNS:       dns,
+		Inbounds:  []singBoxMap{tunIn, mixedIn},
 		Outbounds: outbounds,
 		Route:     route,
 	}
@@ -664,6 +711,10 @@ func buildSingBoxRoute(legacy bool) singBoxRoute {
 	if legacy {
 		return singBoxRoute{
 			Rules: []singBoxRouteRule{
+				{
+					Protocol: "dns",
+					Outbound: singBoxDNSOutTag,
+				},
 				{
 					Protocol: "bittorrent",
 					Outbound: singBoxReservedBlockTag,

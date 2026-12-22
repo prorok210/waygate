@@ -61,6 +61,7 @@ func TestRenderClash_ZeroYAMLInjectionViaLabelsAndSNIs(t *testing.T) {
 		"~",
 		"12345",
 		"Relay\u2028  - name: ls_inject\u2029  - name: ps_inject\u0085  - name: nel_inject",
+		"Relay\u2026ellipsis\u2028ls\u2029ps",
 		"Relay\x00\x07\x1b\\backslash",
 	}
 
@@ -819,6 +820,8 @@ rules:
 		"dns:\n  <<: {enable: true}",
 		"mode: !custom rule",
 		"mode: !!binary aGVsbG8=",
+		"mode: !!timestamp 2026-05-01T00:00:00Z",
+		"port: 9223372036854775808",
 		"mode: rule\n---\nmode: global",
 		"true: 1",
 		"port: .nan",
@@ -866,4 +869,19 @@ proxy-groups:
 	require.Len(t, groups, 1)
 	assert.Equal(t, "It's Custom", requireSubMap(t, groups[0])["name"])
 	assert.Equal(t, false, requireSubMap(t, decoded["dns"])["ipv6"])
+
+	// Quoted literal "<<" key must be accepted as a plain string key rather than a merge key.
+	quotedMergeTpl := "dns:\n  \"<<\": \"literal-value\"\n"
+	quotedOut, err := RenderClashWithOptions(pLong, now, RenderOptions{ClashTemplate: quotedMergeTpl})
+	require.NoError(t, err)
+	var quotedDoc map[string]any
+	require.NoError(t, yaml.Unmarshal([]byte(quotedOut), &quotedDoc))
+	assert.Equal(t, "literal-value", requireSubMap(t, quotedDoc["dns"])["<<"])
+
+	// go.yaml.in/yaml/v3 resolves non-specific "!" tag on plain scalar safely as !!str.
+	nonSpecOut, err := RenderClashWithOptions(pLong, now, RenderOptions{ClashTemplate: "mode: ! rule\n"})
+	require.NoError(t, err)
+	var nonSpecDoc map[string]any
+	require.NoError(t, yaml.Unmarshal([]byte(nonSpecOut), &nonSpecDoc))
+	assert.Equal(t, "rule", nonSpecDoc["mode"])
 }

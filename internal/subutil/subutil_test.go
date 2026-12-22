@@ -107,6 +107,8 @@ func TestResolveFormatWithExplicit(t *testing.T) {
 			{"clash_mihomo", "Mihomo/1.19", "*/*", FormatClash},
 			{"meta_token", "Clash.Meta/1.18", "*/*", FormatClash},
 			{"hiddify_routed_to_clash", "HiddifyNext/2.0.5", "text/html,*/*", FormatClash},
+			{"hiddify_full_ua_wins_over_singbox", "HiddifyNext/2.1.1 (windows) like ClashMeta v2ray sing-box", "*/*", FormatClash},
+			{"hiddify_full_ua_with_html_accept", "HiddifyNext/2.1.1 (windows) like ClashMeta v2ray sing-box", "text/html,*/*", FormatClash},
 			{"browser_html", "Mozilla/5.0", "text/html,application/xhtml+xml", FormatHTML},
 			{"browser_html_q0", "Mozilla/5.0", "text/html;q=0, application/json", FormatJSON},
 			{"vpn_client_ignores_html_accept", "Happ/2.0", "text/html,*/*", FormatVLESS},
@@ -136,20 +138,24 @@ func TestSingBoxCompatDetectionAndResolution(t *testing.T) {
 	}{
 		{"", SingBoxCompatModern},
 		{"curl/8.7.1", SingBoxCompatModern},
-		{"sing-box/1.9.7", SingBoxCompatLegacy},
-		{"sing-box/1.10.3", SingBoxCompatLegacy},
+		{"sing-box/1.9.7", SingBoxCompatLegacy110},
+		{"sing-box/1.10.3", SingBoxCompatLegacy110},
+		{"sing-box v1.10.0", SingBoxCompatLegacy110},
 		{"sing-box 1.11.4", SingBoxCompatLegacy},
+		{"sing-box/v1.11.0", SingBoxCompatLegacy},
 		{"sing-box/1.12.0", SingBoxCompatModern},
 		{"sing-box/1.12.0-beta.1", SingBoxCompatModern},
 		{"sing-box/1.13.0", SingBoxCompatModern},
-		{"SFA/1.10.2 (Android)", SingBoxCompatLegacy},
+		{"SFA/1.10.2 (Android)", SingBoxCompatLegacy110},
 		{"SFA/1.11.0 (Android)", SingBoxCompatLegacy},
+		{"SFA/v1.11.2 (Android)", SingBoxCompatLegacy},
+		{"SFA/1.12", SingBoxCompatModern},
 		{"SFA/1.12.0 (Android)", SingBoxCompatModern},
 		{"SFI/1.11.2 (iOS)", SingBoxCompatLegacy},
 		{"SFI/1.12.1 (iOS)", SingBoxCompatModern},
 		{"SFM/1.11.0 (macOS)", SingBoxCompatLegacy},
 		{"SFM/1.12.0 (macOS)", SingBoxCompatModern},
-		{"SFT/1.10.5 (tvOS)", SingBoxCompatLegacy},
+		{"SFT/1.10.5 (tvOS)", SingBoxCompatLegacy110},
 		{"SFT/1.12.0 (tvOS)", SingBoxCompatModern},
 		{"SoftModem/1.10.0", SingBoxCompatModern},
 	}
@@ -158,9 +164,15 @@ func TestSingBoxCompatDetectionAndResolution(t *testing.T) {
 	}
 
 	// Explicit query param overrides UA detection; "auto" defers to UA.
+	reqLegacy110 := httptest.NewRequest(http.MethodGet, "/sub/tok?singbox_compat=1.10", nil)
+	reqLegacy110.Header.Set("User-Agent", "sing-box/1.12.0")
+	got, err := ResolveSingBoxCompat(reqLegacy110)
+	require.NoError(t, err)
+	assert.Equal(t, SingBoxCompatLegacy110, got)
+
 	reqLegacy := httptest.NewRequest(http.MethodGet, "/sub/tok?singbox_compat=1.11", nil)
 	reqLegacy.Header.Set("User-Agent", "sing-box/1.12.0")
-	got, err := ResolveSingBoxCompat(reqLegacy)
+	got, err = ResolveSingBoxCompat(reqLegacy)
 	require.NoError(t, err)
 	assert.Equal(t, SingBoxCompatLegacy, got)
 

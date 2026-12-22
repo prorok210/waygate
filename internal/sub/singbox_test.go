@@ -533,6 +533,10 @@ func TestRenderSingBox_HTTPUpgradeSecuritySockoptAndTemplateOverride(t *testing.
 		`{"outbounds": [{"type": "direct", "tag": "hijack"}]}`,
 		`{"outbounds": [{"type": "selector", "tag": "NoSentinel", "outbounds": ["direct"]}]}`,
 		`{"outbounds": [{"type": "selector", "tag": "direct", "outbounds": ["__WAYGATE_PROXIES__"]}]}`,
+		`{"outbounds": [{"type": "selector", "tag": "dns-out", "outbounds": ["__WAYGATE_PROXIES__"]}]}`,
+		`{"outbounds": [{"type": "selector", "tag": "   ", "outbounds": ["__WAYGATE_PROXIES__"]}]}`,
+		`{"outbounds": [{"type": "selector", "tag": "BadDef", "outbounds": ["__WAYGATE_PROXIES__"], "default": "__WAYGATE_PROXIES__"}]}`,
+		`{"outbounds": [{"type": "urltest", "tag": "NoOutbounds"}]}`,
 		`{"outbounds": [{"type": "selector", "tag": "Dup", "outbounds": ["__WAYGATE_PROXIES__"]}, {"type": "urltest", "tag": "Dup", "outbounds": ["__WAYGATE_PROXIES__"]}]}`,
 		`not json`,
 	} {
@@ -565,20 +569,35 @@ func assertSingBox111LegacySchema(t *testing.T, raw []byte) map[string]any {
 	require.Len(t, dnsRules, 1)
 	assert.Equal(t, "any", requireSubMap(t, dnsRules[0])["outbound"])
 
+	inbounds := requireSubSlice(t, doc["inbounds"])
+	require.Len(t, inbounds, 2)
+	for _, item := range inbounds {
+		inb := requireSubMap(t, item)
+		assert.Equalf(t, true, inb["sniff"], "legacy inbound %q must enable sniff", inb["tag"])
+	}
+
 	routeObj := requireSubMap(t, doc["route"])
 	assert.NotContains(t, routeObj, "default_domain_resolver", "legacy 1.11 route must omit default_domain_resolver")
+	var hasDNSRule bool
 	for _, item := range requireSubSlice(t, routeObj["rules"]) {
 		r := requireSubMap(t, item)
 		assert.NotContains(t, r, "action", "legacy 1.10/1.11 route rule must omit action")
+		if r["protocol"] == "dns" && r["outbound"] == "dns-out" {
+			hasDNSRule = true
+		}
 	}
+	assert.True(t, hasDNSRule, "legacy route rules must hijack dns to dns-out")
 
 	outByTag := make(map[string]map[string]any)
 	for _, item := range requireSubSlice(t, doc["outbounds"]) {
 		ob := requireSubMap(t, item)
+		assert.NotEqual(t, "anytls", ob["type"], "legacy 1.10/1.11 must exclude anytls")
 		outByTag[requireSubString(t, ob["tag"])] = ob
 	}
 	require.Contains(t, outByTag, "block")
 	assert.Equal(t, "block", outByTag["block"]["type"])
+	require.Contains(t, outByTag, "dns-out")
+	assert.Equal(t, "dns", outByTag["dns-out"]["type"])
 	return doc
 }
 
@@ -600,6 +619,39 @@ func TestRenderSingBox_Legacy111SchemaAndInvalidCompat(t *testing.T) {
 
 	_, err = RenderSingBoxWithOptions(p, now, RenderOptions{SingboxCompat: "1.9"})
 	require.ErrorIs(t, err, ErrInvalidProfile)
+
+	// Legacy 1.10 vs 1.11: both exclude AnyTLS and keep block/dns-out; only 1.11 emits Hysteria2 server_ports.
+	pMulti := multiprotocolTestProfile()
+	raw110, err := RenderSingBoxWithOptions(pMulti, now, RenderOptions{SingboxCompat: "1.10"})
+	require.NoError(t, err)
+	doc110 := assertSingBox111LegacySchema(t, raw110)
+	byTag110 := make(map[string]map[string]any)
+	for _, item := range requireSubSlice(t, doc110["outbounds"]) {
+		ob := requireSubMap(t, item)
+		byTag110[requireSubString(t, ob["tag"])] = ob
+	}
+	require.Contains(t, byTag110, "Hy2 Edge")
+	assert.NotContains(t, byTag110["Hy2 Edge"], "server_ports")
+	assert.EqualValues(t, 8443, byTag110["Hy2 Edge"]["server_port"])
+	assert.NotContains(t, byTag110, "AnyTLS Edge")
+
+	raw111, err := RenderSingBoxWithOptions(pMulti, now, RenderOptions{SingboxCompat: "1.11"})
+	require.NoError(t, err)
+	doc111 := assertSingBox111LegacySchema(t, raw111)
+	byTag111 := make(map[string]map[string]any)
+	for _, item := range requireSubSlice(t, doc111["outbounds"]) {
+		ob := requireSubMap(t, item)
+		byTag111[requireSubString(t, ob["tag"])] = ob
+	}
+	require.Contains(t, byTag111, "Hy2 Edge")
+	assert.Equal(t, []any{"20000:20010"}, byTag111["Hy2 Edge"]["server_ports"])
+	assert.NotContains(t, byTag111, "AnyTLS Edge")
+
+	// Legacy 1.11 with custom template retains block and dns-out outbounds.
+	tpl := `{"outbounds": [{"type": "selector", "tag": "Waygate", "outbounds": ["__WAYGATE_PROXIES__", "direct"]}]}`
+	raw111Tpl, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxCompat: "1.11", SingboxTemplate: tpl})
+	require.NoError(t, err)
+	assertSingBox111LegacySchema(t, raw111Tpl)
 }
 
 func TestRenderSingBox_TemplateProxyListSentinel(t *testing.T) {
@@ -708,5 +760,117 @@ func TestRenderSingBox_TemplateProxyListSentinel(t *testing.T) {
 				assert.NotContains(t, ob, "transport")
 			}
 		}
+	})
+
+	t.Run("custom_auto_without_custom_waygate_keeps_auto_reference", func(t *testing.T) {
+		tpl := `{
+			"outbounds": [
+				{"type": "urltest", "tag": "Auto", "outbounds": ["__WAYGATE_PROXIES__"], "url": "https://www.gstatic.com/generate_204", "interval": "2m"}
+			]
+		}`
+		raw, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxTemplate: tpl})
+		require.NoError(t, err)
+		doc := assertSingBox112Schema(t, raw)
+		byTag := make(map[string]map[string]any)
+		for _, item := range requireSubSlice(t, doc["outbounds"]) {
+			ob := requireSubMap(t, item)
+			byTag[requireSubString(t, ob["tag"])] = ob
+		}
+		assert.Equal(t, []any{"Auto", "CustomSelect", "Exit Vision", "direct"}, byTag["Waygate"]["outbounds"])
+		assert.Equal(t, "Auto", byTag["Waygate"]["default"])
+		assert.Equal(t, "2m", byTag["Auto"]["interval"])
+	})
+
+	t.Run("rule_set_download_detour_and_dns_rule_keep_default_auto", func(t *testing.T) {
+		tplRuleSet := `{
+			"route": {
+				"final": "Waygate",
+				"rule_set": [
+					{"tag": "geoip-test", "type": "remote", "format": "binary", "url": "https://example.com/geoip.srs", "download_detour": "Auto"}
+				]
+			},
+			"outbounds": [
+				{"type": "selector", "tag": "Waygate", "outbounds": ["__WAYGATE_PROXIES__", "direct"]}
+			]
+		}`
+		raw, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxTemplate: tplRuleSet})
+		require.NoError(t, err)
+		doc := assertSingBox112Schema(t, raw)
+		byTag := make(map[string]map[string]any)
+		for _, item := range requireSubSlice(t, doc["outbounds"]) {
+			ob := requireSubMap(t, item)
+			byTag[requireSubString(t, ob["tag"])] = ob
+		}
+		assert.Contains(t, byTag, "Auto", "default Auto must be kept when referenced by route.rule_set[].download_detour")
+
+		tplDNSRule := `{
+			"dns": {
+				"rules": [
+					{"outbound": ["Auto"], "server": "remote"}
+				]
+			},
+			"outbounds": [
+				{"type": "selector", "tag": "Waygate", "outbounds": ["__WAYGATE_PROXIES__", "direct"]}
+			]
+		}`
+		rawDNS, err := RenderSingBoxWithOptions(p, now, RenderOptions{SingboxTemplate: tplDNSRule})
+		require.NoError(t, err)
+		var docDNS map[string]any
+		require.NoError(t, json.Unmarshal(rawDNS, &docDNS))
+		foundAuto := false
+		for _, item := range requireSubSlice(t, docDNS["outbounds"]) {
+			if requireSubMap(t, item)["tag"] == "Auto" {
+				foundAuto = true
+			}
+		}
+		assert.True(t, foundAuto, "default Auto must be kept when referenced by dns.rules[].outbound")
+	})
+
+	t.Run("xhttp_only_with_custom_template_sentinel_falls_back_to_direct", func(t *testing.T) {
+		pXHTTP := sampleActiveProfile(now)
+		pXHTTP.Endpoints = []Endpoint{
+			{
+				Label:     "Only XHTTP",
+				Host:      "198.51.100.10",
+				Port:      443,
+				SNI:       "xhttp.example.com",
+				PublicKey: "test-reality-pubkey-example-0001",
+				ShortID:   "01020304",
+				Transport: TransportXHTTP,
+			},
+		}
+		tpl := `{
+			"outbounds": [
+				{"type": "selector", "tag": "Waygate", "outbounds": ["__WAYGATE_PROXIES__"], "default": "Only XHTTP"},
+				{"type": "urltest", "tag": "Auto", "outbounds": ["__WAYGATE_PROXIES__"], "url": "https://www.gstatic.com/generate_204"}
+			]
+		}`
+		raw, err := RenderSingBoxWithOptions(pXHTTP, now, RenderOptions{SingboxTemplate: tpl})
+		require.NoError(t, err)
+		doc := assertSingBox112Schema(t, raw)
+		byTag := make(map[string]map[string]any)
+		for _, item := range requireSubSlice(t, doc["outbounds"]) {
+			ob := requireSubMap(t, item)
+			byTag[requireSubString(t, ob["tag"])] = ob
+		}
+		assert.Equal(t, []any{"direct"}, byTag["Waygate"]["outbounds"])
+		assert.Equal(t, "direct", byTag["Waygate"]["default"])
+		assert.Equal(t, []any{"direct"}, byTag["Auto"]["outbounds"])
+
+		// Even when default Auto is NOT defined in the template, referencing it on XHTTP-only keeps Auto valid.
+		tplRefAuto := `{
+			"outbounds": [
+				{"type": "selector", "tag": "Waygate", "outbounds": ["Auto", "__WAYGATE_PROXIES__"]}
+			]
+		}`
+		rawRef, err := RenderSingBoxWithOptions(pXHTTP, now, RenderOptions{SingboxTemplate: tplRefAuto})
+		require.NoError(t, err)
+		docRef := assertSingBox112Schema(t, rawRef)
+		byTagRef := make(map[string]map[string]any)
+		for _, item := range requireSubSlice(t, docRef["outbounds"]) {
+			ob := requireSubMap(t, item)
+			byTagRef[requireSubString(t, ob["tag"])] = ob
+		}
+		assert.Equal(t, []any{"direct"}, byTagRef["Auto"]["outbounds"])
 	})
 }
